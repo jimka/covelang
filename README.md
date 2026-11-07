@@ -5,7 +5,7 @@ A C dialect: C23 with modules, methods and traits, auto-deref on `.`, struct com
 - [Language specification](docs/spec.md)
 - [A Tour of Cove](docs/tour.md)
 
-Status: early scaffold. `cove` compiles modules and the C23 core to C and hands the result to a C compiler. Impl blocks, traits, auto-deref, composition and must-use checks are not implemented yet.
+Status: early scaffold. `cove` compiles modules and the C23 core to C, auto-derefs `.` on pointers, warns about ignored results, and hands the result to a C compiler. Impl blocks, traits and composition are not implemented yet.
 
 ```
 make                          # builds build/debug_checked/cove

@@ -1,0 +1,41 @@
+// Expression types, observed through the error for '.' on an operand that is not a struct (spec 4.1).
+import c "stdio.h";
+
+struct P { int x; }
+enum E { A }
+typedef P *PP;
+int f(void);
+static double g(int a) { return a; }
+
+int main() {
+    int i = 0;
+    int *ip = &i;
+    P p = { 1 };
+    PP pp = &p;
+    char s[4] = "abc";
+    long l = 0;
+    unsigned u = 0;
+    FILE *file = stdout;
+
+    (1u + l).x;              // long
+    (u + 1ul).x;             // unsigned long
+    ('a' + (char)1).x;       // int
+    (1.0f * 2).x;            // float
+    (1.0 + 2.0f).x;          // double
+    (i < l).x;               // int
+    ip.x;                    // int *
+    (ip + 1).x;              // int *
+    s.x;                     // char[]
+    s[0].x;                  // char
+    A.x;                     // int
+    f.x;                     // int (void)
+    g(1).x;                  // double
+    (i ? ip : nullptr).x;    // int *
+    nullptr.x;               // nullptr_t
+    pp.x.x;                  // int, after auto-deref through the typedef
+    (&p).y;                  // no member named 'y'
+    printf("x").x;           // unknown type: no diagnostic
+    file.x;                  // pointer to an unknown type: no diagnostic
+    (sizeof i).x;            // unknown type (size_t): no diagnostic
+    return 0;
+}

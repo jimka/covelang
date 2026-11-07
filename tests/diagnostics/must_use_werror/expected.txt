@@ -1,0 +1,1 @@
+main.cove:5:5: error: result of 'parse()' is unused; cast it to (void) to discard it (spec 6) [-Werror]

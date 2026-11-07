@@ -15,6 +15,12 @@ void error(const Loc &loc, const std::string &message);
 /** Report a warning at a source location. */
 void warning(const Loc &loc, const std::string &message);
 
+/**
+ * Report later warnings as errors (`-Werror`, spec 6): they print as errors with " [-Werror]" appended and count in
+ * error_count().
+ */
+void set_warnings_as_errors(bool enabled);
+
 /** Report a note that adds context to the previous diagnostic. */
 void note(const Loc &loc, const std::string &message);
 

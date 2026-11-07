@@ -1,0 +1,5 @@
+main.cove:18:8: error: 'struct Local' has no member named 'b'
+main.cove:19:9: error: 'struct Reg' has no member named 'nope'
+main.cove:20:7: error: 'struct Reg' has no member named 'nope'
+main.cove:21:7: error: '.x' needs a struct or union, but the operand has type 'enum Mode' (spec 4.1)
+main.cove:22:9: error: '.x' needs a struct or union, but the operand has type 'const int *' (spec 4.1)

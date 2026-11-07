@@ -54,6 +54,7 @@ This lets the compiler read every file's dependencies with a cheap pre-pass, bef
 
 - `import c "header.h";` reads a C header's declarations through Clang and makes them visible. Macros that expand to constants are imported as constants; other macros are not imported.
 - `#define`, `#if` and friends remain available but are file-local: macros never cross module boundaries.
+- Macros are a C feature, not a Cove one. The result of a function-like macro has no Cove type, so `.` on it is plain C member access with no auto-deref; a pointer result needs `->`.
 - `#include` of a `.cove` file is a compile error. `#include` of a C header is allowed for compatibility.
 
 ### 2.5 Qualified names
@@ -188,7 +189,7 @@ n.fun();            // methods too: T__Name__fun(n)
 ### 4.1 Rules
 
 1. For `expr.m`, while the type of `expr` is a pointer type, replace `expr` with `*expr`. This applies to any depth of indirection.
-2. The result must be a struct or union type, otherwise it is an error.
+2. The result must be a struct or union type, otherwise it is an error. Arrays do not decay for `.`: an array operand is not a pointer, so `arr.m` is an error rather than `arr[0].m`. `.` on an array addresses the array itself, never one of its elements.
 3. Member lookup then proceeds as in C, or as in section 3.4 for method calls, including members promoted from composed structs (section 5).
 4. For method calls, `self` receives the address of the final struct. If the original operand already pointed to the struct directly, that pointer is passed unchanged and no copy or temporary is made.
 
@@ -279,6 +280,7 @@ parse("42");          // warning: result of parse() is unused
 
 - `[[discardable]]` on a function or method opts it out. Typical uses are functions that return `self` for chaining.
 - Casting a call to `void` discards its result explicitly, as in C.
+- A result is ignored when the call's value is thrown away: the call is an expression statement or the first or third clause of a `for`, the left operand of a comma, or the right operand of a comma or a branch of `?:` whose own value is thrown away. Parentheses make no difference. Calls through function pointers are not checked, because the property belongs to the function, not to its type.
 - Functions from imported C headers keep C semantics: they are must-use only if the header marks them `[[nodiscard]]`.
 - The check is done by the Cove frontend, so it does not depend on the C compiler or backend. `-Werror` makes it an error.
 
@@ -338,11 +340,12 @@ int n = Counter__get(&c);
 These defaults were chosen for v0 and are the most likely to change.
 
 - [ ] **Const self:** add a way to declare a method with `const T *self`, so methods can be called on `const` values.
-- [ ] **Auto-deref depth:** keep any depth, or limit to one level so indirection stays visible.
 - [ ] **Trait extensions:** default method bodies, trait objects (`dyn Tr`) and generic bounds.
 - [ ] **Private impl members:** a way to keep individual impl functions module-private, since `static` is taken inside impls.
 - [ ] **Implicit upcasting:** let `Circle *` convert to `Shape *` by computing `&p->base`, preserving null pointers. It would never apply by value, to arrays, or to `T **`.
 - [ ] **Downcasting:** an explicit container-of built-in to get from a `Shape *` back to the `Circle` containing it.
 - [ ] **Pointer composition:** `compose T *name;`, promoting members through a pointer via auto-deref.
+
+**Decided: auto-deref depth.** Auto-deref applies through any number of pointer levels (4.1), rather than one level to keep indirection visible.
 
 **Considered and deferred: const by default.** Declarations would be immutable unless marked `mut`, with methods taking `const T *self` unless marked `mut`. It was set aside for v0 because it needs a per-pointer-level `mut` placement rule, adds friction at every C API that writes through a pointer, and stops most pasted C code from compiling. Struct fields would stay mutable, with mutability coming from the binding, if it is revisited.

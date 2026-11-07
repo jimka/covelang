@@ -1,0 +1,7 @@
+// -Werror turns must-use warnings into errors (spec 6).
+int parse(const char *s) { return s[0]; }
+
+int main() {
+    parse("1");
+    return 0;
+}
