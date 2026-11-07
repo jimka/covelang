@@ -1,0 +1,13 @@
+// main and b import each other (spec 2.3): mutual recursion and by-value struct use across the cycle.
+import b;
+import c "stdio.h";
+
+struct Pair { b::Point first; b::Point second; }
+
+int is_even(int n) { return n == 0 ? 1 : b::is_odd(n - 1); }
+
+int main() {
+    Pair p = { { 1, 2 }, { 3, 4 } };
+    printf("%d %d\n", is_even(10), b::sum(&p));
+    return 0;
+}

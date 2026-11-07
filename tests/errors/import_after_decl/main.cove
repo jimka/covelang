@@ -1,0 +1,2 @@
+int x;
+import c "stdio.h";

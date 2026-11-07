@@ -1,0 +1,67 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "support/source.h"
+
+namespace cove {
+
+/** A name listed in a selective import, `import io { print, Writer };`. */
+struct ImportedName {
+    std::string name;
+    Loc loc;
+};
+
+enum class ImportKind : uint8_t {
+    Module,
+    CHeader,
+};
+
+/** One `import` statement (spec 2). */
+struct Import {
+    ImportKind kind = ImportKind::Module;
+    Loc loc;
+
+    /** Module path segments, `net::http` -> {"net", "http"}. Empty for C headers. */
+    std::vector<std::string> path;
+
+    /** The name this import binds in the importing file: the last path segment, or the `as` alias (spec 2.5). */
+    std::string binding;
+    Loc binding_loc;
+
+    /** Names made usable unqualified by a selective import. */
+    std::vector<ImportedName> names;
+
+    /** For `import c "h";`, the header name without quotes. */
+    std::string header;
+
+    /** The module path joined with `::`. */
+    std::string module_name() const;
+};
+
+/** The parsed import section of one file. */
+struct ImportSection {
+    std::vector<Import> imports;
+
+    /** Byte offset of the first token after the import section; the parser starts there. */
+    uint32_t body_offset = 0;
+};
+
+/**
+ * Read a file's import section without lexing the rest of the file (spec 2.1).
+ *
+ * The section ends at the first token that is not part of an `import` statement. A later `import` is diagnosed by
+ * the parser, which sees it as an ordinary token.
+ *
+ * @param file - file to scan.
+ * @param out - receives the imports and the offset where declarations begin.
+ * @returns false if the section is malformed; the error is already reported.
+ */
+bool scan_import_section(const SourceFile &file, ImportSection &out);
+
+/** Join module path segments with `separator`. */
+std::string join_path(const std::vector<std::string> &segments, const std::string &separator);
+
+} // namespace cove

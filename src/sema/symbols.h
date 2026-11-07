@@ -1,0 +1,67 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "parse/ast.h"
+
+namespace cove {
+
+struct Module;
+
+enum class SymbolKind : uint8_t {
+    Function,
+    Variable,
+    Typedef,
+    /** A struct, union or enum tag. Tags are type names in Cove (spec 7.1). */
+    Tag,
+    EnumConstant,
+};
+
+/** A top-level declaration of a module. Locals are not symbols; they keep their source names. */
+struct Symbol {
+    SymbolKind kind = SymbolKind::Variable;
+    std::string name;
+    Module *module = nullptr;
+    Loc loc;
+
+    /** The symbol's name in generated C, `a__b__name` (spec 3.6). */
+    std::string c_name;
+
+    bool is_static = false;
+
+    /** First declaration (Function, Variable, Typedef) and the one with a body or initializer, if any. */
+    Decl *decl = nullptr;
+    Decl *definition = nullptr;
+
+    /** Tag: its kind and defining specifier, if the program defines it. */
+    TagKind tag_kind = TagKind::Struct;
+    TagDecl *tag_def = nullptr;
+
+    /** Typedef, Tag, EnumConstant: the top-level group that defines it, which the backend places in the types header. */
+    DeclGroup *type_group = nullptr;
+
+    bool is_type() const;
+};
+
+/** Everything a module's file scope can see: its own symbols and the names its imports bind (spec 2.5). */
+struct ModuleScope {
+    std::unordered_map<std::string, std::unique_ptr<Symbol>> symbols;
+
+    /** Module names bound by `import a::b;` (as `b`) or `import a::b as x;` (as `x`). */
+    std::unordered_map<std::string, Module *> module_bindings;
+
+    /** Names bound unqualified by selective imports. */
+    std::unordered_map<std::string, Symbol *> imported;
+
+    /** Where each file-level binding was introduced, for clash diagnostics. */
+    std::unordered_map<std::string, Loc> binding_locs;
+
+    /** Look up one of this module's own symbols, or return null. */
+    Symbol *find_own(const std::string &name) const;
+};
+
+} // namespace cove

@@ -1,0 +1,164 @@
+#include "modules/imports.h"
+
+#include "lex/lexer.h"
+#include "support/diag.h"
+
+namespace cove {
+
+namespace {
+
+/**
+ * Parses `import` statements from the start of a file, pulling tokens lazily.
+ *
+ * Grammar (spec 2):
+ *     import c "header.h" ;
+ *     import seg (:: seg)* [as alias] [{ name (, name)* [,] }] ;
+ */
+class ImportScanner {
+public:
+    explicit ImportScanner(const SourceFile &file) : _lexer(file) {
+        _tok = _lexer.next();
+    }
+
+    /** Parse every leading import into `out`. Throws FatalError on malformed input. */
+    void scan(ImportSection &out) {
+        while (_tok.is("import")) {
+            out.imports.push_back(parse_import());
+        }
+
+        out.body_offset = _tok.loc.offset;
+    }
+
+private:
+    Import parse_import() {
+        Import import;
+        import.loc = _tok.loc;
+        advance();
+
+        bool is_c_header = _tok.kind == TokenKind::Identifier && _tok.text == "c" && peek_is_string();
+
+        if (is_c_header) {
+            parse_c_header(import);
+        } else {
+            parse_module_import(import);
+        }
+
+        expect(";", "after import");
+
+        return import;
+    }
+
+    /** True if the token after the current one is a string literal; `import c;` imports a module named c. */
+    bool peek_is_string() {
+        Lexer probe = _lexer;
+
+        return probe.next().kind == TokenKind::StringLiteral;
+    }
+
+    void parse_c_header(Import &import) {
+        import.kind = ImportKind::CHeader;
+        advance();
+
+        if (_tok.text.size() < 2 || _tok.text.front() != '"') {
+            fatal(_tok.loc, "expected a plain \"header.h\" string after 'import c'");
+        }
+
+        import.header = std::string(_tok.text.substr(1, _tok.text.size() - 2));
+        advance();
+    }
+
+    void parse_module_import(Import &import) {
+        import.path.push_back(expect_identifier("module name"));
+        import.binding_loc = _tok.loc;
+
+        while (_tok.is("::")) {
+            advance();
+            import.binding_loc = _tok.loc;
+            import.path.push_back(expect_identifier("module name"));
+        }
+
+        import.binding = import.path.back();
+
+        if (_tok.kind == TokenKind::Identifier && _tok.text == "as") {
+            advance();
+            import.binding_loc = _tok.loc;
+            import.binding = expect_identifier("alias");
+        }
+
+        if (_tok.is("{")) {
+            parse_name_list(import);
+        }
+    }
+
+    void parse_name_list(Import &import) {
+        advance();
+
+        while (!_tok.is("}")) {
+            Loc loc = _tok.loc;
+            import.names.push_back(ImportedName{expect_identifier("name"), loc});
+
+            if (!_tok.is(",")) {
+                break;
+            }
+
+            advance();
+        }
+
+        expect("}", "to close the import list");
+    }
+
+    std::string expect_identifier(const char *what) {
+        if (_tok.kind != TokenKind::Identifier) {
+            fatal(_tok.loc, std::string("expected ") + what + " in import");
+        }
+
+        std::string text(_tok.text);
+        advance();
+
+        return text;
+    }
+
+    void expect(const char *punct, const char *context) {
+        if (!_tok.is(punct)) {
+            fatal(_tok.loc, std::string("expected '") + punct + "' " + context);
+        }
+
+        advance();
+    }
+
+    void advance() {
+        _tok = _lexer.next();
+    }
+
+    Lexer _lexer;
+    Token _tok;
+};
+
+} // namespace
+
+std::string Import::module_name() const {
+    return join_path(path, "::");
+}
+
+std::string join_path(const std::vector<std::string> &segments, const std::string &separator) {
+    std::string out;
+
+    for (size_t i = 0; i < segments.size(); i++) {
+        out += (i > 0 ? separator : "") + segments[i];
+    }
+
+    return out;
+}
+
+bool scan_import_section(const SourceFile &file, ImportSection &out) {
+    try {
+        ImportScanner scanner(file);
+        scanner.scan(out);
+
+        return true;
+    } catch (const FatalError &) {
+        return false;
+    }
+}
+
+} // namespace cove

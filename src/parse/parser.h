@@ -1,0 +1,44 @@
+#pragma once
+
+#include <string_view>
+#include <vector>
+
+#include "program.h"
+
+namespace cove {
+
+/**
+ * Answers whether a file-scope name denotes a type, for the module being parsed.
+ *
+ * C cannot be parsed without knowing which identifiers are type names (`a * b;`, `(T)x`). Cove allows types to be
+ * used before their declaration and across modules (spec 2.3), so function bodies are parsed only after every
+ * module's declarations are collected; the oracle answers from that collection.
+ */
+class TypeOracle {
+public:
+    virtual ~TypeOracle() = default;
+
+    /** True if `path` (one segment, or `module::Name`) names a type at file scope. */
+    virtual bool names_type(const std::vector<std::string_view> &path) const = 0;
+};
+
+/**
+ * Pass 1: lex the module and parse its top-level declarations, recording function bodies as token ranges.
+ *
+ * At this point only the module's own earlier declarations are known, so an unknown identifier is taken as a type
+ * name wherever the grammar requires a type (the start of a top-level, member or parameter declaration). C23 has no
+ * implicit int and no K&R parameter lists, so this is unambiguous.
+ *
+ * @returns false on a syntax error, already reported.
+ */
+bool parse_module_declarations(Module &module);
+
+/**
+ * Pass 2: parse the bodies of the module's function definitions.
+ *
+ * @param oracle - type-name knowledge from declaration collection.
+ * @returns false on a syntax error, already reported.
+ */
+bool parse_module_bodies(Module &module, const TypeOracle &oracle);
+
+} // namespace cove

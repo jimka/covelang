@@ -1,0 +1,8 @@
+modules:
+  main (tests/run/cycle/main.cove)
+    import b
+    import c "stdio.h"
+  b (tests/run/cycle/b.cove)
+    import main
+build order:
+  1. b main  (import cycle)

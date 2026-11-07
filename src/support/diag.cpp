@@ -1,0 +1,71 @@
+#include "support/diag.h"
+
+#include <cstdio>
+#include <string_view>
+
+namespace cove {
+
+namespace {
+
+int g_error_count = 0;
+
+/**
+ * Print the source line of `loc` followed by a caret under its column, gcc style.
+ *
+ * Tabs before the column are copied into the caret line so the caret lines up however tabs are rendered.
+ */
+void print_source_excerpt(const Loc &loc) {
+    std::string_view text = loc.file->line_text(loc.line);
+    std::string caret;
+
+    for (uint32_t i = 0; i + 1 < loc.col && i < text.size(); i++) {
+        caret += text[i] == '\t' ? '\t' : ' ';
+    }
+
+    std::fprintf(stderr, "%5u | %.*s\n", loc.line, static_cast<int>(text.size()), text.data());
+    std::fprintf(stderr, "      | %s^\n", caret.c_str());
+}
+
+/** Print one diagnostic with an optional location and source excerpt. */
+void report(const char *severity, const Loc &loc, const std::string &message) {
+    if (loc.file == nullptr) {
+        std::fprintf(stderr, "cove: %s: %s\n", severity, message.c_str());
+
+        return;
+    }
+
+    std::fprintf(stderr, "%s:%u:%u: %s: %s\n", loc.file->path.c_str(), loc.line, loc.col, severity, message.c_str());
+    print_source_excerpt(loc);
+}
+
+} // namespace
+
+void error(const Loc &loc, const std::string &message) {
+    g_error_count++;
+    report("error", loc, message);
+}
+
+void warning(const Loc &loc, const std::string &message) {
+    report("warning", loc, message);
+}
+
+void note(const Loc &loc, const std::string &message) {
+    report("note", loc, message);
+}
+
+void error_general(const std::string &message) {
+    g_error_count++;
+    report("error", Loc{}, message);
+}
+
+void fatal(const Loc &loc, const std::string &message) {
+    error(loc, message);
+
+    throw FatalError{};
+}
+
+int error_count() {
+    return g_error_count;
+}
+
+} // namespace cove

@@ -1,0 +1,181 @@
+#pragma once
+
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "parse/parser.h"
+
+// Private to the parser: the Parser class shared by parser.cpp (token cursor, scopes, type-name decisions),
+// parse_decl.cpp, parse_stmt.cpp and parse_expr.cpp.
+
+namespace cove {
+
+/** Where a declaration appears; decides which specifiers are allowed and whether unknown names are types. */
+enum class DeclContext : uint8_t {
+    TopLevel,
+    Block,
+    Member,
+    Param,
+    TypeName,
+};
+
+/** Whether a declarator must, must not, or may declare a name. */
+enum class DeclaratorMode : uint8_t {
+    Named,
+    Abstract,
+    Either,
+};
+
+/** Declaration specifiers before they are copied into a DeclGroup. */
+struct DeclSpec {
+    Loc loc;
+    Attributes attrs;
+    uint8_t storage = 0;
+    bool is_inline = false;
+    bool is_noreturn = false;
+    Type *align_type = nullptr;
+    Expr *align_expr = nullptr;
+    Type *base = nullptr;
+};
+
+/** What a declarator declares: its name (if any) and the attributes written after the name. */
+struct DeclaratorName {
+    Ident name;
+    Attributes attrs;
+    bool present = false;
+};
+
+/**
+ * Recursive-descent parser for the C23 core plus Cove's module syntax, chibicc style.
+ *
+ * Errors are fatal for the module: they are reported and FatalError is thrown.
+ */
+class Parser {
+public:
+    /**
+     * @param module - module whose tokens are parsed and whose Ast receives the nodes.
+     * @param oracle - file-scope type-name knowledge, or null in pass 1.
+     */
+    Parser(Module &module, const TypeOracle *oracle);
+
+    /** Pass 1: parse all top-level declarations, skipping function bodies. */
+    void parse_translation_unit();
+
+    /** Pass 2: parse one function body recorded by pass 1. */
+    void parse_function_body(Decl *function);
+
+private:
+    // parser.cpp: token cursor
+    const Token &peek(size_t ahead = 0) const;
+    const Token &advance();
+    bool at(std::string_view spelling, size_t ahead = 0) const;
+    bool at_identifier(size_t ahead = 0) const;
+    bool accept(std::string_view spelling);
+    const Token &expect(std::string_view spelling, std::string_view context);
+    Ident expect_identifier(std::string_view what);
+    [[noreturn]] void fail(const Loc &loc, const std::string &message) const;
+    [[noreturn]] void fail_here(const std::string &message) const;
+    void skip_balanced();
+    void reject_unsupported_keyword() const;
+
+    // parser.cpp: scopes and type-name decisions
+    void push_scope();
+    void pop_scope();
+    void declare(const std::string &name, bool is_type);
+    size_t path_length(size_t ahead) const;
+    bool path_names_type(size_t ahead) const;
+    bool at_type_name_start(size_t ahead) const;
+    bool at_compound_literal_shape(size_t ahead) const;
+    bool at_declaration_start(bool &force_type_name) const;
+    NamePath parse_name_path();
+
+    // parser.cpp: attributes
+    bool at_attribute_start(size_t ahead = 0) const;
+    size_t skip_attribute_tokens(size_t ahead) const;
+    Attributes parse_attributes();
+    Attribute parse_attribute();
+
+    // parse_decl.cpp: declarations
+    DeclGroup *parse_top_level_item();
+    DeclGroup *parse_declaration(DeclContext ctx, bool force_type_name);
+    DeclGroup *parse_directive();
+    DeclGroup *parse_static_assert();
+    DeclGroup *make_group(const DeclSpec &spec);
+    void finish_named_tag_definition(const DeclGroup *group, const TagDecl *tag);
+    void parse_declarators(DeclGroup *group, DeclContext ctx);
+    Decl *parse_init_declarator(DeclGroup *group, DeclContext ctx);
+    void record_function_body(Decl *decl, DeclContext ctx);
+
+    // parse_decl.cpp: specifiers
+    DeclSpec parse_decl_specifiers(DeclContext ctx, bool force_type_name);
+    void check_specifiers_allowed(const DeclSpec &spec, DeclContext ctx) const;
+    bool parse_storage_or_function_specifier(DeclSpec &spec);
+    void parse_alignment_specifier(DeclSpec &spec);
+    Expr *parse_bitint_width();
+    Type *parse_explicit_type_specifier(bool force_type_name);
+    Type *parse_tag_specifier();
+    void parse_struct_body(TagDecl *tag);
+    void parse_enum_body(TagDecl *tag);
+    Type *parse_typeof_specifier();
+    Type *parse_atomic_specifier();
+    uint8_t parse_type_qualifiers();
+
+    // parse_decl.cpp: declarators, type names, initializers
+    Type *parse_declarator(Type *base, DeclaratorMode mode, DeclaratorName &out);
+    Type *parse_nested_declarator(Type *base, DeclaratorMode mode, DeclaratorName &out);
+    bool at_nested_declarator(DeclaratorMode mode) const;
+    Type *parse_declarator_suffix(Type *base);
+    Type *parse_array_suffix(Type *base);
+    Type *parse_function_suffix(Type *base);
+    void parse_parameter_list(Type *function);
+    Type *parse_type_name(bool force_type_name);
+    Initializer *parse_initializer();
+    Initializer *parse_initializer_list();
+    std::vector<Designator> parse_designators();
+
+    // parse_stmt.cpp
+    Stmt *parse_block_item();
+    Stmt *parse_statement();
+    Stmt *parse_unlabeled_statement();
+    Stmt *parse_compound();
+    Stmt *parse_if();
+    Stmt *parse_while();
+    Stmt *parse_do_while();
+    Stmt *parse_for();
+    Stmt *parse_switch();
+    Stmt *parse_case();
+    Stmt *parse_default();
+    Stmt *parse_jump();
+    Stmt *parse_label();
+    Stmt *parse_labeled_body();
+    Stmt *parse_expression_statement();
+    Expr *parse_parenthesized_condition();
+
+    // parse_expr.cpp
+    Expr *parse_expression();
+    Expr *parse_assignment();
+    Expr *parse_conditional();
+    Expr *parse_binary(int min_precedence);
+    Expr *parse_cast();
+    Expr *parse_unary();
+    Expr *parse_sizeof();
+    Expr *parse_alignof();
+    Expr *parse_postfix_tail(Expr *expr);
+    Expr *parse_primary();
+    Expr *parse_number();
+    Expr *parse_string();
+    Expr *parse_generic();
+    Expr *parse_compound_literal(Type *type, const Loc &loc);
+
+    Ast &_ast;
+    const std::vector<Token> &_tokens;
+    const TypeOracle *_oracle;
+    size_t _pos = 0;
+
+    /** Innermost last. Maps each declared name to whether it is a type name. */
+    std::vector<std::unordered_map<std::string, bool>> _scopes;
+};
+
+} // namespace cove

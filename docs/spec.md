@@ -329,7 +329,7 @@ Counter__Incrementable__inc(&c, 2);
 int n = Counter__get(&c);
 ```
 
-- Each module becomes one `.c` file plus a generated header holding its exported declarations.
+- Each module becomes one `.c` file plus a generated header holding its exported declarations. Type definitions from all modules go into one shared generated header that every module header includes, so import cycles that use each other's types by value still compile.
 - The generated C carries `#line` directives, so debuggers and compiler errors point at the original `.cove` source.
 - Struct layout and calling convention are those of the target's C ABI.
 

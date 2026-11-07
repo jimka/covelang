@@ -1,0 +1,7 @@
+// Tour section 1.
+import c "stdio.h";
+
+int main() {
+    printf("Hello, Cove\n");
+    return 0;
+}

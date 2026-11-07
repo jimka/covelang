@@ -1,0 +1,2 @@
+struct Counter { int n; }
+impl Counter { int get() { return self->n; } }

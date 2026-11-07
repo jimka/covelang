@@ -4,7 +4,7 @@ This guide walks through Cove by building a small program, one feature at a time
 
 Cove is C23 with a handful of additions: modules, methods and traits, automatic dereferencing with `.`, struct composition, and must-use return values. Everything compiles to plain C function calls and field accesses, with no runtime and no hidden costs. If you can picture the C a construct turns into, you understand it.
 
-> The `cove` command-line usage shown here is provisional; the toolchain is not built yet.
+> The `cove` toolchain is an early scaffold. Sections 1 and 2 (plain C and modules) work today; impl blocks, traits, auto-deref, composition and must-use warnings (sections 3 to 6) are not implemented yet, and the command-line usage may still change.
 
 ## 1. Hello, Cove
 
