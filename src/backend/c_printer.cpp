@@ -1,0 +1,349 @@
+#include "backend/c_printer.h"
+
+namespace cove {
+
+namespace {
+
+const Type *innermost(const Type *type) {
+    while (is_derived(type->kind)) {
+        type = type->base;
+    }
+
+    return type;
+}
+
+std::string params_text(const Type *function) {
+    std::string out;
+
+    for (const Param &param : function->params) {
+        std::string attrs = attributes_text(param.attrs);
+        out += out.empty() ? "" : ", ";
+        out += (attrs.empty() ? "" : attrs + " ") + (param.is_register ? "register " : "") + type_text(param.type, param.name.name);
+    }
+
+    if (function->variadic) {
+        out += out.empty() ? "..." : ", ...";
+    }
+
+    // An empty list means "no parameters" in C23 but "unspecified" before it; `void` means the same in both.
+    return out.empty() ? "void" : out;
+}
+
+std::string enumerators_text(const TagDecl *tag, int indent) {
+    std::string out;
+
+    for (const Enumerator &enumerator : tag->enumerators) {
+        std::string attrs = attributes_text(enumerator.attrs);
+        out += pad(indent) + (enumerator.c_name.empty() ? enumerator.name.name : enumerator.c_name);
+        out += attrs.empty() ? "" : " " + attrs;
+        out += enumerator.value != nullptr ? " = " + expr_text(enumerator.value) : "";
+        out += ",\n";
+    }
+
+    return out;
+}
+
+std::string members_text(const TagDecl *tag, int indent) {
+    std::string out;
+
+    for (const DeclGroup *member : tag->members) {
+        bool directive = member->kind == GroupKind::Directive;
+        out += (directive ? "" : pad(indent)) + group_text(*member, indent) + "\n";
+    }
+
+    return out;
+}
+
+std::string tag_text(const TagDecl *tag, int indent) {
+    std::string attrs = attributes_text(tag->attrs);
+    std::string out(tag_keyword(tag->kind));
+    out += attrs.empty() ? "" : " " + attrs;
+    out += tag->has_name() ? " " + tag->name.emitted() : "";
+
+    if (!tag->has_body) {
+        return out;
+    }
+
+    out += tag->enum_base != nullptr ? " : " + type_text(tag->enum_base, "") : "";
+    out += " {\n";
+    out += tag->kind == TagKind::Enum ? enumerators_text(tag, indent + 1) : members_text(tag, indent + 1);
+
+    return out + pad(indent) + "}";
+}
+
+std::string designator_text(const Designator &designator) {
+    if (designator.is_field) {
+        return "." + designator.field.name;
+    }
+
+    return "[" + expr_text(designator.index) + "]";
+}
+
+/** Prefix operator text, keeping `- -x` from fusing into `--x` (and likewise for `+` and `&`). */
+std::string unary_text(const Expr *expr) {
+    std::string operand = expr_text(expr->lhs);
+    bool would_fuse = !operand.empty() && expr->op.size() == 1 && operand[0] == expr->op[0] &&
+                      (expr->op == "-" || expr->op == "+" || expr->op == "&");
+
+    return expr->op + (would_fuse ? " " : "") + operand;
+}
+
+std::string call_text(const Expr *expr) {
+    std::string out = expr_text(expr->lhs) + "(";
+
+    for (size_t i = 0; i < expr->args.size(); i++) {
+        out += (i > 0 ? ", " : "") + expr_text(expr->args[i]);
+    }
+
+    return out + ")";
+}
+
+std::string generic_text(const Expr *expr) {
+    std::string out = "_Generic(" + expr_text(expr->lhs);
+
+    for (const GenericAssoc &assoc : expr->assocs) {
+        out += ", " + (assoc.type != nullptr ? type_text(assoc.type, "") : "default") + ": " + expr_text(assoc.expr);
+    }
+
+    return out + ")";
+}
+
+std::string static_assert_text(const DeclGroup &group) {
+    std::string message = group.assert_message != nullptr ? ", " + expr_text(group.assert_message) : "";
+
+    return "static_assert(" + expr_text(group.assert_cond) + message + ");";
+}
+
+std::string declarator_entry_text(const Decl *decl) {
+    std::string attrs = attributes_text(decl->attrs);
+    std::string name = decl->emitted_name() + (attrs.empty() ? "" : " " + attrs);
+    std::string out = declarator_text(decl->type, name);
+
+    if (decl->bit_width != nullptr) {
+        out += (out.empty() ? ": " : " : ") + expr_text(decl->bit_width);
+    }
+
+    if (decl->init != nullptr) {
+        out += " = " + initializer_text(decl->init);
+    }
+
+    return out;
+}
+
+} // namespace
+
+std::string pad(int indent) {
+    return std::string(static_cast<size_t>(indent * INDENT_WIDTH), ' ');
+}
+
+std::string attributes_text(const Attributes &attrs) {
+    std::string out;
+
+    for (const Attribute &attr : attrs) {
+        if (is_cove_attribute(attr)) {
+            continue;
+        }
+
+        out += out.empty() ? "" : ", ";
+        out += attr.prefix.empty() ? attr.name : attr.prefix + "::" + attr.name;
+        out += attr.has_args ? "(" + attr.args + ")" : "";
+    }
+
+    return out.empty() ? "" : "[[" + out + "]]";
+}
+
+std::string qualifiers_text(uint8_t quals) {
+    std::string out;
+    out += (quals & QUAL_CONST) != 0 ? "const " : "";
+    out += (quals & QUAL_VOLATILE) != 0 ? "volatile " : "";
+    out += (quals & QUAL_RESTRICT) != 0 ? "restrict " : "";
+    out += (quals & QUAL_ATOMIC) != 0 ? "_Atomic " : "";
+
+    return out;
+}
+
+std::string base_type_text(const Type *base, int indent) {
+    std::string quals = qualifiers_text(base->quals);
+
+    switch (base->kind) {
+    case TypeKind::Builtin: {
+        std::string width = base->bitint_width != nullptr ? "(" + expr_text(base->bitint_width) + ")" : "";
+
+        return quals + std::string(builtin_spelling(base->builtin)) + width;
+    }
+    case TypeKind::Named:
+        return quals + base->name.emitted();
+    case TypeKind::Tag:
+        return quals + tag_text(base->tag, indent);
+    case TypeKind::Typeof: {
+        std::string operand = base->typeof_type != nullptr ? type_text(base->typeof_type, "") : expr_text(base->typeof_expr);
+
+        return quals + (base->typeof_unqual ? "typeof_unqual(" : "typeof(") + operand + ")";
+    }
+    case TypeKind::AtomicSpecifier:
+        return quals + "_Atomic(" + type_text(base->base, "") + ")";
+    case TypeKind::Inferred:
+        return quals.empty() ? "" : quals.substr(0, quals.size() - 1);
+    case TypeKind::Pointer:
+    case TypeKind::Array:
+    case TypeKind::Function:
+        break;
+    }
+
+    return "";
+}
+
+/**
+ * Build a declarator inside-out. Each derived layer wraps the text built so far: pointers prepend `*`, arrays and
+ * functions append a suffix, and a pointer to an array or function needs parentheses to bind first.
+ */
+std::string declarator_text(const Type *type, const std::string &inner) {
+    switch (type->kind) {
+    case TypeKind::Pointer: {
+        std::string attrs = attributes_text(type->attrs);
+        std::string text = "*" + (attrs.empty() ? "" : attrs + " ") + qualifiers_text(type->quals) + inner;
+        bool needs_parens = type->base->kind == TypeKind::Array || type->base->kind == TypeKind::Function;
+
+        return declarator_text(type->base, needs_parens ? "(" + text + ")" : text);
+    }
+    case TypeKind::Array: {
+        std::string size = type->array_star ? "*" : type->array_size != nullptr ? expr_text(type->array_size) : "";
+        std::string prefix = (type->array_static ? "static " : "") + qualifiers_text(type->array_quals);
+
+        return declarator_text(type->base, inner + "[" + prefix + size + "]");
+    }
+    case TypeKind::Function:
+        return declarator_text(type->base, inner + "(" + params_text(type) + ")");
+    case TypeKind::Builtin:
+    case TypeKind::Named:
+    case TypeKind::Tag:
+    case TypeKind::Typeof:
+    case TypeKind::AtomicSpecifier:
+    case TypeKind::Inferred:
+        break;
+    }
+
+    return inner;
+}
+
+std::string type_text(const Type *type, const std::string &name) {
+    std::string base = base_type_text(innermost(type), 0);
+    std::string declarator = declarator_text(type, name);
+
+    if (base.empty() || declarator.empty()) {
+        return base + declarator;
+    }
+
+    return base + " " + declarator;
+}
+
+std::string storage_text(const DeclGroup &group) {
+    std::string attrs = attributes_text(group.attrs);
+    std::string out = attrs.empty() ? "" : attrs + " ";
+    out += (group.storage & STORAGE_TYPEDEF) != 0 ? "typedef " : "";
+    out += (group.storage & STORAGE_EXTERN) != 0 ? "extern " : "";
+    out += (group.storage & STORAGE_STATIC) != 0 ? "static " : "";
+    out += (group.storage & STORAGE_THREAD_LOCAL) != 0 ? "thread_local " : "";
+    out += (group.storage & STORAGE_AUTO) != 0 ? "auto " : "";
+    out += (group.storage & STORAGE_REGISTER) != 0 ? "register " : "";
+    out += (group.storage & STORAGE_CONSTEXPR) != 0 ? "constexpr " : "";
+    out += group.is_inline ? "inline " : "";
+    out += group.is_noreturn ? "_Noreturn " : "";
+
+    if (group.align_type != nullptr || group.align_expr != nullptr) {
+        std::string operand = group.align_type != nullptr ? type_text(group.align_type, "") : expr_text(group.align_expr);
+        out += "alignas(" + operand + ") ";
+    }
+
+    return out;
+}
+
+std::string expr_text(const Expr *expr) {
+    switch (expr->kind) {
+    case ExprKind::Name:
+        return expr->name.emitted();
+    case ExprKind::IntLiteral:
+    case ExprKind::FloatLiteral:
+    case ExprKind::CharLiteral:
+    case ExprKind::StringLiteral:
+    case ExprKind::BoolLiteral:
+    case ExprKind::NullptrLiteral:
+        return expr->text;
+    case ExprKind::Paren:
+        return "(" + expr_text(expr->lhs) + ")";
+    case ExprKind::Unary:
+        return unary_text(expr);
+    case ExprKind::PostIncDec:
+        return expr_text(expr->lhs) + expr->op;
+    case ExprKind::Binary:
+    case ExprKind::Assign:
+        return expr_text(expr->lhs) + " " + expr->op + " " + expr_text(expr->rhs);
+    case ExprKind::Conditional:
+        return expr_text(expr->cond) + " ? " + expr_text(expr->lhs) + " : " + expr_text(expr->rhs);
+    case ExprKind::Comma:
+        return expr_text(expr->lhs) + ", " + expr_text(expr->rhs);
+    case ExprKind::Call:
+        return call_text(expr);
+    case ExprKind::Index:
+        return expr_text(expr->lhs) + "[" + expr_text(expr->rhs) + "]";
+    case ExprKind::Member:
+        return expr_text(expr->lhs) + expr->op + expr->member.name;
+    case ExprKind::Cast:
+        return "(" + type_text(expr->type, "") + ")" + expr_text(expr->lhs);
+    case ExprKind::CompoundLiteral:
+        return "(" + type_text(expr->type, "") + ")" + initializer_text(expr->init);
+    case ExprKind::SizeofExpr:
+        return "sizeof " + expr_text(expr->lhs);
+    case ExprKind::SizeofType:
+        return "sizeof(" + type_text(expr->type, "") + ")";
+    case ExprKind::AlignofType:
+        return "alignof(" + type_text(expr->type, "") + ")";
+    case ExprKind::Generic:
+        return generic_text(expr);
+    }
+
+    return "";
+}
+
+std::string initializer_text(const Initializer *init) {
+    if (!init->is_list) {
+        return expr_text(init->expr);
+    }
+
+    std::string out = "{";
+
+    for (size_t i = 0; i < init->items.size(); i++) {
+        const InitItem &item = init->items[i];
+        out += i > 0 ? ", " : "";
+
+        for (const Designator &designator : item.designators) {
+            out += designator_text(designator);
+        }
+
+        out += item.designators.empty() ? "" : " = ";
+        out += initializer_text(item.value);
+    }
+
+    return out + "}";
+}
+
+std::string group_text(const DeclGroup &group, int indent) {
+    if (group.kind == GroupKind::Directive) {
+        return group.directive;
+    }
+
+    if (group.kind == GroupKind::StaticAssert) {
+        return static_assert_text(group);
+    }
+
+    std::string out = storage_text(group) + base_type_text(group.base, indent);
+
+    for (size_t i = 0; i < group.decls.size(); i++) {
+        std::string entry = declarator_entry_text(group.decls[i]);
+        out += (i > 0 ? ", " : (out.empty() || entry.empty() ? "" : " ")) + entry;
+    }
+
+    return out + ";";
+}
+
+} // namespace cove

@@ -1,0 +1,416 @@
+#include <algorithm>
+#include <array>
+
+#include "parse/c_type_names.h"
+#include "parse/parser_internal.h"
+#include "support/diag.h"
+
+namespace cove {
+
+namespace {
+
+/** Keywords that can begin a type name (C23 specifier-qualifier-list). */
+constexpr auto TYPE_START_KEYWORDS = std::to_array<std::string_view>({
+    "void",          "char",          "short",         "int",           "long",          "float",
+    "double",        "signed",        "unsigned",      "bool",          "_Bool",         "_Complex",
+    "_Imaginary",    "_Decimal32",    "_Decimal64",    "_Decimal128",   "_BitInt",       "struct",
+    "union",         "enum",          "typeof",        "typeof_unqual", "_Atomic",       "const",
+    "volatile",      "restrict",      "alignas",       "_Alignas",
+});
+
+/** Keywords that can begin a declaration but not a type name. */
+constexpr auto DECLARATION_START_KEYWORDS = std::to_array<std::string_view>({
+    "typedef",        "extern",         "static",         "auto",           "register",       "thread_local",
+    "_Thread_local",  "constexpr",      "inline",         "_Noreturn",      "static_assert",  "_Static_assert",
+});
+
+template <size_t N>
+bool contains(const std::array<std::string_view, N> &list, std::string_view word) {
+    return std::find(list.begin(), list.end(), word) != list.end();
+}
+
+/** Describe a token for "expected X, found Y" messages. */
+std::string describe(const Token &tok) {
+    switch (tok.kind) {
+    case TokenKind::Eof:
+        return "end of file";
+    case TokenKind::Directive:
+        return "a preprocessor line";
+    case TokenKind::Identifier:
+    case TokenKind::Keyword:
+    case TokenKind::Number:
+    case TokenKind::CharLiteral:
+    case TokenKind::StringLiteral:
+    case TokenKind::Punct:
+        return "'" + std::string(tok.text) + "'";
+    }
+
+    return "a token";
+}
+
+} // namespace
+
+bool parse_module_declarations(Module &module) {
+    module.tokens = tokenize(*module.file, module.imports.body_offset);
+
+    try {
+        Parser parser(module, nullptr);
+        parser.parse_translation_unit();
+
+        return true;
+    } catch (const FatalError &) {
+        return false;
+    }
+}
+
+bool parse_module_bodies(Module &module, const TypeOracle &oracle) {
+    try {
+        Parser parser(module, &oracle);
+
+        for (DeclGroup *group : module.ast.items) {
+            for (Decl *decl : group->decls) {
+                if (decl->has_body) {
+                    parser.parse_function_body(decl);
+                }
+            }
+        }
+
+        return true;
+    } catch (const FatalError &) {
+        return false;
+    }
+}
+
+Parser::Parser(Module &module, const TypeOracle *oracle)
+    : _ast(module.ast), _tokens(module.tokens), _oracle(oracle) {}
+
+void Parser::parse_translation_unit() {
+    push_scope();
+
+    while (peek().kind != TokenKind::Eof) {
+        if (DeclGroup *group = parse_top_level_item()) {
+            _ast.items.push_back(group);
+        }
+    }
+
+    pop_scope();
+}
+
+void Parser::parse_function_body(Decl *function) {
+    _pos = function->body_begin;
+    push_scope();
+
+    for (const Param &param : function->type->params) {
+        if (!param.name.name.empty()) {
+            declare(param.name.name, false);
+        }
+    }
+
+    function->body = parse_compound();
+    pop_scope();
+}
+
+const Token &Parser::peek(size_t ahead) const {
+    return _tokens[std::min(_pos + ahead, _tokens.size() - 1)];
+}
+
+const Token &Parser::advance() {
+    const Token &tok = _tokens[_pos];
+
+    if (_pos + 1 < _tokens.size()) {
+        _pos++;
+    }
+
+    return tok;
+}
+
+bool Parser::at(std::string_view spelling, size_t ahead) const {
+    return peek(ahead).is(spelling);
+}
+
+bool Parser::at_identifier(size_t ahead) const {
+    return peek(ahead).kind == TokenKind::Identifier;
+}
+
+bool Parser::accept(std::string_view spelling) {
+    if (!at(spelling)) {
+        return false;
+    }
+
+    advance();
+
+    return true;
+}
+
+const Token &Parser::expect(std::string_view spelling, std::string_view context) {
+    if (!at(spelling)) {
+        std::string where = context.empty() ? "" : " " + std::string(context);
+        fail_here("expected '" + std::string(spelling) + "'" + where + ", found " + describe(peek()));
+    }
+
+    return advance();
+}
+
+Ident Parser::expect_identifier(std::string_view what) {
+    if (!at_identifier()) {
+        fail_here("expected " + std::string(what) + ", found " + describe(peek()));
+    }
+
+    const Token &tok = advance();
+
+    return Ident{std::string(tok.text), tok.loc};
+}
+
+void Parser::fail(const Loc &loc, const std::string &message) const {
+    fatal(loc, message);
+}
+
+void Parser::fail_here(const std::string &message) const {
+    fatal(peek().loc, message);
+}
+
+/** Skip from an opening bracket to just past its matching closing bracket. */
+void Parser::skip_balanced() {
+    Loc start = peek().loc;
+    std::string_view open = peek().text;
+    std::string_view close = open == "(" ? ")" : open == "[" ? "]" : "}";
+    int depth = 0;
+
+    do {
+        if (peek().kind == TokenKind::Eof) {
+            fail(start, "'" + std::string(open) + "' is never closed");
+        }
+
+        if (at(open)) {
+            depth++;
+        } else if (at(close)) {
+            depth--;
+        }
+
+        advance();
+    } while (depth > 0);
+}
+
+/** Diagnose Cove keywords whose features later stages will implement, and misplaced imports. */
+void Parser::reject_unsupported_keyword() const {
+    const Token &tok = peek();
+
+    if (tok.is("import")) {
+        fail(tok.loc, "imports must come before all declarations (spec 2.1)");
+    }
+
+    if (tok.is("impl") || tok.is("trait")) {
+        fail(tok.loc, "'" + std::string(tok.text) + "' blocks are not implemented yet (spec 3)");
+    }
+
+    if (tok.is("compose")) {
+        fail(tok.loc, "'compose' is not implemented yet (spec 5)");
+    }
+
+    if (tok.is("self") || tok.is("Self")) {
+        fail(tok.loc, "'" + std::string(tok.text) + "' needs impl blocks, which are not implemented yet (spec 3)");
+    }
+}
+
+void Parser::push_scope() {
+    _scopes.emplace_back();
+}
+
+void Parser::pop_scope() {
+    _scopes.pop_back();
+}
+
+void Parser::declare(const std::string &name, bool is_type) {
+    _scopes.back()[name] = is_type;
+}
+
+/** Number of tokens in the name path `ident (:: ident)*` starting `ahead` tokens on, or 0. */
+size_t Parser::path_length(size_t ahead) const {
+    if (!at_identifier(ahead)) {
+        return 0;
+    }
+
+    size_t length = 1;
+
+    while (at("::", ahead + length) && at_identifier(ahead + length + 1)) {
+        length += 2;
+    }
+
+    return length;
+}
+
+/**
+ * True if the name path starting `ahead` tokens on names a type.
+ *
+ * Unqualified names are looked up in local scopes first, then at file scope through the oracle. In pass 1 there is
+ * no oracle and only the stopgap list of C type names answers.
+ */
+bool Parser::path_names_type(size_t ahead) const {
+    size_t length = path_length(ahead);
+
+    if (length == 0) {
+        return false;
+    }
+
+    std::vector<std::string_view> segments;
+
+    for (size_t i = 0; i < length; i += 2) {
+        segments.push_back(peek(ahead + i).text);
+    }
+
+    if (segments.size() == 1) {
+        for (auto scope = _scopes.rbegin(); scope != _scopes.rend(); ++scope) {
+            if (auto it = scope->find(std::string(segments[0])); it != scope->end()) {
+                return it->second;
+            }
+        }
+    }
+
+    if (_oracle != nullptr) {
+        return _oracle->names_type(segments);
+    }
+
+    return segments.size() == 1 && is_known_c_type_name(segments[0]);
+}
+
+bool Parser::at_type_name_start(size_t ahead) const {
+    const Token &tok = peek(ahead);
+
+    if (tok.kind == TokenKind::Keyword) {
+        return contains(TYPE_START_KEYWORDS, tok.text);
+    }
+
+    return path_names_type(ahead);
+}
+
+/**
+ * True for `( name ) {`, which can only be a compound literal: `(x){` is never an expression. This lets compound
+ * literals of not-yet-declared types parse in pass 1.
+ */
+bool Parser::at_compound_literal_shape(size_t ahead) const {
+    size_t length = path_length(ahead + 1);
+
+    return at("(", ahead) && length > 0 && at(")", ahead + 1 + length) && at("{", ahead + 2 + length);
+}
+
+/**
+ * Decide whether the block item at the cursor is a declaration.
+ *
+ * @param force_type_name - set when the item is `name name ...`, which is never a valid expression, so the first
+ * name must be a type even though it is unknown (typically a typedef from a C header).
+ */
+bool Parser::at_declaration_start(bool &force_type_name) const {
+    size_t i = skip_attribute_tokens(0);
+    const Token &tok = peek(i);
+    force_type_name = false;
+
+    if (tok.kind == TokenKind::Keyword) {
+        return contains(TYPE_START_KEYWORDS, tok.text) || contains(DECLARATION_START_KEYWORDS, tok.text);
+    }
+
+    if (tok.kind != TokenKind::Identifier || at(":", i + 1)) {
+        return false;
+    }
+
+    if (path_names_type(i)) {
+        return true;
+    }
+
+    force_type_name = at_identifier(i + path_length(i));
+
+    return force_type_name;
+}
+
+NamePath Parser::parse_name_path() {
+    NamePath path;
+    path.segments.push_back(expect_identifier("a name"));
+
+    while (at("::") && at_identifier(1)) {
+        advance();
+        path.segments.push_back(expect_identifier("a name"));
+    }
+
+    return path;
+}
+
+bool Parser::at_attribute_start(size_t ahead) const {
+    return at("[", ahead) && at("[", ahead + 1);
+}
+
+/** Return the offset just past any attribute specifiers starting `ahead` tokens on. */
+size_t Parser::skip_attribute_tokens(size_t ahead) const {
+    while (at_attribute_start(ahead)) {
+        int depth = 0;
+
+        do {
+            if (peek(ahead).kind == TokenKind::Eof) {
+                return ahead;
+            }
+
+            depth += at("[", ahead) ? 1 : at("]", ahead) ? -1 : 0;
+            ahead++;
+        } while (depth > 0);
+    }
+
+    return ahead;
+}
+
+/** Parse zero or more attribute specifiers, `[[a, b(1)]] [[c]]`. */
+Attributes Parser::parse_attributes() {
+    Attributes attrs;
+
+    while (at_attribute_start()) {
+        advance();
+        advance();
+
+        while (!at("]")) {
+            if (accept(",")) {
+                continue;
+            }
+
+            attrs.push_back(parse_attribute());
+
+            if (!at(",") && !at("]")) {
+                fail_here("expected ',' or ']]' in attribute list, found " + describe(peek()));
+            }
+        }
+
+        expect("]", "to close the attribute list");
+        expect("]", "to close the attribute list");
+    }
+
+    return attrs;
+}
+
+Attribute Parser::parse_attribute() {
+    auto take_name = [&]() {
+        if (!at_identifier() && peek().kind != TokenKind::Keyword) {
+            fail_here("expected an attribute name, found " + describe(peek()));
+        }
+
+        return std::string(advance().text);
+    };
+
+    Attribute attr;
+    attr.loc = peek().loc;
+    attr.name = take_name();
+
+    if (accept("::")) {
+        attr.prefix = attr.name;
+        attr.name = take_name();
+    }
+
+    if (at("(")) {
+        attr.has_args = true;
+        size_t begin = _pos;
+        skip_balanced();
+
+        for (size_t i = begin + 1; i + 1 < _pos; i++) {
+            attr.args += (i > begin + 1 ? " " : "") + std::string(_tokens[i].text);
+        }
+    }
+
+    return attr;
+}
+
+} // namespace cove

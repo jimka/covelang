@@ -1,0 +1,30 @@
+#pragma once
+
+#include <string>
+
+#include "support/source.h"
+
+namespace cove {
+
+/** Thrown after a fatal diagnostic to abandon work on the current file. The diagnostic is already reported. */
+struct FatalError {};
+
+/** Report an error at a source location. */
+void error(const Loc &loc, const std::string &message);
+
+/** Report a warning at a source location. */
+void warning(const Loc &loc, const std::string &message);
+
+/** Report a note that adds context to the previous diagnostic. */
+void note(const Loc &loc, const std::string &message);
+
+/** Report an error that has no source location, such as a bad command-line argument. */
+void error_general(const std::string &message);
+
+/** Report an error and throw FatalError. */
+[[noreturn]] void fatal(const Loc &loc, const std::string &message);
+
+/** Number of errors reported so far. */
+int error_count();
+
+} // namespace cove

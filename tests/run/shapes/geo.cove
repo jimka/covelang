@@ -1,0 +1,11 @@
+// Tour section 2: a module with a private helper.
+import c "math.h";
+import c "stdio.h";
+
+struct Vec2 { float x, y; }
+
+static float sq(float v) { return v * v; }      // private to geo
+
+float distance(Vec2 a, Vec2 b) {
+    return sqrtf(sq(a.x - b.x) + sq(a.y - b.y));
+}

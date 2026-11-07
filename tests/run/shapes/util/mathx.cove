@@ -1,0 +1,4 @@
+// A nested module, imported under an alias by main.
+import geo { Vec2 };
+
+float dot(Vec2 a, geo::Vec2 b) { return a.x * b.x + a.y * b.y; }

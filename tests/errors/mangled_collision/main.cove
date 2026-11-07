@@ -1,0 +1,2 @@
+[[export("main__foo")]] int bar;
+int foo;

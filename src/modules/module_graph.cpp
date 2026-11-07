@@ -1,0 +1,337 @@
+#include "modules/module_graph.h"
+
+#include <algorithm>
+#include <filesystem>
+#include <functional>
+#include <unordered_map>
+#include <unordered_set>
+
+#include "support/diag.h"
+
+namespace fs = std::filesystem;
+
+namespace cove {
+
+namespace {
+
+constexpr std::string_view SOURCE_EXTENSION = ".cove";
+
+/** True if `segment` can name a module: an identifier that is not a keyword and has no `__` (spec 3.6). */
+bool is_valid_module_segment(const std::string &segment) {
+    if (segment.empty() || is_keyword(segment) || segment.find("__") != std::string::npos) {
+        return false;
+    }
+
+    auto ident_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+
+    return std::isdigit(static_cast<unsigned char>(segment[0])) == 0 &&
+           std::all_of(segment.begin(), segment.end(), ident_char);
+}
+
+/** Discovers modules breadth-first from the entry file. */
+class ModuleLoader {
+public:
+    ModuleLoader(Program &program, fs::path root) : _program(program), _root(std::move(root)) {}
+
+    /** Load the entry file and everything it imports, transitively. */
+    bool load(const fs::path &entry) {
+        std::vector<std::string> segments;
+
+        if (!module_path_of(entry, segments)) {
+            return false;
+        }
+
+        _program.entry = add_module(segments, entry);
+
+        for (size_t i = 0; i < _program.modules.size(); i++) {
+            read_module(*_program.modules[i]);
+        }
+
+        return _ok;
+    }
+
+private:
+    /** Compute the module path of the entry file from its location under the root. */
+    bool module_path_of(const fs::path &file, std::vector<std::string> &segments) {
+        fs::path rel = file.lexically_relative(_root);
+
+        if (rel.empty() || *rel.begin() == "..") {
+            error_general("entry file '" + file.string() + "' is not under the source root '" + _root.string() + "'");
+
+            return false;
+        }
+
+        if (rel.extension() != SOURCE_EXTENSION) {
+            error_general("'" + file.string() + "' is not a .cove file");
+
+            return false;
+        }
+
+        rel.replace_extension();
+
+        for (const fs::path &part : rel) {
+            segments.push_back(part.string());
+
+            if (!is_valid_module_segment(segments.back())) {
+                error_general("'" + file.string() + "' cannot be a module: '" + segments.back() +
+                              "' is not a valid module name segment");
+
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    Module *add_module(const std::vector<std::string> &segments, const fs::path &file) {
+        auto module = std::make_unique<Module>();
+        module->index = static_cast<int>(_program.modules.size());
+        module->path = segments;
+        module->name = join_path(segments, "::");
+        module->mangle_prefix = join_path(segments, "__");
+        _file_paths.push_back(file.lexically_normal().string());
+
+        Module *raw = module.get();
+        _by_name[module->name] = raw;
+        _program.modules.push_back(std::move(module));
+
+        return raw;
+    }
+
+    /** Read one module's file and import section, queueing the modules it imports. */
+    void read_module(Module &module) {
+        const std::string &path = _file_paths[static_cast<size_t>(module.index)];
+        module.file = load_source(path);
+
+        if (module.file == nullptr) {
+            error_general("cannot read '" + path + "'");
+            _ok = false;
+
+            return;
+        }
+
+        if (!scan_import_section(*module.file, module.imports)) {
+            _ok = false;
+
+            return;
+        }
+
+        for (const Import &import : module.imports.imports) {
+            module.import_targets.push_back(resolve_import(module, import));
+        }
+    }
+
+    /** Find or queue the module an import names. Returns null for C headers and for errors (reported). */
+    Module *resolve_import(Module &importer, const Import &import) {
+        if (import.kind == ImportKind::CHeader) {
+            return nullptr;
+        }
+
+        Module *target = find_or_add(import);
+
+        if (target == nullptr) {
+            _ok = false;
+
+            return nullptr;
+        }
+
+        if (target == &importer) {
+            error(import.loc, "module '" + importer.name + "' imports itself");
+            _ok = false;
+
+            return nullptr;
+        }
+
+        if (std::find(importer.deps.begin(), importer.deps.end(), target) != importer.deps.end()) {
+            error(import.loc, "module '" + target->name + "' is imported more than once");
+            _ok = false;
+
+            return nullptr;
+        }
+
+        importer.deps.push_back(target);
+
+        return target;
+    }
+
+    Module *find_or_add(const Import &import) {
+        std::string name = import.module_name();
+
+        if (auto it = _by_name.find(name); it != _by_name.end()) {
+            return it->second;
+        }
+
+        for (const std::string &segment : import.path) {
+            if (!is_valid_module_segment(segment)) {
+                error(import.loc, "'" + segment + "' is not a valid module name segment");
+
+                return nullptr;
+            }
+        }
+
+        fs::path file = _root;
+
+        for (const std::string &segment : import.path) {
+            file /= segment;
+        }
+
+        file += SOURCE_EXTENSION;
+
+        if (!fs::is_regular_file(file)) {
+            error(import.loc, "cannot find module '" + name + "' (looked for '" + file.lexically_normal().string() + "')");
+
+            return nullptr;
+        }
+
+        return add_module(import.path, file);
+    }
+
+    Program &_program;
+    fs::path _root;
+    std::unordered_map<std::string, Module *> _by_name;
+    std::vector<std::string> _file_paths;
+    bool _ok = true;
+};
+
+/**
+ * Tarjan's strongly connected components over the import graph.
+ *
+ * Tarjan emits a component only after every component reachable from it, so the output lists dependencies before
+ * the modules that import them: a valid build order even with cycles.
+ */
+class BuildOrder {
+public:
+    explicit BuildOrder(const Program &program) : _state(program.modules.size()) {}
+
+    std::vector<std::vector<Module *>> compute(const Program &program) {
+        for (const auto &module : program.modules) {
+            if (_state[static_cast<size_t>(module->index)].index < 0) {
+                visit(module.get());
+            }
+        }
+
+        return std::move(_components);
+    }
+
+private:
+    struct NodeState {
+        int index = -1;
+        int lowlink = 0;
+        bool on_stack = false;
+    };
+
+    void visit(Module *module) {
+        NodeState &state = _state[static_cast<size_t>(module->index)];
+        state.index = state.lowlink = _counter++;
+        state.on_stack = true;
+        _stack.push_back(module);
+
+        for (Module *dep : module->deps) {
+            NodeState &dep_state = _state[static_cast<size_t>(dep->index)];
+
+            if (dep_state.index < 0) {
+                visit(dep);
+                state.lowlink = std::min(state.lowlink, dep_state.lowlink);
+            } else if (dep_state.on_stack) {
+                state.lowlink = std::min(state.lowlink, dep_state.index);
+            }
+        }
+
+        if (state.lowlink == state.index) {
+            pop_component(module);
+        }
+    }
+
+    void pop_component(Module *root) {
+        std::vector<Module *> component;
+        Module *member = nullptr;
+
+        do {
+            member = _stack.back();
+            _stack.pop_back();
+            _state[static_cast<size_t>(member->index)].on_stack = false;
+            component.push_back(member);
+        } while (member != root);
+
+        std::sort(component.begin(), component.end(), [](Module *a, Module *b) { return a->name < b->name; });
+        _components.push_back(std::move(component));
+    }
+
+    std::vector<NodeState> _state;
+    std::vector<Module *> _stack;
+    std::vector<std::vector<Module *>> _components;
+    int _counter = 0;
+};
+
+} // namespace
+
+std::vector<std::string> Program::c_headers() const {
+    std::vector<std::string> headers;
+
+    for (const auto &module : modules) {
+        for (const Import &import : module->imports.imports) {
+            bool is_new = std::find(headers.begin(), headers.end(), import.header) == headers.end();
+
+            if (import.kind == ImportKind::CHeader && is_new) {
+                headers.push_back(import.header);
+            }
+        }
+    }
+
+    return headers;
+}
+
+bool load_program(const std::string &entry_path, const std::string &root, Program &program) {
+    fs::path entry = fs::path(entry_path).lexically_normal();
+    fs::path root_path = root.empty() ? entry.parent_path() : fs::path(root).lexically_normal();
+
+    if (root_path.empty()) {
+        root_path = ".";
+    }
+
+    program.root = root_path.string();
+
+    if (!fs::is_regular_file(entry)) {
+        error_general("cannot find entry file '" + entry_path + "'");
+
+        return false;
+    }
+
+    ModuleLoader loader(program, root_path);
+
+    if (!loader.load(entry)) {
+        return false;
+    }
+
+    program.build_order = BuildOrder(program).compute(program);
+
+    return true;
+}
+
+void print_module_graph(const Program &program, std::ostream &out) {
+    out << "modules:\n";
+
+    for (const auto &module : program.modules) {
+        out << "  " << module->name << " (" << module->file->path << ")\n";
+
+        for (const Import &import : module->imports.imports) {
+            bool c_header = import.kind == ImportKind::CHeader;
+            out << "    import " << (c_header ? "c \"" + import.header + "\"" : import.module_name()) << "\n";
+        }
+    }
+
+    out << "build order:\n";
+
+    for (size_t i = 0; i < program.build_order.size(); i++) {
+        const std::vector<Module *> &component = program.build_order[i];
+        out << "  " << i + 1 << ".";
+
+        for (const Module *module : component) {
+            out << " " << module->name;
+        }
+
+        out << (component.size() > 1 ? "  (import cycle)\n" : "\n");
+    }
+}
+
+} // namespace cove

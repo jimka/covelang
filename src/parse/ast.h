@@ -1,0 +1,428 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "support/source.h"
+
+// The AST mirrors the source closely, because backend v0 re-emits it as C. Nodes are plain structs owned by the
+// module's Ast arena and linked by raw pointers, chibicc style. Fields filled by later stages are marked
+// "resolution"; the parser leaves them empty.
+
+namespace cove {
+
+struct Symbol;
+struct Expr;
+struct Stmt;
+struct Type;
+struct TagDecl;
+struct Decl;
+struct DeclGroup;
+struct Initializer;
+
+struct Ident {
+    std::string name;
+    Loc loc;
+};
+
+/** A possibly qualified name as written, `x` or `geo::Vec2`. */
+struct NamePath {
+    std::vector<Ident> segments;
+
+    /** Resolution: the module-level symbol this names, or null for locals and names from C. */
+    Symbol *sym = nullptr;
+
+    /** Resolution: the spelling to emit in C. Empty means "emit as written". */
+    std::string c_name;
+
+    Loc loc() const;
+    bool is_qualified() const;
+
+    /** The source spelling, segments joined with `::`. */
+    std::string spelling() const;
+
+    /** The resolved C spelling if there is one, otherwise the source spelling. */
+    std::string emitted() const;
+};
+
+/** A C23 attribute, `[[prefix::name(args)]]`. `args` keeps the argument tokens as text. */
+struct Attribute {
+    std::string prefix;
+    std::string name;
+    std::string args;
+    bool has_args = false;
+    Loc loc;
+};
+
+using Attributes = std::vector<Attribute>;
+
+/** Find an unprefixed attribute by name, or return null. */
+const Attribute *find_attribute(const Attributes &attrs, std::string_view name);
+
+/** True for attributes Cove consumes itself (`export`, `discardable`) and never passes to the C compiler. */
+bool is_cove_attribute(const Attribute &attr);
+
+enum class BuiltinKind : uint8_t {
+    Void,
+    Bool,
+    Char,
+    SignedChar,
+    UnsignedChar,
+    Short,
+    UnsignedShort,
+    Int,
+    UnsignedInt,
+    Long,
+    UnsignedLong,
+    LongLong,
+    UnsignedLongLong,
+    Float,
+    Double,
+    LongDouble,
+    FloatComplex,
+    DoubleComplex,
+    LongDoubleComplex,
+    Decimal32,
+    Decimal64,
+    Decimal128,
+    BitInt,
+    UnsignedBitInt,
+};
+
+/** The canonical C spelling of a builtin type, without the `_BitInt` width. */
+std::string_view builtin_spelling(BuiltinKind kind);
+
+/** Type qualifier bits. */
+enum : uint8_t {
+    QUAL_CONST = 1 << 0,
+    QUAL_VOLATILE = 1 << 1,
+    QUAL_RESTRICT = 1 << 2,
+    QUAL_ATOMIC = 1 << 3,
+};
+
+/** Storage-class specifier bits. */
+enum : uint8_t {
+    STORAGE_TYPEDEF = 1 << 0,
+    STORAGE_EXTERN = 1 << 1,
+    STORAGE_STATIC = 1 << 2,
+    STORAGE_AUTO = 1 << 3,
+    STORAGE_REGISTER = 1 << 4,
+    STORAGE_THREAD_LOCAL = 1 << 5,
+    STORAGE_CONSTEXPR = 1 << 6,
+};
+
+enum class TypeKind : uint8_t {
+    // Base kinds, produced by declaration specifiers.
+    Builtin,
+    Named,
+    Tag,
+    Typeof,
+    AtomicSpecifier,
+    /** No type specifier, only `auto`: C23 type inference. */
+    Inferred,
+
+    // Derived kinds, produced by declarators.
+    Pointer,
+    Array,
+    Function,
+};
+
+/** True for kinds produced by declarators rather than specifiers. */
+bool is_derived(TypeKind kind);
+
+struct Param {
+    Ident name;
+    Type *type = nullptr;
+    Attributes attrs;
+    bool is_register = false;
+};
+
+/**
+ * A type as written.
+ *
+ * Declarators build derived types around a shared base: in `int *a, b[2];` both declarators' types bottom out in the
+ * same Builtin node, which the emitter prints once as the declaration specifiers.
+ */
+struct Type {
+    TypeKind kind = TypeKind::Builtin;
+    Loc loc;
+    uint8_t quals = 0;
+    Attributes attrs;
+
+    // Builtin
+    BuiltinKind builtin = BuiltinKind::Int;
+    Expr *bitint_width = nullptr;
+
+    // Named: a typedef name or a struct tag used as a type name (spec 7.1).
+    NamePath name;
+
+    // Tag: a struct/union/enum reference or definition.
+    TagDecl *tag = nullptr;
+
+    // Typeof: exactly one of the two operands is set.
+    Expr *typeof_expr = nullptr;
+    Type *typeof_type = nullptr;
+    bool typeof_unqual = false;
+
+    // Pointer, Array, Function (return type), AtomicSpecifier (operand)
+    Type *base = nullptr;
+
+    // Array
+    Expr *array_size = nullptr;
+    bool array_static = false;
+    bool array_star = false;
+    uint8_t array_quals = 0;
+
+    // Function
+    std::vector<Param> params;
+    bool variadic = false;
+};
+
+enum class TagKind : uint8_t {
+    Struct,
+    Union,
+    Enum,
+};
+
+/** The keyword for a tag kind. */
+std::string_view tag_keyword(TagKind kind);
+
+struct Enumerator {
+    Ident name;
+    Expr *value = nullptr;
+    Attributes attrs;
+
+    /** Resolution. */
+    std::string c_name;
+};
+
+/** A `struct`/`union`/`enum` specifier: a reference (`struct X`) or a definition with a body. */
+struct TagDecl {
+    TagKind kind = TagKind::Struct;
+    Loc loc;
+    Attributes attrs;
+
+    /** The tag name; empty for anonymous definitions. Resolution fills sym and c_name. */
+    NamePath name;
+
+    bool has_body = false;
+    Loc body_end;
+    std::vector<DeclGroup *> members;
+    std::vector<Enumerator> enumerators;
+
+    /** C23 fixed underlying type, `enum E : unsigned char { ... }`. */
+    Type *enum_base = nullptr;
+
+    bool has_name() const;
+};
+
+/** One declarator of a declaration: a variable, function, typedef or struct member. */
+struct Decl {
+    Ident name;
+    Type *type = nullptr;
+    Attributes attrs;
+    Initializer *init = nullptr;
+    Expr *bit_width = nullptr;
+    DeclGroup *group = nullptr;
+
+    /** Function body. Null until pass 2 parses the token range [body_begin, body_end). */
+    Stmt *body = nullptr;
+    size_t body_begin = 0;
+    size_t body_end = 0;
+    bool has_body = false;
+
+    /** Resolution. */
+    Symbol *sym = nullptr;
+    std::string c_name;
+
+    bool is_function() const;
+
+    /** The name to emit: the resolved C name, else the source name. */
+    const std::string &emitted_name() const;
+};
+
+enum class GroupKind : uint8_t {
+    Declarations,
+    StaticAssert,
+    /** A preprocessor line, passed through verbatim. */
+    Directive,
+};
+
+/**
+ * One declaration: shared specifiers plus zero or more declarators.
+ *
+ * Static assertions and preprocessor lines are groups too, so every place that holds declarations (file scope,
+ * blocks, struct bodies) can hold them.
+ */
+struct DeclGroup {
+    GroupKind kind = GroupKind::Declarations;
+    Loc loc;
+    Attributes attrs;
+    uint8_t storage = 0;
+    bool is_inline = false;
+    bool is_noreturn = false;
+    Type *align_type = nullptr;
+    Expr *align_expr = nullptr;
+    Type *base = nullptr;
+    std::vector<Decl *> decls;
+
+    // StaticAssert
+    Expr *assert_cond = nullptr;
+    Expr *assert_message = nullptr;
+
+    // Directive
+    std::string directive;
+
+    /** The tag this group's specifiers define (has a body), or null. */
+    TagDecl *defined_tag() const;
+};
+
+struct Designator {
+    bool is_field = false;
+    Ident field;
+    Expr *index = nullptr;
+};
+
+struct InitItem {
+    std::vector<Designator> designators;
+    Initializer *value = nullptr;
+};
+
+/** An initializer: an expression, or a brace list. */
+struct Initializer {
+    Loc loc;
+    Expr *expr = nullptr;
+    bool is_list = false;
+    std::vector<InitItem> items;
+};
+
+enum class ExprKind : uint8_t {
+    Name,
+    IntLiteral,
+    FloatLiteral,
+    CharLiteral,
+    StringLiteral,
+    BoolLiteral,
+    NullptrLiteral,
+    Paren,
+    Unary,
+    PostIncDec,
+    Binary,
+    Assign,
+    Conditional,
+    Comma,
+    Call,
+    Index,
+    Member,
+    Cast,
+    CompoundLiteral,
+    SizeofExpr,
+    SizeofType,
+    AlignofType,
+    Generic,
+};
+
+struct GenericAssoc {
+    /** Null for the `default` association. */
+    Type *type = nullptr;
+    Expr *expr = nullptr;
+};
+
+/**
+ * An expression.
+ *
+ * One struct serves every kind. Operands: `lhs` is the only operand of unary kinds, Paren, casts and sizeof, the
+ * callee of Call and the object of Member and Index; `rhs` is the right operand or index; `cond` is the condition of
+ * Conditional, whose branches are `lhs` and `rhs`.
+ */
+struct Expr {
+    ExprKind kind = ExprKind::Name;
+    Loc loc;
+
+    /** Operator spelling for Unary, PostIncDec, Binary, Assign and Member (`.` or `->`). */
+    std::string op;
+
+    /** Literal spelling. Adjacent string literals are joined with spaces, which C concatenates. */
+    std::string text;
+
+    NamePath name;
+    Expr *lhs = nullptr;
+    Expr *rhs = nullptr;
+    Expr *cond = nullptr;
+    std::vector<Expr *> args;
+    Type *type = nullptr;
+    Initializer *init = nullptr;
+    Ident member;
+    std::vector<GenericAssoc> assocs;
+};
+
+enum class StmtKind : uint8_t {
+    Compound,
+    Expr,
+    Decl,
+    If,
+    While,
+    DoWhile,
+    For,
+    Switch,
+    Case,
+    Default,
+    Break,
+    Continue,
+    Goto,
+    Return,
+    Label,
+    Null,
+};
+
+/**
+ * A statement.
+ *
+ * `expr` is the expression of Expr and Return, the condition of If/While/DoWhile/Switch/For and the value of Case.
+ * `body` is the then-branch, loop body or labeled statement; labeled statements may have no body when the label
+ * ends a block (C23).
+ */
+struct Stmt {
+    StmtKind kind = StmtKind::Null;
+    Loc loc;
+    Attributes attrs;
+    Expr *expr = nullptr;
+    Expr *inc = nullptr;
+    Stmt *init = nullptr;
+    Stmt *body = nullptr;
+    Stmt *else_body = nullptr;
+    std::vector<Stmt *> items;
+    DeclGroup *decl = nullptr;
+    Ident label;
+    Loc end_loc;
+};
+
+/** Owns all AST nodes of one module and lists its top-level declarations in source order. */
+class Ast {
+public:
+    std::vector<DeclGroup *> items;
+
+    Expr *new_expr(ExprKind kind, const Loc &loc);
+    Stmt *new_stmt(StmtKind kind, const Loc &loc);
+    Type *new_type(TypeKind kind, const Loc &loc);
+    TagDecl *new_tag(TagKind kind, const Loc &loc);
+    Decl *new_decl();
+    DeclGroup *new_group(GroupKind kind, const Loc &loc);
+    Initializer *new_initializer(const Loc &loc);
+
+private:
+    // std::deque never relocates elements on push_back, so node pointers stay valid.
+    std::deque<Expr> _exprs;
+    std::deque<Stmt> _stmts;
+    std::deque<Type> _types;
+    std::deque<TagDecl> _tags;
+    std::deque<Decl> _decls;
+    std::deque<DeclGroup> _groups;
+    std::deque<Initializer> _initializers;
+};
+
+} // namespace cove
