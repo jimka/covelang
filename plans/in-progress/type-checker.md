@@ -1128,3 +1128,11 @@ main.cove:36:10: error: 'struct P' has no member named 'y'
 [^no-dead-groundwork]: A depth loop over composed fields that can never exist (the parser rejects `compose`) would be dead code with nothing to test it. Routing every member lookup through `lookup_member`, with an outcome enum the caller switches on, is enough for the composition and impl plans to extend the function and the result type in place. Callers do not change. The addendum lists the exact extensions.
 
 [^params-stable]: Function `Param`s live in `Type::params` and enumerators in `TagDecl::enumerators`. Both vectors are filled once by the parser. Nodes are never moved, because `Ast` stores them in deques ([src/parse/ast.h:418](src/parse/ast.h#L418)).
+
+---
+
+## Implementation Notes
+
+One small deviation: `check_internal.h` has helpers the plan's Internal Structure does not list (`operand_type`, `assign_type`, `sizeof_type`, `additive_type`, `pointer_branch_type`, `cast_type`, `integer_literal_type`, `float_literal_type`, `member_target`, `member_of_record`). They keep `compute_type` a one-line-per-case dispatcher and every function under about 30 lines, as the plan and `CODE_CONVENTIONS.md` require; `TypeTable` also gained a private `make_tag`. CLAUDE.md adds one sentence that method resolution and composition promotion never happen in the parser. Beyond the plan's tests, `tests/run/local_types` and `tests/diagnostics/member_errors` were added to pin block-scope types, C11 anonymous members, `_Generic`, recursive structs and the missing-member errors, which the plan's tests did not reach.
+
+Manual check of C23 `auto` and `typeof` (gcc 13): the plan's sample program run with `cove run` exits with status 0, and `cove emit` shows `q->value + r->value` in the generated C.
