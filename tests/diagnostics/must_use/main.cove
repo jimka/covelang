@@ -1,0 +1,29 @@
+// Must-use results (spec 6): which ignored calls warn.
+import lib;
+import c "stdio.h";
+
+int parse(const char *s) { return s[0] - '0'; }
+[[discardable]] int reset(int *counter) { *counter = 0; return 0; }
+void log_line(const char *s) { printf("%s\n", s); }
+static int step(int *i) { return ++*i; }
+
+int main() {
+    int counter = 5;
+    int (*fp)(const char *) = parse;
+
+    parse("1");                         // warns
+    (parse("2"));                       // warns
+    (void)parse("3");                   // explicit discard
+    int n = parse("4");                 // used
+    parse("5"), parse("6");             // warns twice
+    n ? parse("7") : parse("8");        // warns twice
+    n = (parse("9"), 1);                // warns: left operand of a comma
+    reset(&counter);                    // [[discardable]]
+    log_line("hi");                     // returns void
+    printf("%d\n", n);                  // a C function
+    fp("1");                            // a call through a pointer
+    lib::twice(n);                      // warns: a function from another module
+    for (int i = 0; i < 2; step(&i))    // warns: the increment clause
+        ;
+    return 0;
+}

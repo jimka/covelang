@@ -8,6 +8,7 @@
 #include "modules/imports.h"
 #include "parse/ast.h"
 #include "sema/symbols.h"
+#include "sema/types.h"
 
 namespace cove {
 
@@ -50,6 +51,9 @@ struct Program {
      * other in a cycle, which is allowed (spec 2.3).
      */
     std::vector<std::vector<Module *>> build_order;
+
+    /** Semantic types made by the type checker; Expr::sem points into it. */
+    TypeTable types;
 
     /** The C headers named by `import c`, across all modules, without duplicates, in first-seen order. */
     std::vector<std::string> c_headers() const;

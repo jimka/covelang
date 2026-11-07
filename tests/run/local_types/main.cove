@@ -1,0 +1,35 @@
+// Block-scope types, anonymous members, _Generic and recursive structs through auto-deref (spec 4.1).
+import c "stdio.h";
+
+struct Tree { int key; struct Tree *left; struct Tree *right; }
+
+struct Reg {
+    int id;
+    union { int raw; char bytes[4]; };
+}
+
+int main() {
+    struct Pair { int a, b; };
+    struct Pair pr = { 1, 2 };
+    struct Pair *pp = &pr;
+    enum { LOW = 3, HIGH };
+    typedef struct Pair PairAlias;
+    PairAlias *qp = &pr;
+    printf("%d %d %d %d\n", pp.a, pp.b, qp.a, HIGH);        // 1 2 1 4
+
+    Tree leaf = { 7, nullptr, nullptr };
+    Tree root = { 5, &leaf, nullptr };
+    Tree *rp = &root;
+    printf("%d\n", rp.left.key);                            // 7
+
+    Reg reg = { 1, { 66 } };
+    Reg *regp = &reg;
+    printf("%d %d\n", regp.id, regp.raw);                   // 1 66
+
+    int n = _Generic(1, int: 10, default: 20);
+    printf("%d\n", n);                                      // 10
+
+    const Pair *cp = &pr;
+    printf("%d\n", cp.b);                                   // 2
+    return 0;
+}

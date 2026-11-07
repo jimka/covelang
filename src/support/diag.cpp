@@ -8,6 +8,7 @@ namespace cove {
 namespace {
 
 int g_error_count = 0;
+bool g_warnings_as_errors = false;
 
 /**
  * Print the source line of `loc` followed by a caret under its column, gcc style.
@@ -45,7 +46,18 @@ void error(const Loc &loc, const std::string &message) {
     report("error", loc, message);
 }
 
+void set_warnings_as_errors(bool enabled) {
+    g_warnings_as_errors = enabled;
+}
+
 void warning(const Loc &loc, const std::string &message) {
+    if (g_warnings_as_errors) {
+        g_error_count++;
+        report("error", loc, message + " [-Werror]");
+
+        return;
+    }
+
     report("warning", loc, message);
 }
 

@@ -12,6 +12,7 @@ namespace {
 struct Local {
     bool is_type = false;
     std::string spelling;
+    LocalRef ref;
 };
 
 /** Resolves the names of one module. */
@@ -59,7 +60,8 @@ private:
             resolve_expr(decl->bit_width);
 
             if (declares_locals) {
-                declare_local(decl->name, (group->storage & STORAGE_TYPEDEF) != 0, decl->name.name);
+                bool is_typedef = (group->storage & STORAGE_TYPEDEF) != 0;
+                declare_local(decl->name, is_typedef, decl->name.name, LocalRef{.decl = decl});
             }
 
             resolve_initializer(decl->init);
@@ -72,7 +74,7 @@ private:
 
         for (Param &param : function->type->params) {
             if (!param.name.name.empty()) {
-                declare_local(param.name, false, param.name.name);
+                declare_local(param.name, false, param.name.name, LocalRef{.param = &param});
             }
         }
 
@@ -119,7 +121,7 @@ private:
             resolve_type(param.type);
 
             if (!param.name.name.empty()) {
-                declare_local(param.name, false, param.name.name);
+                declare_local(param.name, false, param.name.name, LocalRef{.param = &param});
             }
         }
 
@@ -161,6 +163,7 @@ private:
                 }
 
                 path.c_name = local->spelling;
+                path.local = local->ref;
 
                 return;
             }
@@ -187,7 +190,7 @@ private:
 
         if (tag->has_name() && local_definition) {
             const Ident &name = tag->name.segments[0];
-            declare_local(name, true, std::string(tag_keyword(tag->kind)) + " " + name.name);
+            declare_local(name, true, std::string(tag_keyword(tag->kind)) + " " + name.name, LocalRef{.tag = tag});
         } else if (tag->has_name()) {
             resolve_tag_reference(tag);
         }
@@ -200,7 +203,7 @@ private:
             resolve_expr(enumerator.value);
 
             if (_function_depth > 0) {
-                declare_local(enumerator.name, false, enumerator.name.name);
+                declare_local(enumerator.name, false, enumerator.name.name, LocalRef{.enumerator = &enumerator});
             }
         }
     }
@@ -209,8 +212,12 @@ private:
     void resolve_tag_reference(TagDecl *tag) {
         NamePath &path = tag->name;
 
-        if (!path.is_qualified() && find_local(path.segments[0].name) != nullptr) {
-            return;
+        if (!path.is_qualified()) {
+            if (const Local *local = find_local(path.segments[0].name)) {
+                path.local = local->ref;
+
+                return;
+            }
         }
 
         Symbol *sym = lookup_file_scope(path);
@@ -321,6 +328,8 @@ private:
                     error(path.loc(), "'" + path.spelling() + "' is a type, not a value");
                 }
 
+                path.local = local->ref;
+
                 return;
             }
         }
@@ -352,7 +361,7 @@ private:
     }
 
     /** Declare a block-scope name. Shadowing a module name is an error (spec 2.5). */
-    void declare_local(const Ident &name, bool is_type, std::string spelling) {
+    void declare_local(const Ident &name, bool is_type, std::string spelling, LocalRef ref) {
         if (name.name.empty() || _locals.empty()) {
             return;
         }
@@ -361,7 +370,7 @@ private:
             error(name.loc, "'" + name.name + "' shadows the module name '" + name.name + "' (spec 2.5)");
         }
 
-        _locals.back()[name.name] = Local{is_type, std::move(spelling)};
+        _locals.back()[name.name] = Local{is_type, std::move(spelling), ref};
     }
 
     const Local *find_local(const std::string &name) const {

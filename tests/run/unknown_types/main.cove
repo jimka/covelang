@@ -1,0 +1,32 @@
+// Expressions typed by C headers or macros, which cove cannot see yet (CLAUDE.md, known gaps).
+import c "stdio.h";
+import c "stdlib.h";
+import c "time.h";
+
+#define FIRST(list) ((list)[0])
+#define MAKE_DIV() div(17, 5)
+
+struct Node { int value; struct Node *next; }
+
+int main() {
+    // Values of unknown type: '.' is emitted as written.
+    div_t d = div(7, 2);
+    printf("%d %d\n", d.quot, d.rem);                 // 3 1
+    printf("%d %d\n", div(9, 4).quot, MAKE_DIV().rem); // 2 2
+
+    // A pointer to a struct from C: the pointer level is known, so '.' auto-derefs.
+    struct tm moment = { 0 };
+    struct tm *mp = &moment;
+    mp.tm_year = 124;
+    printf("%d\n", mp.tm_year);                       // 124
+
+    // NULL is a macro of unknown type; the known pointer branch decides the conditional's type.
+    Node n = { 5, NULL };
+    Node *p = &n;
+    printf("%d\n", (p != NULL ? p : NULL).value);     // 5
+
+    // A macro result of unknown type gets no auto-deref, so a pointer needs '->'.
+    Node *nodes[1] = { &n };
+    printf("%d\n", FIRST(nodes)->value);              // 5
+    return 0;
+}

@@ -8,6 +8,7 @@
 #include "backend/emit_c.h"
 #include "modules/module_graph.h"
 #include "parse/parser.h"
+#include "sema/check.h"
 #include "sema/collect.h"
 #include "sema/resolve.h"
 #include "support/diag.h"
@@ -30,6 +31,7 @@ options:
   -o FILE         executable to write (default: the file's name without .cove)
   --cc CMD        C compiler (default: $CC, else cc)
   --cflag FLAG    extra C compiler flag; repeatable
+  -Werror         make cove's warnings errors (for the C compiler's, use --cflag -Werror)
 )";
 
 /** Exit status for command-line misuse, the convention of getopt-based tools. */
@@ -49,6 +51,7 @@ struct Options {
     std::string output;
     std::string cc;
     std::vector<std::string> cflags;
+    bool warnings_as_errors = false;
     std::vector<std::string> program_args;
 };
 
@@ -100,6 +103,8 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
             if (!take_option_value(args, i, opts)) {
                 return false;
             }
+        } else if (arg == "-Werror") {
+            opts.warnings_as_errors = true;
         } else if (arg.size() > 1 && arg[0] == '-') {
             cove::error_general("unknown option '" + arg + "'");
 
@@ -116,7 +121,7 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
     return !opts.entry.empty();
 }
 
-/** Parse, collect and resolve every module. Each stage runs only if the previous one succeeded. */
+/** Parse, collect, resolve and type-check every module. Each stage runs only if the previous one succeeded. */
 bool run_frontend(cove::Program &program) {
     bool ok = true;
 
@@ -134,7 +139,7 @@ bool run_frontend(cove::Program &program) {
     }
 
     // Some errors, such as identifiers containing `__`, are reported without stopping their stage.
-    return ok && cove::resolve_names(program) && cove::error_count() == 0;
+    return ok && cove::resolve_names(program) && cove::check_types(program) && cove::error_count() == 0;
 }
 
 /** Compile and link the generated C into `exe`. */
@@ -208,6 +213,7 @@ int build_and_run(const Options &opts, cove::Program &program) {
 }
 
 int run_command(const Options &opts) {
+    cove::set_warnings_as_errors(opts.warnings_as_errors);
     cove::Program program;
 
     if (!cove::load_program(opts.entry, opts.root, program) || cove::error_count() > 0) {

@@ -1,0 +1,24 @@
+// Missing members and non-struct operands for local types, anonymous members and '->' (spec 4.1, 4.2).
+struct Reg {
+    int id;
+    union { int raw; char bytes[4]; };
+}
+
+int main() {
+    struct Local { int a; };
+    enum Mode { OFF, ON };
+    Local l = { 1 };
+    Local *lp = &l;
+    Reg r = { 1, { 2 } };
+    Reg *rp = &r;
+    enum Mode m = ON;
+    const int *cip = nullptr;
+    int ok = lp.a + rp.raw + rp.bytes[0] + r.id;
+
+    lp.b;
+    rp->nope;
+    r.nope;
+    m.x;
+    cip.x;
+    return ok;
+}

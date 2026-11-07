@@ -11,7 +11,7 @@
 
 // The AST mirrors the source closely, because backend v0 re-emits it as C. Nodes are plain structs owned by the
 // module's Ast arena and linked by raw pointers, chibicc style. Fields filled by later stages are marked
-// "resolution"; the parser leaves them empty.
+// "resolution" or "type checking"; the parser leaves them empty.
 
 namespace cove {
 
@@ -23,10 +23,24 @@ struct TagDecl;
 struct Decl;
 struct DeclGroup;
 struct Initializer;
+struct Param;
+struct Enumerator;
+struct SemType;
 
 struct Ident {
     std::string name;
     Loc loc;
+};
+
+/**
+ * Resolution: the block-scope declaration a name refers to. At most one pointer is set; all are null for
+ * module-level names (see NamePath::sym) and for names from C.
+ */
+struct LocalRef {
+    Decl *decl = nullptr;              // block-scope variable or typedef
+    Param *param = nullptr;            // function parameter
+    TagDecl *tag = nullptr;            // block-scope struct, union or enum definition
+    Enumerator *enumerator = nullptr;  // constant of a block-scope enum
 };
 
 /** A possibly qualified name as written, `x` or `geo::Vec2`. */
@@ -35,6 +49,9 @@ struct NamePath {
 
     /** Resolution: the module-level symbol this names, or null for locals and names from C. */
     Symbol *sym = nullptr;
+
+    /** Resolution: the block-scope declaration this names, if it names one. */
+    LocalRef local;
 
     /** Resolution: the spelling to emit in C. Empty means "emit as written". */
     std::string c_name;
@@ -358,6 +375,12 @@ struct Expr {
     Initializer *init = nullptr;
     Ident member;
     std::vector<GenericAssoc> assocs;
+
+    /** Type checking: the expression's semantic type; null until checked. Unknown for types from C or macros. */
+    const SemType *sem = nullptr;
+
+    /** Type checking: for `.`, how many pointer levels auto-deref removes from `lhs` (spec 4.1); 0 otherwise. */
+    int auto_derefs = 0;
 };
 
 enum class StmtKind : uint8_t {

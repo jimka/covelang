@@ -88,6 +88,21 @@ std::string unary_text(const Expr *expr) {
     return expr->op + (would_fuse ? " " : "") + operand;
 }
 
+/** `lhs.m`, or with auto-deref (spec 4.1) `lhs->m`, `(*lhs)->m`, `(**lhs)->m` for one, two, three levels. */
+std::string member_text(const Expr *expr) {
+    std::string object = expr_text(expr->lhs);
+
+    if (expr->auto_derefs == 0) {
+        return object + expr->op + expr->member.name;
+    }
+
+    if (expr->auto_derefs > 1) {
+        object = "(" + std::string(static_cast<size_t>(expr->auto_derefs - 1), '*') + object + ")";
+    }
+
+    return object + "->" + expr->member.name;
+}
+
 std::string call_text(const Expr *expr) {
     std::string out = expr_text(expr->lhs) + "(";
 
@@ -287,7 +302,7 @@ std::string expr_text(const Expr *expr) {
     case ExprKind::Index:
         return expr_text(expr->lhs) + "[" + expr_text(expr->rhs) + "]";
     case ExprKind::Member:
-        return expr_text(expr->lhs) + expr->op + expr->member.name;
+        return member_text(expr);
     case ExprKind::Cast:
         return "(" + type_text(expr->type, "") + ")" + expr_text(expr->lhs);
     case ExprKind::CompoundLiteral:
