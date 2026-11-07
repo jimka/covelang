@@ -156,7 +156,7 @@ Impls may appear in modules other than the one declaring the type.
 
 - **Orphan rule:** `impl Tr for T` must appear in the module that declares `T` or the module that declares `Tr`. This keeps unrelated modules from writing conflicting implementations.
 - **Inherent impls** may appear in any module, which allows extension methods. Name uniqueness (3.2) is checked across the whole program.
-- **Scope:** An impl's functions can be called only where the module containing the impl is the current module or is imported directly. Impls in the type's own module are therefore available wherever the type is.
+- **Scope:** An impl's functions can be called only where the module containing the impl is the current module or is imported directly. Impls in the type's own module are therefore available wherever the type is named directly (`T` or `m::T`), since naming it requires importing its module. Code that only receives a `T` value, or names the type through another module's typedef, must import `T`'s module to call them.
 
 ### 3.6 Symbol names
 
@@ -333,6 +333,7 @@ int n = Counter__get(&c);
 
 - Each module becomes one `.c` file plus a generated header holding its exported declarations. Type definitions from all modules go into one shared generated header that every module header includes, so import cycles that use each other's types by value still compile.
 - The generated C carries `#line` directives, so debuggers and compiler errors point at the original `.cove` source.
+- A method call passes the receiver's address as the first argument: `&x` for an lvalue, the pointer itself after auto-deref (`p`, `*pp`), and, when the receiver is not an lvalue, a one-element array compound literal `(struct T[1]){ x }`, which lives until the end of the enclosing block and so covers the full expression (3.4).
 - Struct layout and calling convention are those of the target's C ABI.
 
 ## 8. Open questions
