@@ -1,0 +1,1 @@
+'zero' is static in trait 'Zero' but not in this impl (spec 3.1)

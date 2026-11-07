@@ -1,0 +1,5 @@
+struct P { int x; }
+struct Q { int y; }
+trait Shape { int area(); }
+impl Shape for P { int area() { return self.x; } }
+int main() { Q q = { 1 }; return Shape::area(&q); }

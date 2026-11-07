@@ -1,0 +1,3 @@
+struct P { int x; }
+impl P { extern int get() { return 1; } }
+int main() { return 0; }

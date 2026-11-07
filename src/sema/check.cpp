@@ -5,18 +5,35 @@
 
 namespace cove {
 
-/** Create a checker that allocates types in `types`. */
-Checker::Checker(TypeTable &types) : _types(types) {}
+/** Create a checker that allocates types in `types` and finds impl functions in `impls`. */
+Checker::Checker(TypeTable &types, const ImplTable &impls) : _types(types), _impls(impls) {}
 
-/** Check every top-level group of the module, then the body of each function it defines. */
+/** Check every top-level group of the module, including the items of impl and trait blocks. */
 void Checker::check_module(Module &module) {
-    for (DeclGroup *group : module.ast.items) {
-        check_group(group);
+    _module = &module;
 
-        for (Decl *decl : group->decls) {
-            if (decl->body != nullptr) {
-                check_stmt(decl->body);
+    for (DeclGroup *group : module.ast.items) {
+        if (group->kind == GroupKind::Impl) {
+            for (DeclGroup *item : group->impl->items) {
+                check_definitions(item);
             }
+        } else if (group->kind == GroupKind::Trait) {
+            for (DeclGroup *item : group->trait->items) {
+                check_group(item);
+            }
+        } else {
+            check_definitions(group);
+        }
+    }
+}
+
+/** Check one top-level group, then the body of each function it defines. */
+void Checker::check_definitions(DeclGroup *group) {
+    check_group(group);
+
+    for (Decl *decl : group->decls) {
+        if (decl->body != nullptr) {
+            check_stmt(decl->body);
         }
     }
 }
@@ -209,6 +226,41 @@ void Checker::warn_if_discarded(const Expr *expr) {
 
 /** Warn if `call` calls a Cove function that returns a value and is not `[[discardable]]` (spec 6). */
 void Checker::warn_unused_result(const Expr *call) {
+    const Symbol *function = called_function(call);
+
+    if (function == nullptr) {
+        return;
+    }
+
+    const SemType *type = decl_type(function->decl);
+    bool returns_value = type->kind == SemKind::Function && !is_void(type->base);
+
+    if (!returns_value || is_discardable(*function)) {
+        return;
+    }
+
+    // A method call `x.m()` is reported at `m`; a named callee (`f()`, `T::f()`, `Tr::m(p)`) as written.
+    const Expr *callee = call->lhs;
+
+    while (callee->kind == ExprKind::Paren) {
+        callee = callee->lhs;
+    }
+
+    bool is_method = callee->kind == ExprKind::Member;
+    const Loc &loc = is_method ? callee->member.loc : callee->loc;
+    std::string spelling = is_method ? callee->member.name : callee->name.spelling();
+    warning(loc, "result of '" + spelling + "()' is unused; cast it to (void) to discard it (spec 6)");
+}
+
+/**
+ * The Cove function `call` calls: the impl function the type checker recorded for `x.m()` and `Tr::m(p)`, else the
+ * function a parenthesis-stripped name callee is bound to (`f()`, `T::f()`); null for anything else.
+ */
+const Symbol *Checker::called_function(const Expr *call) {
+    if (call->method != nullptr) {
+        return call->method;
+    }
+
     const Expr *callee = call->lhs;
 
     while (callee->kind == ExprKind::Paren) {
@@ -218,18 +270,7 @@ void Checker::warn_unused_result(const Expr *call) {
     bool names_function = callee->kind == ExprKind::Name && callee->name.sym != nullptr &&
                           callee->name.sym->kind == SymbolKind::Function;
 
-    if (!names_function) {
-        return;
-    }
-
-    const Symbol &function = *callee->name.sym;
-    const SemType *type = decl_type(function.decl);
-    bool returns_value = type->kind == SemKind::Function && !is_void(type->base);
-
-    if (returns_value && !is_discardable(function)) {
-        warning(callee->loc, "result of '" + callee->name.spelling() +
-                                 "()' is unused; cast it to (void) to discard it (spec 6)");
-    }
+    return names_function ? callee->name.sym : nullptr;
 }
 
 /** True if the function's declaration or definition carries `[[discardable]]`, on the group or the declarator. */
@@ -258,7 +299,8 @@ bool Checker::is_discardable(const Symbol &function) {
  */
 bool check_types(Program &program) {
     int errors_before = error_count();
-    Checker checker(program.types);
+    Checker checker(program.types, program.impls);
+    checker.check_impls();
 
     for (const auto &module : program.modules) {
         checker.check_module(*module);

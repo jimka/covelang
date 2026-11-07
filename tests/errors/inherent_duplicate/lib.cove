@@ -1,0 +1,2 @@
+struct P { int x; }
+impl P { int get() { return self.x; } }

@@ -1,0 +1,2 @@
+import lib { P };
+int main() { return P::make().x; }

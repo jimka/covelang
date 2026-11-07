@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <initializer_list>
 #include <optional>
@@ -240,6 +241,14 @@ DeclGroup *Parser::parse_top_level_item() {
         return nullptr;
     }
 
+    if (at("impl")) {
+        return parse_impl();
+    }
+
+    if (at("trait")) {
+        return parse_trait();
+    }
+
     reject_unsupported_keyword();
 
     return parse_declaration(DeclContext::TopLevel, true);
@@ -390,7 +399,10 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
         return decl;
     }
 
-    declare(decl->name.name, (group->storage & STORAGE_TYPEDEF) != 0);
+    // Impl and trait function names are not file-scope names: calls find them through a type (spec 3.4).
+    if (ctx != DeclContext::Impl && ctx != DeclContext::Trait) {
+        declare(decl->name.name, (group->storage & STORAGE_TYPEDEF) != 0);
+    }
 
     if (decl->is_function() && at("{")) {
         record_function_body(decl, ctx);
@@ -403,7 +415,11 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
 
 /** Record a function body's token range for pass 2 and skip over it. */
 void Parser::record_function_body(Decl *decl, DeclContext ctx) {
-    if (ctx != DeclContext::TopLevel) {
+    if (ctx == DeclContext::Trait) {
+        fail_here("trait functions cannot have a body; v0 has no default method bodies (spec 3.3)");
+    }
+
+    if (ctx != DeclContext::TopLevel && ctx != DeclContext::Impl) {
         fail_here("function definitions are only allowed at file scope");
     }
 
@@ -415,6 +431,146 @@ void Parser::record_function_body(Decl *decl, DeclContext ctx) {
     decl->body_begin = _pos;
     skip_balanced();
     decl->body_end = _pos;
+}
+
+/** Parse `impl T { ... }` or `impl Tr for T { ... }` (spec 3.2, 3.3); the block ends at its `}` (spec 7.2). */
+DeclGroup *Parser::parse_impl() {
+    Loc loc = advance().loc;
+    ImplDecl *impl = _ast.new_impl(loc);
+    NamePath first = parse_name_path();
+
+    if (accept("for")) {
+        impl->trait = std::move(first);
+        impl->target = parse_name_path();
+    } else {
+        impl->target = std::move(first);
+    }
+
+    expect("{", "to open the impl block");
+    _self_scope = SelfScope::Signature;
+
+    while (!at("}")) {
+        if (peek().kind == TokenKind::Eof) {
+            fail(loc, "impl block is never closed");
+        }
+
+        if (peek().kind == TokenKind::Directive) {
+            impl->items.push_back(parse_directive());
+        } else if (!accept(";")) {
+            impl->items.push_back(parse_impl_function(impl));
+        }
+    }
+
+    advance();
+    accept(";");
+    _self_scope = SelfScope::None;
+
+    DeclGroup *group = _ast.new_group(GroupKind::Impl, loc);
+    group->impl = impl;
+
+    return group;
+}
+
+/** Parse one function definition inside an impl block. */
+DeclGroup *Parser::parse_impl_function(ImplDecl *impl) {
+    DeclGroup *group = parse_declaration(DeclContext::Impl, true);
+    bool one_function = group->kind == GroupKind::Declarations && group->decls.size() == 1 &&
+                        group->decls[0]->is_function() && group->decls[0]->init == nullptr;
+
+    if (!one_function) {
+        fail(group->loc, "an impl block can only contain function definitions (spec 3.2)");
+    }
+
+    Decl *decl = group->decls[0];
+
+    if (!decl->has_body) {
+        fail(decl->name.loc, "'" + decl->name.name + "' in an impl block needs a body (spec 3.2)");
+    }
+
+    decl->impl = impl;
+    apply_static(group);
+
+    return group;
+}
+
+/** Parse `trait Tr { ... }` (spec 3.3); the block ends at its `}` (spec 7.2). */
+DeclGroup *Parser::parse_trait() {
+    Loc loc = advance().loc;
+    TraitDecl *trait = _ast.new_trait(loc);
+    trait->name = expect_identifier("a trait name");
+    expect("{", "to open the trait");
+    _self_scope = SelfScope::Signature;
+
+    while (!at("}")) {
+        if (peek().kind == TokenKind::Eof) {
+            fail(loc, "trait is never closed");
+        }
+
+        if (peek().kind == TokenKind::Directive) {
+            trait->items.push_back(parse_directive());
+        } else if (!accept(";")) {
+            trait->items.push_back(parse_trait_function());
+        }
+    }
+
+    advance();
+    accept(";");
+    _self_scope = SelfScope::None;
+
+    DeclGroup *group = _ast.new_group(GroupKind::Trait, loc);
+    group->trait = trait;
+
+    return group;
+}
+
+/** Parse one group of function declarations inside a trait. */
+DeclGroup *Parser::parse_trait_function() {
+    DeclGroup *group = parse_declaration(DeclContext::Trait, true);
+    bool only_functions = group->kind == GroupKind::Declarations && !group->decls.empty() &&
+                          std::all_of(group->decls.begin(), group->decls.end(),
+                                      [](const Decl *decl) { return decl->is_function() && decl->init == nullptr; });
+
+    if (!only_functions) {
+        fail(group->loc, "a trait can only contain function declarations (spec 3.3)");
+    }
+
+    apply_static(group);
+
+    return group;
+}
+
+/**
+ * Inside impls and traits `static` means only "no self" (spec 3.1): methods get the generated `self` parameter, and
+ * the storage class is dropped, because impl functions are never module-private.
+ */
+void Parser::apply_static(DeclGroup *group) {
+    bool is_static = (group->storage & STORAGE_STATIC) != 0;
+    group->storage = static_cast<uint8_t>(group->storage & ~STORAGE_STATIC);
+
+    for (Decl *decl : group->decls) {
+        decl->has_self = !is_static;
+
+        if (decl->has_self) {
+            add_self_parameter(decl);
+        }
+    }
+}
+
+/** Insert `Self *self` as the method's first parameter (spec 3.1). */
+void Parser::add_self_parameter(Decl *method) {
+    Loc loc = method->name.loc;
+    Type *self_type = _ast.new_type(TypeKind::Named, loc);
+    self_type->name.segments.push_back(Ident{"Self", loc});
+
+    Type *pointer = _ast.new_type(TypeKind::Pointer, loc);
+    pointer->base = self_type;
+
+    Param self;
+    self.name = Ident{"self", loc};
+    self.type = pointer;
+
+    std::vector<Param> &params = method->type->params;
+    params.insert(params.begin(), std::move(self));
 }
 
 /**
@@ -500,6 +656,13 @@ void Parser::check_specifiers_allowed(const DeclSpec &spec, DeclContext ctx) con
     case DeclContext::TypeName:
         storage_ok = spec.storage == 0 && !spec.is_inline && !spec.is_noreturn;
         break;
+    case DeclContext::Impl:
+    case DeclContext::Trait:
+        if ((spec.storage & ~STORAGE_STATIC) != 0) {
+            fail(spec.loc, "only 'static' is allowed on a function in an impl or trait (spec 3.1)");
+        }
+
+        break;
     }
 
     if (!storage_ok) {
@@ -569,6 +732,13 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name) {
 
     if (at("compose")) {
         reject_unsupported_keyword();
+    }
+
+    if (at_self_type(0)) {
+        Type *type = _ast.new_type(TypeKind::Named, peek().loc);
+        type->name = parse_name_path();
+
+        return type;
     }
 
     if (at_identifier() && (force_type_name || path_names_type(0))) {

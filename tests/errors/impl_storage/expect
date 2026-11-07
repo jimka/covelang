@@ -1,0 +1,1 @@
+only 'static' is allowed on a function in an impl or trait (spec 3.1)

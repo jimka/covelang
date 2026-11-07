@@ -11,6 +11,7 @@
 namespace cove {
 
 struct Module;
+struct ImplInfo;
 
 enum class SymbolKind : uint8_t {
     Function,
@@ -19,6 +20,8 @@ enum class SymbolKind : uint8_t {
     /** A struct, union or enum tag. Tags are type names in Cove (spec 7.1). */
     Tag,
     EnumConstant,
+    /** A trait (spec 3.3). Traits share the module namespace but have no C symbol. */
+    Trait,
 };
 
 /** A top-level declaration of a module. Locals are not symbols; they keep their source names. */
@@ -44,6 +47,12 @@ struct Symbol {
     /** Typedef, Tag, EnumConstant: the top-level group that defines it, which the backend places in the types header. */
     DeclGroup *type_group = nullptr;
 
+    /** Function: the impl block that defines it, or null for a top-level function. */
+    ImplInfo *impl = nullptr;
+
+    /** Trait: its declaration. */
+    TraitDecl *trait_def = nullptr;
+
     bool is_type() const;
 };
 
@@ -59,6 +68,12 @@ struct ModuleScope {
 
     /** Where each file-level binding was introduced, for clash diagnostics. */
     std::unordered_map<std::string, Loc> binding_locs;
+
+    /**
+     * Functions of the impl blocks in this module (spec 3). They are not names in the module's namespace: calls find
+     * them through their struct type (spec 3.4).
+     */
+    std::vector<std::unique_ptr<Symbol>> impl_functions;
 
     /** Look up one of this module's own symbols, or return null. */
     Symbol *find_own(const std::string &name) const;

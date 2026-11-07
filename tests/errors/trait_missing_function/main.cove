@@ -1,0 +1,4 @@
+struct P { int x; }
+trait Shape { int area(); int perimeter(); }
+impl Shape for P { int area() { return self.x; } }
+int main() { return 0; }

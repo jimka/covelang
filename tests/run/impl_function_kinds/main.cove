@@ -1,0 +1,27 @@
+// Spec 3.4: 'x.m()' considers only methods and 'T::f' only static functions, inherent first, then one trait impl.
+import c "stdio.h";
+
+struct P { int x; }
+
+trait D { int describe(); }
+trait Z { static int k(); }
+trait A { static int m(); }
+trait B { int m(); }
+
+impl P {
+    static int describe() { return 1; }     // static: does not hide D's method from p.describe()
+    int k() { return self.x; }              // method: does not hide Z's static function from P::k()
+}
+
+impl D for P { int describe() { return 2; } }
+impl Z for P { static int k() { return 3; } }
+impl A for P { static int m() { return 4; } }  // a static m and a method m from two traits are not ambiguous
+impl B for P { int m() { return 5; } }
+
+int main() {
+    P p = { 6 };
+    printf("%d %d\n", p.describe(), P::describe());   // 2 1
+    printf("%d %d\n", p.k(), P::k());                 // 6 3
+    printf("%d %d\n", p.m(), P::m());                 // 5 4
+    return 0;
+}

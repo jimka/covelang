@@ -1,0 +1,1 @@
+'make' is a static function of 'struct P'; call it as 'P::make()' (spec 3.1)

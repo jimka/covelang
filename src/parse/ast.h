@@ -26,6 +26,8 @@ struct Initializer;
 struct Param;
 struct Enumerator;
 struct SemType;
+struct ImplDecl;
+struct TraitDecl;
 
 struct Ident {
     std::string name;
@@ -256,6 +258,12 @@ struct Decl {
     Symbol *sym = nullptr;
     std::string c_name;
 
+    /** The impl block that defines this function, or null. Pass 2 uses it to allow `Self` and `self`. */
+    ImplDecl *impl = nullptr;
+
+    /** Impl and trait functions: true for methods, which get the generated first parameter `self` (spec 3.1). */
+    bool has_self = false;
+
     bool is_function() const;
 
     /** The name to emit: the resolved C name, else the source name. */
@@ -267,13 +275,18 @@ enum class GroupKind : uint8_t {
     StaticAssert,
     /** A preprocessor line, passed through verbatim. */
     Directive,
+    /** `impl T { ... }` or `impl Tr for T { ... }` at file scope (spec 3.2, 3.3); see DeclGroup::impl. */
+    Impl,
+    /** `trait Tr { ... }` at file scope (spec 3.3); see DeclGroup::trait. */
+    Trait,
 };
 
 /**
  * One declaration: shared specifiers plus zero or more declarators.
  *
  * Static assertions and preprocessor lines are groups too, so every place that holds declarations (file scope,
- * blocks, struct bodies) can hold them.
+ * blocks, struct bodies) can hold them. Impl and trait blocks are groups too, at file scope only, so the file's items
+ * stay one list in source order.
  */
 struct DeclGroup {
     GroupKind kind = GroupKind::Declarations;
@@ -294,8 +307,41 @@ struct DeclGroup {
     // Directive
     std::string directive;
 
+    // Impl, Trait
+    ImplDecl *impl = nullptr;
+    TraitDecl *trait = nullptr;
+
     /** The tag this group's specifiers define (has a body), or null. */
     TagDecl *defined_tag() const;
+};
+
+/** An impl block (spec 3.2, 3.3). It ends at its closing brace (spec 7.2). */
+struct ImplDecl {
+    Loc loc;
+
+    /** The struct the functions attach to, possibly qualified. Collection fills `sym`. */
+    NamePath target;
+
+    /** The trait implemented, possibly qualified; empty for an inherent impl. Collection fills `sym`. */
+    NamePath trait;
+
+    /** Function definitions (one per group) and preprocessor lines, in source order. */
+    std::vector<DeclGroup *> items;
+
+    /** True for `impl Tr for T`, false for an inherent `impl T`. */
+    bool is_trait_impl() const;
+};
+
+/** A trait declaration (spec 3.3). It ends at its closing brace (spec 7.2). */
+struct TraitDecl {
+    Loc loc;
+    Ident name;
+
+    /** Function declarations and preprocessor lines, in source order. */
+    std::vector<DeclGroup *> items;
+
+    /** Collection: the trait's symbol. */
+    Symbol *sym = nullptr;
 };
 
 struct Designator {
@@ -343,6 +389,18 @@ enum class ExprKind : uint8_t {
     Generic,
 };
 
+/** How a method call passes its receiver as `self` (spec 3.4 step 6, 4.1 rule 4). */
+enum class ReceiverKind : uint8_t {
+    /** No implicit receiver: an ordinary call, or `Tr::m(p, args)`, where `p` is already the first argument. */
+    None,
+    /** `&x`: the receiver is a struct lvalue. */
+    Address,
+    /** The receiver after all but one auto-deref level: `p`, `*pp`, `**ppp`. */
+    Pointer,
+    /** `(struct T[1]){ x }`: the receiver is not an lvalue; the array decays to a pointer to the copy. */
+    Temporary,
+};
+
 struct GenericAssoc {
     /** Null for the `default` association. */
     Type *type = nullptr;
@@ -381,6 +439,12 @@ struct Expr {
 
     /** Type checking: for `.`, how many pointer levels auto-deref removes from `lhs` (spec 4.1); 0 otherwise. */
     int auto_derefs = 0;
+
+    /** Type checking: for a call of an impl function through `x.m()` or `Tr::m(p)`, the function's symbol. */
+    const Symbol *method = nullptr;
+
+    /** Type checking: for `x.m()`, how `x` is passed as `self`. */
+    ReceiverKind receiver = ReceiverKind::None;
 };
 
 enum class StmtKind : uint8_t {
@@ -436,6 +500,8 @@ public:
     Decl *new_decl();
     DeclGroup *new_group(GroupKind kind, const Loc &loc);
     Initializer *new_initializer(const Loc &loc);
+    ImplDecl *new_impl(const Loc &loc);
+    TraitDecl *new_trait(const Loc &loc);
 
 private:
     // std::deque never relocates elements on push_back, so node pointers stay valid.
@@ -446,6 +512,8 @@ private:
     std::deque<Decl> _decls;
     std::deque<DeclGroup> _groups;
     std::deque<Initializer> _initializers;
+    std::deque<ImplDecl> _impls;
+    std::deque<TraitDecl> _traits;
 };
 
 } // namespace cove

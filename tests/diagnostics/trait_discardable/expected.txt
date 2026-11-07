@@ -1,0 +1,2 @@
+main.cove:5:7: warning: '[[discardable]]' on trait function 'Bump::bump' has no effect; put it on the function in each impl (spec 6)
+main.cove:14:7: warning: result of 'bump()' is unused; cast it to (void) to discard it (spec 6)

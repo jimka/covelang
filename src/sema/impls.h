@@ -1,0 +1,112 @@
+#pragma once
+
+#include <cstdint>
+#include <deque>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "sema/symbols.h"
+
+// The program's impl blocks (spec 3), collected by declaration collection and looked up by name resolution (`T::f`)
+// and the type checker (`x.m()`, `Tr::m(p)`).
+
+namespace cove {
+
+struct Module;
+
+/** One impl block after collection. */
+struct ImplInfo {
+    ImplDecl *decl = nullptr;
+
+    /** The module containing the impl; it decides where the functions can be called (spec 3.5). */
+    Module *module = nullptr;
+
+    /** The struct T. */
+    Symbol *type = nullptr;
+
+    /** Tr, or null for an inherent impl. */
+    Symbol *trait = nullptr;
+
+    /** The impl's functions by name. */
+    std::unordered_map<std::string, Symbol *> functions;
+};
+
+/** Every impl of one struct type. */
+struct TypeImpls {
+    /** Functions of inherent impls, unique program-wide (spec 3.2). */
+    std::unordered_map<std::string, Symbol *> inherent_functions;
+
+    /** Trait impls, at most one per trait (spec 3.3), in collection order. */
+    std::vector<ImplInfo *> trait_impls;
+};
+
+/** The program's impl blocks, by struct type (spec 3). Filled by declaration collection. */
+class ImplTable {
+public:
+    /** Add an impl block; the entry's address never changes. */
+    ImplInfo &add(ImplDecl &decl, Module &module, Symbol &type, Symbol *trait);
+
+    /** The impls of `type`, created empty on first use. */
+    TypeImpls &impls_of(const Symbol &type);
+
+    /** The impls of `type`, or null if it has none. */
+    const TypeImpls *find(const Symbol &type) const;
+
+    /** Every impl block, in collection order. */
+    const std::deque<ImplInfo> &all() const;
+
+private:
+    // std::deque never relocates elements on push_back, so ImplInfo pointers stay valid.
+    std::deque<ImplInfo> _impls;
+    std::unordered_map<const Symbol *, TypeImpls> _by_type;
+};
+
+/** Which impl functions a lookup considers (spec 3.1, 3.4): methods for `x.m()`, static functions for `T::f`. */
+enum class ImplFunctionKind : uint8_t { Method, Static };
+
+/** The outcome of looking up an impl function by name and kind from one module (spec 3.4 steps 3–4, 3.5). */
+struct ImplLookup {
+    enum class Outcome : uint8_t { Found, NotFound, Ambiguous };
+
+    Outcome outcome = Outcome::NotFound;
+
+    /** Found: the function. */
+    Symbol *function = nullptr;
+
+    /** Ambiguous: one per trait impl in scope that defines the name. */
+    std::vector<Symbol *> candidates;
+
+    /** NotFound: a function of that name and kind the module cannot see, for a hint. */
+    Symbol *out_of_scope = nullptr;
+
+    /** Found: the function; Ambiguous: the first candidate; NotFound: null. */
+    Symbol *any() const;
+};
+
+/** True if functions of an impl in `impl_module` can be called from `from` (spec 3.5). */
+bool impl_in_scope(const Module &from, const Module &impl_module);
+
+/**
+ * Look up the function of kind `kind` named `name` among the impls of `type` visible from `from`: inherent first,
+ * then exactly one trait impl (spec 3.4). Functions of the other kind are ignored: they neither hide nor clash.
+ */
+ImplLookup lookup_impl_function(const ImplTable &table, const Symbol &type, const std::string &name, const Module &from,
+                                ImplFunctionKind kind);
+
+/** The impl of `trait` for `type`, or null. Scope is not checked. */
+const ImplInfo *find_trait_impl(const ImplTable &table, const Symbol &type, const Symbol &trait);
+
+/** The trait's declaration of function `name`, or null. */
+const Decl *find_trait_function(const TraitDecl &trait, const std::string &name);
+
+/** How an impl function is named in diagnostics: `Vec2::new`, `Circle::Measure::area`. */
+std::string impl_function_spelling(const Symbol &function);
+
+/**
+ * The hint appended to a "not found" error when `name` exists in an impl in `impl_module`, which the current file
+ * does not import (spec 3.5).
+ */
+std::string out_of_scope_hint(const std::string &name, const Module &impl_module);
+
+} // namespace cove

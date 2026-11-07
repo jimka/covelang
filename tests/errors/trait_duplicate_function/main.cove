@@ -1,0 +1,2 @@
+trait Shape { int area(); int area(); }
+int main() { return 0; }

@@ -69,6 +69,9 @@ const SemType *Checker::lower_named(const NamePath &path) {
             return path.sym->decl != nullptr ? decl_type(path.sym->decl) : _types.unknown();
         case SymbolKind::Tag:
             return _types.tag_type(_types.tag_for_symbol(*path.sym));
+        case SymbolKind::Trait:
+            // `Self` in a trait's declarations (spec 3.3).
+            return _types.tag_type(_types.trait_self(*path.sym));
         case SymbolKind::Function:
         case SymbolKind::Variable:
         case SymbolKind::EnumConstant:
@@ -188,21 +191,55 @@ void Checker::collect_fields(const TagDecl &def, std::vector<Field> &out) {
     }
 }
 
-/** Look up member `name` in a struct or union (spec 4.1 rule 3). The one place composition and methods extend. */
+/** Look up member `name`: own fields first, then impl functions in scope (spec 3.4 steps 2–4, 4.1 rule 3). */
 MemberLookup Checker::lookup_member(TagInfo &tag, const std::string &name) {
     const std::vector<Field> *fields = fields_of(tag);
 
-    if (fields == nullptr) {
-        return MemberLookup{MemberLookup::Outcome::Incomplete, nullptr};
-    }
-
-    for (const Field &field : *fields) {
-        if (field.name == name) {
-            return MemberLookup{MemberLookup::Outcome::Found, &field};
+    if (fields != nullptr) {
+        for (const Field &field : *fields) {
+            if (field.name == name) {
+                return MemberLookup{.outcome = MemberLookup::Outcome::Field, .field = &field};
+            }
         }
     }
 
-    return MemberLookup{MemberLookup::Outcome::NotFound, nullptr};
+    // Spec 3.4 step 5 (composition) will repeat the field and impl lookups over composed structs, one depth at a time.
+    if (tag.sym != nullptr) {
+        MemberLookup found = lookup_impl_member(*tag.sym, name);
+
+        if (found.outcome != MemberLookup::Outcome::NotFound || fields != nullptr) {
+            return found;
+        }
+    }
+
+    return MemberLookup{.outcome = fields == nullptr ? MemberLookup::Outcome::Incomplete : MemberLookup::Outcome::NotFound};
+}
+
+/**
+ * Spec 3.4 steps 3–4 for `x.m`: the method `m`, inherent first, then exactly one trait impl. Only when there is no
+ * such method does a static function `m` count, so the caller can say it must be called as `T::m()`.
+ */
+MemberLookup Checker::lookup_impl_member(const Symbol &type, const std::string &name) {
+    ImplLookup methods = lookup_impl_function(_impls, type, name, *_module, ImplFunctionKind::Method);
+
+    if (methods.outcome == ImplLookup::Outcome::Found) {
+        return MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = methods.function};
+    }
+
+    if (methods.outcome == ImplLookup::Outcome::Ambiguous) {
+        return MemberLookup{.outcome = MemberLookup::Outcome::Ambiguous,
+                            .candidates = {methods.candidates.begin(), methods.candidates.end()}};
+    }
+
+    ImplLookup statics = lookup_impl_function(_impls, type, name, *_module, ImplFunctionKind::Static);
+
+    if (const Symbol *function = statics.any()) {
+        return MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = function};
+    }
+
+    const Symbol *hidden = methods.out_of_scope != nullptr ? methods.out_of_scope : statics.out_of_scope;
+
+    return MemberLookup{.outcome = MemberLookup::Outcome::NotFound, .function = hidden};
 }
 
 } // namespace cove

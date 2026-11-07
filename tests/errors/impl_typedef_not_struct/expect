@@ -1,0 +1,1 @@
+'PP' is not a struct; impl blocks attach functions to structs (spec 3)

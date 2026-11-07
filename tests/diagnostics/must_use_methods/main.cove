@@ -1,0 +1,29 @@
+// Must-use results of impl functions (spec 6): methods, static functions, trait methods and [[discardable]].
+struct Counter { int n; }
+
+impl Counter {
+    static Counter new() { return (Counter){ 0 }; }
+    int get() { return self.n; }
+    [[discardable]] Counter *bump() { self.n++; return self; }
+    void reset() { self.n = 0; }
+}
+
+trait Named { int id(); }
+
+impl Named for Counter {
+    int id() { return 7; }
+}
+
+int main() {
+    Counter c = Counter::new();
+    Counter::new();                     // warns
+    c.get();                            // warns
+    c.bump();                           // [[discardable]]
+    c.bump().get();                     // warns for get; bump's result is the receiver
+    c.reset();                          // returns void
+    Named::id(&c);                      // warns
+    (void)c.get();                      // explicit discard
+    int n = c.get() + c.id();           // used
+    c.id();                             // warns
+    return n;
+}

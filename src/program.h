@@ -7,6 +7,7 @@
 #include "lex/lexer.h"
 #include "modules/imports.h"
 #include "parse/ast.h"
+#include "sema/impls.h"
 #include "sema/symbols.h"
 #include "sema/types.h"
 
@@ -54,6 +55,9 @@ struct Program {
 
     /** Semantic types made by the type checker; Expr::sem points into it. */
     TypeTable types;
+
+    /** Every impl block, by struct type (spec 3); filled by declaration collection. */
+    ImplTable impls;
 
     /** The C headers named by `import c`, across all modules, without duplicates, in first-seen order. */
     std::vector<std::string> c_headers() const;

@@ -169,11 +169,65 @@ std::string describe_function(const SemType *type) {
     return out + ")";
 }
 
-/** Describe a tag type as `struct Name`. */
+/** Describe a tag type as `struct Name`, or a trait's placeholder as `Self`. */
 std::string describe_tag(const SemType *type) {
     const TagInfo &tag = *type->tag;
 
+    if (tag.is_trait_self) {
+        return "Self";
+    }
+
     return std::string(tag_keyword(tag.kind)) + " " + (tag.name.empty() ? "<anonymous>" : tag.name);
+}
+
+bool function_types_match(const SemType *a, const SemType *b, const TagInfo *placeholder, const TagInfo *target);
+
+/** Trait-signature equality; `top_level` ignores the type's own qualifiers, as C does for parameters and results. */
+bool trait_types_match(const SemType *a, const SemType *b, const TagInfo *placeholder, const TagInfo *target,
+                       bool top_level) {
+    if (a->kind == SemKind::Unknown || b->kind == SemKind::Unknown) {
+        return true;
+    }
+
+    if (a->kind != b->kind || (!top_level && a->quals != b->quals)) {
+        return false;
+    }
+
+    switch (a->kind) {
+    case SemKind::Unknown:
+    case SemKind::Nullptr:
+        return true;
+    case SemKind::Builtin:
+        return a->builtin == b->builtin;
+    case SemKind::Pointer:
+    case SemKind::Array:
+        return trait_types_match(a->base, b->base, placeholder, target, false);
+    case SemKind::Function:
+        return function_types_match(a, b, placeholder, target);
+    case SemKind::Tag:
+        return a->tag == b->tag || (a->tag == placeholder && b->tag == target);
+    }
+
+    return false;
+}
+
+/** Variadic-ness, parameter count, result and each parameter, each compared ignoring its top-level qualifiers. */
+bool function_types_match(const SemType *a, const SemType *b, const TagInfo *placeholder, const TagInfo *target) {
+    if (a->variadic != b->variadic || a->params.size() != b->params.size()) {
+        return false;
+    }
+
+    if (!trait_types_match(a->base, b->base, placeholder, target, true)) {
+        return false;
+    }
+
+    for (size_t i = 0; i < a->params.size(); i++) {
+        if (!trait_types_match(a->params[i], b->params[i], placeholder, target, true)) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 } // namespace
@@ -308,7 +362,23 @@ TagInfo &TypeTable::tag_for_symbol(const Symbol &sym) {
     }
 
     TagInfo &tag = make_tag(sym.tag_kind, sym.name, sym.tag_def);
+    tag.sym = &sym;
     _symbol_tags[&sym] = &tag;
+
+    return tag;
+}
+
+/** The placeholder struct that `Self` lowers to in `trait`'s declarations; trait conformance maps it to the impl's struct. */
+TagInfo &TypeTable::trait_self(const Symbol &trait) {
+    auto it = _trait_selves.find(&trait);
+
+    if (it != _trait_selves.end()) {
+        return *it->second;
+    }
+
+    TagInfo &tag = make_tag(TagKind::Struct, "Self", nullptr);
+    tag.is_trait_self = true;
+    _trait_selves[&trait] = &tag;
 
     return tag;
 }
@@ -468,6 +538,11 @@ bool is_arithmetic(const SemType *type) {
 /** True for struct and union types. */
 bool is_record(const SemType *type) {
     return type->kind == SemKind::Tag && type->tag->kind != TagKind::Enum;
+}
+
+bool matches_trait_type(const SemType *trait, const SemType *impl, const TagInfo *self_placeholder,
+                        const TagInfo *self_type) {
+    return trait_types_match(trait, impl, self_placeholder, self_type, true);
 }
 
 /** Structural type equality ignoring top-level qualifiers; unknown equals nothing. */
