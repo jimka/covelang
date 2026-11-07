@@ -1,0 +1,353 @@
+# A Tour of Cove
+
+This guide walks through Cove by building a small program, one feature at a time. It assumes you know C. For exact rules and edge cases, see the [Cove Language Specification](spec.md); this guide shows how the pieces feel in use.
+
+Cove is C23 with a handful of additions: modules, methods and traits, automatic dereferencing with `.`, struct composition, and must-use return values. Everything compiles to plain C function calls and field accesses, with no runtime and no hidden costs. If you can picture the C a construct turns into, you understand it.
+
+> The `cove` command-line usage shown here is provisional; the toolchain is not built yet.
+
+## 1. Hello, Cove
+
+```
+// hello.cove
+import c "stdio.h";
+
+int main() {
+    printf("Hello, Cove\n");
+    return 0;
+}
+```
+
+```
+$ cove run hello.cove
+Hello, Cove
+```
+
+Three things already differ from C:
+
+- **`import c` instead of `#include`.** It reads the header's declarations through Clang. `#include` still works for C headers, but `import c` is the Cove way.
+- **`main()` takes `()`, not `(void)`.** In C23 an empty parameter list means no parameters, so the old idiom is unnecessary.
+- **`printf`'s ignored return value is fine.** Functions from C headers keep C rules. Cove's own functions are stricter, as section 6 shows.
+
+## 2. Modules
+
+Every `.cove` file is a module, named by its path from the source root. The running example is a small 2D shapes program:
+
+```
+shapes/
+  main.cove          // module main
+  geo.cove           // module geo
+  util/mathx.cove    // module util::mathx
+```
+
+Start with a vector type and a function in `geo`:
+
+```
+// geo.cove
+import c "math.h";
+import c "stdio.h";
+
+struct Vec2 { float x, y; }
+
+static float sq(float v) { return v * v; }      // private to geo
+
+float distance(Vec2 a, Vec2 b) {
+    return sqrtf(sq(a.x - b.x) + sq(a.y - b.y));
+}
+```
+
+Note that `struct Vec2 { … }` needs no trailing semicolon, and the type is usable as plain `Vec2` with no typedef.
+
+Use it from `main` with a qualified name:
+
+```
+// main.cove
+import geo;
+import c "stdio.h";
+
+int main() {
+    geo::Vec2 a = { 0, 0 };
+    geo::Vec2 b = { 3, 4 };
+    printf("%.1f\n", geo::distance(a, b));    // 5.0
+    return 0;
+}
+```
+
+Writing `geo::` everywhere gets tiresome, so list the names you use often:
+
+```
+import geo { Vec2, distance };      // geo::Vec2 still works too
+import util::mathx as mx;           // short alias for a long path
+```
+
+The rules worth remembering:
+
+- **Imports go at the top,** before any other declaration. The compiler reads them in a quick pre-pass to work out build order.
+- **Everything not `static` is exported.** `sq` above is invisible outside `geo`.
+- **Each module is its own namespace.** Two modules can both export a `distance`; you tell them apart by qualification.
+- **No forward declarations or headers.** Modules can even import each other in a cycle; the compiler gathers all declarations before checking bodies.
+- **Imports are not transitive.** If `main` uses something from `util::mathx`, it imports it directly.
+- **Macros stay in their file.** A `#define` in `geo.cove` is not visible in `main.cove`; export constants as `enum` or `const` instead.
+
+Under the hood, `geo::distance` is an ordinary C function named `geo__distance`.
+
+## 3. Structs and methods
+
+An `impl` block attaches functions to a struct. Add one to `geo.cove`:
+
+```
+impl Vec2 {
+    static Vec2 new(float x, float y) { return (Vec2){ x, y }; }
+
+    float length() { return sqrtf(self.x * self.x + self.y * self.y); }
+
+    [[discardable]] Vec2 *scale(float k) {
+        self.x *= k;
+        self.y *= k;
+        return self;
+    }
+}
+```
+
+- **Methods get `self` for free.** Inside `length`, `self` is a `Vec2 *` pointing at the receiver. You never declare it.
+- **`static` means no `self`.** `new` is a static function, called on the type rather than a value. (Inside an impl, `static` does not mean private.)
+- **`[[discardable]]`** lets callers ignore `scale`'s return value, which exists only for chaining. Section 6 explains why that matters.
+
+Calling them:
+
+```
+Vec2 v = Vec2::new(3, 4);       // Vec2__new(3, 4)
+float len = v.length();         // Vec2__length(&v)          5.0
+v.scale(2);                     // Vec2__scale(&v, 2)
+v.scale(2).scale(0.25f);        // chains: scale returns Vec2 *
+float l2 = Vec2::new(1, 1).length();   // a temporary is made for you
+```
+
+The comments show what each line compiles to. A method call is just a C function call with the receiver's address passed first.
+
+### Dot works on pointers
+
+In Cove you can use `.` on pointers as well as values; the compiler dereferences for you. That is why `self.x` works above even though `self` is a pointer. It also tidies up pointer-heavy code:
+
+```
+struct Node { int value; struct Node *next; }
+
+int sum(Node *n) {
+    int total = 0;
+    for (; n; n = n.next)        // n->next
+        total += n.value;        // n->value
+    return total;
+}
+```
+
+It works through any number of pointer levels, and for method calls too: `p.length()` on a `Vec2 *p` passes `p` straight through without copying. `->` still works if you prefer it, and existing C code using it compiles unchanged. Like `->`, auto-deref does no null checks.
+
+## 4. Traits and extension methods
+
+A trait names a set of functions a type promises to provide. Add two shapes and a trait to `geo.cove`:
+
+```
+trait Measure {
+    float area();
+    float perimeter();
+}
+
+struct Circle { Vec2 pos; float r; }
+struct Rect   { Vec2 pos; float w, h; }
+
+impl Measure for Circle {
+    float area()      { return 3.14159f * self.r * self.r; }
+    float perimeter() { return 2 * 3.14159f * self.r; }
+}
+
+impl Measure for Rect {
+    float area()      { return self.w * self.h; }
+    float perimeter() { return 2 * (self.w + self.h); }
+}
+```
+
+The compiler checks that each impl defines exactly what the trait declares. Calls look like any other method:
+
+```
+Circle c = { .pos = Vec2::new(0, 0), .r = 2 };
+float a = c.area();     // Circle__Measure__area(&c)
+```
+
+Traits can also require static functions, using `Self` for the implementing type:
+
+```
+trait Default { static Self zero(); }
+
+impl Default for Vec2 {
+    static Self zero() { return (Vec2){ 0, 0 }; }
+}
+
+Vec2 z = Vec2::zero();          // or Vec2::Default::zero()
+```
+
+If two traits implemented by one type both define a method with the same name, plain `x.m()` is ambiguous; call it as `Measure::area(&c)` instead.
+
+> Traits are compile-time contracts for now. You cannot yet write a function that accepts "anything that implements `Measure`"; trait objects and generics are open questions in the spec.
+
+### Extension methods
+
+You can add methods to a type from a different module. Put a dot product in `util/mathx.cove`:
+
+```
+// util/mathx.cove
+import geo { Vec2 };
+
+impl Vec2 {
+    float dot(Vec2 o) { return self.x * o.x + self.y * o.y; }
+}
+```
+
+`dot` is available only in files that import `util::mathx`; elsewhere, `Vec2` has just the methods `geo` gave it. Two limits keep this orderly:
+
+- A method name can be defined only once across all of a type's inherent impls, program-wide.
+- **Orphan rule:** a trait impl must live in the module of the type or of the trait. `impl Measure for Vec2` would be allowed in `geo`, but not in `util::mathx`, which declares neither.
+
+## 5. Composition
+
+Both shapes have a position, and soon they will move. Rather than duplicating that, pull it into a `Body` and compose it into each shape:
+
+```
+struct Body { Vec2 pos; Vec2 vel; }
+
+impl Body {
+    void step(float dt) {
+        self.pos.x += self.vel.x * dt;
+        self.pos.y += self.vel.y * dt;
+    }
+    void describe() { printf("body at %.1f, %.1f\n", self.pos.x, self.pos.y); }
+    void report()   { self.describe(); }
+}
+
+struct Circle { compose Body body; float r; }
+struct Rect   { compose Body body; float w, h; }
+```
+
+`compose` declares an ordinary field, `body`, whose fields and methods are *promoted*: you can reach them directly on the shape.
+
+```
+Circle c = { .pos = Vec2::new(0, 0), .vel = Vec2::new(1, 2), .r = 1 };
+
+c.step(0.5f);           // Body__step(&c.body, 0.5f)
+float x = c.pos.x;      // c.body.pos.x
+c.body.step(0.5f);      // the explicit path still works
+```
+
+The initializer uses the promoted names `.pos` and `.vel` directly. You could also write `.body = { … }`, but not both for the same field. The `Measure` impls from section 4 need no changes: `self.r` was always `Circle`'s own field.
+
+### Shadowing, not overriding
+
+A shape can define a method with the same name as a promoted one, and its own version wins:
+
+```
+impl Circle {
+    void describe() { printf("circle r=%.1f\n", self.r); }
+}
+
+c.describe();   // Circle__describe(&c)        "circle r=1.0"
+c.report();     // Body__report(&c.body)       "body at 1.0, 2.0"
+```
+
+The second line surprises people coming from C++ or Java. `report` is a `Body` method, so inside it `self` is a `Body *`, and `self.describe()` always means `Body`'s `describe`. Composition never redirects calls; every call is decided at compile time by the type you call it on.
+
+### A few more rules
+
+- **Nearest wins.** The struct's own members shadow promoted ones, which shadow members promoted from deeper down.
+- **Ties are errors when used.** If a struct composes two structs that both have `pos`, then `x.pos` is an error, but `x.a.pos` and `x.b.pos` are fine.
+- **No automatic conversions.** A function taking `Body *` doesn't accept a `Circle *`; pass `&c.body`.
+- **Static functions and trait impls don't carry over.** `Circle::new()` does not find a `Body::new()`, and `Circle` doesn't implement a trait just because `Body` does.
+
+## 6. Return values must be used
+
+If a Cove function returns something, ignoring it is a warning:
+
+```
+int parse(const char *s);
+
+parse("42");             // warning: result of parse() is unused
+int n = parse("42");     // fine
+(void)parse("42");       // fine: discarded on purpose
+```
+
+This catches dropped error codes, the most common silent bug in C. Mark functions whose result is optional with `[[discardable]]`, as `Vec2::scale` did in section 3. Functions from C headers are exempt, so `printf` and `memcpy` stay quiet. Build with `-Werror` to make the warning an error.
+
+## 7. Working with C
+
+Cove compiles to C, so the two mix freely.
+
+- **Calling C from Cove:** `import c "header.h";`. Its functions, types and constant macros become available, unqualified and unchanged.
+- **Calling Cove from C:** each module produces a `.c` file and a generated header. C code includes the header and calls the mangled names, such as `geo__distance` or `geo__Vec2__length`.
+- **Friendlier names for C:** give a function or method a stable C name with `[[export]]`:
+
+```
+impl Vec2 {
+    [[export("vec2_length")]]
+    float length() { return sqrtf(self.x * self.x + self.y * self.y); }
+}
+```
+
+```
+// legacy.c
+#include "geo.h"            // generated by cove
+float l = vec2_length(&v);   // self is the first argument
+```
+
+- **Debugging:** the generated C carries `#line` directives, so gdb, lldb and compiler errors point at your `.cove` lines.
+- **Porting C code:** most C pastes in unchanged. The exceptions are identifiers named after new keywords (`import`, `impl`, `trait`, `compose`, `self`, `Self`), `struct A { … } a;` declarations, identifiers containing `__`, and calls that ignore results. See the differences table in the spec.
+
+## 8. Putting it together
+
+With everything above in `geo.cove` and `util/mathx.cove`, here is the finished `main.cove`:
+
+```
+// main.cove
+import geo { Vec2, Circle, Rect };
+import util::mathx;                       // brings in Vec2::dot
+import c "stdio.h";
+
+int main() {
+    Circle c = { .pos = Vec2::new(0, 0), .vel = Vec2::new(1, 2), .r = 1 };
+    Rect   r = { .pos = Vec2::new(5, 5), .vel = Vec2::zero(), .w = 2, .h = 3 };
+
+    for (int i = 0; i < 3; i++) {
+        c.step(1.0f);                     // promoted from Body
+        r.step(1.0f);
+    }
+
+    printf("circle area %.2f\n", c.area());          // trait method
+    printf("rect area   %.2f\n", r.area());
+    printf("dot         %.1f\n", c.pos.dot(r.pos));   // extension method
+    c.describe();                                    // Circle's own method
+    return 0;
+}
+```
+
+```
+$ cove run main.cove
+circle area 3.14
+rect area   6.00
+dot         45.0
+circle r=1.0
+```
+
+After three steps the circle is at (3, 6) and the rectangle hasn't moved from (5, 5), so the dot product is 3·5 + 6·5 = 45.
+
+## 9. Cheat sheet
+
+| In C | In Cove |
+| --- | --- |
+| `#include "geo.h"` | `import geo;` |
+| `#include <stdio.h>` | `import c "stdio.h";` |
+| `geo_distance(a, b)` | `geo::distance(a, b)` |
+| `typedef struct Vec2 Vec2;` | Not needed: `Vec2 v;` just works |
+| `struct Vec2 { … };` | `struct Vec2 { … }` |
+| `vec2_length(&v)` | `v.length()` |
+| `vec2_new(1, 2)` | `Vec2::new(1, 2)` |
+| `p->next->value` | `p.next.value` |
+| `c.body.pos.x` with a plain field | `c.pos.x` with `compose Body body;` |
+| `__attribute__((warn_unused_result))` | The default; opt out with `[[discardable]]` |
+| Forward declarations and header files | Not needed |

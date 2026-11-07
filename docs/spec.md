@@ -1,0 +1,348 @@
+# Cove Language Specification
+
+Oct 21, 2026 · Jimmy Karlsson
+
+## 1. Overview
+
+Cove is C23 plus five additions: file-level modules, impl blocks and traits that attach functions to struct types, automatic pointer dereferencing on member access, struct composition with member promotion, and must-use return values by default. Everything not specified here follows ISO C23.
+
+**Goals**
+
+- Every addition lowers to plain C with no runtime support and no hidden allocation.
+- C interop stays zero-cost: same ABI, same layout, callable from and to C.
+- Most valid C remains valid Cove (see section 7 for exceptions).
+
+**Non-goals (v0)**
+
+- Dynamic dispatch, generics, exceptions, garbage collection.
+- Replacing the C preprocessor beyond what modules require.
+
+File extension: `.cove`. Compiler command: `cove`. Repository: `covelang`.
+
+## 2. Modules
+
+Each `.cove` file is one module, named by its path relative to the source root. All imports appear at the top of the file, before any declaration.
+
+```
+import geometry;                    // geometry.cove
+import net::http;                   // net/http.cove
+import net::tls as t;               // alias, see 2.5
+import io { print, Writer };        // selective import
+import c "stdio.h";                 // C header, see 2.4
+
+struct Point { float x, y; }
+```
+
+### 2.1 Placement rule
+
+A file consists of an import section followed by declarations. Only comments, blank lines and `import` statements may appear in the import section. An `import` after any other token is a compile error.
+
+This lets the compiler read every file's dependencies with a cheap pre-pass, before full parsing.
+
+### 2.2 Visibility
+
+- Every top-level declaration not marked `static` is exported.
+- `static` keeps its C meaning: visible only within the module.
+- Importing a module makes its exported declarations visible in the importing file. Imports are not transitive.
+
+### 2.3 Namespace and cycles
+
+- Each module is its own namespace. Two modules may export the same name; they are told apart by qualification (2.5).
+- Import cycles are allowed. The compiler collects all declarations of all modules first, then checks function bodies, so forward declarations are never needed.
+
+### 2.4 C headers and the preprocessor
+
+- `import c "header.h";` reads a C header's declarations through Clang and makes them visible. Macros that expand to constants are imported as constants; other macros are not imported.
+- `#define`, `#if` and friends remain available but are file-local: macros never cross module boundaries.
+- `#include` of a `.cove` file is a compile error. `#include` of a C header is allowed for compatibility.
+
+### 2.5 Qualified names
+
+Names from an imported module are used with `::`, prefixed by the module's name. Names declared in the current module are used unqualified.
+
+```
+import net::http;
+import net::tls as t;
+import io { print };
+
+http::Request req = http::Request::new();
+http::Response res = http::get("example.com");
+t::Session s;
+print("done");
+req.send();          // methods need no qualification
+```
+
+- `import a::b;` binds the last path segment, `b`, as the module name in this file.
+- `import a::b as x;` binds `x` instead. Use this when two imports end in the same segment.
+- `import a::b { n1, n2 };` also makes the listed names usable unqualified. `b::n1` still works.
+- Qualified names work everywhere a name can appear: types (`http::Request r;`), functions, constants, traits (`impl io::Writer for Logger`) and static functions (`http::Request::new()`).
+- Method calls with `.` never need qualification, because methods are found through the type of the receiver (3.4).
+- A module name, a type name and an unqualified imported name share one namespace per file. A clash among them, including a local variable shadowing a module name, is an error.
+- Names from `import c` headers are always unqualified, matching C's single namespace.
+
+## 3. Impl blocks and traits
+
+Impl blocks attach functions to struct types, either directly (inherent impls) or as an implementation of a trait. All calls lower to direct calls of ordinary C functions; there is no dispatch at runtime.
+
+```
+struct Counter { int n; }
+
+impl Counter {                          // inherent impl
+    static Counter new() { return (Counter){ 0 }; }
+    int get() { return self->n; }
+}
+
+trait Incrementable {
+    void inc(int by);
+    static Self zero();
+}
+
+impl Incrementable for Counter {        // trait impl
+    void inc(int by) { self->n += by; }
+    static Self zero() { return Counter::new(); }
+}
+
+Counter c = Counter::new();   // Counter__new()
+c.inc(2);                     // Counter__Incrementable__inc(&c, 2)
+int n = c.get();              // Counter__get(&c)
+```
+
+### 3.1 Methods and static functions
+
+- A function in an impl block is a **method** and receives an implicit first parameter `self` of type `T *`, where `T` is the impl's struct type.
+- A function marked `static` inside an impl block or trait is a **static function** and has no `self`. Inside impls and traits, `static` means only this; it does not mean module-private.
+- Inside a trait or impl, `Self` names the implementing struct type.
+
+### 3.2 Inherent impls
+
+`impl T { <function definitions> }`
+
+- A type may have several inherent impl blocks, in any modules (see 3.5).
+- Each function name may be defined only once across all inherent impls of a type in the whole program.
+
+### 3.3 Traits
+
+`trait Tr { <function declarations> }` declares a set of required methods and static functions.
+
+- `impl Tr for T { ... }` must define every function the trait declares, with matching signatures (`Self` replaced by `T`), and nothing else.
+- Each type may implement a given trait at most once in the whole program.
+- Traits are checked at compile time only. v0 has no default method bodies, trait objects or generic bounds.
+
+### 3.4 Calls
+
+Member calls `expr.m(args)` are resolved during type checking:
+
+1. Apply auto-deref (section 4) until `expr` has struct type `T`.
+2. If `T` has a field named `m`, it is a field access (existing C behaviour).
+3. Otherwise, if an inherent impl of `T` in scope defines method `m`, call it.
+4. Otherwise, look among trait impls for `T` in scope. Exactly one must define `m`.
+5. Otherwise, repeat steps 2 to 4 for the structs `T` composes, one depth at a time (section 5).
+6. `self` receives `&expr`, or the address of the composed field the member was found in. If `expr` is not an lvalue, it is stored in a temporary that lives until the end of the full expression.
+
+Qualified forms:
+
+| Form | Meaning |
+| --- | --- |
+| `T::f(args)` | Static function `f` of `T`, inherent first, then traits |
+| `T::Tr::f(args)` | Static function `f` from trait `Tr`'s impl for `T` |
+| `Tr::m(p, args)` | Method `m` from trait `Tr`, with `p` passed as `self` |
+
+A method defined in both an inherent impl and a trait impl resolves to the inherent one; the trait version is reachable through `Tr::m`. A method defined by two trait impls for one type must be called in qualified form. A method with the same name as a field of its struct is an error.
+
+### 3.5 Impls across modules
+
+Impls may appear in modules other than the one declaring the type.
+
+- **Orphan rule:** `impl Tr for T` must appear in the module that declares `T` or the module that declares `Tr`. This keeps unrelated modules from writing conflicting implementations.
+- **Inherent impls** may appear in any module, which allows extension methods. Name uniqueness (3.2) is checked across the whole program.
+- **Scope:** An impl's functions can be called only where the module containing the impl is the current module or is imported directly. Impls in the type's own module are therefore available wherever the type is.
+
+### 3.6 Symbol names
+
+| Declaration | Symbol |
+| --- | --- |
+| Function, type or global `n` in module `a::b` | `a__b__n` |
+| `m` in `impl T` | `<path of T>__m` |
+| `m` in `impl Tr for T` | `<path of T>__<path of Tr>__m` |
+
+For example, `new` in `impl Request` in module `net::http` becomes `net__http__Request__new`, and `write` in `impl io::Writer for Request` becomes `net__http__Request__io__Writer__write`. Struct tags in the generated C use the same names. Examples elsewhere in this spec omit the module path for brevity. `main` is never mangled.
+
+Cove identifiers may not contain `__`, so mangled symbols cannot collide with user code. The rare remaining collisions, such as identifiers with leading or trailing underscores joining into the same string, are detected by a whole-program check and reported as errors. Identifiers from imported C headers are exempt and never mangled. The attribute `[[export("c_name")]]` overrides a declaration's symbol, for use from C.
+
+## 4. Member access and auto-deref
+
+The `.` operator works on pointers to structs as well as structs: if the left operand has pointer type, it is dereferenced implicitly. Because `.` on a pointer is always an error in C, this changes the meaning of no valid C program.
+
+```
+struct Node { int value; struct Node *next; }
+
+Node *n = ...;
+Node **pp = &n;
+
+n.value;            // (*n).value, same as n->value
+n.next.value;       // n->next->value
+pp.value;           // (**pp).value
+n.fun();            // methods too: T__Name__fun(n)
+```
+
+### 4.1 Rules
+
+1. For `expr.m`, while the type of `expr` is a pointer type, replace `expr` with `*expr`. This applies to any depth of indirection.
+2. The result must be a struct or union type, otherwise it is an error.
+3. Member lookup then proceeds as in C, or as in section 3.4 for method calls, including members promoted from composed structs (section 5).
+4. For method calls, `self` receives the address of the final struct. If the original operand already pointed to the struct directly, that pointer is passed unchanged and no copy or temporary is made.
+
+### 4.2 The arrow operator
+
+`->` is kept with its C meaning, so existing C code compiles unchanged. Style guides may prefer `.` throughout.
+
+### 4.3 Null pointers
+
+Auto-deref adds no checks. Dereferencing a null or invalid pointer is undefined behaviour, exactly as with `->` in C.
+
+## 5. Composition
+
+A field declared with `compose` has its members, both fields and methods, promoted into the enclosing struct. This is composition, not inheritance: it is resolved entirely at compile time, lowers to plain field access, and does not change layout or ABI.
+
+```
+struct Shape { float x, y; }
+
+impl Shape {
+    void move(float dx, float dy) { self->x += dx; self->y += dy; }
+    float area() { return 0; }
+    void describe() { printf("area %f\n", self.area()); }
+}
+
+struct Circle {
+    compose Shape base;
+    float r;
+}
+
+impl Circle {
+    float area() { return 3.14159f * self->r * self->r; }
+}
+
+Circle c = { .x = 0, .y = 0, .r = 2 };
+
+c.move(1, 1);             // Shape__move(&c.base, 1, 1)   promoted method
+float x  = c.x;           // c.base.x                      promoted field
+float a1 = c.area();      // Circle__area(&c)              own method shadows
+float a2 = c.base.area(); // Shape__area(&c.base)          explicit path
+c.describe();             // Shape__describe(&c.base)      prints "area 0"
+```
+
+### 5.1 Syntax
+
+`compose T name;` inside a struct body, where `T` is a struct type, possibly qualified (`compose geo::Shape base;`).
+
+- The field name is required. The composed field is an ordinary field: `c.base` and `&c.base` work, and C code sees a normal struct member.
+- A struct may compose several structs, and composed structs may themselves compose others.
+- v0 composes by value only. Composing through a pointer is an open question (section 8).
+
+### 5.2 Lookup rules
+
+Member lookup searches by depth: depth 0 is the struct's own members, depth 1 the members of the structs it composes, and so on. At each depth, fields come first, then inherent methods, then trait methods, as in 3.4.
+
+- **Shallowest wins.** A member at a lower depth shadows any member of the same name further down, including a field shadowing a method.
+- **Same-depth clashes are errors on use.** If two composed structs at the same depth both provide `m`, then `expr.m` is an error. The struct definition itself is legal, and the explicit path (`expr.a.m`) resolves it.
+- Diamonds, where one struct is reached through two composed structs, are same-depth clashes and follow the same rule.
+
+### 5.3 Promoted methods
+
+- A promoted method receives the address of the composed field as `self`: `c.move(1, 1)` becomes `Shape__move(&c.base, 1, 1)`.
+- Static functions are not promoted. `Circle::new()` does not find `Shape::new()`.
+- Trait impls do not transfer. Promoted trait methods can be called through `.`, but `Circle` does not count as implementing a trait because `Shape` does.
+
+### 5.4 No overriding
+
+A struct can shadow a promoted method for its own callers, but cannot change what the composed struct's methods call. Inside a `Shape` method, `self` is a `Shape *`, so `self.area()` always resolves to `Shape__area`. In the example above, `c.describe()` prints `area 0`. There is no virtual dispatch.
+
+### 5.5 Initializers
+
+Designated initializers may use promoted field names, resolved by the same lookup rules: `(Circle){ .x = 1, .r = 2 }`. Initializing the composed field as a whole (`.base = { … }`) also works. Using both forms for the same composed field in one initializer is an error.
+
+### 5.6 Conversions
+
+Composition adds no implicit conversions in v0. To pass a `Circle` where a `Shape *` is expected, write `&c.base`. Implicit upcasting and downcasting are open questions (section 8).
+
+## 6. Must-use return values
+
+Every Cove function with a non-void return type behaves as if declared C23 `[[nodiscard]]`: a call whose result is ignored produces a warning.
+
+```
+int parse(const char *s);
+[[discardable]] Counter *reset(Counter *c);
+
+parse("42");          // warning: result of parse() is unused
+(void)parse("42");    // fine: explicit discard
+```
+
+- `[[discardable]]` on a function or method opts it out. Typical uses are functions that return `self` for chaining.
+- Casting a call to `void` discards its result explicitly, as in C.
+- Functions from imported C headers keep C semantics: they are must-use only if the header marks them `[[nodiscard]]`.
+- The check is done by the Cove frontend, so it does not depend on the C compiler or backend. `-Werror` makes it an error.
+
+## 7. Compatibility and lowering
+
+Cove is close to a superset of C23; the differences below are the only places valid C is rejected or reinterpreted.
+
+### 7.1 Differences from C23
+
+| Change | Effect on C code |
+| --- | --- |
+| New keywords `import`, `impl`, `trait`, `compose`, `self`, `Self` | Identifiers with these names must be renamed |
+| Struct tags are type names (`Node n;` means `struct Node n;`) | Code with a typedef and a struct tag of the same name but different types is rejected |
+| No declarators after a named struct, union or enum body (7.2) | `struct A { … } a;` must be split into a definition and a declaration |
+| Non-void results are must-use (section 6) | Calls that ignore a result warn until cast to `void` |
+| `::` token for qualified calls | None; `::` is not valid C23 |
+| Identifiers may not contain `__` | Affects Cove source only; imported C headers are exempt |
+| `import` only at the top of a file | Not applicable to C code |
+
+### 7.2 Definitions end at the closing brace
+
+`struct`, `union`, `enum`, `impl` and `trait` definitions end at their closing `}`. No semicolon is needed.
+
+```
+struct Point { float x, y; }
+Point origin;
+```
+
+- A `;` after the `}` is still accepted and ignored, so existing C definitions keep parsing.
+- A named struct, union or enum definition may not be followed by declarators. `struct A { int x; } a;` is an error; declare `a` separately. Without this rule, a definition followed by `a = foo();` on the next line would be ambiguous, since in C that is a declaration of `a` with an initializer.
+- Unnamed struct and union types keep C syntax, including the `;`, because the definition is part of an enclosing declaration. This covers `typedef struct { … } Name;`, variables such as `struct { int x, y; } origin;`, and anonymous members such as `union { int i; float f; };` inside another struct.
+- Statements still end with `;`.
+
+### 7.3 Lowering
+
+The reference compiler first lowers Cove to C23, then hands the result to a C compiler; an LLVM IR backend may replace this later with identical semantics. The example from section 3 lowers to:
+
+```
+struct Counter { int n; };
+
+struct Counter Counter__new(void) { return (struct Counter){ 0 }; }
+int  Counter__get(struct Counter *self) { return self->n; }
+void Counter__Incrementable__inc(struct Counter *self, int by) { self->n += by; }
+struct Counter Counter__Incrementable__zero(void) { return Counter__new(); }
+
+struct Counter c = Counter__new();
+Counter__Incrementable__inc(&c, 2);
+int n = Counter__get(&c);
+```
+
+- Each module becomes one `.c` file plus a generated header holding its exported declarations.
+- The generated C carries `#line` directives, so debuggers and compiler errors point at the original `.cove` source.
+- Struct layout and calling convention are those of the target's C ABI.
+
+## 8. Open questions
+
+These defaults were chosen for v0 and are the most likely to change.
+
+- [ ] **Const self:** add a way to declare a method with `const T *self`, so methods can be called on `const` values.
+- [ ] **Auto-deref depth:** keep any depth, or limit to one level so indirection stays visible.
+- [ ] **Trait extensions:** default method bodies, trait objects (`dyn Tr`) and generic bounds.
+- [ ] **Private impl members:** a way to keep individual impl functions module-private, since `static` is taken inside impls.
+- [ ] **Implicit upcasting:** let `Circle *` convert to `Shape *` by computing `&p->base`, preserving null pointers. It would never apply by value, to arrays, or to `T **`.
+- [ ] **Downcasting:** an explicit container-of built-in to get from a `Shape *` back to the `Circle` containing it.
+- [ ] **Pointer composition:** `compose T *name;`, promoting members through a pointer via auto-deref.
+
+**Considered and deferred: const by default.** Declarations would be immutable unless marked `mut`, with methods taking `const T *self` unless marked `mut`. It was set aside for v0 because it needs a per-pointer-level `mut` placement rule, adds friction at every C API that writes through a pointer, and stops most pasted C code from compiling. Struct fields would stay mutable, with mutability coming from the binding, if it is revisited.
