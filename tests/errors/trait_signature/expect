@@ -1,0 +1,1 @@
+'area' does not match trait 'Shape': the trait declares 'float (Self *, int)', this impl defines 'double (struct P *, int)' (spec 3.3)

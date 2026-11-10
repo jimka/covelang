@@ -1,0 +1,16 @@
+// [[discardable]] on a trait function declaration has no effect and is reported (decision 3).
+struct Counter { int n; }
+
+trait Bump {
+    [[discardable]] int bump();
+}
+
+impl Bump for Counter {
+    int bump() { return ++self.n; }
+}
+
+int main() {
+    Counter c = { 0 };
+    c.bump();
+    return 0;
+}

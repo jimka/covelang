@@ -1,0 +1,1 @@
+'Shape::area' needs the receiver as its first argument (spec 3.4)

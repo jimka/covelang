@@ -1,0 +1,1 @@
+'get' is a method; call it with '.', since '->' keeps its C meaning (spec 4.2)

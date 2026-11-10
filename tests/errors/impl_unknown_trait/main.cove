@@ -1,0 +1,3 @@
+struct P { int x; }
+impl Nope for P { }
+int main() { return 0; }

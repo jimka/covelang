@@ -1,0 +1,6 @@
+struct P { int x; }
+trait A { static int k(); }
+trait B { static int k(); }
+impl A for P { static int k() { return 1; } }
+impl B for P { static int k() { return 2; } }
+int main() { return P::k(); }

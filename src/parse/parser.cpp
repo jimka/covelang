@@ -48,6 +48,15 @@ std::string describe(const Token &tok) {
     return "a token";
 }
 
+/** Pass 2 for one group: parse the body of each function it defines. */
+void parse_group_bodies(Parser &parser, const DeclGroup &group) {
+    for (Decl *decl : group.decls) {
+        if (decl->has_body) {
+            parser.parse_function_body(decl);
+        }
+    }
+}
+
 } // namespace
 
 bool parse_module_declarations(Module &module) {
@@ -68,10 +77,14 @@ bool parse_module_bodies(Module &module, const TypeOracle &oracle) {
         Parser parser(module, &oracle);
 
         for (DeclGroup *group : module.ast.items) {
-            for (Decl *decl : group->decls) {
-                if (decl->has_body) {
-                    parser.parse_function_body(decl);
-                }
+            if (group->kind != GroupKind::Impl) {
+                parse_group_bodies(parser, *group);
+
+                continue;
+            }
+
+            for (DeclGroup *item : group->impl->items) {
+                parse_group_bodies(parser, *item);
             }
         }
 
@@ -100,6 +113,12 @@ void Parser::parse_function_body(Decl *function) {
     _pos = function->body_begin;
     push_scope();
 
+    if (function->impl == nullptr) {
+        _self_scope = SelfScope::None;
+    } else {
+        _self_scope = function->has_self ? SelfScope::MethodBody : SelfScope::StaticBody;
+    }
+
     for (const Param &param : function->type->params) {
         if (!param.name.name.empty()) {
             declare(param.name.name, false);
@@ -108,6 +127,7 @@ void Parser::parse_function_body(Decl *function) {
 
     function->body = parse_compound();
     pop_scope();
+    _self_scope = SelfScope::None;
 }
 
 const Token &Parser::peek(size_t ahead) const {
@@ -191,7 +211,7 @@ void Parser::skip_balanced() {
     } while (depth > 0);
 }
 
-/** Diagnose Cove keywords whose features later stages will implement, and misplaced imports. */
+/** Diagnose Cove keywords that are misplaced here or whose features later stages will implement. */
 void Parser::reject_unsupported_keyword() const {
     const Token &tok = peek();
 
@@ -200,15 +220,11 @@ void Parser::reject_unsupported_keyword() const {
     }
 
     if (tok.is("impl") || tok.is("trait")) {
-        fail(tok.loc, "'" + std::string(tok.text) + "' blocks are not implemented yet (spec 3)");
+        fail(tok.loc, "'" + std::string(tok.text) + "' blocks are only allowed at file scope (spec 3)");
     }
 
     if (tok.is("compose")) {
         fail(tok.loc, "'compose' is not implemented yet (spec 5)");
-    }
-
-    if (tok.is("self") || tok.is("Self")) {
-        fail(tok.loc, "'" + std::string(tok.text) + "' needs impl blocks, which are not implemented yet (spec 3)");
     }
 }
 
@@ -277,7 +293,7 @@ bool Parser::at_type_name_start(size_t ahead) const {
     const Token &tok = peek(ahead);
 
     if (tok.kind == TokenKind::Keyword) {
-        return contains(TYPE_START_KEYWORDS, tok.text);
+        return contains(TYPE_START_KEYWORDS, tok.text) || at_self_type(ahead);
     }
 
     return path_names_type(ahead);
@@ -305,7 +321,8 @@ bool Parser::at_declaration_start(bool &force_type_name) const {
     force_type_name = false;
 
     if (tok.kind == TokenKind::Keyword) {
-        return contains(TYPE_START_KEYWORDS, tok.text) || contains(DECLARATION_START_KEYWORDS, tok.text);
+        return contains(TYPE_START_KEYWORDS, tok.text) || contains(DECLARATION_START_KEYWORDS, tok.text) ||
+               at_self_type(i);
     }
 
     if (tok.kind != TokenKind::Identifier || at(":", i + 1)) {
@@ -321,9 +338,24 @@ bool Parser::at_declaration_start(bool &force_type_name) const {
     return force_type_name;
 }
 
+/** True for `Self` used as a type (spec 3.1): `Self v`, `(Self){ ... }`, but not the call head `Self::new()`. */
+bool Parser::at_self_type(size_t ahead) const {
+    return at("Self", ahead) && !at("::", ahead + 1);
+}
+
+/** Parse `ident (:: ident)*`; the first segment may be `Self` inside an impl or trait (spec 3.1). */
 NamePath Parser::parse_name_path() {
     NamePath path;
-    path.segments.push_back(expect_identifier("a name"));
+
+    if (at("Self")) {
+        if (_self_scope == SelfScope::None) {
+            fail_here("'Self' can only be used inside an impl or trait (spec 3.1)");
+        }
+
+        path.segments.push_back(Ident{"Self", advance().loc});
+    } else {
+        path.segments.push_back(expect_identifier("a name"));
+    }
 
     while (at("::") && at_identifier(1)) {
         advance();

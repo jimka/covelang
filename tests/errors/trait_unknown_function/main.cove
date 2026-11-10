@@ -1,0 +1,4 @@
+struct P { int x; }
+trait Shape { int area(); }
+impl Shape for P { int area() { return self.x; } }
+int main() { P p = { 1 }; return Shape::volume(&p); }

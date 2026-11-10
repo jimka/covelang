@@ -1,0 +1,21 @@
+// Tour sections 3 and 7: an inherent impl with static functions, methods, [[discardable]], [[export]] and Self.
+import c "math.h";
+
+struct Vec2 { float x, y; }
+
+impl Vec2 {
+    static Vec2 new(float x, float y) { return (Vec2){ x, y }; }
+
+    [[export("vec2_length")]]
+    float length() { return sqrtf(self.x * self.x + self.y * self.y); }
+
+    [[discardable]] Vec2 *scale(float k) {
+        self.x *= k;
+        self.y *= k;
+        return self;
+    }
+
+    static Self unit_x() { return Self::new(1, 0); }
+
+    Self plus(Self o) { return Vec2::new(self.x + o.x, self.y + o.y); }
+}

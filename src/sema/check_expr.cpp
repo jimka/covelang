@@ -130,6 +130,11 @@ const SemType *Checker::name_type(const NamePath &path) {
         case SymbolKind::Typedef:
         case SymbolKind::Tag:
             return _types.unknown();
+        case SymbolKind::Trait:
+            // A `Tr::m` that is called never gets here: trait_call_type types its callee.
+            error(path.loc(), "'" + path.spelling() + "' must be called, with the receiver as its first argument (spec 3.4)");
+
+            return _types.unknown();
         }
     }
 
@@ -355,16 +360,33 @@ const SemType *Checker::comma_type(Expr *expr) {
     return check_expr(expr->rhs);
 }
 
-/** The return type of a call through a function or pointer to function; unknown otherwise. */
+/** The return type of a call: a method call, `Tr::m(p)`, or a call through a function or pointer to function. */
 const SemType *Checker::call_type(Expr *expr) {
-    const SemType *callee = _types.decayed(check_expr(expr->lhs));
+    const Expr *callee = expr->lhs;
+
+    if (callee->kind == ExprKind::Member) {
+        return member_call_type(expr);
+    }
+
+    if (callee->kind == ExprKind::Name && callee->name.sym != nullptr && callee->name.sym->kind == SymbolKind::Trait) {
+        return trait_call_type(expr);
+    }
+
+    const SemType *callee_type = check_expr(expr->lhs);
 
     for (Expr *arg : expr->args) {
         check_expr(arg);
     }
 
-    if (is_pointer(callee) && callee->base->kind == SemKind::Function) {
-        return callee->base->base;
+    return function_result(callee_type);
+}
+
+/** The result type of calling something of type `callee`: a function or pointer to function; unknown otherwise. */
+const SemType *Checker::function_result(const SemType *callee) {
+    const SemType *pointer = _types.decayed(callee);
+
+    if (is_pointer(pointer) && pointer->base->kind == SemKind::Function) {
+        return pointer->base->base;
     }
 
     return _types.unknown();
@@ -404,41 +426,70 @@ const SemType *Checker::member_target(Expr *expr, const SemType *object) {
     return target;
 }
 
-/** The type of member `expr->member` in struct or union `target`, reporting a missing member. */
-const SemType *Checker::member_of_record(const Expr *expr, const SemType *target) {
-    MemberLookup found = lookup_member(*target->tag, expr->member.name);
-
-    switch (found.outcome) {
-    case MemberLookup::Outcome::Found:
-        return found.field->type;
-    case MemberLookup::Outcome::Incomplete:
-        return _types.unknown();
-    case MemberLookup::Outcome::NotFound:
-        error(expr->member.loc, "'" + describe_type(target) + "' has no member named '" + expr->member.name + "'");
-
-        return _types.unknown();
-    }
-
-    return _types.unknown();
-}
-
-/** The type of `.m` or `->m`, recording auto-deref for `.` (spec 4.1). */
-const SemType *Checker::member_type(Expr *expr) {
-    const SemType *object = check_expr(expr->lhs);
-    const SemType *target = member_target(expr, object);
+/**
+ * Check the operand of `.m` or `->m` and look `m` up in the record it reaches, recording auto-deref for `.` (spec 4.1)
+ * and reporting a missing or ambiguous member. Incomplete when there is nothing to look into.
+ */
+MemberLookup Checker::find_member(Expr *member) {
+    const SemType *object = check_expr(member->lhs);
+    const SemType *target = member_target(member, object);
+    MemberLookup incomplete{.outcome = MemberLookup::Outcome::Incomplete};
 
     if (target == nullptr || is_unknown(target)) {
-        return _types.unknown();
+        return incomplete;
     }
 
-    if (is_record(target)) {
-        return member_of_record(expr, target);
+    if (!is_record(target)) {
+        // `->` to a non-record: the C compiler reports it.
+        if (member->op == ".") {
+            error(member->member.loc, "'." + member->member.name + "' needs a struct or union, but the operand has "
+                                      "type '" + describe_type(object) + "' (spec 4.1)");
+        }
+
+        return incomplete;
     }
 
-    // `->` to a non-record: the C compiler reports it.
-    if (expr->op == ".") {
-        error(expr->member.loc, "'." + expr->member.name + "' needs a struct or union, but the operand has type '" +
-                                    describe_type(object) + "' (spec 4.1)");
+    MemberLookup found = lookup_member(*target->tag, member->member.name);
+    report_member_lookup(member, target, found);
+
+    return found;
+}
+
+/** Report a member lookup that found no member, or several trait functions (spec 3.4 step 4). */
+void Checker::report_member_lookup(const Expr *member, const SemType *target, const MemberLookup &found) {
+    const std::string &name = member->member.name;
+    std::string record = describe_type(target);
+
+    if (found.outcome == MemberLookup::Outcome::NotFound) {
+        std::string hint = found.function != nullptr ? out_of_scope_hint(name, *found.function->impl->module) : "";
+        error(member->member.loc, "'" + record + "' has no member named '" + name + "'" + hint);
+    } else if (found.outcome == MemberLookup::Outcome::Ambiguous) {
+        std::string traits;
+        std::string calls;
+
+        for (const Symbol *candidate : found.candidates) {
+            const std::string &trait = candidate->impl->trait->name;
+            traits += (traits.empty() ? "" : ", ") + trait;
+            calls += (calls.empty() ? "" : " or ") + ("'" + trait + "::" + name + "(p)'");
+        }
+
+        error(member->member.loc, "'" + name + "' is defined by more than one trait implemented by '" + record + "' (" +
+                                      traits + "); call it as " + calls + " (spec 3.4)");
+    }
+}
+
+/** The type of `.m` or `->m` used as a value: a field's type (spec 4.1); a method must be called (spec 3.4). */
+const SemType *Checker::member_type(Expr *expr) {
+    MemberLookup found = find_member(expr);
+
+    if (found.outcome == MemberLookup::Outcome::Field) {
+        return found.field->type;
+    }
+
+    if (found.outcome == MemberLookup::Outcome::Method) {
+        const Symbol &function = *found.function;
+        error(expr->member.loc, "'" + function.name + "' is a method of 'struct " + function.impl->type->name +
+                                    "'; call it, as in 'x." + function.name + "()' (spec 3.4)");
     }
 
     return _types.unknown();

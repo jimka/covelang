@@ -43,6 +43,8 @@ struct TagInfo {
     const TagDecl *def = nullptr;      // the definition with a body; null when the members are unknown
     FieldsState fields_state = FieldsState::NotBuilt;
     std::vector<Field> fields;         // own fields, C11 anonymous members flattened; see Checker::fields_of
+    const Symbol *sym = nullptr;       // the module-level tag symbol; null for block-scope, anonymous and C tags
+    bool is_trait_self = false;        // the placeholder for `Self` in a trait's declarations; shown as `Self`
 };
 
 /** Owns every semantic type of the program. */
@@ -77,6 +79,9 @@ public:
     /** A tag no Cove module declares, shared by kind and name; its members are unknown. */
     TagInfo &c_tag(TagKind kind, const std::string &name);
 
+    /** The placeholder tag for `Self` in `trait`'s declarations, one per trait (spec 3.3). */
+    TagInfo &trait_self(const Symbol &trait);
+
     /** Array to pointer to its element, function to pointer to itself, anything else unchanged. */
     const SemType *decayed(const SemType *type);
 
@@ -99,6 +104,7 @@ private:
     std::unordered_map<const Symbol *, TagInfo *> _symbol_tags;
     std::unordered_map<const TagDecl *, TagInfo *> _definition_tags;
     std::map<std::pair<TagKind, std::string>, TagInfo *> _c_tags;
+    std::unordered_map<const Symbol *, TagInfo *> _trait_selves;
 };
 
 /** How a type is shown in diagnostics: `int`, `const char *`, `char[]`, `int (void)`, `struct Node`, `<unknown>`. */
@@ -109,5 +115,13 @@ bool is_integer(const SemType *type);     // integer builtins including bool and
 bool is_arithmetic(const SemType *type);  // is_integer, plus float, double and long double
 bool is_record(const SemType *type);      // struct or union
 bool same_type(const SemType *a, const SemType *b);  // structural, ignoring top-level quals; unknown equals nothing
+
+/**
+ * Type equality for trait signatures (spec 3.3): structural, with qualifiers compared below the top level of each
+ * parameter and the return type, parameter lists and variadic-ness compared, the tag `self_placeholder` equal to
+ * `self_type`, and unknown equal to anything.
+ */
+bool matches_trait_type(const SemType *trait, const SemType *impl, const TagInfo *self_placeholder,
+                        const TagInfo *self_type);
 
 } // namespace cove

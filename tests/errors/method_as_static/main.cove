@@ -1,0 +1,3 @@
+struct P { int x; }
+impl P { int get() { return self.x; } }
+int main() { P p = { 1 }; return P::get(&p); }

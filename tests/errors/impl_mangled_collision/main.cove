@@ -1,0 +1,5 @@
+struct A { int x; }
+struct A_ { int x; }
+impl A { void _b() { } }
+impl A_ { void b() { } }
+int main() { return 0; }

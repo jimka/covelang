@@ -1,0 +1,51 @@
+// Tour section 4: trait methods, qualified forms, inherent-over-trait preference and the orphan rule (spec 3.3-3.5).
+import geo { Vec2, Circle, Rect, Measure, Default };
+import util::mathx;                               // brings in Vec2::dot
+import c "stdio.h";
+
+trait Describe { int describe(); }
+trait Label { int describe(); static int kind(); }
+
+struct Square { float side; }
+
+impl Square {
+    int describe() { return 1; }                  // inherent: wins over Describe's
+}
+
+impl Describe for Square {
+    int describe() { return 2; }
+}
+
+impl geo::Measure for Square {                    // allowed: Square is declared here
+    float area()      { return self.side * self.side; }
+    float perimeter() { return 4 * self.side; }
+}
+
+impl Describe for Rect {                          // allowed: Describe is declared here
+    int describe() { return 3; }
+}
+
+impl Label for Rect {
+    int describe() { return 4; }
+    static int kind() { return 5; }
+}
+
+int main() {
+    Circle c = { .pos = Vec2::new(1, 2), .r = 2 };
+    Rect r = { .pos = Vec2::new(5, 5), .w = 2, .h = 3 };
+    Square s = { 3 };
+
+    printf("%.2f %.2f\n", c.area(), c.perimeter());          // Circle__Measure__area(&c)
+    printf("%.2f %.2f\n", r.area(), Measure::area(&r));
+    printf("%.1f\n", s.area());
+
+    Vec2 z = Vec2::zero();                                    // or Vec2::Default::zero()
+    Vec2 z2 = Vec2::Default::zero();
+    Vec2 z3 = geo::Vec2::geo::Default::zero();
+    printf("%.1f %.1f %.1f\n", z.x, z2.y, z3.x);
+
+    printf("%d %d\n", s.describe(), Describe::describe(&s));                          // inherent first
+    printf("%d %d %d\n", Describe::describe(&r), Label::describe(&r), Rect::kind());  // r.describe() is ambiguous
+    printf("%.1f\n", c.pos.dot(r.pos));                                               // extension method
+    return 0;
+}

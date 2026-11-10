@@ -1,0 +1,4 @@
+struct P { int x; }
+trait Zero { static P zero(); }
+impl Zero for P { static P zero() { return (P){ 0 }; } }
+int main() { return Zero::zero().x; }

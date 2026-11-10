@@ -19,6 +19,22 @@ enum class DeclContext : uint8_t {
     Member,
     Param,
     TypeName,
+    /** A function definition in an impl block (spec 3.2). */
+    Impl,
+    /** A function declaration in a trait (spec 3.3). */
+    Trait,
+};
+
+/** Where `Self` and `self` may appear (spec 3.1). */
+enum class SelfScope : uint8_t {
+    /** Outside impls and traits: neither. */
+    None,
+    /** The items of an impl or trait block: `Self` only. */
+    Signature,
+    /** The body of a static impl function: `Self` only; `self` gets a targeted error. */
+    StaticBody,
+    /** The body of a method: both. */
+    MethodBody,
 };
 
 /** Whether a declarator must, must not, or may declare a name. */
@@ -89,6 +105,7 @@ private:
     bool at_type_name_start(size_t ahead) const;
     bool at_compound_literal_shape(size_t ahead) const;
     bool at_declaration_start(bool &force_type_name) const;
+    bool at_self_type(size_t ahead) const;
     NamePath parse_name_path();
 
     // parser.cpp: attributes
@@ -107,6 +124,14 @@ private:
     void parse_declarators(DeclGroup *group, DeclContext ctx);
     Decl *parse_init_declarator(DeclGroup *group, DeclContext ctx);
     void record_function_body(Decl *decl, DeclContext ctx);
+
+    // parse_decl.cpp: impl and trait blocks (spec 3)
+    DeclGroup *parse_impl();
+    DeclGroup *parse_impl_function(ImplDecl *impl);
+    DeclGroup *parse_trait();
+    DeclGroup *parse_trait_function();
+    void apply_static(DeclGroup *group);
+    void add_self_parameter(Decl *method);
 
     // parse_decl.cpp: specifiers
     DeclSpec parse_decl_specifiers(DeclContext ctx, bool force_type_name);
@@ -168,6 +193,7 @@ private:
     Expr *parse_string();
     Expr *parse_generic();
     Expr *parse_compound_literal(Type *type, const Loc &loc);
+    Expr *parse_self();
 
     Ast &_ast;
     const std::vector<Token> &_tokens;
@@ -176,6 +202,9 @@ private:
 
     /** Innermost last. Maps each declared name to whether it is a type name. */
     std::vector<std::unordered_map<std::string, bool>> _scopes;
+
+    /** Where `Self` and `self` are allowed at the cursor (spec 3.1). */
+    SelfScope _self_scope = SelfScope::None;
 };
 
 } // namespace cove

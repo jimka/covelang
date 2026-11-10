@@ -335,7 +335,12 @@ Expr *Parser::parse_primary() {
         return parse_generic();
     }
 
-    if (tok.kind == TokenKind::Identifier) {
+    if (tok.is("self")) {
+        return parse_self();
+    }
+
+    // `Self::new()` names an impl function of the impl's struct (spec 3.1, 3.4); a lone `Self` is a type, not a value.
+    if (tok.kind == TokenKind::Identifier || (tok.is("Self") && at("::", 1))) {
         Expr *name = _ast.new_expr(ExprKind::Name, tok.loc);
         name->name = parse_name_path();
 
@@ -364,6 +369,24 @@ Expr *Parser::parse_string() {
     }
 
     return literal;
+}
+
+/** Parse `self` (spec 3.1): a name for the method's generated first parameter. */
+Expr *Parser::parse_self() {
+    const Token &tok = peek();
+
+    if (_self_scope == SelfScope::StaticBody) {
+        fail(tok.loc, "'self' cannot be used in a static function (spec 3.1)");
+    }
+
+    if (_self_scope != SelfScope::MethodBody) {
+        fail(tok.loc, "'self' can only be used inside a method (spec 3.1)");
+    }
+
+    Expr *name = _ast.new_expr(ExprKind::Name, tok.loc);
+    name->name.segments.push_back(Ident{"self", advance().loc});
+
+    return name;
 }
 
 /** _Generic ( assignment , (type-name | default) : assignment, ... ) */

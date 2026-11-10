@@ -1,0 +1,4 @@
+import lib { P };
+import shapes { Shape };
+impl Shape for P { int area() { return 1; } }
+int main() { return 0; }

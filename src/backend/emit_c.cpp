@@ -73,11 +73,15 @@ std::string header_guard(const std::string &prefix) {
     return guard + "_H";
 }
 
-/** A module's symbols ordered by source position, so output does not depend on hash-map order. */
+/** A module's symbols and impl functions ordered by source position, so output does not depend on hash-map order. */
 std::vector<const Symbol *> sorted_symbols(const Module &module) {
     std::vector<const Symbol *> symbols;
 
     for (const auto &[name, sym] : module.scope.symbols) {
+        symbols.push_back(sym.get());
+    }
+
+    for (const auto &sym : module.scope.impl_functions) {
         symbols.push_back(sym.get());
     }
 
@@ -430,6 +434,21 @@ void emit_static_forward_declarations(CWriter &out, const Module &module) {
 
 /** Emit one top-level declaration group into the module's .c file, unless a header already covers it. */
 void emit_top_level_group(CWriter &out, const DeclGroup &group) {
+    // Impl blocks hold function definitions, traits only declarations; preprocessor lines in either stay in place.
+    if (group.kind == GroupKind::Impl || group.kind == GroupKind::Trait) {
+        const std::vector<DeclGroup *> &items = group.kind == GroupKind::Impl ? group.impl->items : group.trait->items;
+
+        for (const DeclGroup *item : items) {
+            if (item->kind == GroupKind::Directive) {
+                out.write(item->directive + "\n");
+            } else if (group.kind == GroupKind::Impl && item->kind == GroupKind::Declarations) {
+                emit_function_definition(out, *item, *item->decls.front());
+            }
+        }
+
+        return;
+    }
+
     if (group.kind == GroupKind::Directive) {
         out.write(group.directive + "\n");
 

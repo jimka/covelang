@@ -1,0 +1,2 @@
+import lib { P };
+impl P { int twice() { return 2 * self.x; } }

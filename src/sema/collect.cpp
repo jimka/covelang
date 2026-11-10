@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "parse/c_type_names.h"
+#include "sema/collect_internal.h"
 #include "support/diag.h"
 
 namespace cove {
@@ -17,13 +18,10 @@ Symbol *ModuleScope::find_own(const std::string &name) const {
     return it == symbols.end() ? nullptr : it->second.get();
 }
 
-namespace {
-
-/** How a symbol is described in diagnostics. */
-std::string describe(const Symbol &sym) {
+std::string describe_symbol(const Symbol &sym) {
     switch (sym.kind) {
     case SymbolKind::Function:
-        return "function '" + sym.name + "'";
+        return "function '" + (sym.impl != nullptr ? impl_function_spelling(sym) : sym.name) + "'";
     case SymbolKind::Variable:
         return "variable '" + sym.name + "'";
     case SymbolKind::Typedef:
@@ -32,10 +30,14 @@ std::string describe(const Symbol &sym) {
         return std::string(tag_keyword(sym.tag_kind)) + " '" + sym.name + "'";
     case SymbolKind::EnumConstant:
         return "enumerator '" + sym.name + "'";
+    case SymbolKind::Trait:
+        return "trait '" + sym.name + "'";
     }
 
     return "'" + sym.name + "'";
 }
+
+namespace {
 
 bool is_c_identifier(const std::string &name) {
     if (name.empty() || std::isdigit(static_cast<unsigned char>(name[0])) != 0) {
@@ -47,6 +49,34 @@ bool is_c_identifier(const std::string &name) {
     });
 }
 
+} // namespace
+
+std::string export_name(const Attributes &group_attrs, const Attributes &decl_attrs) {
+    const Attribute *attr = find_attribute(decl_attrs, "export");
+
+    if (attr == nullptr) {
+        attr = find_attribute(group_attrs, "export");
+    }
+
+    if (attr == nullptr) {
+        return "";
+    }
+
+    const std::string &args = attr->args;
+    bool quoted = args.size() >= 2 && args.front() == '"' && args.back() == '"';
+    std::string name = quoted ? args.substr(1, args.size() - 2) : "";
+
+    if (!is_c_identifier(name)) {
+        error(attr->loc, "[[export]] takes one string naming a C identifier, as in [[export(\"c_name\")]]");
+
+        return "";
+    }
+
+    return name;
+}
+
+namespace {
+
 /** Builds one module's symbol table from its top-level declarations. */
 class ModuleCollector {
 public:
@@ -54,6 +84,13 @@ public:
 
     void collect() {
         for (DeclGroup *group : _module.ast.items) {
+            if (group->kind == GroupKind::Trait) {
+                declare_trait(group->trait);
+
+                continue;
+            }
+
+            // Impl blocks are collected program-wide once imports are bound (collect_impls).
             if (group->kind != GroupKind::Declarations) {
                 continue;
             }
@@ -110,6 +147,51 @@ private:
         }
 
         return sym;
+    }
+
+    /** Declare a trait (spec 3.3) and check its function declarations. */
+    void declare_trait(TraitDecl *trait) {
+        const Ident &name = trait->name;
+
+        if (Symbol *existing = _scope.find_own(name.name)) {
+            report_redeclaration(name, *existing);
+
+            return;
+        }
+
+        Symbol *sym = add_symbol(SymbolKind::Trait, name, _module.mangle_prefix + "__" + name.name);
+        sym->trait_def = trait;
+        trait->sym = sym;
+
+        std::unordered_map<std::string, const Decl *> seen;
+
+        for (const DeclGroup *item : trait->items) {
+            for (const Decl *decl : item->decls) {
+                if (auto [it, inserted] = seen.emplace(decl->name.name, decl); !inserted) {
+                    error(decl->name.loc, "redefinition of '" + decl->name.name + "'");
+                    note(it->second->name.loc, "previous definition is here");
+                }
+
+                warn_trait_discardable(*trait, *decl);
+            }
+        }
+    }
+
+    /**
+     * Must-use is decided by each impl's own function (spec 6), so `[[discardable]]` on a trait declaration does
+     * nothing; say so rather than ignore it silently.
+     */
+    static void warn_trait_discardable(const TraitDecl &trait, const Decl &decl) {
+        const Attribute *attr = find_attribute(decl.attrs, "discardable");
+
+        if (attr == nullptr) {
+            attr = find_attribute(decl.group->attrs, "discardable");
+        }
+
+        if (attr != nullptr) {
+            warning(attr->loc, "'[[discardable]]' on trait function '" + trait.name.name + "::" + decl.name.name +
+                                   "' has no effect; put it on the function in each impl (spec 6)");
+        }
     }
 
     void declare_enumerators(TagDecl *tag, DeclGroup *group) {
@@ -226,31 +308,6 @@ private:
         return exported.empty() ? _module.mangle_prefix + "__" + name : exported;
     }
 
-    /** The C name given by `[[export("name")]]` on either attribute list, or empty. */
-    std::string export_name(const Attributes &group_attrs, const Attributes &decl_attrs) {
-        const Attribute *attr = find_attribute(decl_attrs, "export");
-
-        if (attr == nullptr) {
-            attr = find_attribute(group_attrs, "export");
-        }
-
-        if (attr == nullptr) {
-            return "";
-        }
-
-        const std::string &args = attr->args;
-        bool quoted = args.size() >= 2 && args.front() == '"' && args.back() == '"';
-        std::string name = quoted ? args.substr(1, args.size() - 2) : "";
-
-        if (!is_c_identifier(name)) {
-            error(attr->loc, "[[export]] takes one string naming a C identifier, as in [[export(\"c_name\")]]");
-
-            return "";
-        }
-
-        return name;
-    }
-
     Symbol *add_symbol(SymbolKind kind, const Ident &name, std::string c_name) {
         auto sym = std::make_unique<Symbol>();
         sym->kind = kind;
@@ -267,7 +324,7 @@ private:
 
     void report_redeclaration(const Ident &name, const Symbol &previous) {
         error(name.loc, "'" + name.name + "' redeclared as a different kind of symbol");
-        note(previous.loc, "previous declaration is " + describe(previous));
+        note(previous.loc, "previous declaration is " + describe_symbol(previous));
     }
 
     void report_redefinition(const Ident &name, const Symbol &previous) {
@@ -294,7 +351,7 @@ bool bind_name(Module &module, const std::string &name, const Loc &loc) {
     }
 
     if (Symbol *own = scope.find_own(name)) {
-        error(loc, "imported name '" + name + "' clashes with " + describe(*own) + " declared in this module");
+        error(loc, "imported name '" + name + "' clashes with " + describe_symbol(*own) + " declared in this module");
         note(own->loc, "declared here");
 
         return false;
@@ -345,6 +402,13 @@ void check_mangled_collisions(const Program &program) {
 
     for (const auto &module : program.modules) {
         for (const auto &[name, sym] : module->scope.symbols) {
+            // Traits have no C symbol.
+            if (sym->kind != SymbolKind::Trait) {
+                all.push_back(sym.get());
+            }
+        }
+
+        for (const auto &sym : module->scope.impl_functions) {
             all.push_back(sym.get());
         }
     }
@@ -359,8 +423,8 @@ void check_mangled_collisions(const Program &program) {
         auto [it, inserted] = seen.emplace(sym->c_name, sym);
 
         if (!inserted) {
-            error(sym->loc, "the C symbol name '" + sym->c_name + "' of " + describe(*sym) + " collides with " +
-                                describe(*it->second) + " in module '" + it->second->module->name + "'");
+            error(sym->loc, "the C symbol name '" + sym->c_name + "' of " + describe_symbol(*sym) + " collides with " +
+                                describe_symbol(*it->second) + " in module '" + it->second->module->name + "'");
             note(it->second->loc, "other declaration is here");
         }
     }
@@ -379,6 +443,7 @@ bool collect_declarations(Program &program) {
         bind_imports(*module);
     }
 
+    collect_impls(program);
     check_mangled_collisions(program);
 
     return error_count() == errors_before;

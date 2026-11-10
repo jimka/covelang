@@ -1,0 +1,1 @@
+the first argument of 'Shape::area' must point to a struct that implements 'Shape', but it has type 'struct P' (spec 3.4)

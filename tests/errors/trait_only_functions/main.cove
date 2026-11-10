@@ -1,0 +1,2 @@
+trait Shape { int sides; }
+int main() { return 0; }

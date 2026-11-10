@@ -1,0 +1,30 @@
+// Tour section 4: traits, a trait static function returning Self, and two shapes.
+struct Vec2 { float x, y; }
+
+impl Vec2 {
+    static Vec2 new(float x, float y) { return (Vec2){ x, y }; }
+}
+
+trait Measure {
+    float area();
+    float perimeter();
+}
+
+struct Circle { Vec2 pos; float r; }
+struct Rect   { Vec2 pos; float w, h; }
+
+impl Measure for Circle {
+    float area()      { return 3.14159f * self.r * self.r; }
+    float perimeter() { return 2 * 3.14159f * self.r; }
+}
+
+impl Measure for Rect {
+    float area()      { return self.w * self.h; }
+    float perimeter() { return 2 * (self.w + self.h); }
+}
+
+trait Default { static Self zero(); }
+
+impl Default for Vec2 {
+    static Self zero() { return (Vec2){ 0, 0 }; }
+}

@@ -122,6 +122,10 @@ const std::string &Decl::emitted_name() const {
     return c_name.empty() ? name.name : c_name;
 }
 
+bool ImplDecl::is_trait_impl() const {
+    return !trait.segments.empty();
+}
+
 TagDecl *DeclGroup::defined_tag() const {
     if (base == nullptr || base->kind != TypeKind::Tag || !base->tag->has_body) {
         return nullptr;
@@ -176,6 +180,20 @@ DeclGroup *Ast::new_group(GroupKind kind, const Loc &loc) {
 
 Initializer *Ast::new_initializer(const Loc &loc) {
     Initializer &node = _initializers.emplace_back();
+    node.loc = loc;
+
+    return &node;
+}
+
+ImplDecl *Ast::new_impl(const Loc &loc) {
+    ImplDecl &node = _impls.emplace_back();
+    node.loc = loc;
+
+    return &node;
+}
+
+TraitDecl *Ast::new_trait(const Loc &loc) {
+    TraitDecl &node = _traits.emplace_back();
     node.loc = loc;
 
     return &node;

@@ -1,0 +1,4 @@
+struct P { int x; }
+trait Shape { float area(int scale); }
+impl Shape for P { double area(int scale) { return self.x * scale; } }
+int main() { return 0; }

@@ -1,0 +1,23 @@
+// Impl blocks through typedef names (decision 1): 'impl Q', 'R::make' and 'impl Named for R' all mean struct P.
+import c "stdio.h";
+
+struct P { int x; }
+typedef struct P Q;
+typedef Q R;
+
+impl Q {
+    static Self make(int x) { return (Self){ x }; }
+    int get() { return self.x; }
+}
+
+trait Named { int id(); }
+
+impl Named for R {
+    int id() { return self.x * 10; }
+}
+
+int main() {
+    R r = R::make(4);
+    printf("%d %d %d %d\n", r.get(), P::make(2).get(), Named::id(&r), r.id());
+    return 0;
+}

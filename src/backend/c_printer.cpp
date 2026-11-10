@@ -1,5 +1,7 @@
 #include "backend/c_printer.h"
 
+#include "sema/impls.h"
+
 namespace cove {
 
 namespace {
@@ -103,11 +105,41 @@ std::string member_text(const Expr *expr) {
     return object + "->" + expr->member.name;
 }
 
-std::string call_text(const Expr *expr) {
-    std::string out = expr_text(expr->lhs) + "(";
+/** The `self` argument of a method call (spec 3.4 step 6, 4.1 rule 4), or empty if the call has none. */
+std::string receiver_text(const Expr *call) {
+    if (call->receiver == ReceiverKind::None) {
+        return "";
+    }
 
-    for (size_t i = 0; i < expr->args.size(); i++) {
-        out += (i > 0 ? ", " : "") + expr_text(expr->args[i]);
+    const Expr *member = call->lhs;
+    std::string object = expr_text(member->lhs);
+
+    switch (call->receiver) {
+    case ReceiverKind::None:
+        return "";
+    case ReceiverKind::Address:
+        return "&" + object;
+    case ReceiverKind::Pointer:
+        return std::string(static_cast<size_t>(member->auto_derefs - 1), '*') + object;
+    case ReceiverKind::Temporary:
+        // A one-element array compound literal copies the value and decays to a pointer to the copy, which lives
+        // until the end of the enclosing block (spec 7.3).
+        return "(struct " + call->method->impl->type->c_name + "[1]){ " + object + " }";
+    }
+
+    return "";
+}
+
+/** A call; a call of an impl function prints its C name and the receiver the type checker recorded. */
+std::string call_text(const Expr *expr) {
+    std::string out = (expr->method != nullptr ? expr->method->c_name : expr_text(expr->lhs)) + "(";
+    std::string receiver = receiver_text(expr);
+    bool first = receiver.empty();
+    out += receiver;
+
+    for (const Expr *arg : expr->args) {
+        out += (first ? "" : ", ") + expr_text(arg);
+        first = false;
     }
 
     return out + ")";

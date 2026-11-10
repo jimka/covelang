@@ -1,0 +1,1 @@
+impl of trait 'Shape' for 'P' is missing 'perimeter' (spec 3.3)

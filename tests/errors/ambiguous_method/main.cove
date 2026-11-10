@@ -1,0 +1,6 @@
+struct P { int x; }
+trait A { int name(); }
+trait B { int name(); }
+impl A for P { int name() { return 1; } }
+impl B for P { int name() { return 2; } }
+int main() { P p = { 1 }; return p.name(); }
