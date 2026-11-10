@@ -1,0 +1,6 @@
+// An extension method on Base. main does not import this module (spec 3.5).
+import base { Base };
+
+impl Base {
+    int extra() { return self.v; }
+}

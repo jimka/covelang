@@ -1,0 +1,26 @@
+// Tour section 5: a Body composed into two shapes, and a method that shadows a promoted one.
+import c "stdio.h";
+
+struct Vec2 { float x, y; }
+
+impl Vec2 {
+    static Vec2 new(float x, float y) { return (Vec2){ x, y }; }
+}
+
+struct Body { Vec2 pos; Vec2 vel; }
+
+impl Body {
+    void step(float dt) {
+        self.pos.x += self.vel.x * dt;
+        self.pos.y += self.vel.y * dt;
+    }
+    void describe() { printf("body at %.1f, %.1f\n", self.pos.x, self.pos.y); }
+    void report()   { self.describe(); }
+}
+
+struct Circle { compose Body body; float r; }
+struct Rect   { compose Body body; float w, h; }
+
+impl Circle {
+    void describe() { printf("circle r=%.1f\n", self.r); }
+}

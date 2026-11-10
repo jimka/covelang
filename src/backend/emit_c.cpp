@@ -142,6 +142,7 @@ private:
         state = State::Visiting;
         std::vector<const Symbol *> deps;
         collect_group_deps(group, deps);
+        report_self_containment(group, deps);
 
         for (const Symbol *dep : deps) {
             if (dep->type_group != group && is_type_group(dep->type_group)) {
@@ -151,6 +152,20 @@ private:
 
         _state[group] = State::Done;
         _order.push_back(group);
+    }
+
+    /** Report a struct or union that has itself as a by-value member, a cycle of one definition. */
+    static void report_self_containment(const DeclGroup *group, const std::vector<const Symbol *> &deps) {
+        for (const Symbol *dep : deps) {
+            bool is_record_tag = dep->kind == SymbolKind::Tag && dep->tag_kind != TagKind::Enum;
+
+            if (is_record_tag && dep->type_group == group) {
+                error(group->loc, "'" + std::string(tag_keyword(dep->tag_kind)) + " " + dep->name +
+                                      "' contains itself by value");
+
+                return;
+            }
+        }
     }
 
     void collect_group_deps(const DeclGroup *group, std::vector<const Symbol *> &deps) const {
@@ -164,7 +179,11 @@ private:
             return;
         }
 
-        collect_type_deps(group->base, false, deps);
+        // Each declarator's type ends in the group's base, so the base counts once per declarator and only by value
+        // where that declarator uses it by value. With no declarators (a tag definition) the base is collected alone.
+        if (group->decls.empty()) {
+            collect_type_deps(group->base, false, deps);
+        }
 
         for (const Decl *decl : group->decls) {
             collect_type_deps(decl->type, false, deps);

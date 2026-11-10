@@ -1,0 +1,62 @@
+// Tour sections 2 to 5: the finished geo module.
+import c "math.h";
+import c "stdio.h";
+
+struct Vec2 { float x, y; }
+
+static float sq(float v) { return v * v; }      // private to geo
+
+float distance(Vec2 a, Vec2 b) {
+    return sqrtf(sq(a.x - b.x) + sq(a.y - b.y));
+}
+
+impl Vec2 {
+    static Vec2 new(float x, float y) { return (Vec2){ x, y }; }
+
+    float length() { return sqrtf(self.x * self.x + self.y * self.y); }
+
+    [[discardable]] Vec2 *scale(float k) {
+        self.x *= k;
+        self.y *= k;
+        return self;
+    }
+}
+
+trait Measure {
+    float area();
+    float perimeter();
+}
+
+trait Default { static Self zero(); }
+
+impl Default for Vec2 {
+    static Self zero() { return (Vec2){ 0, 0 }; }
+}
+
+struct Body { Vec2 pos; Vec2 vel; }
+
+impl Body {
+    void step(float dt) {
+        self.pos.x += self.vel.x * dt;
+        self.pos.y += self.vel.y * dt;
+    }
+    void describe() { printf("body at %.1f, %.1f\n", self.pos.x, self.pos.y); }
+    void report()   { self.describe(); }
+}
+
+struct Circle { compose Body body; float r; }
+struct Rect   { compose Body body; float w, h; }
+
+impl Measure for Circle {
+    float area()      { return 3.14159f * self.r * self.r; }
+    float perimeter() { return 2 * 3.14159f * self.r; }
+}
+
+impl Measure for Rect {
+    float area()      { return self.w * self.h; }
+    float perimeter() { return 2 * (self.w + self.h); }
+}
+
+impl Circle {
+    void describe() { printf("circle r=%.1f\n", self.r); }
+}

@@ -311,6 +311,9 @@ struct DeclGroup {
     ImplDecl *impl = nullptr;
     TraitDecl *trait = nullptr;
 
+    /** A `compose T name;` struct member (spec 5.1): `base` is the type name T and `decls` holds the one field. */
+    bool is_compose = false;
+
     /** The tag this group's specifiers define (has a body), or null. */
     TagDecl *defined_tag() const;
 };
@@ -348,6 +351,9 @@ struct Designator {
     bool is_field = false;
     Ident field;
     Expr *index = nullptr;
+
+    /** Type checking: for a promoted field designator, the composed fields before it, outermost first (spec 5.5). */
+    std::vector<std::string> composed_path;
 };
 
 struct InitItem {
@@ -445,6 +451,9 @@ struct Expr {
 
     /** Type checking: for `x.m()`, how `x` is passed as `self`. */
     ReceiverKind receiver = ReceiverKind::None;
+
+    /** Type checking: for `.m` found in a composed struct, the composed fields leading to it, outermost first (5.2). */
+    std::vector<std::string> composed_path;
 };
 
 enum class StmtKind : uint8_t {

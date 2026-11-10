@@ -1,0 +1,5 @@
+// Holder composes Base. Importing ext here puts it in the program without making it visible to main.
+import base { Base };
+import ext;
+
+struct Holder { compose Base b; }

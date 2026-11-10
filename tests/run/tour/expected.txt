@@ -1,0 +1,4 @@
+circle area 3.14
+rect area   6.00
+dot         45.0
+circle r=1.0

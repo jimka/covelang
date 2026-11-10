@@ -27,11 +27,6 @@ bool is_pointer(const SemType *type) {
     return type->kind == SemKind::Pointer;
 }
 
-/** True for the unknown type. */
-bool is_unknown(const SemType *type) {
-    return type->kind == SemKind::Unknown;
-}
-
 } // namespace
 
 /** Give `expr` its semantic type, memoized in `expr->sem`; null in, null out. */
@@ -435,7 +430,7 @@ MemberLookup Checker::find_member(Expr *member) {
     const SemType *target = member_target(member, object);
     MemberLookup incomplete{.outcome = MemberLookup::Outcome::Incomplete};
 
-    if (target == nullptr || is_unknown(target)) {
+    if (is_unknown(target)) {
         return incomplete;
     }
 
@@ -450,31 +445,121 @@ MemberLookup Checker::find_member(Expr *member) {
     }
 
     MemberLookup found = lookup_member(*target->tag, member->member.name);
-    report_member_lookup(member, target, found);
+    report_member_lookup(member->member, target, found, member);
+    member->composed_path = field_names(found.path);
+    report_arrow_promotion(*member, found);
 
     return found;
 }
 
-/** Report a member lookup that found no member, or several trait functions (spec 3.4 step 4). */
-void Checker::report_member_lookup(const Expr *member, const SemType *target, const MemberLookup &found) {
-    const std::string &name = member->member.name;
+/** Report `p->x` where `x` is promoted: `->` keeps its C meaning, so only `.` and the full path reach it (spec 5.2). */
+void Checker::report_arrow_promotion(const Expr &member, const MemberLookup &found) {
+    if (member.op != "->" || found.outcome != MemberLookup::Outcome::Field || found.path.empty()) {
+        return;
+    }
+
+    const std::string &name = member.member.name;
+    std::string path = dotted_path(found.path);
+
+    error(member.member.loc, "'" + name + "' is promoted through '" + path + "'; use '.' or write the full path '" +
+                                 path + "." + name + "', since '->' keeps its C meaning (spec 4.2, 5.2)");
+}
+
+namespace {
+
+/** `'a'`, `'a' and 'b'` or `'a', 'b' and 'c'`: each name quoted. */
+std::string quoted_list(const std::vector<std::string> &names) {
+    std::string text;
+
+    for (size_t i = 0; i < names.size(); i++) {
+        std::string separator = i == 0 ? "" : (i + 1 == names.size() ? " and " : ", ");
+        text += separator + "'" + names[i] + "'";
+    }
+
+    return text;
+}
+
+/** Report `name` missing from `record`, with the import hint when an impl out of scope defines it (spec 3.5). */
+void report_missing_member(const Ident &member, const std::string &record, const MemberLookup &found) {
+    const std::string &name = member.name;
+    std::string hint = found.function != nullptr ? out_of_scope_hint(name, *found.function->impl->module) : "";
+
+    error(member.loc, "'" + record + "' has no member named '" + name + "'" + hint);
+}
+
+/**
+ * The argument to suggest for `Tr::m(p)` when `access` reached `m` through composed fields: the composed field's
+ * address, `&c.base` or `&p->base`, for a receiver that is a plain name; else empty.
+ */
+std::string promoted_self_argument(const Expr *access, const MemberLookup &found) {
+    if (access == nullptr || access->lhs->kind != ExprKind::Name) {
+        return "";
+    }
+
+    std::string object = access->lhs->name.spelling();
+    std::string path = dotted_path(found.path);
+    int derefs = access->op == "->" ? 1 : access->auto_derefs;
+
+    if (derefs == 0) {
+        return "&" + object + "." + path;
+    }
+
+    std::string stars(static_cast<size_t>(derefs - 1), '*');
+
+    return "&" + (derefs == 1 ? object : "(" + stars + object + ")") + "->" + path;
+}
+
+/**
+ * Report `m` defined by several trait impls in scope (spec 3.4 step 4). For a promoted method the traits belong to the
+ * composed struct, which `Tr::m` must be given a pointer to, since trait impls do not transfer (spec 5.3).
+ */
+void report_ambiguous_traits(const Ident &member, const std::string &record, const MemberLookup &found,
+                             const Expr *access) {
+    const std::string &name = member.name;
+    bool promoted = !found.path.empty();
+    std::string owner = promoted ? "struct " + found.candidates.front()->impl->type->name : record;
+    std::string argument = promoted ? promoted_self_argument(access, found) : "p";
+    std::string pointing = argument.empty() ? " with 'p' pointing at the composed '" + owner + "'" : "";
+    argument = argument.empty() ? "p" : argument;
+    std::string traits;
+    std::string calls;
+
+    for (const Symbol *candidate : found.candidates) {
+        const std::string &trait = candidate->impl->trait->name;
+        traits += (traits.empty() ? "" : ", ") + trait;
+        calls += (calls.empty() ? "" : " or ") + ("'" + trait + "::" + name + "(" + argument + ")'");
+    }
+
+    error(member.loc, "'" + name + "' is defined by more than one trait implemented by '" + owner + "' (" + traits +
+                          "); call it as " + calls + pointing + " (spec 3.4)");
+}
+
+/** Report `m` provided by several structs at one composition depth (spec 5.2). */
+void report_clash(const Ident &member, const std::string &record, const MemberLookup &found) {
+    error(member.loc, "'" + member.name + "' is ambiguous in '" + record + "': " + quoted_list(found.clashes) +
+                          " are at the same depth; write the full path (spec 5.2)");
+}
+
+} // namespace
+
+/**
+ * Report a member lookup that found no member, several trait functions (spec 3.4 step 4) or a clash (spec 5.2).
+ *
+ * @param member the member name as written
+ * @param target the record looked into
+ * @param found the lookup's outcome
+ * @param access the `.m` or `->m` expression, or null for a designator
+ */
+void Checker::report_member_lookup(const Ident &member, const SemType *target, const MemberLookup &found,
+                                   const Expr *access) {
     std::string record = describe_type(target);
 
     if (found.outcome == MemberLookup::Outcome::NotFound) {
-        std::string hint = found.function != nullptr ? out_of_scope_hint(name, *found.function->impl->module) : "";
-        error(member->member.loc, "'" + record + "' has no member named '" + name + "'" + hint);
+        report_missing_member(member, record, found);
     } else if (found.outcome == MemberLookup::Outcome::Ambiguous) {
-        std::string traits;
-        std::string calls;
-
-        for (const Symbol *candidate : found.candidates) {
-            const std::string &trait = candidate->impl->trait->name;
-            traits += (traits.empty() ? "" : ", ") + trait;
-            calls += (calls.empty() ? "" : " or ") + ("'" + trait + "::" + name + "(p)'");
-        }
-
-        error(member->member.loc, "'" + name + "' is defined by more than one trait implemented by '" + record + "' (" +
-                                      traits + "); call it as " + calls + " (spec 3.4)");
+        report_ambiguous_traits(member, record, found, access);
+    } else if (found.outcome == MemberLookup::Outcome::Clash) {
+        report_clash(member, record, found);
     }
 }
 
@@ -499,9 +584,11 @@ const SemType *Checker::member_type(Expr *expr) {
 const SemType *Checker::cast_type(Expr *expr) {
     check_type_exprs(expr->type);
     check_expr(expr->lhs);
-    check_initializer(expr->init);
 
-    return lower_type(expr->type);
+    const SemType *type = lower_type(expr->type);
+    check_initializer(expr->init, type);
+
+    return type;
 }
 
 /** The type of `_Generic`: the common type of its associations, else unknown. */

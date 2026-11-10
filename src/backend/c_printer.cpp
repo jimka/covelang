@@ -73,9 +73,32 @@ std::string tag_text(const TagDecl *tag, int indent) {
     return out + pad(indent) + "}";
 }
 
+/** `outer.base` for a composed-field path (spec 5.2). */
+std::string joined_path(const std::vector<std::string> &path) {
+    std::string text;
+
+    for (const std::string &field : path) {
+        text += (text.empty() ? "" : ".") + field;
+    }
+
+    return text;
+}
+
+/** The object of `->` after `auto_derefs` levels of auto-deref: `p`, `(*pp)`, `(**ppp)` (spec 4.1). */
+std::string arrow_object(const std::string &object, int auto_derefs) {
+    if (auto_derefs <= 1) {
+        return object;
+    }
+
+    return "(" + std::string(static_cast<size_t>(auto_derefs - 1), '*') + object + ")";
+}
+
+/** A designator: `.name`, with the composed fields of a promoted name before it (spec 5.5), or `[index]`. */
 std::string designator_text(const Designator &designator) {
     if (designator.is_field) {
-        return "." + designator.field.name;
+        std::string path = joined_path(designator.composed_path);
+
+        return "." + (path.empty() ? "" : path + ".") + designator.field.name;
     }
 
     return "[" + expr_text(designator.index) + "]";
@@ -90,19 +113,20 @@ std::string unary_text(const Expr *expr) {
     return expr->op + (would_fuse ? " " : "") + operand;
 }
 
-/** `lhs.m`, or with auto-deref (spec 4.1) `lhs->m`, `(*lhs)->m`, `(**lhs)->m` for one, two, three levels. */
+/**
+ * `lhs.m`, or with auto-deref (spec 4.1) `lhs->m`, `(*lhs)->m`, `(**lhs)->m` for one, two, three levels. A promoted
+ * member prints the composed fields it goes through between the operator and the member (spec 5.2).
+ */
 std::string member_text(const Expr *expr) {
     std::string object = expr_text(expr->lhs);
+    std::string path = joined_path(expr->composed_path);
+    std::string member = (path.empty() ? "" : path + ".") + expr->member.name;
 
     if (expr->auto_derefs == 0) {
-        return object + expr->op + expr->member.name;
+        return object + expr->op + member;
     }
 
-    if (expr->auto_derefs > 1) {
-        object = "(" + std::string(static_cast<size_t>(expr->auto_derefs - 1), '*') + object + ")";
-    }
-
-    return object + "->" + expr->member.name;
+    return arrow_object(object, expr->auto_derefs) + "->" + member;
 }
 
 /** The `self` argument of a method call (spec 3.4 step 6, 4.1 rule 4), or empty if the call has none. */
@@ -113,18 +137,24 @@ std::string receiver_text(const Expr *call) {
 
     const Expr *member = call->lhs;
     std::string object = expr_text(member->lhs);
+    std::string path = joined_path(member->composed_path);
+    std::string suffix = path.empty() ? "" : "." + path;
 
     switch (call->receiver) {
     case ReceiverKind::None:
         return "";
     case ReceiverKind::Address:
-        return "&" + object;
+        return "&" + object + suffix;
     case ReceiverKind::Pointer:
+        if (!path.empty()) {
+            return "&" + arrow_object(object, member->auto_derefs) + "->" + path;
+        }
+
         return std::string(static_cast<size_t>(member->auto_derefs - 1), '*') + object;
     case ReceiverKind::Temporary:
         // A one-element array compound literal copies the value and decays to a pointer to the copy, which lives
-        // until the end of the enclosing block (spec 7.3).
-        return "(struct " + call->method->impl->type->c_name + "[1]){ " + object + " }";
+        // until the end of the enclosing block (spec 7.3). A promoted method copies only the composed field.
+        return "(struct " + call->method->impl->type->c_name + "[1]){ " + object + suffix + " }";
     }
 
     return "";

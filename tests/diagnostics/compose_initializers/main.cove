@@ -1,0 +1,26 @@
+// Designated initializers with promoted names: mixing forms, positional items, methods, clashes (spec 5.5).
+struct Shape { float x, y; }
+
+impl Shape {
+    float sum() { return self.x + self.y; }
+}
+
+struct Circle { compose Shape base; float r; }
+struct Ring { compose Circle outer; int n; }
+struct A { int v; }
+struct B { int v; }
+struct Two { compose A a; compose B b; }
+
+int main() {
+    Circle mixed = { .x = 1, .base = { 0, 0 }, .r = 1 };
+    Circle mixed_after = { .base = { 0, 0 }, .y = 1 };
+    Ring deep = { .outer = { .r = 1 }, .y = 2 };
+    Ring nested = { .outer.base = { 1, 2 }, .x = 3 };
+    Circle positional = { .x = 1, 2 };
+    Circle method = { .sum = 1 };
+    Circle missing = { .z = 1 };
+    Two clash = { .v = 1 };
+    Circle allowed = { .base = { 0, 0 }, .base.x = 1, .r = 2 };
+    Ring inner = { .outer = { .x = 1, .base = { 0, 0 } } };
+    return 0;
+}

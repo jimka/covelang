@@ -1,0 +1,3 @@
+struct S { int a; }
+union U { compose S s; }
+int main() { return 0; }

@@ -1,0 +1,10 @@
+main.cove:37:21: error: 'x' is ambiguous in 'struct D': 'left.a.x' and 'right.a.x' are at the same depth; write the full path (spec 5.2)
+main.cove:37:27: error: 'get' is ambiguous in 'struct D': 'left.a.get' and 'right.a.get' are at the same depth; write the full path (spec 5.2)
+main.cove:37:37: error: 'a' is ambiguous in 'struct D': 'left.a' and 'right.a' are at the same depth; write the full path (spec 5.2)
+main.cove:38:19: error: 'n' is ambiguous in 'struct G': 'e.n' and 'f.n' are at the same depth; write the full path (spec 5.2)
+main.cove:39:21: error: 'b' is promoted through 'left'; use '.' or write the full path 'left.b', since '->' keeps its C meaning (spec 4.2, 5.2)
+main.cove:41:21: error: 'struct B' has no member named 'new'
+main.cove:42:28: error: 'struct B' does not implement trait 'Named'
+main.cove:43:20: error: 'struct Holder' has no member named 'extra'; 'extra' is defined in an impl in module 'ext', which this file does not import (spec 3.5)
+main.cove:44:7: warning: result of 'get()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:45:19: error: 'get' is a method of 'struct A'; call it, as in 'x.get()' (spec 3.4)

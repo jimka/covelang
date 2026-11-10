@@ -1,0 +1,20 @@
+// main.cove
+import geo { Vec2, Circle, Rect };
+import util::mathx;                       // brings in Vec2::dot
+import c "stdio.h";
+
+int main() {
+    Circle c = { .pos = Vec2::new(0, 0), .vel = Vec2::new(1, 2), .r = 1 };
+    Rect   r = { .pos = Vec2::new(5, 5), .vel = Vec2::zero(), .w = 2, .h = 3 };
+
+    for (int i = 0; i < 3; i++) {
+        c.step(1.0f);                     // promoted from Body
+        r.step(1.0f);
+    }
+
+    printf("circle area %.2f\n", c.area());          // trait method
+    printf("rect area   %.2f\n", r.area());
+    printf("dot         %.1f\n", c.pos.dot(r.pos));   // extension method
+    c.describe();                                    // Circle's own method
+    return 0;
+}

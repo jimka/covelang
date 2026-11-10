@@ -1,0 +1,2 @@
+// A struct whose extension method lives in module ext.
+struct Base { int v; }

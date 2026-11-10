@@ -32,6 +32,7 @@ struct SemType {
 struct Field {
     std::string name;
     const SemType *type = nullptr;
+    bool is_composed = false;  // declared with `compose` (spec 5.1)
 };
 
 enum class FieldsState : uint8_t { NotBuilt, Building, Built };
@@ -114,6 +115,10 @@ bool is_void(const SemType *type);
 bool is_integer(const SemType *type);     // integer builtins including bool and char, and enums
 bool is_arithmetic(const SemType *type);  // is_integer, plus float, double and long double
 bool is_record(const SemType *type);      // struct or union
+
+/** The struct a `compose` field of type `type` promotes from: an unqualified struct with a definition; else null. */
+TagInfo *composable_struct(const SemType *type);
+
 bool same_type(const SemType *a, const SemType *b);  // structural, ignoring top-level quals; unknown equals nothing
 
 /**

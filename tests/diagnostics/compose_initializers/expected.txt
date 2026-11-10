@@ -1,0 +1,14 @@
+main.cove:15:23: error: '.x' is promoted through 'base', which this initializer also initializes as a whole; use one form or the other (spec 5.5)
+main.cove:15:31: note: 'base' is initialized as a whole here
+main.cove:16:47: error: '.y' is promoted through 'base', which this initializer also initializes as a whole; use one form or the other (spec 5.5)
+main.cove:16:29: note: 'base' is initialized as a whole here
+main.cove:17:41: error: '.y' is promoted through 'outer', which this initializer also initializes as a whole; use one form or the other (spec 5.5)
+main.cove:17:20: note: 'outer' is initialized as a whole here
+main.cove:18:46: error: '.x' is promoted through 'outer.base', which this initializer also initializes as a whole; use one form or the other (spec 5.5)
+main.cove:18:22: note: 'outer.base' is initialized as a whole here
+main.cove:19:35: error: a positional initializer cannot follow the promoted designator '.x'; designate it as well (spec 5.5)
+main.cove:20:24: error: 'sum' names a function of 'struct Shape', not a field; a designator names a field (spec 5.5)
+main.cove:21:25: error: 'struct Circle' has no member named 'z'
+main.cove:22:20: error: 'v' is ambiguous in 'struct Two': 'a.v' and 'b.v' are at the same depth; write the full path (spec 5.2)
+main.cove:24:32: error: '.x' is promoted through 'base', which this initializer also initializes as a whole; use one form or the other (spec 5.5)
+main.cove:24:40: note: 'base' is initialized as a whole here

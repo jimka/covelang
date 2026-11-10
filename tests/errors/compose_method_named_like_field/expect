@@ -1,0 +1,1 @@
+method 'base' has the same name as a field of 'struct Circle' (spec 3.4)

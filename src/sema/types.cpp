@@ -540,6 +540,13 @@ bool is_record(const SemType *type) {
     return type->kind == SemKind::Tag && type->tag->kind != TagKind::Enum;
 }
 
+/** The struct a `compose` field of type `type` promotes from: an unqualified struct with a definition; else null. */
+TagInfo *composable_struct(const SemType *type) {
+    bool is_struct = type->kind == SemKind::Tag && type->tag->kind == TagKind::Struct;
+
+    return is_struct && type->quals == 0 && type->tag->def != nullptr ? type->tag : nullptr;
+}
+
 bool matches_trait_type(const SemType *trait, const SemType *impl, const TagInfo *self_placeholder,
                         const TagInfo *self_type) {
     return trait_types_match(trait, impl, self_placeholder, self_type, true);

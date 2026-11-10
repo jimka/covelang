@@ -1,0 +1,77 @@
+// Spec 5: promoted fields and methods, depth and shadowing, receivers, and initializers with promoted names.
+import shapes { Shape };
+import c "stdio.h";
+
+struct Circle {
+    compose shapes::Shape base;                      // a qualified composed type (spec 5.1)
+    float r;
+}
+
+impl Circle {
+    float area() { return 3 * self.r * self.r; }     // shadows Shape's area for Circle's callers (spec 5.4)
+    void grow() { self.r += 1; self.move(1, 0); }    // a promoted method on self: &self->base
+}
+
+struct Ring {
+    compose Circle outer;                            // depth 1: Circle's members; depth 2: Shape's
+    int x;                                           // shadows the depth-2 x
+}
+
+struct Sized { compose Shape base; float area; }    // a field shadows a promoted method
+
+struct Spot { compose Shape base; }
+
+impl Spot {
+    float x() { return self.base.x * 10; }           // a method shadows a promoted field
+}
+
+typedef Shape Pt;
+
+struct Pin {
+    struct { compose Pt at; int id; };               // an anonymous member's fields are Pin's own (depth 0)
+    int z;
+}
+
+static Circle make_circle(float r) { return (Circle){ .x = 1, .y = 2, .r = r }; }
+
+int main() {
+    Circle c = { .x = 0, .y = 0, .r = 2 };
+    c.move(1, 1);                                    // shapes__Shape__move(&c.base, 1, 1)
+    printf("%.1f %.1f\n", c.x, c.base.y);            // 1.0 1.0
+    printf("%.1f %.1f\n", c.area(), c.base.area());  // 12.0 0.0
+    c.describe();                                    // area 0.0: no overriding (spec 5.4)
+    printf("%d\n", c.id());                          // 7: a promoted trait method
+
+    Circle *p = &c;
+    Circle **pp = &p;
+    p.move(1, 0);                                    // &p->base
+    pp.move(0, 1);                                   // &(*pp)->base
+    p.grow();                                        // main__Circle__grow(p)
+    printf("%.1f %.1f %.1f\n", pp.x, p.y, c.r);      // 3.0 2.0 3.0
+    printf("%.1f\n", make_circle(5).sum());          // 3.0: (struct shapes__Shape[1]){ main__make_circle(5).base }
+
+    Ring g = { .y = 4, .r = 1, .x = 9 };
+    g.move(1, 1);                                    // &g.outer.base
+    printf("%d %.1f %.1f %.1f\n", g.x, g.outer.x, g.y, g.area());   // 9 1.0 5.0 3.0
+    Ring *gp = &g;
+    gp.grow();                                       // main__Circle__grow(&gp->outer)
+    printf("%.1f %.1f\n", gp.r, gp.outer.base.x);    // 2.0 2.0
+
+    Ring h = { .outer = { .x = 5, .r = 1 }, .x = 3 };            // the inner list is a Circle
+    Ring k = { .base.x = 6, .x = 1 };                             // .outer.base.x
+    Circle cs[2] = { { .x = 1, .r = 1 }, { .x = 2, .r = 2 } };   // each inner list is a Circle
+    printf("%.1f %.1f %.1f %.1f\n", h.outer.x, k.outer.base.x, cs[1].x, cs[1].r);   // 5.0 6.0 2.0 2.0
+
+    Circle q = { .base = Shape::new(1, 2), .r = 1 };
+    Sized s = { .x = 1, .area = 2.5f };
+    Spot t = { .base = { 4, 0 } };
+    Pin pin = { .x = 7, .id = 8, .z = 9 };                        // .at.x
+    printf("%.1f %.1f %.1f %.1f %.1f %d\n", q.y, s.area, s.base.area(), t.x(), pin.x, pin.id);
+    // 2.0 2.5 0.0 40.0 7.0 8
+
+    struct Local { compose Shape base; int n; };
+    Local l = { .x = 1, .n = 2 };
+    l.move(1, 1);
+    printf("%.1f %d\n", l.y, l.n);                   // 1.0 2
+    return 0;
+}

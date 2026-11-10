@@ -211,7 +211,7 @@ void Parser::skip_balanced() {
     } while (depth > 0);
 }
 
-/** Diagnose Cove keywords that are misplaced here or whose features later stages will implement. */
+/** Diagnose Cove keywords that are misplaced here. */
 void Parser::reject_unsupported_keyword() const {
     const Token &tok = peek();
 
@@ -224,7 +224,7 @@ void Parser::reject_unsupported_keyword() const {
     }
 
     if (tok.is("compose")) {
-        fail(tok.loc, "'compose' is not implemented yet (spec 5)");
+        fail(tok.loc, "'compose' declares a struct member; it is only allowed in a struct body (spec 5.1)");
     }
 }
 

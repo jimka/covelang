@@ -1,0 +1,6 @@
+// Tour section 4: an extension method, visible only where this module is imported.
+import geo { Vec2 };
+
+impl Vec2 {
+    float dot(Vec2 o) { return self.x * o.x + self.y * o.y; }
+}

@@ -59,7 +59,7 @@ void Checker::check_group(DeclGroup *group) {
     for (Decl *decl : group->decls) {
         check_derived_exprs(decl->type);
         check_expr(decl->bit_width);
-        check_initializer(decl->init);
+        check_initializer(decl->init, decl->init != nullptr ? decl_type(decl) : nullptr);
     }
 }
 
@@ -131,22 +131,25 @@ void Checker::check_tag(TagDecl *tag) {
     for (Enumerator &enumerator : tag->enumerators) {
         check_expr(enumerator.value);
     }
+
+    check_composed_fields(*tag);
 }
 
-/** Check an initializer expression, or every designator index and item of a brace list. */
-void Checker::check_initializer(Initializer *init) {
+/**
+ * Check an initializer expression, or a brace list item by item.
+ *
+ * @param init the initializer, or null
+ * @param target the type the initializer initializes, or null when unknown
+ */
+void Checker::check_initializer(Initializer *init, const SemType *target) {
     if (init == nullptr) {
         return;
     }
 
     check_expr(init->expr);
 
-    for (InitItem &item : init->items) {
-        for (Designator &designator : item.designators) {
-            check_expr(designator.index);
-        }
-
-        check_initializer(item.value);
+    if (init->is_list) {
+        check_initializer_list(*init, target);
     }
 }
 

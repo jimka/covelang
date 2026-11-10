@@ -1,0 +1,2 @@
+struct S { compose S me; int n; }
+int main() { return 0; }

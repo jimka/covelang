@@ -802,12 +802,50 @@ void Parser::parse_struct_body(TagDecl *tag) {
 
         if (peek().kind == TokenKind::Directive) {
             tag->members.push_back(parse_directive());
+        } else if (at("compose")) {
+            tag->members.push_back(parse_compose_member(*tag));
         } else if (!accept(";")) {
             tag->members.push_back(parse_declaration(DeclContext::Member, true));
         }
     }
 
     tag->body_end = advance().loc;
+}
+
+/** Parse `compose T name;` (spec 5.1): a member group whose one declarator has the type name T as its type. */
+DeclGroup *Parser::parse_compose_member(const TagDecl &tag) {
+    Loc loc = advance().loc;
+
+    if (tag.kind == TagKind::Union) {
+        fail(loc, "'compose' is only allowed in a struct body, not in a union (spec 5.1)");
+    }
+
+    if (!at_identifier()) {
+        fail_here("expected a struct type name after 'compose' (spec 5.1)");
+    }
+
+    Type *type = _ast.new_type(TypeKind::Named, peek().loc);
+    type->name = parse_name_path();
+
+    if (at("*")) {
+        fail_here("cannot compose through a pointer; v0 composes by value only (spec 5.1, 8)");
+    }
+
+    DeclGroup *group = _ast.new_group(GroupKind::Declarations, loc);
+    group->base = type;
+    group->is_compose = true;
+
+    Decl *decl = _ast.new_decl();
+    decl->name = expect_identifier("the name of the composed field");
+    decl->type = type;
+    decl->group = group;
+    group->decls.push_back(decl);
+
+    if (!accept(";")) {
+        fail_here("a compose member declares one field by value, as in 'compose T name;' (spec 5.1)");
+    }
+
+    return group;
 }
 
 void Parser::parse_enum_body(TagDecl *tag) {

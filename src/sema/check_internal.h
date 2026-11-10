@@ -9,12 +9,12 @@
 #include "sema/types.h"
 
 // Private to the type checker: the Checker class shared by check.cpp (traversal, statements, must-use),
-// check_expr.cpp (expression types, auto-deref), check_type.cpp (semantic types, member lookup) and check_impl.cpp
-// (trait conformance, method calls).
+// check_expr.cpp (expression types, auto-deref), check_type.cpp (semantic types, member lookup), check_impl.cpp
+// (trait conformance, method calls) and check_compose.cpp (composed fields, designated initializers).
 
 namespace cove {
 
-/** The outcome of looking up member `m` in a struct or union (spec 3.4 steps 2–4, 4.1 rule 3). */
+/** The outcome of looking up member `m` in a struct or union (spec 3.4 steps 2–5, 4.1 rule 3, 5.2). */
 struct MemberLookup {
     enum class Outcome : uint8_t {
         Field,
@@ -24,6 +24,8 @@ struct MemberLookup {
         NotFound,
         /** Several trait impls in scope define the name (spec 3.4 step 4). */
         Ambiguous,
+        /** Two or more structs at the same composition depth provide the name (spec 5.2). */
+        Clash,
         /**
          * The members are unknown (a tag from C, a Cove tag never defined, or a tag whose fields are being built) and
          * no impl function was found.
@@ -41,7 +43,63 @@ struct MemberLookup {
 
     /** Ambiguous: the trait impls' functions. Default-initialized so designated initializers may omit it. */
     std::vector<const Symbol *> candidates{};
+
+    /** Field, Method, Ambiguous: the composed fields the member was found through, outermost first; empty at 0. */
+    std::vector<const Field *> path{};
+
+    /** Clash: each candidate as a dotted path, `left.a.x`, in search order. */
+    std::vector<std::string> clashes{};
 };
+
+/** A struct the depth search reaches (spec 5.2): the composed fields leading to it, and its tag. */
+struct ComposedStruct {
+    std::vector<const Field *> path;
+    TagInfo *tag = nullptr;
+};
+
+/** A top-level member of a struct, for positional initializers: its name (empty for an anonymous member) and type. */
+struct InitMember {
+    std::string name;
+    const SemType *type = nullptr;
+};
+
+/** Where the next positional item of a brace list goes, while the checker can follow C's rule (C11 6.7.9p17). */
+struct InitCursor {
+    const SemType *element = nullptr;       // array lists: the element type
+    std::vector<InitMember> members;        // struct lists: top-level members; union lists: the first member only
+    size_t next = 0;                        // struct and union lists: index into `members`
+    bool lost = false;                      // the position can no longer be followed
+    const Ident *after_promoted = nullptr;  // the previous item's promoted designator, if it had one (spec 5.5)
+};
+
+/** One step of a designated item's resolved path: a field, or an array element with a known index (spec 5.5). */
+struct DesignatedStep {
+    const Field *field = nullptr;  // null for an array element
+    uint64_t index = 0;            // array elements: the index
+    bool inserted = false;         // fields: true if promotion inserted it
+};
+
+/** A designated item of a brace list after lookup (spec 5.5). */
+struct DesignatedFields {
+    std::vector<DesignatedStep> steps{};  // the path the designators reach, up to the first index not known
+    const Ident *promoted_at = nullptr;   // the first designator resolved through promotion
+    Loc first{};                          // where the first designator is
+    bool is_whole = false;                // all designators resolved and recorded, the last one a composed field
+};
+
+/** True for a C11 anonymous struct or union member: no declarators and an unnamed tag definition. */
+bool is_anonymous_member(const DeclGroup &group);
+
+/** The names of `path`'s fields, for `Expr::composed_path` and `Designator::composed_path`. */
+std::vector<std::string> field_names(const std::vector<const Field *> &path);
+
+/** `path`'s field names joined with `.`, as in `outer.base`. */
+std::string dotted_path(const std::vector<const Field *> &path);
+
+/** True for a type the frontend cannot see into: null or the unknown type. */
+inline bool is_unknown(const SemType *type) {
+    return type == nullptr || type->kind == SemKind::Unknown;
+}
 
 /** Types every expression of the modules it is given. */
 class Checker {
@@ -62,7 +120,7 @@ private:
     void check_derived_exprs(Type *type);  // mirrors Resolver::resolve_derived (array sizes, parameter types)
     void check_base_exprs(Type *type);     // mirrors Resolver::resolve_base
     void check_tag(TagDecl *tag);          // member groups and enumerator values
-    void check_initializer(Initializer *init);
+    void check_initializer(Initializer *init, const SemType *target);
     void check_stmt(Stmt *stmt);
 
     // check.cpp: must-use (spec 6)
@@ -88,7 +146,9 @@ private:
     const SemType *member_type(Expr *expr);
     const SemType *member_target(Expr *expr, const SemType *object);
     MemberLookup find_member(Expr *member);
-    void report_member_lookup(const Expr *member, const SemType *target, const MemberLookup &found);
+    void report_arrow_promotion(const Expr &member, const MemberLookup &found);
+    void report_member_lookup(const Ident &member, const SemType *target, const MemberLookup &found,
+                              const Expr *access);
     const SemType *assign_type(Expr *expr);
     const SemType *sizeof_type(Expr *expr);
     const SemType *cast_type(Expr *expr);
@@ -107,7 +167,21 @@ private:
     const std::vector<Field> *fields_of(TagInfo &tag);
     void collect_fields(const TagDecl &def, std::vector<Field> &out);
     MemberLookup lookup_member(TagInfo &tag, const std::string &name);
-    MemberLookup lookup_impl_member(const Symbol &type, const std::string &name);
+    MemberLookup lookup_own_member(TagInfo &tag, const std::string &name);
+    MemberLookup lookup_impl_member(const Symbol &type, const std::string &name);  // methods only
+    MemberLookup lookup_at_depth(const std::vector<ComposedStruct> &level, const std::string &name);
+    std::vector<ComposedStruct> next_depth(const std::vector<ComposedStruct> &level, const TagInfo &root);
+    MemberLookup lookup_unpromoted(TagInfo &tag, const std::string &name, const Symbol *hidden);
+
+    // check_compose.cpp: composed fields and designated initializers (spec 5.1, 5.5)
+    void check_composed_fields(const TagDecl &tag);
+    void check_composed_type(const Type &written);
+    void check_initializer_list(Initializer &list, const SemType *target);
+    InitCursor start_cursor(const SemType *target);
+    std::vector<InitMember> init_members(const TagInfo &tag);
+    const SemType *designated_type(InitItem &item, const SemType *target, DesignatedFields &out);
+    const SemType *designated_field(Designator &designator, const SemType *record, DesignatedFields &out,
+                                    bool recording);
 
     // check_impl.cpp: impl blocks and method calls (spec 3.3, 3.4)
     void check_field_clashes(const ImplInfo &impl);

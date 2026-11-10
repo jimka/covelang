@@ -1,0 +1,4 @@
+struct Shape { int x; }
+impl Shape { static Shape new() { return (Shape){ 1 }; } }
+struct Circle { compose Shape base; }
+int main() { return Circle::new().x; }
