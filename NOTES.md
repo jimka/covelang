@@ -1,0 +1,105 @@
+# Notes
+
+Working notes on where the Cove compiler stands, what was decided along the way, and what is left. The authoritative documents are [docs/spec.md](docs/spec.md) (the language) and [CLAUDE.md](CLAUDE.md) (architecture and conventions); the full reasoning for each feature is in its plan under [plans/implemented/](plans/implemented/). This file collects the decisions and lessons that are otherwise spread across them.
+
+## Status
+
+Every feature the spec defines works end to end: modules with cyclic imports, the C23 core, impl blocks and traits, auto-deref on `.`, struct composition with member promotion, and must-use return values. Each lowers to plain C23 that is handed to a C compiler. The test suite has 102 cases (`make test`), and the tour's programs, including the section 8 program, compile and run as tests.
+
+| Feature | Plan | Merged |
+| --- | --- | --- |
+| Scaffold: import pre-pass, lexer, two-pass parser, C backend | (none) | initial commits |
+| Type checker: semantic types, auto-deref, must-use | [type-checker.md](plans/implemented/type-checker.md) | `feature/type-checker` |
+| Impl blocks and traits | [impl-blocks-and-traits.md](plans/implemented/impl-blocks-and-traits.md) | `feature/impl-blocks-and-traits` |
+| Struct composition | [compose.md](plans/implemented/compose.md) | `feature/compose` |
+
+## What is left
+
+1. **C headers through libclang** (recommended next). `import c "h"` becomes `#include "h"` and nothing more, so the frontend cannot see C types. Most remaining rough edges trace back to this:
+   - names from C have unknown types, so `.` on them is emitted as written and auto-deref stops at a pointer to an unknown type;
+   - calls to C functions are never must-use;
+   - a C struct cannot be composed or given impls;
+   - the initializer checker loses its place after a member of a C type such as `size_t`, so later promoted designators reach the C compiler unresolved;
+   - trait signatures match leniently wherever a C type is involved;
+   - the stopgap list of C type names in `src/parse/c_type_names.cpp` could be removed.
+2. **Preprocessor gaps.** Preprocessor lines pass through without being interpreted. A type definition that uses a macro (an array size, say) fails to compile from the shared `cove_types.h`, and `#if` around declarations is ignored by the frontend. Header import would help with part of this.
+3. **Spec section 8 open questions.** These are language-design decisions and stay open until decided explicitly:
+   - `const self`: today a method called on a `const` value gets the C compiler's discarded-qualifier warning;
+   - private impl members: today every impl function gets a prototype in its module's header;
+   - trait extensions: default method bodies, trait objects, generic bounds;
+   - implicit upcasting (`Circle *` to `Shape *`) and an explicit container-of for downcasting;
+   - pointer composition (`compose T *p;`), which is a parse error today.
+4. **A later LLVM IR backend** could replace the C backend with identical semantics. Nothing is planned for it.
+
+## Decisions
+
+### Settled
+
+These are recorded in CLAUDE.md under "Decisions already made".
+
+- Symbols are mangled with `__` separators (`net__http__Request__new`), and Cove identifiers may not contain `__`. `main` is never mangled.
+- Methods take an implicit `self` of type `T *`; `static` inside impls means "no self", not private.
+- Trait impls follow an orphan rule; inherent impls may live in any module (extension methods).
+- `compose` follows Go's embedding rules: the shallowest depth wins and same-depth clashes are errors on use. There is no overriding and no implicit upcasting in v0.
+- Struct, union, enum, impl and trait definitions end at `}`, and declarators after a named struct body are rejected.
+- Auto-deref on `.` applies at any pointer depth. This closed what used to be a spec section 8 question.
+- Arrays do not decay for `.`: `arr.x` is an error, because a future `arr.m()` should mean a method on the array, not on its first element.
+- Macros are C, not Cove: `.` on a macro result is plain C.
+- A method call on a receiver that is not an lvalue copies it into a one-element array compound literal, `(struct T[1]){ x }`. A compound literal lives until the end of its block, which covers the full expression. Chains like `v.scale(2).scale(0.25f)` need nothing extra because the inner call returns a pointer.
+- Const by default was considered and deferred (spec section 8).
+
+### Impl blocks and traits (decided 2026-11-07)
+
+1. **Impl targets:** structs declared in a Cove module, named by tag or by a typedef that denotes exactly that struct (`typedef struct Vec2 V; impl V`, `V::new()`). Unions, typedefs of anything else and C structs are rejected.
+2. **`p->m()`** is an error that suggests `.`, because `->` keeps its C meaning.
+3. **`[[discardable]]` on a trait's function declaration** has no effect and draws a warning; the impl's own function decides must-use.
+4. **`Tr::m(p, args)`** requires `p` of type `T *` exactly, with no auto-deref and no implicit `&`. This is strict on purpose and easy to relax later.
+5. **Scope:** an impl's functions can be called only where its module is the current module or directly imported. Spec 3.5 was reworded so it no longer claims they are "available wherever the type is".
+6. **Qualified paths** may be module-qualified on both sides (`geo::Vec2::geo::Default::zero()`). `T::f` and `x.m()` need only the impl's module imported, not the trait's.
+7. **`_Generic` receivers:** a method call on a struct-typed `_Generic` selection is an error, because silently mutating a copy is a trap. It can be relaxed later.
+8. **Lookup by kind:** `x.m()` considers only methods and `T::f` only static functions, as spec 3.4 says. A function of the other kind neither hides one of the right kind nor counts toward ambiguity.
+
+### Composition (accepted 2026-11-10, provisional)
+
+These defaults were accepted as they stand, to be revisited once there is more experience with how Cove behaves. CLAUDE.md lists them as scaffold choices, not settled design.
+
+1. `p->x` on a promoted field is an error that suggests `.` or the full path, consistent with `p->m()`.
+2. Each designator is looked up like `.` in the type the previous one reached, so `.pos.x = 1` and promoted fields at any depth work in initializers.
+3. A union cannot compose, and a union cannot be composed.
+4. The fields of C11 anonymous members count as depth 0, as in C, and a `compose` inside an anonymous member promotes into the enclosing struct.
+5. `compose V base;` is accepted when `V` denotes an unqualified Cove struct, including a typedef of an anonymous struct. That is looser than impl targets, which need a named struct.
+6. A field and a method with the same name at different depths: the shallower one hides the deeper, with no error. Spec 3.4's same-name error applies only to a struct's own fields.
+7. `offsetof` and other macros see the C layout: `offsetof(Circle, base.x)` works and `offsetof(Circle, x)` does not.
+8. Composing a C struct is an error until headers can be read.
+9. `compose` is allowed in a block-scope struct, but that struct cannot have impls.
+10. A promoted method from a module that isn't imported is not a candidate, so the search continues. This means adding an import can change what `c.m()` calls, as with extension methods. The alternative is to let an out-of-scope method block the name at its depth.
+11. A positional value after a promoted designator (`{ .x = 1, 2 }`) is an error, because C would silently put `2` into `base.y`.
+12. A designator that names a method, or a member a Cove struct doesn't have, is a Cove error.
+13. A temporary receiver copies only the composed field: `(struct Shape[1]){ make().base }`.
+14. The syntax is strictly `compose <type> <name>;`, with no qualifiers, attributes, several fields, bit-fields, arrays or initializers.
+15. Mixing rule: whole-initializing any composed field on a promoted name's path conflicts with that promoted name. An explicit path (`.base = {…}, .base.x = 1`) keeps C's override meaning.
+
+### Scaffold choices outside the spec
+
+- Importing the same module twice in one file is an error.
+- Preprocessor lines inside impl and trait bodies pass through in place.
+- The rule against mixing promoted and whole-field designators stops at an array index that is not an integer literal, such as a macro.
+
+## Lessons and fixes worth remembering
+
+- **gcc 13 in `-std=c2x` mode reports `__STDC_VERSION__` as `202000L`,** below C23's `202311L`, even though it supports `nullptr`. Keying the prelude on `__STDC_VERSION__` made it override the real `nullptr`. The prelude now uses `COVE_PRE_C23`, which is keyed on the compiler version. The C23 enum test was removed while the toolchain was gcc 11 and restored after the upgrade to gcc 13.3.
+- **A struct definition with no trailing `;`:** after `struct X { … }`, the specifier loop used to swallow the next declaration. It now stops after a named tag definition, which is what lets definitions end at `}`.
+- **Non-fatal lexer errors** used to let a build succeed. The driver now checks the error count after loading the program and after the frontend.
+- **Type ordering counted pointer members as by-value uses** (fixed in the compose branch). Two structs that only pointed at each other were reported as containing each other, and every by-value cycle error printed twice. A member's type now counts as by-value only where its declarator uses it by value, and a struct that contains itself (`struct S { S me; }`) is a Cove error.
+- **Name-only impl lookup contradicted spec 3.4** (fixed in the impls branch). An inherent static function hid a trait method from `x.m()`, and the reverse happened for `T::f`. The plan had not flagged this; the audit caught it.
+- **Designated initializers with array indexes** bypassed the composition mixing rule until the second audit round of the compose branch.
+- **The audit loop has to re-audit after fixes** until a round comes back clean, capped at three rounds. In the compose branch the worker stopped after fixing round 1, and the next round found four more blocking issues.
+- **Vim swap files** got committed by accident once (`tests/run/traits/.main.cove.swp`) and were removed from that branch's history. Stage files by name, never with `git add -A`.
+
+## Working conventions
+
+- Each feature goes through `/plan` and then `/implement`. A plan is committed to main before its worktree is created, implementation happens on `feature/<slug>` in `.worktrees/<slug>`, and the plan moves through `plans/in-progress/` to `plans/implemented/`.
+- Questions the spec doesn't answer are put to the user with a default and a recommendation, and the answers are recorded in the plan's Decisions section before implementation starts.
+- Spec section 8's open questions are never resolved silently.
+- Branches are merged by the user, never pushed or merged by Claude.
+- Commit messages follow the commit skill: a title of at most 80 characters, a prose body, and no prefixes or trailers.
