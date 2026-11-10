@@ -1,0 +1,1 @@
+cannot compose through a pointer; v0 composes by value only (spec 5.1, 8)

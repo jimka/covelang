@@ -4,7 +4,7 @@ This guide walks through Cove by building a small program, one feature at a time
 
 Cove is C23 with a handful of additions: modules, methods and traits, automatic dereferencing with `.`, struct composition, and must-use return values. Everything compiles to plain C function calls and field accesses, with no runtime and no hidden costs. If you can picture the C a construct turns into, you understand it.
 
-> The `cove` toolchain is an early scaffold. Plain C and modules (sections 1 and 2), impl blocks and `.` on pointers (section 3), traits and extension methods (section 4), must-use warnings (section 6) and working with C (section 7) work today. Composition (section 5) is not implemented yet, so the program in section 8 does not compile yet, and the command-line usage may still change.
+> The `cove` toolchain is an early scaffold. Plain C and modules (sections 1 and 2), impl blocks and `.` on pointers (section 3), traits and extension methods (section 4), composition (section 5), must-use warnings (section 6) and working with C (section 7) work today, and the program in section 8 compiles and runs. The command-line usage may still change.
 
 ## 1. Hello, Cove
 
@@ -260,6 +260,7 @@ The second line surprises people coming from C++ or Java. `report` is a `Body` m
 - **Ties are errors when used.** If a struct composes two structs that both have `pos`, then `x.pos` is an error, but `x.a.pos` and `x.b.pos` are fine.
 - **No automatic conversions.** A function taking `Body *` doesn't accept a `Circle *`; pass `&c.body`.
 - **Static functions and trait impls don't carry over.** `Circle::new()` does not find a `Body::new()`, and `Circle` doesn't implement a trait just because `Body` does.
+- **Promotion works with `.`.** On a `Circle *p`, write `p.pos` or `p->body.pos`; `p->pos` is an error, because `->` keeps its C meaning.
 
 ## 6. Return values must be used
 

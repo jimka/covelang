@@ -7,9 +7,9 @@
 #include "parse/ast.h"
 
 // Formats AST fragments as C source. Names are printed with the spellings name resolution assigned, so the output
-// refers to mangled symbols, member accesses apply the auto-deref the type checker recorded, and calls of impl
-// functions print the function's C name and the receiver the type checker recorded; everything else is reproduced as
-// written.
+// refers to mangled symbols, member accesses apply the auto-deref and the composed-field path the type checker
+// recorded, and calls of impl functions print the function's C name and the receiver the type checker recorded;
+// everything else is reproduced as written.
 
 namespace cove {
 

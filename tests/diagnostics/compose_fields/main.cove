@@ -1,0 +1,23 @@
+// A composed field's type must be an unqualified struct defined in Cove (spec 5.1).
+import c "stdio.h";
+
+struct S { int s; }
+union U { int i; }
+typedef const S CS;
+typedef int I;
+struct Fwd;
+
+struct Bad {
+    compose U u;
+    compose I i;
+    compose CS cs;
+    compose Fwd f;
+    compose FILE file;
+    compose S ok;
+}
+
+int main() {
+    enum Mode { OFF, ON };
+    struct Local { compose Mode m; };
+    return 0;
+}

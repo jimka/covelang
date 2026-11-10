@@ -1,0 +1,47 @@
+// Member lookup through composition: clashes, diamonds, '->', and what is not promoted (spec 3.5, 5.2, 5.3).
+import lib { Holder };
+
+struct A { int x; }
+
+impl A {
+    static A new() { return (A){ 1 }; }
+    int get() { return self.x; }
+}
+
+trait Named { int id(); }
+
+impl Named for A {
+    int id() { return 2; }
+}
+
+struct B { compose A a; int b; }
+struct C { compose A a; int n; }
+struct D { compose B left; compose C right; }
+
+struct E { int n; }
+struct F { int pad; }
+
+impl F {
+    int n() { return 3; }
+}
+
+struct G { compose E e; compose F f; }
+
+int main() {
+    D d = {};
+    D *dp = &d;
+    G g = {};
+    B b = {};
+    Holder h = {};
+
+    int diamond = d.x + d.get() + d.a.x;
+    int kinds = g.n;
+    int arrow = dp->b;
+    int fine = d.b + d.n + d.left.a.x + dp.right.a.get() + dp->left.b;
+    int statics = b.new().x;
+    int traits = Named::id(&b);
+    int hidden = h.extra();
+    b.get();
+    int value = b.get;
+    return diamond + kinds + arrow + fine + statics + traits + hidden + value;
+}

@@ -1,0 +1,4 @@
+struct Shape { int x; }
+struct Circle { compose Shape base; }
+impl Circle { int base() { return 0; } }
+int main() { return 0; }

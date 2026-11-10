@@ -1,0 +1,6 @@
+main.cove:11:13: error: cannot compose 'U', which is 'union U': compose needs a struct type (spec 5.1)
+main.cove:12:13: error: cannot compose 'I', which is 'int': compose needs a struct type (spec 5.1)
+main.cove:13:13: error: cannot compose 'CS', which is 'const struct S': compose needs an unqualified struct type (spec 5.1)
+main.cove:14:13: error: cannot compose 'Fwd': 'struct Fwd' has no definition the compiler can see; compose needs a struct defined in Cove (spec 5.1)
+main.cove:15:13: error: cannot compose 'FILE': its type comes from C or is unknown, and compose needs a struct defined in Cove (spec 5.1)
+main.cove:21:28: error: cannot compose 'Mode', which is 'enum Mode': compose needs a struct type (spec 5.1)

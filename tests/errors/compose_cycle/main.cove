@@ -1,0 +1,3 @@
+struct A { compose B b; int a; }
+struct B { compose A a; int n; }
+int main() { A a = {}; return a.zz; }

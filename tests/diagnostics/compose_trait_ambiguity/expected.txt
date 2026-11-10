@@ -1,0 +1,7 @@
+main.cove:27:20: error: 'id' is defined by more than one trait implemented by 'struct Shape' (T1, T2, T3); call it as 'T1::id(&c.base)' or 'T2::id(&c.base)' or 'T3::id(&c.base)' (spec 3.4)
+main.cove:28:21: error: 'id' is defined by more than one trait implemented by 'struct Shape' (T1, T2, T3); call it as 'T1::id(&p->base)' or 'T2::id(&p->base)' or 'T3::id(&p->base)' (spec 3.4)
+main.cove:28:31: error: 'id' is defined by more than one trait implemented by 'struct Shape' (T1, T2, T3); call it as 'T1::id(&(*pp)->base)' or 'T2::id(&(*pp)->base)' or 'T3::id(&(*pp)->base)' (spec 3.4)
+main.cove:29:18: error: 'id' is defined by more than one trait implemented by 'struct Shape' (T1, T2, T3); call it as 'T1::id(&g.outer.base)' or 'T2::id(&g.outer.base)' or 'T3::id(&g.outer.base)' (spec 3.4)
+main.cove:30:28: error: 'id' is defined by more than one trait implemented by 'struct Shape' (T1, T2, T3); call it as 'T1::id(p)' or 'T2::id(p)' or 'T3::id(p)' with 'p' pointing at the composed 'struct Shape' (spec 3.4)
+main.cove:31:17: error: 'id' is defined by more than one trait implemented by 'struct Shape' (T1, T2, T3); call it as 'T1::id(p)' or 'T2::id(p)' or 'T3::id(p)' (spec 3.4)
+main.cove:33:19: error: 'v' is ambiguous in 'struct Three': 'a.v', 'b.v' and 'c.v' are at the same depth; write the full path (spec 5.2)

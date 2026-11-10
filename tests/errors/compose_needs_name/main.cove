@@ -1,0 +1,3 @@
+struct S { int a; }
+struct T { compose S; }
+int main() { return 0; }

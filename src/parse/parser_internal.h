@@ -142,6 +142,7 @@ private:
     Type *parse_explicit_type_specifier(bool force_type_name);
     Type *parse_tag_specifier();
     void parse_struct_body(TagDecl *tag);
+    DeclGroup *parse_compose_member(const TagDecl &tag);
     void parse_enum_body(TagDecl *tag);
     Type *parse_typeof_specifier();
     Type *parse_atomic_specifier();

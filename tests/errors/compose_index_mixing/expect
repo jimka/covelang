@@ -1,0 +1,1 @@
+'.x' is promoted through '[0].base', which this initializer also initializes as a whole; use one form or the other (spec 5.5)

@@ -1,0 +1,35 @@
+// Ambiguity through composition: several traits of a composed struct, whose hint passes the composed field
+// (spec 3.4, 5.3), and a clash among three structs at one depth (spec 5.2).
+struct Shape { int x; }
+trait T1 { int id(); }
+trait T2 { int id(); }
+trait T3 { int id(); }
+impl T1 for Shape { int id() { return 1; } }
+impl T2 for Shape { int id() { return 2; } }
+impl T3 for Shape { int id() { return 3; } }
+
+struct Circle { compose Shape base; }
+struct Ring { compose Circle outer; }
+
+struct A { int v; }
+struct B { int v; }
+struct C { int v; }
+struct Three { compose A a; compose B b; compose C c; }
+
+static Circle make() { return (Circle){}; }
+
+int main() {
+    Circle c = {};
+    Circle *p = &c;
+    Circle **pp = &p;
+    Ring g = {};
+    Shape s = {};
+    int direct = c.id();
+    int pointer = p.id() + pp.id();
+    int deep = g.id();
+    int temporary = make().id();
+    int own = s.id();
+    Three t = {};
+    int clash = t.v;
+    return direct + pointer + deep + temporary + own + clash;
+}

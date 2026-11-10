@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include "sema/check_internal.h"
 
 namespace cove {
@@ -168,6 +170,69 @@ const std::vector<Field> *Checker::fields_of(TagInfo &tag) {
     return &tag.fields;
 }
 
+/** True for a C11 anonymous struct or union member: no declarators and an unnamed tag definition. */
+bool is_anonymous_member(const DeclGroup &group) {
+    const Type *base = group.base;
+
+    return group.decls.empty() && base != nullptr && base->kind == TypeKind::Tag && base->tag->has_body &&
+           !base->tag->has_name();
+}
+
+/** The names of `path`'s fields, for `Expr::composed_path` and `Designator::composed_path`. */
+std::vector<std::string> field_names(const std::vector<const Field *> &path) {
+    std::vector<std::string> names;
+
+    for (const Field *field : path) {
+        names.push_back(field->name);
+    }
+
+    return names;
+}
+
+/** `path`'s field names joined with `.`, as in `outer.base`. */
+std::string dotted_path(const std::vector<const Field *> &path) {
+    std::string text;
+
+    for (const Field *field : path) {
+        text += (text.empty() ? "" : ".") + field->name;
+    }
+
+    return text;
+}
+
+namespace {
+
+/** `path.name` for a member found through composed fields, or `name` alone at depth 0. */
+std::string member_path(const std::vector<const Field *> &path, const std::string &name) {
+    return path.empty() ? name : dotted_path(path) + "." + name;
+}
+
+/** Merge `hit`, found in the struct at `path`, into `result`: the first hit stands, a second one makes it a clash. */
+void add_candidate(MemberLookup &result, MemberLookup hit, const std::vector<const Field *> &path,
+                   const std::string &name) {
+    hit.path = path;
+
+    if (result.outcome == MemberLookup::Outcome::NotFound) {
+        result = std::move(hit);
+
+        return;
+    }
+
+    if (result.outcome != MemberLookup::Outcome::Clash) {
+        result.clashes.push_back(member_path(result.path, name));
+        result.outcome = MemberLookup::Outcome::Clash;
+    }
+
+    result.clashes.push_back(member_path(path, name));
+}
+
+/** True if a field of `path` has `tag` as its composed struct. */
+bool path_contains(const std::vector<const Field *> &path, const TagInfo *tag) {
+    return std::ranges::any_of(path, [tag](const Field *field) { return composable_struct(field->type) == tag; });
+}
+
+} // namespace
+
 /** Append the named members of `def` to `out`, flattening C11 anonymous struct and union members. */
 void Checker::collect_fields(const TagDecl &def, std::vector<Field> &out) {
     for (const DeclGroup *group : def.members) {
@@ -177,22 +242,40 @@ void Checker::collect_fields(const TagDecl &def, std::vector<Field> &out) {
 
         for (const Decl *decl : group->decls) {
             if (!decl->name.name.empty()) {
-                out.push_back(Field{decl->name.name, lower_type(decl->type)});
+                out.push_back(Field{decl->name.name, lower_type(decl->type), group->is_compose});
             }
         }
 
-        const Type *base = group->base;
-        bool is_anonymous_member = group->decls.empty() && base != nullptr && base->kind == TypeKind::Tag &&
-                                   base->tag->has_body && !base->tag->has_name();
-
-        if (is_anonymous_member) {
-            collect_fields(*base->tag, out);
+        if (is_anonymous_member(*group)) {
+            collect_fields(*group->base->tag, out);
         }
     }
 }
 
-/** Look up member `name`: own fields first, then impl functions in scope (spec 3.4 steps 2–4, 4.1 rule 3). */
+/**
+ * Look up member `name` in `tag` (spec 3.4, 5.2): the struct's own fields and methods, then the structs it composes,
+ * one depth at a time. A static function counts only when no depth provides the name (spec 5.3).
+ */
 MemberLookup Checker::lookup_member(TagInfo &tag, const std::string &name) {
+    std::vector<ComposedStruct> level{ComposedStruct{.path = {}, .tag = &tag}};
+    const Symbol *hidden = nullptr;
+
+    while (!level.empty()) {
+        MemberLookup found = lookup_at_depth(level, name);
+
+        if (found.outcome != MemberLookup::Outcome::NotFound) {
+            return found;
+        }
+
+        hidden = hidden != nullptr ? hidden : found.function;
+        level = next_depth(level, tag);
+    }
+
+    return lookup_unpromoted(tag, name, hidden);
+}
+
+/** Look up `name` in `tag` alone, without composed structs and without static functions (spec 3.4 steps 2–4). */
+MemberLookup Checker::lookup_own_member(TagInfo &tag, const std::string &name) {
     const std::vector<Field> *fields = fields_of(tag);
 
     if (fields != nullptr) {
@@ -203,22 +286,81 @@ MemberLookup Checker::lookup_member(TagInfo &tag, const std::string &name) {
         }
     }
 
-    // Spec 3.4 step 5 (composition) will repeat the field and impl lookups over composed structs, one depth at a time.
     if (tag.sym != nullptr) {
-        MemberLookup found = lookup_impl_member(*tag.sym, name);
+        return lookup_impl_member(*tag.sym, name);
+    }
 
-        if (found.outcome != MemberLookup::Outcome::NotFound || fields != nullptr) {
-            return found;
+    return MemberLookup{};
+}
+
+/** Look up `name` in every struct of one composition depth; two or more hits are a clash (spec 5.2). */
+MemberLookup Checker::lookup_at_depth(const std::vector<ComposedStruct> &level, const std::string &name) {
+    MemberLookup result;
+
+    for (const ComposedStruct &entry : level) {
+        MemberLookup hit = lookup_own_member(*entry.tag, name);
+
+        if (hit.outcome == MemberLookup::Outcome::NotFound) {
+            result.function = result.function != nullptr ? result.function : hit.function;
+        } else {
+            add_candidate(result, std::move(hit), entry.path, name);
         }
     }
 
-    return MemberLookup{.outcome = fields == nullptr ? MemberLookup::Outcome::Incomplete : MemberLookup::Outcome::NotFound};
+    return result;
 }
 
 /**
- * Spec 3.4 steps 3–4 for `x.m`: the method `m`, inherent first, then exactly one trait impl. Only when there is no
- * such method does a static function `m` count, so the caller can say it must be called as `T::m()`.
+ * The structs one depth below `level`: each composed field of each struct, in field order. A struct already on the
+ * entry's path, or the root, is skipped so a by-value cycle cannot loop the search.
  */
+std::vector<ComposedStruct> Checker::next_depth(const std::vector<ComposedStruct> &level, const TagInfo &root) {
+    std::vector<ComposedStruct> next;
+
+    for (const ComposedStruct &entry : level) {
+        const std::vector<Field> *fields = fields_of(*entry.tag);
+
+        if (fields == nullptr) {
+            continue;
+        }
+
+        for (const Field &field : *fields) {
+            TagInfo *composed = field.is_composed ? composable_struct(field.type) : nullptr;
+
+            if (composed != nullptr && composed != &root && !path_contains(entry.path, composed)) {
+                std::vector<const Field *> path = entry.path;
+                path.push_back(&field);
+                next.push_back(ComposedStruct{.path = std::move(path), .tag = composed});
+            }
+        }
+    }
+
+    return next;
+}
+
+/**
+ * The fallback once no depth provides `name`: a static function of the struct itself, so the caller can say it must
+ * be called as `T::m()` (spec 5.3). Otherwise Incomplete or NotFound, carrying `hidden` for the scope hint (spec 3.5).
+ */
+MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const std::string &name, const Symbol *hidden) {
+    if (tag.sym != nullptr) {
+        ImplLookup statics = lookup_impl_function(_impls, *tag.sym, name, *_module, ImplFunctionKind::Static);
+
+        if (const Symbol *function = statics.any()) {
+            return MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = function};
+        }
+
+        hidden = hidden != nullptr ? hidden : statics.out_of_scope;
+    }
+
+    if (fields_of(tag) == nullptr) {
+        return MemberLookup{.outcome = MemberLookup::Outcome::Incomplete};
+    }
+
+    return MemberLookup{.outcome = MemberLookup::Outcome::NotFound, .function = hidden};
+}
+
+/** Spec 3.4 steps 3–4 for `x.m`: the method `m`, inherent first, then exactly one trait impl. */
 MemberLookup Checker::lookup_impl_member(const Symbol &type, const std::string &name) {
     ImplLookup methods = lookup_impl_function(_impls, type, name, *_module, ImplFunctionKind::Method);
 
@@ -231,15 +373,7 @@ MemberLookup Checker::lookup_impl_member(const Symbol &type, const std::string &
                             .candidates = {methods.candidates.begin(), methods.candidates.end()}};
     }
 
-    ImplLookup statics = lookup_impl_function(_impls, type, name, *_module, ImplFunctionKind::Static);
-
-    if (const Symbol *function = statics.any()) {
-        return MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = function};
-    }
-
-    const Symbol *hidden = methods.out_of_scope != nullptr ? methods.out_of_scope : statics.out_of_scope;
-
-    return MemberLookup{.outcome = MemberLookup::Outcome::NotFound, .function = hidden};
+    return MemberLookup{.outcome = MemberLookup::Outcome::NotFound, .function = methods.out_of_scope};
 }
 
 } // namespace cove
