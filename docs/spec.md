@@ -138,7 +138,7 @@ Member calls `expr.m(args)` are resolved during type checking:
 3. Otherwise, if an inherent impl of `T` in scope defines method `m`, call it.
 4. Otherwise, look among trait impls for `T` in scope. Exactly one must define `m`.
 5. Otherwise, repeat steps 2 to 4 for the structs `T` composes, one depth at a time (section 5).
-6. `self` receives `&expr`, or the address of the composed field the member was found in. If `expr` is not an lvalue, it is stored in a temporary that lives until the end of the full expression.
+6. `self` receives `&expr`, or the address of the composed field the member was found in. If `expr` is not an lvalue, it is stored in a temporary that lives until the end of the full expression; for a promoted method only the composed field the method was found in is stored.
 
 Qualified forms:
 
@@ -148,7 +148,7 @@ Qualified forms:
 | `T::Tr::f(args)` | Static function `f` from trait `Tr`'s impl for `T` |
 | `Tr::m(p, args)` | Method `m` from trait `Tr`, with `p` passed as `self` |
 
-A method defined in both an inherent impl and a trait impl resolves to the inherent one; the trait version is reachable through `Tr::m`. A method defined by two trait impls for one type must be called in qualified form. A method with the same name as a field of its struct is an error.
+A method defined in both an inherent impl and a trait impl resolves to the inherent one; the trait version is reachable through `Tr::m`. A method defined by two trait impls for one type must be called in qualified form. A method with the same name as one of its struct's own fields, composed fields included, is an error. A method may share its name with a promoted field, which it then shadows (5.2).
 
 ### 3.5 Impls across modules
 
@@ -238,6 +238,9 @@ c.describe();             // Shape__describe(&c.base)      prints "area 0"
 
 - The field name is required. The composed field is an ordinary field: `c.base` and `&c.base` work, and C code sees a normal struct member.
 - A struct may compose several structs, and composed structs may themselves compose others.
+- `T` is a type name, possibly qualified or a typedef, that denotes an unqualified struct with a definition in a Cove module. Unions, enums, other types and structs whose members the compiler cannot see are rejected.
+- `compose` declares exactly one field, by value: no array, bit-field, initializer or second declarator. It may appear in any struct body, including a block-scope struct and a C11 anonymous struct member, but not in a union.
+- Macros see the C layout, as C code does: write `offsetof(Circle, base.x)`, not `offsetof(Circle, x)`.
 - v0 composes by value only. Composing through a pointer is an open question (section 8).
 
 ### 5.2 Lookup rules
@@ -247,10 +250,13 @@ Member lookup searches by depth: depth 0 is the struct's own members, depth 1 th
 - **Shallowest wins.** A member at a lower depth shadows any member of the same name further down, including a field shadowing a method.
 - **Same-depth clashes are errors on use.** If two composed structs at the same depth both provide `m`, then `expr.m` is an error. The struct definition itself is legal, and the explicit path (`expr.a.m`) resolves it.
 - Diamonds, where one struct is reached through two composed structs, are same-depth clashes and follow the same rule.
+- The fields of a C11 anonymous struct or union member are the struct's own fields (depth 0), as in C. A `compose` field inside an anonymous struct member promotes into the enclosing struct like one declared directly.
+- Promoted methods are found only where their impl is in scope (3.5). An impl function out of scope is not a candidate, so the search continues.
 
 ### 5.3 Promoted methods
 
 - A promoted method receives the address of the composed field as `self`: `c.move(1, 1)` becomes `Shape__move(&c.base, 1, 1)`.
+- Through auto-deref the address is computed without a copy: with `Circle *p`, `p.move(1, 1)` becomes `Shape__move(&p->base, 1, 1)`. For a receiver that is not an lvalue only the composed field is copied: `make().move(1, 1)` becomes `Shape__move((struct Shape[1]){ make().base }, 1, 1)`.
 - Static functions are not promoted. `Circle::new()` does not find `Shape::new()`.
 - Trait impls do not transfer. Promoted trait methods can be called through `.`, but `Circle` does not count as implementing a trait because `Shape` does.
 
@@ -260,7 +266,11 @@ A struct can shadow a promoted method for its own callers, but cannot change wha
 
 ### 5.5 Initializers
 
-Designated initializers may use promoted field names, resolved by the same lookup rules: `(Circle){ .x = 1, .r = 2 }`. Initializing the composed field as a whole (`.base = { … }`) also works. Using both forms for the same composed field in one initializer is an error.
+Designated initializers may use promoted field names, resolved by the same lookup rules: `(Circle){ .x = 1, .r = 2 }` lowers to `{ .base.x = 1, .r = 2 }`. Each field designator is looked up in the type the previous one reached, and nested brace lists in the type they initialize, so `.pos.x = 1` and fields promoted from deeper structs work too.
+
+- Initializing the composed field as a whole (`.base = { … }`) also works. Using both forms for the same composed field in one brace list is an error. This covers every composed field on the promoted path: `.outer = { … }` together with a `.y` promoted through `outer.base` is an error. Writing the path out (`.base = { … }, .base.x = 1`) keeps its C meaning.
+- A designator that names a method, or no member, is an error.
+- A positional item directly after a promoted designator is an error, because C would continue inside the composed field: write `{ .x = 1, .y = 2 }`, not `{ .x = 1, 2 }`.
 
 ### 5.6 Conversions
 
@@ -334,6 +344,7 @@ int n = Counter__get(&c);
 - Each module becomes one `.c` file plus a generated header holding its exported declarations. Type definitions from all modules go into one shared generated header that every module header includes, so import cycles that use each other's types by value still compile.
 - The generated C carries `#line` directives, so debuggers and compiler errors point at the original `.cove` source.
 - A method call passes the receiver's address as the first argument: `&x` for an lvalue, the pointer itself after auto-deref (`p`, `*pp`), and, when the receiver is not an lvalue, a one-element array compound literal `(struct T[1]){ x }`, which lives until the end of the enclosing block and so covers the full expression (3.4).
+- A promoted member lowers to its full field path: `c.x` to `c.base.x`, `p.x` to `p->base.x`, and the designator `.x` to `.base.x`. A promoted method receives `&c.base`, `&p->base`, or a copy of the composed field when the receiver is not an lvalue (5.3).
 - Struct layout and calling convention are those of the target's C ABI.
 
 ## 8. Open questions
