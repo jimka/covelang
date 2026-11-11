@@ -1,0 +1,5 @@
+// One declarator per declaration (spec 7.3): the error points at the ',' after the first declarator.
+int main() {
+    int a = 1, b = 2;
+    return a + b;
+}

@@ -20,7 +20,7 @@ inline constexpr int INDENT_WIDTH = 4;
 std::string pad(int indent);
 
 /**
- * Accumulates generated C and keeps it mapped to Cove source with `#line` directives (spec 7.3).
+ * Accumulates generated C and keeps it mapped to Cove source with `#line` directives (spec 7.4).
  *
  * The writer counts the lines it emits, so it only emits a directive when the next line would otherwise be
  * attributed to the wrong source line.

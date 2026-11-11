@@ -1,5 +1,5 @@
 // Designated initializers with promoted names: mixing forms, positional items, methods, clashes (spec 5.5).
-struct Shape { float x, y; }
+struct Shape { float x; float y; }
 
 impl Shape {
     float sum() { return self.x + self.y; }

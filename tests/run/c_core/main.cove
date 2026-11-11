@@ -31,7 +31,7 @@ struct Flags {
     union { int raw; char bytes[4]; };
 }
 
-typedef struct { int x, y; } Point;
+typedef struct { int x; int y; } Point;
 typedef int (*BinaryOp)(int, int);
 typedef struct Node Node;
 
@@ -85,7 +85,9 @@ int main() {
     BinaryOp ops[] = { add, mul };
     printf("%d %d %d\n", apply(ops[0], 3, 4), apply(ops[1], 3, 4), pick(1)(5, 6));   // 7 12 30
 
-    Node c3 = { 3, nullptr }, c2 = { 2, &c3 }, c1 = { 1, &c2 };
+    Node c3 = { 3, nullptr };
+    Node c2 = { 2, &c3 };
+    Node c1 = { 1, &c2 };
     printf("%d\n", sum_list(&c1));                             // 6
 
     printf("%s %s %s %d\n", color_name(RED), color_name(GREEN), color_name(BLUE), BLUE);   // red green blue 6
@@ -99,11 +101,14 @@ int main() {
     flags.bytes[0] = 7;
     printf("%u %u %d\n", flags.ready, flags.mode, flags.raw & 0xff);   // 1 5 7
 
-    int total = 0, i = 0;
+    int total = 0;
+    int i = 0;
     do {
         total += i++;
     } while (i < 5);
-    for (int j = 0, k = 10; j < k; j += 3, k--) {
+    int j;
+    int k;
+    for (j = 0, k = 10; j < k; j += 3, k--) {
         if (j == 3)
             continue;
         else if (j > 6)
@@ -131,7 +136,7 @@ again:
 
     // Local types shadow nothing at file scope and are not mangled.
     typedef int Local;
-    struct Pair { Local a, b; }
+    struct Pair { Local a; Local b; }
     Pair pair = { 1, 2 };
     printf("%d\n", pair.a + pair.b);                           // 3
 

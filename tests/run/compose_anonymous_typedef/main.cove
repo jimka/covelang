@@ -1,7 +1,7 @@
 // Spec 5.1: the composed type may be a typedef of an anonymous struct.
 import c "stdio.h";
 
-typedef struct { int x, y; } Point;
+typedef struct { int x; int y; } Point;
 
 struct Pixel { compose Point at; int color; }
 

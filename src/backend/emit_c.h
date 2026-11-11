@@ -11,7 +11,7 @@ namespace cove {
 inline constexpr const char *TYPES_HEADER = "cove_types.h";
 
 /**
- * Backend v0: write the program as C (spec 7.3).
+ * Backend v0: write the program as C (spec 7.4).
  *
  * Output, all in `out_dir`:
  * - `cove_types.h`: every module's struct, union, enum and typedef definitions, sorted so each definition follows the

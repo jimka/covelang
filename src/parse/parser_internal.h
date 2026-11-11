@@ -16,6 +16,8 @@ namespace cove {
 enum class DeclContext : uint8_t {
     TopLevel,
     Block,
+    /** The declaration in the first clause of a `for` (C23 6.8.5.3). */
+    ForInit,
     Member,
     Param,
     TypeName,
@@ -121,7 +123,9 @@ private:
     DeclGroup *parse_static_assert();
     DeclGroup *make_group(const DeclSpec &spec);
     void finish_named_tag_definition(const DeclGroup *group, const TagDecl *tag);
-    void parse_declarators(DeclGroup *group, DeclContext ctx);
+    void parse_one_declarator(DeclGroup *group, DeclContext ctx);
+    [[noreturn]] void reject_declarator_list(DeclContext ctx) const;
+    std::string name_after_comma() const;
     Decl *parse_init_declarator(DeclGroup *group, DeclContext ctx);
     void record_function_body(Decl *decl, DeclContext ctx);
 

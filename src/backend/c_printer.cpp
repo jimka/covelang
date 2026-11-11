@@ -153,7 +153,7 @@ std::string receiver_text(const Expr *call) {
         return std::string(static_cast<size_t>(member->auto_derefs - 1), '*') + object;
     case ReceiverKind::Temporary:
         // A one-element array compound literal copies the value and decays to a pointer to the copy, which lives
-        // until the end of the enclosing block (spec 7.3). A promoted method copies only the composed field.
+        // until the end of the enclosing block (spec 7.4). A promoted method copies only the composed field.
         return "(struct " + call->method->impl->type->c_name + "[1]){ " + object + suffix + " }";
     }
 
