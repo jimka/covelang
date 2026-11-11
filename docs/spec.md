@@ -30,7 +30,7 @@ import net::tls as t;               // alias, see 2.5
 import io { print, Writer };        // selective import
 import c "stdio.h";                 // C header, see 2.4
 
-struct Point { float x, y; }
+struct Point { float x; float y; }
 ```
 
 ### 2.1 Placement rule
@@ -206,7 +206,7 @@ Auto-deref adds no checks. Dereferencing a null or invalid pointer is undefined 
 A field declared with `compose` has its members, both fields and methods, promoted into the enclosing struct. This is composition, not inheritance: it is resolved entirely at compile time, lowers to plain field access, and does not change layout or ABI.
 
 ```
-struct Shape { float x, y; }
+struct Shape { float x; float y; }
 
 impl Shape {
     void move(float dx, float dy) { self->x += dx; self->y += dy; }
@@ -305,6 +305,7 @@ Cove is close to a superset of C23; the differences below are the only places va
 | New keywords `import`, `impl`, `trait`, `compose`, `self`, `Self` | Identifiers with these names must be renamed |
 | Struct tags are type names (`Node n;` means `struct Node n;`) | Code with a typedef and a struct tag of the same name but different types is rejected |
 | No declarators after a named struct, union or enum body (7.2) | `struct A { … } a;` must be split into a definition and a declaration |
+| One declarator per declaration (7.3) | `int a, b;`, `float x, y;` members and `for (int i = 0, j = n; …)` must be split into one declaration per name |
 | Non-void results are must-use (section 6) | Calls that ignore a result warn until cast to `void` |
 | `::` token for qualified calls | None; `::` is not valid C23 |
 | Identifiers may not contain `__` | Affects Cove source only; imported C headers are exempt |
@@ -315,16 +316,34 @@ Cove is close to a superset of C23; the differences below are the only places va
 `struct`, `union`, `enum`, `impl` and `trait` definitions end at their closing `}`. No semicolon is needed.
 
 ```
-struct Point { float x, y; }
+struct Point { float x; float y; }
 Point origin;
 ```
 
 - A `;` after the `}` is still accepted and ignored, so existing C definitions keep parsing.
 - A named struct, union or enum definition may not be followed by declarators. `struct A { int x; } a;` is an error; declare `a` separately. Without this rule, a definition followed by `a = foo();` on the next line would be ambiguous, since in C that is a declaration of `a` with an initializer.
-- Unnamed struct and union types keep C syntax, including the `;`, because the definition is part of an enclosing declaration. This covers `typedef struct { … } Name;`, variables such as `struct { int x, y; } origin;`, and anonymous members such as `union { int i; float f; };` inside another struct.
+- Unnamed struct and union types keep C syntax, including the `;`, because the definition is part of an enclosing declaration. This covers `typedef struct { … } Name;`, variables such as `struct { int x; int y; } origin;`, and anonymous members such as `union { int i; float f; };` inside another struct.
 - Statements still end with `;`.
 
-### 7.3 Lowering
+### 7.3 One declarator per declaration
+
+A declaration declares at most one name. C's declaration lists, where several comma-separated declarators share one set of specifiers, are an error.
+
+```
+int a, b;                          // error
+int a;
+int b;
+
+struct Point { float x; float y; }   // not float x, y;
+```
+
+- The rule applies wherever C allows a declaration list: file and block scope, the first clause of a `for`, typedefs (`typedef int A, *B;`), function declarations (`int f(void), g(void);`), and struct and union members, bit-fields included.
+- In a `for` loop, declare the second variable before the loop: `for (int i = 0, j = n; …)` becomes `int j = n;` followed by `for (int i = 0; …)`. The comma operator is not affected, so `for (i = 0, j = n; i < j; i++, j--)` still works.
+- Lists that are not declaration lists stay: parameter lists, enumerator lists, initializer lists, attribute lists and `_Generic` associations.
+- Declarations in imported C headers are C and keep their lists (2.4). Macro bodies are C too: a `#define` whose expansion holds a declaration list is not checked.
+- One name per declaration keeps a declaration's type in one place. In C, `int *a, b;` declares a pointer and an `int`.
+
+### 7.4 Lowering
 
 The reference compiler first lowers Cove to C23, then hands the result to a C compiler; an LLVM IR backend may replace this later with identical semantics. The example from section 3 lowers to:
 
