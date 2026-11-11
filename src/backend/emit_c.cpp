@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
-#include <fstream>
 #include <unordered_map>
 
 #include "backend/c_printer.h"
@@ -538,19 +537,6 @@ bool check_header_names(const Program &program) {
     return ok;
 }
 
-bool write_file(const fs::path &path, const std::string &text) {
-    std::ofstream out(path, std::ios::binary);
-    out << text;
-
-    if (!out) {
-        error_general("cannot write '" + path.string() + "'");
-
-        return false;
-    }
-
-    return true;
-}
-
 } // namespace
 
 bool emit_program(const Program &program, const std::string &out_dir, std::vector<std::string> &c_files) {
@@ -575,12 +561,12 @@ bool emit_program(const Program &program, const std::string &out_dir, std::vecto
     }
 
     fs::path dir(out_dir);
-    bool ok = write_file(dir / TYPES_HEADER, emit_types_header(program, order));
+    bool ok = write_file((dir / TYPES_HEADER).string(), emit_types_header(program, order));
 
     for (const auto &module : program.modules) {
         fs::path c_file = dir / (module->mangle_prefix + ".c");
-        ok = write_file(dir / (module->mangle_prefix + ".h"), emit_module_header(*module)) && ok;
-        ok = write_file(c_file, emit_module_source(*module)) && ok;
+        ok = write_file((dir / (module->mangle_prefix + ".h")).string(), emit_module_header(*module)) && ok;
+        ok = write_file(c_file.string(), emit_module_source(*module)) && ok;
         c_files.push_back(c_file.string());
     }
 

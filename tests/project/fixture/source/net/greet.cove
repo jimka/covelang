@@ -1,0 +1,9 @@
+import c "stdio.h";
+
+#ifndef GREETING
+#define GREETING "hello"
+#endif
+
+void hello() {
+    printf("%s from greet\n", GREETING);
+}

@@ -4,6 +4,8 @@
 #include <limits>
 #include <sstream>
 
+#include "support/diag.h"
+
 namespace cove {
 
 std::string_view SourceFile::line_text(uint32_t line) const {
@@ -54,6 +56,19 @@ std::unique_ptr<SourceFile> load_source(const std::string &path) {
     }
 
     return file;
+}
+
+bool write_file(const std::string &path, const std::string &text) {
+    std::ofstream out(path, std::ios::binary);
+    out << text;
+
+    if (!out) {
+        error_general("cannot write '" + path + "'");
+
+        return false;
+    }
+
+    return true;
 }
 
 } // namespace cove
