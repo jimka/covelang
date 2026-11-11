@@ -1,12 +1,12 @@
 # Cove
 
-A C dialect: C23 with modules, methods and traits, auto-deref on `.`, struct composition, and must-use return values. Everything lowers to plain C.
+A C dialect: C23 with modules, methods and traits, auto-deref on `.`, struct composition, must-use return values and multiple return values. Everything lowers to plain C.
 
 - [Language specification](docs/spec.md)
 - [A Tour of Cove](docs/tour.md)
 - [Building Cove programs](docs/build.md)
 
-Status: early scaffold. `cove` compiles modules, impl blocks, traits, struct composition and the C23 core to C, auto-derefs `.` on pointers, warns about ignored results, and hands the result to a C compiler.
+Status: early scaffold. `cove` compiles modules, impl blocks, traits, struct composition, multiple return values and the C23 core to C, auto-derefs `.` on pointers, warns about ignored results, and hands the result to a C compiler.
 
 ```
 make                          # builds build/debug_checked/cove
