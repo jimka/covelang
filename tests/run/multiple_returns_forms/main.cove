@@ -1,0 +1,53 @@
+// Every form of multiple return values, with an imported and a static function (spec 6.2-6.4, 7.4).
+import lib;
+import c "stdio.h";
+
+struct Point { int x; int y; }
+
+static int counter = 0;
+
+static int next(void) { return ++counter; }
+
+// A static function: its results struct goes before its forward declaration in main.c.
+static (int, int) ordered(void) { return next(), next(); }
+
+(Point, int *) locate(int *slot) { return (Point){ 3, 4 }, slot; }
+
+(int, const char *) forward(int key) { return lib::lookup(key); }
+
+int main() {
+    int a, int b = ordered();                // values are evaluated left to right
+    printf("%d %d\n", a, b);
+
+    int value = 7;
+    Point p, int *q = locate(&value);
+    printf("%d %d %d\n", p.x, p.y, *q);
+
+    int n, const char *name = forward(1);
+    printf("%d %s\n", n, name);
+
+    n, name = lib::lookup(2);                // destructuring assignment
+    printf("%d %s\n", n, name);
+
+    _, name = lib::lookup(1);                // a discarded first target
+    printf("%s\n", name);
+
+    int m, _ = ordered();                    // a discarded element
+    printf("%d\n", m);
+
+    int arr[2];
+    arr[0], arr[1] = ordered();              // any assignable targets
+    printf("%d %d\n", arr[0], arr[1]);
+
+    if (m > 0)
+        a, b = ordered();                    // a braceless if body
+    printf("%d %d\n", a, b);
+
+    (void)ordered();                         // explicit discard
+    int c, int d = ordered();                // a second destructuring declaration in this block
+    printf("%d %d\n", c, d);
+
+    int k, typeof(k) l = ordered();          // an earlier name is in scope for a later element's type
+    printf("%d %d\n", k, l);
+    return 0;
+}

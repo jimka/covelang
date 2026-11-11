@@ -13,16 +13,155 @@ Stmt *Parser::parse_block_item() {
         return stmt;
     }
 
+    if (at_discard_before_declaration()) {
+        return parse_destructuring_declaration(loc, nullptr);
+    }
+
     bool force_type_name = false;
 
     if (at_declaration_start(force_type_name)) {
+        DeclGroup *group = parse_declaration(DeclContext::Block, force_type_name);
+
+        // parse_one_declarator leaves a `,` only before another destructuring element (spec 6.3).
+        if (at(",")) {
+            return parse_destructuring_declaration(loc, group);
+        }
+
         Stmt *stmt = _ast.new_stmt(StmtKind::Decl, loc);
-        stmt->decl = parse_declaration(DeclContext::Block, force_type_name);
+        stmt->decl = group;
 
         return stmt;
     }
 
     return parse_statement();
+}
+
+/** True for the identifier `_` `ahead` tokens on, which discards a value in a destructuring (spec 6.3). */
+bool Parser::at_discard(size_t ahead) const {
+    return at_identifier(ahead) && peek(ahead).text == "_";
+}
+
+/** True if the element `ahead` tokens on can continue a destructuring declaration: `_` before `,` or `=`, or a type. */
+bool Parser::at_destructuring_element(size_t ahead) const {
+    bool force_type_name = false;
+
+    return (at_discard(ahead) && (at(",", ahead + 1) || at("=", ahead + 1))) ||
+           at_declaration_start(force_type_name, ahead);
+}
+
+/**
+ * True for `_, _, … T name`: discards followed by a declaration start a destructuring declaration (spec 6.3), while
+ * `_, b = f();` stays an expression statement, the destructuring assignment.
+ */
+bool Parser::at_discard_before_declaration() const {
+    size_t ahead = 0;
+
+    while (at_discard(ahead) && at(",", ahead + 1)) {
+        ahead += 2;
+    }
+
+    bool force_type_name = false;
+
+    return ahead > 0 && at_declaration_start(force_type_name, ahead);
+}
+
+/**
+ * Parse a destructuring declaration (spec 6.3) from its first element on.
+ *
+ * @param first - the first element, already parsed, with the cursor at the `,` after it; null when the statement
+ * starts with `_`, with the cursor at that `_`.
+ */
+Stmt *Parser::parse_destructuring_declaration(const Loc &loc, DeclGroup *first) {
+    Stmt *stmt = _ast.new_stmt(StmtKind::Destructure, loc);
+
+    if (first != nullptr) {
+        add_destructuring_element(stmt, first);
+    } else {
+        parse_destructuring_element(stmt);
+    }
+
+    while (stmt->expr == nullptr) {
+        expect(",", "between the elements of a destructuring declaration");
+        parse_destructuring_element(stmt);
+    }
+
+    return stmt;
+}
+
+/** Parse one element: `_`, possibly followed by `= call;`, or a type and a name. */
+void Parser::parse_destructuring_element(Stmt *stmt) {
+    if (at_discard(0) && (at(",", 1) || at("=", 1))) {
+        advance();
+        stmt->elements.push_back(nullptr);
+
+        if (accept("=")) {
+            stmt->expr = parse_assignment();
+            expect(";", "after the destructuring declaration");
+        }
+
+        return;
+    }
+
+    bool force_type_name = false;
+
+    if (!at_declaration_start(force_type_name)) {
+        fail_here("expected a type and a name, or '_', in a destructuring declaration (spec 6.3)");
+    }
+
+    add_destructuring_element(stmt, parse_declaration(DeclContext::Block, force_type_name));
+}
+
+/**
+ * Add a typed element. parse_one_declarator consumed the `;` unless a `,` follows, so without a `,` this is the last
+ * element and its initializer is the call (spec 6.3).
+ */
+void Parser::add_destructuring_element(Stmt *stmt, DeclGroup *element) {
+    check_destructuring_element(*element);
+    stmt->elements.push_back(element);
+    Decl *decl = element->decls.front();
+
+    if (at(",")) {
+        if (decl->init != nullptr) {
+            fail(decl->init->loc, "only the last element of a destructuring declaration is followed by '=' and the "
+                                  "call (spec 6.3)");
+        }
+
+        return;
+    }
+
+    if (decl->init == nullptr) {
+        fail(decl->name.loc, "a destructuring declaration ends with '=' and a call, as in 'int n, Error e = parse(s);' "
+                             "(spec 6.3)");
+    }
+
+    if (decl->init->is_list) {
+        fail(decl->init->loc, "the value of a destructuring declaration is a call, not a brace list (spec 6.3)");
+    }
+
+    stmt->expr = decl->init->expr;
+    decl->init = nullptr;
+}
+
+/** Reject an element that is more than a type and a name (spec 6.3). */
+void Parser::check_destructuring_element(const DeclGroup &element) const {
+    if (element.kind != GroupKind::Declarations || element.decls.size() != 1) {
+        fail(element.loc, "expected a type and a name, or '_', in a destructuring declaration (spec 6.3)");
+    }
+
+    const Decl &decl = *element.decls.front();
+
+    if (decl.type->kind == TypeKind::Function) {
+        fail(decl.name.loc, "an element of a destructuring declaration declares a variable, not a function (spec 6.3)");
+    }
+
+    bool has_extras = element.storage != 0 || element.is_inline || element.is_noreturn ||
+                      element.align_type != nullptr || element.align_expr != nullptr || !element.attrs.empty() ||
+                      !decl.attrs.empty();
+
+    if (has_extras) {
+        fail(element.loc, "an element of a destructuring declaration is a type and a name only, without storage "
+                          "class, attributes or alignment (spec 6.3)");
+    }
 }
 
 Stmt *Parser::parse_statement() {

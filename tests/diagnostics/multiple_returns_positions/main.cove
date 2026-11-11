@@ -1,0 +1,24 @@
+// A call that returns several values may only be destructured, returned or called as a statement (spec 6.4).
+(int, int) pair(void) { return 1, 2; }
+
+int take(int n) { return n; }
+
+int single(void) {
+    return pair();
+}
+
+int main() {
+    int n = pair();
+    n = pair();
+    n = 1 + pair();
+    n = take(pair());
+    (int)pair();
+    if (pair()) {
+    }
+    while (pair()) {
+    }
+    for (pair(); pair(); pair()) {
+    }
+    n ? pair() : pair();
+    return n;
+}

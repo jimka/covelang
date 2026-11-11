@@ -1,0 +1,7 @@
+// `int a, T;` with a typedef `T` is a declaration list, not a destructuring element (spec 7.3).
+typedef int T;
+
+int main() {
+    int a, T;
+    return 0;
+}

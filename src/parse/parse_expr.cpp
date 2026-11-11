@@ -170,6 +170,12 @@ Expr *Parser::parse_cast() {
 
     Loc loc = advance().loc;
     Type *type = parse_type_name(true);
+
+    // `(int, Error) f(void);` at block scope reads as a cast up to the `,` (spec 6.2).
+    if (at(",")) {
+        fail_here(std::string(RETURN_LIST_PLACEMENT));
+    }
+
     expect(")", "after the type name");
 
     if (at("{")) {

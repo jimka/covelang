@@ -30,6 +30,7 @@ const SemType *Checker::lower_type(const Type *type) {
     case TypeKind::Typeof:
     case TypeKind::AtomicSpecifier:
     case TypeKind::Inferred:
+    case TypeKind::Results:
         return lower_base(type);
     }
 
@@ -53,6 +54,15 @@ const SemType *Checker::lower_base(const Type *base) {
     }
     case TypeKind::AtomicSpecifier:
         return _types.with_quals(lower_type(base->base), static_cast<uint8_t>(base->quals | QUAL_ATOMIC));
+    case TypeKind::Results: {
+        std::vector<const SemType *> elements;
+
+        for (const Type *element : base->results) {
+            elements.push_back(lower_type(element));
+        }
+
+        return _types.results(std::move(elements));
+    }
     case TypeKind::Inferred:
     case TypeKind::Pointer:
     case TypeKind::Array:

@@ -12,6 +12,10 @@
 
 namespace cove {
 
+/** The error for a return type list outside file scope, impls and traits (spec 6.2). */
+inline constexpr std::string_view RETURN_LIST_PLACEMENT =
+    "a return type list is only allowed on a function declared at file scope or in an impl or trait (spec 6.2)";
+
 /** Where a declaration appears; decides which specifiers are allowed and whether unknown names are types. */
 enum class DeclContext : uint8_t {
     TopLevel,
@@ -106,7 +110,7 @@ private:
     bool path_names_type(size_t ahead) const;
     bool at_type_name_start(size_t ahead) const;
     bool at_compound_literal_shape(size_t ahead) const;
-    bool at_declaration_start(bool &force_type_name) const;
+    bool at_declaration_start(bool &force_type_name, size_t ahead = 0) const;
     bool at_self_type(size_t ahead) const;
     NamePath parse_name_path();
 
@@ -128,6 +132,10 @@ private:
     std::string name_after_comma() const;
     Decl *parse_init_declarator(DeclGroup *group, DeclContext ctx);
     void record_function_body(Decl *decl, DeclContext ctx);
+
+    // parse_decl.cpp: return type lists (spec 6.2)
+    Type *parse_return_list();
+    void check_return_list_declaration(const DeclGroup &group) const;
 
     // parse_decl.cpp: impl and trait blocks (spec 3)
     DeclGroup *parse_impl();
@@ -182,6 +190,15 @@ private:
     Stmt *parse_labeled_body();
     Stmt *parse_expression_statement();
     Expr *parse_parenthesized_condition();
+
+    // parse_stmt.cpp: destructuring declarations (spec 6.3)
+    bool at_discard(size_t ahead) const;
+    bool at_destructuring_element(size_t ahead) const;
+    bool at_discard_before_declaration() const;
+    Stmt *parse_destructuring_declaration(const Loc &loc, DeclGroup *first);
+    void parse_destructuring_element(Stmt *stmt);
+    void add_destructuring_element(Stmt *stmt, DeclGroup *element);
+    void check_destructuring_element(const DeclGroup &element) const;
 
     // parse_expr.cpp
     Expr *parse_expression();

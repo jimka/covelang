@@ -134,6 +134,21 @@ TagDecl *DeclGroup::defined_tag() const {
     return base->tag;
 }
 
+std::vector<Expr *> comma_operands(Expr *expr) {
+    if (expr->kind != ExprKind::Comma) {
+        return {expr};
+    }
+
+    std::vector<Expr *> operands = comma_operands(expr->lhs);
+    operands.push_back(expr->rhs);
+
+    return operands;
+}
+
+bool is_discard(const Expr *expr) {
+    return expr->kind == ExprKind::Name && !expr->name.is_qualified() && expr->name.spelling() == "_";
+}
+
 Expr *Ast::new_expr(ExprKind kind, const Loc &loc) {
     Expr &node = _exprs.emplace_back();
     node.kind = kind;

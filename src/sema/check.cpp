@@ -33,7 +33,9 @@ void Checker::check_definitions(DeclGroup *group) {
 
     for (Decl *decl : group->decls) {
         if (decl->body != nullptr) {
+            _function = decl;
             check_stmt(decl->body);
+            _function = nullptr;
         }
     }
 }
@@ -113,6 +115,12 @@ void Checker::check_base_exprs(Type *type) {
     case TypeKind::AtomicSpecifier:
         check_type_exprs(type->base);
         break;
+    case TypeKind::Results:
+        for (Type *element : type->results) {
+            check_type_exprs(element);
+        }
+
+        break;
     case TypeKind::Named:
     case TypeKind::Inferred:
     case TypeKind::Pointer:
@@ -163,14 +171,20 @@ void Checker::check_stmt(Stmt *stmt) {
         check_group(stmt->decl);
     }
 
-    check_stmt(stmt->init);
-    check_expr(stmt->expr);
+    check_for_init(stmt->init);
+    check_statement_expr(stmt);
     check_expr(stmt->inc);
 
     if (stmt->kind == StmtKind::Expr) {
         warn_if_discarded(stmt->expr);
     } else if (stmt->kind == StmtKind::For) {
         warn_if_discarded(stmt->inc);
+    }
+
+    for (DeclGroup *element : stmt->elements) {
+        if (element != nullptr) {
+            check_group(element);
+        }
     }
 
     for (Stmt *item : stmt->items) {
@@ -238,21 +252,15 @@ void Checker::warn_unused_result(const Expr *call) {
     const SemType *type = decl_type(function->decl);
     bool returns_value = type->kind == SemKind::Function && !is_void(type->base);
 
-    if (!returns_value || is_discardable(*function)) {
+    // A multi-value call outside the positions spec 6.4 allows was already reported as an error.
+    bool misplaced = returns_value && type->base->kind == SemKind::Results && call->sem->kind != SemKind::Results;
+
+    if (!returns_value || misplaced || is_discardable(*function)) {
         return;
     }
 
-    // A method call `x.m()` is reported at `m`; a named callee (`f()`, `T::f()`, `Tr::m(p)`) as written.
-    const Expr *callee = call->lhs;
-
-    while (callee->kind == ExprKind::Paren) {
-        callee = callee->lhs;
-    }
-
-    bool is_method = callee->kind == ExprKind::Member;
-    const Loc &loc = is_method ? callee->member.loc : callee->loc;
-    std::string spelling = is_method ? callee->member.name : callee->name.spelling();
-    warning(loc, "result of '" + spelling + "()' is unused; cast it to (void) to discard it (spec 6)");
+    Ident callee = callee_ident(call);
+    warning(callee.loc, "result of '" + callee.name + "()' is unused; cast it to (void) to discard it (spec 6)");
 }
 
 /**
@@ -264,12 +272,7 @@ const Symbol *Checker::called_function(const Expr *call) {
         return call->method;
     }
 
-    const Expr *callee = call->lhs;
-
-    while (callee->kind == ExprKind::Paren) {
-        callee = callee->lhs;
-    }
-
+    const Expr *callee = strip_parens(call->lhs);
     bool names_function = callee->kind == ExprKind::Name && callee->name.sym != nullptr &&
                           callee->name.sym->kind == SymbolKind::Function;
 

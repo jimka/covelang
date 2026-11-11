@@ -1,0 +1,3 @@
+main.cove:14:5: warning: result of 'pair()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:15:6: warning: result of 'pair()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:16:7: warning: result of 'twice()' is unused; cast it to (void) to discard it (spec 6)

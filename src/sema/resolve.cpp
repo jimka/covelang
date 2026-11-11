@@ -188,6 +188,12 @@ private:
         case TypeKind::AtomicSpecifier:
             resolve_type(type->base);
             break;
+        case TypeKind::Results:
+            for (Type *element : type->results) {
+                resolve_type(element);
+            }
+
+            break;
         case TypeKind::Inferred:
         case TypeKind::Pointer:
         case TypeKind::Array:
@@ -680,6 +686,13 @@ private:
         resolve_stmt(stmt->init);
         resolve_expr(stmt->expr);
         resolve_expr(stmt->inc);
+
+        // A destructuring declaration's call runs before its names exist (spec 6.3), so it is resolved first.
+        for (DeclGroup *element : stmt->elements) {
+            if (element != nullptr) {
+                resolve_group(element, true);
+            }
+        }
 
         for (Stmt *item : stmt->items) {
             resolve_stmt(item);

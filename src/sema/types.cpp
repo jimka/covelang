@@ -152,6 +152,17 @@ std::string qualifier_prefix(uint8_t quals) {
     return out;
 }
 
+/** Describe a return type list as `(int, struct Error)`. */
+std::string describe_results(const SemType *type) {
+    std::string out = "(";
+
+    for (size_t i = 0; i < type->results.size(); i++) {
+        out += (i > 0 ? ", " : "") + describe_type(type->results[i]);
+    }
+
+    return out + ")";
+}
+
 /** Describe a function type as `result (params)`. */
 std::string describe_function(const SemType *type) {
     std::string out = describe_type(type->base) + " (";
@@ -181,6 +192,7 @@ std::string describe_tag(const SemType *type) {
 }
 
 bool function_types_match(const SemType *a, const SemType *b, const TagInfo *placeholder, const TagInfo *target);
+bool results_types_match(const SemType *a, const SemType *b, const TagInfo *placeholder, const TagInfo *target);
 
 /** Trait-signature equality; `top_level` ignores the type's own qualifiers, as C does for parameters and results. */
 bool trait_types_match(const SemType *a, const SemType *b, const TagInfo *placeholder, const TagInfo *target,
@@ -206,6 +218,8 @@ bool trait_types_match(const SemType *a, const SemType *b, const TagInfo *placeh
         return function_types_match(a, b, placeholder, target);
     case SemKind::Tag:
         return a->tag == b->tag || (a->tag == placeholder && b->tag == target);
+    case SemKind::Results:
+        return results_types_match(a, b, placeholder, target);
     }
 
     return false;
@@ -223,6 +237,21 @@ bool function_types_match(const SemType *a, const SemType *b, const TagInfo *pla
 
     for (size_t i = 0; i < a->params.size(); i++) {
         if (!trait_types_match(a->params[i], b->params[i], placeholder, target, true)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/** The same number of elements, each compared ignoring its top-level qualifiers (spec 6.2). */
+bool results_types_match(const SemType *a, const SemType *b, const TagInfo *placeholder, const TagInfo *target) {
+    if (a->results.size() != b->results.size()) {
+        return false;
+    }
+
+    for (size_t i = 0; i < a->results.size(); i++) {
+        if (!trait_types_match(a->results[i], b->results[i], placeholder, target, true)) {
             return false;
         }
     }
@@ -334,6 +363,15 @@ const SemType *TypeTable::function(const SemType *result, std::vector<const SemT
     type.base = result;
     type.params = std::move(params);
     type.variadic = variadic;
+
+    return make(std::move(type));
+}
+
+/** A return type list's result type (spec 6.2). */
+const SemType *TypeTable::results(std::vector<const SemType *> elements) {
+    SemType type;
+    type.kind = SemKind::Results;
+    type.results = std::move(elements);
 
     return make(std::move(type));
 }
@@ -511,6 +549,8 @@ std::string describe_type(const SemType *type) {
         return describe_function(type);
     case SemKind::Tag:
         return qualifier_prefix(type->quals) + describe_tag(type);
+    case SemKind::Results:
+        return describe_results(type);
     }
 
     return "<unknown>";
@@ -552,6 +592,10 @@ bool matches_trait_type(const SemType *trait, const SemType *impl, const TagInfo
     return trait_types_match(trait, impl, self_placeholder, self_type, true);
 }
 
+bool results_match(const SemType *a, const SemType *b) {
+    return trait_types_match(a, b, nullptr, nullptr, true);
+}
+
 /** Structural type equality ignoring top-level qualifiers; unknown equals nothing. */
 bool same_type(const SemType *a, const SemType *b) {
     if (a->kind != b->kind || a->kind == SemKind::Unknown) {
@@ -560,6 +604,8 @@ bool same_type(const SemType *a, const SemType *b) {
 
     switch (a->kind) {
     case SemKind::Unknown:
+    // Return type lists are compared with results_match.
+    case SemKind::Results:
         return false;
     case SemKind::Builtin:
         return a->builtin == b->builtin;

@@ -1,0 +1,8 @@
+// With `auto`, a `(` after the specifiers is a parenthesized declarator, not a return type list (spec 6.2): this
+// file-scope declaration parses and checks cleanly.
+auto (x) = 1;
+
+int main() {
+    auto (y) = 2;
+    return y;
+}

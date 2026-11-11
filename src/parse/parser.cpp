@@ -310,13 +310,13 @@ bool Parser::at_compound_literal_shape(size_t ahead) const {
 }
 
 /**
- * Decide whether the block item at the cursor is a declaration.
+ * Decide whether the block item `ahead` tokens on is a declaration.
  *
  * @param force_type_name - set when the item is `name name ...`, which is never a valid expression, so the first
  * name must be a type even though it is unknown (typically a typedef from a C header).
  */
-bool Parser::at_declaration_start(bool &force_type_name) const {
-    size_t i = skip_attribute_tokens(0);
+bool Parser::at_declaration_start(bool &force_type_name, size_t ahead) const {
+    size_t i = skip_attribute_tokens(ahead);
     const Token &tok = peek(i);
     force_type_name = false;
 

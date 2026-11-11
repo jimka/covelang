@@ -1,0 +1,1 @@
+the value of a destructuring declaration is a call, not a brace list (spec 6.3)

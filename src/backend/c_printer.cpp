@@ -131,7 +131,8 @@ std::string member_text(const Expr *expr) {
 
 /** The `self` argument of a method call (spec 3.4 step 6, 4.1 rule 4), or empty if the call has none. */
 std::string receiver_text(const Expr *call) {
-    if (call->receiver == ReceiverKind::None) {
+    // The type checker records a receiver only together with the method it belongs to.
+    if (call->receiver == ReceiverKind::None || call->method == nullptr) {
         return "";
     }
 
@@ -261,6 +262,7 @@ std::string base_type_text(const Type *base, int indent) {
         return quals + "_Atomic(" + type_text(base->base, "") + ")";
     case TypeKind::Inferred:
         return quals.empty() ? "" : quals.substr(0, quals.size() - 1);
+    case TypeKind::Results:  // printed by function_base_text, which needs the function
     case TypeKind::Pointer:
     case TypeKind::Array:
     case TypeKind::Function:
@@ -297,6 +299,7 @@ std::string declarator_text(const Type *type, const std::string &inner) {
     case TypeKind::Typeof:
     case TypeKind::AtomicSpecifier:
     case TypeKind::Inferred:
+    case TypeKind::Results:
         break;
     }
 
@@ -312,6 +315,36 @@ std::string type_text(const Type *type, const std::string &name) {
     }
 
     return base + " " + declarator;
+}
+
+std::string results_struct_type(const Decl &function) {
+    return "struct " + function.emitted_name() + "__ret";
+}
+
+std::string results_struct_definition(const Decl &function) {
+    const Type *base = function.group->base;
+
+    if (base->kind != TypeKind::Results) {
+        return "";
+    }
+
+    std::string out = results_struct_type(function) + " {";
+
+    for (size_t i = 0; i < base->results.size(); i++) {
+        out += " " + type_text(base->results[i], "_" + std::to_string(i)) + ";";
+    }
+
+    return out + " };";
+}
+
+std::string function_base_text(const Decl &function) {
+    const Type *base = function.group->base;
+
+    if (base->kind == TypeKind::Results) {
+        return qualifiers_text(base->quals) + results_struct_type(function);
+    }
+
+    return base_type_text(base, 0);
 }
 
 std::string storage_text(const DeclGroup &group) {

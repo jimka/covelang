@@ -1,0 +1,2 @@
+typedef (int, int) Pair(void);
+int main() { return 0; }

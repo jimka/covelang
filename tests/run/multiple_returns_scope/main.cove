@@ -1,0 +1,29 @@
+// Spec 6.3: names in the call refer to what was in scope before the statement, a later element's type may use an
+// earlier name, and `_` discards even where a variable named `_` is in scope.
+import c "stdio.h";
+
+struct Point { int x; int y; }
+
+(int, int) split(int v) { return v / 10, v % 10; }
+
+int main() {
+    Point p = { 42, 7 };
+
+    {
+        int p, int q = split(p.x);          // `p.x` is the outer Point: the new `p` is not in scope yet
+        printf("%d %d\n", p, q);
+    }
+
+    int n, typeof(n) m = split(95);
+    printf("%d %d\n", n, m);
+
+    int _ = 100;
+    int kept, _ = split(31);                // `_` discards; the variable keeps its value
+    printf("%d %d\n", kept, _);
+
+    int a = 0;
+    a, _ = split(58);
+    printf("%d %d\n", a, _);
+
+    return 0;
+}

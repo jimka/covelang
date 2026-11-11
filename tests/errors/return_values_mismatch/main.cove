@@ -1,0 +1,3 @@
+(int, long) wide(void) { return 1, 2; }
+(int, int) narrow(void) { return wide(); }
+int main() { return 0; }

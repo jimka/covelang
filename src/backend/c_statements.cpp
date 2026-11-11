@@ -19,6 +19,93 @@ std::string escape_path(const std::string &path) {
     return out;
 }
 
+/**
+ * The temporary holding a call's results in a lowered `return` or destructuring assignment (spec 7.4). Generated names
+ * end in exactly two underscores after a letter or digit, which no Cove identifier or mangled symbol can (spec 3.6).
+ */
+constexpr const char *RESULTS_TEMPORARY = "cove_r__";
+
+/** The temporary for value `i` of a lowered `return a, b;` (spec 7.4). */
+std::string value_temporary(size_t i) {
+    return "cove_v" + std::to_string(i) + "__";
+}
+
+/** The temporary of a destructuring declaration, named after its line and column so two in one block differ. */
+std::string declaration_temporary(const Stmt *stmt) {
+    return "cove_r" + std::to_string(stmt->loc.line) + "_" + std::to_string(stmt->loc.col) + "__";
+}
+
+/**
+ * `{ T0 v0 = a; …; return (struct f__ret){ v0, … }; }` for a `return` in a function with a return type list (spec 7.4).
+ *
+ * Each value initializes a temporary of its element type, which converts it as if by assignment (C23 6.7.10), as
+ * `return` converts to a function's return type (C23 6.8.6.4); the declarations run in order, so the values are
+ * evaluated left to right. A forwarded call has the callee's struct type, which `auto` keeps without conversion.
+ */
+std::string results_return_text(const Stmt *stmt) {
+    std::string out = "{ ";
+    std::string fields;
+    const std::vector<Type *> &types = stmt->results_function->group->base->results;
+
+    if (stmt->expr->kind == ExprKind::Comma) {
+        std::vector<Expr *> values = comma_operands(stmt->expr);
+
+        for (size_t i = 0; i < values.size(); i++) {
+            out += type_text(types[i], value_temporary(i)) + " = " + expr_text(values[i]) + "; ";
+            fields += (i > 0 ? ", " : "") + value_temporary(i);
+        }
+    } else {
+        out += std::string("auto ") + RESULTS_TEMPORARY + " = " + expr_text(stmt->expr) + "; ";
+        for (size_t i = 0; i < types.size(); i++) {
+            fields += (i > 0 ? ", " : "") + std::string(RESULTS_TEMPORARY) + "._" + std::to_string(i);
+        }
+    }
+
+    return out + "return (" + results_struct_type(*stmt->results_function) + "){ " + fields + " }; }";
+}
+
+/** `auto t = f(); int n = t._0; …` for a destructuring declaration, unbraced so its names stay in scope (spec 7.4). */
+std::string destructuring_declaration_text(const Stmt *stmt) {
+    std::string temporary = declaration_temporary(stmt);
+    std::string out = "auto " + temporary + " = " + expr_text(stmt->expr) + ";";
+
+    for (size_t i = 0; i < stmt->elements.size(); i++) {
+        if (stmt->elements[i] == nullptr) {
+            continue;
+        }
+
+        const Decl *decl = stmt->elements[i]->decls.front();
+        out += " " + type_text(decl->type, decl->emitted_name()) + " = " + temporary + "._" + std::to_string(i) + ";";
+    }
+
+    return out;
+}
+
+/** `{ auto t = f(); a = t._0; … }` for a destructuring assignment, or `(void)f();` if every target is `_` (7.4). */
+std::string destructuring_assignment_text(const Stmt *stmt) {
+    std::vector<Expr *> targets = comma_operands(stmt->expr);
+    const Expr *call = targets.back()->rhs;
+    targets.back() = targets.back()->lhs;
+    std::string assignments;
+
+    for (size_t i = 0; i < targets.size(); i++) {
+        if (is_discard(targets[i])) {
+            continue;
+        }
+
+        // `a = b, c = f();` has the target `a = b`, which C must reject rather than read as `a = (b = …)`.
+        std::string target = expr_text(targets[i]);
+        target = targets[i]->kind == ExprKind::Assign ? "(" + target + ")" : target;
+        assignments += " " + target + " = " + RESULTS_TEMPORARY + "._" + std::to_string(i) + ";";
+    }
+
+    if (assignments.empty()) {
+        return "(void)" + expr_text(call) + ";";
+    }
+
+    return std::string("{ auto ") + RESULTS_TEMPORARY + " = " + expr_text(call) + ";" + assignments + " }";
+}
+
 void emit_statement_body(CWriter &out, const Stmt *stmt, int indent);
 
 /** Emit a compound statement whose `{` continues the current line. */
@@ -52,7 +139,7 @@ void emit_statement_body(CWriter &out, const Stmt *stmt, int indent) {
  * label to stay valid for older C compilers.
  */
 void emit_labeled(CWriter &out, const std::string &label, const Stmt *body, int indent) {
-    if (body == nullptr || body->kind == StmtKind::Decl) {
+    if (body == nullptr || body->kind == StmtKind::Decl || body->kind == StmtKind::Destructure) {
         out.write(label + " ;\n");
 
         if (body != nullptr) {
@@ -115,10 +202,13 @@ void emit_loop(CWriter &out, const Stmt *stmt, int indent) {
 void emit_simple(CWriter &out, const Stmt *stmt, int indent) {
     switch (stmt->kind) {
     case StmtKind::Expr:
-        out.write(expr_text(stmt->expr) + ";\n");
+        out.write((stmt->destructures ? destructuring_assignment_text(stmt) : expr_text(stmt->expr) + ";") + "\n");
         break;
     case StmtKind::Decl:
         out.write(group_text(*stmt->decl, indent) + "\n");
+        break;
+    case StmtKind::Destructure:
+        out.write(destructuring_declaration_text(stmt) + "\n");
         break;
     case StmtKind::Break:
         out.write("break;\n");
@@ -130,7 +220,12 @@ void emit_simple(CWriter &out, const Stmt *stmt, int indent) {
         out.write("goto " + stmt->label.name + ";\n");
         break;
     case StmtKind::Return:
-        out.write(stmt->expr != nullptr ? "return " + expr_text(stmt->expr) + ";\n" : "return;\n");
+        if (stmt->results_function != nullptr) {
+            out.write(results_return_text(stmt) + "\n");
+        } else {
+            out.write(stmt->expr != nullptr ? "return " + expr_text(stmt->expr) + ";\n" : "return;\n");
+        }
+
         break;
     case StmtKind::Null:
         out.write(";\n");
@@ -177,7 +272,7 @@ void emit_function_definition(CWriter &out, const DeclGroup &group, const Decl &
     std::string name = decl.emitted_name() + (attrs.empty() ? "" : " " + attrs);
 
     out.sync(group.loc);
-    out.write(storage_text(group) + base_type_text(group.base, 0) + " " + declarator_text(decl.type, name) + " ");
+    out.write(storage_text(group) + function_base_text(decl) + " " + declarator_text(decl.type, name) + " ");
     emit_compound(out, decl.body, 0);
 }
 
@@ -219,6 +314,7 @@ void emit_statement(CWriter &out, const Stmt *stmt, int indent) {
         break;
     case StmtKind::Expr:
     case StmtKind::Decl:
+    case StmtKind::Destructure:
     case StmtKind::Break:
     case StmtKind::Continue:
     case StmtKind::Goto:

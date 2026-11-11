@@ -1,0 +1,1 @@
+only the last element of a destructuring declaration is followed by '=' and the call (spec 6.3)

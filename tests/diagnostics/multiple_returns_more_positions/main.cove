@@ -1,0 +1,32 @@
+// Misplaced method and qualified calls, a destructuring assignment in a `for` clause, and a misplaced call as the
+// value of a destructuring declaration, which is reported once (spec 6.4).
+struct Range { int lo; int hi; }
+
+trait Split {
+    (Self, Self) halves();
+}
+
+impl Range {
+    static (int, int) make(void) { return 1, 2; }
+    (int, int) bounds() { return self.lo, self.hi; }
+}
+
+impl Split for Range {
+    (Range, Range) halves() { return *self, *self; }
+}
+
+(int, int) pair(void) { return 1, 2; }
+
+int main() {
+    Range r = { 1, 2 };
+    int n = r.bounds();
+    n = Range::make();
+    Range s = Split::halves(&r);
+    int a = 0;
+    int b = 0;
+    for (; n < 3; a, b = pair()) {
+    }
+    int c, int d = (1, pair());
+    int e, int f = pair() + 1;
+    return n + s.lo + c + d + e + f;
+}

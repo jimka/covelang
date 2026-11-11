@@ -13,7 +13,7 @@
 
 namespace cove {
 
-enum class SemKind : uint8_t { Unknown, Builtin, Nullptr, Pointer, Array, Function, Tag };
+enum class SemKind : uint8_t { Unknown, Builtin, Nullptr, Pointer, Array, Function, Tag, Results };
 
 struct TagInfo;
 
@@ -26,6 +26,7 @@ struct SemType {
     std::vector<const SemType *> params;     // Function, after parameter adjustment
     bool variadic = false;                   // Function
     TagInfo *tag = nullptr;                  // Tag
+    std::vector<const SemType *> results;    // Results: the element types (spec 6.2)
 };
 
 /** A named member of a struct or union. */
@@ -70,6 +71,9 @@ public:
     const SemType *array_of(const SemType *element);
     const SemType *function(const SemType *result, std::vector<const SemType *> params, bool variadic);
     const SemType *tag_type(TagInfo &tag);
+
+    /** The result of a function with a return type list: one type per value (spec 6.2). */
+    const SemType *results(std::vector<const SemType *> elements);
 
     /** The tag a module-level tag symbol declares. */
     TagInfo &tag_for_symbol(const Symbol &sym);
@@ -128,5 +132,11 @@ bool same_type(const SemType *a, const SemType *b);  // structural, ignoring top
  */
 bool matches_trait_type(const SemType *trait, const SemType *impl, const TagInfo *self_placeholder,
                         const TagInfo *self_type);
+
+/**
+ * Equality of two return type lists (spec 6.2): the same length, each element compared as trait signatures compare a
+ * result, ignoring top-level qualifiers, with unknown equal to anything.
+ */
+bool results_match(const SemType *a, const SemType *b);
 
 } // namespace cove
