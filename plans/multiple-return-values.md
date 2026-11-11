@@ -1,1633 +1,652 @@
 ---
 depends-on: [no-declaration-lists]
-touches-shared: [src/parse/ast.h, src/parse/parser_internal.h, src/parse/parser.cpp, src/parse/parse_decl.cpp, src/parse/parse_stmt.cpp, src/sema/types.h, src/sema/types.cpp, src/sema/check_internal.h, src/sema/check.cpp, src/sema/check_expr.cpp, src/sema/check_type.cpp, src/sema/resolve.cpp, src/backend/c_printer.h, src/backend/c_printer.cpp, src/backend/c_statements.cpp, src/backend/emit_c.cpp, docs/spec.md, docs/tour.md, CLAUDE.md, README.md]
+touches-shared: [src/parse/ast.h, src/parse/ast.cpp, src/parse/parser_internal.h, src/parse/parser.cpp, src/parse/parse_decl.cpp, src/parse/parse_stmt.cpp, src/parse/parse_expr.cpp, src/sema/resolve.cpp, src/sema/types.h, src/sema/types.cpp, src/sema/check_internal.h, src/sema/check.cpp, src/sema/check_expr.cpp, src/sema/check_type.cpp, src/backend/c_printer.h, src/backend/c_printer.cpp, src/backend/c_statements.cpp, src/backend/emit_c.cpp, docs/spec.md, docs/tour.md, CLAUDE.md, README.md]
 ---
 
 # Multiple Return Values — Implementation Plan
 
 ## Overview
 
-A Cove function can return several values. Its return type is a parenthesized list of two or more types, `(int, Error) parse(const char *s)`, at file scope, in impl blocks and traits, and in block-scope function declarations. Inside it, `return a, b;` returns one value per type and `return g();` forwards a call with the same list. A call that returns several values is taken apart by a statement: the destructuring declaration `int n, Error err = parse(s);`, the destructuring assignment `n, err = parse(s);`, with `_` discarding one value, or `(void)parse(s);` discarding all of them. A call statement `parse(s);` throws the result away and gets the usual must-use warning. Anywhere else such a call is an error. This is not first-class tuples: there are no tuple values, variables or expressions.
+A Cove function may return several values. Its return type is a *return type list*, two or more types in parentheses: `(int, Error) parse(const char *s)`. Inside it, `return n, err;` returns one value per type and `return g();` forwards another such call. A caller takes the values apart with a *destructuring declaration*, `int n, Error err = parse(s);`, or a *destructuring assignment*, `n, err = parse(s);`, where `_` discards a value. A call that returns several values (a *multi-value call*) may appear only in those places, in `return g();`, or as a statement (`f();`, `(void)f();`).
 
-Four stages change. The parser reads the list as a new base type, `TypeKind::ResultList`, in `Parser::parse_decl_specifiers` ([src/parse/parse_decl.cpp:581](src/parse/parse_decl.cpp#L581)), and turns the `,` after a block-scope declarator into a destructuring declaration, a new `GroupKind::Destructure` group. The `,` seam is `Parser::parse_one_declarator`, which the sibling plan [no-declaration-lists](no-declaration-lists.md) adds in place of `parse_declarators` ([src/parse/parse_decl.cpp:367](src/parse/parse_decl.cpp#L367)). The resolver walks the new nodes. The type checker gives a multi-value call the new semantic kind `SemKind::Results` ([src/sema/types.h:16](src/sema/types.h#L16)), rejects it outside the allowed positions in `Checker::check_expr` ([src/sema/check_expr.cpp:33](src/sema/check_expr.cpp#L33)), recognizes `return a, b;` and `a, b = f();`, and records what the emitter needs on the AST. The backend defines one C struct per distinct list in the shared `cove_types.h` ([src/backend/emit_c.cpp:334](src/backend/emit_c.cpp#L334)) and lowers each statement to a temporary plus field reads or writes.
+Each such function returns a struct of its own, `struct <C name>__ret { T1 _0; T2 _1; }`, defined next to its prototype. There is no shared struct per list of types and no tuple type. Returns and destructuring lower to plain C statements with C23 `auto` temporaries, so values are evaluated left to right.
 
-The spec's section 6 becomes "Return values", with must-use as 6.1 and the new feature as 6.2 to 6.4. Section 3.6 gains the tag encoding, 7.4 the lowering, and section 8 three entries. The tour gains a section 7. Line numbers in `parse_decl.cpp` below are from `main` before the sibling plan; find the functions by name.
+The change touches every stage, each in a small way. The parser reads the list as a new base type `TypeKind::Results` ([src/parse/parse_decl.cpp:611](src/parse/parse_decl.cpp#L611)) and the destructuring declaration as `StmtKind::Destructure`, at the `,` seam the no-declaration-lists work left in `Parser::parse_one_declarator` ([src/parse/parse_decl.cpp:373](src/parse/parse_decl.cpp#L373)). The resolver declares the destructured names after the call. The checker gives a multi-value call the new `SemKind::Results` type, enforces where it may appear, and checks returns, in a new `src/sema/check_results.cpp`. The emitter prints the results struct before each prototype ([src/backend/emit_c.cpp:410](src/backend/emit_c.cpp#L410)) and lowers the statements ([src/backend/c_statements.cpp:115](src/backend/c_statements.cpp#L115)). The spec gains sections 6.2–6.4, a 7.4 lowering bullet and two section 8 entries.
+
+Target size: about 700 lines of `src`, most of them in the parser and the new checker file.
 
 ---
 
 ## Architecture Decisions
 
-### A multi-value result is its own semantic kind
+### One struct per function, named after its symbol
 
-A call that returns several values has a semantic type of the new kind `SemKind::Results`, whose `SemType::elements` holds one type per value. A function returning `(int, Error)` has type `SemKind::Function` with that `Results` type as its `base`, so `function_result`, `method_call_type` and `trait_call_type` hand it on unchanged. This follows `SemKind::Nullptr`, a dedicated kind for a C-level type that behaves like no other.[^new-semkind]
+A function with a return type list returns `struct <C name>__ret`, where `<C name>` is the function's `Decl::c_name` (its mangled symbol, or its `[[export]]` name). The fields are `_0`, `_1`, … in list order, each declared with the element type as written. The tag is computed in the emitter from the function's `Decl`; nothing registers it.[^own-struct]
 
-### A return type list is a base type
-
-The list parses as a declaration's type specifier, a `Type` of the new base kind `TypeKind::ResultList` whose `results` hold the element type names. Storage classes, `inline` and attributes in front of it work as for any return type, as `TypeKind::Typeof` and `TypeKind::AtomicSpecifier` already do for specifiers that are not keywords. The parser then requires the declarator to be a function whose own return type is the list.[^list-is-base]
-
-| Context | `(int, Error) …` |
+| Cove | C |
 |---|---|
-| file scope, impl block, trait | accepted |
-| block scope | accepted when the parentheses hold a `,` at their top level |
-| struct member, parameter, `for` clause, type name | `a return type list can only be the return type of a function, as in '(int, Error) f()' (spec 6.2)` |
+| `(int, Error) parse(const char *s)` in module `num` | `struct num__parse__ret { int _0; struct num__Error _1; };` then `struct num__parse__ret num__parse(const char *s);` |
+| `(Range, bool) make(int lo, int hi)` in `impl Range`, module `main` | `struct main__Range__make__ret { struct main__Range _0; bool _1; };` |
 
-| Declarator after the list | Result |
+### The struct goes right before the function's prototype
+
+The emitter writes the results struct immediately before the prototype it already writes for every function symbol: in the module header for an exported function or any impl function (`emit_module_header`, [src/backend/emit_c.cpp:421](src/backend/emit_c.cpp#L421)), and in the module's `.c` before the forward declaration of a `static` function (`emit_static_forward_declarations`, [src/backend/emit_c.cpp:446](src/backend/emit_c.cpp#L446)). Both files see `cove_types.h` first, where every Cove type is complete, so any element type valid as a struct member is valid there. Trait functions have no C symbol and get no struct.[^header-placement]
+
+### A return type list is a base type, `TypeKind::Results`
+
+`parse_decl_specifiers` reads `(T1, T2, …)` where a type specifier would go, but only when no type has been seen yet and the context is `TopLevel`, `Impl` or `Trait`. The result is a `Type` of the new base kind `TypeKind::Results` whose `results` vector holds each element as a type name. The function declarator is then built around it as around any base type, so `decl->type` is `Function` with `base` the list. After the declarator, `check_return_list_declaration` rejects a typedef and any declarator that is not directly a function.[^base-type]
+
+At block scope a statement starting `(int, …` reaches `parse_cast`, which now fails at the `,` with a targeted message. This is how a block-scope declaration of such a function is rejected without any lookahead.[^block-scope-ban]
+
+### The destructuring declaration hangs off the one-declarator seam
+
+`parse_one_declarator` keeps rejecting a `,` after a declarator in every context except `Block`. In `Block`, when the token after the `,` starts another *element* (`_` followed by `,` or `=`, or a declaration), it returns without consuming the `,`. `parse_block_item` sees the `,` and calls `parse_destructuring_declaration`, which collects the elements and the call into a `StmtKind::Destructure` statement. A statement that starts with `_ ,` and continues with a declaration (`_, Error e = f();`) goes to the same function directly.[^parser-seam]
+
+| Block-scope source | Parses as |
 |---|---|
-| `f(void)` | accepted |
-| `x` (a variable), `*f(void)` (function returning a pointer) | the "only the return type of a function" error |
-| `(*fp)(void)` | `a pointer to a function that returns several values cannot be declared in v0 (spec 6.4, 8)` |
-| `typedef … F(void)` | `a function type that returns several values cannot be typedef'd in v0 (spec 6.4, 8)` |
+| `int a, int b = f();` | `Destructure`, elements `a`, `b` |
+| `int a, _ = f();` | `Destructure`, elements `a`, `_` |
+| `_, Error e = f();` | `Destructure`, elements `_`, `e` |
+| `_, b = f();` | expression statement (the assignment form) |
+| `int a, b;` / `int a = 1, b = 2;` / `int a, *p = f();` | unchanged: one-declarator error (spec 7.3) |
+| `for (int a, int b = f(); …)`, file-scope `int a, int b = f();` | unchanged: one-declarator error (spec 7.3) |
 
-### The parser tells a list from a cast by a top-level comma
+The last element's `= call` is parsed as that element's initializer by the existing `parse_init_declarator`, then moved into `Stmt::expr`. Elements are validated in the parser: no storage class (this includes `auto`), function specifier, alignment or attributes, and no initializer except on the last element.
 
-`Parser::result_list_shape` classifies a `(` where a declaration's type is expected. A list needs a type name after the `(` and a `,` directly inside the parentheses, which no cast or parenthesized expression can have. At block scope `at_declaration_start` uses it, so `(int, Error) g(void);` is a declaration and `(int)x;` stays a cast. This mirrors `at_compound_literal_shape` ([src/parse/parser.cpp:306](src/parse/parser.cpp#L306)), which decides from the token shape alone.[^block-lookahead]
+### The destructuring assignment is recognised by the checker
 
-| Tokens | Shape | Meaning at block scope |
-|---|---|---|
-| `(int, Error) g(void);` | List | declaration |
-| `(int) x;`, `(void)f();`, `(struct P){ 1, 2 }.x;` | Single | expression (cast, compound literal) |
-| `(int (*)(int, int)) fp;` | Single (the `,` is nested) | expression (cast) |
-| `(a, b);` | None (`a` is not a type) | expression |
+`a, b = f();` parses as the C expression `a, (b = f())`, and it means destructuring only when `f()` returns several values, which only the checker knows. The checker matches the shape (a chain of commas whose last operand is `x = call`), checks the call, and if its type is `SemKind::Results` it sets `Stmt::destructures` and checks each target. Otherwise the statement is checked as ordinary C. The AST is not rewritten.[^assign-checker]
 
-A Single shape where only a declaration can stand, at file scope, in an impl or trait, or after a storage class, is the error `a return type list needs at least two types; for one, write the type alone, as in 'int f()' (spec 6.2)`.[^single-element]
+### A multi-value result is the semantic type `SemKind::Results`
 
-### A destructuring declaration is a new group kind at the `,` seam
+A function's semantic type stays `SemKind::Function`; its `base` (the result) becomes a `SemKind::Results` type whose `results` vector holds the element types. A call's `Expr::sem` is that type, through every existing call path (`call_type`, `member_call_type`, `trait_call_type`). It mirrors `SemKind::Function`, which already holds a vector of types.[^results-kind]
 
-When `Parser::parse_one_declarator` meets a `,` in a block (`DeclContext::Block`) and the next tokens start another typed name or a `_`, it parses a destructuring declaration instead of calling `reject_declarator_list`. Everywhere else, and for `int a, b;` in a block, the sibling's error stays. The result is a `DeclGroup` of the new kind `GroupKind::Destructure`, holding one `DestructureName` per value and the call in `source`. This follows `GroupKind::StaticAssert` and `GroupKind::Directive`, groups that are not declarations but stand wherever declarations do ([src/parse/ast.h:284](src/parse/ast.h#L284)).[^sibling-seam]
+With that type in place, existing code needs only small additions:
 
-| Block-scope source | Parsed as |
+- Must-use: `warn_unused_result` ([src/sema/check.cpp:231](src/sema/check.cpp#L231)) treats any non-void result as a value, so a bare `f();` warns with the existing message. One added condition skips a call already reported as misplaced.
+- Trait conformance: `trait_types_match` gains a `Results` case that compares element by element with the existing top-level rules (qualifiers ignored, `Self` placeholder, unknown matches anything).
+- Forwarding `return g();` uses the same comparison through a new `results_match`.[^lenient-match]
+- `describe_type` prints a list as `(int, struct Error)`.
+
+### Positions are enforced at the call, with one allowed node per statement
+
+`compute_type`'s `Call` case passes its result through `multi_value_result`. If the result is `Results` and the call is not `Checker::_multi_value_call`, it reports an error and returns unknown. `_multi_value_call` is set only by `check_expr_allowing(expr, call)`, which `check_results.cpp` calls with the one call a statement may hold:
+
+| Statement | Allowed call (parentheses stripped) |
 |---|---|
-| `int n, Error err = f();` | destructuring declaration |
-| `int n, _ = f();`, `_, Error err = f();` | destructuring declaration |
-| `int a, b;`, `int a = 1, b = 2;` | the sibling's declaration-list error |
-| `_, _ = f();`, `n, err = f();` | expression statement (the checker decides) |
+| `Destructure` | its `expr` |
+| expression statement `a, b = call;` (destructuring assignment) | `call` |
+| expression statement `call;` or `(void)call;` | `call` |
+| `return call;` in a function with a return type list | `call` |
+| anything else: initializers, operands, arguments, conditions, `?:` branches, `return` in other functions | none |
 
-A declaration that starts with `_` is found by `Parser::at_leading_discards` in `parse_block_item`: it skips `_ ,` pairs and asks `at_declaration_start` about what follows.[^leading-discard]
+The first clause of a `for` is an expression statement too, so `check_stmt` checks it through `check_for_init`, which allows nothing. The third clause and conditions already go through plain `check_expr`.[^positions-marker]
 
-### The checker recognizes `return a, b;` and `a, b = f();`
+### Returns are checked against the enclosing function
 
-Whether a comma means "several values" depends on types the parser cannot see, so the checker decides. In a function whose type returns `Results`, `return`'s top-level comma operands are the values. An expression statement `t1, …, tn = call` whose call returns `Results` is a destructuring assignment. Otherwise both stay C's comma operator. The checker records its decision on the `Stmt` (`results_tag`, `results_parts`, `results_source`) and the emitter prints it, the way `Checker::method_call_type` records `Expr::method` and `Expr::receiver` ([src/sema/check_impl.cpp:197](src/sema/check_impl.cpp#L197)) for `receiver_text` to print.[^checker-reinterprets]
+The checker has not checked `return` so far. `check_definitions` now records the function whose body it checks in `Checker::_function`. In a function with a return type list, `check_results_return` handles every `return`:
 
-### One allowed site gates a multi-value call
+- `return g();` (parentheses stripped, a call returning `Results`): the lists must match through `results_match`.
+- Otherwise the value is split at its top-level commas with `comma_operands`, each operand is checked on its own, and the count must equal the list's length. `return;` gives 0 values. `return (a, b);` gives 1, since a parenthesized comma is one operand.
 
-`Checker::check_expr` reports any expression whose type is `Results` unless it is, after stripping parentheses, the checker's current `_results_site`. The only code that sets the site is `check_results_operand`, which the allowed positions call. The error replaces the type with unknown, so nothing reports it twice.[^site]
+The `Comma` node itself is never checked, because `comma_type` would warn that the left value is unused.[^no-comma-check] The checker records `Stmt::results_function = _function` so the emitter knows which struct to build. A `return` in any other function is unchanged.
 
-| Position | Calls `check_results_operand` | Example |
-|---|---|---|
-| source of a destructuring declaration | `check_destructuring_declaration` | `int n, Error e = f();` |
-| source of a destructuring assignment | `check_destructuring_assignment` | `n, e = f();` |
-| sole value of `return` | `check_return` | `return f();` |
-| operand of a cast to `void` | `cast_type` | `(void)f();` |
-| expression statement, `for` clauses 1 and 3 | `check_discarded` | `f();` |
-| anything else | — | `int x = f();`, `g(f())`, `f() + 1` give the error below |
+### The checker annotates, the emitter lowers
 
-The error is `'f()' returns several values, '(int, struct Error)'; destructure it, return it from a function with the same return types, or discard it with '(void)' (spec 6.4)`, at the callee's name. A callee that is not a name, as in `(*fp)()`, is quoted as `this call`.
+The emitter lowers from three annotations: `Stmt::results_function` (a `return` in a multi-value function), `Stmt::destructures` (a destructuring assignment) and the `Destructure` statement kind. This is the pattern of `Expr::method` and `Expr::receiver`: the checker decides, the AST keeps the source shape, and `receiver_text` prints the synthesized C `(struct T[1]){ x }` ([src/backend/c_printer.cpp:154](src/backend/c_printer.cpp#L154), spec 7.4). Each lowered statement is printed on one line, so `#line` mapping is unchanged.[^annotation]
 
-### Must-use covers the whole result
-
-A multi-value result is must-use as a whole (spec 6.1). The existing `warn_unused_result` already treats any non-void return as a value, so only the positions change.[^must-use]
-
-| Statement | Warning |
+| Cove | C (one line) |
 |---|---|
-| `f();`, `(f());`, `for (f(); …; f())` | `result of 'f()' is unused; cast it to (void) to discard it (spec 6)` |
-| the same with `[[discardable]]` on `f` | none |
-| `(void)f();` | none |
-| `_, _ = f();` | none: every value is discarded explicitly[^all-discards] |
-| `int n, _ = f();` | none: the result is used |
+| `return n, err;` in `f` | `{ auto cove_v0__ = n; auto cove_v1__ = err; return (struct m__f__ret){ cove_v0__, cove_v1__ }; }` |
+| `return g();` in `f` | `{ auto cove_r__ = m__g(); return (struct m__f__ret){ cove_r__._0, cove_r__._1 }; }` |
+| `int n, Error e = g();` at line 12, column 5 | `auto cove_r12_5__ = m__g(); int n = cove_r12_5__._0; struct m__Error e = cove_r12_5__._1;` |
+| `int n, _ = g();` | `auto cove_r12_5__ = m__g(); int n = cove_r12_5__._0;` |
+| `n, _ = g();` | `{ auto cove_r__ = m__g(); n = cove_r__._0; }` |
+| `_, _ = g();` | `(void)m__g();` |
+| `g();`, `(void)g();` | as written |
 
-### One struct per distinct list, registered by the checker, defined last in `cove_types.h`
+The destructuring declaration is not wrapped in braces, because its names stay in scope; its temporary is named after its line and column so that two in one block differ. The other forms are blocks, so `if (x) a, b = g();` stays one statement. The temporaries use C23 `auto`, so the generated C needs a compiler with C23 type inference (gcc 13, clang 18).[^auto]
 
-Each distinct list lowers to `struct <tag> { T0 _0; T1 _1; … };`. `Checker::check_result_list` computes the tag for every `ResultList` it checks, stores it in `Type::results_tag`, and records the struct in `TypeTable::add_result_struct`, which keeps the first record per tag. `emit_types_header` writes every recorded struct after the type definitions `TypeOrder` sorted ([src/backend/emit_c.cpp:100](src/backend/emit_c.cpp#L100)). Nothing can contain a result struct, so this end position is a valid by-value dependency order.[^append-order] A list whose element is a trait's `Self` placeholder gets no tag and no struct; trait declarations are never emitted.
+Generated names end in exactly two underscores after a letter or digit. No Cove identifier contains `__`, and no mangled symbol can end that way.[^names]
 
-### The tag encodes the element types
+### Destructured names come into scope after the call
 
-The tag is `cove__tup__<n>` followed by `__<code>` for each element, computed by `result_struct_tag` from the semantic types. The code of each element is self-delimiting: names are length-prefixed, and every construct starts with a distinct letter.[^tag-encoding]
+A destructuring declaration means exactly its lowering: the call runs first, then each element is declared in order. The resolver therefore resolves `Stmt::expr` before the elements, and declares each element in the enclosing block scope with the existing `resolve_group(element, true)`. A later element's type may use an earlier name (`int n, typeof(n) m = f();`). Names in the call refer to what was in scope before the statement.[^scope]
 
-| Type | Code |
-|---|---|
-| builtin | a word: `void`, `bool`, `char`, `schar`, `uchar`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`, `llong`, `ullong`, `float`, `double`, `ldouble`, `cfloat`, `cdouble`, `cldouble`, `dec32`, `dec64`, `dec128` |
-| struct, union, enum | `S`, `U` or `E`, then the length and the tag's C name |
-| anonymous tag named by a file-scope typedef | `N`, then the length and the typedef's C name |
-| C type name the frontend cannot see | `T`, then the length and the name |
-| pointer | `P`, then the pointee's code |
-| qualifiers | `K` (const), `V` (volatile), `R` (restrict), `A` (_Atomic), in that order, before the qualified type's code |
-| function | `F`, the result's code, `_` and the code of each parameter, `_Z` if variadic, then `X` |
+### `_` is syntactic
 
-| List (in module `main`) | Tag |
-|---|---|
-| `(int, Error)` | `cove__tup__2__int__S11main__Error` |
-| `(size_t, const char *)` | `cove__tup__2__T6size_t__PKchar` |
-| `(geo::Vec2 *, void (*)(int))` | `cove__tup__2__PS9geo__Vec2__PFvoid_intX` |
-| `(Point, float)`, `typedef struct { … } Point;` | `cove__tup__2__N11main__Point__float` |
+In a destructuring declaration, `_` before `,` or `=` is a discard and stores a null element. In a destructuring assignment, a target that is the unqualified name `_` is a discard (`is_discard`), even where a variable named `_` is in scope. Elsewhere `_` stays an ordinary identifier.
 
-Top-level qualifiers of an element are dropped before encoding, as C drops them from a return type, and so are the top-level qualifiers of a function type's result and parameters.[^qualifiers-dropped]
+### Multi-value checking lives in `check_results.cpp`
 
-### C type names keep their spelling
-
-A type name the frontend cannot see, such as `size_t`, lowers to an unknown type that remembers its spelling: `TypeTable::c_type_name(spelling)` returns a `SemType` of kind `Unknown` whose new `c_spelling` holds the name, shared by spelling. Every existing test of unknown types looks at the kind, so nothing else changes. This mirrors `TypeTable::c_tag` ([src/sema/types.cpp:401](src/sema/types.cpp#L401)), which shares a C struct tag by name though its members are unknown. `TypeTable::with_quals` keeps qualifiers on such a type, so `const size_t *` is encoded and printed with its `const`.[^named-unknown]
-
-### An anonymous struct is named by its file-scope typedef
-
-`typedef struct { int x; int y; } Point;` makes an anonymous `TagInfo`. When `Checker::lower_named` lowers a file-scope typedef whose declarator is directly such a definition, it stores the typedef's C name in the new `TagInfo::typedef_name`. The tag encoding (`N`) and the C printer (the typedef name, no `struct` keyword) use it. This keeps `(Point, float)` working, as composition already accepts `compose V base;` for a typedef of an anonymous struct.[^typedef-name]
-
-### Result structs are printed from semantic types
-
-`result_struct_text` prints each field with the new `sem_type_text`, a C declarator printer for `SemType`, in `c_printer.cpp`. A tag stands for every list with the same semantic types, written in any module with any typedef, so the struct is printed from the types the tag was computed from rather than from one function's source.[^sem-printer]
-
-| Element type | Field |
-|---|---|
-| `int` | `int _0;` |
-| `struct main__Error` | `struct main__Error _1;` |
-| `const char *` | `const char *_1;` |
-| `void (*)(int)` | `void (*_0)(int);` |
-| `size_t` | `size_t _0;` |
-| `Point` (anonymous, typedef `main__Point`) | `main__Point _0;` |
-
-### Lowering: the checker records, the printer synthesizes C
-
-Each form lowers to plain C on one output line, so one `#line` covers it. The temporary is named `cove__r<line>_<column>` after the statement's source location; Cove identifiers cannot contain `__`, so it cannot clash with a Cove name.[^temp-name] This follows the receiver copy `(struct T[1]){ x }` in `receiver_text` ([src/backend/c_printer.cpp:154](src/backend/c_printer.cpp#L154)) and the composed-field paths in `member_text` ([src/backend/c_printer.cpp:120](src/backend/c_printer.cpp#L120)): the checker records a decision on the AST, the printer writes the C.
-
-| Cove (in `main`, at line 3 column 5) | C |
-|---|---|
-| `(int, Error) parse(const char *s)` | `struct cove__tup__2__int__S11main__Error main__parse(const char *s)` |
-| `return v, (Error){ 0 };` | `{ struct cove__tup__2__int__S11main__Error cove__r3_5; cove__r3_5._0 = v; cove__r3_5._1 = (struct main__Error){0}; return cove__r3_5; }` |
-| `return parse(t);` | `return main__parse(t);` |
-| `int n, Error err = parse(s);` | `struct cove__tup__2__int__S11main__Error cove__r3_5 = main__parse(s); int n = cove__r3_5._0; struct main__Error err = cove__r3_5._1;` |
-| `n, _ = parse(s);` | `{ struct cove__tup__2__int__S11main__Error cove__r3_5 = main__parse(s); n = cove__r3_5._0; }` |
-| `_, _ = parse(s);` | `(void)main__parse(s);` |
-
-`return a, b;` evaluates its values left to right, like the destructuring assignment's targets.[^left-to-right]
-
-### Element rules
-
-`Checker::check_result_list` reports each element it rejects at the element's base type. A list with a rejected element gets no tag.
-
-| Element | Error |
-|---|---|
-| `void` | `'void' cannot be one of several return types (spec 6.2)` |
-| an array, `int[2]` | `an array cannot be one of several return types (spec 6.2)` |
-| a function type | `a function cannot be one of several return types; return a pointer to it (spec 6.2)` |
-| a Cove struct with no definition, `Fwd` (a pointer to it is fine) | `'struct Fwd' has no definition, so it cannot be one of several return types (spec 6.2)` |
-| a struct declared in a block, anywhere inside the element | `'struct Local' is declared in a block, so it cannot appear in a return type list (spec 6.2)` |
-| an anonymous struct not named by a file-scope typedef | `'struct <anonymous>' can appear in a return type list only through a file-scope typedef (spec 6.2)` |
-| unknown without a spelling, `typeof(getchar())` | `the compiler cannot see this type, so it cannot appear in a return type list; write it with a type name (spec 6.2)` |
-| `_BitInt(N)`, `nullptr_t`, a pointer to an array | `'_BitInt' cannot appear in a return type list in v0 (spec 6.2)` (the type as `describe_type` spells it) |
-| `const int`, `Fwd *`, `Point`, `size_t`, `Self` | accepted |
-
-A struct element in `cove_types.h` sees every C header, because `emit_types_header` includes them all before any definition, as it does for struct members that use C types today.
-
-### Traits and methods follow the same rules
-
-Impl functions and trait declarations may have return type lists. `trait_types_match` compares two `Results` types element by element, with `Self` mapped to the implementing struct and unknown matching anything, as for other types ([src/sema/types.cpp:186](src/sema/types.cpp#L186)). A call through `x.m()`, `T::f()` or `Tr::m(p)` follows the allowed positions. `describe_type` spells a list `(int, struct Error)`, so a mismatch reads `the trait declares '(int, Self) (Self *)', this impl defines '(int, int) (struct P *)'`.
-
-### Function pointers have no declarator in v0
-
-The parser rejects a pointer declarator and a typedef for a function that returns several values. A pointer made by `auto fp = f;` or `typeof(f) *fp` needs no declarator, lowers correctly, and its calls go through `function_result` like any call, so they follow the same positions. They are not must-use, as spec 6 already says for calls through pointers.[^fn-pointers]
-
-### `return g();` needs the identical list
-
-Forwarding requires the call's tag to equal the function's tag; anything else is `'return' forwards 'g()', which returns '(long, int)', but 'f' returns '(int, int)' (spec 6.2)`.[^forward-exact]
-
-### Spec section 6 becomes "Return values"
-
-Must-use moves unchanged into 6.1, and the feature takes 6.2 to 6.4. Every existing `(spec 6)` citation, in source and test expectations, still points at the right section and is left alone.[^spec-placement]
+The new checker code goes in `src/sema/check_results.cpp`, as composition went in `check_compose.cpp` and impls in `check_impl.cpp` (see the file list at [src/sema/check_internal.h:11](src/sema/check_internal.h#L11)). `check.cpp` only gains the calls into it.
 
 ---
 
 ## Public API
 
-### `src/parse/ast.h`
+All additions are internal to the compiler.
+
+`src/parse/ast.h`:
 
 ```cpp
 enum class TypeKind : uint8_t {
-    // Base kinds, produced by declaration specifiers.
-    Builtin,
-    Named,
-    Tag,
-    Typeof,
-    AtomicSpecifier,
-    /** No type specifier, only `auto`: C23 type inference. */
-    Inferred,
-    /** `(T1, T2, ...)`: a function's list of return types (spec 6.2). */
-    ResultList,
-
-    // Derived kinds, produced by declarators.
-    Pointer,
-    Array,
-    Function,
+    // … after Inferred, still among the base kinds:
+    /** A return type list `(T1, T2, …)`, only as a function's return type (spec 6.2); see Type::results. */
+    Results,
+    // Pointer, Array, Function unchanged
 };
 
 struct Type {
-    // ... existing fields ...
-
-    // ResultList: the element types, each a complete type name (spec 6.2).
+    // … after `variadic`:
+    // Results: the element types, in order (spec 6.2).
     std::vector<Type *> results;
-
-    /** Type checking: ResultList: the C tag of the struct the list lowers to (spec 3.6, 7.4); empty for a trait's `Self`. */
-    std::string results_tag;
 };
 
-enum class GroupKind : uint8_t {
-    // ... existing ...
-    /** `int n, Error e = f();` at block scope (spec 6.3); see DeclGroup::destructured. */
+enum class StmtKind : uint8_t {
+    // … after Decl:
+    /** A destructuring declaration, `int n, Error e = f();` (spec 6.3). */
     Destructure,
-};
-
-/** One name of a destructuring declaration (spec 6.3): its own declaration with one declarator, or `_`. */
-struct DestructureName {
-    /** A Declarations group with one Decl and no initializer; null for `_`. */
-    DeclGroup *group = nullptr;
-    Loc loc;
-};
-
-struct DeclGroup {
-    // ... existing fields ...
-
-    // Destructure: the names in order, and the call after `=`.
-    std::vector<DestructureName> destructured;
-    Expr *source = nullptr;
-
-    /** Type checking: Destructure: the C tag of the source's result struct (spec 7.4). */
-    std::string results_tag;
+    // …
 };
 
 struct Stmt {
-    // ... existing fields ...
+    // … after end_loc:
+    /** Destructure: one declaration per value, in order, each with one declarator; null for `_`. `expr` is the call. */
+    std::vector<DeclGroup *> elements;
 
-    /**
-     * Type checking: for `return a, b;` in a function with several return types (spec 6.2) and for a destructuring
-     * assignment `a, b = f();` (spec 6.3), the C tag of the result struct; empty for every other statement.
-     */
-    std::string results_tag;
+    /** Type checking: an expression statement `a, b = f();` whose call returns several values (spec 6.3). */
+    bool destructures = false;
 
-    /** Type checking, with results_tag: the values of `return a, b;`, or the targets of `a, b = f();`, null for `_`. */
-    std::vector<Expr *> results_parts;
-
-    /** Type checking, with results_tag on a destructuring assignment: the call. */
-    Expr *results_source = nullptr;
+    /** Type checking: for `return` in a function with a return type list (spec 6.2), that function. */
+    const Decl *results_function = nullptr;
 };
+
+/**
+ * The operands of a chain of commas, left to right: `a, b, c` gives a, b and c. A parenthesized comma is one operand,
+ * and any other expression gives itself (spec 6.2, 6.3).
+ */
+std::vector<Expr *> comma_operands(Expr *expr);
+
+/** True for the unqualified name `_` as a destructuring target, which discards its value (spec 6.3). */
+bool is_discard(const Expr *expr);
 ```
 
-`DestructureName` goes directly before `struct DeclGroup`; `DeclGroup` is already forward-declared at the top of the file.
-
-### `src/sema/types.h`
+`src/sema/types.h`:
 
 ```cpp
 enum class SemKind : uint8_t { Unknown, Builtin, Nullptr, Pointer, Array, Function, Tag, Results };
 
 struct SemType {
-    // ... existing fields ...
-    std::vector<const SemType *> elements;   // Results: one type per value, without top-level qualifiers (spec 6.2)
-    std::string c_spelling;                  // Unknown: a C type name the frontend cannot see, such as `size_t`
-};
-
-struct TagInfo {
-    // ... existing fields ...
-
-    /** An anonymous tag defined by a file-scope typedef: the typedef's C name, which generated C uses for it (6.2). */
-    std::string typedef_name;
-};
-
-/** The C struct one list of return types lowers to (spec 7.4): its tag, its Results type, where it was first written. */
-struct ResultStruct {
-    std::string tag;
-    const SemType *type = nullptr;
-    Loc loc;
+    // … after `tag`:
+    std::vector<const SemType *> results;   // Results: the element types (spec 6.2)
 };
 
 class TypeTable {
 public:
-    // ... existing ...
-
-    /** A C type name the frontend cannot see, such as `size_t`: unknown, but keeping its spelling. Shared by name. */
-    const SemType *c_type_name(const std::string &spelling);
-
-    /** The type of a call that returns several values (spec 6.2). */
+    /** The result of a function with a return type list: one type per value (spec 6.2). */
     const SemType *results(std::vector<const SemType *> elements);
-
-    /** Record that the backend defines struct `tag` for `results`; a later record of the same tag is ignored. */
-    void add_result_struct(const std::string &tag, const SemType *results, const Loc &loc);
-
-    /** Every result struct recorded, in the order first recorded. */
-    const std::vector<ResultStruct> &result_structs() const;
-
-private:
-    // ... existing ...
-    std::unordered_map<std::string, const SemType *> _c_type_names;
-    std::vector<ResultStruct> _result_structs;
-    std::unordered_set<std::string> _result_tags;
 };
 
 /**
- * The name generated C knows `tag` by: a Cove tag's mangled name, a C tag's own name, or for an anonymous tag the
- * file-scope typedef that names it. Empty for a trait's `Self`, block-scope tags and other anonymous tags.
+ * Equality of two return type lists (spec 6.2): the same length, each element compared as trait signatures compare a
+ * result, ignoring top-level qualifiers, with unknown equal to anything.
  */
-std::string tag_c_name(const TagInfo &tag);
-
-/** The C tag of the struct a Results type lowers to (spec 3.6), `cove__tup__2__int__S11main__Error`; empty if an element has no code. */
-std::string result_struct_tag(const SemType *results);
+bool results_match(const SemType *a, const SemType *b);
 ```
 
-`types.h` adds `#include <unordered_set>`.
-
-### `src/parse/parser_internal.h`
+`src/backend/c_printer.h`:
 
 ```cpp
-/** What a `(` holds where a declaration's type is expected (spec 6.2). */
-enum class ResultListShape : uint8_t {
-    /** Not a return type list. */
-    None,
-    /** `(T)`: one type, which is a cast at block scope and an error elsewhere. */
-    Single,
-    /** `(T1, T2, ...)`. */
-    List,
-};
+/** The C type a function with a return type list returns, `struct <C name>__ret` (spec 7.4). */
+std::string results_struct_type(const Decl &function);
 
-class Parser {
-    // parser.cpp: scopes and type-name decisions
-    bool at_declaration_start(bool &force_type_name, size_t ahead = 0) const;   // gains `ahead`
-    ResultListShape result_list_shape(size_t ahead, bool force_type_name) const;
-    bool at_destructured_name_start(size_t ahead) const;
-    bool at_leading_discards() const;
+/**
+ * The definition of a function's results struct, `struct f__ret { int _0; struct Error _1; };` (spec 7.4); empty for a
+ * function without a return type list.
+ */
+std::string results_struct_definition(const Decl &function);
 
-    // parse_decl.cpp: declarations
-    DeclGroup *parse_one_declarator(DeclGroup *group, DeclContext ctx);   // was void; returns the group to use
-    Type *parse_result_list(DeclContext ctx, ResultListShape shape);
-    void check_result_list_declarator(const Decl &decl) const;
-
-    // parse_decl.cpp: destructuring declarations (spec 6.3)
-    DeclGroup *parse_destructuring(const Loc &loc, std::vector<DestructureName> names);
-    DestructureName parse_destructured_name();
-    void check_destructured_name(const DeclGroup &group, const Decl &decl) const;
-};
-```
-
-### `src/sema/check_internal.h`
-
-```cpp
-/** `expr` without the parentheses around it. */
-inline Expr *strip_parens(Expr *expr);
-inline const Expr *strip_parens(const Expr *expr);
-
-/** Where a call is reported, and the name it is quoted by (spec 6, 6.4). */
-struct CallSite {
-    Loc loc;
-    /** `f` for `f()`, `lib::f` for `lib::f()`, `m` for `x.m()`; empty for a callee that is not a name, or a non-call. */
-    std::string name;
-};
-
-/** Where `call` is reported: at the callee's name when it has one, else at the expression itself. */
-CallSite call_site(const Expr *call);
-
-/** `'f()'` for a call site with a name, else `this call`. */
-std::string quoted_call(const CallSite &site);
-
-class Checker {
-    // check.cpp: traversal
-    void check_stmt_exprs(Stmt *stmt);
-    void check_discarded(Expr *expr);
-    void report_destructuring_in_for(const Stmt *init);
-
-    // check_type.cpp
-    const SemType *typedef_type(const Symbol &sym);
-
-    // check_results.cpp: several return values (spec 6.2-6.4)
-    void check_result_list(Type &list);
-    const SemType *check_results_operand(Expr *expr);
-    void report_misplaced_results(const Expr *expr);
-    const SemType *current_results();
-    void check_return(Stmt &stmt);
-    void check_forwarded_return(const Stmt &stmt, const Expr &call, const SemType *forwarded, const SemType *returns);
-    bool check_destructuring_assignment(Stmt &stmt);
-    void check_destructuring_declaration(DeclGroup &group);
-
-    /** The function whose body is being checked, for `return` (spec 6.2); null outside bodies. */
-    const Decl *_function = nullptr;
-
-    /** The one expression a call returning several values may be right now, parentheses stripped (spec 6.4). */
-    const Expr *_results_site = nullptr;
-};
-```
-
-The file comment at the top of `check_internal.h` gains `check_results.cpp (several return values)` in its list.
-
-### `src/backend/c_printer.h`
-
-```cpp
-#include "sema/types.h"
-
-/** The field of a result struct that holds value `index` (spec 7.4): `_0`, `_1`, ... */
-std::string result_field_name(size_t index);
-
-/** The temporary a statement at `loc` keeps a result struct in (spec 7.4): `cove__r12_5` for line 12, column 5. */
-std::string results_temp_name(const Loc &loc);
-
-/** A declaration of `inner` (empty for a type name) with semantic type `type`, as C. */
-std::string sem_type_text(const SemType *type, const std::string &inner);
-
-/** `struct <tag> { int _0; struct main__Error _1; };`, the definition of a result struct (spec 7.4). */
-std::string result_struct_text(const ResultStruct &result);
+/** A function's return type as declaration specifiers: its results struct, or its group's base type. */
+std::string function_base_text(const Decl &function);
 ```
 
 ---
 
 ## Internal Structure
 
+Only the logic that is not obvious is spelled out. The parser's messages are fixed texts, given in the error-test table under _Expected Behaviour_; use them verbatim.
+
 ### Parser
 
-`parser.cpp`. `result_list_shape` scans to the `)` that closes the `(` at `ahead`, counting `(`, `[` and `{` together:
+`src/parse/parser_internal.h`: `at_declaration_start` takes an offset, `bool at_declaration_start(bool &force_type_name, size_t ahead = 0) const;`. Its first line becomes `size_t i = skip_attribute_tokens(ahead);`, since every helper it calls already takes an offset. New members:
 
 ```cpp
-/**
- * What a `(` `ahead` tokens on holds where a declaration's type is expected (spec 6.2): a list when a type name follows
- * and a `,` appears directly inside the parentheses, which no cast or parenthesized expression can have.
- *
- * @param force_type_name - accept an unknown identifier as the first type, as at file scope in pass 1.
- */
-ResultListShape Parser::result_list_shape(size_t ahead, bool force_type_name) const {
-    bool type_follows = at_type_name_start(ahead + 1) || (force_type_name && at_identifier(ahead + 1));
+    // parse_decl.cpp: return type lists (spec 6.2)
+    Type *parse_return_list();
+    void check_return_list_declaration(const DeclGroup &group) const;
 
-    if (!at("(", ahead) || !type_follows) {
-        return ResultListShape::None;
-    }
-
-    int depth = 0;
-    bool has_comma = false;
-
-    for (size_t i = ahead;; i++) {
-        const Token &tok = peek(i);
-
-        if (tok.kind == TokenKind::Eof) {
-            return ResultListShape::None;
-        }
-
-        if (tok.is("(") || tok.is("[") || tok.is("{")) {
-            depth++;
-        } else if (tok.is(")") || tok.is("]") || tok.is("}")) {
-            depth--;
-
-            if (depth == 0) {
-                return has_comma ? ResultListShape::List : ResultListShape::Single;
-            }
-        } else if (depth == 1 && tok.is(",")) {
-            has_comma = true;
-        }
-    }
-}
+    // parse_stmt.cpp: destructuring declarations (spec 6.3)
+    bool at_destructuring_element(size_t ahead) const;
+    bool at_discard_before_declaration() const;
+    Stmt *parse_destructuring_declaration(const Loc &loc, DeclGroup *first);
+    void parse_destructuring_element(Stmt *stmt);
+    void add_destructuring_element(Stmt *stmt, DeclGroup *element);
+    void check_destructuring_element(const DeclGroup &element) const;
 ```
 
-`at_declaration_start` ([src/parse/parser.cpp:318](src/parse/parser.cpp#L318)) gains the `ahead` parameter (its first line becomes `size_t i = skip_attribute_tokens(ahead);`) and, directly after `force_type_name = false;`:
+`src/parse/parse_decl.cpp`:
+
+- A free function `allows_return_list(DeclContext ctx)` in the anonymous namespace: true for `TopLevel`, `Impl` and `Trait`.
+- In `parse_decl_specifiers`, a branch directly before the `parse_explicit_type_specifier` branch (line 636): `else if (explicit_type == nullptr && builtins.empty() && at("(") && allows_return_list(ctx)) { explicit_type = parse_return_list(); }`.
+- `parse_return_list`: consume `(` and make a `TypeKind::Results` type at its location; push `parse_type_name(true)` while `accept(",")`; `expect(")", "to close the return type list")`; fail at the `(` if there are fewer than two elements.
+- `check_return_list_declaration`: with `decl = group.decls.front()`, fail at `decl->name.loc` if the group has `STORAGE_TYPEDEF`, then if `decl->type->kind != TypeKind::Function || decl->type->base != group.base`.
+- In `parse_declaration`, after `parse_one_declarator(group, ctx);` (line 285): call `check_return_list_declaration(*group)` when `group->base->kind == TypeKind::Results`.
+- `parse_one_declarator` keeps the `,` for its caller in one case:
+
+  ```cpp
+      if (at(",")) {
+          // At block scope a `,` before another element starts a destructuring declaration, which
+          // Parser::parse_block_item finishes (spec 6.3).
+          if (ctx == DeclContext::Block && at_destructuring_element(1)) {
+              return;
+          }
+
+          reject_declarator_list(ctx);
+      }
+  ```
+
+  Update its doc comment to say so.
+
+`src/parse/parse_expr.cpp`, `parse_cast`: between `parse_type_name(true)` and `expect(")", "after the type name")` (line 172), `fail_here(...)` if `at(",")`.
+
+`src/parse/parse_stmt.cpp`. `parse_block_item`, after the directive case:
 
 ```cpp
-    // `(int, Error) g(void);`: a block-scope function that returns several values (spec 6.2).
-    if (tok.is("(")) {
-        return result_list_shape(i, false) == ResultListShape::List;
-    }
-```
-
-The two lookahead helpers:
-
-```cpp
-/** True if a name of a destructuring declaration starts `ahead` tokens on: `_` before `,` or `=`, or a declaration. */
-bool Parser::at_destructured_name_start(size_t ahead) const {
-    if (at("_", ahead) && (at(",", ahead + 1) || at("=", ahead + 1))) {
-        return true;
+    if (at_discard_before_declaration()) {
+        return parse_destructuring_declaration(loc, nullptr);
     }
 
     bool force_type_name = false;
 
-    return at_declaration_start(force_type_name, ahead);
-}
+    if (at_declaration_start(force_type_name)) {
+        DeclGroup *group = parse_declaration(DeclContext::Block, force_type_name);
 
-/** True for `_, ... T name ...`: a destructuring declaration whose first names are `_` (spec 6.3). */
-bool Parser::at_leading_discards() const {
-    size_t ahead = 0;
-
-    while (at("_", ahead) && at(",", ahead + 1)) {
-        ahead += 2;
-    }
-
-    bool force_type_name = false;
-
-    return ahead > 0 && at_declaration_start(force_type_name, ahead);
-}
-```
-
-`parse_decl.cpp`, anonymous namespace:
-
-```cpp
-/** Where a return type list may not stand (spec 6.2). */
-constexpr std::string_view RESULT_LIST_PLACEMENT =
-    "a return type list can only be the return type of a function, as in '(int, Error) f()' (spec 6.2)";
-```
-
-In `parse_decl_specifiers`, a new branch directly before the `else if (Type *type = explicit_type == nullptr && builtins.empty() ? parse_explicit_type_specifier(...` branch:
-
-```cpp
-        } else if (explicit_type == nullptr && builtins.empty() &&
-                   result_list_shape(0, force_type_name) != ResultListShape::None) {
-            explicit_type = parse_result_list(ctx, result_list_shape(0, force_type_name));
-
-            // The declarator follows the list.
-            break;
-        } else if (...
-```
-
-```cpp
-/** Parse `(T1, T2, ...)` as a declaration's type (spec 6.2); `shape` is what result_list_shape found at the cursor. */
-Type *Parser::parse_result_list(DeclContext ctx, ResultListShape shape) {
-    bool allowed = ctx == DeclContext::TopLevel || ctx == DeclContext::Block || ctx == DeclContext::Impl ||
-                   ctx == DeclContext::Trait;
-
-    if (!allowed) {
-        fail_here(std::string(RESULT_LIST_PLACEMENT));
-    }
-
-    if (shape == ResultListShape::Single) {
-        fail_here("a return type list needs at least two types; for one, write the type alone, as in 'int f()' (spec 6.2)");
-    }
-
-    Type *list = _ast.new_type(TypeKind::ResultList, advance().loc);
-
-    do {
-        Type *element = parse_type_name(true);
-        const Type *base = element;
-
-        while (is_derived(base->kind)) {
-            base = base->base;
+        // parse_one_declarator leaves a `,` only before another destructuring element (spec 6.3).
+        if (at(",")) {
+            return parse_destructuring_declaration(loc, group);
         }
 
-        if (base->kind == TypeKind::Tag && base->tag->has_body) {
-            fail(base->loc, "a return type list cannot define a type; define it separately (spec 6.2)");
-        }
-
-        list->results.push_back(element);
-    } while (accept(","));
-
-    expect(")", "to close the return type list");
-
-    return list;
-}
-
-/** A return type list must be the declared function's own return type (spec 6.2, 6.4). */
-void Parser::check_result_list_declarator(const Decl &decl) const {
-    const Type *list = decl.group->base;
-
-    if ((decl.group->storage & STORAGE_TYPEDEF) != 0) {
-        fail(decl.name.loc, "a function type that returns several values cannot be typedef'd in v0 (spec 6.4, 8)");
-    }
-
-    if (decl.type->kind == TypeKind::Function && decl.type->base == list) {
-        return;
-    }
-
-    for (const Type *layer = decl.type; layer != list; layer = layer->base) {
-        bool points_to_function = layer->kind == TypeKind::Pointer && layer->base->kind == TypeKind::Function &&
-                                  layer->base->base == list;
-
-        if (points_to_function) {
-            fail(decl.name.loc, "a pointer to a function that returns several values cannot be declared in v0 (spec 6.4, 8)");
-        }
-    }
-
-    fail(decl.name.loc, std::string(RESULT_LIST_PLACEMENT));
-}
-```
-
-`parse_init_declarator` calls the check right after `decl->attrs = name.attrs;`:
-
-```cpp
-    if (group->base->kind == TypeKind::ResultList) {
-        check_result_list_declarator(*decl);
-    }
-```
-
-`parse_one_declarator`, replacing the sibling's body (its doc comment's second paragraph becomes "Cove has no declaration lists (spec 7.3), so a `,` after the declarator is an error, except where it starts a destructuring declaration at block scope (spec 6.3).", and it gains `@returns the group to use: `group`, or the destructuring declaration that holds it.`):
-
-```cpp
-DeclGroup *Parser::parse_one_declarator(DeclGroup *group, DeclContext ctx) {
-    Decl *decl = parse_init_declarator(group, ctx);
-    group->decls.push_back(decl);
-
-    if (decl->has_body) {
-        return group;
-    }
-
-    if (at(",")) {
-        // In a block, a `,` before another typed name or `_` starts a destructuring declaration (spec 6.3).
-        if (ctx != DeclContext::Block || !at_destructured_name_start(1)) {
-            reject_declarator_list(ctx);
-        }
-
-        check_destructured_name(*group, *decl);
-        advance();
-
-        return parse_destructuring(group->loc, {DestructureName{.group = group, .loc = group->loc}});
-    }
-
-    expect(";", "after declaration");
-
-    return group;
-}
-```
-
-`parse_declaration`'s last two lines `parse_one_declarator(group, ctx); return group;` become `return parse_one_declarator(group, ctx);`.
-
-```cpp
-/**
- * Parse the rest of a destructuring declaration (spec 6.3): names separated by `,`, then `= value;`.
- *
- * @param loc - where the declaration starts.
- * @param names - the names already parsed: the first declarator, or none when the declaration starts with `_`.
- */
-DeclGroup *Parser::parse_destructuring(const Loc &loc, std::vector<DestructureName> names) {
-    do {
-        names.push_back(parse_destructured_name());
-    } while (accept(","));
-
-    if (!accept("=")) {
-        fail_here("a destructuring declaration ends with '=' and a call that returns several values (spec 6.3)");
-    }
-
-    DeclGroup *group = _ast.new_group(GroupKind::Destructure, loc);
-    group->destructured = std::move(names);
-    group->source = parse_assignment();
-    expect(";", "after the destructuring declaration");
-
-    return group;
-}
-
-/** One name of a destructuring declaration: `_`, or specifiers and one declarator (spec 6.3). */
-DestructureName Parser::parse_destructured_name() {
-    Loc loc = peek().loc;
-
-    if (at("_") && (at(",", 1) || at("=", 1))) {
-        advance();
-
-        return DestructureName{.group = nullptr, .loc = loc};
-    }
-
-    bool force_type_name = false;
-
-    if (!at_declaration_start(force_type_name)) {
-        fail_here("each name in a destructuring declaration needs its own type, as in 'int a, Error b = f();' (spec 6.3)");
-    }
-
-    DeclGroup *group = make_group(parse_decl_specifiers(DeclContext::Block, force_type_name));
-    Decl *decl = _ast.new_decl();
-    decl->group = group;
-    DeclaratorName name;
-    decl->type = parse_declarator(group->base, DeclaratorMode::Named, name);
-    decl->name = name.name;
-    decl->attrs = name.attrs;
-    group->decls.push_back(decl);
-
-    if (group->base->kind == TypeKind::ResultList) {
-        check_result_list_declarator(*decl);
-    }
-
-    check_destructured_name(*group, *decl);
-    declare(decl->name.name, false);
-
-    return DestructureName{.group = group, .loc = loc};
-}
-
-/** The rules every name of a destructuring declaration follows (spec 6.3). */
-void Parser::check_destructured_name(const DeclGroup &group, const Decl &decl) const {
-    if ((group.storage & ~STORAGE_AUTO) != 0 || group.is_inline || group.is_noreturn) {
-        fail(group.loc, "a destructuring declaration allows no storage class other than 'auto' (spec 6.3)");
-    }
-
-    if (group.defined_tag() != nullptr) {
-        fail(group.loc, "a destructuring declaration cannot define a type (spec 6.3)");
-    }
-
-    if (decl.is_function()) {
-        fail(decl.name.loc, "a destructuring declaration declares variables, not functions (spec 6.3)");
-    }
-
-    if (decl.init != nullptr) {
-        fail(decl.name.loc, "only the last name of a destructuring declaration is followed by '=' (spec 6.3)");
-    }
-}
-```
-
-`parse_stmt.cpp`, `parse_block_item` ([src/parse/parse_stmt.cpp:6](src/parse/parse_stmt.cpp#L6)), directly after the directive branch:
-
-```cpp
-    if (at_leading_discards()) {
         Stmt *stmt = _ast.new_stmt(StmtKind::Decl, loc);
-        stmt->decl = parse_destructuring(loc, {});
+        stmt->decl = group;
 
         return stmt;
     }
 ```
 
-### Semantic types (`types.cpp`)
+- `at_destructuring_element(ahead)`: true for `_` followed by `,` or `=`, or when `at_declaration_start(force, ahead)`.
+- `at_discard_before_declaration()`: skip `_ ,` pairs (`ahead += 2`); true if at least one was skipped and `at_declaration_start(force, ahead)`. `_, b = f();` is therefore an expression statement, and `_, Error e = f();` a declaration.
+- `check_destructuring_element`: fail with the "expected a type and a name" message unless the group is `GroupKind::Declarations` with exactly one declarator; fail with the "type and a name only" message if it has storage, `is_inline`, `is_noreturn`, `align_type`, `align_expr`, group attributes or declarator attributes.
+
+The rest of the destructuring parse:
 
 ```cpp
-/** `type` with `quals` added; an unknown type stays unqualified unless it keeps a C spelling. */
-const SemType *TypeTable::with_quals(const SemType *type, uint8_t quals) {
-    bool drops_quals = type->kind == SemKind::Unknown && type->c_spelling.empty();
+/**
+ * Parse a destructuring declaration (spec 6.3) from its first element on.
+ *
+ * @param first - the first element, already parsed, with the cursor at the `,` after it; null when the statement
+ * starts with `_`, with the cursor at that `_`.
+ */
+Stmt *Parser::parse_destructuring_declaration(const Loc &loc, DeclGroup *first) {
+    Stmt *stmt = _ast.new_stmt(StmtKind::Destructure, loc);
 
-    if (quals == 0 || drops_quals) {
-        return type;
-    }
-    // ... unchanged
-}
-
-/** A C type name the frontend cannot see, made on first use. */
-const SemType *TypeTable::c_type_name(const std::string &spelling) {
-    auto it = _c_type_names.find(spelling);
-
-    if (it != _c_type_names.end()) {
-        return it->second;
+    if (first != nullptr) {
+        add_destructuring_element(stmt, first);
+    } else {
+        parse_destructuring_element(stmt);
     }
 
-    SemType type;
-    type.c_spelling = spelling;
-
-    return _c_type_names[spelling] = make(std::move(type));
-}
-
-/** The type of a call returning `elements`. */
-const SemType *TypeTable::results(std::vector<const SemType *> elements) {
-    SemType type;
-    type.kind = SemKind::Results;
-    type.elements = std::move(elements);
-
-    return make(std::move(type));
-}
-
-void TypeTable::add_result_struct(const std::string &tag, const SemType *results, const Loc &loc) {
-    if (_result_tags.insert(tag).second) {
-        _result_structs.push_back(ResultStruct{.tag = tag, .type = results, .loc = loc});
-    }
-}
-```
-
-`result_structs()` returns `_result_structs`. The switch cases:
-
-- `describe_type`: `case SemKind::Results:` returns `(` + each element's `describe_type` joined with `, ` + `)`.
-- `same_type`: `case SemKind::Results:` is true when both have the same number of elements and each pair is `same_type`.
-- `trait_types_match`: `case SemKind::Results:` is true when both have the same number of elements and each pair matches with `trait_types_match(a_element, b_element, placeholder, target, true)`.
-
-The tag (anonymous namespace helpers, then the two public functions):
-
-```cpp
-/** The word for a builtin type in a result struct tag (spec 3.6); empty for `_BitInt`, whose width is not tracked. */
-std::string_view builtin_code(BuiltinKind kind);  // one case per BuiltinKind, words as in the Architecture Decisions table
-
-/** `<length><name>`, so the name reads back unambiguously (spec 3.6). */
-std::string length_prefixed(const std::string &name) {
-    return std::to_string(name.size()) + name;
-}
-
-bool append_type_code(const SemType *type, bool drop_quals, std::string &out);
-
-/** `F`, the result, `_` and each parameter, `_Z` if variadic, `X`; top-level qualifiers dropped, as C ignores them. */
-bool append_function_code(const SemType *function, std::string &out) {
-    out += "F";
-
-    if (!append_type_code(function->base, true, out)) {
-        return false;
+    while (stmt->expr == nullptr) {
+        expect(",", "between the elements of a destructuring declaration");
+        parse_destructuring_element(stmt);
     }
 
-    for (const SemType *param : function->params) {
-        out += "_";
+    return stmt;
+}
 
-        if (!append_type_code(param, true, out)) {
-            return false;
+/** Parse one element: `_`, possibly followed by `= call;`, or a type and a name. */
+void Parser::parse_destructuring_element(Stmt *stmt) {
+    if (at("_") && (at(",", 1) || at("=", 1))) {
+        advance();
+        stmt->elements.push_back(nullptr);
+
+        if (accept("=")) {
+            stmt->expr = parse_assignment();
+            expect(";", "after the destructuring declaration");
         }
+
+        return;
     }
 
-    out += function->variadic ? "_ZX" : "X";
+    bool force_type_name = false;
 
-    return true;
+    if (!at_declaration_start(force_type_name)) {
+        fail_here(/* "expected a type and a name, or '_'" message */);
+    }
+
+    add_destructuring_element(stmt, parse_declaration(DeclContext::Block, force_type_name));
 }
 
-/** Append the code of `type` (spec 3.6); false if it has none. `drop_quals` leaves out its top-level qualifiers. */
-bool append_type_code(const SemType *type, bool drop_quals, std::string &out) {
-    if (!drop_quals) {
-        out += (type->quals & QUAL_CONST) != 0 ? "K" : "";
-        out += (type->quals & QUAL_VOLATILE) != 0 ? "V" : "";
-        out += (type->quals & QUAL_RESTRICT) != 0 ? "R" : "";
-        out += (type->quals & QUAL_ATOMIC) != 0 ? "A" : "";
-    }
+/**
+ * Add a typed element. parse_one_declarator consumed the `;` unless a `,` follows, so without a `,` this is the last
+ * element and its initializer is the call (spec 6.3).
+ */
+void Parser::add_destructuring_element(Stmt *stmt, DeclGroup *element) {
+    check_destructuring_element(*element);
+    stmt->elements.push_back(element);
+    Decl *decl = element->decls.front();
 
-    switch (type->kind) {
-    case SemKind::Builtin: {
-        std::string_view word = builtin_code(type->builtin);
-        out += word;
-
-        return !word.empty();
-    }
-    case SemKind::Tag: {
-        const TagInfo &tag = *type->tag;
-        std::string name = tag_c_name(tag);
-        bool via_typedef = tag.sym == nullptr && !tag.typedef_name.empty();
-        std::string_view letter = via_typedef ? "N" : tag.kind == TagKind::Union ? "U" : tag.kind == TagKind::Enum ? "E" : "S";
-        out += std::string(letter) + length_prefixed(name);
-
-        return !name.empty();
-    }
-    case SemKind::Unknown:
-        out += "T" + length_prefixed(type->c_spelling);
-
-        return !type->c_spelling.empty();
-    case SemKind::Pointer:
-        out += "P";
-
-        return append_type_code(type->base, false, out);
-    case SemKind::Function:
-        return append_function_code(type, out);
-    case SemKind::Nullptr:
-    case SemKind::Array:
-    case SemKind::Results:
-        return false;
-    }
-
-    return false;
-}
-
-std::string tag_c_name(const TagInfo &tag) {
-    if (tag.is_trait_self) {
-        return "";
-    }
-
-    if (tag.sym != nullptr) {
-        return tag.sym->c_name;
-    }
-
-    if (!tag.typedef_name.empty()) {
-        return tag.typedef_name;
-    }
-
-    // A tag from C has no definition the frontend can see; a block-scope tag has one.
-    return tag.def == nullptr ? tag.name : "";
-}
-
-std::string result_struct_tag(const SemType *results) {
-    std::string tag = "cove__tup__" + std::to_string(results->elements.size());
-
-    for (const SemType *element : results->elements) {
-        tag += "__";
-
-        if (!append_type_code(element, true, tag)) {
-            return "";
+    if (at(",")) {
+        if (decl->init != nullptr) {
+            fail(decl->init->loc, /* "only the last element" message */);
         }
+
+        return;
     }
 
-    return tag;
+    if (decl->init == nullptr) {
+        fail(decl->name.loc, /* "ends with '=' and a call" message */);
+    }
+
+    if (decl->init->is_list) {
+        fail(decl->init->loc, /* "not a brace list" message */);
+    }
+
+    stmt->expr = decl->init->expr;
+    decl->init = nullptr;
 }
 ```
 
 ### Checker
 
-`check_type.cpp`:
-
-- `lower_type`: `case TypeKind::ResultList:` joins the base kinds that return `lower_base(type)`.
-- `lower_base`: before `case TypeKind::Inferred:`,
-
-  ```cpp
-      case TypeKind::ResultList: {
-          // Qualifiers on the list itself are ignored, as C ignores them on a return type (spec 6.2).
-          std::vector<const SemType *> elements;
-
-          for (const Type *element : base->results) {
-              elements.push_back(_types.without_quals(lower_type(element)));
-          }
-
-          return _types.results(std::move(elements));
-      }
-  ```
-
-- `lower_named`: the `SymbolKind::Typedef` case returns `path.sym->decl != nullptr ? typedef_type(*path.sym) : _types.unknown()`, and the final `return _types.unknown();` becomes
-
-  ```cpp
-      // A name the frontend cannot see, such as `size_t` from a C header: unknown, keeping its spelling (spec 6.2).
-      return path.is_qualified() ? _types.unknown() : _types.c_type_name(path.spelling());
-  ```
-
-- New, after `lower_named`:
-
-  ```cpp
-  /** The type a file-scope typedef names; an anonymous tag it defines learns the typedef's C name (spec 6.2). */
-  const SemType *Checker::typedef_type(const Symbol &sym) {
-      const SemType *type = decl_type(sym.decl);
-      const Type *written = sym.decl->type;
-      bool defines_anonymous = written->kind == TypeKind::Tag && written->tag->has_body && !written->tag->has_name();
-
-      if (defines_anonymous && type->kind == SemKind::Tag && type->tag->typedef_name.empty()) {
-          type->tag->typedef_name = sym.c_name;
-      }
-
-      return type;
-  }
-  ```
-
-`check_expr.cpp`:
+`src/sema/check_internal.h`: add the new file to the header comment ("… and check_results.cpp (multiple return values)"), and to `Checker`:
 
 ```cpp
-const SemType *Checker::check_expr(Expr *expr) {
-    // ... unchanged up to and including `expr->sem = compute_type(expr);`
+    // check_results.cpp: multiple return values (spec 6.2–6.4)
+    void check_for_init(Stmt *init);
+    void check_statement_expr(Stmt *stmt);
+    const SemType *check_expr_allowing(Expr *expr, const Expr *call);
+    Expr *discarded_call(Expr *expr);
+    const SemType *function_results();
+    void check_results_return(Stmt *stmt, const SemType *results);
+    void check_destructuring_declaration(Stmt *stmt);
+    bool check_destructuring_assignment(Stmt *stmt);
+    static void check_destructured_count(const Expr *call, const SemType *results, size_t count);
+    const SemType *multi_value_result(const Expr *call, const SemType *result);
+    static Ident callee_ident(const Expr *call);
 
-    // A call that returns several values may stand only where check_results_operand allows it (spec 6.4).
-    if (expr->sem->kind == SemKind::Results && strip_parens(expr) != _results_site) {
-        report_misplaced_results(expr);
-        expr->sem = _types.unknown();
-    }
+    // members, after _module:
+    /** The function whose body is being checked; it decides what `return` means (spec 6.2). */
+    const Decl *_function = nullptr;
 
-    return expr->sem;
-}
-
-/** The type of a cast or compound literal: the written type. `(void)f()` may discard several values (spec 6.4). */
-const SemType *Checker::cast_type(Expr *expr) {
-    check_type_exprs(expr->type);
-
-    const SemType *type = lower_type(expr->type);
-
-    if (expr->kind == ExprKind::Cast && is_void(type)) {
-        check_results_operand(expr->lhs);
-    } else {
-        check_expr(expr->lhs);
-    }
-
-    check_initializer(expr->init, type);
-
-    return type;
-}
+    /** The one call the statement being checked may hold with several values (spec 6.4), or null. */
+    const Expr *_multi_value_call = nullptr;
 ```
 
-`check.cpp`:
+`src/sema/check_results.cpp` (new). The anonymous namespace holds `strip_parens(Expr *)`, which loops through `ExprKind::Paren`, and `call_description(const Ident &callee)`, which gives `'name()'`, or `the call` for an empty name. The simple members:
+
+- `check_for_init(init)`: for an `Expr` statement, `check_expr(init->expr)` then `warn_if_discarded(init->expr)`, so no call is allowed; anything else goes to `check_stmt(init)`.
+- `check_expr_allowing(expr, call)`: set `_multi_value_call = call`, `check_expr(expr)`, reset to null, return the type.
+- `discarded_call(expr)`: strip parentheses; if the result is a `Cast` with `is_void(lower_type(expr->type))`, strip the cast and its operand's parentheses; return the expression if it is a `Call`, else null.
+- `function_results()`: null if `_function` is null; else `decl_type(_function)`'s `base` if that type is a `Function` whose base is `Results`, else null.
+- `check_destructuring_declaration(stmt)`: strip parentheses from `stmt->expr`; check `stmt->expr` with `check_expr_allowing`, allowing the stripped node if it is a `Call`; report the "needs a call to a function with a return type list" error at `stmt->expr->loc` unless it is a `Call` of type `Results`; then `check_destructured_count(call, type, stmt->elements.size())`.
+- `check_destructured_count(call, results, count)`: if the counts differ, report at `callee_ident(call).loc`.
+- `callee_ident(call)`: strip parentheses from `call->lhs`; return the member `Ident` for `Member`, `Ident{name.spelling(), loc}` for `Name`, else `Ident{"", call->loc}`.
+
+The checker's messages are templates; `<call>` is `call_description(callee_ident(call))`, `<f>` is `_function->name.name`, and `N`, `M` are counts:
+
+| Reported by | Message |
+|---|---|
+| `check_destructuring_declaration` | `a destructuring declaration needs a call to a function with a return type list (spec 6.3)` |
+| `check_destructured_count` | `<call> returns N values, but M are destructured (spec 6.3)` |
+| `check_results_return`, count | `'<f>' returns N values, but this return gives M (spec 6.2)` |
+| `check_results_return`, forwarding | `'<f>' returns '<describe_type(results)>', but <call> returns '<describe_type(type)>' (spec 6.2)` |
+| `multi_value_result` | `<call> returns N values, so it can only be destructured, returned by a function with the same return types, or called as a statement (spec 6.4)` |
+
+The members with real logic:
 
 ```cpp
-void Checker::check_definitions(DeclGroup *group) {
-    check_group(group);
+/** Check a statement's own expression, allowing the one multi-value call the statement may hold (spec 6.4). */
+void Checker::check_statement_expr(Stmt *stmt) {
+    const SemType *results = function_results();
 
-    for (Decl *decl : group->decls) {
-        if (decl->body != nullptr) {
-            _function = decl;
-            check_stmt(decl->body);
-            _function = nullptr;
-        }
-    }
-}
-```
-
-`check_group` gains, directly after the `Directive` early return:
-
-```cpp
-    if (group->kind == GroupKind::Destructure) {
-        check_destructuring_declaration(*group);
-
-        return;
-    }
-```
-
-`check_base_exprs` gains `case TypeKind::ResultList: check_result_list(*type); break;`.
-
-```cpp
-/** Check one statement and its children, then warn about ignored results (spec 6). */
-void Checker::check_stmt(Stmt *stmt) {
-    if (stmt == nullptr) {
-        return;
-    }
-
-    if (stmt->decl != nullptr) {
-        check_group(stmt->decl);
-    }
-
-    check_stmt(stmt->init);
-
-    if (stmt->kind == StmtKind::For) {
-        report_destructuring_in_for(stmt->init);
-    }
-
-    check_stmt_exprs(stmt);
-
-    for (Stmt *item : stmt->items) {
-        check_stmt(item);
-    }
-
-    check_stmt(stmt->body);
-    check_stmt(stmt->else_body);
-}
-
-/** Check a statement's own expressions: `return` (spec 6.2), destructuring assignments (6.3), discarded values (6.1). */
-void Checker::check_stmt_exprs(Stmt *stmt) {
-    if (stmt->kind == StmtKind::Return) {
-        check_return(*stmt);
+    if (stmt->kind == StmtKind::Return && results != nullptr) {
+        check_results_return(stmt, results);
 
         return;
     }
 
-    if (stmt->kind == StmtKind::Expr) {
-        if (!check_destructuring_assignment(*stmt)) {
-            check_discarded(stmt->expr);
-        }
+    if (stmt->kind == StmtKind::Destructure) {
+        check_destructuring_declaration(stmt);
 
         return;
     }
 
-    check_expr(stmt->expr);
-
-    if (stmt->kind == StmtKind::For) {
-        check_discarded(stmt->inc);
+    if (stmt->kind == StmtKind::Expr && check_destructuring_assignment(stmt)) {
+        return;
     }
+
+    check_expr_allowing(stmt->expr, stmt->kind == StmtKind::Expr ? discarded_call(stmt->expr) : nullptr);
 }
 
-/** Check a value thrown away as a whole, which may be a call returning several values, and warn if it is must-use. */
-void Checker::check_discarded(Expr *expr) {
-    check_results_operand(expr);
-    warn_if_discarded(expr);
-}
-
-/** A destructuring assignment lowers to a block, which the first clause of a `for` cannot hold (spec 6.3). */
-void Checker::report_destructuring_in_for(const Stmt *init) {
-    if (init != nullptr && init->kind == StmtKind::Expr && !init->results_tag.empty()) {
-        error(init->loc, "a destructuring assignment is a statement of its own; it cannot be the first clause of a "
-                         "'for' (spec 6.3)");
-    }
-}
-```
-
-`warn_unused_result` keeps its checks and reports with the shared helpers; `call_site` and `quoted_call` are defined in `check.cpp` after it:
-
-```cpp
-    CallSite site = call_site(call);
-    warning(site.loc, "result of " + quoted_call(site) + " is unused; cast it to (void) to discard it (spec 6)");
-```
-
-```cpp
-CallSite call_site(const Expr *call) {
-    if (call->kind != ExprKind::Call) {
-        return CallSite{.loc = call->loc, .name = ""};
-    }
-
-    const Expr *callee = strip_parens(call->lhs);
-
-    if (callee->kind == ExprKind::Member) {
-        return CallSite{.loc = callee->member.loc, .name = callee->member.name};
-    }
-
-    if (callee->kind == ExprKind::Name) {
-        return CallSite{.loc = callee->loc, .name = callee->name.spelling()};
-    }
-
-    return CallSite{.loc = call->loc, .name = ""};
-}
-
-std::string quoted_call(const CallSite &site) {
-    return site.name.empty() ? "this call" : "'" + site.name + "()'";
-}
-```
-
-`called_function` replaces its own parenthesis loop with `strip_parens`.
-
-`check_results.cpp` (new):
-
-```cpp
-#include <algorithm>
-
-#include "sema/check_internal.h"
-#include "support/diag.h"
-
-// Several return values (spec 6.2-6.4): return type lists, `return a, b;`, destructuring, and the positions a call that
-// returns several values may take. The emitter prints what this records: Type::results_tag, Stmt::results_* and
-// DeclGroup::results_tag.
-
-namespace cove {
-
-namespace {
-
-/** The operands of `expr`'s top-level commas, left to right; a parenthesized comma is one operand; none for null. */
-std::vector<Expr *> comma_operands(Expr *expr) {
-    std::vector<Expr *> operands;
-
-    while (expr != nullptr && expr->kind == ExprKind::Comma) {
-        operands.push_back(expr->rhs);
-        expr = expr->lhs;
-    }
-
-    if (expr != nullptr) {
-        operands.push_back(expr);
-    }
-
-    std::reverse(operands.begin(), operands.end());
-
-    return operands;
-}
-
-/** True for a bare `_`, which discards a value in a destructuring statement (spec 6.3). */
-bool is_discard(const Expr *expr) {
-    return expr->kind == ExprKind::Name && !expr->name.is_qualified() && expr->name.segments[0].name == "_";
-}
-
-/** `3 names are declared`, `1 target is given`. */
-std::string counted(size_t count, const std::string &noun, const std::string &participle) {
-    return std::to_string(count) + " " + noun + (count == 1 ? " is " : "s are ") + participle;
-}
-
-/** Where a type as written is reported: its base type, which starts the type name. */
-Loc base_loc(const Type *type) {
-    while (is_derived(type->kind)) {
-        type = type->base;
-    }
-
-    return type->loc;
-}
-
-std::string unsupported_element(const SemType *type) {
-    return "'" + describe_type(type) + "' cannot appear in a return type list in v0 (spec 6.2)";
-}
-
-/** Why a tag cannot be named in the shared types header (spec 6.2); empty if it can. */
-std::string tag_element_problem(const SemType *type) {
-    const TagInfo &tag = *type->tag;
-
-    if (tag.is_trait_self || !tag_c_name(tag).empty()) {
-        return "";
-    }
-
-    if (!tag.name.empty()) {
-        return "'" + describe_type(type) + "' is declared in a block, so it cannot appear in a return type list (spec 6.2)";
-    }
-
-    return "'" + describe_type(type) + "' can appear in a return type list only through a file-scope typedef (spec 6.2)";
-}
-
-std::string nameable_problem(const SemType *type);
-
-std::string function_element_problem(const SemType *function) {
-    std::string problem = nameable_problem(function->base);
-
-    for (const SemType *param : function->params) {
-        if (!problem.empty()) {
-            break;
-        }
-
-        problem = nameable_problem(param);
-    }
-
-    return problem;
-}
-
-/** Why `type`, an element or a type inside one, cannot be named in the shared types header; empty if it can. */
-std::string nameable_problem(const SemType *type) {
-    switch (type->kind) {
-    case SemKind::Builtin: {
-        bool bit_int = type->builtin == BuiltinKind::BitInt || type->builtin == BuiltinKind::UnsignedBitInt;
-
-        return bit_int ? unsupported_element(type) : "";
-    }
-    case SemKind::Tag:
-        return tag_element_problem(type);
-    case SemKind::Unknown:
-        return type->c_spelling.empty() ? "the compiler cannot see this type, so it cannot appear in a return type "
-                                          "list; write it with a type name (spec 6.2)"
-                                        : "";
-    case SemKind::Pointer:
-        return type->base->kind == SemKind::Array ? unsupported_element(type) : nameable_problem(type->base);
-    case SemKind::Function:
-        return function_element_problem(type);
-    case SemKind::Nullptr:
-    case SemKind::Array:
-    case SemKind::Results:
-        return unsupported_element(type);
-    }
-
-    return "";
-}
-
-/** Why `element` cannot be one of several return types (spec 6.2); empty if it can. */
-std::string element_problem(const SemType *element) {
-    if (is_void(element)) {
-        return "'void' cannot be one of several return types (spec 6.2)";
-    }
-
-    if (element->kind == SemKind::Array) {
-        return "an array cannot be one of several return types (spec 6.2)";
-    }
-
-    if (element->kind == SemKind::Function) {
-        return "a function cannot be one of several return types; return a pointer to it (spec 6.2)";
-    }
-
-    bool undefined = element->kind == SemKind::Tag && element->tag->sym != nullptr && element->tag->def == nullptr;
-
-    if (undefined) {
-        return "'" + describe_type(element) + "' has no definition, so it cannot be one of several return types (spec 6.2)";
-    }
-
-    return nameable_problem(element);
-}
-
-} // namespace
-```
-
-The `Checker` methods in the same file, in this order:
-
-- `check_result_list(Type &list)`: `check_type_exprs` on each element; `results = lower_base(&list)`; for each element, report `element_problem` at `base_loc(list.results[i])` and remember that one failed; if none failed, set `list.results_tag = result_struct_tag(results)` and, when it is not empty, call `_types.add_result_struct(list.results_tag, results, list.loc)`.
-- `check_results_operand(Expr *expr)`: return null for null; save `_results_site`, set it to `strip_parens(expr)`, `check_expr(expr)`, restore it, return the type.
-- `report_misplaced_results(const Expr *expr)`: `CallSite site = call_site(expr)`; `error(site.loc, quoted_call(site) + " returns several values, '" + describe_type(expr->sem) + "'; destructure it, return it from a function with the same return types, or discard it with '(void)' (spec 6.4)")`.
-- `current_results()`: null when `_function` is null; else `decl_type(_function)`, and its `base` when it is a `Function` whose base is `Results`, else null.
-- `check_return(Stmt &stmt)`:
-
-  ```cpp
-  void Checker::check_return(Stmt &stmt) {
-      const SemType *returns = current_results();
-
-      if (returns == nullptr) {
-          check_expr(stmt.expr);
-
-          return;
-      }
-
-      std::vector<Expr *> values = comma_operands(stmt.expr);
-
-      if (values.size() == 1 && strip_parens(values[0])->kind == ExprKind::Call) {
-          const SemType *forwarded = check_results_operand(values[0]);
-
-          if (forwarded->kind == SemKind::Results) {
-              check_forwarded_return(stmt, *strip_parens(values[0]), forwarded, returns);
-
-              return;
-          }
-      }
-
-      for (Expr *value : values) {
-          check_expr(value);
-      }
-
-      size_t count = returns->elements.size();
-
-      if (values.size() != count) {
-          std::string given = values.empty() ? "none" : std::to_string(values.size());
-          error(stmt.loc, "'" + _function->name.name + "' returns " + std::to_string(count) +
-                              " values, but this 'return' gives " + given + " (spec 6.2)");
-
-          return;
-      }
-
-      stmt.results_tag = result_struct_tag(returns);
-      stmt.results_parts = std::move(values);
-  }
-  ```
-
-- `check_forwarded_return`: compute both tags; if both are non-empty and differ, `error(stmt.loc, "'return' forwards " + quoted_call(call_site(&call)) + ", which returns '" + describe_type(forwarded) + "', but '" + _function->name.name + "' returns '" + describe_type(returns) + "' (spec 6.2)")`.
-- `check_destructuring_assignment(Stmt &stmt)`:
-
-  ```cpp
-  bool Checker::check_destructuring_assignment(Stmt &stmt) {
-      std::vector<Expr *> targets = comma_operands(stmt.expr);
-      Expr *last = targets.empty() ? nullptr : targets.back();
-      bool shaped = last != nullptr && last->kind == ExprKind::Assign && last->op == "=" &&
-                    strip_parens(last->rhs)->kind == ExprKind::Call;
-
-      if (!shaped) {
-          return false;
-      }
-
-      const SemType *source = check_results_operand(last->rhs);
-
-      // Not several values: C's comma expression, which the caller checks as usual.
-      if (source->kind != SemKind::Results) {
-          return false;
-      }
-
-      targets.back() = last->lhs;
-
-      for (Expr *&target : targets) {
-          if (is_discard(target)) {
-              target = nullptr;
-          } else {
-              check_expr(target);
-          }
-      }
-
-      size_t count = source->elements.size();
-
-      if (targets.size() != count) {
-          CallSite site = call_site(strip_parens(last->rhs));
-          error(site.loc, quoted_call(site) + " returns " + std::to_string(count) + " values, but " +
-                              counted(targets.size(), "target", "given") + " (spec 6.3)");
-
-          return true;
-      }
-
-      stmt.results_tag = result_struct_tag(source);
-      stmt.results_parts = std::move(targets);
-      stmt.results_source = last->rhs;
-
-      return true;
-  }
-  ```
-
-- `check_destructuring_declaration(DeclGroup &group)`:
-
-  ```cpp
-  void Checker::check_destructuring_declaration(DeclGroup &group) {
-      const SemType *source = check_results_operand(group.source);
-
-      for (DestructureName &name : group.destructured) {
-          if (name.group != nullptr) {
-              check_group(name.group);
-          }
-      }
-
-      CallSite site = call_site(strip_parens(group.source));
-
-      if (source->kind != SemKind::Results) {
-          error(site.loc, "a destructuring declaration needs a call that returns several values, but this has type '" +
-                              describe_type(source) + "' (spec 6.3)");
-
-          return;
-      }
-
-      size_t count = source->elements.size();
-
-      if (group.destructured.size() != count) {
-          error(site.loc, quoted_call(site) + " returns " + std::to_string(count) + " values, but " +
-                              counted(group.destructured.size(), "name", "declared") + " (spec 6.3)");
-
-          return;
-      }
-
-      for (size_t i = 0; i < count; i++) {
-          const DeclGroup *name = group.destructured[i].group;
-
-          // `auto n` takes its value's type, as an initializer would give it (C23 6.7.10).
-          if (name != nullptr && name->decls.front()->type->kind == TypeKind::Inferred) {
-              _decl_types[name->decls.front()] = source->elements[i];
-          }
-      }
-
-      group.results_tag = result_struct_tag(source);
-  }
-  ```
-
-### Resolver (`resolve.cpp`)
-
-`resolve_group` ([src/sema/resolve.cpp:57](src/sema/resolve.cpp#L57)) gains, after the `Directive` early return:
-
-```cpp
-        if (group->kind == GroupKind::Destructure) {
-            resolve_destructuring(*group, declares_locals);
+/** Check `return a, b;` or `return g();` in a function with a return type list (spec 6.2). */
+void Checker::check_results_return(Stmt *stmt, const SemType *results) {
+    stmt->results_function = _function;
+    Expr *call = stmt->expr != nullptr ? strip_parens(stmt->expr) : nullptr;
+
+    if (call != nullptr && call->kind == ExprKind::Call) {
+        const SemType *type = check_expr_allowing(stmt->expr, call);
+
+        if (type->kind == SemKind::Results) {
+            if (!results_match(results, type)) {
+                // report the "returns '(…)', but 'g()' returns '(…)'" error at callee_ident(call).loc
+            }
 
             return;
         }
-```
+    }
 
-```cpp
-    /** The call first, then the names, which come into scope after it (spec 6.3). */
-    void resolve_destructuring(DeclGroup &group, bool declares_locals) {
-        resolve_expr(group.source);
+    std::vector<Expr *> values = stmt->expr != nullptr ? comma_operands(stmt->expr) : std::vector<Expr *>{};
 
-        for (DestructureName &name : group.destructured) {
-            if (name.group != nullptr) {
-                resolve_group(name.group, declares_locals);
-            }
+    // Each value on its own: checking the Comma node would warn that its left operand is unused.
+    for (Expr *value : values) {
+        check_expr(value);
+    }
+
+    if (values.size() != results->results.size()) {
+        // report the "returns N values, but this return gives M" error at stmt->loc
+    }
+}
+
+/**
+ * Check `a, b = f();` as a destructuring assignment if `f()` returns several values (spec 6.3), marking the statement.
+ *
+ * @returns false if the statement is not one; it is then checked as plain C.
+ */
+bool Checker::check_destructuring_assignment(Stmt *stmt) {
+    std::vector<Expr *> targets = comma_operands(stmt->expr);
+    Expr *assign = targets.back();
+
+    if (targets.size() < 2 || assign->kind != ExprKind::Assign || assign->op != "=") {
+        return false;
+    }
+
+    Expr *call = strip_parens(assign->rhs);
+
+    if (call->kind != ExprKind::Call || check_expr_allowing(assign->rhs, call)->kind != SemKind::Results) {
+        return false;
+    }
+
+    targets.back() = assign->lhs;
+
+    for (Expr *target : targets) {
+        if (!is_discard(target)) {
+            check_expr(target);
         }
     }
+
+    check_destructured_count(call, assign->rhs->sem, targets.size());
+    stmt->destructures = true;
+
+    return true;
+}
+
+/** `result`, or unknown after an error when `call` returns several values where that is not allowed (spec 6.4). */
+const SemType *Checker::multi_value_result(const Expr *call, const SemType *result) {
+    if (result->kind != SemKind::Results || call == _multi_value_call) {
+        return result;
+    }
+
+    // report the "returns N values, so it can only be destructured, …" error at callee_ident(call).loc
+
+    return _types.unknown();
+}
 ```
 
-`resolve_base` gains `case TypeKind::ResultList:` that calls `resolve_type` on each of `type->results`.
+`src/sema/check.cpp`:
+
+- `check_definitions` sets `_function = decl;` before `check_stmt(decl->body);` and `_function = nullptr;` after.
+- `check_stmt` replaces `check_stmt(stmt->init);` with `check_for_init(stmt->init);` and `check_expr(stmt->expr);` with `check_statement_expr(stmt);`. After the `warn_if_discarded` block it calls `check_group(element)` for each non-null entry of `stmt->elements`.
+- `warn_unused_result` uses `callee_ident` in place of its inline callee loop, with the same output, and skips misplaced calls:
+
+  ```cpp
+      const SemType *type = decl_type(function->decl);
+      bool returns_value = type->kind == SemKind::Function && !is_void(type->base);
+
+      // A multi-value call outside the positions spec 6.4 allows was already reported as an error.
+      bool misplaced = returns_value && type->base->kind == SemKind::Results && call->sem->kind != SemKind::Results;
+
+      if (!returns_value || misplaced || is_discardable(*function)) {
+          return;
+      }
+
+      Ident callee = callee_ident(call);
+      warning(callee.loc, "result of '" + callee.name + "()' is unused; cast it to (void) to discard it (spec 6)");
+  ```
+
+`src/sema/check_expr.cpp`, `compute_type`: `case ExprKind::Call: return multi_value_result(expr, call_type(expr));`.
+
+`src/sema/check_type.cpp`: `lower_type` sends `TypeKind::Results` to `lower_base`, which lowers each element with `lower_type` and returns `_types.results(elements)`.
+
+`src/sema/types.cpp`:
+
+- `TypeTable::results` builds a `Results` `SemType` and stores it with `make`, as `TypeTable::function` does ([src/sema/types.cpp:331](src/sema/types.cpp#L331)).
+- `results_types_match(a, b, placeholder, target)` in the anonymous namespace, forward-declared next to `function_types_match`: false if the sizes differ, else each pair through `trait_types_match(…, true)`. `trait_types_match` gets `case SemKind::Results: return results_types_match(a, b, placeholder, target);`.
+- `describe_results` next to `describe_function` gives `(` + the elements' `describe_type` joined by `, ` + `)`; `describe_type` gets `case SemKind::Results: return describe_results(type);`.
+- `same_type`: add `case SemKind::Results:` to the `case SemKind::Unknown: return false;` group, with the comment `// Return type lists are compared with results_match.`
+- `results_match(a, b)` returns `trait_types_match(a, b, nullptr, nullptr, true)`.
 
 ### Emitter
 
-`c_printer.cpp`:
+`src/backend/c_printer.cpp`:
 
-- `base_type_text`: `case TypeKind::ResultList: return "struct " + base->results_tag;` (qualifiers on the list are dropped).
-- `declarator_text`: `case TypeKind::ResultList:` joins the base kinds that `break`.
-- `group_text`: first line `if (group.kind == GroupKind::Destructure) { return destructuring_declaration_text(group); }`.
-- New, in the anonymous namespace:
+- `results_struct_type(function)`: `"struct " + function.emitted_name() + "__ret"`.
+- `results_struct_definition(function)`: empty unless `function.group->base` is `Results`; else `results_struct_type(function) + " {"`, then `" " + type_text(element, "_<i>") + ";"` per element, then `" };"`.
+- `function_base_text(function)`: for a `Results` base, `qualifiers_text(base->quals) + results_struct_type(function)`; else `base_type_text(base, 0)`.
+- `base_type_text` and `declarator_text` add `case TypeKind::Results:` to their `break` groups; `function_base_text` is the only printer of a list.
 
-  ```cpp
-  /** `struct T tmp = f(); int n = tmp._0; ...` for a destructuring declaration; `_` names read nothing (spec 7.4). */
-  std::string destructuring_declaration_text(const DeclGroup &group) {
-      std::string temp = results_temp_name(group.loc);
-      std::string out = "struct " + group.results_tag + " " + temp + " = " + expr_text(group.source) + ";";
-
-      for (size_t i = 0; i < group.destructured.size(); i++) {
-          const DeclGroup *name = group.destructured[i].group;
-
-          if (name == nullptr) {
-              continue;
-          }
-
-          std::string declaration = group_text(*name, 0);
-          declaration.pop_back();
-          out += " " + declaration + " = " + temp + "." + result_field_name(i) + ";";
-      }
-
-      return out;
-  }
-
-  /** `struct main__Error` for a tag, or the typedef name of an anonymous tag (spec 6.2). */
-  std::string tag_spelling(const TagInfo &tag) {
-      bool via_typedef = tag.sym == nullptr && !tag.typedef_name.empty();
-
-      return via_typedef ? tag_c_name(tag) : std::string(tag_keyword(tag.kind)) + " " + tag_c_name(tag);
-  }
-
-  /** `base inner`, or `base` alone for a type name. */
-  std::string with_declarator(const std::string &base, const std::string &inner) {
-      return inner.empty() ? base : base + " " + inner;
-  }
-
-  std::string sem_params_text(const SemType *function) {
-      std::string out;
-
-      for (const SemType *param : function->params) {
-          out += (out.empty() ? "" : ", ") + sem_type_text(param, "");
-      }
-
-      if (function->variadic) {
-          out += out.empty() ? "..." : ", ...";
-      }
-
-      return out.empty() ? "void" : out;
-  }
-  ```
-
-- New, public, after `type_text`:
-
-  ```cpp
-  std::string sem_type_text(const SemType *type, const std::string &inner) {
-      switch (type->kind) {
-      case SemKind::Pointer: {
-          std::string text = "*" + qualifiers_text(type->quals) + inner;
-          bool needs_parens = type->base->kind == SemKind::Function || type->base->kind == SemKind::Array;
-
-          return sem_type_text(type->base, needs_parens ? "(" + text + ")" : text);
-      }
-      case SemKind::Function:
-          return sem_type_text(type->base, inner + "(" + sem_params_text(type) + ")");
-      case SemKind::Builtin:
-          return with_declarator(qualifiers_text(type->quals) + std::string(builtin_spelling(type->builtin)), inner);
-      case SemKind::Tag:
-          return with_declarator(qualifiers_text(type->quals) + tag_spelling(*type->tag), inner);
-      case SemKind::Unknown:
-          return with_declarator(qualifiers_text(type->quals) + type->c_spelling, inner);
-      case SemKind::Nullptr:
-      case SemKind::Array:
-      case SemKind::Results:
-          // Rejected by Checker::check_result_list, the only source of the types printed here.
-          break;
-      }
-
-      return inner;
-  }
-
-  std::string result_struct_text(const ResultStruct &result) {
-      std::string out = "struct " + result.tag + " {";
-
-      for (size_t i = 0; i < result.type->elements.size(); i++) {
-          out += " " + sem_type_text(result.type->elements[i], result_field_name(i)) + ";";
-      }
-
-      return out + " };";
-  }
-
-  std::string result_field_name(size_t index) {
-      return "_" + std::to_string(index);
-  }
-
-  std::string results_temp_name(const Loc &loc) {
-      return "cove__r" + std::to_string(loc.line) + "_" + std::to_string(loc.col);
-  }
-  ```
-
-`c_statements.cpp`, anonymous namespace, and the two `emit_simple` cases:
+`src/backend/c_statements.cpp`, anonymous namespace: a constant `RESULTS_TEMPORARY = "cove_r__"` (doc comment: generated names end in exactly two underscores after a letter or digit, spec 7.4); `value_temporary(i)` giving `cove_v<i>__`; `declaration_temporary(stmt)` giving `cove_r<line>_<col>__` from `stmt->loc`. Then three text functions, each producing one line as in the lowering table under _Architecture Decisions_:
 
 ```cpp
-/** `{ struct T tmp = f(); a = tmp._0; ... }`, or `(void)f();` when every target is `_` (spec 7.4). */
-std::string destructuring_assignment_text(const Stmt &stmt) {
-    bool all_discarded = std::all_of(stmt.results_parts.begin(), stmt.results_parts.end(),
-                                     [](const Expr *target) { return target == nullptr; });
+/** `{ auto … ; return (struct f__ret){ … }; }` for a `return` in a function with a return type list (spec 7.4). */
+std::string results_return_text(const Stmt *stmt) {
+    std::string out = "{ ";
+    std::string fields;
 
-    if (all_discarded) {
-        return "(void)" + expr_text(stmt.results_source) + ";";
-    }
+    if (stmt->expr->kind == ExprKind::Comma) {
+        std::vector<Expr *> values = comma_operands(stmt->expr);
 
-    std::string temp = results_temp_name(stmt.loc);
-    std::string out = "{ struct " + stmt.results_tag + " " + temp + " = " + expr_text(stmt.results_source) + "; ";
+        for (size_t i = 0; i < values.size(); i++) {
+            out += "auto " + value_temporary(i) + " = " + expr_text(values[i]) + "; ";
+            fields += (i > 0 ? ", " : "") + value_temporary(i);
+        }
+    } else {
+        out += std::string("auto ") + RESULTS_TEMPORARY + " = " + expr_text(stmt->expr) + "; ";
+        size_t count = stmt->results_function->group->base->results.size();
 
-    for (size_t i = 0; i < stmt.results_parts.size(); i++) {
-        if (stmt.results_parts[i] != nullptr) {
-            out += expr_text(stmt.results_parts[i]) + " = " + temp + "." + result_field_name(i) + "; ";
+        for (size_t i = 0; i < count; i++) {
+            fields += (i > 0 ? ", " : "") + std::string(RESULTS_TEMPORARY) + "._" + std::to_string(i);
         }
     }
 
-    return out + "}";
-}
-
-/** `return x;`, or for several values a temporary filled left to right and returned (spec 7.4). */
-std::string return_text(const Stmt &stmt) {
-    if (stmt.results_tag.empty()) {
-        return stmt.expr != nullptr ? "return " + expr_text(stmt.expr) + ";" : "return;";
-    }
-
-    std::string temp = results_temp_name(stmt.loc);
-    std::string out = "{ struct " + stmt.results_tag + " " + temp + "; ";
-
-    for (size_t i = 0; i < stmt.results_parts.size(); i++) {
-        out += temp + "." + result_field_name(i) + " = " + expr_text(stmt.results_parts[i]) + "; ";
-    }
-
-    return out + "return " + temp + "; }";
+    return out + "return (" + results_struct_type(*stmt->results_function) + "){ " + fields + " }; }";
 }
 ```
 
-```cpp
-    case StmtKind::Expr:
-        out.write((stmt->results_tag.empty() ? expr_text(stmt->expr) + ";" : destructuring_assignment_text(*stmt)) + "\n");
-        break;
-    // ...
-    case StmtKind::Return:
-        out.write(return_text(*stmt) + "\n");
-        break;
-```
+- `destructuring_declaration_text(stmt)`: `"auto " + temporary + " = " + expr_text(stmt->expr) + ";"`, then for each non-null element `i`, `" " + type_text(decl->type, decl->emitted_name()) + " = " + temporary + "._<i>;"` with `decl = element->decls.front()`.
+- `destructuring_assignment_text(stmt)`: split `stmt->expr` with `comma_operands`, take the call from the last operand's `rhs` and replace that operand with its `lhs`; build `" " + expr_text(target) + " = cove_r__._<i>;"` for each target that is not `is_discard`. If none was built, return `"(void)" + expr_text(call) + ";"`; else `"{ auto cove_r__ = " + expr_text(call) + ";" + assignments + " }"`.
 
-`c_statements.cpp` adds `#include <algorithm>`.
+In `emit_simple`: the `Expr` case writes `destructuring_assignment_text(stmt)` when `stmt->destructures`, else as before; the `Return` case writes `results_return_text(stmt)` when `stmt->results_function != nullptr`, else as before; the `Destructure` case writes `destructuring_declaration_text(stmt)`. Each is followed by `"\n"`. In `emit_labeled` the condition becomes `body == nullptr || body->kind == StmtKind::Decl || body->kind == StmtKind::Destructure`, since the lowering starts with a declaration. `emit_function_definition` prints `function_base_text(decl)` in place of `base_type_text(group.base, 0)`.
 
-`emit_c.cpp`:
-
-- `TypeOrder::collect_type_deps`: `case TypeKind::ResultList:` with a comment `// Only a function's return type, which no type definition holds (spec 6.2).` joins `case TypeKind::Inferred:` before its `break`.
-- `emit_types_header`, directly after the `for (const DeclGroup *group : order)` loop:
-
-  ```cpp
-      // Result structs (spec 7.4) come last: nothing contains one, and each needs its element types complete.
-      for (const ResultStruct &result : program.types.result_structs()) {
-          out.sync(result.loc);
-          out.write(result_struct_text(result) + "\n");
-      }
-  ```
+`src/backend/emit_c.cpp`: a helper `results_struct_line(const Symbol &sym)` returns `results_struct_definition(*primary_decl(sym))` plus `"\n"`, or empty. `prototype_text` prints `function_base_text(*decl)` in place of `base_type_text(group.base, 0)`. `emit_module_header` writes `results_struct_line(*sym)` before `prototype_text(*sym)`, and `emit_static_forward_declarations` writes it before `"static " + prototype_text(*sym)`.
 
 ---
 
 ## Ordered Implementation Steps
 
-0. **Precondition.** The sibling plan is implemented: `ls plans/implemented/no-declaration-lists.md` succeeds, `grep -n 'parse_one_declarator\|reject_declarator_list' src/parse/parse_decl.cpp` matches, and `make test` reports `111 passed, 0 failed`. Stop if not.
+1. **Add the tests** (they fail until the feature exists). Files are listed under _Expected Behaviour_; each `expect` file holds one line. Check: `make test` reports the new tests as `FAIL` and nothing else fails.
 
-1. **Add the tests** from _Addendum: Test files_: one run test, three diagnostics tests and fourteen error tests. Check: `make test` reports the new ones as `FAIL`, except `errors/destructure_in_for` and `errors/destructure_file_scope`, which already pass through the sibling's error.
+2. **AST** (`src/parse/ast.h`, `src/parse/ast.cpp`): add `TypeKind::Results`, `Type::results`, `StmtKind::Destructure`, `Stmt::elements`, `Stmt::destructures`, `Stmt::results_function`, and the free functions `comma_operands` and `is_discard`, as in _Public API_. Extend the `Stmt` doc comment: "`expr` is … the call of Destructure". `is_derived` stays unchanged (`Results` is a base kind). Implement:
 
-2. **Semantic types** (`src/sema/types.h`, `src/sema/types.cpp`): add `SemKind::Results`, `SemType::elements`, `SemType::c_spelling`, `TagInfo::typedef_name`, `ResultStruct`, the four `TypeTable` methods with their members, `tag_c_name` and `result_struct_tag`, all as in _Public API_ and _Internal Structure_. Change `with_quals`. Add the `Results` cases to `describe_type`, `same_type` and `trait_types_match`. Check: `make` builds (`-Werror=switch-enum` catches a missed case).
+   ```cpp
+   std::vector<Expr *> comma_operands(Expr *expr) {
+       if (expr->kind != ExprKind::Comma) {
+           return {expr};
+       }
 
-3. **Return type lists end to end.**
-   1. `src/parse/ast.h`: add `TypeKind::ResultList`, `Type::results` and `Type::results_tag`.
-   2. `src/parse/parser_internal.h`: add `ResultListShape`, the `ahead` parameter of `at_declaration_start`, `result_list_shape`, `parse_result_list` and `check_result_list_declarator`.
-   3. `src/parse/parser.cpp`: `result_list_shape`; the `ahead` parameter and the `(` check in `at_declaration_start`.
-   4. `src/parse/parse_decl.cpp`: `RESULT_LIST_PLACEMENT`, the new branch in `parse_decl_specifiers`, `parse_result_list`, `check_result_list_declarator` and its call in `parse_init_declarator`.
-   5. `src/sema/resolve.cpp`: the `ResultList` case of `resolve_base`.
-   6. `src/sema/check_internal.h`: `typedef_type`, `check_result_list`; create `src/sema/check_results.cpp` with `check_result_list` and the anonymous-namespace helpers it uses (`base_loc`, `unsupported_element`, `tag_element_problem`, `function_element_problem`, `nameable_problem`, `element_problem`); `comma_operands`, `is_discard` and `counted` come in step 4, so no helper is unused.
-   7. `src/sema/check_type.cpp`: the `lower_type` and `lower_base` cases, the `lower_named` changes, `typedef_type`.
-   8. `src/sema/check.cpp`: the `ResultList` case of `check_base_exprs`.
-   9. `src/backend/c_printer.h`, `src/backend/c_printer.cpp`: the `base_type_text` and `declarator_text` cases, `tag_spelling`, `with_declarator`, `sem_params_text`, `sem_type_text`, `result_struct_text`, `result_field_name`, `results_temp_name`.
-   10. `src/backend/emit_c.cpp`: the `collect_type_deps` case and the result-struct loop in `emit_types_header`.
+       std::vector<Expr *> operands = comma_operands(expr->lhs);
+       operands.push_back(expr->rhs);
 
-   Check: `make` builds; the six `errors/results_*` tests, `errors/trait_results_signature` and `diagnostics/results_types` pass.
+       return operands;
+   }
 
-4. **Multi-value calls, `return` and destructuring assignments.**
-   1. `src/parse/ast.h`: add `Stmt::results_tag`, `results_parts`, `results_source`.
-   2. `src/sema/check_internal.h`: `strip_parens`, `CallSite`, `call_site`, `quoted_call`, the remaining `Checker` declarations of _Public API_ except `check_destructuring_declaration`, and the two fields.
-   3. `src/sema/check.cpp`: `check_definitions`, `check_stmt`, `check_stmt_exprs`, `check_discarded`, `report_destructuring_in_for`, `call_site`, `quoted_call`, and the `warn_unused_result` and `called_function` changes.
-   4. `src/sema/check_expr.cpp`: the gate in `check_expr`, and `cast_type`.
-   5. `src/sema/check_results.cpp`: `comma_operands`, `is_discard`, `counted`, `check_results_operand`, `report_misplaced_results`, `current_results`, `check_return`, `check_forwarded_return`, `check_destructuring_assignment`.
-   6. `src/backend/c_statements.cpp`: `destructuring_assignment_text`, `return_text` and the two `emit_simple` cases.
+   bool is_discard(const Expr *expr) {
+       return expr->kind == ExprKind::Name && !expr->name.is_qualified() && expr->name.spelling() == "_";
+   }
+   ```
 
-   Check: `make` builds; `make test` shows no regressions in existing tests (the must-use diagnostics still match exactly). `diagnostics/results_must_use`, `diagnostics/results_uses` and `run/multiple_returns` still fail: each uses a destructuring declaration, which step 5 adds.
+   Check: `make` reports every switch that misses the new enumerators. Add `case TypeKind::Results:` to the base-kind groups that do nothing in `src/sema/resolve.cpp` (`resolve_base`, for now), `src/sema/check.cpp` (`check_base_exprs`, for now), `src/sema/check_type.cpp` (`lower_type`, `lower_base`, for now), `src/backend/c_printer.cpp` (`base_type_text`, `declarator_text`) and `src/backend/emit_c.cpp` (`collect_type_deps`: lists never appear in a type group, so `break`). Add `case StmtKind::Destructure:` to the no-op group of `emit_simple` and to the `emit_simple` group of `emit_statement` in `src/backend/c_statements.cpp`. Steps 5, 6 and 9 replace the placeholders.
 
-5. **Destructuring declarations.**
-   1. `src/parse/ast.h`: add `GroupKind::Destructure`, `DestructureName`, `DeclGroup::destructured`, `source` and `results_tag`.
-   2. `src/parse/parser_internal.h`: `at_destructured_name_start`, `at_leading_discards`, the new return type of `parse_one_declarator`, `parse_destructuring`, `parse_destructured_name`, `check_destructured_name`.
-   3. `src/parse/parser.cpp`: `at_destructured_name_start`, `at_leading_discards`.
-   4. `src/parse/parse_decl.cpp`: the new `parse_one_declarator`, its call in `parse_declaration`, and the three destructuring functions.
-   5. `src/parse/parse_stmt.cpp`: the `at_leading_discards` branch in `parse_block_item`.
-   6. `src/sema/resolve.cpp`: the `Destructure` branch of `resolve_group` and `resolve_destructuring`.
-   7. `src/sema/check_internal.h`, `src/sema/check_results.cpp`, `src/sema/check.cpp`: `check_destructuring_declaration` and its branch in `check_group`.
-   8. `src/backend/c_printer.cpp`: `destructuring_declaration_text` and its branch in `group_text`.
+3. **Return type lists in the parser** (`src/parse/parser_internal.h`, `src/parse/parse_decl.cpp`, `src/parse/parse_expr.cpp`): add `allows_return_list`, the `parse_decl_specifiers` branch, `parse_return_list`, `check_return_list_declaration` and its call in `parse_declaration`, and the `parse_cast` check, as in _Internal Structure_. Check: the `return_list_*` error tests pass.
 
-   Check: `make && make test` reports `129 passed, 0 failed`.
+4. **Destructuring in the parser** (`src/parse/parser_internal.h`, `src/parse/parser.cpp`, `src/parse/parse_decl.cpp`, `src/parse/parse_stmt.cpp`): give `at_declaration_start` the `ahead` parameter; change `parse_one_declarator` and `parse_block_item`; add the six destructuring functions in `parse_stmt.cpp`. Check: the `destructure_storage`, `destructure_attribute`, `destructure_initializer`, `destructure_no_call`, `destructure_brace_list` and `destructure_bad_element` tests pass; all `declaration_list_*` tests still pass.
 
-6. **Spec** (`docs/spec.md`), using _Addendum: Spec text_:
-   1. Section 1: replace the first sentence.
-   2. Section 3.6: add the table row and the paragraph and table after the existing paragraphs.
-   3. Replace the whole of section 6 with the new section 6.
-   4. Section 7.3 (the sibling's "One declarator per declaration"): add the destructuring bullet after the bullet about the `for` loop.
-   5. Section 7.4 Lowering: add the three bullets after the bullet about promoted members.
-   6. Section 8: add the three entries after "Pointer composition".
+5. **Resolver** (`src/sema/resolve.cpp`): in `resolve_base`, `case TypeKind::Results:` resolves each element with `resolve_type(element)`. In `resolve_stmt`, directly after `resolve_expr(stmt->inc);` (line 682):
 
-   Check: `grep -n '^### 6\.' docs/spec.md` lists 6.1 to 6.4; `grep -c 'cove__tup__2__int__S11main__Error' docs/spec.md` is at least 2.
+   ```cpp
+           // A destructuring declaration's call runs before its names exist (spec 6.3), so it is resolved first.
+           for (DeclGroup *element : stmt->elements) {
+               if (element != nullptr) {
+                   resolve_group(element, true);
+               }
+           }
+   ```
 
-7. **Tour** (`docs/tour.md`), using _Addendum: Tour text_: line 5, the status note at line 7, the new section 7 between "## 6. Return values must be used" and "## 7. Working with C", the renumbering of sections 7 to 9 to 8 to 10, and the cheat-sheet row. Check: `grep -n '^## ' docs/tour.md` lists 1 to 10 in order; the tour's `parse_digit` matches `tests/run/multiple_returns/main.cove`.
+6. **Semantic types** (`src/sema/types.h`, `src/sema/types.cpp`, `src/sema/check_type.cpp`, `src/sema/check.cpp`): add `SemKind::Results`, `SemType::results`, `TypeTable::results`, `results_match`, the `trait_types_match`, `describe_type` and `same_type` cases, and the `lower_base` case. In `check_base_exprs`, `case TypeKind::Results:` checks each element with `check_type_exprs(element)`. Check: `errors/trait_return_list` passes.
 
-8. **README.md**: in the first line, change `struct composition, and must-use return values` to `struct composition, multiple return values, and must-use return values`; in the status line, change `struct composition and the C23 core` to `struct composition, multiple return values and the C23 core`.
+7. **Checker** (`src/sema/check_internal.h`, new `src/sema/check_results.cpp`, `src/sema/check.cpp`, `src/sema/check_expr.cpp`): add the members and functions from _Internal Structure_, change `check_definitions`, `check_stmt`, `warn_unused_result` and `compute_type`. Check: every `errors/destructure_*` and `errors/return_values_*` test and both new diagnostics tests pass; `diagnostics/must_use` and `diagnostics/must_use_methods` still pass (the `callee_ident` refactor keeps their output).
 
-9. **CLAUDE.md**, using _Addendum: CLAUDE.md text_.
+8. **Emitter declarations** (`src/backend/c_printer.h`, `src/backend/c_printer.cpp`, `src/backend/emit_c.cpp`): add `results_struct_type`, `results_struct_definition`, `function_base_text` and `results_struct_line`; use them in `prototype_text`, `emit_module_header`, `emit_static_forward_declarations` and `emit_function_definition`.
 
-10. **Final check:** `make && make test` reports `129 passed, 0 failed`; run the manual checks in _Verification_.
+9. **Emitter statements** (`src/backend/c_statements.cpp`): add the constants and text functions, and change `emit_simple`, `emit_labeled` and `emit_function_definition`. Check: the three new run tests pass and `make test` is fully green.
+
+10. **Spec** (`docs/spec.md`): apply the edits in _Documentation Impact_. Check: `grep -n "spec 6\.[2-4]" src -r` lists only messages whose sections now exist (6.2, 6.3, 6.4).
+
+11. **Tour** (`docs/tour.md`): apply the edits in _Documentation Impact_. Check: the tour example is byte-identical to `tests/run/multiple_returns/main.cove` apart from the leading comment line.
+
+12. **CLAUDE.md and README.md**: apply the edits in _Documentation Impact_.
+
+13. **Final check:** `make && make test` (clang-tidy is part of `make`), then `make PROFILE=release`. Run the manual checks under _Verification_.
 
 ---
 
@@ -1636,814 +655,590 @@ std::string return_text(const Stmt &stmt) {
 | Action | File |
 |---|---|
 | Modify | `src/parse/ast.h` |
+| Modify | `src/parse/ast.cpp` |
 | Modify | `src/parse/parser_internal.h` |
 | Modify | `src/parse/parser.cpp` |
 | Modify | `src/parse/parse_decl.cpp` |
 | Modify | `src/parse/parse_stmt.cpp` |
+| Modify | `src/parse/parse_expr.cpp` |
+| Modify | `src/sema/resolve.cpp` |
 | Modify | `src/sema/types.h` |
 | Modify | `src/sema/types.cpp` |
-| Modify | `src/sema/resolve.cpp` |
 | Modify | `src/sema/check_internal.h` |
+| Create | `src/sema/check_results.cpp` |
 | Modify | `src/sema/check.cpp` |
 | Modify | `src/sema/check_expr.cpp` |
 | Modify | `src/sema/check_type.cpp` |
-| Create | `src/sema/check_results.cpp` |
 | Modify | `src/backend/c_printer.h` |
 | Modify | `src/backend/c_printer.cpp` |
 | Modify | `src/backend/c_statements.cpp` |
 | Modify | `src/backend/emit_c.cpp` |
+| Create | `tests/run/multiple_returns/main.cove`, `expected.txt` |
+| Create | `tests/run/multiple_returns_forms/main.cove`, `lib.cove`, `expected.txt` |
+| Create | `tests/run/multiple_returns_methods/main.cove`, `expected.txt` |
+| Create | `tests/errors/<name>/main.cove`, `expect` for the 17 error tests listed under _Expected Behaviour_ |
+| Create | `tests/diagnostics/multiple_returns_positions/main.cove`, `expected.txt` |
+| Create | `tests/diagnostics/multiple_returns_must_use/main.cove`, `expected.txt` |
 | Modify | `docs/spec.md` |
 | Modify | `docs/tour.md` |
-| Modify | `README.md` |
 | Modify | `CLAUDE.md` |
-| Create | `tests/run/multiple_returns/main.cove`, `shapes.cove`, `expected.txt` |
-| Create | `tests/diagnostics/results_must_use/main.cove`, `expected.txt` |
-| Create | `tests/diagnostics/results_types/main.cove`, `expected.txt` |
-| Create | `tests/diagnostics/results_uses/main.cove`, `expected.txt` |
-| Create | `tests/errors/results_single_type/main.cove`, `expect` |
-| Create | `tests/errors/results_not_function/main.cove`, `expect` |
-| Create | `tests/errors/results_member/main.cove`, `expect` |
-| Create | `tests/errors/results_function_pointer/main.cove`, `expect` |
-| Create | `tests/errors/results_typedef/main.cove`, `expect` |
-| Create | `tests/errors/results_defines_type/main.cove`, `expect` |
-| Create | `tests/errors/destructure_needs_type/main.cove`, `expect` |
-| Create | `tests/errors/destructure_needs_value/main.cove`, `expect` |
-| Create | `tests/errors/destructure_initializer/main.cove`, `expect` |
-| Create | `tests/errors/destructure_storage/main.cove`, `expect` |
-| Create | `tests/errors/destructure_function/main.cove`, `expect` |
-| Create | `tests/errors/destructure_in_for/main.cove`, `expect` |
-| Create | `tests/errors/destructure_file_scope/main.cove`, `expect` |
-| Create | `tests/errors/trait_results_signature/main.cove`, `expect` |
+| Modify | `README.md` |
 
 ---
 
 ## Expected Behaviour
 
-Accepted, all in `run/multiple_returns` (program output in its `expected.txt`):
+All cases below are automated tests except the generated-C checks under _Verification_.
 
-| Source | Behaviour |
-|---|---|
-| `(int, bool) parse_digit(char c)` with `return 0, false;` and `return c - '0', true;` | returns both values |
-| `(int, Error) parse_again(char c) { return parse_code(c); }` | forwards the call |
-| `static (size_t, const char *) measure(const char *s)` | a C type name and a qualified pointer as elements, with `static` |
-| `[[discardable]] (int, int) swap(...)` and `swap(a, b);` | no warning |
-| `(Point, float) halve(Point p)`, `Point` an anonymous typedef'd struct | accepted; `Point p, float k = halve(...)` |
-| `(int, int) in_order() { return next(), next(); }` | `1 2`: values evaluated left to right |
-| `int comma_last(int a, int b) { return a++, a + b; }` | C's comma operator: `comma_last(8, 9)` is 18 |
-| `int d, bool ok = parse_digit('7');` then `d, ok = parse_digit('x');` | declares, then assigns |
-| `int e, _ = parse_digit('3');`, `_, Error late = parse_code('q');` | `_` discards, also first |
-| `(void)parse_digit('4');`, `_, _ = parse_digit('2');` | discards with no warning |
-| `size_t len, const char *text = measure("cove");` | full declarators as names |
-| `auto x, auto y = swap(5, 6);` | inferred `int`s |
-| `q++, r = 7;` | C's comma expression, unchanged |
-| `static (Rect, bool) make(...)` in `impl Rect`; `(float, float) size()` and `static (Self, bool) unit()` in a trait and its impl | conformance passes; `unit` forwards `Rect::make(1, 1)` |
-| `rect.size()`, `rect.area_and_corners()`, `Rect::make(2, 3)`, `Rect::unit()` | method, static and trait calls destructure |
-| `int rows, int cols = shapes::grid(7);` | `(int, int)` from another module: the same struct as `swap`'s |
+### Run tests
 
-Warnings, `diagnostics/results_must_use`:
+`tests/run/multiple_returns/main.cove` (the tour example; every line of the tour block, plus this first line):
 
-| Source | Warning |
-|---|---|
-| `pair();` at 6:5, `(pair());` at 7:6 | `result of 'pair()' is unused; cast it to (void) to discard it (spec 6)` |
-| `for (pair(); a < 0; pair())` at 12:10 and 12:25 | the same, twice |
-| `(void)pair();`, `_, _ = pair();`, `int a, _ = pair();`, `loose();` (`[[discardable]]`) | none |
+```
+// Multiple return values, from the tour (spec 6.2, 6.3).
+import c "stdio.h";
 
-Element errors, `diagnostics/results_types`: `void`, `int[2]`, undefined `Fwd`, `typeof(getchar())`, `_BitInt(8)`, block-scope `struct Local`, block-scope anonymous typedef `Inner`, each with the message in _Element rules_. `(Fwd *, Point, const int)` and block-scope `(int, int) h(void);` are accepted.
+struct Error { int code; }
 
-Use errors, `diagnostics/results_uses`:
+(int, Error) parse_digit(char c) {
+    if (c < '0' || c > '9') {
+        return 0, (Error){ 1 };
+    }
 
-| Source | Error |
-|---|---|
-| `int single() { return pair(); }` | misplaced call |
-| `return;`, `return 1;`, `return 1, 2, 3;` in a `(int, int)` function | `'bad_returns' returns 2 values, but this 'return' gives none` / `1` / `3` |
-| `return other();` with `other` returning `(long, int)` | the forwarding error |
-| `int x = pair();`, `take(pair());`, `x = pair() + 1;` | misplaced call |
-| `int a, int b, int c = pair();` | `'pair()' returns 2 values, but 3 names are declared (spec 6.3)` |
-| `a, b, c = pair();`, `x = pair();` | `... but 3 targets are given`, `... but 1 target is given` |
-| `int d, int e = single();` | `a destructuring declaration needs a call that returns several values, but this has type 'int' (spec 6.3)` |
-| `for (a, b = pair(); a < b; a++)` | `a destructuring assignment is a statement of its own; it cannot be the first clause of a 'for' (spec 6.3)` |
+    return c - '0', (Error){ 0 };
+}
 
-Parse errors (fatal), one test each:
+int main() {
+    int n, Error err = parse_digit('7');     // declares n and err
+    printf("%d %d\n", n, err.code);
 
-| Source | Error | Test |
+    n, err = parse_digit('x');               // assigns both
+    printf("%d %d\n", n, err.code);
+
+    _, Error last = parse_digit('3');        // _ skips a value
+    printf("%d\n", last.code);
+    return 0;
+}
+```
+
+`expected.txt`:
+
+```
+7 0
+0 1
+0
+```
+
+`tests/run/multiple_returns_forms/lib.cove`:
+
+```
+// An exported function with a return type list: its results struct goes in lib.h (spec 7.4).
+(int, const char *) lookup(int key) {
+    if (key == 1)
+        return 10, "one";                    // a braceless if: the lowered return is one block
+
+    return -1, "none";
+}
+```
+
+`tests/run/multiple_returns_forms/main.cove`:
+
+```
+// Every form of multiple return values, with an imported and a static function (spec 6.2-6.4, 7.4).
+import lib;
+import c "stdio.h";
+
+struct Point { int x; int y; }
+
+static int counter = 0;
+
+static int next(void) { return ++counter; }
+
+// A static function: its results struct goes before its forward declaration in main.c.
+static (int, int) ordered(void) { return next(), next(); }
+
+(Point, int *) locate(int *slot) { return (Point){ 3, 4 }, slot; }
+
+(int, const char *) forward(int key) { return lib::lookup(key); }
+
+int main() {
+    int a, int b = ordered();                // values are evaluated left to right
+    printf("%d %d\n", a, b);
+
+    int value = 7;
+    Point p, int *q = locate(&value);
+    printf("%d %d %d\n", p.x, p.y, *q);
+
+    int n, const char *name = forward(1);
+    printf("%d %s\n", n, name);
+
+    n, name = lib::lookup(2);                // destructuring assignment
+    printf("%d %s\n", n, name);
+
+    _, name = lib::lookup(1);                // a discarded first target
+    printf("%s\n", name);
+
+    int m, _ = ordered();                    // a discarded element
+    printf("%d\n", m);
+
+    int arr[2];
+    arr[0], arr[1] = ordered();              // any assignable targets
+    printf("%d %d\n", arr[0], arr[1]);
+
+    if (m > 0)
+        a, b = ordered();                    // a braceless if body
+    printf("%d %d\n", a, b);
+
+    (void)ordered();                         // explicit discard
+    int c, int d = ordered();                // a second destructuring declaration in this block
+    printf("%d %d\n", c, d);
+
+    int k, typeof(k) l = ordered();          // an earlier name is in scope for a later element's type
+    printf("%d %d\n", k, l);
+    return 0;
+}
+```
+
+`expected.txt`:
+
+```
+1 2
+3 4 7
+10 one
+-1 none
+one
+3
+5 6
+7 8
+11 12
+13 14
+```
+
+`tests/run/multiple_returns_methods/main.cove`:
+
+```
+// Return type lists on methods, static impl functions and traits (spec 3.3, 3.4, 6.2).
+import c "stdio.h";
+
+struct Range { int lo; int hi; }
+
+trait Split {
+    (Self, Self) halves();
+    static (Self, int) unit(int at);
+}
+
+impl Range {
+    static (Range, bool) make(int lo, int hi) { return (Range){ lo, hi }, lo <= hi; }
+    (int, int) bounds() { return self.lo, self.hi; }
+}
+
+impl Split for Range {
+    (Range, Range) halves() {
+        int mid = (self.lo + self.hi) / 2;
+        return (Range){ self.lo, mid }, (Range){ mid, self.hi };
+    }
+
+    static (Range, int) unit(int at) { return (Range){ at, at + 1 }, 1; }
+}
+
+Range make_range(void) { return (Range){ 10, 20 }; }
+
+int main() {
+    Range r, bool ok = Range::make(0, 8);                  // T::f
+    printf("%d %d %d\n", r.lo, r.hi, ok);
+
+    int lo, int hi = r.bounds();                           // x.m()
+    printf("%d %d\n", lo, hi);
+
+    Range left, Range right = r.halves();                  // a trait method through '.'
+    printf("%d-%d %d-%d\n", left.lo, left.hi, right.lo, right.hi);
+
+    left, right = Split::halves(&right);                   // Tr::m(p); the call runs before any assignment
+    printf("%d-%d %d-%d\n", left.lo, left.hi, right.lo, right.hi);
+
+    Range u, int width = Range::Split::unit(5);            // T::Tr::f
+    printf("%d-%d %d\n", u.lo, u.hi, width);
+
+    lo, hi = make_range().bounds();                        // a receiver that is not an lvalue
+    printf("%d %d\n", lo, hi);
+    return 0;
+}
+```
+
+`expected.txt`:
+
+```
+0 8 1
+0 8
+0-4 4-8
+4-6 6-8
+5-6 1
+10 20
+```
+
+### Error tests
+
+Each is `tests/errors/<name>/main.cove` with an `expect` file holding the message.
+
+| Name | `main.cove` | `expect` |
 |---|---|---|
-| `(int) f() { return 1; }` | single type | `errors/results_single_type` |
-| `(int, int) x;` | only the return type of a function | `errors/results_not_function` |
-| `struct S { (int, int) f; }` | only the return type of a function | `errors/results_member` |
-| `(int, int) (*fp)(void);` | pointer to such a function | `errors/results_function_pointer` |
-| `typedef (int, int) Pair(void);` | typedef | `errors/results_typedef` |
-| `(struct { int a; }, int) f(void);` | cannot define a type | `errors/results_defines_type` |
-| `int a, int b, c = three();` | each name needs its own type | `errors/destructure_needs_type` |
-| `int a, int b;` in a block | ends with `=` | `errors/destructure_needs_value` |
-| `int a = 1, int b = pair();` | only the last name is followed by `=` | `errors/destructure_initializer` |
-| `static int a, int b = pair();` | storage class | `errors/destructure_storage` |
-| `int f(void), int b = pair();` | declares variables, not functions | `errors/destructure_function` |
-| `for (int i, int n = pair(); …)` | `… (spec 7.3); declare the other names before the loop` (the sibling's error) | `errors/destructure_in_for` |
-| `int a, int b = pair();` at file scope | `… (spec 7.3); declare each name in a separate declaration` | `errors/destructure_file_scope` |
-| trait `(int, Self) split();`, impl `(int, int) split()` | `'split' does not match trait 'Split': the trait declares '(int, Self) (Self *)', this impl defines '(int, int) (struct P *)' (spec 3.3)` | `errors/trait_results_signature` |
+| `return_list_one_type` | `(int) one(void) { return 1; }` then `int main() { return 0; }` | `a return type list needs at least two types; write a single return type without parentheses (spec 6.2)` |
+| `return_list_typedef` | `typedef (int, int) Pair(void);` then `int main() { return 0; }` | `a function with a return type list cannot be declared with typedef (spec 6.2)` |
+| `return_list_pointer` | `(int, int) (*pick)(void);` then `int main() { return 0; }` | `a return type list can only be the return type of a function, as in '(int, Error) parse(const char *s)'; pointers to such functions are not supported (spec 6.2)` |
+| `return_list_block_scope` | A, with body line `(int, int) pair(void);` | `a return type list is only allowed on a function declared at file scope or in an impl or trait (spec 6.2)` |
+| `destructure_storage` | B, with body line `static int a, int b = pair();` | `an element of a destructuring declaration is a type and a name only, without storage class, attributes or alignment (spec 6.3)` |
+| `destructure_attribute` | B, with body line `int a, int b [[maybe_unused]] = pair();` | same as `destructure_storage` |
+| `destructure_initializer` | B, with body line `int a = 1, int b = pair();` | `only the last element of a destructuring declaration is followed by '=' and the call (spec 6.3)` |
+| `destructure_no_call` | A, with body line `int a, int b;` | `a destructuring declaration ends with '=' and a call, as in 'int n, Error e = parse(s);' (spec 6.3)` |
+| `destructure_brace_list` | A, with body line `int a, int b = { 1, 2 };` | `the value of a destructuring declaration is a call, not a brace list (spec 6.3)` |
+| `destructure_bad_element` | B, with body line `int a, _, 5 = pair();` | `expected a type and a name, or '_', in a destructuring declaration (spec 6.3)` |
+| `destructure_single_value` | `int one(void) { return 1; }` then A, with body line `int a, int b = one();` | `a destructuring declaration needs a call to a function with a return type list (spec 6.3)` |
+| `destructure_count` | B, with body line `int a, int b, int c = pair();` | `'pair()' returns 2 values, but 3 are destructured (spec 6.3)` |
+| `destructure_assign_count` | B, with body lines `int a = 0;`, `int b = 0;`, `int c = 0;`, `a, b, c = pair();` | same as `destructure_count` |
+| `return_values_count` | `(int, int) pair(void) { return 1; }` then `int main() { return 0; }` | `'pair' returns 2 values, but this return gives 1 (spec 6.2)` |
+| `return_values_bare` | `(int, int) pair(void) { return; }` then `int main() { return 0; }` | `'pair' returns 2 values, but this return gives 0 (spec 6.2)` |
+| `return_values_mismatch` | `(int, long) wide(void) { return 1, 2; }`, `(int, int) narrow(void) { return wide(); }`, `int main() { return 0; }` | `'narrow' returns '(int, int)', but 'wide()' returns '(int, long)' (spec 6.2)` |
+| `trait_return_list` | `struct P { int x; }`, `trait Pair { (int, int) both(); }`, `impl Pair for P { (int, long) both() { return self.x, self.x; } }`, `int main() { return 0; }` | `'both' does not match trait 'Pair': the trait declares '(int, int) (Self *)', this impl defines '(int, long) (struct P *)' (spec 3.3)` |
 
-Unchanged (existing tests): `int a, b;` and `int a = 1, b = 2;` in a block keep the sibling's message and location; `(void)x;`, `(int)x` and compound literals at block scope stay expressions; every existing must-use expectation stays byte for byte.
+A is a `main` function whose body is the given line followed by `return 0;`:
 
-Manual (the harness checks program output, not generated C): the emitted `cove_types.h` and `main.c` of `run/multiple_returns`, listed in _Verification_.
+```
+int main() {
+    <body line>
+    return 0;
+}
+```
+
+B is `(int, int) pair(void) { return 1, 2; }` on line 1, followed by A.
+
+### Diagnostics: positions
+
+`tests/diagnostics/multiple_returns_positions/main.cove` (no `flags` file):
+
+```
+// A call that returns several values may only be destructured, returned or called as a statement (spec 6.4).
+(int, int) pair(void) { return 1, 2; }
+
+int take(int n) { return n; }
+
+int single(void) {
+    return pair();
+}
+
+int main() {
+    int n = pair();
+    n = pair();
+    n = 1 + pair();
+    n = take(pair());
+    (int)pair();
+    if (pair()) {
+    }
+    while (pair()) {
+    }
+    for (pair(); pair(); pair()) {
+    }
+    n ? pair() : pair();
+    return n;
+}
+```
+
+`expected.txt` (13 lines; `M` stands for `'pair()' returns 2 values, so it can only be destructured, returned by a function with the same return types, or called as a statement (spec 6.4)` — write it out in full on every line):
+
+```
+main.cove:7:12: error: M
+main.cove:11:13: error: M
+main.cove:12:9: error: M
+main.cove:13:13: error: M
+main.cove:14:14: error: M
+main.cove:15:10: error: M
+main.cove:16:9: error: M
+main.cove:18:12: error: M
+main.cove:20:10: error: M
+main.cove:20:18: error: M
+main.cove:20:26: error: M
+main.cove:22:9: error: M
+main.cove:22:18: error: M
+```
+
+No must-use warning appears for any of these calls: `warn_unused_result` skips a misplaced multi-value call.
+
+### Diagnostics: must-use
+
+`tests/diagnostics/multiple_returns_must_use/main.cove` (no `flags` file):
+
+```
+// Must-use covers the whole result of a multi-value call (spec 6.1, 6.4).
+struct Box { int v; }
+
+impl Box {
+    (int, int) twice() { return self.v, self.v * 2; }
+}
+
+(int, int) pair(void) { return 1, 2; }
+[[discardable]] (int, int) optional_pair(void) { return 3, 4; }
+
+int main() {
+    Box b = { 5 };
+    int x = 0;
+    pair();                      // warns
+    (pair());                    // warns
+    b.twice();                   // warns, at 'twice'
+    (void)pair();                // explicit discard
+    optional_pair();             // [[discardable]]
+    _, _ = pair();               // every value discarded explicitly
+    int n, _ = pair();           // used
+    x, _ = b.twice();            // used
+    return n + x;
+}
+```
+
+`expected.txt`:
+
+```
+main.cove:14:5: warning: result of 'pair()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:15:6: warning: result of 'pair()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:16:7: warning: result of 'twice()' is unused; cast it to (void) to discard it (spec 6)
+```
+
+`return 1, 2;` and `return self.v, self.v * 2;` produce no warning, because a multi-value `return` checks each value on its own, not the comma.
+
+### Unchanged behaviour
+
+- Every existing test passes unchanged, including all `declaration_list_*` tests and `diagnostics/declaration_list_location`.
+- In a function without a return type list, `return a, b;` is the C comma operator.
+- `a, b = f();` with an `f` that returns one value is the C comma expression.
 
 ---
 
 ## Verification
 
-- `make` builds `build/debug_checked/cove` with clang-tidy as the error gate.
-- `make test` reports `129 passed, 0 failed`.
-- `grep -rn 'SemKind::Results' src | wc -l` is at least 10, and `grep -rn 'reject_declarator_list(' src/parse/parse_decl.cpp` shows the call inside `parse_one_declarator` guarded by the `DeclContext::Block` test.
-- Generated C: `build/debug_checked/cove emit tests/run/multiple_returns/main.cove -d /tmp/mrv`, then:
-  - `grep '^struct cove__tup' /tmp/mrv/cove_types.h` lists exactly these, in some order: `struct cove__tup__2__int__bool { int _0; bool _1; };`, `struct cove__tup__2__int__S11main__Error { int _0; struct main__Error _1; };`, `struct cove__tup__2__T6size_t__PKchar { size_t _0; const char *_1; };`, `struct cove__tup__2__int__int { int _0; int _1; };`, `struct cove__tup__2__N11main__Point__float { main__Point _0; float _1; };`, `struct cove__tup__2__S12shapes__Rect__bool { struct shapes__Rect _0; bool _1; };`, `struct cove__tup__2__float__float { float _0; float _1; };`, `struct cove__tup__2__float__int { float _0; int _1; };`. No line mentions `Self`.
-  - Each result struct line in `cove_types.h` comes after every struct, enum and typedef definition, and is preceded by a `#line` naming the `.cove` file that first wrote the list.
-  - `grep -n 'cove__r' /tmp/mrv/main.c` shows one-line lowerings matching the _Lowering_ table: a declaration with `= cove__rL_C._0;`, an assignment block `{ struct … }`, and `return cove__rL_C; }`.
-  - `grep -n '(void)main__parse_digit' /tmp/mrv/main.c` shows two lines: `(void)parse_digit('4')` and the all-`_` assignment.
+- `make` (clang-tidy gate, ASan/UBSan build) and `make test`: all tests pass.
+- `make PROFILE=release` builds.
+- `grep -rn "TypeKind::Results" src | wc -l` shows at least the seven switch cases plus the parser, `function_base_text` and `results_struct_definition` uses.
+- Manual, generated C: run `build/debug_checked/cove emit tests/run/multiple_returns_forms/main.cove -d <scratch dir>` and check:
+  - `lib.h` holds `struct lib__lookup__ret { int _0; const char * _1; };` on the line before `struct lib__lookup__ret lib__lookup(int key);`. The exact spacing of `const char * _1` follows `type_text` and may differ.
+  - `main.c` holds `struct main__ordered__ret { int _0; int _1; };` before `static struct main__ordered__ret main__ordered(void);`.
+  - `main__forward` contains `{ auto cove_r__ = lib__lookup(key); return (struct main__forward__ret){ cove_r__._0, cove_r__._1 }; }`.
+  - The two declarations `int a, int b = ordered();` and `int c, int d = ordered();` use different temporaries, `cove_r19_5__` and `cove_r47_5__` (their line and column).
+- Manual: `cove run tests/run/multiple_returns_forms/main.cove --cflag -Wall --cflag -Wextra` compiles without C compiler warnings.
 
 ---
 
 ## Documentation Impact
 
-- `docs/spec.md`: section 1's list of additions, 3.6's tag encoding, the new section 6 (6.1 to 6.4), a bullet in 7.3, three bullets in 7.4, three entries in section 8 (step 6; text in the addendum).
-- `docs/tour.md`: a new section 7, renumbered sections 8 to 10, the intro and status note, and a cheat-sheet row (step 7). The tour's `parse_digit` example is copied verbatim in `tests/run/multiple_returns/main.cove`, so it compiles as a test.
-- `README.md`: two phrases (step 8).
-- `CLAUDE.md`: the feature list, architecture items 2, 4 and 5, the known gaps, and a "Decisions already made" bullet replacing the sibling's forward reference (step 9).
-- `NOTES.md` in the main tree is the user's untracked file and is not edited.
+### `docs/spec.md`
+
+1. Section 1, first sentence: "Cove is C23 plus six additions: file-level modules, impl blocks and traits that attach functions to struct types, automatic pointer dereferencing on member access, struct composition with member promotion, must-use return values by default, and multiple return values."
+
+2. Section 6: rename `## 6. Must-use return values` to `## 6. Return values`, and insert `### 6.1 Must-use results` directly below it, before the existing text, which stays unchanged. In the 7.1 table, change `(section 6)` to `(6.1)`.
+
+3. After the last bullet of 6.1, add:
+
+   ````markdown
+   ### 6.2 Multiple return values
+
+   A function may return several values. Its return type is a list of two or more types in parentheses:
+
+   ```
+   struct Error { int code; }
+
+   (int, Error) parse(const char *s) {
+       if (s[0] < '0' || s[0] > '9') {
+           return 0, (Error){ 1 };
+       }
+
+       return s[0] - '0', (Error){ 0 };
+   }
+   ```
+
+   - A return type list is allowed on a function declared or defined at file scope, and on a function in an impl or trait, method or static. Specifiers such as `static` and `[[discardable]]` go before the list: `static (int, Error) parse(const char *s);`.
+   - Inside such a function, `return a, b;` returns one value per type, in order: the comma separates values instead of being the comma operator. The values are evaluated left to right. To use the comma operator in a value, parenthesize it: `return (log(), n), err;`.
+   - `return g();` returns the values of a call whose function has the same return types. Types match as trait signatures match their results (3.3): top-level qualifiers are ignored. Any other `return` in such a function is an error, `return;` included.
+   - A block-scope declaration of such a function, a declarator for a pointer to one, and a typedef of one are errors (section 8).
+   - The element types follow C's rules for struct members. Cove adds none, and the C compiler reports a type that cannot be a member.
+   - Trait conformance compares return type lists element by element (3.3).
+   - Each such function returns a struct of its own (7.4), so two functions with the same list of types return different C types. Cove has no tuple type, so the difference cannot be observed in Cove. C callers see the struct.
+
+   ### 6.3 Destructuring
+
+   A destructuring declaration or a destructuring assignment takes the values of a call apart. `_` discards a value.
+
+   ```
+   int n, Error err = parse("7");     // declares n and err
+   n, err = parse("x");               // assigns both
+   _, Error last = parse("3");        // declares only last
+   int count, _ = parse("4");
+   ```
+
+   - A destructuring declaration is a statement at block scope. Each element is a type and a name, or `_`. Elements take no storage class, attributes, alignment or initializer. The one `=` follows the last element and is followed by the call.
+   - The call is evaluated first. Then each element is declared in order and initialized from its value, as if by its own declaration. A name is in scope from its element on, so a later element's type may use it: `int n, typeof(n) m = f();`. Names in the call refer to what was in scope before the statement.
+   - A destructuring assignment `a, b = f();` is an expression statement whose right operand is a call that returns several values. Each target is an expression C can assign to, or `_`. The call is evaluated first, then each target is assigned its value, left to right. When `f()` returns one value, `a, b = f();` keeps its C meaning.
+   - The number of elements or targets must equal the number of values.
+   - In both forms `_` always discards, even where a variable named `_` is in scope. Elsewhere `_` is an ordinary identifier.
+   - Neither form is allowed at file scope or in a clause of a `for`.
+
+   ### 6.4 Where a multi-value call may appear
+
+   A call of a function with a return type list may only be:
+
+   - the call of a destructuring declaration or assignment (6.3),
+   - the value of `return` in a function with the same return types (6.2),
+   - an expression statement, `f();`, which warns that the result is unused (6.1),
+   - an expression statement cast to `void`, `(void)f();`.
+
+   Parentheses around the call make no difference. Anywhere else it is an error: in an initializer, an operand, an argument, a condition, any clause of a `for`, or a branch of `?:`. The same holds for method calls `x.m()` and the qualified forms `T::f()`, `T::Tr::f()` and `Tr::m(p)`. A destructuring uses the values, even when some are `_`, so it never warns.
+   ````
+
+4. Section 7.3, after the bullet about the `for` loop, add: "At block scope, a `,` followed by another type and name, or by `_`, starts a destructuring declaration instead (6.3)."
+
+5. Section 7.4, after the bullet about promoted members, add:
+
+   ````markdown
+   - A function with a return type list returns a struct of its own, named after its symbol: `(int, Error) parse(…)` in module `num` returns `struct num__parse__ret { int _0; struct num__Error _1; }`. The struct is defined just before the function's prototype, in the module's header, or in its `.c` file for a `static` function. Returns and destructuring lower to plain statements whose temporaries use C23 `auto`, so the values are evaluated left to right. In a function `f` of module `num`:
+
+     ```
+     return n, err;              { auto cove_v0__ = n; auto cove_v1__ = err; return (struct num__f__ret){ cove_v0__, cove_v1__ }; }
+     return parse(s);            { auto cove_r__ = num__parse(s); return (struct num__f__ret){ cove_r__._0, cove_r__._1 }; }
+     int n, Error e = parse(s);  auto cove_r12_5__ = num__parse(s); int n = cove_r12_5__._0; struct num__Error e = cove_r12_5__._1;
+     n, _ = parse(s);            { auto cove_r__ = num__parse(s); n = cove_r__._0; }
+     ```
+
+     A generated name ends in exactly two underscores after a letter or digit, which neither a Cove identifier nor a mangled symbol can (3.6). A destructuring declaration's temporary carries its line and column, so two in one block differ. The generated C needs a compiler with C23 `auto`, such as gcc 13 or clang 18.
+   ````
+
+6. Section 8, append to the checklist:
+
+   ```markdown
+   - [ ] **Pointers to multi-value functions:** declarators and typedefs for pointers to functions with a return type list (6.2), such as `(int, Error) (*fp)(const char *)`. A pointer obtained without a declarator, `auto fp = parse;`, already works, and calls through it follow 6.4.
+   - [ ] **Block-scope declarations of multi-value functions:** `(int, Error) parse(const char *s);` inside a function body. At block scope `(int, …` starts a cast, so telling the two apart needs more lookahead.
+   ```
+
+### `docs/tour.md`
+
+1. Line 7: change "must-use warnings (section 6)" to "must-use warnings and multiple return values (section 6)".
+2. Rename `## 6. Return values must be used` to `## 6. Return values`. At the end of the section, after the paragraph that ends "Build with `-Werror` to make the warning an error.", add:
+
+   ````markdown
+   ### Returning several values
+
+   A function can return several values instead of filling in an out-parameter. List the types in parentheses, and separate the values with commas in `return`:
+
+   ```
+   import c "stdio.h";
+
+   struct Error { int code; }
+
+   (int, Error) parse_digit(char c) {
+       if (c < '0' || c > '9') {
+           return 0, (Error){ 1 };
+       }
+
+       return c - '0', (Error){ 0 };
+   }
+
+   int main() {
+       int n, Error err = parse_digit('7');     // declares n and err
+       printf("%d %d\n", n, err.code);
+
+       n, err = parse_digit('x');               // assigns both
+       printf("%d %d\n", n, err.code);
+
+       _, Error last = parse_digit('3');        // _ skips a value
+       printf("%d\n", last.code);
+       return 0;
+   }
+   ```
+
+   This prints `7 0`, `0 1` and `0`. Each element of the declaration is a type and a name, like a declaration of its own. Under the hood each such function returns a small struct, so there is no allocation. A call that returns several values must be taken apart like this, returned with `return parse_digit(c);` from a function with the same types, or called as a statement, where ignoring it warns as usual.
+   ````
+
+3. Cheat sheet: add the row `| int parse(const char *s, Error *err) | (int, Error) parse(const char *s) |` after the `__attribute__((warn_unused_result))` row, with each cell in backticks like its neighbours.
+
+### `CLAUDE.md`
+
+1. First paragraph: "…struct composition with member promotion, must-use return values, and multiple return values."
+2. Architecture item 2: replace "A declaration has at most one declarator: `Parser::parse_one_declarator` rejects a `,` after it (spec 7.3)." with "A declaration has at most one declarator: `Parser::parse_one_declarator` rejects a `,` after it (spec 7.3), except at block scope before another element, where `Parser::parse_block_item` finishes a destructuring declaration, `StmtKind::Destructure` (`Stmt::elements`, null for `_`; `Stmt::expr` is the call; spec 6.3). A return type list `(T1, T2) f(…)` is the base type `TypeKind::Results` (`Type::results`), parsed only at file scope and in impls and traits (spec 6.2)."
+3. Architecture item 4, append: "A call of a function with a return type list has type `SemKind::Results`. `src/sema/check_results.cpp` allows one only where spec 6.4 does (`Checker::_multi_value_call`), checks each `return` against the enclosing function (`Checker::_function`), and records `Stmt::results_function` on such a `return` and `Stmt::destructures` on `a, b = f();`."
+4. Architecture item 5, append: "A function with a return type list returns `struct <C name>__ret` with fields `_0`, `_1`, …, defined just before its prototype in the module header, or before the forward declaration of a `static` function. Returns and destructuring lower to statements with C23 `auto` temporaries (spec 7.4)."
+5. Known gaps paragraph, append: "The results struct tag `<C name>__ret` is not part of the whole-program collision check (spec 3.6), so a clash with a mangled struct tag is reported by the C compiler. The lowering of multiple return values needs a C compiler with C23 `auto` (gcc 13, clang 18)."
+6. Decisions: in the one-declarator bullet, replace "The `,` after a declarator is kept free for destructuring multiple return values (`int n, Error e = f();`), planned separately." with "At block scope, a `,` before another type and name, or `_`, starts a destructuring declaration (`int n, Error e = f();`, spec 6.3)." Add a bullet after it: "Multiple return values (spec 6.2–6.4): each function with a return type list returns its own struct `<C name>__ret`; there is no shared struct per list of types and no first-class tuple. Return type lists only on functions at file scope and in impls and traits, with no pointer declarators, typedefs or block-scope declarations for them (spec 8). A destructuring element is a type and a name, or `_`, nothing more; the call runs first, then the names come into scope one by one. A multi-value call is allowed only as a destructuring source, in `return g();`, or as a statement (`f();`, `(void)f();`)."
+
+### `README.md`
+
+1. First line: "A C dialect: C23 with modules, methods and traits, auto-deref on `.`, struct composition, must-use return values and multiple return values."
+2. Status line: "`cove` compiles modules, impl blocks, traits, struct composition, multiple return values and the C23 core to C, …".
+
+`NOTES.md` is not edited.
 
 ---
 
 ## Potential Challenges
 
-- **`-Werror=switch-enum`:** every switch over `SemKind` or `TypeKind` must name the new enumerator. Steps 2 and 3 add each enumerator together with all of its switch cases, so the build stays green.
-- **Memoized types and the site:** `check_expr` memoizes in `Expr::sem`, so a multi-value call must be checked first through `check_results_operand`, before any generic `check_expr` reaches it. `check_return` and `check_destructuring_assignment` do this; do not reorder them after a generic check.
-- **Pass 1 has no oracle:** at file scope `(Error, int)` may name a type declared further down, so `parse_decl_specifiers` passes its `force_type_name` (true there) to `result_list_shape`, and elements parse with `parse_type_name(true)`.
-- **`-Werror=shadow`:** names such as `results`, `source` or `name` must not shadow a member of the enclosing class; the Checker and Parser have none of these as members.
-- **Diagnostics columns:** the expected files pin exact columns; keep the test sources byte for byte, including the four-space indents.
-- **C23 `auto`:** the run test's `auto x, auto y` needs a C compiler with C23 type inference, as the toolchain (gcc 13.3) has; the existing `TypeKind::Inferred` support already relies on it.
-- **Line numbers after the sibling plan:** `parse_decl.cpp` shifts by the sibling's edit; find `parse_one_declarator`, `parse_init_declarator` and `parse_decl_specifiers` by name.
+- **`comma_type` warns on its left operand.** A multi-value `return` must never call `check_expr` on its top-level `Comma` node, or `return next(), next();` warns about `next()`. `check_results_return` checks each operand instead.
+- **A misplaced call must not leak `Results`.** `multi_value_result` returns unknown after reporting, so later code never sees `Results` outside an allowed node and no second error cascades from it.
+- **`_multi_value_call` must not outlive its statement.** Only `check_expr_allowing` sets it, and it resets it before returning.
+- **Parser scope and resolver scope differ slightly.** The parser declares each element's name as it parses it, before the call. The resolver resolves the call first. The two disagree only when an element's name shadows a type name the call uses, as in `int T, int U = f((T)1);` with a typedef `T`; this is not handled.
+- **Exhaustive switches.** `-Wswitch` and clang-tidy fail the build on a missed enumerator. Step 2 lists every switch to extend.
+- **`emit_labeled`.** A label before a `Destructure` statement needs the same `;` as before a declaration, because the lowering starts with one.
 
 ---
 
 ## Critical Files
 
-- [plans/no-declaration-lists.md](no-declaration-lists.md) — the sibling plan: `parse_one_declarator`, `reject_declarator_list`, `DeclContext::ForInit`, spec 7.3 and 7.4.
-- [src/parse/parse_decl.cpp:581](src/parse/parse_decl.cpp#L581) — `parse_decl_specifiers`, where the list is parsed; [src/parse/parse_decl.cpp:384](src/parse/parse_decl.cpp#L384) — `parse_init_declarator`.
-- [src/parse/parser.cpp:306](src/parse/parser.cpp#L306) — `at_compound_literal_shape` and `at_declaration_start`, the lookahead precedents.
-- [src/parse/ast.h:273](src/parse/ast.h#L273) — `GroupKind` and `DeclGroup`, the precedent for non-declaration groups.
-- [src/sema/types.h:16](src/sema/types.h#L16) and [src/sema/types.cpp:401](src/sema/types.cpp#L401) — `SemKind`, `TypeTable::c_tag` and `TypeTable::trait_self`.
-- [src/sema/check.cpp:157](src/sema/check.cpp#L157) — `check_stmt`, `warn_if_discarded`, `warn_unused_result`.
-- [src/sema/check_expr.cpp:33](src/sema/check_expr.cpp#L33) — `check_expr`, `call_type`, `function_result`, `cast_type`.
-- [src/sema/check_impl.cpp:197](src/sema/check_impl.cpp#L197) — `method_call_type`, the precedent for the checker recording a lowering decision.
-- [src/sema/check_type.cpp:40](src/sema/check_type.cpp#L40) — `lower_base` and `lower_named`.
-- [src/backend/c_printer.cpp:133](src/backend/c_printer.cpp#L133) — `receiver_text` and `member_text`, the precedent for synthesized C.
-- [src/backend/emit_c.cpp:100](src/backend/emit_c.cpp#L100) — `TypeOrder` and `emit_types_header`.
-- [tests/run.sh](tests/run.sh) — how `run/`, `errors/` and `diagnostics/` tests are judged.
+- [src/parse/parse_decl.cpp:373](src/parse/parse_decl.cpp#L373) — `parse_one_declarator`, the seam this plan extends, and `reject_declarator_list` next to it.
+- [plans/implemented/no-declaration-lists.md](plans/implemented/no-declaration-lists.md) — why the seam exists and the error tests that must keep passing.
+- [src/parse/parse_stmt.cpp:6](src/parse/parse_stmt.cpp#L6) — `parse_block_item`.
+- [src/parse/parser.cpp:318](src/parse/parser.cpp#L318) — `at_declaration_start`.
+- [src/parse/ast.h:398](src/parse/ast.h#L398) — `ReceiverKind` and `Expr::method`/`Expr::receiver`: the annotate-then-print precedent.
+- [src/backend/c_printer.cpp:154](src/backend/c_printer.cpp#L154) — `receiver_text`'s `Temporary` case, the existing synthesized-C lowering.
+- [src/sema/check.cpp:157](src/sema/check.cpp#L157) — `check_stmt`, `warn_if_discarded` and `warn_unused_result`.
+- [src/sema/check_expr.cpp:351](src/sema/check_expr.cpp#L351) — `comma_type` (warns on its left operand) and `call_type`.
+- [src/sema/check_impl.cpp:166](src/sema/check_impl.cpp#L166) — trait conformance through `matches_trait_type`.
+- [src/sema/types.cpp:186](src/sema/types.cpp#L186) — `trait_types_match` and `function_types_match`.
+- [src/backend/emit_c.cpp:374](src/backend/emit_c.cpp#L374) — `prototype_text`, `emit_module_header` and `emit_static_forward_declarations`.
+- [src/backend/c_statements.cpp:115](src/backend/c_statements.cpp#L115) — `emit_simple`, `emit_labeled` and `emit_function_definition`.
+- [src/sema/resolve.cpp:665](src/sema/resolve.cpp#L665) — `resolve_stmt`.
 
 ---
 
 ## Non-Goals
 
-- **First-class tuples:** no tuple values, variables, fields (`f()._0`), comparisons, or spreading `f()` into the arguments of `g`.
-- **Destructuring at file scope, in a struct, or in a `for` clause:** these keep the sibling's declaration-list error, and a destructuring assignment in a `for` clause is an error.
-- **A declarator or typedef for pointers to multi-return functions,** and must-use through pointers: proposed in spec section 8.
-- **`_BitInt(N)`, `nullptr_t` and pointer-to-array elements:** the semantic types do not record `_BitInt` widths or array lengths; proposed in spec section 8.
-- **Checking `[[export]]` struct names against result struct tags:** proposed in spec section 8.
-- **Frontend checks that destructuring targets are modifiable lvalues and that values convert to their element types:** the C compiler reports these at the statement's `#line`, as it does for ordinary assignments today.
-- **Block-scope declarations of Cove functions** keep their source name in C, so calling one does not link. This already holds for every function and is not changed; no test calls one.
-- **Renumbering `(spec 6)` in existing must-use messages** and rewriting plans in `plans/implemented/`.
-- **Editing `NOTES.md`.**
-
----
-
-## Open Questions
-
-The plan implements each recommendation below. Confirm or change them with the user before `/implement`, and record the answers here.
-
-1. **Trait signatures and methods.** Recommendation: return type lists are allowed in traits and impls; conformance compares the lists element by element with `Self` mapped to the implementing struct and unknown matching anything; `x.m()`, `T::f()` and `Tr::m(p)` follow the same positions as plain calls.
-2. **Function pointers.** Recommendation: no declarator (`(int, Error) (*fp)(void)`) and no typedef in v0, both errors; pointers made with `auto` or `typeof` work and are not must-use. Proposed spec 8 entry "Pointers to multi-return functions".
-3. **C typedefs and unknown types as elements.** Recommendation: allowed by spelling (`size_t`, `FILE *`); they are visible because `cove_types.h` includes every C header before any definition, as for struct members today; a macro used as a type fails from `cove_types.h` like a struct member; different spellings of one C type are different lists, so forwarding between them is an error. A type with no spelling (`typeof` of a C call) is rejected.
-4. **Tag mangling.** Recommendation: `cove__tup__<n>__<code>…` with the length-prefixed codes of spec 3.6 (pointers `P`, qualifiers `KVRA`, function pointers `F…X`, Cove and C tags `S`/`U`/`E` with their C names, module-qualified names through their mangled C name, anonymous typedef'd structs `N`, C names `T`). It is injective, and the digit segment keeps it from equalling any mangled Cove name; `[[export]]` names are not checked. Arrays, pointers to arrays and `_BitInt` have no code. Proposed spec 8 entry "Result struct tags".
-5. **Single-element lists.** Recommendation: `(int) f()` is an error wherever a declaration is expected, since at block scope it already parses as a cast.
-6. **Every value to `_`.** Recommendation: `_, _ = f();` counts as an explicit discard and does not warn, like `(void)f();`.
-7. **A bare call statement `f();`.** Recommendation: it is a discarded result under must-use (warns unless `[[discardable]]`), as are the first and third `for` clauses, rather than an error, so `[[discardable]]` keeps a meaning for multi-return functions.
-8. **Evaluation order of `return a, b;`.** Recommendation: left to right, by filling a temporary field by field, to match the destructuring assignment and the comma's look; a compound literal would leave the order unspecified.
-9. **Element types v0 rejects.** Recommendation: `void`, arrays, functions, undefined Cove structs, block-scope types, anonymous structs without a file-scope typedef, `_BitInt(N)`, `nullptr_t` and pointers to arrays. Proposed spec 8 entry "More return type list elements".
-10. **`_`.** Recommendation: special only as an element of a destructuring statement, in any position including first (`_, Error e = f();`), and an ordinary identifier everywhere else.
-11. **`auto` names.** Recommendation: `auto x, auto y = f();` takes each element's type; no other storage class is allowed on a name.
-
----
-
-## Addendum: Spec text
-
-### Section 1, first sentence
-
-```
-Cove is C23 plus six additions: file-level modules, impl blocks and traits that attach functions to struct types, automatic pointer dereferencing on member access, struct composition with member promotion, must-use return values by default, and functions that return several values.
-```
-
-### Section 3.6
-
-New last row of the symbol table:
-
-```
-| A list of return types `(T1, …, Tn)` (6.2) | The struct tag `cove__tup__<n>__<T1>__…__<Tn>`, each element encoded as below |
-```
-
-After the existing paragraphs of 3.6:
-
-````
-In a result struct tag, each element is written as a code for its type, after typedefs are resolved and without its top-level qualifiers:
-
-| Type | Code | Example |
-| --- | --- | --- |
-| Builtin | A word: `void` (inside function types), `bool`, `char`, `schar`, `uchar`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`, `llong`, `ullong`, `float`, `double`, `ldouble`, `cfloat`, `cdouble`, `cldouble`, `dec32`, `dec64`, `dec128` | `int` |
-| Struct, union or enum | `S`, `U` or `E`, then the length and the C name of its tag | `S11main__Error` |
-| Anonymous struct, union or enum named by a file-scope typedef | `N`, then the length and the C name of the typedef | `N11main__Point` |
-| Type name from C the compiler cannot see | `T`, then the length and the name | `T6size_t` |
-| Pointer | `P` before the code of the pointee | `PKchar` for `const char *` |
-| Qualifiers | `K` (`const`), `V` (`volatile`), `R` (`restrict`), `A` (`_Atomic`), in that order, before the qualified type | |
-| Function | `F`, the result, `_` before each parameter, `_Z` for `...`, then `X` | `PFvoid_intX` for `void (*)(int)` |
-
-So `(int, Error)` in module `main` has the tag `cove__tup__2__int__S11main__Error`, and `(size_t, const char *)` has `cove__tup__2__T6size_t__PKchar`. The length prefixes make every tag read back one way, and the element count, which starts with a digit, keeps a tag from matching any mangled Cove name. `[[export]]` names are not checked against these tags (section 8).
-````
-
-### Section 6, replacing the whole section
-
-````
-## 6. Return values
-
-Results of Cove functions are must-use (6.1), and a function can return several values (6.2 to 6.4).
-
-### 6.1 Must-use results
-
-<the existing text of section 6, from "Every Cove function with a non-void return type" through the last bullet, unchanged>
-- A function that returns several values (6.2) is must-use as a whole: `f();` warns, while `(void)f();` and destructuring every value into `_` (6.3) discard the result.
-
-### 6.2 Multiple return values
-
-A function returns several values when its return type is a parenthesized list of two or more types:
-
-```
-(int, Error) parse(const char *s);
-
-impl Reader {
-    (size_t, Error) read(char *buf, size_t n) { ... }
-}
-
-trait Source {
-    (size_t, Error) read(char *buf, size_t n);
-}
-```
-
-- The list stands where a return type goes, after any storage class, `inline` or attributes: `static (int, int) minmax(const int *v, size_t n)`. It is allowed at file scope, in impl blocks and traits, and in block-scope function declarations.
-- It can only be a function's own return type. Variables, struct members, parameters, typedefs and pointers to such functions cannot be declared with it (6.4).
-- The list holds at least two types. `(int) f()` is an error where a declaration is expected; write `int f()`. In a statement, `(int) f()` is a cast, as in C.
-- Each element is a type name. It may not be `void`, an array, a function, a struct or union without a definition, or a type declared in a block, and it may not define a type. An anonymous struct is allowed through the file-scope typedef that names it. `_BitInt(N)`, `nullptr_t` and pointers to arrays are not allowed in v0 (section 8).
-- Qualifiers at the top of an element are ignored, as C ignores them on a return type: `(const int, Error)` is `(int, Error)`.
-- Two lists are the same type when their elements are the same types after typedefs are resolved. A type name from C counts as itself, so `(size_t, int)` and `(unsigned long, int)` are different lists.
-
-In such a function, `return` takes one value per type, separated by commas:
-
-```
-(int, Error) parse(const char *s) {
-    if (s == nullptr) {
-        return 0, (Error){ EINVAL };
-    }
-
-    return atoi(s), (Error){ 0 };
-}
-```
-
-- There must be exactly one value per type. The values are evaluated left to right.
-- The comma is reinterpreted only here. In a function with one return type, `return a, b;` is C's comma operator, and a parenthesized `(a, b)` is always one value.
-- `return g();` passes on a call that returns the same list of types.
-
-### 6.3 Destructuring
-
-A statement takes the values of a call apart:
-
-```
-int n, Error err = parse("42");   // declares n and err
-n, err = parse("7");              // assigns existing lvalues
-int m, _ = parse("9");            // _ discards a value
-(void)parse("x");                 // discards the whole result
-```
-
-- **Declaration:** one name per value, each with its own type, then `=` and the call. Each name is a full declarator, such as `const char *text`, and `auto` takes the value's type. The call is evaluated first; then the names come into scope and are initialized left to right. Only `auto` is allowed as a storage class, only the last name is followed by `=`, and a name may not be a function or define a type.
-- A destructuring declaration is a statement. At file scope, in a struct and in the first clause of a `for`, a `,` after a declarator is the error of 7.3.
-- **Assignment:** `a, b = f();`, where `f()` returns several values, assigns each value to an existing lvalue. The call is evaluated first, then the targets are assigned left to right. When the right side is not a call that returns several values, the statement is C's comma expression, unchanged. A destructuring assignment cannot be the first clause of a `for`.
-- `_` in place of a name or target discards that value, in any position: `_, Error err = parse(s);`. It is special only as an element of a destructuring statement; elsewhere `_` is an ordinary identifier.
-- There must be exactly one name or target per value.
-- Every form in 6.2 and 6.3 involves a function that returns several values, which C cannot declare, so no C program changes meaning.
-
-### 6.4 Using a call that returns several values
-
-Such a call has no single value. It may appear only:
-
-1. as the value of a destructuring declaration or assignment (6.3);
-2. as the value of `return` in a function with the same return types (6.2);
-3. where its result is thrown away as a whole: cast to `void`, as an expression statement, or as the first or third clause of a `for`, where 6.1 applies.
-
-Anywhere else, as in `int n = f();`, `g(f())` or `f() + 1`, it is an error. Parentheses around the call make no difference.
-
-- Methods and static functions of impls may return several values, and calls through `x.m()`, `T::f()` and `Tr::m(p)` follow the same rules. A trait impl's function matches the trait's declaration element by element, with `Self` as the implementing struct (3.3).
-- v0 has no declarator for a pointer to such a function: `(int, Error) (*fp)(void)` and `typedef (int, Error) F(void);` are errors (section 8). A pointer made with `auto` or `typeof`, as in `auto fp = parse;`, can be called, and its calls follow these rules, but they are not must-use (6.1).
-````
-
-### Section 7.3, new bullet after the `for` bullet
-
-```
-- A destructuring declaration (6.3), `int n, Error err = f();`, is not a declaration list: each name has its own type, and the declaration needs a call that returns several values.
-```
-
-### Section 7.4, new bullets after the promoted-member bullet
-
-```
-- A list of return types lowers to a struct with one field per value, `_0`, `_1`, …, defined once in the shared types header after every other type definition, under the tag of 3.6: `(int, Error)` becomes `struct cove__tup__2__int__S11main__Error { int _0; struct main__Error _1; };`, and the function returns that struct. C code that calls the function gets the struct.
-- `return a, b;` assigns the values to a temporary of the struct, left to right, and returns it; `return g();` is unchanged.
-- A destructuring declaration stores the call in a temporary and declares each name from its field: `int n, Error err = parse(s);` becomes `struct cove__tup__2__int__S11main__Error cove__r3_5 = main__parse(s); int n = cove__r3_5._0; struct main__Error err = cove__r3_5._1;`, where the temporary is named after the statement's line and column. A destructuring assignment does the same inside braces, assigning instead of declaring; when every target is `_`, it is `(void)f();`.
-```
-
-### Section 8, new entries after "Pointer composition"
-
-```
-- [ ] **Pointers to multi-return functions:** a declarator for a pointer to a function that returns several values, such as `(int, Error) (*fp)(void)`, typedefs of such function types, and must-use through the pointer (6.4).
-- [ ] **More return type list elements:** `_BitInt(N)`, `nullptr_t` and pointers to arrays, which need the compiler to track `_BitInt` widths and array lengths (6.2).
-- [ ] **Result struct tags:** the encoding in 3.6 is provisional. Tags grow long, and an `[[export]]` struct name could still collide with one.
-```
-
----
-
-## Addendum: Tour text
-
-Line 5: change `struct composition, and must-use return values` to `struct composition, multiple return values, and must-use return values`.
-
-Line 7, the status note: change `must-use warnings (section 6) and working with C (section 7) work today, and the program in section 8 compiles and runs` to `must-use warnings (section 6), multiple return values (section 7) and working with C (section 8) work today, and the program in section 9 compiles and runs`.
-
-Renumber `## 7. Working with C` to `## 8.`, `## 8. Putting it together` to `## 9.`, `## 9. Cheat sheet` to `## 10.`, and insert before "Working with C":
-
-````
-## 7. Multiple return values
-
-A function can return several values. List the types in parentheses where the return type goes, and return one value per type:
-
-```
-(int, bool) parse_digit(char c) {
-    if (c < '0' || c > '9') {
-        return 0, false;
-    }
-
-    return c - '0', true;
-}
-```
-
-Take the result apart with one name per value, each with its own type:
-
-```
-int d, bool ok = parse_digit('7');     // d = 7, ok = true
-d, ok = parse_digit('x');              // d = 0, ok = false
-int e, _ = parse_digit('3');           // e = 3; _ drops a value
-(void)parse_digit('4');                // drops both
-```
-
-- **A multi-value call is not a value.** `int x = parse_digit('7');` or `printf("%d", parse_digit('7'))` is an error: destructure it first. A function with the same return types can pass a call straight on with `return parse_digit(c);`.
-- **The comma means "several values" only in these places:** in `return a, b;` of such a function, and before `=` when the right side returns several values. Everywhere else it is C's comma operator.
-- **Results are still must-use** (section 6): `parse_digit('7');` on its own warns.
-- **Methods and traits work too:** with `(float, float) size()` in an impl, write `float w, float h = r.size();`.
-
-Under the hood, each distinct list of types becomes one C struct with fields `_0`, `_1` and so on, and destructuring reads the fields of a temporary. C code that calls such a function gets the struct back.
-````
-
-Cheat sheet, new last row:
-
-```
-| `int parse(const char *s, Error *err);` | `(int, Error) parse(const char *s);` |
-```
-
----
-
-## Addendum: CLAUDE.md text
-
-- First line: change `struct composition with member promotion, and must-use return values` to `struct composition with member promotion, multiple return values, and must-use return values`.
-- Architecture item 2 (Parser): replace the sibling's sentence `A declaration has at most one declarator: `Parser::parse_one_declarator` rejects a `,` after it (spec 7.3).` with:
-
-  ```
-  A declaration has at most one declarator: `Parser::parse_one_declarator` rejects a `,` after it (spec 7.3), except in a block, where a `,` before another typed name or `_` starts a destructuring declaration, a `GroupKind::Destructure` group (spec 6.3). A return type list `(int, Error)` is a base type, `TypeKind::ResultList`; at block scope `at_declaration_start` recognizes it by a `,` directly inside the parentheses (spec 6.2).
-  ```
-
-- Architecture item 4 (Type checker): append:
-
-  ```
-  A call returning several values has a `SemKind::Results` type; `check_expr` rejects it except at the site `check_results_operand` allows (spec 6.4). `check_return` and `check_destructuring_assignment` (`src/sema/check_results.cpp`) recognize `return a, b;` and `a, b = f();` and record them on the `Stmt` (`results_tag`, `results_parts`, `results_source`), and `check_result_list` computes each list's struct tag (spec 3.6) and registers it in `TypeTable::result_structs()`.
-  ```
-
-- Architecture item 5 (Backend v0): append:
-
-  ```
-  Each distinct list of return types becomes a struct `cove__tup__…` with fields `_0`, `_1`, …, defined at the end of `cove_types.h` from its semantic types (`sem_type_text`); destructuring and `return a, b;` lower to a temporary named after the statement's location (spec 7.4).
-  ```
-
-- Known gaps: append:
-
-  ```
-  A return type list cannot hold `_BitInt(N)`, `nullptr_t` or a pointer to an array, there is no declarator or typedef for a pointer to a function returning several values, and a list element whose type is a macro fails to compile from `cove_types.h`, like a struct member: scaffold choices the spec lists in section 8.
-  ```
-
-- Decisions already made: replace the sibling's last sentence `The `,` after a declarator is kept free for destructuring multiple return values (`int n, Error e = f();`), planned separately.` with `The `,` after a block-scope declarator starts a destructuring declaration instead (spec 6.3).`, and add after that bullet:
-
-  ```
-  - Multiple return values, not tuples: `(int, Error) f()` returns several values, `return a, b;` and `return g();` produce them, and only `int n, Error e = f();`, `n, e = f();` (with `_` discarding) and `(void)f();` consume them (spec 6.2-6.4). Each distinct list lowers to one struct whose tag encodes the element types (spec 3.6), so every module names the same C type.
-  ```
-
----
-
-## Addendum: Test files
-
-Every file ends in a newline. Keep the indentation exactly as shown: diagnostics expectations pin columns.
-
-### `tests/run/multiple_returns/shapes.cove`
-
-```
-// Multiple return values in impl blocks and traits (spec 6.2, 6.4), called from main.cove.
-
-struct Rect { float w; float h; }
-
-trait Sized {
-    (float, float) size();
-    static (Self, bool) unit();
-}
-
-impl Rect {
-    static (Rect, bool) make(float w, float h) {
-        if (w < 0 || h < 0) {
-            return (Rect){ 0, 0 }, false;
-        }
-
-        return (Rect){ w, h }, true;
-    }
-
-    (float, int) area_and_corners() { return self.w * self.h, 4; }
-}
-
-impl Sized for Rect {
-    (float, float) size() { return self.w, self.h; }
-    static (Self, bool) unit() { return Rect::make(1, 1); }
-}
-
-(int, int) grid(int cells) { return cells / 3, cells % 3; }
-```
-
-### `tests/run/multiple_returns/main.cove`
-
-```
-// Multiple return values (spec 6.2-6.4): returning, forwarding and destructuring, across two modules.
-import shapes { Rect, Sized };
-import c "stdio.h";
-import c "stddef.h";
-
-struct Error { int code; }
-
-typedef struct { int x; int y; } Point;
-
-// The example from tour section 7.
-(int, bool) parse_digit(char c) {
-    if (c < '0' || c > '9') {
-        return 0, false;
-    }
-
-    return c - '0', true;
-}
-
-(int, Error) parse_code(char c) {
-    int digit, bool ok = parse_digit(c);
-
-    return digit, (Error){ ok ? 0 : 1 };
-}
-
-(int, Error) parse_again(char c) { return parse_code(c); }
-
-static (size_t, const char *) measure(const char *s) {
-    size_t n = 0;
-
-    while (s[n] != '\0') {
-        n++;
-    }
-
-    return n, s;
-}
-
-[[discardable]] (int, int) swap(int a, int b) { return b, a; }
-
-(Point, float) halve(Point p) { return (Point){ p.x / 2, p.y / 2 }, 0.5f; }
-
-int counter = 0;
-
-int next() { return ++counter; }
-
-(int, int) in_order() { return next(), next(); }
-
-int comma_last(int a, int b) { return a++, a + b; }
-
-int main() {
-    int d, bool ok = parse_digit('7');
-    d, ok = parse_digit('x');
-    int e, _ = parse_digit('3');
-    (void)parse_digit('4');
-    printf("%d %d %d\n", d, ok, e);
-
-    int n, Error err = parse_code('7');
-    printf("%d %d\n", n, err.code);
-    n, err = parse_again('x');
-    printf("%d %d\n", n, err.code);
-    _, Error late = parse_code('q');
-    printf("%d\n", late.code);
-
-    size_t len, const char *text = measure("cove");
-    printf("%zu %s\n", len, text);
-
-    int a = 1;
-    int b = 2;
-    a, b = swap(a, b);
-    swap(a, b);
-    _, _ = parse_digit('2');
-    auto x, auto y = swap(5, 6);
-    printf("%d %d %d %d\n", a, b, x, y);
-
-    Point p, float k = halve((Point){ 8, 4 });
-    printf("%d %d %.1f\n", p.x, p.y, k);
-
-    int first, int second = in_order();
-    printf("%d %d %d\n", first, second, comma_last(8, 9));
-
-    int q = 0;
-    int r = 0;
-    q++, r = 7;
-    printf("%d %d\n", q, r);
-
-    Rect rect, bool made = Rect::make(2, 3);
-    float w, float h = rect.size();
-    float area, int corners = rect.area_and_corners();
-    printf("%d %.1f %.1f %.1f %d\n", made, w, h, area, corners);
-
-    Rect unit, bool unit_ok = Rect::unit();
-    _, bool bad = Rect::make(-1, 1);
-    printf("%.1f %d %d\n", unit.w, unit_ok, bad);
-
-    int rows, int cols = shapes::grid(7);
-    printf("%d %d\n", rows, cols);
-
-    return 0;
-}
-```
-
-### `tests/run/multiple_returns/expected.txt`
-
-```
-0 0 3
-7 0
-0 1
-1
-4 cove
-2 1 6 5
-4 2 0.5
-1 2 18
-1 7
-1 2.0 3.0 6.0 4
-1.0 1 0
-2 1
-```
-
-### `tests/diagnostics/results_must_use/main.cove`
-
-```
-// Must-use (spec 6.1, 6.4): a call returning several values warns when its whole result is thrown away.
-(int, int) pair() { return 1, 2; }
-[[discardable]] (int, int) loose() { return 3, 4; }
-
-int main() {
-    pair();                             // warns
-    (pair());                           // warns
-    (void)pair();                       // explicit discard
-    _, _ = pair();                      // explicit discard: every value to '_'
-    int a, _ = pair();                  // used
-    loose();                            // [[discardable]]
-    for (pair(); a < 0; pair()) {       // warns twice
-    }
-    return a;
-}
-```
-
-### `tests/diagnostics/results_must_use/expected.txt`
-
-```
-main.cove:6:5: warning: result of 'pair()' is unused; cast it to (void) to discard it (spec 6)
-main.cove:7:6: warning: result of 'pair()' is unused; cast it to (void) to discard it (spec 6)
-main.cove:12:10: warning: result of 'pair()' is unused; cast it to (void) to discard it (spec 6)
-main.cove:12:25: warning: result of 'pair()' is unused; cast it to (void) to discard it (spec 6)
-```
-
-### `tests/diagnostics/results_types/main.cove`
-
-```
-// Return type lists (spec 6.2): which element types are rejected.
-struct Fwd;
-typedef struct { int x; } Point;
-
-(void, int) a();
-(int[2], int) b();
-(Fwd, int) c();
-(typeof(getchar()), int) d();
-(_BitInt(8), int) e();
-(Fwd *, Point, const int) ok();
-
-int main() {
-    struct Local { int v; };
-    typedef struct { int z; } Inner;
-    (struct Local, int) f(void);
-    (Inner, int) g(void);
-    (int, int) h(void);
-    return 0;
-}
-```
-
-### `tests/diagnostics/results_types/expected.txt`
-
-```
-main.cove:5:2: error: 'void' cannot be one of several return types (spec 6.2)
-main.cove:6:2: error: an array cannot be one of several return types (spec 6.2)
-main.cove:7:2: error: 'struct Fwd' has no definition, so it cannot be one of several return types (spec 6.2)
-main.cove:8:2: error: the compiler cannot see this type, so it cannot appear in a return type list; write it with a type name (spec 6.2)
-main.cove:9:2: error: '_BitInt' cannot appear in a return type list in v0 (spec 6.2)
-main.cove:15:6: error: 'struct Local' is declared in a block, so it cannot appear in a return type list (spec 6.2)
-main.cove:16:6: error: 'struct <anonymous>' can appear in a return type list only through a file-scope typedef (spec 6.2)
-```
-
-### `tests/diagnostics/results_uses/main.cove`
-
-```
-// Using calls that return several values (spec 6.2-6.4): where they may appear, value counts, and returns.
-(int, int) pair() { return 1, 2; }
-(long, int) other() { return 1, 2; }
-void take(int v) { (void)v; }
-int single() { return pair(); }
-
-(int, int) bad_returns(int k) {
-    if (k == 0) {
-        return;
-    }
-
-    if (k == 1) {
-        return 1;
-    }
-
-    if (k == 2) {
-        return 1, 2, 3;
-    }
-
-    return other();
-}
-
-int main() {
-    int x = pair();
-    take(pair());
-    x = pair() + 1;
-    int a, int b, int c = pair();
-    a, b, c = pair();
-    x = pair();
-    int d, int e = single();
-    for (a, b = pair(); a < b; a++) {
-    }
-    return a + b + c + d + e + x;
-}
-```
-
-### `tests/diagnostics/results_uses/expected.txt`
-
-```
-main.cove:5:23: error: 'pair()' returns several values, '(int, int)'; destructure it, return it from a function with the same return types, or discard it with '(void)' (spec 6.4)
-main.cove:9:9: error: 'bad_returns' returns 2 values, but this 'return' gives none (spec 6.2)
-main.cove:13:9: error: 'bad_returns' returns 2 values, but this 'return' gives 1 (spec 6.2)
-main.cove:17:9: error: 'bad_returns' returns 2 values, but this 'return' gives 3 (spec 6.2)
-main.cove:20:5: error: 'return' forwards 'other()', which returns '(long, int)', but 'bad_returns' returns '(int, int)' (spec 6.2)
-main.cove:24:13: error: 'pair()' returns several values, '(int, int)'; destructure it, return it from a function with the same return types, or discard it with '(void)' (spec 6.4)
-main.cove:25:10: error: 'pair()' returns several values, '(int, int)'; destructure it, return it from a function with the same return types, or discard it with '(void)' (spec 6.4)
-main.cove:26:9: error: 'pair()' returns several values, '(int, int)'; destructure it, return it from a function with the same return types, or discard it with '(void)' (spec 6.4)
-main.cove:27:27: error: 'pair()' returns 2 values, but 3 names are declared (spec 6.3)
-main.cove:28:15: error: 'pair()' returns 2 values, but 3 targets are given (spec 6.3)
-main.cove:29:9: error: 'pair()' returns 2 values, but 1 target is given (spec 6.3)
-main.cove:30:20: error: a destructuring declaration needs a call that returns several values, but this has type 'int' (spec 6.3)
-main.cove:31:10: error: a destructuring assignment is a statement of its own; it cannot be the first clause of a 'for' (spec 6.3)
-```
-
-### `tests/errors/`
-
-Each directory holds `main.cove` and a one-line `expect`.
-
-| Directory | `main.cove` | `expect` |
-|---|---|---|
-| `results_single_type` | `(int) f() { return 1; }` | `a return type list needs at least two types; for one, write the type alone, as in 'int f()' (spec 6.2)` |
-| `results_not_function` | `(int, int) x;` | `a return type list can only be the return type of a function, as in '(int, Error) f()' (spec 6.2)` |
-| `results_member` | `struct S { (int, int) f; }` | `a return type list can only be the return type of a function, as in '(int, Error) f()' (spec 6.2)` |
-| `results_function_pointer` | `(int, int) (*fp)(void);` | `a pointer to a function that returns several values cannot be declared in v0 (spec 6.4, 8)` |
-| `results_typedef` | `typedef (int, int) Pair(void);` | `a function type that returns several values cannot be typedef'd in v0 (spec 6.4, 8)` |
-| `results_defines_type` | `(struct { int a; }, int) f(void);` | `a return type list cannot define a type; define it separately (spec 6.2)` |
-| `destructure_needs_type` | see below | `each name in a destructuring declaration needs its own type, as in 'int a, Error b = f();' (spec 6.3)` |
-| `destructure_needs_value` | `int main() { int a, int b; return a + b; }` | `a destructuring declaration ends with '=' and a call that returns several values (spec 6.3)` |
-| `destructure_initializer` | see below | `only the last name of a destructuring declaration is followed by '=' (spec 6.3)` |
-| `destructure_storage` | see below | `a destructuring declaration allows no storage class other than 'auto' (spec 6.3)` |
-| `destructure_function` | see below | `a destructuring declaration declares variables, not functions (spec 6.3)` |
-| `destructure_in_for` | see below | `a declaration declares only one name in Cove (spec 7.3); declare the other names before the loop` |
-| `destructure_file_scope` | see below | `a declaration declares only one name in Cove (spec 7.3); declare each name in a separate declaration` |
-| `trait_results_signature` | see below | `'split' does not match trait 'Split': the trait declares '(int, Self) (Self *)', this impl defines '(int, int) (struct P *)' (spec 3.3)` |
-
-`destructure_needs_type/main.cove`:
-
-```
-(int, int, int) three() { return 1, 2, 3; }
-int main() {
-    int a, int b, c = three();
-    return a + b + c;
-}
-```
-
-`destructure_initializer/main.cove`, `destructure_storage/main.cove` and `destructure_function/main.cove` share the first line `(int, int) pair() { return 1, 2; }` and a second line:
-
-| Directory | Second line |
-|---|---|
-| `destructure_initializer` | `int main() { int a = 1, int b = pair(); return a + b; }` |
-| `destructure_storage` | `int main() { static int a, int b = pair(); return a + b; }` |
-| `destructure_function` | `int main() { int f(void), int b = pair(); return b; }` |
-
-`destructure_in_for/main.cove`:
-
-```
-(int, int) pair() { return 1, 2; }
-int main() {
-    for (int i, int n = pair(); i < n; i++) {
-    }
-    return 0;
-}
-```
-
-`destructure_file_scope/main.cove`:
-
-```
-(int, int) pair() { return 1, 2; }
-int a, int b = pair();
-int main() { return 0; }
-```
-
-`trait_results_signature/main.cove`:
-
-```
-struct P { int x; }
-trait Split { (int, Self) split(); }
-impl Split for P { (int, int) split() { return self.x, 0; } }
-int main() { return 0; }
-```
+- **First-class tuples.** No tuple type, no tuple values, no shared struct per list of types; each function has its own struct.
+- **Pointers to multi-value functions** through a declarator or typedef, and **block-scope declarations** of such functions (spec 8).
+- **`auto` elements** (`auto n, auto e = f();`). `auto` is a storage class here and is rejected with the other specifiers.
+- **Full declaration specifiers on elements**: storage classes, attributes, alignment and initializers are errors.
+- **Destructuring at file scope or in a `for` clause.**
+- **Adding `<C name>__ret` to the mangled-name collision check.** The C compiler reports such a clash.
+- **Support for C compilers without C23 `auto`** in programs that use multiple return values. The prelude stays as it is.
 
 ---
 
 ## Notes
 
-[^new-semkind]: The precedent search found two ways the checker models a type that is not a plain C type: `SemKind::Nullptr`, a dedicated kind, and `TypeTable::trait_self`, a synthetic `TagInfo` standing in for `Self` in a trait. A synthetic struct `TagInfo` with fields `_0`, `_1` would be the trait_self pattern, but `Self` is meant to behave like a struct, while a multi-value result must behave like no value at all. As a struct it would pass `is_record`, so `f()._0`, `f().m()` and brace initializers would type-check, and describe_type, trait matching and the position check would each need a special case for "a struct that is really a result list". A new kind makes every existing switch handle it explicitly (the build enforces this with `-Werror=switch-enum`) and makes every predicate (`is_record`, `is_arithmetic`, `is_pointer`) false for it by default. The C struct still exists, but only in the backend.
+[^own-struct]: A struct per function needs no registry and no encoding of element types into a tag name, which is what a shared struct per distinct list of types requires. Sharing only matters when tuple values can flow between functions, and that is out of scope. The tag reuses the function's C name, which is already unique, and `__ret` cannot clash with another function's tag because Cove identifiers cannot contain `__`. It can clash with a mangled struct tag in a module named after the function (module `a::f` with `struct ret`, and function `f` in module `a`); that rare case is left to the C compiler. Field names `_0`, `_1` are positional, so the emitter needs no names from the source.
 
-[^list-is-base]: Parsing the list in the specifier position reuses everything a return type already gets: storage classes, `inline`, attributes, the `Type` printed by `base_type_text` once per declaration, and `prototype_text` in module headers. A separate "return list" field on `Decl` would have needed its own paths through the parser, resolver, checker and printer. The cost is that the parser must reject the list wherever a base type can stand but a list cannot, which `check_result_list_declarator` does in one place for every declarator.
+[^header-placement]: `cove_types.h` holds type definitions sorted by by-value dependency, and adding results structs there would mean ordering them too. Next to the prototype, every type the struct uses is already complete, because each module header includes `cove_types.h` first and the `.c` includes the module header first. Callers in other modules include the callee's header, so they see the struct as well. Return types in a prototype may be incomplete in C, but members may not; this placement makes the struct valid exactly where the prototype is.
 
-[^block-lookahead]: Inside parentheses where a type name follows, C can only have a cast `(T)`, a compound literal `(T){...}` or a `sizeof`/`alignof` operand; none of them has a `,` at the top level of the parentheses, because a type name cannot contain one outside nested parentheses or braces. So a top-level comma after a type name is a list and nothing else. The scan counts `(`, `[` and `{` together, so commas inside a function-pointer parameter list, an array size expression or a struct body do not count.
+[^base-type]: Making the list a base type means the declarator machinery, `Decl::is_function`, collection, resolution and the function's `SemType` all work unchanged: the list sits where `int` would. Contexts are limited to `TopLevel`, `Impl` and `Trait` so that a `(` in specifiers can only mean a list. In C, a declaration never starts with `(`, so this takes no valid C away. Parameters and struct members keep the generic "expected a type" error.
 
-[^single-element]: At block scope `(int) f();` is a valid cast of `f()`'s result, so a one-type list cannot be recognized there without changing a valid C statement. Allowing `(int) f()` only at file scope would give the same text two meanings depending on scope. Rejecting it everywhere costs nothing: `int f()` says the same.
+[^block-scope-ban]: At block scope, `(int, …` already parses as a cast. Distinguishing a declaration from a cast would need lookahead past the closing parenthesis. The `,` after a cast's type name is never valid C, so failing there in `parse_cast` is free and gives a precise message.
 
-[^sibling-seam]: The sibling plan routes every `,` after a first declarator to `reject_declarator_list(ctx)` precisely so this feature can replace that one call. Destructuring is allowed only in `DeclContext::Block`: at file scope an initializer must be constant and a call is not, members and parameters cannot have initializers, and `DeclContext::ForInit` would need a lowering into a `for` clause that cannot hold several declarations of different types. A `,` followed by a bare name (`int a, b;`) is still a declaration list, so the sibling's message and its tests are unchanged. A destructuring declaration needs a different type per name, which one `DeclGroup` cannot express, so each name is its own one-declarator `Declarations` group inside the `Destructure` group; every existing consumer handles those groups unchanged.
+[^parser-seam]: `parse_one_declarator` returns `void` into `parse_declaration`, which returns a `DeclGroup`, and a destructuring declaration is a statement, not a group. Leaving the `,` in place hands the decision to the one caller that builds statements, without changing return types up the chain. The element test (`_` before `,` or `=`, or a declaration start) keeps every existing declaration-list mistake on the existing error: `int a, b;`, `int a = 1, b = 2;` and `int a, *p;` all have something other than a type after the `,`. Parsing each later element with `parse_declaration` reuses the full specifier and declarator parser, and the last element's `= call` lands in its initializer, so the call needs no separate parsing path. `at_declaration_start` already passes offsets to every helper it uses, so giving it an `ahead` parameter avoids saving and restoring `_pos`.
 
-[^leading-discard]: Without this lookahead, `_, Error err = f();` would parse as an expression statement and fail at `Error`, and users could not skip a first value they do not need, which is common (`_, err = …`). The lookahead is cheap and cannot misfire: after the `_ ,` pairs, either a declaration starts or the statement is the assignment form, which stays an expression.
+[^assign-checker]: Recognising `a, b = f();` in the parser would change the meaning of valid C, since the statement is the comma operator when `f()` returns one value. A parser-made node would then need a fallback to the comma expression. The checker knows the call's type, so it can decide without any fallback node: if the call is not multi-value, the statement is simply checked as C. The shape test and the emitter's lowering share `comma_operands` and `is_discard`, so both read the statement the same way.
 
-[^checker-reinterprets]: `n, err = f();` is valid C when `f` returns one value, and whether `f` returns several is a fact about its type, which the parser does not have (pass 2 knows type names, not function types). CLAUDE.md records the same split for method calls and promotion: "Neither method resolution nor promotion happens in the parser." Recording the decision on the `Stmt` keeps the AST as the parser built it, the way `Expr::method`, `Expr::receiver` and `Expr::composed_path` do.
+[^results-kind]: The alternative was to give a multi-value call an unknown type and look the callee's declaration up wherever a position check is needed. Then every consumer of an expression's type would have to know about multi-value calls, and an unchecked consumer would silently accept `x + f()`. With a real kind, the single check at the call covers every position, and must-use, trait matching and diagnostics fall out of the existing switches. `SemKind::Function` is the precedent for a semantic type that holds a list of semantic types. The call's type is the list itself, not a struct type, because the struct is a lowering detail that Cove code cannot name.
 
-[^site]: The allowed positions are few and known statically, but a multi-value call can hide anywhere inside an expression. Checking at the one place every expression's type is computed catches all of them, including inside `typeof`, `sizeof`, `_Generic` and initializers, without touching each helper. A single saved-and-restored pointer is enough: the only nesting is a void cast inside an allowed call's arguments, and restoring the previous site after the inner check covers it. Comparing with parentheses stripped lets `(f())` stand wherever `f()` may, as spec 6 already says about parentheses.
+[^lenient-match]: Forwarding uses the trait rules because element types from C headers lower to unknown. A strict `same_type` treats unknown as equal to nothing, which would reject `(size_t, int)` forwarded to `(size_t, int)`. CLAUDE.md already records that trait signatures match leniently where an unseen type is involved, so `return g();` follows the same rule.
 
-[^must-use]: The user decided that must-use applies to the whole result. `warn_unused_result` asks only whether the function's result is `void`, so a `Results` result is a value to it; the change is that a bare call statement must be allowed as a position at all. Making `f();` an error instead would make `[[discardable]]` meaningless for multi-return functions and would treat the statement differently from every other ignored result.
+[^positions-marker]: The allowed positions are all statement-level, and only one call per statement can be allowed. Marking that node before checking the statement turns the rule into one test at the call, instead of a test in every operator, argument and initializer path. Parentheses are stripped when choosing the node, matching spec 6's "parentheses make no difference". Only `Call` nodes are tested, so a `Paren` around an allowed call may carry the `Results` type without an error. The `for` initializer is an expression statement in the AST, so `check_stmt` routes it through `check_for_init` rather than through the statement path that would allow a call.
 
-[^all-discards]: Writing `_` for every value is as deliberate as `(void)`, and Go accepts `_, _ = f()` for the same reason. Warning there would only push users to `(void)f()`, which says the same thing. The user asked for this to be surfaced; it is open question 6.
+[^no-comma-check]: `comma_type` calls `warn_if_discarded` on its left operand ([src/sema/check_expr.cpp:351](src/sema/check_expr.cpp#L351)). In a multi-value `return` the left operand is a value, not a discarded expression. The same applies to the destructuring assignment, whose `Comma` and `Assign` nodes are never checked either; their `Expr::sem` stays null, which nothing after the checker reads.
 
-[^append-order]: `TypeOrder` sorts type definitions so each follows what it uses by value. A result struct uses its element types by value (or through pointers, which need no order, since every Cove tag is forward-declared at the top of `cove_types.h`), and nothing in `cove_types.h` uses a result struct: no struct member, typedef or other result struct can have one as its type. So every result struct is a sink of the dependency graph, and placing all of them after the sorted definitions is a valid topological order without adding them to `TypeOrder`.
+[^annotation]: Rewriting the AST in the checker (turning an expression statement into a `Destructure`) would break the rule that the AST mirrors the source ([src/parse/ast.h:12](src/parse/ast.h#L12)). The `return` annotation points at the function's `Decl` because the emitter has no function context while printing statements, and threading one through `emit_statement` would touch every call. A `Decl` already carries the C name the struct is named after.
 
-[^tag-encoding]: The user chose a structural tag so every module names the same C type; this matters for any future separate compilation and for C code that calls a Cove function. Injective: every code is self-delimiting. A builtin word is a run of lowercase letters and digits, ended by `_`, an uppercase letter or the end; every other construct starts with its own uppercase letter; names are length-prefixed, so a `__` inside `main__Error` cannot be mistaken for a separator. Decoding is therefore deterministic, and two different lists cannot share a tag. No collision with mangled Cove names: a mangled name is identifiers joined by `__`, and no Cove identifier contains `__` or starts with a digit. For a mangled name to equal `cove__tup__2__…`, its first segment would have to be `cove` and its second `tup` (the alternatives `cove_` and `tup_` would need a third `_` that is not there), and its third would start with `2`, which no identifier can. Only an `[[export]]` name could match, which is left to section 8. Rejected: numbering the lists program-wide (`cove__tup_3`), which is stable only while every module is emitted together; hashing, which is not injective; and joining source spellings, which is ambiguous as soon as a name contains `__` and differs between modules that spell one type differently.
+[^auto]: `auto` lets the emitter print temporaries without printing types: the call sites never need the callee's struct name, and calls through pointers work too. Printing each element type for the temporaries would need the callee's identity at every call site and a separate rule for calls through pointers. The cost is a compiler requirement: the prelude in `cove_types.h` keeps other generated C building with gcc 11 and clang 16 ([src/backend/emit_c.cpp:25](src/backend/emit_c.cpp#L25)), while C23 `auto` needs gcc 13 or clang 18. The toolchain here is gcc 13.3 and clang 18.1, and the lowering was checked to compile and run with both under `-std=c2x -Wall -Wextra`. Generated C did not use `auto` before this feature; only a user's own `auto` passed through. Temporaries for `return a, b;` are needed because the order of evaluation inside a C initializer list is unspecified (C23 6.7.10).
 
-[^qualifiers-dropped]: C23 6.7.6.3 makes a function's return type the unqualified version of the declared type, so `const int f()` returns `int`. Keeping qualifiers on elements would also make `const` fields, which break the field-by-field assignment of `return a, b;`. Parameter and result qualifiers inside a function-pointer element are dropped for the same reason: C ignores them when comparing function types, so `void (*)(const int)` and `void (*)(int)` are one type and must have one code.
+[^names]: The lexer rejects any Cove identifier containing `__` ([src/lex/lexer.cpp:298](src/lex/lexer.cpp#L298)). A mangled symbol joins identifiers with `__`, and an identifier may end in `_` but not `__`. So a mangled symbol ends either in a non-underscore, in one underscore, or in three or more (when its last part is `_`). It never ends in exactly two underscores after a letter or digit. Names starting with `__` were avoided because C reserves them; clang's `-Wreserved-identifier` would flag them.
 
-[^named-unknown]: Without the spelling, `(size_t, int)` and `(FILE *, int)` would both encode as "unknown, int" and share a struct, and the printer could not write the field type at all. The frontend already shares C struct tags by name (`c_tag`), so sharing C type names by spelling follows the same idea one step further. Nothing compares unknown types by pointer (all tests use `kind == SemKind::Unknown`), so giving each spelling its own `SemType` changes no existing behaviour. `with_quals` dropping qualifiers on unknown types is right for the anonymous unknown, which has nothing to print, but would turn `const size_t *` into `size_t *` and lose the `const` in the generated struct.
-
-[^typedef-name]: An anonymous struct has no tag, so neither the encoding nor the printer could name it, and rejecting it would break `typedef struct { … } Point;`, the common C style that composition already supports. A file-scope typedef that defines an anonymous struct is the only file-scope name it can have, and the sibling plan's one-declarator rule guarantees there is exactly one such typedef. Every path to the type goes through that typedef name (a variable declared with it, `typeof` of such a variable), so `lower_named` always sees it before the element is encoded. A block-scope typedef is deliberately not recorded: its type cannot be named in the shared header.
-
-[^sem-printer]: There is no existing printer for semantic types; the emitter prints the AST. Printing from one function's AST was considered and rejected: the representative would be whichever function was checked first, a `typeof(x)` element would print an expression naming `x`, which `cove_types.h` cannot see because module headers come after it, and the same struct could print differently depending on which module was checked first. Printing from the semantic types makes the struct a function of its tag alone. The new printer is small because it only has to handle what `check_result_list` accepts: builtins, tags, named unknowns, pointers and function types.
-
-[^temp-name]: A counter would need state in the printer, which today is pure functions over the AST. The statement's line and column are unique within a file, and a temporary only has to be unique within its function. Cove identifiers cannot contain `__`, so `cove__r…` cannot clash with a Cove local or global; C identifiers with `__` are reserved for the implementation, so a C header cannot reasonably define one either.
-
-[^left-to-right]: A compound literal, `return (struct T){ a, b };`, would be shorter, but C leaves the evaluation order of initializer-list items unspecified, so `return next(), next();` could return `2, 1`. The destructuring assignment already assigns left to right, and `return a, b;` looks like the comma operator, which is sequenced, so users will expect left to right. Filling a temporary field by field guarantees it at the cost of one more line of C. Elements have no top-level qualifiers, so the fields are assignable. The run test's `in_order` pins this.
-
-[^fn-pointers]: The user asked whether to give function pointers a declarator syntax or disallow them. The natural syntax, `(int, Error) (*fp)(void)`, parses with the same machinery, but it brings typedefs, pointer parameters and must-use through pointers with it, and spec 6 already exempts calls through pointers from must-use. Rejecting the declarator keeps v0 small, while `auto fp = f;` needs no extra code: C infers `struct cove__tup__… (*)(void)`, and the call's semantic type comes from `function_result`, so it is checked like any call. A test of `auto` function pointers is left out because nothing about them is new code.
-
-[^forward-exact]: Two different tags are two different C structs, so `return g();` across them would not compile, and converting field by field would hide a type mismatch the user probably did not intend, such as `long` into `int`. Requiring the same tag also gives a clear rule for C type names: `(size_t, int)` and `(unsigned long, int)` may be the same C type on a platform, but the frontend cannot know that.
-
-[^spec-placement]: A new top-level section before section 7 would renumber 7 and 8, which the sibling plan has just used for its new error messages and tests (`spec 7.3`, `spec 7.4`), and every `section 8` reference. Must-use and multiple returns are both about return values, so an umbrella section 6 keeps every existing citation valid: `(spec 6)` in the must-use warning still names the section that holds must-use. Appending a section 9 after the open questions was the other option and reads out of place.
-
+[^scope]: The design lowers a destructuring declaration as a direct transcription: temporary first, then one declaration per element. Matching the resolver to that order means no reordering and no alias machinery. Each name enters scope exactly where its lowered declaration does. The resolver does this by resolving `Stmt::expr` before the elements in `resolve_stmt`, which already resolves `expr` before anything that follows it.
