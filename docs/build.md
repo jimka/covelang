@@ -25,6 +25,7 @@ hello/
   source/net/greet.cove  module net::greet
   build/debug/           output of the debug profile
     c/                   generated C
+    obj/                 one object per module, with its dependency file
     hello                the executable
   build/release/         output of the release profile
 ```
@@ -81,6 +82,7 @@ Options:
 | `--release` | project only: use the release profile instead of debug |
 | `--cc CMD` | the C compiler, which may have several words, such as `"ccache cc"` |
 | `--cflag FLAG` | an extra compile flag; repeatable |
+| `-j N` | project only: compile `N` C files at once (default: one per core); ignored for a single file |
 | `-Werror` | make cove's warnings errors (for the C compiler's, use `--cflag -Werror`) |
 | `--root DIR` | single file only: the source root (default: the file's directory) |
 | `-d DIR` | single file only: the directory for generated C |
@@ -88,12 +90,27 @@ Options:
 
 The C compiler is `--cc`, else `[build] cc`, else `$CC`, else `cc`.
 
-## The compile command
+## The compile commands
 
-All generated C files are compiled and linked in one compiler call, run from the project directory:
+A project compiles each generated C file into its own object, then links the objects, all from the project directory:
 
 ```
-cc -std=c2x -I build/debug/c -I source <cflags> build/debug/c/*.c -o build/debug/hello <ldflags> -lm
+cc -std=c2x -I build/debug/c -I source <cflags> -c build/debug/c/net__greet.c -o build/debug/obj/net__greet.o -MD -MF build/debug/obj/net__greet.d
+cc build/debug/obj/main.o build/debug/obj/net__greet.o -o build/debug/hello <ldflags> -lm
 ```
 
-`<cflags>` are `[build] cflags`, then the profile's `cflags`, then each `--cflag`. `<ldflags>` are `[build] ldflags`, then the profile's `ldflags`, then `-l<name>` for each of `libs`. In single-file mode the command is the same with the single file's directories and only the `--cflag`s.
+`<cflags>` are `[build] cflags`, then the profile's `cflags`, then each `--cflag`. `<ldflags>` are `[build] ldflags`, then the profile's `ldflags`, then `-l<name>` for each of `libs`. An object is named after its C file, so module `net::greet` gives `net__greet.o`.
+
+A single file is compiled and linked in one compiler call, `cc -std=c2x -I <c dir> -I <root> <cflags> <c files> -o <exe> -lm`, with only the `--cflag`s as `<cflags>`.
+
+## Incremental builds
+
+Every project build runs the whole Cove frontend, but compiles only the objects that are out of date, up to `-j N` at once. An object is compiled again when:
+
+- it or its dependency file `obj/<module>.d`, which the C compiler writes with `-MD`, is missing;
+- a file the dependency file lists, such as the module's C file, a generated header or a C header it includes, is missing or newer than the object;
+- the compile or link command changed: `obj/command` holds both, and when they differ from the current ones every object is compiled again. The file is removed until those compiles succeed, so a build that fails or is interrupted after a change of commands is followed by a full build.
+
+Generated C files are rewritten only when their content changes, so editing a function body recompiles only its module, while changing a type in `cove_types.h`, which every C file includes, recompiles them all. The executable is linked again when it is missing or older than an object. The compiler output of each object is printed when its compile finishes, so the messages of parallel compiles do not interleave. After a failed compile no new compile starts and nothing is linked.
+
+Limits: paths with spaces in a dependency file are not supported; on a filesystem with coarse timestamps an edit made in the same second as the previous build may be missed; objects of deleted modules stay in `obj/` but are not linked. `cove clean` forces a full build.
