@@ -1,0 +1,9 @@
+sorted 1 2 3
+cove has 4 letters
+Q 1
+4.0 2.0
+1099511627776 5
+1 1
+42 0
+year 2000
+say 7 1

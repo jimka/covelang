@@ -1,0 +1,15 @@
+// The common C standard library headers, see README.md. Other headers: import c "h"; directly.
+import c "assert.h";
+import c "ctype.h";
+import c "errno.h";
+import c "float.h";
+import c "inttypes.h";
+import c "limits.h";
+import c "math.h" link "m";
+import c "stdarg.h";
+import c "stddef.h";
+import c "stdint.h";
+import c "stdio.h";
+import c "stdlib.h";
+import c "string.h";
+import c "time.h";

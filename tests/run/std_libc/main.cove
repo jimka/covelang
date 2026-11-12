@@ -1,0 +1,50 @@
+// The C standard library through std::libc: one call or macro from each of its headers.
+import std::libc;
+
+// A Cove function may share a libc name: it is mangled (main__remove), and this module's own name wins.
+int remove(int x) { return x - 1; }
+
+int compare_ints(const void *a, const void *b) {
+    int l = *(const int *)a;
+    int r = *(const int *)b;
+
+    return (l > r) - (l < r);
+}
+
+void say(const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    vprintf(format, args);
+    va_end(args);
+}
+
+int main() {
+    int values[] = { 3, 1, 2 };
+    qsort(values, 3, sizeof values[0], compare_ints);
+    printf("sorted %d %d %d\n", values[0], values[1], values[2]);
+
+    char buffer[32];
+    snprintf(buffer, sizeof buffer, "%s has %zu letters", "cove", strlen("cove"));
+    puts(buffer);
+
+    printf("%c %d\n", toupper('q'), isdigit('7') != 0);
+    printf("%.1f %.1f\n", sqrt(16.0), floor(2.7));
+
+    int64_t big = INT64_C(1) << 40;
+    printf("%lld %jd\n", (long long)big, imaxabs(-5));
+    printf("%d %d\n", INT_MAX > 0, DBL_MAX > 1.0);
+
+    errno = 0;
+    long parsed = strtol("42", NULL, 10);
+    printf("%ld %d\n", parsed, errno);
+
+    struct tm when = { .tm_year = 100, .tm_mday = 1 };
+    time_t now = time(NULL);
+    assert(now > 0);
+    printf("year %d\n", when.tm_year + 1900);
+
+    size_t size = sizeof(ptrdiff_t);
+    say("%s %d %d\n", "say", remove(8), size > 0);
+
+    return EXIT_SUCCESS;
+}
