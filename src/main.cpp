@@ -42,6 +42,10 @@ options:
   --cflag FLAG    extra C compiler flag; repeatable
   -j N            compile N C files at once in a project (default: one per core)
   -Werror         make cove's warnings errors (for the C compiler's, use --cflag -Werror)
+
+environment:
+  COVE_PATH   directories searched for modules after the source root, separated by ':'
+  COVE_HOME   the system directory, which holds the std modules (default: <cove's directory>/../lib/cove)
 )";
 
 /** Exit status for command-line misuse, the convention of getopt-based tools. */
@@ -65,6 +69,9 @@ struct Options {
     bool release = false;
     int jobs = 0;
     std::vector<std::string> program_args;
+
+    /** From cove::library_dirs(), read before a project command changes directory. */
+    std::vector<std::string> library_dirs;
 };
 
 /** Store the value of an option that takes one, advancing `i`. Returns false if the value is missing or invalid. */
@@ -174,10 +181,11 @@ bool check_mode_options(const Options &opts, bool project_mode) {
  * @param opts - the command line; its --cc wins over the project's cc, which wins over $CC.
  * @param profile - the selected profile's settings, debug or release.
  * @param c_dir - the generated C's directory, searched for its headers.
- * @param root - the source root, searched for C headers the program includes.
+ * @param program - the loaded program: each of its module_dirs is searched for C headers, and its link_libs() are
+ * linked before the project's libs.
  */
 cove::CcCommand make_cc_command(const Options &opts, const cove::Project &project, const cove::Profile &profile,
-                                const std::string &c_dir, const std::string &root) {
+                                const std::string &c_dir, const cove::Program &program) {
     const char *env_cc = std::getenv("CC");
 
     std::string cc = !opts.cc.empty()                         ? opts.cc
@@ -185,8 +193,12 @@ cove::CcCommand make_cc_command(const Options &opts, const cove::Project &projec
                      : env_cc != nullptr && *env_cc != '\0' ? env_cc
                                                               : "cc";
 
-    cove::CcCommand cmd{.cc = cove::split_command(cc), .cflags = {C_STANDARD_FLAG, "-I", c_dir, "-I", root},
+    cove::CcCommand cmd{.cc = cove::split_command(cc), .cflags = {C_STANDARD_FLAG, "-I", c_dir},
                         .ldflags = project.ldflags};
+
+    for (const std::string &dir : program.module_dirs) {
+        cmd.cflags.insert(cmd.cflags.end(), {"-I", dir});
+    }
 
     for (const std::vector<std::string> *flags : {&project.cflags, &profile.cflags, &opts.cflags}) {
         cmd.cflags.insert(cmd.cflags.end(), flags->begin(), flags->end());
@@ -194,8 +206,10 @@ cove::CcCommand make_cc_command(const Options &opts, const cove::Project &projec
 
     cmd.ldflags.insert(cmd.ldflags.end(), profile.ldflags.begin(), profile.ldflags.end());
 
-    for (const std::string &lib : project.libs) {
-        cmd.ldflags.push_back("-l" + lib);
+    for (const std::vector<std::string> &libs : {program.link_libs(), project.libs}) {
+        for (const std::string &lib : libs) {
+            cmd.ldflags.push_back("-l" + lib);
+        }
     }
 
     // The math functions are part of the C standard library, but glibc ships them in a separate libm.
@@ -238,7 +252,7 @@ bool build(const Options &opts, cove::Program &program, const std::string &out_d
         return false;
     }
 
-    cove::CcCommand cmd = make_cc_command(opts, cove::Project{}, cove::Profile{}, out_dir, program.root);
+    cove::CcCommand cmd = make_cc_command(opts, cove::Project{}, cove::Profile{}, out_dir, program);
 
     return exe.empty() || cove::compile_and_link(cmd, c_files, exe);
 }
@@ -286,8 +300,8 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
         return EXIT_COMPILE_ERROR;
     }
 
-    cove::CcCommand cmd = make_cc_command(opts, project, opts.release ? project.release : project.debug, out + "/c",
-                                          program.root);
+    const cove::Profile &profile = opts.release ? project.release : project.debug;
+    cove::CcCommand cmd = make_cc_command(opts, project, profile, out + "/c", program);
 
     if (opts.command == "emit") {
         return 0;
@@ -318,8 +332,8 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
 int run_program(const Options &opts, const cove::Project *project, const fs::path &start_dir) {
     cove::set_warnings_as_errors(opts.warnings_as_errors);
     cove::Program program;
-    bool loaded = project != nullptr ? cove::load_program("source/main.cove", "source", program)
-                                     : cove::load_program(opts.entry, opts.root, program);
+    bool loaded = project != nullptr ? cove::load_program("source/main.cove", "source", opts.library_dirs, program)
+                                     : cove::load_program(opts.entry, opts.root, opts.library_dirs, program);
 
     if (!loaded || cove::error_count() > 0) {
         return EXIT_COMPILE_ERROR;
@@ -419,6 +433,8 @@ int main(int argc, char **argv) {
     if (!check_mode_options(opts, project_mode)) {
         return EXIT_USAGE;
     }
+
+    opts.library_dirs = cove::library_dirs();
 
     return project_mode ? run_project(opts) : run_program(opts, nullptr, {});
 }

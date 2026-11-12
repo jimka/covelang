@@ -21,7 +21,7 @@ File extension: `.cove`. Compiler command: `cove`. Repository: `covelang`.
 
 ## 2. Modules
 
-Each `.cove` file is one module, named by its path relative to the source root. All imports appear at the top of the file, before any declaration.
+Each `.cove` file is one module, named by its path relative to the directory it is found in (2.6). All imports appear at the top of the file, before any declaration.
 
 ```
 import geometry;                    // geometry.cove
@@ -29,6 +29,7 @@ import net::http;                   // net/http.cove
 import net::tls as t;               // alias, see 2.5
 import io { print, Writer };        // selective import
 import c "stdio.h";                 // C header, see 2.4
+import c "zlib.h" link "z";        // C header and library, see 2.4
 
 struct Point { float x; float y; }
 ```
@@ -43,7 +44,7 @@ This lets the compiler read every file's dependencies with a cheap pre-pass, bef
 
 - Every top-level declaration not marked `static` is exported.
 - `static` keeps its C meaning: visible only within the module.
-- Importing a module makes its exported declarations visible in the importing file. Imports are not transitive.
+- Importing a module makes its exported declarations visible in the importing file. Imports are not transitive. The exception is C headers: a module's `import c` headers are also visible in the modules that import it directly, but no further (2.4).
 
 ### 2.3 Namespace and cycles
 
@@ -52,7 +53,8 @@ This lets the compiler read every file's dependencies with a cheap pre-pass, bef
 
 ### 2.4 C headers and the preprocessor
 
-- `import c "header.h";` reads a C header's declarations through Clang and makes them visible. Macros that expand to constants are imported as constants; other macros are not imported.
+- `import c "header.h";` reads a C header's declarations through Clang and makes them visible in the module and in the modules that import it directly (2.2). Macros that expand to constants are imported as constants; other macros are not imported.
+- `import c "header.h" link "a", "b";` also links the libraries `a` and `b` (`-la -lb`) into every program that contains the module. Each library is linked once. Libraries named by importing modules come before those named by the modules they import, so a module that wraps a static library imports the modules wrapping the libraries it uses. A module that holds only such a line is a binding module: `zlib.cove` holding `import c "zlib.h" link "z";` is all a user needs, who writes `import zlib;` and calls `deflate`.
 - `#define`, `#if` and friends remain available but are file-local: macros never cross module boundaries.
 - Macros are a C feature, not a Cove one. The result of a function-like macro has no Cove type, so `.` on it is plain C member access with no auto-deref; a pointer result needs `->`.
 - `#include` of a `.cove` file is a compile error. `#include` of a C header is allowed for compatibility.
@@ -80,6 +82,25 @@ req.send();          // methods need no qualification
 - Method calls with `.` never need qualification, because methods are found through the type of the receiver (3.4).
 - A module name, a type name and an unqualified imported name share one namespace per file. A clash among them, including a local variable shadowing a module name, is an error.
 - Names from `import c` headers are always unqualified, matching C's single namespace.
+
+### 2.6 Finding modules
+
+`import a::b;` looks for `a/b.cove` in these places, in order, and the first match wins:
+
+1. The source root.
+2. Each directory of the environment variable `COVE_PATH`, separated by `:`. Empty entries are skipped, and a relative entry is taken from the directory `cove` starts in.
+3. The system directory: `COVE_HOME` if set, else `../lib/cove` beside the `cove` executable.
+
+The same search applies to every import, wherever the importing module was found. The module keeps its name from the import path, so it is mangled as if it were in the source root.
+
+The top-level name `std` is reserved for system modules: `import std::…` looks only in the system directory, and an entry file named `std::…` is an error.
+
+| Import | Files that exist | Result |
+|---|---|---|
+| `import extra;` | `lib/extra.cove`, `/usr/local/lib/cove/extra.cove` | `lib/extra.cove`, when `lib` is on `COVE_PATH` |
+| `import net::greet;` | `source/net/greet.cove`, `/opt/a/net/greet.cove` | `source/net/greet.cove`: the source root comes first |
+| `import std::text;` | `source/std/text.cove`, `/usr/local/lib/cove/std/text.cove` | the system directory's file |
+| `import std::text;` | `source/std/text.cove` only | error: cannot find module |
 
 ## 3. Impl blocks and traits
 
@@ -417,7 +438,7 @@ Counter__Incrementable__inc(&c, 2);
 int n = Counter__get(&c);
 ```
 
-- Each module becomes one `.c` file plus a generated header holding its exported declarations. Type definitions from all modules go into one shared generated header that every module header includes, so import cycles that use each other's types by value still compile.
+- Each module becomes one `.c` file plus a generated header `<prefix>.cove.h` holding its exported declarations. Type definitions from all modules go into one shared generated header that every module header includes, so import cycles that use each other's types by value still compile.
 - The generated C carries `#line` directives, so debuggers and compiler errors point at the original `.cove` source.
 - A method call passes the receiver's address as the first argument: `&x` for an lvalue, the pointer itself after auto-deref (`p`, `*pp`), and, when the receiver is not an lvalue, a one-element array compound literal `(struct T[1]){ x }`, which lives until the end of the enclosing block and so covers the full expression (3.4).
 - A promoted member lowers to its full field path: `c.x` to `c.base.x`, `p.x` to `p->base.x`, and the designator `.x` to `.base.x`. A promoted method receives `&c.base`, `&p->base`, or a copy of the composed field when the receiver is not an lvalue (5.3).

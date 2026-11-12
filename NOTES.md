@@ -29,7 +29,8 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
    - trait extensions: default method bodies, trait objects, generic bounds;
    - implicit upcasting (`Circle *` to `Shape *`) and an explicit container-of for downcasting;
    - pointer composition (`compose T *p;`), which is a parse error today.
-4. **A later LLVM IR backend** could replace the C backend with identical semantics. Nothing is planned for it.
+4. **Linking C libraries through pkg-config** (`link pkg "sdl2"`, asking pkg-config by default, with project overrides such as `[pkg.sdl2] cflags = [...] libs = [...]` in `cove.project`), and a `[build] path` key for project-local module directories.
+5. **A later LLVM IR backend** could replace the C backend with identical semantics. Nothing is planned for it.
 
 ## Decisions
 

@@ -1,8 +1,11 @@
 #include "modules/module_graph.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <ranges>
+#include <sstream>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -15,6 +18,12 @@ namespace cove {
 namespace {
 
 constexpr std::string_view SOURCE_EXTENSION = ".cove";
+
+/** The reserved top-level module segment: `std::...` modules come only from the system directory (spec 2.6). */
+constexpr std::string_view STD_SEGMENT = "std";
+
+/** Linux's link to the running executable; the default system directory is found relative to it. */
+constexpr const char *SELF_EXE = "/proc/self/exe";
 
 /** True if `segment` can name a module: an identifier that is not a keyword and has no `__` (spec 3.6). */
 bool is_valid_module_segment(const std::string &segment) {
@@ -31,7 +40,7 @@ bool is_valid_module_segment(const std::string &segment) {
 /** Discovers modules breadth-first from the entry file. */
 class ModuleLoader {
 public:
-    ModuleLoader(Program &program, fs::path root) : _program(program), _root(std::move(root)) {}
+    ModuleLoader(Program &program, std::vector<fs::path> dirs) : _program(program), _dirs(std::move(dirs)) {}
 
     /** Load the entry file and everything it imports, transitively. */
     bool load(const fs::path &entry) {
@@ -53,10 +62,11 @@ public:
 private:
     /** Compute the module path of the entry file from its location under the root. */
     bool module_path_of(const fs::path &file, std::vector<std::string> &segments) {
-        fs::path rel = file.lexically_relative(_root);
+        const fs::path &root = _dirs.front();
+        fs::path rel = file.lexically_relative(root);
 
         if (rel.empty() || *rel.begin() == "..") {
-            error_general("entry file '" + file.string() + "' is not under the source root '" + _root.string() + "'");
+            error_general("entry file '" + file.string() + "' is not under the source root '" + root.string() + "'");
 
             return false;
         }
@@ -78,6 +88,12 @@ private:
 
                 return false;
             }
+        }
+
+        if (segments.front() == STD_SEGMENT) {
+            error_general("'" + file.string() + "' cannot be a module: the name 'std' is reserved for system modules");
+
+            return false;
         }
 
         return true;
@@ -176,25 +192,36 @@ private:
             }
         }
 
-        fs::path file = _root;
+        std::string relative = join_path(import.path, "/") + std::string(SOURCE_EXTENSION);
 
-        for (const std::string &segment : import.path) {
-            file /= segment;
+        // A std module comes only from the system directory, the last one searched (spec 2.6).
+        size_t first = import.path.front() == STD_SEGMENT ? _dirs.size() - 1 : 0;
+        std::string looked;
+
+        for (size_t i = first; i < _dirs.size(); i++) {
+            fs::path file = (_dirs[i] / relative).lexically_normal();
+
+            if (fs::is_regular_file(file)) {
+                std::string dir = _dirs[i].string();
+
+                if (std::ranges::find(_program.module_dirs, dir) == _program.module_dirs.end()) {
+                    _program.module_dirs.push_back(dir);
+                }
+
+                return add_module(import.path, file);
+            }
+
+            looked += (looked.empty() ? "'" : ", '") + file.string() + "'";
         }
 
-        file += SOURCE_EXTENSION;
+        error(import.loc, "cannot find module '" + name + "' (looked for " + looked + ")");
 
-        if (!fs::is_regular_file(file)) {
-            error(import.loc, "cannot find module '" + name + "' (looked for '" + file.lexically_normal().string() + "')");
-
-            return nullptr;
-        }
-
-        return add_module(import.path, file);
+        return nullptr;
     }
 
     Program &_program;
-    fs::path _root;
+    /** The source root, then the library directories, in search order. */
+    std::vector<fs::path> _dirs;
     std::unordered_map<std::string, Module *> _by_name;
     std::vector<std::string> _file_paths;
     bool _ok = true;
@@ -294,7 +321,48 @@ std::vector<std::string> Program::c_headers() const {
     return headers;
 }
 
-bool load_program(const std::string &entry_path, const std::string &root, Program &program) {
+std::vector<std::string> Program::link_libs() const {
+    std::vector<std::string> libs;
+
+    for (const auto &component : std::views::reverse(build_order)) {
+        for (const Module *module : component) {
+            for (const Import &import : module->imports.imports) {
+                for (const std::string &lib : import.libs) {
+                    if (std::ranges::find(libs, lib) == libs.end()) {
+                        libs.push_back(lib);
+                    }
+                }
+            }
+        }
+    }
+
+    return libs;
+}
+
+std::vector<std::string> library_dirs() {
+    std::vector<std::string> dirs;
+    const char *path = std::getenv("COVE_PATH");
+    std::istringstream entries(path != nullptr ? path : "");
+
+    for (std::string entry; std::getline(entries, entry, ':');) {
+        if (!entry.empty()) {
+            dirs.push_back(fs::absolute(entry).lexically_normal().string());
+        }
+    }
+
+    const char *home = std::getenv("COVE_HOME");
+    std::error_code ec;
+
+    fs::path system = home != nullptr && *home != '\0' ? fs::absolute(home)
+                                                       : fs::read_symlink(SELF_EXE, ec).parent_path() / "../lib/cove";
+
+    dirs.push_back(system.lexically_normal().string());
+
+    return dirs;
+}
+
+bool load_program(const std::string &entry_path, const std::string &root, const std::vector<std::string> &library_dirs,
+                  Program &program) {
     fs::path entry = fs::path(entry_path).lexically_normal();
     fs::path root_path = root.empty() ? entry.parent_path() : fs::path(root).lexically_normal();
 
@@ -302,7 +370,7 @@ bool load_program(const std::string &entry_path, const std::string &root, Progra
         root_path = ".";
     }
 
-    program.root = root_path.string();
+    program.module_dirs = {root_path.string()};
 
     if (!fs::is_regular_file(entry)) {
         error_general("cannot find entry file '" + entry_path + "'");
@@ -310,7 +378,9 @@ bool load_program(const std::string &entry_path, const std::string &root, Progra
         return false;
     }
 
-    ModuleLoader loader(program, root_path);
+    std::vector<fs::path> dirs{root_path};
+    dirs.insert(dirs.end(), library_dirs.begin(), library_dirs.end());
+    ModuleLoader loader(program, dirs);
 
     if (!loader.load(entry)) {
         return false;
@@ -329,7 +399,13 @@ void print_module_graph(const Program &program, std::ostream &out) {
 
         for (const Import &import : module->imports.imports) {
             bool c_header = import.kind == ImportKind::CHeader;
-            out << "    import " << (c_header ? "c \"" + import.header + "\"" : import.module_name()) << "\n";
+            out << "    import " << (c_header ? "c \"" + import.header + "\"" : import.module_name());
+
+            for (size_t i = 0; i < import.libs.size(); i++) {
+                out << (i == 0 ? " link \"" : ", \"") << import.libs[i] << "\"";
+            }
+
+            out << "\n";
         }
     }
 

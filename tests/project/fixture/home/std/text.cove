@@ -1,0 +1,5 @@
+import c "stdio.h";
+
+void hello() {
+    printf("hello from std\n");
+}

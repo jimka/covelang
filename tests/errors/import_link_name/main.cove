@@ -1,0 +1,4 @@
+import c "stdio.h" link stdio;
+
+int main() {
+}
