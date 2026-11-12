@@ -25,7 +25,8 @@ bool load_program(const std::string &entry_path, const std::string &root, const 
 
 /**
  * The directories searched for modules after the source root: each COVE_PATH entry, then the system directory
- * (spec 2.6). Each is absolute, so the list stays valid after a project command changes directory.
+ * (spec 2.6). Each is absolute, so the list stays valid after a project command changes directory, except the
+ * default system directory where /proc/self/exe cannot be read (outside Linux): set COVE_HOME there.
  */
 std::vector<std::string> library_dirs();
 

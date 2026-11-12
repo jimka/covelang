@@ -352,8 +352,10 @@ std::vector<std::string> library_dirs() {
 
     const char *home = std::getenv("COVE_HOME");
     std::error_code ec;
+
     fs::path system = home != nullptr && *home != '\0' ? fs::absolute(home)
                                                        : fs::read_symlink(SELF_EXE, ec).parent_path() / "../lib/cove";
+
     dirs.push_back(system.lexically_normal().string());
 
     return dirs;

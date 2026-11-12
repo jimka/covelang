@@ -300,7 +300,8 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
         return EXIT_COMPILE_ERROR;
     }
 
-    cove::CcCommand cmd = make_cc_command(opts, project, opts.release ? project.release : project.debug, out + "/c", program);
+    const cove::Profile &profile = opts.release ? project.release : project.debug;
+    cove::CcCommand cmd = make_cc_command(opts, project, profile, out + "/c", program);
 
     if (opts.command == "emit") {
         return 0;
