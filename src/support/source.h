@@ -43,7 +43,7 @@ struct Loc {
 std::unique_ptr<SourceFile> load_source(const std::string &path);
 
 /**
- * Write `text` to a file, replacing its contents.
+ * Write `text` to a file, replacing its contents. A file that already holds `text` is left untouched.
  *
  * @returns false after reporting "cannot write '<path>'" if the file cannot be written.
  */

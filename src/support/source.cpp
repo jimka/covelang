@@ -59,6 +59,13 @@ std::unique_ptr<SourceFile> load_source(const std::string &path) {
 }
 
 bool write_file(const std::string &path, const std::string &text) {
+    // An unchanged file keeps its timestamp, so incremental builds do not see it as edited.
+    std::unique_ptr<SourceFile> existing = load_source(path);
+
+    if (existing != nullptr && existing->text == text) {
+        return true;
+    }
+
     std::ofstream out(path, std::ios::binary);
     out << text;
 
