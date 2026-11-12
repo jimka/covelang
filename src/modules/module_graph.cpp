@@ -110,6 +110,14 @@ private:
             return;
         }
 
+        if (module.file->text.find('\r') != std::string::npos) {
+            error_general("'" + path + "' contains a carriage return; Cove source files must use LF line endings, not "
+                          "CRLF (spec 7.1)");
+            _ok = false;
+
+            return;
+        }
+
         if (!scan_import_section(*module.file, module.imports)) {
             _ok = false;
 

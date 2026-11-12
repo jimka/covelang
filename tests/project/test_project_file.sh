@@ -26,6 +26,10 @@ printf 'name = "x"\n' >cove.project
 fails "cove: error: cove.project:1: 'name' must come after a section header such as [project]" "$COVE" build
 [ "$status" -eq 1 ]
 
+printf '[project]\r\nname = "app"\r\n' >cove.project
+fails "cove: error: 'cove.project' contains a carriage return; it must use LF line endings, not CRLF" "$COVE" build
+[ "$status" -eq 1 ]
+
 printf '[build]\n' >cove.project
 fails "cove: error: cove.project: missing 'name' in [project]" "$COVE" build
 [ "$status" -eq 1 ]

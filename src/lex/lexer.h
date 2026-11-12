@@ -58,6 +58,7 @@ public:
 
 private:
     void skip_trivia();
+    bool skip_comment_or_continuation();
     void skip_block_comment();
     Token lex_directive();
     Token lex_number();

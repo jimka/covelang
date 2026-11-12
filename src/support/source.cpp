@@ -20,10 +20,6 @@ std::string_view SourceFile::line_text(uint32_t line) const {
         end = text.size();
     }
 
-    if (end > begin && text[end - 1] == '\r') {
-        end--;
-    }
-
     return std::string_view(text).substr(begin, end - begin);
 }
 
