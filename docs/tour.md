@@ -23,6 +23,8 @@ $ cove run hello.cove
 Hello, Cove
 ```
 
+A program with several files is easier to build as a project: `cove init hello` creates one, and `cove run` inside it builds and runs it. See [Building Cove Programs](build.md).
+
 Three things already differ from C:
 
 - **`import c` instead of `#include`.** It reads the header's declarations through Clang. `#include` still works for C headers, but `import c` is the Cove way.
