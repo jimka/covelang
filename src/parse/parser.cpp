@@ -24,35 +24,24 @@ constexpr auto DECLARATION_START_KEYWORDS = std::to_array<std::string_view>({
     "_Thread_local",  "constexpr",      "inline",         "_Noreturn",      "static_assert",  "_Static_assert",
 });
 
-template <size_t N>
-bool contains(const std::array<std::string_view, N> &list, std::string_view word) {
-    return std::find(list.begin(), list.end(), word) != list.end();
-}
-
 /** Describe a token for "expected X, found Y" messages. */
 std::string describe(const Token &tok) {
-    switch (tok.kind) {
-    case TokenKind::Eof:
+    if (tok.kind == TokenKind::Eof) {
         return "end of file";
-    case TokenKind::Directive:
-        return "a preprocessor line";
-    case TokenKind::Identifier:
-    case TokenKind::Keyword:
-    case TokenKind::Number:
-    case TokenKind::CharLiteral:
-    case TokenKind::StringLiteral:
-    case TokenKind::Punct:
-        return "'" + std::string(tok.text) + "'";
     }
 
-    return "a token";
+    if (tok.kind == TokenKind::Directive) {
+        return "a preprocessor line";
+    }
+
+    return "'" + std::string(tok.text) + "'";
 }
 
 /** Pass 2 for one group: parse the body of each function it defines. */
-void parse_group_bodies(Parser &parser, const DeclGroup &group) {
+void parse_group_bodies(Parser &parser, const DeclGroup &group, bool in_impl) {
     for (Decl *decl : group.decls) {
         if (decl->has_body) {
-            parser.parse_function_body(decl);
+            parser.parse_function_body(decl, in_impl);
         }
     }
 }
@@ -78,13 +67,13 @@ bool parse_module_bodies(Module &module, const TypeOracle &oracle) {
 
         for (DeclGroup *group : module.ast.items) {
             if (group->kind != GroupKind::Impl) {
-                parse_group_bodies(parser, *group);
+                parse_group_bodies(parser, *group, false);
 
                 continue;
             }
 
             for (DeclGroup *item : group->impl->items) {
-                parse_group_bodies(parser, *item);
+                parse_group_bodies(parser, *item, true);
             }
         }
 
@@ -109,11 +98,11 @@ void Parser::parse_translation_unit() {
     pop_scope();
 }
 
-void Parser::parse_function_body(Decl *function) {
+void Parser::parse_function_body(Decl *function, bool in_impl) {
     _pos = function->body_begin;
     push_scope();
 
-    if (function->impl == nullptr) {
+    if (!in_impl) {
         _self_scope = SelfScope::None;
     } else {
         _self_scope = function->has_self ? SelfScope::MethodBody : SelfScope::StaticBody;
@@ -181,10 +170,6 @@ Ident Parser::expect_identifier(std::string_view what) {
     return Ident{std::string(tok.text), tok.loc};
 }
 
-void Parser::fail(const Loc &loc, const std::string &message) const {
-    fatal(loc, message);
-}
-
 void Parser::fail_here(const std::string &message) const {
     fatal(peek().loc, message);
 }
@@ -198,7 +183,7 @@ void Parser::skip_balanced() {
 
     do {
         if (peek().kind == TokenKind::Eof) {
-            fail(start, "'" + std::string(open) + "' is never closed");
+            fatal(start, "'" + std::string(open) + "' is never closed");
         }
 
         if (at(open)) {
@@ -216,15 +201,15 @@ void Parser::reject_unsupported_keyword() const {
     const Token &tok = peek();
 
     if (tok.is("import")) {
-        fail(tok.loc, "imports must come before all declarations (spec 2.1)");
+        fatal(tok.loc, "imports must come before all declarations (spec 2.1)");
     }
 
     if (tok.is("impl") || tok.is("trait")) {
-        fail(tok.loc, "'" + std::string(tok.text) + "' blocks are only allowed at file scope (spec 3)");
+        fatal(tok.loc, "'" + std::string(tok.text) + "' blocks are only allowed at file scope (spec 3)");
     }
 
     if (tok.is("compose")) {
-        fail(tok.loc, "'compose' declares a struct member; it is only allowed in a struct body (spec 5.1)");
+        fatal(tok.loc, "'compose' declares a struct member; it is only allowed in a struct body (spec 5.1)");
     }
 }
 
@@ -262,31 +247,28 @@ size_t Parser::path_length(size_t ahead) const {
  * no oracle and only the stopgap list of C type names answers.
  */
 bool Parser::path_names_type(size_t ahead) const {
+    constexpr size_t UNQUALIFIED_LENGTH = 1; // `name`
+    constexpr size_t QUALIFIED_LENGTH = 3;   // `module :: name`
+
     size_t length = path_length(ahead);
 
-    if (length == 0) {
+    if (length == QUALIFIED_LENGTH) {
+        return _oracle != nullptr && _oracle->names_type(peek(ahead).text, peek(ahead + 2).text);
+    }
+
+    if (length != UNQUALIFIED_LENGTH) {
         return false;
     }
 
-    std::vector<std::string_view> segments;
+    std::string_view name = peek(ahead).text;
 
-    for (size_t i = 0; i < length; i += 2) {
-        segments.push_back(peek(ahead + i).text);
-    }
-
-    if (segments.size() == 1) {
-        for (auto scope = _scopes.rbegin(); scope != _scopes.rend(); ++scope) {
-            if (auto it = scope->find(std::string(segments[0])); it != scope->end()) {
-                return it->second;
-            }
+    for (auto scope = _scopes.rbegin(); scope != _scopes.rend(); ++scope) {
+        if (auto it = scope->find(std::string(name)); it != scope->end()) {
+            return it->second;
         }
     }
 
-    if (_oracle != nullptr) {
-        return _oracle->names_type(segments);
-    }
-
-    return segments.size() == 1 && is_known_c_type_name(segments[0]);
+    return _oracle != nullptr ? _oracle->names_type("", name) : is_known_c_type_name(name);
 }
 
 bool Parser::at_type_name_start(size_t ahead) const {
@@ -300,13 +282,14 @@ bool Parser::at_type_name_start(size_t ahead) const {
 }
 
 /**
- * True for `( name ) {`, which can only be a compound literal: `(x){` is never an expression. This lets compound
- * literals of not-yet-declared types parse in pass 1.
+ * True at `( type-name`: the parenthesis is followed by something that starts a type name, or the shape `( name ) {`,
+ * which can only be a compound literal because `(x){` is never an expression. The second case lets compound literals
+ * of not-yet-declared types parse in pass 1.
  */
-bool Parser::at_compound_literal_shape(size_t ahead) const {
-    size_t length = path_length(ahead + 1);
+bool Parser::at_parenthesized_type() const {
+    size_t length = path_length(1);
 
-    return at("(", ahead) && length > 0 && at(")", ahead + 1 + length) && at("{", ahead + 2 + length);
+    return at("(") && (at_type_name_start(1) || (length > 0 && at(")", 1 + length) && at("{", 2 + length)));
 }
 
 /**

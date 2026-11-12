@@ -345,7 +345,7 @@ const SemType *Checker::designated_field(Designator &designator, const SemType *
         return nullptr;
     }
 
-    designator.composed_path = field_names(found.path);
+    designator.composed_path = dotted_path(found.path);
 
     if (!found.path.empty() && out.promoted_at == nullptr) {
         out.promoted_at = &designator.field;

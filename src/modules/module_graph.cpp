@@ -86,7 +86,6 @@ private:
     Module *add_module(const std::vector<std::string> &segments, const fs::path &file) {
         auto module = std::make_unique<Module>();
         module->index = static_cast<int>(_program.modules.size());
-        module->path = segments;
         module->name = join_path(segments, "::");
         module->mangle_prefix = join_path(segments, "__");
         _file_paths.push_back(file.lexically_normal().string());
@@ -110,14 +109,22 @@ private:
             return;
         }
 
+        if (module.file->text.find('\r') != std::string::npos) {
+            error_general("'" + path + "' contains a carriage return; Cove source files must use LF line endings, not "
+                          "CRLF (spec 7.1)");
+            _ok = false;
+
+            return;
+        }
+
         if (!scan_import_section(*module.file, module.imports)) {
             _ok = false;
 
             return;
         }
 
-        for (const Import &import : module.imports.imports) {
-            module.import_targets.push_back(resolve_import(module, import));
+        for (Import &import : module.imports.imports) {
+            import.target = resolve_import(module, import);
         }
     }
 
@@ -142,14 +149,14 @@ private:
             return nullptr;
         }
 
-        if (std::find(importer.deps.begin(), importer.deps.end(), target) != importer.deps.end()) {
+        auto has_target = [target](const Import &earlier) { return earlier.target == target; };
+
+        if (std::any_of(importer.imports.imports.begin(), importer.imports.imports.end(), has_target)) {
             error(import.loc, "module '" + target->name + "' is imported more than once");
             _ok = false;
 
             return nullptr;
         }
-
-        importer.deps.push_back(target);
 
         return target;
     }
@@ -226,7 +233,13 @@ private:
         state.on_stack = true;
         _stack.push_back(module);
 
-        for (Module *dep : module->deps) {
+        for (const Import &import : module->imports.imports) {
+            Module *dep = import.target;
+
+            if (dep == nullptr) {
+                continue;
+            }
+
             NodeState &dep_state = _state[static_cast<size_t>(dep->index)];
 
             if (dep_state.index < 0) {

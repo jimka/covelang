@@ -238,6 +238,13 @@ bool load_project(Project &project) {
         return false;
     }
 
+    if (file->text.find('\r') != std::string::npos) {
+        error_general(std::string("'") + PROJECT_FILE +
+                      "' contains a carriage return; it must use LF line endings, not CRLF");
+
+        return false;
+    }
+
     std::string section;
 
     for (uint32_t line = 1; line <= file->line_starts.size(); line++) {

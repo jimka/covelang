@@ -5,6 +5,7 @@
 #include <deque>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "support/source.h"
@@ -55,17 +56,11 @@ struct NamePath {
     /** Resolution: the block-scope declaration this names, if it names one. */
     LocalRef local;
 
-    /** Resolution: the spelling to emit in C. Empty means "emit as written". */
-    std::string c_name;
-
     Loc loc() const;
     bool is_qualified() const;
 
     /** The source spelling, segments joined with `::`. */
     std::string spelling() const;
-
-    /** The resolved C spelling if there is one, otherwise the source spelling. */
-    std::string emitted() const;
 };
 
 /** A C23 attribute, `[[prefix::name(args)]]`. `args` keeps the argument tokens as text. */
@@ -123,6 +118,9 @@ enum : uint8_t {
     QUAL_ATOMIC = 1 << 3,
 };
 
+/** Qualifier keywords, each followed by a space. */
+std::string qualifiers_text(uint8_t quals);
+
 /** Storage-class specifier bits. */
 enum : uint8_t {
     STORAGE_TYPEDEF = 1 << 0,
@@ -154,6 +152,16 @@ enum class TypeKind : uint8_t {
 
 /** True for kinds produced by declarators rather than specifiers. */
 bool is_derived(TypeKind kind);
+
+/** The shared base under the layers a declarator added to `type`. T is Type or const Type. */
+template <typename T>
+T *innermost(T *type) {
+    while (is_derived(type->kind)) {
+        type = type->base;
+    }
+
+    return type;
+}
 
 struct Param {
     Ident name;
@@ -220,8 +228,8 @@ struct Enumerator {
     Expr *value = nullptr;
     Attributes attrs;
 
-    /** Resolution. */
-    std::string c_name;
+    /** Collection: the symbol of a file-scope enum's constant; null at block scope. */
+    Symbol *sym = nullptr;
 };
 
 /** A `struct`/`union`/`enum` specifier: a reference (`struct X`) or a definition with a body. */
@@ -230,7 +238,7 @@ struct TagDecl {
     Loc loc;
     Attributes attrs;
 
-    /** The tag name; empty for anonymous definitions. Resolution fills sym and c_name. */
+    /** The tag name; empty for anonymous definitions. Resolution fills sym. */
     NamePath name;
 
     bool has_body = false;
@@ -253,26 +261,18 @@ struct Decl {
     Expr *bit_width = nullptr;
     DeclGroup *group = nullptr;
 
-    /** Function body. Null until pass 2 parses the token range [body_begin, body_end). */
+    /** Function body. Null until pass 2 parses the token range starting at body_begin. */
     Stmt *body = nullptr;
     size_t body_begin = 0;
-    size_t body_end = 0;
     bool has_body = false;
 
     /** Resolution. */
     Symbol *sym = nullptr;
-    std::string c_name;
-
-    /** The impl block that defines this function, or null. Pass 2 uses it to allow `Self` and `self`. */
-    ImplDecl *impl = nullptr;
 
     /** Impl and trait functions: true for methods, which get the generated first parameter `self` (spec 3.1). */
     bool has_self = false;
 
     bool is_function() const;
-
-    /** The name to emit: the resolved C name, else the source name. */
-    const std::string &emitted_name() const;
 };
 
 enum class GroupKind : uint8_t {
@@ -357,8 +357,8 @@ struct Designator {
     Ident field;
     Expr *index = nullptr;
 
-    /** Type checking: for a promoted field designator, the composed fields before it, outermost first (spec 5.5). */
-    std::vector<std::string> composed_path;
+    /** Type checking: for a promoted field designator, the composed fields before it, dotted: `outer.base` (5.5). */
+    std::string composed_path;
 };
 
 struct InitItem {
@@ -457,8 +457,8 @@ struct Expr {
     /** Type checking: for `x.m()`, how `x` is passed as `self`. */
     ReceiverKind receiver = ReceiverKind::None;
 
-    /** Type checking: for `.m` found in a composed struct, the composed fields leading to it, outermost first (5.2). */
-    std::vector<std::string> composed_path;
+    /** Type checking: for `.m` found in a composed struct, the composed fields leading to it, dotted (5.2). */
+    std::string composed_path;
 };
 
 enum class StmtKind : uint8_t {
@@ -528,27 +528,35 @@ class Ast {
 public:
     std::vector<DeclGroup *> items;
 
-    Expr *new_expr(ExprKind kind, const Loc &loc);
-    Stmt *new_stmt(StmtKind kind, const Loc &loc);
-    Type *new_type(TypeKind kind, const Loc &loc);
-    TagDecl *new_tag(TagKind kind, const Loc &loc);
-    Decl *new_decl();
-    DeclGroup *new_group(GroupKind kind, const Loc &loc);
-    Initializer *new_initializer(const Loc &loc);
-    ImplDecl *new_impl(const Loc &loc);
-    TraitDecl *new_trait(const Loc &loc);
+    /** Make a node with default fields (a Decl). */
+    template <typename Node>
+    Node *make() {
+        return &std::get<std::deque<Node>>(_nodes).emplace_back();
+    }
+
+    /** Make a node at `loc` (an Initializer, ImplDecl or TraitDecl). */
+    template <typename Node>
+    Node *make(const Loc &loc) {
+        Node *node = make<Node>();
+        node->loc = loc;
+
+        return node;
+    }
+
+    /** Make a node of the given kind at `loc` (an Expr, Stmt, Type, TagDecl or DeclGroup). */
+    template <typename Node, typename Kind>
+    Node *make(Kind kind, const Loc &loc) {
+        Node *node = make<Node>(loc);
+        node->kind = kind;
+
+        return node;
+    }
 
 private:
     // std::deque never relocates elements on push_back, so node pointers stay valid.
-    std::deque<Expr> _exprs;
-    std::deque<Stmt> _stmts;
-    std::deque<Type> _types;
-    std::deque<TagDecl> _tags;
-    std::deque<Decl> _decls;
-    std::deque<DeclGroup> _groups;
-    std::deque<Initializer> _initializers;
-    std::deque<ImplDecl> _impls;
-    std::deque<TraitDecl> _traits;
+    std::tuple<std::deque<Expr>, std::deque<Stmt>, std::deque<Type>, std::deque<TagDecl>, std::deque<Decl>,
+               std::deque<DeclGroup>, std::deque<Initializer>, std::deque<ImplDecl>, std::deque<TraitDecl>>
+        _nodes;
 };
 
 } // namespace cove

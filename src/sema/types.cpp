@@ -12,38 +12,28 @@ enum class FloatRank : uint8_t { Float, Double, LongDouble, NotFloating };
 
 /** The conversion rank of an integer builtin, or NotInteger. */
 IntegerRank integer_rank(BuiltinKind kind) {
-    switch (kind) {
-    case BuiltinKind::Bool:
+    if (kind == BuiltinKind::Bool) {
         return IntegerRank::Bool;
-    case BuiltinKind::Char:
-    case BuiltinKind::SignedChar:
-    case BuiltinKind::UnsignedChar:
+    }
+
+    if (kind == BuiltinKind::Char || kind == BuiltinKind::SignedChar || kind == BuiltinKind::UnsignedChar) {
         return IntegerRank::Char;
-    case BuiltinKind::Short:
-    case BuiltinKind::UnsignedShort:
+    }
+
+    if (kind == BuiltinKind::Short || kind == BuiltinKind::UnsignedShort) {
         return IntegerRank::Short;
-    case BuiltinKind::Int:
-    case BuiltinKind::UnsignedInt:
+    }
+
+    if (kind == BuiltinKind::Int || kind == BuiltinKind::UnsignedInt) {
         return IntegerRank::Int;
-    case BuiltinKind::Long:
-    case BuiltinKind::UnsignedLong:
+    }
+
+    if (kind == BuiltinKind::Long || kind == BuiltinKind::UnsignedLong) {
         return IntegerRank::Long;
-    case BuiltinKind::LongLong:
-    case BuiltinKind::UnsignedLongLong:
+    }
+
+    if (kind == BuiltinKind::LongLong || kind == BuiltinKind::UnsignedLongLong) {
         return IntegerRank::LongLong;
-    case BuiltinKind::Void:
-    case BuiltinKind::Float:
-    case BuiltinKind::Double:
-    case BuiltinKind::LongDouble:
-    case BuiltinKind::FloatComplex:
-    case BuiltinKind::DoubleComplex:
-    case BuiltinKind::LongDoubleComplex:
-    case BuiltinKind::Decimal32:
-    case BuiltinKind::Decimal64:
-    case BuiltinKind::Decimal128:
-    case BuiltinKind::BitInt:
-    case BuiltinKind::UnsignedBitInt:
-        return IntegerRank::NotInteger;
     }
 
     return IntegerRank::NotInteger;
@@ -51,72 +41,22 @@ IntegerRank integer_rank(BuiltinKind kind) {
 
 /** The rank of a real floating builtin, or NotFloating. */
 FloatRank float_rank(BuiltinKind kind) {
-    switch (kind) {
-    case BuiltinKind::Float:
+    if (kind == BuiltinKind::Float) {
         return FloatRank::Float;
-    case BuiltinKind::Double:
-        return FloatRank::Double;
-    case BuiltinKind::LongDouble:
-        return FloatRank::LongDouble;
-    case BuiltinKind::Void:
-    case BuiltinKind::Bool:
-    case BuiltinKind::Char:
-    case BuiltinKind::SignedChar:
-    case BuiltinKind::UnsignedChar:
-    case BuiltinKind::Short:
-    case BuiltinKind::UnsignedShort:
-    case BuiltinKind::Int:
-    case BuiltinKind::UnsignedInt:
-    case BuiltinKind::Long:
-    case BuiltinKind::UnsignedLong:
-    case BuiltinKind::LongLong:
-    case BuiltinKind::UnsignedLongLong:
-    case BuiltinKind::FloatComplex:
-    case BuiltinKind::DoubleComplex:
-    case BuiltinKind::LongDoubleComplex:
-    case BuiltinKind::Decimal32:
-    case BuiltinKind::Decimal64:
-    case BuiltinKind::Decimal128:
-    case BuiltinKind::BitInt:
-    case BuiltinKind::UnsignedBitInt:
-        return FloatRank::NotFloating;
     }
 
-    return FloatRank::NotFloating;
+    if (kind == BuiltinKind::Double) {
+        return FloatRank::Double;
+    }
+
+    return kind == BuiltinKind::LongDouble ? FloatRank::LongDouble : FloatRank::NotFloating;
 }
 
 /** True for unsigned integer builtins and `bool`. */
 bool is_unsigned_builtin(BuiltinKind kind) {
-    switch (kind) {
-    case BuiltinKind::Bool:
-    case BuiltinKind::UnsignedChar:
-    case BuiltinKind::UnsignedShort:
-    case BuiltinKind::UnsignedInt:
-    case BuiltinKind::UnsignedLong:
-    case BuiltinKind::UnsignedLongLong:
-        return true;
-    case BuiltinKind::Void:
-    case BuiltinKind::Char:
-    case BuiltinKind::SignedChar:
-    case BuiltinKind::Short:
-    case BuiltinKind::Int:
-    case BuiltinKind::Long:
-    case BuiltinKind::LongLong:
-    case BuiltinKind::Float:
-    case BuiltinKind::Double:
-    case BuiltinKind::LongDouble:
-    case BuiltinKind::FloatComplex:
-    case BuiltinKind::DoubleComplex:
-    case BuiltinKind::LongDoubleComplex:
-    case BuiltinKind::Decimal32:
-    case BuiltinKind::Decimal64:
-    case BuiltinKind::Decimal128:
-    case BuiltinKind::BitInt:
-    case BuiltinKind::UnsignedBitInt:
-        return false;
-    }
-
-    return false;
+    return kind == BuiltinKind::Bool || kind == BuiltinKind::UnsignedChar || kind == BuiltinKind::UnsignedShort ||
+           kind == BuiltinKind::UnsignedInt || kind == BuiltinKind::UnsignedLong ||
+           kind == BuiltinKind::UnsignedLongLong;
 }
 
 /** True for enum types. */
@@ -127,29 +67,6 @@ bool is_enum(const SemType *type) {
 /** True for real floating builtins. */
 bool is_floating(const SemType *type) {
     return type->kind == SemKind::Builtin && float_rank(type->builtin) != FloatRank::NotFloating;
-}
-
-/** The qualifier keywords of `quals`, each followed by a space. */
-std::string qualifier_prefix(uint8_t quals) {
-    std::string out;
-
-    if ((quals & QUAL_CONST) != 0) {
-        out += "const ";
-    }
-
-    if ((quals & QUAL_VOLATILE) != 0) {
-        out += "volatile ";
-    }
-
-    if ((quals & QUAL_RESTRICT) != 0) {
-        out += "restrict ";
-    }
-
-    if ((quals & QUAL_ATOMIC) != 0) {
-        out += "_Atomic ";
-    }
-
-    return out;
 }
 
 /** Describe a return type list as `(int, struct Error)`. */
@@ -338,22 +255,27 @@ const SemType *TypeTable::without_quals(const SemType *type) {
     return make(std::move(copy));
 }
 
+const SemType *TypeTable::derived(SemKind kind, const SemType *base) {
+    const SemType *&made = _derived[{kind, base}];
+
+    if (made == nullptr) {
+        SemType type;
+        type.kind = kind;
+        type.base = base;
+        made = make(std::move(type));
+    }
+
+    return made;
+}
+
 /** A pointer to `pointee`. */
 const SemType *TypeTable::pointer_to(const SemType *pointee) {
-    SemType type;
-    type.kind = SemKind::Pointer;
-    type.base = pointee;
-
-    return make(std::move(type));
+    return derived(SemKind::Pointer, pointee);
 }
 
 /** An array of `element`. */
 const SemType *TypeTable::array_of(const SemType *element) {
-    SemType type;
-    type.kind = SemKind::Array;
-    type.base = element;
-
-    return make(std::move(type));
+    return derived(SemKind::Array, element);
 }
 
 /** A function type. */
@@ -378,17 +300,14 @@ const SemType *TypeTable::results(std::vector<const SemType *> elements) {
 
 /** The type of a tag, one per TagInfo. */
 const SemType *TypeTable::tag_type(TagInfo &tag) {
-    auto it = _tag_types.find(&tag);
-
-    if (it != _tag_types.end()) {
-        return it->second;
+    if (tag.type == nullptr) {
+        SemType type;
+        type.kind = SemKind::Tag;
+        type.tag = &tag;
+        tag.type = make(std::move(type));
     }
 
-    SemType type;
-    type.kind = SemKind::Tag;
-    type.tag = &tag;
-
-    return _tag_types[&tag] = make(std::move(type));
+    return tag.type;
 }
 
 /** The TagInfo of a module-level tag symbol. */
@@ -531,11 +450,11 @@ std::string describe_type(const SemType *type) {
     case SemKind::Unknown:
         return "<unknown>";
     case SemKind::Builtin:
-        return qualifier_prefix(type->quals) + std::string(builtin_spelling(type->builtin));
+        return qualifiers_text(type->quals) + std::string(builtin_spelling(type->builtin));
     case SemKind::Nullptr:
         return "nullptr_t";
     case SemKind::Pointer: {
-        std::string quals = qualifier_prefix(type->quals);
+        std::string quals = qualifiers_text(type->quals);
 
         if (!quals.empty()) {
             quals.pop_back();
@@ -548,7 +467,7 @@ std::string describe_type(const SemType *type) {
     case SemKind::Function:
         return describe_function(type);
     case SemKind::Tag:
-        return qualifier_prefix(type->quals) + describe_tag(type);
+        return qualifiers_text(type->quals) + describe_tag(type);
     case SemKind::Results:
         return describe_results(type);
     }
@@ -602,24 +521,20 @@ bool same_type(const SemType *a, const SemType *b) {
         return false;
     }
 
-    switch (a->kind) {
-    case SemKind::Unknown:
     // Return type lists are compared with results_match.
-    case SemKind::Results:
+    if (a->kind == SemKind::Results) {
         return false;
-    case SemKind::Builtin:
+    }
+
+    if (a->kind == SemKind::Builtin) {
         return a->builtin == b->builtin;
-    case SemKind::Nullptr:
-        return true;
-    case SemKind::Pointer:
-    case SemKind::Array:
-    case SemKind::Function:
-        return same_type(a->base, b->base);
-    case SemKind::Tag:
+    }
+
+    if (a->kind == SemKind::Tag) {
         return a->tag == b->tag;
     }
 
-    return false;
+    return a->kind == SemKind::Nullptr || same_type(a->base, b->base);
 }
 
 } // namespace cove

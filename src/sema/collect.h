@@ -21,7 +21,7 @@ class ModuleTypeOracle : public TypeOracle {
 public:
     explicit ModuleTypeOracle(const Module &module) : _module(module) {}
 
-    bool names_type(const std::vector<std::string_view> &path) const override;
+    bool names_type(std::string_view module, std::string_view name) const override;
 
 private:
     const Module &_module;

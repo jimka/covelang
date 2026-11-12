@@ -168,27 +168,6 @@ bool check_mode_options(const Options &opts, bool project_mode) {
     return message.empty();
 }
 
-/** Parse, collect, resolve and type-check every module. Each stage runs only if the previous one succeeded. */
-bool run_frontend(cove::Program &program) {
-    bool ok = true;
-
-    for (const auto &module : program.modules) {
-        ok = cove::parse_module_declarations(*module) && ok;
-    }
-
-    if (!ok || !cove::collect_declarations(program)) {
-        return false;
-    }
-
-    for (const auto &module : program.modules) {
-        cove::ModuleTypeOracle oracle(*module);
-        ok = cove::parse_module_bodies(*module, oracle) && ok;
-    }
-
-    // Some errors, such as identifiers containing `__`, are reported without stopping their stage.
-    return ok && cove::resolve_names(program) && cove::check_types(program) && cove::error_count() == 0;
-}
-
 /**
  * Build the compiler command for generated C: the project's flags, the profile's, then the command line's.
  *
@@ -225,9 +204,30 @@ cove::CcCommand make_cc_command(const Options &opts, const cove::Project &projec
     return cmd;
 }
 
-/** Run the frontend and write the generated C into `c_dir`. */
+/**
+ * Parse, collect, resolve and type-check every module, then write the generated C into `c_dir`. Each stage runs only
+ * if the previous one succeeded.
+ */
 bool generate_c(cove::Program &program, const std::string &c_dir, std::vector<std::string> &c_files) {
-    return run_frontend(program) && cove::emit_program(program, c_dir, c_files);
+    bool ok = true;
+
+    for (const auto &module : program.modules) {
+        ok = cove::parse_module_declarations(*module) && ok;
+    }
+
+    if (!ok || !cove::collect_declarations(program)) {
+        return false;
+    }
+
+    for (const auto &module : program.modules) {
+        cove::ModuleTypeOracle oracle(*module);
+        ok = cove::parse_module_bodies(*module, oracle) && ok;
+    }
+
+    // Some errors, such as identifiers containing `__`, are reported without stopping their stage.
+    ok = ok && cove::resolve_names(program) && cove::check_types(program) && cove::error_count() == 0;
+
+    return ok && cove::emit_program(program, c_dir, c_files);
 }
 
 /** Generate C into `out_dir` and, if `exe` is not empty, compile it. */
@@ -249,10 +249,6 @@ int run_executable(const std::string &exe, const Options &opts) {
     argv.insert(argv.end(), opts.program_args.begin(), opts.program_args.end());
 
     return cove::run_process(argv);
-}
-
-std::string default_executable(const Options &opts) {
-    return opts.output.empty() ? fs::path(opts.entry).stem().string() : opts.output;
 }
 
 /** Build in a fresh temporary directory, run the program, and return its exit status. */
@@ -279,47 +275,12 @@ int build_and_run(const Options &opts, cove::Program &program) {
     return status;
 }
 
-/** Run a command on a single .cove file. */
-int run_command(const Options &opts) {
-    cove::set_warnings_as_errors(opts.warnings_as_errors);
-    cove::Program program;
-
-    if (!cove::load_program(opts.entry, opts.root, program) || cove::error_count() > 0) {
-        return EXIT_COMPILE_ERROR;
-    }
-
-    if (opts.command == "deps") {
-        cove::print_module_graph(program, std::cout);
-
-        return 0;
-    }
-
-    if (opts.command == "run") {
-        return build_and_run(opts, program);
-    }
-
-    std::string exe = opts.command == "build" ? default_executable(opts) : "";
-
-    return build(opts, program, opts.out_dir.empty() ? "cove-out" : opts.out_dir, exe) ? 0 : EXIT_COMPILE_ERROR;
-}
-
-/** Run a command on the project in the current directory; `start_dir` is where `cove run` runs the program. */
-int build_project(const Options &opts, const cove::Project &project, const fs::path &start_dir) {
-    cove::set_warnings_as_errors(opts.warnings_as_errors);
-    cove::Program program;
+/** Run a project's build output as far as the command asks; the program runs in `start_dir`. */
+int build_project(const Options &opts, const cove::Project &project, cove::Program &program,
+                  const fs::path &start_dir) {
     std::string out = opts.release ? "build/release" : "build/debug";
     std::string exe = out + "/" + project.name;
     std::vector<std::string> c_files;
-
-    if (!cove::load_program("source/main.cove", "source", program) || cove::error_count() > 0) {
-        return EXIT_COMPILE_ERROR;
-    }
-
-    if (opts.command == "deps") {
-        cove::print_module_graph(program, std::cout);
-
-        return 0;
-    }
 
     if (!generate_c(program, out + "/c", c_files)) {
         return EXIT_COMPILE_ERROR;
@@ -346,6 +307,45 @@ int build_project(const Options &opts, const cove::Project &project, const fs::p
     fs::current_path(start_dir, ec);
 
     return run_executable(exe, opts);
+}
+
+/**
+ * Run a command on a project or a single .cove file: load the program, then print its module graph or build it.
+ *
+ * @param project - the project in the current directory, or null for the single file `opts.entry`.
+ * @param start_dir - where `cove run` runs a project's program.
+ */
+int run_program(const Options &opts, const cove::Project *project, const fs::path &start_dir) {
+    cove::set_warnings_as_errors(opts.warnings_as_errors);
+    cove::Program program;
+    bool loaded = project != nullptr ? cove::load_program("source/main.cove", "source", program)
+                                     : cove::load_program(opts.entry, opts.root, program);
+
+    if (!loaded || cove::error_count() > 0) {
+        return EXIT_COMPILE_ERROR;
+    }
+
+    if (opts.command == "deps") {
+        cove::print_module_graph(program, std::cout);
+
+        return 0;
+    }
+
+    if (project != nullptr) {
+        return build_project(opts, *project, program, start_dir);
+    }
+
+    if (opts.command == "run") {
+        return build_and_run(opts, program);
+    }
+
+    std::string exe;
+
+    if (opts.command == "build") {
+        exe = opts.output.empty() ? fs::path(opts.entry).stem().string() : opts.output;
+    }
+
+    return build(opts, program, opts.out_dir.empty() ? "cove-out" : opts.out_dir, exe) ? 0 : EXIT_COMPILE_ERROR;
 }
 
 /** Run a project command from the directory of the project found at or above the current one. */
@@ -381,7 +381,7 @@ int run_project(const Options &opts) {
         return ec ? EXIT_COMPILE_ERROR : 0;
     }
 
-    return cove::load_project(project) ? build_project(opts, project, start_dir) : EXIT_COMPILE_ERROR;
+    return cove::load_project(project) ? run_program(opts, &project, start_dir) : EXIT_COMPILE_ERROR;
 }
 
 } // namespace
@@ -420,5 +420,5 @@ int main(int argc, char **argv) {
         return EXIT_USAGE;
     }
 
-    return project_mode ? run_project(opts) : run_command(opts);
+    return project_mode ? run_project(opts) : run_program(opts, nullptr, {});
 }

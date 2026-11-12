@@ -101,9 +101,6 @@ struct DesignatedFields {
 /** True for a C11 anonymous struct or union member: no declarators and an unnamed tag definition. */
 bool is_anonymous_member(const DeclGroup &group);
 
-/** The names of `path`'s fields, for `Expr::composed_path` and `Designator::composed_path`. */
-std::vector<std::string> field_names(const std::vector<const Field *> &path);
-
 /** `path`'s field names joined with `.`, as in `outer.base`. */
 std::string dotted_path(const std::vector<const Field *> &path);
 
@@ -144,7 +141,6 @@ private:
     const SemType *check_expr(Expr *expr);    // memoized in expr->sem; null in, null out
     const SemType *compute_type(Expr *expr);  // one switch over ExprKind, one helper call per case
     const SemType *name_type(const NamePath &path);
-    const SemType *literal_type(const Expr *expr);
     const SemType *unary_type(Expr *expr);
     const SemType *binary_type(Expr *expr);
     const SemType *additive_type(const std::string &op, const SemType *lhs, const SemType *rhs);

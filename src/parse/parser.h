@@ -18,8 +18,8 @@ class TypeOracle {
 public:
     virtual ~TypeOracle() = default;
 
-    /** True if `path` (one segment, or `module::Name`) names a type at file scope. */
-    virtual bool names_type(const std::vector<std::string_view> &path) const = 0;
+    /** True if `name` names a type at file scope: in `module` if that is not empty, else unqualified. */
+    virtual bool names_type(std::string_view module, std::string_view name) const = 0;
 };
 
 /**

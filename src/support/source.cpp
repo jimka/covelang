@@ -3,10 +3,30 @@
 #include <fstream>
 #include <limits>
 #include <sstream>
+#include <utility>
 
 #include "support/diag.h"
 
 namespace cove {
+
+namespace {
+
+/** Read the whole file at `path` into `text`; false if it cannot be opened. */
+bool read_file(const std::string &path, std::string &text) {
+    std::ifstream in(path, std::ios::binary);
+
+    if (!in) {
+        return false;
+    }
+
+    std::ostringstream buffer;
+    buffer << in.rdbuf();
+    text = std::move(buffer).str();
+
+    return true;
+}
+
+} // namespace
 
 std::string_view SourceFile::line_text(uint32_t line) const {
     if (line == 0 || line > line_starts.size()) {
@@ -20,26 +40,16 @@ std::string_view SourceFile::line_text(uint32_t line) const {
         end = text.size();
     }
 
-    if (end > begin && text[end - 1] == '\r') {
-        end--;
-    }
-
     return std::string_view(text).substr(begin, end - begin);
 }
 
 std::unique_ptr<SourceFile> load_source(const std::string &path) {
-    std::ifstream in(path, std::ios::binary);
-
-    if (!in) {
-        return nullptr;
-    }
-
-    std::ostringstream buffer;
-    buffer << in.rdbuf();
-
     auto file = std::make_unique<SourceFile>();
     file->path = path;
-    file->text = buffer.str();
+
+    if (!read_file(path, file->text)) {
+        return nullptr;
+    }
 
     // Offsets are stored as uint32_t to keep tokens and locations small; a source file of 4 GiB or more is not a
     // realistic input, so it is rejected rather than supported with wider offsets.
@@ -60,9 +70,9 @@ std::unique_ptr<SourceFile> load_source(const std::string &path) {
 
 bool write_file(const std::string &path, const std::string &text) {
     // An unchanged file keeps its timestamp, so incremental builds do not see it as edited.
-    std::unique_ptr<SourceFile> existing = load_source(path);
+    std::string existing;
 
-    if (existing != nullptr && existing->text == text) {
+    if (read_file(path, existing) && existing == text) {
         return true;
     }
 

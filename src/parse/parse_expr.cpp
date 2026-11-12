@@ -56,17 +56,6 @@ int binary_precedence(const Token &tok) {
     return -1;
 }
 
-template <size_t N>
-bool is_one_of(const Token &tok, const std::array<std::string_view, N> &ops) {
-    for (std::string_view op : ops) {
-        if (tok.is(op)) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
 /** Remove C23 digit separators: `1'000'000` -> `1000000`. Older C compilers reject them, and they carry no meaning. */
 std::string strip_digit_separators(std::string_view text) {
     std::string out;
@@ -97,7 +86,7 @@ Expr *Parser::parse_expression() {
     Expr *expr = parse_assignment();
 
     while (at(",")) {
-        Expr *comma = _ast.new_expr(ExprKind::Comma, advance().loc);
+        Expr *comma = _ast.make<Expr>(ExprKind::Comma, advance().loc);
         comma->lhs = expr;
         comma->rhs = parse_assignment();
         expr = comma;
@@ -110,12 +99,12 @@ Expr *Parser::parse_expression() {
 Expr *Parser::parse_assignment() {
     Expr *lhs = parse_conditional();
 
-    if (!is_one_of(peek(), ASSIGNMENT_OPERATORS)) {
+    if (!(peek().kind == TokenKind::Punct && contains(ASSIGNMENT_OPERATORS, peek().text))) {
         return lhs;
     }
 
     const Token &op = advance();
-    Expr *assign = _ast.new_expr(ExprKind::Assign, op.loc);
+    Expr *assign = _ast.make<Expr>(ExprKind::Assign, op.loc);
     assign->op = std::string(op.text);
     assign->lhs = lhs;
     assign->rhs = parse_assignment();
@@ -131,7 +120,7 @@ Expr *Parser::parse_conditional() {
         return cond;
     }
 
-    Expr *expr = _ast.new_expr(ExprKind::Conditional, advance().loc);
+    Expr *expr = _ast.make<Expr>(ExprKind::Conditional, advance().loc);
     expr->cond = cond;
     expr->lhs = parse_expression();
     expect(":", "in conditional expression");
@@ -152,7 +141,7 @@ Expr *Parser::parse_binary(int min_precedence) {
         }
 
         const Token &op = advance();
-        Expr *binary = _ast.new_expr(ExprKind::Binary, op.loc);
+        Expr *binary = _ast.make<Expr>(ExprKind::Binary, op.loc);
         binary->op = std::string(op.text);
         binary->lhs = lhs;
         binary->rhs = parse_binary(precedence + 1);
@@ -162,9 +151,7 @@ Expr *Parser::parse_binary(int min_precedence) {
 
 /** cast := ( type-name ) cast | ( type-name ) { initializers } postfix* | unary */
 Expr *Parser::parse_cast() {
-    bool type_in_parens = at("(") && (at_type_name_start(1) || at_compound_literal_shape(0));
-
-    if (!type_in_parens) {
+    if (!at_parenthesized_type()) {
         return parse_unary();
     }
 
@@ -179,10 +166,10 @@ Expr *Parser::parse_cast() {
     expect(")", "after the type name");
 
     if (at("{")) {
-        return parse_postfix_tail(parse_compound_literal(type, loc));
+        return parse_compound_literal(type, loc);
     }
 
-    Expr *cast = _ast.new_expr(ExprKind::Cast, loc);
+    Expr *cast = _ast.make<Expr>(ExprKind::Cast, loc);
     cast->type = type;
     cast->lhs = parse_cast();
 
@@ -190,28 +177,24 @@ Expr *Parser::parse_cast() {
 }
 
 Expr *Parser::parse_compound_literal(Type *type, const Loc &loc) {
-    Expr *literal = _ast.new_expr(ExprKind::CompoundLiteral, loc);
+    Expr *literal = _ast.make<Expr>(ExprKind::CompoundLiteral, loc);
     literal->type = type;
     literal->init = parse_initializer_list();
 
-    return literal;
+    return parse_postfix_tail(literal);
 }
 
 Expr *Parser::parse_unary() {
-    if (at("++") || at("--")) {
-        const Token &op = advance();
-        Expr *expr = _ast.new_expr(ExprKind::Unary, op.loc);
-        expr->op = std::string(op.text);
-        expr->lhs = parse_unary();
+    bool increment = at("++") || at("--");
 
-        return expr;
-    }
-
-    if (is_one_of(peek(), PREFIX_OPERATORS)) {
+    if (increment || (peek().kind == TokenKind::Punct && contains(PREFIX_OPERATORS, peek().text))) {
         const Token &op = advance();
-        Expr *expr = _ast.new_expr(ExprKind::Unary, op.loc);
+        Expr *expr = _ast.make<Expr>(ExprKind::Unary, op.loc);
         expr->op = std::string(op.text);
-        expr->lhs = parse_cast();
+
+        // The operand of `++` and `--` is a unary expression, that of the other operators a cast expression
+        // (C23 6.5.3).
+        expr->lhs = increment ? parse_unary() : parse_cast();
 
         return expr;
     }
@@ -230,10 +213,9 @@ Expr *Parser::parse_unary() {
 /** sizeof unary | sizeof ( type-name ) | sizeof ( type-name ) { ... } */
 Expr *Parser::parse_sizeof() {
     Loc loc = advance().loc;
-    bool type_in_parens = at("(") && (at_type_name_start(1) || at_compound_literal_shape(0));
 
-    if (!type_in_parens) {
-        Expr *expr = _ast.new_expr(ExprKind::SizeofExpr, loc);
+    if (!at_parenthesized_type()) {
+        Expr *expr = _ast.make<Expr>(ExprKind::SizeofExpr, loc);
         expr->lhs = parse_unary();
 
         return expr;
@@ -244,20 +226,20 @@ Expr *Parser::parse_sizeof() {
     expect(")", "after the type name");
 
     if (at("{")) {
-        Expr *expr = _ast.new_expr(ExprKind::SizeofExpr, loc);
-        expr->lhs = parse_postfix_tail(parse_compound_literal(type, paren_loc));
+        Expr *expr = _ast.make<Expr>(ExprKind::SizeofExpr, loc);
+        expr->lhs = parse_compound_literal(type, paren_loc);
 
         return expr;
     }
 
-    Expr *expr = _ast.new_expr(ExprKind::SizeofType, loc);
+    Expr *expr = _ast.make<Expr>(ExprKind::SizeofType, loc);
     expr->type = type;
 
     return expr;
 }
 
 Expr *Parser::parse_alignof() {
-    Expr *expr = _ast.new_expr(ExprKind::AlignofType, advance().loc);
+    Expr *expr = _ast.make<Expr>(ExprKind::AlignofType, advance().loc);
     expect("(", "after alignof");
     expr->type = parse_type_name(true);
     expect(")", "after the type name");
@@ -271,13 +253,13 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
         Loc loc = peek().loc;
 
         if (accept("[")) {
-            Expr *index = _ast.new_expr(ExprKind::Index, loc);
+            Expr *index = _ast.make<Expr>(ExprKind::Index, loc);
             index->lhs = expr;
             index->rhs = parse_expression();
             expect("]", "to close the subscript");
             expr = index;
         } else if (accept("(")) {
-            Expr *call = _ast.new_expr(ExprKind::Call, loc);
+            Expr *call = _ast.make<Expr>(ExprKind::Call, loc);
             call->lhs = expr;
 
             while (!at(")")) {
@@ -291,13 +273,13 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
             expect(")", "to close the argument list");
             expr = call;
         } else if (at(".") || at("->")) {
-            Expr *member = _ast.new_expr(ExprKind::Member, loc);
+            Expr *member = _ast.make<Expr>(ExprKind::Member, loc);
             member->op = std::string(advance().text);
             member->lhs = expr;
             member->member = expect_identifier("a member name");
             expr = member;
         } else if (at("++") || at("--")) {
-            Expr *post = _ast.new_expr(ExprKind::PostIncDec, loc);
+            Expr *post = _ast.make<Expr>(ExprKind::PostIncDec, loc);
             post->op = std::string(advance().text);
             post->lhs = expr;
             expr = post;
@@ -312,7 +294,7 @@ Expr *Parser::parse_primary() {
     reject_unsupported_keyword();
 
     if (tok.is("(")) {
-        Expr *paren = _ast.new_expr(ExprKind::Paren, advance().loc);
+        Expr *paren = _ast.make<Expr>(ExprKind::Paren, advance().loc);
         paren->lhs = parse_expression();
         expect(")", "to close the parenthesized expression");
 
@@ -331,7 +313,7 @@ Expr *Parser::parse_primary() {
         ExprKind kind = tok.kind == TokenKind::CharLiteral ? ExprKind::CharLiteral
                         : tok.is("nullptr")                ? ExprKind::NullptrLiteral
                                                            : ExprKind::BoolLiteral;
-        Expr *literal = _ast.new_expr(kind, tok.loc);
+        Expr *literal = _ast.make<Expr>(kind, tok.loc);
         literal->text = std::string(advance().text);
 
         return literal;
@@ -347,7 +329,7 @@ Expr *Parser::parse_primary() {
 
     // `Self::new()` names an impl function of the impl's struct (spec 3.1, 3.4); a lone `Self` is a type, not a value.
     if (tok.kind == TokenKind::Identifier || (tok.is("Self") && at("::", 1))) {
-        Expr *name = _ast.new_expr(ExprKind::Name, tok.loc);
+        Expr *name = _ast.make<Expr>(ExprKind::Name, tok.loc);
         name->name = parse_name_path();
 
         return name;
@@ -360,7 +342,7 @@ Expr *Parser::parse_primary() {
 Expr *Parser::parse_number() {
     const Token &tok = advance();
     std::string text = strip_digit_separators(tok.text);
-    Expr *literal = _ast.new_expr(is_float_literal(text) ? ExprKind::FloatLiteral : ExprKind::IntLiteral, tok.loc);
+    Expr *literal = _ast.make<Expr>(is_float_literal(text) ? ExprKind::FloatLiteral : ExprKind::IntLiteral, tok.loc);
     literal->text = std::move(text);
 
     return literal;
@@ -368,7 +350,7 @@ Expr *Parser::parse_number() {
 
 /** Adjacent string literals concatenate; they are kept as separate pieces separated by spaces. */
 Expr *Parser::parse_string() {
-    Expr *literal = _ast.new_expr(ExprKind::StringLiteral, peek().loc);
+    Expr *literal = _ast.make<Expr>(ExprKind::StringLiteral, peek().loc);
 
     while (peek().kind == TokenKind::StringLiteral) {
         literal->text += (literal->text.empty() ? "" : " ") + std::string(advance().text);
@@ -382,14 +364,14 @@ Expr *Parser::parse_self() {
     const Token &tok = peek();
 
     if (_self_scope == SelfScope::StaticBody) {
-        fail(tok.loc, "'self' cannot be used in a static function (spec 3.1)");
+        fatal(tok.loc, "'self' cannot be used in a static function (spec 3.1)");
     }
 
     if (_self_scope != SelfScope::MethodBody) {
-        fail(tok.loc, "'self' can only be used inside a method (spec 3.1)");
+        fatal(tok.loc, "'self' can only be used inside a method (spec 3.1)");
     }
 
-    Expr *name = _ast.new_expr(ExprKind::Name, tok.loc);
+    Expr *name = _ast.make<Expr>(ExprKind::Name, tok.loc);
     name->name.segments.push_back(Ident{"self", advance().loc});
 
     return name;
@@ -397,7 +379,7 @@ Expr *Parser::parse_self() {
 
 /** _Generic ( assignment , (type-name | default) : assignment, ... ) */
 Expr *Parser::parse_generic() {
-    Expr *generic = _ast.new_expr(ExprKind::Generic, advance().loc);
+    Expr *generic = _ast.make<Expr>(ExprKind::Generic, advance().loc);
     expect("(", "after _Generic");
     generic->lhs = parse_assignment();
 

@@ -58,11 +58,6 @@ bool is_ident_char(char c) {
     return is_ident_start(c) || is_digit(c);
 }
 
-template <size_t N>
-bool contains(const std::array<std::string_view, N> &list, std::string_view word) {
-    return std::find(list.begin(), list.end(), word) != list.end();
-}
-
 } // namespace
 
 bool is_keyword(std::string_view word) {
@@ -74,7 +69,7 @@ Lexer::Lexer(const SourceFile &file, uint32_t start_offset) : _file(file), _text
 
     size_t line_begin = _text.rfind('\n', _pos == 0 ? 0 : _pos - 1);
     line_begin = line_begin == std::string_view::npos || _pos == 0 ? 0 : line_begin + 1;
-    _at_line_start = _text.substr(line_begin, _pos - line_begin).find_first_not_of(" \t\r\f\v") == std::string_view::npos;
+    _at_line_start = _text.substr(line_begin, _pos - line_begin).find_first_not_of(" \t\f\v") == std::string_view::npos;
 }
 
 Token Lexer::next() {
@@ -144,20 +139,33 @@ void Lexer::skip_trivia() {
         if (c == '\n') {
             _at_line_start = true;
             advance();
-        } else if (c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == '\v') {
+        } else if (c == ' ' || c == '\t' || c == '\f' || c == '\v') {
             advance();
-        } else if (c == '\\' && (peek(1) == '\n' || (peek(1) == '\r' && peek(2) == '\n'))) {
-            advance(peek(1) == '\n' ? 2 : 3);
-        } else if (c == '/' && peek(1) == '/') {
-            while (_pos < _text.size() && peek() != '\n') {
-                advance();
-            }
-        } else if (c == '/' && peek(1) == '*') {
-            skip_block_comment();
-        } else {
+        } else if (!skip_comment_or_continuation()) {
             return;
         }
     }
+}
+
+/**
+ * Skip one backslash-newline continuation, one `//` comment up to the newline, or one block comment.
+ *
+ * @return false when none of them starts at the cursor.
+ */
+bool Lexer::skip_comment_or_continuation() {
+    if (peek() == '\\' && peek(1) == '\n') {
+        advance(2);
+    } else if (peek() == '/' && peek(1) == '/') {
+        while (_pos < _text.size() && peek() != '\n') {
+            advance();
+        }
+    } else if (peek() == '/' && peek(1) == '*') {
+        skip_block_comment();
+    } else {
+        return false;
+    }
+
+    return true;
 }
 
 void Lexer::skip_block_comment() {
@@ -188,15 +196,7 @@ Token Lexer::lex_directive() {
     while (_pos < _text.size() && peek() != '\n') {
         char c = peek();
 
-        if (c == '\\' && peek(1) == '\n') {
-            advance(2);
-        } else if (c == '/' && peek(1) == '*') {
-            skip_block_comment();
-        } else if (c == '/' && peek(1) == '/') {
-            while (_pos < _text.size() && peek() != '\n') {
-                advance();
-            }
-        } else if (c == '"' || c == '\'') {
+        if (c == '"' || c == '\'') {
             advance();
 
             while (_pos < _text.size() && peek() != c && peek() != '\n') {
@@ -204,14 +204,14 @@ Token Lexer::lex_directive() {
             }
 
             advance();
-        } else {
+        } else if (!skip_comment_or_continuation()) {
             advance();
         }
     }
 
     size_t end = _pos;
 
-    while (end > begin && (_text[end - 1] == '\r' || _text[end - 1] == ' ' || _text[end - 1] == '\t')) {
+    while (end > begin && (_text[end - 1] == ' ' || _text[end - 1] == '\t')) {
         end--;
     }
 

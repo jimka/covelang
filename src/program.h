@@ -17,9 +17,6 @@ namespace cove {
 struct Module {
     int index = 0;
 
-    /** Path segments relative to the source root, `net/http.cove` -> {"net", "http"}. */
-    std::vector<std::string> path;
-
     /** `net::http`. */
     std::string name;
 
@@ -28,12 +25,6 @@ struct Module {
 
     std::unique_ptr<SourceFile> file;
     ImportSection imports;
-
-    /** For each entry of imports.imports, the imported module; null for C headers and unresolved imports. */
-    std::vector<Module *> import_targets;
-
-    /** Directly imported modules, each listed once. */
-    std::vector<Module *> deps;
 
     /** Tokens after the import section. */
     std::vector<Token> tokens;

@@ -20,10 +20,6 @@ std::string NamePath::spelling() const {
     return out;
 }
 
-std::string NamePath::emitted() const {
-    return c_name.empty() ? spelling() : c_name;
-}
-
 const Attribute *find_attribute(const Attributes &attrs, std::string_view name) {
     for (const Attribute &attr : attrs) {
         if (attr.prefix.empty() && attr.name == name) {
@@ -118,10 +114,6 @@ bool Decl::is_function() const {
     return type != nullptr && type->kind == TypeKind::Function;
 }
 
-const std::string &Decl::emitted_name() const {
-    return c_name.empty() ? name.name : c_name;
-}
-
 bool ImplDecl::is_trait_impl() const {
     return !trait.segments.empty();
 }
@@ -145,73 +137,18 @@ std::vector<Expr *> comma_operands(Expr *expr) {
     return operands;
 }
 
+std::string qualifiers_text(uint8_t quals) {
+    std::string out;
+    out += (quals & QUAL_CONST) != 0 ? "const " : "";
+    out += (quals & QUAL_VOLATILE) != 0 ? "volatile " : "";
+    out += (quals & QUAL_RESTRICT) != 0 ? "restrict " : "";
+    out += (quals & QUAL_ATOMIC) != 0 ? "_Atomic " : "";
+
+    return out;
+}
+
 bool is_discard(const Expr *expr) {
     return expr->kind == ExprKind::Name && !expr->name.is_qualified() && expr->name.spelling() == "_";
-}
-
-Expr *Ast::new_expr(ExprKind kind, const Loc &loc) {
-    Expr &node = _exprs.emplace_back();
-    node.kind = kind;
-    node.loc = loc;
-
-    return &node;
-}
-
-Stmt *Ast::new_stmt(StmtKind kind, const Loc &loc) {
-    Stmt &node = _stmts.emplace_back();
-    node.kind = kind;
-    node.loc = loc;
-
-    return &node;
-}
-
-Type *Ast::new_type(TypeKind kind, const Loc &loc) {
-    Type &node = _types.emplace_back();
-    node.kind = kind;
-    node.loc = loc;
-
-    return &node;
-}
-
-TagDecl *Ast::new_tag(TagKind kind, const Loc &loc) {
-    TagDecl &node = _tags.emplace_back();
-    node.kind = kind;
-    node.loc = loc;
-
-    return &node;
-}
-
-Decl *Ast::new_decl() {
-    return &_decls.emplace_back();
-}
-
-DeclGroup *Ast::new_group(GroupKind kind, const Loc &loc) {
-    DeclGroup &node = _groups.emplace_back();
-    node.kind = kind;
-    node.loc = loc;
-
-    return &node;
-}
-
-Initializer *Ast::new_initializer(const Loc &loc) {
-    Initializer &node = _initializers.emplace_back();
-    node.loc = loc;
-
-    return &node;
-}
-
-ImplDecl *Ast::new_impl(const Loc &loc) {
-    ImplDecl &node = _impls.emplace_back();
-    node.loc = loc;
-
-    return &node;
-}
-
-TraitDecl *Ast::new_trait(const Loc &loc) {
-    TraitDecl &node = _traits.emplace_back();
-    node.loc = loc;
-
-    return &node;
 }
 
 } // namespace cove

@@ -46,6 +46,7 @@ These are recorded in CLAUDE.md under "Decisions already made".
 - Arrays do not decay for `.`: `arr.x` is an error, because a future `arr.m()` should mean a method on the array, not on its first element.
 - Macros are C, not Cove: `.` on a macro result is plain C.
 - A method call on a receiver that is not an lvalue copies it into a one-element array compound literal, `(struct T[1]){ x }`. A compound literal lives until the end of its block, which covers the full expression. Chains like `v.scale(2).scale(0.25f)` need nothing extra because the inner call returns a pointer.
+- Source files use LF line endings; a file containing a carriage return is rejected when loaded (spec 7.1), and the lexer has no `\r` handling.
 - Const by default was considered and deferred (spec section 8).
 
 ### Impl blocks and traits (decided 2026-11-07)

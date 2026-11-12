@@ -51,23 +51,7 @@ Symbol *resolve_impl_trait(const Module &module, const NamePath &path) {
         return nullptr;
     }
 
-    Symbol *sym = lookup_module_level(module, path.segments);
-
-    if (sym == nullptr) {
-        if (!path.is_qualified()) {
-            error(path.loc(), "unknown trait '" + path.spelling() + "'");
-        }
-
-        return nullptr;
-    }
-
-    if (sym->kind != SymbolKind::Trait) {
-        error(path.loc(), "'" + path.spelling() + "' is not a trait");
-
-        return nullptr;
-    }
-
-    return sym;
+    return lookup_trait(module, path.segments, path.loc());
 }
 
 /** Spec 3.5: a trait impl lives in the module that declares the type or the one that declares the trait. */
@@ -159,7 +143,6 @@ void add_impl_function(Module &module, ImplInfo &info, TypeImpls &impls, Decl &d
     }
 
     decl.sym = raw;
-    decl.c_name = raw->c_name;
 }
 
 /** Register one impl block (spec 3.2, 3.3, 3.5). */
@@ -178,8 +161,12 @@ void collect_impl(ImplTable &table, Module &module, ImplDecl &impl) {
         return;
     }
 
-    TypeImpls &impls = table.impls_of(*type);
-    ImplInfo &info = table.add(impl, module, *type, trait);
+    TypeImpls &impls = table.by_type[type];
+    ImplInfo &info = table.all.emplace_back();
+    info.decl = &impl;
+    info.module = &module;
+    info.type = type;
+    info.trait = trait;
 
     for (DeclGroup *item : impl.items) {
         if (item->kind == GroupKind::Declarations) {

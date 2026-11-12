@@ -13,9 +13,6 @@
 
 namespace cove {
 
-/** Spaces per indentation level in generated C. Purely cosmetic; 4 matches the style of the Cove docs. */
-inline constexpr int INDENT_WIDTH = 4;
-
 /** Indentation for nesting depth `indent`. */
 std::string pad(int indent);
 
@@ -44,11 +41,11 @@ private:
 /** `[[a, b(1)]]` for the attributes C should see, or empty. Cove's own attributes are dropped. */
 std::string attributes_text(const Attributes &attrs);
 
-/** Qualifier keywords, each followed by a space. */
-std::string qualifiers_text(uint8_t quals);
+/** The name a declaration is emitted under: its symbol's C name, else the name as written. */
+std::string decl_name(const Decl &decl);
 
-/** A base type as declaration specifiers, including a struct/union/enum body if it has one. */
-std::string base_type_text(const Type *base, int indent);
+/** The declarator of `decl` under its C name, followed by its C attributes. */
+std::string named_declarator_text(const Decl &decl);
 
 /** The declarator part of a declaration of `inner` with type `type`, stopping at the base type. */
 std::string declarator_text(const Type *type, const std::string &inner);
@@ -72,15 +69,11 @@ std::string function_base_text(const Decl &function);
 std::string storage_text(const DeclGroup &group);
 
 std::string expr_text(const Expr *expr);
-std::string initializer_text(const Initializer *init);
 
 /** A non-function declaration group (or static assertion / directive) as C, ending in `;`. */
 std::string group_text(const DeclGroup &group, int indent);
 
 /** Emit a function definition, with `#line` mapping for its body. */
 void emit_function_definition(CWriter &out, const DeclGroup &group, const Decl &decl);
-
-/** Emit one statement, starting at the beginning of a line. */
-void emit_statement(CWriter &out, const Stmt *stmt, int indent);
 
 } // namespace cove

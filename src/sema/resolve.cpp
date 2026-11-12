@@ -10,12 +10,10 @@ namespace cove {
 
 namespace {
 
-/** A block-scope name. Locals are never mangled; `spelling` is how a local type is written in C. */
-struct Local {
-    bool is_type = false;
-    std::string spelling;
-    LocalRef ref;
-};
+/** True if a block-scope name denotes a type: a tag or a typedef. */
+bool is_local_type(const LocalRef &ref) {
+    return ref.tag != nullptr || (ref.decl != nullptr && (ref.decl->group->storage & STORAGE_TYPEDEF) != 0);
+}
 
 /** Resolves the names of one module. */
 class Resolver {
@@ -36,13 +34,7 @@ public:
                 continue;
             }
 
-            resolve_group(group, false);
-
-            for (Decl *decl : group->decls) {
-                if (decl->body != nullptr) {
-                    resolve_function_body(decl);
-                }
-            }
+            resolve_definitions(group);
         }
     }
 
@@ -74,11 +66,21 @@ private:
             resolve_expr(decl->bit_width);
 
             if (declares_locals) {
-                bool is_typedef = (group->storage & STORAGE_TYPEDEF) != 0;
-                declare_local(decl->name, is_typedef, decl->name.name, LocalRef{.decl = decl});
+                declare_local(decl->name, LocalRef{.decl = decl});
             }
 
             resolve_initializer(decl->init);
+        }
+    }
+
+    /** Resolve a file-scope or impl group, then the body of each function it defines. */
+    void resolve_definitions(DeclGroup *group) {
+        resolve_group(group, false);
+
+        for (Decl *decl : group->decls) {
+            if (decl->body != nullptr) {
+                resolve_function_body(decl);
+            }
         }
     }
 
@@ -87,13 +89,7 @@ private:
         _self_sym = impl.target.sym;
 
         for (DeclGroup *item : impl.items) {
-            resolve_group(item, false);
-
-            for (Decl *decl : item->decls) {
-                if (decl->body != nullptr) {
-                    resolve_function_body(decl);
-                }
-            }
+            resolve_definitions(item);
         }
 
         _self_sym = nullptr;
@@ -111,18 +107,16 @@ private:
     }
 
     void resolve_function_body(Decl *function) {
-        _function_depth++;
+        _in_function = true;
         push_scope();
 
         for (Param &param : function->type->params) {
-            if (!param.name.name.empty()) {
-                declare_local(param.name, false, param.name.name, LocalRef{.param = &param});
-            }
+            declare_local(param.name, LocalRef{.param = &param});
         }
 
         resolve_stmt(function->body);
         pop_scope();
-        _function_depth--;
+        _in_function = false;
     }
 
     // ---- types
@@ -135,11 +129,7 @@ private:
 
         resolve_derived(type);
 
-        while (is_derived(type->kind)) {
-            type = type->base;
-        }
-
-        resolve_base(type);
+        resolve_base(innermost(type));
     }
 
     /** Resolve only the layers a declarator added (pointers, arrays, functions), stopping at the shared base. */
@@ -162,9 +152,7 @@ private:
         for (Param &param : function->params) {
             resolve_type(param.type);
 
-            if (!param.name.name.empty()) {
-                declare_local(param.name, false, param.name.name, LocalRef{.param = &param});
-            }
+            declare_local(param.name, LocalRef{.param = &param});
         }
 
         pop_scope();
@@ -207,19 +195,17 @@ private:
         // `Self` is the impl's struct, or in a trait the trait itself, which has no C spelling (spec 3.1).
         if (!path.is_qualified() && path.segments[0].name == "Self") {
             path.sym = _self_sym;
-            path.c_name = _self_sym != nullptr && _self_sym->kind == SymbolKind::Tag ? "struct " + _self_sym->c_name : "";
 
             return;
         }
 
         if (!path.is_qualified()) {
-            if (const Local *local = find_local(path.segments[0].name)) {
-                if (!local->is_type) {
+            if (const LocalRef *local = find_local(path.segments[0].name)) {
+                if (!is_local_type(*local)) {
                     error(path.loc(), "'" + path.spelling() + "' is not a type");
                 }
 
-                path.c_name = local->spelling;
-                path.local = local->ref;
+                path.local = *local;
 
                 return;
             }
@@ -238,15 +224,14 @@ private:
         }
 
         path.sym = sym;
-        path.c_name = sym->kind == SymbolKind::Tag ? std::string(tag_keyword(sym->tag_kind)) + " " + sym->c_name : sym->c_name;
     }
 
     void resolve_tag(TagDecl *tag) {
-        bool local_definition = _function_depth > 0 && tag->has_body;
+        bool local_definition = _in_function && tag->has_body;
 
         if (tag->has_name() && local_definition) {
             const Ident &name = tag->name.segments[0];
-            declare_local(name, true, std::string(tag_keyword(tag->kind)) + " " + name.name, LocalRef{.tag = tag});
+            declare_local(name, LocalRef{.tag = tag});
         } else if (tag->has_name()) {
             resolve_tag_reference(tag);
         }
@@ -258,8 +243,8 @@ private:
         for (Enumerator &enumerator : tag->enumerators) {
             resolve_expr(enumerator.value);
 
-            if (_function_depth > 0) {
-                declare_local(enumerator.name, false, enumerator.name.name, LocalRef{.enumerator = &enumerator});
+            if (_in_function) {
+                declare_local(enumerator.name, LocalRef{.enumerator = &enumerator});
             }
         }
     }
@@ -269,8 +254,8 @@ private:
         NamePath &path = tag->name;
 
         if (!path.is_qualified()) {
-            if (const Local *local = find_local(path.segments[0].name)) {
-                path.local = local->ref;
+            if (const LocalRef *local = find_local(path.segments[0].name)) {
+                path.local = *local;
 
                 return;
             }
@@ -289,7 +274,6 @@ private:
         }
 
         path.sym = sym;
-        path.c_name = sym->c_name;
     }
 
     // ---- name lookup
@@ -335,12 +319,12 @@ private:
 
     void resolve_value_name(NamePath &path) {
         if (!path.is_qualified()) {
-            if (const Local *local = find_local(path.segments[0].name)) {
-                if (local->is_type) {
+            if (const LocalRef *local = find_local(path.segments[0].name)) {
+                if (is_local_type(*local)) {
                     error(path.loc(), "'" + path.spelling() + "' is a type, not a value");
                 }
 
-                path.local = local->ref;
+                path.local = *local;
 
                 return;
             }
@@ -363,7 +347,6 @@ private:
         }
 
         path.sym = sym;
-        path.c_name = sym->c_name;
     }
 
     // ---- impl functions (spec 3.4)
@@ -391,7 +374,11 @@ private:
         } else if (head->kind == SymbolKind::Trait) {
             resolve_trait_method_path(path, *head, rest);
         } else if (Symbol *type = struct_behind(*head)) {
-            resolve_static_path(path, *type, rest);
+            if (rest.size() == 1) {
+                resolve_type_function(path, *type, rest[0].name);
+            } else {
+                resolve_trait_function_of_type(path, *type, rest);
+            }
         } else {
             error(path.loc(), "'" + head->name + "' in '" + path.spelling() + "' is not a struct or trait (spec 3.4)");
         }
@@ -410,22 +397,13 @@ private:
         }
     }
 
-    /** Resolve `T::f` or `T::Tr::f` to a static function of the struct `type` (spec 3.4). */
-    void resolve_static_path(NamePath &path, const Symbol &type, std::span<const Ident> rest) {
-        if (rest.size() == 1) {
-            resolve_type_function(path, type, rest[0].name);
-        } else {
-            resolve_trait_function_of_type(path, type, rest);
-        }
-    }
-
     /** `T::f`: the static function `name`, inherent first, then exactly one trait impl (spec 3.4). */
     void resolve_type_function(NamePath &path, const Symbol &type, const std::string &name) {
         ImplLookup found = lookup_impl_function(_impls, type, name, _module, ImplFunctionKind::Static);
 
         switch (found.outcome) {
         case ImplLookup::Outcome::Found:
-            bind_function(path, *found.function);
+            path.sym = found.function;
             break;
         case ImplLookup::Outcome::Ambiguous:
             report_ambiguous_static(path, type, name, found.candidates);
@@ -480,7 +458,7 @@ private:
             return;
         }
 
-        const Symbol *trait = lookup_trait(path, rest.first(trait_length));
+        const Symbol *trait = lookup_trait(_module, rest.first(trait_length), path.loc());
         const std::string &name = rest.back().name;
 
         if (trait == nullptr) {
@@ -517,7 +495,7 @@ private:
         } else if (it->second->decl->has_self) {
             report_static_in_trait(path, name, trait);
         } else {
-            bind_function(path, *it->second);
+            path.sym = it->second;
         }
     }
 
@@ -537,28 +515,6 @@ private:
     /** `T::f` or `T::Tr::f` names a function the trait declares static but the impl defines as a method. */
     static void report_static_in_trait(const NamePath &path, const std::string &name, const Symbol &trait) {
         error(path.loc(), "'" + name + "' is static in trait '" + trait.name + "' but not in this impl (spec 3.1)");
-    }
-
-    /** Look up the trait of `T::Tr::f`; reports at `path` and returns null if it is not one. */
-    const Symbol *lookup_trait(const NamePath &path, std::span<const Ident> reference) const {
-        Symbol *sym = lookup_module_level(_module, reference);
-        std::string spelling = reference.size() == 1 ? reference[0].name : reference[0].name + "::" + reference[1].name;
-
-        if (sym == nullptr) {
-            if (reference.size() == 1) {
-                error(path.loc(), "unknown trait '" + spelling + "'");
-            }
-
-            return nullptr;
-        }
-
-        if (sym->kind != SymbolKind::Trait) {
-            error(path.loc(), "'" + spelling + "' is not a trait");
-
-            return nullptr;
-        }
-
-        return sym;
     }
 
     /** `Tr::m`: check that the trait declares method `m`; the type checker picks the impl from the receiver. */
@@ -582,12 +538,6 @@ private:
         }
     }
 
-    /** Make `path` name impl function `function`. */
-    static void bind_function(NamePath &path, Symbol &function) {
-        path.sym = &function;
-        path.c_name = function.c_name;
-    }
-
     // ---- scopes
 
     void push_scope() {
@@ -599,8 +549,8 @@ private:
     }
 
     /** Declare a block-scope name. Shadowing a module name is an error (spec 2.5). */
-    void declare_local(const Ident &name, bool is_type, std::string spelling, LocalRef ref) {
-        if (name.name.empty() || _locals.empty()) {
+    void declare_local(const Ident &name, LocalRef ref) {
+        if (name.name.empty()) {
             return;
         }
 
@@ -608,10 +558,10 @@ private:
             error(name.loc, "'" + name.name + "' shadows the module name '" + name.name + "' (spec 2.5)");
         }
 
-        _locals.back()[name.name] = Local{is_type, std::move(spelling), ref};
+        _locals.back()[name.name] = ref;
     }
 
-    const Local *find_local(const std::string &name) const {
+    const LocalRef *find_local(const std::string &name) const {
         for (auto scope = _locals.rbegin(); scope != _locals.rend(); ++scope) {
             if (auto it = scope->find(name); it != scope->end()) {
                 return &it->second;
@@ -713,8 +663,8 @@ private:
     /** Inside an impl, its struct; inside a trait, the trait; what `Self` names (spec 3.1). Null elsewhere. */
     Symbol *_self_sym = nullptr;
 
-    std::vector<std::unordered_map<std::string, Local>> _locals;
-    int _function_depth = 0;
+    std::vector<std::unordered_map<std::string, LocalRef>> _locals;
+    bool _in_function = false;
 };
 
 } // namespace

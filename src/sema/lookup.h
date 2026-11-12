@@ -16,12 +16,22 @@ namespace cove {
  */
 size_t reference_length(const Module &module, std::span<const Ident> segments);
 
+/** The module's own symbol called `name`, else the one a selective import brought in, else null (spec 2.5). */
+Symbol *find_unqualified(const ModuleScope &scope, const std::string &name);
+
 /**
  * Look up a one- or two-segment module-level reference in `module`'s file scope (spec 2.5). One segment: the module's
  * own symbols, then selective imports; null without an error if neither has it (a name from C). Two segments: the
  * declaration in the module bound as the first; reports an error and returns null if it is missing or static.
  */
 Symbol *lookup_module_level(const Module &module, std::span<const Ident> reference);
+
+/**
+ * Look up the trait a one- or two-segment reference names (spec 3.3). Returns null after reporting an error at `loc`
+ * if the reference is an unknown unqualified name or names something that is not a trait; a bad qualified name is
+ * reported by the module-level lookup.
+ */
+Symbol *lookup_trait(const Module &module, std::span<const Ident> reference, const Loc &loc);
 
 /**
  * The Cove struct a type symbol denotes exactly, or null (spec 3; a scaffold choice the spec does not cover). A struct

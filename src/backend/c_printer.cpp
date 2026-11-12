@@ -6,12 +6,32 @@ namespace cove {
 
 namespace {
 
-const Type *innermost(const Type *type) {
-    while (is_derived(type->kind)) {
-        type = type->base;
+/** Spaces per indentation level in generated C. Purely cosmetic; 4 matches the style of the Cove docs. */
+constexpr int INDENT_WIDTH = 4;
+
+std::string initializer_text(const Initializer *init);
+
+/**
+ * The C spelling of a resolved name: a module-level symbol's mangled name, except for a trait, which has none and
+ * prints as written; anything else prints as written.
+ *
+ * @param as_type - the name is used as a type name, so a struct, union or enum, module-level or block-scope, gets its
+ * keyword in front.
+ */
+std::string name_text(const NamePath &path, bool as_type) {
+    const Symbol *sym = path.sym;
+    bool has_c_name = sym != nullptr && sym->kind != SymbolKind::Trait;
+    std::string name = has_c_name ? sym->c_name : path.spelling();
+
+    if (as_type && has_c_name && sym->kind == SymbolKind::Tag) {
+        return std::string(tag_keyword(sym->tag_kind)) + " " + name;
     }
 
-    return type;
+    if (as_type && sym == nullptr && path.local.tag != nullptr) {
+        return std::string(tag_keyword(path.local.tag->kind)) + " " + name;
+    }
+
+    return name;
 }
 
 std::string params_text(const Type *function) {
@@ -36,7 +56,7 @@ std::string enumerators_text(const TagDecl *tag, int indent) {
 
     for (const Enumerator &enumerator : tag->enumerators) {
         std::string attrs = attributes_text(enumerator.attrs);
-        out += pad(indent) + (enumerator.c_name.empty() ? enumerator.name.name : enumerator.c_name);
+        out += pad(indent) + (enumerator.sym != nullptr ? enumerator.sym->c_name : enumerator.name.name);
         out += attrs.empty() ? "" : " " + attrs;
         out += enumerator.value != nullptr ? " = " + expr_text(enumerator.value) : "";
         out += ",\n";
@@ -60,7 +80,7 @@ std::string tag_text(const TagDecl *tag, int indent) {
     std::string attrs = attributes_text(tag->attrs);
     std::string out(tag_keyword(tag->kind));
     out += attrs.empty() ? "" : " " + attrs;
-    out += tag->has_name() ? " " + tag->name.emitted() : "";
+    out += tag->has_name() ? " " + name_text(tag->name, false) : "";
 
     if (!tag->has_body) {
         return out;
@@ -71,17 +91,6 @@ std::string tag_text(const TagDecl *tag, int indent) {
     out += tag->kind == TagKind::Enum ? enumerators_text(tag, indent + 1) : members_text(tag, indent + 1);
 
     return out + pad(indent) + "}";
-}
-
-/** `outer.base` for a composed-field path (spec 5.2). */
-std::string joined_path(const std::vector<std::string> &path) {
-    std::string text;
-
-    for (const std::string &field : path) {
-        text += (text.empty() ? "" : ".") + field;
-    }
-
-    return text;
 }
 
 /** The object of `->` after `auto_derefs` levels of auto-deref: `p`, `(*pp)`, `(**ppp)` (spec 4.1). */
@@ -96,7 +105,7 @@ std::string arrow_object(const std::string &object, int auto_derefs) {
 /** A designator: `.name`, with the composed fields of a promoted name before it (spec 5.5), or `[index]`. */
 std::string designator_text(const Designator &designator) {
     if (designator.is_field) {
-        std::string path = joined_path(designator.composed_path);
+        const std::string &path = designator.composed_path;
 
         return "." + (path.empty() ? "" : path + ".") + designator.field.name;
     }
@@ -119,7 +128,7 @@ std::string unary_text(const Expr *expr) {
  */
 std::string member_text(const Expr *expr) {
     std::string object = expr_text(expr->lhs);
-    std::string path = joined_path(expr->composed_path);
+    const std::string &path = expr->composed_path;
     std::string member = (path.empty() ? "" : path + ".") + expr->member.name;
 
     if (expr->auto_derefs == 0) {
@@ -138,7 +147,7 @@ std::string receiver_text(const Expr *call) {
 
     const Expr *member = call->lhs;
     std::string object = expr_text(member->lhs);
-    std::string path = joined_path(member->composed_path);
+    const std::string &path = member->composed_path;
     std::string suffix = path.empty() ? "" : "." + path;
 
     switch (call->receiver) {
@@ -193,9 +202,7 @@ std::string static_assert_text(const DeclGroup &group) {
 }
 
 std::string declarator_entry_text(const Decl *decl) {
-    std::string attrs = attributes_text(decl->attrs);
-    std::string name = decl->emitted_name() + (attrs.empty() ? "" : " " + attrs);
-    std::string out = declarator_text(decl->type, name);
+    std::string out = named_declarator_text(*decl);
 
     if (decl->bit_width != nullptr) {
         out += (out.empty() ? ": " : " : ") + expr_text(decl->bit_width);
@@ -209,6 +216,16 @@ std::string declarator_entry_text(const Decl *decl) {
 }
 
 } // namespace
+
+std::string decl_name(const Decl &decl) {
+    return decl.sym != nullptr ? decl.sym->c_name : decl.name.name;
+}
+
+std::string named_declarator_text(const Decl &decl) {
+    std::string attrs = attributes_text(decl.attrs);
+
+    return declarator_text(decl.type, decl_name(decl) + (attrs.empty() ? "" : " " + attrs));
+}
 
 std::string pad(int indent) {
     return std::string(static_cast<size_t>(indent * INDENT_WIDTH), ' ');
@@ -230,16 +247,9 @@ std::string attributes_text(const Attributes &attrs) {
     return out.empty() ? "" : "[[" + out + "]]";
 }
 
-std::string qualifiers_text(uint8_t quals) {
-    std::string out;
-    out += (quals & QUAL_CONST) != 0 ? "const " : "";
-    out += (quals & QUAL_VOLATILE) != 0 ? "volatile " : "";
-    out += (quals & QUAL_RESTRICT) != 0 ? "restrict " : "";
-    out += (quals & QUAL_ATOMIC) != 0 ? "_Atomic " : "";
+namespace {
 
-    return out;
-}
-
+/** A base type as declaration specifiers, including a struct/union/enum body if it has one. */
 std::string base_type_text(const Type *base, int indent) {
     std::string quals = qualifiers_text(base->quals);
 
@@ -250,7 +260,7 @@ std::string base_type_text(const Type *base, int indent) {
         return quals + std::string(builtin_spelling(base->builtin)) + width;
     }
     case TypeKind::Named:
-        return quals + base->name.emitted();
+        return quals + name_text(base->name, true);
     case TypeKind::Tag:
         return quals + tag_text(base->tag, indent);
     case TypeKind::Typeof: {
@@ -271,6 +281,8 @@ std::string base_type_text(const Type *base, int indent) {
 
     return "";
 }
+
+} // namespace
 
 /**
  * Build a declarator inside-out. Each derived layer wraps the text built so far: pointers prepend `*`, arrays and
@@ -318,7 +330,7 @@ std::string type_text(const Type *type, const std::string &name) {
 }
 
 std::string results_struct_type(const Decl &function) {
-    return "struct " + function.emitted_name() + "__ret";
+    return "struct " + decl_name(function) + "__ret";
 }
 
 std::string results_struct_definition(const Decl &function) {
@@ -371,7 +383,7 @@ std::string storage_text(const DeclGroup &group) {
 std::string expr_text(const Expr *expr) {
     switch (expr->kind) {
     case ExprKind::Name:
-        return expr->name.emitted();
+        return name_text(expr->name, false);
     case ExprKind::IntLiteral:
     case ExprKind::FloatLiteral:
     case ExprKind::CharLiteral:
@@ -415,6 +427,8 @@ std::string expr_text(const Expr *expr) {
     return "";
 }
 
+namespace {
+
 std::string initializer_text(const Initializer *init) {
     if (!init->is_list) {
         return expr_text(init->expr);
@@ -436,6 +450,8 @@ std::string initializer_text(const Initializer *init) {
 
     return out + "}";
 }
+
+} // namespace
 
 std::string group_text(const DeclGroup &group, int indent) {
     if (group.kind == GroupKind::Directive) {

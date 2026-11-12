@@ -42,24 +42,12 @@ struct TypeImpls {
 };
 
 /** The program's impl blocks, by struct type (spec 3). Filled by declaration collection. */
-class ImplTable {
-public:
-    /** Add an impl block; the entry's address never changes. */
-    ImplInfo &add(ImplDecl &decl, Module &module, Symbol &type, Symbol *trait);
+struct ImplTable {
+    /** Every impl block, in collection order. A deque never relocates elements, so ImplInfo pointers stay valid. */
+    std::deque<ImplInfo> all;
 
-    /** The impls of `type`, created empty on first use. */
-    TypeImpls &impls_of(const Symbol &type);
-
-    /** The impls of `type`, or null if it has none. */
-    const TypeImpls *find(const Symbol &type) const;
-
-    /** Every impl block, in collection order. */
-    const std::deque<ImplInfo> &all() const;
-
-private:
-    // std::deque never relocates elements on push_back, so ImplInfo pointers stay valid.
-    std::deque<ImplInfo> _impls;
-    std::unordered_map<const Symbol *, TypeImpls> _by_type;
+    /** The impls of each struct type that has any. */
+    std::unordered_map<const Symbol *, TypeImpls> by_type;
 };
 
 /** Which impl functions a lookup considers (spec 3.1, 3.4): methods for `x.m()`, static functions for `T::f`. */
