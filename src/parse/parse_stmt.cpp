@@ -149,7 +149,7 @@ Stmt *Parser::parse_for() {
 
     if (at_declaration_start(force_type_name)) {
         stmt->init = _ast.new_stmt(StmtKind::Decl, peek().loc);
-        stmt->init->decl = parse_declaration(DeclContext::Block, force_type_name);
+        stmt->init->decl = parse_declaration(DeclContext::ForInit, force_type_name);
     } else if (!accept(";")) {
         stmt->init = parse_expression_statement();
     }

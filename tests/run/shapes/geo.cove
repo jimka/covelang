@@ -2,7 +2,7 @@
 import c "math.h";
 import c "stdio.h";
 
-struct Vec2 { float x, y; }
+struct Vec2 { float x; float y; }
 
 static float sq(float v) { return v * v; }      // private to geo
 

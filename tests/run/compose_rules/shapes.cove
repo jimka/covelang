@@ -1,7 +1,7 @@
 // Spec 5: a struct composed from another module, with an inherent impl and a trait impl.
 import c "stdio.h";
 
-struct Shape { float x, y; }
+struct Shape { float x; float y; }
 
 impl Shape {
     static Shape new(float x, float y) { return (Shape){ x, y }; }

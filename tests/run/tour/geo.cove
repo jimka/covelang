@@ -2,7 +2,7 @@
 import c "math.h";
 import c "stdio.h";
 
-struct Vec2 { float x, y; }
+struct Vec2 { float x; float y; }
 
 static float sq(float v) { return v * v; }      // private to geo
 
@@ -45,7 +45,7 @@ impl Body {
 }
 
 struct Circle { compose Body body; float r; }
-struct Rect   { compose Body body; float w, h; }
+struct Rect   { compose Body body; float w; float h; }
 
 impl Measure for Circle {
     float area()      { return 3.14159f * self.r * self.r; }

@@ -9,7 +9,7 @@ struct Reg {
 }
 
 int main() {
-    struct Pair { int a, b; };
+    struct Pair { int a; int b; };
     struct Pair pr = { 1, 2 };
     struct Pair *pp = &pr;
     enum { LOW = 3, HIGH };

@@ -1,7 +1,7 @@
 // Tour sections 3 and 7: an inherent impl with static functions, methods, [[discardable]], [[export]] and Self.
 import c "math.h";
 
-struct Vec2 { float x, y; }
+struct Vec2 { float x; float y; }
 
 impl Vec2 {
     static Vec2 new(float x, float y) { return (Vec2){ x, y }; }

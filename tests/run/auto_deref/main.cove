@@ -1,7 +1,7 @@
 // Auto-deref on '.' (spec 4): any pointer depth, through calls, array elements, casts and typedefs.
 import c "stdio.h";
 
-struct Vec2 { float x, y; }
+struct Vec2 { float x; float y; }
 struct Node { int value; struct Node *next; }
 struct Holder { Node *head; Node nodes[2]; }
 
@@ -18,7 +18,9 @@ int sum(Node *n) {
 static Node *second(Node *n) { return n.next; }
 
 int main() {
-    Node c = { 3, nullptr }, b = { 2, &c }, a = { 1, &b };
+    Node c = { 3, nullptr };
+    Node b = { 2, &c };
+    Node a = { 1, &b };
     Node *pa = &a;
     Node **pp = &pa;
     Node ***ppp = &pp;

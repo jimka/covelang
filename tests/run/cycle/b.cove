@@ -1,6 +1,6 @@
 import main;
 
-struct Point { int x, y; }
+struct Point { int x; int y; }
 
 int is_odd(int n) { return n == 0 ? 0 : main::is_even(n - 1); }
 

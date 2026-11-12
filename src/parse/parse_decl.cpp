@@ -282,7 +282,7 @@ DeclGroup *Parser::parse_declaration(DeclContext ctx, bool force_type_name) {
         return group;
     }
 
-    parse_declarators(group, ctx);
+    parse_one_declarator(group, ctx);
 
     return group;
 }
@@ -364,21 +364,51 @@ void Parser::finish_named_tag_definition(const DeclGroup *group, const TagDecl *
     accept(";");
 }
 
-void Parser::parse_declarators(DeclGroup *group, DeclContext ctx) {
-    while (true) {
-        Decl *decl = parse_init_declarator(group, ctx);
-        group->decls.push_back(decl);
+/**
+ * Parse the one declarator of a declaration and its terminating `;`, or its function body.
+ *
+ * Cove has no declaration lists (spec 7.3), so a `,` after the declarator is an error. That `,` is the one place a
+ * declaration could continue past its declarator.
+ */
+void Parser::parse_one_declarator(DeclGroup *group, DeclContext ctx) {
+    Decl *decl = parse_init_declarator(group, ctx);
+    group->decls.push_back(decl);
 
-        if (decl->has_body) {
-            return;
-        }
+    if (decl->has_body) {
+        return;
+    }
 
-        if (!accept(",")) {
-            break;
-        }
+    if (at(",")) {
+        reject_declarator_list(ctx);
     }
 
     expect(";", "after declaration");
+}
+
+/**
+ * Reject the `,` at the cursor, which would start a second declarator (spec 7.3).
+ *
+ * @param ctx - where the declaration appears; in the first clause of a `for`, the hint says to declare the other
+ * names before the loop, since the clause holds only one declaration.
+ */
+void Parser::reject_declarator_list(DeclContext ctx) const {
+    std::string name = name_after_comma();
+    bool in_for = ctx == DeclContext::ForInit;
+    std::string what = !name.empty() ? "'" + name + "'" : in_for ? "the other names" : "each name";
+    std::string where = in_for ? " before the loop" : " in a separate declaration";
+
+    fail_here("a declaration declares only one name in Cove (spec 7.3); declare " + what + where);
+}
+
+/** The name declared by the declarator after the `,` at the cursor, or empty if there is none to quote. */
+std::string Parser::name_after_comma() const {
+    size_t ahead = 1;
+
+    while (at("*", ahead) || at("(", ahead) || qualifier_bit(peek(ahead)) != 0) {
+        ahead++;
+    }
+
+    return at_identifier(ahead) ? std::string(peek(ahead).text) : "";
 }
 
 Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
@@ -423,7 +453,7 @@ void Parser::record_function_body(Decl *decl, DeclContext ctx) {
         fail_here("function definitions are only allowed at file scope");
     }
 
-    if (!decl->group->decls.empty() || (decl->group->storage & STORAGE_TYPEDEF) != 0) {
+    if ((decl->group->storage & STORAGE_TYPEDEF) != 0) {
         fail_here("unexpected function body");
     }
 
@@ -648,6 +678,7 @@ void Parser::check_specifiers_allowed(const DeclSpec &spec, DeclContext ctx) con
     switch (ctx) {
     case DeclContext::TopLevel:
     case DeclContext::Block:
+    case DeclContext::ForInit:
         break;
     case DeclContext::Param:
         storage_ok = (spec.storage & ~STORAGE_REGISTER) == 0 && !spec.is_inline && !spec.is_noreturn;

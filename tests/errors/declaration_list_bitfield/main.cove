@@ -1,0 +1,1 @@
+struct Flags { unsigned ready : 1, : 3; }

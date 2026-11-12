@@ -282,7 +282,7 @@ enum class GroupKind : uint8_t {
 };
 
 /**
- * One declaration: shared specifiers plus zero or more declarators.
+ * One declaration: specifiers plus at most one declarator, since Cove has no declaration lists (spec 7.3).
  *
  * Static assertions and preprocessor lines are groups too, so every place that holds declarations (file scope,
  * blocks, struct bodies) can hold them. Impl and trait blocks are groups too, at file scope only, so the file's items

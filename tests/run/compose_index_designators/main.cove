@@ -1,7 +1,7 @@
 // Spec 5.5: index designators before promoted names. Different elements do not conflict.
 import c "stdio.h";
 
-struct Shape { float x, y; }
+struct Shape { float x; float y; }
 struct Circle { compose Shape base; float r; }
 
 int main() {

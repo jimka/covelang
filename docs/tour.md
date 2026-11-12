@@ -49,7 +49,7 @@ Start with a vector type and a function in `geo`:
 import c "math.h";
 import c "stdio.h";
 
-struct Vec2 { float x, y; }
+struct Vec2 { float x; float y; }
 
 static float sq(float v) { return v * v; }      // private to geo
 
@@ -58,7 +58,7 @@ float distance(Vec2 a, Vec2 b) {
 }
 ```
 
-Note that `struct Vec2 { … }` needs no trailing semicolon, and the type is usable as plain `Vec2` with no typedef.
+Note that `struct Vec2 { … }` needs no trailing semicolon, and the type is usable as plain `Vec2` with no typedef. Each declaration declares one name, so the fields are `float x; float y;` rather than C's `float x, y;`.
 
 Use it from `main` with a qualified name:
 
@@ -155,7 +155,7 @@ trait Measure {
 }
 
 struct Circle { Vec2 pos; float r; }
-struct Rect   { Vec2 pos; float w, h; }
+struct Rect   { Vec2 pos; float w; float h; }
 
 impl Measure for Circle {
     float area()      { return 3.14159f * self.r * self.r; }
@@ -226,7 +226,7 @@ impl Body {
 }
 
 struct Circle { compose Body body; float r; }
-struct Rect   { compose Body body; float w, h; }
+struct Rect   { compose Body body; float w; float h; }
 ```
 
 `compose` declares an ordinary field, `body`, whose fields and methods are *promoted*: you can reach them directly on the shape.
@@ -300,7 +300,7 @@ float l = vec2_length(&v);   // self is the first argument
 ```
 
 - **Debugging:** the generated C carries `#line` directives, so gdb, lldb and compiler errors point at your `.cove` lines.
-- **Porting C code:** most C pastes in unchanged. The exceptions are identifiers named after new keywords (`import`, `impl`, `trait`, `compose`, `self`, `Self`), `struct A { … } a;` declarations, identifiers containing `__`, and calls that ignore results. See the differences table in the spec.
+- **Porting C code:** most C pastes in unchanged. The exceptions are identifiers named after new keywords (`import`, `impl`, `trait`, `compose`, `self`, `Self`), `struct A { … } a;` declarations, declarations of several names at once (`int a, b;`), identifiers containing `__`, and calls that ignore results. See the differences table in the spec.
 
 ## 8. Putting it together
 
@@ -348,6 +348,7 @@ After three steps the circle is at (3, 6) and the rectangle hasn't moved from (5
 | `geo_distance(a, b)` | `geo::distance(a, b)` |
 | `typedef struct Vec2 Vec2;` | Not needed: `Vec2 v;` just works |
 | `struct Vec2 { … };` | `struct Vec2 { … }` |
+| `int a, b;` | `int a; int b;` |
 | `vec2_length(&v)` | `v.length()` |
 | `vec2_new(1, 2)` | `Vec2::new(1, 2)` |
 | `p->next->value` | `p.next.value` |
