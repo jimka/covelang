@@ -56,17 +56,11 @@ struct NamePath {
     /** Resolution: the block-scope declaration this names, if it names one. */
     LocalRef local;
 
-    /** Resolution: the spelling to emit in C. Empty means "emit as written". */
-    std::string c_name;
-
     Loc loc() const;
     bool is_qualified() const;
 
     /** The source spelling, segments joined with `::`. */
     std::string spelling() const;
-
-    /** The resolved C spelling if there is one, otherwise the source spelling. */
-    std::string emitted() const;
 };
 
 /** A C23 attribute, `[[prefix::name(args)]]`. `args` keeps the argument tokens as text. */
@@ -231,8 +225,8 @@ struct Enumerator {
     Expr *value = nullptr;
     Attributes attrs;
 
-    /** Resolution. */
-    std::string c_name;
+    /** Collection: the symbol of a file-scope enum's constant; null at block scope. */
+    Symbol *sym = nullptr;
 };
 
 /** A `struct`/`union`/`enum` specifier: a reference (`struct X`) or a definition with a body. */
@@ -241,7 +235,7 @@ struct TagDecl {
     Loc loc;
     Attributes attrs;
 
-    /** The tag name; empty for anonymous definitions. Resolution fills sym and c_name. */
+    /** The tag name; empty for anonymous definitions. Resolution fills sym. */
     NamePath name;
 
     bool has_body = false;
@@ -271,15 +265,11 @@ struct Decl {
 
     /** Resolution. */
     Symbol *sym = nullptr;
-    std::string c_name;
 
     /** Impl and trait functions: true for methods, which get the generated first parameter `self` (spec 3.1). */
     bool has_self = false;
 
     bool is_function() const;
-
-    /** The name to emit: the resolved C name, else the source name. */
-    const std::string &emitted_name() const;
 };
 
 enum class GroupKind : uint8_t {

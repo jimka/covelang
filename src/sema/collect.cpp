@@ -205,7 +205,7 @@ private:
 
             Symbol *sym = add_symbol(SymbolKind::EnumConstant, enumerator.name, mangle(enumerator.name.name, {}));
             sym->type_group = group;
-            enumerator.c_name = sym->c_name;
+            enumerator.sym = sym;
         }
     }
 
@@ -240,7 +240,6 @@ private:
         }
 
         decl->sym = sym;
-        decl->c_name = sym->c_name;
     }
 
     /**
@@ -262,7 +261,6 @@ private:
 
         Symbol *sym = declare_tag(tag, group, tag->has_body);
         decl->sym = sym;
-        decl->c_name = sym->c_name;
 
         return true;
     }

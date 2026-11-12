@@ -75,7 +75,7 @@ std::string destructuring_declaration_text(const Stmt *stmt) {
         }
 
         const Decl *decl = stmt->elements[i]->decls.front();
-        out += " " + type_text(decl->type, decl->emitted_name()) + " = " + temporary + "._" + std::to_string(i) + ";";
+        out += " " + type_text(decl->type, decl_name(*decl)) + " = " + temporary + "._" + std::to_string(i) + ";";
     }
 
     return out;
@@ -269,7 +269,7 @@ const std::string &CWriter::text() const {
 
 void emit_function_definition(CWriter &out, const DeclGroup &group, const Decl &decl) {
     std::string attrs = attributes_text(decl.attrs);
-    std::string name = decl.emitted_name() + (attrs.empty() ? "" : " " + attrs);
+    std::string name = decl_name(decl) + (attrs.empty() ? "" : " " + attrs);
 
     out.sync(group.loc);
     out.write(storage_text(group) + function_base_text(decl) + " " + declarator_text(decl.type, name) + " ");

@@ -44,6 +44,9 @@ private:
 /** `[[a, b(1)]]` for the attributes C should see, or empty. Cove's own attributes are dropped. */
 std::string attributes_text(const Attributes &attrs);
 
+/** The name a declaration is emitted under: its symbol's C name, else the name as written. */
+std::string decl_name(const Decl &decl);
+
 /** Qualifier keywords, each followed by a space. */
 std::string qualifiers_text(uint8_t quals);
 

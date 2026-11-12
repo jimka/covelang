@@ -20,10 +20,6 @@ std::string NamePath::spelling() const {
     return out;
 }
 
-std::string NamePath::emitted() const {
-    return c_name.empty() ? spelling() : c_name;
-}
-
 const Attribute *find_attribute(const Attributes &attrs, std::string_view name) {
     for (const Attribute &attr : attrs) {
         if (attr.prefix.empty() && attr.name == name) {
@@ -116,10 +112,6 @@ bool TagDecl::has_name() const {
 
 bool Decl::is_function() const {
     return type != nullptr && type->kind == TypeKind::Function;
-}
-
-const std::string &Decl::emitted_name() const {
-    return c_name.empty() ? name.name : c_name;
 }
 
 bool ImplDecl::is_trait_impl() const {

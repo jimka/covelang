@@ -159,7 +159,6 @@ void add_impl_function(Module &module, ImplInfo &info, TypeImpls &impls, Decl &d
     }
 
     decl.sym = raw;
-    decl.c_name = raw->c_name;
 }
 
 /** Register one impl block (spec 3.2, 3.3, 3.5). */

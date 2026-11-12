@@ -6,6 +6,29 @@ namespace cove {
 
 namespace {
 
+/**
+ * The C spelling of a resolved name: a module-level symbol's mangled name, except for a trait, which has none and
+ * prints as written; anything else prints as written.
+ *
+ * @param as_type - the name is used as a type name, so a struct, union or enum, module-level or block-scope, gets its
+ * keyword in front.
+ */
+std::string name_text(const NamePath &path, bool as_type) {
+    const Symbol *sym = path.sym;
+    bool has_c_name = sym != nullptr && sym->kind != SymbolKind::Trait;
+    std::string name = has_c_name ? sym->c_name : path.spelling();
+
+    if (as_type && has_c_name && sym->kind == SymbolKind::Tag) {
+        return std::string(tag_keyword(sym->tag_kind)) + " " + name;
+    }
+
+    if (as_type && sym == nullptr && path.local.tag != nullptr) {
+        return std::string(tag_keyword(path.local.tag->kind)) + " " + name;
+    }
+
+    return name;
+}
+
 std::string params_text(const Type *function) {
     std::string out;
 
@@ -28,7 +51,7 @@ std::string enumerators_text(const TagDecl *tag, int indent) {
 
     for (const Enumerator &enumerator : tag->enumerators) {
         std::string attrs = attributes_text(enumerator.attrs);
-        out += pad(indent) + (enumerator.c_name.empty() ? enumerator.name.name : enumerator.c_name);
+        out += pad(indent) + (enumerator.sym != nullptr ? enumerator.sym->c_name : enumerator.name.name);
         out += attrs.empty() ? "" : " " + attrs;
         out += enumerator.value != nullptr ? " = " + expr_text(enumerator.value) : "";
         out += ",\n";
@@ -52,7 +75,7 @@ std::string tag_text(const TagDecl *tag, int indent) {
     std::string attrs = attributes_text(tag->attrs);
     std::string out(tag_keyword(tag->kind));
     out += attrs.empty() ? "" : " " + attrs;
-    out += tag->has_name() ? " " + tag->name.emitted() : "";
+    out += tag->has_name() ? " " + name_text(tag->name, false) : "";
 
     if (!tag->has_body) {
         return out;
@@ -186,7 +209,7 @@ std::string static_assert_text(const DeclGroup &group) {
 
 std::string declarator_entry_text(const Decl *decl) {
     std::string attrs = attributes_text(decl->attrs);
-    std::string name = decl->emitted_name() + (attrs.empty() ? "" : " " + attrs);
+    std::string name = decl_name(*decl) + (attrs.empty() ? "" : " " + attrs);
     std::string out = declarator_text(decl->type, name);
 
     if (decl->bit_width != nullptr) {
@@ -201,6 +224,10 @@ std::string declarator_entry_text(const Decl *decl) {
 }
 
 } // namespace
+
+std::string decl_name(const Decl &decl) {
+    return decl.sym != nullptr ? decl.sym->c_name : decl.name.name;
+}
 
 std::string pad(int indent) {
     return std::string(static_cast<size_t>(indent * INDENT_WIDTH), ' ');
@@ -242,7 +269,7 @@ std::string base_type_text(const Type *base, int indent) {
         return quals + std::string(builtin_spelling(base->builtin)) + width;
     }
     case TypeKind::Named:
-        return quals + base->name.emitted();
+        return quals + name_text(base->name, true);
     case TypeKind::Tag:
         return quals + tag_text(base->tag, indent);
     case TypeKind::Typeof: {
@@ -310,7 +337,7 @@ std::string type_text(const Type *type, const std::string &name) {
 }
 
 std::string results_struct_type(const Decl &function) {
-    return "struct " + function.emitted_name() + "__ret";
+    return "struct " + decl_name(function) + "__ret";
 }
 
 std::string results_struct_definition(const Decl &function) {
@@ -363,7 +390,7 @@ std::string storage_text(const DeclGroup &group) {
 std::string expr_text(const Expr *expr) {
     switch (expr->kind) {
     case ExprKind::Name:
-        return expr->name.emitted();
+        return name_text(expr->name, false);
     case ExprKind::IntLiteral:
     case ExprKind::FloatLiteral:
     case ExprKind::CharLiteral:

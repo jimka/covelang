@@ -10,12 +10,10 @@ namespace cove {
 
 namespace {
 
-/** A block-scope name. Locals are never mangled; `spelling` is how a local type is written in C. */
-struct Local {
-    bool is_type = false;
-    std::string spelling;
-    LocalRef ref;
-};
+/** True if a block-scope name denotes a type: a tag or a typedef. */
+bool is_local_type(const LocalRef &ref) {
+    return ref.tag != nullptr || (ref.decl != nullptr && (ref.decl->group->storage & STORAGE_TYPEDEF) != 0);
+}
 
 /** Resolves the names of one module. */
 class Resolver {
@@ -74,8 +72,7 @@ private:
             resolve_expr(decl->bit_width);
 
             if (declares_locals) {
-                bool is_typedef = (group->storage & STORAGE_TYPEDEF) != 0;
-                declare_local(decl->name, is_typedef, decl->name.name, LocalRef{.decl = decl});
+                declare_local(decl->name, LocalRef{.decl = decl});
             }
 
             resolve_initializer(decl->init);
@@ -115,9 +112,7 @@ private:
         push_scope();
 
         for (Param &param : function->type->params) {
-            if (!param.name.name.empty()) {
-                declare_local(param.name, false, param.name.name, LocalRef{.param = &param});
-            }
+            declare_local(param.name, LocalRef{.param = &param});
         }
 
         resolve_stmt(function->body);
@@ -158,9 +153,7 @@ private:
         for (Param &param : function->params) {
             resolve_type(param.type);
 
-            if (!param.name.name.empty()) {
-                declare_local(param.name, false, param.name.name, LocalRef{.param = &param});
-            }
+            declare_local(param.name, LocalRef{.param = &param});
         }
 
         pop_scope();
@@ -203,19 +196,17 @@ private:
         // `Self` is the impl's struct, or in a trait the trait itself, which has no C spelling (spec 3.1).
         if (!path.is_qualified() && path.segments[0].name == "Self") {
             path.sym = _self_sym;
-            path.c_name = _self_sym != nullptr && _self_sym->kind == SymbolKind::Tag ? "struct " + _self_sym->c_name : "";
 
             return;
         }
 
         if (!path.is_qualified()) {
-            if (const Local *local = find_local(path.segments[0].name)) {
-                if (!local->is_type) {
+            if (const LocalRef *local = find_local(path.segments[0].name)) {
+                if (!is_local_type(*local)) {
                     error(path.loc(), "'" + path.spelling() + "' is not a type");
                 }
 
-                path.c_name = local->spelling;
-                path.local = local->ref;
+                path.local = *local;
 
                 return;
             }
@@ -234,7 +225,6 @@ private:
         }
 
         path.sym = sym;
-        path.c_name = sym->kind == SymbolKind::Tag ? std::string(tag_keyword(sym->tag_kind)) + " " + sym->c_name : sym->c_name;
     }
 
     void resolve_tag(TagDecl *tag) {
@@ -242,7 +232,7 @@ private:
 
         if (tag->has_name() && local_definition) {
             const Ident &name = tag->name.segments[0];
-            declare_local(name, true, std::string(tag_keyword(tag->kind)) + " " + name.name, LocalRef{.tag = tag});
+            declare_local(name, LocalRef{.tag = tag});
         } else if (tag->has_name()) {
             resolve_tag_reference(tag);
         }
@@ -255,7 +245,7 @@ private:
             resolve_expr(enumerator.value);
 
             if (_function_depth > 0) {
-                declare_local(enumerator.name, false, enumerator.name.name, LocalRef{.enumerator = &enumerator});
+                declare_local(enumerator.name, LocalRef{.enumerator = &enumerator});
             }
         }
     }
@@ -265,8 +255,8 @@ private:
         NamePath &path = tag->name;
 
         if (!path.is_qualified()) {
-            if (const Local *local = find_local(path.segments[0].name)) {
-                path.local = local->ref;
+            if (const LocalRef *local = find_local(path.segments[0].name)) {
+                path.local = *local;
 
                 return;
             }
@@ -285,7 +275,6 @@ private:
         }
 
         path.sym = sym;
-        path.c_name = sym->c_name;
     }
 
     // ---- name lookup
@@ -331,12 +320,12 @@ private:
 
     void resolve_value_name(NamePath &path) {
         if (!path.is_qualified()) {
-            if (const Local *local = find_local(path.segments[0].name)) {
-                if (local->is_type) {
+            if (const LocalRef *local = find_local(path.segments[0].name)) {
+                if (is_local_type(*local)) {
                     error(path.loc(), "'" + path.spelling() + "' is a type, not a value");
                 }
 
-                path.local = local->ref;
+                path.local = *local;
 
                 return;
             }
@@ -359,7 +348,6 @@ private:
         }
 
         path.sym = sym;
-        path.c_name = sym->c_name;
     }
 
     // ---- impl functions (spec 3.4)
@@ -421,7 +409,7 @@ private:
 
         switch (found.outcome) {
         case ImplLookup::Outcome::Found:
-            bind_function(path, *found.function);
+            path.sym = found.function;
             break;
         case ImplLookup::Outcome::Ambiguous:
             report_ambiguous_static(path, type, name, found.candidates);
@@ -513,7 +501,7 @@ private:
         } else if (it->second->decl->has_self) {
             report_static_in_trait(path, name, trait);
         } else {
-            bind_function(path, *it->second);
+            path.sym = it->second;
         }
     }
 
@@ -578,12 +566,6 @@ private:
         }
     }
 
-    /** Make `path` name impl function `function`. */
-    static void bind_function(NamePath &path, Symbol &function) {
-        path.sym = &function;
-        path.c_name = function.c_name;
-    }
-
     // ---- scopes
 
     void push_scope() {
@@ -595,8 +577,8 @@ private:
     }
 
     /** Declare a block-scope name. Shadowing a module name is an error (spec 2.5). */
-    void declare_local(const Ident &name, bool is_type, std::string spelling, LocalRef ref) {
-        if (name.name.empty() || _locals.empty()) {
+    void declare_local(const Ident &name, LocalRef ref) {
+        if (name.name.empty()) {
             return;
         }
 
@@ -604,10 +586,10 @@ private:
             error(name.loc, "'" + name.name + "' shadows the module name '" + name.name + "' (spec 2.5)");
         }
 
-        _locals.back()[name.name] = Local{is_type, std::move(spelling), ref};
+        _locals.back()[name.name] = ref;
     }
 
-    const Local *find_local(const std::string &name) const {
+    const LocalRef *find_local(const std::string &name) const {
         for (auto scope = _locals.rbegin(); scope != _locals.rend(); ++scope) {
             if (auto it = scope->find(name); it != scope->end()) {
                 return &it->second;
@@ -709,7 +691,7 @@ private:
     /** Inside an impl, its struct; inside a trait, the trait; what `Self` names (spec 3.1). Null elsewhere. */
     Symbol *_self_sym = nullptr;
 
-    std::vector<std::unordered_map<std::string, Local>> _locals;
+    std::vector<std::unordered_map<std::string, LocalRef>> _locals;
     int _function_depth = 0;
 };
 
