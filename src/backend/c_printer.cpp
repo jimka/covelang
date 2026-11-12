@@ -88,17 +88,6 @@ std::string tag_text(const TagDecl *tag, int indent) {
     return out + pad(indent) + "}";
 }
 
-/** `outer.base` for a composed-field path (spec 5.2). */
-std::string joined_path(const std::vector<std::string> &path) {
-    std::string text;
-
-    for (const std::string &field : path) {
-        text += (text.empty() ? "" : ".") + field;
-    }
-
-    return text;
-}
-
 /** The object of `->` after `auto_derefs` levels of auto-deref: `p`, `(*pp)`, `(**ppp)` (spec 4.1). */
 std::string arrow_object(const std::string &object, int auto_derefs) {
     if (auto_derefs <= 1) {
@@ -111,7 +100,7 @@ std::string arrow_object(const std::string &object, int auto_derefs) {
 /** A designator: `.name`, with the composed fields of a promoted name before it (spec 5.5), or `[index]`. */
 std::string designator_text(const Designator &designator) {
     if (designator.is_field) {
-        std::string path = joined_path(designator.composed_path);
+        const std::string &path = designator.composed_path;
 
         return "." + (path.empty() ? "" : path + ".") + designator.field.name;
     }
@@ -134,7 +123,7 @@ std::string unary_text(const Expr *expr) {
  */
 std::string member_text(const Expr *expr) {
     std::string object = expr_text(expr->lhs);
-    std::string path = joined_path(expr->composed_path);
+    const std::string &path = expr->composed_path;
     std::string member = (path.empty() ? "" : path + ".") + expr->member.name;
 
     if (expr->auto_derefs == 0) {
@@ -153,7 +142,7 @@ std::string receiver_text(const Expr *call) {
 
     const Expr *member = call->lhs;
     std::string object = expr_text(member->lhs);
-    std::string path = joined_path(member->composed_path);
+    const std::string &path = member->composed_path;
     std::string suffix = path.empty() ? "" : "." + path;
 
     switch (call->receiver) {
@@ -247,16 +236,6 @@ std::string attributes_text(const Attributes &attrs) {
     }
 
     return out.empty() ? "" : "[[" + out + "]]";
-}
-
-std::string qualifiers_text(uint8_t quals) {
-    std::string out;
-    out += (quals & QUAL_CONST) != 0 ? "const " : "";
-    out += (quals & QUAL_VOLATILE) != 0 ? "volatile " : "";
-    out += (quals & QUAL_RESTRICT) != 0 ? "restrict " : "";
-    out += (quals & QUAL_ATOMIC) != 0 ? "_Atomic " : "";
-
-    return out;
 }
 
 std::string base_type_text(const Type *base, int indent) {

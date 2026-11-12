@@ -199,41 +199,16 @@ void Checker::warn_if_discarded(const Expr *expr) {
         return;
     }
 
-    switch (expr->kind) {
-    case ExprKind::Paren:
+    if (expr->kind == ExprKind::Paren) {
         warn_if_discarded(expr->lhs);
-        break;
-    case ExprKind::Comma:
+    } else if (expr->kind == ExprKind::Comma) {
         // The left operand was handled when the comma was checked.
         warn_if_discarded(expr->rhs);
-        break;
-    case ExprKind::Conditional:
+    } else if (expr->kind == ExprKind::Conditional) {
         warn_if_discarded(expr->lhs);
         warn_if_discarded(expr->rhs);
-        break;
-    case ExprKind::Call:
+    } else if (expr->kind == ExprKind::Call) {
         warn_unused_result(expr);
-        break;
-    case ExprKind::Name:
-    case ExprKind::IntLiteral:
-    case ExprKind::FloatLiteral:
-    case ExprKind::CharLiteral:
-    case ExprKind::StringLiteral:
-    case ExprKind::BoolLiteral:
-    case ExprKind::NullptrLiteral:
-    case ExprKind::Unary:
-    case ExprKind::PostIncDec:
-    case ExprKind::Binary:
-    case ExprKind::Assign:
-    case ExprKind::Index:
-    case ExprKind::Member:
-    case ExprKind::Cast:
-    case ExprKind::CompoundLiteral:
-    case ExprKind::SizeofExpr:
-    case ExprKind::SizeofType:
-    case ExprKind::AlignofType:
-    case ExprKind::Generic:
-        break;
     }
 }
 

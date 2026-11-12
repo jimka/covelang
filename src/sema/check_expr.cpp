@@ -17,11 +17,6 @@ std::string lowercase(const std::string &text) {
     return out;
 }
 
-/** True if `text` ends with `suffix`. */
-bool ends_with(const std::string &text, const std::string &suffix) {
-    return text.size() >= suffix.size() && text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
-}
-
 /** True for pointer types. */
 bool is_pointer(const SemType *type) {
     return type->kind == SemKind::Pointer;
@@ -52,12 +47,17 @@ const SemType *Checker::compute_type(Expr *expr) {
     case ExprKind::Name:
         return name_type(expr->name);
     case ExprKind::IntLiteral:
+        return integer_literal_type(expr->text);
     case ExprKind::FloatLiteral:
+        return float_literal_type(expr->text);
     case ExprKind::CharLiteral:
+        return expr->text.starts_with('\'') ? _types.builtin(BuiltinKind::Int) : _types.unknown();
     case ExprKind::StringLiteral:
+        return expr->text.starts_with('"') ? _types.array_of(_types.builtin(BuiltinKind::Char)) : _types.unknown();
     case ExprKind::BoolLiteral:
+        return _types.builtin(BuiltinKind::Bool);
     case ExprKind::NullptrLiteral:
-        return literal_type(expr);
+        return _types.nullptr_type();
     case ExprKind::Paren:
     case ExprKind::PostIncDec:
         return operand_type(expr);
@@ -153,7 +153,7 @@ const SemType *Checker::integer_literal_type(const std::string &text) {
     std::string lower = lowercase(text);
 
     // `5wb` and `5uwb` are _BitInt literals, which this checker does not model.
-    if (ends_with(lower, "wb")) {
+    if (lower.ends_with("wb")) {
         return _types.unknown();
     }
 
@@ -183,53 +183,15 @@ const SemType *Checker::float_literal_type(const std::string &text) {
     std::string lower = lowercase(text);
 
     // Decimal floating suffixes (`df`, `dd`, `dl`) are not modelled.
-    if (ends_with(lower, "df") || ends_with(lower, "dd") || ends_with(lower, "dl")) {
+    if (lower.ends_with("df") || lower.ends_with("dd") || lower.ends_with("dl")) {
         return _types.unknown();
     }
 
-    if (ends_with(lower, "f")) {
+    if (lower.ends_with("f")) {
         return _types.builtin(BuiltinKind::Float);
     }
 
-    return _types.builtin(ends_with(lower, "l") ? BuiltinKind::LongDouble : BuiltinKind::Double);
-}
-
-/** The type of a literal expression. */
-const SemType *Checker::literal_type(const Expr *expr) {
-    switch (expr->kind) {
-    case ExprKind::IntLiteral:
-        return integer_literal_type(expr->text);
-    case ExprKind::FloatLiteral:
-        return float_literal_type(expr->text);
-    case ExprKind::CharLiteral:
-        return expr->text.starts_with('\'') ? _types.builtin(BuiltinKind::Int) : _types.unknown();
-    case ExprKind::StringLiteral:
-        return expr->text.starts_with('"') ? _types.array_of(_types.builtin(BuiltinKind::Char)) : _types.unknown();
-    case ExprKind::BoolLiteral:
-        return _types.builtin(BuiltinKind::Bool);
-    case ExprKind::NullptrLiteral:
-        return _types.nullptr_type();
-    case ExprKind::Name:
-    case ExprKind::Paren:
-    case ExprKind::Unary:
-    case ExprKind::PostIncDec:
-    case ExprKind::Binary:
-    case ExprKind::Assign:
-    case ExprKind::Conditional:
-    case ExprKind::Comma:
-    case ExprKind::Call:
-    case ExprKind::Index:
-    case ExprKind::Member:
-    case ExprKind::Cast:
-    case ExprKind::CompoundLiteral:
-    case ExprKind::SizeofExpr:
-    case ExprKind::SizeofType:
-    case ExprKind::AlignofType:
-    case ExprKind::Generic:
-        break;
-    }
-
-    return _types.unknown();
+    return _types.builtin(lower.ends_with("l") ? BuiltinKind::LongDouble : BuiltinKind::Double);
 }
 
 /** The type of a prefix operator's result. */
@@ -446,7 +408,7 @@ MemberLookup Checker::find_member(Expr *member) {
 
     MemberLookup found = lookup_member(*target->tag, member->member.name);
     report_member_lookup(member->member, target, found, member);
-    member->composed_path = field_names(found.path);
+    member->composed_path = dotted_path(found.path);
     report_arrow_promotion(*member, found);
 
     return found;

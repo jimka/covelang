@@ -47,6 +47,7 @@ struct TagInfo {
     std::vector<Field> fields;         // own fields, C11 anonymous members flattened; see Checker::fields_of
     const Symbol *sym = nullptr;       // the module-level tag symbol; null for block-scope, anonymous and C tags
     bool is_trait_self = false;        // the placeholder for `Self` in a trait's declarations; shown as `Self`
+    const SemType *type = nullptr;     // the tag's type, made on first use
 };
 
 /** Owns every semantic type of the program. */
@@ -98,6 +99,9 @@ public:
 
 private:
     const SemType *make(SemType type);
+
+    /** The pointer or array type (`kind`) over `base`, made on first use. */
+    const SemType *derived(SemKind kind, const SemType *base);
     TagInfo &make_tag(TagKind kind, std::string name, const TagDecl *def);
 
     std::deque<SemType> _types;
@@ -105,7 +109,7 @@ private:
     const SemType *_unknown = nullptr;
     const SemType *_nullptr = nullptr;
     std::unordered_map<BuiltinKind, const SemType *> _builtins;
-    std::unordered_map<const TagInfo *, const SemType *> _tag_types;
+    std::map<std::pair<SemKind, const SemType *>, const SemType *> _derived;
     std::unordered_map<const Symbol *, TagInfo *> _symbol_tags;
     std::unordered_map<const TagDecl *, TagInfo *> _definition_tags;
     std::map<std::pair<TagKind, std::string>, TagInfo *> _c_tags;

@@ -118,6 +118,9 @@ enum : uint8_t {
     QUAL_ATOMIC = 1 << 3,
 };
 
+/** Qualifier keywords, each followed by a space. */
+std::string qualifiers_text(uint8_t quals);
+
 /** Storage-class specifier bits. */
 enum : uint8_t {
     STORAGE_TYPEDEF = 1 << 0,
@@ -354,8 +357,8 @@ struct Designator {
     Ident field;
     Expr *index = nullptr;
 
-    /** Type checking: for a promoted field designator, the composed fields before it, outermost first (spec 5.5). */
-    std::vector<std::string> composed_path;
+    /** Type checking: for a promoted field designator, the composed fields before it, dotted: `outer.base` (5.5). */
+    std::string composed_path;
 };
 
 struct InitItem {
@@ -454,8 +457,8 @@ struct Expr {
     /** Type checking: for `x.m()`, how `x` is passed as `self`. */
     ReceiverKind receiver = ReceiverKind::None;
 
-    /** Type checking: for `.m` found in a composed struct, the composed fields leading to it, outermost first (5.2). */
-    std::vector<std::string> composed_path;
+    /** Type checking: for `.m` found in a composed struct, the composed fields leading to it, dotted (5.2). */
+    std::string composed_path;
 };
 
 enum class StmtKind : uint8_t {

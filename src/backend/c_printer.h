@@ -47,9 +47,6 @@ std::string attributes_text(const Attributes &attrs);
 /** The name a declaration is emitted under: its symbol's C name, else the name as written. */
 std::string decl_name(const Decl &decl);
 
-/** Qualifier keywords, each followed by a space. */
-std::string qualifiers_text(uint8_t quals);
-
 /** A base type as declaration specifiers, including a struct/union/enum body if it has one. */
 std::string base_type_text(const Type *base, int indent);
 

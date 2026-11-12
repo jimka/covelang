@@ -137,6 +137,16 @@ std::vector<Expr *> comma_operands(Expr *expr) {
     return operands;
 }
 
+std::string qualifiers_text(uint8_t quals) {
+    std::string out;
+    out += (quals & QUAL_CONST) != 0 ? "const " : "";
+    out += (quals & QUAL_VOLATILE) != 0 ? "volatile " : "";
+    out += (quals & QUAL_RESTRICT) != 0 ? "restrict " : "";
+    out += (quals & QUAL_ATOMIC) != 0 ? "_Atomic " : "";
+
+    return out;
+}
+
 bool is_discard(const Expr *expr) {
     return expr->kind == ExprKind::Name && !expr->name.is_qualified() && expr->name.spelling() == "_";
 }

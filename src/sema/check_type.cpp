@@ -10,12 +10,15 @@ const SemType *Checker::lower_type(const Type *type) {
         return _types.unknown();
     }
 
-    switch (type->kind) {
-    case TypeKind::Pointer:
+    if (type->kind == TypeKind::Pointer) {
         return _types.with_quals(_types.pointer_to(lower_type(type->base)), type->quals);
-    case TypeKind::Array:
+    }
+
+    if (type->kind == TypeKind::Array) {
         return _types.array_of(lower_type(type->base));
-    case TypeKind::Function: {
+    }
+
+    if (type->kind == TypeKind::Function) {
         std::vector<const SemType *> params;
 
         for (const Param &param : type->params) {
@@ -24,37 +27,36 @@ const SemType *Checker::lower_type(const Type *type) {
 
         return _types.function(lower_type(type->base), std::move(params), type->variadic);
     }
-    case TypeKind::Builtin:
-    case TypeKind::Named:
-    case TypeKind::Tag:
-    case TypeKind::Typeof:
-    case TypeKind::AtomicSpecifier:
-    case TypeKind::Inferred:
-    case TypeKind::Results:
-        return lower_base(type);
-    }
 
-    return _types.unknown();
+    return lower_base(type);
 }
 
 /** Lower a base type (builtin, typedef name, tag, `typeof`, `_Atomic(T)`), applying its qualifiers. */
 const SemType *Checker::lower_base(const Type *base) {
-    switch (base->kind) {
-    case TypeKind::Builtin:
+    if (base->kind == TypeKind::Builtin) {
         return _types.with_quals(_types.builtin(base->builtin), base->quals);
-    case TypeKind::Named:
+    }
+
+    if (base->kind == TypeKind::Named) {
         return _types.with_quals(lower_named(base->name), base->quals);
-    case TypeKind::Tag:
+    }
+
+    if (base->kind == TypeKind::Tag) {
         return _types.with_quals(lower_tag(base->tag), base->quals);
-    case TypeKind::Typeof: {
+    }
+
+    if (base->kind == TypeKind::Typeof) {
         const SemType *operand = base->typeof_expr != nullptr ? check_expr(base->typeof_expr)
                                                               : lower_type(base->typeof_type);
 
         return _types.with_quals(base->typeof_unqual ? _types.without_quals(operand) : operand, base->quals);
     }
-    case TypeKind::AtomicSpecifier:
+
+    if (base->kind == TypeKind::AtomicSpecifier) {
         return _types.with_quals(lower_type(base->base), static_cast<uint8_t>(base->quals | QUAL_ATOMIC));
-    case TypeKind::Results: {
+    }
+
+    if (base->kind == TypeKind::Results) {
         std::vector<const SemType *> elements;
 
         for (const Type *element : base->results) {
@@ -62,12 +64,6 @@ const SemType *Checker::lower_base(const Type *base) {
         }
 
         return _types.results(std::move(elements));
-    }
-    case TypeKind::Inferred:
-    case TypeKind::Pointer:
-    case TypeKind::Array:
-    case TypeKind::Function:
-        break;
     }
 
     return _types.unknown();
@@ -186,17 +182,6 @@ bool is_anonymous_member(const DeclGroup &group) {
 
     return group.decls.empty() && base != nullptr && base->kind == TypeKind::Tag && base->tag->has_body &&
            !base->tag->has_name();
-}
-
-/** The names of `path`'s fields, for `Expr::composed_path` and `Designator::composed_path`. */
-std::vector<std::string> field_names(const std::vector<const Field *> &path) {
-    std::vector<std::string> names;
-
-    for (const Field *field : path) {
-        names.push_back(field->name);
-    }
-
-    return names;
 }
 
 /** `path`'s field names joined with `.`, as in `outer.base`. */

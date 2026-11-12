@@ -24,39 +24,24 @@ bool names_variable(const Expr *expr) {
 
 /** C's lvalue rules for the expression kinds the AST has; a non-lvalue receiver is copied (spec 3.4 step 6). */
 bool is_lvalue(const Expr *expr) {
-    switch (expr->kind) {
-    case ExprKind::Name:
+    if (expr->kind == ExprKind::Name) {
         return names_variable(expr);
-    case ExprKind::Paren:
-        return is_lvalue(expr->lhs);
-    case ExprKind::Unary:
-        return expr->op == "*";
-    case ExprKind::Index:
-    case ExprKind::CompoundLiteral:
-    case ExprKind::StringLiteral:
-        return true;
-    case ExprKind::Member:
-        return expr->op == "->" || expr->auto_derefs > 0 || is_lvalue(expr->lhs);
-    case ExprKind::IntLiteral:
-    case ExprKind::FloatLiteral:
-    case ExprKind::CharLiteral:
-    case ExprKind::BoolLiteral:
-    case ExprKind::NullptrLiteral:
-    case ExprKind::PostIncDec:
-    case ExprKind::Binary:
-    case ExprKind::Assign:
-    case ExprKind::Conditional:
-    case ExprKind::Comma:
-    case ExprKind::Call:
-    case ExprKind::Cast:
-    case ExprKind::SizeofExpr:
-    case ExprKind::SizeofType:
-    case ExprKind::AlignofType:
-    case ExprKind::Generic:
-        return false;
     }
 
-    return false;
+    if (expr->kind == ExprKind::Paren) {
+        return is_lvalue(expr->lhs);
+    }
+
+    if (expr->kind == ExprKind::Unary) {
+        return expr->op == "*";
+    }
+
+    if (expr->kind == ExprKind::Member) {
+        return expr->op == "->" || expr->auto_derefs > 0 || is_lvalue(expr->lhs);
+    }
+
+    return expr->kind == ExprKind::Index || expr->kind == ExprKind::CompoundLiteral ||
+           expr->kind == ExprKind::StringLiteral;
 }
 
 /**
