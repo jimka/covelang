@@ -14,6 +14,9 @@ namespace cove {
 
 namespace {
 
+/** Name of the generated header that holds every module's type definitions. */
+constexpr const char *TYPES_HEADER = "cove_types.h";
+
 /**
  * Compatibility definitions for C compilers without C23 keywords, so the output also builds with e.g. gcc 11.
  *
@@ -98,21 +101,16 @@ std::vector<const Symbol *> sorted_symbols(const Module &module) {
  */
 class TypeOrder {
 public:
-    explicit TypeOrder(const Program &program) {
+    /** The type definitions of every module, in build order, each after the definitions it needs complete. */
+    std::vector<const DeclGroup *> compute(const Program &program) {
         for (const std::vector<Module *> &component : program.build_order) {
             for (const Module *module : component) {
                 for (const DeclGroup *group : module->ast.items) {
                     if (is_type_group(group)) {
-                        _groups.push_back(group);
+                        visit(group);
                     }
                 }
             }
-        }
-    }
-
-    std::vector<const DeclGroup *> compute() {
-        for (const DeclGroup *group : _groups) {
-            visit(group);
         }
 
         return std::move(_order);
@@ -220,19 +218,16 @@ private:
             collect_type_deps(type->base, through_pointer, deps);
             break;
         case TypeKind::Function:
-            collect_function_deps(type, deps);
+            collect_type_deps(type->base, true, deps);
+
+            for (const Param &param : type->params) {
+                collect_type_deps(param.type, true, deps);
+            }
+
             break;
         case TypeKind::Inferred:
         case TypeKind::Results:  // only a function's return type, never in a type definition
             break;
-        }
-    }
-
-    void collect_function_deps(const Type *function, std::vector<const Symbol *> &deps) const {
-        collect_type_deps(function->base, true, deps);
-
-        for (const Param &param : function->params) {
-            collect_type_deps(param.type, true, deps);
         }
     }
 
@@ -286,7 +281,6 @@ private:
         }
     }
 
-    std::vector<const DeclGroup *> _groups;
     std::unordered_map<const DeclGroup *, State> _state;
     std::vector<const DeclGroup *> _order;
 };
@@ -375,18 +369,9 @@ std::string prototype_text(const Symbol &sym) {
     const Decl *decl = primary_decl(sym);
     const DeclGroup &group = *decl->group;
     std::string attrs = attributes_text(group.attrs);
-    std::string decl_attrs = attributes_text(decl->attrs);
-    std::string name = sym.c_name + (decl_attrs.empty() ? "" : " " + decl_attrs);
 
     return (attrs.empty() ? "" : attrs + " ") + (group.is_noreturn ? "_Noreturn " : "") + function_base_text(*decl) +
-           " " + declarator_text(decl->type, name) + ";";
-}
-
-/** The definition of `sym`'s results struct on a line of its own, or empty (spec 7.4). */
-std::string results_struct_line(const Symbol &sym) {
-    std::string definition = results_struct_definition(*primary_decl(sym));
-
-    return definition.empty() ? "" : definition + "\n";
+           " " + named_declarator_text(*decl) + ";";
 }
 
 /** True if a variable of this type cannot be declared again separately: an anonymous struct or an unsized array. */
@@ -414,48 +399,43 @@ std::string variable_declaration_text(const Symbol &sym, const std::string &stor
     return storage + thread_local_text + const_text + type_text(decl->type, sym.c_name) + ";";
 }
 
+/**
+ * Declarations of the module's functions and variables, a function's results struct (spec 7.4) first.
+ *
+ * @param statics - false for the exported ones, which go in the module's header; true for the static ones with a
+ * definition, whose forward declarations come at the top of the .c file. Cove needs no forward declarations
+ * (spec 2.3), but C does.
+ */
+void emit_declarations(CWriter &out, const Module &module, bool statics) {
+    for (const Symbol *sym : sorted_symbols(module)) {
+        if (sym->is_static != statics || (statics && sym->definition == nullptr)) {
+            continue;
+        }
+
+        if (sym->kind == SymbolKind::Function) {
+            std::string results = results_struct_definition(*primary_decl(*sym));
+            std::string storage = statics ? "static " : "";
+            out.write((results.empty() ? "" : results + "\n") + storage + prototype_text(*sym) + "\n");
+        } else if (sym->kind == SymbolKind::Variable) {
+            const Decl *decl = primary_decl(*sym);
+            bool constexpr_static = statics && (decl->group->storage & STORAGE_CONSTEXPR) != 0;
+
+            if (!has_unrepeatable_type(decl->type) && !constexpr_static) {
+                out.write(variable_declaration_text(*sym, statics ? "static " : "extern ") + "\n");
+            }
+        }
+    }
+}
+
 std::string emit_module_header(const Module &module) {
     std::string guard = header_guard(module.mangle_prefix);
     CWriter out;
     out.write(generated_banner(module.file->path));
     out.write("#ifndef " + guard + "\n#define " + guard + "\n\n#include \"" + TYPES_HEADER + "\"\n\n");
-
-    for (const Symbol *sym : sorted_symbols(module)) {
-        if (sym->is_static) {
-            continue;
-        }
-
-        if (sym->kind == SymbolKind::Function) {
-            out.write(results_struct_line(*sym) + prototype_text(*sym) + "\n");
-        } else if (sym->kind == SymbolKind::Variable && !has_unrepeatable_type(primary_decl(*sym)->type)) {
-            out.write(variable_declaration_text(*sym, "extern ") + "\n");
-        }
-    }
-
+    emit_declarations(out, module, false);
     out.write("\n#endif\n");
 
     return out.text();
-}
-
-/**
- * Forward declarations of the module's static functions and variables. Cove needs no forward declarations
- * (spec 2.3), but C does, and exported ones are already in the module's header.
- */
-void emit_static_forward_declarations(CWriter &out, const Module &module) {
-    for (const Symbol *sym : sorted_symbols(module)) {
-        if (!sym->is_static || sym->definition == nullptr) {
-            continue;
-        }
-
-        bool forward_variable = sym->kind == SymbolKind::Variable && !has_unrepeatable_type(sym->definition->type) &&
-                                (sym->definition->group->storage & STORAGE_CONSTEXPR) == 0;
-
-        if (sym->kind == SymbolKind::Function) {
-            out.write(results_struct_line(*sym) + "static " + prototype_text(*sym) + "\n");
-        } else if (forward_variable) {
-            out.write(variable_declaration_text(*sym, "static ") + "\n");
-        }
-    }
 }
 
 /** Emit one top-level declaration group into the module's .c file, unless a header already covers it. */
@@ -512,7 +492,7 @@ std::string emit_module_source(const Module &module) {
     }
 
     out.write("\n");
-    emit_static_forward_declarations(out, module);
+    emit_declarations(out, module, true);
 
     for (const DeclGroup *group : module.ast.items) {
         if (group->kind == GroupKind::StaticAssert) {
@@ -553,7 +533,7 @@ bool emit_program(const Program &program, const std::string &out_dir, std::vecto
     }
 
     int errors_before = error_count();
-    std::vector<const DeclGroup *> order = TypeOrder(program).compute();
+    std::vector<const DeclGroup *> order = TypeOrder().compute(program);
 
     if (error_count() != errors_before) {
         return false;

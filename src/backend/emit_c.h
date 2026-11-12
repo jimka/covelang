@@ -7,9 +7,6 @@
 
 namespace cove {
 
-/** Name of the generated header that holds every module's type definitions. */
-inline constexpr const char *TYPES_HEADER = "cove_types.h";
-
 /**
  * Backend v0: write the program as C (spec 7.4).
  *

@@ -107,6 +107,7 @@ std::string destructuring_assignment_text(const Stmt *stmt) {
 }
 
 void emit_statement_body(CWriter &out, const Stmt *stmt, int indent);
+void emit_statement(CWriter &out, const Stmt *stmt, int indent);
 
 /** Emit a compound statement whose `{` continues the current line. */
 void emit_compound(CWriter &out, const Stmt *stmt, int indent) {
@@ -198,84 +199,7 @@ void emit_loop(CWriter &out, const Stmt *stmt, int indent) {
     }
 }
 
-/** Emit statements that fit on one line. */
-void emit_simple(CWriter &out, const Stmt *stmt, int indent) {
-    switch (stmt->kind) {
-    case StmtKind::Expr:
-        out.write((stmt->destructures ? destructuring_assignment_text(stmt) : expr_text(stmt->expr) + ";") + "\n");
-        break;
-    case StmtKind::Decl:
-        out.write(group_text(*stmt->decl, indent) + "\n");
-        break;
-    case StmtKind::Destructure:
-        out.write(destructuring_declaration_text(stmt) + "\n");
-        break;
-    case StmtKind::Break:
-        out.write("break;\n");
-        break;
-    case StmtKind::Continue:
-        out.write("continue;\n");
-        break;
-    case StmtKind::Goto:
-        out.write("goto " + stmt->label.name + ";\n");
-        break;
-    case StmtKind::Return:
-        if (stmt->results_function != nullptr) {
-            out.write(results_return_text(stmt) + "\n");
-        } else {
-            out.write(stmt->expr != nullptr ? "return " + expr_text(stmt->expr) + ";\n" : "return;\n");
-        }
-
-        break;
-    case StmtKind::Null:
-        out.write(";\n");
-        break;
-    case StmtKind::Compound:
-    case StmtKind::If:
-    case StmtKind::While:
-    case StmtKind::DoWhile:
-    case StmtKind::For:
-    case StmtKind::Switch:
-    case StmtKind::Case:
-    case StmtKind::Default:
-    case StmtKind::Label:
-        break;
-    }
-}
-
-} // namespace
-
-void CWriter::write(std::string_view text) {
-    for (char c : text) {
-        _line += c == '\n' ? 1 : 0;
-    }
-
-    _out += text;
-}
-
-void CWriter::sync(const Loc &loc) {
-    if (loc.file == nullptr || (loc.file == _file && loc.line == _line)) {
-        return;
-    }
-
-    _out += "#line " + std::to_string(loc.line) + " \"" + escape_path(loc.file->path) + "\"\n";
-    _file = loc.file;
-    _line = loc.line;
-}
-
-const std::string &CWriter::text() const {
-    return _out;
-}
-
-void emit_function_definition(CWriter &out, const DeclGroup &group, const Decl &decl) {
-    std::string attrs = attributes_text(decl.attrs);
-    std::string name = decl_name(decl) + (attrs.empty() ? "" : " " + attrs);
-
-    out.sync(group.loc);
-    out.write(storage_text(group) + function_base_text(decl) + " " + declarator_text(decl.type, name) + " ");
-    emit_compound(out, decl.body, 0);
-}
-
+/** Emit one statement, starting at the beginning of a line. */
 void emit_statement(CWriter &out, const Stmt *stmt, int indent) {
     if (stmt->kind == StmtKind::Decl && stmt->decl->kind == GroupKind::Directive) {
         out.write(stmt->decl->directive + "\n");
@@ -313,16 +237,65 @@ void emit_statement(CWriter &out, const Stmt *stmt, int indent) {
         emit_labeled(out, stmt->label.name + ":", stmt->body, indent);
         break;
     case StmtKind::Expr:
+        out.write((stmt->destructures ? destructuring_assignment_text(stmt) : expr_text(stmt->expr) + ";") + "\n");
+        break;
     case StmtKind::Decl:
+        out.write(group_text(*stmt->decl, indent) + "\n");
+        break;
     case StmtKind::Destructure:
+        out.write(destructuring_declaration_text(stmt) + "\n");
+        break;
     case StmtKind::Break:
+        out.write("break;\n");
+        break;
     case StmtKind::Continue:
+        out.write("continue;\n");
+        break;
     case StmtKind::Goto:
+        out.write("goto " + stmt->label.name + ";\n");
+        break;
     case StmtKind::Return:
+        if (stmt->results_function != nullptr) {
+            out.write(results_return_text(stmt) + "\n");
+        } else {
+            out.write(stmt->expr != nullptr ? "return " + expr_text(stmt->expr) + ";\n" : "return;\n");
+        }
+
+        break;
     case StmtKind::Null:
-        emit_simple(out, stmt, indent);
+        out.write(";\n");
         break;
     }
+}
+
+} // namespace
+
+void CWriter::write(std::string_view text) {
+    for (char c : text) {
+        _line += c == '\n' ? 1 : 0;
+    }
+
+    _out += text;
+}
+
+void CWriter::sync(const Loc &loc) {
+    if (loc.file == nullptr || (loc.file == _file && loc.line == _line)) {
+        return;
+    }
+
+    _out += "#line " + std::to_string(loc.line) + " \"" + escape_path(loc.file->path) + "\"\n";
+    _file = loc.file;
+    _line = loc.line;
+}
+
+const std::string &CWriter::text() const {
+    return _out;
+}
+
+void emit_function_definition(CWriter &out, const DeclGroup &group, const Decl &decl) {
+    out.sync(group.loc);
+    out.write(storage_text(group) + function_base_text(decl) + " " + named_declarator_text(decl) + " ");
+    emit_compound(out, decl.body, 0);
 }
 
 } // namespace cove

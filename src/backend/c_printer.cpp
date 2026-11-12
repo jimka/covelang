@@ -6,6 +6,11 @@ namespace cove {
 
 namespace {
 
+/** Spaces per indentation level in generated C. Purely cosmetic; 4 matches the style of the Cove docs. */
+constexpr int INDENT_WIDTH = 4;
+
+std::string initializer_text(const Initializer *init);
+
 /**
  * The C spelling of a resolved name: a module-level symbol's mangled name, except for a trait, which has none and
  * prints as written; anything else prints as written.
@@ -197,9 +202,7 @@ std::string static_assert_text(const DeclGroup &group) {
 }
 
 std::string declarator_entry_text(const Decl *decl) {
-    std::string attrs = attributes_text(decl->attrs);
-    std::string name = decl_name(*decl) + (attrs.empty() ? "" : " " + attrs);
-    std::string out = declarator_text(decl->type, name);
+    std::string out = named_declarator_text(*decl);
 
     if (decl->bit_width != nullptr) {
         out += (out.empty() ? ": " : " : ") + expr_text(decl->bit_width);
@@ -216,6 +219,12 @@ std::string declarator_entry_text(const Decl *decl) {
 
 std::string decl_name(const Decl &decl) {
     return decl.sym != nullptr ? decl.sym->c_name : decl.name.name;
+}
+
+std::string named_declarator_text(const Decl &decl) {
+    std::string attrs = attributes_text(decl.attrs);
+
+    return declarator_text(decl.type, decl_name(decl) + (attrs.empty() ? "" : " " + attrs));
 }
 
 std::string pad(int indent) {
@@ -238,6 +247,9 @@ std::string attributes_text(const Attributes &attrs) {
     return out.empty() ? "" : "[[" + out + "]]";
 }
 
+namespace {
+
+/** A base type as declaration specifiers, including a struct/union/enum body if it has one. */
 std::string base_type_text(const Type *base, int indent) {
     std::string quals = qualifiers_text(base->quals);
 
@@ -269,6 +281,8 @@ std::string base_type_text(const Type *base, int indent) {
 
     return "";
 }
+
+} // namespace
 
 /**
  * Build a declarator inside-out. Each derived layer wraps the text built so far: pointers prepend `*`, arrays and
@@ -413,6 +427,8 @@ std::string expr_text(const Expr *expr) {
     return "";
 }
 
+namespace {
+
 std::string initializer_text(const Initializer *init) {
     if (!init->is_list) {
         return expr_text(init->expr);
@@ -434,6 +450,8 @@ std::string initializer_text(const Initializer *init) {
 
     return out + "}";
 }
+
+} // namespace
 
 std::string group_text(const DeclGroup &group, int indent) {
     if (group.kind == GroupKind::Directive) {
