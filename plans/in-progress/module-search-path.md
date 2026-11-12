@@ -419,3 +419,10 @@ All cases are automated in `make test`. The two project scripts run in a fresh c
 [^incremental]: `command_stamp` ([src/backend/cc.cpp:214](src/backend/cc.cpp#L214)) writes the compile and the link command into `obj/command`. When it differs, `stale_compiles` recompiles every object, and the fresh objects are newer than the executable, so `needs_link` relinks. `tests/project/test_incremental.sh` already exercises this path with `libs = ["m"]`, which changes `ldflags` the same way a new `link` name does, so no new incremental test is added.
 
 [^header-rename]: The clash check only caught headers named in `import c`. A module named after a header that another C header includes, or that a module `#include`s, was shadowed silently. The `.cove.h` suffix removes the whole class of clash, and the check with it, for a net reduction in code. A module header is included only by the generated `.c` files and by user C code calling into Cove, so the rename touches three lines in `emit_c.cpp` plus one constant and two doc mentions. Without the rename, the user's own example (`zlib.cove` importing `"zlib.h"`) would fail with "module 'zlib' would generate 'zlib.h', which clashes with an imported C header", which was confirmed with the current compiler. A subdirectory for module headers (`#include "cove/zlib.h"`) was considered too; it needs a directory created and still leaves `cove/x.h` as a possible clash.
+
+---
+
+## Implementation Notes
+
+- **Size.** The branch adds 167 lines to `src/` (61 removed), about 98 code lines without lone closing braces and 115 with them, against a budget of 80 code lines and about 125 with comments. The net growth, about 60 lines, matches the plan's estimate; the overrun is in the added line count before the `check_header_names` deletion. The plan's code sketches were followed closely, so the budget estimate was the thing that was low.
+- **Long lines.** `emit_program` writes the module header through a local `fs::path header` to stay within 120 columns.
