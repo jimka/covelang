@@ -30,7 +30,13 @@ hello/
   build/release/         output of the release profile
 ```
 
-Module names are paths relative to `source/`. The entry is always `source/main.cove`.
+Module names are paths relative to `source/`, or to the `COVE_PATH` or system directory a module is found in (see Finding modules). The entry is always `source/main.cove`.
+
+## Finding modules
+
+`import foo;` looks for `foo.cove` in `source/`, then in each directory of the colon-separated environment variable `COVE_PATH`, then in the system directory, and the first match wins. The system directory is `COVE_HOME` if set, else `../lib/cove` beside the `cove` executable (found through `/proc/self/exe`, so other systems need `COVE_HOME`). The top-level name `std` is reserved: `import std::text;` looks only in the system directory. A relative `COVE_PATH` entry means a directory under where `cove` was started.
+
+A binding module wraps a C library. With `~/covelib/zlib.cove` holding the single line `import c "zlib.h" link "z";` and `COVE_PATH=~/covelib`, a program that does `import zlib;` links `-lz`. See spec 2.6 and 2.4.
 
 ## cove.project
 
@@ -42,7 +48,7 @@ name = "hello"
 cc = "clang"                  # the C compiler
 cflags = ["-Wall"]            # compile flags for every profile
 ldflags = []                  # link flags for every profile
-libs = ["pthread"]            # linked as -lpthread
+libs = ["pthread"]            # linked as -lpthread, after the libraries that `import c … link` names
 
 [profile.release]
 cflags = ["-O2", "-DNDEBUG"]
@@ -55,7 +61,7 @@ The file is a small subset of TOML, read line by line. A line is blank, a `# com
 | `[project]` | `name` | string, required | |
 | `[build]` | `cc` | string | `$CC`, else `cc` |
 | `[build]` | `cflags`, `ldflags` | list | `[]` |
-| `[build]` | `libs` | list of library names | `[]` |
+| `[build]` | `libs` (linked after the libraries that `import c … link` names) | list of library names | `[]` |
 | `[profile.debug]` | `cflags`, `ldflags` | list | `["-g", "-O0"]`, `[]` |
 | `[profile.release]` | `cflags`, `ldflags` | list | `["-O2"]`, `[]` |
 
@@ -95,13 +101,13 @@ The C compiler is `--cc`, else `[build] cc`, else `$CC`, else `cc`.
 A project compiles each generated C file into its own object, then links the objects, all from the project directory:
 
 ```
-cc -std=c2x -I build/debug/c -I source <cflags> -c build/debug/c/net__greet.c -o build/debug/obj/net__greet.o -MD -MF build/debug/obj/net__greet.d
+cc -std=c2x -I build/debug/c -I source [-I <dir>…] <cflags> -c build/debug/c/net__greet.c -o build/debug/obj/net__greet.o -MD -MF build/debug/obj/net__greet.d
 cc build/debug/obj/main.o build/debug/obj/net__greet.o -o build/debug/hello <ldflags> -lm
 ```
 
-`<cflags>` are `[build] cflags`, then the profile's `cflags`, then each `--cflag`. `<ldflags>` are `[build] ldflags`, then the profile's `ldflags`, then `-l<name>` for each of `libs`. An object is named after its C file, so module `net::greet` gives `net__greet.o`.
+`-I` follows `-I <c dir>` for the source root, then each other directory that supplied a module. `<cflags>` are `[build] cflags`, then the profile's `cflags`, then each `--cflag`. `<ldflags>` are `[build] ldflags`, then the profile's `ldflags`, then `-l<name>` for each `link` library named by `import c … link` (importers first, each once), then `-l<name>` for each of `libs`. An object is named after its C file, so module `net::greet` gives `net__greet.o`.
 
-A single file is compiled and linked in one compiler call, `cc -std=c2x -I <c dir> -I <root> <cflags> <c files> -o <exe> -lm`, with only the `--cflag`s as `<cflags>`.
+A single file is compiled and linked in one compiler call, `cc -std=c2x -I <c dir> -I <root> [-I <dir>…] <cflags> <c files> -o <exe> -lm`, with only the `--cflag`s as `<cflags>`. It links the `link` libraries too.
 
 ## Incremental builds
 
