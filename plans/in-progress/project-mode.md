@@ -329,3 +329,11 @@ T = automated in `tests/project/`, M = manual. Run in a copy of the fixture unle
 [^git]: The probe's output goes to `/dev/null`, which also hides the child's `perror` when git is missing (`run_process` returns 127 then). `rev-parse` outside a repository exits 128, so 127 is unambiguous. Ignoring a failed `git init` avoids adding a warning without a source location, which `diag.h` does not have.
 
 [^tests]: The existing categories use one directory per case with copied inputs. The discarded implementation did the same for 135 project cases. One fixture plus a few scripts with several checks each keeps the harness addition to ~15 lines in `run.sh` and the cases readable in one place.
+
+## Implementation Notes
+
+- **Budget.** The plan budgeted about 420 lines of `src`; the change came out at about 640 net. Roughly 400 of those are code, the rest the doc comments and blank lines the code conventions require. The user reviewed this and accepted it rather than having the code trimmed to the number.
+- **Compiler choice.** Step 2 named a separate `choose_cc(opts.cc, project_cc)` and a `make_cc_command(cc, c_dir, root, user_cflags, user_ldflags)`. The implementation has one `make_cc_command(opts, project, profile, c_dir, root)` that applies the compiler precedence and the flag order itself; single-file mode passes a default `Project` and `Profile`, which gives exactly the command on main.
+- **Project commands.** `run_project` finds the project, enters it and handles `clean`; the rest of the outline is `build_project`, to keep each function short.
+- **Manual check (case 20).** In a project whose `main` prints `getcwd`, `cd source && cove run` printed the `source/` directory.
+- **Advisories fixed after the audit.** The `-o`, `-d` and `--root` messages now read `'<option>' needs a .cove file; a project's …`, which is also right when the file was forgotten outside any project; `cove clean <file>` is rejected with `'clean' takes no file`. A list may end with a comma, as TOML allows. The usage text no longer points to `docs/build.md`, which an installed binary's user would not have.
