@@ -19,6 +19,8 @@ SRCDIR        := src
 ROOT_BUILDDIR := build
 BUILDDIR      := $(ROOT_BUILDDIR)/$(PROFILE)
 TARGET        := $(BUILDDIR)/cove
+LIBDIR        := lib
+PREFIX        ?= /usr/local
 
 SRCS := $(shell find $(SRCDIR) -name "*.cpp" -not -path "*.old/*")
 OBJS := $(patsubst %,$(BUILDDIR)/%.o,$(basename $(SRCS)))
@@ -52,9 +54,13 @@ COMMONFLAGS := -MMD -MP $(OPTFLAGS) $(CXXERRORFLAGS) $(DEBUGFLAGS) $(SANITIZERFL
 CXXFLAGS := $(CXXVERSION) $(COMMONFLAGS)
 LDFLAGS := $(SANITIZERFLAGS)
 
-$(TARGET): $(OBJS)
+$(TARGET): $(OBJS) | $(ROOT_BUILDDIR)/lib/cove
 	@echo "  $(CXX) $@"
-	$(Q)$(CXX) $^ -o $@ $(LDFLAGS) $(LDLIBS)
+	$(Q)$(CXX) $(OBJS) -o $@ $(LDFLAGS) $(LDLIBS)
+
+# The compiler's default system directory is ../lib/cove beside it (spec 2.6): point it at the repo's lib/.
+$(ROOT_BUILDDIR)/lib/cove:
+	$(Q)mkdir -p $(dir $@) && ln -sfn ../../$(LIBDIR) $@
 
 $(BUILDDIR)/%.o: %.cpp
 	@mkdir -p $(dir $@)
@@ -71,8 +77,15 @@ clean:
 test: $(TARGET)
 	$(Q)./tests/run.sh $(TARGET)
 
+# Installs cove as $(PREFIX)/bin/cove and the standard library as $(PREFIX)/lib/cove, replacing an earlier one.
+install: $(TARGET)
+	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/lib
+	install -m 755 $(TARGET) $(DESTDIR)$(PREFIX)/bin/cove
+	rm -rf $(DESTDIR)$(PREFIX)/lib/cove
+	cp -R $(LIBDIR) $(DESTDIR)$(PREFIX)/lib/cove
+
 lint:
 	@echo "  $(CXXTIDY) $(SRCS)"
 	$(Q)$(CXXTIDY) --quiet --warnings-as-errors='*' $(SRCS) -- $(filter-out -MMD -MP,$(CXXFLAGS)) $(INCS)
 
-.PHONY: clean test lint
+.PHONY: clean test lint install
