@@ -364,6 +364,7 @@ Cove is close to a superset of C23; the differences below are the only places va
 | Non-void results are must-use (6.1) | Calls that ignore a result warn until cast to `void` |
 | `::` token for qualified calls | None; `::` is not valid C23 |
 | Identifiers may not contain `__` | Affects Cove source only; imported C headers are exempt |
+| Source files use LF line endings | A file containing a carriage return, as CRLF line endings do, is rejected; convert it to LF |
 | `import` only at the top of a file | Not applicable to C code |
 
 ### 7.2 Definitions end at the closing brace
