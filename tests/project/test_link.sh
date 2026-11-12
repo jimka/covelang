@@ -1,0 +1,32 @@
+source "$(dirname "$0")/lib.sh"
+
+cc -c clib/a.c -o clib/a.o
+cc -c clib/b.c -o clib/b.o
+ar rcs clib/liba.a clib/a.o
+ar rcs clib/libb.a clib/b.o
+export COVE_PATH=path
+
+cat >>cove.project <<'END'
+[build]
+ldflags = ["-Lclib"]
+libs = ["c"]
+END
+cat >source/main.cove <<'END'
+import ab;
+import c "ab.h" link "a";
+import c "stdio.h";
+
+int main() {
+    printf("a is %d\n", a());
+
+    return 0;
+}
+END
+
+prints "a is 3" "$COVE" run
+grep -qE -- ' -Lclib -la -lb -lc -lm$' build/debug/obj/command
+
+prints "a is 3" "$COVE" run source/main.cove --cflag -Lclib
+
+deps=$("$COVE" deps)
+[[ $deps == *$'\n    import c "ab.h" link "a", "b"'* ]]

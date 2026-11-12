@@ -18,6 +18,12 @@ namespace {
 constexpr const char *TYPES_HEADER = "cove_types.h";
 
 /**
+ * Suffix of each module's generated header. No C header ends in it, so a module may share its name with a C header
+ * it imports (spec 7.4).
+ */
+constexpr const char *MODULE_HEADER_SUFFIX = ".cove.h";
+
+/**
  * Compatibility definitions for C compilers without C23 keywords, so the output also builds with e.g. gcc 11.
  *
  * The check is on compiler versions, not __STDC_VERSION__: gcc 13 supports the C23 keywords under `-std=c2x` but
@@ -485,11 +491,11 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group) {
 std::string emit_module_source(const Module &module) {
     CWriter out;
     out.write(generated_banner(module.file->path));
-    out.write("#include \"" + module.mangle_prefix + ".h\"\n");
+    out.write("#include \"" + module.mangle_prefix + MODULE_HEADER_SUFFIX + "\"\n");
 
     for (const Import &import : module.imports.imports) {
         if (import.target != nullptr) {
-            out.write("#include \"" + import.target->mangle_prefix + ".h\"\n");
+            out.write("#include \"" + import.target->mangle_prefix + MODULE_HEADER_SUFFIX + "\"\n");
         }
     }
 
@@ -508,32 +514,9 @@ std::string emit_module_source(const Module &module) {
     return out.text();
 }
 
-/** A generated header must not shadow a C header the program includes, since both are found by `#include "x"`. */
-bool check_header_names(const Program &program) {
-    std::vector<std::string> c_headers = program.c_headers();
-    bool ok = true;
-
-    for (const auto &module : program.modules) {
-        std::string header = module->mangle_prefix + ".h";
-        bool shadows_c = std::find(c_headers.begin(), c_headers.end(), header) != c_headers.end();
-
-        if (shadows_c || header == TYPES_HEADER) {
-            error_general("module '" + module->name + "' would generate '" + header + "', which clashes with " +
-                          (shadows_c ? "an imported C header" : "cove's types header") + "; rename the module");
-            ok = false;
-        }
-    }
-
-    return ok;
-}
-
 } // namespace
 
 bool emit_program(const Program &program, const std::string &out_dir, std::vector<std::string> &c_files) {
-    if (!check_header_names(program)) {
-        return false;
-    }
-
     int errors_before = error_count();
     std::vector<const DeclGroup *> order = TypeOrder().compute(program);
 
@@ -555,7 +538,8 @@ bool emit_program(const Program &program, const std::string &out_dir, std::vecto
 
     for (const auto &module : program.modules) {
         fs::path c_file = dir / (module->mangle_prefix + ".c");
-        ok = write_file((dir / (module->mangle_prefix + ".h")).string(), emit_module_header(*module)) && ok;
+        fs::path header = dir / (module->mangle_prefix + MODULE_HEADER_SUFFIX);
+        ok = write_file(header.string(), emit_module_header(*module)) && ok;
         ok = write_file(c_file.string(), emit_module_source(*module)) && ok;
         c_files.push_back(c_file.string());
     }

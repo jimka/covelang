@@ -9,6 +9,9 @@
 
 set -u
 
+# The developer's own module search path must not change the results.
+unset COVE_PATH COVE_HOME
+
 COVE=$(realpath "$1")
 cd "$(dirname "$0")/.."
 

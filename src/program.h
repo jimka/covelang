@@ -34,7 +34,12 @@ struct Module {
 };
 
 struct Program {
-    std::string root;
+    /**
+     * The source root, then each other search directory that supplied a module, in the order first used (spec 2.6).
+     * The C compiler searches each for headers.
+     */
+    std::vector<std::string> module_dirs;
+
     std::vector<std::unique_ptr<Module>> modules;
     Module *entry = nullptr;
 
@@ -52,6 +57,9 @@ struct Program {
 
     /** The C headers named by `import c`, across all modules, without duplicates, in first-seen order. */
     std::vector<std::string> c_headers() const;
+
+    /** The libraries named by `import c ... link` (spec 2.4), each once, importers' libraries before their imports'. */
+    std::vector<std::string> link_libs() const;
 };
 
 } // namespace cove

@@ -11,7 +11,7 @@ namespace {
  * Parses `import` statements from the start of a file, pulling tokens lazily.
  *
  * Grammar (spec 2):
- *     import c "header.h" ;
+ *     import c "header.h" [link "name" (, "name")*] ;
  *     import seg (:: seg)* [as alias] [{ name (, name)* [,] }] ;
  */
 class ImportScanner {
@@ -58,13 +58,14 @@ private:
     void parse_c_header(Import &import) {
         import.kind = ImportKind::CHeader;
         advance();
+        import.header = expect_plain_string("a plain \"header.h\" string after 'import c'");
 
-        if (_tok.text.size() < 2 || _tok.text.front() != '"') {
-            fatal(_tok.loc, "expected a plain \"header.h\" string after 'import c'");
+        if (_tok.kind == TokenKind::Identifier && _tok.text == "link") {
+            do {
+                advance();
+                import.libs.push_back(expect_plain_string("a library name string, like \"z\", after 'link'"));
+            } while (_tok.is(","));
         }
-
-        import.header = std::string(_tok.text.substr(1, _tok.text.size() - 2));
-        advance();
     }
 
     void parse_module_import(Import &import) {
@@ -113,6 +114,18 @@ private:
         }
 
         std::string text(_tok.text);
+        advance();
+
+        return text;
+    }
+
+    /** Consume a non-empty string literal and return its text without the quotes. */
+    std::string expect_plain_string(const char *what) {
+        if (_tok.text.size() < 3 || _tok.text.front() != '"') {
+            fatal(_tok.loc, std::string("expected ") + what);
+        }
+
+        std::string text(_tok.text.substr(1, _tok.text.size() - 2));
         advance();
 
         return text;
