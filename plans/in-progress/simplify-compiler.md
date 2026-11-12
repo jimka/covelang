@@ -585,3 +585,11 @@ The run takes about three seconds. Two runs of the unchanged compiler give ident
 [^interning]: A map keyed by `(kind, base)` is safe because `SemType`s are compared structurally (`same_type`, `trait_types_match`); no code compares their addresses. A cache field on the base `SemType` was rejected: `with_quals` copies a whole `SemType`, so the copy would inherit a cached pointer to the unqualified type's pointer.
 
 [^project-crlf]: The user chose to drop the `\r` trim in `SourceFile::line_text`, which was also what let a CRLF `cove.project` parse. The user then decided (2026-11-12) that `cove.project` rejects carriage returns too, with a clear message, rather than failing with the reader's generic line-1 error.
+
+---
+
+## Implementation Notes
+
+- **Size.** `cloc src` code lines went from 8,760 to 8,310 (-450, inside the planned 400-470). Total lines went from 12,817 to 12,329 (-488), short of the planned 580-680: the code removed matches the plan, but the doc comments and blank lines the conventions require on the new helpers were kept, so fewer comment and blank lines went away than estimated.
+- **Release test flake.** `make PROFILE=release test` fails `project/test_incremental` (line 53) now and then. The unchanged base commit does too (1 run in 8), so it predates this work.
+- The type-specifier table was checked against the old `BuiltinSpecifiers` class over all keyword counts of 0 to 2 (43 million combinations) and all totals up to 7: same 40 valid sums, no difference.
