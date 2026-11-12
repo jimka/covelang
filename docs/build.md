@@ -107,7 +107,7 @@ cc build/debug/obj/main.o build/debug/obj/net__greet.o -o build/debug/hello <ldf
 
 `-I` follows `-I <c dir>` for the source root, then each other directory that supplied a module. `<cflags>` are `[build] cflags`, then the profile's `cflags`, then each `--cflag`. `<ldflags>` are `[build] ldflags`, then the profile's `ldflags`, then `-l<name>` for each `link` library named by `import c … link` (importers first, each once), then `-l<name>` for each of `libs`. An object is named after its C file, so module `net::greet` gives `net__greet.o`.
 
-A single file is compiled and linked in one compiler call, `cc -std=c2x -I <c dir> -I <root> [-I <dir>…] <cflags> <c files> -o <exe> -lm`, with only the `--cflag`s as `<cflags>`. It links the `link` libraries too.
+A single file is compiled and linked in one compiler call, `cc -std=c2x -I <c dir> -I <root> [-I <dir>…] <cflags> <c files> -o <exe> [-l<link>…] -lm`, with only the `--cflag`s as `<cflags>` and `-l<name>` for each `link` library, ordered as in a project.
 
 ## Incremental builds
 
