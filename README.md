@@ -11,6 +11,7 @@ Status: early scaffold. `cove` compiles modules, impl blocks, traits, struct com
 ```
 make                          # builds build/debug_checked/cove
 make test                     # runs tests/run.sh
+make PROFILE=release install  # installs /usr/local/bin/cove and the standard library; set PREFIX to change
 build/debug_checked/cove run tests/run/shapes/main.cove
 ```
 

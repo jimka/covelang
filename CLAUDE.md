@@ -8,6 +8,7 @@ Cove is a C dialect: C23 plus modules, impl blocks and traits, auto-deref on `.`
 ## Building and testing
 
 - `make` builds `build/debug_checked/cove` (clang++ C++20, clang-tidy as an error gate, ASan/UBSan). `make PROFILE=release` builds optimized. The Makefile is a copy of `~/cpp/_helper/Makefile`, kept in-repo so the repo builds on its own.
+- `make PROFILE=release install` installs `cove` and the standard library (`lib/std/`, modules `std::…`) under `PREFIX` (default `/usr/local`). `make` links `build/lib/cove` to `lib/`, so the repo's compiler finds `std` without `COVE_HOME`.
 - `make test` runs `tests/run.sh`: each `tests/run/<name>/main.cove` must print its `expected.txt`, and its generated C must compile without any diagnostic (`-pedantic-errors -Werror`); each `tests/errors/<name>/main.cove` must fail with the text in `expect`; each `tests/diagnostics/<name>/main.cove`, run through `cove emit` with the options in an optional `flags` file, must print exactly the diagnostic lines in `expected.txt` (paths relative to the test directory) and fail only if one of them is an error; `tests/deps/*.expected` checks `cove deps`; each `tests/project/test_*.sh` runs with `bash -e` in a fresh copy of `tests/project/fixture/`, with `$COVE` set and the helpers in `tests/project/lib.sh`.
 - CLI: `cove init|build|run|clean|emit|deps [-j N]`, on the project found at or above the current directory or on a single `.cove` file, see `docs/build.md` and `cove help`.
 
