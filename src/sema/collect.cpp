@@ -129,7 +129,7 @@ private:
         Symbol *sym = _scope.find_own(name.name);
 
         if (sym == nullptr) {
-            sym = add_symbol(SymbolKind::Tag, name, mangle(name.name, tag->attrs));
+            sym = add_symbol(SymbolKind::Tag, name, c_name_for(name.name, tag->attrs, {}, false));
             sym->tag_kind = tag->kind;
         } else if (sym->kind != SymbolKind::Tag || sym->tag_kind != tag->kind) {
             report_redeclaration(name, *sym);
@@ -160,7 +160,7 @@ private:
             return;
         }
 
-        Symbol *sym = add_symbol(SymbolKind::Trait, name, _module.mangle_prefix + "__" + name.name);
+        Symbol *sym = add_symbol(SymbolKind::Trait, name, "");
         sym->trait_def = trait;
         trait->sym = sym;
 
@@ -203,7 +203,7 @@ private:
                 continue;
             }
 
-            Symbol *sym = add_symbol(SymbolKind::EnumConstant, enumerator.name, mangle(enumerator.name.name, {}));
+            Symbol *sym = add_symbol(SymbolKind::EnumConstant, enumerator.name, c_name_for(enumerator.name.name, {}, {}, false));
             sym->type_group = group;
             enumerator.sym = sym;
         }
@@ -220,7 +220,7 @@ private:
         Symbol *sym = _scope.find_own(decl->name.name);
 
         if (sym == nullptr) {
-            sym = add_symbol(kind, decl->name, symbol_name_for(kind, group, decl));
+            sym = add_symbol(kind, decl->name, c_name_for(decl->name.name, group->attrs, decl->attrs, kind == SymbolKind::Function));
             sym->decl = decl;
             sym->is_static = (group->storage & STORAGE_STATIC) != 0;
 
@@ -288,23 +288,21 @@ private:
         return true;
     }
 
-    std::string symbol_name_for(SymbolKind kind, const DeclGroup *group, const Decl *decl) {
-        if (std::string exported = export_name(group->attrs, decl->attrs); !exported.empty()) {
+    /**
+     * The C name of a module-level symbol (spec 3.6): the `[[export]]` name, else `main` for a function named `main`
+     * (the entry point the C runtime calls by name, never mangled), else the module prefix and the name.
+     */
+    std::string c_name_for(const std::string &name, const Attributes &group_attrs, const Attributes &decl_attrs,
+                           bool is_function) {
+        if (std::string exported = export_name(group_attrs, decl_attrs); !exported.empty()) {
             return exported;
         }
 
-        // `main` is the program entry point the C runtime calls by name, so it is never mangled (spec 3.6).
-        if (kind == SymbolKind::Function && decl->name.name == "main") {
+        if (is_function && name == "main") {
             return "main";
         }
 
-        return _module.mangle_prefix + "__" + decl->name.name;
-    }
-
-    std::string mangle(const std::string &name, const Attributes &attrs) {
-        std::string exported = export_name(attrs, {});
-
-        return exported.empty() ? _module.mangle_prefix + "__" + name : exported;
+        return _module.mangle_prefix + "__" + name;
     }
 
     Symbol *add_symbol(SymbolKind kind, const Ident &name, std::string c_name) {
@@ -339,10 +337,11 @@ private:
  * Record a file-level binding, checking spec 2.5: module names, imported names and the module's own declarations
  * share one namespace per file, and a clash among them is an error.
  */
-bool bind_name(Module &module, const std::string &name, const Loc &loc) {
+bool bind_name(Module &module, std::unordered_map<std::string, Loc> &bindings, const std::string &name,
+               const Loc &loc) {
     ModuleScope &scope = module.scope;
 
-    if (auto it = scope.binding_locs.find(name); it != scope.binding_locs.end()) {
+    if (auto it = bindings.find(name); it != bindings.end()) {
         error(loc, "'" + name + "' is already bound by another import in this file");
         note(it->second, "previous binding is here");
 
@@ -356,12 +355,13 @@ bool bind_name(Module &module, const std::string &name, const Loc &loc) {
         return false;
     }
 
-    scope.binding_locs[name] = loc;
+    bindings[name] = loc;
 
     return true;
 }
 
-void bind_selected_names(Module &module, const Import &import, Module &target) {
+void bind_selected_names(Module &module, std::unordered_map<std::string, Loc> &bindings, const Import &import,
+                         Module &target) {
     for (const ImportedName &name : import.names) {
         Symbol *sym = target.scope.find_own(name.name);
 
@@ -369,13 +369,14 @@ void bind_selected_names(Module &module, const Import &import, Module &target) {
             error(name.loc, "module '" + target.name + "' has no declaration named '" + name.name + "'");
         } else if (sym->is_static) {
             error(name.loc, "'" + name.name + "' is static in module '" + target.name + "' and cannot be imported");
-        } else if (bind_name(module, name.name, name.loc)) {
+        } else if (bind_name(module, bindings, name.name, name.loc)) {
             module.scope.imported[name.name] = sym;
         }
     }
 }
 
 void bind_imports(Module &module) {
+    std::unordered_map<std::string, Loc> bindings; // where each file-level binding was introduced
     for (size_t i = 0; i < module.imports.imports.size(); i++) {
         const Import &import = module.imports.imports[i];
         Module *target = module.import_targets[i];
@@ -384,11 +385,11 @@ void bind_imports(Module &module) {
             continue;
         }
 
-        if (bind_name(module, import.binding, import.binding_loc)) {
+        if (bind_name(module, bindings, import.binding, import.binding_loc)) {
             module.scope.module_bindings[import.binding] = target;
         }
 
-        bind_selected_names(module, import, *target);
+        bind_selected_names(module, bindings, import, *target);
     }
 }
 

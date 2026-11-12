@@ -85,7 +85,7 @@ ReceiverKind receiver_kind(const Expr *member) {
 
 /** Check every impl block before any function body, so conformance errors come first. */
 void Checker::check_impls() {
-    for (const ImplInfo &impl : _impls.all()) {
+    for (const ImplInfo &impl : _impls.all) {
         _module = impl.module;
         check_field_clashes(impl);
 

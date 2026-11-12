@@ -6,30 +6,6 @@
 
 namespace cove {
 
-ImplInfo &ImplTable::add(ImplDecl &decl, Module &module, Symbol &type, Symbol *trait) {
-    ImplInfo &info = _impls.emplace_back();
-    info.decl = &decl;
-    info.module = &module;
-    info.type = &type;
-    info.trait = trait;
-
-    return info;
-}
-
-TypeImpls &ImplTable::impls_of(const Symbol &type) {
-    return _by_type[&type];
-}
-
-const TypeImpls *ImplTable::find(const Symbol &type) const {
-    auto it = _by_type.find(&type);
-
-    return it == _by_type.end() ? nullptr : &it->second;
-}
-
-const std::deque<ImplInfo> &ImplTable::all() const {
-    return _impls;
-}
-
 /** Spec 3.5: the impl's module is the current module or one it imports directly. */
 bool impl_in_scope(const Module &from, const Module &impl_module) {
     return &from == &impl_module || std::find(from.deps.begin(), from.deps.end(), &impl_module) != from.deps.end();
@@ -50,11 +26,13 @@ Symbol *ImplLookup::any() const {
 ImplLookup lookup_impl_function(const ImplTable &table, const Symbol &type, const std::string &name, const Module &from,
                                 ImplFunctionKind kind) {
     ImplLookup result;
-    const TypeImpls *impls = table.find(type);
+    auto found = table.by_type.find(&type);
 
-    if (impls == nullptr) {
+    if (found == table.by_type.end()) {
         return result;
     }
+
+    const TypeImpls *impls = &found->second;
 
     auto is_wanted = [kind](const Symbol *function) {
         return function->decl->has_self == (kind == ImplFunctionKind::Method);
@@ -97,13 +75,13 @@ ImplLookup lookup_impl_function(const ImplTable &table, const Symbol &type, cons
 }
 
 const ImplInfo *find_trait_impl(const ImplTable &table, const Symbol &type, const Symbol &trait) {
-    const TypeImpls *impls = table.find(type);
+    auto found = table.by_type.find(&type);
 
-    if (impls == nullptr) {
+    if (found == table.by_type.end()) {
         return nullptr;
     }
 
-    for (const ImplInfo *impl : impls->trait_impls) {
+    for (const ImplInfo *impl : found->second.trait_impls) {
         if (impl->trait == &trait) {
             return impl;
         }

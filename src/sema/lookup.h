@@ -27,6 +27,13 @@ Symbol *find_unqualified(const ModuleScope &scope, const std::string &name);
 Symbol *lookup_module_level(const Module &module, std::span<const Ident> reference);
 
 /**
+ * Look up the trait a one- or two-segment reference names (spec 3.3). Returns null after reporting an error at `loc`
+ * if the reference is an unknown unqualified name or names something that is not a trait; a bad qualified name is
+ * reported by the module-level lookup.
+ */
+Symbol *lookup_trait(const Module &module, std::span<const Ident> reference, const Loc &loc);
+
+/**
  * The Cove struct a type symbol denotes exactly, or null (spec 3; a scaffold choice the spec does not cover). A struct
  * tag denotes itself. A typedef denotes the struct its declared type names when that type is a plain base type (no
  * declarator parts, no qualifiers, no attributes) that is a struct reference or a type name, looked up from the

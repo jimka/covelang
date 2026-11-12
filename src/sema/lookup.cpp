@@ -100,6 +100,27 @@ Symbol *lookup_module_level(const Module &module, std::span<const Ident> referen
     return sym;
 }
 
+Symbol *lookup_trait(const Module &module, std::span<const Ident> reference, const Loc &loc) {
+    Symbol *sym = lookup_module_level(module, reference);
+    std::string spelling = reference.size() == 1 ? reference[0].name : reference[0].name + "::" + reference[1].name;
+
+    if (sym == nullptr) {
+        if (reference.size() == 1) {
+            error(loc, "unknown trait '" + spelling + "'");
+        }
+
+        return nullptr;
+    }
+
+    if (sym->kind != SymbolKind::Trait) {
+        error(loc, "'" + spelling + "' is not a trait");
+
+        return nullptr;
+    }
+
+    return sym;
+}
+
 Symbol *struct_behind(Symbol &sym) {
     // A malformed program can make a typedef cycle (`typedef A B; typedef B A;`), so the walk remembers each step.
     std::unordered_set<const Symbol *> visited;

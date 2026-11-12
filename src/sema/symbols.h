@@ -31,7 +31,7 @@ struct Symbol {
     Module *module = nullptr;
     Loc loc;
 
-    /** The symbol's name in generated C, `a__b__name` (spec 3.6). */
+    /** The symbol's name in generated C, `a__b__name` (spec 3.6). Empty for a trait, which has no C symbol. */
     std::string c_name;
 
     bool is_static = false;
@@ -65,9 +65,6 @@ struct ModuleScope {
 
     /** Names bound unqualified by selective imports. */
     std::unordered_map<std::string, Symbol *> imported;
-
-    /** Where each file-level binding was introduced, for clash diagnostics. */
-    std::unordered_map<std::string, Loc> binding_locs;
 
     /**
      * Functions of the impl blocks in this module (spec 3). They are not names in the module's namespace: calls find
