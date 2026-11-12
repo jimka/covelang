@@ -8,6 +8,8 @@
 #include "backend/emit_c.h"
 #include "modules/module_graph.h"
 #include "parse/parser.h"
+#include "project/init.h"
+#include "project/project.h"
 #include "sema/check.h"
 #include "sema/collect.h"
 #include "sema/resolve.h"
@@ -17,19 +19,25 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr const char *USAGE = R"(usage: cove <command> [options] <file.cove> [-- program arguments]
+constexpr const char *USAGE = R"(usage: cove [<command> [options] [<file.cove>] [-- program arguments]]
+
+Without a file, a command works on the project (cove.project, which `cove init` creates) in this
+directory or a parent, and bare `cove` builds it.
 
 commands:
-  deps    print the module graph and build order (runs only the import pre-pass)
-  emit    write the generated C files
-  build   generate C and compile it into an executable
-  run     build in a temporary directory and run; arguments after -- go to the program
+  init [DIR]  create a project in DIR (default: the current directory)
+  deps        print the module graph and build order (runs only the import pre-pass)
+  emit        write the generated C files
+  build       generate C and compile it into an executable
+  run         build and run (a single file in a temporary directory); arguments after -- go to the program
+  clean       remove the project's build directory
 
 options:
-  --root DIR      source root; module names are paths relative to it (default: the file's directory)
-  -d DIR          directory for generated C (default: cove-out)
-  -o FILE         executable to write (default: the file's name without .cove)
-  --cc CMD        C compiler (default: $CC, else cc)
+  --release       build the project's release profile instead of debug
+  --root DIR      single file: source root; module names are paths relative to it (default: the file's directory)
+  -d DIR          single file: directory for generated C (default: cove-out)
+  -o FILE         single file: executable to write (default: the file's name without .cove)
+  --cc CMD        C compiler (default: the project's cc, else $CC, else cc)
   --cflag FLAG    extra C compiler flag; repeatable
   -Werror         make cove's warnings errors (for the C compiler's, use --cflag -Werror)
 )";
@@ -47,11 +55,12 @@ struct Options {
     std::string command;
     std::string entry;
     std::string root;
-    std::string out_dir = "cove-out";
+    std::string out_dir;
     std::string output;
     std::string cc;
     std::vector<std::string> cflags;
     bool warnings_as_errors = false;
+    bool release = false;
     std::vector<std::string> program_args;
 };
 
@@ -105,6 +114,8 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
             }
         } else if (arg == "-Werror") {
             opts.warnings_as_errors = true;
+        } else if (arg == "--release") {
+            opts.release = true;
         } else if (arg.size() > 1 && arg[0] == '-') {
             cove::error_general("unknown option '" + arg + "'");
 
@@ -118,7 +129,30 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
         }
     }
 
-    return !opts.entry.empty();
+    return true;
+}
+
+/** Reject the options that do not fit the mode. Returns false after reporting the first one. */
+bool check_mode_options(const Options &opts, bool project_mode) {
+    std::string message;
+
+    if (opts.command == "clean" && !opts.entry.empty()) {
+        message = "'clean' takes no file; it removes the project's build directory";
+    } else if (!project_mode && opts.release) {
+        message = "'--release' needs a project; a single file has no profiles";
+    } else if (project_mode && !opts.output.empty()) {
+        message = "'-o' needs a .cove file; a project's executable is build/<profile>/<name>";
+    } else if (project_mode && !opts.out_dir.empty()) {
+        message = "'-d' needs a .cove file; a project's generated C goes to build/<profile>/c";
+    } else if (project_mode && !opts.root.empty()) {
+        message = "'--root' needs a .cove file; a project's sources are in source/";
+    }
+
+    if (!message.empty()) {
+        cove::error_general(message);
+    }
+
+    return message.empty();
 }
 
 /** Parse, collect, resolve and type-check every module. Each stage runs only if the previous one succeeded. */
@@ -142,44 +176,66 @@ bool run_frontend(cove::Program &program) {
     return ok && cove::resolve_names(program) && cove::check_types(program) && cove::error_count() == 0;
 }
 
-/** Compile and link the generated C into `exe`. */
-bool compile_c(const Options &opts, const cove::Program &program, const std::vector<std::string> &c_files,
-               const std::string &out_dir, const std::string &exe) {
+/**
+ * Build the compiler command for generated C: the project's flags, the profile's, then the command line's.
+ *
+ * @param opts - the command line; its --cc wins over the project's cc, which wins over $CC.
+ * @param profile - the selected profile's settings, debug or release.
+ * @param c_dir - the generated C's directory, searched for its headers.
+ * @param root - the source root, searched for C headers the program includes.
+ */
+cove::CcCommand make_cc_command(const Options &opts, const cove::Project &project, const cove::Profile &profile,
+                                const std::string &c_dir, const std::string &root) {
     const char *env_cc = std::getenv("CC");
-    std::string cc = !opts.cc.empty() ? opts.cc : env_cc != nullptr && *env_cc != '\0' ? env_cc : "cc";
-    std::vector<std::string> argv = cove::split_command(cc);
 
-    argv.insert(argv.end(), {C_STANDARD_FLAG, "-I", out_dir, "-I", program.root});
-    argv.insert(argv.end(), opts.cflags.begin(), opts.cflags.end());
-    argv.insert(argv.end(), c_files.begin(), c_files.end());
+    std::string cc = !opts.cc.empty()                         ? opts.cc
+                     : !project.cc.empty()                    ? project.cc
+                     : env_cc != nullptr && *env_cc != '\0' ? env_cc
+                                                              : "cc";
 
-    // The math functions are part of the C standard library, but glibc ships them in a separate libm.
-    argv.insert(argv.end(), {"-o", exe, "-lm"});
+    cove::CcCommand cmd{.cc = cove::split_command(cc), .cflags = {C_STANDARD_FLAG, "-I", c_dir, "-I", root},
+                        .ldflags = project.ldflags};
 
-    int status = cove::run_process(argv);
-
-    if (status != 0) {
-        cove::error_general("C compiler '" + cc + "' failed" + (status < 0 ? " to start" : ""));
-
-        return false;
+    for (const std::vector<std::string> *flags : {&project.cflags, &profile.cflags, &opts.cflags}) {
+        cmd.cflags.insert(cmd.cflags.end(), flags->begin(), flags->end());
     }
 
-    return true;
+    cmd.ldflags.insert(cmd.ldflags.end(), profile.ldflags.begin(), profile.ldflags.end());
+
+    for (const std::string &lib : project.libs) {
+        cmd.ldflags.push_back("-l" + lib);
+    }
+
+    // The math functions are part of the C standard library, but glibc ships them in a separate libm.
+    cmd.ldflags.emplace_back("-lm");
+
+    return cmd;
+}
+
+/** Run the frontend and write the generated C into `c_dir`. */
+bool generate_c(cove::Program &program, const std::string &c_dir, std::vector<std::string> &c_files) {
+    return run_frontend(program) && cove::emit_program(program, c_dir, c_files);
 }
 
 /** Generate C into `out_dir` and, if `exe` is not empty, compile it. */
 bool build(const Options &opts, cove::Program &program, const std::string &out_dir, const std::string &exe) {
-    if (!run_frontend(program)) {
-        return false;
-    }
-
     std::vector<std::string> c_files;
 
-    if (!cove::emit_program(program, out_dir, c_files)) {
+    if (!generate_c(program, out_dir, c_files)) {
         return false;
     }
 
-    return exe.empty() || compile_c(opts, program, c_files, out_dir, exe);
+    cove::CcCommand cmd = make_cc_command(opts, cove::Project{}, cove::Profile{}, out_dir, program.root);
+
+    return exe.empty() || cove::compile_and_link(cmd, c_files, exe);
+}
+
+/** Run an executable with the program arguments and return its exit status. */
+int run_executable(const std::string &exe, const Options &opts) {
+    std::vector<std::string> argv = {exe};
+    argv.insert(argv.end(), opts.program_args.begin(), opts.program_args.end());
+
+    return cove::run_process(argv);
 }
 
 std::string default_executable(const Options &opts) {
@@ -201,9 +257,7 @@ int build_and_run(const Options &opts, cove::Program &program) {
     int status = EXIT_COMPILE_ERROR;
 
     if (build(opts, program, (dir / "c").string(), exe)) {
-        std::vector<std::string> argv = {exe};
-        argv.insert(argv.end(), opts.program_args.begin(), opts.program_args.end());
-        status = cove::run_process(argv);
+        status = run_executable(exe, opts);
     }
 
     std::error_code ignored;
@@ -212,6 +266,7 @@ int build_and_run(const Options &opts, cove::Program &program) {
     return status;
 }
 
+/** Run a command on a single .cove file. */
 int run_command(const Options &opts) {
     cove::set_warnings_as_errors(opts.warnings_as_errors);
     cove::Program program;
@@ -232,7 +287,88 @@ int run_command(const Options &opts) {
 
     std::string exe = opts.command == "build" ? default_executable(opts) : "";
 
-    return build(opts, program, opts.out_dir, exe) ? 0 : EXIT_COMPILE_ERROR;
+    return build(opts, program, opts.out_dir.empty() ? "cove-out" : opts.out_dir, exe) ? 0 : EXIT_COMPILE_ERROR;
+}
+
+/** Run a command on the project in the current directory; `start_dir` is where `cove run` runs the program. */
+int build_project(const Options &opts, const cove::Project &project, const fs::path &start_dir) {
+    cove::set_warnings_as_errors(opts.warnings_as_errors);
+    cove::Program program;
+    std::string out = opts.release ? "build/release" : "build/debug";
+    std::string exe = out + "/" + project.name;
+    std::vector<std::string> c_files;
+
+    if (!cove::load_program("source/main.cove", "source", program) || cove::error_count() > 0) {
+        return EXIT_COMPILE_ERROR;
+    }
+
+    if (opts.command == "deps") {
+        cove::print_module_graph(program, std::cout);
+
+        return 0;
+    }
+
+    if (!generate_c(program, out + "/c", c_files)) {
+        return EXIT_COMPILE_ERROR;
+    }
+
+    cove::CcCommand cmd = make_cc_command(opts, project, opts.release ? project.release : project.debug, out + "/c",
+                                          program.root);
+
+    if (opts.command == "emit") {
+        return 0;
+    }
+
+    if (!cove::compile_and_link(cmd, c_files, exe)) {
+        return EXIT_COMPILE_ERROR;
+    }
+
+    if (opts.command == "build") {
+        return 0;
+    }
+
+    // The program runs in the directory cove was started from, so relative paths in its arguments work.
+    std::error_code ec;
+    exe = fs::absolute(exe).string();
+    fs::current_path(start_dir, ec);
+
+    return run_executable(exe, opts);
+}
+
+/** Run a project command from the directory of the project found at or above the current one. */
+int run_project(const Options &opts) {
+    std::string dir = cove::find_project_dir();
+    std::error_code ec;
+    fs::path start_dir = fs::current_path(ec);
+    cove::Project project;
+
+    if (dir.empty()) {
+        cove::error_general("no cove.project found in this directory or any parent; run 'cove init' to create one, "
+                            "or name a .cove file");
+
+        return EXIT_COMPILE_ERROR;
+    }
+
+    // Every path is relative to the project directory, so diagnostics and output do not depend on the cwd.
+    fs::current_path(dir, ec);
+
+    if (ec) {
+        cove::error_general("cannot enter '" + dir + "': " + ec.message());
+
+        return EXIT_COMPILE_ERROR;
+    }
+
+    if (opts.command == "clean") {
+        fs::remove_all("build", ec);
+
+        if (ec) {
+            cove::error_general("cannot remove 'build': " + ec.message());
+        }
+
+        return ec ? EXIT_COMPILE_ERROR : 0;
+    }
+
+    return cove::load_project(project) ? build_project(opts, project, start_dir) : EXIT_COMPILE_ERROR;
 }
 
 } // namespace
@@ -246,8 +382,14 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+    if (args.empty() && !cove::find_project_dir().empty()) {
+        args = {"build"};
+    }
+
     Options opts;
-    bool known_command = !args.empty() && (args[0] == "deps" || args[0] == "emit" || args[0] == "build" || args[0] == "run");
+
+    bool known_command = !args.empty() && (args[0] == "deps" || args[0] == "emit" || args[0] == "build" ||
+                                           args[0] == "run" || args[0] == "init" || args[0] == "clean");
 
     if (!known_command || !parse_options(args, opts)) {
         std::cerr << USAGE;
@@ -255,5 +397,15 @@ int main(int argc, char **argv) {
         return EXIT_USAGE;
     }
 
-    return run_command(opts);
+    if (opts.command == "init") {
+        return cove::init_project(opts.entry) ? 0 : EXIT_COMPILE_ERROR;
+    }
+
+    bool project_mode = opts.command == "clean" || opts.entry.empty();
+
+    if (!check_mode_options(opts, project_mode)) {
+        return EXIT_USAGE;
+    }
+
+    return project_mode ? run_project(opts) : run_command(opts);
 }

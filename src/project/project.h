@@ -1,0 +1,46 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+namespace cove {
+
+/** The project file's name, looked for in the current directory and its parents. */
+inline constexpr const char *PROJECT_FILE = "cove.project";
+
+/** One build profile's settings, from `[profile.debug]` or `[profile.release]`. */
+struct Profile {
+    std::vector<std::string> cflags;
+    std::vector<std::string> ldflags;
+};
+
+/** The settings in cove.project, with their defaults. `cc` is empty when not set; `libs` are linked as -l<name>. */
+struct Project {
+    std::string name;
+    std::string cc;
+    std::vector<std::string> cflags;
+    std::vector<std::string> ldflags;
+    std::vector<std::string> libs;
+    Profile debug{.cflags = {"-g", "-O0"}, .ldflags = {}};
+    Profile release{.cflags = {"-O2"}, .ldflags = {}};
+};
+
+/**
+ * Find the project the current directory belongs to.
+ *
+ * @returns the nearest directory at or above the current one that holds cove.project, or "" if there is none.
+ */
+std::string find_project_dir();
+
+/**
+ * Read cove.project in the current directory, a line-based subset of TOML.
+ *
+ * @param project - receives the settings; a key the file leaves out keeps its default.
+ * @returns false after reporting the first problem in the file.
+ */
+bool load_project(Project &project);
+
+/** The error message for an invalid project name, or "" if `name` is valid. */
+std::string project_name_error(const std::string &name);
+
+} // namespace cove

@@ -42,4 +42,11 @@ struct Loc {
  */
 std::unique_ptr<SourceFile> load_source(const std::string &path);
 
+/**
+ * Write `text` to a file, replacing its contents.
+ *
+ * @returns false after reporting "cannot write '<path>'" if the file cannot be written.
+ */
+bool write_file(const std::string &path, const std::string &text);
+
 } // namespace cove

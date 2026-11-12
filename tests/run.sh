@@ -5,6 +5,7 @@
 #   tests/errors/<name>/  an invalid program; `cove emit` on main.cove must fail with the text in `expect` on stderr
 #   tests/diagnostics/<name>/  `cove emit` (plus options in an optional `flags` file) must print exactly the diagnostic lines in expected.txt, paths relative to the test directory, and fail only if one is an error
 #   tests/deps/<name>.expected   `cove deps` output for tests/run/<name>/main.cove
+#   tests/project/test_<name>.sh  a bash script run with `bash -e` and $COVE set, in a fresh copy of tests/project/fixture
 
 set -u
 
@@ -73,6 +74,19 @@ for expected in tests/deps/*.expected; do
     "$COVE" deps "tests/run/$(basename "$expected" .expected)/main.cove" >"$TMP/actual" 2>"$TMP/stderr"
 
     if diff "$TMP/actual" "$expected" >>"$TMP/stderr"; then
+        pass=$((pass + 1))
+    else
+        report_failure "$name"
+    fi
+done
+
+for script in tests/project/test_*.sh; do
+    name="project/$(basename "$script" .sh)"
+    path="$PWD/$script"
+    rm -rf "$TMP/project"
+    cp -r tests/project/fixture "$TMP/project"
+
+    if (cd "$TMP/project" && COVE="$COVE" bash -e "$path") >"$TMP/stderr" 2>&1; then
         pass=$((pass + 1))
     else
         report_failure "$name"
