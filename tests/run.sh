@@ -18,6 +18,9 @@ trap 'rm -rf "$TMP"' EXIT
 pass=0
 fail=0
 
+# The generated C must be free of diagnostics: C23 requires one for every constraint violation, and a warning counts.
+STRICT_C=(--cflag -pedantic-errors --cflag -Werror)
+
 report_failure() {
     fail=$((fail + 1))
     echo "FAIL $1"
@@ -26,7 +29,7 @@ report_failure() {
 
 for dir in tests/run/*/; do
     name="run/$(basename "$dir")"
-    actual=$("$COVE" run "$dir/main.cove" 2>"$TMP/stderr")
+    actual=$("$COVE" run "$dir/main.cove" "${STRICT_C[@]}" 2>"$TMP/stderr")
 
     if [ $? -eq 0 ] && [ "$actual" == "$(cat "$dir/expected.txt")" ]; then
         pass=$((pass + 1))

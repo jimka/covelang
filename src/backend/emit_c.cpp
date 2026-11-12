@@ -223,6 +223,7 @@ private:
             collect_function_deps(type, deps);
             break;
         case TypeKind::Inferred:
+        case TypeKind::Results:  // only a function's return type, never in a type definition
             break;
         }
     }
@@ -377,8 +378,15 @@ std::string prototype_text(const Symbol &sym) {
     std::string decl_attrs = attributes_text(decl->attrs);
     std::string name = sym.c_name + (decl_attrs.empty() ? "" : " " + decl_attrs);
 
-    return (attrs.empty() ? "" : attrs + " ") + (group.is_noreturn ? "_Noreturn " : "") + base_type_text(group.base, 0) +
+    return (attrs.empty() ? "" : attrs + " ") + (group.is_noreturn ? "_Noreturn " : "") + function_base_text(*decl) +
            " " + declarator_text(decl->type, name) + ";";
+}
+
+/** The definition of `sym`'s results struct on a line of its own, or empty (spec 7.4). */
+std::string results_struct_line(const Symbol &sym) {
+    std::string definition = results_struct_definition(*primary_decl(sym));
+
+    return definition.empty() ? "" : definition + "\n";
 }
 
 /** True if a variable of this type cannot be declared again separately: an anonymous struct or an unsized array. */
@@ -418,7 +426,7 @@ std::string emit_module_header(const Module &module) {
         }
 
         if (sym->kind == SymbolKind::Function) {
-            out.write(prototype_text(*sym) + "\n");
+            out.write(results_struct_line(*sym) + prototype_text(*sym) + "\n");
         } else if (sym->kind == SymbolKind::Variable && !has_unrepeatable_type(primary_decl(*sym)->type)) {
             out.write(variable_declaration_text(*sym, "extern ") + "\n");
         }
@@ -443,7 +451,7 @@ void emit_static_forward_declarations(CWriter &out, const Module &module) {
                                 (sym->definition->group->storage & STORAGE_CONSTEXPR) == 0;
 
         if (sym->kind == SymbolKind::Function) {
-            out.write("static " + prototype_text(*sym) + "\n");
+            out.write(results_struct_line(*sym) + "static " + prototype_text(*sym) + "\n");
         } else if (forward_variable) {
             out.write(variable_declaration_text(*sym, "static ") + "\n");
         }

@@ -56,6 +56,18 @@ std::string declarator_text(const Type *type, const std::string &inner);
 /** A complete declaration of `name` (empty for a type name) with type `type`, without storage class. */
 std::string type_text(const Type *type, const std::string &name);
 
+/** The C type a function with a return type list returns, `struct <C name>__ret` (spec 7.4). */
+std::string results_struct_type(const Decl &function);
+
+/**
+ * The definition of a function's results struct, `struct f__ret { int _0; struct Error _1; };` (spec 7.4); empty for a
+ * function without a return type list.
+ */
+std::string results_struct_definition(const Decl &function);
+
+/** A function's return type as declaration specifiers: its results struct, or its group's base type. */
+std::string function_base_text(const Decl &function);
+
 /** Storage class, function specifiers, alignment and attributes of a group, each followed by a space. */
 std::string storage_text(const DeclGroup &group);
 

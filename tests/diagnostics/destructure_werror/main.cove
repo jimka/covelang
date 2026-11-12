@@ -1,0 +1,8 @@
+// Under -Werror an ignored result inside a destructuring value is an error, and the value still gets its own error:
+// it is not a call to a function with a return type list (spec 6.1, 6.3).
+int single(void) { return 1; }
+
+int main() {
+    int a, int b = (single(), 5);
+    return a + b;
+}

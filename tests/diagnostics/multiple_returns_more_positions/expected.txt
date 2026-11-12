@@ -1,0 +1,6 @@
+main.cove:22:15: error: 'bounds()' returns 2 values, so it can only be destructured, returned by a function with the same return types, or called as a statement (spec 6.4)
+main.cove:23:9: error: 'Range::make()' returns 2 values, so it can only be destructured, returned by a function with the same return types, or called as a statement (spec 6.4)
+main.cove:24:15: error: 'Split::halves()' returns 2 values, so it can only be destructured, returned by a function with the same return types, or called as a statement (spec 6.4)
+main.cove:27:26: error: 'pair()' returns 2 values, so it can only be destructured, returned by a function with the same return types, or called as a statement (spec 6.4)
+main.cove:29:24: error: 'pair()' returns 2 values, so it can only be destructured, returned by a function with the same return types, or called as a statement (spec 6.4)
+main.cove:30:20: error: 'pair()' returns 2 values, so it can only be destructured, returned by a function with the same return types, or called as a statement (spec 6.4)

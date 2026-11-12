@@ -1,0 +1,2 @@
+main.cove:6:21: error: result of 'single()' is unused; cast it to (void) to discard it (spec 6) [-Werror]
+main.cove:6:20: error: a destructuring declaration needs a call to a function with a return type list (spec 6.3)

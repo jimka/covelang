@@ -1,0 +1,7 @@
+// An exported function with a return type list: its results struct goes in lib.h (spec 7.4).
+(int, const char *) lookup(int key) {
+    if (key == 1)
+        return 10, "one";                    // a braceless if: the lowered return is one block
+
+    return -1, "none";
+}

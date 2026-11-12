@@ -72,7 +72,7 @@ const SemType *Checker::compute_type(Expr *expr) {
     case ExprKind::Comma:
         return comma_type(expr);
     case ExprKind::Call:
-        return call_type(expr);
+        return multi_value_result(expr, call_type(expr));
     case ExprKind::Index:
         return index_type(expr);
     case ExprKind::Member:

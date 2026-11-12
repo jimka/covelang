@@ -1,0 +1,5 @@
+(int, int) pair(void) { return 1, 2; }
+int main() {
+    static int a, int b = pair();
+    return 0;
+}

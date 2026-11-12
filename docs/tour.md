@@ -2,9 +2,9 @@
 
 This guide walks through Cove by building a small program, one feature at a time. It assumes you know C. For exact rules and edge cases, see the [Cove Language Specification](spec.md); this guide shows how the pieces feel in use.
 
-Cove is C23 with a handful of additions: modules, methods and traits, automatic dereferencing with `.`, struct composition, and must-use return values. Everything compiles to plain C function calls and field accesses, with no runtime and no hidden costs. If you can picture the C a construct turns into, you understand it.
+Cove is C23 with a handful of additions: modules, methods and traits, automatic dereferencing with `.`, struct composition, multiple return values, and must-use return values. Everything compiles to plain C function calls and field accesses, with no runtime and no hidden costs. If you can picture the C a construct turns into, you understand it.
 
-> The `cove` toolchain is an early scaffold. Plain C and modules (sections 1 and 2), impl blocks and `.` on pointers (section 3), traits and extension methods (section 4), composition (section 5), must-use warnings (section 6) and working with C (section 7) work today, and the program in section 8 compiles and runs. The command-line usage may still change.
+> The `cove` toolchain is an early scaffold. Plain C and modules (sections 1 and 2), impl blocks and `.` on pointers (section 3), traits and extension methods (section 4), composition (section 5), must-use warnings and multiple return values (section 6) and working with C (section 7) work today, and the program in section 8 compiles and runs. The command-line usage may still change.
 
 ## 1. Hello, Cove
 
@@ -264,7 +264,7 @@ The second line surprises people coming from C++ or Java. `report` is a `Body` m
 - **Static functions and trait impls don't carry over.** `Circle::new()` does not find a `Body::new()`, and `Circle` doesn't implement a trait just because `Body` does.
 - **Promotion works with `.`.** On a `Circle *p`, write `p.pos` or `p->body.pos`; `p->pos` is an error, because `->` keeps its C meaning.
 
-## 6. Return values must be used
+## 6. Return values
 
 If a Cove function returns something, ignoring it is a warning:
 
@@ -277,6 +277,38 @@ int n = parse("42");     // fine
 ```
 
 This catches dropped error codes, the most common silent bug in C. Mark functions whose result is optional with `[[discardable]]`, as `Vec2::scale` did in section 3. Functions from C headers are exempt, so `printf` and `memcpy` stay quiet. Build with `-Werror` to make the warning an error.
+
+### Returning several values
+
+A function can return several values instead of filling in an out-parameter. List the types in parentheses, and separate the values with commas in `return`:
+
+```
+import c "stdio.h";
+
+struct Error { int code; }
+
+(int, Error) parse_digit(char c) {
+    if (c < '0' || c > '9') {
+        return 0, (Error){ 1 };
+    }
+
+    return c - '0', (Error){ 0 };
+}
+
+int main() {
+    int n, Error err = parse_digit('7');     // declares n and err
+    printf("%d %d\n", n, err.code);
+
+    n, err = parse_digit('x');               // assigns both
+    printf("%d %d\n", n, err.code);
+
+    _, Error last = parse_digit('3');        // _ skips a value
+    printf("%d\n", last.code);
+    return 0;
+}
+```
+
+This prints `7 0`, `0 1` and `0`. Each element of the declaration is a type and a name, like a declaration of its own. Under the hood each such function returns a small struct, so there is no allocation. A call that returns several values must be taken apart like this, returned with `return parse_digit(c);` from a function with the same types, or called as a statement, where ignoring it warns as usual.
 
 ## 7. Working with C
 
@@ -354,4 +386,5 @@ After three steps the circle is at (3, 6) and the rectangle hasn't moved from (5
 | `p->next->value` | `p.next.value` |
 | `c.body.pos.x` with a plain field | `c.pos.x` with `compose Body body;` |
 | `__attribute__((warn_unused_result))` | The default; opt out with `[[discardable]]` |
+| `int parse(const char *s, Error *err)` | `(int, Error) parse(const char *s)` |
 | Forward declarations and header files | Not needed |

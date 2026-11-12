@@ -143,6 +143,8 @@ enum class TypeKind : uint8_t {
     AtomicSpecifier,
     /** No type specifier, only `auto`: C23 type inference. */
     Inferred,
+    /** A return type list `(T1, T2, …)`, only as a function's return type (spec 6.2); see Type::results. */
+    Results,
 
     // Derived kinds, produced by declarators.
     Pointer,
@@ -199,6 +201,9 @@ struct Type {
     // Function
     std::vector<Param> params;
     bool variadic = false;
+
+    // Results: the element types, in order (spec 6.2).
+    std::vector<Type *> results;
 };
 
 enum class TagKind : uint8_t {
@@ -460,6 +465,8 @@ enum class StmtKind : uint8_t {
     Compound,
     Expr,
     Decl,
+    /** A destructuring declaration, `int n, Error e = f();` (spec 6.3). */
+    Destructure,
     If,
     While,
     DoWhile,
@@ -478,7 +485,8 @@ enum class StmtKind : uint8_t {
 /**
  * A statement.
  *
- * `expr` is the expression of Expr and Return, the condition of If/While/DoWhile/Switch/For and the value of Case.
+ * `expr` is the expression of Expr and Return, the condition of If/While/DoWhile/Switch/For, the value of Case and
+ * the call of Destructure.
  * `body` is the then-branch, loop body or labeled statement; labeled statements may have no body when the label
  * ends a block (C23).
  */
@@ -495,7 +503,25 @@ struct Stmt {
     DeclGroup *decl = nullptr;
     Ident label;
     Loc end_loc;
+
+    /** Destructure: one declaration per value, in order, each with one declarator; null for `_`. `expr` is the call. */
+    std::vector<DeclGroup *> elements;
+
+    /** Type checking: an expression statement `a, b = f();` whose call returns several values (spec 6.3). */
+    bool destructures = false;
+
+    /** Type checking: for `return` in a function with a return type list (spec 6.2), that function. */
+    const Decl *results_function = nullptr;
 };
+
+/**
+ * The operands of a chain of commas, left to right: `a, b, c` gives a, b and c. A parenthesized comma is one operand,
+ * and any other expression gives itself (spec 6.2, 6.3).
+ */
+std::vector<Expr *> comma_operands(Expr *expr);
+
+/** True for the unqualified name `_` as a destructuring target, which discards its value (spec 6.3). */
+bool is_discard(const Expr *expr);
 
 /** Owns all AST nodes of one module and lists its top-level declarations in source order. */
 class Ast {

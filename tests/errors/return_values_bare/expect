@@ -1,0 +1,1 @@
+'pair' returns 2 values, but this return gives 0 (spec 6.2)

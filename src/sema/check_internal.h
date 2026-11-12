@@ -10,9 +10,20 @@
 
 // Private to the type checker: the Checker class shared by check.cpp (traversal, statements, must-use),
 // check_expr.cpp (expression types, auto-deref), check_type.cpp (semantic types, member lookup), check_impl.cpp
-// (trait conformance, method calls) and check_compose.cpp (composed fields, designated initializers).
+// (trait conformance, method calls), check_compose.cpp (composed fields, designated initializers) and
+// check_results.cpp (multiple return values).
 
 namespace cove {
+
+/** `expr` without the parentheses around it; `E` is `Expr` or `const Expr`. */
+template <typename E>
+E *strip_parens(E *expr) {
+    while (expr->kind == ExprKind::Paren) {
+        expr = expr->lhs;
+    }
+
+    return expr;
+}
 
 /** The outcome of looking up member `m` in a struct or union (spec 3.4 steps 2–5, 4.1 rule 3, 5.2). */
 struct MemberLookup {
@@ -193,11 +204,33 @@ private:
     static void report_missing_trait_impl(const Expr *call, const SemType *type, const Symbol &trait,
                                           const ImplInfo *impl);
 
+    // check_results.cpp: multiple return values (spec 6.2–6.4)
+    void check_for_init(Stmt *init);
+    void check_statement_expr(Stmt *stmt);
+    const SemType *check_expr_allowing(Expr *expr, const Expr *call);
+    Expr *discarded_call(Expr *expr);
+    const SemType *function_results();
+    void check_results_return(Stmt *stmt, const SemType *results);
+    void check_destructuring_declaration(Stmt *stmt);
+    bool check_destructuring_assignment(Stmt *stmt);
+    static void check_destructured_count(const Expr *call, const SemType *results, size_t count);
+    const SemType *multi_value_result(const Expr *call, const SemType *result);
+    static Ident callee_ident(const Expr *call);
+
     TypeTable &_types;
     const ImplTable &_impls;
 
     /** The module being checked; impl functions are looked up from it (spec 3.5). */
     const Module *_module = nullptr;
+
+    /** The function whose body is being checked; it decides what `return` means (spec 6.2). */
+    const Decl *_function = nullptr;
+
+    /** The one call the statement being checked may hold with several values (spec 6.4), or null. */
+    const Expr *_multi_value_call = nullptr;
+
+    /** How many misplaced multi-value calls were reported, so a later error about the same value can be skipped. */
+    int _misplaced_calls = 0;
 
     std::unordered_map<const Decl *, const SemType *> _decl_types;
     std::unordered_set<const Decl *> _decls_in_progress;

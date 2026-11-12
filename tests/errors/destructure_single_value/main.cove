@@ -1,0 +1,5 @@
+int one(void) { return 1; }
+int main() {
+    int a, int b = one();
+    return 0;
+}

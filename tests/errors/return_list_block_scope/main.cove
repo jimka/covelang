@@ -1,0 +1,4 @@
+int main() {
+    (int, int) pair(void);
+    return 0;
+}

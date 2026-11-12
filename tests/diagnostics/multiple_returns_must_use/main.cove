@@ -1,0 +1,23 @@
+// Must-use covers the whole result of a multi-value call (spec 6.1, 6.4).
+struct Box { int v; }
+
+impl Box {
+    (int, int) twice() { return self.v, self.v * 2; }
+}
+
+(int, int) pair(void) { return 1, 2; }
+[[discardable]] (int, int) optional_pair(void) { return 3, 4; }
+
+int main() {
+    Box b = { 5 };
+    int x = 0;
+    pair();                      // warns
+    (pair());                    // warns
+    b.twice();                   // warns, at 'twice'
+    (void)pair();                // explicit discard
+    optional_pair();             // [[discardable]]
+    _, _ = pair();               // every value discarded explicitly
+    int n, _ = pair();           // used
+    x, _ = b.twice();            // used
+    return n + x;
+}

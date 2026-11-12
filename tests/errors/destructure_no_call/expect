@@ -1,0 +1,1 @@
+a destructuring declaration ends with '=' and a call, as in 'int n, Error e = parse(s);' (spec 6.3)

@@ -1,0 +1,1 @@
+'pair()' returns 2 values, but 3 are destructured (spec 6.3)

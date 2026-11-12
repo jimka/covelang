@@ -1,0 +1,1 @@
+'narrow' returns '(int, int)', but 'wide()' returns '(int, long)' (spec 6.2)

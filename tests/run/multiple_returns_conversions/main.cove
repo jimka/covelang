@@ -1,0 +1,61 @@
+// `return a, b;`, destructuring declarations and destructuring assignments convert each value as if by assignment
+// (spec 6.2, 6.3), so each case C23 6.5.16.1 allows for simple assignment works in each position.
+import c "stdio.h";
+
+struct Flags { unsigned bits : 3; unsigned more : 5; }
+struct Pair { int a; int b; }
+enum Color { RED, GREEN }
+
+// Arithmetic to arithmetic: int to double, double to int (truncating), enum to int.
+(double, int) arithmetic(double x) { return 7, x; }
+(int, enum Color) enums(void) { return GREEN, 1; }
+
+// A null pointer constant to a pointer: the integer 0 and nullptr.
+(int, int *) null_int(void) { return 1, 0; }
+(void *, int) null_ptr(void) { return nullptr, 2; }
+
+// void * to and from an object pointer, and a pointer to a more qualified type.
+(int *, void *) voids(int *p) { void *v = p; return v, p; }
+(const int *, int) qualified(int *p) { return p, 3; }
+
+// A pointer to bool, a bit-field to its type, and a compatible struct.
+(bool, bool) truth(int *p) { return p, (int *)0; }
+(unsigned, int) bitfield(Flags f) { return f.bits, f.more; }
+(Pair, int) record(Pair p) { return p, p.a + p.b; }
+
+int main() {
+    double d, int i = arithmetic(2.9);
+    printf("%.1f %d\n", d, i);
+
+    int g, enum Color c = enums();
+    printf("%d %d\n", g, c);
+
+    int one, int *np = null_int();
+    void *vp, int two = null_ptr();
+    printf("%d %d %d %d\n", one, np == nullptr, vp == nullptr, two);
+
+    int x = 5;
+    int *ip, void *v = voids(&x);
+    const int *cp, int three = qualified(&x);
+    printf("%d %d %d %d\n", *ip, v == &x, *cp, three);
+
+    bool yes, bool no = truth(&x);
+    printf("%d %d\n", yes, no);
+
+    Flags f = { 5, 17 };
+    unsigned bits, int more = bitfield(f);
+    printf("%u %d\n", bits, more);
+
+    Pair p, int sum = record((Pair){ 3, 4 });
+    printf("%d %d %d\n", p.a, p.b, sum);
+
+    // Destructuring converts again, into the declared type or the target's type.
+    long wide, double real = arithmetic(2.9);
+    printf("%ld %.1f\n", wide, real);
+
+    float fl = 0;
+    _, fl = arithmetic(2.9);
+    printf("%.1f\n", fl);
+
+    return 0;
+}

@@ -4,7 +4,7 @@ Oct 21, 2026 · Jimmy Karlsson
 
 ## 1. Overview
 
-Cove is C23 plus five additions: file-level modules, impl blocks and traits that attach functions to struct types, automatic pointer dereferencing on member access, struct composition with member promotion, and must-use return values by default. Everything not specified here follows ISO C23.
+Cove is C23 plus six additions: file-level modules, impl blocks and traits that attach functions to struct types, automatic pointer dereferencing on member access, struct composition with member promotion, must-use return values by default, and multiple return values. Everything not specified here follows ISO C23.
 
 **Goals**
 
@@ -276,7 +276,9 @@ Designated initializers may use promoted field names, resolved by the same looku
 
 Composition adds no implicit conversions in v0. To pass a `Circle` where a `Shape *` is expected, write `&c.base`. Implicit upcasting and downcasting are open questions (section 8).
 
-## 6. Must-use return values
+## 6. Return values
+
+### 6.1 Must-use results
 
 Every Cove function with a non-void return type behaves as if declared C23 `[[nodiscard]]`: a call whose result is ignored produces a warning.
 
@@ -294,6 +296,59 @@ parse("42");          // warning: result of parse() is unused
 - Functions from imported C headers keep C semantics: they are must-use only if the header marks them `[[nodiscard]]`.
 - The check is done by the Cove frontend, so it does not depend on the C compiler or backend. `-Werror` makes it an error.
 
+### 6.2 Multiple return values
+
+A function may return several values. Its return type is a list of two or more types in parentheses:
+
+```
+struct Error { int code; }
+
+(int, Error) parse(const char *s) {
+    if (s[0] < '0' || s[0] > '9') {
+        return 0, (Error){ 1 };
+    }
+
+    return s[0] - '0', (Error){ 0 };
+}
+```
+
+- A return type list is allowed on a function declared or defined at file scope, and on a function in an impl or trait, method or static. Specifiers such as `static` and `[[discardable]]` go before the list: `static (int, Error) parse(const char *s);`.
+- Inside such a function, `return a, b;` returns one value per type, in order: the comma separates values instead of being the comma operator. Each value is converted to its type as if by assignment, as `return` converts to a function's return type (C23 6.8.6.4), so `return 1, 0;` in a function returning `(int, int *)` returns a null pointer. The values are evaluated left to right. To use the comma operator in a value, parenthesize it: `return (log(), n), err;`.
+- `return g();` returns the values of a call whose function has the same return types. Types match as trait signatures match their results (3.3): top-level qualifiers are ignored. Any other `return` in such a function is an error, `return;` included.
+- A block-scope declaration of such a function, a declarator for a pointer to one, and a typedef of one are errors (section 8).
+- The element types follow C's rules for struct members, except that an array type written in the list is an error, since a returned value could not be copied out of an array field. Cove adds no other rule, and the C compiler reports a type that cannot be a member, including an array hidden behind a typedef.
+- Trait conformance compares return type lists element by element (3.3).
+- Each such function returns a struct of its own (7.4), so two functions with the same list of types return different C types. Cove has no tuple type, so the difference cannot be observed in Cove. C callers see the struct.
+
+### 6.3 Destructuring
+
+A destructuring declaration or a destructuring assignment takes the values of a call apart. `_` discards a value.
+
+```
+int n, Error err = parse("7");     // declares n and err
+n, err = parse("x");               // assigns both
+_, Error last = parse("3");        // declares only last
+int count, _ = parse("4");
+```
+
+- A destructuring declaration is a statement at block scope. Each element is a type and a name, or `_`. Elements take no storage class, attributes, alignment or initializer. The one `=` follows the last element and is followed by the call.
+- The call is evaluated first. Then each element is declared in order and initialized from its value, as if by its own declaration. A name is in scope from its element on, so a later element's type may use it: `int n, typeof(n) m = f();`. Names in the call refer to what was in scope before the statement.
+- A destructuring assignment `a, b = f();` is an expression statement whose right operand is a call that returns several values. Each target is an expression C can assign to, or `_`. The call is evaluated first, then each target is assigned its value, left to right. When `f()` returns one value, `a, b = f();` keeps its C meaning.
+- The number of elements or targets must equal the number of values.
+- In both forms `_` always discards, even where a variable named `_` is in scope. Elsewhere `_` is an ordinary identifier.
+- Neither form is allowed at file scope or in a clause of a `for`.
+
+### 6.4 Where a multi-value call may appear
+
+A call of a function with a return type list may only be:
+
+- the call of a destructuring declaration or assignment (6.3),
+- the value of `return` in a function with the same return types (6.2),
+- an expression statement, `f();`, which warns that the result is unused (6.1),
+- an expression statement cast to `void`, `(void)f();`.
+
+Parentheses around the call make no difference. Anywhere else it is an error: in an initializer, an operand, an argument, a condition, any clause of a `for`, or a branch of `?:`. The same holds for method calls `x.m()` and the qualified forms `T::f()`, `T::Tr::f()` and `Tr::m(p)`. A destructuring uses the values, even when some are `_`, so it never warns.
+
 ## 7. Compatibility and lowering
 
 Cove is close to a superset of C23; the differences below are the only places valid C is rejected or reinterpreted.
@@ -306,7 +361,7 @@ Cove is close to a superset of C23; the differences below are the only places va
 | Struct tags are type names (`Node n;` means `struct Node n;`) | Code with a typedef and a struct tag of the same name but different types is rejected |
 | No declarators after a named struct, union or enum body (7.2) | `struct A { … } a;` must be split into a definition and a declaration |
 | One declarator per declaration (7.3) | `int a, b;`, `float x, y;` members and `for (int i = 0, j = n; …)` must be split into one declaration per name |
-| Non-void results are must-use (section 6) | Calls that ignore a result warn until cast to `void` |
+| Non-void results are must-use (6.1) | Calls that ignore a result warn until cast to `void` |
 | `::` token for qualified calls | None; `::` is not valid C23 |
 | Identifiers may not contain `__` | Affects Cove source only; imported C headers are exempt |
 | `import` only at the top of a file | Not applicable to C code |
@@ -339,6 +394,7 @@ struct Point { float x; float y; }   // not float x, y;
 
 - The rule applies wherever C allows a declaration list: file and block scope, the first clause of a `for`, typedefs (`typedef int A, *B;`), function declarations (`int f(void), g(void);`), and struct and union members, bit-fields included.
 - In a `for` loop, declare the second variable before the loop: `for (int i = 0, j = n; …)` becomes `int j = n;` followed by `for (int i = 0; …)`. The comma operator is not affected, so `for (i = 0, j = n; i < j; i++, j--)` still works.
+- At block scope, a `,` followed by another type and name, or by `_`, starts a destructuring declaration instead (6.3).
 - Lists that are not declaration lists stay: parameter lists, enumerator lists, initializer lists, attribute lists and `_Generic` associations.
 - Declarations in imported C headers are C and keep their lists (2.4). Macro bodies are C too: a `#define` whose expansion holds a declaration list is not checked.
 - One name per declaration keeps a declaration's type in one place. In C, `int *a, b;` declares a pointer and an `int`.
@@ -364,6 +420,16 @@ int n = Counter__get(&c);
 - The generated C carries `#line` directives, so debuggers and compiler errors point at the original `.cove` source.
 - A method call passes the receiver's address as the first argument: `&x` for an lvalue, the pointer itself after auto-deref (`p`, `*pp`), and, when the receiver is not an lvalue, a one-element array compound literal `(struct T[1]){ x }`, which lives until the end of the enclosing block and so covers the full expression (3.4).
 - A promoted member lowers to its full field path: `c.x` to `c.base.x`, `p.x` to `p->base.x`, and the designator `.x` to `.base.x`. A promoted method receives `&c.base`, `&p->base`, or a copy of the composed field when the receiver is not an lvalue (5.3).
+- A function with a return type list returns a struct of its own, named after its symbol: `(int, Error) parse(…)` in module `num` returns `struct num__parse__ret { int _0; struct num__Error _1; }`. The struct is defined just before the function's prototype, in the module's header, or in its `.c` file for a `static` function. Returns and destructuring lower to plain statements whose temporaries are declared in order, so the values are evaluated left to right. In a function `f` of module `num` returning `(int, Error)`:
+
+  ```
+  return n, err;              { int cove_v0__ = n; struct num__Error cove_v1__ = err; return (struct num__f__ret){ cove_v0__, cove_v1__ }; }
+  return parse(s);            { auto cove_r__ = num__parse(s); return (struct num__f__ret){ cove_r__._0, cove_r__._1 }; }
+  int n, Error e = parse(s);  auto cove_r12_5__ = num__parse(s); int n = cove_r12_5__._0; struct num__Error e = cove_r12_5__._1;
+  n, _ = parse(s);            { auto cove_r__ = num__parse(s); n = cove_r__._0; }
+  ```
+
+  A generated name ends in exactly two underscores after a letter or digit, which neither a Cove identifier nor a mangled symbol can (3.6). A destructuring declaration's temporary carries its line and column, so two in one block differ. Why each form is C23-equivalent to its Cove meaning: a value of `return a, b;` initializes a temporary of its element type, and initialization converts as if by assignment (C23 6.7.10), which is the conversion 6.2 requires. A call's result goes into an `auto` temporary, which takes the callee's struct type exactly (C23 6.7.10), so no conversion happens there. Each destructuring element is then initialized, or each target assigned, from one field, which converts it as its own declaration or assignment would (6.3). The generated C needs a compiler with C23 `auto`, such as gcc 13 or clang 18.
 - Struct layout and calling convention are those of the target's C ABI.
 
 ## 8. Open questions
@@ -376,6 +442,8 @@ These defaults were chosen for v0 and are the most likely to change.
 - [ ] **Implicit upcasting:** let `Circle *` convert to `Shape *` by computing `&p->base`, preserving null pointers. It would never apply by value, to arrays, or to `T **`.
 - [ ] **Downcasting:** an explicit container-of built-in to get from a `Shape *` back to the `Circle` containing it.
 - [ ] **Pointer composition:** `compose T *name;`, promoting members through a pointer via auto-deref.
+- [ ] **Pointers to multi-value functions:** declarators and typedefs for pointers to functions with a return type list (6.2), such as `(int, Error) (*fp)(const char *)`. A pointer obtained without a declarator, `auto fp = parse;`, already works, and calls through it follow 6.4.
+- [ ] **Block-scope declarations of multi-value functions:** `(int, Error) parse(const char *s);` inside a function body. At block scope `(int, …` starts a cast, so telling the two apart needs more lookahead.
 
 **Decided: auto-deref depth.** Auto-deref applies through any number of pointer levels (4.1), rather than one level to keep indirection visible.
 

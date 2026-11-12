@@ -1,0 +1,1 @@
+'both' does not match trait 'Pair': the trait declares '(int, int) (Self *)', this impl defines '(int, long) (struct P *)' (spec 3.3)

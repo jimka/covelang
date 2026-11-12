@@ -1,0 +1,1 @@
+a return type list can only be the return type of a function, as in '(int, Error) parse(const char *s)'; a pointer to the list or to such a function is not supported (spec 6.2)

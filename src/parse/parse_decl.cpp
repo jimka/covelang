@@ -229,6 +229,14 @@ void append(Attributes &to, Attributes from) {
     to.insert(to.end(), std::make_move_iterator(from.begin()), std::make_move_iterator(from.end()));
 }
 
+/**
+ * True where a `(` in declaration specifiers starts a return type list (spec 6.2): file scope, impls and traits. At
+ * block scope a declaration cannot start with `(`, which is a cast or an expression there.
+ */
+bool allows_return_list(DeclContext ctx) {
+    return ctx == DeclContext::TopLevel || ctx == DeclContext::Impl || ctx == DeclContext::Trait;
+}
+
 } // namespace
 
 DeclGroup *Parser::parse_top_level_item() {
@@ -283,6 +291,10 @@ DeclGroup *Parser::parse_declaration(DeclContext ctx, bool force_type_name) {
     }
 
     parse_one_declarator(group, ctx);
+
+    if (group->base->kind == TypeKind::Results) {
+        check_return_list_declaration(*group);
+    }
 
     return group;
 }
@@ -367,8 +379,8 @@ void Parser::finish_named_tag_definition(const DeclGroup *group, const TagDecl *
 /**
  * Parse the one declarator of a declaration and its terminating `;`, or its function body.
  *
- * Cove has no declaration lists (spec 7.3), so a `,` after the declarator is an error. That `,` is the one place a
- * declaration could continue past its declarator.
+ * Cove has no declaration lists (spec 7.3), so a `,` after the declarator is an error, except at block scope before
+ * another element of a destructuring declaration (spec 6.3): there the `,` is left for Parser::parse_block_item.
  */
 void Parser::parse_one_declarator(DeclGroup *group, DeclContext ctx) {
     Decl *decl = parse_init_declarator(group, ctx);
@@ -379,6 +391,13 @@ void Parser::parse_one_declarator(DeclGroup *group, DeclContext ctx) {
     }
 
     if (at(",")) {
+        // At block scope a `,` before another element starts a destructuring declaration, which
+        // Parser::parse_block_item finishes (spec 6.3).
+        // `int a, T;` with a typedef `T` is a declaration list, not an element that declares nothing.
+        if (ctx == DeclContext::Block && at_destructuring_element(1) && !at(";", 2)) {
+            return;
+        }
+
         reject_declarator_list(ctx);
     }
 
@@ -633,6 +652,10 @@ DeclSpec Parser::parse_decl_specifiers(DeclContext ctx, bool force_type_name) {
             builtins.add("_BitInt");
         } else if (explicit_type == nullptr && peek().kind == TokenKind::Keyword && builtins.add(peek().text)) {
             advance();
+        } else if (explicit_type == nullptr && builtins.empty() && at("(") && allows_return_list(ctx) &&
+                   (spec.storage & STORAGE_AUTO) == 0) {
+            // With `auto`, a `(` is a parenthesized declarator with an inferred type, as in `auto (x) = 1;`.
+            explicit_type = parse_return_list();
         } else if (Type *type = explicit_type == nullptr && builtins.empty() ? parse_explicit_type_specifier(force_type_name) : nullptr) {
             explicit_type = type;
 
@@ -661,6 +684,11 @@ DeclSpec Parser::parse_decl_specifiers(DeclContext ctx, bool force_type_name) {
         explicit_type = _ast.new_type(TypeKind::Inferred, spec.loc);
     }
 
+    // `extern (int, Error) f(void);` in a block: specifiers before the list make it a declaration, not a cast.
+    if (explicit_type == nullptr && at("(") && !allows_return_list(ctx)) {
+        fail_here(std::string(RETURN_LIST_PLACEMENT));
+    }
+
     if (explicit_type == nullptr) {
         fail_here("expected a type, found " + std::string(peek().kind == TokenKind::Eof ? "end of file" : peek().text));
     }
@@ -670,6 +698,49 @@ DeclSpec Parser::parse_decl_specifiers(DeclContext ctx, bool force_type_name) {
     check_specifiers_allowed(spec, ctx);
 
     return spec;
+}
+
+/** Parse a return type list `(T1, T2, …)` in place of a type specifier (spec 6.2). */
+Type *Parser::parse_return_list() {
+    Type *list = _ast.new_type(TypeKind::Results, advance().loc);
+
+    do {
+        Type *element = parse_type_name(true);
+
+        // An array field could not be copied out by `auto` temporaries or `T x = tmp._0;` in the lowering (spec 7.4).
+        if (element->kind == TypeKind::Array) {
+            fail(element->loc, "a return type list cannot hold an array type (spec 6.2)");
+        }
+
+        list->results.push_back(element);
+    } while (accept(","));
+
+    expect(")", "to close the return type list");
+
+    // One type in parentheses is just a parenthesized return type, which the list syntax does not allow.
+    constexpr size_t MIN_RETURN_LIST_TYPES = 2;
+
+    if (list->results.size() < MIN_RETURN_LIST_TYPES) {
+        fail(list->loc, "a return type list needs at least two types; write a single return type without parentheses "
+                        "(spec 6.2)");
+    }
+
+    return list;
+}
+
+/** Reject a return type list anywhere but directly on a function: in a typedef or a pointer declarator (spec 6.2). */
+void Parser::check_return_list_declaration(const DeclGroup &group) const {
+    const Decl *decl = group.decls.front();
+
+    if ((group.storage & STORAGE_TYPEDEF) != 0) {
+        fail(decl->name.loc, "a function with a return type list cannot be declared with typedef (spec 6.2)");
+    }
+
+    if (decl->type->kind != TypeKind::Function || decl->type->base != group.base) {
+        fail(decl->name.loc, "a return type list can only be the return type of a function, as in '(int, Error) "
+                             "parse(const char *s)'; a pointer to the list or to such a function is not supported "
+                             "(spec 6.2)");
+    }
 }
 
 void Parser::check_specifiers_allowed(const DeclSpec &spec, DeclContext ctx) const {
