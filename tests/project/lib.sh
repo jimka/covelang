@@ -3,15 +3,15 @@
 
 trap 'echo "failed at line $LINENO" >&2' ERR
 
-# fails TEXT CMD...: CMD must exit non-zero and print TEXT on stderr. Sets $status to CMD's exit status.
+# fails TEXT CMD...: CMD must exit non-zero and print TEXT on stderr. Sets $status and $stderr to CMD's.
 fails() {
-    local text=$1 err
+    local text=$1
     shift
     status=0
-    err=$("$@" 2>&1 >/dev/null) || status=$?
+    stderr=$("$@" 2>&1 >/dev/null) || status=$?
 
-    if [ "$status" -eq 0 ] || [[ $err != *"$text"* ]]; then
-        printf 'expected %s to fail with "%s", got status %s:\n%s\n' "$*" "$text" "$status" "$err" >&2
+    if [ "$status" -eq 0 ] || [[ $stderr != *"$text"* ]]; then
+        printf 'expected %s to fail with "%s", got status %s:\n%s\n' "$*" "$text" "$status" "$stderr" >&2
         return 1
     fi
 }

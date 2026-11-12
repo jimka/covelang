@@ -1,3 +1,4 @@
+#include <charconv>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -39,6 +40,7 @@ options:
   -o FILE         single file: executable to write (default: the file's name without .cove)
   --cc CMD        C compiler (default: the project's cc, else $CC, else cc)
   --cflag FLAG    extra C compiler flag; repeatable
+  -j N            compile N C files at once in a project (default: one per core)
   -Werror         make cove's warnings errors (for the C compiler's, use --cflag -Werror)
 )";
 
@@ -61,10 +63,11 @@ struct Options {
     std::vector<std::string> cflags;
     bool warnings_as_errors = false;
     bool release = false;
+    int jobs = 0;
     std::vector<std::string> program_args;
 };
 
-/** Store the value of an option that takes one, advancing `i`. Returns false if the value is missing. */
+/** Store the value of an option that takes one, advancing `i`. Returns false if the value is missing or invalid. */
 bool take_option_value(const std::vector<std::string> &args, size_t &i, Options &opts) {
     const std::string &option = args[i];
 
@@ -84,6 +87,14 @@ bool take_option_value(const std::vector<std::string> &args, size_t &i, Options 
         opts.output = value;
     } else if (option == "--cc") {
         opts.cc = value;
+    } else if (option == "-j") {
+        auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), opts.jobs);
+
+        if (ec != std::errc() || end != value.data() + value.size() || opts.jobs < 1) {
+            cove::error_general("'-j' needs a positive number, not '" + value + "'");
+
+            return false;
+        }
     } else {
         opts.cflags.push_back(value);
     }
@@ -100,7 +111,9 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
 
     for (size_t i = 1; i < args.size(); i++) {
         const std::string &arg = args[i];
-        bool takes_value = arg == "--root" || arg == "-d" || arg == "-o" || arg == "--cc" || arg == "--cflag";
+
+        bool takes_value = arg == "--root" || arg == "-d" || arg == "-o" || arg == "--cc" || arg == "--cflag" ||
+                           arg == "-j";
 
         if (arg == "--") {
             opts.program_args.assign(args.begin() + static_cast<long>(i) + 1, args.end());
@@ -319,7 +332,7 @@ int build_project(const Options &opts, const cove::Project &project, const fs::p
         return 0;
     }
 
-    if (!cove::compile_and_link(cmd, c_files, exe)) {
+    if (!cove::compile_incrementally(cmd, c_files, out + "/obj", exe, opts.jobs)) {
         return EXIT_COMPILE_ERROR;
     }
 

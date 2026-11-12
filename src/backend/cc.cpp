@@ -1,12 +1,21 @@
 #include "backend/cc.h"
 
+#include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <fcntl.h>
+#include <filesystem>
+#include <map>
 #include <sstream>
 #include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
 
+#include "modules/imports.h"
 #include "support/diag.h"
+#include "support/source.h"
+
+namespace fs = std::filesystem;
 
 namespace cove {
 
@@ -32,9 +41,8 @@ void redirect_output(const std::string &path) {
     close(fd);
 }
 
-} // namespace
-
-int run_process(const std::vector<std::string> &argv, const std::string &output) {
+/** Start `argv` in a child process without waiting, sending its output to `output` if not empty; returns its pid or -1. */
+pid_t start_process(const std::vector<std::string> &argv, const std::string &output) {
     std::vector<char *> args;
 
     for (const std::string &arg : argv) {
@@ -44,10 +52,6 @@ int run_process(const std::vector<std::string> &argv, const std::string &output)
     args.push_back(nullptr);
     std::fflush(nullptr);
     pid_t pid = fork();
-
-    if (pid < 0) {
-        return -1;
-    }
 
     if (pid == 0) {
         if (!output.empty()) {
@@ -59,17 +63,171 @@ int run_process(const std::vector<std::string> &argv, const std::string &output)
         _exit(EXEC_FAILED_STATUS);
     }
 
+    return pid;
+}
+
+/** Convert a status from waitpid into an exit status as `run_process` returns it. */
+int exit_status(int wait_status) {
+    if (WIFSIGNALED(wait_status)) {
+        return SIGNAL_EXIT_BASE + WTERMSIG(wait_status);
+    }
+
+    return WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : -1;
+}
+
+/** Report that a compile or link ended with nonzero `status`, below 0 if the compiler could not start; returns false. */
+bool report_cc_failure(const CcCommand &cmd, int status) {
+    error_general("C compiler '" + join_path(cmd.cc, " ") + "' failed" + (status < 0 ? " to start" : ""));
+
+    return false;
+}
+
+/** A compile to run: its command and the file that receives its output. */
+struct CompileJob {
+    /** The compiler command, ending with the C file, its object and its dependency file. */
+    std::vector<std::string> argv;
+
+    /** The file that receives the compiler's output; printed and removed once the compile finishes. */
+    std::string log;
+};
+
+/** True if `object` is missing, or its dependency file is missing or lists a file that is missing or newer. */
+bool object_is_stale(const std::string &object, const std::string &depfile) {
+    std::error_code ec;
+    fs::file_time_type built = fs::last_write_time(object, ec);
+    std::unique_ptr<SourceFile> deps = load_source(depfile);
+    size_t colon = deps == nullptr ? std::string::npos : deps->text.find(':');
+
+    if (ec || colon == std::string::npos) {
+        return true;
+    }
+
+    // The rule's prerequisites follow its first `:`, separated by whitespace and `\` line continuations.
+    for (const std::string &input : split_command(deps->text.substr(colon + 1))) {
+        // A `header:` rule that -MP adds after the first rule ends the list.
+        if (input.ends_with(':')) {
+            break;
+        }
+
+        if (input != "\\" && (fs::last_write_time(input, ec) > built || ec)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/** True if `exe` is missing or older than one of `objects`. */
+bool needs_link(const std::string &exe, const std::vector<std::string> &objects) {
+    std::error_code ec;
+    fs::file_time_type linked = fs::last_write_time(exe, ec);
+
+    return ec || std::ranges::any_of(objects, [&](const std::string &object) {
+               return fs::last_write_time(object, ec) > linked;
+           });
+}
+
+/** Read a finished compile's output and delete the file holding it. */
+std::string take_log(const std::string &log) {
+    std::unique_ptr<SourceFile> file = load_source(log);
+    std::error_code ec;
+    fs::remove(log, ec);
+
+    return file != nullptr ? file->text : "";
+}
+
+/**
+ * Run `jobs` with at most `max_running` at once. After a failure no new job starts, but the running ones finish.
+ *
+ * @returns 0 if every job succeeded, -1 if one could not be started, or else 1.
+ */
+int run_parallel(const std::vector<CompileJob> &jobs, size_t max_running) {
+    std::map<pid_t, std::string> running_logs;
+    std::string last_output;
+    size_t next = 0;
+    int result = 0;
+
+    while (!running_logs.empty() || (result == 0 && next < jobs.size())) {
+        if (result == 0 && next < jobs.size() && running_logs.size() < max_running) {
+            const CompileJob &job = jobs[next++];
+            pid_t pid = start_process(job.argv, job.log);
+            result = pid < 0 ? -1 : 0;
+
+            if (pid >= 0) {
+                running_logs[pid] = job.log;
+            }
+
+            continue;
+        }
+
+        // Waiting for any child is safe: the compiles are the only children cove has running here.
+        int status = 0;
+        pid_t pid = waitpid(-1, &status, 0);
+
+        if (pid < 0 && errno == EINTR) {
+            continue;
+        }
+
+        if (pid < 0) {
+            return -1;
+        }
+
+        result = result == 0 && exit_status(status) != 0 ? 1 : result;
+        std::string output = take_log(running_logs[pid]);
+        running_logs.erase(pid);
+
+        // Compiles that fail the same way, as they all do when the compiler is missing, print their output once.
+        if (output != last_output) {
+            std::fputs(output.c_str(), stderr);
+            last_output = output;
+        }
+    }
+
+    return result;
+}
+
+/**
+ * The compiles that bring the objects for `c_files` in `obj_dir` up to date.
+ *
+ * @param all - compile every file, as the commands changed.
+ * @param objects - receives every object's path, compiled or not, for the link.
+ */
+std::vector<CompileJob> stale_compiles(const CcCommand &cmd, const std::vector<std::string> &c_files,
+                                       const std::string &obj_dir, bool all, std::vector<std::string> &objects) {
+    std::vector<CompileJob> compiles;
+
+    for (const std::string &c_file : c_files) {
+        std::string base = obj_dir + "/" + fs::path(c_file).stem().string();
+        objects.push_back(base + ".o");
+
+        if (all || object_is_stale(base + ".o", base + ".d")) {
+            CompileJob &job = compiles.emplace_back(CompileJob{.argv = cmd.cc, .log = base + ".log"});
+            job.argv.insert(job.argv.end(), cmd.cflags.begin(), cmd.cflags.end());
+            job.argv.insert(job.argv.end(), {"-c", c_file, "-o", base + ".o", "-MD", "-MF", base + ".d"});
+        }
+    }
+
+    return compiles;
+}
+
+/** The compile and link commands, one per line, as stored in the stamp file that detects a change of either. */
+std::string command_stamp(const CcCommand &cmd) {
+    std::string cc = join_path(cmd.cc, " ");
+
+    return cc + " " + join_path(cmd.cflags, " ") + "\n" + cc + " " + join_path(cmd.ldflags, " ") + "\n";
+}
+
+} // namespace
+
+int run_process(const std::vector<std::string> &argv, const std::string &output) {
+    pid_t pid = start_process(argv, output);
     int status = 0;
 
-    if (waitpid(pid, &status, 0) < 0) {
+    if (pid < 0 || waitpid(pid, &status, 0) < 0) {
         return -1;
     }
 
-    if (WIFSIGNALED(status)) {
-        return SIGNAL_EXIT_BASE + WTERMSIG(status);
-    }
-
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    return exit_status(status);
 }
 
 std::vector<std::string> split_command(const std::string &command) {
@@ -93,19 +251,46 @@ bool compile_and_link(const CcCommand &cmd, const std::vector<std::string> &c_fi
 
     int status = run_process(argv);
 
-    if (status != 0) {
-        std::string cc;
+    return status == 0 || report_cc_failure(cmd, status);
+}
 
-        for (const std::string &word : cmd.cc) {
-            cc += (cc.empty() ? "" : " ") + word;
-        }
+bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> &c_files, const std::string &obj_dir,
+                           const std::string &exe, int jobs) {
+    std::error_code ec;
+    fs::create_directories(obj_dir, ec);
 
-        error_general("C compiler '" + cc + "' failed" + (status < 0 ? " to start" : ""));
+    if (ec) {
+        error_general("cannot create '" + obj_dir + "': " + ec.message());
 
         return false;
     }
 
-    return true;
+    std::string stamp = command_stamp(cmd);
+    std::unique_ptr<SourceFile> old_stamp = load_source(obj_dir + "/command");
+    bool commands_changed = old_stamp == nullptr || old_stamp->text != stamp;
+    std::vector<std::string> objects;
+    std::vector<CompileJob> compiles = stale_compiles(cmd, c_files, obj_dir, commands_changed, objects);
+
+    // Until every compile succeeds, no stamp: the next build, whatever its commands, then compiles every object again.
+    if (commands_changed) {
+        fs::remove(obj_dir + "/command", ec);
+    }
+
+    // hardware_concurrency() is 0 when the core count is unknown; then compile one file at a time.
+    size_t cores = std::max(std::thread::hardware_concurrency(), 1U);
+    int status = run_parallel(compiles, jobs > 0 ? static_cast<size_t>(jobs) : cores);
+
+    if (status != 0) {
+        return report_cc_failure(cmd, status);
+    }
+
+    if (commands_changed && !write_file(obj_dir + "/command", stamp)) {
+        return false;
+    }
+
+    CcCommand link{.cc = cmd.cc, .cflags = {}, .ldflags = cmd.ldflags};
+
+    return !needs_link(exe, objects) || compile_and_link(link, objects, exe);
 }
 
 } // namespace cove

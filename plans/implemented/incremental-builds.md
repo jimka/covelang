@@ -222,3 +222,15 @@ T = automated in `tests/project/test_incremental.sh` (fixture from project-mode)
 [^link-rule]: Linking only when an object was compiled in this run would leave a stale executable after a failed link, because the next build compiles nothing. Comparing timestamps covers that case and the case of a deleted executable with no extra state.
 
 [^parallel]: Redirecting to a log file needs no polling loop, unlike a pipe, which could fill up and block the compiler while cove waits for another child. Project-mode already added the output-file parameter to `run_process` for `cove init`'s git probe, so `start_process` reuses it.
+
+---
+
+## Implementation Notes
+
+- **Budget restated.** The plan's "~270 lines, comments included" was mis-estimated, because this repo's conventions (a doc comment on every function, blank lines around multi-line statements and before returns) add about 50%. By the user's decision the budget is about 270 lines of actual code, about 400 lines total by `git diff --shortstat feature/project-mode -- src`, with a stop-and-report point at about 470. The result is +242/−24 lines of `src`, 157 of the added lines code, so there was no overrun.
+- **`depfile_inputs` is folded into `object_is_stale`.** Reading the `.d` file is three lines with `split_command`, so it lives in the one function that uses it. A `.d` file with no `:` counts as unreadable, so the object is compiled.
+- **The link reuses `compile_and_link`** with a `CcCommand` whose `cflags` are empty, which gives exactly the link command in the plan and its failure report without a second copy.
+- **The call site is `build_project`**, not `run_project`: project-mode split the project command into `run_project` (find the project, `clean`) and `build_project` (the stages), and the compile call lives in the latter.
+- **Manual case 13** was run on `tests/run/tour` copied into a project: `strace` showed the three compiles started before the first `wait4` returned, and editing one function body in `geo.cove` recompiled only `geo.o`. Adding a function to `geo.cove` recompiles every module that includes `geo.h`, as expected.
+- **Advisories fixed after the audit.** The `.d` reader stops at the first `header:` rule, so `-MP` in the user's flags no longer forces full rebuilds. `run_parallel` prints identical output from consecutive compiles once (a missing compiler no longer prints its error N times), retries an interrupted `waitpid`, and returns a status so a failed fork is reported as "failed to start". `join_words` gave way to the existing `join_path`, and the job collection moved out of `compile_incrementally` into `stale_compiles`.
+- **The stamp is removed before compiling with changed commands**, not only written after they succeed. The plan's `[^stamp]` footnote assumed the next build repeats the new flags; when it goes back to the old ones, an object compiled with the new flags before a failure matched the old stamp and was kept. With no stamp, any next build compiles everything. The audit found this; `test_incremental.sh` covers it.

@@ -40,4 +40,17 @@ struct CcCommand {
  */
 bool compile_and_link(const CcCommand &cmd, const std::vector<std::string> &c_files, const std::string &exe);
 
+/**
+ * Compile each of `c_files` into `obj_dir/<stem>.o` when it is out of date, at most `jobs` at once (0: one per core),
+ * then link `exe` if it is missing or older than an object.
+ *
+ * An object is out of date when it, or its `.d` file from the compiler's `-MD`, is missing, when a file the `.d` lists
+ * is missing or newer, or when the commands differ from those stored in `obj_dir/command`.
+ *
+ * @returns false after reporting "C compiler '<cc>' failed" if a compile or the link fails, or after reporting a file
+ * that could not be created or written.
+ */
+bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> &c_files, const std::string &obj_dir,
+                           const std::string &exe, int jobs);
+
 } // namespace cove
