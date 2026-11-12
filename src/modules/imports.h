@@ -8,6 +8,8 @@
 
 namespace cove {
 
+struct Module;
+
 /** A name listed in a selective import, `import io { print, Writer };`. */
 struct ImportedName {
     std::string name;
@@ -36,6 +38,9 @@ struct Import {
 
     /** For `import c "h";`, the header name without quotes. */
     std::string header;
+
+    /** The imported module, set by the import pre-pass; null for a C header and for an import that failed. */
+    Module *target = nullptr;
 
     /** The module path joined with `::`. */
     std::string module_name() const;

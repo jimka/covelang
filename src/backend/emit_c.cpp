@@ -487,8 +487,10 @@ std::string emit_module_source(const Module &module) {
     out.write(generated_banner(module.file->path));
     out.write("#include \"" + module.mangle_prefix + ".h\"\n");
 
-    for (const Module *dep : module.deps) {
-        out.write("#include \"" + dep->mangle_prefix + ".h\"\n");
+    for (const Import &import : module.imports.imports) {
+        if (import.target != nullptr) {
+            out.write("#include \"" + import.target->mangle_prefix + ".h\"\n");
+        }
     }
 
     out.write("\n");

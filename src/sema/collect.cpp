@@ -377,19 +377,17 @@ void bind_selected_names(Module &module, std::unordered_map<std::string, Loc> &b
 
 void bind_imports(Module &module) {
     std::unordered_map<std::string, Loc> bindings; // where each file-level binding was introduced
-    for (size_t i = 0; i < module.imports.imports.size(); i++) {
-        const Import &import = module.imports.imports[i];
-        Module *target = module.import_targets[i];
 
-        if (target == nullptr) {
+    for (const Import &import : module.imports.imports) {
+        if (import.target == nullptr) {
             continue;
         }
 
         if (bind_name(module, bindings, import.binding, import.binding_loc)) {
-            module.scope.module_bindings[import.binding] = target;
+            module.scope.module_bindings[import.binding] = import.target;
         }
 
-        bind_selected_names(module, bindings, import, *target);
+        bind_selected_names(module, bindings, import, *import.target);
     }
 }
 

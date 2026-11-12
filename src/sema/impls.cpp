@@ -8,7 +8,9 @@ namespace cove {
 
 /** Spec 3.5: the impl's module is the current module or one it imports directly. */
 bool impl_in_scope(const Module &from, const Module &impl_module) {
-    return &from == &impl_module || std::find(from.deps.begin(), from.deps.end(), &impl_module) != from.deps.end();
+    auto imports_it = [&impl_module](const Import &import) { return import.target == &impl_module; };
+
+    return &from == &impl_module || std::any_of(from.imports.imports.begin(), from.imports.imports.end(), imports_it);
 }
 
 Symbol *ImplLookup::any() const {
