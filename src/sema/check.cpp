@@ -73,11 +73,7 @@ void Checker::check_type_exprs(Type *type) {
 
     check_derived_exprs(type);
 
-    while (is_derived(type->kind)) {
-        type = type->base;
-    }
-
-    check_base_exprs(type);
+    check_base_exprs(innermost(type));
 }
 
 /** Check the expressions inside the layers a declarator added: array sizes and parameter types. */

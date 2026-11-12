@@ -135,11 +135,7 @@ private:
 
         resolve_derived(type);
 
-        while (is_derived(type->kind)) {
-            type = type->base;
-        }
-
-        resolve_base(type);
+        resolve_base(innermost(type));
     }
 
     /** Resolve only the layers a declarator added (pointers, arrays, functions), stopping at the shared base. */

@@ -57,18 +57,22 @@ size_t reference_length(const Module &module, std::span<const Ident> segments) {
     return module_qualified ? 2 : 1;
 }
 
+Symbol *find_unqualified(const ModuleScope &scope, const std::string &name) {
+    if (Symbol *own = scope.find_own(name)) {
+        return own;
+    }
+
+    auto imported = scope.imported.find(name);
+
+    return imported == scope.imported.end() ? nullptr : imported->second;
+}
+
 Symbol *lookup_module_level(const Module &module, std::span<const Ident> reference) {
     const ModuleScope &scope = module.scope;
     const std::string &first = reference[0].name;
 
     if (reference.size() == 1) {
-        if (Symbol *own = scope.find_own(first)) {
-            return own;
-        }
-
-        auto imported = scope.imported.find(first);
-
-        return imported == scope.imported.end() ? nullptr : imported->second;
+        return find_unqualified(scope, first);
     }
 
     auto binding = scope.module_bindings.find(first);

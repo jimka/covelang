@@ -16,6 +16,9 @@ namespace cove {
  */
 size_t reference_length(const Module &module, std::span<const Ident> segments);
 
+/** The module's own symbol called `name`, else the one a selective import brought in, else null (spec 2.5). */
+Symbol *find_unqualified(const ModuleScope &scope, const std::string &name);
+
 /**
  * Look up a one- or two-segment module-level reference in `module`'s file scope (spec 2.5). One segment: the module's
  * own symbols, then selective imports; null without an error if neither has it (a name from C). Two segments: the

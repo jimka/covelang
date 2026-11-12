@@ -1,11 +1,13 @@
 #pragma once
 
+#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
 
 #include "parse/parser.h"
+#include "support/diag.h"
 
 // Private to the parser: the Parser class shared by parser.cpp (token cursor, scopes, type-name decisions),
 // parse_decl.cpp, parse_stmt.cpp and parse_expr.cpp.
@@ -50,23 +52,10 @@ enum class DeclaratorMode : uint8_t {
     Either,
 };
 
-/** Declaration specifiers before they are copied into a DeclGroup. */
-struct DeclSpec {
-    Loc loc;
-    Attributes attrs;
-    uint8_t storage = 0;
-    bool is_inline = false;
-    bool is_noreturn = false;
-    Type *align_type = nullptr;
-    Expr *align_expr = nullptr;
-    Type *base = nullptr;
-};
-
 /** What a declarator declares: its name (if any) and the attributes written after the name. */
 struct DeclaratorName {
     Ident name;
     Attributes attrs;
-    bool present = false;
 };
 
 /**
@@ -86,7 +75,7 @@ public:
     void parse_translation_unit();
 
     /** Pass 2: parse one function body recorded by pass 1. */
-    void parse_function_body(Decl *function);
+    void parse_function_body(Decl *function, bool in_impl);
 
 private:
     // parser.cpp: token cursor
@@ -97,7 +86,6 @@ private:
     bool accept(std::string_view spelling);
     const Token &expect(std::string_view spelling, std::string_view context);
     Ident expect_identifier(std::string_view what);
-    [[noreturn]] void fail(const Loc &loc, const std::string &message) const;
     [[noreturn]] void fail_here(const std::string &message) const;
     void skip_balanced();
     void reject_unsupported_keyword() const;
@@ -109,7 +97,7 @@ private:
     size_t path_length(size_t ahead) const;
     bool path_names_type(size_t ahead) const;
     bool at_type_name_start(size_t ahead) const;
-    bool at_compound_literal_shape(size_t ahead) const;
+    bool at_parenthesized_type() const;
     bool at_declaration_start(bool &force_type_name, size_t ahead = 0) const;
     bool at_self_type(size_t ahead) const;
     NamePath parse_name_path();
@@ -125,7 +113,6 @@ private:
     DeclGroup *parse_declaration(DeclContext ctx, bool force_type_name);
     DeclGroup *parse_directive();
     DeclGroup *parse_static_assert();
-    DeclGroup *make_group(const DeclSpec &spec);
     void finish_named_tag_definition(const DeclGroup *group, const TagDecl *tag);
     void parse_one_declarator(DeclGroup *group, DeclContext ctx);
     [[noreturn]] void reject_declarator_list(DeclContext ctx) const;
@@ -139,17 +126,18 @@ private:
 
     // parse_decl.cpp: impl and trait blocks (spec 3)
     DeclGroup *parse_impl();
-    DeclGroup *parse_impl_function(ImplDecl *impl);
+    DeclGroup *parse_impl_or_trait_function(DeclContext ctx);
+    void parse_items_until_brace(const Loc &loc, const std::string &what, std::vector<DeclGroup *> &items,
+                                 const std::function<DeclGroup *()> &parse_item);
     DeclGroup *parse_trait();
-    DeclGroup *parse_trait_function();
     void apply_static(DeclGroup *group);
     void add_self_parameter(Decl *method);
 
     // parse_decl.cpp: specifiers
-    DeclSpec parse_decl_specifiers(DeclContext ctx, bool force_type_name);
-    void check_specifiers_allowed(const DeclSpec &spec, DeclContext ctx) const;
-    bool parse_storage_or_function_specifier(DeclSpec &spec);
-    void parse_alignment_specifier(DeclSpec &spec);
+    void parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_type_name);
+    void check_specifiers_allowed(const DeclGroup &spec, DeclContext ctx) const;
+    bool parse_storage_or_function_specifier(DeclGroup &spec);
+    void parse_alignment_specifier(DeclGroup &spec);
     Expr *parse_bitint_width();
     Type *parse_explicit_type_specifier(bool force_type_name);
     Type *parse_tag_specifier();
@@ -179,10 +167,9 @@ private:
     Stmt *parse_unlabeled_statement();
     Stmt *parse_compound();
     Stmt *parse_if();
-    Stmt *parse_while();
+    Stmt *parse_while_or_switch(StmtKind kind);
     Stmt *parse_do_while();
     Stmt *parse_for();
-    Stmt *parse_switch();
     Stmt *parse_case();
     Stmt *parse_default();
     Stmt *parse_jump();

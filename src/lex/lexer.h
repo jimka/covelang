@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <string_view>
 #include <vector>
@@ -31,6 +33,12 @@ struct Token {
         return (kind == TokenKind::Punct || kind == TokenKind::Keyword) && text == spelling;
     }
 };
+
+/** True if `word` is one of the strings in `list`. */
+template <size_t N>
+bool contains(const std::array<std::string_view, N> &list, std::string_view word) {
+    return std::find(list.begin(), list.end(), word) != list.end();
+}
 
 /** True if `word` is a C23 or Cove keyword. */
 bool is_keyword(std::string_view word);

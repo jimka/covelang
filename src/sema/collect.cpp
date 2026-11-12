@@ -4,6 +4,7 @@
 
 #include "parse/c_type_names.h"
 #include "sema/collect_internal.h"
+#include "sema/lookup.h"
 #include "support/diag.h"
 
 namespace cove {
@@ -449,34 +450,25 @@ bool collect_declarations(Program &program) {
     return error_count() == errors_before;
 }
 
-bool ModuleTypeOracle::names_type(const std::vector<std::string_view> &path) const {
+bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name) const {
     const ModuleScope &scope = _module.scope;
+    std::string name_text(name);
 
-    if (path.size() == 1) {
-        std::string name(path[0]);
-
-        if (const Symbol *own = scope.find_own(name)) {
-            return own->is_type();
+    if (module.empty()) {
+        if (const Symbol *sym = find_unqualified(scope, name_text)) {
+            return sym->is_type();
         }
 
-        if (auto it = scope.imported.find(name); it != scope.imported.end()) {
-            return it->second->is_type();
-        }
-
-        return scope.module_bindings.count(name) == 0 && is_known_c_type_name(name);
+        return scope.module_bindings.count(name_text) == 0 && is_known_c_type_name(name);
     }
 
-    if (path.size() != 2) {
-        return false;
-    }
-
-    auto binding = scope.module_bindings.find(std::string(path[0]));
+    auto binding = scope.module_bindings.find(std::string(module));
 
     if (binding == scope.module_bindings.end()) {
         return false;
     }
 
-    const Symbol *sym = binding->second->scope.find_own(std::string(path[1]));
+    const Symbol *sym = binding->second->scope.find_own(name_text);
 
     return sym != nullptr && !sym->is_static && sym->is_type();
 }

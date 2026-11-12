@@ -58,11 +58,6 @@ bool is_ident_char(char c) {
     return is_ident_start(c) || is_digit(c);
 }
 
-template <size_t N>
-bool contains(const std::array<std::string_view, N> &list, std::string_view word) {
-    return std::find(list.begin(), list.end(), word) != list.end();
-}
-
 } // namespace
 
 bool is_keyword(std::string_view word) {

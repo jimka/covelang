@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <array>
-#include <initializer_list>
 #include <optional>
 #include <utility>
 
@@ -12,186 +11,111 @@ namespace cove {
 namespace {
 
 /**
- * Counts builtin type-specifier keywords.
+ * The weight of each builtin type-specifier keyword: a two-bit field of its own in a sum, so a sum counts how often
+ * each keyword was written, up to three times (the technique chibicc uses).
  *
- * C lets them appear in any order and mixed with other specifiers (`long const unsigned long int`), so they are
- * counted first and resolved to one BuiltinKind at the end.
+ * C lets the keywords appear in any order and mixed with other specifiers (`long const unsigned long int`), so they
+ * are added up first and the sum is resolved to one BuiltinKind at the end.
  */
-class BuiltinSpecifiers {
-public:
-    bool empty() const {
-        return _total == 0;
+enum SpecifierWeight : uint32_t {
+    VOID = 1U << 0,
+    BOOL = 1U << 2,
+    CHAR = 1U << 4,
+    SHORT = 1U << 6,
+    INT = 1U << 8,
+    LONG = 1U << 10,
+    FLOAT = 1U << 12,
+    DOUBLE = 1U << 14,
+    SIGNED = 1U << 16,
+    UNSIGNED = 1U << 18,
+    COMPLEX = 1U << 20,
+    IMAGINARY = 1U << 22,
+    DECIMAL32 = 1U << 24,
+    DECIMAL64 = 1U << 26,
+    DECIMAL128 = 1U << 28,
+    BITINT = 1U << 30,
+};
+
+constexpr std::array<std::pair<std::string_view, uint32_t>, 17> SPECIFIER_WEIGHTS = {{
+    {"void", VOID},           {"bool", BOOL},           {"_Bool", BOOL},          {"char", CHAR},
+    {"short", SHORT},         {"int", INT},             {"long", LONG},           {"float", FLOAT},
+    {"double", DOUBLE},       {"signed", SIGNED},       {"unsigned", UNSIGNED},   {"_Complex", COMPLEX},
+    {"_Imaginary", IMAGINARY}, {"_Decimal32", DECIMAL32}, {"_Decimal64", DECIMAL64},
+    {"_Decimal128", DECIMAL128}, {"_BitInt", BITINT},
+}};
+
+/** The weight of `keyword` if it is a builtin type specifier, else 0. */
+uint32_t specifier_weight(std::string_view keyword) {
+    for (const auto &[spelling, weight] : SPECIFIER_WEIGHTS) {
+        if (spelling == keyword) {
+            return weight;
+        }
     }
 
-    /** Count `keyword` if it is a builtin type specifier; return false otherwise. */
-    bool add(std::string_view keyword) {
-        for (const auto &[spelling, slot] : KEYWORD_SLOTS) {
-            if (spelling == keyword) {
-                _count[slot]++;
-                _total++;
+    return 0;
+}
 
-                return true;
-            }
-        }
+/** Add `weight` to `sum`, but stop counting a keyword at three so a fourth cannot carry into the next field. */
+uint32_t add_specifier(uint32_t sum, uint32_t weight) {
+    constexpr uint32_t MAX_COUNT = 3; // a field has two bits
 
-        return false;
-    }
+    return ((sum / weight) & MAX_COUNT) == MAX_COUNT ? sum : sum + weight;
+}
 
-    /** The builtin type the counted keywords spell, or nullopt for an invalid combination. */
-    std::optional<BuiltinKind> resolve() const {
-        if (has_duplicates() || count(SIGNED) + count(UNSIGNED) > 1 || count(IMAGINARY) > 0) {
-            return std::nullopt;
-        }
+/** The valid sums of specifier weights (C23 6.7.3.1, without `_Imaginary`), each with the type it spells. */
+constexpr std::array<std::pair<uint32_t, BuiltinKind>, 40> BUILTIN_COMBINATIONS = {{
+    {VOID, BuiltinKind::Void},
+    {BOOL, BuiltinKind::Bool},
+    {CHAR, BuiltinKind::Char},
+    {SIGNED + CHAR, BuiltinKind::SignedChar},
+    {UNSIGNED + CHAR, BuiltinKind::UnsignedChar},
+    {SHORT, BuiltinKind::Short},
+    {SHORT + INT, BuiltinKind::Short},
+    {SIGNED + SHORT, BuiltinKind::Short},
+    {SIGNED + SHORT + INT, BuiltinKind::Short},
+    {UNSIGNED + SHORT, BuiltinKind::UnsignedShort},
+    {UNSIGNED + SHORT + INT, BuiltinKind::UnsignedShort},
+    {INT, BuiltinKind::Int},
+    {SIGNED, BuiltinKind::Int},
+    {SIGNED + INT, BuiltinKind::Int},
+    {UNSIGNED, BuiltinKind::UnsignedInt},
+    {UNSIGNED + INT, BuiltinKind::UnsignedInt},
+    {LONG, BuiltinKind::Long},
+    {LONG + INT, BuiltinKind::Long},
+    {SIGNED + LONG, BuiltinKind::Long},
+    {SIGNED + LONG + INT, BuiltinKind::Long},
+    {UNSIGNED + LONG, BuiltinKind::UnsignedLong},
+    {UNSIGNED + LONG + INT, BuiltinKind::UnsignedLong},
+    {LONG + LONG, BuiltinKind::LongLong},
+    {LONG + LONG + INT, BuiltinKind::LongLong},
+    {SIGNED + LONG + LONG, BuiltinKind::LongLong},
+    {SIGNED + LONG + LONG + INT, BuiltinKind::LongLong},
+    {UNSIGNED + LONG + LONG, BuiltinKind::UnsignedLongLong},
+    {UNSIGNED + LONG + LONG + INT, BuiltinKind::UnsignedLongLong},
+    {FLOAT, BuiltinKind::Float},
+    {FLOAT + COMPLEX, BuiltinKind::FloatComplex},
+    {DOUBLE, BuiltinKind::Double},
+    {LONG + DOUBLE, BuiltinKind::LongDouble},
+    {DOUBLE + COMPLEX, BuiltinKind::DoubleComplex},
+    {LONG + DOUBLE + COMPLEX, BuiltinKind::LongDoubleComplex},
+    {DECIMAL32, BuiltinKind::Decimal32},
+    {DECIMAL64, BuiltinKind::Decimal64},
+    {DECIMAL128, BuiltinKind::Decimal128},
+    {BITINT, BuiltinKind::BitInt},
+    {SIGNED + BITINT, BuiltinKind::BitInt},
+    {UNSIGNED + BITINT, BuiltinKind::UnsignedBitInt},
+}};
 
-        if (std::optional<BuiltinKind> kind = resolve_non_integer()) {
+/** The builtin type a sum of specifier weights spells, or nullopt for an invalid combination. */
+std::optional<BuiltinKind> builtin_kind(uint32_t sum) {
+    for (const auto &[valid_sum, kind] : BUILTIN_COMBINATIONS) {
+        if (valid_sum == sum) {
             return kind;
         }
-
-        return resolve_integer();
     }
 
-private:
-    enum Slot : uint8_t {
-        VOID,
-        BOOL,
-        CHAR,
-        SHORT,
-        INT,
-        LONG,
-        FLOAT,
-        DOUBLE,
-        SIGNED,
-        UNSIGNED,
-        COMPLEX,
-        IMAGINARY,
-        DECIMAL32,
-        DECIMAL64,
-        DECIMAL128,
-        BITINT,
-        SLOT_COUNT,
-    };
-
-    static constexpr std::array<std::pair<std::string_view, Slot>, 17> KEYWORD_SLOTS = {{
-        {"void", VOID},           {"bool", BOOL},           {"_Bool", BOOL},          {"char", CHAR},
-        {"short", SHORT},         {"int", INT},             {"long", LONG},           {"float", FLOAT},
-        {"double", DOUBLE},       {"signed", SIGNED},       {"unsigned", UNSIGNED},   {"_Complex", COMPLEX},
-        {"_Imaginary", IMAGINARY}, {"_Decimal32", DECIMAL32}, {"_Decimal64", DECIMAL64},
-        {"_Decimal128", DECIMAL128}, {"_BitInt", BITINT},
-    }};
-
-    int count(Slot slot) const {
-        return _count[slot];
-    }
-
-    /** Every keyword may appear once, except `long`, which may appear twice (`long long`). */
-    bool has_duplicates() const {
-        for (int slot = 0; slot < SLOT_COUNT; slot++) {
-            if (_count[static_cast<size_t>(slot)] > (slot == LONG ? 2 : 1)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /** True if only slots in `allowed` are non-zero. */
-    bool only(std::initializer_list<Slot> allowed) const {
-        int allowed_total = 0;
-
-        for (Slot slot : allowed) {
-            allowed_total += count(slot);
-        }
-
-        return allowed_total == _total;
-    }
-
-    bool is_unsigned() const {
-        return count(UNSIGNED) > 0;
-    }
-
-    std::optional<BuiltinKind> invalid_unless(bool valid, BuiltinKind kind) const {
-        return valid ? std::optional<BuiltinKind>(kind) : std::nullopt;
-    }
-
-    /** Resolve combinations whose core keyword is not an integer one; nullopt if there is none. */
-    std::optional<BuiltinKind> resolve_non_integer() const {
-        if (count(VOID) > 0) {
-            return invalid_unless(only({VOID}), BuiltinKind::Void);
-        }
-
-        if (count(BOOL) > 0) {
-            return invalid_unless(only({BOOL}), BuiltinKind::Bool);
-        }
-
-        if (count(DECIMAL32) + count(DECIMAL64) + count(DECIMAL128) > 0) {
-            BuiltinKind kind = count(DECIMAL32) > 0   ? BuiltinKind::Decimal32
-                               : count(DECIMAL64) > 0 ? BuiltinKind::Decimal64
-                                                      : BuiltinKind::Decimal128;
-
-            return invalid_unless(_total == 1, kind);
-        }
-
-        if (count(FLOAT) > 0) {
-            return invalid_unless(only({FLOAT, COMPLEX}), count(COMPLEX) > 0 ? BuiltinKind::FloatComplex : BuiltinKind::Float);
-        }
-
-        if (count(DOUBLE) > 0) {
-            return resolve_double();
-        }
-
-        return std::nullopt;
-    }
-
-    std::optional<BuiltinKind> resolve_double() const {
-        bool is_long = count(LONG) > 0;
-        bool is_complex = count(COMPLEX) > 0;
-        BuiltinKind real = is_long ? BuiltinKind::LongDouble : BuiltinKind::Double;
-        BuiltinKind complex = is_long ? BuiltinKind::LongDoubleComplex : BuiltinKind::DoubleComplex;
-
-        return invalid_unless(only({DOUBLE, LONG, COMPLEX}) && count(LONG) <= 1, is_complex ? complex : real);
-    }
-
-    std::optional<BuiltinKind> resolve_integer() const {
-        if (count(COMPLEX) > 0) {
-            return std::nullopt;
-        }
-
-        if (count(CHAR) > 0) {
-            BuiltinKind kind = count(SIGNED) > 0 ? BuiltinKind::SignedChar
-                               : is_unsigned()   ? BuiltinKind::UnsignedChar
-                                                 : BuiltinKind::Char;
-
-            return invalid_unless(only({CHAR, SIGNED, UNSIGNED}), kind);
-        }
-
-        if (count(BITINT) > 0) {
-            return invalid_unless(only({BITINT, SIGNED, UNSIGNED}),
-                                  is_unsigned() ? BuiltinKind::UnsignedBitInt : BuiltinKind::BitInt);
-        }
-
-        if (count(SHORT) > 0) {
-            return invalid_unless(only({SHORT, INT, SIGNED, UNSIGNED}),
-                                  is_unsigned() ? BuiltinKind::UnsignedShort : BuiltinKind::Short);
-        }
-
-        if (!only({LONG, INT, SIGNED, UNSIGNED})) {
-            return std::nullopt;
-        }
-
-        if (count(LONG) == 2) {
-            return is_unsigned() ? BuiltinKind::UnsignedLongLong : BuiltinKind::LongLong;
-        }
-
-        if (count(LONG) == 1) {
-            return is_unsigned() ? BuiltinKind::UnsignedLong : BuiltinKind::Long;
-        }
-
-        return is_unsigned() ? BuiltinKind::UnsignedInt : BuiltinKind::Int;
-    }
-
-    std::array<int, SLOT_COUNT> _count{};
-    int _total = 0;
-};
+    return std::nullopt;
+}
 
 constexpr std::array<std::pair<std::string_view, uint8_t>, 8> STORAGE_KEYWORDS = {{
     {"typedef", STORAGE_TYPEDEF},
@@ -272,8 +196,8 @@ DeclGroup *Parser::parse_declaration(DeclContext ctx, bool force_type_name) {
         return parse_static_assert();
     }
 
-    DeclSpec spec = parse_decl_specifiers(ctx, force_type_name);
-    DeclGroup *group = make_group(spec);
+    DeclGroup *group = _ast.make<DeclGroup>(GroupKind::Declarations, peek().loc);
+    parse_decl_specifiers(*group, ctx, force_type_name);
     TagDecl *tag = group->defined_tag();
 
     if (tag != nullptr && tag->has_name()) {
@@ -284,7 +208,7 @@ DeclGroup *Parser::parse_declaration(DeclContext ctx, bool force_type_name) {
 
     if (accept(";")) {
         if (group->base->kind != TypeKind::Tag) {
-            fail(group->loc, "declaration declares nothing");
+            fatal(group->loc, "declaration declares nothing");
         }
 
         return group;
@@ -307,17 +231,17 @@ DeclGroup *Parser::parse_directive() {
     bool is_include = name_begin != std::string_view::npos && text.substr(name_begin, 7) == "include";
 
     if (is_include && (text.find(".cove\"") != std::string_view::npos || text.find(".cove>") != std::string_view::npos)) {
-        fail(tok.loc, "#include of a .cove file is not allowed; use import (spec 2.4)");
+        fatal(tok.loc, "#include of a .cove file is not allowed; use import (spec 2.4)");
     }
 
-    DeclGroup *group = _ast.new_group(GroupKind::Directive, tok.loc);
+    DeclGroup *group = _ast.make<DeclGroup>(GroupKind::Directive, tok.loc);
     group->directive = std::string(text);
 
     return group;
 }
 
 DeclGroup *Parser::parse_static_assert() {
-    DeclGroup *group = _ast.new_group(GroupKind::StaticAssert, advance().loc);
+    DeclGroup *group = _ast.make<DeclGroup>(GroupKind::StaticAssert, advance().loc);
     expect("(", "after static_assert");
     group->assert_cond = parse_conditional();
 
@@ -335,19 +259,6 @@ DeclGroup *Parser::parse_static_assert() {
     return group;
 }
 
-DeclGroup *Parser::make_group(const DeclSpec &spec) {
-    DeclGroup *group = _ast.new_group(GroupKind::Declarations, spec.loc);
-    group->attrs = spec.attrs;
-    group->storage = spec.storage;
-    group->is_inline = spec.is_inline;
-    group->is_noreturn = spec.is_noreturn;
-    group->align_type = spec.align_type;
-    group->align_expr = spec.align_expr;
-    group->base = spec.base;
-
-    return group;
-}
-
 /**
  * Finish a declaration whose specifiers define a named struct, union or enum.
  *
@@ -360,7 +271,7 @@ void Parser::finish_named_tag_definition(const DeclGroup *group, const TagDecl *
     std::string name = tag->name.spelling();
 
     if ((group->storage & STORAGE_TYPEDEF) != 0) {
-        fail(group->loc, "a named " + keyword + " definition ends at its closing brace, so it cannot be typedef'd "
+        fatal(group->loc, "a named " + keyword + " definition ends at its closing brace, so it cannot be typedef'd "
                          "in place (spec 7.2); '" + name + "' is already a type name, or write 'typedef " + keyword +
                          " " + name + " Alias;' separately");
     }
@@ -369,7 +280,7 @@ void Parser::finish_named_tag_definition(const DeclGroup *group, const TagDecl *
     bool same_line = next.loc.line == tag->body_end.line;
 
     if (same_line && (next.kind == TokenKind::Identifier || next.is("*"))) {
-        fail(next.loc, "a named " + keyword + " definition cannot be followed by declarators (spec 7.2); declare '" +
+        fatal(next.loc, "a named " + keyword + " definition cannot be followed by declarators (spec 7.2); declare '" +
                            std::string(next.text) + "' in a separate declaration");
     }
 
@@ -432,7 +343,7 @@ std::string Parser::name_after_comma() const {
 
 Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
     DeclaratorName name;
-    Decl *decl = _ast.new_decl();
+    Decl *decl = _ast.make<Decl>();
     decl->group = group;
     decl->type = parse_declarator(group->base, ctx == DeclContext::Member ? DeclaratorMode::Either : DeclaratorMode::Named, name);
     decl->name = name.name;
@@ -441,7 +352,7 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
     if (ctx == DeclContext::Member) {
         if (accept(":")) {
             decl->bit_width = parse_conditional();
-        } else if (!name.present) {
+        } else if (name.name.name.empty()) {
             fail_here("expected a member name, found " + std::string(peek().text));
         }
 
@@ -479,13 +390,12 @@ void Parser::record_function_body(Decl *decl, DeclContext ctx) {
     decl->has_body = true;
     decl->body_begin = _pos;
     skip_balanced();
-    decl->body_end = _pos;
 }
 
 /** Parse `impl T { ... }` or `impl Tr for T { ... }` (spec 3.2, 3.3); the block ends at its `}` (spec 7.2). */
 DeclGroup *Parser::parse_impl() {
     Loc loc = advance().loc;
-    ImplDecl *impl = _ast.new_impl(loc);
+    ImplDecl *impl = _ast.make<ImplDecl>(loc);
     NamePath first = parse_name_path();
 
     if (accept("for")) {
@@ -498,92 +408,84 @@ DeclGroup *Parser::parse_impl() {
     expect("{", "to open the impl block");
     _self_scope = SelfScope::Signature;
 
-    while (!at("}")) {
-        if (peek().kind == TokenKind::Eof) {
-            fail(loc, "impl block is never closed");
-        }
-
-        if (peek().kind == TokenKind::Directive) {
-            impl->items.push_back(parse_directive());
-        } else if (!accept(";")) {
-            impl->items.push_back(parse_impl_function(impl));
-        }
-    }
-
+    parse_items_until_brace(loc, "impl block", impl->items,
+                            [this] { return parse_impl_or_trait_function(DeclContext::Impl); });
     advance();
     accept(";");
     _self_scope = SelfScope::None;
 
-    DeclGroup *group = _ast.new_group(GroupKind::Impl, loc);
+    DeclGroup *group = _ast.make<DeclGroup>(GroupKind::Impl, loc);
     group->impl = impl;
 
     return group;
 }
 
-/** Parse one function definition inside an impl block. */
-DeclGroup *Parser::parse_impl_function(ImplDecl *impl) {
-    DeclGroup *group = parse_declaration(DeclContext::Impl, true);
+/**
+ * Parse one function in an impl block (a definition) or a trait (a declaration).
+ *
+ * @param ctx - DeclContext::Impl or DeclContext::Trait, which also picks the error messages.
+ */
+DeclGroup *Parser::parse_impl_or_trait_function(DeclContext ctx) {
+    bool in_impl = ctx == DeclContext::Impl;
+    DeclGroup *group = parse_declaration(ctx, true);
     bool one_function = group->kind == GroupKind::Declarations && group->decls.size() == 1 &&
                         group->decls[0]->is_function() && group->decls[0]->init == nullptr;
 
     if (!one_function) {
-        fail(group->loc, "an impl block can only contain function definitions (spec 3.2)");
+        fatal(group->loc, in_impl ? "an impl block can only contain function definitions (spec 3.2)"
+                                  : "a trait can only contain function declarations (spec 3.3)");
     }
 
     Decl *decl = group->decls[0];
 
-    if (!decl->has_body) {
-        fail(decl->name.loc, "'" + decl->name.name + "' in an impl block needs a body (spec 3.2)");
+    if (in_impl && !decl->has_body) {
+        fatal(decl->name.loc, "'" + decl->name.name + "' in an impl block needs a body (spec 3.2)");
     }
 
-    decl->impl = impl;
     apply_static(group);
 
     return group;
+}
+
+/**
+ * Parse the items of an impl, trait or struct body up to the closing brace, which is left for the caller.
+ *
+ * @param loc - where an "is never closed" error is reported.
+ * @param what - names the construct in that error.
+ * @param items - receives each item.
+ * @param parse_item - parses one item that is not a preprocessor line or a stray `;`.
+ */
+void Parser::parse_items_until_brace(const Loc &loc, const std::string &what, std::vector<DeclGroup *> &items,
+                                     const std::function<DeclGroup *()> &parse_item) {
+    while (!at("}")) {
+        if (peek().kind == TokenKind::Eof) {
+            fatal(loc, what + " is never closed");
+        }
+
+        if (peek().kind == TokenKind::Directive) {
+            items.push_back(parse_directive());
+        } else if (!accept(";")) {
+            items.push_back(parse_item());
+        }
+    }
 }
 
 /** Parse `trait Tr { ... }` (spec 3.3); the block ends at its `}` (spec 7.2). */
 DeclGroup *Parser::parse_trait() {
     Loc loc = advance().loc;
-    TraitDecl *trait = _ast.new_trait(loc);
+    TraitDecl *trait = _ast.make<TraitDecl>(loc);
     trait->name = expect_identifier("a trait name");
     expect("{", "to open the trait");
     _self_scope = SelfScope::Signature;
 
-    while (!at("}")) {
-        if (peek().kind == TokenKind::Eof) {
-            fail(loc, "trait is never closed");
-        }
-
-        if (peek().kind == TokenKind::Directive) {
-            trait->items.push_back(parse_directive());
-        } else if (!accept(";")) {
-            trait->items.push_back(parse_trait_function());
-        }
-    }
-
+    parse_items_until_brace(loc, "trait", trait->items,
+                            [this] { return parse_impl_or_trait_function(DeclContext::Trait); });
     advance();
     accept(";");
     _self_scope = SelfScope::None;
 
-    DeclGroup *group = _ast.new_group(GroupKind::Trait, loc);
+    DeclGroup *group = _ast.make<DeclGroup>(GroupKind::Trait, loc);
     group->trait = trait;
-
-    return group;
-}
-
-/** Parse one group of function declarations inside a trait. */
-DeclGroup *Parser::parse_trait_function() {
-    DeclGroup *group = parse_declaration(DeclContext::Trait, true);
-    bool only_functions = group->kind == GroupKind::Declarations && !group->decls.empty() &&
-                          std::all_of(group->decls.begin(), group->decls.end(),
-                                      [](const Decl *decl) { return decl->is_function() && decl->init == nullptr; });
-
-    if (!only_functions) {
-        fail(group->loc, "a trait can only contain function declarations (spec 3.3)");
-    }
-
-    apply_static(group);
 
     return group;
 }
@@ -608,10 +510,10 @@ void Parser::apply_static(DeclGroup *group) {
 /** Insert `Self *self` as the method's first parameter (spec 3.1). */
 void Parser::add_self_parameter(Decl *method) {
     Loc loc = method->name.loc;
-    Type *self_type = _ast.new_type(TypeKind::Named, loc);
+    Type *self_type = _ast.make<Type>(TypeKind::Named, loc);
     self_type->name.segments.push_back(Ident{"Self", loc});
 
-    Type *pointer = _ast.new_type(TypeKind::Pointer, loc);
+    Type *pointer = _ast.make<Type>(TypeKind::Pointer, loc);
     pointer->base = self_type;
 
     Param self;
@@ -627,10 +529,9 @@ void Parser::add_self_parameter(Decl *method) {
  *
  * @param force_type_name - accept an unknown identifier as the type name if no type has been seen yet.
  */
-DeclSpec Parser::parse_decl_specifiers(DeclContext ctx, bool force_type_name) {
-    DeclSpec spec;
+void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_type_name) {
     spec.loc = peek().loc;
-    BuiltinSpecifiers builtins;
+    uint32_t specifiers = 0;
     Type *explicit_type = nullptr;
     Expr *bitint_width = nullptr;
     uint8_t quals = 0;
@@ -649,14 +550,15 @@ DeclSpec Parser::parse_decl_specifiers(DeclContext ctx, bool force_type_name) {
             parse_alignment_specifier(spec);
         } else if (explicit_type == nullptr && at("_BitInt")) {
             bitint_width = parse_bitint_width();
-            builtins.add("_BitInt");
-        } else if (explicit_type == nullptr && peek().kind == TokenKind::Keyword && builtins.add(peek().text)) {
-            advance();
-        } else if (explicit_type == nullptr && builtins.empty() && at("(") && allows_return_list(ctx) &&
+            specifiers = add_specifier(specifiers, BITINT);
+        } else if (explicit_type == nullptr && peek().kind == TokenKind::Keyword &&
+                   specifier_weight(peek().text) != 0) {
+            specifiers = add_specifier(specifiers, specifier_weight(advance().text));
+        } else if (explicit_type == nullptr && specifiers == 0 && at("(") && allows_return_list(ctx) &&
                    (spec.storage & STORAGE_AUTO) == 0) {
             // With `auto`, a `(` is a parenthesized declarator with an inferred type, as in `auto (x) = 1;`.
             explicit_type = parse_return_list();
-        } else if (Type *type = explicit_type == nullptr && builtins.empty() ? parse_explicit_type_specifier(force_type_name) : nullptr) {
+        } else if (Type *type = explicit_type == nullptr && specifiers == 0 ? parse_explicit_type_specifier(force_type_name) : nullptr) {
             explicit_type = type;
 
             // A named definition ends at its closing brace (spec 7.2): what follows belongs to the next declaration.
@@ -668,20 +570,20 @@ DeclSpec Parser::parse_decl_specifiers(DeclContext ctx, bool force_type_name) {
         }
     }
 
-    if (explicit_type == nullptr && !builtins.empty()) {
-        std::optional<BuiltinKind> kind = builtins.resolve();
+    if (explicit_type == nullptr && specifiers != 0) {
+        std::optional<BuiltinKind> kind = builtin_kind(specifiers);
 
         if (!kind) {
-            fail(spec.loc, "invalid combination of type specifiers");
+            fatal(spec.loc, "invalid combination of type specifiers");
         }
 
-        explicit_type = _ast.new_type(TypeKind::Builtin, spec.loc);
+        explicit_type = _ast.make<Type>(TypeKind::Builtin, spec.loc);
         explicit_type->builtin = *kind;
         explicit_type->bitint_width = bitint_width;
     }
 
     if (explicit_type == nullptr && (spec.storage & STORAGE_AUTO) != 0) {
-        explicit_type = _ast.new_type(TypeKind::Inferred, spec.loc);
+        explicit_type = _ast.make<Type>(TypeKind::Inferred, spec.loc);
     }
 
     // `extern (int, Error) f(void);` in a block: specifiers before the list make it a declaration, not a cast.
@@ -696,20 +598,18 @@ DeclSpec Parser::parse_decl_specifiers(DeclContext ctx, bool force_type_name) {
     explicit_type->quals |= quals;
     spec.base = explicit_type;
     check_specifiers_allowed(spec, ctx);
-
-    return spec;
 }
 
 /** Parse a return type list `(T1, T2, …)` in place of a type specifier (spec 6.2). */
 Type *Parser::parse_return_list() {
-    Type *list = _ast.new_type(TypeKind::Results, advance().loc);
+    Type *list = _ast.make<Type>(TypeKind::Results, advance().loc);
 
     do {
         Type *element = parse_type_name(true);
 
         // An array field could not be copied out by `auto` temporaries or `T x = tmp._0;` in the lowering (spec 7.4).
         if (element->kind == TypeKind::Array) {
-            fail(element->loc, "a return type list cannot hold an array type (spec 6.2)");
+            fatal(element->loc, "a return type list cannot hold an array type (spec 6.2)");
         }
 
         list->results.push_back(element);
@@ -721,7 +621,7 @@ Type *Parser::parse_return_list() {
     constexpr size_t MIN_RETURN_LIST_TYPES = 2;
 
     if (list->results.size() < MIN_RETURN_LIST_TYPES) {
-        fail(list->loc, "a return type list needs at least two types; write a single return type without parentheses "
+        fatal(list->loc, "a return type list needs at least two types; write a single return type without parentheses "
                         "(spec 6.2)");
     }
 
@@ -733,17 +633,17 @@ void Parser::check_return_list_declaration(const DeclGroup &group) const {
     const Decl *decl = group.decls.front();
 
     if ((group.storage & STORAGE_TYPEDEF) != 0) {
-        fail(decl->name.loc, "a function with a return type list cannot be declared with typedef (spec 6.2)");
+        fatal(decl->name.loc, "a function with a return type list cannot be declared with typedef (spec 6.2)");
     }
 
     if (decl->type->kind != TypeKind::Function || decl->type->base != group.base) {
-        fail(decl->name.loc, "a return type list can only be the return type of a function, as in '(int, Error) "
+        fatal(decl->name.loc, "a return type list can only be the return type of a function, as in '(int, Error) "
                              "parse(const char *s)'; a pointer to the list or to such a function is not supported "
                              "(spec 6.2)");
     }
 }
 
-void Parser::check_specifiers_allowed(const DeclSpec &spec, DeclContext ctx) const {
+void Parser::check_specifiers_allowed(const DeclGroup &spec, DeclContext ctx) const {
     bool storage_ok = true;
 
     switch (ctx) {
@@ -761,18 +661,18 @@ void Parser::check_specifiers_allowed(const DeclSpec &spec, DeclContext ctx) con
     case DeclContext::Impl:
     case DeclContext::Trait:
         if ((spec.storage & ~STORAGE_STATIC) != 0) {
-            fail(spec.loc, "only 'static' is allowed on a function in an impl or trait (spec 3.1)");
+            fatal(spec.loc, "only 'static' is allowed on a function in an impl or trait (spec 3.1)");
         }
 
         break;
     }
 
     if (!storage_ok) {
-        fail(spec.loc, "storage-class or function specifier not allowed here");
+        fatal(spec.loc, "storage-class or function specifier not allowed here");
     }
 }
 
-bool Parser::parse_storage_or_function_specifier(DeclSpec &spec) {
+bool Parser::parse_storage_or_function_specifier(DeclGroup &spec) {
     for (const auto &[keyword, bit] : STORAGE_KEYWORDS) {
         if (accept(keyword)) {
             spec.storage |= bit;
@@ -796,7 +696,7 @@ bool Parser::parse_storage_or_function_specifier(DeclSpec &spec) {
     return false;
 }
 
-void Parser::parse_alignment_specifier(DeclSpec &spec) {
+void Parser::parse_alignment_specifier(DeclGroup &spec) {
     advance();
     expect("(", "after alignas");
 
@@ -836,15 +736,8 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name) {
         reject_unsupported_keyword();
     }
 
-    if (at_self_type(0)) {
-        Type *type = _ast.new_type(TypeKind::Named, peek().loc);
-        type->name = parse_name_path();
-
-        return type;
-    }
-
-    if (at_identifier() && (force_type_name || path_names_type(0))) {
-        Type *type = _ast.new_type(TypeKind::Named, peek().loc);
+    if (at_self_type(0) || (at_identifier() && (force_type_name || path_names_type(0)))) {
+        Type *type = _ast.make<Type>(TypeKind::Named, peek().loc);
         type->name = parse_name_path();
 
         return type;
@@ -855,7 +748,7 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name) {
 
 Type *Parser::parse_tag_specifier() {
     const Token &keyword = advance();
-    TagDecl *tag = _ast.new_tag(tag_kind_of(keyword.text), keyword.loc);
+    TagDecl *tag = _ast.make<TagDecl>(tag_kind_of(keyword.text), keyword.loc);
     tag->attrs = parse_attributes();
 
     if (at_identifier()) {
@@ -869,7 +762,7 @@ Type *Parser::parse_tag_specifier() {
 
     if (at("{")) {
         if (tag->name.is_qualified()) {
-            fail(tag->loc, "cannot define a " + std::string(keyword.text) + " with a qualified name");
+            fatal(tag->loc, "cannot define a " + std::string(keyword.text) + " with a qualified name");
         }
 
         tag->has_body = true;
@@ -888,7 +781,7 @@ Type *Parser::parse_tag_specifier() {
         declare(tag->name.segments[0].name, true);
     }
 
-    Type *type = _ast.new_type(TypeKind::Tag, keyword.loc);
+    Type *type = _ast.make<Type>(TypeKind::Tag, keyword.loc);
     type->tag = tag;
 
     return type;
@@ -897,20 +790,9 @@ Type *Parser::parse_tag_specifier() {
 void Parser::parse_struct_body(TagDecl *tag) {
     expect("{", "");
 
-    while (!at("}")) {
-        if (peek().kind == TokenKind::Eof) {
-            fail(tag->loc, "struct body is never closed");
-        }
-
-        if (peek().kind == TokenKind::Directive) {
-            tag->members.push_back(parse_directive());
-        } else if (at("compose")) {
-            tag->members.push_back(parse_compose_member(*tag));
-        } else if (!accept(";")) {
-            tag->members.push_back(parse_declaration(DeclContext::Member, true));
-        }
-    }
-
+    parse_items_until_brace(tag->loc, "struct body", tag->members, [this, tag] {
+        return at("compose") ? parse_compose_member(*tag) : parse_declaration(DeclContext::Member, true);
+    });
     tag->body_end = advance().loc;
 }
 
@@ -919,25 +801,25 @@ DeclGroup *Parser::parse_compose_member(const TagDecl &tag) {
     Loc loc = advance().loc;
 
     if (tag.kind == TagKind::Union) {
-        fail(loc, "'compose' is only allowed in a struct body, not in a union (spec 5.1)");
+        fatal(loc, "'compose' is only allowed in a struct body, not in a union (spec 5.1)");
     }
 
     if (!at_identifier()) {
         fail_here("expected a struct type name after 'compose' (spec 5.1)");
     }
 
-    Type *type = _ast.new_type(TypeKind::Named, peek().loc);
+    Type *type = _ast.make<Type>(TypeKind::Named, peek().loc);
     type->name = parse_name_path();
 
     if (at("*")) {
         fail_here("cannot compose through a pointer; v0 composes by value only (spec 5.1, 8)");
     }
 
-    DeclGroup *group = _ast.new_group(GroupKind::Declarations, loc);
+    DeclGroup *group = _ast.make<DeclGroup>(GroupKind::Declarations, loc);
     group->base = type;
     group->is_compose = true;
 
-    Decl *decl = _ast.new_decl();
+    Decl *decl = _ast.make<Decl>();
     decl->name = expect_identifier("the name of the composed field");
     decl->type = type;
     decl->group = group;
@@ -975,7 +857,7 @@ void Parser::parse_enum_body(TagDecl *tag) {
 
 Type *Parser::parse_typeof_specifier() {
     const Token &keyword = advance();
-    Type *type = _ast.new_type(TypeKind::Typeof, keyword.loc);
+    Type *type = _ast.make<Type>(TypeKind::Typeof, keyword.loc);
     type->typeof_unqual = keyword.is("typeof_unqual");
     expect("(", "after typeof");
 
@@ -991,7 +873,7 @@ Type *Parser::parse_typeof_specifier() {
 }
 
 Type *Parser::parse_atomic_specifier() {
-    Type *type = _ast.new_type(TypeKind::AtomicSpecifier, advance().loc);
+    Type *type = _ast.make<Type>(TypeKind::AtomicSpecifier, advance().loc);
     expect("(", "after _Atomic");
     type->base = parse_type_name(false);
     expect(")", "to close _Atomic");
@@ -1018,7 +900,7 @@ uint8_t Parser::parse_type_qualifiers() {
  */
 Type *Parser::parse_declarator(Type *base, DeclaratorMode mode, DeclaratorName &out) {
     while (at("*")) {
-        Type *pointer = _ast.new_type(TypeKind::Pointer, advance().loc);
+        Type *pointer = _ast.make<Type>(TypeKind::Pointer, advance().loc);
         pointer->base = base;
         pointer->attrs = parse_attributes();
         pointer->quals = parse_type_qualifiers();
@@ -1031,7 +913,6 @@ Type *Parser::parse_declarator(Type *base, DeclaratorMode mode, DeclaratorName &
 
     if (mode != DeclaratorMode::Abstract && at_identifier()) {
         out.name = expect_identifier("a name");
-        out.present = true;
         out.attrs = parse_attributes();
     } else if (mode == DeclaratorMode::Named) {
         fail_here("expected a name, found " + std::string(peek().text));
@@ -1084,7 +965,7 @@ Type *Parser::parse_declarator_suffix(Type *base) {
 }
 
 Type *Parser::parse_array_suffix(Type *base) {
-    Type *array = _ast.new_type(TypeKind::Array, advance().loc);
+    Type *array = _ast.make<Type>(TypeKind::Array, advance().loc);
 
     while (true) {
         if (accept("static")) {
@@ -1111,7 +992,7 @@ Type *Parser::parse_array_suffix(Type *base) {
 }
 
 Type *Parser::parse_function_suffix(Type *base) {
-    Type *function = _ast.new_type(TypeKind::Function, advance().loc);
+    Type *function = _ast.make<Type>(TypeKind::Function, advance().loc);
     function->base = base;
     push_scope();
 
@@ -1135,7 +1016,8 @@ void Parser::parse_parameter_list(Type *function) {
             break;
         }
 
-        DeclSpec spec = parse_decl_specifiers(DeclContext::Param, true);
+        DeclGroup spec;
+        parse_decl_specifiers(spec, DeclContext::Param, true);
         DeclaratorName name;
         Param param;
         param.type = parse_declarator(spec.base, DeclaratorMode::Either, name);
@@ -1144,7 +1026,7 @@ void Parser::parse_parameter_list(Type *function) {
         append(param.attrs, name.attrs);
         param.is_register = (spec.storage & STORAGE_REGISTER) != 0;
 
-        if (name.present) {
+        if (!name.name.name.empty()) {
             declare(name.name.name, false);
         }
 
@@ -1158,7 +1040,8 @@ void Parser::parse_parameter_list(Type *function) {
 
 /** Parse a type name, as in casts and sizeof: specifiers plus an abstract declarator. */
 Type *Parser::parse_type_name(bool force_type_name) {
-    DeclSpec spec = parse_decl_specifiers(DeclContext::TypeName, force_type_name);
+    DeclGroup spec;
+    parse_decl_specifiers(spec, DeclContext::TypeName, force_type_name);
     DeclaratorName unused;
 
     return parse_declarator(spec.base, DeclaratorMode::Abstract, unused);
@@ -1169,14 +1052,14 @@ Initializer *Parser::parse_initializer() {
         return parse_initializer_list();
     }
 
-    Initializer *init = _ast.new_initializer(peek().loc);
+    Initializer *init = _ast.make<Initializer>(peek().loc);
     init->expr = parse_assignment();
 
     return init;
 }
 
 Initializer *Parser::parse_initializer_list() {
-    Initializer *init = _ast.new_initializer(expect("{", "").loc);
+    Initializer *init = _ast.make<Initializer>(expect("{", "").loc);
     init->is_list = true;
 
     while (!at("}")) {

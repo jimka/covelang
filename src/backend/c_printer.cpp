@@ -6,14 +6,6 @@ namespace cove {
 
 namespace {
 
-const Type *innermost(const Type *type) {
-    while (is_derived(type->kind)) {
-        type = type->base;
-    }
-
-    return type;
-}
-
 std::string params_text(const Type *function) {
     std::string out;
 

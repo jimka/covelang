@@ -7,7 +7,7 @@ Stmt *Parser::parse_block_item() {
     Loc loc = peek().loc;
 
     if (peek().kind == TokenKind::Directive) {
-        Stmt *stmt = _ast.new_stmt(StmtKind::Decl, loc);
+        Stmt *stmt = _ast.make<Stmt>(StmtKind::Decl, loc);
         stmt->decl = parse_directive();
 
         return stmt;
@@ -27,7 +27,7 @@ Stmt *Parser::parse_block_item() {
             return parse_destructuring_declaration(loc, group);
         }
 
-        Stmt *stmt = _ast.new_stmt(StmtKind::Decl, loc);
+        Stmt *stmt = _ast.make<Stmt>(StmtKind::Decl, loc);
         stmt->decl = group;
 
         return stmt;
@@ -72,7 +72,7 @@ bool Parser::at_discard_before_declaration() const {
  * starts with `_`, with the cursor at that `_`.
  */
 Stmt *Parser::parse_destructuring_declaration(const Loc &loc, DeclGroup *first) {
-    Stmt *stmt = _ast.new_stmt(StmtKind::Destructure, loc);
+    Stmt *stmt = _ast.make<Stmt>(StmtKind::Destructure, loc);
 
     if (first != nullptr) {
         add_destructuring_element(stmt, first);
@@ -122,7 +122,7 @@ void Parser::add_destructuring_element(Stmt *stmt, DeclGroup *element) {
 
     if (at(",")) {
         if (decl->init != nullptr) {
-            fail(decl->init->loc, "only the last element of a destructuring declaration is followed by '=' and the "
+            fatal(decl->init->loc, "only the last element of a destructuring declaration is followed by '=' and the "
                                   "call (spec 6.3)");
         }
 
@@ -130,12 +130,12 @@ void Parser::add_destructuring_element(Stmt *stmt, DeclGroup *element) {
     }
 
     if (decl->init == nullptr) {
-        fail(decl->name.loc, "a destructuring declaration ends with '=' and a call, as in 'int n, Error e = parse(s);' "
+        fatal(decl->name.loc, "a destructuring declaration ends with '=' and a call, as in 'int n, Error e = parse(s);' "
                              "(spec 6.3)");
     }
 
     if (decl->init->is_list) {
-        fail(decl->init->loc, "the value of a destructuring declaration is a call, not a brace list (spec 6.3)");
+        fatal(decl->init->loc, "the value of a destructuring declaration is a call, not a brace list (spec 6.3)");
     }
 
     stmt->expr = decl->init->expr;
@@ -145,13 +145,13 @@ void Parser::add_destructuring_element(Stmt *stmt, DeclGroup *element) {
 /** Reject an element that is more than a type and a name (spec 6.3). */
 void Parser::check_destructuring_element(const DeclGroup &element) const {
     if (element.kind != GroupKind::Declarations || element.decls.size() != 1) {
-        fail(element.loc, "expected a type and a name, or '_', in a destructuring declaration (spec 6.3)");
+        fatal(element.loc, "expected a type and a name, or '_', in a destructuring declaration (spec 6.3)");
     }
 
     const Decl &decl = *element.decls.front();
 
     if (decl.type->kind == TypeKind::Function) {
-        fail(decl.name.loc, "an element of a destructuring declaration declares a variable, not a function (spec 6.3)");
+        fatal(decl.name.loc, "an element of a destructuring declaration declares a variable, not a function (spec 6.3)");
     }
 
     bool has_extras = element.storage != 0 || element.is_inline || element.is_noreturn ||
@@ -159,7 +159,7 @@ void Parser::check_destructuring_element(const DeclGroup &element) const {
                       !decl.attrs.empty();
 
     if (has_extras) {
-        fail(element.loc, "an element of a destructuring declaration is a type and a name only, without storage "
+        fatal(element.loc, "an element of a destructuring declaration is a type and a name only, without storage "
                           "class, attributes or alignment (spec 6.3)");
     }
 }
@@ -184,7 +184,7 @@ Stmt *Parser::parse_unlabeled_statement() {
     }
 
     if (at("while")) {
-        return parse_while();
+        return parse_while_or_switch(StmtKind::While);
     }
 
     if (at("do")) {
@@ -196,7 +196,7 @@ Stmt *Parser::parse_unlabeled_statement() {
     }
 
     if (at("switch")) {
-        return parse_switch();
+        return parse_while_or_switch(StmtKind::Switch);
     }
 
     if (at("case")) {
@@ -212,7 +212,7 @@ Stmt *Parser::parse_unlabeled_statement() {
     }
 
     if (at(";")) {
-        return _ast.new_stmt(StmtKind::Null, advance().loc);
+        return _ast.make<Stmt>(StmtKind::Null, advance().loc);
     }
 
     if (at_identifier() && at(":", 1)) {
@@ -223,12 +223,12 @@ Stmt *Parser::parse_unlabeled_statement() {
 }
 
 Stmt *Parser::parse_compound() {
-    Stmt *stmt = _ast.new_stmt(StmtKind::Compound, expect("{", "").loc);
+    Stmt *stmt = _ast.make<Stmt>(StmtKind::Compound, expect("{", "").loc);
     push_scope();
 
     while (!at("}")) {
         if (peek().kind == TokenKind::Eof) {
-            fail(stmt->loc, "block is never closed");
+            fatal(stmt->loc, "block is never closed");
         }
 
         stmt->items.push_back(parse_block_item());
@@ -249,7 +249,7 @@ Expr *Parser::parse_parenthesized_condition() {
 }
 
 Stmt *Parser::parse_if() {
-    Stmt *stmt = _ast.new_stmt(StmtKind::If, advance().loc);
+    Stmt *stmt = _ast.make<Stmt>(StmtKind::If, advance().loc);
     stmt->expr = parse_parenthesized_condition();
     stmt->body = parse_statement();
 
@@ -260,8 +260,9 @@ Stmt *Parser::parse_if() {
     return stmt;
 }
 
-Stmt *Parser::parse_while() {
-    Stmt *stmt = _ast.new_stmt(StmtKind::While, advance().loc);
+/** Parse `while (cond) body` or `switch (cond) body`. */
+Stmt *Parser::parse_while_or_switch(StmtKind kind) {
+    Stmt *stmt = _ast.make<Stmt>(kind, advance().loc);
     stmt->expr = parse_parenthesized_condition();
     stmt->body = parse_statement();
 
@@ -269,7 +270,7 @@ Stmt *Parser::parse_while() {
 }
 
 Stmt *Parser::parse_do_while() {
-    Stmt *stmt = _ast.new_stmt(StmtKind::DoWhile, advance().loc);
+    Stmt *stmt = _ast.make<Stmt>(StmtKind::DoWhile, advance().loc);
     stmt->body = parse_statement();
     expect("while", "after the do-while body");
     stmt->expr = parse_parenthesized_condition();
@@ -280,14 +281,14 @@ Stmt *Parser::parse_do_while() {
 
 /** Parse `for (init; cond; inc) body`. The init clause may be a declaration, scoped to the loop. */
 Stmt *Parser::parse_for() {
-    Stmt *stmt = _ast.new_stmt(StmtKind::For, advance().loc);
+    Stmt *stmt = _ast.make<Stmt>(StmtKind::For, advance().loc);
     expect("(", "after 'for'");
     push_scope();
 
     bool force_type_name = false;
 
     if (at_declaration_start(force_type_name)) {
-        stmt->init = _ast.new_stmt(StmtKind::Decl, peek().loc);
+        stmt->init = _ast.make<Stmt>(StmtKind::Decl, peek().loc);
         stmt->init->decl = parse_declaration(DeclContext::ForInit, force_type_name);
     } else if (!accept(";")) {
         stmt->init = parse_expression_statement();
@@ -310,16 +311,8 @@ Stmt *Parser::parse_for() {
     return stmt;
 }
 
-Stmt *Parser::parse_switch() {
-    Stmt *stmt = _ast.new_stmt(StmtKind::Switch, advance().loc);
-    stmt->expr = parse_parenthesized_condition();
-    stmt->body = parse_statement();
-
-    return stmt;
-}
-
 Stmt *Parser::parse_case() {
-    Stmt *stmt = _ast.new_stmt(StmtKind::Case, advance().loc);
+    Stmt *stmt = _ast.make<Stmt>(StmtKind::Case, advance().loc);
     stmt->expr = parse_conditional();
     expect(":", "after the case value");
     stmt->body = parse_labeled_body();
@@ -328,7 +321,7 @@ Stmt *Parser::parse_case() {
 }
 
 Stmt *Parser::parse_default() {
-    Stmt *stmt = _ast.new_stmt(StmtKind::Default, advance().loc);
+    Stmt *stmt = _ast.make<Stmt>(StmtKind::Default, advance().loc);
     expect(":", "after 'default'");
     stmt->body = parse_labeled_body();
 
@@ -340,14 +333,14 @@ Stmt *Parser::parse_jump() {
     Stmt *stmt = nullptr;
 
     if (keyword.is("break")) {
-        stmt = _ast.new_stmt(StmtKind::Break, keyword.loc);
+        stmt = _ast.make<Stmt>(StmtKind::Break, keyword.loc);
     } else if (keyword.is("continue")) {
-        stmt = _ast.new_stmt(StmtKind::Continue, keyword.loc);
+        stmt = _ast.make<Stmt>(StmtKind::Continue, keyword.loc);
     } else if (keyword.is("goto")) {
-        stmt = _ast.new_stmt(StmtKind::Goto, keyword.loc);
+        stmt = _ast.make<Stmt>(StmtKind::Goto, keyword.loc);
         stmt->label = expect_identifier("a label name");
     } else {
-        stmt = _ast.new_stmt(StmtKind::Return, keyword.loc);
+        stmt = _ast.make<Stmt>(StmtKind::Return, keyword.loc);
 
         if (!at(";")) {
             stmt->expr = parse_expression();
@@ -360,7 +353,7 @@ Stmt *Parser::parse_jump() {
 }
 
 Stmt *Parser::parse_label() {
-    Stmt *stmt = _ast.new_stmt(StmtKind::Label, peek().loc);
+    Stmt *stmt = _ast.make<Stmt>(StmtKind::Label, peek().loc);
     stmt->label = expect_identifier("a label name");
     advance();
     stmt->body = parse_labeled_body();
@@ -378,7 +371,7 @@ Stmt *Parser::parse_labeled_body() {
 }
 
 Stmt *Parser::parse_expression_statement() {
-    Stmt *stmt = _ast.new_stmt(StmtKind::Expr, peek().loc);
+    Stmt *stmt = _ast.make<Stmt>(StmtKind::Expr, peek().loc);
     stmt->expr = parse_expression();
     expect(";", "after expression");
 

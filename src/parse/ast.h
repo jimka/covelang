@@ -5,6 +5,7 @@
 #include <deque>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "support/source.h"
@@ -155,6 +156,16 @@ enum class TypeKind : uint8_t {
 /** True for kinds produced by declarators rather than specifiers. */
 bool is_derived(TypeKind kind);
 
+/** The shared base under the layers a declarator added to `type`. T is Type or const Type. */
+template <typename T>
+T *innermost(T *type) {
+    while (is_derived(type->kind)) {
+        type = type->base;
+    }
+
+    return type;
+}
+
 struct Param {
     Ident name;
     Type *type = nullptr;
@@ -253,18 +264,14 @@ struct Decl {
     Expr *bit_width = nullptr;
     DeclGroup *group = nullptr;
 
-    /** Function body. Null until pass 2 parses the token range [body_begin, body_end). */
+    /** Function body. Null until pass 2 parses the token range starting at body_begin. */
     Stmt *body = nullptr;
     size_t body_begin = 0;
-    size_t body_end = 0;
     bool has_body = false;
 
     /** Resolution. */
     Symbol *sym = nullptr;
     std::string c_name;
-
-    /** The impl block that defines this function, or null. Pass 2 uses it to allow `Self` and `self`. */
-    ImplDecl *impl = nullptr;
 
     /** Impl and trait functions: true for methods, which get the generated first parameter `self` (spec 3.1). */
     bool has_self = false;
@@ -528,27 +535,35 @@ class Ast {
 public:
     std::vector<DeclGroup *> items;
 
-    Expr *new_expr(ExprKind kind, const Loc &loc);
-    Stmt *new_stmt(StmtKind kind, const Loc &loc);
-    Type *new_type(TypeKind kind, const Loc &loc);
-    TagDecl *new_tag(TagKind kind, const Loc &loc);
-    Decl *new_decl();
-    DeclGroup *new_group(GroupKind kind, const Loc &loc);
-    Initializer *new_initializer(const Loc &loc);
-    ImplDecl *new_impl(const Loc &loc);
-    TraitDecl *new_trait(const Loc &loc);
+    /** Make a node with default fields (a Decl). */
+    template <typename Node>
+    Node *make() {
+        return &std::get<std::deque<Node>>(_nodes).emplace_back();
+    }
+
+    /** Make a node at `loc` (an Initializer, ImplDecl or TraitDecl). */
+    template <typename Node>
+    Node *make(const Loc &loc) {
+        Node *node = make<Node>();
+        node->loc = loc;
+
+        return node;
+    }
+
+    /** Make a node of the given kind at `loc` (an Expr, Stmt, Type, TagDecl or DeclGroup). */
+    template <typename Node, typename Kind>
+    Node *make(Kind kind, const Loc &loc) {
+        Node *node = make<Node>(loc);
+        node->kind = kind;
+
+        return node;
+    }
 
 private:
     // std::deque never relocates elements on push_back, so node pointers stay valid.
-    std::deque<Expr> _exprs;
-    std::deque<Stmt> _stmts;
-    std::deque<Type> _types;
-    std::deque<TagDecl> _tags;
-    std::deque<Decl> _decls;
-    std::deque<DeclGroup> _groups;
-    std::deque<Initializer> _initializers;
-    std::deque<ImplDecl> _impls;
-    std::deque<TraitDecl> _traits;
+    std::tuple<std::deque<Expr>, std::deque<Stmt>, std::deque<Type>, std::deque<TagDecl>, std::deque<Decl>,
+               std::deque<DeclGroup>, std::deque<Initializer>, std::deque<ImplDecl>, std::deque<TraitDecl>>
+        _nodes;
 };
 
 } // namespace cove
