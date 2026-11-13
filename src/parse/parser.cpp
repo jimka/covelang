@@ -51,7 +51,7 @@ bool parse_module_declarations(Module &module, const TypeOracle &oracle) {
     module.tokens = tokenize(*module.file, module.imports.body_offset);
 
     try {
-        Parser parser(module, &oracle);
+        Parser parser(module, oracle);
         parser.parse_translation_unit();
 
         return true;
@@ -62,7 +62,7 @@ bool parse_module_declarations(Module &module, const TypeOracle &oracle) {
 
 bool parse_module_bodies(Module &module, const TypeOracle &oracle) {
     try {
-        Parser parser(module, &oracle);
+        Parser parser(module, oracle);
 
         for (DeclGroup *group : module.ast.items) {
             if (group->kind != GroupKind::Impl) {
@@ -82,7 +82,7 @@ bool parse_module_bodies(Module &module, const TypeOracle &oracle) {
     }
 }
 
-Parser::Parser(Module &module, const TypeOracle *oracle)
+Parser::Parser(Module &module, const TypeOracle &oracle)
     : _ast(module.ast), _tokens(module.tokens), _oracle(oracle) {}
 
 void Parser::parse_translation_unit() {
@@ -252,7 +252,7 @@ bool Parser::path_names_type(size_t ahead) const {
     size_t length = path_length(ahead);
 
     if (length == QUALIFIED_LENGTH) {
-        return _oracle->names_type(peek(ahead).text, peek(ahead + 2).text);
+        return _oracle.names_type(peek(ahead).text, peek(ahead + 2).text);
     }
 
     if (length != UNQUALIFIED_LENGTH) {
@@ -267,7 +267,7 @@ bool Parser::path_names_type(size_t ahead) const {
         }
     }
 
-    return _oracle->names_type("", name);
+    return _oracle.names_type("", name);
 }
 
 bool Parser::at_type_name_start(size_t ahead) const {

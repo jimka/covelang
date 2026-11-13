@@ -27,9 +27,10 @@ constexpr auto BUILTIN_KINDS = std::to_array<std::pair<CXTypeKind, BuiltinKind>>
     {CXType_Double, BuiltinKind::Double}, {CXType_LongDouble, BuiltinKind::LongDouble},
 });
 
-/** Copy a libclang string and free it. */
+/** Copy a libclang string and free it; a null string is empty. */
 std::string take(CXString text) {
-    std::string copy = clang_getCString(text);
+    const char *chars = clang_getCString(text);
+    std::string copy = chars != nullptr ? chars : "";
     clang_disposeString(text);
 
     return copy;
@@ -67,6 +68,13 @@ CXChildVisitResult visit_declaration(CXCursor cursor, CXCursor /*parent*/, CXCli
     static_cast<HeaderReader *>(reader)->read_declaration(cursor);
 
     return CXChildVisit_Continue;
+}
+
+/** `clang_Type_visitFields`'s callback: append each field cursor to the `std::vector<CXCursor>` in `fields`. */
+CXVisitorResult visit_field(CXCursor field, CXClientData fields) {
+    static_cast<std::vector<CXCursor> *>(fields)->push_back(field);
+
+    return CXVisit_Continue;
 }
 
 void HeaderReader::read_declaration(CXCursor cursor) {
@@ -180,24 +188,21 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
     return tag;
 }
 
-/** Append the named members of the struct or union `record` to `out`, flattening C11 anonymous members. */
+/**
+ * Append the named members of the struct or union `record` to `out`, flattening C11 anonymous members and skipping
+ * unnamed bit-fields.
+ */
 void HeaderReader::collect_fields(CXType record, std::vector<Field> &out) {
     std::vector<CXCursor> fields;
-
-    auto collect = [](CXCursor field, CXClientData list) {
-        static_cast<std::vector<CXCursor> *>(list)->push_back(field);
-
-        return CXVisit_Continue;
-    };
-    clang_Type_visitFields(record, collect, &fields);
+    clang_Type_visitFields(record, visit_field, &fields);
 
     for (CXCursor field : fields) {
         CXType type = clang_getCanonicalType(clang_getCursorType(field));
 
         if (clang_Cursor_isAnonymousRecordDecl(clang_getTypeDeclaration(type)) != 0) {
             collect_fields(type, out);
-        } else {
-            out.push_back(Field{take(clang_getCursorSpelling(field)), convert(type), false});
+        } else if (std::string name = take(clang_getCursorSpelling(field)); !name.empty()) {
+            out.push_back(Field{std::move(name), convert(type), false});
         }
     }
 }
@@ -270,11 +275,14 @@ bool read_c_headers(Program &program, const std::vector<std::string> &cflags, co
     unsigned options = CXTranslationUnit_SkipFunctionBodies | CXTranslationUnit_DetailedPreprocessingRecord;
     CXErrorCode status = clang_parseTranslationUnit2(index, path.c_str(), args.data(), static_cast<int>(args.size()),
                                                      &file, 1, options, &unit);
-    bool ok = status == CXError_Success;
 
-    if (!ok) {
+    if (status != CXError_Success) {
         error_general("libclang cannot read the C headers");
-    } else if ((ok = report_header_errors(unit))) {
+    }
+
+    bool ok = status == CXError_Success && report_header_errors(unit);
+
+    if (ok) {
         HeaderReader reader(program.types, program.c_declarations);
         clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_declaration, &reader);
         reader.drop_macros();

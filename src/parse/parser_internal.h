@@ -69,7 +69,7 @@ public:
      * @param module - module whose tokens are parsed and whose Ast receives the nodes.
      * @param oracle - file-scope type-name knowledge; in pass 1 only the C headers' typedef names.
      */
-    Parser(Module &module, const TypeOracle *oracle);
+    Parser(Module &module, const TypeOracle &oracle);
 
     /** Pass 1: parse all top-level declarations, skipping function bodies. */
     void parse_translation_unit();
@@ -207,7 +207,7 @@ private:
 
     Ast &_ast;
     const std::vector<Token> &_tokens;
-    const TypeOracle *_oracle;
+    const TypeOracle &_oracle;
     size_t _pos = 0;
 
     /** Innermost last. Maps each declared name to whether it is a type name. */
