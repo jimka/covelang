@@ -228,12 +228,12 @@ bool report_header_errors(CXTranslationUnit unit) {
         CXString file;
         unsigned line = 0;
         unsigned column = 0;
+
         clang_getPresumedLocation(clang_getDiagnosticLocation(diagnostic), &file, &line, &column);
         std::string path = take(file);
 
         if (clang_getDiagnosticSeverity(diagnostic) >= CXDiagnostic_Error && !path.empty()) {
-            error_general(path + ":" + std::to_string(line) + ":" + std::to_string(column) + ": " +
-                          take(clang_getDiagnosticSpelling(diagnostic)));
+            error(path, line, column, take(clang_getDiagnosticSpelling(diagnostic)));
             ok = false;
         }
 
