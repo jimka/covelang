@@ -363,15 +363,16 @@ Expr *Parser::parse_number() {
 
 /**
  * Adjacent string literals concatenate; they are kept as separate pieces separated by spaces. An identifier directly
- * before or after a literal is a macro that expands to one, such as `PRId64` (spec 2.4), and is kept as a piece too.
+ * before a literal, or after one on the same line, is a macro that expands to one, such as `PRId64` (spec 2.4), and is
+ * kept as a piece too. The line rule leaves a missing `;` after a line's last literal to the parser's own error.
  */
 Expr *Parser::parse_string() {
     Expr *literal = _ast.make<Expr>(ExprKind::StringLiteral, peek().loc);
-    bool after_literal = false;
+    uint32_t literal_line = 0;  // the line of the previous piece if it is a literal, else 0
 
     while (peek().kind == TokenKind::StringLiteral ||
-           (at_identifier() && (after_literal || peek(1).kind == TokenKind::StringLiteral))) {
-        after_literal = peek().kind == TokenKind::StringLiteral;
+           (at_identifier() && (peek().loc.line == literal_line || peek(1).kind == TokenKind::StringLiteral))) {
+        literal_line = peek().kind == TokenKind::StringLiteral ? peek().loc.line : 0;
         literal->text += (literal->text.empty() ? "" : " ") + std::string(advance().text);
     }
 
