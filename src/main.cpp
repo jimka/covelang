@@ -58,6 +58,12 @@ constexpr int EXIT_COMPILE_ERROR = 1;
 /** The C standard to compile generated code as. `c2x` is accepted both by C23 compilers and by older ones. */
 constexpr const char *C_STANDARD_FLAG = "-std=c2x";
 
+/**
+ * The directory for a single file's generated C: the default of `emit` and `build`, and inside `run`'s temporary
+ * directory. The executable is named after the file, a valid module name segment, which never contains `-`.
+ */
+constexpr const char *SINGLE_FILE_C_DIR = "cove-out";
+
 struct Options {
     std::string command;
     std::string entry;
@@ -287,7 +293,7 @@ int build_and_run(const Options &opts, cove::Program &program) {
     std::string exe = (dir / fs::path(opts.entry).stem()).string();
     int status = EXIT_COMPILE_ERROR;
 
-    if (build(opts, program, (dir / "c").string(), exe)) {
+    if (build(opts, program, (dir / SINGLE_FILE_C_DIR).string(), exe)) {
         status = run_executable(exe, opts);
     }
 
@@ -366,7 +372,7 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
         exe = opts.output.empty() ? fs::path(opts.entry).stem().string() : opts.output;
     }
 
-    return build(opts, program, opts.out_dir.empty() ? "cove-out" : opts.out_dir, exe) ? 0 : EXIT_COMPILE_ERROR;
+    return build(opts, program, opts.out_dir.empty() ? SINGLE_FILE_C_DIR : opts.out_dir, exe) ? 0 : EXIT_COMPILE_ERROR;
 }
 
 /** Run a project command from the directory of the project found at or above the current one. */

@@ -9,6 +9,10 @@ prints "hello from greet" build/debug/app
 
 prints "$(printf 'hello from greet\narg a\narg b')" "$COVE" run -- a b
 
+# A single file named like a generated directory: its executable must not clash with the generated C.
+cp source/main.cove source/c.cove
+prints "hello from greet" "$COVE" run source/c.cove
+
 "$COVE" clean
 test ! -e build
 "$COVE" clean
