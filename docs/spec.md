@@ -381,7 +381,7 @@ Cove is close to a superset of C23; the differences below are the only places va
 | Change | Effect on C code |
 | --- | --- |
 | New keywords `import`, `impl`, `trait`, `compose`, `self`, `Self` | Identifiers with these names must be renamed |
-| Struct tags are type names (`Node n;` means `struct Node n;`) | Code with a typedef and a struct tag of the same name but different types is rejected |
+| A struct, union or enum tag declared in Cove, by a definition or by `struct Node;`, is a type name (`Node n;` means `struct Node n;`); naming a tag, as in `struct stat st;`, does not make it one | Code with a typedef and a struct tag of the same name but different types is rejected |
 | No declarators after a named struct, union or enum body (7.2) | `struct A { … } a;` must be split into a definition and a declaration |
 | One declarator per declaration (7.3) | `int a, b;`, `float x, y;` members and `for (int i = 0, j = n; …)` must be split into one declaration per name |
 | Non-void results are must-use (6.1) | Calls that ignore a result warn until cast to `void` |
