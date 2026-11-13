@@ -1,0 +1,6 @@
+main.cove:18:18: error: module 'lib' has no declaration named 'g'
+main.cove:19:17: error: module 'lib' has no declaration named 'f'
+main.cove:19:12: note: 'lib' before '::' names the module, not the type 'lib' (spec 2.5); use 'Self::f' inside its impls, a typedef, or import the module with 'as'
+main.cove:23:11: error: module 'draw' has no declaration named 'm'
+main.cove:23:5: note: 'draw' before '::' names the module, not the trait 'draw' (spec 2.5); import the module with 'as'
+main.cove:24:11: error: module 'draw' has no declaration named 's'

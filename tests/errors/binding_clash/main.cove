@@ -1,2 +1,2 @@
-import lib;
-struct lib { int x; }
+import lib { yes };
+int yes;

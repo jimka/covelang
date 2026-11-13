@@ -1,0 +1,25 @@
+// Before `::` a module wins over a type or trait of the same name (spec 2.5). When the module lacks the name and the
+// type has it, or the trait has it as a method, a note says how to reach it; otherwise there is no note.
+import lib;
+import draw;
+
+struct lib { int x; }
+
+impl lib {
+    static int f() { return 1; }
+}
+
+trait draw {
+    void m();
+    static int s();
+}
+
+int main() {
+    int a = lib::g();
+    return lib::f() + a;
+}
+
+void use_draw(struct lib *p) {
+    draw::m(p);
+    draw::s();
+}

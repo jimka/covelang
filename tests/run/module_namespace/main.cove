@@ -1,0 +1,39 @@
+// Module names have a namespace of their own (spec 2.5): a module name is looked up only before `::`, so a bare
+// name never refers to a module, and before `::` a module wins over a type of the same name.
+import c "stdio.h";
+import c "time.h";
+import c "counter.h";
+import util::time;
+import util::io;
+import util::pick { pick };
+import lib;
+import counter;
+
+int io = 7;
+
+struct lib { int x; }
+
+impl lib {
+    static int f() { return 30; }
+    int g() { return Self::f() + self.x; }
+}
+
+typedef struct lib Lib;
+
+int with_param(int io) {
+    return io * 10 + io::answer();
+}
+
+int main() {
+    time_t now = time(nullptr);
+    printf("%d %d\n", now > 0, time::answer());              // 1 1: bare `time` is C's function
+    printf("%d %d\n", io, io::answer());                     // 7 2: bare `io` is this module's variable
+    int io = 3;
+    printf("%d %d %d\n", io, io::answer(), with_param(4));   // 3 2 42: a local or parameter does not hide the module
+    struct lib l = { 1 };
+    printf("%d %d %d\n", lib::f(), Lib::f(), l.g());         // 3 30 31: before `::` the module wins over the struct
+    counter c = (counter)6;
+    printf("%d %d\n", c, counter::start());                  // 6 4: a C typedef named like a module is a type
+    printf("%d %d\n", pick(), pick::pick());                 // 5 5: a module name and an imported name may match
+    return 0;
+}

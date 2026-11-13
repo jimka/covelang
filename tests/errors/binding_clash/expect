@@ -1,1 +1,1 @@
-clashes with struct 'lib'
+imported name 'yes' clashes with variable 'yes' declared in this module

@@ -1,2 +1,0 @@
-import lib;
-int main() { int lib = 1; return lib; }
