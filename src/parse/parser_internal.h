@@ -197,6 +197,7 @@ private:
     Expr *parse_sizeof();
     Expr *parse_alignof();
     Expr *parse_postfix_tail(Expr *expr);
+    Expr *parse_call_argument();
     Expr *parse_primary();
     Expr *parse_number();
     Expr *parse_string();

@@ -1,0 +1,61 @@
+// C macros whose arguments the parser reads as C does: type arguments and string macros (spec 2.4).
+import c "stdio.h";
+import c "stdarg.h";
+import c "stddef.h";
+import c "inttypes.h";
+
+#define GREETING "hello"
+#define WORLD "world"
+
+struct Shape { float x; float y; }
+struct Circle { compose Shape base; float r; }
+typedef struct { int a; int b; } Pair;
+
+// At file scope a type declared earlier in the module is a type argument too; this is spec 5.1's example.
+static_assert(offsetof(Circle, base.x) == 0);
+
+// va_arg takes each argument's type: a builtin type here, a Cove typedef below.
+int sum(int n, ...) {
+    va_list args;
+    va_start(args, n);
+    int total = 0;
+
+    for (int i = 0; i < n; i++) {
+        total += va_arg(args, int);
+    }
+
+    va_end(args);
+
+    return total;
+}
+
+int sum_pairs(int n, ...) {
+    va_list args;
+    va_start(args, n);
+    int total = 0;
+
+    for (int i = 0; i < n; i++) {
+        Pair p = va_arg(args, Pair);
+        total += p.a + p.b;
+    }
+
+    va_end(args);
+
+    return total;
+}
+
+int main() {
+    printf("%d\n", sum(3, 1, 2, 3));                                           // 6
+    printf("%d\n", sum_pairs(2, (Pair){ 1, 2 }, (Pair){ 3, 4 }));               // 10
+
+    // offsetof sees the C layout: a composed field's members are reached through its name (spec 5.1).
+    printf("%zu %zu\n", offsetof(struct Circle, r), offsetof(Circle, base.y)); // 8 4
+    printf("%zu\n", offsetof(Pair, b));                                        // 4
+
+    // A macro next to a string literal joins the concatenation.
+    int64_t big = 9000000000;
+    printf("%" PRId64 " %" PRIx64 "\n", big, big);                             // 9000000000 218711a00
+    puts(GREETING ", " WORLD);                                                 // hello, world
+
+    return 0;
+}

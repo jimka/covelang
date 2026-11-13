@@ -420,6 +420,8 @@ std::string expr_text(const Expr *expr) {
         return "sizeof(" + type_text(expr->type, "") + ")";
     case ExprKind::AlignofType:
         return "alignof(" + type_text(expr->type, "") + ")";
+    case ExprKind::TypeArg:
+        return type_text(expr->type, "");
     case ExprKind::Generic:
         return generic_text(expr);
     }
