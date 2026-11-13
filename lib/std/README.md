@@ -11,8 +11,5 @@ names (`std::io`), and containers wait for generics.
   `limits.h`, `math.h`, `stdarg.h`, `stddef.h`, `stdint.h`, `stdio.h`, `stdlib.h`, `string.h` and `time.h`, and links
   `libm`. Write `import std::libc;` in each module that calls libc: C headers reach only direct importers (spec 2.2).
   - Other C headers: `import c "h";` as before.
-  - Not parsed yet: macros that take a type (`va_arg`, `offsetof`) and macros between string literals (`PRId64`).
-    Meanwhile use the `vprintf`-style functions instead of `va_arg`, and casts to `long long` printed with `%lld`
-    instead of `PRId64`. `offsetof` has no workaround yet.
   - `assert` follows `NDEBUG` as defined on the C compiler's command line (`--cflag -DNDEBUG`), not a `#define` in a
     `.cove` file, because the header is included through `cove_types.h` before the module's own lines.
