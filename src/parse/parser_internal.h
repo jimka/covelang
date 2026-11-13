@@ -86,6 +86,7 @@ private:
     bool accept(std::string_view spelling);
     const Token &expect(std::string_view spelling, std::string_view context);
     Ident expect_identifier(std::string_view what);
+    Ident expect_declared_name(std::string_view what);
     [[noreturn]] void fail_here(const std::string &message) const;
     void skip_balanced();
     void reject_unsupported_keyword() const;

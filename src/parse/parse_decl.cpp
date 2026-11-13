@@ -474,7 +474,7 @@ void Parser::parse_items_until_brace(const Loc &loc, const std::string &what, st
 DeclGroup *Parser::parse_trait() {
     Loc loc = advance().loc;
     TraitDecl *trait = _ast.make<TraitDecl>(loc);
-    trait->name = expect_identifier("a trait name");
+    trait->name = expect_declared_name("a trait name");
     expect("{", "to open the trait");
     _self_scope = SelfScope::Signature;
 
@@ -778,6 +778,7 @@ Type *Parser::parse_tag_specifier() {
 
     // A tag declaration, a definition or `struct S;`, makes the tag a type name (spec 7.1); a tag only named does not.
     if (tag->has_name() && !tag->name.is_qualified() && (tag->has_body || at(";"))) {
+        check_declared_name(tag->name.segments[0].name, tag->name.segments[0].loc);
         declare(tag->name.segments[0].name, true);
     }
 
@@ -820,7 +821,7 @@ DeclGroup *Parser::parse_compose_member(const TagDecl &tag) {
     group->is_compose = true;
 
     Decl *decl = _ast.make<Decl>();
-    decl->name = expect_identifier("the name of the composed field");
+    decl->name = expect_declared_name("the name of the composed field");
     decl->type = type;
     decl->group = group;
     group->decls.push_back(decl);
@@ -837,7 +838,7 @@ void Parser::parse_enum_body(TagDecl *tag) {
 
     while (!at("}")) {
         Enumerator enumerator;
-        enumerator.name = expect_identifier("an enumerator name");
+        enumerator.name = expect_declared_name("an enumerator name");
         enumerator.attrs = parse_attributes();
 
         if (accept("=")) {
@@ -912,7 +913,7 @@ Type *Parser::parse_declarator(Type *base, DeclaratorMode mode, DeclaratorName &
     }
 
     if (mode != DeclaratorMode::Abstract && at_identifier()) {
-        out.name = expect_identifier("a name");
+        out.name = expect_declared_name("a name");
         out.attrs = parse_attributes();
     } else if (mode == DeclaratorMode::Named) {
         fail_here("expected a name, found " + std::string(peek().text));

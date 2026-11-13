@@ -1,0 +1,13 @@
+// Declaring a name that contains '__' is an error (spec 3.6); using one from C is not.
+struct S__t { int a; }
+enum E { RED__X }
+struct H { int f__x; }
+struct C { compose H h__x; }
+trait T__r { int m(); }
+void f(int p__x) { int l__x = p__x; (void)l__x; }
+int main() { return (int)__builtin_expect(0, 0); }
+struct F__w;
+typedef int T__d;
+int g__f(void);
+(int, int) two() { return 1, 2; }
+void d() { int a__1, int b = two(); (void)b; }

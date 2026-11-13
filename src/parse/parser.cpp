@@ -169,6 +169,14 @@ Ident Parser::expect_identifier(std::string_view what) {
     return Ident{std::string(tok.text), tok.loc};
 }
 
+/** expect_identifier for a name this declaration declares: one containing `__` is reported (spec 3.6). */
+Ident Parser::expect_declared_name(std::string_view what) {
+    Ident name = expect_identifier(what);
+    check_declared_name(name.name, name.loc);
+
+    return name;
+}
+
 void Parser::fail_here(const std::string &message) const {
     fatal(peek().loc, message);
 }
