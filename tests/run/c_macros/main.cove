@@ -76,5 +76,9 @@ int main() {
     printf("%" PRId64 " %" PRIx64 "\n", big, big);                             // 9000000000 218711a00
     puts(GREETING ", " WORLD);                                                 // hello, world
 
+    // A macro that starts a line joins the literal after it.
+    printf("%" PRId64 " %"
+           PRIx64 "\n", big, big);                                       // 9000000000 218711a00
+
     return 0;
 }
