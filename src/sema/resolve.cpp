@@ -281,23 +281,17 @@ private:
 
     /**
      * Look up a name at file scope: the module's own symbols, then selective imports, or `module::name` through a
-     * module binding (spec 2.5). Returns null for unknown unqualified names (assumed to be from C) and after errors.
+     * module binding (spec 2.5). A bare name never refers to a module. Returns null for unknown unqualified names
+     * (assumed to be from C) and after errors.
      */
     Symbol *lookup_file_scope(const NamePath &path) {
-        const std::string &first = path.segments[0].name;
-        bool binds_module = _scope.module_bindings.count(first) > 0;
-
         if (!path.is_qualified()) {
-            Symbol *sym = lookup_module_level(_module, path.segments);
-
-            if (sym == nullptr && binds_module) {
-                error(path.loc(), "'" + first + "' is a module; name one of its declarations as '" + first + "::name'");
-            }
-
-            return sym;
+            return lookup_module_level(_module, path.segments);
         }
 
-        if (!binds_module) {
+        const std::string &first = path.segments[0].name;
+
+        if (_scope.module_bindings.count(first) == 0) {
             error(path.loc(), "unknown module '" + first + "' in '" + path.spelling() + "'; is it imported?");
 
             return nullptr;
@@ -316,6 +310,28 @@ private:
     static void report_not_module_level(const NamePath &path) {
         error(path.loc(), "'" + path.spelling() + "' is not a module-level name; qualified names have the form "
                           "'module::name' (spec 2.5)");
+    }
+
+    /**
+     * After `m::name` failed, add a note if a struct or typedef called `m` in this file has the static function `name`,
+     * or a trait called `m` has the method `name`: the module hides it before `::` (spec 2.5).
+     */
+    void note_hidden_by_module(const NamePath &path) const {
+        const std::string &name = path.segments[1].name;
+        Symbol *head = find_unqualified(_scope, path.segments[0].name);
+        Symbol *type = head != nullptr ? struct_behind(*head) : nullptr;
+        bool type_has = type != nullptr &&
+                        lookup_impl_function(_impls, *type, name, _module, ImplFunctionKind::Static).any() != nullptr;
+        const Decl *method =
+            head != nullptr && head->kind == SymbolKind::Trait ? find_trait_function(*head->trait_def, name) : nullptr;
+
+        if (type_has || (method != nullptr && method->has_self)) {
+            const char *kind = type_has ? "type" : "trait";
+            std::string hint = type_has ? "use 'Self::" + name + "' inside its impls, a typedef, or import" : "import";
+
+            note(path.loc(), "'" + head->name + "' before '::' names the module, not the " + kind + " '" + head->name +
+                                 "' (spec 2.5); " + hint + " the module with 'as'");
+        }
     }
 
     void resolve_value_name(NamePath &path) {
@@ -338,6 +354,10 @@ private:
         Symbol *sym = lookup_file_scope(path);
 
         if (sym == nullptr) {
+            if (path.is_qualified()) {
+                note_hidden_by_module(path);
+            }
+
             return;
         }
 
@@ -549,14 +569,10 @@ private:
         _locals.pop_back();
     }
 
-    /** Declare a block-scope name. Shadowing a module name is an error (spec 2.5). */
+    /** Declare a block-scope name. */
     void declare_local(const Ident &name, LocalRef ref) {
         if (name.name.empty()) {
             return;
-        }
-
-        if (_scope.module_bindings.count(name.name) > 0) {
-            error(name.loc, "'" + name.name + "' shadows the module name '" + name.name + "' (spec 2.5)");
         }
 
         _locals.back().names[name.name] = ref;

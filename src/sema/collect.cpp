@@ -332,24 +332,11 @@ private:
     ModuleScope &_scope;
 };
 
-/**
- * Record a file-level binding, checking spec 2.5: module names, imported names and the module's own declarations
- * share one namespace per file, and a clash among them is an error.
- */
-bool bind_name(Module &module, std::unordered_map<std::string, Loc> &bindings, const std::string &name,
-               const Loc &loc) {
-    ModuleScope &scope = module.scope;
-
+/** Record a file-level binding in `bindings`, where each was introduced; binding a name twice is an error. */
+bool bind_name(std::unordered_map<std::string, Loc> &bindings, const std::string &name, const Loc &loc) {
     if (auto it = bindings.find(name); it != bindings.end()) {
         error(loc, "'" + name + "' is already bound by another import in this file");
         note(it->second, "previous binding is here");
-
-        return false;
-    }
-
-    if (Symbol *own = scope.find_own(name)) {
-        error(loc, "imported name '" + name + "' clashes with " + describe_symbol(*own) + " declared in this module");
-        note(own->loc, "declared here");
 
         return false;
     }
@@ -359,34 +346,44 @@ bool bind_name(Module &module, std::unordered_map<std::string, Loc> &bindings, c
     return true;
 }
 
+/**
+ * Bind the names a selective import lists (spec 2.5). They share the file's namespace with the module's own
+ * declarations, so a clash with one of those is an error; module names are a namespace of their own.
+ */
 void bind_selected_names(Module &module, std::unordered_map<std::string, Loc> &bindings, const Import &import,
                          Module &target) {
     for (const ImportedName &name : import.names) {
         Symbol *sym = target.scope.find_own(name.name);
+        Symbol *own = module.scope.find_own(name.name);
 
         if (sym == nullptr) {
             error(name.loc, "module '" + target.name + "' has no declaration named '" + name.name + "'");
         } else if (sym->is_static) {
             error(name.loc, "'" + name.name + "' is static in module '" + target.name + "' and cannot be imported");
-        } else if (bind_name(module, bindings, name.name, name.loc)) {
+        } else if (own != nullptr) {
+            error(name.loc, "imported name '" + name.name + "' clashes with " + describe_symbol(*own) +
+                                " declared in this module");
+            note(own->loc, "declared here");
+        } else if (bind_name(bindings, name.name, name.loc)) {
             module.scope.imported[name.name] = sym;
         }
     }
 }
 
 void bind_imports(Module &module) {
-    std::unordered_map<std::string, Loc> bindings; // where each file-level binding was introduced
+    std::unordered_map<std::string, Loc> module_names;   // where each module name was bound
+    std::unordered_map<std::string, Loc> imported_names; // where each selectively imported name was bound
 
     for (const Import &import : module.imports.imports) {
         if (import.target == nullptr) {
             continue;
         }
 
-        if (bind_name(module, bindings, import.binding, import.binding_loc)) {
+        if (bind_name(module_names, import.binding, import.binding_loc)) {
             module.scope.module_bindings[import.binding] = import.target;
         }
 
-        bind_selected_names(module, bindings, import, *import.target);
+        bind_selected_names(module, imported_names, import, *import.target);
     }
 }
 
@@ -455,7 +452,7 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
             return sym->is_type();
         }
 
-        return scope.module_bindings.count(name_text) == 0 && _c_declarations.typedefs.contains(name_text);
+        return _c_declarations.typedefs.contains(name_text);
     }
 
     auto binding = scope.module_bindings.find(std::string(module));
