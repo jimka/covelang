@@ -24,6 +24,11 @@ PREFIX        ?= /usr/local
 
 # libclang reads the headers that `import c` names (CLAUDE.md, architecture step 6). Set LLVM_CONFIG for another version.
 LLVM_CONFIG   ?= llvm-config-18
+
+ifeq ($(shell command -v $(LLVM_CONFIG)),)
+$(error $(LLVM_CONFIG) not found: install libclang 18 with its headers (libclang-18-dev), or set LLVM_CONFIG)
+endif
+
 LLVM_LIBDIR   := $(shell $(LLVM_CONFIG) --libdir)
 
 SRCS := $(shell find $(SRCDIR) -name "*.cpp" -not -path "*.old/*")
