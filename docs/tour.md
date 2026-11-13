@@ -78,9 +78,11 @@ int main() {
 Writing `geo::` everywhere gets tiresome, so list the names you use often:
 
 ```
-import geo { Vec2, distance };      // geo::Vec2 still works too
-import util::mathx as mx;           // short alias for a long path
+import geo { Vec2, distance as dist };  // geo::Vec2 still works too
+import util::mathx as mx;               // short alias for a long path
 ```
+
+`as` inside the braces renames one name: `dist(a, b)` calls `geo::distance`, and a plain `distance` is not bound.
 
 The rules worth remembering:
 

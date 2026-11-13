@@ -1,0 +1,4 @@
+// Two variables for aliases that swap, repeat, or match the module name (spec 2.5).
+int yes = 1;
+
+int other = 2;

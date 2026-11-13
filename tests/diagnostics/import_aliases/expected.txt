@@ -1,0 +1,7 @@
+main.cove:3:21: error: imported name 'no' clashes with variable 'no' declared in this module
+main.cove:5:5: note: declared here
+main.cove:3:44: error: 'z' is already bound by another import in this file
+main.cove:3:32: note: previous binding is here
+main.cove:3:61: error: 'other' is already bound by another import in this file
+main.cove:3:54: note: previous binding is here
+main.cove:3:68: error: module 'lib' has no declaration named 'nope'

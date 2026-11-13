@@ -1,0 +1,19 @@
+// One declaration of each kind a selective import can rename (spec 2.5).
+struct Point { int x; int y; }
+
+typedef struct Point Pt;
+
+enum Color { RED, GREEN }
+
+int counter = 5;
+
+trait Area {
+    int area();
+}
+
+impl Point {
+    static Point new(int x, int y) { return (Point){ x, y }; }
+    int sum() { return self.x + self.y; }
+}
+
+int twice(int v) { return 2 * v; }

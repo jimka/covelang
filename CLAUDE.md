@@ -38,6 +38,7 @@ Known gaps in the scaffold: C header visibility (spec 2.2, 2.4) is not enforced:
 - A method call on a receiver that is not an lvalue copies it into a one-element array compound literal, `(struct T[1]){ x }` (spec 3.4 step 6, 7.4).
 - Module search: source root, then `COVE_PATH`, then the system directory; `std` is reserved for the system directory; `link` libraries are linked once each, importers first.
 - Module names have a namespace of their own and are looked up only before `::`, where a module wins over a type or trait of the same name; a bare name never refers to a module, and one that only a module has is left to the C compiler (spec 2.5). A module name and a selectively imported name may match (`import a::b { b };`), but selectively imported names still clash with the module's own declarations.
+- Renaming an imported name uses the brace list: `import a::b { n as z };` binds `b::n` unqualified as `z` only, and `z` stands for it wherever the listed name could (spec 2.5). There is no `from … import` form.
 - Source files use LF line endings; a file containing a carriage return is rejected when loaded (spec 7.1), and the lexer has no `\r` handling.
 - Const-by-default was considered and deferred (spec section 8).
 

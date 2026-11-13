@@ -1,0 +1,5 @@
+// An alias counts under its new name (spec 2.5): a clash with the module's own declarations or a repeated binding is
+// reported at the alias, and a name the imported module lacks at the listed name.
+import lib { yes as no, yes as z, other as z, yes as other, other, nope as w };
+
+int no;
