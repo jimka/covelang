@@ -94,7 +94,7 @@ Options:
 | `-Werror` | make cove's warnings errors (for the C compiler's, use `--cflag -Werror`) |
 | `--root DIR` | single file only: the source root (default: the file's directory) |
 | `-d DIR` | single file only: the directory for generated C |
-| `-o FILE` | single file only: the executable to write |
+| `-o FILE` | single file only: the executable to write (default: the file's name without `.cove`, in the current directory; a directory of that name is an error) |
 
 The C compiler is `--cc`, else `[build] cc`, else `$CC`, else `cc`.
 
