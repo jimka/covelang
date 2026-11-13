@@ -27,7 +27,7 @@ Each `.cove` file is one module, named by its path relative to the directory it 
 import geometry;                    // geometry.cove
 import net::http;                   // net/http.cove
 import net::tls as t;               // alias, see 2.5
-import io { print, Writer };        // selective import
+import io { print, Writer as W };   // selective import, Writer renamed W
 import c "stdio.h";                 // C header, see 2.4
 import c "zlib.h" link "z";        // C header and library, see 2.4
 
