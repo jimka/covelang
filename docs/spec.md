@@ -82,7 +82,9 @@ req.send();          // methods need no qualification
 - `import a::b { n1, n2 };` also makes the listed names usable unqualified. `b::n1` still works.
 - Qualified names work everywhere a name can appear: types (`http::Request r;`), functions, constants, traits (`impl io::Writer for Logger`) and static functions (`http::Request::new()`).
 - Method calls with `.` never need qualification, because methods are found through the type of the receiver (3.4).
-- A module name, a type name and an unqualified imported name share one namespace per file. A clash among them, including a local variable shadowing a module name, is an error.
+- Module names have a namespace of their own in each file, and a module name is looked up only directly before `::`. A bare name never refers to a module, so a variable, function, parameter, local, type or C name may have the same name as a module: with `import util::io;`, `int io = 3;` is allowed and `io::answer()` still calls the module's function. Two imports that bind the same module name are an error.
+- Before `::`, a module name wins over a type or trait of the same name: with `import lib;` and a struct `lib` in the file, `lib::f()` names module `lib`'s `f`. The struct's static functions are then reached through a typedef (`typedef struct lib L;`, `L::f()`) or as `Self::f()` inside its impls.
+- A name made usable unqualified by `import a::b { n };` shares the file's namespace with the module's own declarations. A clash between it and a declaration of the module, or another unqualified imported name, is an error.
 - Names from `import c` headers are always unqualified, matching C's single namespace.
 
 ### 2.6 Finding modules
@@ -171,7 +173,7 @@ Qualified forms:
 | `T::Tr::f(args)` | Static function `f` from trait `Tr`'s impl for `T` |
 | `Tr::m(p, args)` | Method `m` from trait `Tr`, with `p` passed as `self` |
 
-A method defined in both an inherent impl and a trait impl resolves to the inherent one; the trait version is reachable through `Tr::m`. A method defined by two trait impls for one type must be called in qualified form. A method with the same name as one of its struct's own fields, composed fields included, is an error. A method may share its name with a promoted field, which it then shadows (5.2).
+When a module is bound as `T` or `Tr` in the file, the module wins (2.5): `T::f` names the module's `f`. A method defined in both an inherent impl and a trait impl resolves to the inherent one; the trait version is reachable through `Tr::m`. A method defined by two trait impls for one type must be called in qualified form. A method with the same name as one of its struct's own fields, composed fields included, is an error. A method may share its name with a promoted field, which it then shadows (5.2).
 
 ### 3.5 Impls across modules
 

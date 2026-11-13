@@ -87,6 +87,7 @@ The rules worth remembering:
 - **Imports go at the top,** before any other declaration. The compiler reads them in a quick pre-pass to work out build order.
 - **Everything not `static` is exported.** `sq` above is invisible outside `geo`.
 - **Each module is its own namespace.** Two modules can both export a `distance`; you tell them apart by qualification.
+- **A module name only counts before `::`.** After `import util::io;` you can still have a variable, function or local called `io`; `io::answer()` always means the module.
 - **No forward declarations or headers.** Modules can even import each other in a cycle; the compiler gathers all declarations before checking bodies.
 - **Imports are not transitive.** If `main` uses something from `util::mathx`, it imports it directly.
 - **Macros stay in their file.** A `#define` in `geo.cove` is not visible in `main.cove`; export constants as `enum` or `const` instead.
