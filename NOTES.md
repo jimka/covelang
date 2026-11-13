@@ -95,6 +95,7 @@ These defaults were accepted as they stand, to be revisited once there is more e
 - **Designated initializers with array indexes** bypassed the composition mixing rule until the second audit round of the compose branch.
 - **The audit loop has to re-audit after fixes** until a round comes back clean, capped at three rounds. In the compose branch the worker stopped after fixing round 1, and the next round found four more blocking issues.
 - **Vim swap files** got committed by accident once (`tests/run/traits/.main.cove.swp`) and were removed from that branch's history. Stage files by name, never with `git add -A`.
+- **A tag that was only named became a type name** (fixed in the tag-namespace branch). The parser made every `struct X` a type name, so after `struct stat st;` the call `stat(…)` no longer parsed. The resolver let a local or parameter named `Point` capture `struct Point`, which then printed unmangled. Now only a definition or `struct X;` makes a type name, and the resolver keeps block-scope tags in a map of their own, as C keeps tags apart.
 
 ## Working conventions
 

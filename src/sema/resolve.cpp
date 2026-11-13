@@ -232,6 +232,7 @@ private:
         if (tag->has_name() && local_definition) {
             const Ident &name = tag->name.segments[0];
             declare_local(name, LocalRef{.tag = tag});
+            _locals.back().tags[name.name] = tag;
         } else if (tag->has_name()) {
             resolve_tag_reference(tag);
         }
@@ -254,8 +255,8 @@ private:
         NamePath &path = tag->name;
 
         if (!path.is_qualified()) {
-            if (const LocalRef *local = find_local(path.segments[0].name)) {
-                path.local = *local;
+            if (TagDecl *local = find_local_tag(path.segments[0].name)) {
+                path.local = LocalRef{.tag = local};
 
                 return;
             }
@@ -558,13 +559,24 @@ private:
             error(name.loc, "'" + name.name + "' shadows the module name '" + name.name + "' (spec 2.5)");
         }
 
-        _locals.back()[name.name] = ref;
+        _locals.back().names[name.name] = ref;
     }
 
     const LocalRef *find_local(const std::string &name) const {
         for (auto scope = _locals.rbegin(); scope != _locals.rend(); ++scope) {
-            if (auto it = scope->find(name); it != scope->end()) {
+            if (auto it = scope->names.find(name); it != scope->names.end()) {
                 return &it->second;
+            }
+        }
+
+        return nullptr;
+    }
+
+    /** The innermost block-scope definition of the tag `name`, or null. */
+    TagDecl *find_local_tag(const std::string &name) const {
+        for (auto scope = _locals.rbegin(); scope != _locals.rend(); ++scope) {
+            if (auto it = scope->tags.find(name); it != scope->tags.end()) {
+                return it->second;
             }
         }
 
@@ -663,7 +675,13 @@ private:
     /** Inside an impl, its struct; inside a trait, the trait; what `Self` names (spec 3.1). Null elsewhere. */
     Symbol *_self_sym = nullptr;
 
-    std::vector<std::unordered_map<std::string, LocalRef>> _locals;
+    /** One block scope: its ordinary names, and its struct, union and enum tags, which C keeps apart (C23 6.2.3). */
+    struct BlockScope {
+        std::unordered_map<std::string, LocalRef> names;
+        std::unordered_map<std::string, TagDecl *> tags;
+    };
+
+    std::vector<BlockScope> _locals;
     bool _in_function = false;
 };
 
