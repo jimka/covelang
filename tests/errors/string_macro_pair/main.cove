@@ -1,0 +1,7 @@
+// An identifier joins a string literal only directly next to one (spec 2.4): `X` does, `Y` after it does not.
+import c "stdio.h";
+
+int main(void) {
+    puts("a" X Y);
+    return 0;
+}

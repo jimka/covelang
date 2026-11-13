@@ -3,9 +3,11 @@ import c "stdio.h";
 import c "stdarg.h";
 import c "stddef.h";
 import c "inttypes.h";
+import geo;
 
 #define GREETING "hello"
 #define WORLD "world"
+#define REASON "layout"
 
 struct Shape { float x; float y; }
 struct Circle { compose Shape base; float r; }
@@ -13,6 +15,16 @@ typedef struct { int a; int b; } Pair;
 
 // At file scope a type declared earlier in the module is a type argument too; this is spec 5.1's example.
 static_assert(offsetof(Circle, base.x) == 0);
+
+// A static_assert message may start with a string macro.
+static_assert(sizeof(Pair) == 2 * sizeof(int), REASON " of Pair");
+
+// `Self` is a type argument like any other type.
+impl Shape {
+    static size_t y_offset() {
+        return offsetof(Self, y);
+    }
+}
 
 // va_arg takes each argument's type: a builtin type here, a Cove typedef below.
 int sum(int n, ...) {
@@ -51,6 +63,13 @@ int main() {
     // offsetof sees the C layout: a composed field's members are reached through its name (spec 5.1).
     printf("%zu %zu\n", offsetof(struct Circle, r), offsetof(Circle, base.y)); // 8 4
     printf("%zu\n", offsetof(Pair, b));                                        // 4
+    printf("%zu %zu\n", Shape::y_offset(), offsetof(geo::Point, y));            // 4 4
+
+    // A local variable that shadows a type name is an expression argument.
+    {
+        int Pair = 5;
+        printf("%d\n", Pair);                                                  // 5
+    }
 
     // A macro next to a string literal joins the concatenation.
     int64_t big = 9000000000;
