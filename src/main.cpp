@@ -372,6 +372,13 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
         exe = opts.output.empty() ? fs::path(opts.entry).stem().string() : opts.output;
     }
 
+    // A module directory named like the file (`app/` beside `app.cove`) is where the executable would go.
+    if (!exe.empty() && fs::is_directory(exe)) {
+        cove::error_general("the executable '" + exe + "' would replace a directory; name it with -o");
+
+        return EXIT_COMPILE_ERROR;
+    }
+
     return build(opts, program, opts.out_dir.empty() ? SINGLE_FILE_C_DIR : opts.out_dir, exe) ? 0 : EXIT_COMPILE_ERROR;
 }
 

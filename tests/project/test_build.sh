@@ -13,6 +13,11 @@ prints "$(printf 'hello from greet\narg a\narg b')" "$COVE" run -- a b
 cp source/main.cove source/c.cove
 prints "hello from greet" "$COVE" run source/c.cove
 
+# A single file named like a directory beside it: build names the clash instead of leaving it to the linker.
+cp source/main.cove source/source.cove
+fails "the executable 'source' would replace a directory; name it with -o" "$COVE" build source/source.cove
+test ! -e cove-out
+
 "$COVE" clean
 test ! -e build
 "$COVE" clean
