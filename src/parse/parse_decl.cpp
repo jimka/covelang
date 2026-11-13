@@ -776,8 +776,8 @@ Type *Parser::parse_tag_specifier() {
         fail_here("expected a name or '{' after '" + std::string(keyword.text) + "'");
     }
 
-    // Struct tags are type names in Cove (spec 7.1), so mentioning one makes it usable without the keyword.
-    if (tag->has_name() && !tag->name.is_qualified()) {
+    // A tag declaration, a definition or `struct S;`, makes the tag a type name (spec 7.1); a tag only named does not.
+    if (tag->has_name() && !tag->name.is_qualified() && (tag->has_body || at(";"))) {
         declare(tag->name.segments[0].name, true);
     }
 

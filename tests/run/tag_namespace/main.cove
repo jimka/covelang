@@ -1,0 +1,46 @@
+// Tags have a namespace of their own (spec 7.1): naming a tag does not make its name a type name, and an ordinary name
+// does not hide a tag.
+import c "stdio.h";
+import c "item.h";
+
+struct Point { int x; }
+
+// Naming the C tag at file scope leaves `item` the function, in pass 1 too.
+struct item *last;
+static_assert(sizeof(item(last)) == sizeof(int));
+
+// `struct Later;` declares the tag, so `Later` is a type name before its definition.
+struct Later;
+static_assert(sizeof(Later *) == sizeof(void *));
+struct Later { int v; }
+
+void show(int Point) {
+    struct Point p = { Point };
+    printf("%d\n", p.x);                        // 7: the parameter does not hide the tag
+}
+
+int main() {
+    struct item it = { 21 };
+    item(&it);
+    printf("%d\n", it.n);                       // 42: `item` is still the function
+
+    struct item *ip = (struct item *)&it;
+    int size = (int)sizeof(struct item);
+    item(ip);
+    printf("%d %d\n", it.n, size);              // 84 4
+
+    int Point = 1;
+    struct Point pt = { 5 };
+    printf("%d\n", pt.x + Point);               // 6: `struct Point` is the module's struct
+
+    {
+        struct Point { int y; int z; }
+        int Point = 2;
+        struct Point inner = { 3, 4 };
+        printf("%d %d\n", inner.z, Point);      // 4 2: the block's own struct Point
+    }
+
+    show(7);
+
+    return 0;
+}
