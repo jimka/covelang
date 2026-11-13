@@ -15,7 +15,7 @@ make PROFILE=release install  # installs /usr/local/bin/cove and the standard li
 build/debug_checked/cove run tests/run/shapes/main.cove
 ```
 
-Building needs clang++ and clang-tidy, and libclang 18 with its headers (Debian and Ubuntu: `libclang-18-dev`). `make LLVM_CONFIG=llvm-config-NN` uses another LLVM version.
+Building needs clang++ and clang-tidy, and libclang 18 with its headers (Debian and Ubuntu: `libclang-18-dev`). `make LLVM_CONFIG=llvm-config-NN` uses another LLVM version. The built `cove` loads that libclang when it runs, so an installed `cove` needs it too (Debian and Ubuntu: `libclang1-18`).
 
 A program with several files is a project ([Building Cove programs](docs/build.md)):
 
