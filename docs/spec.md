@@ -80,11 +80,12 @@ req.send();          // methods need no qualification
 - `import a::b;` binds the last path segment, `b`, as the module name in this file.
 - `import a::b as x;` binds `x` instead. Use this when two imports end in the same segment.
 - `import a::b { n1, n2 };` also makes the listed names usable unqualified. `b::n1` still works.
+- `import a::b { n1, n2 as z };` makes `b::n2` usable unqualified as `z` instead of `n2`. `n2` alone is not bound, and `b::n2` still works. The alias stands for `b::n2` wherever an unqualified imported name may appear: with `import geo { Point as P };`, `P p;`, `struct P p;`, `P::new()`, `impl P` and `compose P base;` all refer to `geo::Point`. `n as n` is the same as `n`.
 - Qualified names work everywhere a name can appear: types (`http::Request r;`), functions, constants, traits (`impl io::Writer for Logger`) and static functions (`http::Request::new()`).
 - Method calls with `.` never need qualification, because methods are found through the type of the receiver (3.4).
 - Module names have a namespace of their own in each file, and a module name is looked up only directly before `::`. A bare name never refers to a module, so a variable, function, parameter, local, type or C name may have the same name as a module: with `import util::io;`, `int io = 3;` is allowed and `io::answer()` still calls the module's function. Two imports that bind the same module name are an error.
 - Before `::`, a module name wins over a type or trait of the same name: with `import lib;` and a struct `lib` in the file, `lib::f()` names module `lib`'s `f`. The struct's static functions are then reached through a typedef (`typedef struct lib L;`, `L::f()`) or as `Self::f()` inside its impls. A trait of that name is reached by importing the module under another name with `as`.
-- A name made usable unqualified by `import a::b { n };` shares the file's namespace with the module's own declarations. A clash between it and a declaration of the module, or another unqualified imported name, is an error.
+- A name made usable unqualified by `import a::b { n };` shares the file's namespace with the module's own declarations. A clash between it and a declaration of the module, or another unqualified imported name, is an error. An alias counts under its new name: `{ n as z }` clashes with a declaration named `z`.
 - Names from `import c` headers are always unqualified, matching C's single namespace.
 
 ### 2.6 Finding modules
