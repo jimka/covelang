@@ -1,0 +1,2 @@
+import lib { yes as no };
+int no;

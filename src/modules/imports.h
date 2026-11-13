@@ -10,10 +10,14 @@ namespace cove {
 
 struct Module;
 
-/** A name listed in a selective import, `import io { print, Writer };`. */
+/** A name listed in a selective import, `import io { print, Writer as W };` (spec 2.5). */
 struct ImportedName {
     std::string name;
     Loc loc;
+
+    /** The name it is bound as in the importing file: `name`, or the `as` alias. */
+    std::string binding;
+    Loc binding_loc;
 };
 
 enum class ImportKind : uint8_t {

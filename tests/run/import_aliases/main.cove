@@ -1,0 +1,37 @@
+// `as` renames a name listed in a selective import (spec 2.5). The alias stands for the module's declaration wherever
+// the listed name could appear, and the original name is not bound unqualified.
+import c "stdio.h";
+import geo { Point as P, Pt as T, Color as Col, RED as R, GREEN as GREEN, counter as cnt, twice as dbl, Area as Ar };
+import lib { yes as other, other as yes, yes as a, yes as lib };    // a swap, a repeat, the module's own name
+
+P origin = { 1, 2 };
+
+struct Square { int s; }
+
+impl Ar for Square {
+    int area() { return self.s * self.s; }
+}
+
+impl P {
+    int product() { return self.x * self.y; }
+}
+
+struct Labelled { compose P base; int id; }
+
+int add(P p, T *t) { return p.x + t->y; }
+
+int main() {
+    P p = P::new(3, 4);
+    struct P q = T::new(1, 2);
+    T *t = &q;
+    printf("%d %d %d %d\n", p.sum(), p.product(), add(p, t), origin.x);    // 7 12 5 1: a struct and a typedef
+    struct Labelled l = { .x = 7, .y = 8, .id = 1 };
+    printf("%d %d %d\n", l.x, (int)sizeof(P), (P){ 5, 6 }.y);              // 7 8 6
+    enum Col c = GREEN;
+    printf("%d %d %d\n", R, c, dbl(c));                                     // 0 1 2: enumerators and a function
+    cnt = 9;
+    struct Square s = { 4 };
+    printf("%d %d %d\n", geo::counter, s.area(), Ar::area(&s));             // 9 16 16: a variable and a trait
+    printf("%d %d %d %d %d\n", other, yes, a, lib, lib::other);           // 1 2 1 1 2
+    return 0;
+}

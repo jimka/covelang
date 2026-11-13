@@ -347,25 +347,26 @@ bool bind_name(std::unordered_map<std::string, Loc> &bindings, const std::string
 }
 
 /**
- * Bind the names a selective import lists (spec 2.5). They share the file's namespace with the module's own
- * declarations, so a clash with one of those is an error; module names are a namespace of their own.
+ * Bind the names a selective import lists (spec 2.5), each under its `as` alias if it has one. They share the file's
+ * namespace with the module's own declarations, so a clash with one of those is an error; module names are a
+ * namespace of their own.
  */
 void bind_selected_names(Module &module, std::unordered_map<std::string, Loc> &bindings, const Import &import,
                          Module &target) {
     for (const ImportedName &name : import.names) {
         Symbol *sym = target.scope.find_own(name.name);
-        Symbol *own = module.scope.find_own(name.name);
+        Symbol *own = module.scope.find_own(name.binding);
 
         if (sym == nullptr) {
             error(name.loc, "module '" + target.name + "' has no declaration named '" + name.name + "'");
         } else if (sym->is_static) {
             error(name.loc, "'" + name.name + "' is static in module '" + target.name + "' and cannot be imported");
         } else if (own != nullptr) {
-            error(name.loc, "imported name '" + name.name + "' clashes with " + describe_symbol(*own) +
-                                " declared in this module");
+            error(name.binding_loc, "imported name '" + name.binding + "' clashes with " + describe_symbol(*own) +
+                                        " declared in this module");
             note(own->loc, "declared here");
-        } else if (bind_name(bindings, name.name, name.loc)) {
-            module.scope.imported[name.name] = sym;
+        } else if (bind_name(bindings, name.binding, name.binding_loc)) {
+            module.scope.imported[name.binding] = sym;
         }
     }
 }

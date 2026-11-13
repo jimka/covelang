@@ -12,7 +12,7 @@ namespace {
  *
  * Grammar (spec 2):
  *     import c "header.h" [link "name" (, "name")*] ;
- *     import seg (:: seg)* [as alias] [{ name (, name)* [,] }] ;
+ *     import seg (:: seg)* [as alias] [{ name [as alias] (, name [as alias])* [,] }] ;
  */
 class ImportScanner {
 public:
@@ -79,12 +79,7 @@ private:
         }
 
         import.binding = import.path.back();
-
-        if (_tok.kind == TokenKind::Identifier && _tok.text == "as") {
-            advance();
-            import.binding_loc = _tok.loc;
-            import.binding = expect_identifier("alias");
-        }
+        parse_alias(import.binding, import.binding_loc);
 
         if (_tok.is("{")) {
             parse_name_list(import);
@@ -96,7 +91,9 @@ private:
 
         while (!_tok.is("}")) {
             Loc loc = _tok.loc;
-            import.names.push_back(ImportedName{expect_identifier("name"), loc});
+            std::string text = expect_identifier("name");
+            ImportedName &name = import.names.emplace_back(ImportedName{text, loc, text, loc});
+            parse_alias(name.binding, name.binding_loc);
 
             if (!_tok.is(",")) {
                 break;
@@ -106,6 +103,15 @@ private:
         }
 
         expect("}", "to close the import list");
+    }
+
+    /** Parse an optional `as alias`, which replaces `binding` and `binding_loc` (spec 2.5). */
+    void parse_alias(std::string &binding, Loc &binding_loc) {
+        if (_tok.kind == TokenKind::Identifier && _tok.text == "as") {
+            advance();
+            binding_loc = _tok.loc;
+            binding = expect_identifier("alias");
+        }
     }
 
     std::string expect_identifier(const char *what) {
