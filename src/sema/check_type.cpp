@@ -69,7 +69,7 @@ const SemType *Checker::lower_base(const Type *base) {
     return _types.unknown();
 }
 
-/** Lower a typedef or tag used as a type name; unknown if it names nothing the frontend can see. */
+/** Lower a typedef or tag used as a type name; unknown if it names nothing the frontend can see, Cove or C header. */
 const SemType *Checker::lower_named(const NamePath &path) {
     if (path.sym != nullptr) {
         switch (path.sym->kind) {
@@ -95,7 +95,15 @@ const SemType *Checker::lower_named(const NamePath &path) {
         return _types.tag_type(_types.tag_for_definition(*path.local.tag));
     }
 
-    return _types.unknown();
+    return c_name_type(_c_declarations.typedefs, path);
+}
+
+/** The type a C header gives the unqualified name `path` in `names` (spec 2.4); unknown if it gives none. */
+const SemType *Checker::c_name_type(const std::unordered_map<std::string, const SemType *> &names,
+                                    const NamePath &path) {
+    auto found = path.is_qualified() ? names.end() : names.find(path.segments[0].name);
+
+    return found != names.end() ? found->second : _types.unknown();
 }
 
 /** Lower a `struct`/`union`/`enum` specifier to the one TagInfo of that tag. */
@@ -161,8 +169,15 @@ const SemType *Checker::param_type(const Param &param) {
     return adjusted;
 }
 
-/** The named members of a tag, built on first use; null when they are unknown or being built. */
+/**
+ * The named members of a tag: read from its C header, or built from its Cove definition on first use; null when they
+ * are unknown or being built.
+ */
 const std::vector<Field> *Checker::fields_of(TagInfo &tag) {
+    if (tag.fields_state == FieldsState::Built) {
+        return &tag.fields;
+    }
+
     if (tag.def == nullptr || tag.fields_state == FieldsState::Building) {
         return nullptr;
     }
@@ -336,6 +351,7 @@ std::vector<ComposedStruct> Checker::next_depth(const std::vector<ComposedStruct
 /**
  * The fallback once no depth provides `name`: a static function of the struct itself, so the caller can say it must
  * be called as `T::m()` (spec 5.3). Otherwise Incomplete or NotFound, carrying `hidden` for the scope hint (spec 3.5).
+ * A C struct's member that a header defines as a macro is Incomplete: the macro is C (spec 2.4).
  */
 MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const std::string &name, const Symbol *hidden) {
     if (tag.sym != nullptr) {
@@ -348,7 +364,9 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const std::string &name, c
         hidden = hidden != nullptr ? hidden : statics.out_of_scope;
     }
 
-    if (fields_of(tag) == nullptr) {
+    bool is_macro_member = tag.def == nullptr && _c_declarations.macros.contains(name);
+
+    if (fields_of(tag) == nullptr || is_macro_member) {
         return MemberLookup{.outcome = MemberLookup::Outcome::Incomplete};
     }
 

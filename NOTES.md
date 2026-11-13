@@ -15,13 +15,11 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 
 ## What is left
 
-1. **C headers through libclang** (recommended next). `import c "h"` becomes `#include "h"` and nothing more, so the frontend cannot see C types. Most remaining rough edges trace back to this:
-   - names from C have unknown types, so `.` on them is emitted as written and auto-deref stops at a pointer to an unknown type;
+1. **C headers through libclang**: phase 1 done ([c-header-import.md](plans/implemented/c-header-import.md)). The frontend now reads the headers' typedefs, functions, variables and struct members; the plan's later phases add visibility (spec 2.2, 2.4), constant macros and C structs in Cove features. What remains:
    - calls to C functions are never must-use;
    - a C struct cannot be composed or given impls;
-   - the initializer checker loses its place after a member of a C type such as `size_t`, so later promoted designators reach the C compiler unresolved;
-   - trait signatures match leniently wherever a C type is involved;
-   - the stopgap list of C type names in `src/parse/c_type_names.cpp` could be removed.
+   - the initializer checker loses its place inside a brace list for a C struct, so later promoted designators reach the C compiler unresolved;
+   - trait signatures match leniently wherever a type the frontend cannot see is involved;
 2. **Preprocessor gaps.** Preprocessor lines pass through without being interpreted. A type definition that uses a macro (an array size, say) fails to compile from the shared `cove_types.h`, and `#if` around declarations is ignored by the frontend. Header import would help with part of this.
 3. **Spec section 8 open questions.** These are language-design decisions and stay open until decided explicitly:
    - `const self`: today a method called on a `const` value gets the C compiler's discarded-qualifier warning;

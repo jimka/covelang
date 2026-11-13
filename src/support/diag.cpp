@@ -46,6 +46,11 @@ void error(const Loc &loc, const std::string &message) {
     report("error", loc, message);
 }
 
+void error(const std::string &path, uint32_t line, uint32_t col, const std::string &message) {
+    g_error_count++;
+    std::fprintf(stderr, "%s:%u:%u: error: %s\n", path.c_str(), line, col, message.c_str());
+}
+
 void set_warnings_as_errors(bool enabled) {
     g_warnings_as_errors = enabled;
 }

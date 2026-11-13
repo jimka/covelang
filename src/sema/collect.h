@@ -16,15 +16,20 @@ namespace cove {
  */
 bool collect_declarations(Program &program);
 
-/** Type-name knowledge for parsing function bodies, answered from a module's collected scope. */
+/**
+ * Type-name knowledge for parsing, answered from a module's collected scope, then from the C headers' typedef names.
+ * Before declaration collection (pass 1) the module's scope is empty, so it answers from the C headers alone.
+ */
 class ModuleTypeOracle : public TypeOracle {
 public:
-    explicit ModuleTypeOracle(const Module &module) : _module(module) {}
+    ModuleTypeOracle(const Module &module, const CDeclarations &c_declarations)
+        : _module(module), _c_declarations(c_declarations) {}
 
     bool names_type(std::string_view module, std::string_view name) const override;
 
 private:
     const Module &_module;
+    const CDeclarations &_c_declarations;
 };
 
 } // namespace cove

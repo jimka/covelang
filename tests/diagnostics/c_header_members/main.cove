@@ -1,0 +1,14 @@
+// The members of a C struct come from its header (spec 2.4): a name it lacks is an error, unless a header defines
+// it as a macro, which is C. The flags file passes a flag libclang does not know, which cove leaves to the C compiler,
+// and -Wall -Werror, whose warnings about the headers are the C compiler's to give.
+import c "point.h";
+
+int main() {
+    Point p = { .x = 1, .alias = 2 };
+    Point *q = &p;
+    q.nope;
+    q.alias;
+    make_anon().nope;
+    Point r = { .nope = 1 };
+    return 0;
+}

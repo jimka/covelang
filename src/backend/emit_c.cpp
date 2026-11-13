@@ -338,8 +338,8 @@ std::string emit_types_header(const Program &program, const std::vector<const De
     out.write(PRELUDE);
     out.write("\n");
 
-    for (const std::string &header : program.c_headers()) {
-        out.write("#include \"" + header + "\"\n");
+    for (const Import *import : program.c_headers()) {
+        out.write("#include \"" + import->header + "\"\n");
     }
 
     for (const std::string &include : hoisted_includes(program)) {

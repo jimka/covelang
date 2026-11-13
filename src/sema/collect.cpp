@@ -2,7 +2,6 @@
 
 #include <algorithm>
 
-#include "parse/c_type_names.h"
 #include "sema/collect_internal.h"
 #include "sema/lookup.h"
 #include "support/diag.h"
@@ -456,7 +455,7 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
             return sym->is_type();
         }
 
-        return scope.module_bindings.count(name_text) == 0 && is_known_c_type_name(name);
+        return scope.module_bindings.count(name_text) == 0 && _c_declarations.typedefs.contains(name_text);
     }
 
     auto binding = scope.module_bindings.find(std::string(module));

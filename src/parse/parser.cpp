@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <array>
 
-#include "parse/c_type_names.h"
 #include "parse/parser_internal.h"
 #include "support/diag.h"
 
@@ -48,11 +47,11 @@ void parse_group_bodies(Parser &parser, const DeclGroup &group, bool in_impl) {
 
 } // namespace
 
-bool parse_module_declarations(Module &module) {
+bool parse_module_declarations(Module &module, const TypeOracle &oracle) {
     module.tokens = tokenize(*module.file, module.imports.body_offset);
 
     try {
-        Parser parser(module, nullptr);
+        Parser parser(module, oracle);
         parser.parse_translation_unit();
 
         return true;
@@ -63,7 +62,7 @@ bool parse_module_declarations(Module &module) {
 
 bool parse_module_bodies(Module &module, const TypeOracle &oracle) {
     try {
-        Parser parser(module, &oracle);
+        Parser parser(module, oracle);
 
         for (DeclGroup *group : module.ast.items) {
             if (group->kind != GroupKind::Impl) {
@@ -83,7 +82,7 @@ bool parse_module_bodies(Module &module, const TypeOracle &oracle) {
     }
 }
 
-Parser::Parser(Module &module, const TypeOracle *oracle)
+Parser::Parser(Module &module, const TypeOracle &oracle)
     : _ast(module.ast), _tokens(module.tokens), _oracle(oracle) {}
 
 void Parser::parse_translation_unit() {
@@ -243,8 +242,8 @@ size_t Parser::path_length(size_t ahead) const {
 /**
  * True if the name path starting `ahead` tokens on names a type.
  *
- * Unqualified names are looked up in local scopes first, then at file scope through the oracle. In pass 1 there is
- * no oracle and only the stopgap list of C type names answers.
+ * Unqualified names are looked up in local scopes first, then at file scope through the oracle, which in pass 1
+ * knows only the C headers' typedef names.
  */
 bool Parser::path_names_type(size_t ahead) const {
     constexpr size_t UNQUALIFIED_LENGTH = 1; // `name`
@@ -253,7 +252,7 @@ bool Parser::path_names_type(size_t ahead) const {
     size_t length = path_length(ahead);
 
     if (length == QUALIFIED_LENGTH) {
-        return _oracle != nullptr && _oracle->names_type(peek(ahead).text, peek(ahead + 2).text);
+        return _oracle.names_type(peek(ahead).text, peek(ahead + 2).text);
     }
 
     if (length != UNQUALIFIED_LENGTH) {
@@ -268,7 +267,7 @@ bool Parser::path_names_type(size_t ahead) const {
         }
     }
 
-    return _oracle != nullptr ? _oracle->names_type("", name) : is_known_c_type_name(name);
+    return _oracle.names_type("", name);
 }
 
 bool Parser::at_type_name_start(size_t ahead) const {

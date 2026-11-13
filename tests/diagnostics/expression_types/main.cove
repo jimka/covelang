@@ -15,7 +15,7 @@ int main() {
     char s[4] = "abc";
     long l = 0;
     unsigned u = 0;
-    FILE *file = stdout;
+    const char *format = "x";
 
     (1u + l).x;              // long
     (u + 1ul).x;             // unsigned long
@@ -34,8 +34,8 @@ int main() {
     nullptr.x;               // nullptr_t
     pp.x.x;                  // int, after auto-deref through the typedef
     (&p).y;                  // no member named 'y'
-    printf("x").x;           // unknown type: no diagnostic
-    file.x;                  // pointer to an unknown type: no diagnostic
+    printf(format).x;        // int, from printf's declaration in stdio.h
+    stdout.x;                // a macro: unknown type, no diagnostic
     (sizeof i).x;            // unknown type (size_t): no diagnostic
     return 0;
 }

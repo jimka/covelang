@@ -11,6 +11,7 @@
 #include "parse/parser.h"
 #include "project/init.h"
 #include "project/project.h"
+#include "sema/c_headers.h"
 #include "sema/check.h"
 #include "sema/collect.h"
 #include "sema/resolve.h"
@@ -219,14 +220,22 @@ cove::CcCommand make_cc_command(const Options &opts, const cove::Project &projec
 }
 
 /**
- * Parse, collect, resolve and type-check every module, then write the generated C into `c_dir`. Each stage runs only
- * if the previous one succeeded.
+ * Read the C headers, then parse, collect, resolve and type-check every module, then write the generated C into
+ * `c_dir`. Each stage runs only if the previous one succeeded.
+ *
+ * @param cflags - the C compiler's flags, which libclang uses to read the C headers.
  */
-bool generate_c(cove::Program &program, const std::string &c_dir, std::vector<std::string> &c_files) {
+bool generate_c(cove::Program &program, const std::vector<std::string> &cflags, const std::string &c_dir,
+                std::vector<std::string> &c_files) {
+    if (!cove::read_c_headers(program, cflags, c_dir)) {
+        return false;
+    }
+
     bool ok = true;
 
     for (const auto &module : program.modules) {
-        ok = cove::parse_module_declarations(*module) && ok;
+        cove::ModuleTypeOracle oracle(*module, program.c_declarations);
+        ok = cove::parse_module_declarations(*module, oracle) && ok;
     }
 
     if (!ok || !cove::collect_declarations(program)) {
@@ -234,7 +243,7 @@ bool generate_c(cove::Program &program, const std::string &c_dir, std::vector<st
     }
 
     for (const auto &module : program.modules) {
-        cove::ModuleTypeOracle oracle(*module);
+        cove::ModuleTypeOracle oracle(*module, program.c_declarations);
         ok = cove::parse_module_bodies(*module, oracle) && ok;
     }
 
@@ -247,12 +256,11 @@ bool generate_c(cove::Program &program, const std::string &c_dir, std::vector<st
 /** Generate C into `out_dir` and, if `exe` is not empty, compile it. */
 bool build(const Options &opts, cove::Program &program, const std::string &out_dir, const std::string &exe) {
     std::vector<std::string> c_files;
+    cove::CcCommand cmd = make_cc_command(opts, cove::Project{}, cove::Profile{}, out_dir, program);
 
-    if (!generate_c(program, out_dir, c_files)) {
+    if (!generate_c(program, cmd.cflags, out_dir, c_files)) {
         return false;
     }
-
-    cove::CcCommand cmd = make_cc_command(opts, cove::Project{}, cove::Profile{}, out_dir, program);
 
     return exe.empty() || cove::compile_and_link(cmd, c_files, exe);
 }
@@ -295,13 +303,12 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
     std::string out = opts.release ? "build/release" : "build/debug";
     std::string exe = out + "/" + project.name;
     std::vector<std::string> c_files;
-
-    if (!generate_c(program, out + "/c", c_files)) {
-        return EXIT_COMPILE_ERROR;
-    }
-
     const cove::Profile &profile = opts.release ? project.release : project.debug;
     cove::CcCommand cmd = make_cc_command(opts, project, profile, out + "/c", program);
+
+    if (!generate_c(program, cmd.cflags, out + "/c", c_files)) {
+        return EXIT_COMPILE_ERROR;
+    }
 
     if (opts.command == "emit") {
         return 0;
