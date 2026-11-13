@@ -194,7 +194,7 @@ Impls may appear in modules other than the one declaring the type.
 
 For example, `new` in `impl Request` in module `net::http` becomes `net__http__Request__new`, and `write` in `impl io::Writer for Request` becomes `net__http__Request__io__Writer__write`. Struct tags in the generated C use the same names. Examples elsewhere in this spec omit the module path for brevity. `main` is never mangled.
 
-Cove identifiers may not contain `__`, so mangled symbols cannot collide with user code. The rare remaining collisions, such as identifiers with leading or trailing underscores joining into the same string, are detected by a whole-program check and reported as errors. Identifiers from imported C headers are exempt and never mangled. The attribute `[[export("c_name")]]` overrides a declaration's symbol, for use from C.
+A name declared in Cove may not contain `__`, so mangled symbols cannot collide with user code. The rare remaining collisions, such as identifiers with leading or trailing underscores joining into the same string, are detected by a whole-program check and reported as errors. Names from C may contain `__` and are used as written, never mangled: a header's declarations, predefined identifiers such as `__func__`, and compiler built-ins such as `__builtin_expect`. The attribute `[[export("c_name")]]` overrides a declaration's symbol, for use from C.
 
 ## 4. Member access and auto-deref
 
@@ -389,7 +389,7 @@ Cove is close to a superset of C23; the differences below are the only places va
 | One declarator per declaration (7.3) | `int a, b;`, `float x, y;` members and `for (int i = 0, j = n; …)` must be split into one declaration per name |
 | Non-void results are must-use (6.1) | Calls that ignore a result warn until cast to `void` |
 | `::` token for qualified calls | None; `::` is not valid C23 |
-| Identifiers may not contain `__` | Affects Cove source only; imported C headers are exempt |
+| A name declared in Cove may not contain `__` | Declarations such as `int my__var;` must be renamed; uses of C names such as `__builtin_expect` are unaffected |
 | Source files use LF line endings | A file containing a carriage return, as CRLF line endings do, is rejected; convert it to LF |
 | `import` only at the top of a file | Not applicable to C code |
 

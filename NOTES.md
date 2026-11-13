@@ -36,7 +36,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 
 These are recorded in CLAUDE.md under "Decisions already made".
 
-- Symbols are mangled with `__` separators (`net__http__Request__new`), and Cove identifiers may not contain `__`. `main` is never mangled.
+- Symbols are mangled with `__` separators (`net__http__Request__new`), and a name declared in Cove may not contain `__`, while a name from C may (`__builtin_expect`). `main` is never mangled.
 - Methods take an implicit `self` of type `T *`; `static` inside impls means "no self", not private.
 - Trait impls follow an orphan rule; inherent impls may live in any module (extension methods).
 - `compose` follows Go's embedding rules: the shallowest depth wins and same-depth clashes are errors on use. There is no overriding and no implicit upcasting in v0.

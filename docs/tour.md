@@ -336,7 +336,7 @@ float l = vec2_length(&v);   // self is the first argument
 ```
 
 - **Debugging:** the generated C carries `#line` directives, so gdb, lldb and compiler errors point at your `.cove` lines.
-- **Porting C code:** most C pastes in unchanged. The exceptions are identifiers named after new keywords (`import`, `impl`, `trait`, `compose`, `self`, `Self`), `struct A { … } a;` declarations, declarations of several names at once (`int a, b;`), identifiers containing `__`, and calls that ignore results. See the differences table in the spec.
+- **Porting C code:** most C pastes in unchanged. The exceptions are identifiers named after new keywords (`import`, `impl`, `trait`, `compose`, `self`, `Self`), `struct A { … } a;` declarations, declarations of several names at once (`int a, b;`), declared names containing `__`, and calls that ignore results. See the differences table in the spec.
 
 ## 8. Putting it together
 
