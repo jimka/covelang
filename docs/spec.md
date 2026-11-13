@@ -83,7 +83,7 @@ req.send();          // methods need no qualification
 - Qualified names work everywhere a name can appear: types (`http::Request r;`), functions, constants, traits (`impl io::Writer for Logger`) and static functions (`http::Request::new()`).
 - Method calls with `.` never need qualification, because methods are found through the type of the receiver (3.4).
 - Module names have a namespace of their own in each file, and a module name is looked up only directly before `::`. A bare name never refers to a module, so a variable, function, parameter, local, type or C name may have the same name as a module: with `import util::io;`, `int io = 3;` is allowed and `io::answer()` still calls the module's function. Two imports that bind the same module name are an error.
-- Before `::`, a module name wins over a type or trait of the same name: with `import lib;` and a struct `lib` in the file, `lib::f()` names module `lib`'s `f`. The struct's static functions are then reached through a typedef (`typedef struct lib L;`, `L::f()`) or as `Self::f()` inside its impls.
+- Before `::`, a module name wins over a type or trait of the same name: with `import lib;` and a struct `lib` in the file, `lib::f()` names module `lib`'s `f`. The struct's static functions are then reached through a typedef (`typedef struct lib L;`, `L::f()`) or as `Self::f()` inside its impls. A trait of that name is reached by importing the module under another name with `as`.
 - A name made usable unqualified by `import a::b { n };` shares the file's namespace with the module's own declarations. A clash between it and a declaration of the module, or another unqualified imported name, is an error.
 - Names from `import c` headers are always unqualified, matching C's single namespace.
 
