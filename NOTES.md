@@ -15,9 +15,8 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 
 ## What is left
 
-1. **C headers through libclang**: phases 1 and 2 done ([c-header-import.md](plans/implemented/c-header-import.md), [c-header-visibility.md](plans/implemented/c-header-visibility.md)). The frontend now reads the headers' typedefs, functions, variables and struct members; phase 2 added visibility (spec 2.2, 2.4) and `m::name` for C names; later phases add constant macros and C structs in Cove features. What remains:
+1. **C headers through libclang**: phases 1 and 2 done ([c-header-import.md](plans/implemented/c-header-import.md), [c-header-visibility.md](plans/implemented/c-header-visibility.md)). The frontend now reads the headers' typedefs, functions, variables and struct members; phase 2 added visibility (spec 2.2, 2.4), must-use (spec 6.1) and `m::name` for C names; later phases add constant macros and C structs in Cove features. What remains:
    - each module with headers of its own reads its whole header context through libclang again (0.09 s against 0.02 s for six modules that each import `std::libc` and one own header); this is expected, and the header cache planned as phase 5 of [c-header-import.md](plans/implemented/c-header-import.md) is the fix;
-   - calls to C functions are never must-use;
    - a C struct cannot be composed or given impls;
    - the initializer checker loses its place inside a brace list for a C struct, so later promoted designators reach the C compiler unresolved;
    - trait signatures match leniently wherever a type the frontend cannot see is involved;

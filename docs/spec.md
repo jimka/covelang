@@ -319,7 +319,7 @@ parse("42");          // warning: result of parse() is unused
 - `[[discardable]]` on a function or method opts it out. Typical uses are functions that return `self` for chaining.
 - Casting a call to `void` discards its result explicitly, as in C.
 - A result is ignored when the call's value is thrown away: the call is an expression statement or the first or third clause of a `for`, the left operand of a comma, or the right operand of a comma or a branch of `?:` whose own value is thrown away. Parentheses make no difference. Calls through function pointers are not checked, because the property belongs to the function, not to its type.
-- Functions from imported C headers keep C semantics: they are must-use only if the header marks them `[[nodiscard]]`.
+- Functions from imported C headers keep C semantics: they are must-use only if the header marks them `[[nodiscard]]` or `__attribute__((warn_unused_result))`. A function the header also defines as a macro is never must-use, since the macro is called.
 - The check is done by the Cove frontend, so it does not depend on the C compiler or backend. `-Werror` makes it an error.
 
 ### 6.2 Multiple return values
