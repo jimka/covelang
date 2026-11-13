@@ -369,6 +369,11 @@ TagInfo &TypeTable::c_tag(TagKind kind, const std::string &name) {
     return tag;
 }
 
+/** A new C tag with no name of its own; each call makes a distinct tag. */
+TagInfo &TypeTable::anonymous_c_tag(TagKind kind) {
+    return make_tag(kind, "", nullptr);
+}
+
 /** Array-to-pointer and function-to-pointer decay. */
 const SemType *TypeTable::decayed(const SemType *type) {
     if (type->kind == SemKind::Array || type->kind == SemKind::Function) {

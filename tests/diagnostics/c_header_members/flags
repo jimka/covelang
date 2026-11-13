@@ -1,0 +1,1 @@
+--cflag -fanalyzer --cflag -Wall --cflag -Werror

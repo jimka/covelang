@@ -1,0 +1,24 @@
+// Declarations from C headers (spec 2.4): their typedef names parse as types, and their types reach the checker, so
+// '.' auto-derefs through C pointers (spec 4.1).
+import c "stdio.h";
+import c "time.h";
+import c "vec.h";
+
+// Pass 1 knows the headers' typedef names too: `(Vec *)` is a type name here, not an expression.
+static_assert(sizeof(Vec *) == sizeof(void *));
+
+int main() {
+    Vec v = { 1, 2, { 7 } };
+    Vec *p = (Vec *)&v;
+    Vec **pp = &p;
+    p.x = 3;
+    printf("%d %d %d\n", p.x, p.y, p.tag);  // 3 2 7: tag is a member of an anonymous union
+    printf("%d\n", pp.y);                    // 2: through two pointer levels
+
+    // A C function's result type is known, so '.' on the pointer it returns auto-derefs.
+    printf("%d\n", vec_first(p).x);          // 3
+    time_t epoch = 0;
+    printf("%d\n", gmtime(&epoch).tm_year);  // 70
+
+    return 0;
+}

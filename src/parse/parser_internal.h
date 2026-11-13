@@ -67,7 +67,7 @@ class Parser {
 public:
     /**
      * @param module - module whose tokens are parsed and whose Ast receives the nodes.
-     * @param oracle - file-scope type-name knowledge, or null in pass 1.
+     * @param oracle - file-scope type-name knowledge; in pass 1 only the C headers' typedef names.
      */
     Parser(Module &module, const TypeOracle *oracle);
 

@@ -42,7 +42,7 @@ enum class FieldsState : uint8_t { NotBuilt, Building, Built };
 struct TagInfo {
     TagKind kind = TagKind::Struct;
     std::string name;                  // source name; empty for anonymous tags
-    const TagDecl *def = nullptr;      // the definition with a body; null when the members are unknown
+    const TagDecl *def = nullptr;      // the Cove definition with a body; null for C tags and unknown members
     FieldsState fields_state = FieldsState::NotBuilt;
     std::vector<Field> fields;         // own fields, C11 anonymous members flattened; see Checker::fields_of
     const Symbol *sym = nullptr;       // the module-level tag symbol; null for block-scope, anonymous and C tags
@@ -82,8 +82,13 @@ public:
     /** The tag a block-scope or anonymous tag definition declares. */
     TagInfo &tag_for_definition(const TagDecl &def);
 
-    /** A tag no Cove module declares, shared by kind and name; its members are unknown. */
+    /**
+     * A tag no Cove module declares, shared by kind and name; its members are those its header defines, else unknown.
+     */
     TagInfo &c_tag(TagKind kind, const std::string &name);
+
+    /** A new C tag with no name of its own, such as the struct of `typedef struct { … } div_t;`. */
+    TagInfo &anonymous_c_tag(TagKind kind);
 
     /** The placeholder tag for `Self` in `trait`'s declarations, one per trait (spec 3.3). */
     TagInfo &trait_self(const Symbol &trait);

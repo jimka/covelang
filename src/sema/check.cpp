@@ -5,8 +5,12 @@
 
 namespace cove {
 
-/** Create a checker that allocates types in `types` and finds impl functions in `impls`. */
-Checker::Checker(TypeTable &types, const ImplTable &impls) : _types(types), _impls(impls) {}
+/**
+ * Create a checker that allocates types in `types`, finds impl functions in `impls` and types names from C headers
+ * with `c_declarations`.
+ */
+Checker::Checker(TypeTable &types, const ImplTable &impls, const CDeclarations &c_declarations)
+    : _types(types), _impls(impls), _c_declarations(c_declarations) {}
 
 /** Check every top-level group of the module, including the items of impl and trait blocks. */
 void Checker::check_module(Module &module) {
@@ -276,7 +280,7 @@ bool Checker::is_discardable(const Symbol &function) {
  */
 bool check_types(Program &program) {
     int errors_before = error_count();
-    Checker checker(program.types, program.impls);
+    Checker checker(program.types, program.impls, program.c_declarations);
     checker.check_impls();
 
     for (const auto &module : program.modules) {

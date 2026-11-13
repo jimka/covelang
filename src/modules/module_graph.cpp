@@ -305,15 +305,16 @@ private:
 
 } // namespace
 
-std::vector<std::string> Program::c_headers() const {
-    std::vector<std::string> headers;
+std::vector<const Import *> Program::c_headers() const {
+    std::vector<const Import *> headers;
 
     for (const auto &module : modules) {
         for (const Import &import : module->imports.imports) {
-            bool is_new = std::find(headers.begin(), headers.end(), import.header) == headers.end();
+            bool is_new =
+                std::ranges::none_of(headers, [&](const Import *seen) { return seen->header == import.header; });
 
             if (import.kind == ImportKind::CHeader && is_new) {
-                headers.push_back(import.header);
+                headers.push_back(&import);
             }
         }
     }

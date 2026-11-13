@@ -1,0 +1,7 @@
+// A header that declares nothing, only macros: reading it gives libclang no declaration, which -pedantic-errors
+// (the test harness's flags) must not turn into an error.
+import c "limits.h";
+
+int main() {
+    return INT_MAX > 0 ? 0 : 1;
+}

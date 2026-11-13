@@ -195,7 +195,7 @@ std::string composed_type_problem(const SemType *type) {
         return ", which is '" + shown + "': compose needs an unqualified struct type";
     }
 
-    return ": '" + shown + "' has no definition the compiler can see; compose needs a struct defined in Cove";
+    return ": '" + shown + "' is not defined in Cove, and compose needs a struct defined in Cove";
 }
 
 } // namespace

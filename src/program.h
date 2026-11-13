@@ -7,6 +7,7 @@
 #include "lex/lexer.h"
 #include "modules/imports.h"
 #include "parse/ast.h"
+#include "sema/c_headers.h"
 #include "sema/impls.h"
 #include "sema/symbols.h"
 #include "sema/types.h"
@@ -55,8 +56,11 @@ struct Program {
     /** Every impl block, by struct type (spec 3); filled by declaration collection. */
     ImplTable impls;
 
-    /** The C headers named by `import c`, across all modules, without duplicates, in first-seen order. */
-    std::vector<std::string> c_headers() const;
+    /** Declarations read from the `import c` headers (spec 2.4); filled by read_c_headers before parsing. */
+    CDeclarations c_declarations;
+
+    /** The first `import c` of each header, across all modules, in first-seen order. */
+    std::vector<const Import *> c_headers() const;
 
     /** The libraries named by `import c ... link` (spec 2.4), each once, importers' libraries before their imports'. */
     std::vector<std::string> link_libs() const;
