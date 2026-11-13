@@ -83,6 +83,7 @@ const SemType *Checker::compute_type(Expr *expr) {
     case ExprKind::SizeofExpr:
     case ExprKind::SizeofType:
     case ExprKind::AlignofType:
+    case ExprKind::TypeArg:
         return sizeof_type(expr);
     case ExprKind::Generic:
         return generic_type(expr);
@@ -104,7 +105,9 @@ const SemType *Checker::assign_type(Expr *expr) {
     return _types.without_quals(target);
 }
 
-/** `sizeof` and `alignof` have unknown type (`size_t` is a C typedef); the operand is still checked. */
+/**
+ * `sizeof`, `alignof` and a type argument have unknown type (`size_t` is a C typedef); the operand is still checked.
+ */
 const SemType *Checker::sizeof_type(Expr *expr) {
     check_expr(expr->lhs);
     check_type_exprs(expr->type);

@@ -1,0 +1,8 @@
+// An identifier after a string literal on the next line is not a string macro (spec 2.4), so a missing `;` is found.
+int main() {
+    const char *s;
+    int x;
+    s = "abc"
+    x = 1;
+    return 0;
+}

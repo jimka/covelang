@@ -263,7 +263,7 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
             call->lhs = expr;
 
             while (!at(")")) {
-                call->args.push_back(parse_assignment());
+                call->args.push_back(parse_call_argument());
 
                 if (!accept(",")) {
                     break;
@@ -289,6 +289,18 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
     }
 }
 
+/** A call argument: an expression, or a type name, which only a macro such as `va_arg` accepts (spec 2.4). */
+Expr *Parser::parse_call_argument() {
+    if (!at_type_name_start(0)) {
+        return parse_assignment();
+    }
+
+    Expr *arg = _ast.make<Expr>(ExprKind::TypeArg, peek().loc);
+    arg->type = parse_type_name(false);
+
+    return arg;
+}
+
 Expr *Parser::parse_primary() {
     const Token &tok = peek();
     reject_unsupported_keyword();
@@ -305,7 +317,8 @@ Expr *Parser::parse_primary() {
         return parse_number();
     }
 
-    if (tok.kind == TokenKind::StringLiteral) {
+    if (tok.kind == TokenKind::StringLiteral ||
+        (tok.kind == TokenKind::Identifier && peek(1).kind == TokenKind::StringLiteral)) {
         return parse_string();
     }
 
@@ -348,11 +361,18 @@ Expr *Parser::parse_number() {
     return literal;
 }
 
-/** Adjacent string literals concatenate; they are kept as separate pieces separated by spaces. */
+/**
+ * Adjacent string literals concatenate; they are kept as separate pieces separated by spaces. An identifier directly
+ * before a literal, or after one on the same line, is a macro that expands to one, such as `PRId64` (spec 2.4), and is
+ * kept as a piece too. The line rule leaves a missing `;` after a line's last literal to the parser's own error.
+ */
 Expr *Parser::parse_string() {
     Expr *literal = _ast.make<Expr>(ExprKind::StringLiteral, peek().loc);
+    uint32_t literal_line = 0;  // the line of the previous piece if it is a literal, else 0
 
-    while (peek().kind == TokenKind::StringLiteral) {
+    while (peek().kind == TokenKind::StringLiteral ||
+           (at_identifier() && (peek().loc.line == literal_line || peek(1).kind == TokenKind::StringLiteral))) {
+        literal_line = peek().kind == TokenKind::StringLiteral ? peek().loc.line : 0;
         literal->text += (literal->text.empty() ? "" : " ") + std::string(advance().text);
     }
 

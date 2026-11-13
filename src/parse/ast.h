@@ -397,6 +397,8 @@ enum class ExprKind : uint8_t {
     SizeofExpr,
     SizeofType,
     AlignofType,
+    /** A type name as a call argument, for a macro such as `va_arg` (spec 2.4); the type is in `type`. */
+    TypeArg,
     Generic,
 };
 
@@ -432,7 +434,10 @@ struct Expr {
     /** Operator spelling for Unary, PostIncDec, Binary, Assign and Member (`.` or `->`). */
     std::string op;
 
-    /** Literal spelling. Adjacent string literals are joined with spaces, which C concatenates. */
+    /**
+     * Literal spelling. Adjacent string literals, and string macros next to them (`"%" PRId64`), are joined with
+     * spaces, which C concatenates.
+     */
     std::string text;
 
     NamePath name;

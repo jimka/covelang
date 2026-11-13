@@ -57,6 +57,8 @@ This lets the compiler read every file's dependencies with a cheap pre-pass, bef
 - `import c "header.h" link "a", "b";` also links the libraries `a` and `b` (`-la -lb`) into every program that contains the module. Each library is linked once. Libraries named by importing modules come before those named by the modules they import, so a module that wraps a static library imports the modules wrapping the libraries it uses. A module that holds only such a line is a binding module: `zlib.cove` holding `import c "zlib.h" link "z";` is all a user needs, who writes `import zlib;` and calls `deflate`.
 - `#define`, `#if` and friends remain available but are file-local: macros never cross module boundaries.
 - Macros are a C feature, not a Cove one. The result of a function-like macro has no Cove type, so `.` on it is plain C member access with no auto-deref; a pointer result needs `->`.
+- A call's argument may be a type name, for function-like macros that take one: `va_arg(ap, int)`, `offsetof(struct Pair, b)`. A type argument is written and lowered like any other type, so a Cove type prints as its C name. Passing a type to a function is an error, which the C compiler reports.
+- An identifier directly before a string literal, or directly after one on the same line, is a macro that expands to a string literal and joins the concatenation: `printf("%" PRId64 "\n", n)`.
 - `#include` of a `.cove` file is a compile error. `#include` of a C header is allowed for compatibility.
 
 ### 2.5 Qualified names

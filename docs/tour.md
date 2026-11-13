@@ -314,7 +314,7 @@ This prints `7 0`, `0 1` and `0`. Each element of the declaration is a type and 
 
 Cove compiles to C, so the two mix freely.
 
-- **Calling C from Cove:** `import c "header.h";`. Its functions, types and constant macros become available, unqualified and unchanged. `import c "zlib.h" link "z";` also links the library, so a module holding that line is all its users need to import.
+- **Calling C from Cove:** `import c "header.h";`. Its functions, types and constant macros become available, unqualified and unchanged. `import c "zlib.h" link "z";` also links the library, so a module holding that line is all its users need to import. Macros are used as in C, including those that take a type or expand to a string: `va_arg(args, int)`, `offsetof(Circle, base.x)`, `printf("%" PRId64 "\n", n)`.
 - **The C standard library:** `import std::libc;` imports the common headers (`stdio.h`, `stdlib.h`, `string.h`, `math.h` and the rest listed in `lib/std/README.md`) and links `libm`. Write it in each module that calls libc.
 - **Calling Cove from C:** each module produces a `.c` file and a generated header. C code includes the header (`geo.cove.h`) and calls the mangled names, such as `geo__distance` or `geo__Vec2__length`.
 - **Friendlier names for C:** give a function or method a stable C name with `[[export]]`:

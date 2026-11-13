@@ -246,11 +246,11 @@ DeclGroup *Parser::parse_static_assert() {
     group->assert_cond = parse_conditional();
 
     if (accept(",")) {
-        if (peek().kind != TokenKind::StringLiteral) {
+        group->assert_message = parse_string();
+
+        if (group->assert_message->text.empty()) {
             fail_here("expected a string literal as the static_assert message");
         }
-
-        group->assert_message = parse_string();
     }
 
     expect(")", "to close static_assert");
