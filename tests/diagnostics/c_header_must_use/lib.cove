@@ -1,0 +1,2 @@
+// Imports checked.h, so main sees its functions, unqualified or as lib::name (spec 2.2, 2.5).
+import c "checked.h";

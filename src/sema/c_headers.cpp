@@ -95,6 +95,26 @@ CXVisitorResult visit_field(CXCursor field, CXClientData fields) {
     return CXVisit_Continue;
 }
 
+/** `clang_visitChildren`'s callback: set the `bool` in `found` when the child is a must-use attribute. */
+CXChildVisitResult visit_attribute(CXCursor child, CXCursor /*parent*/, CXClientData found) {
+    if (clang_getCursorKind(child) == CXCursor_WarnUnusedResultAttr) {
+        *static_cast<bool *>(found) = true;
+    }
+
+    return CXChildVisit_Continue;
+}
+
+/**
+ * True for a function its header marks `[[nodiscard]]` or `__attribute__((warn_unused_result))`: libclang reports
+ * both spellings, and the attribute a redeclaration inherits, as a WarnUnusedResultAttr child (spec 6.1).
+ */
+bool is_must_use(CXCursor function) {
+    bool found = false;
+    clang_visitChildren(function, visit_attribute, &found);
+
+    return found;
+}
+
 /** `clang_getInclusions`' callback: map a file to the header whose `#include` in the in-memory file brought it. */
 void visit_inclusion(CXFile file, CXSourceLocation *stack, unsigned depth, CXClientData header_of) {
     if (depth > 0) {  // depth 0 is the in-memory file; the bottom of the stack is one of its `#include` lines
@@ -120,7 +140,8 @@ void HeaderReader::read_declaration(CXCursor cursor) {
         out->typedefs[name] = CName{convert(clang_getTypedefDeclUnderlyingType(cursor))};
     } else if ((kind == CXCursor_FunctionDecl || kind == CXCursor_VarDecl || kind == CXCursor_EnumConstantDecl) &&
                visible) {
-        out->values[name] = CName{convert(clang_getCursorType(cursor))};
+        out->values[name] = CName{convert(clang_getCursorType(cursor)),
+                                  kind == CXCursor_FunctionDecl && is_must_use(cursor)};
     } else if (kind == CXCursor_StructDecl || kind == CXCursor_UnionDecl) {
         // A struct that nothing else names, such as `struct tm` before any function uses it, still gets its members.
         tag_of(cursor);

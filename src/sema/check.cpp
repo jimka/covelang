@@ -216,22 +216,30 @@ void Checker::warn_if_discarded(const Expr *expr) {
     }
 }
 
-/** Warn if `call` calls a Cove function that returns a value and is not `[[discardable]]` (spec 6). */
+/**
+ * Warn if `call` calls a Cove function that returns a value and is not `[[discardable]]`, or a C function its header
+ * marks must-use (spec 6.1).
+ */
 void Checker::warn_unused_result(const Expr *call) {
     const Symbol *function = called_function(call);
+    const Expr *callee_expr = strip_parens(call->lhs);
+    const CName *c_function = callee_expr->kind == ExprKind::Name ? callee_expr->name.c_decl : nullptr;
 
-    if (function == nullptr) {
+    // A C function is must-use only if its header marks it so (spec 6.1).
+    if (function == nullptr && (c_function == nullptr || !c_function->must_use)) {
         return;
     }
 
-    const SemType *type = decl_type(function->decl);
-    bool returns_value = type->kind == SemKind::Function && !is_void(type->base);
+    if (function != nullptr) {
+        const SemType *type = decl_type(function->decl);
+        bool returns_value = type->kind == SemKind::Function && !is_void(type->base);
 
-    // A multi-value call outside the positions spec 6.4 allows was already reported as an error.
-    bool misplaced = returns_value && type->base->kind == SemKind::Results && call->sem->kind != SemKind::Results;
+        // A multi-value call outside the positions spec 6.4 allows was already reported as an error.
+        bool misplaced = returns_value && type->base->kind == SemKind::Results && call->sem->kind != SemKind::Results;
 
-    if (!returns_value || misplaced || is_discardable(*function)) {
-        return;
+        if (!returns_value || misplaced || is_discardable(*function)) {
+            return;
+        }
     }
 
     Ident callee = callee_ident(call);

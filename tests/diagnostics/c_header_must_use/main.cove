@@ -1,0 +1,13 @@
+// C functions are must-use when their header marks them so (spec 6.1), called unqualified or through a module (2.5).
+import lib;
+
+int main() {
+    checked_c23();              // warns: [[nodiscard]]
+    checked_gnu();              // warns: warn_unused_result
+    (void)checked_c23();        // an explicit discard
+    unchecked();                // not marked
+    lib::checked_gnu();         // warns, through the module
+    wrapped();                  // the header defines it as a macro too, which is what is called: no warning
+    lib::wrapped();             // nor through the module
+    return 0;
+}
