@@ -1,21 +1,35 @@
 source "$(dirname "$0")/lib.sh"
 
+# stamps DIR: print each file under DIR with its modification time, sorted; a file that was written shows a new time.
+stamps() {
+    find "$1" -type f -printf '%P %T@\n' 2>/dev/null | sort
+}
+
 # rebuilt CMD...: run CMD, which must succeed, and print the debug objects it compiled, sorted, one per line.
 rebuilt() {
-    touch marker
+    local before
+    before=$(stamps build/debug/obj)
     "$@" >/dev/null
-    find build/debug/obj -name '*.o' -newer marker -printf '%f\n' | sort
+    comm -13 <(echo "$before") <(stamps build/debug/obj) | sed -n 's/\.o .*/.o/p'
 }
 
 both=$(printf 'main.o\nnet__greet.o')
 
 test "$(rebuilt "$COVE" build)" = "$both"
-test "$(ls build/debug/obj)" = "$(printf 'command\nmain.d\nmain.o\nnet__greet.d\nnet__greet.o')"
+test "$(ls build/debug/obj)" = "$(printf 'command\nmain.d\nmain.o\nmain.sum\nnet__greet.d\nnet__greet.o\nnet__greet.sum')"
 
+before=$(stamps build/debug)
 test -z "$(rebuilt "$COVE" build)"
-test ! build/debug/app -nt marker
-test ! build/debug/c/main.c -nt marker
+test "$(stamps build/debug)" = "$before"
 
+# Only content counts: an input touched without a change compiles nothing.
+touch build/debug/c/main.c
+before=$(stamps build/debug)
+test -z "$(rebuilt "$COVE" build)"
+test "$(stamps build/debug)" = "$before"
+
+# Times do not count either: an object and an executable dated in the future, as after the clock steps back, are rebuilt.
+touch -d '+1 hour' build/debug/obj/net__greet.o build/debug/app
 sed -i 's/from greet/from edited/' source/net/greet.cove
 test "$(rebuilt "$COVE" build)" = net__greet.o
 prints "hello from edited" "$COVE" run
@@ -33,12 +47,15 @@ test -x build/debug/app
 rm build/debug/obj/main.d
 test "$(rebuilt "$COVE" build)" = main.o
 
-touch marker
+# A file the dependency file lists that is gone, such as a deleted header, compiles the object again.
+sed -i '1s|: |: gone.h |' build/debug/obj/main.d
+test "$(rebuilt "$COVE" build)" = main.o
+
+before=$(stamps build/debug/obj)
 "$COVE" build --release
 test -f build/release/obj/main.o
-test -z "$(find build/debug/obj -newer marker)"
+test "$(stamps build/debug/obj)" = "$before"
 
-rm build/debug/app
 echo '#error broken' >>source/net/greet.cove
 fails "C compiler 'cc' failed" "$COVE" build --cc cc
 [[ $stderr == *broken* ]]
@@ -51,6 +68,14 @@ sed -i '/#error/d' source/net/greet.cove
 printf '#ifdef BREAK\n#error broken\n#endif\n' >>source/main.cove
 fails "broken" "$COVE" build -j 2 --cflag -DBREAK
 test "$(rebuilt "$COVE" build)" = "$both"
+
+# An object compiled in a failed build has no record, so reverting its edit compiles it again.
+sed -i 's/from edited/from reverted/' source/net/greet.cove
+echo '#error stop' >>source/main.cove
+fails "stop" "$COVE" build -j 2
+sed -i 's/from reverted/from edited/' source/net/greet.cove
+sed -i '/#error stop/d' source/main.cove
+prints "hello from edited" "$COVE" run
 
 printf '[project]\nname = "app"\n[build]\ncflags = ["-Wall"]\n' >cove.project
 sed -i 's/^void hello() {$/&\n    int spare = 0;/' source/net/greet.cove

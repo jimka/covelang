@@ -69,7 +69,7 @@ std::unique_ptr<SourceFile> load_source(const std::string &path) {
 }
 
 bool write_file(const std::string &path, const std::string &text) {
-    // An unchanged file keeps its timestamp, so incremental builds do not see it as edited.
+    // An unchanged file is left alone, so it keeps its timestamp and the tools that compare times see no edit.
     std::string existing;
 
     if (read_file(path, existing) && existing == text) {
