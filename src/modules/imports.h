@@ -10,12 +10,15 @@ namespace cove {
 
 struct Module;
 
-/** A name listed in a selective import, `import io { print, Writer as W };` (spec 2.5). */
+/**
+ * A name listed in a selective import, `import io { print, Writer as W };` (spec 2.5), or after a C header,
+ * `import c "h" { __foo };` (spec 2.4).
+ */
 struct ImportedName {
     std::string name;
     Loc loc;
 
-    /** The name it is bound as in the importing file: `name`, or the `as` alias. */
+    /** The name it is bound as in the importing file: `name`, or the `as` alias, which a C header's list lacks. */
     std::string binding;
     Loc binding_loc;
 };
@@ -37,7 +40,10 @@ struct Import {
     std::string binding;
     Loc binding_loc;
 
-    /** Names made usable unqualified by a selective import. */
+    /**
+     * Names made usable unqualified by a selective import, or the names starting with `__` that
+     * `import c "h" { … };` makes visible (spec 2.4).
+     */
     std::vector<ImportedName> names;
 
     /** For `import c "h";`, the header name without quotes. */

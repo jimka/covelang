@@ -1,0 +1,7 @@
+// Imports mid only: the names low lists are two imports away, so they are left to the C compiler (spec 2.2).
+import mid;
+
+int main() {
+    __lw_get().nope;            // not visible here: unknown type, no diagnostic
+    return 0;
+}

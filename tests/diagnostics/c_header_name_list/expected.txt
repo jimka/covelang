@@ -1,0 +1,4 @@
+mid.cove:5:16: error: 'struct LwPt' has no member named 'nope'
+mid.cove:6:21: error: 'struct LwPt' has no member named 'nope'
+mid.cove:8:7: error: '.nope' needs a struct or union, but the operand has type 'int' (spec 4.1)
+mid.cove:12:7: error: '.nope' needs a struct or union, but the operand has type 'int' (spec 4.1)

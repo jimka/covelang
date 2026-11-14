@@ -1,0 +1,3 @@
+import c "stdio.h" { __nope };
+
+int main() { return 0; }

@@ -1,0 +1,4 @@
+// Reaches h.h only through a.h.
+import c "a.h";
+
+a_t low_value() { return 1; }

@@ -1,0 +1,2 @@
+// Lists one of lw.h's reserved names; the other stays hidden, so low does not expose it (spec 2.4, 2.5).
+import c "lw.h" { __lw_listed };

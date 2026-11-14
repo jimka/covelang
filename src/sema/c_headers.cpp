@@ -132,14 +132,14 @@ void HeaderReader::read_declaration(CXCursor cursor) {
     auto header = _header_of.find(file);
     CDeclarations *out = header != _header_of.end() ? &_out->at(header->second) : nullptr;
 
-    // A name reserved for the implementation (C23 7.1.3), such as `__off_t`, is not made visible (spec 2.4); the
-    // types that use it are converted canonical, so they keep its meaning. A built-in macro comes from no header.
-    bool visible = out != nullptr && !name.starts_with("__");
+    // A built-in macro comes from no header. A name reserved for the implementation (C23 7.1.3), such as `__off_t`, is
+    // recorded too: drop_unlisted leaves it out unless the module lists it (spec 2.4).
+    bool from_header = out != nullptr;
 
-    if (kind == CXCursor_TypedefDecl && visible) {
+    if (kind == CXCursor_TypedefDecl && from_header) {
         out->typedefs[name] = CName{convert(clang_getTypedefDeclUnderlyingType(cursor))};
     } else if ((kind == CXCursor_FunctionDecl || kind == CXCursor_VarDecl || kind == CXCursor_EnumConstantDecl) &&
-               visible) {
+               from_header) {
         out->values[name] = CName{convert(clang_getCursorType(cursor)),
                                   kind == CXCursor_FunctionDecl && is_must_use(cursor)};
     } else if (kind == CXCursor_StructDecl || kind == CXCursor_UnionDecl) {
@@ -148,7 +148,7 @@ void HeaderReader::read_declaration(CXCursor cursor) {
     } else if (kind == CXCursor_EnumDecl) {
         tag_of(cursor);
         clang_visitChildren(cursor, visit_declaration, this);
-    } else if (kind == CXCursor_MacroDefinition && visible) {
+    } else if (kind == CXCursor_MacroDefinition && from_header) {
         out->macros.insert(name);
     } else if (kind == CXCursor_MacroDefinition && out == nullptr) {
         _program.c_macros.insert(name);  // a built-in or command-line macro, which every module's C sees
@@ -331,6 +331,44 @@ void drop_macros(CDeclarations &c) {
 }
 
 /**
+ * Remove from `c` each name starting with `__` (C23 7.1.3) that `module`'s `import c` lines do not list, and add each
+ * listed one from `file`, which also holds what the headers of the modules below brought first (spec 2.4); the C types
+ * that use an unlisted name keep its meaning.
+ *
+ * @param file - every declaration of the module's C file, whichever header brought it.
+ * @returns false after reporting a listed name that `file` lacks.
+ */
+bool drop_unlisted(const Module &module, CDeclarations &c, CDeclarations file) {
+    std::unordered_set<std::string> listed;
+    bool ok = true;
+
+    for (const Import &line : module.imports.imports) {
+        for (const ImportedName &name : line.names) {
+            listed.insert(name.name);
+
+            if (!line.header.empty() && !file.typedefs.contains(name.name) && !file.values.contains(name.name) &&
+                !file.macros.contains(name.name)) {
+                error(name.loc, "C header '" + line.header + "' has no declaration named '" + name.name + "'");
+                ok = false;
+            }
+        }
+    }
+
+    // Remove from `d` every name `drop` matches.
+    auto erase = [](CDeclarations &d, const auto &drop) {
+        std::erase_if(d.typedefs, [&](const auto &entry) { return drop(entry.first); });
+        std::erase_if(d.values, [&](const auto &entry) { return drop(entry.first); });
+        std::erase_if(d.macros, drop);
+    };
+
+    erase(c, [&](const std::string &name) { return name.starts_with("__") && !listed.contains(name); });
+    erase(file, [&](const std::string &name) { return !name.starts_with("__") || !listed.contains(name); });
+    merge(c, file);
+
+    return ok;
+}
+
+/**
  * The `import c` lines of `module`'s file: the headers of every module it imports, directly or not, then its own, each
  * group in cove_types.h order and each header once. `key` gets the headers, joined with newlines.
  */
@@ -363,7 +401,8 @@ std::vector<const Import *> file_headers(const Program &program, const Module &m
 
 /**
  * Fill `module.c_exported` with what its own headers bring (spec 2.5), read after the headers of every module it
- * imports, directly or not, which keep what they bring; false after reporting libclang's errors.
+ * imports, directly or not, which keep what they bring; a name starting with `__` only when its lines list it (spec
+ * 2.4). False after reporting libclang's errors or a listed name that none of its own headers brings.
  */
 bool HeaderReader::read_exports(Module &module) {
     // With no header of its own, the module exports nothing, so nothing needs reading.
@@ -388,7 +427,13 @@ bool HeaderReader::read_exports(Module &module) {
         }
     }
 
-    return true;
+    CDeclarations file;
+
+    for (const CDeclarations &header : entry->second) {
+        merge(file, header);
+    }
+
+    return drop_unlisted(module, module.c_exported, std::move(file));
 }
 
 /**

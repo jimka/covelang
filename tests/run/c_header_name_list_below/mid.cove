@@ -1,0 +1,5 @@
+// Lists a __ name of h.h, which low's a.h included first (spec 2.4).
+import low;
+import c "h.h" { __hid_t };
+
+__hid_t mid_value() { return 2; }
