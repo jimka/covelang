@@ -20,6 +20,15 @@ int run_process(const std::vector<std::string> &argv, const std::string &output 
 /** Split a command string such as "ccache gcc" on whitespace. Quoting is not supported. */
 std::vector<std::string> split_command(const std::string &command);
 
+/**
+ * Ask pkg-config for a package's flags: run `$PKG_CONFIG` (default `pkg-config`) with `option` and `package`.
+ *
+ * @param option - "--cflags" or "--libs".
+ * @param flags - receives the flags it prints, split on whitespace.
+ * @returns false after copying the tool's output to stderr if it fails or cannot be started.
+ */
+bool pkg_config(const std::string &option, const std::string &package, std::vector<std::string> &flags);
+
 /** A C compiler invocation, without its input and output files. */
 struct CcCommand {
     /** The compiler's command words, such as {"ccache", "gcc"}. */

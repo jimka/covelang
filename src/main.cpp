@@ -47,6 +47,7 @@ options:
 environment:
   COVE_PATH   directories searched for modules after the source root, separated by ':'
   COVE_HOME   the system directory, which holds the std modules (default: <cove's directory>/../lib/cove)
+  PKG_CONFIG  the pkg-config program for 'import c … pkg' (default: pkg-config)
 )";
 
 /** Exit status for command-line misuse, the convention of getopt-based tools. */
@@ -183,16 +184,47 @@ bool check_mode_options(const Options &opts, bool project_mode) {
 }
 
 /**
+ * Append package `name`'s flags: from its `[pkg.<name>]` table if `project` has one, else from pkg-config.
+ *
+ * @param cflags - receives the package's compile flags.
+ * @param libs - receives the package's link flags.
+ * @returns false after reporting that pkg-config could not give the flags.
+ */
+bool add_package_flags(const std::string &name, const cove::Project &project, std::vector<std::string> &cflags,
+                       std::vector<std::string> &libs) {
+    auto table = project.packages.find(name);
+
+    if (table != project.packages.end()) {
+        cflags.insert(cflags.end(), table->second.cflags.begin(), table->second.cflags.end());
+        libs.insert(libs.end(), table->second.ldflags.begin(), table->second.ldflags.end());
+
+        return true;
+    }
+
+    if (cove::pkg_config("--cflags", name, cflags) && cove::pkg_config("--libs", name, libs)) {
+        return true;
+    }
+
+    cove::error_general("cannot get the flags of package '" + name +
+                        "' from pkg-config; install its development files, or give its flags in a [pkg." + name +
+                        "] table in cove.project");
+
+    return false;
+}
+
+/**
  * Build the compiler command for generated C: the project's flags, the profile's, then the command line's.
  *
  * @param opts - the command line; its --cc wins over the project's cc, which wins over $CC.
  * @param profile - the selected profile's settings, debug or release.
  * @param c_dir - the generated C's directory, searched for its headers.
- * @param program - the loaded program: each of its module_dirs is searched for C headers, and its link_libs() are
- * linked before the project's libs.
+ * @param program - the loaded program: each of its module_dirs is searched for C headers, and its link_items() are
+ * linked before the project's libs, a package by its link flags, and a package's compile flags go before the user's.
+ * @param cmd - receives the command.
+ * @returns false after reporting that a package's flags could not be found.
  */
-cove::CcCommand make_cc_command(const Options &opts, const cove::Project &project, const cove::Profile &profile,
-                                const std::string &c_dir, const cove::Program &program) {
+bool make_cc_command(const Options &opts, const cove::Project &project, const cove::Profile &profile,
+                     const std::string &c_dir, const cove::Program &program, cove::CcCommand &cmd) {
     const char *env_cc = std::getenv("CC");
 
     std::string cc = !opts.cc.empty()                         ? opts.cc
@@ -200,29 +232,35 @@ cove::CcCommand make_cc_command(const Options &opts, const cove::Project &projec
                      : env_cc != nullptr && *env_cc != '\0' ? env_cc
                                                               : "cc";
 
-    cove::CcCommand cmd{.cc = cove::split_command(cc), .cflags = {C_STANDARD_FLAG, "-I", c_dir},
-                        .ldflags = project.ldflags};
+    cmd = {.cc = cove::split_command(cc), .cflags = {C_STANDARD_FLAG, "-I", c_dir}, .ldflags = project.ldflags};
+    cmd.ldflags.insert(cmd.ldflags.end(), profile.ldflags.begin(), profile.ldflags.end());
 
     for (const std::string &dir : program.module_dirs) {
         cmd.cflags.insert(cmd.cflags.end(), {"-I", dir});
+    }
+
+    for (const cove::LinkItem &item : program.link_items()) {
+        if (item.is_package && !add_package_flags(item.name, project, cmd.cflags, cmd.ldflags)) {
+            return false;
+        }
+
+        if (!item.is_package) {
+            cmd.ldflags.push_back("-l" + item.name);
+        }
     }
 
     for (const std::vector<std::string> *flags : {&project.cflags, &profile.cflags, &opts.cflags}) {
         cmd.cflags.insert(cmd.cflags.end(), flags->begin(), flags->end());
     }
 
-    cmd.ldflags.insert(cmd.ldflags.end(), profile.ldflags.begin(), profile.ldflags.end());
-
-    for (const std::vector<std::string> &libs : {program.link_libs(), project.libs}) {
-        for (const std::string &lib : libs) {
-            cmd.ldflags.push_back("-l" + lib);
-        }
+    for (const std::string &lib : project.libs) {
+        cmd.ldflags.push_back("-l" + lib);
     }
 
     // The math functions are part of the C standard library, but glibc ships them in a separate libm.
     cmd.ldflags.emplace_back("-lm");
 
-    return cmd;
+    return true;
 }
 
 /**
@@ -262,9 +300,10 @@ bool generate_c(cove::Program &program, const std::vector<std::string> &cflags, 
 /** Generate C into `out_dir` and, if `exe` is not empty, compile it. */
 bool build(const Options &opts, cove::Program &program, const std::string &out_dir, const std::string &exe) {
     std::vector<std::string> c_files;
-    cove::CcCommand cmd = make_cc_command(opts, cove::Project{}, cove::Profile{}, out_dir, program);
+    cove::CcCommand cmd;
 
-    if (!generate_c(program, cmd.cflags, out_dir, c_files)) {
+    if (!make_cc_command(opts, cove::Project{}, cove::Profile{}, out_dir, program, cmd) ||
+        !generate_c(program, cmd.cflags, out_dir, c_files)) {
         return false;
     }
 
@@ -310,9 +349,10 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
     std::string exe = out + "/" + project.name;
     std::vector<std::string> c_files;
     const cove::Profile &profile = opts.release ? project.release : project.debug;
-    cove::CcCommand cmd = make_cc_command(opts, project, profile, out + "/c", program);
+    cove::CcCommand cmd;
 
-    if (!generate_c(program, cmd.cflags, out + "/c", c_files)) {
+    if (!make_cc_command(opts, project, profile, out + "/c", program, cmd) ||
+        !generate_c(program, cmd.cflags, out + "/c", c_files)) {
         return EXIT_COMPILE_ERROR;
     }
 

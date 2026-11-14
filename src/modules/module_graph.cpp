@@ -323,22 +323,29 @@ std::vector<const Import *> Program::c_headers() const {
     return headers;
 }
 
-std::vector<std::string> Program::link_libs() const {
-    std::vector<std::string> libs;
+std::vector<LinkItem> Program::link_items() const {
+    std::vector<LinkItem> items;
+
+    auto add = [&](const std::vector<std::string> &names, bool is_package) {
+        for (const std::string &name : names) {
+            LinkItem item{.name = name, .is_package = is_package};
+
+            if (std::ranges::find(items, item) == items.end()) {
+                items.push_back(item);
+            }
+        }
+    };
 
     for (const auto &component : std::views::reverse(build_order)) {
         for (const Module *module : component) {
             for (const Import &import : module->imports.imports) {
-                for (const std::string &lib : import.libs) {
-                    if (std::ranges::find(libs, lib) == libs.end()) {
-                        libs.push_back(lib);
-                    }
-                }
+                add(import.libs, false);
+                add(import.packages, true);
             }
         }
     }
 
-    return libs;
+    return items;
 }
 
 std::vector<std::string> library_dirs() {
@@ -403,10 +410,14 @@ void print_module_graph(const Program &program, std::ostream &out) {
             bool c_header = import.kind == ImportKind::CHeader;
             out << "    import " << (c_header ? "c \"" + import.header + "\"" : import.module_name());
 
-            for (size_t i = 0; i < import.libs.size(); i++) {
-                out << (i == 0 ? " link \"" : ", \"") << import.libs[i] << "\"";
-            }
+            auto print_names = [&](const char *keyword, const std::vector<std::string> &names) {
+                for (size_t i = 0; i < names.size(); i++) {
+                    out << (i == 0 ? std::string(" ") + keyword + " \"" : ", \"") << names[i] << "\"";
+                }
+            };
 
+            print_names("link", import.libs);
+            print_names("pkg", import.packages);
             out << "\n";
         }
     }

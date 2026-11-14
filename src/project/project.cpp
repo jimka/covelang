@@ -17,6 +17,9 @@ namespace {
 
 constexpr const char *EXPECTED_LINE = "expected '[section]' or 'key = value'";
 
+/** The prefix of a `[pkg.<name>]` section header. */
+constexpr std::string_view PKG_SECTION_PREFIX = "pkg.";
+
 /** The value of `key = value`. A string is one item with `is_list` false. */
 struct Value {
     bool is_list = false;
@@ -119,6 +122,18 @@ std::string read_value(std::string_view &text, Value &value) {
     }
 }
 
+/** The package a `[pkg.<name>]` or `[pkg."<name>"]` section is for, or "" for any other section. */
+std::string package_name(const std::string &section) {
+    if (!section.starts_with(PKG_SECTION_PREFIX)) {
+        return "";
+    }
+
+    std::string name = section.substr(PKG_SECTION_PREFIX.size());
+    bool quoted = name.size() >= 2 && name.front() == '"' && name.back() == '"';
+
+    return quoted ? name.substr(1, name.size() - 2) : name;
+}
+
 /**
  * Store `key = value` from `[section]` in the project.
  *
@@ -133,6 +148,13 @@ std::string apply_key(const std::string &section, const std::string &key, const 
         {"build.libs", &project.libs},              {"profile.debug.cflags", &project.debug.cflags},
         {"profile.debug.ldflags", &project.debug.ldflags}, {"profile.release.cflags", &project.release.cflags},
         {"profile.release.ldflags", &project.release.ldflags}};
+
+    std::string package = package_name(section);
+
+    if (!package.empty()) {
+        lists[section + ".cflags"] = &project.packages[package].cflags;
+        lists[section + ".ldflags"] = &project.packages[package].ldflags;
+    }
 
     std::string path = section + "." + key;
 
@@ -186,10 +208,17 @@ std::string read_line(std::string_view line, std::string &section, Project &proj
         }
 
         section = line.substr(1, close - 1);
-        bool known = section == "project" || section == "build" || section == "profile.debug" || section == "profile.release";
+        std::string package = package_name(section);
 
-        return known ? "" : "unknown section [" + section +
-                                "]; the sections are [project], [build], [profile.debug] and [profile.release]";
+        bool known = section == "project" || section == "build" || section == "profile.debug" ||
+                     section == "profile.release" || !package.empty();
+
+        if (!package.empty()) {
+            project.packages.try_emplace(package);
+        }
+
+        return known ? "" : "unknown section [" + section + "]; the sections are [project], [build], " +
+                                "[profile.debug], [profile.release] and [pkg.<name>]";
     }
 
     size_t equals = line.find('=');

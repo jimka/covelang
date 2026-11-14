@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,12 @@ struct Profile {
     std::vector<std::string> ldflags;
 };
 
+/** A `[pkg.<name>]` table: a pkg-config package's flags, used instead of asking pkg-config. */
+struct Package {
+    std::vector<std::string> cflags;
+    std::vector<std::string> ldflags;
+};
+
 /** The settings in cove.project, with their defaults. `cc` is empty when not set; `libs` are linked as -l<name>. */
 struct Project {
     std::string name;
@@ -23,6 +30,9 @@ struct Project {
     std::vector<std::string> libs;
     Profile debug{.cflags = {"-g", "-O0"}, .ldflags = {}};
     Profile release{.cflags = {"-O2"}, .ldflags = {}};
+
+    /** The `[pkg.<name>]` tables, by package name. */
+    std::map<std::string, Package> packages;
 };
 
 /**
