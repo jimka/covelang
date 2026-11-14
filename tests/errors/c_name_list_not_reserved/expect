@@ -1,0 +1,1 @@
+only names starting with '__' can be listed after 'import c', not 'printf'

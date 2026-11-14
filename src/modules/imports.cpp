@@ -11,7 +11,7 @@ namespace {
  * Parses `import` statements from the start of a file, pulling tokens lazily.
  *
  * Grammar (spec 2):
- *     import c "header.h" [link "name" (, "name")*] [pkg "name" (, "name")*] ;
+ *     import c "header.h" [{ name (, name)* [,] }] [link "name" (, "name")*] [pkg "name" (, "name")*] ;
  *     import seg (:: seg)* [as alias] [{ name [as alias] (, name [as alias])* [,] }] ;
  */
 class ImportScanner {
@@ -60,18 +60,22 @@ private:
         advance();
         import.header = expect_plain_string("a plain \"header.h\" string after 'import c'");
 
+        if (_tok.is("{")) {
+            parse_name_list(import);
+        }
+
         parse_name_strings("link", "a library name string, like \"z\", after 'link'", import.libs);
         parse_name_strings("pkg", "a package name string, like \"libpng\", after 'pkg'", import.packages);
     }
 
     void parse_module_import(Import &import) {
-        import.path.push_back(expect_identifier("module name"));
+        import.path.push_back(expect_identifier("module name", true));
         import.binding_loc = _tok.loc;
 
         while (_tok.is("::")) {
             advance();
             import.binding_loc = _tok.loc;
-            import.path.push_back(expect_identifier("module name"));
+            import.path.push_back(expect_identifier("module name", true));
         }
 
         import.binding = import.path.back();
@@ -82,14 +86,25 @@ private:
         }
     }
 
+    /**
+     * Parse a brace list of names: for a module, each with an optional `as` alias (spec 2.5); for a C header, names
+     * starting with `__` (spec 2.4).
+     */
     void parse_name_list(Import &import) {
+        bool is_c_header = import.kind == ImportKind::CHeader;
         advance();
 
         while (!_tok.is("}")) {
             Loc loc = _tok.loc;
-            std::string text = expect_identifier("name");
+            std::string text = expect_identifier("name", !is_c_header);
             ImportedName &name = import.names.emplace_back(ImportedName{text, loc, text, loc});
-            parse_alias(name.binding, name.binding_loc);
+
+            if (!is_c_header) {
+                parse_alias(name.binding, name.binding_loc);
+            } else if (!text.starts_with("__")) {
+                error(loc,
+                      "only names starting with '__' can be listed after 'import c', not '" + text + "' (spec 2.4)");
+            }
 
             if (!_tok.is(",")) {
                 break;
@@ -106,7 +121,7 @@ private:
         if (_tok.kind == TokenKind::Identifier && _tok.text == "as") {
             advance();
             binding_loc = _tok.loc;
-            binding = expect_identifier("alias");
+            binding = expect_identifier("alias", true);
         }
     }
 
@@ -122,13 +137,18 @@ private:
         } while (_tok.is(","));
     }
 
-    std::string expect_identifier(const char *what) {
+    /** Consume an identifier; one this import declares (`declares`) is reported if it contains `__` (spec 3.6). */
+    std::string expect_identifier(const char *what, bool declares) {
         if (_tok.kind != TokenKind::Identifier) {
             fatal(_tok.loc, std::string("expected ") + what + " in import");
         }
 
         std::string text(_tok.text);
-        check_declared_name(text, _tok.loc);
+
+        if (declares) {
+            check_declared_name(text, _tok.loc);
+        }
+
         advance();
 
         return text;

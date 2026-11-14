@@ -22,7 +22,8 @@ struct CName {
 
 /**
  * What the frontend knows of the names some `import c` headers bring (spec 2.4), read through libclang. A name missing
- * here has unknown type: a macro, a name starting with `__` (C23 7.1.3), or a C type the frontend does not model.
+ * here has unknown type: a macro, a name starting with `__` (C23 7.1.3) that no `import c` line of its module lists,
+ * or a C type the frontend does not model.
  */
 struct CDeclarations {
     /** Typedef names, which the parser reads as type names. A name these headers also define as a macro is left out. */
