@@ -27,7 +27,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
    - trait extensions: default method bodies, trait objects, generic bounds;
    - implicit upcasting (`Circle *` to `Shape *`) and an explicit container-of for downcasting;
    - pointer composition (`compose T *p;`), which is a parse error today.
-4. **Linking C libraries through pkg-config** (`link pkg "sdl2"`, asking pkg-config by default, with project overrides such as `[pkg.sdl2] cflags = [...] libs = [...]` in `cove.project`), and a `[build] path` key for project-local module directories.
+4. A `[build] path` key for project-local module directories.
 5. **A later LLVM IR backend** could replace the C backend with identical semantics. Nothing is planned for it.
 
 ## Decisions
@@ -49,6 +49,7 @@ These are recorded in CLAUDE.md under "Decisions already made".
 - Module names have a namespace of their own and are looked up only before `::`, where a module wins over a type or trait of the same name; a bare name never refers to a module, and one that only a module has is left to the C compiler (spec 2.5). A module name and a selectively imported name may match (`import a::b { b };`), but selectively imported names still clash with the module's own declarations.
 - Renaming an imported name uses the brace list: `import a::b { n as z };` binds `b::n` unqualified as `z` only, and `z` stands for it wherever the listed name could (spec 2.5). There is no `from … import` form.
 - C header visibility (spec 2.2, 2.4, 2.5): what a module can use is separate from what it exposes. Its own `import c` headers are read after the headers of every module it imports, directly or not, so they may rely on them (`jpeglib.h` on `stdio.h`); it exposes only what its own headers bring beyond those, and sees its own and its direct imports' exposed names. `m::name` reaches a C name or macro m exposes, when m declares no `name`; names starting with `__` are not made visible, and pass through to C when used.
+- pkg-config packages (spec 2.4, [pkg-config.md](plans/implemented/pkg-config.md)): `import c "png.h" pkg "libpng";` is its own clause after `link`, and a package takes the place a `link` library would have in the link order. Its flags come from a `[pkg.<name>]` table in `cove.project` (keys `cflags` and `ldflags`), which replaces pkg-config for that package, else from pkg-config, run once with `--cflags` and once with `--libs` per package per run; `$PKG_CONFIG` picks the tool.
 - Const by default was considered and deferred (spec section 8).
 
 ### Impl blocks and traits (decided 2026-11-07)

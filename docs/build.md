@@ -38,7 +38,7 @@ Module names are paths relative to `source/`, or to the `COVE_PATH` or system di
 
 The standard library's `std` modules are in the repository's `lib/std/`; `lib/std/README.md` lists them, starting with `std::libc`, the C standard library. `make PROFILE=release install` copies `cove` to `/usr/local/bin` and `lib/` to `/usr/local/lib/cove`, its default system directory; `PREFIX=DIR` installs under `DIR` instead, and `DESTDIR` is honoured for packaging. A compiler built with `make` and run from the repository finds `lib/` through the link `build/lib/cove`. `cove` reads the headers named by `import c` through libclang, with the same flags it gives the C compiler, so a header that is missing or does not parse is reported by `cove` itself.
 
-A binding module wraps a C library. With `~/covelib/zlib.cove` holding the single line `import c "zlib.h" link "z";` and `COVE_PATH=~/covelib`, a program that does `import zlib;` links `-lz`. See spec 2.6 and 2.4.
+A binding module wraps a C library. With `~/covelib/zlib.cove` holding the single line `import c "zlib.h" link "z";` and `COVE_PATH=~/covelib`, a program that does `import zlib;` links `-lz`. A library that ships a pkg-config file is named by its package instead: `import c "png.h" pkg "libpng";` (see Packages). See spec 2.6 and 2.4.
 
 ## cove.project
 
@@ -50,10 +50,14 @@ name = "hello"
 cc = "clang"                  # the C compiler
 cflags = ["-Wall"]            # compile flags for every profile
 ldflags = []                  # link flags for every profile
-libs = ["pthread"]            # linked as -lpthread, after the libraries that `import c … link` names
+libs = ["pthread"]            # linked as -lpthread, after the `import c … link` libraries and `pkg` packages
 
 [profile.release]
 cflags = ["-O2", "-DNDEBUG"]
+
+# [pkg.libpng]                # flags of the package libpng, instead of pkg-config's
+# cflags = ["-I/opt/png/include"]
+# ldflags = ["-L/opt/png/lib", "-lpng16"]
 ```
 
 The file is a small subset of TOML, read line by line. A line is blank, a `# comment`, a `[section]` header, or `key = value`, and a comment may follow a header or a value. A value is a `"string"`, in which `\"` and `\\` are the only escapes, or a list of strings on one line, which may end with a comma. Unknown sections and keys are errors, so that a misspelled key does not silently do nothing. A repeated key replaces the earlier value.
@@ -63,11 +67,27 @@ The file is a small subset of TOML, read line by line. A line is blank, a `# com
 | `[project]` | `name` | string, required | |
 | `[build]` | `cc` | string | `$CC`, else `cc` |
 | `[build]` | `cflags`, `ldflags` | list | `[]` |
-| `[build]` | `libs` (linked after the libraries that `import c … link` names) | list of library names | `[]` |
+| `[build]` | `libs` (linked after the libraries of `import c … link` and the link flags of its `pkg` packages) | list of library names | `[]` |
 | `[profile.debug]` | `cflags`, `ldflags` | list | `["-g", "-O0"]`, `[]` |
 | `[profile.release]` | `cflags`, `ldflags` | list | `["-O2"]`, `[]` |
+| `[pkg.<name>]` | `cflags`, `ldflags` | lists of flags, as pkg-config prints them | without the table, pkg-config's |
 
 A profile key replaces that profile's default rather than adding to it.
+
+## Packages
+
+`import c "png.h" pkg "libpng";` names a pkg-config package. A program that contains the module gets the package's flags, from a `[pkg.<name>]` table in `cove.project` if there is one, else from pkg-config:
+
+| `cove.project` | pkg-config | Flags |
+|---|---|---|
+| `[pkg.fake]` with `cflags = ["-Iinc"]`, `ldflags = ["-Lclib", "-la"]` | not run | `-Iinc`; `-Lclib -la` |
+| `[pkg.fake]` with no keys | not run | none |
+| no `[pkg.fake]` | finds `fake.pc` | what `pkg-config --cflags fake` and `--libs fake` print |
+| no `[pkg.fake]` | no `fake.pc`, or not installed | error |
+
+A table replaces pkg-config for its package; a missing key is `[]`, and a table for a package that no module names is ignored. A table's `ldflags` take the package's place in the link order (after `[build] ldflags` and the profile's, among the `link` libraries), not the place of `[build] ldflags`. A name with `.` or `+` is quoted, as TOML wants it: `[pkg."gtk+-3.0"]`. A single file has no `cove.project`, so it always asks pkg-config.
+
+`$PKG_CONFIG` picks the tool (default `pkg-config`), and `PKG_CONFIG_PATH` is passed through as usual; a relative entry is taken from the project directory, where `cove` runs it. When pkg-config fails, `cove` prints its output, then `cannot get the flags of package 'fake' from pkg-config; install its development files, or give its flags in a [pkg.fake] table in cove.project`, before any module is parsed. Each run asks pkg-config twice per package that has no table, once with `--cflags` and once with `--libs`, however many imports name it, and nothing is cached, so a changed `.pc` file changes the commands and the next build compiles everything. pkg-config's output is split on whitespace, so a flag with an escaped space is not supported.
 
 ## Commands
 
@@ -107,9 +127,9 @@ cc -std=c2x -I build/debug/c -I source [-I <dir>…] <cflags> -c build/debug/c/n
 cc build/debug/obj/main.o build/debug/obj/net__greet.o -o build/debug/hello <ldflags> -lm
 ```
 
-`-I` follows `-I <c dir>` for the source root, then each other directory that supplied a module. `<cflags>` are `[build] cflags`, then the profile's `cflags`, then each `--cflag`. `<ldflags>` are `[build] ldflags`, then the profile's `ldflags`, then `-l<name>` for each `link` library named by `import c … link` (importers first, each once), then `-l<name>` for each of `libs`. An object is named after its C file, so module `net::greet` gives `net__greet.o`.
+`-I` follows `-I <c dir>` for the source root, then each other directory that supplied a module. `<cflags>` are each package's compile flags, then `[build] cflags`, then the profile's `cflags`, then each `--cflag`. `<ldflags>` are `[build] ldflags`, then the profile's `ldflags`, then for each library of `import c … link`, `-l<name>`, and for each package of `pkg`, its link flags (importers first, each once, an import's libraries before its packages), then `-l<name>` for each of `libs`. An object is named after its C file, so module `net::greet` gives `net__greet.o`.
 
-A single file is compiled and linked in one compiler call, `cc -std=c2x -I <c dir> -I <root> [-I <dir>…] <cflags> <c files> -o <exe> [-l<link>…] -lm`, with only the `--cflag`s as `<cflags>` and `-l<name>` for each `link` library, ordered as in a project.
+A single file is compiled and linked in one compiler call, `cc -std=c2x -I <c dir> -I <root> [-I <dir>…] <cflags> <c files> -o <exe> [-l<link>…] -lm`, with the packages' compile flags and then the `--cflag`s as `<cflags>`, and `-l<name>` for each `link` library and each package's link flags, ordered as in a project.
 
 ## Incremental builds
 
