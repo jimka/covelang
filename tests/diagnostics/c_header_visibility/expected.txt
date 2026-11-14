@@ -1,0 +1,6 @@
+mid.cove:5:14: error: 'struct Pt' has no member named 'nope'
+mid.cove:6:19: error: 'struct Pt' has no member named 'nope'
+mid.cove:7:16: error: '.nope' needs a struct or union, but the operand has type 'int' (spec 4.1)
+mid.cove:9:7: error: '.nope' needs a struct or union, but the operand has type 'int' (spec 4.1)
+mid.cove:10:20: error: 'struct Pt' has no member named 'nope'
+mid.cove:11:25: error: '.nope' needs a struct or union, but the operand has type 'int' (spec 4.1)

@@ -240,7 +240,7 @@ bool generate_c(cove::Program &program, const std::vector<std::string> &cflags, 
     bool ok = true;
 
     for (const auto &module : program.modules) {
-        cove::ModuleTypeOracle oracle(*module, program.c_declarations);
+        cove::ModuleTypeOracle oracle(*module);
         ok = cove::parse_module_declarations(*module, oracle) && ok;
     }
 
@@ -249,7 +249,7 @@ bool generate_c(cove::Program &program, const std::vector<std::string> &cflags, 
     }
 
     for (const auto &module : program.modules) {
-        cove::ModuleTypeOracle oracle(*module, program.c_declarations);
+        cove::ModuleTypeOracle oracle(*module);
         ok = cove::parse_module_bodies(*module, oracle) && ok;
     }
 

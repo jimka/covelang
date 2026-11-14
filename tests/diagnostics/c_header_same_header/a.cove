@@ -1,0 +1,7 @@
+// Imports time.h and b, which imports time.h and this module back, in a cycle: each still sees time.h's names.
+import b;
+import c "time.h";
+
+void in_a(time_t t) {
+    localtime(&t).nope;
+}

@@ -17,6 +17,7 @@
 namespace cove {
 
 struct Symbol;
+struct CName;
 struct Expr;
 struct Stmt;
 struct Type;
@@ -55,6 +56,9 @@ struct NamePath {
 
     /** Resolution: the block-scope declaration this names, if it names one. */
     LocalRef local;
+
+    /** Resolution: the C header declaration this names, if no module or local declares it (spec 2.4, 2.5). */
+    const CName *c_decl = nullptr;
 
     Loc loc() const;
     bool is_qualified() const;

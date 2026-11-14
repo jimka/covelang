@@ -1,0 +1,2 @@
+// Imports a.h alone, where struct foo is incomplete; its file is read before user's.
+import c "a.h";

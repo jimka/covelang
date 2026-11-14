@@ -1,0 +1,7 @@
+// Imports mid only: low.h is two imports away, so its names are left to the C compiler (spec 2.2).
+import mid;
+
+int main() {
+    low_pt().nope;              // not visible here: unknown type, no diagnostic
+    return 0;
+}

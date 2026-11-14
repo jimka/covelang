@@ -308,7 +308,8 @@ private:
 std::vector<const Import *> Program::c_headers() const {
     std::vector<const Import *> headers;
 
-    for (const auto &module : modules) {
+    // Imported modules' headers first, so a module's headers may rely on them, as they do when read (spec 2.4).
+    for (const Module *module : build_order | std::views::join) {
         for (const Import &import : module->imports.imports) {
             bool is_new =
                 std::ranges::none_of(headers, [&](const Import *seen) { return seen->header == import.header; });

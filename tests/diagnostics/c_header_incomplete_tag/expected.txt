@@ -1,0 +1,2 @@
+user.cove:8:7: error: 'struct foo' has no member named 'nope'
+user.cove:9:20: error: 'struct bar' has no member named 'nope'

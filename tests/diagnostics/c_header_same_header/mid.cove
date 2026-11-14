@@ -1,0 +1,2 @@
+// Imports std::libc, whose headers include time.h; main sees none of libc's names through it.
+import std::libc;

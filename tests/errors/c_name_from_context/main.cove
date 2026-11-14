@@ -1,0 +1,3 @@
+import counter;
+
+int main() { counter::fputs("x", 0); return 0; }

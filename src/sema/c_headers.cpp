@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <ranges>
 
 #include "program.h"
 #include "support/diag.h"
@@ -14,6 +15,9 @@ namespace {
 
 /** Name of the in-memory C file that includes every header, in the generated C's directory; only libclang sees it. */
 constexpr const char *HEADERS_FILE = "cove-c-headers.c";
+
+/** Lines headers_source writes per header, `#line` and `#include`; visit_inclusion maps a line back to its header. */
+constexpr size_t LINES_PER_HEADER = 2;
 
 /** C's builtin types as libclang names them after typedefs are resolved; any kind missing here is unknown. */
 constexpr auto BUILTIN_KINDS = std::to_array<std::pair<CXTypeKind, BuiltinKind>>({
@@ -36,31 +40,45 @@ std::string take(CXString text) {
     return copy;
 }
 
-/** Converts the declarations of one libclang translation unit into CDeclarations and C tags. */
+/**
+ * Reads each module's `import c` headers through libclang into CDeclarations and C tags, sharing identical files. A
+ * tag is shared by every file, and its members are read from the first file that defines it.
+ */
 class HeaderReader {
 public:
-    HeaderReader(TypeTable &types, CDeclarations &out) : _types(types), _out(out) {}
+    /** Pass libclang the C compiler's flags, with `-w` appended, and read the in-memory file in `c_dir`. */
+    HeaderReader(Program &program, const std::vector<std::string> &cflags, const std::string &c_dir)
+        : _program(program), _types(program.types), _path(c_dir + "/" + HEADERS_FILE) {
+        for (const std::string &flag : cflags) {
+            _args.push_back(flag.c_str());
+        }
+
+        // No warnings, even those the flags make errors (-Werror, -pedantic-errors): this file is not the generated
+        // C, which uses the headers, so the C compiler gives the warnings that apply.
+        _args.push_back("-w");
+    }
+
+    bool read_exports(Module &module);
 
     /** Record one top-level cursor: a typedef, function, variable, tag, enumeration (its constants) or macro. */
     void read_declaration(CXCursor cursor);
 
-    /** Remove from `values` every name a header defines as a macro (spec 2.4). */
-    void drop_macros() {
-        for (const std::string &name : _out.macros) {
-            _out.values.erase(name);
-        }
-    }
-
 private:
+    bool parse(const std::vector<const Import *> &imports, std::vector<CDeclarations> &out);
     const SemType *convert(CXType type);
     const SemType *convert_unqualified(CXType type);
     const SemType *convert_function(CXType type);
     TagInfo &tag_of(CXCursor declaration);
     void collect_fields(CXType record, std::vector<Field> &out);
 
+    Program &_program;
     TypeTable &_types;
-    CDeclarations &_out;
-    std::unordered_map<std::string, TagInfo *> _tags;  // by USR
+    std::vector<const char *> _args;
+    std::string _path;
+    std::unordered_map<std::string, std::vector<CDeclarations>> _parsed;  // by the headers, joined with newlines
+    std::vector<CDeclarations> *_out = nullptr;                           // one per header of the file being read
+    std::unordered_map<CXFile, size_t> _header_of;     // each file of the unit: the index of the header that brought it
+    std::unordered_map<std::string, TagInfo *> _tags;  // by USR, which is the same in every unit
 };
 
 /** `clang_visitChildren`'s callback: hand each child cursor to the HeaderReader in `reader`. */
@@ -77,22 +95,42 @@ CXVisitorResult visit_field(CXCursor field, CXClientData fields) {
     return CXVisit_Continue;
 }
 
+/** `clang_getInclusions`' callback: map a file to the header whose `#include` in the in-memory file brought it. */
+void visit_inclusion(CXFile file, CXSourceLocation *stack, unsigned depth, CXClientData header_of) {
+    if (depth > 0) {  // depth 0 is the in-memory file; the bottom of the stack is one of its `#include` lines
+        unsigned line = 0;
+        clang_getFileLocation(stack[depth - 1], nullptr, &line, nullptr, nullptr);
+        static_cast<std::unordered_map<CXFile, size_t> *>(header_of)->try_emplace(file, line / LINES_PER_HEADER - 1);
+    }
+}
+
 void HeaderReader::read_declaration(CXCursor cursor) {
     CXCursorKind kind = clang_getCursorKind(cursor);
     std::string name = take(clang_getCursorSpelling(cursor));
+    CXFile file = nullptr;
+    clang_getExpansionLocation(clang_getCursorLocation(cursor), &file, nullptr, nullptr, nullptr);
+    auto header = _header_of.find(file);
+    CDeclarations *out = header != _header_of.end() ? &_out->at(header->second) : nullptr;
 
-    if (kind == CXCursor_TypedefDecl) {
-        _out.typedefs[name] = convert(clang_getTypedefDeclUnderlyingType(cursor));
-    } else if (kind == CXCursor_FunctionDecl || kind == CXCursor_VarDecl || kind == CXCursor_EnumConstantDecl) {
-        _out.values[name] = convert(clang_getCursorType(cursor));
+    // A name reserved for the implementation (C23 7.1.3), such as `__off_t`, is not made visible (spec 2.4); the
+    // types that use it are converted canonical, so they keep its meaning. A built-in macro comes from no header.
+    bool visible = out != nullptr && !name.starts_with("__");
+
+    if (kind == CXCursor_TypedefDecl && visible) {
+        out->typedefs[name] = CName{convert(clang_getTypedefDeclUnderlyingType(cursor))};
+    } else if ((kind == CXCursor_FunctionDecl || kind == CXCursor_VarDecl || kind == CXCursor_EnumConstantDecl) &&
+               visible) {
+        out->values[name] = CName{convert(clang_getCursorType(cursor))};
     } else if (kind == CXCursor_StructDecl || kind == CXCursor_UnionDecl) {
         // A struct that nothing else names, such as `struct tm` before any function uses it, still gets its members.
         tag_of(cursor);
     } else if (kind == CXCursor_EnumDecl) {
         tag_of(cursor);
         clang_visitChildren(cursor, visit_declaration, this);
-    } else if (kind == CXCursor_MacroDefinition) {
-        _out.macros.insert(name);
+    } else if (kind == CXCursor_MacroDefinition && visible) {
+        out->macros.insert(name);
+    } else if (kind == CXCursor_MacroDefinition && out == nullptr) {
+        _program.c_macros.insert(name);  // a built-in or command-line macro, which every module's C sees
     }
 }
 
@@ -157,32 +195,31 @@ const SemType *HeaderReader::convert_function(CXType type) {
 
 /**
  * The one TagInfo of a C struct, union or enum: the tag Cove source shares when it has a name of its own, else an
- * anonymous one. A struct or union definition's members are read on first sight.
+ * anonymous one. A struct or union's members are read from the first set of headers that defines it; a set read
+ * before may only declare it.
  */
 TagInfo &HeaderReader::tag_of(CXCursor declaration) {
-    std::string usr = take(clang_getCursorUSR(declaration));
+    auto [entry, is_new] = _tags.try_emplace(take(clang_getCursorUSR(declaration)), nullptr);
 
-    if (auto found = _tags.find(usr); found != _tags.end()) {
-        return *found->second;
+    if (is_new) {
+        CXCursorKind cursor_kind = clang_getCursorKind(declaration);
+        TagKind kind = cursor_kind == CXCursor_UnionDecl  ? TagKind::Union
+                       : cursor_kind == CXCursor_EnumDecl ? TagKind::Enum
+                                                          : TagKind::Struct;
+        std::string name = take(clang_getCursorSpelling(declaration));
+        std::string spelled = take(clang_getTypeSpelling(clang_getCursorType(declaration)));
+
+        // libclang spells a tag with a name of its own as `struct tm`; a typedef-named one as the typedef, `div_t`.
+        entry->second = spelled == std::string(tag_keyword(kind)) + " " + name ? &_types.c_tag(kind, name)
+                                                                               : &_types.anonymous_c_tag(kind);
     }
 
-    CXCursorKind cursor_kind = clang_getCursorKind(declaration);
-    TagKind kind = cursor_kind == CXCursor_UnionDecl  ? TagKind::Union
-                   : cursor_kind == CXCursor_EnumDecl ? TagKind::Enum
-                                                      : TagKind::Struct;
-    std::string name = take(clang_getCursorSpelling(declaration));
-    std::string spelled = take(clang_getTypeSpelling(clang_getCursorType(declaration)));
-
-    // libclang spells a tag with a name of its own as `struct tm`; a typedef-named one as the typedef, `div_t`.
-    TagInfo &tag = spelled == std::string(tag_keyword(kind)) + " " + name ? _types.c_tag(kind, name)
-                                                                          : _types.anonymous_c_tag(kind);
-    _tags[usr] = &tag;  // before the fields, so a struct that points to itself finds this tag
-
+    TagInfo &tag = *entry->second;
     CXCursor definition = clang_getCursorDefinition(declaration);
 
-    if (kind != TagKind::Enum && clang_Cursor_isNull(definition) == 0) {
+    if (tag.kind != TagKind::Enum && tag.fields_state != FieldsState::Built && clang_Cursor_isNull(definition) == 0) {
+        tag.fields_state = FieldsState::Built;  // before the fields, so a struct that points to itself stops here
         collect_fields(clang_getCursorType(definition), tag.fields);
-        tag.fields_state = FieldsState::Built;
     }
 
     return tag;
@@ -211,7 +248,7 @@ void HeaderReader::collect_fields(CXType record, std::vector<Field> &out) {
 std::string headers_source(const std::vector<const Import *> &imports) {
     std::string source;
 
-    for (const Import *import : imports) {
+    for (const Import *import : imports) {  // LINES_PER_HEADER lines each
         source += "#line " + std::to_string(import->loc.line) + " \"" + import->loc.file->path + "\"\n";
         source += "#include \"" + import->header + "\"\n";
     }
@@ -248,32 +285,102 @@ bool report_header_errors(CXTranslationUnit unit) {
     return ok;
 }
 
-} // namespace
+/** Add to `seen` every module `module` imports, directly or not. */
+void add_imported_modules(const Module &module, std::unordered_set<const Module *> &seen) {
+    for (const Import &import : module.imports.imports) {
+        if (import.target != nullptr && seen.insert(import.target).second) {
+            add_imported_modules(*import.target, seen);
+        }
+    }
+}
 
-bool read_c_headers(Program &program, const std::vector<std::string> &cflags, const std::string &c_dir) {
-    std::vector<const Import *> imports = program.c_headers();
+/** Add the names of `from` to `into`; a name `into` has already keeps its entry. */
+void merge(CDeclarations &into, const CDeclarations &from) {
+    into.typedefs.insert(from.typedefs.begin(), from.typedefs.end());
+    into.values.insert(from.values.begin(), from.values.end());
+    into.macros.insert(from.macros.begin(), from.macros.end());
+}
 
-    if (imports.empty()) {
+/** Remove the typedefs and values `c`'s headers also define as macros: such a name is used as the macro (spec 2.4). */
+void drop_macros(CDeclarations &c) {
+    for (const std::string &name : c.macros) {
+        c.typedefs.erase(name);
+        c.values.erase(name);
+    }
+}
+
+/**
+ * The `import c` lines of `module`'s file: the headers of every module it imports, directly or not, then its own, each
+ * group in cove_types.h order and each header once. `key` gets the headers, joined with newlines.
+ */
+std::vector<const Import *> file_headers(const Program &program, const Module &module, std::string &key) {
+    std::unordered_set<const Module *> below{&module};
+    add_imported_modules(module, below);
+    std::vector<const Import *> imports;
+    std::unordered_set<std::string> included;
+
+    // Append each `import c` of `from` whose header is not included yet.
+    auto add_headers = [&](const Module &from) {
+        for (const Import &import : from.imports.imports) {
+            if (import.kind == ImportKind::CHeader && included.insert(import.header).second) {
+                imports.push_back(&import);
+                key += import.header + "\n";
+            }
+        }
+    };
+
+    for (const Module *other : program.build_order | std::views::join) {
+        if (other != &module && below.contains(other)) {
+            add_headers(*other);
+        }
+    }
+
+    add_headers(module);
+
+    return imports;
+}
+
+/**
+ * Fill `module.c_exported` with what its own headers bring (spec 2.5), read after the headers of every module it
+ * imports, directly or not, which keep what they bring; false after reporting libclang's errors.
+ */
+bool HeaderReader::read_exports(Module &module) {
+    // With no header of its own, the module exports nothing, so nothing needs reading.
+    if (std::ranges::none_of(module.imports.imports, [](const Import &import) { return !import.header.empty(); })) {
         return true;
     }
 
-    std::string source = headers_source(imports);
-    std::vector<const char *> args;
+    std::string key;
+    std::vector<const Import *> imports = file_headers(_program, module, key);
+    auto [entry, is_new] = _parsed.try_emplace(key, imports.size());
 
-    for (const std::string &flag : cflags) {
-        args.push_back(flag.c_str());
+    if (is_new && !parse(imports, entry->second)) {
+        return false;
     }
 
-    // No warnings, even those the flags make errors (-Werror, -pedantic-errors): this file is not the generated C,
-    // which uses the headers, so the C compiler gives the warnings that apply.
-    args.push_back("-w");
+    // An own header that a module below includes too is still the module's own.
+    for (size_t i = 0; i < imports.size(); ++i) {
+        auto is_own = [&](const Import &import) { return import.header == imports[i]->header; };
 
-    std::string path = c_dir + "/" + HEADERS_FILE;
-    CXUnsavedFile file{path.c_str(), source.data(), source.size()};
+        if (std::ranges::any_of(module.imports.imports, is_own)) {
+            merge(module.c_exported, entry->second[i]);
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Parse `imports` as one C file, each declaration into the entry of `out` for the header whose `#include` first
+ * brought in its file, directly or through the headers it includes; false after reporting libclang's errors.
+ */
+bool HeaderReader::parse(const std::vector<const Import *> &imports, std::vector<CDeclarations> &out) {
+    std::string source = headers_source(imports);
+    CXUnsavedFile file{_path.c_str(), source.data(), source.size()};
     CXIndex index = clang_createIndex(0, 0);
     CXTranslationUnit unit = nullptr;
     unsigned options = CXTranslationUnit_SkipFunctionBodies | CXTranslationUnit_DetailedPreprocessingRecord;
-    CXErrorCode status = clang_parseTranslationUnit2(index, path.c_str(), args.data(), static_cast<int>(args.size()),
+    CXErrorCode status = clang_parseTranslationUnit2(index, _path.c_str(), _args.data(), static_cast<int>(_args.size()),
                                                      &file, 1, options, &unit);
 
     if (status != CXError_Success) {
@@ -283,9 +390,10 @@ bool read_c_headers(Program &program, const std::vector<std::string> &cflags, co
     bool ok = status == CXError_Success && report_header_errors(unit);
 
     if (ok) {
-        HeaderReader reader(program.types, program.c_declarations);
-        clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_declaration, &reader);
-        reader.drop_macros();
+        _out = &out;
+        _header_of.clear();
+        clang_getInclusions(unit, visit_inclusion, &_header_of);
+        clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_declaration, this);
     }
 
     if (unit != nullptr) {
@@ -295,6 +403,35 @@ bool read_c_headers(Program &program, const std::vector<std::string> &cflags, co
     clang_disposeIndex(index);
 
     return ok;
+}
+
+} // namespace
+
+bool read_c_headers(Program &program, const std::vector<std::string> &cflags, const std::string &c_dir) {
+    HeaderReader reader(program, cflags, c_dir);
+
+    for (const auto &module : program.modules) {
+        if (!reader.read_exports(*module)) {
+            return false;
+        }
+
+        program.c_macros.insert(module->c_exported.macros.begin(), module->c_exported.macros.end());
+        drop_macros(module->c_exported);
+    }
+
+    for (const auto &module : program.modules) {
+        merge(module->c_visible, module->c_exported);
+
+        for (const Import &import : module->imports.imports) {
+            if (import.target != nullptr) {
+                merge(module->c_visible, import.target->c_exported);
+            }
+        }
+
+        drop_macros(module->c_visible);
+    }
+
+    return true;
 }
 
 } // namespace cove

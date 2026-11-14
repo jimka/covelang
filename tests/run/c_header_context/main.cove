@@ -1,0 +1,11 @@
+// Sees what counter.h declares through counter, without importing std::libc (spec 2.2).
+import counter;
+
+int main() {
+    Counter c = counter::counter_new();
+    (void)counter_put(&c, 'h');
+    (void)counter::counter_put(&c, 'i');
+    (void)counter_put(&c, '\n');
+
+    return c.count == 3 ? 0 : 1;
+}

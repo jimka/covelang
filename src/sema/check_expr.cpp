@@ -115,7 +115,7 @@ const SemType *Checker::sizeof_type(Expr *expr) {
     return _types.unknown();
 }
 
-/** The type of a name from its resolved binding, else from the C headers (spec 2.4); unknown for anything else. */
+/** The type of a name from its resolved binding: Cove, local or C header (spec 2.4); unknown for anything else. */
 const SemType *Checker::name_type(const NamePath &path) {
     if (path.sym != nullptr) {
         switch (path.sym->kind) {
@@ -148,7 +148,7 @@ const SemType *Checker::name_type(const NamePath &path) {
         return _types.builtin(BuiltinKind::Int);
     }
 
-    return c_name_type(_c_declarations.values, path);
+    return path.c_decl != nullptr ? path.c_decl->type : _types.unknown();
 }
 
 /** The type of an integer literal from its suffix; unknown for `_BitInt` literals. */

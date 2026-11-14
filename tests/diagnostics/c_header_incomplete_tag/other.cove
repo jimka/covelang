@@ -1,0 +1,2 @@
+// Imports b.h, so its importers see struct foo's definition (spec 2.2).
+import c "b.h";

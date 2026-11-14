@@ -1,0 +1,6 @@
+// counter.h needs FILE, which std::libc's headers bring: a module's headers are read after those of the modules it
+// imports (spec 2.4).
+import std::libc;
+import c "counter.h";
+
+Counter counter_new() { return (Counter){ .out = stdout, .count = 0 }; }

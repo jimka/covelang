@@ -18,18 +18,16 @@ bool collect_declarations(Program &program);
 
 /**
  * Type-name knowledge for parsing, answered from a module's collected scope, then from the C headers' typedef names.
- * Before declaration collection (pass 1) the module's scope is empty, so it answers from the C headers alone.
+ * Before declaration collection (pass 1) the module's scope is empty, so it answers from the C headers the module sees.
  */
 class ModuleTypeOracle : public TypeOracle {
 public:
-    ModuleTypeOracle(const Module &module, const CDeclarations &c_declarations)
-        : _module(module), _c_declarations(c_declarations) {}
+    explicit ModuleTypeOracle(const Module &module) : _module(module) {}
 
     bool names_type(std::string_view module, std::string_view name) const override;
 
 private:
     const Module &_module;
-    const CDeclarations &_c_declarations;
 };
 
 } // namespace cove

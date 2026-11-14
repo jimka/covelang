@@ -1,0 +1,9 @@
+// Imports time.h, which a module below it imports too (std::libc, through mid): its own import still makes the names
+// visible (spec 2.2).
+import mid;
+import a;
+import c "time.h";
+
+void uses(time_t t) {
+    localtime(&t).nope;
+}

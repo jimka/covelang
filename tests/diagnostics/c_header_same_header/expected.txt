@@ -1,0 +1,3 @@
+main.cove:8:19: error: 'struct tm' has no member named 'nope'
+a.cove:6:19: error: 'struct tm' has no member named 'nope'
+b.cove:6:19: error: 'struct tm' has no member named 'nope'

@@ -1,0 +1,14 @@
+// Imports low directly, so it sees low.h's names, unqualified or as low::name (spec 2.2, 2.5).
+import low;
+
+void uses() {
+    low_pt().nope;              // low.h's function: struct Pt is known here
+    low::low_pt().nope;         // the same function, through the module
+    low_pt().w.nope;            // low_word is int, through the reserved __low_word
+    low::low_word n = 0;
+    n.nope;                     // a C typedef through the module
+    low_shadowed().nope;        // the C function: nothing in this module hides it
+    low::low_shadowed().nope;   // low's own Cove function wins over its header's (spec 2.5)
+    __low_internal().nope;      // a reserved name: hidden, so unknown type and no diagnostic (spec 2.4)
+    (void)__builtin_expect(1, 1);  // a compiler built-in: using a '__' name is allowed (spec 3.6)
+}

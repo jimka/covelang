@@ -453,7 +453,7 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
             return sym->is_type();
         }
 
-        return _c_declarations.typedefs.contains(name_text);
+        return _module.c_visible.typedefs.contains(name_text);
     }
 
     auto binding = scope.module_bindings.find(std::string(module));
@@ -464,7 +464,9 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
 
     const Symbol *sym = binding->second->scope.find_own(name_text);
 
-    return sym != nullptr && !sym->is_static && sym->is_type();
+    // Without a declaration of its own, a C typedef of the module's own headers (spec 2.5).
+    return sym == nullptr ? binding->second->c_exported.typedefs.contains(name_text)
+                          : !sym->is_static && sym->is_type();
 }
 
 } // namespace cove

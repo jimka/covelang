@@ -1,0 +1,5 @@
+// Imports low.h, whose names the modules importing this one see too (spec 2.2). Its own low_shadowed hides the
+// header's from low::low_shadowed (spec 2.5).
+import c "low.h";
+
+int low_shadowed() { return 1; }
