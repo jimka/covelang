@@ -9,8 +9,8 @@
 
 set -u
 
-# The developer's own module search path must not change the results.
-unset COVE_PATH COVE_HOME
+# The developer's own module search path and pkg-config program must not change the results.
+unset COVE_PATH COVE_HOME PKG_CONFIG
 
 COVE=$(realpath "$1")
 cd "$(dirname "$0")/.."

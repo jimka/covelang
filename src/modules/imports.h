@@ -46,6 +46,9 @@ struct Import {
     /** For `import c "h" link "a", "b";`, the libraries to link, {"a", "b"} (spec 2.4). Empty otherwise. */
     std::vector<std::string> libs;
 
+    /** For `import c "h" … pkg "p", "q";`, the pkg-config packages the program needs, {"p", "q"} (spec 2.4). */
+    std::vector<std::string> packages;
+
     /** The imported module, set by the import pre-pass; null for a C header and for an import that failed. */
     Module *target = nullptr;
 

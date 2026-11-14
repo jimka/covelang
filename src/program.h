@@ -40,6 +40,16 @@ struct Module {
     CDeclarations c_exported;
 };
 
+/** A library or a pkg-config package that an `import c` names (spec 2.4). */
+struct LinkItem {
+    std::string name;
+
+    /** True for a package of a `pkg` clause, false for a library of a `link` clause. */
+    bool is_package = false;
+
+    bool operator==(const LinkItem &) const = default;
+};
+
 struct Program {
     /**
      * The source root, then each other search directory that supplied a module, in the order first used (spec 2.6).
@@ -68,8 +78,11 @@ struct Program {
     /** The first `import c` of each header, across all modules in build order, imported modules first. */
     std::vector<const Import *> c_headers() const;
 
-    /** The libraries named by `import c ... link` (spec 2.4), each once, importers' libraries before their imports'. */
-    std::vector<std::string> link_libs() const;
+    /**
+     * The libraries of `import c … link` and the packages of `pkg` (spec 2.4), each once, importers' before their
+     * imports', and within one import its libraries before its packages.
+     */
+    std::vector<LinkItem> link_items() const;
 };
 
 } // namespace cove

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <fcntl.h>
 #include <filesystem>
 #include <functional>
@@ -254,6 +255,37 @@ std::vector<std::string> split_command(const std::string &command) {
     }
 
     return words;
+}
+
+bool pkg_config(const std::string &option, const std::string &package, std::vector<std::string> &flags) {
+    const char *tool = std::getenv("PKG_CONFIG");
+    std::vector<std::string> argv = split_command(tool != nullptr && *tool != '\0' ? tool : "pkg-config");
+    argv.insert(argv.end(), {option, "--", package});
+
+    // mkstemp creates a file with a unique name for the output.
+    std::string output = (fs::temp_directory_path() / "cove-pkg-config-XXXXXX").string();
+    int fd = mkstemp(output.data());
+
+    if (fd < 0) {
+        error_general("cannot create a temporary file for pkg-config's output");
+
+        return false;
+    }
+
+    close(fd);
+    int status = run_process(argv, output);
+    std::string text = take_log(output);
+
+    if (status != 0) {
+        std::fputs(text.c_str(), stderr);
+
+        return false;
+    }
+
+    std::vector<std::string> words = split_command(text);
+    flags.insert(flags.end(), words.begin(), words.end());
+
+    return true;
 }
 
 bool compile_and_link(const CcCommand &cmd, const std::vector<std::string> &c_files, const std::string &exe) {

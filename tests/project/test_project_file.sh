@@ -7,8 +7,11 @@ bad() {
     [ "$status" -eq 1 ]
 }
 
-bad build '[profile.fast]' \
-    'unknown section [profile.fast]; the sections are [project], [build], [profile.debug] and [profile.release]'
+sections='the sections are [project], [build], [profile.debug], [profile.release] and [pkg.<name>]'
+bad build '[profile.fast]' "unknown section [profile.fast]; $sections"
+bad build '[pkg.]' "unknown section [pkg.]; $sections"
+bad build '[pkg.""]' "unknown section [pkg.\"\"]; $sections"
+bad pkg.fake 'libs = []' "unknown key 'libs' in [pkg.fake]"
 bad build 'cflag = []' "unknown key 'cflag' in [build]"
 bad build 'cflags = "-Wall"' "'cflags' must be a list of strings, like [\"-Wall\"]"
 bad project 'name = ["x"]' "'name' must be a string, like \"text\""

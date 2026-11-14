@@ -11,7 +11,7 @@ namespace {
  * Parses `import` statements from the start of a file, pulling tokens lazily.
  *
  * Grammar (spec 2):
- *     import c "header.h" [link "name" (, "name")*] ;
+ *     import c "header.h" [link "name" (, "name")*] [pkg "name" (, "name")*] ;
  *     import seg (:: seg)* [as alias] [{ name [as alias] (, name [as alias])* [,] }] ;
  */
 class ImportScanner {
@@ -60,12 +60,8 @@ private:
         advance();
         import.header = expect_plain_string("a plain \"header.h\" string after 'import c'");
 
-        if (_tok.kind == TokenKind::Identifier && _tok.text == "link") {
-            do {
-                advance();
-                import.libs.push_back(expect_plain_string("a library name string, like \"z\", after 'link'"));
-            } while (_tok.is(","));
-        }
+        parse_name_strings("link", "a library name string, like \"z\", after 'link'", import.libs);
+        parse_name_strings("pkg", "a package name string, like \"libpng\", after 'pkg'", import.packages);
     }
 
     void parse_module_import(Import &import) {
@@ -112,6 +108,18 @@ private:
             binding_loc = _tok.loc;
             binding = expect_identifier("alias");
         }
+    }
+
+    /** Parse an optional `keyword "name" (, "name")*` clause into `names`; `what` describes a name in the error. */
+    void parse_name_strings(const char *keyword, const char *what, std::vector<std::string> &names) {
+        if (_tok.kind != TokenKind::Identifier || _tok.text != keyword) {
+            return;
+        }
+
+        do {
+            advance();
+            names.push_back(expect_plain_string(what));
+        } while (_tok.is(","));
     }
 
     std::string expect_identifier(const char *what) {
