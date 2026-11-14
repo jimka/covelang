@@ -99,6 +99,7 @@ These defaults were accepted as they stand, to be revisited once there is more e
 - **The audit loop has to re-audit after fixes** until a round comes back clean, capped at three rounds. In the compose branch the worker stopped after fixing round 1, and the next round found four more blocking issues.
 - **Vim swap files** got committed by accident once (`tests/run/traits/.main.cove.swp`) and were removed from that branch's history. Stage files by name, never with `git add -A`.
 - **A tag that was only named became a type name** (fixed in the tag-namespace branch). The parser made every `struct X` a type name, so after `struct stat st;` the call `stat(…)` no longer parsed. The resolver let a local or parameter named `Point` capture `struct Point`, which then printed unmangled. Now only a definition or `struct X;` makes a type name, and the resolver keeps block-scope tags in a map of their own, as C keeps tags apart.
+- **Modification times are not monotonic under WSL2.** Hyper-V time sync steps the wall clock back by about 0.65 s roughly every 32 s, so a file written just after a step looks older than one written just before. The timestamp rule of incremental builds missed edits that way, and `test_incremental.sh` failed about once in 25 runs. Objects are now kept or compiled by a digest of their inputs' contents (`obj/<module>.sum`), and the test compares times only for equality.
 
 ## Working conventions
 

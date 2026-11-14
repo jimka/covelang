@@ -42,10 +42,12 @@ bool compile_and_link(const CcCommand &cmd, const std::vector<std::string> &c_fi
 
 /**
  * Compile each of `c_files` into `obj_dir/<stem>.o` when it is out of date, at most `jobs` at once (0: one per core),
- * then link `exe` if it is missing or older than an object.
+ * then link `exe` if an object was compiled or `exe` is missing.
  *
- * An object is out of date when it, or its `.d` file from the compiler's `-MD`, is missing, when a file the `.d` lists
- * is missing or newer, or when the commands differ from those stored in `obj_dir/command`.
+ * An object is out of date when it, its `.d` file from the compiler's `-MD` or its `.sum` file is missing, when a file
+ * the `.d` lists cannot be read or the paths and contents of those files no longer match the digest in `.sum`, or
+ * when the commands differ from those stored in `obj_dir/command`. `exe` is removed before anything is compiled, and
+ * each `.sum` is written once every compile has succeeded.
  *
  * @returns false after reporting "C compiler '<cc>' failed" if a compile or the link fails, or after reporting a file
  * that could not be created or written.

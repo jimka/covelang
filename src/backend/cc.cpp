@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <fcntl.h>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <sstream>
 #include <sys/wait.h>
@@ -82,25 +83,28 @@ bool report_cc_failure(const CcCommand &cmd, int status) {
     return false;
 }
 
-/** A compile to run: its command and the file that receives its output. */
+/** A compile to run: its command and its object. */
 struct CompileJob {
     /** The compiler command, ending with the C file, its object and its dependency file. */
     std::vector<std::string> argv;
 
-    /** The file that receives the compiler's output; printed and removed once the compile finishes. */
-    std::string log;
+    /**
+     * The object's path without `.o`: compiling writes `<base>.o` and `<base>.d`, and `<base>.log` receives the
+     * compiler's output until the compile finishes; `<base>.sum` records the object's inputs.
+     */
+    std::string base;
 };
 
-/** True if `object` is missing, or its dependency file is missing or lists a file that is missing or newer. */
-bool object_is_stale(const std::string &object, const std::string &depfile) {
-    std::error_code ec;
-    fs::file_time_type built = fs::last_write_time(object, ec);
+/** A digest of the path and content of each file `depfile` lists, or "" if it or one of those files cannot be read. */
+std::string input_digest(const std::string &depfile) {
     std::unique_ptr<SourceFile> deps = load_source(depfile);
     size_t colon = deps == nullptr ? std::string::npos : deps->text.find(':');
 
-    if (ec || colon == std::string::npos) {
-        return true;
+    if (colon == std::string::npos) {
+        return "";
     }
+
+    std::string inputs;
 
     // The rule's prerequisites follow its first `:`, separated by whitespace and `\` line continuations.
     for (const std::string &input : split_command(deps->text.substr(colon + 1))) {
@@ -109,22 +113,31 @@ bool object_is_stale(const std::string &object, const std::string &depfile) {
             break;
         }
 
-        if (input != "\\" && (fs::last_write_time(input, ec) > built || ec)) {
-            return true;
+        if (input == "\\") {
+            continue;
         }
+
+        std::unique_ptr<SourceFile> file = load_source(input);
+
+        if (file == nullptr) {
+            return "";
+        }
+
+        // The length before each file's text marks where it ends, so two different lists never give the same string.
+        inputs += input + "\n" + std::to_string(file->text.size()) + "\n" + file->text;
     }
 
-    return false;
+    return std::to_string(std::hash<std::string>{}(inputs));
 }
 
-/** True if `exe` is missing or older than one of `objects`. */
-bool needs_link(const std::string &exe, const std::vector<std::string> &objects) {
+/** True if `<base>.o`, `.sum` or `.d` is missing, or the files the `.d` lists no longer match the digest in `.sum`. */
+bool object_is_stale(const std::string &base) {
     std::error_code ec;
-    fs::file_time_type linked = fs::last_write_time(exe, ec);
+    std::unique_ptr<SourceFile> recorded = load_source(base + ".sum");
 
-    return ec || std::ranges::any_of(objects, [&](const std::string &object) {
-               return fs::last_write_time(object, ec) > linked;
-           });
+    // An empty record, written when a listed file could not be read, matches nothing. The headers are read last.
+    return recorded == nullptr || recorded->text.empty() || !fs::exists(base + ".o", ec) ||
+           recorded->text != input_digest(base + ".d");
 }
 
 /** Read a finished compile's output and delete the file holding it. */
@@ -150,11 +163,12 @@ int run_parallel(const std::vector<CompileJob> &jobs, size_t max_running) {
     while (!running_logs.empty() || (result == 0 && next < jobs.size())) {
         if (result == 0 && next < jobs.size() && running_logs.size() < max_running) {
             const CompileJob &job = jobs[next++];
-            pid_t pid = start_process(job.argv, job.log);
+            std::string log = job.base + ".log";
+            pid_t pid = start_process(job.argv, log);
             result = pid < 0 ? -1 : 0;
 
             if (pid >= 0) {
-                running_logs[pid] = job.log;
+                running_logs[pid] = log;
             }
 
             continue;
@@ -200,8 +214,8 @@ std::vector<CompileJob> stale_compiles(const CcCommand &cmd, const std::vector<s
         std::string base = obj_dir + "/" + fs::path(c_file).stem().string();
         objects.push_back(base + ".o");
 
-        if (all || object_is_stale(base + ".o", base + ".d")) {
-            CompileJob &job = compiles.emplace_back(CompileJob{.argv = cmd.cc, .log = base + ".log"});
+        if (all || object_is_stale(base)) {
+            CompileJob &job = compiles.emplace_back(CompileJob{.argv = cmd.cc, .base = base});
             job.argv.insert(job.argv.end(), cmd.cflags.begin(), cmd.cflags.end());
             job.argv.insert(job.argv.end(), {"-c", c_file, "-o", base + ".o", "-MD", "-MF", base + ".d"});
         }
@@ -276,6 +290,16 @@ bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> 
         fs::remove(obj_dir + "/command", ec);
     }
 
+    // Likewise an object being compiled has no record and the executable is gone until the build succeeds, so a failed
+    // or interrupted build is compiled and linked again by the next one.
+    for (const CompileJob &job : compiles) {
+        fs::remove(job.base + ".sum", ec);
+    }
+
+    if (!compiles.empty()) {
+        fs::remove(exe, ec);
+    }
+
     // hardware_concurrency() is 0 when the core count is unknown; then compile one file at a time.
     size_t cores = std::max(std::thread::hardware_concurrency(), 1U);
     int status = run_parallel(compiles, jobs > 0 ? static_cast<size_t>(jobs) : cores);
@@ -288,9 +312,15 @@ bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> 
         return false;
     }
 
+    for (const CompileJob &job : compiles) {
+        if (!write_file(job.base + ".sum", input_digest(job.base + ".d"))) {
+            return false;
+        }
+    }
+
     CcCommand link{.cc = cmd.cc, .cflags = {}, .ldflags = cmd.ldflags};
 
-    return !needs_link(exe, objects) || compile_and_link(link, objects, exe);
+    return (compiles.empty() && fs::exists(exe, ec)) || compile_and_link(link, objects, exe);
 }
 
 } // namespace cove
