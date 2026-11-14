@@ -1,0 +1,3 @@
+import mid;
+
+int main() { mid::printf("x\n"); return 0; }

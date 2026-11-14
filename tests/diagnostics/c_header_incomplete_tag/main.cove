@@ -1,0 +1,5 @@
+// Imports first before user, so a file with struct foo incomplete is read before one that defines it.
+import first;
+import user;
+
+int main() { return 0; }

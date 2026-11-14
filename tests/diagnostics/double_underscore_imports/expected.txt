@@ -1,0 +1,5 @@
+main.cove:2:15: error: identifier 'l__ib' contains '__', which Cove reserves for mangled symbol names (spec 3.6)
+main.cove:2:23: error: identifier 't__wo' contains '__', which Cove reserves for mangled symbol names (spec 3.6)
+main.cove:2:37: error: identifier 'o__ne' contains '__', which Cove reserves for mangled symbol names (spec 3.6)
+main.cove:3:8: error: identifier 'p__ath' contains '__', which Cove reserves for mangled symbol names (spec 3.6)
+main.cove:3:1: error: 'p__ath' is not a valid module name segment

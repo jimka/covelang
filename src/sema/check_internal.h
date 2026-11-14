@@ -112,7 +112,7 @@ inline bool is_unknown(const SemType *type) {
 /** Types every expression of the modules it is given. */
 class Checker {
 public:
-    Checker(TypeTable &types, const ImplTable &impls, const CDeclarations &c_declarations);
+    Checker(TypeTable &types, const ImplTable &impls, const std::unordered_set<std::string> &c_macros);
 
     /** Check trait conformance and method/field clashes of every impl block (spec 3.3, 3.4). */
     void check_impls();
@@ -168,7 +168,6 @@ private:
     const SemType *lower_type(const Type *type);
     const SemType *lower_base(const Type *base);
     const SemType *lower_named(const NamePath &path);
-    const SemType *c_name_type(const std::unordered_map<std::string, const SemType *> &names, const NamePath &path);
     const SemType *lower_tag(const TagDecl *tag);
     const SemType *decl_type(const Decl *decl);
     const SemType *param_type(const Param &param);
@@ -217,8 +216,8 @@ private:
     TypeTable &_types;
     const ImplTable &_impls;
 
-    /** Types of the names from the C headers (spec 2.4), for names resolution left unbound. */
-    const CDeclarations &_c_declarations;
+    /** Every macro name of the C headers: a C struct member by such a name is C (spec 2.4). */
+    const std::unordered_set<std::string> &_c_macros;
 
     /** The module being checked; impl functions are looked up from it (spec 3.5). */
     const Module *_module = nullptr;

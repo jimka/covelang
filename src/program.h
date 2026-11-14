@@ -32,6 +32,12 @@ struct Module {
 
     Ast ast;
     ModuleScope scope;
+
+    /** The C names this module sees: its own `import c` headers' and its direct imports' exported ones (spec 2.2). */
+    CDeclarations c_visible;
+
+    /** The C names its own `import c` headers bring, which importers see and `m::name` reaches (spec 2.2, 2.5). */
+    CDeclarations c_exported;
 };
 
 struct Program {
@@ -56,10 +62,10 @@ struct Program {
     /** Every impl block, by struct type (spec 3); filled by declaration collection. */
     ImplTable impls;
 
-    /** Declarations read from the `import c` headers (spec 2.4); filled by read_c_headers before parsing. */
-    CDeclarations c_declarations;
+    /** Every name a header defines as a macro: a C struct member by such a name is C, as `sa_handler` is in POSIX. */
+    std::unordered_set<std::string> c_macros;
 
-    /** The first `import c` of each header, across all modules, in first-seen order. */
+    /** The first `import c` of each header, across all modules in build order, imported modules first. */
     std::vector<const Import *> c_headers() const;
 
     /** The libraries named by `import c ... link` (spec 2.4), each once, importers' libraries before their imports'. */

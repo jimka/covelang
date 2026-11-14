@@ -74,7 +74,6 @@ private:
     Token lex_identifier();
     Token lex_punct();
     size_t string_prefix_length() const;
-    void check_identifier(const Token &token) const;
 
     char peek(size_t ahead = 0) const;
     void advance(size_t count = 1);
@@ -98,5 +97,8 @@ private:
  * @returns the tokens, always terminated by one Eof token.
  */
 std::vector<Token> tokenize(const SourceFile &file, uint32_t start_offset);
+
+/** Report `name`, declared in Cove at `loc`, if it contains `__`, which mangled names use (spec 3.6). */
+void check_declared_name(std::string_view name, const Loc &loc);
 
 } // namespace cove

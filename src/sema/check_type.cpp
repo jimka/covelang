@@ -95,15 +95,7 @@ const SemType *Checker::lower_named(const NamePath &path) {
         return _types.tag_type(_types.tag_for_definition(*path.local.tag));
     }
 
-    return c_name_type(_c_declarations.typedefs, path);
-}
-
-/** The type a C header gives the unqualified name `path` in `names` (spec 2.4); unknown if it gives none. */
-const SemType *Checker::c_name_type(const std::unordered_map<std::string, const SemType *> &names,
-                                    const NamePath &path) {
-    auto found = path.is_qualified() ? names.end() : names.find(path.segments[0].name);
-
-    return found != names.end() ? found->second : _types.unknown();
+    return path.c_decl != nullptr ? path.c_decl->type : _types.unknown();
 }
 
 /** Lower a `struct`/`union`/`enum` specifier to the one TagInfo of that tag. */
@@ -364,7 +356,7 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const std::string &name, c
         hidden = hidden != nullptr ? hidden : statics.out_of_scope;
     }
 
-    bool is_macro_member = tag.def == nullptr && _c_declarations.macros.contains(name);
+    bool is_macro_member = tag.def == nullptr && _c_macros.contains(name);
 
     if (fields_of(tag) == nullptr || is_macro_member) {
         return MemberLookup{.outcome = MemberLookup::Outcome::Incomplete};

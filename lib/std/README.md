@@ -10,6 +10,8 @@ names (`std::io`), and containers wait for generics.
 - **`std::libc`**, the C standard library: imports `assert.h`, `ctype.h`, `errno.h`, `float.h`, `inttypes.h`,
   `limits.h`, `math.h`, `stdarg.h`, `stddef.h`, `stdint.h`, `stdio.h`, `stdlib.h`, `string.h` and `time.h`, and links
   `libm`. Write `import std::libc;` in each module that calls libc: C headers reach only direct importers (spec 2.2).
+  `libc::name` reaches a libc name that a declaration of the importing module hides, such as `libc::remove` (spec
+  2.5).
   - Other C headers: `import c "h";` as before.
   - `assert` follows `NDEBUG` as defined on the C compiler's command line (`--cflag -DNDEBUG`), not a `#define` in a
     `.cove` file, because the header is included through `cove_types.h` before the module's own lines.

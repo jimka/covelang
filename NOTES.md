@@ -15,8 +15,8 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 
 ## What is left
 
-1. **C headers through libclang**: phase 1 done ([c-header-import.md](plans/implemented/c-header-import.md)). The frontend now reads the headers' typedefs, functions, variables and struct members; the plan's later phases add visibility (spec 2.2, 2.4), constant macros and C structs in Cove features. What remains:
-   - calls to C functions are never must-use;
+1. **C headers through libclang**: phases 1 and 2 done ([c-header-import.md](plans/implemented/c-header-import.md), [c-header-visibility.md](plans/implemented/c-header-visibility.md)). The frontend now reads the headers' typedefs, functions, variables and struct members; phase 2 added visibility (spec 2.2, 2.4), must-use (spec 6.1) and `m::name` for C names; later phases add constant macros and C structs in Cove features. What remains:
+   - each module with headers of its own reads its whole header context through libclang again (0.09 s against 0.02 s for six modules that each import `std::libc` and one own header); this is expected, and the header cache planned as phase 5 of [c-header-import.md](plans/implemented/c-header-import.md) is the fix;
    - a C struct cannot be composed or given impls;
    - the initializer checker loses its place inside a brace list for a C struct, so later promoted designators reach the C compiler unresolved;
    - trait signatures match leniently wherever a type the frontend cannot see is involved;
@@ -36,7 +36,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 
 These are recorded in CLAUDE.md under "Decisions already made".
 
-- Symbols are mangled with `__` separators (`net__http__Request__new`), and Cove identifiers may not contain `__`. `main` is never mangled.
+- Symbols are mangled with `__` separators (`net__http__Request__new`), and a name declared in Cove may not contain `__`, while a name from C may (`__builtin_expect`). `main` is never mangled.
 - Methods take an implicit `self` of type `T *`; `static` inside impls means "no self", not private.
 - Trait impls follow an orphan rule; inherent impls may live in any module (extension methods).
 - `compose` follows Go's embedding rules: the shallowest depth wins and same-depth clashes are errors on use. There is no overriding and no implicit upcasting in v0.
@@ -48,6 +48,7 @@ These are recorded in CLAUDE.md under "Decisions already made".
 - Source files use LF line endings; a file containing a carriage return is rejected when loaded (spec 7.1), and the lexer has no `\r` handling.
 - Module names have a namespace of their own and are looked up only before `::`, where a module wins over a type or trait of the same name; a bare name never refers to a module, and one that only a module has is left to the C compiler (spec 2.5). A module name and a selectively imported name may match (`import a::b { b };`), but selectively imported names still clash with the module's own declarations.
 - Renaming an imported name uses the brace list: `import a::b { n as z };` binds `b::n` unqualified as `z` only, and `z` stands for it wherever the listed name could (spec 2.5). There is no `from … import` form.
+- C header visibility (spec 2.2, 2.4, 2.5): what a module can use is separate from what it exposes. Its own `import c` headers are read after the headers of every module it imports, directly or not, so they may rely on them (`jpeglib.h` on `stdio.h`); it exposes only what its own headers bring beyond those, and sees its own and its direct imports' exposed names. `m::name` reaches a C name or macro m exposes, when m declares no `name`; names starting with `__` are not made visible, and pass through to C when used.
 - Const by default was considered and deferred (spec section 8).
 
 ### Impl blocks and traits (decided 2026-11-07)

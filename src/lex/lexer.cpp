@@ -33,18 +33,6 @@ constexpr auto PUNCTUATORS = std::to_array<std::string_view>({
     ",",
 });
 
-/**
- * Standard predefined identifiers and macros that contain `__`.
- *
- * Cove identifiers may not contain `__` (spec 3.6), but these come from C itself and must stay usable.
- */
-constexpr auto PREDEFINED_DOUBLE_UNDERSCORE = std::to_array<std::string_view>({
-    "__func__",          "__FILE__",          "__LINE__",          "__DATE__",
-    "__TIME__",          "__STDC__",          "__STDC_VERSION__",  "__STDC_HOSTED__",
-    "__VA_ARGS__",       "__VA_OPT__",        "__has_include",     "__has_c_attribute",
-    "__has_embed",
-});
-
 bool is_digit(char c) {
     return c >= '0' && c <= '9';
 }
@@ -288,21 +276,9 @@ Token Lexer::lex_identifier() {
 
     if (is_keyword(token.text)) {
         token.kind = TokenKind::Keyword;
-    } else {
-        check_identifier(token);
     }
 
     return token;
-}
-
-/** Report identifiers containing `__`, which spec 3.6 reserves for mangled symbols. */
-void Lexer::check_identifier(const Token &token) const {
-    if (token.text.find("__") == std::string_view::npos || contains(PREDEFINED_DOUBLE_UNDERSCORE, token.text)) {
-        return;
-    }
-
-    error(token.loc, "identifier '" + std::string(token.text) + "' contains '__', which Cove reserves for mangled "
-                     "symbol names (spec 3.6)");
 }
 
 Token Lexer::lex_punct() {
@@ -319,6 +295,13 @@ Token Lexer::lex_punct() {
     }
 
     fatal(loc, std::string("unexpected character '") + peek() + "'");
+}
+
+void check_declared_name(std::string_view name, const Loc &loc) {
+    if (name.find("__") != std::string_view::npos) {
+        error(loc, "identifier '" + std::string(name) + "' contains '__', which Cove reserves for mangled symbol "
+                   "names (spec 3.6)");
+    }
 }
 
 std::vector<Token> tokenize(const SourceFile &file, uint32_t start_offset) {

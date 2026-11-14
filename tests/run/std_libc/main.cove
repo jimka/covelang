@@ -1,7 +1,8 @@
 // The C standard library through std::libc: one call or macro from each of its headers.
 import std::libc;
 
-// A Cove function may share a libc name: it is mangled (main__remove), and this module's own name wins.
+// A Cove function may share a libc name: it is mangled (main__remove), this module's own name wins, and libc::remove
+// still reaches the C one (spec 2.5).
 int remove(int x) { return x - 1; }
 
 int compare_ints(const void *a, const void *b) {
@@ -45,6 +46,15 @@ int main() {
 
     size_t size = sizeof(ptrdiff_t);
     say("%s %d %d\n", "say", remove(8), size > 0);
+
+    // libc::name reaches libc's declarations and macros, including the remove this module's own hides (spec 2.5).
+    libc::size_t length = (libc::size_t)strlen("cove");
+    libc::printf("%zu %d\n", length, libc::remove("/nonexistent/cove-test") == -1);
+    libc::printf("%d %d\n", libc::EOF < 0, libc::isdigit('7') != 0);
+    libc::fputs("stdout\n", libc::stdout);
+
+    // Names from C may contain '__' (spec 3.6): a predefined identifier and a built-in.
+    printf("%s %d\n", __func__, (int)__builtin_expect(length == 4, 1));
 
     return EXIT_SUCCESS;
 }

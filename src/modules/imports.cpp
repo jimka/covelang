@@ -120,6 +120,7 @@ private:
         }
 
         std::string text(_tok.text);
+        check_declared_name(text, _tok.loc);
         advance();
 
         return text;

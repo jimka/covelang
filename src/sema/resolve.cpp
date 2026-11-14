@@ -214,6 +214,8 @@ private:
         Symbol *sym = lookup_file_scope(path);
 
         if (sym == nullptr) {
+            bind_c_name(path, true);
+
             return;
         }
 
@@ -282,7 +284,7 @@ private:
     /**
      * Look up a name at file scope: the module's own symbols, then selective imports, or `module::name` through a
      * module binding (spec 2.5). A bare name never refers to a module. Returns null for unknown unqualified names
-     * (assumed to be from C) and after errors.
+     * (assumed to be from C), for `m::name` naming a C name m exports, and after errors.
      */
     Symbol *lookup_file_scope(const NamePath &path) {
         if (!path.is_qualified()) {
@@ -303,7 +305,8 @@ private:
             return nullptr;
         }
 
-        return lookup_module_level(_module, path.segments);
+        // A C name the module exports is bound by bind_c_name (spec 2.5).
+        return c_exports_naming(path) != nullptr ? nullptr : lookup_module_level(_module, path.segments);
     }
 
     /** Report a qualified name with too many segments to be `module::name`. */
@@ -334,6 +337,44 @@ private:
         }
     }
 
+    /** For `m::name` naming no declaration of module m but a C name m exports (spec 2.5), those C names; else null. */
+    const CDeclarations *c_exports_naming(const NamePath &path) const {
+        auto binding = _scope.module_bindings.find(path.segments[0].name);
+
+        if (path.segments.size() != 2 || binding == _scope.module_bindings.end()) {
+            return nullptr;
+        }
+
+        const std::string &name = path.segments[1].name;
+        const CDeclarations &c = binding->second->c_exported;
+        bool names_c = c.typedefs.contains(name) || c.values.contains(name) || c.macros.contains(name);
+
+        return binding->second->scope.find_own(name) == nullptr && names_c ? &c : nullptr;
+    }
+
+    /**
+     * Bind a name that file-scope lookup did not find to the C declaration it names, if any (spec 2.4, 2.5); `m::` is
+     * dropped, so the name prints as C spells it.
+     *
+     * @param as_type - look in the typedefs, else in the values.
+     * @returns false for a qualified name that names no C declaration either; lookup has already reported it.
+     */
+    bool bind_c_name(NamePath &path, bool as_type) {
+        const CDeclarations *c = path.is_qualified() ? c_exports_naming(path) : &_module.c_visible;
+
+        if (c == nullptr) {
+            return false;
+        }
+
+        path.segments.erase(path.segments.begin(), path.segments.end() - 1);
+
+        const std::unordered_map<std::string, CName> &names = as_type ? c->typedefs : c->values;
+        auto found = names.find(path.segments[0].name);
+        path.c_decl = found != names.end() ? &found->second : nullptr;
+
+        return true;
+    }
+
     void resolve_value_name(NamePath &path) {
         if (!path.is_qualified()) {
             if (const LocalRef *local = find_local(path.segments[0].name)) {
@@ -354,7 +395,7 @@ private:
         Symbol *sym = lookup_file_scope(path);
 
         if (sym == nullptr) {
-            if (path.is_qualified()) {
+            if (!bind_c_name(path, false)) {
                 note_hidden_by_module(path);
             }
 

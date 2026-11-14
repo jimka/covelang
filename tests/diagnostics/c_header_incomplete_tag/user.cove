@@ -1,0 +1,10 @@
+// Sees a.h and, through other, b.h: struct foo is complete here, although first's file, read before, has it
+// incomplete.
+import other;
+import c "a.h";
+
+int use() {
+    struct foo *p = make_foo();
+    p.nope;
+    return p.inner.nope;
+}

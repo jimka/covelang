@@ -53,7 +53,7 @@ This lets the compiler read every file's dependencies with a cheap pre-pass, bef
 
 ### 2.4 C headers and the preprocessor
 
-- `import c "header.h";` reads a C header's declarations through Clang and makes them visible in the module and in the modules that import it directly (2.2). Macros that expand to constants are imported as constants; other macros are not imported.
+- `import c "header.h";` reads a C header's declarations through Clang and makes them visible in the module and in the modules that import it directly (2.2). A module's headers are read, and included in the generated C, after the headers of the modules it imports, directly or not, so a header may rely on them: with `import std::libc;`, `import c "jpeglib.h";` works, although `jpeglib.h` needs `stdio.h` included first. A module's headers make visible their own declarations, even when a module it imports imports the same header, and those of the headers they include (`stdio.h` brings `size_t`), except what a header of a module it imports already included. Names that start with `__`, which C reserves for the implementation, are left out, but their types stay available inside the C types that use them. A name that nothing visible declares is passed to the C compiler as written, with no Cove type. Macros that expand to constants are imported as constants. Other macros are not imported as Cove declarations, but they work as in C, unqualified or as `m::name` (2.5).
 - `import c "header.h" link "a", "b";` also links the libraries `a` and `b` (`-la -lb`) into every program that contains the module. Each library is linked once. Libraries named by importing modules come before those named by the modules they import, so a module that wraps a static library imports the modules wrapping the libraries it uses. A module that holds only such a line is a binding module: `zlib.cove` holding `import c "zlib.h" link "z";` is all a user needs, who writes `import zlib;` and calls `deflate`.
 - `#define`, `#if` and friends remain available but are file-local: macros never cross module boundaries.
 - Macros are a C feature, not a Cove one. The result of a function-like macro has no Cove type, so `.` on it is plain C member access with no auto-deref; a pointer result needs `->`.
@@ -86,7 +86,7 @@ req.send();          // methods need no qualification
 - Module names have a namespace of their own in each file, and a module name is looked up only directly before `::`. A bare name never refers to a module, so a variable, function, parameter, local, type or C name may have the same name as a module: with `import util::io;`, `int io = 3;` is allowed and `io::answer()` still calls the module's function. Two imports that bind the same module name are an error.
 - Before `::`, a module name wins over a type or trait of the same name: with `import lib;` and a struct `lib` in the file, `lib::f()` names module `lib`'s `f`. The struct's static functions are then reached through a typedef (`typedef struct lib L;`, `L::f()`) or as `Self::f()` inside its impls. A trait of that name is reached by importing the module under another name with `as`.
 - A name made usable unqualified by `import a::b { n };` shares the file's namespace with the module's own declarations. A clash between it and a declaration of the module, or another unqualified imported name, is an error. An alias counts under its new name: `{ n as z }` clashes with a declaration named `z`.
-- Names from `import c` headers are always unqualified, matching C's single namespace.
+- Names from `import c` headers are used unqualified, matching C's single namespace. `m::name` also names a C name that module `m`'s own `import c` headers declare or define as a macro, when `m` has no declaration `name` of its own, and lowers to plain `name`: `libc::printf`, `libc::EOF`, `libc::isdigit(c)`. Names that `m` sees only through its own imports are not reached. It reaches a C name that a Cove declaration hides: with `import std::libc;` and `int remove(int x)` in the file, `remove(8)` calls the Cove function and `libc::remove(path)` the C one.
 
 ### 2.6 Finding modules
 
@@ -194,7 +194,7 @@ Impls may appear in modules other than the one declaring the type.
 
 For example, `new` in `impl Request` in module `net::http` becomes `net__http__Request__new`, and `write` in `impl io::Writer for Request` becomes `net__http__Request__io__Writer__write`. Struct tags in the generated C use the same names. Examples elsewhere in this spec omit the module path for brevity. `main` is never mangled.
 
-Cove identifiers may not contain `__`, so mangled symbols cannot collide with user code. The rare remaining collisions, such as identifiers with leading or trailing underscores joining into the same string, are detected by a whole-program check and reported as errors. Identifiers from imported C headers are exempt and never mangled. The attribute `[[export("c_name")]]` overrides a declaration's symbol, for use from C.
+A name declared in Cove may not contain `__`, so mangled symbols cannot collide with user code. The rare remaining collisions, such as identifiers with leading or trailing underscores joining into the same string, are detected by a whole-program check and reported as errors. Names from C may contain `__` and are used as written, never mangled: a header's declarations, predefined identifiers such as `__func__`, and compiler built-ins such as `__builtin_expect`. The attribute `[[export("c_name")]]` overrides a declaration's symbol, for use from C.
 
 ## 4. Member access and auto-deref
 
@@ -319,7 +319,7 @@ parse("42");          // warning: result of parse() is unused
 - `[[discardable]]` on a function or method opts it out. Typical uses are functions that return `self` for chaining.
 - Casting a call to `void` discards its result explicitly, as in C.
 - A result is ignored when the call's value is thrown away: the call is an expression statement or the first or third clause of a `for`, the left operand of a comma, or the right operand of a comma or a branch of `?:` whose own value is thrown away. Parentheses make no difference. Calls through function pointers are not checked, because the property belongs to the function, not to its type.
-- Functions from imported C headers keep C semantics: they are must-use only if the header marks them `[[nodiscard]]`.
+- Functions from imported C headers keep C semantics: they are must-use only if the header marks them `[[nodiscard]]` or `__attribute__((warn_unused_result))`. A function the header also defines as a macro is never must-use, since the macro is called.
 - The check is done by the Cove frontend, so it does not depend on the C compiler or backend. `-Werror` makes it an error.
 
 ### 6.2 Multiple return values
@@ -389,7 +389,7 @@ Cove is close to a superset of C23; the differences below are the only places va
 | One declarator per declaration (7.3) | `int a, b;`, `float x, y;` members and `for (int i = 0, j = n; …)` must be split into one declaration per name |
 | Non-void results are must-use (6.1) | Calls that ignore a result warn until cast to `void` |
 | `::` token for qualified calls | None; `::` is not valid C23 |
-| Identifiers may not contain `__` | Affects Cove source only; imported C headers are exempt |
+| A name declared in Cove may not contain `__` | Declarations such as `int my__var;` must be renamed; uses of C names such as `__builtin_expect` are unaffected |
 | Source files use LF line endings | A file containing a carriage return, as CRLF line endings do, is rejected; convert it to LF |
 | `import` only at the top of a file | Not applicable to C code |
 

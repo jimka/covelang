@@ -24,6 +24,8 @@ The work is in the header reader (`src/sema/c_headers.{h,cpp}`), the program mod
 
 ### Each distinct set of headers is parsed as its own C file
 
+_Superseded by the user's decision of 2026-11-14 in `## Implementation Notes` (Visibility redesign)._
+
 A module sees exactly what a C file sees that includes the headers of its own `import c` lines and of the modules it imports directly, in `cove_types.h` order. `read_c_headers` computes that set of headers for each module, and parses each distinct set once with libclang, as phase 1 parsed the single set.[^per-set] Modules with the same set share one `CDeclarations`. A program with no `import c` never calls libclang, as before.
 
 | Modules | Sets parsed |
@@ -37,6 +39,8 @@ A module sees exactly what a C file sees that includes the headers of its own `i
 Tag identity stays program-wide: one `HeaderReader` reads every set and keeps its map of tags by USR, so `struct tm` or `div_t`'s anonymous struct is the same `TagInfo` in every set, and its members are read once.[^usr-stable]
 
 ### Each module gets two declaration sets: what it sees and what it exports
+
+_The two sets remain, but how they are read changed: see `## Implementation Notes` (Visibility redesign)._
 
 `Module::c_visible` is what the module sees: its own headers and its direct imports' own headers. `Module::c_exported` is the declarations of its own headers only, which `m::name` reaches from an importer. Both point into `Program::c_declarations`, a `std::map` keyed by the header names joined with `\n`. The empty key holds no declarations, so both pointers are never null once `read_c_headers` has run.
 
@@ -718,7 +722,7 @@ main.cove:12:5: warning: result of 'realloc()' is unused; cast it to (void) to d
 
 ## Potential Challenges
 
-- **A header that needs another module's header first** used to parse, because phase 1 read every header in one file. It now fails in cove with libclang's error; the fix is to import the needed header in the same module, which C requires too.
+- **A header that needs another module's header first** (`jpeglib.h` needs `stdio.h`) keeps working: a module's headers are read after the headers of every module it imports, directly or not, as `cove_types.h` includes them (`## Implementation Notes`, Visibility redesign). A header that needs a header of a module it does not import fails in cove with libclang's error, as it would in C.
 - **`_FORTIFY_SOURCE`**: with `--cflag -D_FORTIFY_SOURCE=2 --cflag -O2`, glibc marks many functions `warn_unused_result` (`fread`, `write`, `system`), so cove warns where gcc would. This is spec 6.1's rule, not a bug.
 - **Pointer stability**: `NamePath::c_name` points into an `unordered_map` inside a `std::map` node. Neither moves its elements on insertion, and nothing erases entries after `read_c_headers`, so the pointers stay valid.
 - **Diagnostics name the bare C name**: after `libc::realloc(p, 8);` the warning says `'realloc()'`, because resolution dropped `libc::`. The column still points at `libc`.
@@ -771,3 +775,26 @@ main.cove:12:5: warning: result of 'realloc()' is unused; cast it to (void) to d
 [^dunder-sites]: The sites cover every name Cove mangles or prints as a C name: module-level symbols and impl functions (declarators, tags, enumerators), traits (no C name, but a Cove name), and module paths, which form the mangling prefix. Locals, parameters and members are declarators too; a local named `geo__Vec2` would hide the mangled global of that name in the generated C. A check in the resolver or the collector would have to visit the same kinds of declaration in more places; the parser sees each one where its name is read, so five sites there and the import scanner cover them.
 
 [^existing-tests]: Every multi-module test was checked: each module that uses a C name either has the `import c` line itself (`shapes/geo.cove`, `tour/geo.cove`, `methods/geo.cove`, fixture `source/net/greet.cove`) or reaches it through a direct import (`cycle/b.cove` through `main`). The modules without `import c` (`c_macros/geo.cove`, `import_aliases/lib.cove`, `traits/util/mathx.cove` and the rest) use no C name. No `.cove` file in the tests uses a name containing `__`, so neither the `__` filter nor moving the `__` check changes an existing result; `errors/double_underscore` declares `my__var`, which the declarator check still reports.
+
+---
+
+## Implementation Notes
+
+- **Visibility redesign (user decision, 2026-11-14).** The second audit round found that parsing a module's own headers alone, for `c_exported`, broke a header that relies on a header of an imported module (`import std::libc; import c "jpeglib.h";`, where `jpeglib.h` needs `stdio.h` first), which compiled on main. The plan's Potential Challenges #1 had accepted this with the false claim that C requires the include too. The user decided that what a module can use is separate from what it exposes:
+  - Each module with headers of its own is read as one C file: first the headers of every module it imports, directly or not (its context), then its own, each group in `cove_types.h` order. Identical files are read once, and a module with no header of its own is not read at all. This replaces the plan's per-set parses (`header_names(module, with_imports)`, `HeaderSetReader::declarations`, the `c_declarations` map); `Program::c_declarations` is gone, and `Module::c_visible` and `c_exported` are held by value.
+  - What a module exposes, `Module::c_exported`, is what its own `#include` lines bring in that file: each declaration and macro belongs to the header line whose `#include` first brought in its file, found with `clang_getInclusions` and the bottom of each file's inclusion stack. What a context header already brought belongs to the context, not to the module.
+  - What a module sees, `Module::c_visible`, is its own exports and its direct imports' exports, each typed from the exporting module's file. `m::name` reaches m's exports.
+  - An own header that the context also includes (`main` has `import c "time.h";` and imports a module that reaches `std::libc`, or two modules import the same header in a cycle) is still the module's own: its line in the file is the context's, and the module exports what that line brings. The third audit round found that skipping it, as the first version of the redesign did, made such a module lose the header's names; `tests/diagnostics/c_header_same_header` pins it, with the cycle.
+  - Accepted limit, recorded in CLAUDE.md's known gaps: a name that an own header and a context header both bring through a shared guarded sub-header (glibc's `size_t`, `off_t`) belongs to the context, so neither the module nor its importers see it unless they see the context module's exports. A typedef by that name is then not a type name there, a Cove parse error where it is used as one, and a value has unknown type.
+  - `cove_types.h` now includes the headers in build order, imported modules' first (`Program::c_headers()` iterates `build_order` instead of `modules`), so the generated C sees the context first too; with discovery order, a module found before `std::libc` put `jpeglib.h` before `stdio.h`.
+  - `tests/run/c_header_context` pins it: `counter.h` uses `FILE` without including `stdio.h`, `counter.cove` imports `std::libc` and `counter.h`, and `main.cove` uses `counter.h`'s names through `counter` without importing `std::libc`. `tests/errors/c_name_from_context` pins that `counter` does not export what its context brings: `counter::fputs` is an error.
+  - Cost: each module with a header of its own reads its whole context again, unless an identical file was read already. The third audit measured 0.09 s against 0.02 s on main for six modules that each import `std::libc` and one own header; `shapes` is unchanged at 0.02 s.
+- **Macros.** The plan removed from each set's `values` the names the set defines as macros. With values attributed per header, `bind_c_name` instead skips a value or typedef whose name the module's visible `macros` (for `m::name`, m's exported ones) holds: the same rule per module, without a separate pass.
+- **Simplifications for the budget.** `HeaderSetReader` is merged into `HeaderReader`, which now holds the libclang flags, the cache of files read and the tags, and `read_exports` builds the file's header list with a local lambda. `headers_source`'s two lines per header are a commented `2` in `visit_inclusion` rather than a named constant. The resolver's `names_c_through_module` became `c_exports_naming`, which returns m's exports or null, so `bind_c_name` does not look the binding up again, and drops `m::` by erasing every segment but the last; `lookup_file_scope` tests it in its last `return`. `NamePath::c_name` is renamed `c_decl`, so it is not confused with `Symbol::c_name`, the mangled spelling.
+- **Commit order.** The `__` rule (step 7) is the branch's first code commit, before visibility (steps 2–5) and must-use (step 6): `tests/diagnostics/c_header_visibility/mid.cove` uses `__low_internal` and `__builtin_expect`, which the lexer rejected before step 7. Each functionality is its own code commit with its own tests, and the `run/std_libc` edits, which need both, go with visibility.
+- **`ModuleTypeOracle::names_type`.** The qualified branch ends in one expression: m's exported typedefs when m has no symbol by that name, else today's test without its now redundant `sym != nullptr &&`.
+- **`warn_unused_result`.** The callee expression is named `callee_expr`, since the function already has the `Ident callee` the plan calls `name`.
+- **Tags across files.** The plan keeps `HeaderReader::tag_of` unchanged, reading a tag's members on first sight. With one reader over several files, a file read first that only declares `struct foo;` left the tag without members for a later file that defines it, a regression from phase 1 found by the audit. `tag_of` now reads the members from the first file that defines the tag, marking it built before reading them so a struct that points to itself stops there; `tests/diagnostics/c_header_incomplete_tag` pins it (module `first` reads `a.h` alone before `user` reads `b.h` and `a.h`).
+- **Spec 7.1 and the tour's porting note.** Step 9 did not list the spec 7.1 differences row and the tour's "Porting C code" bullet, which still said identifiers may not contain `__`; both now say it of declared names.
+- **Step 9's check.** `grep -n 'never must-use' docs/spec.md` prints the new spec 6.1 sentence the plan prescribes ("A function the header also defines as a macro is never must-use"), so the check's only match is intended.
+- **Flaky test.** `project/test_incremental` failed twice on timing, at its lines 20 and 67, and passed when rerun with nothing changed; it compares file times.
