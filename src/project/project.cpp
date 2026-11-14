@@ -141,7 +141,8 @@ std::string package_name(const std::string &section) {
  * @returns an error message, or "" on success.
  */
 std::string apply_key(const std::string &section, const std::string &key, const Value &value, Project &project) {
-    std::map<std::string, std::string *> strings = {{"project.name", &project.name}, {"build.cc", &project.cc}};
+    std::map<std::string, std::string *> strings = {
+        {"project.name", &project.name}, {"build.cc", &project.cc}, {"build.c_visibility", &project.c_visibility}};
 
     std::map<std::string, std::vector<std::string> *> lists = {
         {"build.cflags", &project.cflags},          {"build.ldflags", &project.ldflags},
@@ -168,6 +169,10 @@ std::string apply_key(const std::string &section, const std::string &key, const 
 
     if (strings.contains(path)) {
         *strings[path] = value.items[0];
+
+        if (path == "build.c_visibility" && value.items[0] != "strict" && value.items[0] != "transitive") {
+            return "'c_visibility' must be \"strict\" or \"transitive\"";
+        }
 
         return path == "project.name" ? project_name_error(project.name) : "";
     }

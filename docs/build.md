@@ -51,6 +51,7 @@ cc = "clang"                  # the C compiler
 cflags = ["-Wall"]            # compile flags for every profile
 ldflags = []                  # link flags for every profile
 libs = ["pthread"]            # linked as -lpthread, after the `import c … link` libraries and `pkg` packages
+c_visibility = "transitive"   # what a C header makes visible (spec 2.4); default "strict"
 
 [profile.release]
 cflags = ["-O2", "-DNDEBUG"]
@@ -68,11 +69,14 @@ The file is a small subset of TOML, read line by line. A line is blank, a `# com
 | `[build]` | `cc` | string | `$CC`, else `cc` |
 | `[build]` | `cflags`, `ldflags` | list | `[]` |
 | `[build]` | `libs` (linked after the libraries of `import c … link` and the link flags of its `pkg` packages) | list of library names | `[]` |
+| `[build]` | `c_visibility` (applies to the modules in `source/`) | `"strict"` or `"transitive"` | `"strict"` |
 | `[profile.debug]` | `cflags`, `ldflags` | list | `["-g", "-O0"]`, `[]` |
 | `[profile.release]` | `cflags`, `ldflags` | list | `["-O2"]`, `[]` |
 | `[pkg.<name>]` | `cflags`, `ldflags` | lists of flags, as pkg-config prints them | without the table, pkg-config's |
 
 A profile key replaces that profile's default rather than adding to it.
+
+`c_visibility` decides what an `import c` header in a module of `source/` makes visible: with `"strict"`, its own declarations and those of its internal sub-headers, but not what other public headers it includes declare (`stdio.h` does not bring `size_t`); with `"transitive"`, everything, as in C. Modules from `COVE_PATH` and the system directory always use `"transitive"`.
 
 ## Packages
 
@@ -110,6 +114,7 @@ Options:
 | `--release` | project only: use the release profile instead of debug |
 | `--cc CMD` | the C compiler, which may have several words, such as `"ccache cc"` |
 | `--cflag FLAG` | an extra compile flag; repeatable |
+| `--c-visibility V` | `strict` (the default) or `transitive`, overriding the project's `c_visibility`; for a single file, the only way to set it (spec 2.4) |
 | `-j N` | project only: compile `N` C files at once (default: one per core); ignored for a single file |
 | `-Werror` | make cove's warnings errors (for the C compiler's, use `--cflag -Werror`) |
 | `--root DIR` | single file only: the source root (default: the file's directory) |

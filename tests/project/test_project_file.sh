@@ -14,6 +14,7 @@ bad build '[pkg.""]' "unknown section [pkg.\"\"]; $sections"
 bad pkg.fake 'libs = []' "unknown key 'libs' in [pkg.fake]"
 bad build 'cflag = []' "unknown key 'cflag' in [build]"
 bad build 'cflags = "-Wall"' "'cflags' must be a list of strings, like [\"-Wall\"]"
+bad build 'c_visibility = "loose"' "'c_visibility' must be \"strict\" or \"transitive\""
 bad project 'name = ["x"]' "'name' must be a string, like \"text\""
 bad project 'name = demo' "expected a \"string\" or a [list] after '='"
 bad project 'name = "demo' "missing closing '\"'"
@@ -54,6 +55,7 @@ cc = "cc"
 cflags = ["-DGREETING=\"back\\\\slash\"", "-Wall"]  # a trailing comment
 ldflags = []
 libs = ["m",]
+c_visibility = "transitive"
 
 [profile.debug]
 cflags = ["-g"]
