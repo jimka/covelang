@@ -1,0 +1,8 @@
+// Imports outer.h, which includes inner.h, then inner.h itself: the second line still makes inner.h's names visible,
+// whatever the order of the lines (spec 2.4).
+import c "outer.h";
+import c "inner.h";
+
+void in_both() {
+    inner_value().nope;     // the inner.h line reaches inner.h through outer.h's guarded #include
+}

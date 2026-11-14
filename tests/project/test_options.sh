@@ -10,6 +10,8 @@ fails "'clean' takes no file" "$COVE" clean x.cove
 [ "$status" -eq 2 ]
 fails "'--release' needs a project; a single file has no profiles" "$COVE" build --release x.cove
 [ "$status" -eq 2 ]
+fails "'--c-visibility' needs 'strict' or 'transitive', not 'loose'" "$COVE" build --c-visibility loose
+[ "$status" -eq 2 ]
 
 # Outside any project: the fixture's cove.project must not be found by walking up.
 outside=$(mktemp -d)

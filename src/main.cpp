@@ -35,14 +35,15 @@ commands:
   clean       remove the project's build directory
 
 options:
-  --release       build the project's release profile instead of debug
-  --root DIR      single file: source root; module names are paths relative to it (default: the file's directory)
-  -d DIR          single file: directory for generated C (default: cove-out)
-  -o FILE         single file: executable to write (default: the file's name without .cove)
-  --cc CMD        C compiler (default: the project's cc, else $CC, else cc)
-  --cflag FLAG    extra C compiler flag; repeatable
-  -j N            compile N C files at once in a project (default: one per core)
-  -Werror         make cove's warnings errors (for the C compiler's, use --cflag -Werror)
+  --release         build the project's release profile instead of debug
+  --root DIR        single file: source root; module names are paths relative to it (default: the file's directory)
+  -d DIR            single file: directory for generated C (default: cove-out)
+  -o FILE           single file: executable to write (default: the file's name without .cove)
+  --cc CMD          C compiler (default: the project's cc, else $CC, else cc)
+  --cflag FLAG      extra C compiler flag; repeatable
+  --c-visibility V  what a source module's C header makes visible: strict (default) or transitive (spec 2.4)
+  -j N              compile N C files at once in a project (default: one per core)
+  -Werror           make cove's warnings errors (for the C compiler's, use --cflag -Werror)
 
 environment:
   COVE_PATH   directories searched for modules after the source root, separated by ':'
@@ -73,6 +74,7 @@ struct Options {
     std::string output;
     std::string cc;
     std::vector<std::string> cflags;
+    std::string c_visibility;
     bool warnings_as_errors = false;
     bool release = false;
     int jobs = 0;
@@ -110,6 +112,14 @@ bool take_option_value(const std::vector<std::string> &args, size_t &i, Options 
 
             return false;
         }
+    } else if (option == "--c-visibility") {
+        if (value != "strict" && value != "transitive") {
+            cove::error_general("'--c-visibility' needs 'strict' or 'transitive', not '" + value + "'");
+
+            return false;
+        }
+
+        opts.c_visibility = value;
     } else {
         opts.cflags.push_back(value);
     }
@@ -128,7 +138,7 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
         const std::string &arg = args[i];
 
         bool takes_value = arg == "--root" || arg == "-d" || arg == "-o" || arg == "--cc" || arg == "--cflag" ||
-                           arg == "-j";
+                           arg == "-j" || arg == "--c-visibility";
 
         if (arg == "--") {
             opts.program_args.assign(args.begin() + static_cast<long>(i) + 1, args.end());
@@ -385,6 +395,13 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
 int run_program(const Options &opts, const cove::Project *project, const fs::path &start_dir) {
     cove::set_warnings_as_errors(opts.warnings_as_errors);
     cove::Program program;
+
+    // The command line wins over the project; a single file has only the command line.
+    const std::string &visibility =
+        !opts.c_visibility.empty() || project == nullptr ? opts.c_visibility : project->c_visibility;
+
+    program.strict_c_visibility = visibility != "transitive";
+
     bool loaded = project != nullptr ? cove::load_program("source/main.cove", "source", opts.library_dirs, program)
                                      : cove::load_program(opts.entry, opts.root, opts.library_dirs, program);
 

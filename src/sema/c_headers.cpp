@@ -40,9 +40,14 @@ std::string take(CXString text) {
     return copy;
 }
 
+/** Each file of a parse: the indexes of the header lines its declarations belong to. */
+using FileLines = std::unordered_map<CXFile, std::vector<size_t>>;
+
 /**
  * Reads each module's `import c` headers through libclang into CDeclarations and C tags, sharing identical files. A
- * tag is shared by every file, and its members are read from the first file that defines it.
+ * declaration belongs to the header lines its file has: with transitive visibility the line whose `#include` first
+ * brought the file in, and with strict visibility every line whose header reaches it through private files. A tag is
+ * shared by every file, and its members are read from the first file that defines it.
  */
 class HeaderReader {
 public:
@@ -64,7 +69,9 @@ public:
     void read_declaration(CXCursor cursor);
 
 private:
-    bool parse(const std::vector<const Import *> &imports, std::vector<CDeclarations> &out);
+    bool parse(const std::vector<const Import *> &imports, bool strict, std::vector<CDeclarations> &out);
+    void attribute_files_strictly(CXTranslationUnit unit, const std::vector<const Import *> &imports);
+    void record(CXCursor cursor, CXCursorKind kind, const std::string &name, CDeclarations &out);
     const SemType *convert(CXType type);
     const SemType *convert_unqualified(CXType type);
     const SemType *convert_function(CXType type);
@@ -77,7 +84,9 @@ private:
     std::string _path;
     std::unordered_map<std::string, std::vector<CDeclarations>> _parsed;  // by the headers, joined with newlines
     std::vector<CDeclarations> *_out = nullptr;                           // one per header of the file being read
-    std::unordered_map<CXFile, size_t> _header_of;     // each file of the unit: the index of the header that brought it
+    FileLines _lines_of;          // each file of the unit: the line whose header first brought it
+    FileLines _private_lines_of;  // each file: the lines whose header reaches it through private files
+    bool _strict = false;         // the unit is read with strict visibility
     std::unordered_map<std::string, TagInfo *> _tags;  // by USR, which is the same in every unit
 };
 
@@ -116,12 +125,38 @@ bool is_must_use(CXCursor function) {
 }
 
 /** `clang_getInclusions`' callback: map a file to the header whose `#include` in the in-memory file brought it. */
-void visit_inclusion(CXFile file, CXSourceLocation *stack, unsigned depth, CXClientData header_of) {
+void visit_inclusion(CXFile file, CXSourceLocation *stack, unsigned depth, CXClientData lines_of) {
     if (depth > 0) {  // depth 0 is the in-memory file; the bottom of the stack is one of its `#include` lines
         unsigned line = 0;
         clang_getFileLocation(stack[depth - 1], nullptr, &line, nullptr, nullptr);
-        static_cast<std::unordered_map<CXFile, size_t> *>(header_of)->try_emplace(file, line / LINES_PER_HEADER - 1);
+        static_cast<FileLines *>(lines_of)->try_emplace(file, std::vector<size_t>{line / LINES_PER_HEADER - 1});
     }
+}
+
+/** Each file of a parse: the files its `#include` directives name, also those an include guard skips. */
+using IncludeGraph = std::unordered_map<CXFile, std::vector<CXFile>>;
+
+/** `clang_visitChildren`'s callback: add each `#include` directive to the IncludeGraph in `includes`. */
+CXChildVisitResult visit_include_directive(CXCursor cursor, CXCursor /*parent*/, CXClientData includes) {
+    if (clang_getCursorKind(cursor) == CXCursor_InclusionDirective) {
+        CXFile includer = nullptr;
+        clang_getFileLocation(clang_getCursorLocation(cursor), &includer, nullptr, nullptr, nullptr);
+        (*static_cast<IncludeGraph *>(includes))[includer].push_back(clang_getIncludedFile(cursor));
+    }
+
+    return CXChildVisit_Continue;
+}
+
+/**
+ * True for a file that strict visibility counts as part of the header `header` that reaches it (spec 2.4): one in a
+ * `bits` directory or with a name starting with `_`, as C libraries name their internal headers, or one with the
+ * header's own name, which a wrapper header such as clang's `stdint.h` reaches with `#include_next`.
+ */
+bool is_private(CXFile file, const std::string &header) {
+    std::string path = "/" + take(clang_getFileName(file));  // the leading `/` lets a relative `bits/x.h` match
+
+    return path.find("/bits/") != std::string::npos || path[path.rfind('/') + 1] == '_' ||
+           path.ends_with("/" + header);
 }
 
 void HeaderReader::read_declaration(CXCursor cursor) {
@@ -129,29 +164,74 @@ void HeaderReader::read_declaration(CXCursor cursor) {
     std::string name = take(clang_getCursorSpelling(cursor));
     CXFile file = nullptr;
     clang_getExpansionLocation(clang_getCursorLocation(cursor), &file, nullptr, nullptr, nullptr);
-    auto header = _header_of.find(file);
-    CDeclarations *out = header != _header_of.end() ? &_out->at(header->second) : nullptr;
 
-    // A built-in macro comes from no header. A name reserved for the implementation (C23 7.1.3), such as `__off_t`, is
-    // recorded too: drop_unlisted leaves it out unless the module lists it (spec 2.4).
-    bool from_header = out != nullptr;
+    // A name reserved for the implementation (C23 7.1.3), such as `__off_t`, is recorded for the line that first
+    // brought its file, also with strict visibility: drop_unlisted leaves it out unless the module lists it, and a
+    // listed name may come from any header its own headers include (spec 2.4).
+    const FileLines &lines_of = _strict && !name.starts_with("__") ? _private_lines_of : _lines_of;
+    auto lines = lines_of.find(file);
 
-    if (kind == CXCursor_TypedefDecl && from_header) {
-        out->typedefs[name] = CName{convert(clang_getTypedefDeclUnderlyingType(cursor))};
-    } else if ((kind == CXCursor_FunctionDecl || kind == CXCursor_VarDecl || kind == CXCursor_EnumConstantDecl) &&
-               from_header) {
-        out->values[name] = CName{convert(clang_getCursorType(cursor)),
-                                  kind == CXCursor_FunctionDecl && is_must_use(cursor)};
-    } else if (kind == CXCursor_StructDecl || kind == CXCursor_UnionDecl) {
+    if (kind == CXCursor_StructDecl || kind == CXCursor_UnionDecl) {
         // A struct that nothing else names, such as `struct tm` before any function uses it, still gets its members.
         tag_of(cursor);
     } else if (kind == CXCursor_EnumDecl) {
         tag_of(cursor);
         clang_visitChildren(cursor, visit_declaration, this);
-    } else if (kind == CXCursor_MacroDefinition && from_header) {
-        out->macros.insert(name);
-    } else if (kind == CXCursor_MacroDefinition && out == nullptr) {
-        _program.c_macros.insert(name);  // a built-in or command-line macro, which every module's C sees
+    } else if (lines != lines_of.end()) {
+        for (size_t line : lines->second) {
+            record(cursor, kind, name, _out->at(line));
+        }
+    } else if (kind == CXCursor_MacroDefinition) {
+        // A built-in or command-line macro, or with strict visibility one in a file no line reaches: every module's C
+        // sees it.
+        _program.c_macros.insert(name);
+    }
+}
+
+/** Add the typedef, function, variable, enumeration constant or macro `cursor` declares as `name` to `out`. */
+void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string &name, CDeclarations &out) {
+    if (kind == CXCursor_TypedefDecl) {
+        out.typedefs[name] = CName{convert(clang_getTypedefDeclUnderlyingType(cursor))};
+    } else if (kind == CXCursor_FunctionDecl || kind == CXCursor_VarDecl || kind == CXCursor_EnumConstantDecl) {
+        out.values[name] = CName{convert(clang_getCursorType(cursor)),
+                                 kind == CXCursor_FunctionDecl && is_must_use(cursor)};
+    } else if (kind == CXCursor_MacroDefinition) {
+        out.macros.insert(name);
+    }
+}
+
+/**
+ * Give each file of `unit` the lines of `imports` whose header reaches it through private files only (strict
+ * visibility, spec 2.4). Every `#include` counts, also one a guard skips, so the order of the lines does not matter.
+ */
+void HeaderReader::attribute_files_strictly(CXTranslationUnit unit, const std::vector<const Import *> &imports) {
+    IncludeGraph includes;
+    clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_include_directive, &includes);
+
+    // The in-memory file includes one header per line of `imports`, in order; a copy, as the walk inserts into the map.
+    std::vector<CXFile> headers = includes[clang_getFile(unit, _path.c_str())];
+
+    for (size_t line = 0; line < headers.size(); ++line) {
+        std::vector<CXFile> pending{headers[line]};
+
+        while (!pending.empty()) {
+            CXFile file = pending.back();
+            pending.pop_back();
+            std::vector<size_t> &lines = _private_lines_of[file];
+
+            // Lines are walked in order, so a file this line already reached has it last.
+            if (!lines.empty() && lines.back() == line) {
+                continue;
+            }
+
+            lines.push_back(line);
+
+            for (CXFile included : includes[file]) {
+                if (is_private(included, imports[line]->header)) {
+                    pending.push_back(included);
+                }
+            }
+        }
     }
 }
 
@@ -410,11 +490,14 @@ bool HeaderReader::read_exports(Module &module) {
         return true;
     }
 
-    std::string key;
+    // Strict visibility applies to the source root's modules only, so a library reads its headers the same way in
+    // every program (spec 2.4). No header name is empty, so a key starting with an empty line is a strict parse's.
+    bool strict = _program.strict_c_visibility && module.in_source_root;
+    std::string key = strict ? "\n" : "";
     std::vector<const Import *> imports = file_headers(_program, module, key);
     auto [entry, is_new] = _parsed.try_emplace(key, imports.size());
 
-    if (is_new && !parse(imports, entry->second)) {
+    if (is_new && !parse(imports, strict, entry->second)) {
         return false;
     }
 
@@ -437,10 +520,10 @@ bool HeaderReader::read_exports(Module &module) {
 }
 
 /**
- * Parse `imports` as one C file, each declaration into the entry of `out` for the header whose `#include` first
- * brought in its file, directly or through the headers it includes; false after reporting libclang's errors.
+ * Parse `imports` as one C file, each declaration into the entries of `out` for the header lines its file belongs to,
+ * with strict visibility if `strict`; false after reporting libclang's errors.
  */
-bool HeaderReader::parse(const std::vector<const Import *> &imports, std::vector<CDeclarations> &out) {
+bool HeaderReader::parse(const std::vector<const Import *> &imports, bool strict, std::vector<CDeclarations> &out) {
     std::string source = headers_source(imports);
     CXUnsavedFile file{_path.c_str(), source.data(), source.size()};
     CXIndex index = clang_createIndex(0, 0);
@@ -457,8 +540,15 @@ bool HeaderReader::parse(const std::vector<const Import *> &imports, std::vector
 
     if (ok) {
         _out = &out;
-        _header_of.clear();
-        clang_getInclusions(unit, visit_inclusion, &_header_of);
+        _strict = strict;
+        _lines_of.clear();
+        _private_lines_of.clear();
+        clang_getInclusions(unit, visit_inclusion, &_lines_of);
+
+        if (strict) {
+            attribute_files_strictly(unit, imports);
+        }
+
         clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_declaration, this);
     }
 

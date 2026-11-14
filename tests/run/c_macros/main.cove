@@ -3,6 +3,7 @@ import c "stdio.h";
 import c "stdarg.h";
 import c "stddef.h";
 import c "inttypes.h";
+import c "stdint.h";
 import c "time.h";
 import c "vec.h";
 import geo;

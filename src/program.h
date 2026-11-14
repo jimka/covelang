@@ -38,6 +38,9 @@ struct Module {
 
     /** The C names its own `import c` headers bring, which importers see and `m::name` reaches (spec 2.2, 2.5). */
     CDeclarations c_exported;
+
+    /** Found in the source root, not in COVE_PATH or the system directory (spec 2.6): strict C visibility applies. */
+    bool in_source_root = false;
 };
 
 /** A library or a pkg-config package that an `import c` names (spec 2.4). */
@@ -74,6 +77,9 @@ struct Program {
 
     /** Every name a header defines as a macro: a C struct member by such a name is C, as `sa_handler` is in POSIX. */
     std::unordered_set<std::string> c_macros;
+
+    /** Read the source root's `import c` headers with strict visibility (spec 2.4): the default, set by the driver. */
+    bool strict_c_visibility = false;
 
     /** The first `import c` of each header, across all modules in build order, imported modules first. */
     std::vector<const Import *> c_headers() const;

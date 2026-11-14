@@ -50,7 +50,7 @@ public:
             return false;
         }
 
-        _program.entry = add_module(segments, entry);
+        _program.entry = add_module(segments, entry, true);
 
         for (size_t i = 0; i < _program.modules.size(); i++) {
             read_module(*_program.modules[i]);
@@ -99,11 +99,12 @@ private:
         return true;
     }
 
-    Module *add_module(const std::vector<std::string> &segments, const fs::path &file) {
+    Module *add_module(const std::vector<std::string> &segments, const fs::path &file, bool in_source_root) {
         auto module = std::make_unique<Module>();
         module->index = static_cast<int>(_program.modules.size());
         module->name = join_path(segments, "::");
         module->mangle_prefix = join_path(segments, "__");
+        module->in_source_root = in_source_root;
         _file_paths.push_back(file.lexically_normal().string());
 
         Module *raw = module.get();
@@ -208,7 +209,7 @@ private:
                     _program.module_dirs.push_back(dir);
                 }
 
-                return add_module(import.path, file);
+                return add_module(import.path, file, i == 0);  // _dirs[0] is the source root
             }
 
             looked += (looked.empty() ? "'" : ", '") + file.string() + "'";

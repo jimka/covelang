@@ -21,10 +21,14 @@ struct Package {
     std::vector<std::string> ldflags;
 };
 
-/** The settings in cove.project, with their defaults. `cc` is empty when not set; `libs` are linked as -l<name>. */
+/**
+ * The settings in cove.project, with their defaults. `cc` and `c_visibility` are empty when not set; `libs` are linked
+ * as -l<name>.
+ */
 struct Project {
     std::string name;
     std::string cc;
+    std::string c_visibility;
     std::vector<std::string> cflags;
     std::vector<std::string> ldflags;
     std::vector<std::string> libs;
