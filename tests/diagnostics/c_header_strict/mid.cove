@@ -8,4 +8,7 @@ void in_mid() {
     inner_value().nope;     // inner.h is not private: no Cove type, no diagnostic
     deep_value().nope;      // reached through a private file, but deep.h is not private: no diagnostic
     deep_get().deep_alias;  // a macro of deep.h, which no line reaches through private files: left to C
+    OUTER_LIMIT.nope;       // a macro of outer.h: typed int (spec 2.4)
+    PART_RATE.nope;         // a macro of a private file: typed double
+    INNER_LIMIT.nope;       // inner.h is not private: not visible here, no diagnostic
 }

@@ -1,0 +1,8 @@
+// Imports low directly, so it sees the macros low's header brings, unqualified or as low::name (spec 2.5).
+import low;
+
+void in_mid() {
+    C_INT.nope;          // int
+    low::C_STR.nope;     // a char array, through the module
+    MORE_LIMIT.nope;     // low exports what consts.h brings, more.h included
+}

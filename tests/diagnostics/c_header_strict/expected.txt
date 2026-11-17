@@ -2,7 +2,12 @@ main.cove:9:19: error: '.nope' needs a struct or union, but the operand has type
 main.cove:10:19: error: '.nope' needs a struct or union, but the operand has type 'int' (spec 4.1)
 main.cove:11:21: error: 'struct _IO_FILE' has no member named 'nope'
 main.cove:15:7: error: '.nope' needs a struct or union, but the operand has type 'int' (spec 4.1)
+main.cove:16:17: error: '.nope' needs a struct or union, but the operand has type 'unsigned int' (spec 4.1)
+main.cove:17:22: error: '.nope' needs a struct or union, but the operand has type 'int' (spec 4.1)
+main.cove:18:9: error: '.nope' needs a struct or union, but the operand has type 'int' (spec 4.1)
 mid.cove:5:19: error: '.nope' needs a struct or union, but the operand has type 'int' (spec 4.1)
 mid.cove:6:18: error: '.nope' needs a struct or union, but the operand has type 'int' (spec 4.1)
 mid.cove:7:20: error: '.nope' needs a struct or union, but the operand has type 'int' (spec 4.1)
+mid.cove:11:17: error: '.nope' needs a struct or union, but the operand has type 'int' (spec 4.1)
+mid.cove:12:15: error: '.nope' needs a struct or union, but the operand has type 'double' (spec 4.1)
 both.cove:7:19: error: '.nope' needs a struct or union, but the operand has type 'int' (spec 4.1)

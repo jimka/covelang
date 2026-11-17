@@ -7,6 +7,7 @@
 #include "_outer_detail.h"
 
 int outer_value(void);
+#define OUTER_LIMIT 7
 struct Deep { int deep_field; };
 struct Deep *deep_get(void);
 

@@ -16,3 +16,4 @@ main.cove:34:13: error: '.x' needs a struct or union, but the operand has type '
 main.cove:35:10: error: '.x' needs a struct or union, but the operand has type 'int' (spec 4.1)
 main.cove:36:10: error: 'struct P' has no member named 'y'
 main.cove:37:20: error: '.x' needs a struct or union, but the operand has type 'int' (spec 4.1)
+main.cove:38:12: error: 'struct _IO_FILE' has no member named 'x'

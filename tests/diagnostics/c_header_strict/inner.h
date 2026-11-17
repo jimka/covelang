@@ -3,5 +3,6 @@
 #define INNER_H
 
 int inner_value(void);
+#define INNER_LIMIT 9u
 
 #endif

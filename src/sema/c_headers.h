@@ -11,9 +11,9 @@ namespace cove {
 
 struct Program;
 
-/** A name a C header declares, as name resolution binds it (NamePath::c_decl). */
+/** A name a C header declares or defines as a macro, as name resolution binds it (NamePath::c_decl). */
 struct CName {
-    /** The type a typedef denotes, or the type of a function, variable or enumeration constant. */
+    /** The type a typedef denotes, or the type of a function, variable, enumeration constant or macro. */
     const SemType *type = nullptr;
 
     /** A function its header marks `[[nodiscard]]` or `__attribute__((warn_unused_result))` (spec 6.1). */
@@ -21,9 +21,9 @@ struct CName {
 };
 
 /**
- * What the frontend knows of the names some `import c` headers bring (spec 2.4), read through libclang. A name missing
- * here has unknown type: a macro, a name starting with `__` (C23 7.1.3) that no `import c` line of its module lists,
- * or a C type the frontend does not model.
+ * What the frontend knows of the names some `import c` headers bring (spec 2.4), read through libclang. A name has
+ * unknown type when it is missing here, as one starting with `__` (C23 7.1.3) that no `import c` line lists, or when
+ * its entry has it: a function-like macro, an object-like one that is not an expression, a C type it does not model.
  */
 struct CDeclarations {
     /** Typedef names, which the parser reads as type names. A name these headers also define as a macro is left out. */
@@ -32,8 +32,11 @@ struct CDeclarations {
     /** Functions, variables and enumeration constants. A name these headers also define as a macro is left out. */
     std::unordered_map<std::string, CName> values;
 
-    /** Names these headers define as macros, which `m::name` reaches (spec 2.5). */
-    std::unordered_set<std::string> macros;
+    /**
+     * Names these headers define as macros, which `m::name` reaches (spec 2.5). An object-like macro whose expansion is
+     * an expression has the type of that expansion (spec 2.4); any other the unknown type.
+     */
+    std::unordered_map<std::string, CName> macros;
 };
 
 /**

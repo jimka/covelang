@@ -1,0 +1,18 @@
+// Imports consts.h: its object-like macros are typed here and in the modules that import low directly (spec 2.4).
+import c "consts.h";
+
+void in_low() {
+    C_INT.nope;          // int
+    C_FLOAT.nope;        // float
+    C_ULONG.nope;        // unsigned long
+    C_STR.nope;          // a char array, like a string literal
+    C_SUM.nope;          // int
+    shadowed.nope;       // double: the macro hides the function
+    MORE_LIMIT.nope;     // unsigned long: transitive visibility brings more.h's names
+    C_PAREN_STR.nope;    // a char array too
+    C_VAR.nope;          // struct Point, which has no member nope
+    C_ADDR.nope;         // a pointer: '.' auto-derefs it
+    C_NULL.nope;         // void *
+    C_TYPE.nope;         // not an expression: no diagnostic
+    C_CALL(1).nope;      // function-like: no diagnostic
+}

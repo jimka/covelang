@@ -2,3 +2,4 @@
 #pragma once
 
 int part_value(void);
+#define PART_RATE 0.5

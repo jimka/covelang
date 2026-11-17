@@ -10,7 +10,8 @@ namespace cove {
  * Records auto-deref on `.` for the emitter (spec 4.1), warns about ignored results of Cove functions (spec 6), and
  * checks multiple return values: where a call returning several values may appear, `return` lists and destructuring
  * (spec 6.2–6.4).
- * Names from C headers and macros have unknown type, which spreads and turns off auto-deref and diagnostics.
+ * Names the frontend cannot see, such as function-like macros, have unknown type, which spreads and turns off
+ * auto-deref and diagnostics.
  *
  * @returns false if any error was reported (warnings count only under -Werror).
  */

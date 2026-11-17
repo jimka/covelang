@@ -6,7 +6,7 @@ void uses() {
     low::__lw_get().nope;       // the same function, through the module
     __lw_word w = 0;            // a listed typedef is a type name here
     w.nope;
-    (void)low::__LW_MAX;        // a listed macro, through the module: unknown type, no diagnostic
+    low::__LW_MAX.nope;         // a listed macro, through the module: typed int
     __lw_hidden().nope;         // not listed: hidden, so unknown type and no diagnostic
     __lw_sub s = 0;             // listed on the line of another header that includes lw_sub.h
     s.nope;

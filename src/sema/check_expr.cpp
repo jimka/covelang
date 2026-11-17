@@ -276,11 +276,9 @@ const SemType *Checker::pointer_branch_type(const SemType *a, const SemType *b) 
     };
 
     if (is_pointer(a) && is_pointer(b)) {
-        if (is_void(b->base) && !is_void(a->base)) {
-            return b;
-        }
-
-        return a;
+        // A `void *` may be NULL, a null pointer constant, which C lets the other pointer's type win over; the frontend
+        // cannot tell it from another `void *`, so the other pointer wins, as an integer counts as null below.
+        return is_void(a->base) ? b : a;
     }
 
     if (is_pointer(a) && null_like(b)) {
