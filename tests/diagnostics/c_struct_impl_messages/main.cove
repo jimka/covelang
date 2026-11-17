@@ -1,0 +1,20 @@
+// The checker names a C struct as its header does, `struct cpair` or the typedef of an unnamed struct, `csize`, not as
+// its first impl or a Cove typedef spells it, and not as 'struct <anonymous>' (spec 3.7).
+import c "shapes.h";
+
+typedef csize Size;
+typedef struct cpair Pair;
+
+trait Zero { static Self zero(); }
+
+impl Size { static Self unit() { return (Self){ 1, 1 }; } int w() { return 0; } }
+impl Pair { int sum() { return self.a + self.b; } }
+impl Zero for Size { }
+
+int main() {
+    Size s = { 1, 2 };
+    Pair p = { 3, 4 };
+    s.unit();
+    p.sum;
+    return s.nope;
+}

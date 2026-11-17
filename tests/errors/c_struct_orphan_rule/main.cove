@@ -1,0 +1,6 @@
+import c "shapes.h";
+import show { Show };
+
+impl Show for struct cpair { void show() { } }
+
+int main() { return 0; }

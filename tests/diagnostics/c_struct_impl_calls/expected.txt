@@ -1,0 +1,5 @@
+main.cove:14:15: error: 'csize' has no static function named 'cube'
+main.cove:15:17: error: 'handle' has no static function named 'open'
+main.cove:16:22: error: 'Pair' has no static function named 'make'
+main.cove:17:22: error: 'Pair' does not implement trait 'Zero'
+main.cove:18:17: error: 'handle' does not implement trait 'Zero'

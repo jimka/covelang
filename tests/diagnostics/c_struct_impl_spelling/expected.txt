@@ -1,0 +1,3 @@
+main.cove:16:15: error: 'csize' has no static function named 'cube'
+main.cove:17:22: error: static function 'make' of 'Pair' is defined by more than one trait (Make, Make2); call it as 'Pair::Make::make()' or 'Pair::Make2::make()' (spec 3.4)
+main.cove:18:12: error: 'csize' does not implement trait 'Make'

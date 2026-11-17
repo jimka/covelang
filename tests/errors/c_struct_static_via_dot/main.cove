@@ -1,0 +1,9 @@
+import c "shapes.h";
+
+impl csize { static Self square(int n) { return (Self){ n, n }; } }
+
+int main() {
+    csize s = { 1, 2 };
+    csize t = s.square(2);
+    return 0;
+}

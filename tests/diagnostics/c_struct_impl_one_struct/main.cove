@@ -1,0 +1,14 @@
+// Impls that spell one C struct differently share its function names and trait impls (spec 3.2, 3.3, 3.7), and
+// diagnostics name it as its header does, `csize`, whichever impl comes first.
+import c "shapes.h";
+
+typedef csize Size;
+
+trait Zero { static Self zero(); }
+
+impl Size { int f() { return 0; } }
+impl csize { int f() { return 1; } }
+impl Zero for csize { static Self zero() { return (Self){ 0, 0 }; } }
+impl Zero for Size { static Self zero() { return (Self){ 0, 0 }; } }
+
+int main() { return 0; }

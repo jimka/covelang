@@ -41,12 +41,12 @@ enum class FieldsState : uint8_t { NotBuilt, Building, Built };
 /** A struct, union or enum. There is one per tag, so pointer identity is type identity. */
 struct TagInfo {
     TagKind kind = TagKind::Struct;
-    std::string name;                  // source name; empty for anonymous tags
+    std::string name;                  // in messages: `struct tm`, `div_t` if named by a typedef, `Self` in a trait
     const TagDecl *def = nullptr;      // the Cove definition with a body; null for C tags and unknown members
     FieldsState fields_state = FieldsState::NotBuilt;
     std::vector<Field> fields;         // own fields, C11 anonymous members flattened; see Checker::fields_of
-    const Symbol *sym = nullptr;       // the module-level tag symbol; null for block-scope, anonymous and C tags
-    bool is_trait_self = false;        // the placeholder for `Self` in a trait's declarations; shown as `Self`
+    const Symbol *sym = nullptr;       // the module-level tag symbol, or a C struct's ImplTable::c_structs symbol
+                                       // once an impl names it; else null
     const SemType *type = nullptr;     // the tag's type, made on first use
 };
 
@@ -87,8 +87,14 @@ public:
      */
     TagInfo &c_tag(TagKind kind, const std::string &name);
 
-    /** A new C tag with no name of its own, such as the struct of `typedef struct { … } div_t;`. */
-    TagInfo &anonymous_c_tag(TagKind kind);
+    /** A new C tag with no name of its own, as in `typedef struct { … } div_t;`, named `typedef_name` if not empty. */
+    TagInfo &anonymous_c_tag(TagKind kind, const std::string &typedef_name);
+
+    /** The tag `c_tag` made for `kind` and `name`, or null. Before type checking only the header reader makes them. */
+    TagInfo *find_c_tag(TagKind kind, const std::string &name) const;
+
+    /** Make `sym` the symbol of the C tag `tag`, which `tag_for_symbol(sym)` then returns (spec 3.7). */
+    void attach_symbol(TagInfo &tag, const Symbol &sym);
 
     /** The placeholder tag for `Self` in `trait`'s declarations, one per trait (spec 3.3). */
     TagInfo &trait_self(const Symbol &trait);
@@ -107,7 +113,7 @@ private:
 
     /** The pointer or array type (`kind`) over `base`, made on first use. */
     const SemType *derived(SemKind kind, const SemType *base);
-    TagInfo &make_tag(TagKind kind, std::string name, const TagDecl *def);
+    TagInfo &make_tag(TagKind kind, const std::string &name, const TagDecl *def);
 
     std::deque<SemType> _types;
     std::deque<TagInfo> _tags;
@@ -129,7 +135,10 @@ bool is_integer(const SemType *type);     // integer builtins including bool and
 bool is_arithmetic(const SemType *type);  // is_integer, plus float, double and long double
 bool is_record(const SemType *type);      // struct or union
 
-/** The struct a `compose` field of type `type` promotes from: an unqualified struct with a definition; else null. */
+/**
+ * The struct a `compose` field of type `type` promotes from: an unqualified struct with a definition, in Cove or in a
+ * C header; else null.
+ */
 TagInfo *composable_struct(const SemType *type);
 
 bool same_type(const SemType *a, const SemType *b);  // structural, ignoring top-level quals; unknown equals nothing

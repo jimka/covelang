@@ -480,7 +480,7 @@ void report_ambiguous_traits(const Ident &member, const std::string &record, con
                              const Expr *access) {
     const std::string &name = member.name;
     bool promoted = !found.path.empty();
-    std::string owner = promoted ? "struct " + found.candidates.front()->impl->type->name : record;
+    std::string owner = promoted ? impl_type_spelling(*found.candidates.front()->impl->type) : record;
     std::string argument = promoted ? promoted_self_argument(access, found) : "p";
     std::string pointing = argument.empty() ? " with 'p' pointing at the composed '" + owner + "'" : "";
     argument = argument.empty() ? "p" : argument;
@@ -536,7 +536,7 @@ const SemType *Checker::member_type(Expr *expr) {
 
     if (found.outcome == MemberLookup::Outcome::Method) {
         const Symbol &function = *found.function;
-        error(expr->member.loc, "'" + function.name + "' is a method of 'struct " + function.impl->type->name +
+        error(expr->member.loc, "'" + function.name + "' is a method of '" + impl_type_spelling(*function.impl->type) +
                                     "'; call it, as in 'x." + function.name + "()' (spec 3.4)");
     }
 

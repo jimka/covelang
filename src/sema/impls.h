@@ -14,6 +14,7 @@
 namespace cove {
 
 struct Module;
+struct TagInfo;
 
 /** One impl block after collection. */
 struct ImplInfo {
@@ -48,6 +49,9 @@ struct ImplTable {
 
     /** The impls of each struct type that has any. */
     std::unordered_map<const Symbol *, TypeImpls> by_type;
+
+    /** The symbol of each C struct an impl names (spec 3.7), by its tag. An unordered_map never moves its values. */
+    std::unordered_map<const TagInfo *, Symbol> c_structs;
 };
 
 /** Which impl functions a lookup considers (spec 3.1, 3.4): methods for `x.m()`, static functions for `T::f`. */
@@ -90,6 +94,9 @@ const Decl *find_trait_function(const TraitDecl &trait, const std::string &name)
 
 /** How an impl function is named in diagnostics: `Vec2::new`, `Circle::Measure::area`. */
 std::string impl_function_spelling(const Symbol &function);
+
+/** How diagnostics name an impl's struct: `struct Vec2`, `struct tm`, or `div_t` for a C struct named by a typedef. */
+std::string impl_type_spelling(const Symbol &type);
 
 /**
  * The hint appended to a "not found" error when `name` exists in an impl in `impl_module`, which the current file

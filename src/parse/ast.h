@@ -334,6 +334,9 @@ struct ImplDecl {
     /** The struct the functions attach to, possibly qualified. Collection fills `sym`. */
     NamePath target;
 
+    /** True when the target is written `struct X` (spec 3.7): X is then looked up as a struct tag. */
+    bool target_is_tag = false;
+
     /** The trait implemented, possibly qualified; empty for an inherent impl. Collection fills `sym`. */
     NamePath trait;
 

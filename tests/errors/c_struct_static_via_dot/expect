@@ -1,0 +1,1 @@
+'square' is a static function of 'csize'; call it as 'csize::square()' (spec 3.1)

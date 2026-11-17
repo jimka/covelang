@@ -1,0 +1,4 @@
+main.cove:10:18: error: 'csize' already has a function named 'f' (spec 3.2)
+main.cove:9:17: note: previous definition is here
+main.cove:12:1: error: 'csize' already implements trait 'Zero' (spec 3.3)
+main.cove:11:1: note: previous impl is here

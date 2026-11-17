@@ -1,0 +1,20 @@
+// `T::f` through a C typedef or a Cove typedef of a C struct (spec 3.7) finds the static functions of the struct's
+// impls; a struct no impl names has none and implements no trait.
+import c "shapes.h";
+
+typedef struct cpair Pair;
+
+trait Zero { static Self zero(); }
+
+impl csize {
+    static Self square(int n) { return (Self){ n, n }; }
+}
+
+int main() {
+    csize s = csize::cube(2);
+    handle *h = handle::open();
+    struct cpair p = Pair::make();
+    struct cpair q = Pair::Zero::zero();
+    handle *g = handle::Zero::zero();
+    return 0;
+}

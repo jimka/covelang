@@ -1,0 +1,9 @@
+import c "shapes.h";
+
+impl struct cpair { static Self zero() { return (Self){ 0, 0 }; } }
+
+int main() {
+    struct cpair p = { 1, 2 };
+    struct cpair q = p.zero();
+    return q.a;
+}

@@ -1,0 +1,93 @@
+// Impl blocks and compose on C structs (spec 3.7, 5.1): a struct named by its tag, one named only by a typedef, one
+// named by Cove typedefs, an opaque one named through a module, a trait impl from the trait's module, and methods
+// called on a macro that expands to a pointer (spec 2.4). `struct X` also names a Cove struct.
+import c "stdio.h";
+import c "shapes.h";
+import show { Show };
+
+typedef struct cpair Pair;
+typedef csize Size;
+typedef show::handle Handle;
+
+impl struct cpair {
+    int sum() { return self.a + self.b; }
+
+    void swap() {
+        int t = self.a;
+        self.a = self.b;
+        self.b = t;
+    }
+
+    static struct cpair zero() { return (Self){ 0, 0 }; }
+    void reset() { *self = Self::zero(); }
+}
+
+impl Pair {
+    static Self of(int a, int b) { return (Self){ a, b }; }
+}
+
+// The first impl of csize, so `Self` prints as `main__Size` in every impl of csize.
+impl Size {
+    static Self unit() { return (Self){ 1, 1 }; }
+}
+
+impl csize {
+    static Self square(int n) { return (Self){ n, n }; }
+    int area() { return self.w * self.h; }
+}
+
+trait Zero {
+    static Self zero_of();
+}
+
+impl Zero for csize {
+    static Self zero_of() { return (Self){ 0, 5 }; }
+}
+
+struct Pt { int x; }
+
+impl struct Pt {
+    int get() { return self.x; }
+}
+
+impl show::handle {
+    bool is_null() { return self == nullptr; }
+}
+
+impl Handle {
+    static int count() { return 0; }
+}
+
+struct Rect {
+    compose struct cpair pos;
+    compose csize size;
+    compose struct Pt pt;
+}
+
+Rect make_rect(int a, int w) {
+    return (Rect){ .a = a, .b = a + 1, .w = w, .h = 2, .x = 6 };
+}
+
+int main() {
+    struct cpair p = { 1, 2 };
+    p.swap();
+    printf("%d %d %d\n", p.a, p.b, p.sum());
+    p.show();
+    Show::show(&p);
+    p.reset();
+    printf("%d %d\n", p.a, csize::square(3).area());
+
+    handle *h = nullptr;
+    printf("%d %d\n", h.is_null(), Handle::count());
+
+    Rect r = make_rect(4, 5);
+    printf("%d %d %d %d\n", r.a, r.w, r.sum(), r.area());
+    printf("%d %d\n", make_rect(1, 3).sum(), make_rect(1, 3).area());
+    r.show();
+
+    printf("%d %d\n", Pair::of(3, 4).sum(), Size::unit().area());
+    printf("%d %d %d\n", csize::Zero::zero_of().h, Size::Zero::zero_of().h, r.get());
+    printf("%d\n", FIRST_PAIR.sum());
+    FIRST_PAIR.show();
+    return 0;
+}

@@ -13,7 +13,7 @@ std::string initializer_text(const Initializer *init);
 
 /**
  * The C spelling of a resolved name: a module-level symbol's mangled name, except for a trait, which has none and
- * prints as written; anything else prints as written.
+ * prints as written; a C struct an impl names prints as its C spelling (spec 3.7); anything else prints as written.
  *
  * @param as_type - the name is used as a type name, so a struct, union or enum, module-level or block-scope, gets its
  * keyword in front.
@@ -23,7 +23,7 @@ std::string name_text(const NamePath &path, bool as_type) {
     bool has_c_name = sym != nullptr && sym->kind != SymbolKind::Trait;
     std::string name = has_c_name ? sym->c_name : path.spelling();
 
-    if (as_type && has_c_name && sym->kind == SymbolKind::Tag) {
+    if (as_type && has_c_name && sym->kind == SymbolKind::Tag && !sym->is_c_struct()) {
         return std::string(tag_keyword(sym->tag_kind)) + " " + name;
     }
 
@@ -164,7 +164,9 @@ std::string receiver_text(const Expr *call) {
     case ReceiverKind::Temporary:
         // A one-element array compound literal copies the value and decays to a pointer to the copy, which lives
         // until the end of the enclosing block (spec 7.4). A promoted method copies only the composed field.
-        return "(struct " + call->method->impl->type->c_name + "[1]){ " + object + suffix + " }";
+        const Symbol &type = *call->method->impl->type;
+
+        return "(" + std::string(type.is_c_struct() ? "" : "struct ") + type.c_name + "[1]){ " + object + suffix + " }";
     }
 
     return "";

@@ -4,40 +4,71 @@
 #include "sema/lookup.h"
 #include "support/diag.h"
 
-// Declaration collection for impl blocks (spec 3): resolves each impl's struct and trait, gives every impl function a
-// symbol and its mangled name (spec 3.6), and checks the program-wide rules that need no types: unique inherent
-// names (spec 3.2), one impl per type per trait (spec 3.3) and the orphan rule (spec 3.5). Trait conformance needs
-// types and is checked by the type checker.
+// Declaration collection for impl blocks (spec 3): resolves each impl's struct, which may be a C struct (spec 3.7), and
+// trait, gives every impl function a symbol and its mangled name (spec 3.6), and checks the program-wide rules that
+// need no types: unique inherent names (spec 3.2), one impl per type per trait (spec 3.3) and the orphan rule (spec
+// 3.5). Trait conformance needs types and is checked by the type checker.
 
 namespace cove {
 
 namespace {
 
-/** Resolve an impl's struct (spec 3): a struct declared in a Cove module. Reports and returns null otherwise. */
-Symbol *resolve_impl_struct(const Module &module, const NamePath &path) {
+/**
+ * The symbol of C struct `tag` (spec 3.7), made by the first impl that names it: named as messages name the tag
+ * (`struct tm`, `div_t`), however impls spell it, and `c_name` that impl's spelling in the generated C (`main__Pair`).
+ */
+Symbol &c_struct_symbol(Program &program, TagInfo &tag, const std::string &c_name, const Loc &loc) {
+    auto [entry, is_new] = program.impls.c_structs.try_emplace(&tag);
+    Symbol &sym = entry->second;
+
+    if (is_new) {
+        sym.kind = SymbolKind::Tag;
+        sym.name = tag.name;
+        sym.c_name = c_name;
+        sym.loc = loc;
+        program.types.attach_symbol(tag, sym);
+    }
+
+    return sym;
+}
+
+/**
+ * Resolve an impl's struct (spec 3): a struct declared in a Cove module, or a C struct named by a C typedef, a Cove
+ * typedef of one or `struct X` (spec 3.7). Reports and returns null otherwise.
+ */
+Symbol *resolve_impl_struct(Program &program, const Module &module, const ImplDecl &impl) {
+    const NamePath &path = impl.target;
+
     if (reference_length(module, path.segments) != path.segments.size()) {
         error(path.loc(), "'" + path.spelling() + "' does not name a struct (spec 3)");
 
         return nullptr;
     }
 
-    Symbol *sym = lookup_module_level(module, path.segments);
+    bool is_tag = impl.target_is_tag;
+    std::string spelling = (is_tag ? "struct " : "") + path.segments.back().name;
+    TagInfo *c_struct = is_tag ? nullptr : c_typedef_struct(module, path.segments);
+    Symbol *sym = c_struct != nullptr ? nullptr : lookup_module_level(module, path.segments);
+    Symbol *target = sym != nullptr && (!is_tag || sym->kind == SymbolKind::Tag) ? struct_behind(*sym) : nullptr;
 
-    if (sym == nullptr) {
-        if (!path.is_qualified()) {
-            error(path.loc(), "unknown struct '" + path.spelling() + "' in impl; impl blocks need a struct declared in a "
-                              "Cove module (spec 3)");
-        }
-
-        return nullptr;
+    if (is_tag && sym == nullptr && !path.is_qualified()) {
+        c_struct = program.types.find_c_tag(TagKind::Struct, path.segments[0].name);
+    } else if (!is_tag && sym != nullptr && target == nullptr) {
+        c_struct = c_struct_behind(*sym, program.types);
     }
 
-    Symbol *target = struct_behind(*sym);
+    // A Cove typedef of a C struct is printed as the typedef's C name.
+    if (c_struct != nullptr) {
+        return &c_struct_symbol(program, *c_struct, sym != nullptr ? sym->c_name : spelling, path.loc());
+    }
 
-    if (target == nullptr) {
+    bool c_typedef = !is_tag && !path.is_qualified() && module.c_visible.typedefs.contains(spelling);
+
+    if (target == nullptr && (sym != nullptr || c_typedef)) {
         error(path.loc(), "'" + path.spelling() + "' is not a struct; impl blocks attach functions to structs (spec 3)");
-
-        return nullptr;
+    } else if (target == nullptr && !path.is_qualified()) {
+        error(path.loc(), "unknown struct '" + spelling + "' in impl; impl blocks need a struct declared in a Cove "
+                          "module or a C header (spec 3)");
     }
 
     return target;
@@ -54,15 +85,22 @@ Symbol *resolve_impl_trait(const Module &module, const NamePath &path) {
     return lookup_trait(module, path.segments, path.loc());
 }
 
-/** Spec 3.5: a trait impl lives in the module that declares the type or the one that declares the trait. */
+/**
+ * Spec 3.5: a trait impl lives in the module that declares the type or the one that declares the trait; for a C
+ * struct, which belongs to no module, only the latter (spec 3.7).
+ */
 bool check_orphan_rule(const Module &module, const ImplDecl &impl, const Symbol &type, const Symbol &trait) {
     if (&module == type.module || &module == trait.module) {
         return true;
     }
 
-    error(impl.loc, "impl of trait '" + trait.name + "' for '" + type.name + "' must be in module '" + type.module->name +
-                        "', which declares '" + type.name + "', or in module '" + trait.module->name +
-                        "', which declares '" + trait.name + "' (orphan rule, spec 3.5)");
+    bool is_c = type.is_c_struct();
+    std::string owner = is_c ? "" : "module '" + type.module->name + "', which declares '" + type.name + "', or in ";
+    std::string reason = is_c ? "; a C struct belongs to no module" : "";
+
+    error(impl.loc, "impl of trait '" + trait.name + "' for '" + type.name + "' must be in " + owner + "module '" +
+                        trait.module->name + "', which declares '" + trait.name + "'" + reason +
+                        " (orphan rule, spec 3.5)");
 
     return false;
 }
@@ -86,13 +124,19 @@ std::string symbol_path(const Symbol &sym) {
     return sym.module->mangle_prefix + "__" + sym.name;
 }
 
-/** Spec 3.6: `<path of T>__m` or `<path of T>__<path of Tr>__m`, unless `[[export]]` names the function. */
+/**
+ * Spec 3.6: `<path of T>__m` or `<path of T>__<path of Tr>__m`, unless `[[export]]` names the function; for a C struct
+ * the impl's module and T as the impl writes it stand for the path of T (spec 3.7).
+ */
 std::string impl_function_c_name(const ImplInfo &info, const Decl &decl) {
     if (std::string exported = export_name(decl.group->attrs, decl.attrs); !exported.empty()) {
         return exported;
     }
 
-    std::string name = symbol_path(*info.type) + "__";
+    std::string name = (info.type->is_c_struct()
+                            ? info.module->mangle_prefix + "__" + info.decl->target.segments.back().name
+                            : symbol_path(*info.type)) +
+                       "__";
 
     if (info.trait != nullptr) {
         name += symbol_path(*info.trait) + "__";
@@ -146,8 +190,9 @@ void add_impl_function(Module &module, ImplInfo &info, TypeImpls &impls, Decl &d
 }
 
 /** Register one impl block (spec 3.2, 3.3, 3.5). */
-void collect_impl(ImplTable &table, Module &module, ImplDecl &impl) {
-    Symbol *type = resolve_impl_struct(module, impl.target);
+void collect_impl(Program &program, Module &module, ImplDecl &impl) {
+    ImplTable &table = program.impls;
+    Symbol *type = resolve_impl_struct(program, module, impl);
     Symbol *trait = impl.is_trait_impl() ? resolve_impl_trait(module, impl.trait) : nullptr;
 
     if (type == nullptr || (impl.is_trait_impl() && trait == nullptr)) {
@@ -185,7 +230,7 @@ void collect_impls(Program &program) {
     for (const auto &module : program.modules) {
         for (DeclGroup *group : module->ast.items) {
             if (group->kind == GroupKind::Impl) {
-                collect_impl(program.impls, *module, *group->impl);
+                collect_impl(program, *module, *group->impl);
             }
         }
     }

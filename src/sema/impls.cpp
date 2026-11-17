@@ -116,4 +116,8 @@ std::string impl_function_spelling(const Symbol &function) {
     return impl.type->name + "::" + trait + function.name;
 }
 
+std::string impl_type_spelling(const Symbol &type) {
+    return type.is_c_struct() ? type.name : "struct " + type.name;
+}
+
 } // namespace cove

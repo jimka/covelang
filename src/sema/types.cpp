@@ -97,17 +97,6 @@ std::string describe_function(const SemType *type) {
     return out + ")";
 }
 
-/** Describe a tag type as `struct Name`, or a trait's placeholder as `Self`. */
-std::string describe_tag(const SemType *type) {
-    const TagInfo &tag = *type->tag;
-
-    if (tag.is_trait_self) {
-        return "Self";
-    }
-
-    return std::string(tag_keyword(tag.kind)) + " " + (tag.name.empty() ? "<anonymous>" : tag.name);
-}
-
 bool function_types_match(const SemType *a, const SemType *b, const TagInfo *placeholder, const TagInfo *target);
 bool results_types_match(const SemType *a, const SemType *b, const TagInfo *placeholder, const TagInfo *target);
 
@@ -185,11 +174,11 @@ const SemType *TypeTable::make(SemType type) {
     return &_types.back();
 }
 
-/** Store a new TagInfo in the arena. */
-TagInfo &TypeTable::make_tag(TagKind kind, std::string name, const TagDecl *def) {
+/** Store a new TagInfo in the arena, named in messages as `struct name`, or `struct <anonymous>` if `name` is empty. */
+TagInfo &TypeTable::make_tag(TagKind kind, const std::string &name, const TagDecl *def) {
     TagInfo info;
     info.kind = kind;
-    info.name = std::move(name);
+    info.name = std::string(tag_keyword(kind)) + " " + (name.empty() ? "<anonymous>" : name);
     info.def = def;
     _tags.push_back(std::move(info));
 
@@ -334,7 +323,7 @@ TagInfo &TypeTable::trait_self(const Symbol &trait) {
     }
 
     TagInfo &tag = make_tag(TagKind::Struct, "Self", nullptr);
-    tag.is_trait_self = true;
+    tag.name = "Self";
     _trait_selves[&trait] = &tag;
 
     return tag;
@@ -370,8 +359,22 @@ TagInfo &TypeTable::c_tag(TagKind kind, const std::string &name) {
 }
 
 /** A new C tag with no name of its own; each call makes a distinct tag. */
-TagInfo &TypeTable::anonymous_c_tag(TagKind kind) {
-    return make_tag(kind, "", nullptr);
+TagInfo &TypeTable::anonymous_c_tag(TagKind kind, const std::string &typedef_name) {
+    TagInfo &tag = make_tag(kind, "", nullptr);
+    tag.name = typedef_name.empty() ? tag.name : typedef_name;
+
+    return tag;
+}
+
+TagInfo *TypeTable::find_c_tag(TagKind kind, const std::string &name) const {
+    auto it = _c_tags.find(std::make_pair(kind, name));
+
+    return it == _c_tags.end() ? nullptr : it->second;
+}
+
+void TypeTable::attach_symbol(TagInfo &tag, const Symbol &sym) {
+    tag.sym = &sym;
+    _symbol_tags[&sym] = &tag;
 }
 
 /** Array-to-pointer and function-to-pointer decay. */
@@ -472,7 +475,7 @@ std::string describe_type(const SemType *type) {
     case SemKind::Function:
         return describe_function(type);
     case SemKind::Tag:
-        return qualifiers_text(type->quals) + describe_tag(type);
+        return qualifiers_text(type->quals) + type->tag->name;
     case SemKind::Results:
         return describe_results(type);
     }
@@ -508,7 +511,9 @@ bool is_record(const SemType *type) {
 TagInfo *composable_struct(const SemType *type) {
     bool is_struct = type->kind == SemKind::Tag && type->tag->kind == TagKind::Struct;
 
-    return is_struct && type->quals == 0 && type->tag->def != nullptr ? type->tag : nullptr;
+    bool defined = is_struct && (type->tag->def != nullptr || type->tag->fields_state == FieldsState::Built);
+
+    return defined && type->quals == 0 ? type->tag : nullptr;
 }
 
 bool matches_trait_type(const SemType *trait, const SemType *impl, const TagInfo *self_placeholder,

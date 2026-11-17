@@ -9,10 +9,10 @@ namespace cove {
 namespace {
 
 /**
- * One step of struct_behind: the struct a typedef's plain base type names, the next typedef of a chain, or null if
- * the typedef's type is anything else.
+ * The base type of a typedef if it is plain (no declarator parts, qualifiers or attributes) and a struct reference or
+ * a type name; else null.
  */
-Symbol *typedef_target(const Symbol &typedef_sym) {
+const Type *plain_base(const Symbol &typedef_sym) {
     const Decl *decl = typedef_sym.decl;
 
     if (decl == nullptr || decl->group == nullptr) {
@@ -21,21 +21,29 @@ Symbol *typedef_target(const Symbol &typedef_sym) {
 
     const Type *base = decl->group->base;
     bool plain = decl->type == base && base->quals == 0 && base->attrs.empty();
-
-    if (!plain) {
-        return nullptr;
-    }
-
     bool struct_reference = base->kind == TypeKind::Tag && base->tag->kind == TagKind::Struct && base->tag->has_name();
 
-    if (!struct_reference && base->kind != TypeKind::Named) {
+    return plain && (struct_reference || base->kind == TypeKind::Named) ? base : nullptr;
+}
+
+/**
+ * One step of chain_end: the struct a typedef's plain base type names, the next typedef of a chain, or null if
+ * the typedef's type is anything else.
+ */
+Symbol *typedef_target(const Symbol &typedef_sym) {
+    const Type *base = plain_base(typedef_sym);
+
+    if (base == nullptr) {
         return nullptr;
     }
 
+    bool struct_reference = base->kind == TypeKind::Tag;
     const Module &module = *typedef_sym.module;
     const std::vector<Ident> &segments = struct_reference ? base->tag->name.segments : base->name.segments;
 
-    if (reference_length(module, segments) != segments.size()) {
+    // A C typedef that `m::name` reaches is no Cove declaration to report missing; c_struct_behind follows it.
+    if (reference_length(module, segments) != segments.size() ||
+        (!struct_reference && c_typedef_struct(module, segments) != nullptr)) {
         return nullptr;
     }
 
@@ -47,6 +55,24 @@ Symbol *typedef_target(const Symbol &typedef_sym) {
     }
 
     return target;
+}
+
+/** Where a typedef chain ends: a non-typedef, or a typedef naming nothing in Cove or closing a cycle. */
+Symbol *chain_end(Symbol &sym) {
+    std::unordered_set<const Symbol *> visited;
+    Symbol *current = &sym;
+
+    while (current->kind == SymbolKind::Typedef && visited.insert(current).second) {
+        Symbol *next = typedef_target(*current);
+
+        if (next == nullptr) {
+            return current;
+        }
+
+        current = next;
+    }
+
+    return current;
 }
 
 } // namespace
@@ -122,23 +148,41 @@ Symbol *lookup_trait(const Module &module, std::span<const Ident> reference, con
 }
 
 Symbol *struct_behind(Symbol &sym) {
-    // A malformed program can make a typedef cycle (`typedef A B; typedef B A;`), so the walk remembers each step.
-    std::unordered_set<const Symbol *> visited;
-    Symbol *current = &sym;
+    Symbol *end = chain_end(sym);
 
-    while (current != nullptr && visited.insert(current).second) {
-        if (current->kind == SymbolKind::Tag) {
-            return current->tag_kind == TagKind::Struct ? current : nullptr;
-        }
+    return end->kind == SymbolKind::Tag && end->tag_kind == TagKind::Struct ? end : nullptr;
+}
 
-        if (current->kind != SymbolKind::Typedef) {
-            return nullptr;
-        }
+TagInfo *c_typedef_struct(const Module &module, std::span<const Ident> reference) {
+    const std::string &name = reference.back().name;
+    auto binding = module.scope.module_bindings.find(reference[0].name);
+    bool qualified = reference.size() > 1;
 
-        current = typedef_target(*current);
+    if (reference.size() > 2 || (qualified && binding == module.scope.module_bindings.end())) {
+        return nullptr;
     }
 
-    return nullptr;
+    const Symbol *cove = qualified ? binding->second->scope.find_own(name) : find_unqualified(module.scope, name);
+    const CDeclarations &c = qualified ? binding->second->c_exported : module.c_visible;
+    auto found = c.typedefs.find(name);
+    const SemType *type = cove == nullptr && found != c.typedefs.end() ? found->second.type : nullptr;
+    bool is_struct = type != nullptr && type->kind == SemKind::Tag && type->tag->kind == TagKind::Struct;
+
+    return is_struct && type->quals == 0 ? type->tag : nullptr;
+}
+
+TagInfo *c_struct_behind(Symbol &sym, const TypeTable &types) {
+    Symbol *end = chain_end(sym);
+    const Type *base = end->kind == SymbolKind::Typedef ? plain_base(*end) : nullptr;
+
+    if (base == nullptr || base->kind == TypeKind::Named) {
+        return base == nullptr ? nullptr : c_typedef_struct(*end->module, base->name.segments);
+    }
+
+    const std::string &tag = base->tag->name.segments[0].name;
+    bool names_c = !base->tag->name.is_qualified() && find_unqualified(end->module->scope, tag) == nullptr;
+
+    return names_c ? types.find_c_tag(TagKind::Struct, tag) : nullptr;
 }
 
 } // namespace cove

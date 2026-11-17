@@ -6,7 +6,7 @@
 #include "program.h"
 
 // Module-level name lookup (spec 2.5), shared by declaration collection (impl targets and traits) and name
-// resolution. Block scopes are the resolver's own business.
+// resolution, and C structs named through C or Cove typedefs (spec 3.7). Block scopes are the resolver's own business.
 
 namespace cove {
 
@@ -41,5 +41,19 @@ Symbol *lookup_trait(const Module &module, std::span<const Ident> reference, con
  * or C types, names that do not resolve, and typedef cycles.
  */
 Symbol *struct_behind(Symbol &sym);
+
+/**
+ * The C struct a one- or two-segment reference names through a C typedef when no Cove declaration takes the name
+ * (spec 2.4, 2.5, 3.7): unqualified, a typedef the module sees; `m::name`, one module m's headers export, when m
+ * declares no `name`. Null unless the typedef denotes an unqualified struct.
+ */
+TagInfo *c_typedef_struct(const Module &module, std::span<const Ident> reference);
+
+/**
+ * The C struct a Cove typedef denotes (spec 3.7): its chain of plain typedefs, as struct_behind follows it, ends at a
+ * C typedef of an unqualified struct or at `struct X` for a struct tag a header declares. Null otherwise, also when
+ * the chain ends at a Cove struct.
+ */
+TagInfo *c_struct_behind(Symbol &sym, const TypeTable &types);
 
 } // namespace cove
