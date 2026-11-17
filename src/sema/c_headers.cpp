@@ -4,11 +4,15 @@
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
+#include <map>
 #include <ranges>
+#include <sstream>
 #include <string_view>
 
 #include "program.h"
 #include "support/diag.h"
+#include "support/source.h"
 
 namespace cove {
 
@@ -16,6 +20,12 @@ namespace {
 
 /** Name of the in-memory C file that includes every header, in the generated C's directory; only libclang sees it. */
 constexpr const char *HEADERS_FILE = "cove-c-headers.c";
+
+/** The file in the generated C's directory that keeps what the last run read from the headers; see save_cache. */
+constexpr const char *CACHE_FILE = "cove-c-headers.cache";
+
+/** The running cove, whose content is part of the cache key, so another build of cove reads the headers anew. */
+constexpr const char *SELF_EXE = "/proc/self/exe";
 
 /** Lines headers_source writes per header, `#line` and `#include`; visit_inclusion maps a line back to its header. */
 constexpr size_t LINES_PER_HEADER = 2;
@@ -58,7 +68,8 @@ class HeaderReader {
 public:
     /** Pass libclang the C compiler's flags, with `-w` appended, and read the in-memory file in `c_dir`. */
     HeaderReader(Program &program, const std::vector<std::string> &cflags, const std::string &c_dir)
-        : _program(program), _types(program.types), _path(c_dir + "/" + HEADERS_FILE) {
+        : _program(program), _types(program.types), _path(c_dir + "/" + HEADERS_FILE),
+          _cache_path(c_dir + "/" + CACHE_FILE) {
         for (const std::string &flag : cflags) {
             _args.push_back(flag.c_str());
         }
@@ -69,11 +80,20 @@ public:
     }
 
     bool read_exports(Module &module);
+    bool load_cache();
+    bool save_cache();
 
     /** Record one top-level cursor: a typedef, function, variable, tag, enumeration (its constants) or macro. */
     void read_declaration(CXCursor cursor);
 
 private:
+    std::vector<const Import *> context(const Module &module, std::string &key) const;
+    std::string cache_key();
+    void read_entries(std::istream &in);
+    void write_entries(std::ostream &head, std::ostream &body);
+    const SemType *read_type(std::istream &in, const std::vector<TagInfo *> &tags,
+                             const std::vector<const SemType *> &types);
+    size_t write_type(const SemType *type, std::ostream &out);
     bool parse(const std::vector<const Import *> &imports, bool strict, std::vector<CDeclarations> &out);
     void type_macros(CXIndex index, CXTranslationUnit unit, const std::string &headers);
     const SemType *expansion_type(CXCursor probe);
@@ -89,6 +109,12 @@ private:
     TypeTable &_types;
     std::vector<const char *> _args;
     std::string _path;
+    std::string _cache_path;
+    std::string _key;                    // the cache's key; empty when the cache is off (cache_key)
+    std::vector<std::string> _contexts;  // the keys of _parsed, in the order the modules read them
+    std::map<std::string, std::string> _files;  // every file a parse of this run read: the digest of what it read
+    std::unordered_map<const TagInfo *, size_t> _tag_ids{{nullptr, 0}};   // save_cache: each tag's index
+    std::unordered_map<const SemType *, size_t> _type_ids{{nullptr, 0}};  // save_cache: each type's index
     std::unordered_map<std::string, std::vector<CDeclarations>> _parsed;  // by the headers, joined with newlines
     std::vector<CDeclarations> *_out = nullptr;                           // one per header of the file being read
     FileLines _lines_of;          // each file of the unit: the line whose header first brought it
@@ -579,19 +605,17 @@ std::vector<const Import *> file_headers(const Program &program, const Module &m
  * 2.4). False after reporting libclang's errors or a listed name that none of its own headers brings.
  */
 bool HeaderReader::read_exports(Module &module) {
+    std::string key;
+    std::vector<const Import *> imports = context(module, key);
+
     // With no header of its own, the module exports nothing, so nothing needs reading.
-    if (std::ranges::none_of(module.imports.imports, [](const Import &import) { return !import.header.empty(); })) {
+    if (imports.empty()) {
         return true;
     }
 
-    // Strict visibility applies to the source root's modules only, so a library reads its headers the same way in
-    // every program (spec 2.4). No header name is empty, so a key starting with an empty line is a strict parse's.
-    bool strict = _program.strict_c_visibility && module.in_source_root;
-    std::string key = strict ? "\n" : "";
-    std::vector<const Import *> imports = file_headers(_program, module, key);
     auto [entry, is_new] = _parsed.try_emplace(key, imports.size());
 
-    if (is_new && !parse(imports, strict, entry->second)) {
+    if (is_new && !parse(imports, key.starts_with("\n"), entry->second)) {
         return false;
     }
 
@@ -611,6 +635,22 @@ bool HeaderReader::read_exports(Module &module) {
     }
 
     return drop_unlisted(module, module.c_exported, std::move(file));
+}
+
+/**
+ * The `import c` lines of `module`'s C file (file_headers), with in `key` the text that tells that file from others;
+ * none when the module has no header of its own.
+ */
+std::vector<const Import *> HeaderReader::context(const Module &module, std::string &key) const {
+    if (std::ranges::none_of(module.imports.imports, [](const Import &import) { return !import.header.empty(); })) {
+        return {};
+    }
+
+    // Strict visibility applies to the source root's modules only, so a library reads its headers the same way in
+    // every program (spec 2.4). No header name is empty, so a key starting with an empty line is a strict parse's.
+    key = _program.strict_c_visibility && module.in_source_root ? "\n" : "";
+
+    return file_headers(_program, module, key);
 }
 
 /**
@@ -639,6 +679,14 @@ bool HeaderReader::parse(const std::vector<const Import *> &imports, bool strict
         _private_lines_of.clear();
         clang_getInclusions(unit, visit_inclusion, &_lines_of);
 
+        // The text libclang read, not the file as it is now, which may have been edited since.
+        for (const auto &[included, lines] : _lines_of) {
+            size_t size = 0;
+            const char *text = clang_getFileContents(unit, included, &size);
+            std::string digest = text == nullptr ? "" : text_digest(std::string_view(text, size));
+            _files.emplace(take(clang_getFileName(included)), digest);
+        }
+
         if (strict) {
             attribute_files_strictly(unit, imports);
         }
@@ -657,10 +705,262 @@ bool HeaderReader::parse(const std::vector<const Import *> &imports, bool strict
     return ok;
 }
 
+/**
+ * The cache's key: libclang's version, the cove executable, libclang's flags and each distinct header context, in the
+ * order the modules read them, which `_contexts` receives; each part after its length, so that different lists never
+ * give the same text. Empty, which turns the cache off, when no module has a header or the executable cannot be read.
+ */
+std::string HeaderReader::cache_key() {
+    for (const auto &module : _program.modules) {
+        std::string key;
+
+        if (!context(*module, key).empty() && std::ranges::find(_contexts, key) == _contexts.end()) {
+            _contexts.push_back(key);
+        }
+    }
+
+    std::string exe = _contexts.empty() ? "" : files_digest({SELF_EXE});
+    std::vector<std::string> parts{exe.empty() ? "" : take(clang_getClangVersion()), exe};
+    parts.insert(parts.end(), _args.begin(), _args.end());
+    parts.insert(parts.end(), _contexts.begin(), _contexts.end());
+    std::string key;
+
+    for (const std::string &part : parts) {
+        key += std::to_string(part.size()) + "\n" + part;
+    }
+
+    return exe.empty() ? "" : std::to_string(std::hash<std::string>{}(key));
+}
+
+/**
+ * Fill `_parsed`, the C tags and `program.c_macros` from the cache file, when save_cache wrote it whole and with this
+ * run's key, and every file it lists still has the content the parses read then.
+ *
+ * @returns true if the cache was read; false leaves everything as it was.
+ */
+bool HeaderReader::load_cache() {
+    _key = cache_key();
+    std::string text;
+
+    if (_key.empty() || !read_file(_cache_path, text)) {
+        return false;
+    }
+
+    // The first line is the digest of the rest, so a file that was edited or cut short is not read.
+    size_t end = std::min(text.find('\n'), text.size());
+    std::istringstream in(text.substr(end));
+    std::string word;
+    size_t count = 0;
+
+    if (text.substr(0, end) != text_digest(in.str()) || !(in >> word >> count) || word != _key) {
+        return false;
+    }
+
+    for (size_t i = 0; i < count; ++i) {
+        std::string digest;
+        std::string path;
+        in >> digest;
+        in.get();  // the space before the path, which may contain spaces
+        std::getline(in, path);
+
+        if (!read_file(path, text) || text_digest(text) != digest) {
+            return false;
+        }
+    }
+
+    read_entries(in);
+
+    return true;
+}
+
+/** Read the cache file's lines after its files (write_entries): the C tags, types, members, names and C macros. */
+void HeaderReader::read_entries(std::istream &in) {
+    std::vector<TagInfo *> tags{nullptr};  // by the index save_cache gave them; 0 is none
+    std::vector<const SemType *> types{nullptr};
+    std::vector<CDeclarations> *lines = nullptr;  // the context whose names follow
+    std::string word;
+
+    while (in >> word) {
+        size_t index = 0;
+        size_t count = 0;
+        size_t type = 0;
+        int must_use = 0;
+        std::string name;
+
+        if (word == "tag") {
+            in >> count;
+            in.get();  // the space before the name, which may contain spaces
+            std::getline(in, name);
+            auto kind = static_cast<TagKind>(count);
+            std::string keyword = std::string(tag_keyword(kind)) + " ";
+            std::string own = name.starts_with(keyword) ? name.substr(keyword.size()) : "";
+
+            // The name messages use (TagInfo::name): `struct tm`, `struct <anonymous>`, or a typedef's, `div_t`.
+            tags.push_back(own.empty() || own == "<anonymous>"
+                               ? &_types.anonymous_c_tag(kind, own.empty() ? name : "")
+                               : &_types.c_tag(kind, own));
+        } else if (word == "type") {
+            types.push_back(read_type(in, tags, types));
+        } else if (word == "fields") {
+            in >> index >> count;
+            tags.at(index)->fields_state = FieldsState::Built;
+
+            for (size_t i = 0; i < count && in >> type >> name; ++i) {
+                tags.at(index)->fields.push_back(Field{name, types.at(type), false});
+            }
+        } else if (word == "context") {
+            in >> count;
+            // Contexts come in `_contexts` order, so the next one is the first `_parsed` does not have yet.
+            lines = &_parsed[_contexts.at(_parsed.size())];
+            lines->resize(count);
+        } else if (word == "cmacro") {
+            in >> name;
+            _program.c_macros.insert(name);
+        } else {
+            in >> index >> type >> must_use >> name;
+            CDeclarations &c = lines->at(index);
+            auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
+            names[name] = CName{types.at(type), must_use != 0};
+        }
+    }
+}
+
+/** Read the rest of a `type` line (write_type) and make its type from the `tags` and `types` read before it. */
+const SemType *HeaderReader::read_type(std::istream &in, const std::vector<TagInfo *> &tags,
+                                       const std::vector<const SemType *> &types) {
+    int kind = 0;
+    int quals = 0;
+    int builtin = 0;
+    int variadic = 0;
+    size_t tag = 0;
+    size_t base = 0;
+    size_t count = 0;
+    in >> kind >> quals >> builtin >> variadic >> tag >> base >> count;
+    std::vector<const SemType *> params(count);
+
+    for (const SemType *&param : params) {
+        size_t index = 0;
+        in >> index;
+        param = types.at(index);
+    }
+
+    auto sem = static_cast<SemKind>(kind);
+    const SemType *type = sem == SemKind::Builtin    ? _types.builtin(static_cast<BuiltinKind>(builtin))
+                          : sem == SemKind::Pointer  ? _types.pointer_to(types.at(base))
+                          : sem == SemKind::Array    ? _types.array_of(types.at(base))
+                          : sem == SemKind::Function ? _types.function(types.at(base), std::move(params), variadic != 0)
+                          : sem == SemKind::Tag      ? _types.tag_type(*tags.at(tag))
+                          : sem == SemKind::Nullptr  ? _types.nullptr_type()
+                                                     : _types.unknown();
+
+    return _types.with_quals(type, static_cast<uint8_t>(quals));
+}
+
+/**
+ * The index of `type` in the cache file. On its first use, append to `out` the `type` lines of its parts, then its own:
+ * kind, qualifiers, builtin, variadic flag, tag, base, and the number and indexes of its parameters.
+ */
+size_t HeaderReader::write_type(const SemType *type, std::ostream &out) {
+    if (auto found = _type_ids.find(type); found != _type_ids.end()) {
+        return found->second;
+    }
+
+    std::vector<size_t> params;
+
+    for (const SemType *param : type->params) {
+        params.push_back(write_type(param, out));
+    }
+
+    size_t base = write_type(type->base, out);
+    out << "type " << static_cast<int>(type->kind) << ' ' << static_cast<int>(type->quals) << ' '
+        << static_cast<int>(type->builtin) << ' ' << static_cast<int>(type->variadic) << ' ' << _tag_ids.at(type->tag)
+        << ' ' << base << ' ' << params.size();
+
+    for (size_t param : params) {
+        out << ' ' << param;
+    }
+
+    out << '\n';
+    size_t index = _type_ids.size();
+    _type_ids.emplace(type, index);
+
+    return index;
+}
+
+/**
+ * Write what this run read to the cache file: the digest of the rest, the key, and each file the parses read with the
+ * digest of what they read, then write_entries' lines. A run that stops halfway leaves a file whose digest is wrong.
+ */
+bool HeaderReader::save_cache() {
+    if (_key.empty()) {
+        return true;
+    }
+
+    std::ostringstream head;  // the key, the files and the tags, then the types write_type adds
+    std::ostringstream body;
+    head << '\n' << _key << ' ' << _files.size() << '\n';
+
+    for (const auto &[file, digest] : _files) {
+        head << digest << ' ' << file << '\n';
+    }
+
+    write_entries(head, body);
+    std::string text = head.str() + body.str();
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(_cache_path).parent_path(), ec);
+
+    return write_file(_cache_path, text_digest(text) + text);
+}
+
+/**
+ * Append to `head` the C tags and the types, and to `body` the tags' members, each context's names by header line, and
+ * `program.c_macros`, so that every type line comes before the lines that use it.
+ */
+void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
+    // Two USRs may share one tag (c_tag shares by kind and name), which is written once.
+    for (const auto &[usr, tag] : _tags) {
+        if (_tag_ids.emplace(tag, _tag_ids.size()).second) {
+            head << "tag " << static_cast<int>(tag->kind) << ' ' << tag->name << '\n';
+        }
+    }
+
+    for (const auto &[tag, id] : _tag_ids) {
+        if (tag != nullptr && tag->fields_state == FieldsState::Built) {
+            body << "fields " << id << ' ' << tag->fields.size();
+
+            for (const Field &field : tag->fields) {
+                body << ' ' << write_type(field.type, head) << ' ' << field.name;
+            }
+
+            body << '\n';
+        }
+    }
+
+    for (const std::string &key : _contexts) {
+        const std::vector<CDeclarations> &lines = _parsed.at(key);
+        body << "context " << lines.size() << '\n';
+
+        for (size_t line = 0; line < lines.size(); ++line) {
+            for (const auto &[word, names] : {std::pair{"typedef", &lines[line].typedefs},
+                                              {"value", &lines[line].values}, {"macro", &lines[line].macros}}) {
+                for (const auto &[name, c] : *names) {
+                    body << word << ' ' << line << ' ' << write_type(c.type, head) << ' '
+                         << static_cast<int>(c.must_use) << ' ' << name << '\n';
+                }
+            }
+        }
+    }
+
+    for (const std::string &macro : _program.c_macros) {
+        body << "cmacro " << macro << '\n';
+    }
+}
+
 } // namespace
 
 bool read_c_headers(Program &program, const std::vector<std::string> &cflags, const std::string &c_dir) {
     HeaderReader reader(program, cflags, c_dir);
+    bool cached = reader.load_cache();
 
     for (const auto &module : program.modules) {
         if (!reader.read_exports(*module)) {
@@ -686,7 +986,7 @@ bool read_c_headers(Program &program, const std::vector<std::string> &cflags, co
         drop_macros(module->c_visible);
     }
 
-    return true;
+    return cached || reader.save_cache();
 }
 
 } // namespace cove

@@ -1,6 +1,7 @@
 #include "support/source.h"
 
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <sstream>
 #include <utility>
@@ -9,9 +10,6 @@
 
 namespace cove {
 
-namespace {
-
-/** Read the whole file at `path` into `text`; false if it cannot be opened. */
 bool read_file(const std::string &path, std::string &text) {
     std::ifstream in(path, std::ios::binary);
 
@@ -25,8 +23,6 @@ bool read_file(const std::string &path, std::string &text) {
 
     return true;
 }
-
-} // namespace
 
 std::string_view SourceFile::line_text(uint32_t line) const {
     if (line == 0 || line > line_starts.size()) {
@@ -86,6 +82,27 @@ bool write_file(const std::string &path, const std::string &text) {
     }
 
     return true;
+}
+
+std::string files_digest(const std::vector<std::string> &paths) {
+    std::string inputs;
+
+    for (const std::string &path : paths) {
+        std::string text;
+
+        if (!read_file(path, text)) {
+            return "";
+        }
+
+        // The length before each file's text marks where it ends, so two different lists never give the same string.
+        inputs += path + "\n" + std::to_string(text.size()) + "\n" + text;
+    }
+
+    return text_digest(inputs);
+}
+
+std::string text_digest(std::string_view text) {
+    return std::to_string(std::hash<std::string_view>{}(text));
 }
 
 } // namespace cove

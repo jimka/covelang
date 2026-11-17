@@ -1,0 +1,94 @@
+source "$(dirname "$0")/lib.sh"
+
+cache=build/debug/c/cove-c-headers.cache
+
+# A program whose modules import no header writes no cache (the fixture's own modules import stdio.h).
+printf 'int main() { return 0; }\n' >source/main.cove
+"$COVE" emit
+test ! -e "$cache"
+
+# cfg.h includes its private _cfg.h, whose function's result must be used (spec 6.1), and the public other.h.
+printf '#include "_cfg.h"\n#include "other.h"\n' >source/cfg.h
+printf '[[nodiscard]] int cfg_get(void);\n' >source/_cfg.h
+printf '[[nodiscard]] int other_get(void);\n' >source/other.h
+printf 'import c "cfg.h";\nint main() { cfg_get(); other_get(); return 0; }\n' >source/main.cove
+
+# warns NAME CMD...: CMD must succeed; print yes if it warns that NAME's result is unused, else no.
+warns() {
+    local name=$1 err
+    shift
+    err=$("$@" 2>&1 >/dev/null) || return 1
+    [[ $err == *"result of '$name()' is unused"* ]] && echo yes || echo no
+}
+
+# stamp: the cache file's modification time; a run that rewrites the cache changes it.
+stamp() {
+    find "$cache" -printf '%T@\n'
+}
+
+# The first run reads the headers and writes the cache; the next ones read it and leave it alone.
+test "$(warns cfg_get "$COVE" emit)" = yes
+test -s "$cache"
+before=$(stamp)
+test "$(warns cfg_get "$COVE" emit)" = yes
+sed -i 's/return 0;/return 1;/' source/main.cove
+test "$(warns cfg_get "$COVE" emit)" = yes
+test "$(stamp)" = "$before"
+
+# A header that fails leaves the cache as it was, and undoing the edit reuses it.
+echo '#error broken' >>source/_cfg.h
+fails "broken" "$COVE" emit
+test "$(stamp)" = "$before"
+sed -i '/#error/d' source/_cfg.h
+test "$(warns cfg_get "$COVE" emit)" = yes
+test "$(stamp)" = "$before"
+
+# An edit of a header the imported one includes is seen.
+printf 'int cfg_get(void);\n' >source/_cfg.h
+test "$(warns cfg_get "$COVE" emit)" = no
+
+# So is a flag that changes what the headers declare, in both directions.
+printf '#ifdef KEEP\n[[nodiscard]]\n#endif\nint cfg_get(void);\n' >source/_cfg.h
+test "$(warns cfg_get "$COVE" emit)" = no
+test "$(warns cfg_get "$COVE" emit --cflag -DKEEP)" = yes
+test "$(warns cfg_get "$COVE" emit)" = no
+
+# Strict and transitive readings are kept apart: only transitive visibility makes other.h's names visible (spec 2.4).
+test "$(warns other_get "$COVE" emit)" = no
+test "$(warns other_get "$COVE" emit --c-visibility transitive)" = yes
+test "$(warns other_get "$COVE" emit)" = no
+
+# A second module with a header of its own adds a context: read once, then from the cache.
+before=$(stamp)
+printf '[[nodiscard]] int more_get(void);\n' >source/more.h
+printf 'import c "more.h";\n' >source/more.cove
+printf 'import c "cfg.h";\nimport more;\nint main() { more::more_get(); return 0; }\n' >source/main.cove
+test "$(warns more_get "$COVE" emit)" = yes
+test "$(stamp)" != "$before"
+before=$(stamp)
+test "$(warns more_get "$COVE" emit)" = yes
+test "$(stamp)" = "$before"
+
+# A run that reads the cache writes the same C as the run that read the headers: the macro CP has the type of its
+# expansion (spec 2.4) and a member that points to a struct is auto-derefed (spec 4.1), and a member named like a
+# command-line macro is left to C.
+printf 'struct cnode { int v; };\nstruct cpair { int a; struct cnode *next; };\n' >source/pair.h
+printf 'extern struct cpair cp;\n#define CP (&cp)\n' >>source/pair.h
+printf 'import c "pair.h";\nint main() { return CP.a + cp.next.v + cp.memb; }\n' >source/main.cove
+"$COVE" emit --cflag -Dmemb=a
+grep -q 'CP->a + cp.next->v + cp.memb' build/debug/c/main.c
+cp -r build/debug/c fresh
+before=$(stamp)
+"$COVE" emit --cflag -Dmemb=a
+test "$(stamp)" = "$before"
+diff -r -x cove-c-headers.cache fresh build/debug/c
+
+# A cache that was edited or cut short is not read: the run reads the headers again and writes the same cache.
+cp "$cache" saved
+sed -i 's/^context [0-9]*/context 0/' "$cache"
+"$COVE" emit --cflag -Dmemb=a
+cmp saved "$cache"
+head -c 100 saved >"$cache"
+"$COVE" emit --cflag -Dmemb=a
+cmp saved "$cache"
+diff -r -x cove-c-headers.cache fresh build/debug/c
