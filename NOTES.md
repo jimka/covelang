@@ -15,12 +15,10 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 
 ## What is left
 
-1. **C headers through libclang**: phases 1 to 3 done ([c-header-import.md](plans/implemented/c-header-import.md), [c-header-visibility.md](plans/implemented/c-header-visibility.md), [c-header-macros.md](plans/implemented/c-header-macros.md)). The frontend now reads the headers' typedefs, functions, variables and struct members; phase 2 added visibility (spec 2.2, 2.4), must-use (spec 6.1) and `m::name` for C names; phase 3 typed object-like macros; phase 4 adds C structs in Cove features. What remains:
+1. **C headers through libclang**: phases 1 to 4 done ([c-header-import.md](plans/implemented/c-header-import.md), [c-header-visibility.md](plans/implemented/c-header-visibility.md), [c-header-macros.md](plans/implemented/c-header-macros.md), [c-struct-features.md](plans/implemented/c-struct-features.md)). The frontend now reads the headers' typedefs, functions, variables and struct members; phase 2 added visibility (spec 2.2, 2.4), must-use (spec 6.1) and `m::name` for C names; phase 3 typed object-like macros; phase 4 lets impls and `compose` take C structs. What remains:
    - strict visibility's private files are a naming convention: glibc's `errno.h` defines most `E…` constants in `linux/` and `asm-generic/` headers, which are not private, so a strict module's `m::ENOENT` does not resolve (a bare `ENOENT` still works as a macro);
    - each module with headers of its own reads its whole header context through libclang again (0.09 s against 0.02 s for six modules that each import `std::libc` and one own header); this is expected, and the header cache planned as phase 5 of [c-header-import.md](plans/implemented/c-header-import.md) is the fix;
    - typing object-like macros parses each header file a second time (std::libc: about 20 ms more per run); the header cache would remove that too;
-   - a C struct cannot be composed or given impls;
-   - the initializer checker loses its place inside a brace list for a C struct, so later promoted designators reach the C compiler unresolved;
    - trait signatures match leniently wherever a type the frontend cannot see is involved;
 2. **Preprocessor gaps.** Preprocessor lines pass through without being interpreted. A type definition that uses a macro (an array size, say) fails to compile from the shared `cove_types.h`, and `#if` around declarations is ignored by the frontend. Header import would help with part of this. File-scope `#include`s in a `.cove` file are not read yet (c-header-import.md question 4); that needs a plan of its own, because the headers are read before parsing and the import pre-pass does not see those lines.
 3. **Spec section 8 open questions.** These are language-design decisions and stay open until decided explicitly:
@@ -56,7 +54,7 @@ These are recorded in CLAUDE.md under "Decisions already made".
 
 ### Impl blocks and traits (decided 2026-11-07)
 
-1. **Impl targets:** structs declared in a Cove module, named by tag or by a typedef that denotes exactly that struct (`typedef struct Vec2 V; impl V`, `V::new()`). Unions, typedefs of anything else and C structs are rejected.
+1. **Impl targets:** structs declared in a Cove module, named by tag or by a typedef that denotes exactly that struct (`typedef struct Vec2 V; impl V`, `V::new()`). Unions and typedefs of anything else are rejected. C structs became impl targets in phase 4 (spec 3.7).
 2. **`p->m()`** is an error that suggests `.`, because `->` keeps its C meaning.
 3. **`[[discardable]]` on a trait's function declaration** has no effect and draws a warning; the impl's own function decides must-use.
 4. **`Tr::m(p, args)`** requires `p` of type `T *` exactly, with no auto-deref and no implicit `&`. This is strict on purpose and easy to relax later.
@@ -76,7 +74,7 @@ These defaults were accepted as they stand, to be revisited once there is more e
 5. `compose V base;` is accepted when `V` denotes an unqualified Cove struct, including a typedef of an anonymous struct. That is looser than impl targets, which need a named struct.
 6. A field and a method with the same name at different depths: the shallower one hides the deeper, with no error. Spec 3.4's same-name error applies only to a struct's own fields.
 7. `offsetof` and other macros see the C layout: `offsetof(Circle, base.x)` works and `offsetof(Circle, x)` does not.
-8. Composing a C struct is an error until headers can be read.
+8. A C struct with a definition can be composed (phase 4); an opaque one cannot.
 9. `compose` is allowed in a block-scope struct, but that struct cannot have impls.
 10. A promoted method from a module that isn't imported is not a candidate, so the search continues. This means adding an import can change what `c.m()` calls, as with extension methods. The alternative is to let an out-of-scope method block the name at its depth.
 11. A positional value after a promoted designator (`{ .x = 1, 2 }`) is an error, because C would silently put `2` into `base.y`.
@@ -84,6 +82,17 @@ These defaults were accepted as they stand, to be revisited once there is more e
 13. A temporary receiver copies only the composed field: `(struct Shape[1]){ make().base }`.
 14. The syntax is strictly `compose <type> <name>;`, with no qualifiers, attributes, several fields, bit-fields, arrays or initializers.
 15. Mixing rule: whole-initializing any composed field on a promoted name's path conflicts with that promoted name. An explicit path (`.base = {…}, .base.x = 1`) keeps C's override meaning.
+
+### C structs in impls and compose (decided 2026-11-13 and 2026-11-17)
+
+1. **The user's decisions:** an impl block may attach to a C struct, and `compose` may take one (2026-11-13); the orphan rule, the symbol names and Cove typedefs of C structs as targets (2026-11-17). Spec 3.7 describes them.
+2. **Orphan rule:** a C struct belongs to no module, so `impl Tr for T` with a C struct `T` must be in `Tr`'s module. Any module would let two libraries that both implement one trait for `struct tm` never link together; the module that imports the header would give a struct several owners.
+3. **Symbol names:** `<impl module>__<T>__m`, `T` as the impl writes it without `struct` or a module (`io__ext__FILE__line`). The impl's module is the only namespace Cove owns for a C struct, so the names never clash with the C library's symbols or start with a reserved identifier.
+4. **Targets:** a C typedef the module sees, possibly `m::name`, that denotes an unqualified struct; `struct X` for a tag a header declares; or a Cove typedef whose chain of plain typedefs ends at either. The struct may be opaque, since methods take a pointer.
+5. **`Self`** prints as the first impl collected spells the struct, in every impl of it: all impls of one struct share one symbol, and every header is in `cove_types.h`, so the spelling is valid C everywhere.
+6. **Calls** need only the impl's module in scope (spec 3.5); there is no rule that the C struct be visible where the call is.
+7. **Macro members** (POSIX `sa_handler`) are not promoted through a composed C struct; the lookup reports no member, and the full path works.
+8. **Brace lists of C structs** are not followed: a C struct holds only C types, so no promoted designator can appear in its list.
 
 ### Scaffold choices outside the spec
 
