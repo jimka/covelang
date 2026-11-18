@@ -1,0 +1,58 @@
+// The topic modules std::libc::<topic>, without std::libc: each brings its own headers, and C names stay unqualified.
+import std::libc::assert;
+import std::libc::ctype;
+import std::libc::errno;
+import std::libc::io;
+import std::libc::limits;
+import std::libc::math;
+import std::libc::stddef;
+import std::libc::stdint;
+import std::libc::stdlib;
+import std::libc::string;
+import std::libc::time;
+import std::libc::varargs;
+
+void say(const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    vprintf(format, args);
+    va_end(args);
+}
+
+int main() {
+    // Each topic is enough on its own for its names, also those its header takes from another (size_t, NULL).
+    size_t length = strlen("cove");
+    char *copy = malloc(length + 1);
+    printf("%zu %d\n", length, copy != NULL);
+    free(copy);
+
+    printf("%c %.1f\n", toupper('q'), sqrt(16.0));
+    int64_t big = INT64_C(1) << 40;
+    printf("%" PRId64 " %d %d\n", big, INT_MAX > 0, DBL_MAX > 1.0);
+    printf("%d %d\n", offsetof(struct tm, tm_year) > 0, sizeof(ptrdiff_t) > 0);
+    say("%s\n", "say");
+
+    // A module name lives apart from C's names (spec 2.5): errno, assert, time and string still work bare.
+    errno = 0;
+    long parsed = strtol("42", NULL, 10);
+    printf("%ld %d %d\n", parsed, errno, errno::ENOENT > 0);
+    time_t now = time(NULL);
+    assert(now > 0);
+
+    // Locals may share a module's name; inside their scope, time::time would print as time and call the local.
+    {
+        const char *string = "local";
+        int time = 5;
+        printf("%s %d\n", string, time);
+    }
+
+    // Each topic qualifies the names of its own headers (spec 2.5).
+    io::size_t size = string::strlen("ab");
+    io::printf("%zu %d %d\n", size, io::EOF < 0, ctype::isdigit('7') != 0);
+    assert::assert(time::time(NULL) > 0);
+    stdint::int64_t small = 3;
+    stddef::ptrdiff_t gap = 2;
+    printf("%" PRId64 " %td %.1f %d %d\n", small, gap, math::sqrt(9.0), limits::DBL_MAX > 1.0, sizeof(varargs::va_list) > 0);
+
+    return stdlib::EXIT_SUCCESS;
+}
