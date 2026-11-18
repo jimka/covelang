@@ -1,0 +1,19 @@
+// `T::f` diagnostics name a C struct as the code writes it, not as the struct's first impl does (spec 3.7).
+import c "shapes.h";
+
+typedef csize Size;
+typedef struct cpair Pair;
+
+impl Size { static Self unit() { return (Self){ 1, 1 }; } }
+impl struct cpair { static Self zero() { return (Self){ 0, 0 }; } }
+
+trait Make { static Self make(); }
+trait Make2 { static Self make(); }
+impl Make for struct cpair { static Self make() { return (Self){ 1, 2 }; } }
+impl Make2 for Pair { static Self make() { return (Self){ 3, 4 }; } }
+
+int main() {
+    csize s = csize::cube(2);
+    struct cpair p = Pair::make();
+    return csize::Make::make().w;
+}

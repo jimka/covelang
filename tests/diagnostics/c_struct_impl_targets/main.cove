@@ -1,0 +1,16 @@
+// An impl on a C struct needs a C or Cove typedef that denotes an unqualified struct, or a struct tag a header
+// declares (spec 3.7).
+import c "targets.h";
+
+impl cunion { void f() { } }
+impl cint { void f() { } }
+impl cpair_ptr { void f() { } }
+impl cpair_const { void f() { } }
+impl struct nope { void f() { } }
+impl struct cunion { void f() { } }
+typedef const struct cpair Cpc;
+typedef struct cpair *Cpp;
+impl Cpc { void f() { } }
+impl Cpp { void f() { } }
+
+int main() { return 0; }

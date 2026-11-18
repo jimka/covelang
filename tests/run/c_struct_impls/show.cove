@@ -1,0 +1,11 @@
+// The trait's module holds its impl for a C struct, which belongs to no module (orphan rule, spec 3.5, 3.7).
+import c "stdio.h";
+import c "shapes.h";
+
+trait Show {
+    void show();
+}
+
+impl Show for struct cpair {
+    void show() { printf("cpair %d %d\n", self.a, self.b); }
+}

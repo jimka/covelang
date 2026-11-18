@@ -192,9 +192,12 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function) {
     }
 
     if (!function.decl->has_self) {
+        // A C struct named only by its tag has no `T::f` form outside its impls (spec 3.7).
         const std::string &type_name = function.impl->type->name;
-        error(member->member.loc, "'" + function.name + "' is a static function of 'struct " + type_name +
-                                      "'; call it as '" + type_name + "::" + function.name + "()' (spec 3.1)");
+        std::string self_call = "'Self::" + function.name + "()' in its impls or through a typedef";
+        std::string as = type_name.starts_with("struct ") ? self_call : "'" + type_name + "::" + function.name + "()'";
+        error(member->member.loc, "'" + function.name + "' is a static function of '" +
+                                      impl_type_spelling(*function.impl->type) + "'; call it as " + as + " (spec 3.1)");
 
         return _types.unknown();
     }

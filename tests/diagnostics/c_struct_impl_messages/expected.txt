@@ -1,0 +1,6 @@
+main.cove:10:63: error: method 'w' has the same name as a field of 'csize' (spec 3.4)
+main.cove:12:1: error: impl of trait 'Zero' for 'csize' is missing 'zero' (spec 3.3)
+main.cove:8:26: note: 'zero' is declared here
+main.cove:17:7: error: 'unit' is a static function of 'csize'; call it as 'csize::unit()' (spec 3.1)
+main.cove:18:7: error: 'sum' is a method of 'struct cpair'; call it, as in 'x.sum()' (spec 3.4)
+main.cove:19:14: error: 'csize' has no member named 'nope'

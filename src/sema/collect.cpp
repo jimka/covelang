@@ -12,6 +12,10 @@ bool Symbol::is_type() const {
     return kind == SymbolKind::Typedef || kind == SymbolKind::Tag;
 }
 
+bool Symbol::is_c_struct() const {
+    return kind == SymbolKind::Tag && module == nullptr;
+}
+
 Symbol *ModuleScope::find_own(const std::string &name) const {
     auto it = symbols.find(name);
 

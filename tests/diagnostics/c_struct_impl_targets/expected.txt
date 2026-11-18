@@ -1,0 +1,8 @@
+main.cove:5:6: error: 'cunion' is not a struct; impl blocks attach functions to structs (spec 3)
+main.cove:6:6: error: 'cint' is not a struct; impl blocks attach functions to structs (spec 3)
+main.cove:7:6: error: 'cpair_ptr' is not a struct; impl blocks attach functions to structs (spec 3)
+main.cove:8:6: error: 'cpair_const' is not a struct; impl blocks attach functions to structs (spec 3)
+main.cove:9:13: error: unknown struct 'struct nope' in impl; impl blocks need a struct declared in a Cove module or a C header (spec 3)
+main.cove:10:13: error: unknown struct 'struct cunion' in impl; impl blocks need a struct declared in a Cove module or a C header (spec 3)
+main.cove:13:6: error: 'Cpc' is not a struct; impl blocks attach functions to structs (spec 3)
+main.cove:14:6: error: 'Cpp' is not a struct; impl blocks attach functions to structs (spec 3)

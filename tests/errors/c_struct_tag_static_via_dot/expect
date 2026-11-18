@@ -1,0 +1,1 @@
+'zero' is a static function of 'struct cpair'; call it as 'Self::zero()' in its impls or through a typedef (spec 3.1)

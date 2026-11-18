@@ -185,7 +185,7 @@ When a module is bound as `T` or `Tr` in the file, the module wins (2.5): `T::f`
 
 Impls may appear in modules other than the one declaring the type.
 
-- **Orphan rule:** `impl Tr for T` must appear in the module that declares `T` or the module that declares `Tr`. This keeps unrelated modules from writing conflicting implementations.
+- **Orphan rule:** `impl Tr for T` must appear in the module that declares `T` or the module that declares `Tr`. This keeps unrelated modules from writing conflicting implementations. A C struct belongs to no module, so for one only `Tr`'s module qualifies (3.7).
 - **Inherent impls** may appear in any module, which allows extension methods. Name uniqueness (3.2) is checked across the whole program.
 - **Scope:** An impl's functions can be called only where the module containing the impl is the current module or is imported directly. Impls in the type's own module are therefore available wherever the type is named directly (`T` or `m::T`), since naming it requires importing its module. Code that only receives a `T` value, or names the type through another module's typedef, must import `T`'s module to call them.
 
@@ -196,10 +196,36 @@ Impls may appear in modules other than the one declaring the type.
 | Function, type or global `n` in module `a::b` | `a__b__n` |
 | `m` in `impl T` | `<path of T>__m` |
 | `m` in `impl Tr for T` | `<path of T>__<path of Tr>__m` |
+| `m` in `impl T` or `impl Tr for T`, `T` a C struct (3.7) | `<impl module>__<T>__m` or `<impl module>__<T>__<path of Tr>__m` |
 
 For example, `new` in `impl Request` in module `net::http` becomes `net__http__Request__new`, and `write` in `impl io::Writer for Request` becomes `net__http__Request__io__Writer__write`. Struct tags in the generated C use the same names. Examples elsewhere in this spec omit the module path for brevity. `main` is never mangled.
 
 A name declared in Cove may not contain `__`, so mangled symbols cannot collide with user code. The rare remaining collisions, such as identifiers with leading or trailing underscores joining into the same string, are detected by a whole-program check and reported as errors. Names from C may contain `__` and are used as written, never mangled: a header's declarations, predefined identifiers such as `__func__`, and compiler built-ins such as `__builtin_expect`. The attribute `[[export("c_name")]]` overrides a declaration's symbol, for use from C.
+
+### 3.7 Impls on C structs
+
+An impl block may attach to a struct that an `import c` header declares (2.4), and then works as on a Cove struct: methods, static functions, traits, `Self`, auto-deref and promotion through `compose` (5).
+
+```
+import c "stdio.h";
+import c "time.h";
+
+impl FILE {
+    void line(const char *text) { fputs(text, self); fputc('\n', self); }
+}
+
+impl struct tm {
+    int year() { return self.tm_year + 1900; }
+}
+
+stdout.line("hi");       // main__FILE__line(stdout, "hi") in module main
+```
+
+- The struct is named by a C typedef the module sees (2.2, 2.4), possibly as `m::name` (2.5), that denotes an unqualified struct: `impl FILE`, `impl div_t`. `impl struct tm` names it by its tag, which a header must declare. A Cove declaration of the same name wins, as for any C name. A Cove typedef names the C struct its chain of plain typedefs ends at: with `typedef struct tm Tm;`, `impl Tm` and `Tm::f()` work. The struct may be incomplete, as an opaque handle is (`typedef struct sqlite3 sqlite3;`), because methods receive a pointer.
+- Static functions are called through a C or Cove typedef of the struct (`csize::square(3)`, `Tm::f()`), or as `Self::f()` inside its impls.
+- Inherent impls may be in any module, and each function name is defined once per struct program-wide (3.2), however the impls name the struct: with glibc, `FILE` and `struct _IO_FILE` are the same struct. The scope rule of 3.5 applies unchanged.
+- A C struct belongs to no module, so `impl Tr for T` must be in the module that declares `Tr` (3.5).
+- Symbol names (3.6) take the impl's module in place of `T`'s path, and `T` as the impl names it, without `struct` or a module: `line` in `impl FILE` in module `io::ext` is `io__ext__FILE__line`, and `show` in `impl Show for struct tm` in module `fmt` is `fmt__tm__fmt__Show__show`.
 
 ## 4. Member access and auto-deref
 
@@ -265,13 +291,14 @@ c.describe();             // Shape__describe(&c.base)      prints "area 0"
 
 ### 5.1 Syntax
 
-`compose T name;` inside a struct body, where `T` is a struct type, possibly qualified (`compose geo::Shape base;`).
+`compose T name;` inside a struct body, where `T` is a struct type, possibly qualified (`compose geo::Shape base;`) or named by its tag (`compose struct tm when;`).
 
 - The field name is required. The composed field is an ordinary field: `c.base` and `&c.base` work, and C code sees a normal struct member.
 - A struct may compose several structs, and composed structs may themselves compose others.
-- `T` is a type name, possibly qualified or a typedef, that denotes an unqualified struct with a definition in a Cove module. Unions, enums, other types and structs whose members the compiler cannot see are rejected.
+- `T` is a type name, possibly qualified or a typedef, or `struct` and a tag, that denotes an unqualified struct with a definition in a Cove module or in an `import c` header (2.4). Unions, enums, other types and structs whose members the compiler cannot see, such as an opaque C struct, are rejected.
 - `compose` declares exactly one field, by value: no array, bit-field, initializer or second declarator. It may appear in any struct body, including a block-scope struct and a C11 anonymous struct member, but not in a union.
 - Macros see the C layout, as C code does: write `offsetof(Circle, base.x)`, not `offsetof(Circle, x)`.
+- A member that a header reaches through a macro, such as POSIX's `sa_handler`, is not promoted, because the macro expands to a path of its own: write `s.act.sa_handler`.
 - v0 composes by value only. Composing through a pointer is an open question (section 8).
 
 ### 5.2 Lookup rules

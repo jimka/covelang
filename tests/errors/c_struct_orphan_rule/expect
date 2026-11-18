@@ -1,0 +1,1 @@
+impl of trait 'Show' for 'struct cpair' must be in module 'show', which declares 'Show'; a C struct belongs to no module (orphan rule, spec 3.5)

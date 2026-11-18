@@ -402,9 +402,11 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
         std::string name = take(clang_getCursorSpelling(declaration));
         std::string spelled = take(clang_getTypeSpelling(clang_getCursorType(declaration)));
 
-        // libclang spells a tag with a name of its own as `struct tm`; a typedef-named one as the typedef, `div_t`.
-        entry->second = spelled == std::string(tag_keyword(kind)) + " " + name ? &_types.c_tag(kind, name)
-                                                                               : &_types.anonymous_c_tag(kind);
+        // libclang spells a tag with a name of its own as `struct tm`, a typedef-named one as the typedef, `div_t`,
+        // and an unnamed one as `struct (unnamed at …)`.
+        bool own_name = spelled == std::string(tag_keyword(kind)) + " " + name;
+        std::string typedef_name = spelled.find(' ') == std::string::npos ? spelled : "";
+        entry->second = own_name ? &_types.c_tag(kind, name) : &_types.anonymous_c_tag(kind, typedef_name);
     }
 
     TagInfo &tag = *entry->second;

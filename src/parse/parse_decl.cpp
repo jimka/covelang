@@ -392,14 +392,19 @@ void Parser::record_function_body(Decl *decl, DeclContext ctx) {
     skip_balanced();
 }
 
-/** Parse `impl T { ... }` or `impl Tr for T { ... }` (spec 3.2, 3.3); the block ends at its `}` (spec 7.2). */
+/**
+ * Parse `impl T { ... }` or `impl Tr for T { ... }` (spec 3.2, 3.3), where T may be `struct X` (spec 3.7); the block
+ * ends at its `}` (spec 7.2).
+ */
 DeclGroup *Parser::parse_impl() {
     Loc loc = advance().loc;
     ImplDecl *impl = _ast.make<ImplDecl>(loc);
+    impl->target_is_tag = accept("struct");
     NamePath first = parse_name_path();
 
-    if (accept("for")) {
+    if (!impl->target_is_tag && accept("for")) {
         impl->trait = std::move(first);
+        impl->target_is_tag = accept("struct");
         impl->target = parse_name_path();
     } else {
         impl->target = std::move(first);
@@ -797,7 +802,10 @@ void Parser::parse_struct_body(TagDecl *tag) {
     tag->body_end = advance().loc;
 }
 
-/** Parse `compose T name;` (spec 5.1): a member group whose one declarator has the type name T as its type. */
+/**
+ * Parse `compose T name;` or `compose struct X name;` (spec 5.1): a member group whose one declarator has the type name
+ * T, or a reference to the struct tag X, as its type.
+ */
 DeclGroup *Parser::parse_compose_member(const TagDecl &tag) {
     Loc loc = advance().loc;
 
@@ -805,12 +813,20 @@ DeclGroup *Parser::parse_compose_member(const TagDecl &tag) {
         fatal(loc, "'compose' is only allowed in a struct body, not in a union (spec 5.1)");
     }
 
-    if (!at_identifier()) {
+    if (!at_identifier() && !at("struct")) {
         fail_here("expected a struct type name after 'compose' (spec 5.1)");
     }
 
     Type *type = _ast.make<Type>(TypeKind::Named, peek().loc);
-    type->name = parse_name_path();
+
+    // A tag reference with no body, which declares no type name, unlike parse_tag_specifier.
+    if (accept("struct")) {
+        type->kind = TypeKind::Tag;
+        type->tag = _ast.make<TagDecl>(TagKind::Struct, type->loc);
+        type->tag->name = parse_name_path();
+    } else {
+        type->name = parse_name_path();
+    }
 
     if (at("*")) {
         fail_here("cannot compose through a pointer; v0 composes by value only (spec 5.1, 8)");

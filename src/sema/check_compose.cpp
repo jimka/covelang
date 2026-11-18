@@ -184,7 +184,7 @@ std::string composed_type_problem(const SemType *type) {
     std::string shown = describe_type(type);
 
     if (type->kind == SemKind::Unknown) {
-        return ": its type comes from C or is unknown, and compose needs a struct defined in Cove";
+        return ": its type is unknown, and compose needs a struct whose definition cove can see";
     }
 
     if (type->kind != SemKind::Tag || type->tag->kind != TagKind::Struct) {
@@ -195,12 +195,15 @@ std::string composed_type_problem(const SemType *type) {
         return ", which is '" + shown + "': compose needs an unqualified struct type";
     }
 
-    return ": '" + shown + "' is not defined in Cove, and compose needs a struct defined in Cove";
+    return ": '" + shown + "' has no definition cove can see, and compose needs one";
 }
 
 } // namespace
 
-/** Check every `compose` member of `tag`: its type must be an unqualified struct defined in Cove (spec 5.1). */
+/**
+ * Check every `compose` member of `tag`: its type must be an unqualified struct with a definition, in Cove or in a C
+ * header (spec 5.1).
+ */
 void Checker::check_composed_fields(const TagDecl &tag) {
     for (const DeclGroup *member : tag.members) {
         if (member->is_compose) {
@@ -217,8 +220,9 @@ void Checker::check_composed_type(const Type &written) {
         return;
     }
 
-    std::string problem = composed_type_problem(type);
-    error(written.loc, "cannot compose '" + written.name.spelling() + "'" + problem + " (spec 5.1)");
+    const NamePath &path = written.kind == TypeKind::Tag ? written.tag->name : written.name;
+    std::string name = (written.kind == TypeKind::Tag ? "struct " : "") + path.spelling();
+    error(written.loc, "cannot compose '" + name + "'" + composed_type_problem(type) + " (spec 5.1)");
 }
 
 /** The cursor at the start of a brace list for an object of type `target`. */
@@ -333,7 +337,7 @@ const SemType *Checker::designated_field(Designator &designator, const SemType *
         const Symbol *function =
             found.outcome == MemberLookup::Outcome::Method ? found.function : found.candidates.front();
 
-        error(designator.field.loc, "'" + name + "' names a function of 'struct " + function->impl->type->name +
+        error(designator.field.loc, "'" + name + "' names a function of '" + impl_type_spelling(*function->impl->type) +
                                         "', not a field; a designator names a field (spec 5.5)");
 
         return nullptr;

@@ -18,7 +18,8 @@ bool is_local_type(const LocalRef &ref) {
 /** Resolves the names of one module. */
 class Resolver {
 public:
-    Resolver(Module &module, const ImplTable &impls) : _module(module), _scope(module.scope), _impls(impls) {}
+    Resolver(Module &module, const ImplTable &impls, const TypeTable &types)
+        : _module(module), _scope(module.scope), _impls(impls), _types(types) {}
 
     void run() {
         for (DeclGroup *group : _module.ast.items) {
@@ -419,7 +420,8 @@ private:
 
     /**
      * Resolve the impl forms of a qualified value name (spec 3.4): `T::f`, `T::Tr::f` and `Tr::m`, where `T` and `Tr`
-     * may be module-qualified and `T` may be `Self`. Returns false for a plain `module::name`, which the caller resolves.
+     * may be module-qualified and `T` may be `Self`, a C typedef of a struct or a Cove typedef of one (spec 3.7).
+     * Returns false for a plain `module::name`, which the caller resolves.
      */
     bool resolve_impl_path(NamePath &path) {
         std::span<const Ident> segments = path.segments;
@@ -430,8 +432,16 @@ private:
             return false;
         }
 
-        Symbol *head = is_self ? _self_sym : lookup_module_level(_module, segments.first(head_length));
         std::span<const Ident> rest = segments.subspan(head_length);
+        const TagInfo *c_struct = is_self ? nullptr : c_typedef_struct(_module, segments.first(head_length));
+
+        if (c_struct != nullptr) {
+            resolve_type_path(path, c_struct->sym, rest);
+
+            return true;
+        }
+
+        Symbol *head = is_self ? _self_sym : lookup_module_level(_module, segments.first(head_length));
 
         if (head == nullptr) {
             if (head_length == 1) {
@@ -440,11 +450,9 @@ private:
         } else if (head->kind == SymbolKind::Trait) {
             resolve_trait_method_path(path, *head, rest);
         } else if (Symbol *type = struct_behind(*head)) {
-            if (rest.size() == 1) {
-                resolve_type_function(path, *type, rest[0].name);
-            } else {
-                resolve_trait_function_of_type(path, *type, rest);
-            }
+            resolve_type_path(path, type, rest);
+        } else if (const TagInfo *behind = c_struct_behind(*head, _types)) {
+            resolve_type_path(path, behind->sym, rest);
         } else {
             error(path.loc(), "'" + head->name + "' in '" + path.spelling() + "' is not a struct or trait (spec 3.4)");
         }
@@ -463,6 +471,23 @@ private:
         }
     }
 
+    /** `T::f` or `T::Tr::f` on struct `type`, null for a C struct no impl names, which has no functions (spec 3.7). */
+    void resolve_type_path(NamePath &path, const Symbol *type, std::span<const Ident> rest) {
+        static const Symbol no_impls;  // in no impl table, so every lookup finds nothing
+        const Symbol &found = type != nullptr ? *type : no_impls;
+
+        if (rest.size() == 1) {
+            resolve_type_function(path, found, rest[0].name);
+        } else {
+            resolve_trait_function_of_type(path, found, rest);
+        }
+    }
+
+    /** T in `T::f` or `T::Tr::f` as written, which for a C struct may differ from its symbol's name (spec 3.7). */
+    static const std::string &written_type(const NamePath &path, size_t rest_length) {
+        return path.segments[path.segments.size() - rest_length - 1].name;
+    }
+
     /** `T::f`: the static function `name`, inherent first, then exactly one trait impl (spec 3.4). */
     void resolve_type_function(NamePath &path, const Symbol &type, const std::string &name) {
         ImplLookup found = lookup_impl_function(_impls, type, name, _module, ImplFunctionKind::Static);
@@ -472,7 +497,7 @@ private:
             path.sym = found.function;
             break;
         case ImplLookup::Outcome::Ambiguous:
-            report_ambiguous_static(path, type, name, found.candidates);
+            report_ambiguous_static(path, name, found.candidates);
             break;
         case ImplLookup::Outcome::NotFound:
             report_no_static_function(path, type, name, found.out_of_scope);
@@ -489,28 +514,29 @@ private:
         if (method != nullptr && trait_declares_static(*method)) {
             report_static_in_trait(path, name, *method->impl->trait);
         } else if (method != nullptr) {
-            error(path.loc(), "'" + name + "' is a method of '" + type.name + "', not a static function; call it on a "
-                              "value, as in 'x." + name + "()' (spec 3.4)");
+            error(path.loc(), "'" + name + "' is a method of '" + written_type(path, 1) + "', not a static function; "
+                              "call it on a value, as in 'x." + name + "()' (spec 3.4)");
         } else {
             const Symbol *hidden = out_of_scope != nullptr ? out_of_scope : methods.out_of_scope;
             std::string hint = hidden != nullptr ? out_of_scope_hint(name, *hidden->impl->module) : "";
-            error(path.loc(), "'" + type.name + "' has no static function named '" + name + "'" + hint);
+            error(path.loc(), "'" + written_type(path, 1) + "' has no static function named '" + name + "'" + hint);
         }
     }
 
     /** `T::f` where several trait impls in scope define `f` (spec 3.4 step 4). */
-    static void report_ambiguous_static(const NamePath &path, const Symbol &type, const std::string &name,
+    static void report_ambiguous_static(const NamePath &path, const std::string &name,
                                         const std::vector<Symbol *> &candidates) {
+        const std::string &type = written_type(path, 1);
         std::string traits;
         std::string calls;
 
         for (const Symbol *candidate : candidates) {
             const std::string &trait = candidate->impl->trait->name;
             traits += (traits.empty() ? "" : ", ") + trait;
-            calls += (calls.empty() ? "" : " or ") + ("'" + type.name + "::" + trait + "::" + name + "()'");
+            calls += (calls.empty() ? "" : " or ") + ("'" + type + "::" + trait + "::" + name + "()'");
         }
 
-        error(path.loc(), "static function '" + name + "' of '" + type.name + "' is defined by more than one trait (" +
+        error(path.loc(), "static function '" + name + "' of '" + type + "' is defined by more than one trait (" +
                               traits + "); call it as " + calls + " (spec 3.4)");
     }
 
@@ -535,7 +561,8 @@ private:
 
         if (impl == nullptr || !impl_in_scope(_module, *impl->module)) {
             std::string hint = impl != nullptr ? out_of_scope_hint(name, *impl->module) : "";
-            error(path.loc(), "'" + type.name + "' does not implement trait '" + trait->name + "'" + hint);
+            error(path.loc(),
+                  "'" + written_type(path, rest.size()) + "' does not implement trait '" + trait->name + "'" + hint);
 
             return;
         }
@@ -732,6 +759,7 @@ private:
     Module &_module;
     ModuleScope &_scope;
     const ImplTable &_impls;
+    const TypeTable &_types;
 
     /** Inside an impl, its struct; inside a trait, the trait; what `Self` names (spec 3.1). Null elsewhere. */
     Symbol *_self_sym = nullptr;
@@ -752,7 +780,7 @@ bool resolve_names(Program &program) {
     int errors_before = error_count();
 
     for (const auto &module : program.modules) {
-        Resolver(*module, program.impls).run();
+        Resolver(*module, program.impls, program.types).run();
     }
 
     return error_count() == errors_before;

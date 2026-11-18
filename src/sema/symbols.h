@@ -54,6 +54,9 @@ struct Symbol {
     TraitDecl *trait_def = nullptr;
 
     bool is_type() const;
+
+    /** A C struct an impl names (spec 3.7): its symbol in ImplTable::c_structs, a tag with no module. */
+    bool is_c_struct() const;
 };
 
 /** Everything a module's file scope can see: its own symbols and the names its imports bind (spec 2.5). */
