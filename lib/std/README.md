@@ -3,8 +3,7 @@
 Each `.cove` file here is a module named `std::<path>`: `lib/std/io.cove` is `std::io`, and `lib/std/libc/io.cove` is
 `std::libc::io`, a module of its own beside `std::libc` (spec 2.6). `lib/` is the system directory, installed as
 `<prefix>/lib/cove/`. `make` links `build/lib/cove` to it, so the compiler built in this repo finds these modules
-without `COVE_HOME`. Later modules add Cove-shaped APIs on top of libc under their own names (`std::io`), and
-containers wait for generics.
+without `COVE_HOME`. `std::io` adds Cove-shaped methods on top of libc, and containers wait for generics.
 
 ## Modules
 
@@ -48,3 +47,36 @@ containers wait for generics.
   - A topic imports no other module. A header that a module below already included gives its names to that
     module, so a topic importing another would stop exporting them (`std::libc::io` importing
     `std::libc::stddef` would lose `size_t` and `NULL`).
+
+- **`std::io`**, `stdio.h` with methods on `FILE`. It re-exports `std::libc::io` (spec 2.2), so `import std::io;`
+  gives every name `stdio.h` brings, unqualified and as `io::name` (`io::printf`, `io::stdout`), and adds these
+  methods to `FILE`:
+
+  | Method | Calls | Returns | Result |
+  | --- | --- | --- | --- |
+  | `printf(format, ...)` | `vfprintf` | the number of characters written, or a negative value | discardable |
+  | `write(text)` | `fputs` | non-negative, or `EOF` | discardable |
+  | `write_line(text)` | `fputs`, then `fputc('\n')` | non-negative, or `EOF` | discardable |
+  | `putc(c)` | `fputc` | `c`, or `EOF` | discardable |
+  | `getc()` | `fgetc` | the next character, or `EOF` | must use |
+  | `read_line(buffer, size)` | `fgets` | `buffer`, or `NULL` at end of file or on error | must use |
+  | `flush()` | `fflush` | 0, or `EOF` | must use |
+  | `close()` | `fclose` | 0, or `EOF` | must use |
+  | `eof()` | `feof` | `true` at end of file | must use |
+  | `error()` | `ferror` | `true` after an error | must use |
+
+  `stdout.printf("%d\n", n)` lowers to `std__io__FILE__printf(stdout, "%d\n", n)`. The writes are
+  `[[discardable]]` because a stream remembers its errors: check `error()`, or the result of `flush()` or
+  `close()`, where buffered output is written.
+  - The methods can be called in each module that imports `std::io` directly or through a re-export (spec 3.5).
+  - Their names are taken on `FILE` in every program that contains `std::io`: another `impl FILE` there may not
+    define a method of the same name (spec 3.2).
+  - `std::io` and `std::libc::io` both bind `io`, so a file that needs both imports one under another name
+    (`import std::libc::io as cio;`). It rarely needs to: `std::io` passes on all of `std::libc::io`.
+  - `std::io` imports `std::libc::varargs` for its own `printf` and does not pass it on. A module that uses
+    `va_list` imports `std::libc::varargs` or `std::libc` itself.
+  - A method that forwards a format, like `printf`, writes its arguments out by hand with `va_list` and
+    `vfprintf`. In `gnu::format` its indexes count the hidden `self` as parameter 1:
+    `[[gnu::format(printf, 2, 3)]] int printf(const char *format, ...)`.
+  - `std::io` has no `import c` line. A header it needs comes through a `std::libc::<topic>` module, for the
+    reason the topics import no other module (above).
