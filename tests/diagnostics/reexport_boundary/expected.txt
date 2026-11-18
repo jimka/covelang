@@ -1,0 +1,2 @@
+main.cove:6:18: error: module 'mid' has no declaration named 'bn'
+main.cove:7:18: error: module 'mid' has no declaration named 'q'

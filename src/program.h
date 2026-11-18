@@ -27,6 +27,12 @@ struct Module {
     std::unique_ptr<SourceFile> file;
     ImportSection imports;
 
+    /**
+     * The modules this module re-exports with `export import`, those they re-export, and so on, each once and never
+     * itself (spec 2.2); set by the import pre-pass.
+     */
+    std::vector<Module *> reexports;
+
     /** Tokens after the import section. */
     std::vector<Token> tokens;
 
@@ -36,7 +42,10 @@ struct Module {
     /** The C names this module sees: its own `import c` headers' and its direct imports' exported ones (spec 2.2). */
     CDeclarations c_visible;
 
-    /** The C names its own `import c` headers bring, which importers see and `m::name` reaches (spec 2.2, 2.5). */
+    /**
+     * The C names its own `import c` headers bring, and those the modules it re-exports export, which importers see
+     * and `m::name` reaches (spec 2.2, 2.5).
+     */
     CDeclarations c_exported;
 
     /** Found in the source root, not in COVE_PATH or the system directory (spec 2.6): strict C visibility applies. */

@@ -350,7 +350,7 @@ private:
         const CDeclarations &c = binding->second->c_exported;
         bool names_c = c.typedefs.contains(name) || c.values.contains(name) || c.macros.contains(name);
 
-        return binding->second->scope.find_own(name) == nullptr && names_c ? &c : nullptr;
+        return exported_declarations(*binding->second, name).empty() && names_c ? &c : nullptr;
     }
 
     /**

@@ -76,7 +76,10 @@ struct ImplLookup {
     Symbol *any() const;
 };
 
-/** True if functions of an impl in `impl_module` can be called from `from` (spec 3.5). */
+/**
+ * True if functions of an impl in `impl_module` can be called from `from` (spec 3.5): the current module, one it
+ * imports directly, or one such a module re-exports.
+ */
 bool impl_in_scope(const Module &from, const Module &impl_module);
 
 /**

@@ -1,0 +1,5 @@
+// 'export' passes on a whole module under this module's name (spec 2.2): not a C header, and not renamed.
+export import c "stdio.h";
+export import lib as l;
+
+int main() { return 0; }

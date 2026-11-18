@@ -6,9 +6,13 @@
 
 namespace cove {
 
-/** Spec 3.5: the impl's module is the current module or one it imports directly. */
+/** Spec 3.5: the impl's module is the current module, one it imports directly, or one such a module re-exports. */
 bool impl_in_scope(const Module &from, const Module &impl_module) {
-    auto imports_it = [&impl_module](const Import &import) { return import.target == &impl_module; };
+    auto imports_it = [&impl_module](const Import &import) {
+        return import.target != nullptr &&
+               (import.target == &impl_module || std::ranges::find(import.target->reexports, &impl_module) !=
+                                                     import.target->reexports.end());
+    };
 
     return &from == &impl_module || std::any_of(from.imports.imports.begin(), from.imports.imports.end(), imports_it);
 }

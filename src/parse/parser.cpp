@@ -207,7 +207,7 @@ void Parser::skip_balanced() {
 void Parser::reject_unsupported_keyword() const {
     const Token &tok = peek();
 
-    if (tok.is("import")) {
+    if (tok.is("import") || (tok.kind == TokenKind::Identifier && tok.text == "export" && peek(1).is("import"))) {
         fatal(tok.loc, "imports must come before all declarations (spec 2.1)");
     }
 

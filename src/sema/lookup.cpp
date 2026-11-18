@@ -93,6 +93,68 @@ Symbol *find_unqualified(const ModuleScope &scope, const std::string &name) {
     return imported == scope.imported.end() ? nullptr : imported->second;
 }
 
+std::vector<Symbol *> exported_declarations(const Module &target, const std::string &name) {
+    if (Symbol *own = target.scope.find_own(name)) {
+        return {own};
+    }
+
+    // Depth by depth, as member lookup searches composed structs (spec 5.2); a module reached twice counts once.
+    std::vector<Symbol *> found;
+    std::vector<const Module *> level{&target};
+    std::unordered_set<const Module *> seen{&target};
+
+    while (found.empty() && !level.empty()) {
+        std::vector<const Module *> next;
+
+        for (const Module *module : level) {
+            for (const Import &import : module->imports.imports) {
+                const Module *reexported = import.is_export ? import.target : nullptr;
+
+                if (reexported == nullptr || !seen.insert(reexported).second) {
+                    continue;
+                }
+
+                Symbol *sym = reexported->scope.find_own(name);
+
+                if (sym == nullptr) {
+                    next.push_back(reexported); // search its own re-exports one depth further
+                } else if (!sym->is_static) {
+                    found.push_back(sym);
+                }
+            }
+        }
+
+        level = std::move(next);
+    }
+
+    return found;
+}
+
+Symbol *lookup_exported(const Module &target, const std::string &name, const Loc &loc) {
+    std::vector<Symbol *> found = exported_declarations(target, name);
+
+    if (found.empty()) {
+        error(loc, "module '" + target.name + "' has no declaration named '" + name + "'");
+
+        return nullptr;
+    }
+
+    if (found.size() > 1) {
+        error(loc, "'" + name + "' is ambiguous in module '" + target.name + "': modules '" + found[0]->module->name +
+                       "' and '" + found[1]->module->name + "', which it re-exports, both declare it (spec 2.5)");
+
+        return nullptr;
+    }
+
+    if (found[0]->is_static) {
+        error(loc, "'" + name + "' is static in module '" + target.name + "'");
+
+        return nullptr;
+    }
+
+    return found[0];
+}
+
 Symbol *lookup_module_level(const Module &module, std::span<const Ident> reference) {
     const ModuleScope &scope = module.scope;
     const std::string &first = reference[0].name;
@@ -107,23 +169,7 @@ Symbol *lookup_module_level(const Module &module, std::span<const Ident> referen
         return nullptr;
     }
 
-    const Module &target = *binding->second;
-    const Ident &member = reference[1];
-    Symbol *sym = target.scope.find_own(member.name);
-
-    if (sym == nullptr) {
-        error(member.loc, "module '" + target.name + "' has no declaration named '" + member.name + "'");
-
-        return nullptr;
-    }
-
-    if (sym->is_static) {
-        error(member.loc, "'" + member.name + "' is static in module '" + target.name + "'");
-
-        return nullptr;
-    }
-
-    return sym;
+    return lookup_exported(*binding->second, reference[1].name, reference[1].loc);
 }
 
 Symbol *lookup_trait(const Module &module, std::span<const Ident> reference, const Loc &loc) {
@@ -162,10 +208,12 @@ TagInfo *c_typedef_struct(const Module &module, std::span<const Ident> reference
         return nullptr;
     }
 
-    const Symbol *cove = qualified ? binding->second->scope.find_own(name) : find_unqualified(module.scope, name);
+    bool has_cove = qualified ? !exported_declarations(*binding->second, name).empty()
+                              : find_unqualified(module.scope, name) != nullptr;
+
     const CDeclarations &c = qualified ? binding->second->c_exported : module.c_visible;
     auto found = c.typedefs.find(name);
-    const SemType *type = cove == nullptr && found != c.typedefs.end() ? found->second.type : nullptr;
+    const SemType *type = !has_cove && found != c.typedefs.end() ? found->second.type : nullptr;
     bool is_struct = type != nullptr && type->kind == SemKind::Tag && type->tag->kind == TagKind::Struct;
 
     return is_struct && type->quals == 0 ? type->tag : nullptr;

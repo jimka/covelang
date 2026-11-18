@@ -31,6 +31,13 @@ enum class ImportKind : uint8_t {
 /** One `import` statement (spec 2). */
 struct Import {
     ImportKind kind = ImportKind::Module;
+
+    /**
+     * `export import a::b;`: importers of this file's module reach a::b through it (spec 2.2). An error for a C
+     * header.
+     */
+    bool is_export = false;
+
     Loc loc;
 
     /** Module path segments, `net::http` -> {"net", "http"}. Empty for C headers. */

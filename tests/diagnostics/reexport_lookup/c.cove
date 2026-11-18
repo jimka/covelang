@@ -1,0 +1,1 @@
+int secret = 3;    // hidden by a's static secret (spec 2.5)

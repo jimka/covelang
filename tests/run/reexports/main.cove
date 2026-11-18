@@ -1,0 +1,13 @@
+// main.cove — `import mid;` alone reaches what mid re-exports (spec 2.2, 2.5, 3.5).
+import mid { twice as tw };
+
+int main() {
+    mid::Pair p = { 3, 4 };
+    mid::Box box = mid::Box::of(5);
+    printf("%d %d %d %d\n", p.sum(), box.get(), tw(4), mid::quad(1));                // 7 5 8 4
+    printf("%d %d %d %d\n", mid::shared, mid::level, mid::deep_value, mid::twice(1)); // 2 1 3 2
+    FILE *out = stdout;
+    mid::printf("%d %d\n", mid::isdigit('7') != 0, mid::getchar());                  // 1 6
+    out.line("done");                                                                // done
+    return 0;
+}

@@ -493,9 +493,22 @@ std::string emit_module_source(const Module &module) {
     out.write(generated_banner(module.file->path));
     out.write("#include \"" + module.mangle_prefix + MODULE_HEADER_SUFFIX + "\"\n");
 
+    // Each direct import's header, then those of the modules it re-exports (spec 2.2), each once.
+    std::vector<const Module *> included{&module};
+
     for (const Import &import : module.imports.imports) {
-        if (import.target != nullptr) {
-            out.write("#include \"" + import.target->mangle_prefix + MODULE_HEADER_SUFFIX + "\"\n");
+        if (import.target == nullptr) {
+            continue;
+        }
+
+        std::vector<const Module *> reached{import.target};
+        reached.insert(reached.end(), import.target->reexports.begin(), import.target->reexports.end());
+
+        for (const Module *target : reached) {
+            if (std::ranges::find(included, target) == included.end()) {
+                included.push_back(target);
+                out.write("#include \"" + target->mangle_prefix + MODULE_HEADER_SUFFIX + "\"\n");
+            }
         }
     }
 

@@ -1,0 +1,9 @@
+// base.cove — re-exports deep, which re-exports base back.
+export import deep;
+import c "stdio.h";
+
+struct Pair { int a; int b; }
+impl Pair { int sum() { return self.a + self.b; } }
+int twice(int v) { return 2 * v; }
+int shared = 1;
+int level = 1;
