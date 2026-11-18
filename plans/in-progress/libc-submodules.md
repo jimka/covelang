@@ -408,3 +408,9 @@ The README's figures subtract the 12 ms baseline: about 35 ms for `std::libc`, 1
 [^cost]: Measured with a release build; the full table is in `## Addendum: Measured Cost`.
 
 [^no-project-test]: The project tests run in a copy of `tests/project/fixture/` with `COVE_HOME=home`, the fixture's own system directory, so a topic test there would need copies of the library files. Module search for `std` is already covered by `tests/project/test_module_search_path.sh`, and the run tests reach the repository's `lib/` through `build/lib/cove`.
+
+---
+
+## Implementation Notes
+
+- `tests/run/std_libc_topics/main.cove` has one statement more than `## Expected Behaviour` gives, at the audit's request: `stdint::int64_t`, `stddef::ptrdiff_t`, `math::sqrt`, `limits::DBL_MAX` and `varargs::va_list` qualified, so the test pins which topic holds which header for the five topics the plan's text used only unqualified; `expected.txt` gains the line `3 2 3.0 1 1`.
