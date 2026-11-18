@@ -1,0 +1,19 @@
+// Must-use results of std::io's FILE methods (spec 6): the writes are [[discardable]], the rest are not.
+import std::io;
+
+int main() {
+    FILE *file = tmpfile();
+    char buffer[8];
+    file.printf("%d\n", 1);
+    file.write("text");
+    file.write_line("line");
+    file.putc('c');
+    file.getc();
+    file.read_line(buffer, 8);
+    file.eof();
+    file.error();
+    file.flush();
+    file.close();
+
+    return 0;
+}

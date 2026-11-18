@@ -1,0 +1,46 @@
+// std::io: stdio.h's names through std::io's re-export of std::libc::io, and the methods of its impl FILE.
+import std::io;
+
+int main() {
+    // stdio.h's names, unqualified and as io::name (std::io re-exports std::libc::io, spec 2.2).
+    printf("%s\n", "plain");
+    io::printf("%d\n", io::EOF < 0);
+
+    // Writing to stdout, a macro of type FILE * (spec 2.4).
+    stdout.printf("%s %d\n", "printf", 1);
+    stdout.write("write ");
+    stdout.write_line("line");
+    io::stdout.putc('c');
+    stdout.putc('\n');
+
+    // Reading back what was written to a temporary file.
+    FILE *file = tmpfile();
+    file.write_line("first");
+    file.write("second");
+    rewind(file);
+
+    char buffer[16];
+    printf("%s", file.read_line(buffer, (int)sizeof buffer));
+    int c = file.getc();
+    printf("%c %d\n", c, file.eof());
+
+    while (file.getc() != EOF) {}
+
+    printf("%d %d\n", file.eof(), file.error());
+    printf("%d\n", file.close());
+
+    // End of file and errors: /dev/null is empty, and writing to a stream opened for reading fails.
+    FILE *in = fopen("/dev/null", "r");
+    if (in == NULL) {
+        return 1;
+    }
+
+    printf("%d\n", in.read_line(buffer, 4) == NULL);
+    printf("%d\n", in.write_line("x") == EOF);
+    printf("%d\n", in.write("x") == EOF);
+    printf("%d\n", in.error());
+    printf("%d\n", in.close());
+    printf("%d\n", stdout.flush());
+
+    return 0;
+}
