@@ -41,13 +41,15 @@ struct CDeclarations {
 
 /**
  * Read the `import c` headers through libclang into `Module::c_exported` and `Module::c_visible` (spec 2.2, 2.5),
- * `program.c_macros` and the tags of `program.types`. A program that imports no header never calls libclang. With
- * `program.strict_c_visibility`, a source-root module's headers make visible only their own declarations and those of
- * their private files (spec 2.4).
+ * `program.c_macros` and the tags of `program.types`. What was read is kept in `cove-c-headers.cache` in `c_dir`, which
+ * the next run reads instead of the headers when nothing it depends on changed. A program that imports no header never
+ * calls libclang. With `program.strict_c_visibility`, a source-root module's headers make visible only their own
+ * declarations and those of their private files (spec 2.4).
  *
  * @param cflags - the C compiler's flags, so libclang sees the same include directories and macros.
  * @param c_dir - the directory of `cove_types.h`, where a quoted header is searched first, as the C compiler does.
- * @returns false after reporting the libclang errors of the first file that has any.
+ * @returns false after reporting the libclang errors of the first file that has any, or that the cache cannot be
+ * written.
  */
 bool read_c_headers(Program &program, const std::vector<std::string> &cflags, const std::string &c_dir);
 

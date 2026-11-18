@@ -24,7 +24,7 @@ hello/
   source/main.cove       the entry module, main
   source/net/greet.cove  module net::greet
   build/debug/           output of the debug profile
-    c/                   generated C
+    c/                   generated C, and cove-c-headers.cache (see The C header cache)
     obj/                 one object per module, with its .d and .sum files, and the command stamp
     hello                the executable
   build/release/         output of the release profile
@@ -36,7 +36,7 @@ Module names are paths relative to `source/`, or to the `COVE_PATH` or system di
 
 `import foo;` looks for `foo.cove` in `source/`, then in each directory of the colon-separated environment variable `COVE_PATH`, then in the system directory, and the first match wins. The system directory is `COVE_HOME` if set, else `../lib/cove` beside the `cove` executable (found through `/proc/self/exe`, so other systems need `COVE_HOME`). The top-level name `std` is reserved: `import std::text;` looks only in the system directory. A relative `COVE_PATH` entry means a directory under where `cove` was started.
 
-The standard library's `std` modules are in the repository's `lib/std/`; `lib/std/README.md` lists them, starting with `std::libc`, the C standard library. `make PROFILE=release install` copies `cove` to `/usr/local/bin` and `lib/` to `/usr/local/lib/cove`, its default system directory; `PREFIX=DIR` installs under `DIR` instead, and `DESTDIR` is honoured for packaging. A compiler built with `make` and run from the repository finds `lib/` through the link `build/lib/cove`. `cove` reads the headers named by `import c` through libclang, with the same flags it gives the C compiler, so a header that is missing or does not parse is reported by `cove` itself.
+The standard library's `std` modules are in the repository's `lib/std/`; `lib/std/README.md` lists them, starting with `std::libc`, the C standard library. `make PROFILE=release install` copies `cove` to `/usr/local/bin` and `lib/` to `/usr/local/lib/cove`, its default system directory; `PREFIX=DIR` installs under `DIR` instead, and `DESTDIR` is honoured for packaging. A compiler built with `make` and run from the repository finds `lib/` through the link `build/lib/cove`. `cove` reads the headers named by `import c` through libclang, with the same flags it gives the C compiler, so a header that is missing or does not parse is reported by `cove` itself. What it read is kept for the next run (see The C header cache).
 
 A binding module wraps a C library. With `~/covelib/zlib.cove` holding the single line `import c "zlib.h" link "z";` and `COVE_PATH=~/covelib`, a program that does `import zlib;` links `-lz`. A library that ships a pkg-config file is named by its package instead: `import c "png.h" pkg "libpng";` (see Packages). See spec 2.6 and 2.4.
 
@@ -149,3 +149,16 @@ Until every compile of a build succeeds, `obj/command` (after a change of comman
 Since only contents count, editing a function body recompiles only its module, the one whose C file changes, while changing a type in `cove_types.h`, which every C file includes, recompiles them all. The executable is removed before anything is compiled and linked again when an object was compiled or it is missing, so a build that fails while compiling leaves no executable. The compiler output of each object is printed when its compile finishes, so the messages of parallel compiles do not interleave. After a failed compile no new compile starts and nothing is linked.
 
 Limits: paths with spaces in a dependency file are not supported; a C header edited while a module that includes it is compiling may be missed; objects of deleted modules stay in `obj/` but are not linked. `cove clean` forces a full build.
+
+## The C header cache
+
+Reading the headers named by `import c` is the slowest part of `cove` itself: libclang parses them twice for each module with a header of its own, about 35 ms with `std::libc` and 0.4 s with `<gtk/gtk.h>`. `cove` keeps what it read in `cove-c-headers.cache` in the directory of the generated C (`build/<profile>/c/` in a project, `cove-out/` or `-d DIR` for a single file), and the next command that generates C there reads that file instead, when all of these are unchanged:
+
+- the `cove` executable and libclang's version;
+- the flags given to libclang, which are the C compiler's: every `-I`, the `cflags` of `[build]` and of the profile, each package's compile flags and each `--cflag`;
+- each module's list of headers, in order, and whether it reads them with strict or transitive visibility;
+- the content of every file the headers include, directly or not, as libclang read it.
+
+A change to any of these makes `cove` read every module's headers again and rewrite the cache; a run that fails while reading them leaves it as it was, and a cache file that was edited or cut short is ignored and written again. As for objects, only contents count, not modification times. `cove clean` removes the cache with the rest of `build/`; for a single file, delete it or its directory. `cove run file.cove` generates its C in a temporary directory, so it reads the headers every time, and two files that share `cove-out/` replace each other's cache.
+
+Limits: a header that would now be found where none was before is not noticed, such as one added to a directory searched before the one that supplied it, or one that a `__has_include` tests; neither is a change of variables such as `CPATH` that change the include search. Delete the cache or run `cove clean` after such a change. The cache is off where `/proc/self/exe` cannot be read (outside Linux).

@@ -42,11 +42,24 @@ struct Loc {
  */
 std::unique_ptr<SourceFile> load_source(const std::string &path);
 
+/** Read the whole file at `path` into `text`; false if it cannot be opened. */
+bool read_file(const std::string &path, std::string &text);
+
 /**
  * Write `text` to a file, replacing its contents. A file that already holds `text` is left untouched.
  *
  * @returns false after reporting "cannot write '<path>'" if the file cannot be written.
  */
 bool write_file(const std::string &path, const std::string &text);
+
+/**
+ * A digest of the path and content of each file of `paths`, in order, to tell whether any of them changed.
+ *
+ * @returns the digest, or "" if one of the files cannot be read.
+ */
+std::string files_digest(const std::vector<std::string> &paths);
+
+/** A digest of `text`, to tell whether it changed. */
+std::string text_digest(std::string_view text);
 
 } // namespace cove

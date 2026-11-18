@@ -6,7 +6,6 @@
 #include <cstdlib>
 #include <fcntl.h>
 #include <filesystem>
-#include <functional>
 #include <map>
 #include <sstream>
 #include <sys/wait.h>
@@ -105,7 +104,7 @@ std::string input_digest(const std::string &depfile) {
         return "";
     }
 
-    std::string inputs;
+    std::vector<std::string> inputs;
 
     // The rule's prerequisites follow its first `:`, separated by whitespace and `\` line continuations.
     for (const std::string &input : split_command(deps->text.substr(colon + 1))) {
@@ -114,21 +113,12 @@ std::string input_digest(const std::string &depfile) {
             break;
         }
 
-        if (input == "\\") {
-            continue;
+        if (input != "\\") {
+            inputs.push_back(input);
         }
-
-        std::unique_ptr<SourceFile> file = load_source(input);
-
-        if (file == nullptr) {
-            return "";
-        }
-
-        // The length before each file's text marks where it ends, so two different lists never give the same string.
-        inputs += input + "\n" + std::to_string(file->text.size()) + "\n" + file->text;
     }
 
-    return std::to_string(std::hash<std::string>{}(inputs));
+    return files_digest(inputs);
 }
 
 /** True if `<base>.o`, `.sum` or `.d` is missing, or the files the `.d` lists no longer match the digest in `.sum`. */
