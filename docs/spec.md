@@ -101,7 +101,7 @@ req.send();          // methods need no qualification
 2. Each directory of the environment variable `COVE_PATH`, separated by `:`. Empty entries are skipped, and a relative entry is taken from the directory `cove` starts in.
 3. The system directory: `COVE_HOME` if set, else `../lib/cove` beside the `cove` executable.
 
-The same search applies to every import, wherever the importing module was found. The module keeps its name from the import path, so it is mangled as if it were in the source root.
+The same search applies to every import, wherever the importing module was found. The module keeps its name from the import path, so it is mangled as if it were in the source root. A module and a directory may share a name: `net.cove` and `net/http.cove` are the modules `net` and `net::http`, and importing one does not import the other.
 
 The top-level name `std` is reserved for system modules: `import std::…` looks only in the system directory, and an entry file named `std::…` is an error.
 
