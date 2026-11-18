@@ -57,7 +57,7 @@ struct NamePath {
     /** Resolution: the block-scope declaration this names, if it names one. */
     LocalRef local;
 
-    /** Resolution: the C header declaration this names, if no module or local declares it (spec 2.4, 2.5). */
+    /** Resolution: the C header declaration or macro this names, if no module or local declares it (spec 2.4, 2.5). */
     const CName *c_decl = nullptr;
 
     Loc loc() const;

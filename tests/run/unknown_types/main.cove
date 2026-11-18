@@ -1,4 +1,4 @@
-// Names from C macros have no Cove type (spec 2.4), so '.' on them is plain C; names from headers are typed.
+// Function-like macros have no Cove type (spec 2.4), so '.' on their result is plain C; names from headers are typed.
 import c "stdio.h";
 import c "stdlib.h";
 import c "time.h";
@@ -20,7 +20,7 @@ int main() {
     mp.tm_year = 124;
     printf("%d\n", mp.tm_year);                       // 124
 
-    // NULL is a macro of unknown type; the known pointer branch decides the conditional's type.
+    // stdio.h does not make NULL visible (spec 2.4), so it has unknown type; the known pointer branch decides the type.
     Node n = { 5, NULL };
     Node *p = &n;
     printf("%d\n", (p != NULL ? p : NULL).value);     // 5

@@ -1,0 +1,1 @@
+--c-visibility transitive --cflag -Wfatal-errors

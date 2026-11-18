@@ -15,13 +15,14 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 
 ## What is left
 
-1. **C headers through libclang**: phases 1 and 2 done ([c-header-import.md](plans/implemented/c-header-import.md), [c-header-visibility.md](plans/implemented/c-header-visibility.md)). The frontend now reads the headers' typedefs, functions, variables and struct members; phase 2 added visibility (spec 2.2, 2.4), must-use (spec 6.1) and `m::name` for C names; later phases add constant macros and C structs in Cove features. What remains:
+1. **C headers through libclang**: phases 1 to 3 done ([c-header-import.md](plans/implemented/c-header-import.md), [c-header-visibility.md](plans/implemented/c-header-visibility.md), [c-header-macros.md](plans/implemented/c-header-macros.md)). The frontend now reads the headers' typedefs, functions, variables and struct members; phase 2 added visibility (spec 2.2, 2.4), must-use (spec 6.1) and `m::name` for C names; phase 3 typed object-like macros; phase 4 adds C structs in Cove features. What remains:
    - strict visibility's private files are a naming convention: glibc's `errno.h` defines most `E…` constants in `linux/` and `asm-generic/` headers, which are not private, so a strict module's `m::ENOENT` does not resolve (a bare `ENOENT` still works as a macro);
    - each module with headers of its own reads its whole header context through libclang again (0.09 s against 0.02 s for six modules that each import `std::libc` and one own header); this is expected, and the header cache planned as phase 5 of [c-header-import.md](plans/implemented/c-header-import.md) is the fix;
+   - typing object-like macros parses each header file a second time (std::libc: about 20 ms more per run); the header cache would remove that too;
    - a C struct cannot be composed or given impls;
    - the initializer checker loses its place inside a brace list for a C struct, so later promoted designators reach the C compiler unresolved;
    - trait signatures match leniently wherever a type the frontend cannot see is involved;
-2. **Preprocessor gaps.** Preprocessor lines pass through without being interpreted. A type definition that uses a macro (an array size, say) fails to compile from the shared `cove_types.h`, and `#if` around declarations is ignored by the frontend. Header import would help with part of this.
+2. **Preprocessor gaps.** Preprocessor lines pass through without being interpreted. A type definition that uses a macro (an array size, say) fails to compile from the shared `cove_types.h`, and `#if` around declarations is ignored by the frontend. Header import would help with part of this. File-scope `#include`s in a `.cove` file are not read yet (c-header-import.md question 4); that needs a plan of its own, because the headers are read before parsing and the import pre-pass does not see those lines.
 3. **Spec section 8 open questions.** These are language-design decisions and stay open until decided explicitly:
    - `const self`: today a method called on a `const` value gets the C compiler's discarded-qualifier warning;
    - private impl members: today every impl function gets a prototype in its module's header;
@@ -44,7 +45,7 @@ These are recorded in CLAUDE.md under "Decisions already made".
 - Struct, union, enum, impl and trait definitions end at `}`, and declarators after a named struct body are rejected.
 - Auto-deref on `.` applies at any pointer depth. This closed what used to be a spec section 8 question.
 - Arrays do not decay for `.`: `arr.x` is an error, because a future `arr.m()` should mean a method on the array, not on its first element.
-- Macros are C, not Cove: `.` on a macro result is plain C.
+- Object-like macros are typed (spec 2.4, user decision 2026-11-17): one whose expansion is an expression has the C type of that expansion (`stdout` is `FILE *`, `NULL` is `void *`), so `.` auto-derefs it (`stdout.x` → `stdout->x`); function-like macros are C, not Cove: `.` on their result is plain C.
 - A method call on a receiver that is not an lvalue copies it into a one-element array compound literal, `(struct T[1]){ x }`. A compound literal lives until the end of its block, which covers the full expression. Chains like `v.scale(2).scale(0.25f)` need nothing extra because the inner call returns a pointer.
 - Source files use LF line endings; a file containing a carriage return is rejected when loaded (spec 7.1), and the lexer has no `\r` handling.
 - Module names have a namespace of their own and are looked up only before `::`, where a module wins over a type or trait of the same name; a bare name never refers to a module, and one that only a module has is left to the C compiler (spec 2.5). A module name and a selectively imported name may match (`import a::b { b };`), but selectively imported names still clash with the module's own declarations.

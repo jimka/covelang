@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <ranges>
+#include <string_view>
 
 #include "program.h"
 #include "support/diag.h"
@@ -18,6 +19,9 @@ constexpr const char *HEADERS_FILE = "cove-c-headers.c";
 
 /** Lines headers_source writes per header, `#line` and `#include`; visit_inclusion maps a line back to its header. */
 constexpr size_t LINES_PER_HEADER = 2;
+
+/** Prefix of the probe variable type_macros declares for each macro: `__cove_macro_EOF`. */
+constexpr std::string_view PROBE_PREFIX = "__cove_macro_";
 
 /** C's builtin types as libclang names them after typedefs are resolved; any kind missing here is unknown. */
 constexpr auto BUILTIN_KINDS = std::to_array<std::pair<CXTypeKind, BuiltinKind>>({
@@ -47,7 +51,8 @@ using FileLines = std::unordered_map<CXFile, std::vector<size_t>>;
  * Reads each module's `import c` headers through libclang into CDeclarations and C tags, sharing identical files. A
  * declaration belongs to the header lines its file has: with transitive visibility the line whose `#include` first
  * brought the file in, and with strict visibility every line whose header reaches it through private files. A tag is
- * shared by every file, and its members are read from the first file that defines it.
+ * shared by every file, and its members are read from the first file that defines it. Each file is parsed a second time
+ * with a probe per object-like macro, which types those that are expressions (spec 2.4).
  */
 class HeaderReader {
 public:
@@ -70,6 +75,8 @@ public:
 
 private:
     bool parse(const std::vector<const Import *> &imports, bool strict, std::vector<CDeclarations> &out);
+    void type_macros(CXIndex index, CXTranslationUnit unit, const std::string &headers);
+    const SemType *expansion_type(CXCursor probe);
     void attribute_files_strictly(CXTranslationUnit unit, const std::vector<const Import *> &imports);
     void record(CXCursor cursor, CXCursorKind kind, const std::string &name, CDeclarations &out);
     const SemType *convert(CXType type);
@@ -87,7 +94,8 @@ private:
     FileLines _lines_of;          // each file of the unit: the line whose header first brought it
     FileLines _private_lines_of;  // each file: the lines whose header reaches it through private files
     bool _strict = false;         // the unit is read with strict visibility
-    std::unordered_map<std::string, TagInfo *> _tags;  // by USR, which is the same in every unit
+    std::unordered_map<std::string, const SemType *> _macro_types;  // each typed macro of the file being read
+    std::unordered_map<std::string, TagInfo *> _tags;               // by USR, which is the same in every unit
 };
 
 /** `clang_visitChildren`'s callback: hand each child cursor to the HeaderReader in `reader`. */
@@ -111,6 +119,37 @@ CXChildVisitResult visit_attribute(CXCursor child, CXCursor /*parent*/, CXClient
     }
 
     return CXChildVisit_Continue;
+}
+
+/** `clang_visitChildren`'s callback: append each object-like macro to the `std::vector<std::string>` in `names`. */
+CXChildVisitResult visit_macro_name(CXCursor cursor, CXCursor /*parent*/, CXClientData names) {
+    if (clang_getCursorKind(cursor) == CXCursor_MacroDefinition && clang_Cursor_isMacroFunctionLike(cursor) == 0 &&
+        clang_Cursor_isMacroBuiltin(cursor) == 0) {
+        static_cast<std::vector<std::string> *>(names)->push_back(take(clang_getCursorSpelling(cursor)));
+    }
+
+    return CXChildVisit_Continue;
+}
+
+/** `clang_visitChildren`'s callback: append each probe variable to the `std::vector<CXCursor>` in `probes`. */
+CXChildVisitResult visit_probe(CXCursor cursor, CXCursor /*parent*/, CXClientData probes) {
+    if (clang_getCursorKind(cursor) == CXCursor_VarDecl &&
+        take(clang_getCursorSpelling(cursor)).starts_with(PROBE_PREFIX)) {
+        static_cast<std::vector<CXCursor> *>(probes)->push_back(cursor);
+    }
+
+    return CXChildVisit_Continue;
+}
+
+/** `clang_visitChildren`'s callback: store the type of the first parenthesized expression in the `CXType` in `type`. */
+CXChildVisitResult visit_paren(CXCursor cursor, CXCursor /*parent*/, CXClientData type) {
+    if (clang_getCursorKind(cursor) != CXCursor_ParenExpr) {
+        return CXChildVisit_Recurse;
+    }
+
+    *static_cast<CXType *>(type) = clang_getCursorType(cursor);
+
+    return CXChildVisit_Break;
 }
 
 /**
@@ -196,7 +235,8 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         out.values[name] = CName{convert(clang_getCursorType(cursor)),
                                  kind == CXCursor_FunctionDecl && is_must_use(cursor)};
     } else if (kind == CXCursor_MacroDefinition) {
-        out.macros.insert(name);
+        auto typed = _macro_types.find(name);
+        out.macros[name] = CName{typed != _macro_types.end() ? typed->second : _types.unknown()};
     }
 }
 
@@ -233,6 +273,58 @@ void HeaderReader::attribute_files_strictly(CXTranslationUnit unit, const std::v
             }
         }
     }
+}
+
+/**
+ * Fill `_macro_types` with the type of each object-like macro of `unit` whose expansion is an expression (spec 2.4).
+ * The expansions are read by parsing `headers`, the file `unit` was parsed from, again with a probe per macro after
+ * it: `static __auto_type __cove_macro_EOF = (EOF);`.
+ */
+void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std::string &headers) {
+    std::vector<std::string> macros;  // in definition order; a redefined macro's second probe is a redefinition error
+    clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_macro_name, &macros);
+    std::string source = headers;
+
+    for (const std::string &name : macros) {
+        source += "static __auto_type " + std::string(PROBE_PREFIX) + name + " = (" + name + ");\n";
+    }
+
+    // Many probes are errors, such as each macro that is not a constant. None is reported, and none stops the parse:
+    // after the error limit or a fatal error, libclang only stops reporting, and still reads every probe.
+    CXUnsavedFile file{_path.c_str(), source.data(), source.size()};
+    CXTranslationUnit probes_unit = nullptr;
+    _macro_types.clear();
+
+    if (clang_parseTranslationUnit2(index, _path.c_str(), _args.data(), static_cast<int>(_args.size()), &file, 1,
+                                    CXTranslationUnit_SkipFunctionBodies, &probes_unit) != CXError_Success) {
+        return;  // every macro keeps the unknown type
+    }
+
+    std::vector<CXCursor> probes;
+    clang_visitChildren(clang_getTranslationUnitCursor(probes_unit), visit_probe, &probes);
+
+    for (CXCursor probe : probes) {
+        if (const SemType *type = expansion_type(probe)) {
+            _macro_types[take(clang_getCursorSpelling(probe)).substr(PROBE_PREFIX.size())] = type;
+        }
+    }
+
+    clang_disposeTranslationUnit(probes_unit);
+}
+
+/**
+ * The type of the macro expansion in the probe variable `probe`: that of its parenthesized initializer, before C's
+ * conversions (`"hello"` is `char[6]`). Null when the probe is invalid, as when the expansion is a type, a keyword or
+ * empty.
+ */
+const SemType *HeaderReader::expansion_type(CXCursor probe) {
+    CXType type{};  // CXType_Invalid until visit_paren finds the initializer
+
+    if (clang_isInvalidDeclaration(probe) == 0) {
+        clang_visitChildren(probe, visit_paren, &type);
+    }
+
+    return type.kind != CXType_Invalid ? convert(type) : nullptr;
 }
 
 /** The semantic type of a C type: its canonical type (typedefs resolved), with its qualifiers. */
@@ -404,9 +496,9 @@ void merge(CDeclarations &into, const CDeclarations &from) {
 
 /** Remove the typedefs and values `c`'s headers also define as macros: such a name is used as the macro (spec 2.4). */
 void drop_macros(CDeclarations &c) {
-    for (const std::string &name : c.macros) {
-        c.typedefs.erase(name);
-        c.values.erase(name);
+    for (const auto &entry : c.macros) {
+        c.typedefs.erase(entry.first);
+        c.values.erase(entry.first);
     }
 }
 
@@ -438,7 +530,7 @@ bool drop_unlisted(const Module &module, CDeclarations &c, CDeclarations file) {
     auto erase = [](CDeclarations &d, const auto &drop) {
         std::erase_if(d.typedefs, [&](const auto &entry) { return drop(entry.first); });
         std::erase_if(d.values, [&](const auto &entry) { return drop(entry.first); });
-        std::erase_if(d.macros, drop);
+        std::erase_if(d.macros, [&](const auto &entry) { return drop(entry.first); });
     };
 
     erase(c, [&](const std::string &name) { return name.starts_with("__") && !listed.contains(name); });
@@ -521,7 +613,7 @@ bool HeaderReader::read_exports(Module &module) {
 
 /**
  * Parse `imports` as one C file, each declaration into the entries of `out` for the header lines its file belongs to,
- * with strict visibility if `strict`; false after reporting libclang's errors.
+ * with strict visibility if `strict`; false after reporting libclang's errors. Its object-like macros are typed first.
  */
 bool HeaderReader::parse(const std::vector<const Import *> &imports, bool strict, std::vector<CDeclarations> &out) {
     std::string source = headers_source(imports);
@@ -549,6 +641,8 @@ bool HeaderReader::parse(const std::vector<const Import *> &imports, bool strict
             attribute_files_strictly(unit, imports);
         }
 
+        // Before the declarations, so record gives each macro its type.
+        type_macros(index, unit, source);
         clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_declaration, this);
     }
 
@@ -571,7 +665,10 @@ bool read_c_headers(Program &program, const std::vector<std::string> &cflags, co
             return false;
         }
 
-        program.c_macros.insert(module->c_exported.macros.begin(), module->c_exported.macros.end());
+        for (const auto &entry : module->c_exported.macros) {
+            program.c_macros.insert(entry.first);
+        }
+
         drop_macros(module->c_exported);
     }
 

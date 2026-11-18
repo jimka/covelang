@@ -35,7 +35,7 @@ int main() {
     pp.x.x;                  // int, after auto-deref through the typedef
     (&p).y;                  // no member named 'y'
     printf(format).x;        // int, from printf's declaration in stdio.h
-    stdout.x;                // a macro: unknown type, no diagnostic
+    stdout.x;                // a pointer macro: auto-derefs, and FILE has no member x
     (sizeof i).x;            // unknown type (size_t): no diagnostic
     return 0;
 }

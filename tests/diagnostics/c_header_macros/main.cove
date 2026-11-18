@@ -1,0 +1,7 @@
+// Imports mid only: low's macros are not visible two imports away, so they have no Cove type (spec 2.2).
+import mid;
+
+int main() {
+    C_INT.nope;          // no diagnostic
+    return 0;
+}

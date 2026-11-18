@@ -13,5 +13,8 @@ int main() {
     n.nope;                 // size_t comes from stddef.h, which is not private: no diagnostic
     int32_t i = 0;
     i.nope;                 // glibc's bits/stdint-intn.h, through clang's stdint.h wrapper of the same name
+    INNER_LIMIT.nope;       // its own line makes inner.h's macro visible
+    mid::OUTER_LIMIT.nope;  // mid exports outer.h's macro
+    EOF.nope;               // glibc's stdio.h defines EOF itself
     return 0;
 }

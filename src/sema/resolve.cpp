@@ -353,10 +353,10 @@ private:
     }
 
     /**
-     * Bind a name that file-scope lookup did not find to the C declaration it names, if any (spec 2.4, 2.5); `m::` is
-     * dropped, so the name prints as C spells it.
+     * Bind a name that file-scope lookup did not find to the C declaration or macro it names, if any (spec 2.4, 2.5);
+     * `m::` is dropped, so the name prints as C spells it.
      *
-     * @param as_type - look in the typedefs, else in the values.
+     * @param as_type - look in the typedefs, else in the macros and values.
      * @returns false for a qualified name that names no C declaration either; lookup has already reported it.
      */
     bool bind_c_name(NamePath &path, bool as_type) {
@@ -368,8 +368,12 @@ private:
 
         path.segments.erase(path.segments.begin(), path.segments.end() - 1);
 
-        const std::unordered_map<std::string, CName> &names = as_type ? c->typedefs : c->values;
-        auto found = names.find(path.segments[0].name);
+        // A macro hides a declaration of its name, so a value name may name one; a type name never does (spec 2.4).
+        const std::string &name = path.segments[0].name;
+        const std::unordered_map<std::string, CName> &names = as_type                  ? c->typedefs
+                                                              : c->macros.contains(name) ? c->macros
+                                                                                         : c->values;
+        auto found = names.find(name);
         path.c_decl = found != names.end() ? &found->second : nullptr;
 
         return true;
