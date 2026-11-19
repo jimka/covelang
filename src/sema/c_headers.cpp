@@ -62,7 +62,7 @@ using FileLines = std::unordered_map<CXFile, std::vector<size_t>>;
  * declaration belongs to the header lines its file has: with transitive visibility the line whose `#include` first
  * brought the file in, and with strict visibility every line whose header reaches it through private files. A tag is
  * shared by every file, and its members are read from the first file that defines it. Each file is parsed a second time
- * with a probe per object-like macro, which types those that are expressions (spec 2.4).
+ * with a probe per object-like macro a file defines, which types those that are expressions (spec 2.4).
  */
 class HeaderReader {
 public:
@@ -149,10 +149,16 @@ CXChildVisitResult visit_attribute(CXCursor child, CXCursor /*parent*/, CXClient
     return CXChildVisit_Continue;
 }
 
-/** `clang_visitChildren`'s callback: append each object-like macro to the `std::vector<std::string>` in `names`. */
+/**
+ * `clang_visitChildren`'s callback: append each object-like macro a file defines to the `std::vector<std::string>` in
+ * `names`. A built-in, predefined or command-line macro has no file, so read_declaration never uses its type.
+ */
 CXChildVisitResult visit_macro_name(CXCursor cursor, CXCursor /*parent*/, CXClientData names) {
+    CXFile file = nullptr;
+    clang_getExpansionLocation(clang_getCursorLocation(cursor), &file, nullptr, nullptr, nullptr);
+
     if (clang_getCursorKind(cursor) == CXCursor_MacroDefinition && clang_Cursor_isMacroFunctionLike(cursor) == 0 &&
-        clang_Cursor_isMacroBuiltin(cursor) == 0) {
+        file != nullptr) {
         static_cast<std::vector<std::string> *>(names)->push_back(take(clang_getCursorSpelling(cursor)));
     }
 
@@ -305,8 +311,8 @@ void HeaderReader::attribute_files_strictly(CXTranslationUnit unit, const std::v
 
 /**
  * Fill `_macro_types` with the type of each object-like macro of `unit` whose expansion is an expression (spec 2.4).
- * The expansions are read by parsing `headers`, the file `unit` was parsed from, again with a probe per macro after
- * it: `static __auto_type __cove_macro_EOF = (EOF);`.
+ * The expansions are read by parsing `headers`, the file `unit` was parsed from, again with a probe per macro a file
+ * defines after it: `static __auto_type __cove_macro_EOF = (EOF);`.
  */
 void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std::string &headers) {
     std::vector<std::string> macros;  // in definition order; a redefined macro's second probe is a redefinition error
