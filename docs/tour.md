@@ -344,6 +344,20 @@ int main() {
 ```
 
   `lib/std/README.md` lists the methods. The writes are `[[discardable]]`; check `stdout.error()` instead, or the result of `flush()` or `close()`, where buffered output is written.
+- **Variadic functions:** name the variable arguments, and Cove calls `va_start` and `va_end` for you. Inside, `args` is a `va_list`, which `vprintf` takes and `va_arg` reads, and `...args` as the last argument passes it on to another Cove function that names its own:
+
+```
+import std::io;
+
+/** printf with a prefix: args holds the arguments after fmt. */
+[[gnu::format(printf, 2, 3)]] int tagged(const char *tag, const char *fmt, ...args) {
+    stdout.printf("[%s] ", tag);
+
+    return stdout.printf(fmt, ...args);    // forwards args to std::io's printf
+}
+```
+
+  Forwarding does not copy `args`, so to pass it on twice, forward a `va_copy` the first time. A function with plain `...` stays C.
 - **Inlining across modules:** each module compiles to its own C file, so a call into another module is a real call unless the C compiler sees the body. Mark a small function `inline` to let every caller's C compiler see it, or put `[[inline]]` before a statement to inline every Cove call in it, marked or not:
 
 ```

@@ -78,10 +78,10 @@ without `COVE_HOME`. `std::io` adds Cove-shaped methods on top of libc, and cont
     define a method of the same name (spec 3.2).
   - `std::io` and `std::libc::io` both bind `io`, so a file that needs both imports one under another name
     (`import std::libc::io as cio;`). It rarely needs to: `std::io` passes on all of `std::libc::io`.
-  - `std::io` imports `std::libc::varargs` for its own `printf` and does not pass it on. A module that uses
-    `va_list` imports `std::libc::varargs` or `std::libc` itself.
-  - A method that forwards a format, like `printf`, writes its arguments out by hand with `va_list` and
-    `vfprintf`. In `gnu::format` its indexes count the hidden `self` as parameter 1:
-    `[[gnu::format(printf, 2, 3)]] int printf(const char *format, ...)`.
+  - A module that uses `va_list` imports `std::libc::varargs` or `std::libc`; `std::io` passes on only
+    `stdio.h`.
+  - `printf` names its variable arguments and passes them to `vfprintf` (spec 7.6), so a function that names
+    its own forwards them with `stdout.printf(format, ...args)`. In `gnu::format` its indexes count the hidden
+    `self` as parameter 1: `[[gnu::format(printf, 2, 3)]] int printf(const char *format, ...args)`.
   - `std::io` has no `import c` line. A header it needs comes through a `std::libc::<topic>` module, for the
     reason the topics import no other module (above).
