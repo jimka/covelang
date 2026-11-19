@@ -12,10 +12,10 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | Type checker: semantic types, auto-deref, must-use | [type-checker.md](plans/implemented/type-checker.md) | `feature/type-checker` |
 | Impl blocks and traits | [impl-blocks-and-traits.md](plans/implemented/impl-blocks-and-traits.md) | `feature/impl-blocks-and-traits` |
 | Struct composition | [compose.md](plans/implemented/compose.md) | `feature/compose` |
-| `std::libc` by topic (`std::libc::io`, `std::libc::string`, …) | [libc-submodules.md](plans/implemented/libc-submodules.md) | not yet (`feature/libc-submodules`) |
-| Re-exports: `export import a::b;` | [reexports.md](plans/implemented/reexports.md) | not yet (`feature/reexports`) |
-| `std::io`: `stdio.h` with methods on `FILE` | [std-io.md](plans/implemented/std-io.md) | not yet (`feature/std-io`) |
-| Inlining: `inline` and `[[inline]]` | [inlining.md](plans/implemented/inlining.md) | not yet (`feature/inlining`) |
+| `std::libc` by topic (`std::libc::io`, `std::libc::string`, …) | [libc-submodules.md](plans/implemented/libc-submodules.md) | `feature/libc-submodules` |
+| Re-exports: `export import a::b;` | [reexports.md](plans/implemented/reexports.md) | `feature/reexports` |
+| `std::io`: `stdio.h` with methods on `FILE` | [std-io.md](plans/implemented/std-io.md) | `feature/std-io` |
+| Inlining: `inline` and `[[inline]]` | [inlining.md](plans/implemented/inlining.md) | `feature/inlining` |
 
 ## What is left
 
@@ -25,7 +25,6 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
    - trait signatures match leniently wherever a type the frontend cannot see is involved;
 2. **Preprocessor gaps.** Preprocessor lines pass through without being interpreted. A type definition that uses a macro (an array size, say) fails to compile from the shared `cove_types.h`, and `#if` around declarations is ignored by the frontend. Header import would help with part of this. File-scope `#include`s in a `.cove` file are not read yet (c-header-import.md question 4); that needs a plan of its own, because the headers are read before parsing and the import pre-pass does not see those lines.
 3. **Spec section 8 open questions.** These are language-design decisions and stay open until decided explicitly:
-   - inline: hint or force: `inline` on a function only makes its body visible to its callers (spec 7.5);
    - `const self`: today a method called on a `const` value gets the C compiler's discarded-qualifier warning;
    - private impl members: today every impl function gets a prototype in its module's header;
    - trait extensions: default method bodies, trait objects, generic bounds;
