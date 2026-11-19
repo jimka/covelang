@@ -62,4 +62,7 @@ std::string files_digest(const std::vector<std::string> &paths);
 /** A digest of `text`, to tell whether it changed. */
 std::string text_digest(std::string_view text);
 
+/** The non-empty lines of the file `record` that `current` does not hold, in order; none if `record` cannot be read. */
+std::vector<std::string> dropped_lines(const std::string &record, const std::vector<std::string> &current);
+
 } // namespace cove
