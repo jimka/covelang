@@ -4,7 +4,7 @@ Working notes on where the Cove compiler stands, what was decided along the way,
 
 ## Status
 
-Every feature the spec defines works end to end: modules with cyclic imports, the C23 core, impl blocks and traits, auto-deref on `.`, struct composition with member promotion, and must-use return values. Each lowers to plain C23 that is handed to a C compiler. The test suite has 225 cases (`make test`), and the tour's programs, including the section 8 program, compile and run as tests. The standard library (`lib/std/`, [README](lib/std/README.md)) has `std::libc` with the fourteen common C headers, a `std::libc::<topic>` module per header group, and `std::io`, which re-exports `std::libc::io` with `export import` (spec 2.2) and adds ten methods to `FILE` in an `impl FILE`.
+Every feature the spec defines works end to end: modules with cyclic imports, the C23 core, impl blocks and traits, auto-deref on `.`, struct composition with member promotion, and must-use return values. Each lowers to plain C23 that is handed to a C compiler. The test suite has 230 cases (`make test`), and the tour's programs, including the section 8 program, compile and run as tests. The standard library (`lib/std/`, [README](lib/std/README.md)) has `std::libc` with the fourteen common C headers, a `std::libc::<topic>` module per header group, and `std::io`, which re-exports `std::libc::io` with `export import` (spec 2.2) and adds ten methods to `FILE` in an `impl FILE`.
 
 | Feature | Plan | Merged |
 | --- | --- | --- |
@@ -14,6 +14,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | Struct composition | [compose.md](plans/implemented/compose.md) | `feature/compose` |
 | `std::libc` by topic (`std::libc::io`, `std::libc::string`, …) | [libc-submodules.md](plans/implemented/libc-submodules.md) | `feature/libc-submodules` |
 | Re-exports: `export import a::b;` | [reexports.md](plans/implemented/reexports.md) | `feature/reexports` |
+| Selective re-exports: `export import a::b { n };` | [selective-reexports.md](plans/implemented/selective-reexports.md) | `feature/selective-reexports` |
 | `std::io`: `stdio.h` with methods on `FILE` | [std-io.md](plans/implemented/std-io.md) | `feature/std-io` |
 | Inlining: `inline` and `[[inline]]` | [inlining.md](plans/implemented/inlining.md) | `feature/inlining` |
 
