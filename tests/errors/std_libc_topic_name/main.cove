@@ -1,0 +1,5 @@
+// A topic module qualifies only the names of its own headers: strlen is string.h's, not stdio.h's (spec 2.5).
+import std::libc::io;
+import std::libc::string;
+
+int main() { return (int)io::strlen("ab"); }

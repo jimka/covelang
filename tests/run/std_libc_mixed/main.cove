@@ -1,0 +1,17 @@
+// std::libc beside its topic modules: the same C names are reached bare and through either module.
+import std::libc;
+import std::libc::io;
+import std::libc::string;
+
+int main() {
+    // size_t comes through stdio.h, string.h and std::libc's headers alike, and is one type.
+    libc::size_t a = strlen("cove");
+    io::size_t b = string::strlen("ab");
+    string::size_t c = a + b;
+    printf("%zu\n", c);
+
+    libc::printf("%d\n", libc::EOF == io::EOF);
+    io::fputs("io\n", io::stdout);
+
+    return EXIT_SUCCESS;
+}
