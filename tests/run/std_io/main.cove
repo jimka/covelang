@@ -1,46 +1,64 @@
-// std::io: stdio.h's names through std::io's re-export of std::libc::io, and the methods of its impl FILE.
+// std::io's API (lib/std/README.md) with no other import: its own names as io::name, and the six stdio.h names it
+// passes on (FILE, stdin, stdout, stderr, EOF, size_t) unqualified and as io::name.
 import std::io;
 
 int main() {
-    // stdio.h's names, unqualified and as io::name (std::io re-exports std::libc::io, spec 2.2).
-    printf("%s\n", "plain");
-    io::printf("%d\n", io::EOF < 0);
-
-    // Writing to stdout, a macro of type FILE * (spec 2.4).
-    stdout.printf("%s %d\n", "printf", 1);
-    stdout.write("write ");
-    stdout.write_line("line");
-    io::stdout.putc('c');
+    // The standard output, through the shortcuts and through the stream's methods.
+    io::printf("%s %d\n", "printf", 1);
+    io::write("write ");
+    io::write_line("line");
+    stdout.printf("%s %d\n", "method", 2);
+    stdout.write("method ");
+    io::stdout.write_line("line");
+    stdout.putc('c');
     stdout.putc('\n');
+    io::printf("%d %d\n", io::stdin != nullptr, stderr != nullptr);
 
     // Reading back what was written to a temporary file.
-    FILE *file = tmpfile();
-    file.write_line("first");
-    file.write("second");
-    rewind(file);
+    io::File *file = io::temp_file();
 
-    char buffer[16];
-    printf("%s", file.read_line(buffer, (int)sizeof buffer));
-    int c = file.getc();
-    printf("%c %d\n", c, file.eof());
-
-    while (file.getc() != EOF) {}
-
-    printf("%d %d\n", file.eof(), file.error());
-    printf("%d\n", file.close());
-
-    // End of file and errors: /dev/null is empty, and writing to a stream opened for reading fails.
-    FILE *in = fopen("/dev/null", "r");
-    if (in == NULL) {
+    if (file == nullptr) {
         return 1;
     }
 
-    printf("%d\n", in.read_line(buffer, 4) == NULL);
-    printf("%d\n", in.write_line("x") == EOF);
-    printf("%d\n", in.write("x") == EOF);
-    printf("%d\n", in.error());
-    printf("%d\n", in.close());
-    printf("%d\n", stdout.flush());
+    file.write_line("first");
+    file.write("second");
+    file.rewind();
+
+    char buffer[16];
+    io::printf("%s", file.read_line(buffer, (int)sizeof buffer));
+    int c = file.getc();
+    io::printf("%c %d\n", c, file.eof());
+
+    while (file.getc() != EOF) {}
+
+    io::printf("%d %d\n", file.eof(), file.error());
+
+    // Bytes, seek and tell: the file holds "first\nsecond", 12 bytes.
+    io::printf("%d\n", file.seek(-6, io::FROM_END));
+    size_t count = file.read_bytes(buffer, 3);
+    io::printf("%d %.3s %ld\n", (int)count, buffer, file.tell());
+    (void)file.seek(0, io::FROM_START);
+    file.write_bytes("FIRST", 5);
+    (void)file.seek(-5, io::FROM_CURRENT);
+    io::printf("%s", file.read_line(buffer, (int)sizeof buffer));
+    io::printf("%d\n", file.close());
+
+    // End of file and errors: /dev/null is empty, and writing to a stream opened for reading fails.
+    FILE *in = io::open_file("/dev/null", io::READ);
+
+    if (in == nullptr) {
+        return 1;
+    }
+
+    io::printf("%d\n", in.read_line(buffer, 4) == nullptr);
+    io::printf("%d\n", in.write_line("x") == io::EOF);
+    io::printf("%d\n", in.write("x") == io::EOF);
+    io::printf("%d\n", in.error());
+    in.clear_error();
+    io::printf("%d %d\n", in.error(), in.eof());
+    io::printf("%d\n", in.close());
+    io::printf("%d\n", stdout.flush());
 
     return 0;
 }

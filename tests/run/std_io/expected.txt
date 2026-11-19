@@ -1,15 +1,20 @@
-plain
-1
 printf 1
 write line
+method 2
+method line
 c
+1 1
 first
 s 0
 1 0
+0
+3 sec 9
+FIRST
 0
 1
 1
 1
 1
+0 0
 0
 0

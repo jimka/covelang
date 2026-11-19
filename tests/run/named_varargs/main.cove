@@ -3,6 +3,7 @@
 // -pedantic-errors -Werror; tests/project/test_named_varargs.sh builds it with more warnings.
 import lib;
 import std::io;
+import std::libc::io as stdio;    // printf and vprintf: std::io passes on only the stdio.h names it lists
 
 /** printf with a prefix: args holds the arguments after fmt. */
 [[gnu::format(printf, 2, 3)]] int tagged(const char *tag, const char *fmt, ...args) {
