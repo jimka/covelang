@@ -1,0 +1,1 @@
+mid.cove:4:22: warning: result of 'realloc()' is unused; cast it to (void) to discard it (spec 6)

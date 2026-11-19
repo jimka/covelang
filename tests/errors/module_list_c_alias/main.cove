@@ -1,0 +1,3 @@
+import lib { FILE as F };
+
+int main() { return 0; }

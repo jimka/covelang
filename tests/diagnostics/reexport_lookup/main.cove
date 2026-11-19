@@ -1,5 +1,5 @@
-// m::name through re-exports (spec 2.5): a same-depth clash, also of a value and a type, a static declaration that is
-// not passed on, and an own static declaration that hides a re-exported one.
+// m::name through re-exports (spec 2.5): same-depth clashes, of a value and a type and of a listed name, a static
+// declaration that is not passed on, and an own static declaration that hides a re-exported one.
 import mid;
 
 int main() {
@@ -7,5 +7,6 @@ int main() {
     int y = mid::secret;
     int z = mid::hid;
     int k = (mid::Kind)0;
-    return x + y + z + k;
+    int t = mid::tie;
+    return x + y + z + k + t;
 }

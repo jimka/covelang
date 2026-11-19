@@ -1,0 +1,4 @@
+// mid.cove — sees all of lib's C names, so its ignored realloc result is reported (spec 6.1).
+export import lib { malloc };
+
+void grow(void *p) { realloc(p, 2); }

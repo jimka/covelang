@@ -1,5 +1,7 @@
 #include "modules/imports.h"
 
+#include <algorithm>
+
 #include "lex/lexer.h"
 #include "support/diag.h"
 
@@ -14,7 +16,8 @@ namespace {
  *     import c "header.h" [{ name (, name)* [,] }] [link "name" (, "name")*] [pkg "name" (, "name")*] ;
  *     [export] import seg (:: seg)* [as alias] [{ name [as alias] (, name [as alias])* [,] }] ;
  *
- * `export` re-exports the module (spec 2.2); it takes no `as` alias and is not allowed before `import c`.
+ * `export` re-exports the module (spec 2.2), or with a list only the listed names; it takes no `as` alias, on the module
+ * or in the list, and is not allowed before `import c`.
  */
 class ImportScanner {
 public:
@@ -116,7 +119,12 @@ private:
      */
     void parse_name_list(Import &import) {
         bool is_c_header = import.kind == ImportKind::CHeader;
+        Loc open = _tok.loc;
         advance();
+
+        if (import.is_export && _tok.is("}")) {
+            error(open, "'export import' with an empty list passes nothing on; list names, or drop the list (spec 2.2)");
+        }
 
         while (!_tok.is("}")) {
             Loc loc = _tok.loc;
@@ -124,6 +132,11 @@ private:
             ImportedName &name = import.names.emplace_back(ImportedName{text, loc, text, loc});
 
             if (!is_c_header) {
+                if (import.is_export && _tok.kind == TokenKind::Identifier && _tok.text == "as") {
+                    error(_tok.loc, "'export import' cannot rename a listed name with 'as'; importers reach it by its "
+                                    "own name (spec 2.2)");
+                }
+
                 parse_alias(name.binding, name.binding_loc);
             } else if (!text.starts_with("__")) {
                 error(loc,
@@ -210,6 +223,12 @@ private:
 
 std::string Import::module_name() const {
     return join_path(path, "::");
+}
+
+bool Import::passes_on(const std::string &name) const {
+    auto is_name = [&name](const ImportedName &listed) { return listed.name == name; };
+
+    return is_export && (names.empty() || std::ranges::any_of(names, is_name));
 }
 
 std::string join_path(const std::vector<std::string> &segments, const std::string &separator) {

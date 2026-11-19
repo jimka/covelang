@@ -108,7 +108,7 @@ std::vector<Symbol *> exported_declarations(const Module &target, const std::str
 
         for (const Module *module : level) {
             for (const Import &import : module->imports.imports) {
-                const Module *reexported = import.is_export ? import.target : nullptr;
+                const Module *reexported = import.passes_on(name) ? import.target : nullptr;
 
                 if (reexported == nullptr || !seen.insert(reexported).second) {
                     continue;

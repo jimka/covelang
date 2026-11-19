@@ -1,0 +1,2 @@
+// lib.cove — stdlib.h marks realloc warn_unused_result (spec 6.1).
+import c "stdlib.h";

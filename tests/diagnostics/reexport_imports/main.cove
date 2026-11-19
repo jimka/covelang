@@ -1,5 +1,7 @@
-// 'export' passes on a whole module under this module's name (spec 2.2): not a C header, and not renamed.
+// 'export' (spec 2.2): not before a C header, no 'as' on the module or in a list, and no empty list.
 export import c "stdio.h";
 export import lib as l;
+export import other { z as w };
+export import more {};
 
 int main() { return 0; }

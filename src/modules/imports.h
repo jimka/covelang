@@ -48,8 +48,8 @@ struct Import {
     Loc binding_loc;
 
     /**
-     * Names made usable unqualified by a selective import, or the names starting with `__` that
-     * `import c "h" { … };` makes visible (spec 2.4).
+     * Names made usable unqualified by a selective import; on `export import`, also the only names it passes on (spec
+     * 2.2). For `import c "h" { … };`, the names starting with `__` it makes visible (spec 2.4).
      */
     std::vector<ImportedName> names;
 
@@ -67,6 +67,9 @@ struct Import {
 
     /** The module path joined with `::`. */
     std::string module_name() const;
+
+    /** True if this is an `export import` that passes `name` on: any name without a list, else a listed one (spec 2.2). */
+    bool passes_on(const std::string &name) const;
 };
 
 /** The parsed import section of one file. */

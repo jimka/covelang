@@ -531,6 +531,30 @@ void drop_macros(CDeclarations &c) {
 }
 
 /**
+ * Add to `into` the C names `import` passes on from its target (spec 2.2); none for a plain import.
+ *
+ * @returns true if `into` gained a name.
+ */
+bool merge_reexported(CDeclarations &into, const Import &import) {
+    // A plain import passes nothing on; checking here skips its target's names, which passes_on would each reject.
+    if (!import.is_export || import.target == nullptr) {
+        return false;
+    }
+
+    const CDeclarations &from = import.target->c_exported;
+    bool grew = false;
+
+    for (auto [to, source] : {std::pair{&into.typedefs, &from.typedefs}, {&into.values, &from.values},
+                              {&into.macros, &from.macros}}) {
+        for (const auto &entry : *source) {
+            grew = (import.passes_on(entry.first) && to->insert(entry).second) || grew;
+        }
+    }
+
+    return grew;
+}
+
+/**
  * Remove from `c` each name starting with `__` (C23 7.1.3) that `module`'s `import c` lines do not list, and add each
  * listed one from `file`, which also holds what the headers of the modules below brought first (spec 2.4); the C types
  * that use an unlisted name keep its meaning.
@@ -546,8 +570,7 @@ bool drop_unlisted(const Module &module, CDeclarations &c, CDeclarations file) {
         for (const ImportedName &name : line.names) {
             listed.insert(name.name);
 
-            if (!line.header.empty() && !file.typedefs.contains(name.name) && !file.values.contains(name.name) &&
-                !file.macros.contains(name.name)) {
+            if (!line.header.empty() && !file.has(name.name)) {
                 error(name.loc, "C header '" + line.header + "' has no declaration named '" + name.name + "'");
                 ok = false;
             }
@@ -974,13 +997,19 @@ bool read_c_headers(Program &program, const std::vector<std::string> &cflags, co
         drop_macros(module->c_exported);
     }
 
-    // A module also exports what the modules it re-exports export (spec 2.2). `reexports` is transitive, so a module
-    // already extended here brings only names this one gets anyway, and the names do not depend on the order.
-    for (const auto &module : program.modules) {
-        for (const Module *other : module->reexports) {
-            merge(module->c_exported, other->c_exported);
-        }
+    // A module also exports what its re-exports pass on: all of a module's exports, or the names a list gives (spec
+    // 2.2). A re-exported module may still gain names from its own re-exports, so repeat until no module gains any.
+    for (bool grew = true; grew;) {
+        grew = false;
 
+        for (const auto &module : program.modules) {
+            for (const Import &import : module->imports.imports) {
+                grew = merge_reexported(module->c_exported, import) || grew;
+            }
+        }
+    }
+
+    for (const auto &module : program.modules) {
         drop_macros(module->c_exported);
     }
 

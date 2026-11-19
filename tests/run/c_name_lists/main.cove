@@ -1,0 +1,11 @@
+// main.cove — a listed C name is only checked, so it takes part in no clash check (spec 2.5): a Cove declaration of
+// the same name hides it, and two lists may name it; `EOF as EOF` is the same as `EOF`.
+import lib { stdout, EOF, printf };
+import other { EOF as EOF };
+
+int stdout = 1;    // hides the C stdout here; lib::stdout is still the C one
+
+int main() {
+    printf("%d %d %d\n", stdout, lib::stdout != 0, EOF < 0);    // 1 1 1
+    return 0;
+}

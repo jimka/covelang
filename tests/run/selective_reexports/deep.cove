@@ -1,0 +1,2 @@
+// deep.cove — mid's list reaches deep_value through base's whole re-export (spec 2.5).
+int deep_value = 3;

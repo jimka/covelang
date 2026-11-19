@@ -1,0 +1,3 @@
+import mid;
+
+int main() { return mid::yes - 1; }

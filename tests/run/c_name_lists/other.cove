@@ -1,0 +1,2 @@
+// other.cove — exposes stdio.h's names too.
+import c "stdio.h";
