@@ -404,6 +404,8 @@ std::string variable_declaration_text(const Symbol &sym, const std::string &stor
  * (spec 2.3), but C does.
  */
 void emit_declarations(CWriter &out, const Module &module, bool statics) {
+    bool stdarg_included = false;
+
     for (const Symbol *sym : sorted_symbols(module)) {
         if (sym->is_static != statics || (statics && sym->definition == nullptr)) {
             continue;
@@ -413,10 +415,19 @@ void emit_declarations(CWriter &out, const Module &module, bool statics) {
             const Decl *decl = primary_decl(*sym);
             const Decl *definition = sym->definition;
             bool forced = definition != nullptr && definition->forced_copy;
+            bool va = definition != nullptr && definition->has_va_param();
             std::string results = results_struct_definition(*decl);
-            std::string unused = statics && forced ? "[[maybe_unused]] " : "";  // a static original may lose every call
+
+            // A static original may lose every call, to copies or to its va_list variant.
+            std::string unused = statics && (forced || va) ? "[[maybe_unused]] " : "";
             std::string prototype = function_head(*decl, statics ? "static " : "", sym->c_name) + ";";
+            out.write(va && !stdarg_included ? "#include <stdarg.h>\n" : "");
+            stdarg_included = stdarg_included || va;
             out.write((results.empty() ? "" : results + "\n") + unused + prototype + "\n");
+
+            if (va) {
+                out.write(va_variant_head(*definition, statics ? "static " : "") + ";\n");
+            }
 
             if (sym->is_exported_inline()) {
                 out.write(inline_copy_head(*definition, false) + ";\n");
@@ -492,13 +503,53 @@ std::string emit_module_header(const Module &module) {
     return out.text();
 }
 
-/** Emit a function definition, followed by its always-inline copy when it is `static` and an `[[inline]]` call names it. */
+/**
+ * Emit a function with a named variadic parameter under `head` as the wrapper of its va_list variant (spec 7.6): it
+ * starts the va_list, calls the variant with its parameters and the va_list, ends the va_list and returns the
+ * variant's result. The wrapper is one line, so `#line` maps all of it to the function.
+ */
+void emit_va_wrapper(CWriter &out, const Decl &function, const std::string &head) {
+    const Type &type = *function.type;
+    const std::string &args = type.va_param.name.name;
+    std::string call = va_variant_name(*function.sym) + "(";
+
+    for (const Param &param : type.params) {
+        call += param.name.name + ", ";
+    }
+
+    call += args + ")";
+
+    // C23 reads only va_start's first argument (7.16.1.4); naming the last parameter also suits older compilers.
+    std::string last = type.params.empty() ? "0" : type.params.back().name.name;
+    std::string start = "va_list " + args + "; va_start(" + args + ", " + last + "); ";
+    std::string end = "va_end(" + args + ");";
+    std::string result = function_base_text(function) + " " + declarator_text(type.base, "cove_r__");
+
+    std::string body =
+        function.returns_void ? call + "; " + end : result + " = " + call + "; " + end + " return cove_r__;";
+
+    out.sync(function.group->loc);
+    out.write(head + " { " + start + body + " }\n");
+}
+
+/**
+ * Emit a function definition: a wrapper and its va_list variant for a named variadic parameter (spec 7.6), else the
+ * function followed by its always-inline copy when it is `static` and an `[[inline]]` call names it.
+ */
 void emit_definition(CWriter &out, const Decl &decl) {
     const DeclGroup &group = *decl.group;
 
     // The original of an exported `inline` function is the external definition; its copy in the header is `inline`.
     bool with_inline = decl.sym == nullptr || !decl.sym->is_exported_inline();
     std::string head = storage_text(group, with_inline) + function_base_text(decl) + " " + named_declarator_text(decl);
+
+    if (decl.has_va_param()) {
+        emit_va_wrapper(out, decl, head);
+        emit_function_definition(out, decl, va_variant_head(decl, decl.sym->is_static ? "static " : ""));
+
+        return;  // no copies: is_exported_inline is false, and [[inline]] refuses a variadic callee
+    }
+
     emit_function_definition(out, decl, head);
 
     if (decl.sym != nullptr && decl.sym->is_static && decl.forced_copy) {

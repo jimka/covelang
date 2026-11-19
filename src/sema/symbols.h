@@ -58,7 +58,10 @@ struct Symbol {
     /** A C struct an impl names (spec 3.7): its symbol in ImplTable::c_structs, a tag with no module. */
     bool is_c_struct() const;
 
-    /** An exported function defined `inline`: its module's header holds a copy its calls call (spec 7.5). */
+    /**
+     * An exported function defined `inline`: its module's header holds a copy its calls call (spec 7.5); never one with
+     * a named variadic parameter, which C compilers do not inline (spec 7.6).
+     */
     bool is_exported_inline() const;
 };
 

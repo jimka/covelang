@@ -40,6 +40,7 @@ const SemType *Checker::check_expr(Expr *expr) {
 
     if (expr->kind == ExprKind::Call) {
         note_call(expr);
+        check_forwarding(expr);
     }
 
     return expr->sem;
@@ -354,6 +355,27 @@ const SemType *Checker::function_result(const SemType *callee) {
     }
 
     return _types.unknown();
+}
+
+/**
+ * Check a call whose last argument forwards a va_list, `say(fmt, ...args)`: its callee must be a Cove function defined
+ * with a named variadic parameter, whose va_list variant the call then calls (spec 7.6).
+ */
+void Checker::check_forwarding(Expr *call) {
+    if (!call->forwards_va) {
+        return;
+    }
+
+    const Symbol *callee = called_function(call);
+
+    if (callee != nullptr && callee->definition != nullptr && callee->definition->has_va_param()) {
+        call->va_callee = callee;
+
+        return;
+    }
+
+    error(callee_ident(call).loc, "'...' forwards a va_list only to a Cove function defined with a named variadic "
+                                  "parameter, such as 'int log(const char *fmt, ...args)' (spec 7.6)");
 }
 
 /** The element type of `a[i]` (or `i[a]`) when one operand is a pointer or array. */

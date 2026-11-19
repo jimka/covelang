@@ -1,21 +1,16 @@
 // std::io: stdio.h through std::libc::io, which it re-exports, and methods on FILE, all but printf `inline` so their
 // calls can be inlined (spec 7.5); see README.md.
 export import std::libc::io;
-import std::libc::varargs;    // va_list for printf; not re-exported
 
 impl FILE {
     /**
      * fprintf on this stream of format and the arguments after it: the number of characters written, or a negative
      * value on error. The indexes in gnu::format count the hidden self as parameter 1, so the format is 2 and its
-     * arguments start at 3.
+     * arguments start at 3. A function with a named variadic parameter forwards its own arguments with
+     * `stdout.printf(format, ...args)` (spec 7.6).
      */
-    [[discardable, gnu::format(printf, 2, 3)]] int printf(const char *format, ...) {
-        va_list args;
-        va_start(args, format);
-        int written = vfprintf(self, format, args);
-        va_end(args);
-
-        return written;
+    [[discardable, gnu::format(printf, 2, 3)]] int printf(const char *format, ...args) {
+        return vfprintf(self, format, args);
     }
 
     /** fputs of the string text, with no newline: non-negative on success, EOF on error. */

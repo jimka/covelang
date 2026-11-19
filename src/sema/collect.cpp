@@ -17,7 +17,8 @@ bool Symbol::is_c_struct() const {
 }
 
 bool Symbol::is_exported_inline() const {
-    return kind == SymbolKind::Function && !is_static && definition != nullptr && definition->group->is_inline;
+    return kind == SymbolKind::Function && !is_static && definition != nullptr && definition->group->is_inline &&
+           !definition->has_va_param();
 }
 
 Symbol *ModuleScope::find_own(const std::string &name) const {

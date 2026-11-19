@@ -115,6 +115,7 @@ private:
             declare_local(param.name, LocalRef{.param = &param});
         }
 
+        declare_local(function->type->va_param.name, LocalRef{.param = &function->type->va_param});
         resolve_stmt(function->body);
         pop_scope();
         _in_function = false;

@@ -263,9 +263,11 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
             call->lhs = expr;
 
             while (!at(")")) {
-                call->args.push_back(parse_call_argument());
+                // `...e` forwards the va_list e, and ends the list (spec 7.6).
+                call->forwards_va = accept("...");
+                call->args.push_back(call->forwards_va ? parse_assignment() : parse_call_argument());
 
-                if (!accept(",")) {
+                if (call->forwards_va || !accept(",")) {
                     break;
                 }
             }

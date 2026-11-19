@@ -1,0 +1,22 @@
+// Named variadic parameters (spec 7.6): what '...' may forward to, must-use on forwarding calls, and [[inline]].
+import c "stdio.h";
+
+int plain(int count, ...) { return count; }
+int sum(int count, ...args) { return count; }
+[[discardable]] int quiet(int count, ...args) { return count; }
+int declared(int count, ...args);    // no definition, so no va_list variant
+
+int relay(int count, ...args) {
+    sum(count, ...args);
+    quiet(count, ...args);
+    (void)plain(count, ...args);
+    (void)printf("%d\n", ...args);
+    int (*pointer)(int, ...) = sum;
+    (void)pointer(count, ...args);
+    [[inline]] (void)sum(count, ...args);
+    (void)declared(count, ...args);
+
+    return 0;
+}
+
+int main() { return relay(0); }

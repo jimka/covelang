@@ -1,0 +1,4 @@
+// '...' forwarding a va_list is the last argument of a call (spec 7.6).
+int sum(int count, ...args) { return count; }
+int relay(int count, ...args) { return sum(...args, count); }
+int main() { return relay(0); }

@@ -1,0 +1,127 @@
+// Named variadic parameters (spec 7.6) in an imported module: va_arg, va_copy, forwarding to a static function,
+// multiple return values, attributes the va_list variant adjusts, methods, a trait and a promoted method.
+import c "stdio.h";
+import c "stdarg.h";
+
+/** "[tag] ", then vprintf of fmt and the arguments after it. */
+[[gnu::format(printf, 2, 3)]] int say(const char *tag, const char *fmt, ...args) {
+    printf("[%s] ", tag);
+
+    return vprintf(fmt, args);
+}
+
+/** Never called: deprecated stays off its va_list variant, which its wrapper calls. */
+[[deprecated("use say"), gnu::format(printf, 1, 2)]] int old_say(const char *fmt, ...args) {
+    return vprintf(fmt, args);
+}
+
+/** The sum of the count ints after count; `inline` makes no copy of it. */
+inline int sum(int count, ...args) {
+    int total = 0;
+
+    for (int i = 0; i < count; i++) {
+        total += va_arg(args, int);
+    }
+
+    return total;
+}
+
+/** n, ignoring the arguments after it: args stays unused, which -Wextra accepts. */
+int ignore(int n, ...args) { return n; }
+
+/** The first int, with no parameter before the variable arguments (C23). */
+int first(...args) { return va_arg(args, int); }
+
+/** The sum twice: from a copy of args, then from args. Static, and called only by forwarding. */
+static int twice_sum(int count, ...args) {
+    va_list copy;
+    va_copy(copy, args);
+    int once = sum(count, ...copy);
+    va_end(copy);
+
+    return once + sum(count, ...args);
+}
+
+/** twice_sum of the same arguments. */
+int doubled(int count, ...args) { return twice_sum(count, ...args); }
+
+/** The first two ints after count, or 0, 0 when there are fewer. */
+(int, int) first_two(int count, ...args) {
+    if (count < 2) {
+        return 0, 0;
+    }
+
+    int a = va_arg(args, int);
+
+    return a, va_arg(args, int);
+}
+
+/** first_two of the same arguments, forwarded by `return`. */
+(int, int) pair(int count, ...args) { return first_two(count, ...args); }
+
+/** Print the strings up to the null pointer that ends them, each followed by ';'. */
+[[gnu::sentinel]] void list(const char *head, ...args) {
+    for (const char *s = head; s != nullptr; s = va_arg(args, const char *)) {
+        printf("%s;", s);
+    }
+
+    printf("\n");
+}
+
+struct Counter { int n; }
+
+trait Teller {
+    int tell(const char *fmt, ...args);    // the name has no effect in a declaration
+    static int nth(int index, ...args);
+}
+
+impl Teller for Counter {
+    [[gnu::format(printf, 2, 3)]] int tell(const char *fmt, ...args) {
+        self.n++;
+
+        return vprintf(fmt, args);
+    }
+
+    /** The int at index among the arguments after index: a static trait function, called as `T::Tr::f`. */
+    static int nth(int index, ...args) {
+        int value = 0;
+
+        for (int i = 0; i <= index; i++) {
+            value = va_arg(args, int);
+        }
+
+        return value;
+    }
+}
+
+impl Counter {
+    /** tell twice, as a method call and through the trait, the first from a copy of args. */
+    [[discardable, gnu::format(printf, 2, 3)]] int tell_twice(const char *fmt, ...args) {
+        va_list copy;
+        va_copy(copy, args);
+        int written = self.tell(fmt, ...copy);
+        va_end(copy);
+
+        return written + Teller::tell(self, fmt, ...args);
+    }
+
+    /** Add the count ints after count to n: a void method, whose wrapper returns nothing. */
+    void add(int count, ...args) {
+        for (int i = 0; i < count; i++) {
+            self.n += va_arg(args, int);
+        }
+    }
+
+    /** The sum of the count ints after count: a static impl function, forwarding to a parenthesized callee. */
+    static int total(int count, ...args) { return (sum)(count, ...args); }
+}
+
+/** A Counter whose methods are promoted from base. */
+struct Loud { compose Counter base; }
+
+impl Loud {
+    /** tell_twice of base, forwarded to the promoted method. */
+    [[discardable, gnu::format(printf, 2, 3)]] int shout(const char *fmt, ...args) {
+        return self.tell_twice(fmt, ...args);
+    }
+}

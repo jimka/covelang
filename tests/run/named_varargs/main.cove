@@ -1,0 +1,66 @@
+// Named variadic parameters (spec 7.6): forwarding across modules, as `m::f` and `T::f`, to methods and to std::io's
+// printf, a void function, multiple return values and a function pointer, with the generated C under
+// -pedantic-errors -Werror; tests/project/test_named_varargs.sh builds it with more warnings.
+import lib;
+import std::io;
+
+/** printf with a prefix: args holds the arguments after fmt. */
+[[gnu::format(printf, 2, 3)]] int tagged(const char *tag, const char *fmt, ...args) {
+    stdout.printf("[%s] ", tag);
+
+    return stdout.printf(fmt, ...args);    // forwards args to std::io's printf
+}
+
+/** vprintf of fmt and the arguments after it: a void function, whose wrapper returns nothing. */
+[[gnu::format(printf, 1, 2)]] void show(const char *fmt, ...args) { (void)vprintf(fmt, args); }
+
+/** lib::sum of the arguments after count, forwarded as `m::f`. */
+int forward_sum(int count, ...args) { return lib::sum(count, ...args); }
+
+/** lib::Counter::total of the arguments after count, forwarded as `T::f`. */
+int total_of(int count, ...args) { return lib::Counter::total(count, ...args); }
+
+/** lib::Counter's Teller::nth of the arguments after index, forwarded as `T::Tr::f`. */
+int nth_of(int index, ...args) { return lib::Counter::lib::Teller::nth(index, ...args); }
+
+/** The sum of the first two ints after count, destructured from a forwarding call. */
+int sum_two(int count, ...args) {
+    int a, int b = lib::first_two(count, ...args);
+
+    return a + b;
+}
+
+int main() {
+    (void)tagged("main", "%d %s\n", 1, "x");
+    (void)lib::say("lib", "%d\n", 2);
+    printf("%d\n", lib::sum(3, 1, 2, 3));
+    printf("%d\n", lib::doubled(2, 5, 6));
+    printf("%d\n", lib::first(7));
+
+    int a, int b = lib::first_two(2, 8, 9);
+    int c, int d = lib::pair(2, 10, 11);
+    printf("%d %d %d %d\n", a, b, c, d);
+
+    lib::list("x", "y", nullptr);
+
+    int (*sum_of)(int, ...) = lib::sum;    // the function itself, an ordinary C variadic function
+    printf("%d\n", sum_of(2, 20, 22));
+
+    lib::Counter counter = { 0 };
+    (void)counter.tell("%s\n", "tell");
+    counter.tell_twice("%s|", "twice");
+    printf("\n%d\n", counter.n);
+
+    show("%s\n", "show");
+
+    printf("%d %d %d %d %d\n", forward_sum(2, 1, 2), total_of(2, 3, 4), nth_of(1, 30, 31), sum_two(2, 5, 6),
+           lib::ignore(8, 9));
+    counter.add(2, 10, 20);
+    printf("%d\n", counter.n);
+
+    lib::Loud loud = { { 0 } };
+    loud.shout("%s|", "shout");
+    printf("\n%d\n", loud.base.n);
+
+    return 0;
+}

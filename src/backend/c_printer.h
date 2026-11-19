@@ -77,6 +77,15 @@ std::string function_head(const Decl &function, std::string_view specifiers, con
 /** The head of a copy: `[[maybe_unused]]`, or `[[gnu::always_inline, maybe_unused]]`, then `static inline` (spec 7.5). */
 std::string inline_copy_head(const Decl &function, bool always);
 
+/** The name of a function's va_list variant, `<C name>__va__` (spec 7.6). */
+std::string va_variant_name(const Symbol &function);
+
+/**
+ * The head of `function`'s va_list variant (spec 7.6): its head under va_variant_name, with
+ * `[[maybe_unused]] va_list <name>` in place of `...` and the attributes adjusted for a va_list.
+ */
+std::string va_variant_head(const Decl &function, std::string_view specifiers);
+
 /**
  * Storage class, function specifiers, alignment and attributes of a group, each followed by a space; `inline` only if
  * `with_inline`.
