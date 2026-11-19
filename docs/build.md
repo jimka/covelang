@@ -155,7 +155,7 @@ Limits: paths with spaces in a dependency file are not supported; a C header edi
 
 ## The C header cache
 
-Reading the headers named by `import c` is the slowest part of `cove` itself: libclang parses them twice for each module with a header of its own, about 35 ms with `std::libc` and 0.4 s with `<gtk/gtk.h>`. `cove` keeps what it read in `cove-c-headers.cache` in the directory of the generated C (`build/<profile>/c/` in a project, `cove-out/` or `-d DIR` for a single file; see below for `cove run`), and the next command that generates C there reads that file instead, when all of these are unchanged:
+Reading the headers named by `import c` is the slowest part of `cove` itself: libclang parses them twice for each module with a header of its own, about 37 ms with `std::libc` and 0.4 s with `<gtk/gtk.h>`. `cove` keeps what it read in `cove-c-headers.cache` in the directory of the generated C (`build/<profile>/c/` in a project, `cove-out/` or `-d DIR` for a single file; see below for `cove run`), and the next command that generates C there reads that file instead, when all of these are unchanged:
 
 - the `cove` executable and libclang's version;
 - the flags given to libclang, which are the C compiler's: every `-I` but the generated C's directory, the `cflags` of `[build]` and of the profile, each package's compile flags and each `--cflag`;

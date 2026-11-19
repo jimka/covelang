@@ -19,6 +19,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | Inlining: `inline` and `[[inline]]` | [inlining.md](plans/implemented/inlining.md) | `feature/inlining` |
 | Named variadic parameters: `...args` and forwarding | [named-varargs.md](plans/implemented/named-varargs.md) | `feature/named-varargs` |
 | No C file for a module with nothing to compile | [skip-empty-modules.md](plans/implemented/skip-empty-modules.md) | `feature/skip-empty-modules` |
+| A lasting header cache for `cove run`, fewer macro probes | [cold-header-reads.md](plans/implemented/cold-header-reads.md) | `feature/cold-header-reads` |
 
 ## What is left
 
@@ -121,6 +122,7 @@ These defaults were accepted as they stand, to be revisited once there is more e
 - **Modification times are not monotonic under WSL2.** Hyper-V time sync steps the wall clock back by about 0.65 s roughly every 32 s, so a file written just after a step looks older than one written just before. The timestamp rule of incremental builds missed edits that way, and `test_incremental.sh` failed about once in 25 runs. Objects are now kept or compiled by a digest of their inputs' contents (`obj/<module>.sum`), and the test compares times only for equality.
 - **libclang's saved ASTs are no cache.** Loading a saved translation unit takes under 6 ms, but visiting it deserializes declarations lazily and costs about 80 % of parsing the headers again (std::libc 11 ms against 13 ms, GTK 3 115 ms against 155 ms), so the header cache stores the reader's own results instead (c-header-cache.md).
 - **An empty C file is not free:** each one includes `cove_types.h` and so every C header of the program, about 16 ms per file. Twelve `std::libc::<topic>` imports cost 0.2 s until modules with nothing to compile stopped getting a `.c`: a warm single-file build of them went from 0.256 s to 0.070 s, against 0.073 s to 0.067 s for `import std::libc;`, and `cove run` from 0.355 s to 0.180 s (skip-empty-modules.md).
+- **Cold header reads are not shared across modules.** Parsing the twelve `std::libc::<topic>` contexts in twelve threads took 120–126 ms against 83–85 ms one after the other, and reparsing a context with a precompiled preamble saved 1–2 ms of 11 ms, so each context is still parsed on its own (cold-header-reads.md). One translation unit for every module would change what a header declares and which header brings a file, so it was not tried.
 
 ## Working conventions
 
