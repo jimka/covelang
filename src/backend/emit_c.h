@@ -15,7 +15,8 @@ namespace cove {
  *   ones it uses by value. One shared header makes import cycles work: per-module headers cannot order types
  *   across a cycle.
  * - `<module>.h` per module: prototypes and `extern` declarations of its exported functions and variables.
- * - `<module>.c` per module: its function and variable definitions, with `#line` directives.
+ * - `<module>.c` per module with a definition, `static_assert` or preprocessor line (else a stale one is removed): its
+ *   function and variable definitions, with `#line` directives.
  *
  * Module file names use the mangling prefix, so `net::http` becomes `net__http.c`.
  *

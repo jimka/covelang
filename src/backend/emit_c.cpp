@@ -601,6 +601,7 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group) {
     out.write(group_text(group, 0) + "\n");
 }
 
+/** The module's .c file, or "" if it holds only its includes: no definition, `static_assert` or preprocessor line. */
 std::string emit_module_source(const Module &module) {
     CWriter out;
     out.write(generated_banner(module.file->path));
@@ -609,6 +610,7 @@ std::string emit_module_source(const Module &module) {
     out.write(import_includes(module));
     out.write("\n");
     emit_declarations(out, module, true);
+    size_t includes_end = out.text().size();
 
     for (const DeclGroup *group : module.ast.items) {
         if (group->kind == GroupKind::StaticAssert) {
@@ -619,7 +621,7 @@ std::string emit_module_source(const Module &module) {
         }
     }
 
-    return out.text();
+    return out.text().size() == includes_end ? "" : out.text();
 }
 
 } // namespace
@@ -647,8 +649,17 @@ bool emit_program(const Program &program, const std::string &out_dir, std::vecto
     for (const auto &module : program.modules) {
         fs::path c_file = dir / (module->mangle_prefix + ".c");
         fs::path header = dir / (module->mangle_prefix + MODULE_HEADER_SUFFIX);
+        std::string source = emit_module_source(*module);
         ok = write_file(header.string(), emit_module_header(*module)) && ok;
-        ok = write_file(c_file.string(), emit_module_source(*module)) && ok;
+
+        // A module with nothing to compile gets no .c; one that an earlier run wrote is removed (spec 7.4).
+        if (source.empty()) {
+            fs::remove(c_file, ec);
+
+            continue;
+        }
+
+        ok = write_file(c_file.string(), source) && ok;
         c_files.push_back(c_file.string());
     }
 

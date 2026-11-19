@@ -1,0 +1,13 @@
+// Modules with nothing to compile get a header but no .c: types, mid and std::libc::io; checks and guard keep theirs.
+import types;
+import mid;
+import checks;
+import guard;
+import std::libc::io;
+
+int main(void) {
+    types::P p = { .x = 1, .y = 2 };
+    io::printf("%d\n", p.x + p.y);
+
+    return 0;
+}

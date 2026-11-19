@@ -3,7 +3,7 @@ source "$(dirname "$0")/lib.sh"
 both=$(printf 'main.o\nnet__greet.o')
 
 test "$(rebuilt "$COVE" build)" = "$both"
-test "$(ls build/debug/obj)" = "$(printf 'command\nmain.d\nmain.o\nmain.sum\nnet__greet.d\nnet__greet.o\nnet__greet.sum')"
+test "$(ls build/debug/obj)" = "$(printf 'command\nmain.d\nmain.o\nmain.sum\nnet__greet.d\nnet__greet.o\nnet__greet.sum\nobjects')"
 
 before=$(stamps build/debug)
 test -z "$(rebuilt "$COVE" build)"
