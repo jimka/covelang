@@ -1,0 +1,44 @@
+// calc: inline functions and a method, functions that main's [[inline]] statements copy, and a cycle with ring.
+import ring;
+
+static int calls = 0;
+
+inline int twice(int x) { return 2 * x; }
+
+int add(int a, int b) { return a + b; }
+
+(int, int) divide(int a, int b) { return a / b, a % b; }
+
+/** Static, so its always-inline copy stays in calc's C file and may use the static calls. */
+static int count() {
+    calls++;
+
+    return calls;
+}
+
+int counted() {
+    [[inline]] return count() + count();
+}
+
+/** An inline body that calls into ring, whose inline body calls back into calc. */
+inline int around(int x) { return ring::step(x) + 1; }
+
+/** A copy may hold a const static local. */
+int digit(int i) {
+    static const char digits[] = "0123456789";
+
+    return digits[i];
+}
+
+/** Compares with the original: a function's address is never its copy's. */
+bool is_twice(int (*f)(int)) { return f == twice; }
+
+struct Counter { int n; }
+
+impl Counter {
+    static Counter make() { return (Counter){ 0 }; }
+
+    inline void bump(int by) { self.n += by; }
+
+    int get() { return self.n; }
+}

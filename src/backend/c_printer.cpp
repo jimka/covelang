@@ -172,9 +172,14 @@ std::string receiver_text(const Expr *call) {
     return "";
 }
 
-/** A call; a call of an impl function prints its C name and the receiver the type checker recorded. */
+/**
+ * A call; a call of an impl function prints its C name and the receiver the type checker recorded, and a call of a
+ * copy prints the copy's name (spec 7.5).
+ */
 std::string call_text(const Expr *expr) {
-    std::string out = (expr->method != nullptr ? expr->method->c_name : expr_text(expr->lhs)) + "(";
+    std::string callee = expr->method != nullptr ? expr->method->c_name : expr_text(expr->lhs);
+    std::string copy = expr->inline_callee != nullptr ? inline_copy_name(*expr->inline_callee, expr->always_inline) : "";
+    std::string out = (copy.empty() ? callee : copy) + "(";
     std::string receiver = receiver_text(expr);
     bool first = receiver.empty();
     out += receiver;
@@ -351,6 +356,27 @@ std::string results_struct_definition(const Decl &function) {
     return out + " };";
 }
 
+std::string inline_copy_name(const Symbol &function, bool always) {
+    // Generated names end in two underscores after a letter, which no Cove name or mangled symbol can (spec 7.4).
+    return function.c_name + (always ? "__always_inline__" : "__inline__");
+}
+
+std::string function_head(const Decl &function, std::string_view specifiers, const std::string &name) {
+    const DeclGroup &group = *function.group;
+    std::string attrs = attributes_text(group.attrs);
+    std::string declarator_attrs = attributes_text(function.attrs);
+
+    return (attrs.empty() ? "" : attrs + " ") + std::string(specifiers) + (group.is_noreturn ? "_Noreturn " : "") +
+           function_base_text(function) + " " +
+           declarator_text(function.type, name + (declarator_attrs.empty() ? "" : " " + declarator_attrs));
+}
+
+std::string inline_copy_head(const Decl &function, bool always) {
+    std::string attrs = always ? "[[gnu::always_inline, maybe_unused]] " : "[[maybe_unused]] ";
+
+    return attrs + function_head(function, "static inline ", inline_copy_name(*function.sym, always));
+}
+
 std::string function_base_text(const Decl &function) {
     const Type *base = function.group->base;
 
@@ -361,7 +387,7 @@ std::string function_base_text(const Decl &function) {
     return base_type_text(base, 0);
 }
 
-std::string storage_text(const DeclGroup &group) {
+std::string storage_text(const DeclGroup &group, bool with_inline) {
     std::string attrs = attributes_text(group.attrs);
     std::string out = attrs.empty() ? "" : attrs + " ";
     out += (group.storage & STORAGE_TYPEDEF) != 0 ? "typedef " : "";
@@ -371,7 +397,7 @@ std::string storage_text(const DeclGroup &group) {
     out += (group.storage & STORAGE_AUTO) != 0 ? "auto " : "";
     out += (group.storage & STORAGE_REGISTER) != 0 ? "register " : "";
     out += (group.storage & STORAGE_CONSTEXPR) != 0 ? "constexpr " : "";
-    out += group.is_inline ? "inline " : "";
+    out += group.is_inline && with_inline ? "inline " : "";
     out += group.is_noreturn ? "_Noreturn " : "";
 
     if (group.align_type != nullptr || group.align_expr != nullptr) {

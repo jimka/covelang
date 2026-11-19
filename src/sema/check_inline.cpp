@@ -1,0 +1,156 @@
+#include "sema/check_internal.h"
+#include "support/diag.h"
+
+// Inlining: `[[inline]]` statements, the bodies copies are made of, and the calls that call copies (spec 7.5).
+
+namespace cove {
+
+namespace {
+
+/** True if a `static` local of this type is a constant: an object, or the elements of an array, qualified `const`. */
+bool is_const_object(const SemType *type) {
+    while (type->kind == SemKind::Array) {
+        type = type->base;
+    }
+
+    return (type->quals & QUAL_CONST) != 0;
+}
+
+/** What keeps a body out of other translation units: the name that does, null if none, and why. */
+struct CopyBlocker {
+    const Ident *at = nullptr;
+    std::string reason;
+};
+
+/**
+ * What keeps `function`'s body out of other translation units: a non-const static local, then, for an `exported`
+ * function, a use of a static name of its module.
+ */
+CopyBlocker copy_blocker(const Decl &function, bool exported) {
+    if (!function.static_local.name.empty()) {
+        return {&function.static_local, "it defines the static local '" + function.static_local.name + "'"};
+    }
+
+    if (exported && !function.static_name.name.empty()) {
+        return {&function.static_name, "it uses '" + function.static_name.name + "', which is static in its module"};
+    }
+
+    return {};
+}
+
+/** Why `call` cannot call its callee's always-inline copy for a reason other than a copy_blocker, or empty. */
+std::string inline_refusal(const InlineCall &call) {
+    const Decl *body = call.callee->definition;
+
+    if (body == nullptr || body->body == nullptr) {
+        return "Cove sees no body for it";
+    }
+
+    if (body->type->variadic) {
+        return "it takes a variable number of arguments";
+    }
+
+    return call.callee == call.caller->sym ? "a function cannot inline a call to itself" : "";
+}
+
+} // namespace
+
+/**
+ * The `[[inline]]` attribute of `stmt` when it marks a statement spec 7.5 allows: an expression statement, a `return`,
+ * a declaration or a destructuring declaration. On any other statement, report it and return null.
+ */
+const Attribute *Checker::inline_statement(const Stmt *stmt) {
+    const Attribute *attr = find_attribute(stmt->attrs, "inline");
+    bool is_declaration = stmt->kind == StmtKind::Decl && stmt->decl->kind != GroupKind::Directive;
+    bool is_leaf = stmt->kind == StmtKind::Expr || stmt->kind == StmtKind::Return ||
+                   stmt->kind == StmtKind::Destructure || is_declaration;
+
+    if (attr == nullptr || is_leaf) {
+        return attr;
+    }
+
+    error(attr->loc, "'[[inline]]' applies to an expression statement, a declaration or a 'return' (spec 7.5)");
+
+    return nullptr;
+}
+
+/** Report `[[inline]]` on a file-scope declaration or an impl function: it marks statements, `inline` marks functions. */
+void Checker::reject_inline_attribute(const DeclGroup &group) {
+    if (const Attribute *attr = find_attribute(group.attrs, "inline")) {
+        error(attr->loc, "'[[inline]]' marks a statement; mark the function 'inline' to let other modules inline its "
+                         "calls (spec 7.5)");
+    }
+}
+
+/** Record a checked call: of a Cove function in an `[[inline]]` statement, and of an exported `inline` function. */
+void Checker::note_call(Expr *call) {
+    const Symbol *callee = called_function(call);
+
+    if (callee == nullptr) {
+        return;  // a C function, a macro or a function pointer: left alone
+    }
+
+    if (_in_inline_statement) {
+        _inline_calls.push_back({call, callee, _function});
+    }
+
+    if (callee->is_exported_inline()) {
+        call->inline_callee = callee;  // check_inline_calls may upgrade it to the always-inline copy
+    }
+}
+
+/** Remember the first `static` function or variable of its module that the function being checked uses. */
+void Checker::note_static_use(const NamePath &path) {
+    bool is_static_object = path.sym != nullptr && path.sym->is_static &&
+                            (path.sym->kind == SymbolKind::Function || path.sym->kind == SymbolKind::Variable);
+
+    if (_function != nullptr && is_static_object && _function->static_name.name.empty()) {
+        _function->static_name = Ident{path.spelling(), path.loc()};
+    }
+}
+
+/** Remember the first `static` local that is not constant in the function being checked. */
+void Checker::note_static_local(const Stmt *stmt) {
+    const DeclGroup *group = stmt->decl;
+    bool is_static = _function != nullptr && group != nullptr && !group->decls.empty() &&
+                     (group->storage & STORAGE_STATIC) != 0 && (group->storage & STORAGE_CONSTEXPR) == 0;
+
+    if (is_static && _function->static_local.name.empty() && !is_const_object(decl_type(group->decls.front()))) {
+        _function->static_local = group->decls.front()->name;
+    }
+}
+
+/** Report an exported `inline` function whose body cannot be copied into other modules (spec 7.5). */
+void Checker::check_inline_function(const Decl &function) {
+    if (CopyBlocker blocker = copy_blocker(function, true); blocker.at != nullptr) {
+        error(blocker.at->loc, "'inline' function '" + function.name.name + "' is copied into the modules that call " +
+                                   "it, but " + blocker.reason + " (spec 7.5)");
+    }
+}
+
+/** Check every call of an `[[inline]]` statement once every body is checked, and mark the copies they call. */
+void Checker::check_inline_calls() {
+    for (const InlineCall &inline_call : _inline_calls) {
+        Decl *body = inline_call.callee->definition;
+        std::string reason = inline_refusal(inline_call);
+        CopyBlocker blocker = reason.empty() ? copy_blocker(*body, !inline_call.callee->is_static) : CopyBlocker{};
+        reason += blocker.reason;  // at most one of the two is set
+
+        if (reason.empty()) {
+            inline_call.call->inline_callee = inline_call.callee;
+            inline_call.call->always_inline = true;
+            body->forced_copy = true;
+
+            continue;
+        }
+
+        Ident callee = callee_ident(inline_call.call);
+        error(callee.loc, "cannot inline '" + callee.name + "()': " + reason + " (spec 7.5)");
+
+        if (blocker.at != nullptr) {
+            note(blocker.at->loc, "'" + blocker.at->name + "' is here");
+        }
+    }
+}
+
+} // namespace cove

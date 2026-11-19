@@ -1,0 +1,22 @@
+import lib;
+import std::libc::string;
+
+int prototype_only(int x);
+
+int fact(int n) {
+    [[inline]] return n <= 1 ? 1 : n * fact(n - 1);
+}
+
+[[inline]] int marked(int x) { return x; }
+
+int main() {
+    int n = 0;
+    [[inline]] n = prototype_only(1);
+    [[inline]] n = lib::sum(2, 1, 2);
+    [[inline]] n = lib::tally();
+    [[inline]] n = lib::peek();
+    [[inline]] n = (int)strlen("abc");
+    [[inline]] if (n > 0) { n = 1; }
+
+    return n;
+}

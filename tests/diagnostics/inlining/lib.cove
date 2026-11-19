@@ -1,0 +1,47 @@
+import std::libc::varargs;
+
+static int hidden = 1;
+
+int sum(int count, ...) {
+    va_list args;
+    va_start(args, count);
+    int total = 0;
+
+    for (int i = 0; i < count; i++) {
+        total += va_arg(args, int);
+    }
+
+    va_end(args);
+
+    return total;
+}
+
+int tally() {
+    static int calls = 0;
+    calls++;
+
+    return calls;
+}
+
+int peek() { return hidden; }
+
+inline int fresh() {
+    static int next = 0;
+
+    return next++;
+}
+
+inline int secret() { return hidden; }
+
+// A static name used only in an unevaluated operand or a macro argument still keeps the body out of the header.
+#define TWICE(x) ((x) * 2)
+
+inline int size() { return (int)sizeof(hidden); }
+
+inline int kind() {
+    typeof(hidden) value = 0;
+
+    return value;
+}
+
+inline int doubled() { return TWICE(hidden); }

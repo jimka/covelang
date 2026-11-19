@@ -370,16 +370,6 @@ const Decl *primary_decl(const Symbol &sym) {
     return sym.definition != nullptr ? sym.definition : sym.decl;
 }
 
-/** A function prototype for `sym` under its C name, without storage class or `inline`. */
-std::string prototype_text(const Symbol &sym) {
-    const Decl *decl = primary_decl(sym);
-    const DeclGroup &group = *decl->group;
-    std::string attrs = attributes_text(group.attrs);
-
-    return (attrs.empty() ? "" : attrs + " ") + (group.is_noreturn ? "_Noreturn " : "") + function_base_text(*decl) +
-           " " + named_declarator_text(*decl) + ";";
-}
-
 /** True if a variable of this type cannot be declared again separately: an anonymous struct or an unsized array. */
 bool has_unrepeatable_type(const Type *type) {
     while (is_derived(type->kind)) {
@@ -406,7 +396,8 @@ std::string variable_declaration_text(const Symbol &sym, const std::string &stor
 }
 
 /**
- * Declarations of the module's functions and variables, a function's results struct (spec 7.4) first.
+ * Declarations of the module's functions and variables, a function's results struct (spec 7.4) first and the
+ * prototypes of its copies (spec 7.5) after it.
  *
  * @param statics - false for the exported ones, which go in the module's header; true for the static ones with a
  * definition, whose forward declarations come at the top of the .c file. Cove needs no forward declarations
@@ -419,9 +410,21 @@ void emit_declarations(CWriter &out, const Module &module, bool statics) {
         }
 
         if (sym->kind == SymbolKind::Function) {
-            std::string results = results_struct_definition(*primary_decl(*sym));
-            std::string storage = statics ? "static " : "";
-            out.write((results.empty() ? "" : results + "\n") + storage + prototype_text(*sym) + "\n");
+            const Decl *decl = primary_decl(*sym);
+            const Decl *definition = sym->definition;
+            bool forced = definition != nullptr && definition->forced_copy;
+            std::string results = results_struct_definition(*decl);
+            std::string unused = statics && forced ? "[[maybe_unused]] " : "";  // a static original may lose every call
+            std::string prototype = function_head(*decl, statics ? "static " : "", sym->c_name) + ";";
+            out.write((results.empty() ? "" : results + "\n") + unused + prototype + "\n");
+
+            if (sym->is_exported_inline()) {
+                out.write(inline_copy_head(*definition, false) + ";\n");
+            }
+
+            if (forced) {
+                out.write(inline_copy_head(*definition, true) + ";\n");
+            }
         } else if (sym->kind == SymbolKind::Variable) {
             const Decl *decl = primary_decl(*sym);
             bool constexpr_static = statics && (decl->group->storage & STORAGE_CONSTEXPR) != 0;
@@ -433,15 +436,74 @@ void emit_declarations(CWriter &out, const Module &module, bool statics) {
     }
 }
 
+/** The headers of the modules `module` imports directly, then of those they re-export (spec 2.2), each once. */
+std::string import_includes(const Module &module) {
+    std::string out;
+    std::vector<const Module *> included{&module};
+
+    for (const Import &import : module.imports.imports) {
+        if (import.target == nullptr) {
+            continue;
+        }
+
+        std::vector<const Module *> reached{import.target};
+        reached.insert(reached.end(), import.target->reexports.begin(), import.target->reexports.end());
+
+        for (const Module *target : reached) {
+            if (std::ranges::find(included, target) == included.end()) {
+                included.push_back(target);
+                out += "#include \"" + target->mangle_prefix + MODULE_HEADER_SUFFIX + "\"\n";
+            }
+        }
+    }
+
+    return out;
+}
+
+/**
+ * The copies of `module`'s exported functions (spec 7.5), after the headers of its imports, which their bodies may
+ * call. They come after every prototype, so a cycle of modules including each other's headers still works.
+ */
+void emit_header_copies(CWriter &out, const Module &module) {
+    bool included = false;
+
+    for (const Symbol *sym : sorted_symbols(module)) {
+        bool exported_function = sym->kind == SymbolKind::Function && !sym->is_static && sym->definition != nullptr;
+
+        for (bool always : {false, true}) {
+            if (exported_function && (always ? sym->definition->forced_copy : sym->is_exported_inline())) {
+                out.write(included ? "" : "\n" + import_includes(module));
+                included = true;
+                emit_function_definition(out, *sym->definition, inline_copy_head(*sym->definition, always));
+            }
+        }
+    }
+}
+
 std::string emit_module_header(const Module &module) {
     std::string guard = header_guard(module.mangle_prefix);
     CWriter out;
     out.write(generated_banner(module.file->path));
     out.write("#ifndef " + guard + "\n#define " + guard + "\n\n#include \"" + TYPES_HEADER + "\"\n\n");
     emit_declarations(out, module, false);
+    emit_header_copies(out, module);
     out.write("\n#endif\n");
 
     return out.text();
+}
+
+/** Emit a function definition, followed by its always-inline copy when it is `static` and an `[[inline]]` call names it. */
+void emit_definition(CWriter &out, const Decl &decl) {
+    const DeclGroup &group = *decl.group;
+
+    // The original of an exported `inline` function is the external definition; its copy in the header is `inline`.
+    bool with_inline = decl.sym == nullptr || !decl.sym->is_exported_inline();
+    std::string head = storage_text(group, with_inline) + function_base_text(decl) + " " + named_declarator_text(decl);
+    emit_function_definition(out, decl, head);
+
+    if (decl.sym != nullptr && decl.sym->is_static && decl.forced_copy) {
+        emit_function_definition(out, decl, inline_copy_head(decl, true));
+    }
 }
 
 /** Emit one top-level declaration group into the module's .c file, unless a header already covers it. */
@@ -454,7 +516,7 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group) {
             if (item->kind == GroupKind::Directive) {
                 out.write(item->directive + "\n");
             } else if (group.kind == GroupKind::Impl && item->kind == GroupKind::Declarations) {
-                emit_function_definition(out, *item, *item->decls.front());
+                emit_definition(out, *item->decls.front());
             }
         }
 
@@ -472,7 +534,7 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group) {
     }
 
     if (group.decls.front()->body != nullptr) {
-        emit_function_definition(out, group, *group.decls.front());
+        emit_definition(out, *group.decls.front());
 
         return;
     }
@@ -493,25 +555,7 @@ std::string emit_module_source(const Module &module) {
     out.write(generated_banner(module.file->path));
     out.write("#include \"" + module.mangle_prefix + MODULE_HEADER_SUFFIX + "\"\n");
 
-    // Each direct import's header, then those of the modules it re-exports (spec 2.2), each once.
-    std::vector<const Module *> included{&module};
-
-    for (const Import &import : module.imports.imports) {
-        if (import.target == nullptr) {
-            continue;
-        }
-
-        std::vector<const Module *> reached{import.target};
-        reached.insert(reached.end(), import.target->reexports.begin(), import.target->reexports.end());
-
-        for (const Module *target : reached) {
-            if (std::ranges::find(included, target) == included.end()) {
-                included.push_back(target);
-                out.write("#include \"" + target->mangle_prefix + MODULE_HEADER_SUFFIX + "\"\n");
-            }
-        }
-    }
-
+    out.write(import_includes(module));
     out.write("\n");
     emit_declarations(out, module, true);
 
