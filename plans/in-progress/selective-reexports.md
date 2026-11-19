@@ -474,3 +474,20 @@ Existing behaviour that must not change: `tests/run/reexports`, `tests/deps/reex
 [^impls]: The motivating `std::io` defines its methods in its own `impl FILE`, which importers reach as a direct import, so it does not need this. Without it, `export import shapes::circle { Circle };` would let importers name `shapes::Circle` but not call `c.area()`, an error naming a module the user never imports. Passing impls on also needs no code, while filtering them would need a second closure. The headers follow the same closure, so a listed Cove function's prototype is in the importer's `.c`.
 
 [^empty]: `Import::names` is empty both for no list and for `{}`. Without the error, `export import a {};` would pass everything on, the opposite of what it says. A plain `import a {};` stays allowed, since it binds nothing and means nothing else.
+
+---
+
+## Implementation Notes
+
+- **Test name.** The plan creates `tests/errors/c_name_list_alias`, but a test of that name already exists: it checks that `import c "stdio.h" { __x as x };` fails to parse. It is kept unchanged, and the new test of `import lib { FILE as F };` is `tests/errors/module_list_c_alias`, with the content the plan gives.
+- **Verification grep.** `grep -rn 'export import[^;]*{[^}]* as ' tests/ docs/ lib/` prints one line, `tests/diagnostics/reexport_imports/main.cove:4`, the `export import other { z as w };` the plan adds there on purpose to check the new error. Nothing else matches.
+- **NOTES.md.** Besides the plan's feature-table row, the test count in its summary goes from 225 to 230.
+- **Budget.** 40 net code lines under `src/` (48 added, 8 removed), against 50.
+- **User decision 9, `__` names** (2026-11-19, after the audit). A C name starting with `__` cannot be listed in a module import's list, plain or `export`: the scanner already rejects a listed name containing `__` (spec 3.6), and `import c "h" { __foo };` stays the way to make one visible. No code changes; spec 2.2, 2.4 and 2.5 and CLAUDE.md say so. A `__` name therefore never passes through a re-export with a list. The error is the one for any listed name containing `__`, which `tests/diagnostics/double_underscore_imports` pins with a Cove-style name (`t__wo`); a `__` C name takes the same path in the scanner, before any module is read, so it has no test of its own.
+- **User decision 10, the audit's advisories** (2026-11-19). All were fixed:
+  - The tour's list example now names `geo`'s real `Vec2` and `distance`.
+  - `tests/run/c_name_lists` pins decision 8: a file-scope `int stdout` beside `{ stdout }`, and two lists naming `EOF`.
+  - `tests/diagnostics/reexport_unlisted_c` pins that an unlisted C name is not visible unqualified. `realloc` is marked `warn_unused_result` in glibc's `stdlib.h`, so its ignored result is reported in `mid`, which sees it, and not in `main`, where `mid`'s list leaves it out. Must-use is the observable sign of a C name having a Cove type.
+  - Spec 2.5 says `FILE as FILE` is the same as `FILE`, and `tests/run/c_name_lists` lists `EOF as EOF`. Rejecting it would need a new field on `ImportedName` to record whether `as` was written.
+  - In the C fold, `merge_reexported` now reports whether `into` gained a name, from `insert(...).second`. This replaces the size count before and after each module. The invariant is that the loop ends after a pass in which no module's `c_exported` gained a name. It still holds: an insert that adds nothing returns false, and `drop_macros` stays outside the loop, so nothing is ever removed inside it. The re-insertion of names already present is only a lookup per name per pass, and avoiding it would need a worklist.
+  - The `is_export` test in `merge_reexported` stays, with a comment. It skips a plain import's target names, which `passes_on` would reject one at a time. It is not redundant work, only a redundant answer.
