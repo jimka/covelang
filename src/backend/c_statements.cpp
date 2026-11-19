@@ -292,10 +292,10 @@ const std::string &CWriter::text() const {
     return _out;
 }
 
-void emit_function_definition(CWriter &out, const DeclGroup &group, const Decl &decl) {
-    out.sync(group.loc);
-    out.write(storage_text(group) + function_base_text(decl) + " " + named_declarator_text(decl) + " ");
-    emit_compound(out, decl.body, 0);
+void emit_function_definition(CWriter &out, const Decl &function, const std::string &head) {
+    out.sync(function.group->loc);
+    out.write(head + " ");
+    emit_compound(out, function.body, 0);
 }
 
 } // namespace cove

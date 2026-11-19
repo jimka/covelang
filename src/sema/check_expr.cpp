@@ -38,6 +38,10 @@ const SemType *Checker::check_expr(Expr *expr) {
     expr->sem = _types.unknown();
     expr->sem = compute_type(expr);
 
+    if (expr->kind == ExprKind::Call) {
+        note_call(expr);
+    }
+
     return expr->sem;
 }
 
@@ -117,6 +121,8 @@ const SemType *Checker::sizeof_type(Expr *expr) {
 
 /** The type of a name from its resolved binding: Cove, local or C header (spec 2.4); unknown for anything else. */
 const SemType *Checker::name_type(const NamePath &path) {
+    note_static_use(path);
+
     if (path.sym != nullptr) {
         switch (path.sym->kind) {
         case SymbolKind::Variable:

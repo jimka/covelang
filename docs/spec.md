@@ -502,7 +502,7 @@ Counter__Incrementable__inc(&c, 2);
 int n = Counter__get(&c);
 ```
 
-- Each module becomes one `.c` file plus a generated header `<prefix>.cove.h` holding its exported declarations. Type definitions from all modules go into one shared generated header that every module header includes, so import cycles that use each other's types by value still compile.
+- Each module becomes one `.c` file plus a generated header `<prefix>.cove.h` holding its exported declarations, and the copies of 7.5. Type definitions from all modules go into one shared generated header that every module header includes, so import cycles that use each other's types by value still compile.
 - The generated C carries `#line` directives, so debuggers and compiler errors point at the original `.cove` source.
 - A method call passes the receiver's address as the first argument: `&x` for an lvalue, the pointer itself after auto-deref (`p`, `*pp`), and, when the receiver is not an lvalue, a one-element array compound literal `(struct T[1]){ x }`, which lives until the end of the enclosing block and so covers the full expression (3.4).
 - A promoted member lowers to its full field path: `c.x` to `c.base.x`, `p.x` to `p->base.x`, and the designator `.x` to `.base.x`. A promoted method receives `&c.base`, `&p->base`, or a copy of the composed field when the receiver is not an lvalue (5.3).
@@ -518,10 +518,43 @@ int n = Counter__get(&c);
   A generated name ends in exactly two underscores after a letter or digit, which neither a Cove identifier nor a mangled symbol can (3.6). A destructuring declaration's temporary carries its line and column, so two in one block differ. Why each form is C23-equivalent to its Cove meaning: a value of `return a, b;` initializes a temporary of its element type, and initialization converts as if by assignment (C23 6.7.10), which is the conversion 6.2 requires. A call's result goes into an `auto` temporary, which takes the callee's struct type exactly (C23 6.7.10), so no conversion happens there. Each destructuring element is then initialized, or each target assigned, from one field, which converts it as its own declaration or assignment would (6.3). The generated C needs a compiler with C23 `auto`, such as gcc 13 or clang 18.
 - Struct layout and calling convention are those of the target's C ABI.
 
+### 7.5 Inlining
+
+Cove inlines nothing itself. It places copies of function bodies where the C compiler of another module can see them.
+
+- **`inline` on a function**, impl functions included, is a hint (section 8). An exported `inline` function gets a copy of its body in its module's header, and every call of the function, in any module, calls that copy, which the C compiler may inline. The original stays in the module's `.c` file, so `&f` and C callers still reach one function. A `static inline` function needs no copy, since only its module can call it.
+- **`[[inline]]` before a statement** inlines every call of a Cove function in that statement, nested calls included: method calls, promoted methods, `T::f()`, `T::Tr::f()` and `Tr::m(p)`. The callee need not be `inline`. Calls of C functions, macros and function pointers are left alone.
+- `[[inline]]` may mark an expression statement, a `return`, a block-scope declaration or a destructuring declaration (6.3). It is an error on any other statement, on a statement that calls no Cove function, and on a file-scope declaration or an impl function, which are marked `inline` instead.
+- A call that cannot be inlined is an error: the callee has no body Cove sees, takes a variable number of arguments, or is the function the call is in.
+- A copy of a body is a second function in another translation unit, so the body may not define a `static` local that is not `const`. The body of an exported function may not use a `static` function or variable of its module either, even when every `[[inline]]` call is in that module, because its copy is in the header. A `static` function's copy is in its own `.c` file and may use them. An exported `inline` function must follow both rules too.
+
+```
+// calc.cove
+inline int twice(int x) { return 2 * x; }
+int add(int a, int b) { return a + b; }
+
+// in main: [[inline]] n = calc::add(1, 2);   int m = calc::twice(3);
+```
+
+lowers to the header
+
+```
+int calc__twice(int x);
+[[maybe_unused]] static inline int calc__twice__inline__(int x);
+int calc__add(int a, int b);
+[[gnu::always_inline, maybe_unused]] static inline int calc__add__always_inline__(int a, int b);
+
+[[maybe_unused]] static inline int calc__twice__inline__(int x) { return 2 * x; }
+[[gnu::always_inline, maybe_unused]] static inline int calc__add__always_inline__(int a, int b) { return a + b; }
+```
+
+and, in `main.c`, `n = calc__add__always_inline__(1, 2);` and `int m = calc__twice__inline__(3);`. The copies are `static inline`, so no inline function with external linkage appears in the generated C, and C23's rules for those (6.7.4) never apply. Copies made for `[[inline]]` carry `gnu::always_inline`, which gcc and clang honor at every optimization level. Copy names end in two underscores as generated names do (7.4). A header that holds copies includes the headers of its module's imports after its prototypes, so a body may call them and import cycles still work.
+
 ## 8. Open questions
 
 These defaults were chosen for v0 and are the most likely to change.
 
+- [ ] **Inline: hint or force:** `inline` on a function only makes its body visible to its callers (7.5), and the C compiler decides whether to inline a call. It could force inlining at every call instead, as `[[inline]]` does for the calls of one statement.
 - [ ] **Const self:** add a way to declare a method with `const T *self`, so methods can be called on `const` values.
 - [ ] **Trait extensions:** default method bodies, trait objects (`dyn Tr`) and generic bounds.
 - [ ] **Private impl members:** a way to keep individual impl functions module-private, since `static` is taken inside impls.

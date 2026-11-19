@@ -132,6 +132,12 @@ A project compiles each module's object when a file its `.d` dependency file lis
 /** Type checking: an `[[inline]]` call names this function, so the backend emits its always-inline copy (spec 7.5). */
 bool forced_copy = false;
 
+/** Type checking, for a function definition: its first `static` local that is not const, else an empty name. */
+Ident static_local;
+
+/** Type checking, for a function definition: its first use of a `static` function or variable of its module. */
+Ident static_name;
+
 // src/parse/ast.h, struct Expr, after receiver
 /**
  * Type checking: for a call of an exported `inline` function, or one an `[[inline]]` statement holds, the function
@@ -159,12 +165,6 @@ struct InlineCall {
     const Decl *caller = nullptr;  // the function whose body holds the call
 };
 
-/** What keeps a function's body out of other translation units (spec 7.5): the first of each, empty name for none. */
-struct BodyBlockers {
-    Ident static_local;  // a static local that is not const
-    Ident static_name;   // a use of a static function or variable of the function's module
-};
-
 class Checker {
 public:
     // after check_module
@@ -178,8 +178,7 @@ private:
     void note_call(Expr *call);
     void note_static_use(const NamePath &path);
     void note_static_local(const Stmt *stmt);
-    const Ident *copy_blocker(const Decl &function, bool exported, std::string &reason) const;
-    void check_inline_function(const Decl &function) const;
+    static void check_inline_function(const Decl &function);
 
     /** The calls of `[[inline]]` statements, in the order checked. */
     std::vector<InlineCall> _inline_calls;
@@ -187,12 +186,29 @@ private:
     /** True while the checker checks the expressions of an `[[inline]]` statement. */
     bool _in_inline_statement = false;
 
-    /** Per function definition, what its body holds that a copy cannot. */
-    std::unordered_map<const Decl *, BodyBlockers> _body_blockers;
+    // existing: the function whose body is being checked, no longer const so its static_local and static_name can be set
+    Decl *_function = nullptr;
 };
 ```
 
+`check_inline.cpp` keeps its helpers in an anonymous namespace: `is_const_object`, `copy_blocker` and `inline_refusal`.
+
+```cpp
+/** What keeps a body out of other translation units: the name that does, null if none, and why. */
+struct CopyBlocker {
+    const Ident *at = nullptr;
+    std::string reason;
+};
+
+CopyBlocker copy_blocker(const Decl &function, bool exported);
+
+/** Why `call` cannot call its callee's always-inline copy for a reason other than a copy_blocker, or empty. */
+std::string inline_refusal(const InlineCall &call);
+```
+
 ### Printer (`src/backend/c_printer.h`)
+
+`emit_function_definition` takes the head it prints, so originals and copies share it; it replaces today's `emit_function_definition(out, group, decl)`.
 
 ```cpp
 /** The name of `function`'s inline copy, `<C name>__inline__`, or its always-inline copy, `<C name>__always_inline__`. */
@@ -210,8 +226,8 @@ std::string inline_copy_head(const Decl &function, bool always);
 /** Storage class, function specifiers, alignment and attributes of a group; `inline` only if `with_inline`. */
 std::string storage_text(const DeclGroup &group, bool with_inline = true);
 
-/** Emit a copy of a function definition under its copy's name, with `#line` mapping for its body (spec 7.5). */
-void emit_inline_copy(CWriter &out, const Decl &function, bool always);
+/** Emit a function definition under `head`, everything before its body, with `#line` mapping for its body. */
+void emit_function_definition(CWriter &out, const Decl &function, const std::string &head);
 ```
 
 ---
@@ -261,18 +277,9 @@ void Checker::note_call(Expr *call) {
 ```cpp
 for (const InlineCall &inline_call : _inline_calls) {
     Decl *body = inline_call.callee->definition;
-    std::string reason;
-    const Ident *blocker = nullptr;
-
-    if (body == nullptr || body->body == nullptr) {
-        reason = "Cove sees no body for it";
-    } else if (body->type->kind == TypeKind::Function && body->type->variadic) {
-        reason = "it takes a variable number of arguments";
-    } else if (inline_call.callee == inline_call.caller->sym) {
-        reason = "a function cannot inline a call to itself";
-    } else {
-        blocker = copy_blocker(*body, !inline_call.callee->is_static, reason);
-    }
+    std::string reason = inline_refusal(inline_call);  // no body, variadic (body->type->variadic), or itself
+    CopyBlocker blocker = reason.empty() ? copy_blocker(*body, !inline_call.callee->is_static) : CopyBlocker{};
+    reason += blocker.reason;  // at most one of the two is set
 
     if (reason.empty()) {
         inline_call.call->inline_callee = inline_call.callee;
@@ -283,21 +290,24 @@ for (const InlineCall &inline_call : _inline_calls) {
 
     Ident callee = callee_ident(inline_call.call);
     error(callee.loc, "cannot inline '" + callee.name + "()': " + reason + " (spec 7.5)");
-    // when blocker != nullptr: note(blocker->loc, "'" + blocker->name + "' is here");
+    // when blocker.at != nullptr: note(blocker.at->loc, "'" + blocker.at->name + "' is here");
 }
 ```
 
-`copy_blocker` returns `&blockers.static_local` with `reason = "it defines the static local 'n'"` when that name is set, else, when `exported`, `&blockers.static_name` with `reason = "it uses 'hidden', which is static in its module"`, else null with `reason` untouched. `Symbol::definition` is a `Decl *`, so the checker can set `forced_copy` through the `const Symbol *`.
+`copy_blocker` returns `{&function.static_local, "it defines the static local 'n'"}` when that name is set, else, when `exported`, `{&function.static_name, "it uses 'hidden', which is static in its module"}`, else `{}`. `Symbol::definition` is a `Decl *`, so the checker can set `forced_copy` through the `const Symbol *`.
 
 ### Emitter
 
 `emit_declarations` ([src/backend/emit_c.cpp:415](src/backend/emit_c.cpp#L415)), function branch, for both the header (`statics == false`) and the `.c`'s forward declarations (`statics == true`):
 
 ```cpp
+const Decl *decl = primary_decl(*sym);
 const Decl *definition = sym->definition;
 bool forced = definition != nullptr && definition->forced_copy;
+std::string results = results_struct_definition(*decl);
 std::string unused = statics && forced ? "[[maybe_unused]] " : "";  // a static original may lose every call
-out.write((results.empty() ? "" : results + "\n") + unused + prototype_text(*sym, statics ? "static " : "") + "\n");
+std::string prototype = function_head(*decl, statics ? "static " : "", sym->c_name) + ";";
+out.write((results.empty() ? "" : results + "\n") + unused + prototype + "\n");
 
 if (sym->is_exported_inline()) {
     out.write(inline_copy_head(*definition, false) + ";\n");
@@ -308,7 +318,9 @@ if (forced) {
 }
 ```
 
-`emit_module_header` calls a new `emit_header_copies(out, module)` after `emit_declarations`. When no symbol of `sorted_symbols(module)` is a function with `is_exported_inline()` or an exported one with `forced_copy`, it writes nothing. Otherwise it writes `"\n" + import_includes(module)`. Then, for each such symbol in that order, it writes `emit_inline_copy(out, *sym->definition, false)` for an exported inline one and `emit_inline_copy(out, *sym->definition, true)` for an exported forced one.
+`emit_module_header` calls a new `emit_header_copies(out, module)` after `emit_declarations`. It walks `sorted_symbols(module)` once. For each exported function with a definition it writes `emit_function_definition(out, *sym->definition, inline_copy_head(*sym->definition, false))` when `is_exported_inline()`, and the same with `true` when `forced_copy`. Before the first copy it writes `"\n" + import_includes(module)`, so a header without copies is unchanged.
+
+`emit_definition(out, decl)` prints a definition of the `.c` file. Its head is `storage_text(group, with_inline) + function_base_text(decl) + " " + named_declarator_text(decl)`, with `with_inline` false for an exported `inline` function.[^drop-inline] Every other specifier is printed as written, so a storage class or `alignas` that C rejects on a function still reaches the C compiler. A `static` function with `forced_copy` is followed by `emit_function_definition(out, decl, inline_copy_head(decl, true))`.
 
 ---
 
@@ -320,24 +332,22 @@ if (forced) {
    - Declare `Symbol::is_exported_inline()` after `is_c_struct` (symbols.h line 60). Define it after `Symbol::is_c_struct` (collect.cpp line 15): `kind == SymbolKind::Function && !is_static && definition != nullptr && definition->group->is_inline`.
    - Check: `make` builds.
 2. **Parser** — [src/parse/parse_stmt.cpp](src/parse/parse_stmt.cpp) `parse_block_item` (lines 22–34).
-   - Add `Attributes take_inline_attribute(Attributes &attrs)` to an anonymous namespace at the top of the file. It moves every unprefixed `inline` attribute out of `attrs`, keeping the others in order (`std::ranges::stable_partition`, then construct the result from the moved tail and `erase` it), and returns the moved ones.
-   - In the declaration branch, right after `parse_declaration`, take `Attributes inline_attrs = take_inline_attribute(group->attrs);`. Build the statement as today: `parse_destructuring_declaration(loc, group)` when `at(",")`, else the `StmtKind::Decl` statement. Then set `stmt->attrs = std::move(inline_attrs);` and return it. The take must come before `parse_destructuring_declaration`, whose `check_destructuring_element` rejects attributes on an element.
+   - In the declaration branch, right after `parse_declaration`, keep `find_attribute(group->attrs, "inline")` in `Attributes inline_attrs` (empty without one) and remove every unprefixed `inline` attribute from `group->attrs` with `std::erase_if`. Build the statement as today: `parse_destructuring_declaration(loc, group)` when `at(",")`, else the `StmtKind::Decl` statement. Then set `stmt->attrs = std::move(inline_attrs);` and return it. The removal must come before `parse_destructuring_declaration`, whose `check_destructuring_element` rejects attributes on an element.
    - Check: `[[inline]] int n = f();` and `[[inline]] int a, int b = g();` parse; `[[maybe_unused]] int a, int b = g();` still fails with the spec 6.3 element message.
 3. **Printer** — [src/backend/c_printer.h](src/backend/c_printer.h), [src/backend/c_printer.cpp](src/backend/c_printer.cpp), [src/backend/c_statements.cpp](src/backend/c_statements.cpp).
-   - In `c_printer.cpp`, add the constants `INLINE_COPY_SUFFIX = "__inline__"` and `ALWAYS_INLINE_COPY_SUFFIX = "__always_inline__"`, each with a comment saying generated names end in two underscores after a letter (spec 7.4). Define `inline_copy_name`, `function_head` and `inline_copy_head` as in Public API. `function_head` is `prototype_text`'s body ([src/backend/emit_c.cpp:374](src/backend/emit_c.cpp#L374)) with `specifiers` written after the attributes and `declarator_text(function.type, name + declarator attributes)` in place of `named_declarator_text`. `inline_copy_head` is the attribute text (`[[maybe_unused]] `, or `[[gnu::always_inline, maybe_unused]] `) followed by `function_head(function, "static inline ", inline_copy_name(*function.sym, always))`.
+   - In `c_printer.cpp`, define `inline_copy_name`, `function_head` and `inline_copy_head` as in Public API. `inline_copy_name` appends the literal `"__inline__"` or `"__always_inline__"`, as `results_struct_type` appends `"__ret"`, with a comment saying generated names end in two underscores after a letter (spec 7.4). `function_head` is `prototype_text`'s body ([src/backend/emit_c.cpp:374](src/backend/emit_c.cpp#L374)) with `specifiers` written after the attributes and `declarator_text(function.type, name + declarator attributes)` in place of `named_declarator_text`. `inline_copy_head` is the attribute text (`[[maybe_unused]] `, or `[[gnu::always_inline, maybe_unused]] `) followed by `function_head(function, "static inline ", inline_copy_name(*function.sym, always))`.
    - `call_text` (line 177): the callee text is `inline_copy_name(*expr->inline_callee, expr->always_inline)` when `inline_callee` is set, else as today.
    - `storage_text` (line 364): add the `with_inline` parameter (default `true` in the header) and write `inline ` only when `group.is_inline && with_inline`.
-   - In `c_statements.cpp`, `emit_function_definition` (line 295) passes `with_inline = !(decl.sym != nullptr && decl.sym->is_exported_inline())`, with a comment that the original is the external definition.[^drop-inline] Add `emit_inline_copy` after it: `out.sync(function.group->loc); out.write(inline_copy_head(function, always) + " "); emit_compound(out, function.body, 0);`.
-   - Check: `grep -n 'prototype_text' src/backend/emit_c.cpp` shows its definition now calling `function_head`.
+   - In `c_statements.cpp`, `emit_function_definition` (line 295) becomes `emit_function_definition(out, function, head)`: `out.sync(function.group->loc); out.write(head + " "); emit_compound(out, function.body, 0);`. The heads are built by its callers in `emit_c.cpp` (step 4).
 4. **Emitter** — [src/backend/emit_c.cpp](src/backend/emit_c.cpp).
-   - `prototype_text` (line 374) takes `std::string_view specifiers` and returns `function_head(*decl, specifiers, decl_name(*decl)) + ";"`. Update its doc comment.
+   - Remove `prototype_text` (line 374): its one caller, `emit_declarations`, calls `function_head` directly.
    - Extract the include loop of `emit_module_source` (lines 496–513) into `std::string import_includes(const Module &module)`, which returns the same lines. `emit_module_source` writes `import_includes(module)` in its place. Its output is unchanged.
-   - `emit_declarations` (line 415): the function branch as in Implementation. The static branch now passes `"static "` to `prototype_text` instead of prefixing it, which moves `static` after the attributes.[^prototype-attrs]
+   - `emit_declarations` (line 415): the function branch as in Implementation. The static branch now passes `"static "` to `function_head` instead of prefixing it, which moves `static` after the attributes.[^prototype-attrs]
    - Add `emit_header_copies(CWriter &out, const Module &module)` as in Implementation and call it in `emit_module_header` between `emit_declarations` and the `#endif`.
-   - Add `void emit_definition(CWriter &out, const DeclGroup &group, const Decl &decl)`: call `emit_function_definition(out, group, decl)`, then `emit_inline_copy(out, decl, true)` when `decl.sym != nullptr && decl.sym->is_static && decl.forced_copy`. Use it in `emit_top_level_group` in place of both `emit_function_definition` calls (lines 457 and 475).
+   - Add `void emit_definition(CWriter &out, const Decl &decl)` as in Implementation. Use it in `emit_top_level_group` in place of both `emit_function_definition` calls (lines 457 and 475).
    - Check: `cove emit` of `tests/run/std_io/main.cove` (after step 7) writes `std__io.cove.h` with nine `__inline__` copies and `#include "std__libc__io.cove.h"` after the prototypes; `std__io.c` defines `int std__io__FILE__write(…)` without `inline`.
 5. **Checker hooks** — [src/sema/check_internal.h](src/sema/check_internal.h), [src/sema/check.cpp](src/sema/check.cpp), [src/sema/check_expr.cpp](src/sema/check_expr.cpp).
-   - Add `InlineCall` and `BodyBlockers` before `class Checker`, `check_inline_calls` to the public section after `check_module` (line 121), and the `check_inline.cpp` section with the three fields after the `check_results.cpp` section (line 214), as in Public API. Add `check_inline.cpp` (inlining) to the file comment at lines 11–14.
+   - Add `InlineCall` before `class Checker`, `check_inline_calls` to the public section after `check_module` (line 121), and the `check_inline.cpp` section with its two fields after the `check_results.cpp` section (line 214), as in Public API. `_function` becomes `Decl *`. Add `Decl::static_local` and `Decl::static_name` after `Decl::forced_copy`. Add `check_inline.cpp` (inlining) to the file comment at lines 11–14.
    - `check_definitions` (line 35): call `reject_inline_attribute(*group)` first. After `check_stmt(decl->body)`, call `check_inline_function(*decl)` when `decl->sym != nullptr && decl->sym->is_exported_inline()`, before `_function = nullptr`.
    - `check_stmt` (line 165): the window in Implementation.
    - `check_expr` (line 39): after `expr->sem = compute_type(expr);`, call `note_call(expr)` when `expr->kind == ExprKind::Call`.
@@ -347,11 +357,11 @@ if (forced) {
    - `inline_statement(stmt)`: null without `find_attribute(stmt->attrs, "inline")`. For `StmtKind::Expr`, `Return`, `Destructure`, and `Decl` whose group is not a directive, return the attribute. Otherwise report at the attribute `'[[inline]]' applies to an expression statement, a declaration or a 'return' (spec 7.5)` and return null.
    - `reject_inline_attribute(group)`: when `find_attribute(group.attrs, "inline")` is found, report at it `'[[inline]]' marks a statement; mark the function 'inline' to let other modules inline its calls (spec 7.5)`.
    - `note_call`: as in Implementation.
-   - `note_static_use(path)`: when `_function != nullptr`, `path.sym != nullptr`, `path.sym->is_static`, and the symbol is a `Function` or `Variable`, set `_body_blockers[_function].static_name = Ident{path.spelling(), path.loc()}` unless its name is already set.
-   - `note_static_local(stmt)`: when `_function != nullptr`, the statement is `StmtKind::Decl` of a `GroupKind::Declarations` group with declarators, `STORAGE_STATIC` is set, `STORAGE_CONSTEXPR` is not, and the object is not const, set `_body_blockers[_function].static_local = decls.front()->name` unless already set. The object is const when `decl_type(decl)`, with `SemKind::Array` layers stripped through `base`, has `QUAL_CONST` in `quals`.
-   - `copy_blocker` and `check_inline_calls`: as in Implementation.
-   - `check_inline_function(function)`: `std::string reason; const Ident *blocker = copy_blocker(function, true, reason);` and, when it is not null, report at `blocker->loc` `'inline' function '<name>' is copied into the modules that call it, but <reason> (spec 7.5)`.
-   - Check: `make` passes clang-tidy; `wc -l src/sema/check_inline.cpp` is under 150.
+   - `note_static_use(path)`: when `_function != nullptr`, `path.sym != nullptr`, `path.sym->is_static`, and the symbol is a `Function` or `Variable`, set `_function->static_name = Ident{path.spelling(), path.loc()}` unless its name is already set.
+   - `note_static_local(stmt)`: when `_function != nullptr`, the statement is `StmtKind::Decl` of a `GroupKind::Declarations` group with declarators, `STORAGE_STATIC` is set, `STORAGE_CONSTEXPR` is not, and the object is not const, set `_function->static_local = decls.front()->name` unless already set. The object is const when `decl_type(decl)`, with `SemKind::Array` layers stripped through `base`, has `QUAL_CONST` in `quals`.
+   - `copy_blocker`, `inline_refusal` and `check_inline_calls`: as in Implementation.
+   - `check_inline_function(function)`: `CopyBlocker blocker = copy_blocker(function, true);` and, when `blocker.at` is not null, report at `blocker.at->loc` `'inline' function '<name>' is copied into the modules that call it, but <blocker.reason> (spec 7.5)`.
+   - Check: `make` passes clang-tidy; `wc -l src/sema/check_inline.cpp` is about 156 lines (104 code lines).
 7. **`std::io`** — [lib/std/io.cove](lib/std/io.cove): add `inline` after `[[discardable]]`, or at the start, on `write`, `write_line`, `putc`, `getc`, `read_line`, `flush`, `close`, `eof` and `error`. `printf` stays as it is. Add one line to the file comment: the methods but `printf` are `inline`, so their calls can be inlined (spec 7.5).
 8. **Tests** — the files in the table below, with the content in Expected Behaviour.
 9. **Docs** — as in Documentation Impact.
@@ -555,6 +565,19 @@ inline int fresh() {
 }
 
 inline int secret() { return hidden; }
+
+// A static name used only in an unevaluated operand or a macro argument still keeps the body out of the header.
+#define TWICE(x) ((x) * 2)
+
+inline int size() { return (int)sizeof(hidden); }
+
+inline int kind() {
+    typeof(hidden) value = 0;
+
+    return value;
+}
+
+inline int doubled() { return TWICE(hidden); }
 ```
 
 `main.cove`:
@@ -590,6 +613,9 @@ int main() {
 |---|---|
 | `lib.cove`, `next` in `fresh` | error: `'inline' function 'fresh' is copied into the modules that call it, but it defines the static local 'next' (spec 7.5)` |
 | `lib.cove`, `hidden` in `secret` | error: `'inline' function 'secret' is copied into the modules that call it, but it uses 'hidden', which is static in its module (spec 7.5)` |
+| `lib.cove`, `hidden` in `size` (`sizeof`) | error: `'inline' function 'size' is copied into the modules that call it, but it uses 'hidden', which is static in its module (spec 7.5)` |
+| `lib.cove`, `hidden` in `kind` (`typeof`) | error: `'inline' function 'kind' is copied into the modules that call it, but it uses 'hidden', which is static in its module (spec 7.5)` |
+| `lib.cove`, `hidden` in `doubled` (a macro argument) | error: `'inline' function 'doubled' is copied into the modules that call it, but it uses 'hidden', which is static in its module (spec 7.5)` |
 | `main.cove`, `[[inline]]` before `int marked` | error: `'[[inline]]' marks a statement; mark the function 'inline' to let other modules inline its calls (spec 7.5)` |
 | `main.cove`, `[[inline]]` before the `strlen` statement | error: `'[[inline]]' statement calls no Cove function (spec 7.5)` |
 | `main.cove`, `[[inline]]` before `if` | error: `'[[inline]]' applies to an expression statement, a declaration or a 'return' (spec 7.5)` |
@@ -626,6 +652,14 @@ test "$(rebuilt "$COVE" build)" = "$(printf 'calc.o\nmain.o')"
 # other has no copy, so its body stays in calc.c and only calc compiles.
 sed -i 's/return 1;/return 2;/' source/calc.cove
 test "$(rebuilt "$COVE" build)" = calc.o
+
+# The original keeps every specifier it was written with, so the C compiler still rejects one that C forbids on a
+# function definition, inline or not.
+for specifier in constexpr thread_local 'alignas(16)'; do
+    printf '%s inline int twice(int x) { return 2 * x; }\nint add(int a, int b) { return a + b; }\n' "$specifier" >source/calc.cove
+    fails "source/calc.cove:1:" "$COVE" build --cc cc
+    [[ $stderr == *"C compiler 'cc' failed"* ]]
+done
 ```
 
 ### Rules shown by example (unit-testable through the tests above)
@@ -681,7 +715,7 @@ test "$(rebuilt "$COVE" build)" = calc.o
 - **`lib/std/README.md`**, `std::io` (lines 51–80): a bullet saying every method but `printf` is `inline` (spec 7.5), so `stdout.write(s)` can cost what `fputs(s, stdout)` costs, and `[[inline]] stdout.write(s);` forces it. `printf` is variadic, so it stays an ordinary function and `[[inline]]` rejects it. Cost: each module that includes `std::io`'s header compiles nine small `static inline` functions, and at `-O0` emits a copy of each one it calls.
 - **`CLAUDE.md`**:
   - Architecture 2 (Parser): `[[inline]]` before a block-scope declaration, or a destructuring declaration's first element, moves to `Stmt::attrs`.
-  - Architecture 4 (Type checker): `src/sema/check_inline.cpp` (spec 7.5) records the calls of `[[inline]]` statements (`Checker::_inline_calls`) and what each body holds that a copy cannot (`_body_blockers`), checks an exported `inline` function after its body and every `[[inline]]` call after all bodies, and records the copy a call calls in `Expr::inline_callee` and `Expr::always_inline` and the copies to emit in `Decl::forced_copy` and `Symbol::is_exported_inline()`.
+  - Architecture 4 (Type checker): `src/sema/check_inline.cpp` (spec 7.5) records the calls of `[[inline]]` statements (`Checker::_inline_calls`) and what each body holds that a copy cannot (`Decl::static_local`, `Decl::static_name`), checks an exported `inline` function after its body and every `[[inline]]` call after all bodies, and records the copy a call calls in `Expr::inline_callee` and `Expr::always_inline` and the copies to emit in `Decl::forced_copy` and `Symbol::is_exported_inline()`.
   - Architecture 5 (Backend): copies `<C name>__inline__` (an exported `inline` function's) and `<C name>__always_inline__` (an `[[inline]]` callee's, `gnu::always_inline`) are `static inline` with `maybe_unused`; an exported function's go in its module's header after the headers of the module's imports, a `static` function's after it in its `.c`; the original stays in the `.c`, without `inline`.
   - Known gaps: a copy is printed in its module's header, so a macro the module's `.cove` file defines, or a header it `#include`s under `#if`, is missing there and the C compiler reports the name; a cycle of `[[inline]]` calls through several functions is reported by gcc ("function not inlinable") and compiled as ordinary calls by clang; `[[inline]]` anywhere but before a statement or a file-scope declaration (a parameter, a member, a `for` clause, before the `_` that starts a destructuring) is ignored, like a misplaced `[[discardable]]`; a `static` local whose type the frontend cannot see counts as modifiable; at `-O0` each module that calls an `inline` function compiles its own copy.
   - Decisions already made: the five user decisions above, dated 2026-11-18, and that Cove inlines nothing itself but emits `static inline` copies for the C compiler.
@@ -693,7 +727,6 @@ test "$(rebuilt "$COVE" build)" = calc.o
 
 - **A call checked before its statement's window opens.** `check_expr` is memoized, so a call typed early would never reach `note_call` inside the window. Statements own their expressions, so this should not happen; the run test's destructuring and declaration cases would show it.
 - **`callee_ident` sits in `check_results.cpp`'s section of `check_internal.h`.** It is a `static` Checker member, so `check_inline.cpp` calls it as is; do not move it.
-- **clang-tidy on `stable_partition`.** If the ranges form trips a check, use `std::stable_partition(attrs.begin(), attrs.end(), …)`.
 - **A forward declaration of a static original with C attributes.** Moving `static` after the attributes changes existing output; run `make test` after step 4 before going on.
 - **Header include order in a cycle.** If a cycle test fails to compile, check that `emit_header_copies` writes the includes after every prototype, never before.
 
@@ -752,3 +785,24 @@ test "$(rebuilt "$COVE" build)" = calc.o
 [^c-callees]: Decision 5 read literally makes `[[inline]] x = f(strlen(s));` an error, because Cove sees no body for `strlen`; the user would have to split the statement. The plan skips C functions, macros and function pointers instead, and keeps an error for a statement with no Cove call, so the marker is never silently a no-op. A Cove function without a body is still an error. If the user prefers the literal reading, `note_call` records every call, C ones included, with `callee` null, and `check_inline_calls` reports "Cove sees no body for it" for those; the "calls no Cove function" error then goes away. Both versions are the same size.
 
 [^prototype-attrs]: Today a static forward declaration is printed `static [[gnu::format(…)]] int f(…);`, with the attribute after `static`. In C23 an attribute after a declaration specifier appertains to the type, not the function. `function_head` writes every specifier after the attributes, which is the order `storage_text` already uses for definitions.
+
+---
+
+## Implementation Notes
+
+The plan body above describes the code as implemented. These notes record where it first said otherwise and why it changed.
+
+- **Size: 201 net code lines in `src/` against the 180 budget (+241 / -40, untracked files included, blank and comment lines excluded).** Audit round 1 measured 259. The user chose to simplify first and accept what remains (2026-11-19). Each simplification keeps every check and test, and the generated C for `tests/run/inlining` is byte for byte what it was before:
+  - **Blockers on `Decl`.** The first draft kept a `BodyBlockers` struct per function in a `Checker::_body_blockers` map. They are now two fields on `Decl`, `static_local` and `static_name`, set while the body is checked. `Checker::_function` becomes `Decl *` so the checker can set them. Invariant: each field holds the first offending name of that function's own body, or is empty. Only `copy_blocker` reads them, and it runs after the body is checked (`check_inline_function`) or after every body (`check_inline_calls`).
+  - **No out-parameters.** The first draft's `copy_blocker` and the reason chain in `check_inline_calls` filled a `reason` out-parameter.
+    - `copy_blocker` is now a free function of `check_inline.cpp` that returns a `CopyBlocker`, the blocking `Ident` with its reason. Where a blocker is and why it blocks come from one place, so they cannot drift apart. An intermediate version told the two kinds apart by comparing a field's address in a separate `blocker_reason`.
+    - `inline_refusal` returns the other three reasons.
+    - `check_inline_calls` asks `copy_blocker` only when `inline_refusal` gave none, so the first-reason order holds.
+  - **One emitter for every definition.** `emit_function_definition(out, function, head)` prints a head and a body, and replaces the first draft's `emit_inline_copy`.
+    - The original's head is `storage_text(group, with_inline)`, then the result type and the declarator, as before. Invariant (audit round 2): the head prints every specifier the group was written with, so a storage class or `alignas` that C rejects on a function still reaches the C compiler. The one exception is `inline` on an exported `inline` function. `tests/project/test_inlining.sh` checks that `constexpr`, `thread_local` and `alignas(16)` on an `inline` function still fail the build at the C compiler.
+    - A copy's head is `inline_copy_head`.
+    - The first draft kept `prototype_text` with a specifiers parameter. It is now folded into `emit_declarations`, its only caller. A separate `header_copy_functions` list is now folded into `emit_header_copies`.
+  - **Parser.** The first draft had a `take_inline_attribute` helper built on `std::ranges::stable_partition`. The parser now uses `find_attribute` and `std::erase_if`.
+  - **`check_inline.cpp` length.** The first draft's check asked for under 150 lines. The file has 156, 104 of them code, because `CopyBlocker` carries each blocker's reason with it.
+  - **Copy names.** They are literals in `inline_copy_name`, as `"__ret"` is in `results_struct_type`, instead of the `INLINE_COPY_SUFFIX` constants the first draft named.
+- **`note_static_use` covers unevaluated and macro-argument positions.** Every name in a body is typed through `check_expr`, and `name_type` calls `note_static_use`. So a static variable used only in `sizeof(hidden)`, `typeof(hidden)` or a macro argument such as `TWICE(hidden)` is reported too. `tests/diagnostics/inlining` covers all three. A static name reached only through the body of a macro the `.cove` file defines is not seen. That case is the CLAUDE.md known gap about such macros.

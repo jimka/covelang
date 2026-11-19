@@ -65,6 +65,11 @@ without `COVE_HOME`. `std::io` adds Cove-shaped methods on top of libc, and cont
   | `eof()` | `feof` | `true` at end of file | must use |
   | `error()` | `ferror` | `true` after an error | must use |
 
+  Every method but `printf` is `inline` (spec 7.5), so `stdout.write(s)` can cost what `fputs(s, stdout)` costs, and
+  `[[inline]] stdout.write(s);` forces it. `printf` is variadic, so it stays an ordinary function and `[[inline]]`
+  rejects it. Each module that includes `std::io`'s header compiles nine small `static inline` functions, and at `-O0`
+  emits a copy of each one it calls.
+
   `stdout.printf("%d\n", n)` lowers to `std__io__FILE__printf(stdout, "%d\n", n)`. The writes are
   `[[discardable]]` because a stream remembers its errors: check `error()`, or the result of `flush()` or
   `close()`, where buffered output is written.

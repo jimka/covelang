@@ -22,13 +22,22 @@ Stmt *Parser::parse_block_item() {
     if (at_declaration_start(force_type_name)) {
         DeclGroup *group = parse_declaration(DeclContext::Block, force_type_name);
 
+        // An `[[inline]]` before a declaration marks the statement, and a destructuring element has no attributes.
+        const Attribute *inline_attr = find_attribute(group->attrs, "inline");
+        Attributes inline_attrs = inline_attr != nullptr ? Attributes{*inline_attr} : Attributes{};
+        std::erase_if(group->attrs, [](const Attribute &attr) { return attr.prefix.empty() && attr.name == "inline"; });
+
         // parse_one_declarator leaves a `,` only before another destructuring element (spec 6.3).
+        Stmt *stmt = nullptr;
+
         if (at(",")) {
-            return parse_destructuring_declaration(loc, group);
+            stmt = parse_destructuring_declaration(loc, group);
+        } else {
+            stmt = _ast.make<Stmt>(StmtKind::Decl, loc);
+            stmt->decl = group;
         }
 
-        Stmt *stmt = _ast.make<Stmt>(StmtKind::Decl, loc);
-        stmt->decl = group;
+        stmt->attrs = std::move(inline_attrs);
 
         return stmt;
     }

@@ -65,15 +65,30 @@ std::string results_struct_definition(const Decl &function);
 /** A function's return type as declaration specifiers: its results struct, or its group's base type. */
 std::string function_base_text(const Decl &function);
 
-/** Storage class, function specifiers, alignment and attributes of a group, each followed by a space. */
-std::string storage_text(const DeclGroup &group);
+/** The name of `function`'s inline copy, `<C name>__inline__`, or its always-inline copy, `<C name>__always_inline__`. */
+std::string inline_copy_name(const Symbol &function, bool always);
+
+/**
+ * `[[attrs]] <specifiers>[_Noreturn ]<result> <name>(<params>)`: a function's head under `name`, with its group's and
+ * declarator's C attributes and the specifiers after the attributes.
+ */
+std::string function_head(const Decl &function, std::string_view specifiers, const std::string &name);
+
+/** The head of a copy: `[[maybe_unused]]`, or `[[gnu::always_inline, maybe_unused]]`, then `static inline` (spec 7.5). */
+std::string inline_copy_head(const Decl &function, bool always);
+
+/**
+ * Storage class, function specifiers, alignment and attributes of a group, each followed by a space; `inline` only if
+ * `with_inline`.
+ */
+std::string storage_text(const DeclGroup &group, bool with_inline = true);
 
 std::string expr_text(const Expr *expr);
 
 /** A non-function declaration group (or static assertion / directive) as C, ending in `;`. */
 std::string group_text(const DeclGroup &group, int indent);
 
-/** Emit a function definition, with `#line` mapping for its body. */
-void emit_function_definition(CWriter &out, const DeclGroup &group, const Decl &decl);
+/** Emit a function definition under `head`, everything before its body, with `#line` mapping for its body. */
+void emit_function_definition(CWriter &out, const Decl &function, const std::string &head);
 
 } // namespace cove

@@ -1,0 +1,4 @@
+// ring: imports calc, which imports ring back; each one's inline copies call the other's.
+import calc;
+
+inline int step(int x) { return calc::twice(x) + 1; }

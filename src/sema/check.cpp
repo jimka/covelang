@@ -33,12 +33,18 @@ void Checker::check_module(Module &module) {
 
 /** Check one top-level group, then the body of each function it defines. */
 void Checker::check_definitions(DeclGroup *group) {
+    reject_inline_attribute(*group);
     check_group(group);
 
     for (Decl *decl : group->decls) {
         if (decl->body != nullptr) {
             _function = decl;
             check_stmt(decl->body);
+
+            if (decl->sym != nullptr && decl->sym->is_exported_inline()) {
+                check_inline_function(*decl);
+            }
+
             _function = nullptr;
         }
     }
@@ -167,6 +173,11 @@ void Checker::check_stmt(Stmt *stmt) {
         return;
     }
 
+    const Attribute *inline_attr = inline_statement(stmt);  // null unless [[inline]] marks a leaf statement
+    size_t calls_before = _inline_calls.size();
+    _in_inline_statement = inline_attr != nullptr;
+    note_static_local(stmt);
+
     if (stmt->decl != nullptr) {
         check_group(stmt->decl);
     }
@@ -185,6 +196,12 @@ void Checker::check_stmt(Stmt *stmt) {
         if (element != nullptr) {
             check_group(element);
         }
+    }
+
+    _in_inline_statement = false;
+
+    if (inline_attr != nullptr && _inline_calls.size() == calls_before) {
+        error(inline_attr->loc, "'[[inline]]' statement calls no Cove function (spec 7.5)");
     }
 
     for (Stmt *item : stmt->items) {
@@ -294,6 +311,8 @@ bool check_types(Program &program) {
     for (const auto &module : program.modules) {
         checker.check_module(*module);
     }
+
+    checker.check_inline_calls();
 
     return error_count() == errors_before;
 }

@@ -16,6 +16,10 @@ bool Symbol::is_c_struct() const {
     return kind == SymbolKind::Tag && module == nullptr;
 }
 
+bool Symbol::is_exported_inline() const {
+    return kind == SymbolKind::Function && !is_static && definition != nullptr && definition->group->is_inline;
+}
+
 Symbol *ModuleScope::find_own(const std::string &name) const {
     auto it = symbols.find(name);
 

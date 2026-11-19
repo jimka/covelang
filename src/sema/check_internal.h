@@ -11,7 +11,7 @@
 // Private to the type checker: the Checker class shared by check.cpp (traversal, statements, must-use),
 // check_expr.cpp (expression types, auto-deref), check_type.cpp (semantic types, member lookup), check_impl.cpp
 // (trait conformance, method calls), check_compose.cpp (composed fields, designated initializers) and
-// check_results.cpp (multiple return values).
+// check_results.cpp (multiple return values) and check_inline.cpp (inlining).
 
 namespace cove {
 
@@ -109,6 +109,13 @@ inline bool is_unknown(const SemType *type) {
     return type == nullptr || type->kind == SemKind::Unknown;
 }
 
+/** A call in an `[[inline]]` statement (spec 7.5), checked once every body has been. */
+struct InlineCall {
+    Expr *call = nullptr;
+    const Symbol *callee = nullptr;
+    const Decl *caller = nullptr;  // the function whose body holds the call
+};
+
 /** Types every expression of the modules it is given. */
 class Checker {
 public:
@@ -119,6 +126,9 @@ public:
 
     /** Check every declaration and function body of `module`. */
     void check_module(Module &module);
+
+    /** Check every call of an `[[inline]]` statement, once every body is checked, and mark the copies (spec 7.5). */
+    void check_inline_calls();
 
 private:
     // check.cpp: traversal, mirroring Resolver
@@ -213,6 +223,14 @@ private:
     const SemType *multi_value_result(const Expr *call, const SemType *result);
     static Ident callee_ident(const Expr *call);
 
+    // check_inline.cpp: inlining (spec 7.5)
+    const Attribute *inline_statement(const Stmt *stmt);
+    static void reject_inline_attribute(const DeclGroup &group);
+    void note_call(Expr *call);
+    void note_static_use(const NamePath &path);
+    void note_static_local(const Stmt *stmt);
+    static void check_inline_function(const Decl &function);
+
     TypeTable &_types;
     const ImplTable &_impls;
 
@@ -223,13 +241,19 @@ private:
     const Module *_module = nullptr;
 
     /** The function whose body is being checked; it decides what `return` means (spec 6.2). */
-    const Decl *_function = nullptr;
+    Decl *_function = nullptr;
 
     /** The one call the statement being checked may hold with several values (spec 6.4), or null. */
     const Expr *_multi_value_call = nullptr;
 
     /** How many misplaced multi-value calls were reported, so a later error about the same value can be skipped. */
     int _misplaced_calls = 0;
+
+    /** The calls of `[[inline]]` statements, in the order checked. */
+    std::vector<InlineCall> _inline_calls;
+
+    /** True while the checker checks the expressions of an `[[inline]]` statement. */
+    bool _in_inline_statement = false;
 
     std::unordered_map<const Decl *, const SemType *> _decl_types;
     std::unordered_set<const Decl *> _decls_in_progress;

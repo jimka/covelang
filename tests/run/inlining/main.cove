@@ -1,0 +1,40 @@
+// Inlining (spec 7.5): inline functions and [[inline]] statements, across modules.
+import calc;
+import std::io;
+
+struct Wrapper { compose calc::Counter counter; }
+
+trait Doubled { int doubled(); }
+
+impl Doubled for calc::Counter {
+    int doubled() { return 2 * self.get(); }
+}
+
+static int square(int x) { return x * x; }
+
+int last() {
+    [[inline]] return calc::twice(21);
+}
+
+int main() {
+    int n = 0;
+    [[inline]] n = calc::add(1, calc::twice(2));            // nested calls: both copied
+    printf("%d %d\n", n, calc::twice(3));                    // twice is inline: its inline copy
+    [[inline]] int q, int r = calc::divide(7, 2);           // a destructuring declaration
+    [[inline]] int s = square(3);                            // a static function of this module
+    printf("%d %d %d\n", q, r, s);
+
+    calc::Counter c = calc::Counter::make();
+    [[inline]] c.bump(2);                                    // a method
+    Wrapper w = { .counter = calc::Counter::make() };
+    [[inline]] w.bump(3);                                    // a promoted method
+    [[inline]] calc::Counter z = calc::Counter::make();      // T::f()
+    [[inline]] printf("%d %d %d %d\n", c.get(), w.get(), z.get(), Doubled::doubled(&c));  // printf stays a call
+    [[inline]] stdout.write("write\n");                      // std::io's method
+    stdout.write_line("line");                               // std::io's inline method: its inline copy
+    printf("%d\n", calc::counted());
+    [[inline]] printf("%c\n", calc::digit(7));
+    printf("%d %d %d\n", calc::around(1), last(), calc::is_twice(calc::twice));
+
+    return 0;
+}

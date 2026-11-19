@@ -81,7 +81,7 @@ using Attributes = std::vector<Attribute>;
 /** Find an unprefixed attribute by name, or return null. */
 const Attribute *find_attribute(const Attributes &attrs, std::string_view name);
 
-/** True for attributes Cove consumes itself (`export`, `discardable`) and never passes to the C compiler. */
+/** True for attributes Cove consumes itself (`export`, `discardable`, `inline`) and never passes to the C compiler. */
 bool is_cove_attribute(const Attribute &attr);
 
 enum class BuiltinKind : uint8_t {
@@ -276,6 +276,15 @@ struct Decl {
     /** Impl and trait functions: true for methods, which get the generated first parameter `self` (spec 3.1). */
     bool has_self = false;
 
+    /** Type checking: an `[[inline]]` call names this function, so the backend emits its always-inline copy (spec 7.5). */
+    bool forced_copy = false;
+
+    /** Type checking, for a function definition: its first `static` local that is not const, else an empty name. */
+    Ident static_local;
+
+    /** Type checking, for a function definition: its first use of a `static` function or variable of its module. */
+    Ident static_name;
+
     bool is_function() const;
 };
 
@@ -468,6 +477,15 @@ struct Expr {
 
     /** Type checking: for `x.m()`, how `x` is passed as `self`. */
     ReceiverKind receiver = ReceiverKind::None;
+
+    /**
+     * Type checking: for a call of an exported `inline` function, or one an `[[inline]]` statement holds, the function
+     * whose copy the call calls (spec 7.5).
+     */
+    const Symbol *inline_callee = nullptr;
+
+    /** Type checking: with inline_callee, true if the call calls the always-inline copy, from an `[[inline]]` statement. */
+    bool always_inline = false;
 
     /** Type checking: for `.m` found in a composed struct, the composed fields leading to it, dotted (5.2). */
     std::string composed_path;
