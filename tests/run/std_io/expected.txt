@@ -1,0 +1,15 @@
+plain
+1
+printf 1
+write line
+c
+first
+s 0
+1 0
+0
+1
+1
+1
+1
+0
+0

@@ -4,7 +4,7 @@ Working notes on where the Cove compiler stands, what was decided along the way,
 
 ## Status
 
-Every feature the spec defines works end to end: modules with cyclic imports, the C23 core, impl blocks and traits, auto-deref on `.`, struct composition with member promotion, and must-use return values. Each lowers to plain C23 that is handed to a C compiler. The test suite has 102 cases (`make test`), and the tour's programs, including the section 8 program, compile and run as tests.
+Every feature the spec defines works end to end: modules with cyclic imports, the C23 core, impl blocks and traits, auto-deref on `.`, struct composition with member promotion, and must-use return values. Each lowers to plain C23 that is handed to a C compiler. The test suite has 222 cases (`make test`), and the tour's programs, including the section 8 program, compile and run as tests. The standard library (`lib/std/`, [README](lib/std/README.md)) has `std::libc` with the fourteen common C headers, a `std::libc::<topic>` module per header group, and `std::io`, which re-exports `std::libc::io` with `export import` (spec 2.2) and adds ten methods to `FILE` in an `impl FILE`.
 
 | Feature | Plan | Merged |
 | --- | --- | --- |
@@ -12,6 +12,9 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | Type checker: semantic types, auto-deref, must-use | [type-checker.md](plans/implemented/type-checker.md) | `feature/type-checker` |
 | Impl blocks and traits | [impl-blocks-and-traits.md](plans/implemented/impl-blocks-and-traits.md) | `feature/impl-blocks-and-traits` |
 | Struct composition | [compose.md](plans/implemented/compose.md) | `feature/compose` |
+| `std::libc` by topic (`std::libc::io`, `std::libc::string`, …) | [libc-submodules.md](plans/implemented/libc-submodules.md) | not yet (`feature/libc-submodules`) |
+| Re-exports: `export import a::b;` | [reexports.md](plans/implemented/reexports.md) | not yet (`feature/reexports`) |
+| `std::io`: `stdio.h` with methods on `FILE` | [std-io.md](plans/implemented/std-io.md) | not yet (`feature/std-io`) |
 
 ## What is left
 
@@ -28,6 +31,9 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
    - pointer composition (`compose T *p;`), which is a parse error today.
 4. A `[build] path` key for project-local module directories.
 5. **A later LLVM IR backend** could replace the C backend with identical semantics. Nothing is planned for it.
+6. **Named variadic parameters** (`...args`), deferred by the user (2026-11-18). Until then a function that forwards a format, such as the `printf` method `std::io` adds to `FILE`, writes it out by hand with `va_list` and `vfprintf`.
+7. **Skipping the C file of a module with no declarations**, such as a `std::libc::<topic>` module, which a single-file build still compiles to an empty object. The user deferred it to a plan of its own.
+8. **A clash with a `std::io` method is reported at `std::io`'s line:** a user's `impl FILE` that defines `write` gets "'struct _IO_FILE' already has a function named 'write' (spec 3.2)" at `lib/std/io.cove`, not at the user's own impl.
 
 ## Decisions
 

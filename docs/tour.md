@@ -330,6 +330,20 @@ stdout.line("hello");    // calls FILE's method: stdout is a FILE *
 
   A trait impl for a C struct must live in the trait's module, since a C struct belongs to no module.
 - **The C standard library:** `import std::libc;` imports the common headers (`stdio.h`, `stdlib.h`, `string.h`, `math.h` and the rest listed in `lib/std/README.md`) and links `libm`. Write it in each module that calls libc. For fewer names, import a topic instead, such as `import std::libc::io;` for `stdio.h` or `import std::libc::string;` for `string.h`; its names are then also reachable as `io::printf`.
+- **Cove-shaped I/O:** `import std::io;` gives everything `stdio.h` declares, unqualified and as `io::name`, and methods on `FILE`:
+
+```
+import std::io;
+
+int main() {
+    printf("%s\n", "C's printf");
+    stdout.printf("%d %d\n", 1, 2);    // FILE's method, which calls vfprintf
+    stdout.write_line("done");         // fputs, then a newline
+    return 0;
+}
+```
+
+  `lib/std/README.md` lists the methods. The writes are `[[discardable]]`; check `stdout.error()` instead, or the result of `flush()` or `close()`, where buffered output is written.
 - **Calling Cove from C:** each module produces a `.c` file and a generated header. C code includes the header (`geo.cove.h`) and calls the mangled names, such as `geo__distance` or `geo__Vec2__length`.
 - **Friendlier names for C:** give a function or method a stable C name with `[[export]]`:
 
@@ -394,6 +408,7 @@ After three steps the circle is at (3, 6) and the rectangle hasn't moved from (5
 | `#include <stdio.h>` | `import c "stdio.h";` |
 | `#include <stdio.h>`, `<stdlib.h>`, `<string.h>` … | `import std::libc;` |
 | `#include <string.h>` alone | `import std::libc::string;` |
+| `fprintf(stdout, "%d\n", n)` | `stdout.printf("%d\n", n)` with `import std::io;` |
 | `#include "geo.h"` in `shapes.h`, so that `shapes.h`'s includers get geo too | `export import geo;` in `shapes.cove` |
 | `geo_distance(a, b)` | `geo::distance(a, b)` |
 | `typedef struct Vec2 Vec2;` | Not needed: `Vec2 v;` just works |

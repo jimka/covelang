@@ -1,0 +1,6 @@
+main.cove:11:10: warning: result of 'getc()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:12:10: warning: result of 'read_line()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:13:10: warning: result of 'eof()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:14:10: warning: result of 'error()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:15:10: warning: result of 'flush()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:16:10: warning: result of 'close()' is unused; cast it to (void) to discard it (spec 6)
