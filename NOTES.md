@@ -4,7 +4,7 @@ Working notes on where the Cove compiler stands, what was decided along the way,
 
 ## Status
 
-Every feature the spec defines works end to end: modules with cyclic imports, the C23 core, impl blocks and traits, auto-deref on `.`, struct composition with member promotion, and must-use return values. Each lowers to plain C23 that is handed to a C compiler. The test suite has 222 cases (`make test`), and the tour's programs, including the section 8 program, compile and run as tests. The standard library (`lib/std/`, [README](lib/std/README.md)) has `std::libc` with the fourteen common C headers, a `std::libc::<topic>` module per header group, and `std::io`, which re-exports `std::libc::io` with `export import` (spec 2.2) and adds ten methods to `FILE` in an `impl FILE`.
+Every feature the spec defines works end to end: modules with cyclic imports, the C23 core, impl blocks and traits, auto-deref on `.`, struct composition with member promotion, and must-use return values. Each lowers to plain C23 that is handed to a C compiler. The test suite has 225 cases (`make test`), and the tour's programs, including the section 8 program, compile and run as tests. The standard library (`lib/std/`, [README](lib/std/README.md)) has `std::libc` with the fourteen common C headers, a `std::libc::<topic>` module per header group, and `std::io`, which re-exports `std::libc::io` with `export import` (spec 2.2) and adds ten methods to `FILE` in an `impl FILE`.
 
 | Feature | Plan | Merged |
 | --- | --- | --- |
@@ -15,6 +15,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | `std::libc` by topic (`std::libc::io`, `std::libc::string`, …) | [libc-submodules.md](plans/implemented/libc-submodules.md) | not yet (`feature/libc-submodules`) |
 | Re-exports: `export import a::b;` | [reexports.md](plans/implemented/reexports.md) | not yet (`feature/reexports`) |
 | `std::io`: `stdio.h` with methods on `FILE` | [std-io.md](plans/implemented/std-io.md) | not yet (`feature/std-io`) |
+| Inlining: `inline` and `[[inline]]` | [inlining.md](plans/implemented/inlining.md) | not yet (`feature/inlining`) |
 
 ## What is left
 
@@ -24,6 +25,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
    - trait signatures match leniently wherever a type the frontend cannot see is involved;
 2. **Preprocessor gaps.** Preprocessor lines pass through without being interpreted. A type definition that uses a macro (an array size, say) fails to compile from the shared `cove_types.h`, and `#if` around declarations is ignored by the frontend. Header import would help with part of this. File-scope `#include`s in a `.cove` file are not read yet (c-header-import.md question 4); that needs a plan of its own, because the headers are read before parsing and the import pre-pass does not see those lines.
 3. **Spec section 8 open questions.** These are language-design decisions and stay open until decided explicitly:
+   - inline: hint or force: `inline` on a function only makes its body visible to its callers (spec 7.5);
    - `const self`: today a method called on a `const` value gets the C compiler's discarded-qualifier warning;
    - private impl members: today every impl function gets a prototype in its module's header;
    - trait extensions: default method bodies, trait objects, generic bounds;

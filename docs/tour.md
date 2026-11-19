@@ -344,6 +344,23 @@ int main() {
 ```
 
   `lib/std/README.md` lists the methods. The writes are `[[discardable]]`; check `stdout.error()` instead, or the result of `flush()` or `close()`, where buffered output is written.
+- **Inlining across modules:** each module compiles to its own C file, so a call into another module is a real call unless the C compiler sees the body. Mark a small function `inline` to let every caller's C compiler see it, or put `[[inline]]` before a statement to inline every Cove call in it, marked or not:
+
+```
+import std::io;
+
+inline int twice(int x) { return 2 * x; }
+
+int main() {
+    int n = 0;
+    [[inline]] n = twice(twice(3));      // both calls inlined
+    stdout.write_line("done");           // std::io's methods are inline
+    printf("%d\n", n);
+    return 0;
+}
+```
+
+  `[[inline]]` reports a call it cannot inline, such as one of the variadic `stdout.printf`.
 - **Calling Cove from C:** each module produces a `.c` file and a generated header. C code includes the header (`geo.cove.h`) and calls the mangled names, such as `geo__distance` or `geo__Vec2__length`.
 - **Friendlier names for C:** give a function or method a stable C name with `[[export]]`:
 
@@ -421,3 +438,5 @@ After three steps the circle is at (3, 6) and the rectangle hasn't moved from (5
 | `__attribute__((warn_unused_result))` | The default; opt out with `[[discardable]]` |
 | `int parse(const char *s, Error *err)` | `(int, Error) parse(const char *s)` |
 | Forward declarations and header files | Not needed |
+| `static inline` function in a header | `inline` on the function, in any module |
+| `__attribute__((always_inline))` | `[[inline]]` before the calling statement |
