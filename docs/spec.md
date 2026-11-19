@@ -522,7 +522,7 @@ int n = Counter__get(&c);
 
 Cove inlines nothing itself. It places copies of function bodies where the C compiler of another module can see them.
 
-- **`inline` on a function**, impl functions included, is a hint (section 8). An exported `inline` function gets a copy of its body in its module's header, and every call of the function, in any module, calls that copy, which the C compiler may inline. The original stays in the module's `.c` file, so `&f` and C callers still reach one function. A `static inline` function needs no copy, since only its module can call it.
+- **`inline` on a function**, impl functions included, is a hint, while `[[inline]]` at a call forces inlining (decided, section 8). An exported `inline` function gets a copy of its body in its module's header, and every call of the function, in any module, calls that copy, which the C compiler may inline. The original stays in the module's `.c` file, so `&f` and C callers still reach one function. A `static inline` function needs no copy, since only its module can call it.
 - **`[[inline]]` before a statement** inlines every call of a Cove function in that statement, nested calls included: method calls, promoted methods, `T::f()`, `T::Tr::f()` and `Tr::m(p)`. The callee need not be `inline`. Calls of C functions, macros and function pointers are left alone.
 - `[[inline]]` may mark an expression statement, a `return`, a block-scope declaration or a destructuring declaration (6.3). It is an error on any other statement, on a statement that calls no Cove function, and on a file-scope declaration or an impl function, which are marked `inline` instead.
 - A call that cannot be inlined is an error: the callee has no body Cove sees, takes a variable number of arguments, or is the function the call is in.
@@ -554,7 +554,6 @@ and, in `main.c`, `n = calc__add__always_inline__(1, 2);` and `int m = calc__twi
 
 These defaults were chosen for v0 and are the most likely to change.
 
-- [ ] **Inline: hint or force:** `inline` on a function only makes its body visible to its callers (7.5), and the C compiler decides whether to inline a call. It could force inlining at every call instead, as `[[inline]]` does for the calls of one statement.
 - [ ] **Const self:** add a way to declare a method with `const T *self`, so methods can be called on `const` values.
 - [ ] **Trait extensions:** default method bodies, trait objects (`dyn Tr`) and generic bounds.
 - [ ] **Private impl members:** a way to keep individual impl functions module-private, since `static` is taken inside impls.
@@ -563,6 +562,8 @@ These defaults were chosen for v0 and are the most likely to change.
 - [ ] **Pointer composition:** `compose T *name;`, promoting members through a pointer via auto-deref.
 - [ ] **Pointers to multi-value functions:** declarators and typedefs for pointers to functions with a return type list (6.2), such as `(int, Error) (*fp)(const char *)`. A pointer obtained without a declarator, `auto fp = parse;`, already works, and calls through it follow 6.4.
 - [ ] **Block-scope declarations of multi-value functions:** `(int, Error) parse(const char *s);` inside a function body. At block scope `(int, …` starts a cast, so telling the two apart needs more lookahead.
+
+**Decided: inline hint or force.** `inline` on a function stays a hint: it makes the body visible to callers and leaves the decision to the C compiler. Forcing belongs to the call site: `[[inline]]` before a statement always inlines its Cove calls (7.5).
 
 **Decided: auto-deref depth.** Auto-deref applies through any number of pointer levels (4.1), rather than one level to keep indirection visible.
 
