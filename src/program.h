@@ -91,6 +91,9 @@ struct Program {
     /** Read the source root's `import c` headers with strict visibility (spec 2.4): the default, set by the driver. */
     bool strict_c_visibility = false;
 
+    /** The C header cache file, set by the driver for `cove run`; empty for `cove-c-headers.cache` beside the C. */
+    std::string c_header_cache;
+
     /** The first `import c` of each header, across all modules in build order, imported modules first. */
     std::vector<const Import *> c_headers() const;
 

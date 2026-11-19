@@ -92,3 +92,35 @@ head -c 100 saved >"$cache"
 "$COVE" emit --cflag -Dmemb=a
 cmp saved "$cache"
 diff -r -x cove-c-headers.cache fresh build/debug/c
+
+# `cove run` on a file keeps its cache in $XDG_CACHE_HOME/cove/run, one file per source file, although each run
+# builds in a new temporary directory: the second run reads it and leaves it alone.
+mkdir solo solo2
+printf '[[nodiscard]] static inline int solo_get(void) { return 0; }\n' >solo/solo.h
+printf 'import c "solo.h";\nint main() { solo_get(); return 0; }\n' >solo/main.cove
+cp solo/solo.h solo/main.cove solo2/
+export XDG_CACHE_HOME=$PWD/xdg
+test "$(warns solo_get "$COVE" run solo/main.cove)" = yes
+test "$(find xdg/cove/run -name '*.cache' | wc -l)" = 1
+cache=$(find xdg/cove/run -name '*.cache')
+before=$(stamp)
+test "$(warns solo_get "$COVE" run solo/main.cove)" = yes
+test "$(stamp)" = "$before"
+
+# An edit of the header is seen and rewrites the cache, and another file gets a cache of its own.
+printf 'static inline int solo_get(void) { return 0; }\n' >solo/solo.h
+test "$(warns solo_get "$COVE" run solo/main.cove)" = no
+test "$(stamp)" != "$before"
+test "$(warns solo_get "$COVE" run solo2/main.cove)" = yes
+test "$(find xdg/cove/run -name '*.cache' | wc -l)" = 2
+
+# A relative XDG_CACHE_HOME is ignored for $HOME/.cache, and so is a relative HOME, which leaves no lasting cache.
+XDG_CACHE_HOME=rel HOME=$PWD/home "$COVE" run solo/main.cove
+test ! -e rel
+test "$(find home/.cache/cove/run -name '*.cache' | wc -l)" = 1
+env -u XDG_CACHE_HOME HOME=rel "$COVE" run solo/main.cove
+test ! -e rel
+
+# A home where no directory can be made turns the cache off: the run succeeds and says nothing.
+err=$(env -u XDG_CACHE_HOME HOME=/dev/null "$COVE" run solo/main.cove 2>&1 >/dev/null)
+test -z "$err"
