@@ -366,3 +366,8 @@ The existing tests need no change: `tests/project/test_c_header_cache.sh:80-94` 
 [^clean]: `build/` is cove's output directory: `cove init` adds `/build/` to `.gitignore`, and `docs/build.md` says `cove clean` removes it. Removing only listed files would leave whatever no record names, and `cove clean` is the documented way to clear those.
 
 [^unrecorded]: Catching these would need a directory listing and a naming rule, rejected for the reasons in the note on records above, or writing a record before the link, which would remove objects a failed link still needs. Both cases are rare.
+
+## Implementation Notes
+
+- **Base.** Step 0 asks for skip-empty-modules merged into `main`. It is not merged yet; the branch starts from `feature/cold-header-reads` (c6e8e03), the tip of the unmerged stack that contains it, and `executable_is_stale` is there. The budget is measured against that start point instead of `main`: `git diff --shortstat c6e8e03 -- src` gives 72 insertions and 7 deletions, a net growth of 65, within both limits.
+- **Manual check.** Simulated a project built before this change by deleting `build/debug/c/cove-generated` after a build with modules `a` and `b`: deleting `a` then left `a.c` and `a.cove.h`, and deleting `b` in the next build removed `b.c` and `b.cove.h`, as Expected Behaviour's Manual case says. Its objects were removed in both builds, since `obj/objects` predates this change.
