@@ -1,18 +1,5 @@
 source "$(dirname "$0")/lib.sh"
 
-# stamps DIR: print each file under DIR with its modification time, sorted; a file that was written shows a new time.
-stamps() {
-    find "$1" -type f -printf '%P %T@\n' 2>/dev/null | sort
-}
-
-# rebuilt CMD...: run CMD, which must succeed, and print the debug objects it compiled, sorted, one per line.
-rebuilt() {
-    local before
-    before=$(stamps build/debug/obj)
-    "$@" >/dev/null
-    comm -13 <(echo "$before") <(stamps build/debug/obj) | sed -n 's/\.o .*/.o/p'
-}
-
 both=$(printf 'main.o\nnet__greet.o')
 
 test "$(rebuilt "$COVE" build)" = "$both"

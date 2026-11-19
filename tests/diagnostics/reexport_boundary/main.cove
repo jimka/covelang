@@ -1,0 +1,9 @@
+// What a re-export does not pass on (spec 2.2): a plain import of the re-exported module, and the names its brace
+// list binds in the re-exporting file.
+import mid;
+
+int main() {
+    int x = mid::bn;
+    int y = mid::q;
+    return x + y;
+}

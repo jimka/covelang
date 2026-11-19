@@ -20,9 +20,23 @@ size_t reference_length(const Module &module, std::span<const Ident> segments);
 Symbol *find_unqualified(const ModuleScope &scope, const std::string &name);
 
 /**
+ * What `m::name` can name for the module `target` bound as `m` (spec 2.5): target's own declaration, static or not,
+ * alone; else the non-static declarations at the shallowest depth of target's re-exports that has any, each once.
+ * Empty if there is none; two or more make `m::name` ambiguous.
+ */
+std::vector<Symbol *> exported_declarations(const Module &target, const std::string &name);
+
+/**
+ * The one declaration `m::name` names (spec 2.5), or null after reporting at `loc` that there is none, that two
+ * re-exported modules at one depth declare it, or that target's own declaration is static.
+ */
+Symbol *lookup_exported(const Module &target, const std::string &name, const Loc &loc);
+
+/**
  * Look up a one- or two-segment module-level reference in `module`'s file scope (spec 2.5). One segment: the module's
  * own symbols, then selective imports; null without an error if neither has it (a name from C). Two segments: the
- * declaration in the module bound as the first; reports an error and returns null if it is missing or static.
+ * declaration `m::name` names through module m and its re-exports; reports an error and returns null if it is
+ * missing, ambiguous or static.
  */
 Symbol *lookup_module_level(const Module &module, std::span<const Ident> reference);
 

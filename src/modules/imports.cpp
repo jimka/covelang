@@ -12,7 +12,9 @@ namespace {
  *
  * Grammar (spec 2):
  *     import c "header.h" [{ name (, name)* [,] }] [link "name" (, "name")*] [pkg "name" (, "name")*] ;
- *     import seg (:: seg)* [as alias] [{ name [as alias] (, name [as alias])* [,] }] ;
+ *     [export] import seg (:: seg)* [as alias] [{ name [as alias] (, name [as alias])* [,] }] ;
+ *
+ * `export` re-exports the module (spec 2.2); it takes no `as` alias and is not allowed before `import c`.
  */
 class ImportScanner {
 public:
@@ -22,7 +24,7 @@ public:
 
     /** Parse every leading import into `out`. Throws FatalError on malformed input. */
     void scan(ImportSection &out) {
-        while (_tok.is("import")) {
+        while (_tok.is("import") || at_export_import()) {
             out.imports.push_back(parse_import());
         }
 
@@ -33,11 +35,22 @@ private:
     Import parse_import() {
         Import import;
         import.loc = _tok.loc;
+        import.is_export = !_tok.is("import");
+
+        if (import.is_export) {
+            advance();
+        }
+
         advance();
 
-        bool is_c_header = _tok.kind == TokenKind::Identifier && _tok.text == "c" && peek_is_string();
+        bool is_c_header = _tok.kind == TokenKind::Identifier && _tok.text == "c" &&
+                           peek().kind == TokenKind::StringLiteral;
 
         if (is_c_header) {
+            if (import.is_export) {
+                error(import.loc, "'export' applies only to module imports, not to 'import c' (spec 2.2)");
+            }
+
             parse_c_header(import);
         } else {
             parse_module_import(import);
@@ -48,11 +61,16 @@ private:
         return import;
     }
 
-    /** True if the token after the current one is a string literal; `import c;` imports a module named c. */
-    bool peek_is_string() {
+    /** The token after the current one, read from a copy of the lexer. */
+    Token peek() {
         Lexer probe = _lexer;
 
-        return probe.next().kind == TokenKind::StringLiteral;
+        return probe.next();
+    }
+
+    /** True at `export import`: `export` is a word of its own only directly before `import` (spec 2.2). */
+    bool at_export_import() {
+        return _tok.kind == TokenKind::Identifier && _tok.text == "export" && peek().is("import");
     }
 
     void parse_c_header(Import &import) {
@@ -79,6 +97,12 @@ private:
         }
 
         import.binding = import.path.back();
+
+        if (import.is_export && _tok.kind == TokenKind::Identifier && _tok.text == "as") {
+            error(_tok.loc, "'export import' cannot rename the module with 'as'; importers reach it through this "
+                            "module's name (spec 2.2)");
+        }
+
         parse_alias(import.binding, import.binding_loc);
 
         if (_tok.is("{")) {

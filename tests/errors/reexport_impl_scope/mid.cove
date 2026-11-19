@@ -1,0 +1,2 @@
+import ext;
+export import lib;

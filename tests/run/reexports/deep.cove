@@ -1,0 +1,12 @@
+// deep.cove — re-exported by base and by other; re-exports base back, a cycle (spec 2.2).
+export import base;
+import c "ctype.h";
+
+int deep_value = 3;
+int level = 2;
+int getchar(void) { return 6; }    // hides stdio.h's getchar for mid::getchar (spec 2.5)
+struct Box { int v; }
+impl Box {
+    static Box of(int v) { return (Box){ v }; }
+    int get() { return self.v; }
+}

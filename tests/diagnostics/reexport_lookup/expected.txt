@@ -1,0 +1,4 @@
+main.cove:6:18: error: 'clash' is ambiguous in module 'mid': modules 'a' and 'b', which it re-exports, both declare it (spec 2.5)
+main.cove:7:18: error: module 'mid' has no declaration named 'secret'
+main.cove:8:18: error: 'hid' is static in module 'mid'
+main.cove:9:19: error: 'Kind' is ambiguous in module 'mid': modules 'a' and 'b', which it re-exports, both declare it (spec 2.5)

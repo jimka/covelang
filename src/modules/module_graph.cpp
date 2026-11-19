@@ -304,6 +304,19 @@ private:
     int _counter = 0;
 };
 
+/** Add to `module.reexports` every module `from` re-exports, directly or not, other than `module` (spec 2.2). */
+void add_reexports(Module &module, const Module &from) {
+    for (const Import &import : from.imports.imports) {
+        bool is_new = import.is_export && import.target != nullptr && import.target != &module &&
+                      std::ranges::find(module.reexports, import.target) == module.reexports.end();
+
+        if (is_new) {
+            module.reexports.push_back(import.target);
+            add_reexports(module, *import.target);
+        }
+    }
+}
+
 } // namespace
 
 std::vector<const Import *> Program::c_headers() const {
@@ -398,6 +411,10 @@ bool load_program(const std::string &entry_path, const std::string &root, const 
 
     program.build_order = BuildOrder(program).compute(program);
 
+    for (const auto &module : program.modules) {
+        add_reexports(*module, *module);
+    }
+
     return true;
 }
 
@@ -409,7 +426,9 @@ void print_module_graph(const Program &program, std::ostream &out) {
 
         for (const Import &import : module->imports.imports) {
             bool c_header = import.kind == ImportKind::CHeader;
-            out << "    import " << (c_header ? "c \"" + import.header + "\"" : import.module_name());
+
+            out << (import.is_export ? "    export import " : "    import ")
+                << (c_header ? "c \"" + import.header + "\"" : import.module_name());
 
             auto print_names = [&](const char *keyword, const std::vector<std::string> &names) {
                 for (size_t i = 0; i < names.size(); i++) {

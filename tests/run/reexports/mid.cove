@@ -1,0 +1,16 @@
+// mid.cove — the brace list binds dbl in this file only (spec 2.2, 2.5).
+export import base { twice as dbl };
+export import other;
+
+int shared = 2;    // mid's own declaration wins over base's (spec 2.5)
+
+// `export` is an ordinary name except directly before `import` (spec 2.2).
+int quad(int v) {
+    int export = dbl(dbl(v));
+
+    return export;
+}
+
+impl FILE {
+    void line(const char *text) { fputs(text, self); fputc('\n', self); }
+}

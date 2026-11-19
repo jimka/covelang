@@ -358,14 +358,15 @@ bool bind_name(std::unordered_map<std::string, Loc> &bindings, const std::string
 void bind_selected_names(Module &module, std::unordered_map<std::string, Loc> &bindings, const Import &import,
                          Module &target) {
     for (const ImportedName &name : import.names) {
-        Symbol *sym = target.scope.find_own(name.name);
-        Symbol *own = module.scope.find_own(name.binding);
+        Symbol *sym = lookup_exported(target, name.name, name.loc);
 
         if (sym == nullptr) {
-            error(name.loc, "module '" + target.name + "' has no declaration named '" + name.name + "'");
-        } else if (sym->is_static) {
-            error(name.loc, "'" + name.name + "' is static in module '" + target.name + "' and cannot be imported");
-        } else if (own != nullptr) {
+            continue;
+        }
+
+        Symbol *own = module.scope.find_own(name.binding);
+
+        if (own != nullptr) {
             error(name.binding_loc, "imported name '" + name.binding + "' clashes with " + describe_symbol(*own) +
                                         " declared in this module");
             note(own->loc, "declared here");
@@ -466,11 +467,13 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
         return false;
     }
 
-    const Symbol *sym = binding->second->scope.find_own(name_text);
+    std::vector<Symbol *> found = exported_declarations(*binding->second, name_text);
+    auto is_type = [](const Symbol *sym) { return !sym->is_static && sym->is_type(); };
 
-    // Without a declaration of its own, a C typedef of the module's own headers (spec 2.5).
-    return sym == nullptr ? binding->second->c_exported.typedefs.contains(name_text)
-                          : !sym->is_static && sym->is_type();
+    // Without a Cove declaration, a C typedef the module exports (spec 2.5). An ambiguous name that may be a type
+    // parses as one, so name resolution reports the ambiguity.
+    return found.empty() ? binding->second->c_exported.typedefs.contains(name_text)
+                         : std::ranges::any_of(found, is_type);
 }
 
 } // namespace cove

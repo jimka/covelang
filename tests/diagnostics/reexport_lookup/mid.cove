@@ -1,0 +1,4 @@
+export import a;
+export import b;
+
+static int hid = 1;    // hides b's hid (spec 2.5)

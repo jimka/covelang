@@ -974,6 +974,16 @@ bool read_c_headers(Program &program, const std::vector<std::string> &cflags, co
         drop_macros(module->c_exported);
     }
 
+    // A module also exports what the modules it re-exports export (spec 2.2). `reexports` is transitive, so a module
+    // already extended here brings only names this one gets anyway, and the names do not depend on the order.
+    for (const auto &module : program.modules) {
+        for (const Module *other : module->reexports) {
+            merge(module->c_exported, other->c_exported);
+        }
+
+        drop_macros(module->c_exported);
+    }
+
     for (const auto &module : program.modules) {
         merge(module->c_visible, module->c_exported);
 

@@ -1,0 +1,4 @@
+int x = 1;
+export import lib;
+
+int main() { return x; }

@@ -1,0 +1,2 @@
+main.cove:2:1: error: 'export' applies only to module imports, not to 'import c' (spec 2.2)
+main.cove:3:19: error: 'export import' cannot rename the module with 'as'; importers reach it through this module's name (spec 2.2)

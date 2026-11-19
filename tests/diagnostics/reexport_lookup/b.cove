@@ -1,0 +1,3 @@
+int clash = 2;
+int hid = 2;
+typedef int Kind;
