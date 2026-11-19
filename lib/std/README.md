@@ -42,7 +42,8 @@ without `COVE_HOME`. `std::io` adds Cove-shaped methods on top of libc, and cont
   another: `import std::libc::io as cio;`.
   - Cost: each topic is one more module. When the header cache misses, libclang reads each topic's headers
     on its own (about 14 ms for `std::libc::io`, 87 ms for all twelve, against 35 ms for `std::libc`). A topic
-    has no C file, so it adds no compile. A few topics are lighter than `std::libc`; for most of libc, import
+    has no C file, so it adds no compile. `cove run`
+    keeps the cache across runs. A few topics are lighter than `std::libc`; for most of libc, import
     `std::libc`.
   - A topic imports no other module. A header that a module below already included gives its names to that
     module, so a topic importing another would stop exporting them (`std::libc::io` importing
