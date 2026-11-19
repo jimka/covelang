@@ -529,7 +529,7 @@ Counter__Incrementable__inc(&c, 2);
 int n = Counter__get(&c);
 ```
 
-- Each module becomes one `.c` file plus a generated header `<prefix>.cove.h` holding its exported declarations, and the copies of 7.5. Type definitions from all modules go into one shared generated header that every module header includes, so import cycles that use each other's types by value still compile.
+- Each module becomes a generated header `<prefix>.cove.h`, holding its exported declarations and the copies of 7.5, and one `.c` file when it has a definition, a `static_assert` or a preprocessor line. A module with none of these, such as one that only imports C headers or declares types, has no `.c` file. Type definitions from all modules go into one shared generated header that every module header includes, so import cycles that use each other's types by value still compile.
 - The generated C carries `#line` directives, so debuggers and compiler errors point at the original `.cove` source.
 - A method call passes the receiver's address as the first argument: `&x` for an lvalue, the pointer itself after auto-deref (`p`, `*pp`), and, when the receiver is not an lvalue, a one-element array compound literal `(struct T[1]){ x }`, which lives until the end of the enclosing block and so covers the full expression (3.4).
 - A promoted member lowers to its full field path: `c.x` to `c.base.x`, `p.x` to `p->base.x`, and the designator `.x` to `.base.x`. A promoted method receives `&c.base`, `&p->base`, or a copy of the composed field when the receiver is not an lvalue (5.3).

@@ -25,7 +25,8 @@ hello/
   source/net/greet.cove  module net::greet
   build/debug/           output of the debug profile
     c/                   generated C, and cove-c-headers.cache (see The C header cache)
-    obj/                 one object per module, with its .d and .sum files, and the command stamp
+    obj/                 one object per module that has a C file, with its .d and .sum files, the command stamp,
+                         and the list of linked objects
     hello                the executable
   build/release/         output of the release profile
 ```
@@ -134,6 +135,8 @@ cc build/debug/obj/main.o build/debug/obj/net__greet.o -o build/debug/hello <ldf
 
 `-I` follows `-I <c dir>` for the source root, then each other directory that supplied a module. `<cflags>` are each package's compile flags, then `[build] cflags`, then the profile's `cflags`, then each `--cflag`. `<ldflags>` are `[build] ldflags`, then the profile's `ldflags`, then for each library of `import c … link`, `-l<name>`, and for each package of `pkg`, its link flags (importers first, each once, an import's libraries before its packages), then `-l<name>` for each of `libs`. An object is named after its C file, so module `net::greet` gives `net__greet.o`.
 
+A module that has no definition, `static_assert` or preprocessor line, such as `std::libc::io`, gets its header but no C file and no object; every command that generates C removes a C file of it that an earlier run wrote.
+
 A single file is compiled and linked in one compiler call, `cc -std=c2x -I <c dir> -I <root> [-I <dir>…] <cflags> <c files> -o <exe> [-l<link>…] -lm`, with the packages' compile flags and then the `--cflag`s as `<cflags>`, and `-l<name>` for each `link` library and each package's link flags, ordered as in a project.
 
 ## Incremental builds
@@ -146,9 +149,9 @@ Every project build runs the whole Cove frontend, but compiles only the objects 
 
 Until every compile of a build succeeds, `obj/command` (after a change of commands) and the records of the objects being compiled are removed, so a build that fails or is interrupted is followed by compiling those objects again.
 
-Since only contents count, editing a function body recompiles only its module, unless the function is `inline` or an `[[inline]]` call names it: its copy is in its module's header (spec 7.5), so editing it recompiles every module that includes the header, the one whose C file changes, while changing a type in `cove_types.h`, which every C file includes, recompiles them all. The executable is removed before anything is compiled and linked again when an object was compiled or it is missing, so a build that fails while compiling leaves no executable. The compiler output of each object is printed when its compile finishes, so the messages of parallel compiles do not interleave. After a failed compile no new compile starts and nothing is linked.
+Since only contents count, editing a function body recompiles only its module, unless the function is `inline` or an `[[inline]]` call names it: its copy is in its module's header (spec 7.5), so editing it recompiles every module that includes the header, the one whose C file changes, while changing a type in `cove_types.h`, which every C file includes, recompiles them all. The executable is removed and linked again when the commands changed, an object was compiled, it is missing, or the list of objects differs from `obj/objects`, the list of its last link, as when a module gains its first definition or loses its last, so a build that fails while compiling leaves no executable. The compiler output of each object is printed when its compile finishes, so the messages of parallel compiles do not interleave. After a failed compile no new compile starts and nothing is linked.
 
-Limits: paths with spaces in a dependency file are not supported; a C header edited while a module that includes it is compiling may be missed; objects of deleted modules stay in `obj/` but are not linked. `cove clean` forces a full build.
+Limits: paths with spaces in a dependency file are not supported; a C header edited while a module that includes it is compiling may be missed; objects of deleted modules, and of modules that no longer have a C file, stay in `obj/` but are not linked. `cove clean` forces a full build.
 
 ## The C header cache
 

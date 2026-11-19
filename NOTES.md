@@ -4,7 +4,7 @@ Working notes on where the Cove compiler stands, what was decided along the way,
 
 ## Status
 
-Every feature the spec defines works end to end: modules with cyclic imports, the C23 core, impl blocks and traits, auto-deref on `.`, struct composition with member promotion, and must-use return values. Each lowers to plain C23 that is handed to a C compiler. The test suite has 230 cases (`make test`), and the tour's programs, including the section 8 program, compile and run as tests. The standard library (`lib/std/`, [README](lib/std/README.md)) has `std::libc` with the fourteen common C headers, a `std::libc::<topic>` module per header group, and `std::io`, which re-exports `std::libc::io` with `export import` (spec 2.2) and adds ten methods to `FILE` in an `impl FILE`.
+Every feature the spec defines works end to end: modules with cyclic imports, the C23 core, impl blocks and traits, auto-deref on `.`, struct composition with member promotion, and must-use return values. Each lowers to plain C23 that is handed to a C compiler. The test suite has 237 cases (`make test`), and the tour's programs, including the section 8 program, compile and run as tests. The standard library (`lib/std/`, [README](lib/std/README.md)) has `std::libc` with the fourteen common C headers, a `std::libc::<topic>` module per header group, and `std::io`, which re-exports `std::libc::io` with `export import` (spec 2.2) and adds ten methods to `FILE` in an `impl FILE`.
 
 | Feature | Plan | Merged |
 | --- | --- | --- |
@@ -18,6 +18,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | `std::io`: `stdio.h` with methods on `FILE` | [std-io.md](plans/implemented/std-io.md) | `feature/std-io` |
 | Inlining: `inline` and `[[inline]]` | [inlining.md](plans/implemented/inlining.md) | `feature/inlining` |
 | Named variadic parameters: `...args` and forwarding | [named-varargs.md](plans/implemented/named-varargs.md) | `feature/named-varargs` |
+| No C file for a module with nothing to compile | [skip-empty-modules.md](plans/implemented/skip-empty-modules.md) | `feature/skip-empty-modules` |
 
 ## What is left
 
@@ -34,8 +35,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
    - pointer composition (`compose T *p;`), which is a parse error today.
 4. A `[build] path` key for project-local module directories.
 5. **A later LLVM IR backend** could replace the C backend with identical semantics. Nothing is planned for it.
-6. **Skipping the C file of a module with no declarations**, such as a `std::libc::<topic>` module, which a single-file build still compiles to an empty object. The user deferred it to a plan of its own.
-7. **A clash with a `std::io` method is reported at `std::io`'s line:** a user's `impl FILE` that defines `write` gets "'struct _IO_FILE' already has a function named 'write' (spec 3.2)" at `lib/std/io.cove`, not at the user's own impl.
+6. **A clash with a `std::io` method is reported at `std::io`'s line:** a user's `impl FILE` that defines `write` gets "'struct _IO_FILE' already has a function named 'write' (spec 3.2)" at `lib/std/io.cove`, not at the user's own impl.
 
 ## Decisions
 
@@ -120,6 +120,7 @@ These defaults were accepted as they stand, to be revisited once there is more e
 - **A tag that was only named became a type name** (fixed in the tag-namespace branch). The parser made every `struct X` a type name, so after `struct stat st;` the call `stat(…)` no longer parsed. The resolver let a local or parameter named `Point` capture `struct Point`, which then printed unmangled. Now only a definition or `struct X;` makes a type name, and the resolver keeps block-scope tags in a map of their own, as C keeps tags apart.
 - **Modification times are not monotonic under WSL2.** Hyper-V time sync steps the wall clock back by about 0.65 s roughly every 32 s, so a file written just after a step looks older than one written just before. The timestamp rule of incremental builds missed edits that way, and `test_incremental.sh` failed about once in 25 runs. Objects are now kept or compiled by a digest of their inputs' contents (`obj/<module>.sum`), and the test compares times only for equality.
 - **libclang's saved ASTs are no cache.** Loading a saved translation unit takes under 6 ms, but visiting it deserializes declarations lazily and costs about 80 % of parsing the headers again (std::libc 11 ms against 13 ms, GTK 3 115 ms against 155 ms), so the header cache stores the reader's own results instead (c-header-cache.md).
+- **An empty C file is not free:** each one includes `cove_types.h` and so every C header of the program, about 16 ms per file. Twelve `std::libc::<topic>` imports cost 0.2 s until modules with nothing to compile stopped getting a `.c`: a warm single-file build of them went from 0.256 s to 0.070 s, against 0.073 s to 0.067 s for `import std::libc;`, and `cove run` from 0.355 s to 0.180 s (skip-empty-modules.md).
 
 ## Working conventions
 
