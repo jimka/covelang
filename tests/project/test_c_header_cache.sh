@@ -121,6 +121,8 @@ test "$(find home/.cache/cove/run -name '*.cache' | wc -l)" = 1
 env -u XDG_CACHE_HOME HOME=rel "$COVE" run solo/main.cove
 test ! -e rel
 
-# A home where no directory can be made turns the cache off: the run succeeds and says nothing.
+# A home where no directory can be made turns the cache off: the run succeeds and says nothing, as solo.h has no
+# nodiscard function.
+printf 'static inline int solo_get(void) { return 0; }\n' >solo/solo.h
 err=$(env -u XDG_CACHE_HOME HOME=/dev/null "$COVE" run solo/main.cove 2>&1 >/dev/null)
 test -z "$err"
