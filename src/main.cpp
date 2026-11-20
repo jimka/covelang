@@ -339,12 +339,12 @@ int run_executable(const std::string &exe, const Options &opts) {
  * @returns the path, or "" when neither variable is absolute, which keeps the cache in the temporary C directory.
  */
 std::string run_cache_path(const std::string &entry) {
-    std::string name = cove::text_digest(fs::absolute(entry).lexically_normal().string()) + ".cache";
-
     for (const auto &[variable, dir] : {std::pair{"XDG_CACHE_HOME", ""}, {"HOME", ".cache"}}) {
         const char *base = std::getenv(variable);
 
         if (base != nullptr && fs::path(base).is_absolute()) {
+            std::string name = cove::text_digest(fs::absolute(entry).lexically_normal().string()) + ".cache";
+
             return (fs::path(base) / dir / "cove" / "run" / name).string();
         }
     }
