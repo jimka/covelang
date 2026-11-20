@@ -1,19 +1,32 @@
-// Must-use results of std::io's FILE methods (spec 6): the writes are [[discardable]], the rest are not.
+// Must-use results of std::io (lib/std/README.md): the writes are [[discardable]], the rest are not.
 import std::io;
 
 int main() {
-    FILE *file = tmpfile();
+    io::File *file = io::temp_file();
     char buffer[8];
+    io::printf("%d\n", 1);
+    io::write("text");
+    io::write_line("line");
     file.printf("%d\n", 1);
     file.write("text");
     file.write_line("line");
     file.putc('c');
+    file.write_bytes("b", 1);
+    file.rewind();
+    file.clear_error();
     file.getc();
     file.read_line(buffer, 8);
+    file.read_bytes(buffer, 8);
+    file.seek(0, io::FROM_START);
+    file.tell();
     file.eof();
     file.error();
     file.flush();
     file.close();
+    io::open_file("/dev/null", io::READ);
+    io::temp_file();
+    io::remove("none");
+    io::rename("none", "other");
 
     return 0;
 }

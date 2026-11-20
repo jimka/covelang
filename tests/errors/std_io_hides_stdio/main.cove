@@ -1,0 +1,8 @@
+// std::io passes on only the stdio.h names its export import lists (lib/std/README.md): fopen is not one of them.
+import std::io;
+
+int main() {
+    io::File *file = io::fopen("notes.txt", "r");
+
+    return file == nullptr;
+}

@@ -1,8 +1,79 @@
-// std::io: stdio.h through std::libc::io, which it re-exports, and methods on FILE, all but printf `inline` so their
-// calls can be inlined (spec 7.5); see README.md.
-export import std::libc::io;
+// std::io: files and the standard streams over stdio.h, as an API of its own that passes on only the stdio.h names
+// it lists; see README.md. Its functions are `inline`, all but the variadic printfs, so their calls can be inlined
+// (spec 7.5).
+// Importers get these six stdio.h names; here, `io::name` reaches a stdio.h name a declaration of std::io hides.
+export import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t };
 
-impl FILE {
+/** A stream: the same type as FILE, under std::io's own name. */
+typedef FILE File;
+
+/** How open_file opens a file: one enumerator per fopen mode (C23 7.23.5.3), named with C's "update" for `+`. */
+enum Mode {
+    READ,                    // "r": read from the start; fails if the file does not exist
+    WRITE,                   // "w": create or truncate, then write
+    APPEND,                  // "a": create or open, then write at the end
+    READ_UPDATE,             // "r+": read and write from the start, without truncating
+    WRITE_UPDATE,            // "w+": create or truncate, then read and write
+    APPEND_UPDATE,           // "a+": create or open, then read anywhere and write at the end
+    READ_BINARY,             // "rb"
+    WRITE_BINARY,            // "wb"
+    APPEND_BINARY,           // "ab"
+    READ_UPDATE_BINARY,      // "r+b"
+    WRITE_UPDATE_BINARY,     // "w+b"
+    APPEND_UPDATE_BINARY,    // "a+b"
+}
+
+/** Where seek counts its offset from, with the values of C's SEEK_SET, SEEK_CUR and SEEK_END. */
+enum Origin { FROM_START = SEEK_SET, FROM_CURRENT = SEEK_CUR, FROM_END = SEEK_END }
+
+/**
+ * fopen of the file at path in mode: the stream, or NULL on error, with errno saying why. A constant mode costs
+ * nothing: once the call is inlined, the C compiler folds the table read to fopen's mode string.
+ */
+inline File *open_file(const char *path, Mode mode) {
+    static const char *const modes[] = {
+        [READ] = "r",
+        [WRITE] = "w",
+        [APPEND] = "a",
+        [READ_UPDATE] = "r+",
+        [WRITE_UPDATE] = "w+",
+        [APPEND_UPDATE] = "a+",
+        [READ_BINARY] = "rb",
+        [WRITE_BINARY] = "wb",
+        [APPEND_BINARY] = "ab",
+        [READ_UPDATE_BINARY] = "r+b",
+        [WRITE_UPDATE_BINARY] = "w+b",
+        [APPEND_UPDATE_BINARY] = "a+b",
+    };
+
+    return fopen(path, modes[mode]);
+}
+
+/** tmpfile: a new temporary file opened in "w+b", removed when closed, or NULL on error. */
+inline File *temp_file() { return tmpfile(); }
+
+/** remove of the file at path: 0 on success, nonzero on error. */
+inline int remove(const char *path) { return io::remove(path); }
+
+/** rename of the file at old_path to new_path: 0 on success, nonzero on error. */
+inline int rename(const char *old_path, const char *new_path) { return io::rename(old_path, new_path); }
+
+/**
+ * printf to the standard output of format and the arguments after it: the number of characters written, or a
+ * negative value on error. A function with a named variadic parameter forwards its own arguments with
+ * `io::printf(format, ...args)` (spec 7.6).
+ */
+[[discardable, gnu::format(printf, 1, 2)]] int printf(const char *format, ...args) {
+    return vprintf(format, args);
+}
+
+/** fputs of the string text to the standard output, with no newline: non-negative on success, EOF on error. */
+[[discardable]] inline int write(const char *text) { return fputs(text, stdout); }
+
+/** puts of the string text, then a newline, to the standard output: non-negative on success, EOF on error. */
+[[discardable]] inline int write_line(const char *text) { return puts(text); }
+
+impl File {
     /**
      * fprintf on this stream of format and the arguments after it: the number of characters written, or a negative
      * value on error. The indexes in gnu::format count the hidden self as parameter 1, so the format is 2 and its
@@ -28,6 +99,9 @@ impl FILE {
     /** fputc of the character c: c on success, EOF on error. */
     [[discardable]] inline int putc(int c) { return fputc(c, self); }
 
+    /** fwrite of the size bytes at data, as items of 1 byte: the number written, less than size on error. */
+    [[discardable]] inline size_t write_bytes(const void *data, size_t size) { return fwrite(data, 1, size, self); }
+
     /** fgetc: the next character, or EOF at end of file or on error. */
     inline int getc() { return fgetc(self); }
 
@@ -36,6 +110,18 @@ impl FILE {
      * a null character. Returns buffer, or NULL at end of file or on error.
      */
     inline char *read_line(char *buffer, int size) { return fgets(buffer, size, self); }
+
+    /** fread of up to size bytes into buffer, as items of 1 byte: the number read, less at end of file or on error. */
+    inline size_t read_bytes(void *buffer, size_t size) { return fread(buffer, 1, size, self); }
+
+    /** fseek to offset bytes from origin: 0 on success, nonzero on error. */
+    inline int seek(long offset, Origin origin) { return fseek(self, offset, origin); }
+
+    /** ftell: the position in bytes from the start, or -1 on error. */
+    inline long tell() { return ftell(self); }
+
+    /** rewind: seek to the start and clear the error indicator. */
+    inline void rewind() { rewind(self); }
 
     /** fflush, writing buffered output: 0 on success, EOF on error. */
     inline int flush() { return fflush(self); }
@@ -48,4 +134,7 @@ impl FILE {
 
     /** ferror: true once a read or write on this stream has failed. */
     inline bool error() { return ferror(self) != 0; }
+
+    /** clearerr: clear the end-of-file and error indicators. */
+    inline void clear_error() { clearerr(self); }
 }

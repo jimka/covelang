@@ -330,20 +330,27 @@ stdout.line("hello");    // calls FILE's method: stdout is a FILE *
 
   A trait impl for a C struct must live in the trait's module, since a C struct belongs to no module.
 - **The C standard library:** `import std::libc;` imports the common headers (`stdio.h`, `stdlib.h`, `string.h`, `math.h` and the rest listed in `lib/std/README.md`) and links `libm`. Write it in each module that calls libc. For fewer names, import a topic instead, such as `import std::libc::io;` for `stdio.h` or `import std::libc::string;` for `string.h`; its names are then also reachable as `io::printf`.
-- **Cove-shaped I/O:** `import std::io;` gives everything `stdio.h` declares, unqualified and as `io::name`, and methods on `FILE`:
+- **Cove-shaped I/O:** `import std::io;` gives files and the standard streams with readable names, `io::File` and methods on it, and the modes of `io::open_file` as an enum, so a typo in a mode is a compile error. Of `stdio.h` it passes on only the names it lists, `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t`; its own functions and types are `io::name`:
 
 ```
 import std::io;
 
 int main() {
-    printf("%s\n", "C's printf");
-    stdout.printf("%d %d\n", 1, 2);    // FILE's method, which calls vfprintf
-    stdout.write_line("done");         // fputs, then a newline
-    return 0;
+    io::File *file = io::open_file("notes.txt", io::WRITE);
+
+    if (file == nullptr) {
+        return 1;
+    }
+
+    file.printf("%d %d\n", 1, 2);        // fprintf, through vfprintf
+    io::write_line("done");              // puts
+    stdout.write("bye\n");               // fputs to the standard output
+
+    return file.close() == EOF;
 }
 ```
 
-  `lib/std/README.md` lists the methods. The writes are `[[discardable]]`; check `stdout.error()` instead, or the result of `flush()` or `close()`, where buffered output is written.
+  Errors work as in C: `NULL` or `EOF`, and `errno` says why. `lib/std/README.md` lists the functions. The writes are `[[discardable]]`; check `file.error()` instead, or the result of `flush()` or `close()`, where buffered output is written. For `stdio.h` itself, also `import std::libc::io as stdio;`.
 - **Variadic functions:** name the variable arguments, and Cove calls `va_start` and `va_end` for you. Inside, `args` is a `va_list`, which `vprintf` takes and `va_arg` reads, and `...args` as the last argument passes it on to another Cove function that names its own:
 
 ```
@@ -369,7 +376,7 @@ int main() {
     int n = 0;
     [[inline]] n = twice(twice(3));      // both calls inlined
     stdout.write_line("done");           // std::io's methods are inline
-    printf("%d\n", n);
+    io::printf("%d\n", n);
     return 0;
 }
 ```
@@ -440,6 +447,7 @@ After three steps the circle is at (3, 6) and the rectangle hasn't moved from (5
 | `#include <stdio.h>`, `<stdlib.h>`, `<string.h>` … | `import std::libc;` |
 | `#include <string.h>` alone | `import std::libc::string;` |
 | `fprintf(stdout, "%d\n", n)` | `stdout.printf("%d\n", n)` with `import std::io;` |
+| `fopen(path, "r")` | `io::open_file(path, io::READ)` with `import std::io;` |
 | `#include "geo.h"` in `shapes.h`, so that `shapes.h`'s includers get geo too | `export import geo;` in `shapes.cove` |
 | `geo_distance(a, b)` | `geo::distance(a, b)` |
 | `typedef struct Vec2 Vec2;` | Not needed: `Vec2 v;` just works |

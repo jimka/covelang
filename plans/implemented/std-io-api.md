@@ -695,3 +695,12 @@ int main() {
 
 [^bytes]: `fread` and `fwrite` take an item size and a count. A byte count is what most callers want, and `fread(buffer, 1, size, file)` is the same call, so the wrappers do no extra work. Callers that read whole structs call `fread` from `std::libc::io`. The string method keeps the name `write`, so the byte methods spell out `bytes`.
 
+
+## Implementation Notes
+
+- **Start point.** The branch starts from `feature/cold-header-reads` (c6e8e03), the tip of the unmerged stack that holds `selective-reexports` and `named-varargs`, not from `main` after they merge. Step 1's checks hold there.
+- **The verification grep.** `## Verification` expects `grep -rn 'io::fopen' …` to print nothing, but the README text this plan gives says "`io::fopen` is an error". That line is the plan's wording, kept as given; the grep's other patterns print nothing.
+- **NOTES.md's feature row** ends in `` `feature/std-io-api` `` rather than "not yet (`feature/std-io-api`)", as the rows of the other unmerged branches in the stack do. The status line's test count goes from 237 to 238 for the new project test.
+- **The tour's I/O bullet** is one line, as the tour's other bullets are, and its example's comments are aligned to one column; the words are the plan's.
+- **The `read_bytes` comment** says "up to size bytes" rather than "at most size bytes", to keep the line within 120 columns.
+- **The size.** `lib/std/io.cove` is 140 lines, 67 of them code; no line of `src/` changes.

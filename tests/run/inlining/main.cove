@@ -1,6 +1,7 @@
 // Inlining (spec 7.5): inline functions and [[inline]] statements, across modules.
 import calc;
 import std::io;
+import std::libc::io as stdio;    // printf: std::io passes on only the stdio.h names it lists
 
 struct Wrapper { compose calc::Counter counter; }
 
