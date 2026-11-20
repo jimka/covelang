@@ -1,5 +1,6 @@
-main.cove:2:15: error: identifier 'l__ib' contains '__', which Cove reserves for mangled symbol names (spec 3.6)
-main.cove:2:23: error: identifier 't__wo' contains '__', which Cove reserves for mangled symbol names (spec 3.6)
-main.cove:2:37: error: identifier 'o__ne' contains '__', which Cove reserves for mangled symbol names (spec 3.6)
-main.cove:3:8: error: identifier 'p__ath' contains '__', which Cove reserves for mangled symbol names (spec 3.6)
-main.cove:3:1: error: 'p__ath' is not a valid module name segment
+main.cove:3:15: error: identifier 'l__ib' contains '__', which Cove reserves for mangled symbol names (spec 3.6)
+main.cove:3:23: error: identifier 't__wo' contains '__', which Cove reserves for mangled symbol names (spec 3.6)
+main.cove:3:37: error: identifier 'o__ne' contains '__', which Cove reserves for mangled symbol names (spec 3.6)
+main.cove:3:44: error: a listed name may not contain '__' (spec 3.6); 'import c "h" { __three };' makes a C name starting with '__' visible (spec 2.4)
+main.cove:4:8: error: identifier 'p__ath' contains '__', which Cove reserves for mangled symbol names (spec 3.6)
+main.cove:4:1: error: 'p__ath' is not a valid module name segment

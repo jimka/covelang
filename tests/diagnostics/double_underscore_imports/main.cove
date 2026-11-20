@@ -1,5 +1,6 @@
-// A name an import declares may not contain '__' (spec 3.6): a module path segment, a listed name, an alias.
-import lib as l__ib { t__wo, one as o__ne };
+// A name an import declares may not contain '__' (spec 3.6): a module path segment, a listed name, an alias. A
+// listed name that starts with '__' gets the import c line that makes such a C name visible.
+import lib as l__ib { t__wo, one as o__ne, __three };
 import p__ath;
 
 int main() { return 0; }
