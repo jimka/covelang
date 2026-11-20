@@ -1,6 +1,7 @@
-// Named variadic parameters (spec 7.6): forwarding across modules, as `m::f` and `T::f`, to methods and to std::io's
-// printf, a void function, multiple return values and a function pointer, with the generated C under
-// -pedantic-errors -Werror; tests/project/test_named_varargs.sh builds it with more warnings.
+// Named variadic parameters (spec 7.6): forwarding across modules, as `m::f`, `T::f` and `T::Tr::f`, to methods, to
+// std::io's printf and to a function with multiple return values, and calls of a void function and through a function
+// pointer, with the generated C under -pedantic-errors -Werror; tests/project/test_named_varargs.sh builds it with
+// more warnings.
 import lib;
 import std::io;
 import std::libc::io as stdio;    // printf and vprintf: std::io passes on only the stdio.h names it lists

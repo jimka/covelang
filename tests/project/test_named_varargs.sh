@@ -6,11 +6,19 @@ source "$(dirname "$0")/lib.sh"
 run=$(dirname "$0")/../run/named_varargs
 cp "$run/main.cove" "$run/lib.cove" source/
 
+# Each compiler present that has C23's auto (gcc 13, clang 18), which the lowering of multiple return values needs.
+probe='int main(void) { double d = 1; auto p = &d; return (int)*p - 1; }'
+built=
+
 for cc in gcc clang; do
+    echo "$probe" | "$cc" -std=c2x -pedantic-errors -Werror -fsyntax-only -x c - 2>/dev/null || continue
+    built=$cc
     rm -rf build
     prints "$(cat "$run/expected.txt")" "$COVE" run --cc "$cc" --cflag -pedantic-errors --cflag -Werror \
         --cflag -Wall --cflag -Wextra --cflag -Wformat=2
 done
+
+test -n "$built" || exit 0
 
 # An inline function with a named variadic parameter gets no copy, a static one's wrapper is maybe_unused, and the
 # header, which declares many such functions, and the .c each include stdarg.h once.

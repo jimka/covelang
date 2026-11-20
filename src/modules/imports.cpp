@@ -128,7 +128,15 @@ private:
 
         while (!_tok.is("}")) {
             Loc loc = _tok.loc;
-            std::string text = expect_identifier("name", !is_c_header);
+            std::string text = expect_identifier("name", false);
+
+            // A C name starting with `__` gets the way to make it visible (spec 2.5); other names the usual error.
+            if (!is_c_header && text.starts_with("__")) {
+                error(loc, "a listed name may not contain '__' (spec 3.6); 'import c \"h\" { " + text +
+                               " };' makes a C name starting with '__' visible (spec 2.4)");
+            } else if (!is_c_header) {
+                check_declared_name(text, loc);
+            }
             ImportedName &name = import.names.emplace_back(ImportedName{text, loc, text, loc});
 
             if (!is_c_header) {
