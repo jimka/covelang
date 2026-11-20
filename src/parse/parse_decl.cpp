@@ -1030,6 +1030,10 @@ void Parser::parse_parameter_list(Type *function) {
         if (accept("...")) {
             function->variadic = true;
 
+            if (at_identifier()) {
+                parse_va_param(function);
+            }
+
             break;
         }
 
@@ -1051,6 +1055,25 @@ void Parser::parse_parameter_list(Type *function) {
 
         if (!accept(",")) {
             break;
+        }
+    }
+}
+
+/**
+ * The name after `...` in a parameter list: a named variadic parameter, a va_list in the body (spec 7.6). Its type is
+ * `va_list` as written, which name resolution leaves alone, so it prints as C's name. The wrapper passes the
+ * parameters before it on by name, so they must all have one.
+ */
+void Parser::parse_va_param(Type *function) {
+    Param &param = function->va_param;
+    param.name = expect_declared_name("a parameter name");
+    param.type = _ast.make<Type>(TypeKind::Named, param.name.loc);
+    param.type->name.segments.push_back(Ident{"va_list", param.name.loc});
+
+    for (const Param &fixed : function->params) {
+        if (fixed.name.name.empty()) {
+            fatal(param.name.loc, "a function with a named variadic parameter names every parameter before it, which "
+                                  "it passes on (spec 7.6)");
         }
     }
 }

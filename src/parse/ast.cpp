@@ -114,6 +114,10 @@ bool Decl::is_function() const {
     return type != nullptr && type->kind == TypeKind::Function;
 }
 
+bool Decl::has_va_param() const {
+    return is_function() && !type->va_param.name.name.empty();
+}
+
 bool ImplDecl::is_trait_impl() const {
     return !trait.segments.empty();
 }

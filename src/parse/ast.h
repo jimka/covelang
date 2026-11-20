@@ -213,6 +213,11 @@ struct Type {
     // Function
     std::vector<Param> params;
     bool variadic = false;
+    /**
+     * Function: the named variadic parameter `...args`, of type `va_list` as written (spec 7.6); its name is empty for
+     * plain `...`.
+     */
+    Param va_param;
 
     // Results: the element types, in order (spec 6.2).
     std::vector<Type *> results;
@@ -279,6 +284,12 @@ struct Decl {
     /** Type checking: an `[[inline]]` call names this function, so the backend emits its always-inline copy (spec 7.5). */
     bool forced_copy = false;
 
+    /**
+     * Type checking, for a function definition: true if it returns void, so a wrapper of its va_list variant returns
+     * nothing (spec 7.6).
+     */
+    bool returns_void = false;
+
     /** Type checking, for a function definition: its first `static` local that is not const, else an empty name. */
     Ident static_local;
 
@@ -286,6 +297,12 @@ struct Decl {
     Ident static_name;
 
     bool is_function() const;
+
+    /**
+     * True for a function declared with a named variadic parameter, `...args`; a definition then has a va_list variant
+     * (spec 7.6).
+     */
+    bool has_va_param() const;
 };
 
 enum class GroupKind : uint8_t {
@@ -486,6 +503,12 @@ struct Expr {
 
     /** Type checking: with inline_callee, true if the call calls the always-inline copy, from an `[[inline]]` statement. */
     bool always_inline = false;
+
+    /** Parser: for a call, its last argument was written `...e`, forwarding the va_list e (spec 7.6). */
+    bool forwards_va = false;
+
+    /** Type checking: for a forwarding call, the function whose va_list variant it calls (spec 7.6). */
+    const Symbol *va_callee = nullptr;
 
     /** Type checking: for `.m` found in a composed struct, the composed fields leading to it, dotted (5.2). */
     std::string composed_path;

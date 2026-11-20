@@ -157,6 +157,7 @@ private:
     Type *parse_array_suffix(Type *base);
     Type *parse_function_suffix(Type *base);
     void parse_parameter_list(Type *function);
+    void parse_va_param(Type *function);
     Type *parse_type_name(bool force_type_name);
     Initializer *parse_initializer();
     Initializer *parse_initializer_list();

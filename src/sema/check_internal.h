@@ -159,6 +159,7 @@ private:
     const SemType *comma_type(Expr *expr);
     const SemType *call_type(Expr *expr);
     const SemType *function_result(const SemType *callee);
+    static void check_forwarding(Expr *call);
     const SemType *index_type(Expr *expr);
     const SemType *member_type(Expr *expr);
     const SemType *member_target(Expr *expr, const SemType *object);

@@ -39,6 +39,7 @@ void Checker::check_definitions(DeclGroup *group) {
     for (Decl *decl : group->decls) {
         if (decl->body != nullptr) {
             _function = decl;
+            decl->returns_void = decl_type(decl)->kind == SemKind::Function && is_void(decl_type(decl)->base);
             check_stmt(decl->body);
 
             if (decl->sym != nullptr && decl->sym->is_exported_inline()) {

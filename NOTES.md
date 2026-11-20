@@ -17,6 +17,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | Selective re-exports: `export import a::b { n };` | [selective-reexports.md](plans/implemented/selective-reexports.md) | `feature/selective-reexports` |
 | `std::io`: `stdio.h` with methods on `FILE` | [std-io.md](plans/implemented/std-io.md) | `feature/std-io` |
 | Inlining: `inline` and `[[inline]]` | [inlining.md](plans/implemented/inlining.md) | `feature/inlining` |
+| Named variadic parameters: `...args` and forwarding | [named-varargs.md](plans/implemented/named-varargs.md) | `feature/named-varargs` |
 
 ## What is left
 
@@ -33,9 +34,8 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
    - pointer composition (`compose T *p;`), which is a parse error today.
 4. A `[build] path` key for project-local module directories.
 5. **A later LLVM IR backend** could replace the C backend with identical semantics. Nothing is planned for it.
-6. **Named variadic parameters** (`...args`), deferred by the user (2026-11-18). Until then a function that forwards a format, such as the `printf` method `std::io` adds to `FILE`, writes it out by hand with `va_list` and `vfprintf`.
-7. **Skipping the C file of a module with no declarations**, such as a `std::libc::<topic>` module, which a single-file build still compiles to an empty object. The user deferred it to a plan of its own.
-8. **A clash with a `std::io` method is reported at `std::io`'s line:** a user's `impl FILE` that defines `write` gets "'struct _IO_FILE' already has a function named 'write' (spec 3.2)" at `lib/std/io.cove`, not at the user's own impl.
+6. **Skipping the C file of a module with no declarations**, such as a `std::libc::<topic>` module, which a single-file build still compiles to an empty object. The user deferred it to a plan of its own.
+7. **A clash with a `std::io` method is reported at `std::io`'s line:** a user's `impl FILE` that defines `write` gets "'struct _IO_FILE' already has a function named 'write' (spec 3.2)" at `lib/std/io.cove`, not at the user's own impl.
 
 ## Decisions
 

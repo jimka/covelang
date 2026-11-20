@@ -1,0 +1,6 @@
+main.cove:10:5: warning: result of 'sum()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:12:11: error: '...' forwards a va_list only to a Cove function defined with a named variadic parameter, such as 'int log(const char *fmt, ...args)' (spec 7.6)
+main.cove:13:11: error: '...' forwards a va_list only to a Cove function defined with a named variadic parameter, such as 'int log(const char *fmt, ...args)' (spec 7.6)
+main.cove:15:11: error: '...' forwards a va_list only to a Cove function defined with a named variadic parameter, such as 'int log(const char *fmt, ...args)' (spec 7.6)
+main.cove:17:11: error: '...' forwards a va_list only to a Cove function defined with a named variadic parameter, such as 'int log(const char *fmt, ...args)' (spec 7.6)
+main.cove:16:22: error: cannot inline 'sum()': it takes a variable number of arguments (spec 7.5)

@@ -1,0 +1,16 @@
+[main] 1 x
+[lib] 2
+6
+22
+7
+8 9 10 11
+x;y;
+42
+tell
+twice|twice|
+3
+show
+3 7 31 11 8
+33
+shout|shout|
+2

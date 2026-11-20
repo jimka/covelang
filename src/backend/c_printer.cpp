@@ -173,11 +173,14 @@ std::string receiver_text(const Expr *call) {
 }
 
 /**
- * A call; a call of an impl function prints its C name and the receiver the type checker recorded, and a call of a
- * copy prints the copy's name (spec 7.5).
+ * A call; a call of an impl function prints its C name and the receiver the type checker recorded, a call of a copy
+ * prints the copy's name (spec 7.5), and a forwarding call the va_list variant's (spec 7.6).
  */
 std::string call_text(const Expr *expr) {
-    std::string callee = expr->method != nullptr ? expr->method->c_name : expr_text(expr->lhs);
+    std::string callee = expr->va_callee != nullptr ? va_variant_name(*expr->va_callee)
+                         : expr->method != nullptr  ? expr->method->c_name
+                                                    : expr_text(expr->lhs);
+
     std::string copy = expr->inline_callee != nullptr ? inline_copy_name(*expr->inline_callee, expr->always_inline) : "";
     std::string out = (copy.empty() ? callee : copy) + "(";
     std::string receiver = receiver_text(expr);
@@ -220,6 +223,25 @@ std::string declarator_entry_text(const Decl *decl) {
     }
 
     return out;
+}
+
+/**
+ * A function's C attributes as its va_list variant gets them (spec 7.6): `format(printf, 2, 3)` becomes
+ * `format(printf, 2, 0)`, the form for a function that takes a va_list, and `deprecated` and `sentinel` are dropped,
+ * since the wrapper calls the variant and the variant has no `...`.
+ */
+Attributes va_variant_attributes(Attributes attrs) {
+    std::erase_if(attrs, [](const Attribute &attr) { return attr.name == "deprecated" || attr.name == "sentinel"; });
+
+    for (Attribute &attr : attrs) {
+        size_t comma = attr.args.rfind(',');
+
+        if (attr.name == "format" && comma != std::string::npos) {
+            attr.args = attr.args.substr(0, comma + 1) + " 0";
+        }
+    }
+
+    return attrs;
 }
 
 } // namespace
@@ -375,6 +397,27 @@ std::string inline_copy_head(const Decl &function, bool always) {
     std::string attrs = always ? "[[gnu::always_inline, maybe_unused]] " : "[[maybe_unused]] ";
 
     return attrs + function_head(function, "static inline ", inline_copy_name(*function.sym, always));
+}
+
+std::string va_variant_name(const Symbol &function) {
+    // Generated names end in two underscores after a letter, which no Cove name or mangled symbol can (spec 7.4).
+    return function.c_name + "__va__";
+}
+
+std::string va_variant_head(const Decl &function, std::string_view specifiers) {
+    // function_head reads the group's attributes and the function's own parameter list, so it gets changed copies.
+    DeclGroup group = *function.group;
+    group.attrs = va_variant_attributes(group.attrs);
+    Type type = *function.type;
+    type.variadic = false;
+    type.params.push_back(type.va_param);
+    type.params.back().attrs.emplace_back().name = "maybe_unused";    // a body may never read it
+    Decl variant = function;
+    variant.group = &group;
+    variant.type = &type;
+    variant.attrs = va_variant_attributes(function.attrs);
+
+    return function_head(variant, specifiers, va_variant_name(*function.sym));
 }
 
 std::string function_base_text(const Decl &function) {

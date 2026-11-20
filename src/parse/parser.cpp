@@ -113,6 +113,10 @@ void Parser::parse_function_body(Decl *function, bool in_impl) {
         }
     }
 
+    if (function->has_va_param()) {
+        declare(function->type->va_param.name.name, false);
+    }
+
     function->body = parse_compound();
     pop_scope();
     _self_scope = SelfScope::None;
