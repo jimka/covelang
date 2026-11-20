@@ -16,6 +16,7 @@
 #include "sema/collect.h"
 #include "sema/resolve.h"
 #include "support/diag.h"
+#include "support/source.h"
 
 namespace fs = std::filesystem;
 
@@ -46,9 +47,10 @@ options:
   -Werror           make cove's warnings errors (for the C compiler's, use --cflag -Werror)
 
 environment:
-  COVE_PATH   directories searched for modules after the source root, separated by ':'
-  COVE_HOME   the system directory, which holds the std modules (default: <cove's directory>/../lib/cove)
-  PKG_CONFIG  the pkg-config program for 'import c … pkg' (default: pkg-config)
+  COVE_PATH       directories searched for modules after the source root, separated by ':'
+  COVE_HOME       the system directory, which holds the std modules (default: <cove's directory>/../lib/cove)
+  XDG_CACHE_HOME  where 'cove run' on a file keeps its C header cache (default: ~/.cache)
+  PKG_CONFIG      the pkg-config program for 'import c … pkg' (default: pkg-config)
 )";
 
 /** Exit status for command-line misuse, the convention of getopt-based tools. */
@@ -328,6 +330,28 @@ int run_executable(const std::string &exe, const Options &opts) {
     return cove::run_process(argv);
 }
 
+/**
+ * Where `cove run` keeps the C header cache of `entry`, as it builds in a new temporary directory each time:
+ * `<cache home>/cove/run/<digest of entry's absolute path>.cache`, the cache home being `$XDG_CACHE_HOME`, else
+ * `$HOME/.cache`, each only if absolute, as the XDG base directory rules say.
+ *
+ * @param entry - the source file, as the command line names it.
+ * @returns the path, or "" when neither variable is absolute, which keeps the cache in the temporary C directory.
+ */
+std::string run_cache_path(const std::string &entry) {
+    std::string name = cove::text_digest(fs::absolute(entry).lexically_normal().string()) + ".cache";
+
+    for (const auto &[variable, dir] : {std::pair{"XDG_CACHE_HOME", ""}, {"HOME", ".cache"}}) {
+        const char *base = std::getenv(variable);
+
+        if (base != nullptr && fs::path(base).is_absolute()) {
+            return (fs::path(base) / dir / "cove" / "run" / name).string();
+        }
+    }
+
+    return "";
+}
+
 /** Build in a fresh temporary directory, run the program, and return its exit status. */
 int build_and_run(const Options &opts, cove::Program &program) {
     std::string pattern = (fs::temp_directory_path() / "cove-run-XXXXXX").string();
@@ -341,6 +365,7 @@ int build_and_run(const Options &opts, cove::Program &program) {
     fs::path dir(pattern);
     std::string exe = (dir / fs::path(opts.entry).stem()).string();
     int status = EXIT_COMPILE_ERROR;
+    program.c_header_cache = run_cache_path(opts.entry);
 
     if (build(opts, program, (dir / SINGLE_FILE_C_DIR).string(), exe)) {
         status = run_executable(exe, opts);

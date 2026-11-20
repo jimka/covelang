@@ -62,14 +62,15 @@ using FileLines = std::unordered_map<CXFile, std::vector<size_t>>;
  * declaration belongs to the header lines its file has: with transitive visibility the line whose `#include` first
  * brought the file in, and with strict visibility every line whose header reaches it through private files. A tag is
  * shared by every file, and its members are read from the first file that defines it. Each file is parsed a second time
- * with a probe per object-like macro, which types those that are expressions (spec 2.4).
+ * with a probe per object-like macro a file defines, which types those that are expressions (spec 2.4).
  */
 class HeaderReader {
 public:
     /** Pass libclang the C compiler's flags, with `-w` appended, and read the in-memory file in `c_dir`. */
     HeaderReader(Program &program, const std::vector<std::string> &cflags, const std::string &c_dir)
         : _program(program), _types(program.types), _path(c_dir + "/" + HEADERS_FILE),
-          _cache_path(c_dir + "/" + CACHE_FILE) {
+          _cache_path(program.c_header_cache.empty() ? c_dir + "/" + CACHE_FILE : program.c_header_cache),
+          _c_dir(c_dir) {
         for (const std::string &flag : cflags) {
             _args.push_back(flag.c_str());
         }
@@ -110,6 +111,7 @@ private:
     std::vector<const char *> _args;
     std::string _path;
     std::string _cache_path;
+    std::string _c_dir;                  // the generated C's directory, left out of the cache key (cache_key)
     std::string _key;                    // the cache's key; empty when the cache is off (cache_key)
     std::vector<std::string> _contexts;  // the keys of _parsed, in the order the modules read them
     std::map<std::string, std::string> _files;  // every file a parse of this run read: the digest of what it read
@@ -147,10 +149,16 @@ CXChildVisitResult visit_attribute(CXCursor child, CXCursor /*parent*/, CXClient
     return CXChildVisit_Continue;
 }
 
-/** `clang_visitChildren`'s callback: append each object-like macro to the `std::vector<std::string>` in `names`. */
+/**
+ * `clang_visitChildren`'s callback: append each object-like macro a file defines to the `std::vector<std::string>` in
+ * `names`. A built-in, predefined or command-line macro has no file, so read_declaration never uses its type.
+ */
 CXChildVisitResult visit_macro_name(CXCursor cursor, CXCursor /*parent*/, CXClientData names) {
+    CXFile file = nullptr;
+    clang_getExpansionLocation(clang_getCursorLocation(cursor), &file, nullptr, nullptr, nullptr);
+
     if (clang_getCursorKind(cursor) == CXCursor_MacroDefinition && clang_Cursor_isMacroFunctionLike(cursor) == 0 &&
-        clang_Cursor_isMacroBuiltin(cursor) == 0) {
+        file != nullptr) {
         static_cast<std::vector<std::string> *>(names)->push_back(take(clang_getCursorSpelling(cursor)));
     }
 
@@ -303,8 +311,8 @@ void HeaderReader::attribute_files_strictly(CXTranslationUnit unit, const std::v
 
 /**
  * Fill `_macro_types` with the type of each object-like macro of `unit` whose expansion is an expression (spec 2.4).
- * The expansions are read by parsing `headers`, the file `unit` was parsed from, again with a probe per macro after
- * it: `static __auto_type __cove_macro_EOF = (EOF);`.
+ * The expansions are read by parsing `headers`, the file `unit` was parsed from, again with a probe per macro a file
+ * defines after it: `static __auto_type __cove_macro_EOF = (EOF);`.
  */
 void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std::string &headers) {
     std::vector<std::string> macros;  // in definition order; a redefined macro's second probe is a redefinition error
@@ -729,9 +737,10 @@ bool HeaderReader::parse(const std::vector<const Import *> &imports, bool strict
 }
 
 /**
- * The cache's key: libclang's version, the cove executable, libclang's flags and each distinct header context, in the
- * order the modules read them, which `_contexts` receives; each part after its length, so that different lists never
- * give the same text. Empty, which turns the cache off, when no module has a header or the executable cannot be read.
+ * The cache's key: libclang's version, the cove executable, libclang's flags without the generated C's directory and
+ * each distinct header context, in the order the modules read them, which `_contexts` receives; each part after its
+ * length, so that different lists never give the same text. Empty, which turns the cache off, when no module has a
+ * header or the executable cannot be read.
  */
 std::string HeaderReader::cache_key() {
     for (const auto &module : _program.modules) {
@@ -744,7 +753,13 @@ std::string HeaderReader::cache_key() {
 
     std::string exe = _contexts.empty() ? "" : files_digest({SELF_EXE});
     std::vector<std::string> parts{exe.empty() ? "" : take(clang_getClangVersion()), exe};
-    parts.insert(parts.end(), _args.begin(), _args.end());
+
+    // The generated C's directory is left out, so that `cove run`, which builds in a new one each time, finds its
+    // cache: no header is found there before the C is written. Any other cache lives in that directory.
+    for (const char *arg : _args) {
+        parts.emplace_back(arg == _c_dir ? "" : arg);
+    }
+
     parts.insert(parts.end(), _contexts.begin(), _contexts.end());
     std::string key;
 
@@ -932,7 +947,8 @@ bool HeaderReader::save_cache() {
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(_cache_path).parent_path(), ec);
 
-    return write_file(_cache_path, text_digest(text) + text);
+    // The cache only saves time, so a directory that cannot be made, as under a HOME of /, turns it off.
+    return ec || write_file(_cache_path, text_digest(text) + text);
 }
 
 /**

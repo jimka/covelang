@@ -18,6 +18,9 @@ cd "$(dirname "$0")/.."
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
+# cove run keeps its header cache under XDG_CACHE_HOME; the tests must not read or fill the developer's.
+export XDG_CACHE_HOME="$TMP/cache"
+
 pass=0
 fail=0
 
