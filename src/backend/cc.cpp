@@ -131,6 +131,14 @@ bool object_is_stale(const std::string &base) {
            recorded->text != input_digest(base + ".d");
 }
 
+/** True if `exe` is missing, or the record of the objects it was linked from is missing or differs from `linked`. */
+bool executable_is_stale(const std::string &exe, const std::string &record, const std::string &linked) {
+    std::error_code ec;
+    std::unique_ptr<SourceFile> recorded = load_source(record);
+
+    return recorded == nullptr || recorded->text != linked || !fs::exists(exe, ec);
+}
+
 /** Read a finished compile's output and delete the file holding it. */
 std::string take_log(const std::string &log) {
     std::unique_ptr<SourceFile> file = load_source(log);
@@ -306,6 +314,8 @@ bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> 
     bool commands_changed = old_stamp == nullptr || old_stamp->text != stamp;
     std::vector<std::string> objects;
     std::vector<CompileJob> compiles = stale_compiles(cmd, c_files, obj_dir, commands_changed, objects);
+    std::string linked = join_path(objects, "\n") + "\n";
+    bool relink = commands_changed || !compiles.empty() || executable_is_stale(exe, obj_dir + "/objects", linked);
 
     // Until every compile succeeds, no stamp: the next build, whatever its commands, then compiles every object again.
     if (commands_changed) {
@@ -318,7 +328,7 @@ bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> 
         fs::remove(job.base + ".sum", ec);
     }
 
-    if (!compiles.empty()) {
+    if (relink) {
         fs::remove(exe, ec);
     }
 
@@ -340,9 +350,13 @@ bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> 
         }
     }
 
+    if (!relink) {
+        return true;
+    }
+
     CcCommand link{.cc = cmd.cc, .cflags = {}, .ldflags = cmd.ldflags};
 
-    return (compiles.empty() && fs::exists(exe, ec)) || compile_and_link(link, objects, exe);
+    return compile_and_link(link, objects, exe) && write_file(obj_dir + "/objects", linked);
 }
 
 } // namespace cove

@@ -375,7 +375,7 @@ int main() {
 ```
 
   `[[inline]]` reports a call it cannot inline, such as one of the variadic `stdout.printf`.
-- **Calling Cove from C:** each module produces a `.c` file and a generated header. C code includes the header (`geo.cove.h`) and calls the mangled names, such as `geo__distance` or `geo__Vec2__length`.
+- **Calling Cove from C:** each module produces a generated header, and a `.c` file when it defines anything. C code includes the header (`geo.cove.h`) and calls the mangled names, such as `geo__distance` or `geo__Vec2__length`.
 - **Friendlier names for C:** give a function or method a stable C name with `[[export]]`:
 
 ```
