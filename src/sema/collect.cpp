@@ -357,11 +357,21 @@ bool bind_name(std::unordered_map<std::string, Loc> &bindings, const std::string
 /**
  * Bind the names a selective import lists (spec 2.5), each under its `as` alias if it has one. They share the file's
  * namespace with the module's own declarations, so a clash with one of those is an error; module names are a
- * namespace of their own.
+ * namespace of their own. A listed C name or macro the module exposes is checked but not bound, since the file already
+ * sees it, and cannot be renamed.
  */
 void bind_selected_names(Module &module, std::unordered_map<std::string, Loc> &bindings, const Import &import,
                          Module &target) {
     for (const ImportedName &name : import.names) {
+        // A C name the module exposes is visible here already, and an `export import` passes it on (spec 2.2, 2.5).
+        if (exported_declarations(target, name.name).empty() && target.c_exported.has(name.name)) {
+            if (name.binding != name.name) {
+                error(name.binding_loc, "'" + name.name + "' is a C name, which cannot be renamed with 'as' (spec 2.5)");
+            }
+
+            continue;
+        }
+
         Symbol *sym = lookup_exported(target, name.name, name.loc);
 
         if (sym == nullptr) {

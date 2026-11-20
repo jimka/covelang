@@ -1,0 +1,2 @@
+// lib.cove — exposes stdio.h's names (spec 2.4).
+import c "stdio.h";

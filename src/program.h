@@ -28,8 +28,9 @@ struct Module {
     ImportSection imports;
 
     /**
-     * The modules this module re-exports with `export import`, those they re-export, and so on, each once and never
-     * itself (spec 2.2); set by the import pre-pass.
+     * The modules this module re-exports with `export import`, with or without a list, those they re-export, and so
+     * on, each once and never itself (spec 2.2); set by the import pre-pass. Impl scope and the backend's includes use
+     * it; the C fold follows each line's list instead.
      */
     std::vector<Module *> reexports;
 
@@ -43,8 +44,8 @@ struct Module {
     CDeclarations c_visible;
 
     /**
-     * The C names its own `import c` headers bring, and those the modules it re-exports export, which importers see
-     * and `m::name` reaches (spec 2.2, 2.5).
+     * The C names its own `import c` headers bring, and what the modules it re-exports pass on (all their exports, or
+     * the names a list gives), which importers see and `m::name` reaches (spec 2.2, 2.5).
      */
     CDeclarations c_exported;
 

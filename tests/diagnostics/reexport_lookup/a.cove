@@ -3,3 +3,4 @@ export import c;
 int clash = 1;
 static int secret = 2;
 int Kind = 1;
+int tie = 2;

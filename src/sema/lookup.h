@@ -21,8 +21,9 @@ Symbol *find_unqualified(const ModuleScope &scope, const std::string &name);
 
 /**
  * What `m::name` can name for the module `target` bound as `m` (spec 2.5): target's own declaration, static or not,
- * alone; else the non-static declarations at the shallowest depth of target's re-exports that has any, each once.
- * Empty if there is none; two or more make `m::name` ambiguous.
+ * alone; else the non-static declarations at the shallowest depth of target's re-exports that has any, each once; a
+ * re-export with a list is searched only for the names it lists (spec 2.2). Empty if there is none; two or more make
+ * `m::name` ambiguous.
  */
 std::vector<Symbol *> exported_declarations(const Module &target, const std::string &name);
 

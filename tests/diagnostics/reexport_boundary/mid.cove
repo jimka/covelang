@@ -1,1 +1,1 @@
-export import a { an as q };
+export import a { an, EOF };

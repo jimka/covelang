@@ -37,12 +37,17 @@ struct CDeclarations {
      * an expression has the type of that expansion (spec 2.4); any other the unknown type.
      */
     std::unordered_map<std::string, CName> macros;
+
+    /** True if `name` is one of these typedefs, values or macros. */
+    bool has(const std::string &name) const {
+        return typedefs.contains(name) || values.contains(name) || macros.contains(name);
+    }
 };
 
 /**
  * Read the `import c` headers through libclang into `Module::c_exported` and `Module::c_visible` (spec 2.2, 2.5),
  * `program.c_macros` and the tags of `program.types`. A module's `c_exported` also holds what the modules it
- * re-exports export. What was read is kept in `cove-c-headers.cache` in `c_dir`, which
+ * re-exports pass on. What was read is kept in `cove-c-headers.cache` in `c_dir`, which
  * the next run reads instead of the headers when nothing it depends on changed. A program that imports no header never
  * calls libclang. With `program.strict_c_visibility`, a source-root module's headers make visible only their own
  * declarations and those of their private files (spec 2.4).

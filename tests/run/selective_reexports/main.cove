@@ -1,0 +1,18 @@
+// main.cove — what mid's list passes on: Cove names, C names and base's impls, also through top (spec 2.2, 2.5, 3.5).
+import top { EOF };    // a plain list may name a C name (spec 2.5); first, so the C fold sees top before mid has it
+import mid;
+
+int main() {
+    FILE *out = stdout;                // FILE and stdout are listed, so they are visible here
+    mid::stdout.line("listed");        // a listed macro as mid::name, with mid's method
+    out.number(mid::answer);           // 42: listed, declared in base
+    mid::Pair p = { 3, 4 };
+    out.number(p.sum());               // 7: base's impl is in scope through the list
+    out.number(mid::deep_value);       // 3: listed, found in deep through base
+    out.number(mid::unlisted);         // 5: side's; base's is not listed
+    out.number(mid::twice_answer());   // 84: answer is bound unqualified in mid
+    out.number(top::answer);           // 42: through top's whole re-export of mid
+    out.number(EOF == top::EOF);       // 1
+
+    return 0;
+}
