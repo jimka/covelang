@@ -4,7 +4,7 @@ Working notes on where the Cove compiler stands, what was decided along the way,
 
 ## Status
 
-Every feature the spec defines works end to end: modules with cyclic imports, the C23 core, impl blocks and traits, auto-deref on `.`, struct composition with member promotion, and must-use return values. Each lowers to plain C23 that is handed to a C compiler. The test suite has 239 cases (`make test`), and the tour's programs, including the section 8 program, compile and run as tests. The standard library (`lib/std/`, [README](lib/std/README.md)) has `std::libc` with the fourteen common C headers, a `std::libc::<topic>` module per header group, and `std::io`, a readable API of its own over `stdio.h`: `io::File` with sixteen methods, `io::open_file` with an enum for the mode, and shortcuts to the standard output, passing on only `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t` of `stdio.h`.
+Every feature the spec defines works end to end: modules with cyclic imports, the C23 core, impl blocks and traits, auto-deref on `.`, struct composition with member promotion, and must-use return values. Each lowers to plain C23 that is handed to a C compiler. The test suite has 240 cases (`make test`), and the tour's programs, including the section 8 program, compile and run as tests. The standard library (`lib/std/`, [README](lib/std/README.md)) has `std::libc` with the fourteen common C headers, a `std::libc::<topic>` module per header group, and `std::io`, a readable API of its own over `stdio.h`: `io::File` with sixteen methods, `io::open_file` with an enum for the mode, and shortcuts to the standard output, passing on only `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t` of `stdio.h`.
 
 | Feature | Plan | Merged |
 | --- | --- | --- |
@@ -21,6 +21,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | No C file for a module with nothing to compile | [skip-empty-modules.md](plans/implemented/skip-empty-modules.md) | `feature/skip-empty-modules` |
 | A lasting header cache for `cove run`, fewer macro probes | [cold-header-reads.md](plans/implemented/cold-header-reads.md) | `feature/cold-header-reads` |
 | `std::io` API of its own: `io::File`, `io::open_file`, a listed re-export | [std-io-api.md](plans/implemented/std-io-api.md) | `feature/std-io-api` |
+| Pruning stale build files | [prune-stale-objects.md](plans/implemented/prune-stale-objects.md) | `feature/prune-stale-objects` |
 
 ## What is left
 

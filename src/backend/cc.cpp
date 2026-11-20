@@ -139,6 +139,19 @@ bool executable_is_stale(const std::string &exe, const std::string &record, cons
     return recorded == nullptr || recorded->text != linked || !fs::exists(exe, ec);
 }
 
+/** Remove the files of each object `record` lists and `objects` does not, then write `linked` there; false on error. */
+bool remove_stale_objects(const std::string &record, const std::vector<std::string> &objects, const std::string &linked) {
+    std::error_code ec;
+
+    for (const std::string &object : dropped_lines(record, objects)) {
+        for (const char *suffix : {".o", ".d", ".sum", ".log"}) {
+            fs::remove(fs::path(object).replace_extension(suffix), ec);
+        }
+    }
+
+    return write_file(record, linked);
+}
+
 /** Read a finished compile's output and delete the file holding it. */
 std::string take_log(const std::string &log) {
     std::unique_ptr<SourceFile> file = load_source(log);
@@ -356,7 +369,7 @@ bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> 
 
     CcCommand link{.cc = cmd.cc, .cflags = {}, .ldflags = cmd.ldflags};
 
-    return compile_and_link(link, objects, exe) && write_file(obj_dir + "/objects", linked);
+    return compile_and_link(link, objects, exe) && remove_stale_objects(obj_dir + "/objects", objects, linked);
 }
 
 } // namespace cove

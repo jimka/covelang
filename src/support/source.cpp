@@ -1,5 +1,6 @@
 #include "support/source.h"
 
+#include <algorithm>
 #include <fstream>
 #include <functional>
 #include <limits>
@@ -103,6 +104,21 @@ std::string files_digest(const std::vector<std::string> &paths) {
 
 std::string text_digest(std::string_view text) {
     return std::to_string(std::hash<std::string_view>{}(text));
+}
+
+std::vector<std::string> dropped_lines(const std::string &record, const std::vector<std::string> &current) {
+    std::string text;
+    read_file(record, text);
+    std::istringstream lines(text);
+    std::vector<std::string> dropped;
+
+    for (std::string line; std::getline(lines, line);) {
+        if (!line.empty() && std::ranges::find(current, line) == current.end()) {
+            dropped.push_back(line);
+        }
+    }
+
+    return dropped;
 }
 
 } // namespace cove

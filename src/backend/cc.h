@@ -57,7 +57,9 @@ bool compile_and_link(const CcCommand &cmd, const std::vector<std::string> &c_fi
  * An object is out of date when it, its `.d` file from the compiler's `-MD` or its `.sum` file is missing, when a file
  * the `.d` lists cannot be read or the paths and contents of those files no longer match the digest in `.sum`, or
  * when the commands differ from those stored in `obj_dir/command`. `exe` is removed before it is linked again, each
- * `.sum` is written once every compile has succeeded, and `obj_dir/objects` once the link has succeeded.
+ * `.sum` is written once every compile has succeeded, and `obj_dir/objects` once the link has succeeded. After the link,
+ * the files of each object that `obj_dir/objects` listed and this link did not use (`.o`, `.d`, `.sum`, `.log`) are
+ * removed.
  *
  * @returns false after reporting "C compiler '<cc>' failed" if a compile or the link fails, or after reporting a file
  * that could not be created or written.

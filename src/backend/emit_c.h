@@ -17,6 +17,8 @@ namespace cove {
  * - `<module>.h` per module: prototypes and `extern` declarations of its exported functions and variables.
  * - `<module>.c` per module with a definition, `static_assert` or preprocessor line (else a stale one is removed): its
  *   function and variable definitions, with `#line` directives.
+ * - `cove-generated`: the names of the files above, one per line. The next run removes each listed file it no longer
+ *   writes, if the file still starts with cove's banner.
  *
  * Module file names use the mangling prefix, so `net::http` becomes `net__http.c`.
  *
