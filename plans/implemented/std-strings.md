@@ -635,3 +635,11 @@ No existing page refers to a renamed or removed name.
 [^validate]: The user proposed `(Utf8, Error) validate(Str s)`. The only information a failure has is where the valid bytes end, so a `bool` with the prefix as the `Utf8` gives it without an error type. A separate `bool valid(Str)` was left out to keep one constructor; `Utf8 t, bool ok = utf8::validate(s);` is one statement.
 
 [^compare-name]: The bounds plan's `Eq::equals` and `Ord::compare` take `const Self *other`. These inherent methods take `Str` by value, since a view is two words and `&view("x")` is not an lvalue. An inherent method and a trait method may share a name, and `.` calls the inherent one (spec 3.4), so adding the trait impls later breaks no call.
+
+---
+
+## Implementation Notes
+
+- The ASan and UBSan run of `tests/run/std_string` needs `ASAN_OPTIONS=allocator_may_return_null=1`: the plan's `reserve((size_t)PTRDIFF_MAX)` case makes `malloc` fail on purpose, and ASan aborts on an allocation that large by default. Output is otherwise identical and clean. The plan's Verification line did not say so.
+- Test inputs and docs follow the plan; `std::libc::io` (not a `stdio` module) supplies `snprintf` to the test, imported `as cio` because `std::io` also binds `io`.
+- The audit found that `encode`'s unparenthesized `a && b || c` failed `-Wall -Wextra -Werror` (gcc and clang-18) in every module importing `std::text::utf8`, since the inline copy lands in the header. Fixed by parenthesizing. Invariant: every `lib/std` module must compile warning-free under `-Wall -Wextra -Werror -O2` with both compilers, which `tests/run.sh` now checks with `cc` (`-Wall -Wextra` were added to its flags on the base branch `feature/strict-test-warnings`) but not with clang; the check was run by hand on both run tests: `cove run --cc <gcc|clang-18> --cflag -Wall --cflag -Wextra --cflag -Werror --cflag -O2 tests/run/<t>/main.cove`.

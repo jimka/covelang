@@ -10,6 +10,8 @@ generics.
 
 - [`std::libc`](libc.md), the C standard library, whole or in twelve `std::libc::<topic>` modules by header.
 - [`std::io`](io.md), files and the standard streams, a readable API of its own over `stdio.h`.
+- [`std::string`](string.md), byte strings: the view `Str` and the owning, null-terminated `String`.
+- [`std::text`](text.md), text over byte strings: `std::text::utf8` and `std::text::ascii`.
 
 ## Rules for every module
 

@@ -1,0 +1,22 @@
+// Must-use results of std::string, std::text::utf8 and std::text::ascii (docs/std/string.md, docs/std/text.md).
+import std::string { Str, String };
+import std::text::utf8;
+import std::text::ascii;
+
+int main() {
+    String s = {};
+    Str v = string::view("text");
+    s.append(v);
+    s.append_byte('x');
+    s.reserve(64);
+    s.clear();
+    s.set_len(0);
+    v.find(v);
+    v.cut(v);
+    string::view("x");
+    utf8::validate(v);
+    ascii::trim(v);
+    s.free();
+
+    return 0;
+}
