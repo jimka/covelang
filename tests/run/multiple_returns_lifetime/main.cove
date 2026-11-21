@@ -1,0 +1,90 @@
+// Spec 7.4: a destructuring assignment in a block is not braced, so a compound literal in its call, or the copy of a
+// receiver that is not an lvalue, lives to the end of the block; as the body of a control statement it is braced, and
+// a label in a block keeps its statement. Two in one block, even on one line, use different temporaries.
+import c "stdio.h";
+
+struct Box { int v; }
+
+impl Box {
+    (int *, int) peek() { return &self.v, self.v; }
+}
+
+Box make_box(int v) { return (Box){ v }; }
+
+(int *, int) pick(int *p) { return p, *p; }
+
+int main() {
+    int *p = nullptr;
+    int *q = nullptr;
+    int n = 0;
+    int m = 0;
+
+    p, n = pick(&(int){ 1 });
+    printf("%d %d\n", *p, n);
+
+    p, n = make_box(2).peek();
+    printf("%d %d\n", *p, n);
+
+    p, n = pick(&(int){ 3 }); q, m = pick(&(int){ 4 });
+    printf("%d %d %d %d\n", *p, n, *q, m);
+
+    int round = 0;
+again:
+    p, n = pick(&(int){ 5 + round });
+    printf("%d %d\n", *p, n);
+    if (++round < 2) {
+        goto again;
+    }
+
+    for (int i = 0; i < 4; i++) {
+        switch (i) {
+        case 0:
+            p, n = pick(&(int){ 10 });
+            printf("%d %d\n", *p, n);
+            break;
+        case 1:
+        case 2:
+            p, n = pick(&(int){ 20 + i });
+            printf("%d %d\n", *p, n);
+            break;
+        default:
+            _, _ = pick(&(int){ 0 });
+        }
+    }
+
+    int k = 30;
+    if (k > 0)
+        p, n = pick(&k);
+    else
+        q, m = pick(&k);
+    printf("%d %d\n", *p, n);
+
+    while (n < 32)
+        _, n = pick(&(int){ n + 1 });
+    printf("%d\n", n);
+
+    if (k > 0)
+    skip:
+        p, n = pick(&k);
+    if (n == 30) {
+        k = 31;
+        goto skip;
+    }
+    printf("%d %d\n", *p, n);
+
+    goto past;
+    p, n = pick(&(int){ 99 });
+past:
+    printf("%d %d\n", *p, n);
+
+    // With a `??` in the call, its temporary and the result's come before the statement, unbraced in a block and
+    // braced as a control statement's body (spec 7.4).
+    int *none = nullptr;
+    p, n = pick(none ?? &(int){ 40 });
+    printf("%d %d\n", *p, n);
+    if (n == 40)
+        p, n = pick(none ?? &k);
+    printf("%d %d\n", *p, n);
+
+    return 0;
+}

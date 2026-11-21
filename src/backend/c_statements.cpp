@@ -20,8 +20,8 @@ std::string escape_path(const std::string &path) {
 }
 
 /**
- * The temporary holding a call's results in a lowered `return` or destructuring assignment (spec 7.4). Generated names
- * end in exactly two underscores after a letter or digit, which no Cove identifier or mangled symbol can (spec 3.6).
+ * The temporary holding a call's results in a lowered `return` (spec 7.4). Generated names end in exactly two
+ * underscores after a letter or digit, which no Cove identifier or mangled symbol can (spec 3.6).
  */
 constexpr const char *RESULTS_TEMPORARY = "cove_r__";
 
@@ -30,8 +30,8 @@ std::string value_temporary(size_t i) {
     return "cove_v" + std::to_string(i) + "__";
 }
 
-/** The temporary of a destructuring declaration, named after its line and column so two in one block differ. */
-std::string declaration_temporary(const Stmt *stmt) {
+/** The temporary of a destructuring, named after its line and column so two in one block differ. */
+std::string destructuring_temporary(const Stmt *stmt) {
     return "cove_r" + std::to_string(stmt->loc.line) + "_" + std::to_string(stmt->loc.col) + "__";
 }
 
@@ -66,7 +66,7 @@ std::string results_return_text(const Stmt *stmt) {
 
 /** `auto t = f(); int n = t._0; …` for a destructuring declaration, unbraced so its names stay in scope (spec 7.4). */
 std::string destructuring_declaration_text(const Stmt *stmt) {
-    std::string temporary = declaration_temporary(stmt);
+    std::string temporary = destructuring_temporary(stmt);
     std::string out = "auto " + temporary + " = " + expr_text(stmt->expr) + ";";
 
     for (size_t i = 0; i < stmt->elements.size(); i++) {
@@ -81,11 +81,15 @@ std::string destructuring_declaration_text(const Stmt *stmt) {
     return out;
 }
 
-/** `{ auto t = f(); a = t._0; … }` for a destructuring assignment, or `(void)f();` if every target is `_` (7.4). */
+/**
+ * `auto t = f(); a = t._0; …` for a destructuring assignment, or `(void)f();` if every target is `_` (spec 7.4);
+ * `emit_statement` adds braces where the statement is not a block item.
+ */
 std::string destructuring_assignment_text(const Stmt *stmt) {
     std::vector<Expr *> targets = comma_operands(stmt->expr);
     const Expr *call = targets.back()->rhs;
     targets.back() = targets.back()->lhs;
+    std::string temporary = destructuring_temporary(stmt);
     std::string assignments;
 
     for (size_t i = 0; i < targets.size(); i++) {
@@ -96,14 +100,14 @@ std::string destructuring_assignment_text(const Stmt *stmt) {
         // `a = b, c = f();` has the target `a = b`, which C must reject rather than read as `a = (b = …)`.
         std::string target = expr_text(targets[i]);
         target = targets[i]->kind == ExprKind::Assign ? "(" + target + ")" : target;
-        assignments += " " + target + " = " + RESULTS_TEMPORARY + "._" + std::to_string(i) + ";";
+        assignments += " " + target + " = " + temporary + "._" + std::to_string(i) + ";";
     }
 
     if (assignments.empty()) {
         return "(void)" + expr_text(call) + ";";
     }
 
-    return std::string("{ auto ") + RESULTS_TEMPORARY + " = " + expr_text(call) + ";" + assignments + " }";
+    return "auto " + temporary + " = " + expr_text(call) + ";" + assignments;
 }
 
 void emit_statement_body(CWriter &out, const Stmt *stmt, int indent);
@@ -127,6 +131,14 @@ std::string statement_temporaries(const Stmt *stmt) {
     out += moves_for_declaration(stmt) ? group_text(*stmt->init->decl, 0) + " " : "";
 
     return out + temporary_declarations(stmt->temporaries);
+}
+
+/**
+ * True for a statement that declares something before itself (spec 7.4): temporaries of `??` and `?.`, or a
+ * destructuring assignment's call result.
+ */
+bool declares_first(const Stmt *stmt) {
+    return stmt->destructures || !statement_temporaries(stmt).empty();
 }
 
 /** Emit a compound statement whose `{` continues the current line. */
@@ -157,12 +169,12 @@ void emit_statement_body(CWriter &out, const Stmt *stmt, int indent) {
  * Emit a label (`case`, `default` or a named label) and what follows it.
  *
  * A label directly before a declaration or a closing brace is C23 only, so those get a null statement after the
- * label to stay valid for older C compilers, and so does a block item's label before a statement whose temporaries are
- * declared first; elsewhere the label's statement is the braced one, so a control statement keeps it as its body.
+ * label to stay valid for older C compilers, and so does a block item's label before a statement that declares
+ * something first; elsewhere the label's statement is the braced one, so a control statement keeps it as its body.
  */
 void emit_labeled(CWriter &out, const std::string &label, const Stmt *body, int indent, bool block_item) {
     if (body == nullptr || body->kind == StmtKind::Decl || body->kind == StmtKind::Destructure ||
-        (block_item && !statement_temporaries(body).empty())) {
+        (block_item && declares_first(body))) {
         out.write(label + " ;\n");
 
         if (body != nullptr) {
@@ -238,9 +250,9 @@ void emit_statement(CWriter &out, const Stmt *stmt, int indent, bool block_item)
     std::string temporaries = statement_temporaries(stmt);
 
     // A declaration's names stay in scope, and so does a compound literal in an expression statement, which lives to
-    // the end of its block (C23 6.5.2.5), so a block item takes its temporaries unbraced. Other statements are
-    // wrapped in braces with theirs.
-    bool braced = !temporaries.empty() && stmt->kind != StmtKind::Decl && stmt->kind != StmtKind::Destructure &&
+    // the end of its block (C23 6.5.2.5), so a block item declares its temporaries and a destructuring assignment's
+    // result unbraced. Other statements are wrapped in braces with them.
+    bool braced = declares_first(stmt) && stmt->kind != StmtKind::Decl && stmt->kind != StmtKind::Destructure &&
                   !(block_item && stmt->kind == StmtKind::Expr);
     out.sync(stmt->loc);
     out.write(pad(indent) + (braced ? "{ " : "") + temporaries + (attrs.empty() ? "" : attrs + " "));
