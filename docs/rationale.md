@@ -566,12 +566,14 @@ int main(void) {
 - **Dynamic dispatch, exceptions and garbage collection.** Non-goals of v0.
 - **Replacing the preprocessor.** Cove adds what modules need and leaves the rest to C: macros are C, and a `#define` stays in its file.
 - **Const by default.** Declarations would be immutable unless marked `mut`. It needs a per-pointer-level rule, adds friction at C APIs that write through a pointer, and stops most pasted C from compiling.
-- **`const self`.** Methods cannot yet be called on `const` values without the C compiler's warning.
-- **Trait extensions.** Default methods and trait objects.
-- **Private impl members.** `static` is taken inside impls.
-- **Upcasting and downcasting.** `Circle *` to `Shape *`, and a container-of for the way back.
-- **Pointer composition.** `compose T *p;` would promote through a pointer.
-- **Multi-value functions in more places.** Pointers to them, and block-scope declarations.
-- **Inlining forwarding calls.** A call that forwards a `va_list` could get an inline copy.
+- **`const self`.** A method takes `T *self`, so calling one on a `const`, `volatile` or `_Atomic` value gets the C compiler's warning. No way to declare a qualified `self` is chosen yet, and const by default would settle it differently.
+- **Trait extensions.** Default methods and trait objects. A trait object is dynamic dispatch, a non-goal of v0, and default methods are not designed yet.
+- **Private impl members.** `static` is taken inside impls, where it means "no `self`", so this needs another spelling, not chosen yet.
+- **Upcasting and downcasting.** `Circle *` to `Shape *`, and a container-of for the way back. `&p->base` alone does not keep a null pointer null, so an implicit conversion needs a test the source does not show; until one is chosen, `&c.base` is written out ([spec 5.6](spec.md#56-conversions)).
+- **Pointer composition.** `compose T *p;` would promote through a pointer, hiding a dereference that may be null, which composition by value never has.
+- **Multi-value functions in more places.** Pointers to them need declarator syntax for a return type list, and at block scope `(int, …` starts a cast, so a declaration there needs more lookahead.
+- **Inlining forwarding calls.** A call that forwards a `va_list` could get an inline copy of the va_list variant. Named variadic parameters landed without one, so `inline` makes no copy of such a function and `[[inline]]` rejects its calls.
+- **Literals as `Utf8`.** Converting a literal would skip `utf8::validate`; checking its bytes at compile time needs Cove to decode its escapes, and a literal with a string macro piece (`"%" PRId64`) could still not be checked.
+- **`??=`.** Assigning only when the left side is null was left out when `??` and `?.` landed, so it is a parse error today.
 
 The first two are non-goals of [spec 1](spec.md#1-overview), const by default was considered and deferred, and the rest are the open questions of [spec 9](spec.md#9-open-questions), which gives the defaults chosen for now.
