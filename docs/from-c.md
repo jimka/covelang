@@ -148,6 +148,8 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | `vec2_new(1, 2)` | `Vec2::new(1, 2)` | [Methods and impl blocks](rationale.md#methods-and-impl-blocks) |
 | `str_hash(s)` on a `const char *` | `s.hash()`, from `impl Hash for const char *` | [Generics](rationale.md#generics) |
 | `p->next->value` | `p.next.value` | [Dot through pointers](rationale.md#dot-through-pointers) |
+| `p ? p : fallback`, or a variable when `p` is a call | `p ?? fallback` | [Null-safe access](rationale.md#null-safe-access) |
+| `p && p->next ? p->next->count : 0` | `p?.next?.count ?? 0` | [Null-safe access](rationale.md#null-safe-access) |
 | `c.body.pos.x` with a plain field | `c.pos.x` with `compose Body body;` | [Composition](rationale.md#composition) |
 | `__attribute__((warn_unused_result))` | The default; opt out with `[[discardable]]` | [Must-use results](rationale.md#must-use-results) |
 | `int parse(const char *s, Error *err)` | `(int, Error) parse(const char *s)` | [Multiple return values](rationale.md#multiple-return-values) |

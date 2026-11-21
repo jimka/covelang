@@ -311,6 +311,7 @@ Stmt *Parser::parse_for() {
 
     if (!at(")")) {
         stmt->inc = parse_expression();
+        throw_away(stmt->inc);
     }
 
     expect(")", "to close the for clauses");
@@ -382,6 +383,7 @@ Stmt *Parser::parse_labeled_body() {
 Stmt *Parser::parse_expression_statement() {
     Stmt *stmt = _ast.make<Stmt>(StmtKind::Expr, peek().loc);
     stmt->expr = parse_expression();
+    throw_away(stmt->expr);
     expect(";", "after expression");
 
     return stmt;

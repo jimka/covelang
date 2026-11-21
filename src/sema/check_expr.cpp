@@ -100,6 +100,10 @@ const SemType *Checker::compute_type(Expr *expr) {
         return sizeof_type(expr);
     case ExprKind::Generic:
         return generic_type(expr);
+    case ExprKind::Coalesce:
+        return coalesce_type(expr);
+    case ExprKind::Chain:
+        return chain_type(expr);
     }
 
     return _types.unknown();
@@ -415,9 +419,12 @@ const SemType *Checker::pointer_branch_type(const SemType *a, const SemType *b) 
 const SemType *Checker::conditional_type(Expr *expr) {
     reject_type_parameter(check_expr(expr->cond), nullptr, expr->cond->loc, "a condition");
 
-    const SemType *a = _types.decayed(check_expr(expr->lhs));
-    const SemType *b = _types.decayed(check_expr(expr->rhs));
-    check_type_parameter_conversion(a, b, expr->loc);
+    return branches_type(_types.decayed(check_expr(expr->lhs)), _types.decayed(check_expr(expr->rhs)), expr->loc);
+}
+
+/** The type of `?:` with branches of types `a` and `b`, after decay, at `loc`; `??` uses it too (spec 4.4, 8.4). */
+const SemType *Checker::branches_type(const SemType *a, const SemType *b, const Loc &loc) {
+    check_type_parameter_conversion(a, b, loc);
 
     if (same_type(a, b)) {
         return a;
@@ -428,6 +435,74 @@ const SemType *Checker::conditional_type(Expr *expr) {
     }
 
     return pointer_branch_type(a, b);
+}
+
+/** Note that `expr`, a `?.` member or a `??`, needs temporaries before the statement being checked (spec 7.4). */
+void Checker::note_temporary(const Expr *expr) {
+    if (_statement != nullptr) {  // null only outside bodies, where the parser rejects both operators
+        _statement->temporaries.push_back(expr);
+    }
+}
+
+/**
+ * For `?.`, check that the operand is a pointer and note the temporaries of the levels it tests (spec 4.4, 7.4). An
+ * operand whose type Cove cannot see counts as one level, which the C compiler checks. False after an error.
+ */
+bool Checker::note_null_tests(Expr *member, const SemType *object) {
+    if (!member->null_safe) {
+        return true;
+    }
+
+    if (member->auto_derefs == 0 && !is_unknown(object)) {
+        error(member->loc, "'?.' needs a pointer, but the operand has type '" + describe_type(object) +
+                               "'; use '.' (spec 4.4)");
+
+        return false;
+    }
+
+    member->auto_derefs = std::max(member->auto_derefs, 1);
+    note_temporary(member);
+
+    return true;
+}
+
+/**
+ * The type of a chain, `p?.a.b` (spec 4.4): its value's. A value that is not a pointer is allowed only where the
+ * parser marked any_chain_value: the left of `??`, the operand of `&`, or a value thrown away.
+ */
+const SemType *Checker::chain_type(Expr *chain) {
+    const SemType *value = check_expr(chain->lhs);
+    const SemType *decayed = _types.decayed(value);
+
+    if (!chain->any_chain_value && !is_pointer(decayed) && !is_unknown(decayed)) {
+        error(chain->loc, "this '?.' chain gives '" + describe_type(value) + "', which is not a pointer; add "
+                          "'\?\? value' after it for a default, or '&' before it for its address (spec 4.4)");
+    }
+
+    return value;
+}
+
+/**
+ * The type of `a ?? b` (spec 4.4): `a ? a : b`'s. `a` must be a pointer, or a chain with a value; a pointer is stored
+ * in a temporary and tested, while a chain's other values are left to the chain's tests.
+ */
+const SemType *Checker::coalesce_type(Expr *expr) {
+    const SemType *left = check_expr(expr->lhs);
+    const SemType *right = check_expr(expr->rhs);
+    bool chain = expr->lhs->kind == ExprKind::Chain;
+
+    if (chain ? is_void(left) : !is_pointer(left) && !is_unknown(left)) {
+        error(expr->loc, "'\?\?' needs a pointer on its left, or a '?.' chain that gives a value, but the left operand "
+                         "has type '" + describe_type(left) + "' (spec 4.4)");
+    }
+
+    expr->tests_value = !chain || is_pointer(left);
+
+    if (expr->tests_value) {
+        note_temporary(expr);
+    }
+
+    return branches_type(_types.decayed(left), _types.decayed(right), expr->loc);
 }
 
 /** The type of `lhs, rhs`; the left value is thrown away, so it is checked for ignored results. */
@@ -603,6 +678,10 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
 
     const SemType *target = member_target(member, object);
     MemberLookup incomplete{.outcome = MemberLookup::Outcome::Incomplete};
+
+    if (!note_null_tests(member, object)) {
+        return incomplete;
+    }
 
     if (!is_unknown(target) && target->kind == SemKind::Param && !target->param->bounds.empty()) {
         return bound_member(member->member, target);

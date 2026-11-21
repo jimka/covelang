@@ -198,6 +198,8 @@ void Checker::check_stmt(Stmt *stmt) {
         return;
     }
 
+    Stmt *enclosing = _statement;
+    _statement = stmt;
     const Attribute *inline_attr = inline_statement(stmt);  // null unless [[inline]] marks a leaf statement
     size_t calls_before = _inline_calls.size();
     _in_inline_statement = inline_attr != nullptr;
@@ -235,22 +237,26 @@ void Checker::check_stmt(Stmt *stmt) {
 
     check_stmt(stmt->body);
     check_stmt(stmt->else_body);
+    _statement = enclosing;
 }
 
 // ---- must-use (spec 6)
 
-/** Warn about calls whose value `expr` throws away, looking through parentheses, commas and `?:` (spec 6). */
+/**
+ * Warn about calls whose value `expr` throws away, looking through parentheses, commas, `?:`, `??` and chains
+ * (spec 6).
+ */
 void Checker::warn_if_discarded(const Expr *expr) {
     if (expr == nullptr) {
         return;
     }
 
-    if (expr->kind == ExprKind::Paren) {
+    if (expr->kind == ExprKind::Paren || expr->kind == ExprKind::Chain) {
         warn_if_discarded(expr->lhs);
     } else if (expr->kind == ExprKind::Comma) {
         // The left operand was handled when the comma was checked.
         warn_if_discarded(expr->rhs);
-    } else if (expr->kind == ExprKind::Conditional) {
+    } else if (expr->kind == ExprKind::Conditional || expr->kind == ExprKind::Coalesce) {
         warn_if_discarded(expr->lhs);
         warn_if_discarded(expr->rhs);
     } else if (expr->kind == ExprKind::Call) {

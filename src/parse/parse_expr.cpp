@@ -88,6 +88,7 @@ Expr *Parser::parse_expression() {
     while (at(",")) {
         Expr *comma = _ast.make<Expr>(ExprKind::Comma, advance().loc);
         comma->lhs = expr;
+        throw_away(expr);
         comma->rhs = parse_assignment();
         expr = comma;
     }
@@ -112,9 +113,9 @@ Expr *Parser::parse_assignment() {
     return assign;
 }
 
-/** conditional := binary (? expression : conditional)? */
+/** conditional := coalesce (? expression : conditional)? */
 Expr *Parser::parse_conditional() {
-    Expr *cond = parse_binary(LOWEST_BINARY_PRECEDENCE);
+    Expr *cond = parse_coalesce();
 
     if (!at("?")) {
         return cond;
@@ -127,6 +128,26 @@ Expr *Parser::parse_conditional() {
     expr->rhs = parse_conditional();
 
     return expr;
+}
+
+/** coalesce := binary (?? coalesce)?, right-associative, between `||` and `?:` (spec 4.4). */
+Expr *Parser::parse_coalesce() {
+    Expr *lhs = parse_binary(LOWEST_BINARY_PRECEDENCE);
+
+    if (!at("??")) {
+        return lhs;
+    }
+
+    if (!_in_body) {
+        fail_here(std::string(NULL_SAFE_PLACEMENT));
+    }
+
+    Expr *coalesce = _ast.make<Expr>(ExprKind::Coalesce, advance().loc);
+    coalesce->lhs = lhs;
+    lhs->any_chain_value = true;
+    coalesce->rhs = parse_coalesce();
+
+    return coalesce;
 }
 
 /** Precedence climbing over the binary operators; all are left-associative. */
@@ -173,6 +194,10 @@ Expr *Parser::parse_cast() {
     cast->type = type;
     cast->lhs = parse_cast();
 
+    if (type->kind == TypeKind::Builtin && type->builtin == BuiltinKind::Void) {
+        throw_away(cast->lhs);
+    }
+
     return cast;
 }
 
@@ -195,6 +220,7 @@ Expr *Parser::parse_unary() {
         // The operand of `++` and `--` is a unary expression, that of the other operators a cast expression
         // (C23 6.5.3).
         expr->lhs = increment ? parse_unary() : parse_cast();
+        expr->lhs->any_chain_value = expr->op == "&";
 
         return expr;
     }
@@ -249,6 +275,8 @@ Expr *Parser::parse_alignof() {
 
 /** Apply postfix operators: indexing, calls, member access and post-increment/decrement. */
 Expr *Parser::parse_postfix_tail(Expr *expr) {
+    Expr *first_test = nullptr;  // the chain's first `?.` member, while a chain is open
+
     while (true) {
         Loc loc = peek().loc;
 
@@ -274,9 +302,17 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
 
             expect(")", "to close the argument list");
             expr = call;
-        } else if (at(".") || at("->")) {
+        } else if (at(".") || at("->") || at("?.")) {
+            // `?.` is a `.` member marked null_safe (spec 4.4).
             Expr *member = _ast.make<Expr>(ExprKind::Member, loc);
-            member->op = std::string(advance().text);
+            member->null_safe = at("?.");
+
+            if (member->null_safe && !_in_body) {
+                fail_here(std::string(NULL_SAFE_PLACEMENT));
+            }
+
+            std::string op(advance().text);
+            member->op = member->null_safe ? "." : op;
             member->lhs = expr;
             member->member = expect_identifier("a member name");
 
@@ -285,14 +321,44 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
             }
 
             expr = member;
+            first_test = first_test == nullptr && member->null_safe ? member : first_test;
         } else if (at("++") || at("--")) {
+            expr = end_chain(expr, first_test);  // `++` and `--` apply to the chain's value
             Expr *post = _ast.make<Expr>(ExprKind::PostIncDec, loc);
             post->op = std::string(advance().text);
             post->lhs = expr;
             expr = post;
         } else {
-            return expr;
+            return end_chain(expr, first_test);
         }
+    }
+}
+
+/**
+ * End an open chain: wrap `expr` in a Chain node at the chain's first `?.` and forget that `?.`, so what follows
+ * applies to the chain's value (spec 4.4). With no chain open, `expr` is returned as it is.
+ */
+Expr *Parser::end_chain(Expr *expr, Expr *&first_test) {
+    if (first_test == nullptr) {
+        return expr;
+    }
+
+    Expr *chain = _ast.make<Expr>(ExprKind::Chain, first_test->loc);
+    chain->lhs = expr;
+    first_test = nullptr;
+
+    return chain;
+}
+
+/**
+ * Mark `expr` as a value thrown away, where a chain may give any value (spec 4.4), and through parentheses and commas
+ * the operand that gives it, as must-use counts them (spec 6.1).
+ */
+void Parser::throw_away(Expr *expr) {
+    expr->any_chain_value = true;
+
+    if (expr->kind == ExprKind::Paren || expr->kind == ExprKind::Comma) {
+        throw_away(expr->kind == ExprKind::Paren ? expr->lhs : expr->rhs);
     }
 }
 

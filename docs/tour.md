@@ -147,6 +147,31 @@ int sum(Node *n) {
 
 It works through any number of pointer levels, and for method calls too: `p.length()` on a `Vec2 *p` passes `p` straight through without copying. `->` still works if you prefer it, and existing C code using it compiles unchanged. Like `->`, auto-deref does no null checks.
 
+### Null-safe access
+
+`?.` is `.` with a null test at every pointer it goes through, and `??` gives a fallback for a null pointer:
+
+```cove
+const char *title(Doc *doc) {
+    return doc?.meta?.title ?? "untitled";   // "untitled" if doc, doc->meta or the title is null
+}
+
+int pages(Doc *doc) {
+    return doc?.meta?.pages ?? 0;            // an int needs a default
+}
+
+void finish(Doc *doc) {
+    int *count = &doc?.meta?.pages;          // the address, or null
+    doc?.close();                            // calls close only when doc is not null
+}
+```
+
+- When a test fails, the rest of the chain is skipped, call arguments included. Parentheses end a chain.
+- `.` still never tests: `doc?.meta.title` tests `doc` but not `meta`.
+- A chain that gives an `int` needs `??` or `&`: `int n = doc?.meta?.pages;` is an error, because there is no `int` to give when a test fails.
+
+Each tested value is stored once in a temporary, so a call in the chain runs once, and the C is the `if` you would have written. The rules are in [spec 4.4](spec.md#44-null-safe-access).
+
 ## 4. Traits and extension methods
 
 A trait names a set of functions a type promises to provide. Add two shapes and a trait to `geo.cove`:

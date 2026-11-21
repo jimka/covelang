@@ -26,6 +26,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | Generics, part 2A: generic impls, impls on one instance, type parameters on impl functions | [generic-impls.md](plans/implemented/generic-impls.md) | `feature/generic-impls` |
 | Generics, part 2B: bounds, operator traits, trait impls for every instance, type parameters on trait functions | [generic-bounds.md](plans/implemented/generic-bounds.md) | `feature/generic-bounds` |
 | Generics, part 2C: impls on built-in and pointer types, trait impls for C structs in any module | [builtin-impls.md](plans/implemented/builtin-impls.md) | `feature/builtin-impls` |
+| Null-safe access: `??` and `?.` | [null-safe-access.md](plans/implemented/null-safe-access.md) | `feature/null-safe-access` |
 
 ## What is left
 
@@ -39,7 +40,8 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
    - private impl members: today every impl function gets a prototype in its module's header;
    - trait extensions: default method bodies, trait objects;
    - implicit upcasting (`Circle *` to `Shape *`) and an explicit container-of for downcasting;
-   - pointer composition (`compose T *p;`), which is a parse error today.
+   - pointer composition (`compose T *p;`), which is a parse error today;
+   - `??=`, null-coalescing assignment, which is a parse error today.
 4. A `[build] path` key for project-local module directories.
 5. **A later LLVM IR backend** could replace the C backend with identical semantics. Nothing is planned for it.
 6. **A clash with a `std::io` method is reported at `std::io`'s line:** a user's `impl FILE` that defines `write` gets "'struct _IO_FILE' already has a function named 'write' (spec 3.2)" at `lib/std/io.cove`, not at the user's own impl.

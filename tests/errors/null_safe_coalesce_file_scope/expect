@@ -1,0 +1,1 @@
+'??' and '?.' can only be used inside a function body, where their temporaries go (spec 4.4)

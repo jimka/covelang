@@ -57,6 +57,7 @@ $ cove run counter.cove
 - Methods: `impl` blocks attach functions to a struct, a built-in type such as `int` or a pointer type such as `char *`, and `x.m()` calls them ([why](docs/rationale.md#methods-and-impl-blocks)).
 - Traits: compile-time contracts, checked by the compiler ([why](docs/rationale.md#traits)).
 - Dot through pointers: `.` works on values and pointers at any depth ([why](docs/rationale.md#dot-through-pointers)).
+- Null-safe access: `p?.next?.count ?? 0` tests each pointer once, with no runtime ([why](docs/rationale.md#null-safe-access)).
 - Composition: `compose` promotes a struct's members and methods ([why](docs/rationale.md#composition)).
 - Must-use results: ignoring a result is a warning by default ([why](docs/rationale.md#must-use-results)).
 - Multiple return values: `(int, Error) f()` instead of out-parameters ([why](docs/rationale.md#multiple-return-values)).

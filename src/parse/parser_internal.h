@@ -18,6 +18,10 @@ namespace cove {
 inline constexpr std::string_view RETURN_LIST_PLACEMENT =
     "a return type list is only allowed on a function declared at file scope or in an impl or trait (spec 6.2)";
 
+/** The error for `??` or `?.` outside a function body, which has no statement to hold their temporaries (spec 4.4). */
+inline constexpr std::string_view NULL_SAFE_PLACEMENT =
+    "'\?\?' and '?.' can only be used inside a function body, where their temporaries go (spec 4.4)";
+
 /** Where a declaration appears; decides which specifiers are allowed and whether unknown names are types. */
 enum class DeclContext : uint8_t {
     TopLevel,
@@ -208,12 +212,15 @@ private:
     Expr *parse_expression();
     Expr *parse_assignment();
     Expr *parse_conditional();
+    Expr *parse_coalesce();
     Expr *parse_binary(int min_precedence);
     Expr *parse_cast();
     Expr *parse_unary();
     Expr *parse_sizeof();
     Expr *parse_alignof();
     Expr *parse_postfix_tail(Expr *expr);
+    Expr *end_chain(Expr *expr, Expr *&first_test);
+    void throw_away(Expr *expr);
     Expr *parse_call_argument();
     Expr *parse_primary();
     Expr *parse_number();
@@ -238,6 +245,9 @@ private:
 
     /** True between the two halves of a `>>` that closes two type argument lists: the first `>` is consumed. */
     bool _split_greater = false;
+
+    /** True in the pass-2 parser, which parses only function bodies, where `??` and `?.` are allowed (spec 4.4). */
+    bool _in_body = false;
 };
 
 } // namespace cove

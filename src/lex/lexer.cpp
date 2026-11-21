@@ -27,7 +27,7 @@ constexpr auto KEYWORDS = std::to_array<std::string_view>({
 
 /** Punctuators, longest first so the first match is the longest one. Digraphs are not supported yet. */
 constexpr auto PUNCTUATORS = std::to_array<std::string_view>({
-    "<<=", ">>=", "...", "->", "++", "--", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||",
+    "<<=", ">>=", "...", "->", "++", "--", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "??", "?.",
     "+=",  "-=",  "*=",  "/=",  "%=", "&=", "|=", "^=", "::", "[",  "]",  "(",  ")",  "{",  "}",  ".",
     "&",   "*",   "+",   "-",   "~",  "!",  "/",  "%",  "<",  ">",  "^",  "|",  "?",  ":",  ";",  "=",
     ",",
@@ -287,6 +287,11 @@ Token Lexer::lex_punct() {
     std::string_view rest = _text.substr(_pos);
 
     for (std::string_view punct : PUNCTUATORS) {
+        // `?.` before a digit is `?` and a number, so `c?.5:1` keeps its C meaning (spec 4.4).
+        if (punct == "?." && rest.size() > 2 && is_digit(rest[2])) {
+            continue;
+        }
+
         if (rest.substr(0, punct.size()) == punct) {
             advance(punct.size());
 

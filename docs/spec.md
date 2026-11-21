@@ -364,7 +364,42 @@ n.fun();            // methods too: T__Name__fun(n)
 
 ### 4.3 Null pointers
 
-Auto-deref adds no checks. Dereferencing a null or invalid pointer is undefined behaviour, exactly as with `->` in C.
+Auto-deref adds no checks. Dereferencing a null or invalid pointer is undefined behaviour, exactly as with `->` in C. `?.` and `??` (4.4) test for null where the code asks for it.
+
+### 4.4 Null-safe access
+
+`p?.m` is `.` that first tests each pointer it goes through, and `a ?? b` supplies a value for a null pointer. Neither token is valid C23, which has no trigraphs.
+
+```cove
+struct Limits { int max; }
+struct Config { Limits *limits; const char *name; }
+
+const char *label(Config *cfg) {
+    return cfg?.name ?? "unnamed";     // "unnamed" if cfg or cfg->name is null
+}
+
+int max_of(Config *cfg) {
+    return cfg?.limits?.max ?? 64;     // 64 if cfg or cfg->limits is null
+}
+```
+
+**The `??` operator**
+
+1. `a ?? b` is `a` when `a` is not a null pointer, else `b`. `a` must have pointer type and is evaluated exactly once; `b` is evaluated only when `a` is null.
+2. The result has the type `a ? a : b` would have.
+3. `??` binds less tightly than `||` and more tightly than `?:`, and groups to the right: `a ?? b ?? c` is `a ?? (b ?? c)`, and `c ? a ?? b : d` is `c ? (a ?? b) : d`.
+4. When `a` is a chain written directly before `??`, `b` is the result if a test of the chain fails, or if the chain's value is a null pointer. The chain's value may then have any type but `void`: `p?.count ?? 0`. An array value is never null, so only the chain's tests decide.
+
+**The `?.` operator**
+
+1. `p?.m` is `p.m` (4.1), except that each pointer level auto-deref passes is tested for null first. With `Node **pp`, `pp?.m` tests `pp` and `*pp`. The operand must be a pointer: `?.` on a struct or union is an error.
+2. A chain is the postfix expression from the first `?.` on: the member accesses (`.`, `?.`, `->`), calls and subscripts that follow it. When a test fails, the rest of the chain is not evaluated, its call arguments included. Parentheses end a chain, and so do `++` and `--`. `.` never tests: in `p?.a.b`, a null pointer `a` is dereferenced as `p->a->b` would.
+3. A chain whose value is a pointer gives that value, or a null pointer when a test fails; an array value decays to a pointer first. Any other value, `void` included, has nothing to give when a test fails, so such a chain may only be the left operand of `??`, the operand of `&` (`&p?.count` is `&p->count`, or a null pointer), or a value thrown away: an expression statement (`p?.close();`), the first or third clause of a `for`, the left operand of a comma, the right operand of a comma whose own value is thrown away, or the operand of a `(void)` cast, parentheses making no difference. A branch of `?:` is not one of them, since C requires both branches of a conditional to be `void` when one is. `int n = p?.count;` is an error. `&` follows C: a bit-field or a call's result has no address.
+4. Methods are called through `?.` as through `.` (3.4), and the rules above apply to their results. Must-use (6.1) applies as for `p.m()`.
+5. `?.` directly before a digit is `?` followed by a number, so `c?.5:1` keeps its C meaning. `?.` may follow `->`, as in `a->b?.c`, which tests `a->b`; `->` itself never tests.
+6. When Cove cannot see the type of an operand (2.4), `??` accepts it and `?.` counts it as one pointer level; the C compiler checks the result. A chain value whose type Cove cannot see is not tested by `??`: only the chain's tests decide, so a null pointer value reaches the result.
+
+**Placement.** Both operators need temporaries (7.4), so they may appear only inside a function body. In a `case` label or a `static` local's initializer they are not constant expressions, which the C compiler reports.
 
 ## 5. Composition
 
@@ -458,7 +493,7 @@ parse("42");          // warning: result of parse() is unused
 
 - `[[discardable]]` on a function or method opts it out. Typical uses are functions that return `self` for chaining.
 - Casting a call to `void` discards its result explicitly, as in C.
-- A result is ignored when the call's value is thrown away: the call is an expression statement or the first or third clause of a `for`, the left operand of a comma, or the right operand of a comma or a branch of `?:` whose own value is thrown away. Parentheses make no difference. Calls through function pointers are not checked, because the property belongs to the function, not to its type.
+- A result is ignored when the call's value is thrown away: the call is an expression statement or the first or third clause of a `for`, the left operand of a comma, or the right operand of a comma, a branch of `?:` or either operand of `??` whose own value is thrown away, or the call that ends a `?.` chain whose value is thrown away (4.4). Parentheses make no difference. Calls through function pointers are not checked, because the property belongs to the function, not to its type.
 - Functions from imported C headers keep C semantics: they are must-use only if the header marks them `[[nodiscard]]` or `__attribute__((warn_unused_result))`. A function the header also defines as a macro is never must-use, since the macro is called.
 - The check is done by the Cove frontend, so it does not depend on the C compiler or backend. `-Werror` makes it an error.
 
@@ -529,6 +564,7 @@ Cove is close to a superset of C23; the differences below are the only places va
 | One declarator per declaration (7.3) | `int a, b;`, `float x, y;` members and `for (int i = 0, j = n; …)` must be split into one declaration per name |
 | Non-void results are must-use (6.1) | Calls that ignore a result warn until cast to `void` |
 | `::` token for qualified calls | None; `::` is not valid C23 |
+| `??` and `?.` operators (4.4) | None; neither is valid C23, and `?.` before a digit keeps its C meaning (`c?.5:1`) |
 | A name declared in Cove may not contain `__` | Declarations such as `int my__var;` must be renamed; uses of C names such as `__builtin_expect` are unaffected |
 | Source files use LF line endings | A file containing a carriage return, as CRLF line endings do, is rejected; convert it to LF |
 | `import` only at the top of a file | Not applicable to C code |
@@ -600,6 +636,19 @@ The examples here and in the other documents leave out the `[[maybe_unused]]` on
 
   A generated name ends in exactly two underscores after a letter or digit, which neither a Cove identifier nor a mangled symbol can (3.6). A destructuring declaration's temporary carries its line and column, so two in one block differ. Why each form is C23-equivalent to its Cove meaning: a value of `return a, b;` initializes a temporary of its element type, and initialization converts as if by assignment (C23 6.7.10), which is the conversion 6.2 requires. A call's result goes into an `auto` temporary, which takes the callee's struct type exactly (C23 6.7.10), so no conversion happens there. Each destructuring element is then initialized, or each target assigned, from one field, which converts it as its own declaration or assignment would (6.3). The generated C needs a compiler with C23 `auto`, such as gcc 13 or clang 18.
 - A generic function becomes one `static` copy per list of type arguments in each module that uses it, and a generic struct one struct per list of type arguments in the shared types header (8.5). A module header that holds the copies of 7.5 also holds the generic copies they call, each guarded so a translation unit defines it once (8.5).
+- `??` and `?.` (4.4) store each value they test in a temporary, declared just before the statement that holds them as `[[maybe_unused]] typeof_unqual(<value>) cove_n<line>_<col>_<level>__;`, at the operator's line and column, level 0 for `??` and 1 to n for the pointer levels a `?.` tests. A declaration keeps its names in scope, so its temporaries come before it unbraced, as they do for an expression statement in a block, whose compound literals live to the end of the block (C23 6.5.2.5); any other statement is wrapped in braces with them, and a `for` whose condition or increment needs temporaries moves its first-clause declaration into those braces before them. With `T t;` standing for each declaration:
+
+  ```text
+  int n = cfg?.limits?.max ?? 64;   T t1; T t2; int n = ((t1 = cfg) && (t2 = t1->limits) ? t2->max : 64);
+  name = p ?? "anon";               T t0; name = ((t0 = p) ? t0 : "anon");
+  q = p?.next ?? q;                 T t1; T t0; q = ((t1 = p) && (t0 = t1->next) ? t0 : q);
+  q = p?.next;                      T t1; q = ((t1 = p) ? t1->next : nullptr);
+  p?.close();                       T t1; ((t1 = p) ? (void)Node__close(t1) : (void)0);
+  int *c = &p?.count;               T t1; int *c = ((t1 = p) ? &t1->count : nullptr);
+  x = pp?.value ?? 0;               T t1; T t2; x = ((t1 = pp) && (t2 = *t1) ? t2->value : 0);
+  ```
+
+  Why each form is C23-equivalent to its Cove meaning: `typeof_unqual` does not evaluate an operand whose type is not variably modified, and a declaration without an initializer runs no code, so nothing moves before the statement. Each operand is evaluated once, where it was written, by the assignment to its temporary, whose type is the operand's own without qualifiers, as its value has after lvalue conversion, so no conversion happens. `&&` and `?:` evaluate their first operand first, with a sequence point after it, and their second only when needed, which is the rule that a failed test skips the rest. `t ? t : b` has the type of `a ? a : b` (4.4); `nullptr` beside a pointer gives that pointer's type, and two `void` branches are allowed. Braces end a scope, and with it the life of a compound literal, so an expression statement in a block gets none, while the body of a control statement is a block in C already (6.8.4, 6.8.5) and a label in a block takes its statement's temporaries unbraced too. Jumping past a declaration of a type that is not variably modified is allowed; a `goto` or `case` that jumps past a statement whose tested operand has a variably modified type is rejected by the C compiler. `[[maybe_unused]]` covers an operand of `sizeof`, `typeof` or `_Generic`, which is not evaluated. The generated C needs a compiler with C23 `typeof_unqual`, such as gcc 13 or clang 16.
 - Struct layout and calling convention are those of the target's C ABI.
 
 ### 7.5 Inlining
@@ -999,9 +1048,12 @@ These defaults were chosen for v0 and are the most likely to change.
 - [ ] **Block-scope declarations of multi-value functions:** `(int, Error) parse(const char *s);` inside a function body. At block scope `(int, …` starts a cast, so telling the two apart needs more lookahead.
 - [ ] **Inlining forwarding calls:** a forwarding call (7.6) calls a function that takes a `va_list`, which C compilers can inline. `inline` and `[[inline]]` could give such calls a copy of the va_list variant (7.5).
 - [ ] **Literals as Utf8:** a string literal where a `std::text::utf8::Utf8` is wanted does not convert (7.7), since that would skip `utf8::validate`. The compiler could check the literal's bytes at compile time and convert it.
+- [ ] **Null-coalescing assignment:** `p ??= q;`, assigning `q` only when `p` is null, as C# has.
 
 **Decided: inline hint or force.** `inline` on a function stays a hint: it makes the body visible to callers and leaves the decision to the C compiler. Forcing belongs to the call site: `[[inline]]` before a statement always inlines its Cove calls (7.5).
 
 **Decided: auto-deref depth.** Auto-deref applies through any number of pointer levels (4.1), rather than one level to keep indirection visible.
+
+**Decided: a chain of a value that is not a pointer.** `int n = p?.count;` is an error rather than giving `&p->count` implicitly; `&p?.count` asks for the address and `p?.count ?? 0` for a default (4.4).
 
 **Considered and deferred: const by default.** Declarations would be immutable unless marked `mut`, with methods taking `const T *self` unless marked `mut`. It was set aside for v0 because it needs a per-pointer-level `mut` placement rule, adds friction at every C API that writes through a pointer, and stops most pasted C code from compiling. Struct fields would stay mutable, with mutability coming from the binding, if it is revisited.
