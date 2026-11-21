@@ -43,6 +43,8 @@ void loose<T>(Sorted<T> *s) { (void)s; }
 
 impl<T> Sorted<T> { int one() { return 1; } }
 impl Sorted<Vec2> { int two() { return 2; } }
+impl Stack<Sorted<Cell>> { static int three() { return 3; } }
+impl Stack<Sorted<Num>> { int four() { return 4; } }
 
 double mapped<T: Mapper>(T a, double (*f)(int)) { return a.apply(f) + a.apply<int, int>(f); }
 

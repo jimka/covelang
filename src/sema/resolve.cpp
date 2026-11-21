@@ -108,6 +108,8 @@ private:
             resolve_type(arg);
         }
 
+        resolve_type(impl.type);  // a type-name head (spec 3.8), which the checker lowers to check its bounds (8.7)
+
         // Collection made the symbol of an instance; `Self` names its generic with the head's arguments.
         bool instance = impl.target.sym->type != nullptr && impl.target.sym->type->kind == SemKind::Tag;
         _self_sym = instance ? struct_behind(*lookup_module_level(_module, impl.target.segments)) : impl.target.sym;

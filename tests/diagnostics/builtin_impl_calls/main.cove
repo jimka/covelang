@@ -21,6 +21,8 @@ impl struct tm * { int year() { return 0; } }
 impl Box<int> * { int get() { return 0; } }
 struct Keyed<T: ops::Ord> { T key; }
 impl Keyed<Point> * { void f() { } }
+impl Box<Keyed<Point>> * { void g() { } }
+impl Box<void> * { void v() { } }
 
 int main(void) {
     int n = 1;

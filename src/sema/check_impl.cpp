@@ -107,16 +107,19 @@ void Checker::check_impls() {
         _module = impl.module;
         check_field_clashes(impl);
         const SemType *head = impl_target_type(impl);
+        const NamePath &target = impl.decl->target;
 
-        while (head->kind == SemKind::Pointer) {
-            head = head->base;
+        // An instance's arguments, or a generic impl's parameters, must satisfy the struct's bounds (spec 8.7).
+        // Lowering a type-name head (spec 3.8), or a name path's arguments, checks those of each instance it names, at
+        // its name and once, since a name is checked when first lowered and `Self` and `Self::f` share these nodes.
+        if (impl.decl->type != nullptr) {
+            lower_type(impl.decl->type);
+        } else if (head->tag != nullptr && !head->tag->type_args.empty()) {
+            check_bounds(*head->tag->sym->type_params(), head->tag->type_args, target.loc(), head->tag->sym->name);
         }
 
-        // An instance's arguments, or a generic impl's parameters, must satisfy the struct's bounds (spec 8.7), also
-        // behind a pointer type's impl (spec 3.8).
-        if (head->tag != nullptr && !head->tag->type_args.empty()) {
-            const Loc &loc = impl.decl->type != nullptr ? impl.decl->loc : impl.decl->target.loc();
-            check_bounds(*head->tag->sym->type_params(), head->tag->type_args, loc, head->tag->sym->name);
+        for (Type *arg : target.type_args) {
+            lower_type(arg);
         }
 
         if (impl.trait != nullptr) {
