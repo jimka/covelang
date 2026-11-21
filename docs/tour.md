@@ -8,7 +8,7 @@ Cove is C23 with a handful of additions: modules, methods and traits, automatic 
 
 ## 1. Hello, Cove
 
-```
+```cove
 // hello.cove
 import c "stdio.h";
 
@@ -18,7 +18,7 @@ int main() {
 }
 ```
 
-```
+```console
 $ cove run hello.cove
 Hello, Cove
 ```
@@ -35,7 +35,7 @@ Three things already differ from C:
 
 Every `.cove` file is a module, named by its path from the source root. The running example is a small 2D shapes program:
 
-```
+```text
 shapes/
   main.cove          // module main
   geo.cove           // module geo
@@ -44,7 +44,7 @@ shapes/
 
 Start with a vector type and a function in `geo`:
 
-```
+```cove
 // geo.cove
 import c "math.h";
 import c "stdio.h";
@@ -62,7 +62,7 @@ Note that `struct Vec2 { … }` needs no trailing semicolon, and the type is usa
 
 Use it from `main` with a qualified name:
 
-```
+```cove
 // main.cove
 import geo;
 import c "stdio.h";
@@ -77,7 +77,7 @@ int main() {
 
 Writing `geo::` everywhere gets tiresome, so list the names you use often:
 
-```
+```cove
 import geo { Vec2, distance as dist };  // geo::Vec2 still works too
 import util::mathx as mx;               // short alias for a long path
 ```
@@ -100,7 +100,7 @@ Under the hood, `geo::distance` is an ordinary C function named `geo__distance`.
 
 An `impl` block attaches functions to a struct. Add one to `geo.cove`:
 
-```
+```cove
 impl Vec2 {
     static Vec2 new(float x, float y) { return (Vec2){ x, y }; }
 
@@ -120,7 +120,7 @@ impl Vec2 {
 
 Calling them:
 
-```
+```cove
 Vec2 v = Vec2::new(3, 4);       // Vec2__new(3, 4)
 float len = v.length();         // Vec2__length(&v)          5.0
 v.scale(2);                     // Vec2__scale(&v, 2)
@@ -134,7 +134,7 @@ The comments show what each line compiles to. A method call is just a C function
 
 In Cove you can use `.` on pointers as well as values; the compiler dereferences for you. That is why `self.x` works above even though `self` is a pointer. It also tidies up pointer-heavy code:
 
-```
+```cove
 struct Node { int value; struct Node *next; }
 
 int sum(Node *n) {
@@ -151,7 +151,7 @@ It works through any number of pointer levels, and for method calls too: `p.leng
 
 A trait names a set of functions a type promises to provide. Add two shapes and a trait to `geo.cove`:
 
-```
+```cove
 trait Measure {
     float area();
     float perimeter();
@@ -173,14 +173,14 @@ impl Measure for Rect {
 
 The compiler checks that each impl defines exactly what the trait declares. Calls look like any other method:
 
-```
+```cove
 Circle c = { .pos = Vec2::new(0, 0), .r = 2 };
 float a = c.area();     // Circle__Measure__area(&c)
 ```
 
 Traits can also require static functions, using `Self` for the implementing type:
 
-```
+```cove
 trait Default { static Self zero(); }
 
 impl Default for Vec2 {
@@ -198,7 +198,7 @@ If two traits implemented by one type both define a method with the same name, p
 
 You can add methods to a type from a different module. Put a dot product in `util/mathx.cove`:
 
-```
+```cove
 // util/mathx.cove
 import geo { Vec2 };
 
@@ -216,7 +216,7 @@ impl Vec2 {
 
 Both shapes have a position, and soon they will move. Rather than duplicating that, pull it into a `Body` and compose it into each shape:
 
-```
+```cove
 struct Body { Vec2 pos; Vec2 vel; }
 
 impl Body {
@@ -234,7 +234,7 @@ struct Rect   { compose Body body; float w; float h; }
 
 `compose` declares an ordinary field, `body`, whose fields and methods are *promoted*: you can reach them directly on the shape.
 
-```
+```cove
 Circle c = { .pos = Vec2::new(0, 0), .vel = Vec2::new(1, 2), .r = 1 };
 
 c.step(0.5f);           // Body__step(&c.body, 0.5f)
@@ -248,7 +248,7 @@ The initializer uses the promoted names `.pos` and `.vel` directly. You could al
 
 A shape can define a method with the same name as a promoted one, and its own version wins:
 
-```
+```cove
 impl Circle {
     void describe() { printf("circle r=%.1f\n", self.r); }
 }
@@ -271,7 +271,7 @@ The second line surprises people coming from C++ or Java. `report` is a `Body` m
 
 If a Cove function returns something, ignoring it is a warning:
 
-```
+```cove
 int parse(const char *s);
 
 parse("42");             // warning: result of parse() is unused
@@ -285,7 +285,8 @@ This catches dropped error codes, the most common silent bug in C. Mark function
 
 A function can return several values instead of filling in an out-parameter. List the types in parentheses, and separate the values with commas in `return`:
 
-```
+```cove
+// digits.cove
 import c "stdio.h";
 
 struct Error { int code; }
@@ -320,7 +321,7 @@ Cove compiles to C, so the two mix freely.
 - **Calling C from Cove:** `import c "header.h";`. In your own modules a header makes visible what it declares itself, not what the other headers it includes declare: `import c "stdio.h";` gives `printf` and `FILE` but not `size_t`, which comes with `import c "stddef.h";` or `import std::libc;` (`c_visibility = "transitive"` in `cove.project` gives C's meaning). Its functions, types and macros become available, unqualified and unchanged, in the module and in the modules that import it directly. A macro that stands for a value has that value's type, so `INT_MAX` is an `int` and `stdout` a `FILE *` to Cove, and `.` auto-derefs it like any pointer. Through such a module they can also be qualified: with `import std::libc;`, `libc::remove(path)` reaches C's `remove` even where a Cove function of that name hides it. Names starting with `__` are left out, as C reserves them for the implementation; list one to expose it: `import c "lw.h" { __lw_word };`. `import c "zlib.h" link "z";` also links the library, so a module holding that line is all its users need to import. `import c "png.h" pkg "libpng";` gets the include directories and libraries from pkg-config instead, and a project can give them in `cove.project`. Macros are used as in C, including those that take a type or expand to a string: `va_arg(args, int)`, `offsetof(Circle, base.x)`, `printf("%" PRId64 "\n", n)`.
 - **Methods on C structs:** an impl block can attach to a struct from a header, named by its typedef or by its tag, and `compose` can take one:
 
-```
+```cove
 impl FILE {
     void line(const char *text) { fputs(text, self); fputc('\n', self); }
 }
@@ -332,7 +333,8 @@ stdout.line("hello");    // calls FILE's method: stdout is a FILE *
 - **The C standard library:** `import std::libc;` imports the common headers (`stdio.h`, `stdlib.h`, `string.h`, `math.h` and the rest listed in `lib/std/README.md`) and links `libm`. Write it in each module that calls libc. For fewer names, import a topic instead, such as `import std::libc::io;` for `stdio.h` or `import std::libc::string;` for `string.h`; its names are then also reachable as `io::printf`.
 - **Cove-shaped I/O:** `import std::io;` gives files and the standard streams with readable names, `io::File` and methods on it, and the modes of `io::open_file` as an enum, so a typo in a mode is a compile error. Of `stdio.h` it passes on only the names it lists, `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t`; its own functions and types are `io::name`:
 
-```
+```cove
+// notes.cove
 import std::io;
 
 int main() {
@@ -353,7 +355,8 @@ int main() {
   Errors work as in C: `NULL` or `EOF`, and `errno` says why. `lib/std/README.md` lists the functions. The writes are `[[discardable]]`; check `file.error()` instead, or the result of `flush()` or `close()`, where buffered output is written. For `stdio.h` itself, also `import std::libc::io as stdio;`.
 - **Variadic functions:** name the variable arguments, and Cove calls `va_start` and `va_end` for you. Inside, `args` is a `va_list`, which `vprintf` takes and `va_arg` reads, and `...args` as the last argument passes it on to another Cove function that names its own:
 
-```
+```cove
+// tagged.cove
 import std::io;
 
 /** printf with a prefix: args holds the arguments after fmt. */
@@ -367,7 +370,8 @@ import std::io;
   Forwarding does not copy `args`, so to pass it on twice, forward a `va_copy` the first time. A function with plain `...` stays C.
 - **Inlining across modules:** each module compiles to its own C file, so a call into another module is a real call unless the C compiler sees the body. Mark a small function `inline` to let every caller's C compiler see it, or put `[[inline]]` before a statement to inline every Cove call in it, marked or not:
 
-```
+```cove
+// twice.cove
 import std::io;
 
 inline int twice(int x) { return 2 * x; }
@@ -385,14 +389,14 @@ int main() {
 - **Calling Cove from C:** each module produces a generated header, and a `.c` file when it defines anything. C code includes the header (`geo.cove.h`) and calls the mangled names, such as `geo__distance` or `geo__Vec2__length`.
 - **Friendlier names for C:** give a function or method a stable C name with `[[export]]`:
 
-```
+```cove
 impl Vec2 {
     [[export("vec2_length")]]
     float length() { return sqrtf(self.x * self.x + self.y * self.y); }
 }
 ```
 
-```
+```c
 // legacy.c
 #include "geo.cove.h" // generated by cove
 float l = vec2_length(&v);   // self is the first argument
@@ -405,8 +409,7 @@ float l = vec2_length(&v);   // self is the first argument
 
 With everything above in `geo.cove` and `util/mathx.cove`, here is the finished `main.cove`:
 
-```
-// main.cove
+```cove
 import geo { Vec2, Circle, Rect };
 import util::mathx;                       // brings in Vec2::dot
 import c "stdio.h";
@@ -428,7 +431,7 @@ int main() {
 }
 ```
 
-```
+```console
 $ cove run main.cove
 circle area 3.14
 rect area   6.00

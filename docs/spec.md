@@ -23,7 +23,7 @@ File extension: `.cove`. Compiler command: `cove`. Repository: `covelang`.
 
 Each `.cove` file is one module, named by its path relative to the directory it is found in (2.6). All imports appear at the top of the file, before any declaration.
 
-```
+```cove
 import geometry;                    // geometry.cove
 import net::http;                   // net/http.cove
 import net::tls as t;               // alias, see 2.5
@@ -53,13 +53,13 @@ This lets the compiler read every file's dependencies with a cheap pre-pass, bef
 - `export` is a keyword only directly before `import`. Importers reach what a re-export passes on through the re-exporting module's name, `m::`, so `export import a::b as x;` is an error, and so is `export` before `import c`.
 - `export import a::b { n, k };` re-exports only the listed names. Each must be a Cove declaration that `b::n` names (2.5), or a C name or macro that `a::b` makes visible to its importers (2.4) and that contains no `__` (2.5); anything else is an error at the list. Importers of `m` reach a listed Cove declaration as `m::n`, and a listed C name unqualified and as `m::n`; `m::` reaches no other name of `a::b`, and an unlisted C name is not visible unqualified. In the re-exporting file, the list binds the listed Cove declarations unqualified, as a plain import's list does (2.5); a listed C name is visible there already. The impls of `a::b` and of the modules it re-exports are passed on as by a whole re-export (3.5). A listed name cannot be renamed with `as`, and an empty list is an error. A module cannot be imported twice in one file, so a file re-exports a module either whole or with one list.
 
-```
-// shapes.cove
+```cove
+// in shapes.cove
 export import shapes::circle;       // shapes/circle.cove: struct Circle and its impl
 
 struct Rect { float w; float h; }
 
-// main.cove
+// in main.cove
 import shapes;
 
 shapes::Circle c = { 1.0f };
@@ -67,11 +67,11 @@ shapes::Rect r = { 2.0f, 3.0f };
 float a = c.area();                 // the impl of shapes::circle is in scope through shapes
 ```
 
-```
-// streams.cove
+```cove
+// in streams.cove
 export import std::libc::io { FILE, stdout, EOF };   // passes on these three names only
 
-// main.cove
+// in main.cove
 import streams;
 
 int main() {
@@ -103,7 +103,7 @@ int main() {
 
 Names from an imported module are used with `::`, prefixed by the module's name. Names declared in the current module are used unqualified.
 
-```
+```cove
 import net::http;
 import net::tls as t;
 import io { print };
@@ -170,7 +170,7 @@ The top-level name `std` is reserved for system modules: `import std::…` looks
 
 Impl blocks attach functions to struct types, either directly (inherent impls) or as an implementation of a trait. All calls lower to direct calls of ordinary C functions; there is no dispatch at runtime.
 
-```
+```cove
 struct Counter { int n; }
 
 impl Counter {                          // inherent impl
@@ -260,7 +260,7 @@ A name declared in Cove may not contain `__`, so mangled symbols cannot collide 
 
 An impl block may attach to a struct that an `import c` header declares (2.4), and then works as on a Cove struct: methods, static functions, traits, `Self`, auto-deref and promotion through `compose` (5).
 
-```
+```cove
 import c "stdio.h";
 import c "time.h";
 
@@ -285,7 +285,7 @@ stdout.line("hi");       // main__FILE__line(stdout, "hi") in module main
 
 The `.` operator works on pointers to structs as well as structs: if the left operand has pointer type, it is dereferenced implicitly. Because `.` on a pointer is always an error in C, this changes the meaning of no valid C program.
 
-```
+```cove
 struct Node { int value; struct Node *next; }
 
 Node *n = ...;
@@ -316,7 +316,7 @@ Auto-deref adds no checks. Dereferencing a null or invalid pointer is undefined 
 
 A field declared with `compose` has its members, both fields and methods, promoted into the enclosing struct. This is composition, not inheritance: it is resolved entirely at compile time, lowers to plain field access, and does not change layout or ABI.
 
-```
+```cove
 struct Shape { float x; float y; }
 
 impl Shape {
@@ -394,7 +394,7 @@ Composition adds no implicit conversions in v0. To pass a `Circle` where a `Shap
 
 Every Cove function with a non-void return type behaves as if declared C23 `[[nodiscard]]`: a call whose result is ignored produces a warning.
 
-```
+```cove
 int parse(const char *s);
 [[discardable]] Counter *reset(Counter *c);
 
@@ -412,7 +412,7 @@ parse("42");          // warning: result of parse() is unused
 
 A function may return several values. Its return type is a list of two or more types in parentheses:
 
-```
+```cove
 struct Error { int code; }
 
 (int, Error) parse(const char *s) {
@@ -436,7 +436,7 @@ struct Error { int code; }
 
 A destructuring declaration or a destructuring assignment takes the values of a call apart. `_` discards a value.
 
-```
+```cove
 int n, Error err = parse("7");     // declares n and err
 n, err = parse("x");               // assigns both
 _, Error last = parse("3");        // declares only last
@@ -483,7 +483,7 @@ Cove is close to a superset of C23; the differences below are the only places va
 
 `struct`, `union`, `enum`, `impl` and `trait` definitions end at their closing `}`. No semicolon is needed.
 
-```
+```cove
 struct Point { float x; float y; }
 Point origin;
 ```
@@ -497,7 +497,7 @@ Point origin;
 
 A declaration declares at most one name. C's declaration lists, where several comma-separated declarators share one set of specifiers, are an error.
 
-```
+```cove
 int a, b;                          // error
 int a;
 int b;
@@ -516,7 +516,7 @@ struct Point { float x; float y; }   // not float x, y;
 
 The reference compiler first lowers Cove to C23, then hands the result to a C compiler; an LLVM IR backend may replace this later with identical semantics. The example from section 3 lowers to:
 
-```
+```c
 struct Counter { int n; };
 
 struct Counter Counter__new(void) { return (struct Counter){ 0 }; }
@@ -535,7 +535,7 @@ int n = Counter__get(&c);
 - A promoted member lowers to its full field path: `c.x` to `c.base.x`, `p.x` to `p->base.x`, and the designator `.x` to `.base.x`. A promoted method receives `&c.base`, `&p->base`, or a copy of the composed field when the receiver is not an lvalue (5.3).
 - A function with a return type list returns a struct of its own, named after its symbol: `(int, Error) parse(…)` in module `num` returns `struct num__parse__ret { int _0; struct num__Error _1; }`. The struct is defined just before the function's prototype, in the module's header, or in its `.c` file for a `static` function. Returns and destructuring lower to plain statements whose temporaries are declared in order, so the values are evaluated left to right. In a function `f` of module `num` returning `(int, Error)`:
 
-  ```
+  ```text
   return n, err;              { int cove_v0__ = n; struct num__Error cove_v1__ = err; return (struct num__f__ret){ cove_v0__, cove_v1__ }; }
   return parse(s);            { auto cove_r__ = num__parse(s); return (struct num__f__ret){ cove_r__._0, cove_r__._1 }; }
   int n, Error e = parse(s);  auto cove_r12_5__ = num__parse(s); int n = cove_r12_5__._0; struct num__Error e = cove_r12_5__._1;
@@ -555,7 +555,7 @@ Cove inlines nothing itself. It places copies of function bodies where the C com
 - A call that cannot be inlined is an error: the callee has no body Cove sees, takes a variable number of arguments, or is the function the call is in.
 - A copy of a body is a second function in another translation unit, so the body may not define a `static` local that is not `const`. The body of an exported function may not use a `static` function or variable of its module either, even when every `[[inline]]` call is in that module, because its copy is in the header. A `static` function's copy is in its own `.c` file and may use them. An exported `inline` function must follow both rules too.
 
-```
+```cove
 // calc.cove
 inline int twice(int x) { return 2 * x; }
 int add(int a, int b) { return a + b; }
@@ -565,7 +565,7 @@ int add(int a, int b) { return a + b; }
 
 lowers to the header
 
-```
+```c
 int calc__twice(int x);
 [[maybe_unused]] static inline int calc__twice__inline__(int x);
 int calc__add(int a, int b);
@@ -581,7 +581,8 @@ and, in `main.c`, `n = calc__add__always_inline__(1, 2);` and `int m = calc__twi
 
 A function may name its variable arguments, `...args` in place of the final `...`. In the body, `args` is a `va_list` that Cove has started with `va_start` and ends with `va_end` when the function returns. The body passes it on or reads it with `va_arg`, and a call whose last argument is `...args` forwards it to another such function:
 
-```
+```cove
+// log.cove
 import c "stdio.h";
 import c "stdarg.h";
 
@@ -609,7 +610,7 @@ int sum(int count, ...args) {
 - **Forwarding:** a call whose last argument is `...e`, where `e` is a `va_list`, passes `e` in place of variable arguments. `e` may be the function's own `args`, a copy made with `va_copy`, or a `va_list` a function with plain `...` started itself. The callee must be a Cove function whose definition has a named variadic parameter, called in any form of 3.4. A function with plain `...`, a C function, a macro or a function pointer is an error.
 - Forwarding passes `e` as C passes a `va_list` to `vprintf`, without a copy, so once the callee has read from it, `e` may only be ended (C23 7.16). To forward the same arguments twice, forward a copy first:
 
-  ```
+  ```cove
   va_list copy;
   va_copy(copy, args);
   int once = sum(count, ...copy);
@@ -623,7 +624,7 @@ int sum(int count, ...args) {
 
 The function becomes a wrapper of a second function, its **va_list variant**, named after its symbol (3.6) with `__va__` appended (7.4), which takes its parameters and then `[[maybe_unused]] va_list args`, since a body need not read it, and holds its body. In module `log`, `say` lowers to
 
-```
+```c
 int log__say(const char *tag, const char *fmt, ...) { va_list args; va_start(args, fmt); int cove_r__ = log__say__va__(tag, fmt, args); va_end(args); return cove_r__; }
 int log__say__va__(const char *tag, const char *fmt, [[maybe_unused]] va_list args) {
     printf("[%s] ", tag);

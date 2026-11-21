@@ -4,7 +4,7 @@
 
 ## Creating a project
 
-```
+```console
 $ cove init hello
 created project 'hello'
 $ cd hello
@@ -18,7 +18,7 @@ A project name uses letters, digits, `_` and `-`, and is not `c` or `obj`.
 
 ## Layout
 
-```
+```text
 hello/
   cove.project           settings
   source/main.cove       the entry module, main
@@ -38,13 +38,13 @@ Module names are paths relative to `source/`, or to the `COVE_PATH` or system di
 
 `import foo;` looks for `foo.cove` in `source/`, then in each directory of the colon-separated environment variable `COVE_PATH`, then in the system directory, and the first match wins. The system directory is `COVE_HOME` if set, else `../lib/cove` beside the `cove` executable (found through `/proc/self/exe`, so other systems need `COVE_HOME`). The top-level name `std` is reserved: `import std::text;` looks only in the system directory. A relative `COVE_PATH` entry means a directory under where `cove` was started.
 
-The standard library's `std` modules are in the repository's `lib/std/`; `lib/std/README.md` lists them, starting with `std::libc`, the C standard library, and its topic modules such as `std::libc::io`. `make PROFILE=release install` copies `cove` to `/usr/local/bin` and `lib/` to `/usr/local/lib/cove`, its default system directory; `PREFIX=DIR` installs under `DIR` instead, and `DESTDIR` is honoured for packaging. A compiler built with `make` and run from the repository finds `lib/` through the link `build/lib/cove`. `cove` reads the headers named by `import c` through libclang, with the same flags it gives the C compiler, so a header that is missing or does not parse is reported by `cove` itself. What it read is kept for the next run (see The C header cache).
+The standard library's `std` modules are in the repository's `lib/std/`; [docs/std/](std/README.md) documents them, starting with `std::libc`, the C standard library, and its topic modules such as `std::libc::io`. `make PROFILE=release install` copies `cove` to `/usr/local/bin` and `lib/` to `/usr/local/lib/cove`, its default system directory; `PREFIX=DIR` installs under `DIR` instead, and `DESTDIR` is honoured for packaging. A compiler built with `make` and run from the repository finds `lib/` through the link `build/lib/cove`. `cove` reads the headers named by `import c` through libclang, with the same flags it gives the C compiler, so a header that is missing or does not parse is reported by `cove` itself. What it read is kept for the next run (see The C header cache).
 
 A binding module wraps a C library. With `~/covelib/zlib.cove` holding the single line `import c "zlib.h" link "z";` and `COVE_PATH=~/covelib`, a program that does `import zlib;` links `-lz`. A library that ships a pkg-config file is named by its package instead: `import c "png.h" pkg "libpng";` (see Packages). See spec 2.6 and 2.4.
 
 ## cove.project
 
-```
+```toml
 [project]
 name = "hello"
 
@@ -129,7 +129,7 @@ The C compiler is `--cc`, else `[build] cc`, else `$CC`, else `cc`.
 
 A project compiles each generated C file into its own object, then links the objects, all from the project directory:
 
-```
+```text
 cc -std=c2x -I build/debug/c -I source [-I <dir>…] <cflags> -c build/debug/c/net__greet.c -o build/debug/obj/net__greet.o -MD -MF build/debug/obj/net__greet.d
 cc build/debug/obj/main.o build/debug/obj/net__greet.o -o build/debug/hello <ldflags> -lm
 ```

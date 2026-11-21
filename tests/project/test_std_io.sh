@@ -1,6 +1,6 @@
 source "$(dirname "$0")/lib.sh"
 
-# std::io's files by path (lib/std/README.md): each of open_file's modes as fopen's, then rename and remove, with C's
+# std::io's files by path (docs/std/io.md): each of open_file's modes as fopen's, then rename and remove, with C's
 # results.
 cat >source/main.cove <<'COVE'
 import std::io;

@@ -4,7 +4,7 @@ Working notes on where the Cove compiler stands, what was decided along the way,
 
 ## Status
 
-Every feature the spec defines works end to end: modules with cyclic imports, the C23 core, impl blocks and traits, auto-deref on `.`, struct composition with member promotion, and must-use return values. Each lowers to plain C23 that is handed to a C compiler. The test suite has 240 cases (`make test`), and the tour's programs, including the section 8 program, compile and run as tests. The standard library (`lib/std/`, [README](lib/std/README.md)) has `std::libc` with the fourteen common C headers, a `std::libc::<topic>` module per header group, and `std::io`, a readable API of its own over `stdio.h`: `io::File` with sixteen methods, `io::open_file` with an enum for the mode, and shortcuts to the standard output, passing on only `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t` of `stdio.h`.
+Every feature the spec defines works end to end: modules with cyclic imports, the C23 core, impl blocks and traits, auto-deref on `.`, struct composition with member promotion, and must-use return values. Each lowers to plain C23 that is handed to a C compiler. The test suite has 240 cases (`make test`), and the tour's programs, including the section 8 program, compile and run as tests. The standard library (`lib/std/`, [README](docs/std/README.md)) has `std::libc` with the fourteen common C headers, a `std::libc::<topic>` module per header group, and `std::io`, a readable API of its own over `stdio.h`: `io::File` with sixteen methods, `io::open_file` with an enum for the mode, and shortcuts to the standard output, passing on only `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t` of `stdio.h`.
 
 | Feature | Plan | Merged |
 | --- | --- | --- |

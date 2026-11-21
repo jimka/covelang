@@ -1,5 +1,5 @@
 // std::io: files and the standard streams over stdio.h, as an API of its own that passes on only the stdio.h names
-// it lists; see README.md. Its functions are `inline`, all but the variadic printfs, so their calls can be inlined
+// it lists; see docs/std/io.md. Its functions are `inline`, all but the variadic printfs, so their calls can be inlined
 // (spec 7.5).
 // Importers get these six stdio.h names; here, `io::name` reaches a stdio.h name a declaration of std::io hides.
 export import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t };

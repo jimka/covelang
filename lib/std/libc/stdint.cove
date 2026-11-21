@@ -1,3 +1,3 @@
-// stdint.h and inttypes.h, one topic of std::libc; see ../README.md.
+// stdint.h and inttypes.h, one topic of std::libc; see docs/std/libc.md.
 import c "stdint.h";
 import c "inttypes.h";

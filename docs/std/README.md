@@ -1,0 +1,22 @@
+# The Cove standard library
+
+Each module of `std` is a `.cove` file in the repository's `lib/std/`, named `std::<path>`: `lib/std/io.cove` is
+`std::io`, and `lib/std/libc/io.cove` is `std::libc::io`, a module of its own beside `std::libc` (spec 2.6). `std`
+modules are found only in the system directory, installed as `<prefix>/lib/cove/` with `cove`. `make` links
+`build/lib/cove` to `lib/`, so the compiler built in this repo finds them without `COVE_HOME`. Containers wait for
+generics.
+
+## Modules
+
+- [`std::libc`](libc.md), the C standard library, whole or in twelve `std::libc::<topic>` modules by header.
+- [`std::io`](io.md), files and the standard streams, a readable API of its own over `stdio.h`.
+
+## Rules for every module
+
+- Zero cost: a wrapper is its C call and checks, locks or allocates nothing more, and you import only what you use.
+- C headers reach only direct importers (spec 2.2), so import the module in each module that uses its C names. `std`
+  modules read their headers with C's transitive meaning, so one that imports a C header passes on every name it brings.
+- Module names live apart from C's names (spec 2.5), so a C name or a local may share a module's name. An `m::name`
+  for a C name, inside the scope of a local named `name`, prints as `name` and reaches the local (a known gap).
+- Every module is one more header context to read when the header cache misses, and a module with nothing to
+  compile adds no C file.
