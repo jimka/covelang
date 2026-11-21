@@ -167,6 +167,11 @@ private:
     const SemType *additive_type(const std::string &op, const SemType *lhs, const SemType *rhs);
     const SemType *conditional_type(Expr *expr);
     const SemType *pointer_branch_type(const SemType *a, const SemType *b);
+    const SemType *branches_type(const SemType *a, const SemType *b, const Loc &loc);
+    const SemType *coalesce_type(Expr *expr);
+    const SemType *chain_type(Expr *chain);
+    void note_temporary(const Expr *expr);
+    bool note_null_tests(Expr *member, const SemType *object);
     const SemType *comma_type(Expr *expr);
     const SemType *call_type(Expr *expr);
     const SemType *function_result(const SemType *callee);
@@ -287,6 +292,9 @@ private:
 
     /** The one call the statement being checked may hold with several values (spec 6.4), or null. */
     const Expr *_multi_value_call = nullptr;
+
+    /** The statement being checked; `?.` and `??` record their temporaries on it (spec 7.4). Null outside bodies. */
+    Stmt *_statement = nullptr;
 
     /** How many misplaced multi-value calls were reported, so a later error about the same value can be skipped. */
     int _misplaced_calls = 0;

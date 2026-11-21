@@ -1,0 +1,5 @@
+struct S { int x; }
+S s;
+S *p = &s;
+int *q = &p?.x;
+int main() { return *q; }

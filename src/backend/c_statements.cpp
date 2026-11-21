@@ -107,14 +107,34 @@ std::string destructuring_assignment_text(const Stmt *stmt) {
 }
 
 void emit_statement_body(CWriter &out, const Stmt *stmt, int indent);
-void emit_statement(CWriter &out, const Stmt *stmt, int indent);
+void emit_statement(CWriter &out, const Stmt *stmt, int indent, bool block_item = false);
+
+/**
+ * True for a `for` whose first clause is a declaration while its condition or increment needs temporaries: the
+ * declaration moves before them, so their `typeof` sees its name (spec 7.4).
+ */
+bool moves_for_declaration(const Stmt *stmt) {
+    return stmt->kind == StmtKind::For && stmt->init != nullptr && stmt->init->kind == StmtKind::Decl &&
+           !stmt->temporaries.empty();
+}
+
+/**
+ * The declarations a statement needs before it (spec 7.4): a `for` declaration's temporaries, the declaration when it
+ * moves, then the statement's own temporaries.
+ */
+std::string statement_temporaries(const Stmt *stmt) {
+    std::string out = stmt->init != nullptr ? temporary_declarations(stmt->init->temporaries) : "";
+    out += moves_for_declaration(stmt) ? group_text(*stmt->init->decl, 0) + " " : "";
+
+    return out + temporary_declarations(stmt->temporaries);
+}
 
 /** Emit a compound statement whose `{` continues the current line. */
 void emit_compound(CWriter &out, const Stmt *stmt, int indent) {
     out.write("{\n");
 
     for (const Stmt *item : stmt->items) {
-        emit_statement(out, item, indent + 1);
+        emit_statement(out, item, indent + 1, true);
     }
 
     out.sync(stmt->end_loc);
@@ -137,21 +157,23 @@ void emit_statement_body(CWriter &out, const Stmt *stmt, int indent) {
  * Emit a label (`case`, `default` or a named label) and what follows it.
  *
  * A label directly before a declaration or a closing brace is C23 only, so those get a null statement after the
- * label to stay valid for older C compilers.
+ * label to stay valid for older C compilers, and so does a block item's label before a statement whose temporaries are
+ * declared first; elsewhere the label's statement is the braced one, so a control statement keeps it as its body.
  */
-void emit_labeled(CWriter &out, const std::string &label, const Stmt *body, int indent) {
-    if (body == nullptr || body->kind == StmtKind::Decl || body->kind == StmtKind::Destructure) {
+void emit_labeled(CWriter &out, const std::string &label, const Stmt *body, int indent, bool block_item) {
+    if (body == nullptr || body->kind == StmtKind::Decl || body->kind == StmtKind::Destructure ||
+        (block_item && !statement_temporaries(body).empty())) {
         out.write(label + " ;\n");
 
         if (body != nullptr) {
-            emit_statement(out, body, indent);
+            emit_statement(out, body, indent, true);
         }
 
         return;
     }
 
     out.write(label + "\n");
-    emit_statement(out, body, indent + 1);
+    emit_statement(out, body, indent + 1, block_item);
 }
 
 std::string for_init_text(const Stmt *init) {
@@ -176,7 +198,8 @@ void emit_if(CWriter &out, const Stmt *stmt, int indent) {
 
     out.write(pad(indent) + "else ");
 
-    if (stmt->else_body->kind == StmtKind::If && stmt->else_body->attrs.empty()) {
+    if (stmt->else_body->kind == StmtKind::If && stmt->else_body->attrs.empty() &&
+        stmt->else_body->temporaries.empty()) {
         emit_if(out, stmt->else_body, indent);
     } else {
         emit_statement_body(out, stmt->else_body, indent);
@@ -194,13 +217,17 @@ void emit_loop(CWriter &out, const Stmt *stmt, int indent) {
     } else {
         std::string cond = stmt->expr != nullptr ? " " + expr_text(stmt->expr) : "";
         std::string inc = stmt->inc != nullptr ? " " + expr_text(stmt->inc) : "";
-        out.write("for (" + for_init_text(stmt->init) + cond + ";" + inc + ") ");
+        std::string init = moves_for_declaration(stmt) ? ";" : for_init_text(stmt->init);
+        out.write("for (" + init + cond + ";" + inc + ") ");
         emit_statement_body(out, stmt->body, indent);
     }
 }
 
-/** Emit one statement, starting at the beginning of a line. */
-void emit_statement(CWriter &out, const Stmt *stmt, int indent) {
+/**
+ * Emit one statement, starting at the beginning of a line. A `block_item` is a statement of a block, which may be
+ * preceded by declarations.
+ */
+void emit_statement(CWriter &out, const Stmt *stmt, int indent, bool block_item) {
     if (stmt->kind == StmtKind::Decl && stmt->decl->kind == GroupKind::Directive) {
         out.write(stmt->decl->directive + "\n");
 
@@ -208,8 +235,15 @@ void emit_statement(CWriter &out, const Stmt *stmt, int indent) {
     }
 
     std::string attrs = attributes_text(stmt->attrs);
+    std::string temporaries = statement_temporaries(stmt);
+
+    // A declaration's names stay in scope, and so does a compound literal in an expression statement, which lives to
+    // the end of its block (C23 6.5.2.5), so a block item takes its temporaries unbraced. Other statements are
+    // wrapped in braces with theirs.
+    bool braced = !temporaries.empty() && stmt->kind != StmtKind::Decl && stmt->kind != StmtKind::Destructure &&
+                  !(block_item && stmt->kind == StmtKind::Expr);
     out.sync(stmt->loc);
-    out.write(pad(indent) + (attrs.empty() ? "" : attrs + " "));
+    out.write(pad(indent) + (braced ? "{ " : "") + temporaries + (attrs.empty() ? "" : attrs + " "));
 
     switch (stmt->kind) {
     case StmtKind::Compound:
@@ -228,13 +262,13 @@ void emit_statement(CWriter &out, const Stmt *stmt, int indent) {
         emit_statement_body(out, stmt->body, indent);
         break;
     case StmtKind::Case:
-        emit_labeled(out, "case " + expr_text(stmt->expr) + ":", stmt->body, indent);
+        emit_labeled(out, "case " + expr_text(stmt->expr) + ":", stmt->body, indent, block_item);
         break;
     case StmtKind::Default:
-        emit_labeled(out, "default:", stmt->body, indent);
+        emit_labeled(out, "default:", stmt->body, indent, block_item);
         break;
     case StmtKind::Label:
-        emit_labeled(out, stmt->label.name + ":", stmt->body, indent);
+        emit_labeled(out, stmt->label.name + ":", stmt->body, indent, block_item);
         break;
     case StmtKind::Expr:
         out.write((stmt->destructures ? destructuring_assignment_text(stmt) : expr_text(stmt->expr) + ";") + "\n");
@@ -265,6 +299,10 @@ void emit_statement(CWriter &out, const Stmt *stmt, int indent) {
     case StmtKind::Null:
         out.write(";\n");
         break;
+    }
+
+    if (braced) {
+        out.write(pad(indent) + "}\n");
     }
 }
 

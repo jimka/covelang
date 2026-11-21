@@ -127,8 +127,14 @@ std::string designator_text(const Designator &designator) {
     return "[" + expr_text(designator.index) + "]";
 }
 
+std::string chain_text(const Expr *chain, const std::string &prefix, const std::string &otherwise);
+
 /** Prefix operator text, keeping `- -x` from fusing into `--x` (and likewise for `+` and `&`). */
 std::string unary_text(const Expr *expr) {
+    if (expr->op == "&" && expr->lhs->kind == ExprKind::Chain) {
+        return chain_text(expr->lhs, "&", "nullptr");
+    }
+
     std::string operand = expr_text(expr->lhs);
     bool would_fuse = !operand.empty() && expr->op.size() == 1 && operand[0] == expr->op[0] &&
                       (expr->op == "-" || expr->op == "+" || expr->op == "&");
@@ -137,19 +143,48 @@ std::string unary_text(const Expr *expr) {
 }
 
 /**
+ * The temporary holding level `level` of a null-safe access (spec 7.4): `cove_n<line>_<col>_<level>__`, at the
+ * operator's line and column. Level 0 is `??`'s; levels 1 to n are the pointer levels a `?.` tests. Generated names end
+ * in exactly two underscores after a digit, which no Cove identifier or mangled symbol can (spec 3.6).
+ */
+std::string temporary_name(const Expr *expr, int level) {
+    return "cove_n" + std::to_string(expr->loc.line) + "_" + std::to_string(expr->loc.col) + "_" +
+           std::to_string(level) + "__";
+}
+
+/** What level `level` of a `?.` stores: its operand for level 1, else the previous level dereferenced (spec 7.4). */
+std::string level_value(const Expr *member, int level) {
+    return level == 1 ? expr_text(member->lhs) : "*" + temporary_name(member, level - 1);
+}
+
+/** One temporary's declaration, `[[maybe_unused]] typeof_unqual(<value>) <name>; `, followed by a space (spec 7.4). */
+std::string temporary_declaration(const std::string &value, const std::string &name) {
+    return "[[maybe_unused]] typeof_unqual(" + value + ") " + name + "; ";
+}
+
+/** The object `.m` applies to and the levels auto-deref removes; for `?.`, its last temporary and one level. */
+std::pair<std::string, int> member_object(const Expr *member) {
+    if (member->null_safe) {
+        return {temporary_name(member, member->auto_derefs), 1};
+    }
+
+    return {expr_text(member->lhs), member->auto_derefs};
+}
+
+/**
  * `lhs.m`, or with auto-deref (spec 4.1) `lhs->m`, `(*lhs)->m`, `(**lhs)->m` for one, two, three levels. A promoted
  * member prints the composed fields it goes through between the operator and the member (spec 5.2).
  */
 std::string member_text(const Expr *expr) {
-    std::string object = expr_text(expr->lhs);
+    auto [object, derefs] = member_object(expr);
     const std::string &path = expr->composed_path;
     std::string member = (path.empty() ? "" : path + ".") + expr->member.name;
 
-    if (expr->auto_derefs == 0) {
+    if (derefs == 0) {
         return object + expr->op + member;
     }
 
-    return arrow_object(object, expr->auto_derefs) + "->" + member;
+    return arrow_object(object, derefs) + "->" + member;
 }
 
 /** The `self` argument of a method call (spec 3.4 step 6, 4.1 rule 4), or empty if the call has none. */
@@ -160,7 +195,7 @@ std::string receiver_text(const Expr *call) {
     }
 
     const Expr *member = call->lhs;
-    std::string object = expr_text(member->lhs);
+    auto [object, derefs] = member_object(member);
     const std::string &path = member->composed_path;
     std::string suffix = path.empty() ? "" : "." + path;
 
@@ -171,17 +206,18 @@ std::string receiver_text(const Expr *call) {
         return "&" + object + suffix;
     case ReceiverKind::Pointer:
         if (!path.empty()) {
-            return "&" + arrow_object(object, member->auto_derefs) + "->" + path;
+            return "&" + arrow_object(object, derefs) + "->" + path;
         }
 
-        return std::string(static_cast<size_t>(member->auto_derefs - 1), '*') + object;
+        return std::string(static_cast<size_t>(derefs - 1), '*') + object;
     case ReceiverKind::Temporary:
         // A one-element array compound literal copies the value and decays to a pointer to the copy, which lives
         // until the end of the enclosing block (spec 7.4). A promoted method copies only the composed field. A
         // generic impl's method or a bound's copies the receiver's type, substituted in a copy (spec 8.6, 8.7).
         const Symbol *type = call->method != nullptr ? call->method->impl->type : nullptr;
-        std::string spelled = call->receiver_type != nullptr ? active_instances().spelled_type(call->receiver_type)
-                              : std::string(type->is_c_struct() ? "" : "struct ") + type->c_name;
+        std::string spelled = type == nullptr || call->receiver_type != nullptr
+                                  ? active_instances().spelled_type(call->receiver_type)
+                                  : std::string(type->is_c_struct() ? "" : "struct ") + type->c_name;
 
         return "(" + spelled + "[1]){ " + object + suffix + " }";
     }
@@ -238,13 +274,70 @@ std::string binary_text(const Expr *expr) {
                                                                             std::string(entry->method), {})
                                           : "";
 
-    if (callee.empty()) {
+    if (entry == nullptr || callee.empty()) {
         return expr_text(expr->lhs) + " " + expr->op + " " + expr_text(expr->rhs);
     }
 
     return std::string(entry->before) + callee + "(" + operand_text(expr->lhs, expr->receiver, expr->receiver_type, 0) +
            ", " + operand_text(expr->rhs, expr->rhs_receiver, expr->receiver_type, QUAL_CONST) + ")" +
            std::string(entry->after);
+}
+
+/**
+ * The tests of a chain (spec 7.4): each level every `?.` of the chain passes, stored in its temporary, innermost
+ * first, joined by `&&`. The chain's `?.` members lie on the path of objects and callees from its value down, through
+ * Member, Call and Index; arguments and subscripts are not on that path.
+ */
+std::string chain_tests(const Expr *chain) {
+    std::vector<const Expr *> tested;
+
+    for (const Expr *e = chain->lhs;
+         e->kind == ExprKind::Member || e->kind == ExprKind::Call || e->kind == ExprKind::Index; e = e->lhs) {
+        if (e->null_safe) {
+            tested.insert(tested.begin(), e);
+        }
+    }
+
+    std::string out;
+
+    for (const Expr *member : tested) {
+        for (int level = 1; level <= member->auto_derefs; level++) {
+            out += (out.empty() ? "(" : " && (") + temporary_name(member, level) + " = " + level_value(member, level) +
+                   ")";
+        }
+    }
+
+    return out;
+}
+
+/** A chain as an expression: `(<tests> ? <prefix><value> : <otherwise>)` (spec 7.4). */
+std::string chain_text(const Expr *chain, const std::string &prefix, const std::string &otherwise) {
+    return "(" + chain_tests(chain) + " ? " + prefix + expr_text(chain->lhs) + " : " + otherwise + ")";
+}
+
+/** The value `??` tests: its left operand, or the value of a chain written there (spec 7.4). */
+std::string coalesce_value(const Expr *coalesce) {
+    const Expr *left = coalesce->lhs;
+
+    return expr_text(left->kind == ExprKind::Chain ? left->lhs : left);
+}
+
+/**
+ * `a ?? b` (spec 7.4): `((t = a) ? t : b)`. After a chain the chain's tests come first, and a chain value that is not a
+ * pointer is neither stored nor tested: `(<tests> ? <value> : b)`.
+ */
+std::string coalesce_text(const Expr *expr) {
+    std::string right = expr_text(expr->rhs);
+    bool chain = expr->lhs->kind == ExprKind::Chain;
+
+    if (!expr->tests_value) {
+        return chain_text(expr->lhs, "", right);
+    }
+
+    std::string temporary = temporary_name(expr, 0);
+    std::string tests = chain ? chain_tests(expr->lhs) + " && " : "";
+
+    return "(" + tests + "(" + temporary + " = " + coalesce_value(expr) + ") ? " + temporary + " : " + right + ")";
 }
 
 std::string generic_text(const Expr *expr) {
@@ -578,9 +671,32 @@ std::string expr_text(const Expr *expr) {
         return type_text(expr->type, "");
     case ExprKind::Generic:
         return generic_text(expr);
+    case ExprKind::Coalesce:
+        return coalesce_text(expr);
+    case ExprKind::Chain:
+        // A chain under `??` or `&` never gets here, because its parent prints it.
+        return expr->any_chain_value ? chain_text(expr, "(void)", "(void)0") : chain_text(expr, "", "nullptr");
     }
 
     return "";
+}
+
+std::string temporary_declarations(const std::vector<const Expr *> &exprs) {
+    std::string out;
+
+    for (const Expr *expr : exprs) {
+        if (expr->kind == ExprKind::Coalesce) {
+            out += temporary_declaration(coalesce_value(expr), temporary_name(expr, 0));
+
+            continue;
+        }
+
+        for (int level = 1; level <= expr->auto_derefs; level++) {
+            out += temporary_declaration(level_value(expr, level), temporary_name(expr, level));
+        }
+    }
+
+    return out;
 }
 
 namespace {

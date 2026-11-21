@@ -474,6 +474,10 @@ enum class ExprKind : uint8_t {
     /** A type name as a call argument, for a macro such as `va_arg` (spec 2.4); the type is in `type`. */
     TypeArg,
     Generic,
+    /** `a ?? b` (spec 4.4): `lhs` and `rhs`. */
+    Coalesce,
+    /** A chain, `p?.a.b` (spec 4.4): `lhs` is the postfix expression from the first `?.` on; `loc` is that `?.`. */
+    Chain,
 };
 
 /** How a method call passes its receiver as `self` (spec 3.4 step 6, 4.1 rule 4). */
@@ -499,7 +503,8 @@ struct GenericAssoc {
  *
  * One struct serves every kind. Operands: `lhs` is the only operand of unary kinds, Paren, casts and sizeof, the
  * callee of Call and the object of Member and Index; `rhs` is the right operand or index; `cond` is the condition of
- * Conditional, whose branches are `lhs` and `rhs`.
+ * Conditional, whose branches are `lhs` and `rhs`. `lhs` and `rhs` are the operands of Coalesce, and `lhs` the
+ * postfix expression of Chain.
  */
 struct Expr {
     ExprKind kind = ExprKind::Name;
@@ -572,6 +577,18 @@ struct Expr {
 
     /** Type checking: for `.m` found in a composed struct, the composed fields leading to it, dotted (5.2). */
     std::string composed_path;
+
+    /** Parser: for Member, written `?.`, a `.` that first tests each pointer level for null (spec 4.4). */
+    bool null_safe = false;
+
+    /**
+     * Parser: the expression is the left operand of `??`, the operand of `&`, or a value thrown away (`Parser::throw_away`),
+     * where a chain may give a value that is not a pointer (spec 4.4). Only a Chain reads it.
+     */
+    bool any_chain_value = false;
+
+    /** Type checking: for Coalesce, the left value is stored in a temporary and tested (spec 4.4, 7.4). */
+    bool tests_value = false;
 };
 
 enum class StmtKind : uint8_t {
@@ -625,6 +642,12 @@ struct Stmt {
 
     /** Type checking: for `return` in a function with a return type list (spec 6.2), that function. */
     const Decl *results_function = nullptr;
+
+    /**
+     * Type checking: the `?.` members and `??` whose temporaries are declared before this statement, inner ones first
+     * (spec 7.4).
+     */
+    std::vector<const Expr *> temporaries;
 };
 
 /**

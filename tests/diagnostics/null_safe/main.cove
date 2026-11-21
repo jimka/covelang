@@ -1,0 +1,39 @@
+// Null-safe access (spec 4.4): where a chain's value may go, must-use, and operand errors.
+struct Node { int count; struct Node *next; }
+
+impl Node {
+    int size() { return self.count; }
+    [[discardable]] int touch() { return 0; }
+    void close() {}
+}
+
+static Node *make() { return nullptr; }
+
+int main() {
+    Node node = { 1, nullptr };
+    Node *p = &node;
+    int n = 0;
+    p?.size();                  // warns: the result of size() is unused
+    (void)p?.size();            // discarded on purpose
+    p?.touch();                 // [[discardable]]
+    p?.close();                 // void, as a statement
+    p ?? make();                // warns: the right operand of ?? is thrown away
+    p = p ?? make();            // used
+    n = p?.count;               // error: not a pointer
+    n = (p?.count) ?? 0;        // errors: parentheses end the chain
+    n = n ?? 1;                 // error: ?? needs a pointer
+    n = node?.count ?? 0;       // error: ?. on a struct
+    n = p?.close() ?? 0;        // error: no value
+    n = n || p ?? p;            // error: ?? binds below ||, so its left is an int
+    p?.size() ?? 0;             // warns: the result of size() is unused
+    (p?.size());                // warns: parentheses make no difference
+    (void)(p?.size());          // discarded on purpose, through parentheses
+    n = (p?.count, n);          // the left operand of a comma is thrown away
+    for (; n < 1; n++, p?.count) {}  // so is a for's third clause
+    int a[2] = { 0, 1 };
+    n = *(a ?? &n);             // error: an array is not a pointer
+    p = make ?? make;           // error: nor is a function
+    p = nullptr ?? p;           // error: nor is nullptr
+    int *c = &p?.count;         // the address, or null
+    return n + *c;
+}

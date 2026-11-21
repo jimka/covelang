@@ -98,6 +98,7 @@ void Parser::parse_translation_unit() {
 }
 
 void Parser::parse_function_body(Decl *function, const ImplDecl *impl) {
+    _in_body = true;
     _pos = function->body_begin;
     push_type_params(function->type_params);
 

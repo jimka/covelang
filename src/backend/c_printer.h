@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "parse/ast.h"
 
@@ -99,6 +100,9 @@ std::string va_variant_head(const Decl &function, std::string_view specifiers);
 std::string storage_text(const DeclGroup &group, bool with_inline = true);
 
 std::string expr_text(const Expr *expr);
+
+/** The declarations of the temporaries `exprs` need (spec 7.4), each `[[maybe_unused]] typeof_unqual(<value>) <name>; `. */
+std::string temporary_declarations(const std::vector<const Expr *> &exprs);
 
 /** A non-function declaration group (or static assertion / directive) as C, ending in `;`. */
 std::string group_text(const DeclGroup &group, int indent);
