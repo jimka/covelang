@@ -492,6 +492,7 @@ parse("42");          // warning: result of parse() is unused
 ```
 
 - `[[discardable]]` on a function or method opts it out. Typical uses are functions that return `self` for chaining.
+- An operator trait's operator that calls an impl's function (8.8), `p + q;` on two structs or two `T`, is checked as a call of that function; on a `T`, whose copy's function is unknown, it is always must-use, as a bound's method is (8.7).
 - Casting a call to `void` discards its result explicitly, as in C.
 - A result is ignored when the call's value is thrown away: the call is an expression statement or the first or third clause of a `for`, the left operand of a comma, or the right operand of a comma, a branch of `?:` or either operand of `??` whose own value is thrown away, or the call that ends a `?.` chain whose value is thrown away (4.4). Parentheses make no difference. Calls through function pointers are not checked, because the property belongs to the function, not to its type.
 - Functions from imported C headers keep C semantics: they are must-use only if the header marks them `[[nodiscard]]` or `__attribute__((warn_unused_result))`. A function the header also defines as a macro is never must-use, since the macro is called.
@@ -845,7 +846,7 @@ A generic is always named with its type arguments, as many as it has parameters:
 
 ### 8.4 Checking generic bodies
 
-A generic body is checked once, with each type parameter standing for every type at once, not once per copy. With no bounds, a body may do with a value of type `T` only what works for every type: copy it, assign it with `=`, take its address, take its size and alignment, pass it and return it. An operand whose own type is `T` is checked; a pointer to `T` has every operation of a pointer.
+A generic body is checked once, with each type parameter standing for every type at once, not once per copy. With no bounds, a body may do with a value of type `T` only what works for every type: copy it, assign it with `=`, take its address, take its size and alignment, pass it and return it. An operand whose own type is `T` is checked; a pointer to `T` has every operation of a pointer, except as the operand of `_Generic`: a selection on a type that holds a `T`, or with one among its association types, is an error.
 
 With `T a, b` and `T *p`:
 
@@ -853,7 +854,7 @@ With `T a, b` and `T *p`:
 | --- | --- |
 | `T c = a;` `c = b;` `T *q = &a;` | `a + b`, `a < b`, `a == b`, `a && b`, `!a`, `-a`, `~a`, `*a`, `a++`, `++a`, `a += b` |
 | `sizeof(T)`, `sizeof a`, `alignof(T)` | `a[0]`, `a()`, `(int)a`, `a.x`, `p->x`, `p.x` |
-| `f(a)` for a parameter of type `T`, `return a;` | `if (a)`, `while (a)`, `a ? x : y`, `switch (a)` |
+| `f(a)` for a parameter of type `T`, `return a;` | `if (a)`, `while (a)`, `a ? x : y`, `switch (a)`, `_Generic(a, …)`, `_Generic(p, …)`, `_Generic(0, T: …)` |
 | `(void)a;` `(T){0}` `*p` `p[1]` `p + 1` `p == q` `c ? a : b` | `T z = 0;`, `int n = a;`, `return 0;` in a function returning `T`, `c ? a : 0` |
 | `max<T>(a, b, less)`, `Stack<T> s;`, `push<T>(&s, a)` | |
 
@@ -911,7 +912,7 @@ s.push(3);
 Stack<double> h = s.map<double>(half);
 ```
 
-- **A generic impl** is written `impl<T, U> S<T, U>`, with the struct's type parameters in order, each once and nothing else; they are type names in the whole impl, and `Self` is `S<T, U>`. Any other head with type parameters, such as `impl<T> S<int>` or `impl S` without arguments, is an error, and so are type parameters on the impl of a struct that is not generic. The impl's parameters may have bounds, and must repeat those of the struct (8.7).
+- **A generic impl** is written `impl<T, U> S<T, U>`, with the struct's type parameters in order, each once and nothing else; they are type names in the whole impl, and `Self` is `S<T, U>`, which takes no type arguments of its own: `Self<int>` and `Self<int>::new()` are errors, in any impl or trait. Any other head with type parameters, such as `impl<T> S<int>` or `impl S` without arguments, is an error, and so are type parameters on the impl of a struct that is not generic. The impl's parameters may have bounds, and must repeat those of the struct (8.7).
 - **Its functions** are generic functions (8.1) whose type parameters are the impl's, followed by their own: a method's receiver gives the impl's (`s.push(3)` on a `Stack<int>`), a static function's are written before `::` (`Stack<int>::new()`, `Self::new()` inside the impl), and a function's own follow its name (`s.map<double>(f)`, `Stack<double>::from<int>(a, 3, f)`). Each list of arguments gets a copy (8.5), named after the impl's arguments, then the function's own: `box__Stack__push__int`, `box__Stack__map__int__double`. A function with type parameters of its own may be a method or a static function, also in a trait impl (8.7). A function's own type parameter may not be named like one of the impl's. `Self` takes no type arguments of its own: it always names `S<T, U>` with the impl's parameters, or the instance. Writing a static function of a generic impl without the struct's type arguments, `Stack::new()`, is an error.
 - **A trait impl for every instance**, `impl<T: ops::Eq> ops::Eq for Stack<T>`, conforms to the trait with `Self` as `S<T>` and applies to each instance whose arguments satisfy its bounds (8.7). A struct has at most one impl of a trait for every instance, which follows the orphan rule (3.5) with the generic struct's module.
 - **An impl on one instance**, `impl S<int>` or `impl Tr for S<int>`, takes built-in types, structs, typedefs, pointers and instances as type arguments, and attaches to that instance only, as an impl attaches to a struct. An inherent one may be in any module (3.5); a trait impl must be in the module that declares the generic struct or the one that declares the trait.
@@ -982,7 +983,7 @@ With `impl<T: Show> Show for Stack<T>`, `Stack<Point>` satisfies `Show` and `Sta
 | `max<Point>(…)`, `Stack<int>::from<double>(…)` | the impl's parameters, then the function's own |
 | `Sorted<Vec2> s;`, `Sorted<T> *p` in a generic | the struct's parameters |
 | `s.largest()`, `s.map<U>(f)`, `p.apply<double>(f)`, `Mapper::apply<double>(&p, f)` | the impl's parameters with the receiver's arguments, then the function's own |
-| `impl<T> Sorted<T>`, `impl Sorted<int>` | the struct's parameters, once at the impl head |
+| `impl<T> Sorted<T>`, `impl Sorted<int>`, `impl Sorted<int> *`, `impl Box<Sorted<int>>` | the struct's parameters, once at the impl head, for every instance it names |
 
 A struct's bounds are repeated by whatever names it with a type parameter: `void f<T>(Sorted<T> *p)` is an error, `void f<T: ops::Ord>(Sorted<T> *p)` is not, and `impl<T> Sorted<T>` is reported once at its head, not again at `Self` inside it. A body is checked once against its bounds, never per copy.
 
