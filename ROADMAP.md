@@ -1,0 +1,170 @@
+# Standard library roadmap
+
+This is a rough plan for Cove's standard library: what it should contain, which parts we write ourselves and which parts wrap existing C libraries, and the order to build them in. It is not a specification. Each module gets its own plan in `plans/` before it is implemented, and its page in `docs/std/` when it lands.
+
+Today std holds `std::libc` (the C standard library headers, whole or by topic) and `std::io` (a readable API over `stdio.h`).
+
+## Principles
+
+1. **Performance first.** A caller pays only for what they use or opt into. A module adds no allocation, locking or checking that the caller did not ask for. Every plan states the cost of each function.
+2. **Build or bind.** We write a module in Cove when we can match the best C implementation at a reasonable size, or when it is small and central to everything else (strings, containers). We bind a C library when it is faster than anything we would reasonably write (simdutf), when its specification is huge (YAML), or when a mistake would be dangerous (TLS, cryptography).
+3. **Every binding gets a facade.** A binding presents readable names, enums for flag arguments, methods, and multiple return values for a result and its error, the way `std::io` presents `io::open_file` instead of `fopen`. The raw C names stay reachable through a module that only imports the header, as `std::libc::io` does for `stdio.h`.
+4. **C libraries only.** Cove imports C headers, so a C++ library is a candidate only through a C API.
+5. **Explicit allocation.** A module that allocates takes an allocator from the caller. Until `std::mem` exists, the string module uses `malloc`, `realloc` and `free` only, and adopts the allocator interface later as an accepted API change (decided 2026-11-21).
+6. **One error convention.** Every std module reports errors in the same way, settled before the modules multiply.
+
+## Before the library: generics
+
+The containers in tier 1, and everything built on them, need generics. Four plans are already written, to be implemented in this order:
+
+1. `plans/generics.md`: generic functions and structs, monomorphized.
+2. `plans/generic-impls.md`: impls on generic structs.
+3. `plans/generic-bounds.md`: trait bounds and `std::ops` (operator traits).
+4. `plans/builtin-impls.md`: impls on built-in and pointer types.
+
+## Tier 1: foundations
+
+Every later module depends on these.
+
+| Module | Contents | Build or bind |
+|---|---|---|
+| `std::error` | The `Error` type and the convention for returning it, `T value, Error e = f();` | Build |
+| `std::mem` | An allocator trait, a heap allocator over `malloc`, an arena allocator | Build |
+| `std::string` | `Str`, a byte view (pointer and length); `String`, an owning byte string with the small-string optimization; comparison, search, `cut`. Planned in `plans/std-strings.md`. Number parsing that returns a value and an error comes later | Build, using `memchr` and `memcmp` from libc |
+| `std::text::utf8`, `std::text::ascii` | The checked `Utf8` type and `validate`, code-point decoding, encoding and counting; locale-free ASCII classes and case. Planned in `plans/std-strings.md` | Build |
+| simdutf accelerator | Faster validation, UTF-16/32 transcoding, base64 in bulk, with the same function names and signatures as `std::text::utf8` where they overlap | Bind simdutf (see Strings) |
+| `std::fmt` | Formatting integers and floats into a buffer, floats as the shortest string that reads back exactly (Ryu-style) | Build |
+| `std::vec`, `std::map`, `std::set` | A growable array, an open-addressing hash map (Swiss-table style), a set on top of the map, slices | Build |
+| `std::sort` | Pattern-defeating quicksort and binary search, monomorphized so the comparison inlines, which `qsort` cannot do | Build |
+| `std::hash` | A fast hash for the map (rapidhash or wyhash), SipHash for keys from untrusted input, CRC32 | Build |
+
+## Strings
+
+Decided on 2026-11-21; `plans/std-strings.md` has the details.
+
+- **Our own implementation.** rapidstring is unmaintained and its "fastest" claim rests on its author's 2018 micro-benchmarks against `std::string`. Its speed comes from techniques anyone can use: inline storage for short strings, a stored length, geometric growth, `static inline` functions. We write strings in Cove using those techniques, and vendor nothing.
+- **Bytes, conventionally UTF-8**, as in Go. There is no string trait over encodings and no string type per encoding: ASCII is a subset of UTF-8, and UTF-16/32 matter only at interop boundaries, where conversion functions into `uint16_t`/`uint32_t` buffers serve (from the simdutf binding). Text-aware operations are functions over `Str` in `std::text::utf8` and `std::text::ascii`.
+- **A checked `Utf8` type**, `struct Utf8 { compose Str bytes; }`, made only by `utf8::validate`, so text validated once is not validated again. It has the same layout as `Str` and gets its methods by member promotion.
+- **`String` is always null-terminated**, so passing it to C costs nothing. A `Str` is never assumed terminated.
+- **A failed allocation returns an error the caller must check**: no abort, no hidden policy.
+- **`malloc` only for now** (principle 5).
+- **`AsStr` waits for trait bounds.** Each string type has an `as_str()` method now. Once `plans/generic-bounds.md` lands, an `AsStr` trait with that one method lets a generic function accept any string-like value and work on the view, so each generic copy is a thin conversion and the code does not multiply.
+- **Accelerators keep the API.** Cove has no conditional imports, so a faster implementation is a separate module with the same function names and signatures as the portable one, and a program picks it by changing one import. A missing accelerator library then breaks only the programs that import it.
+- **String literals convert to `Str` where a `Str` is expected** (planned in `plans/str-literals.md`, to follow `plans/std-strings.md`). A plain `"…"` stays C's `char` array, so C calls are unchanged, but where the checker sees that a `Str` is the target (an initializer, an argument, a return, an assignment), the literal lowers to `(Str){ "…", n }`, or `{ "…", n }` in a static initializer, with the length counted by the compiler. `line.cut("=")` replaces `line.cut(view("="))`, `static const Str keywords[] = { "if", "else" };` becomes possible, no `strlen` runs even at `-O0`, and embedded `\0` bytes keep their length. The rule applies only to literals, never to `char *` values, and only to std's `Str`, which the checker recognizes as a language item, as Rust's compiler knows `str`. Rejected: a prefix such as `s"…"` (noisier at every use), and exported macros (they would cross the module system). `string::view` stays for C strings. A literal does not convert to `Utf8`, which would skip validation; converting after a compile-time check of its bytes is a future item (NOTES.md, What is left).
+- **simdutf** is C++, but has had a C API, `simdutf_c.h`, since version 8.0. A Cove module imports it with `import c "simdutf_c.h" pkg "simdutf";`. Its single-source release cannot be used, since Cove compiles only C, and static linking also needs `-lstdc++`.
+
+## Tier 2: the operating system
+
+These are thin wrappers over libc and POSIX in the style of `std::io`. POSIX comes first, and Linux-only facilities such as `epoll` come later.
+
+| Module | Contents | Build or bind |
+|---|---|---|
+| `std::fs`, `std::path` | Directories, file metadata, path joining and splitting | Build |
+| `std::os` | Environment variables, process exit, spawning a process (`posix_spawn`) | Build |
+| `std::time` | A monotonic clock, durations, calendar time, ISO 8601 formatting and parsing | Build |
+| `std::random` | A seedable generator (PCG or xoshiro), operating system entropy (`getrandom`) | Build |
+| `std::thread` | Threads, mutexes, condition variables, atomics over `threads.h` and `stdatomic.h` | Build |
+| `std::cli` | Command-line argument parsing | Build |
+| `std::net` | TCP and UDP sockets, address resolution, then readiness polling | Build |
+
+## Tier 3: formats written in Cove
+
+These modules depend on nothing outside std. Each parser has a pull layer that never allocates. Building a tree is an opt-in layer on top of it, allocated from the caller's allocator.
+
+| Module | Contents | Build or bind |
+|---|---|---|
+| `std::json` | A pull tokenizer, an optional tree in an arena, a writer | Build, then benchmark against yyjson (C), and bind yyjson if we cannot come close |
+| `std::csv` | RFC 4180 reading and writing | Build |
+| `std::toml` | TOML 1.0 | Build |
+| `std::ini` | A small INI reader | Build |
+| `std::encoding` | Hex and URL encoding; scalar base64 where simdutf is not wanted | Build |
+| `std::xml` | A non-validating pull parser with no DTD and no entity expansion beyond the five predefined entities and character references | Build, or bind expat if we cannot match its speed |
+
+## Tier 4: bindings
+
+Each of these is a facade over a mature C library, imported with `import c … pkg`. A module's libraries are linked only when a program imports it.
+
+| Module | Library | Notes |
+|---|---|---|
+| `std::db::sqlite` | SQLite | First, because it needs no server |
+| `std::compress` | libdeflate, zstd, lz4 | libdeflate is faster than zlib for deflate, gzip and zlib data |
+| `std::regex` | PCRE2 | With its JIT |
+| `std::db::postgres` | libpq | |
+| `std::db::mysql` | libmariadb | |
+| `std::yaml` | libfyaml or libyaml | libfyaml supports YAML 1.2; libyaml only 1.1 |
+| `std::tls` | OpenSSL | |
+| `std::http` | libcurl | A client; a server is a later question |
+| `std::crypto` | libsodium | |
+| `std::xml` (full) | libxml2 | Only if DTDs, validation or XPath are ever needed |
+
+## Tier 5: media and graphics, in `ext::`
+
+Large third-party libraries for windows, input, audio, graphics and video live in a second namespace, `ext::`, shipped with Cove but outside `std` (decided 2026-11-21). They are big and tied to platforms, some change their API with every major release, and testing them needs development packages and sometimes a display or a GPU. Each follows principle 3: a facade, plus a module that only imports the headers for the raw C names.
+
+| Module | Library | Notes |
+|---|---|---|
+| `ext::sdl` | SDL3 | Windows, input, events, audio streams, the 2D renderer and the GPU API (SDL_gpu, a portable layer over Vulkan, Metal and Direct3D 12, which may cover most reasons to want Vulkan). Methods on opaque handles through a typedef (`typedef SDL_Window Window; impl Window { … }`), output parameters as multiple returns (`int w, int h = window.size();`), and errors (a `bool` and `SDL_GetError()`) in the `std::error` convention. SDL keeps a stable ABI across 3.x. It has about 1,500 functions, so methods are generated from the headers where the pattern is regular (the handle as first parameter), and output parameters are marked by hand |
+| `ext::sdl::ttf`, `ext::sdl::image`, `ext::sdl::mixer` | SDL3_ttf, SDL3_image, SDL3_mixer | Small APIs, facades written by hand. Mixer 3.x is a rewrite (`MIX_Mixer`, tracks) and is designed against as such |
+| `ext::cglm` | cglm | C's counterpart of glm: vectors, matrices, quaternions, transforms, projections, culling, SIMD (SSE, AVX, NEON), all `static inline`, so binding costs nothing at run time. The facade uses cglm's struct API (`vec3s`, `mat4s`, returned by value) with methods, and operators through `std::ops` impls (`a + b`), which inline to cglm's SIMD code. Not specific to OpenGL: the facade names the conventions explicitly (`perspective_rh_zo` for Vulkan, SDL_gpu, Metal and Direct3D, `perspective_rh_no` for OpenGL) instead of cglm's configuration macros. Needs impls on C unions (below), since cglm's struct types are unions |
+| `ext::gl` | OpenGL, with a loader | Mostly the raw binding: a GL object is a `GLuint`, not a pointer, so methods do not attach naturally, and the API is thousands of mostly legacy functions. The facade stays small (compiling and linking shaders with their logs, debug output). The loader is epoxy, which works unchanged today, or a function table generated from `gl.xml` and loaded with `SDL_GL_GetProcAddress`, which drops the dependency |
+| `ext::vulkan` | Vulkan, volk | The facade is generated from `vk.xml`, which describes handles and their parents, output parameters, array lengths and result codes: handle types with methods (`impl struct VkInstance_T`, called on a `VkInstance` through auto-deref), creation as `Instance *inst, VkResult r = Instance::create(&info);`. volk (C) loads device functions straight from the driver, skipping the loader's dispatch; its implementation goes in the module's companion C file |
+| `ext::vulkan::vma` | Vulkan Memory Allocator | A C API over a C++ implementation, so it needs a prebuilt library, or a C++ companion file and `-lstdc++` |
+| `ext::shader` | shaderc, SPIRV-Reflect | shaderc's C API compiles GLSL and HLSL to SPIR-V; SPIRV-Reflect (one C file, compiled as the companion file) reads descriptor layouts. SDL_shadercross, with a C API, converts shaders between SDL_gpu's backends |
+| `ext::ffmpeg` | libavformat, libavcodec, libavutil, libswscale, libswresample | A small facade over the common workflow: open a container, pick a stream, decode packets into frames (`send_packet` and `receive_frame` until `EAGAIN` or end of file), convert pixel formats and resample audio, and the same in reverse to encode. Types such as `Demuxer`, `Decoder`, `Frame`, `Scaler`. FFmpeg removes deprecated API in a major release roughly every year, so the facade supports a stated range of major versions. LGPL, or GPL with some build options; linked dynamically |
+| `ext::tess` | libtess2 | Optional: triangulating concave polygons with holes, for vector graphics and font outlines. It is GLU's tessellator as standalone C, with no GL dependency |
+
+Not included: SDL_net, which overlaps `std::net` and whose main value is Windows portability; GLU, from OpenGL's fixed-function era, whose matrix functions drive the deprecated matrix stack and whose useful parts are replaced by cglm (`project`, `unproject`), `glGenerateMipmap` and libtess2; vk-bootstrap, which is C++ only.
+
+### SDL's main
+
+SDL can redefine `main`: `SDL_main.h` is a single-header library that defines `main` (and `SDL_main`) in the including file when the program asks for its callbacks or the platform needs a wrapped entry point. `ext::sdl` never lets that happen, and a Cove program always keeps an ordinary `main`:
+
+- `ext::sdl` imports `SDL_main.h` through a wrapper header that defines `SDL_MAIN_NOIMPL` first, so the header only declares functions. Macros before a header apply to the whole program (below), and the include guard keeps the implementation out of every other module too.
+- POSIX desktops need no wrapped entry point; SDL works from a plain `main`.
+- A callback-driven program calls `SDL_EnterAppMainCallbacks(argc, argv, init, iterate, event, quit)` from its own `main` (in the facade, something like `sdl::run_app`) with ordinary Cove functions, which may be `static` and mangled: no `SDL_MAIN_USE_CALLBACKS`, no `[[export]]`. Tested on 2026-11-21 with SDL 3.4 in a two-module project.
+- After generics and trait bounds, an `App` trait (init, iterate, event, quit on a typed state) can replace the `void *` state: `sdl::run<Game>(argc, argv)` with generated trampolines.
+- Platforms that need SDL's wrapped entry point (the Windows GUI subsystem, iOS, Android) would call `SDL_RunApp` from `main`; out of scope while Cove is POSIX only.
+
+## Compiler work for the bindings
+
+Found on 2026-11-21 by probing against SDL3 3.4, SDL3_ttf, SDL3_image, SDL3_mixer OpenGL through epoxy and Vulkan 1.3.275 (on lavapipe), and against a mock of cglm's struct types. Most of it already works: `import c … pkg`, impls on opaque C handles through a typedef or `struct tag`, multiple returns for output parameters, union members, `[[export("name")]]` for entry points C calls by name, epoxy's function-pointer macros, and a facade on `COVE_PATH`, whose C visibility is transitive, so a strict user module still sees SDL's types through it. A cold parse of SDL3 and its three satellites takes about 0.2 s, then the header cache serves it. Four gaps, each decided on 2026-11-21:
+
+1. **Umbrella headers under strict visibility.** In a module of the source root, `import c "SDL3/SDL.h"` does not make `SDL_Rect` visible, because `SDL_rect.h` is not a private file, so auto-deref, methods and must-use stop at SDL's types; `vulkan/vulkan.h`, whose declarations are in `vulkan/vulkan_core.h`, fails the same way. Decided: when an imported header's path has a directory (`SDL3/SDL.h`, `vulkan/vulkan.h`, `GL/gl.h`), the files in that same directory count as private too (spec 2.4, `is_private` in `src/sema/c_headers.cpp`). `import c "sys/socket.h"` then also makes visible the `sys/*.h` files it reaches through private files.
+2. **Headers that define functions or objects.** Every header goes into the shared `cove_types.h`, which every module's C file includes, so a header that defines something (volk and stb-style libraries with their `*_IMPLEMENTATION` macro, `SDL_main.h`, SPIRV-Reflect) is defined once per module and the link fails in a multi-module project. Decided: **companion C files**. A file `foo.c` beside `foo.cove` is compiled as its own translation unit with the module's flags (its packages' compile flags, the module's directory on the include path) and linked whenever `foo` is part of the program, also for library modules and for `cove run` on a single file. The incremental build already compiles objects with dependency files, so it is one more object. Cove does not check that file. It also lets a project mix its own C with Cove.
+   - Considered and deferred: including a module's headers only in its own C file. Its headers must still reach importers, whose C uses its prototypes, `inline` copies and, later, generic instantiations; `cove_types.h`, one file sorted across the program so modules' types can form cycles, would need splitting per module; and modules could see different macros, so a struct could be laid out differently in two of them. It may return later for its own benefits: faster C compiles and no macro clashes between unrelated libraries (X11's `None`, `Status`, `Bool`), and the C compiler would then enforce C visibility.
+3. **Macros a header needs first** (`VK_NO_PROTOTYPES`, `VK_USE_PLATFORM_*`, `SDL_MAIN_NOIMPL`). A module cannot define a macro before its `import c` lines. Decided: they stay program-wide, through a wrapper header beside the module (`#define VK_NO_PROTOTYPES` then `#include <vulkan/vulkan.h>`), which works today since the directory that supplied a module is on the include path, or `[build] cflags`. Program-wide is the safe meaning, since a macro that changes a struct's layout must agree in every module. To document in `docs/from-c.md`.
+4. **Impls on C unions.** An impl attaches only to a struct today ("is not a struct; impl blocks attach functions to structs"), but cglm's `vec3s` and `mat4s` and SDL's `SDL_Event` are unions. Decided: impls attach to C unions as to C structs (spec 3, 3.7).
+
+## Alongside the library
+
+- **`cove test`** and assertion helpers, so std modules and user projects test themselves the same way.
+- **A benchmark harness**, because the build-or-bind decisions and the performance claims need measurements.
+- **A check for missing libraries.** Today a missing header is reported at its `import c` line, and a missing pkg-config package before any module is parsed. A missing `link` library is reported only by the linker, after everything has compiled, with nothing pointing at the import. Two proposed parts:
+  - `cove build` looks up every `link` library right after the import pre-pass, and reports everything missing at once, each at its import line.
+  - A check-only command runs the same checks without compiling, for a project or for every installed module, and exits nonzero if anything is missing, for CI and after an install. It could be `cove doctor` or `cove deps --check`.
+
+  A shared library missing on the machine that runs the program is the dynamic loader's error at startup, which Cove cannot see; static linking or packaging is the answer there.
+
+## Recommended order
+
+0. **Generics**, the four plans above. Modules that need no containers can come earlier if wanted: `std::time`, `std::random`, the environment part of `std::os`, and the strings of `plans/std-strings.md` and `plans/str-literals.md`, which need neither generics nor `std::error` and `std::mem`.
+1. **`std::error` and `std::mem`**, since every later module uses them.
+2. **`std::string`, `std::text::utf8` and `std::text::ascii`** (if not done earlier) and **string literals as `Str`** (`plans/str-literals.md`), then **`std::fmt`**, then **the simdutf accelerator**, the first binding, which also tests the facade style on a C library.
+3. **Containers, `std::sort` and `std::hash`.**
+4. **`cove test`**, before the number of modules grows.
+5. **The operating system layer**: `std::fs` and `std::path`, `std::os`, `std::time`, `std::random`, `std::thread`, `std::cli`, then `std::net`.
+6. **Formats**: `std::json` first, then `std::csv`, `std::toml`, `std::ini`, `std::encoding` and `std::xml`.
+7. **Bindings**, roughly in order of demand: `std::db::sqlite`, `std::compress`, `std::regex`, `std::db::postgres` and `std::db::mysql`, `std::yaml`, `std::tls` and `std::http`, `std::crypto`.
+8. **The compiler work for the bindings**: the four gaps, which can come at any point before tier 5; companion C files also serve tier 4's vendored libraries.
+9. **`ext::`**: `ext::sdl` with its satellites and `ext::cglm` first (cglm's operators need `plans/generic-bounds.md`), then `ext::gl`, `ext::vulkan` with its loader, VMA and shaders, `ext::ffmpeg`, and `ext::tess` if wanted.
+
+## Open questions
+
+- **Where bindings live and where their libraries come from.** Tier 5 lives in `ext::` (decided 2026-11-21); for tier 4 the question stays open. They could be std modules, which cost nothing until imported but need their libraries installed to build and test std; a second namespace shipped with Cove (such as `ext::`); or a separate set of packages on `COVE_PATH`, versioned on their own. A proposed rule: core types such as `String` never depend on an external library, which appears only behind a portable module with the same API. Their libraries could be vendored where a single C source file exists (the SQLite amalgamation) or found through pkg-config. simdutf's single-source release is C++, so it must come from an installed library. A vendored header-only C library can sit next to its module, since the directory that supplied a module is on the C compiler's include path.
+- **Strings and `std::error`.** `String`'s growing methods return a `bool` the caller must check. When `std::error` settles the error convention, they may change to it.
+- **A common database interface.** One trait shared by all drivers, or an API per driver.
+- **Portability.** POSIX only for now, or Windows too.
+- **How allocators are passed.** On every call, stored in each container, or with a default.
+- **Testing `ext::`.** The libraries' development packages must be installed. SDL's dummy video driver (`SDL_VIDEODRIVER=dummy`) runs window code headless; OpenGL and Vulkan need a GPU or a software driver (Mesa's llvmpipe, lavapipe). This machine lacks SDL3_net and FFmpeg's development packages.
+- **FFmpeg's version range.** Which major versions `ext::ffmpeg` supports, given yearly removals.
+- **simdutf's version.** The C API needs simdutf 8.0 or later. Check what the distributions we support ship; an older one installs only the C++ header, which Cove cannot import.
