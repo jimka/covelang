@@ -58,11 +58,24 @@ Symbol *lookup_trait(const Module &module, std::span<const Ident> reference, con
 Symbol *struct_behind(Symbol &sym);
 
 /**
- * The C struct a one- or two-segment reference names through a C typedef when no Cove declaration takes the name
- * (spec 2.4, 2.5, 3.7): unqualified, a typedef the module sees; `m::name`, one module m's headers export, when m
- * declares no `name`. Null unless the typedef denotes an unqualified struct.
+ * The type a one- or two-segment reference names through a C typedef when no Cove declaration takes the name (spec
+ * 2.4, 2.5): unqualified, a typedef the module sees; `m::name`, one module m's headers export, when m declares no
+ * `name`. Null if there is none.
  */
+const SemType *c_typedef_type(const Module &module, std::span<const Ident> reference);
+
+/** The C struct c_typedef_type names (spec 3.7), or null unless the typedef denotes an unqualified struct. */
 TagInfo *c_typedef_struct(const Module &module, std::span<const Ident> reference);
+
+/**
+ * The type an impl head or one of its type arguments names, built as the checker would lower it (spec 8.6): built-in
+ * types, Cove and C structs, C typedefs, pointers, instances and Cove typedefs of any of them; null for anything else,
+ * a type parameter included.
+ */
+const SemType *impl_head_type(const Module &module, const Type &type, TypeTable &types);
+
+/** impl_head_type for a named type, with its type arguments; `path.sym`, if set, is what it names. */
+const SemType *impl_head_type(const Module &module, const NamePath &path, TypeTable &types);
 
 /**
  * The C struct a Cove typedef denotes (spec 3.7): its chain of plain typedefs, as struct_behind follows it, ends at a

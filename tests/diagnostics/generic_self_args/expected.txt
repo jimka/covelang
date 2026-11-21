@@ -1,0 +1,2 @@
+main.cove:4:5: error: 'Self' is not generic, so it takes no type arguments (spec 8.3)
+main.cove:8:5: error: 'Self' is not generic, so it takes no type arguments (spec 8.3)

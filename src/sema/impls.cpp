@@ -3,8 +3,26 @@
 #include <algorithm>
 
 #include "program.h"
+#include "sema/types.h"
 
 namespace cove {
+
+namespace {
+
+/** The function named `name` of `owner`'s inherent impls, or null; `owner` may be null. */
+Symbol *inherent_function(const ImplTable &table, const Symbol *owner, const std::string &name) {
+    auto impls = table.by_type.find(owner);
+
+    if (impls == table.by_type.end()) {
+        return nullptr;
+    }
+
+    auto it = impls->second.inherent_functions.find(name);
+
+    return it == impls->second.inherent_functions.end() ? nullptr : it->second;
+}
+
+} // namespace
 
 /** Spec 3.5: the impl's module is the current module, one it imports directly, or one such a module re-exports. */
 bool impl_in_scope(const Module &from, const Module &impl_module) {
@@ -25,37 +43,50 @@ Symbol *ImplLookup::any() const {
     return outcome == Outcome::Ambiguous ? candidates.front() : nullptr;
 }
 
+const Symbol *impl_type_symbol(const ImplTable &table, const SemType *type) {
+    if (type->kind == SemKind::Tag && type->tag->type_args.empty()) {
+        return type->tag->sym;
+    }
+
+    SemType unqualified = *type;
+    unqualified.quals = 0;
+    auto found = table.type_symbols.find(mangled_type(&unqualified));
+
+    return found == table.type_symbols.end() ? nullptr : &found->second;
+}
+
 /**
- * Spec 3.4 steps 3–4: an inherent function of the wanted kind in scope wins; otherwise exactly one trait impl in scope
- * may define one. A function that exists but is out of scope is reported back for the caller's hint.
+ * Spec 3.4 steps 3–4: an inherent function of the wanted kind in scope wins, the type's own before its generic's (spec
+ * 8.6); otherwise exactly one trait impl in scope may define one. A function that exists but is out of scope is
+ * reported back for the caller's hint, and still hides its generic's.
  */
 ImplLookup lookup_impl_function(const ImplTable &table, const Symbol &type, const std::string &name, const Module &from,
-                                ImplFunctionKind kind) {
+                                ImplFunctionKind kind, const Symbol *generic) {
     ImplLookup result;
+
+    auto is_wanted = [kind](const Symbol *function) {
+        return function != nullptr && function->decl->has_self == (kind == ImplFunctionKind::Method);
+    };
+
+    Symbol *function = inherent_function(table, &type, name);
+    function = is_wanted(function) ? function : inherent_function(table, generic, name);
+    function = is_wanted(function) ? function : nullptr;
+
+    if (function != nullptr && impl_in_scope(from, *function->impl->module)) {
+        result.outcome = ImplLookup::Outcome::Found;
+        result.function = function;
+
+        return result;
+    }
+
+    result.out_of_scope = function;
     auto found = table.by_type.find(&type);
 
     if (found == table.by_type.end()) {
         return result;
     }
 
-    const TypeImpls *impls = &found->second;
-
-    auto is_wanted = [kind](const Symbol *function) {
-        return function->decl->has_self == (kind == ImplFunctionKind::Method);
-    };
-
-    if (auto it = impls->inherent_functions.find(name); it != impls->inherent_functions.end() && is_wanted(it->second)) {
-        if (impl_in_scope(from, *it->second->impl->module)) {
-            result.outcome = ImplLookup::Outcome::Found;
-            result.function = it->second;
-
-            return result;
-        }
-
-        result.out_of_scope = it->second;
-    }
-
-    for (const ImplInfo *impl : impls->trait_impls) {
+    for (const ImplInfo *impl : found->second.trait_impls) {
         auto it = impl->functions.find(name);
 
         if (it == impl->functions.end() || !is_wanted(it->second)) {
@@ -78,6 +109,10 @@ ImplLookup lookup_impl_function(const ImplTable &table, const Symbol &type, cons
     }
 
     return result;
+}
+
+const Symbol *hiding_function(const ImplTable &table, const Symbol &type, const Symbol &function) {
+    return inherent_function(table, &type, function.name);
 }
 
 const ImplInfo *find_trait_impl(const ImplTable &table, const Symbol &type, const Symbol &trait) {

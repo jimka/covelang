@@ -1,0 +1,4 @@
+// wrap: an exported inline function whose copy calls a generic impl's method (spec 7.5, 8.6).
+import box;
+
+inline void push_int(box::Stack<int> *s, int x) { s.push(x); }

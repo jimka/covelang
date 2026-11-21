@@ -4,8 +4,9 @@
 #include "sema/lookup.h"
 #include "support/diag.h"
 
-// Declaration collection for impl blocks (spec 3): resolves each impl's struct, which may be a C struct (spec 3.7), and
-// trait, gives every impl function a symbol and its mangled name (spec 3.6), and checks the program-wide rules that
+// Declaration collection for impl blocks (spec 3): resolves each impl's struct, which may be a C struct (spec 3.7) or a
+// generic struct, for a generic impl or an impl on one instance (spec 8.6), and trait, gives every impl function a
+// symbol and its mangled name (spec 3.6), and checks the program-wide rules that
 // need no types: unique inherent names (spec 3.2), one impl per type per trait (spec 3.3) and the orphan rule (spec
 // 3.5). Trait conformance needs types and is checked by the type checker.
 
@@ -30,6 +31,79 @@ Symbol &c_struct_symbol(Program &program, TagInfo &tag, const std::string &c_nam
     }
 
     return sym;
+}
+
+/**
+ * The symbol of `type`, an instance an impl names (spec 8.6), made by the first impl that names it, as c_struct_symbol
+ * makes a C struct's: named as messages name the type (`struct Stack<int>`) and spelled as C spells it.
+ */
+Symbol &type_symbol(Program &program, const SemType *type, const Loc &loc) {
+    auto [entry, is_new] = program.impls.type_symbols.try_emplace(mangled_type(type));
+    Symbol &sym = entry->second;
+
+    if (is_new) {
+        sym.kind = SymbolKind::Tag;
+        sym.name = describe_type(type);
+        sym.c_name = c_type_spelling(type);
+        sym.loc = loc;
+        sym.type = type;
+    }
+
+    return sym;
+}
+
+/**
+ * The symbol an impl of the generic struct `generic` attaches to (spec 8.6): the generic's for `impl<T> S<T>`, with
+ * S's type parameters in order, else the type symbol of the one instance an impl such as `impl S<int>` names. Reports
+ * and returns null for any other head.
+ */
+Symbol *generic_impl_type(Program &program, const Module &module, const ImplDecl &impl, Symbol &generic) {
+    const NamePath &target = impl.target;
+    const std::vector<Type *> &args = target.type_args;
+    size_t count = generic.type_params()->size();
+    bool in_order = impl.type_params.size() == count && args.size() == count;
+
+    for (size_t i = 0; in_order && i < count; i++) {
+        const NamePath &name = args[i]->name;
+        in_order = args[i]->kind == TypeKind::Named && args[i]->quals == 0 && !name.is_qualified() &&
+                   name.type_args.empty() && name.segments[0].name == impl.type_params[i].name.name;
+    }
+
+    if (impl.type_params.empty() && args.size() == count) {
+        const SemType *type = impl_head_type(module, target, program.types);
+
+        if (type == nullptr) {
+            error(target.loc(), "an impl on one instance takes built-in types, structs, typedefs, pointers and "
+                                "instances as type arguments (spec 8.6)");
+        }
+
+        return type != nullptr ? &type_symbol(program, type, target.loc()) : nullptr;
+    }
+
+    if (!in_order) {
+        std::string params;
+        std::string ints;
+
+        for (const TypeParam &param : *generic.type_params()) {
+            params += (params.empty() ? "" : ", ") + param.name.name;
+            ints += ints.empty() ? "int" : ", int";
+        }
+
+        error(target.loc(), "an impl of generic struct '" + generic.name + "' is written 'impl<" + params + "> " +
+                                generic.name + "<" + params + ">', with the struct's type parameters in order, or " +
+                                "names one instance, as in 'impl " + generic.name + "<" + ints + ">' (spec 8.6)");
+
+        return nullptr;
+    }
+
+    if (impl.is_trait_impl()) {
+        error(target.loc(), "a trait impl for every instance of generic struct '" + generic.name + "' is not supported "
+                            "yet (spec 8.6)");
+
+        return nullptr;
+    }
+
+    return &generic;
 }
 
 /**
@@ -87,15 +161,18 @@ Symbol *resolve_impl_trait(const Module &module, const NamePath &path) {
 
 /**
  * Spec 3.5: a trait impl lives in the module that declares the type or the one that declares the trait; for a C
- * struct, which belongs to no module, only the latter (spec 3.7).
+ * struct, which belongs to no module, only the latter (spec 3.7); an instance's generic stands in for it (spec 8.6).
  */
 bool check_orphan_rule(const Module &module, const ImplDecl &impl, const Symbol &type, const Symbol &trait) {
-    if (&module == type.module || &module == trait.module) {
+    const Symbol &declared = type.type != nullptr ? *type.type->tag->sym : type;
+
+    if (&module == declared.module || &module == trait.module) {
         return true;
     }
 
-    bool is_c = type.is_c_struct();
-    std::string owner = is_c ? "" : "module '" + type.module->name + "', which declares '" + type.name + "', or in ";
+    bool is_c = declared.is_c_struct();
+    std::string owner =
+        is_c ? "" : "module '" + declared.module->name + "', which declares '" + declared.name + "', or in ";
     std::string reason = is_c ? "; a C struct belongs to no module" : "";
 
     error(impl.loc, "impl of trait '" + trait.name + "' for '" + type.name + "' must be in " + owner + "module '" +
@@ -126,16 +203,17 @@ std::string symbol_path(const Symbol &sym) {
 
 /**
  * Spec 3.6: `<path of T>__m` or `<path of T>__<path of Tr>__m`, unless `[[export]]` names the function; for a C struct
- * the impl's module and T as the impl writes it stand for the path of T (spec 3.7).
+ * the impl's module and T as the impl writes it stand for the path of T (spec 3.7), and for an instance the impl's
+ * module and the instance's mangled form (spec 8.6).
  */
 std::string impl_function_c_name(const ImplInfo &info, const Decl &decl) {
     if (std::string exported = export_name(decl.group->attrs, decl.attrs); !exported.empty()) {
         return exported;
     }
 
-    std::string name = (info.type->is_c_struct()
-                            ? info.module->mangle_prefix + "__" + info.decl->target.segments.back().name
-                            : symbol_path(*info.type)) +
+    const std::string &written = info.decl->target.segments.back().name;
+    std::string type = info.type->type != nullptr ? mangled_type(info.type->type) : written;
+    std::string name = (info.type->is_c_struct() ? info.module->mangle_prefix + "__" + type : symbol_path(*info.type)) +
                        "__";
 
     if (info.trait != nullptr) {
@@ -199,10 +277,17 @@ void collect_impl(Program &program, Module &module, ImplDecl &impl) {
         return;
     }
 
-    if (type->is_generic()) {
-        error(impl.target.loc(), "impls on generic structs are not supported yet; write a generic function that takes "
-                                 "a '" + type->name + "<T> *' (spec 8.2)");
+    if (!type->is_generic() && (!impl.type_params.empty() || !impl.target.type_args.empty())) {
+        std::string what = impl.type_params.empty() ? "it takes no type arguments (spec 8.3)"
+                                                    : "its impl takes no type parameters (spec 8.6)";
+        error(impl.target.loc(), "'" + type->name + "' is not generic, so " + what);
 
+        return;
+    }
+
+    type = type->is_generic() ? generic_impl_type(program, module, impl, *type) : type;
+
+    if (type == nullptr) {
         return;
     }
 

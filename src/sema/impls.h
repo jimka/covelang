@@ -14,6 +14,7 @@
 namespace cove {
 
 struct Module;
+struct SemType;
 struct TagInfo;
 
 /** One impl block after collection. */
@@ -23,7 +24,7 @@ struct ImplInfo {
     /** The module containing the impl; it decides where the functions can be called (spec 3.5). */
     Module *module = nullptr;
 
-    /** The struct T. */
+    /** The struct T: the generic's symbol for a generic impl, the type symbol of an impl on one instance (spec 8.6). */
     Symbol *type = nullptr;
 
     /** Tr, or null for an inherent impl. */
@@ -52,7 +53,19 @@ struct ImplTable {
 
     /** The symbol of each C struct an impl names (spec 3.7), by its tag. An unordered_map never moves its values. */
     std::unordered_map<const TagInfo *, Symbol> c_structs;
+
+    /**
+     * The symbol of each type an impl names that has no tag symbol of its own, such as the instance of `impl
+     * Stack<int>`, by its mangled_type (spec 8.6). An unordered_map never moves its values.
+     */
+    std::unordered_map<std::string, Symbol> type_symbols;
 };
+
+/**
+ * The symbol of `type`'s own impls: a struct's tag symbol, else its entry in type_symbols; null if none. Qualifiers are
+ * ignored.
+ */
+const Symbol *impl_type_symbol(const ImplTable &table, const SemType *type);
 
 /** Which impl functions a lookup considers (spec 3.1, 3.4): methods for `x.m()`, static functions for `T::f`. */
 enum class ImplFunctionKind : uint8_t { Method, Static };
@@ -84,10 +97,19 @@ bool impl_in_scope(const Module &from, const Module &impl_module);
 
 /**
  * Look up the function of kind `kind` named `name` among the impls of `type` visible from `from`: inherent first,
- * then exactly one trait impl (spec 3.4). Functions of the other kind are ignored: they neither hide nor clash.
+ * then exactly one trait impl (spec 3.4). Functions of the other kind are ignored: they neither hide nor clash. For an
+ * instance, `generic` is its generic's symbol, whose inherent functions count where `type`'s own do not hide them
+ * (spec 8.6); a generic struct has no trait impls yet.
  */
 ImplLookup lookup_impl_function(const ImplTable &table, const Symbol &type, const std::string &name, const Module &from,
-                                ImplFunctionKind kind);
+                                ImplFunctionKind kind, const Symbol *generic = nullptr);
+
+/**
+ * The inherent function of `type`'s impls named like `function`, else null; scope is not checked. For an instance's
+ * symbol and a generic impl's function, the function that hides it; for a generic's symbol and an instance's function,
+ * the function it hides (spec 8.6).
+ */
+const Symbol *hiding_function(const ImplTable &table, const Symbol &type, const Symbol &function);
 
 /** The impl of `trait` for `type`, or null. Scope is not checked. */
 const ImplInfo *find_trait_impl(const ImplTable &table, const Symbol &type, const Symbol &trait);

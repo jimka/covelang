@@ -52,6 +52,9 @@ struct MemberLookup {
     /** Method: the impl function. NotFound: an impl function of that name out of scope, for a hint (spec 3.5). */
     const Symbol *function = nullptr;
 
+    /** Method: the struct whose impls define it, an instance for a generic impl's method (spec 8.6). */
+    TagInfo *owner = nullptr;
+
     /** Ambiguous: the trait impls' functions. Default-initialized so designated initializers may omit it. */
     std::vector<const Symbol *> candidates{};
 
@@ -188,6 +191,7 @@ private:
     const SemType *lower_named(NamePath &path);
     const SemType *lower_tag(const TagDecl *tag);
     std::vector<const SemType *> type_arguments(NamePath &path);
+    bool lower_type_args(const std::vector<Type *> &written, std::vector<const SemType *> &out);
     static std::string unusable_type_argument(const SemType *type, bool top_level);
     const SemType *decl_type(const Decl *decl);
     const SemType *param_type(Param &param);
@@ -195,7 +199,8 @@ private:
     void collect_fields(const TagDecl &def, std::vector<Field> &out);
     MemberLookup lookup_member(TagInfo &tag, const std::string &name);
     MemberLookup lookup_own_member(TagInfo &tag, const std::string &name);
-    MemberLookup lookup_impl_member(const Symbol &type, const std::string &name);  // methods only
+    ImplLookup lookup_tag_impls(TagInfo &tag, const std::string &name, ImplFunctionKind kind);
+    MemberLookup lookup_impl_member(TagInfo &tag, const std::string &name);  // methods only
     MemberLookup lookup_at_depth(const std::vector<ComposedStruct> &level, const std::string &name);
     std::vector<ComposedStruct> next_depth(const std::vector<ComposedStruct> &level, const TagInfo &root);
     MemberLookup lookup_unpromoted(TagInfo &tag, const std::string &name, const Symbol *hidden);
@@ -211,11 +216,14 @@ private:
                                     bool recording);
 
     // check_impl.cpp: impl blocks and method calls (spec 3.3, 3.4)
+    const SemType *impl_target_type(const ImplInfo &impl);
+    bool same_signature(const Decl &expected, const Decl &actual, const Substitution &substitution);
     void check_field_clashes(const ImplInfo &impl);
     void check_trait_conformance(const ImplInfo &impl);
     void check_trait_function(const ImplInfo &impl, const Decl &declared, const Decl &defined);
     const SemType *member_call_type(Expr *call);
-    const SemType *method_call_type(Expr *call, const Symbol &function);
+    const SemType *method_call_type(Expr *call, const Symbol &function, TagInfo *owner);
+    const SemType *generic_method_type(Expr *call, const Symbol &function, TagInfo *owner);
     const SemType *trait_call_type(Expr *call);
     static void report_missing_trait_impl(const Expr *call, const SemType *type, const Symbol &trait,
                                           const ImplInfo *impl);

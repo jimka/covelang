@@ -605,42 +605,86 @@ std::string include_lines(const std::vector<const Module *> &included) {
     return out;
 }
 
-/** The headers of the modules `module` imports directly, then of those they re-export (spec 2.2), each once. */
-std::string import_includes(const Module &module) {
-    std::vector<const Module *> included{&module};
-    add_imports(included, module);
-
-    return include_lines(included);
-}
-
-/**
- * The copies of `module`'s exported functions (spec 7.5), after the headers of its imports, which their bodies may
- * call. They come after every prototype, so a cycle of modules including each other's headers still works.
- */
+/** The copies of `module`'s exported functions (spec 7.5). */
 void emit_header_copies(CWriter &out, const Module &module) {
-    bool included = false;
-
     for (const Symbol *sym : sorted_symbols(module)) {
         bool exported_function = sym->kind == SymbolKind::Function && !sym->is_static && sym->definition != nullptr;
 
         for (bool always : {false, true}) {
             if (exported_function && (always ? sym->definition->forced_copy : sym->is_exported_inline())) {
-                out.write(included ? "" : "\n" + import_includes(module));
-                included = true;
                 emit_function_definition(out, *sym->definition, inline_copy_head(*sym->definition, always));
             }
         }
     }
 }
 
-std::string emit_module_header(const Module &module) {
+/** The copies of generic functions a module's printed code calls (spec 8.5), as emit_generic_copies prints them. */
+struct GenericCopies {
+    /** The `#include` lines of the module's imports, then of the modules the copies need. */
+    std::string includes;
+    std::string prototypes;
+    std::string definitions;
+};
+
+/**
+ * Print every copy the code printed since start_module calls, and the copies those call, each prototype and definition
+ * guarded so a translation unit has each once though a header it includes defines it too (spec 7.5, 8.5).
+ */
+GenericCopies emit_generic_copies(const Module &module, Instances &instances) {
+    CWriter prototypes;
+    CWriter definitions;
+
+    // Printing a copy may add more, so this loop reads the list afresh each time, and copies the entry it prints.
+    for (size_t i = 0; i < instances.functions().size(); i++) {
+        FunctionCopy copy = instances.functions()[i];
+        const Decl &generic = *copy.generic->definition;
+        Instances::Scope scope(instances, bind_function_type_args(*copy.generic, copy.args));
+        std::string head = generic_copy_head(generic, copy.c_name);
+        std::string guard = copy.c_name + "__copy__";
+
+        prototypes.write("#ifndef " + guard + "\n" + head + ";\n#endif\n");
+        definitions.write("#ifndef " + guard + "\n#define " + guard + "\n");
+        emit_function_definition(definitions, generic, head);
+        definitions.write("#endif\n");
+    }
+
+    // A copy can call any exported function of its generic's module, and the instance's own function that hides a
+    // generic impl's, of modules this module may not import.
+    std::vector<const Module *> included{&module};
+    add_imports(included, module);
+    std::vector<const Module *> needed = instances.impl_modules();
+
+    for (const FunctionCopy &copy : instances.functions()) {
+        needed.push_back(copy.generic->module);
+        add_imports(needed, *copy.generic->module);
+    }
+
+    for (const Module *target : needed) {
+        if (std::ranges::find(included, target) == included.end()) {
+            included.push_back(target);
+        }
+    }
+
+    return {include_lines(included), prototypes.text(), definitions.text()};
+}
+
+/**
+ * The module's header: its declarations, then the copies of its exported functions (spec 7.5) after the headers of its
+ * imports, which their bodies may call, and the generic copies those call, prototypes before them (spec 8.5). They
+ * come after every prototype, so a cycle of modules including each other's headers still works.
+ */
+std::string emit_module_header(const Module &module, Instances &instances) {
+    instances.start_module();
     std::string guard = header_guard(module.mangle_prefix);
     CWriter out;
     out.write(generated_banner(module.file->path));
     out.write("#ifndef " + guard + "\n#define " + guard + "\n\n#include \"" + TYPES_HEADER + "\"\n\n");
     emit_declarations(out, module, false);
-    emit_header_copies(out, module);
-    out.write("\n#endif\n");
+    CWriter copies;
+    emit_header_copies(copies, module);
+    GenericCopies generic = emit_generic_copies(module, instances);
+    out.write(copies.text().empty() ? "" : "\n" + generic.includes + generic.prototypes);
+    out.write(copies.text() + generic.definitions + "\n#endif\n");
 
     return out.text();
 }
@@ -708,8 +752,9 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group) {
         for (const DeclGroup *item : items) {
             if (item->kind == GroupKind::Directive) {
                 out.write(item->directive + "\n");
-            } else if (group.kind == GroupKind::Impl && item->kind == GroupKind::Declarations) {
-                emit_definition(out, *item->decls.front());
+            } else if (group.kind == GroupKind::Impl && item->kind == GroupKind::Declarations &&
+                       !item->decls.front()->sym->is_generic()) {
+                emit_definition(out, *item->decls.front());  // a generic function prints only its copies (spec 8.6)
             }
         }
 
@@ -763,42 +808,18 @@ std::string emit_module_source(const Module &module, Instances &instances) {
         }
     }
 
-    CWriter prototypes;
-    CWriter definitions;
+    GenericCopies copies = emit_generic_copies(module, instances);
 
-    // Printing a copy may add more, so this loop reads the list afresh each time, and copies the entry it prints.
-    for (size_t i = 0; i < instances.functions().size(); i++) {
-        FunctionCopy copy = instances.functions()[i];
-        const Decl &generic = *copy.generic->definition;
-        Instances::Scope scope(instances, bind_type_params(generic.type_params, copy.args));
-        std::string head = generic_copy_head(generic, copy.c_name);
-
-        prototypes.write(head + ";\n");
-        emit_function_definition(definitions, generic, head);
-    }
-
-    if (code.text().empty() && definitions.text().empty()) {
+    if (code.text().empty() && copies.definitions.empty()) {
         return "";
-    }
-
-    // A copy can call any exported function of its generic's module, which this module may not import.
-    std::vector<const Module *> included{&module};
-    add_imports(included, module);
-
-    for (const FunctionCopy &copy : instances.functions()) {
-        if (std::ranges::find(included, copy.generic->module) == included.end()) {
-            included.push_back(copy.generic->module);
-        }
-
-        add_imports(included, *copy.generic->module);
     }
 
     CWriter head;
     head.write(generated_banner(module.file->path));
     head.write("#include \"" + module.mangle_prefix + MODULE_HEADER_SUFFIX + "\"\n");
-    head.write(include_lines(included) + "\n");
+    head.write(copies.includes + "\n");
 
-    return head.text() + declarations.text() + prototypes.text() + code.text() + definitions.text();
+    return head.text() + declarations.text() + copies.prototypes + code.text() + copies.definitions;
 }
 
 /**
@@ -827,7 +848,7 @@ bool remove_stale_files(const fs::path &dir, const std::vector<std::string> &wri
 
 bool emit_program(Program &program, const std::string &out_dir, std::vector<std::string> &c_files) {
     int errors_before = error_count();
-    Instances instances(program.types);
+    Instances instances(program.types, program.impls);
     set_active_instances(&instances);
 
     // Printing finds the generic copies and instances, so every module is printed before the types header, which
@@ -836,7 +857,7 @@ bool emit_program(Program &program, const std::string &out_dir, std::vector<std:
 
     for (const auto &module : program.modules) {
         std::string source = emit_module_source(*module, instances);
-        texts.emplace_back(emit_module_header(*module), std::move(source));
+        texts.emplace_back(emit_module_header(*module, instances), std::move(source));
     }
 
     std::vector<TypeDefinition> order = TypeOrder(instances, program.types).compute(program);

@@ -20,8 +20,14 @@ const std::vector<TypeParam> *Symbol::type_params() const {
     return params != nullptr && !params->empty() ? params : nullptr;
 }
 
+const std::vector<TypeParam> *Symbol::impl_type_params() const {
+    bool in_generic_impl = kind == SymbolKind::Function && impl != nullptr && !impl->decl->type_params.empty();
+
+    return in_generic_impl ? &impl->decl->type_params : nullptr;
+}
+
 bool Symbol::is_generic() const {
-    return type_params() != nullptr;
+    return type_params() != nullptr || impl_type_params() != nullptr;
 }
 
 bool Symbol::is_c_struct() const {

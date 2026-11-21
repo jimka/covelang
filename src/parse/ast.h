@@ -72,6 +72,12 @@ struct NamePath {
     /** Type checking: the type arguments lowered, with `Param` types inside a generic declaration. */
     std::vector<const SemType *> type_arg_types;
 
+    /** Parser: the type arguments of a generic struct before `::`, `<int>` in `Stack<int>::new` (spec 8.6). */
+    std::vector<Type *> head_type_args;
+
+    /** Type checking: head_type_args lowered, as type_arg_types are. */
+    std::vector<const SemType *> head_type_arg_types;
+
     Loc loc() const;
     bool is_qualified() const;
 
@@ -299,9 +305,6 @@ struct Decl {
     /** A generic function's type parameters (spec 8.1). */
     std::vector<TypeParam> type_params;
 
-    /** Type checking, for a function definition: the first generic function its body names, else an empty name. */
-    Ident generic_use;
-
     /** Type checking: an `[[inline]]` call names this function, so the backend emits its always-inline copy (spec 7.5). */
     bool forced_copy = false;
 
@@ -378,7 +381,13 @@ struct DeclGroup {
 struct ImplDecl {
     Loc loc;
 
-    /** The struct the functions attach to, possibly qualified. Collection fills `sym`. */
+    /** The type parameters of a generic impl, `impl<T>` (spec 8.6); empty otherwise. */
+    std::vector<TypeParam> type_params;
+
+    /**
+     * The struct the functions attach to, possibly qualified, with the type arguments of a generic impl's head or of
+     * one instance (spec 8.6). Collection fills `sym`.
+     */
     NamePath target;
 
     /** True when the target is written `struct X` (spec 3.7): X is then looked up as a struct tag. */
@@ -494,6 +503,7 @@ struct Expr {
      */
     std::string text;
 
+    /** For a Member, only `type_args` and `type_arg_types` are used: a method's own type arguments (spec 8.6). */
     NamePath name;
     Expr *lhs = nullptr;
     Expr *rhs = nullptr;
@@ -515,6 +525,12 @@ struct Expr {
 
     /** Type checking: for `x.m()`, how `x` is passed as `self`. */
     ReceiverKind receiver = ReceiverKind::None;
+
+    /**
+     * Type checking: for a call of a generic impl's method, the receiver's instance, with the type parameters of the
+     * enclosing generic still in it (spec 8.6).
+     */
+    const SemType *receiver_type = nullptr;
 
     /**
      * Type checking: for a call of an exported `inline` function, or one an `[[inline]]` statement holds, the function

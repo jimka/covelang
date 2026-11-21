@@ -1,0 +1,2 @@
+struct Bag<T> { T v; }
+trait Named { int name(); }

@@ -109,30 +109,36 @@ const SemType *Checker::lower_named(NamePath &path) {
     return path.c_decl != nullptr ? path.c_decl->type : _types.unknown();
 }
 
-/**
- * The type arguments written after `path`, lowered once and kept in `path.type_arg_types`, where a type that cannot be
- * an argument is reported (spec 8.3) and stands as unknown; empty unless they fit `path.sym`'s type parameters.
- */
+/** The type arguments written after `path`, lowered (lower_type_args); empty unless they fit `path.sym`'s. */
 std::vector<const SemType *> Checker::type_arguments(NamePath &path) {
-    if (path.type_arg_types.empty()) {
-        for (Type *written : path.type_args) {
-            const SemType *arg = lower_type(written);
+    bool usable = lower_type_args(path.type_args, path.type_arg_types) &&
+                  path.type_arg_types.size() == path.sym->type_params()->size();
+
+    return usable ? path.type_arg_types : std::vector<const SemType *>{};
+}
+
+/**
+ * Lower the type arguments `written` into `out` once, reporting each type that cannot be an argument (spec 8.3), which
+ * stands as unknown.
+ *
+ * @returns true if every argument is usable.
+ */
+bool Checker::lower_type_args(const std::vector<Type *> &written, std::vector<const SemType *> &out) {
+    if (out.empty()) {
+        for (Type *type : written) {
+            const SemType *arg = lower_type(type);
             std::string reason = unusable_type_argument(arg, true);
 
             if (!reason.empty()) {
-                error(written->loc,
-                      "'" + describe_type(arg) + "' cannot be a type argument: " + reason + " (spec 8.3)");
+                error(type->loc, "'" + describe_type(arg) + "' cannot be a type argument: " + reason + " (spec 8.3)");
                 arg = _types.unknown();
             }
 
-            path.type_arg_types.push_back(arg);
+            out.push_back(arg);
         }
     }
 
-    std::vector<const SemType *> &args = path.type_arg_types;
-    bool usable = args.size() == path.sym->type_params()->size() && std::ranges::none_of(args, is_unknown);
-
-    return usable ? args : std::vector<const SemType *>{};
+    return std::ranges::none_of(out, is_unknown);
 }
 
 /**
@@ -380,7 +386,7 @@ MemberLookup Checker::lookup_own_member(TagInfo &tag, const std::string &name) {
     }
 
     if (tag.sym != nullptr) {
-        return lookup_impl_member(*tag.sym, name);
+        return lookup_impl_member(tag, name);
     }
 
     return MemberLookup{};
@@ -396,6 +402,7 @@ MemberLookup Checker::lookup_at_depth(const std::vector<ComposedStruct> &level, 
         if (hit.outcome == MemberLookup::Outcome::NotFound) {
             result.function = result.function != nullptr ? result.function : hit.function;
         } else {
+            hit.owner = hit.outcome == MemberLookup::Outcome::Method ? entry.tag : nullptr;
             add_candidate(result, std::move(hit), entry.path, name);
         }
     }
@@ -438,10 +445,10 @@ std::vector<ComposedStruct> Checker::next_depth(const std::vector<ComposedStruct
  */
 MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const std::string &name, const Symbol *hidden) {
     if (tag.sym != nullptr) {
-        ImplLookup statics = lookup_impl_function(_impls, *tag.sym, name, *_module, ImplFunctionKind::Static);
+        ImplLookup statics = lookup_tag_impls(tag, name, ImplFunctionKind::Static);
 
         if (const Symbol *function = statics.any()) {
-            return MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = function};
+            return MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = function, .owner = &tag};
         }
 
         hidden = hidden != nullptr ? hidden : statics.out_of_scope;
@@ -456,9 +463,21 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const std::string &name, c
     return MemberLookup{.outcome = MemberLookup::Outcome::NotFound, .function = hidden};
 }
 
+/**
+ * Spec 3.4 steps 3–4 for `tag`'s impl functions of kind `kind`: its own impls, and for an instance also its generic's,
+ * where its own do not hide them (spec 8.6).
+ */
+ImplLookup Checker::lookup_tag_impls(TagInfo &tag, const std::string &name, ImplFunctionKind kind) {
+    static const Symbol no_impls;  // in no impl table, so it has no impls
+    const Symbol *generic = tag.type_args.empty() ? nullptr : tag.sym;
+    const Symbol *own = generic != nullptr ? impl_type_symbol(_impls, _types.tag_type(tag)) : tag.sym;
+
+    return lookup_impl_function(_impls, own != nullptr ? *own : no_impls, name, *_module, kind, generic);
+}
+
 /** Spec 3.4 steps 3–4 for `x.m`: the method `m`, inherent first, then exactly one trait impl. */
-MemberLookup Checker::lookup_impl_member(const Symbol &type, const std::string &name) {
-    ImplLookup methods = lookup_impl_function(_impls, type, name, *_module, ImplFunctionKind::Method);
+MemberLookup Checker::lookup_impl_member(TagInfo &tag, const std::string &name) {
+    ImplLookup methods = lookup_tag_impls(tag, name, ImplFunctionKind::Method);
 
     if (methods.outcome == ImplLookup::Outcome::Found) {
         return MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = methods.function};

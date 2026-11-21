@@ -230,21 +230,20 @@ const SemType *Checker::name_type(NamePath &path) {
 }
 
 /**
- * The type of the generic function `path.sym` with its type arguments: its declared type with each parameter replaced
- * (spec 8.3); unknown after an error. The enclosing function remembers the first generic function it names (spec 7.5).
+ * The type of the generic function `path.sym` with its type arguments, a generic impl's before its own: its declared
+ * type with each parameter replaced (spec 8.3, 8.6); unknown after an error. Resolution has checked their counts.
  */
 const SemType *Checker::generic_function_type(NamePath &path) {
-    std::vector<const SemType *> args = type_arguments(path);
+    bool heads_usable = lower_type_args(path.head_type_args, path.head_type_arg_types);
 
-    if (_function != nullptr && _function->generic_use.name.empty()) {
-        _function->generic_use = Ident{path.sym->name, path.loc()};
-    }
-
-    if (args.empty()) {
+    if (!lower_type_args(path.type_args, path.type_arg_types) || !heads_usable) {
         return _types.unknown();
     }
 
-    return _types.substitute(decl_type(path.sym->decl), bind_type_params(*path.sym->type_params(), args));
+    std::vector<const SemType *> args = path.head_type_arg_types;
+    args.insert(args.end(), path.type_arg_types.begin(), path.type_arg_types.end());
+
+    return _types.substitute(decl_type(path.sym->decl), bind_function_type_args(*path.sym, args));
 }
 
 /** The type of an integer literal from its suffix; unknown for `_BitInt` literals. */

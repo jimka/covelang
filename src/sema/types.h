@@ -60,6 +60,9 @@ using Substitution = std::unordered_map<const TypeParam *, const SemType *>;
 /** The substitution binding each of `params` to the argument at its position. */
 Substitution bind_type_params(const std::vector<TypeParam> &params, const std::vector<const SemType *> &args);
 
+/** A copy's type arguments in place of `function`'s parameters: its impl's first, then its own (spec 8.6). */
+Substitution bind_function_type_args(const Symbol &function, const std::vector<const SemType *> &args);
+
 /** Owns every semantic type of the program. */
 class TypeTable {
 public:
@@ -168,6 +171,20 @@ bool is_record(const SemType *type);      // struct or union
 TagInfo *composable_struct(const SemType *type);
 
 bool same_type(const SemType *a, const SemType *b);  // structural, ignoring top-level quals; unknown equals nothing
+
+/**
+ * The mangled form of a type in a C name (spec 8.5): `unsigned_long`, `const_char_ptr`, `char_ptr_const`, `main__Vec2`,
+ * `_IO_FILE`, `fn_int_to_int_end_ptr`. A function's parameters are joined by `_and_`, which keeps `(long, long)` apart
+ * from `(long long)`, and its form ends in `_end`, so a `_ptr` after it applies to the function, not to its result.
+ * Type checking lets no other kind of type be an argument.
+ */
+std::string mangled_type(const SemType *type);
+
+/** The C name of a copy or an instance of `generic` for `args`: its C name and each argument's mangled form. */
+std::string copy_c_name(const Symbol &generic, const std::vector<const SemType *> &args);
+
+/** `type` as a copy spells it in C: bare if it is an unqualified builtin or tag, else through `typeof` (spec 8.5). */
+std::string c_type_spelling(const SemType *type);
 
 /**
  * Type equality for trait signatures (spec 3.3): structural, with qualifiers compared below the top level of each

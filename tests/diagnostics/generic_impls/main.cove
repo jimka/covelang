@@ -1,0 +1,14 @@
+import other;
+
+struct Box<T> { T v; }
+struct Vec2 { float x; }
+trait Show { void show(); }
+
+impl Box { int get() { return 0; } }
+impl<T> Box<int> { int get2() { return 0; } }
+impl<T> Vec2 { float x2() { return self.x; } }
+impl<T> Show for Box<T> { void show() {} }
+impl Box<int[2]> { void f() {} }
+impl other::Named for other::Bag<int> { int name() { return 1; } }
+
+int main() { return 0; }

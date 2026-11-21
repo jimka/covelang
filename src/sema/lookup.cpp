@@ -1,5 +1,6 @@
 #include "sema/lookup.h"
 
+#include <algorithm>
 #include <unordered_set>
 
 #include "support/diag.h"
@@ -73,6 +74,89 @@ Symbol *chain_end(Symbol &sym) {
     }
 
     return current;
+}
+
+/** The type `struct X` names in an impl head (spec 8.6): a Cove struct, else a C struct a header defines; or null. */
+const SemType *struct_reference_type(const Module &module, const TagDecl &tag, TypeTable &types) {
+    const NamePath &name = tag.name;
+    bool named_here = name.sym == nullptr && reference_length(module, name.segments) == name.segments.size();
+    Symbol *sym = name.sym != nullptr ? name.sym : named_here ? lookup_module_level(module, name.segments) : nullptr;
+
+    if (sym != nullptr) {
+        bool plain_tag = sym->kind == SymbolKind::Tag && !sym->is_generic();
+
+        return plain_tag ? types.tag_type(types.tag_for_symbol(*sym)) : nullptr;
+    }
+
+    TagInfo *c_tag = name.is_qualified() ? nullptr : types.find_c_tag(tag.kind, name.segments[0].name);
+
+    return c_tag != nullptr ? types.tag_type(*c_tag) : nullptr;
+}
+
+const SemType *named_head_type(const Module &module, const NamePath &path, TypeTable &types,
+                               std::vector<const Symbol *> &expanding);
+
+/** impl_head_type of `type`; `expanding` holds the Cove typedefs being read, so one that contains itself stops. */
+const SemType *head_type(const Module &module, const Type &type, TypeTable &types,
+                         std::vector<const Symbol *> &expanding) {
+    const SemType *base = nullptr;
+    bool bit_int = type.builtin == BuiltinKind::BitInt || type.builtin == BuiltinKind::UnsignedBitInt;
+
+    if (type.kind == TypeKind::Builtin && !bit_int) {
+        base = types.builtin(type.builtin);
+    } else if (type.kind == TypeKind::Pointer) {
+        const SemType *pointee = head_type(module, *type.base, types, expanding);
+        base = pointee != nullptr ? types.pointer_to(pointee) : nullptr;
+    } else if (type.kind == TypeKind::Named) {
+        base = named_head_type(module, type.name, types, expanding);
+    } else if (type.kind == TypeKind::Tag && !type.tag->has_body && type.tag->name.local.tag == nullptr) {
+        base = struct_reference_type(module, *type.tag, types);
+    }
+
+    return base != nullptr ? types.with_quals(base, type.quals) : nullptr;
+}
+
+/** impl_head_type of a named type, with `expanding` as head_type has it. */
+const SemType *named_head_type(const Module &module, const NamePath &path, TypeTable &types,
+                               std::vector<const Symbol *> &expanding) {
+    if (path.local.type_param != nullptr || path.local.decl != nullptr || path.local.tag != nullptr) {
+        return nullptr;
+    }
+
+    bool named_here = path.sym == nullptr && reference_length(module, path.segments) == path.segments.size();
+    const SemType *c_type = named_here && path.type_args.empty() ? c_typedef_type(module, path.segments) : nullptr;
+    Symbol *sym = path.sym != nullptr ? path.sym : named_here ? lookup_module_level(module, path.segments) : nullptr;
+
+    if (c_type != nullptr || sym == nullptr) {
+        return c_type;
+    }
+
+    // A Cove typedef is transparent, as in type arguments (spec 8.3): its declared type, read in its own module.
+    if (sym->kind == SymbolKind::Typedef) {
+        if (sym->decl == nullptr || !path.type_args.empty() || std::ranges::find(expanding, sym) != expanding.end()) {
+            return nullptr;
+        }
+
+        expanding.push_back(sym);
+        const SemType *type = head_type(*sym->module, *sym->decl->type, types, expanding);
+        expanding.pop_back();
+
+        return type;
+    }
+
+    const std::vector<TypeParam> *params = sym->type_params();
+    bool fits = params != nullptr ? path.type_args.size() == params->size() : path.type_args.empty();
+    std::vector<const SemType *> args;
+
+    for (const Type *arg : path.type_args) {
+        args.push_back(head_type(module, *arg, types, expanding));
+    }
+
+    if (sym->kind != SymbolKind::Tag || !fits || std::ranges::find(args, nullptr) != args.end()) {
+        return nullptr;
+    }
+
+    return types.tag_type(args.empty() ? types.tag_for_symbol(*sym) : types.instance_tag(*sym, std::move(args)));
 }
 
 } // namespace
@@ -199,7 +283,7 @@ Symbol *struct_behind(Symbol &sym) {
     return end->kind == SymbolKind::Tag && end->tag_kind == TagKind::Struct ? end : nullptr;
 }
 
-TagInfo *c_typedef_struct(const Module &module, std::span<const Ident> reference) {
+const SemType *c_typedef_type(const Module &module, std::span<const Ident> reference) {
     const std::string &name = reference.back().name;
     auto binding = module.scope.module_bindings.find(reference[0].name);
     bool qualified = reference.size() > 1;
@@ -213,10 +297,27 @@ TagInfo *c_typedef_struct(const Module &module, std::span<const Ident> reference
 
     const CDeclarations &c = qualified ? binding->second->c_exported : module.c_visible;
     auto found = c.typedefs.find(name);
-    const SemType *type = !has_cove && found != c.typedefs.end() ? found->second.type : nullptr;
+
+    return !has_cove && found != c.typedefs.end() ? found->second.type : nullptr;
+}
+
+TagInfo *c_typedef_struct(const Module &module, std::span<const Ident> reference) {
+    const SemType *type = c_typedef_type(module, reference);
     bool is_struct = type != nullptr && type->kind == SemKind::Tag && type->tag->kind == TagKind::Struct;
 
     return is_struct && type->quals == 0 ? type->tag : nullptr;
+}
+
+const SemType *impl_head_type(const Module &module, const Type &type, TypeTable &types) {
+    std::vector<const Symbol *> expanding;
+
+    return head_type(module, type, types, expanding);
+}
+
+const SemType *impl_head_type(const Module &module, const NamePath &path, TypeTable &types) {
+    std::vector<const Symbol *> expanding;
+
+    return named_head_type(module, path, types, expanding);
 }
 
 TagInfo *c_struct_behind(Symbol &sym, const TypeTable &types) {

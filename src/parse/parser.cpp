@@ -36,11 +36,11 @@ std::string describe(const Token &tok) {
     return "'" + std::string(tok.text) + "'";
 }
 
-/** Pass 2 for one group: parse the body of each function it defines. */
-void parse_group_bodies(Parser &parser, const DeclGroup &group, bool in_impl) {
+/** Pass 2 for one group: parse the body of each function it defines, in `impl` or at file scope (null). */
+void parse_group_bodies(Parser &parser, const DeclGroup &group, const ImplDecl *impl) {
     for (Decl *decl : group.decls) {
         if (decl->has_body) {
-            parser.parse_function_body(decl, in_impl);
+            parser.parse_function_body(decl, impl);
         }
     }
 }
@@ -66,13 +66,13 @@ bool parse_module_bodies(Module &module, const TypeOracle &oracle) {
 
         for (DeclGroup *group : module.ast.items) {
             if (group->kind != GroupKind::Impl) {
-                parse_group_bodies(parser, *group, false);
+                parse_group_bodies(parser, *group, nullptr);
 
                 continue;
             }
 
             for (DeclGroup *item : group->impl->items) {
-                parse_group_bodies(parser, *item, true);
+                parse_group_bodies(parser, *item, group->impl);
             }
         }
 
@@ -97,14 +97,19 @@ void Parser::parse_translation_unit() {
     pop_scope();
 }
 
-void Parser::parse_function_body(Decl *function, bool in_impl) {
+void Parser::parse_function_body(Decl *function, const ImplDecl *impl) {
     _pos = function->body_begin;
     push_type_params(function->type_params);
 
-    if (!in_impl) {
+    if (impl == nullptr) {
         _self_scope = SelfScope::None;
     } else {
         _self_scope = function->has_self ? SelfScope::MethodBody : SelfScope::StaticBody;
+
+        // A generic impl's type parameters are type names in its functions' bodies too (spec 8.6).
+        for (const TypeParam &param : impl->type_params) {
+            declare(param.name.name, true);
+        }
     }
 
     for (const Param &param : function->type->params) {
@@ -298,7 +303,18 @@ bool Parser::at_type_name_start(size_t ahead) const {
         return contains(TYPE_START_KEYWORDS, tok.text) || at_self_type(ahead);
     }
 
-    return path_names_type(ahead);
+    return path_names_type(ahead) && !at_generic_head(ahead);
+}
+
+/**
+ * True at `Stack<int>::`: a generic struct's type arguments before the `::` of one of its impl functions, an
+ * expression, which no type name can start (spec 8.6).
+ */
+bool Parser::at_generic_head(size_t ahead) const {
+    size_t args = ahead + path_length(ahead);
+    size_t end = path_names_type(ahead) && at("<", args) ? angle_list_end(args) : 0;
+
+    return end != 0 && at("::", end);
 }
 
 /**
@@ -333,7 +349,7 @@ bool Parser::at_declaration_start(bool &force_type_name, size_t ahead) const {
     }
 
     if (path_names_type(i)) {
-        return true;
+        return !at_generic_head(i);
     }
 
     force_type_name = at_identifier(i + path_length(i));
@@ -363,6 +379,41 @@ bool Parser::at_generic_function(size_t ahead) const {
 
     return std::ranges::none_of(_scopes, [&](const auto &scope) { return scope.contains(name); }) &&
            _oracle.names_generic_function("", name);
+}
+
+/**
+ * The offset just past the `>` that closes the `<` `ahead` tokens on, a `>>` counting as two, with balanced
+ * parentheses and brackets skipped; 0 if a `;`, a brace, the end of the file or an unbalanced bracket comes first, or
+ * a `>>` closes more lists than are open.
+ */
+size_t Parser::angle_list_end(size_t ahead) const {
+    int depth = 0;
+    int brackets = 0;
+
+    for (size_t i = ahead; peek(i).kind != TokenKind::Eof && !at(";", i) && !at("{", i) && !at("}", i); i++) {
+        brackets += at("(", i) || at("[", i) ? 1 : at(")", i) || at("]", i) ? -1 : 0;
+
+        if (brackets == 0) {
+            depth += at("<", i) ? 1 : at(">", i) ? -1 : at(">>", i) ? -2 : 0;
+        }
+
+        // A `>` that closes the list, or one bracket or `>>` too many, ends the search.
+        if (brackets < 0 || (brackets == 0 && depth <= 0)) {
+            return brackets == 0 && depth == 0 ? i + 1 : 0;
+        }
+    }
+
+    return 0;
+}
+
+/**
+ * True at `<` starting a call's type arguments after `.name` or a qualified name (spec 8.6): the next token starts a
+ * type name, which no comparison's operand can, and the matching `>` is directly followed by `(`.
+ */
+bool Parser::at_call_type_args() const {
+    size_t end = at("<") && at_type_name_start(1) ? angle_list_end(0) : 0;
+
+    return end != 0 && at("(", end);
 }
 
 /** True for `Self` used as a type (spec 3.1): `Self v`, `(Self){ ... }`, but not the call head `Self::new()`. */
