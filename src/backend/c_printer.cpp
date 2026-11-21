@@ -458,7 +458,21 @@ std::string inline_copy_head(const Decl &function, bool always) {
 }
 
 std::string generic_copy_head(const Decl &function, const std::string &name) {
-    return "[[maybe_unused]] " + function_head(function, "static ", name);
+    std::string head = "[[maybe_unused]] " + function_head(function, "static ", name);
+    const Type *result = function.type->base;
+
+    // A result `T` whose argument is qualified (`const Point`) would have a qualified return type, which C ignores
+    // and warns about (C23 6.7.4.1); typeof_unqual drops the qualifiers.
+    const TypeParam *param = result->kind == TypeKind::Named ? result->name.local.type_param : nullptr;
+    const SemType *argument = param != nullptr ? active_instances().type_argument(*param) : nullptr;
+
+    if (result == function.group->base && argument != nullptr && argument->quals != 0) {
+        std::string base = function_base_text(function);
+        size_t at = head.find(base, head.find("static "));    // after the attributes, which may contain it
+        head.replace(at, base.size(), "typeof_unqual(" + base + ")");
+    }
+
+    return head;
 }
 
 std::string va_variant_name(const Symbol &function) {

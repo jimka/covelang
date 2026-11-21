@@ -235,13 +235,15 @@ std::string Instances::spelled_type(const SemType *type) {
 }
 
 std::string Instances::type_parameter_text(const TypeParam &param) {
+    const SemType *argument = type_argument(param);
+
+    return argument != nullptr ? c_type_spelling(argument) : param.name.name;
+}
+
+const SemType *Instances::type_argument(const TypeParam &param) {
     auto bound = _substitution.find(&param);
 
-    if (bound == _substitution.end()) {
-        return param.name.name;
-    }
-
-    return c_type_spelling(bound->second);
+    return bound != _substitution.end() ? bound->second : nullptr;
 }
 
 } // namespace cove

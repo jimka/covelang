@@ -78,6 +78,9 @@ public:
     /** The C spelling of a type parameter of the copy or instance being printed: its argument. */
     std::string type_parameter_text(const TypeParam &param);
 
+    /** The argument of a type parameter of the copy or instance being printed; null outside one. */
+    const SemType *type_argument(const TypeParam &param);
+
     /** The C name of an instance's struct tag: the generic's C name and each argument's mangled form (spec 8.5). */
     static std::string struct_name(const TagInfo &instance);
 
