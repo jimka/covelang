@@ -3,10 +3,10 @@ import c "stdio.h";
 
 int one(void) { return 1; }
 
-int last(int a, int b) { return a, b; }      // the comma operator: one value
+int last(volatile int a, int b) { return a, b; }    // the comma operator: one value
 
 int main() {
-    int a = 0;
+    volatile int a = 0;                      // reading a volatile has an effect, so C does not warn
     int b = 0;
     a, b = one();                            // one() returns one value: a C comma expression
     printf("%d %d %d\n", last(3, 4), a, b);

@@ -15,7 +15,7 @@ typedef struct {
 
 typedef struct handle handle;
 
-static struct cpair first_pair = { 7, 8 };
+[[maybe_unused]] static struct cpair first_pair = { 7, 8 };
 
 #define FIRST_PAIR (&first_pair)
 

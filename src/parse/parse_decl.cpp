@@ -512,7 +512,7 @@ void Parser::apply_static(DeclGroup *group) {
     }
 }
 
-/** Insert `Self *self` as the method's first parameter (spec 3.1). */
+/** Insert `[[maybe_unused]] Self *self` as the method's first parameter (spec 3.1). */
 void Parser::add_self_parameter(Decl *method) {
     Loc loc = method->name.loc;
     Type *self_type = _ast.make<Type>(TypeKind::Named, loc);
@@ -524,6 +524,7 @@ void Parser::add_self_parameter(Decl *method) {
     Param self;
     self.name = Ident{"self", loc};
     self.type = pointer;
+    self.attrs.emplace_back().name = "maybe_unused";    // a method need not read the receiver it never declared
 
     std::vector<Param> &params = method->type->params;
     params.insert(params.begin(), std::move(self));
