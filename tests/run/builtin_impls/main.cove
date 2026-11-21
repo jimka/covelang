@@ -66,7 +66,8 @@ int main(void) {
     size_t z = 21;
     printf("%zu %zu %zu\n", z.doubled(), z.tripled(), z.quadrupled());
 
-    char *s = "a1b";
+    char text[] = "a1b";
+    char *s = text;
     printf("%zu\n", s.len());
     printf("%d %d\n", s.is_digit(), (s + 1).is_digit());
 

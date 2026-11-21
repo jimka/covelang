@@ -8,9 +8,9 @@ cp "$run/main.cove" "$run/box.cove" "$run/hash.cove" source/
 rm -rf source/net
 prints "$(cat "$run/expected.txt")" "$COVE" run
 main=build/debug/c/main.c
-grep -q 'main__int__squared(int \*self)' $main
-grep -q 'main__unsigned_long__doubled(unsigned long \*self)' $main
-grep -q 'main__char_ptr__len(typeof(char \*) \*self)' $main
+grep -q 'main__int__squared(\[\[maybe_unused\]\] int \*self)' $main
+grep -q 'main__unsigned_long__doubled(\[\[maybe_unused\]\] unsigned long \*self)' $main
+grep -q 'main__char_ptr__len(\[\[maybe_unused\]\] typeof(char \*) \*self)' $main
 grep -q 'main__int__squared((int\[1\]){ (2 + 3) })' $main
 grep -q 'main__char_ptr__len(&s)' $main
 grep -q 'main__char__is_digit(s)' $main
