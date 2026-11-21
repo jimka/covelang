@@ -22,6 +22,13 @@ bool is_pointer(const SemType *type) {
     return type->kind == SemKind::Pointer;
 }
 
+/** True for std::string's `Str` with any qualifiers: the struct a string literal converts to (spec 7.7). */
+bool is_std_str(const SemType *type) {
+    const Symbol *sym = type != nullptr && type->kind == SemKind::Tag ? type->tag->sym : nullptr;
+
+    return sym != nullptr && sym->name == "Str" && sym->module != nullptr && sym->module->name == "std::string";
+}
+
 } // namespace
 
 /** Give `expr` its semantic type, memoized in `expr->sem`; null in, null out. */
@@ -41,6 +48,7 @@ const SemType *Checker::check_expr(Expr *expr) {
     if (expr->kind == ExprKind::Call) {
         note_call(expr);
         check_forwarding(expr);
+        convert_literal_arguments(expr);
     }
 
     return expr->sem;
@@ -106,6 +114,10 @@ const SemType *Checker::operand_type(Expr *expr) {
 const SemType *Checker::assign_type(Expr *expr) {
     const SemType *target = check_expr(expr->lhs);
     check_expr(expr->rhs);
+
+    if (expr->op == "=") {
+        convert_literal_to_str(expr->rhs, target);
+    }
 
     return _types.without_quals(target);
 }
@@ -376,6 +388,47 @@ void Checker::check_forwarding(Expr *call) {
 
     error(callee_ident(call).loc, "'...' forwards a va_list only to a Cove function defined with a named variadic "
                                   "parameter, such as 'int log(const char *fmt, ...args)' (spec 7.6)");
+}
+
+/**
+ * Convert `expr` to `target` when `target` is std::string's `Str` and `expr`, parentheses aside, is a string literal
+ * whose first piece has no encoding prefix, or a `?:` whose branches may be such literals (spec 7.7). A converted
+ * literal records Str's symbol for the emitter, and it and each parenthesis and `?:` around it take Str as their type,
+ * so a brace list keeps its place after the item (spec 5.5).
+ */
+void Checker::convert_literal_to_str(Expr *expr, const SemType *target) {
+    if (expr == nullptr || !is_std_str(target)) {
+        return;
+    }
+
+    if (expr->kind == ExprKind::Paren) {
+        convert_literal_to_str(expr->lhs, target);
+        expr->sem = expr->lhs->sem;
+    } else if (expr->kind == ExprKind::Conditional) {
+        convert_literal_to_str(expr->lhs, target);
+        convert_literal_to_str(expr->rhs, target);
+        expr->sem = conditional_type(expr);
+    } else if (expr->kind == ExprKind::StringLiteral && expr->text.starts_with('"')) {
+        expr->str_literal = target->tag->sym;
+        expr->sem = _types.without_quals(target);
+    }
+}
+
+/** Convert each string literal argument of `call` whose parameter in the callee's prototype is `Str` (spec 7.7). */
+void Checker::convert_literal_arguments(Expr *call) {
+    const SemType *callee = is_unknown(call->lhs->sem) ? nullptr : _types.decayed(call->lhs->sem);
+
+    if (callee == nullptr || !is_pointer(callee) || callee->base->kind != SemKind::Function) {
+        return;
+    }
+
+    // `x.m(a)` passes x as the generated first parameter `self` (spec 3.1); `Tr::m(p, a)` passes p as written.
+    size_t first = call->method != nullptr && call->lhs->kind == ExprKind::Member ? 1 : 0;
+    const std::vector<const SemType *> &params = callee->base->params;
+
+    for (size_t i = 0; i < call->args.size() && first + i < params.size(); i++) {
+        convert_literal_to_str(call->args[i], params[first + i]);
+    }
 }
 
 /** The element type of `a[i]` (or `i[a]`) when one operand is a pointer or array. */

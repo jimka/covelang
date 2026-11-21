@@ -48,6 +48,10 @@ void Checker::check_statement_expr(Stmt *stmt) {
     }
 
     check_expr_allowing(stmt->expr, stmt->kind == StmtKind::Expr ? discarded_call(stmt->expr) : nullptr);
+
+    if (stmt->kind == StmtKind::Return) {
+        convert_literal_to_str(stmt->expr, function_return());
+    }
 }
 
 /** Check `expr`, allowing `call` to return several values (spec 6.4). */
@@ -74,16 +78,18 @@ Expr *Checker::discarded_call(Expr *expr) {
     return expr->kind == ExprKind::Call ? expr : nullptr;
 }
 
+/** The return type of the function being checked; null outside a function. */
+const SemType *Checker::function_return() {
+    const SemType *type = _function != nullptr ? decl_type(_function) : nullptr;
+
+    return type != nullptr && type->kind == SemKind::Function ? type->base : nullptr;
+}
+
 /** The result of the function being checked if it has a return type list (spec 6.2); else null. */
 const SemType *Checker::function_results() {
-    if (_function == nullptr) {
-        return nullptr;
-    }
+    const SemType *base = function_return();
 
-    const SemType *type = decl_type(_function);
-    bool has_list = type->kind == SemKind::Function && type->base->kind == SemKind::Results;
-
-    return has_list ? type->base : nullptr;
+    return base != nullptr && base->kind == SemKind::Results ? base : nullptr;
 }
 
 /** Check `return a, b;` or `return g();` in a function with a return type list (spec 6.2). */
@@ -108,8 +114,12 @@ void Checker::check_results_return(Stmt *stmt, const SemType *results) {
     std::vector<Expr *> values = stmt->expr != nullptr ? comma_operands(stmt->expr) : std::vector<Expr *>{};
 
     // Each value on its own: checking the Comma node would warn that its left operand is unused.
-    for (Expr *value : values) {
-        check_expr(value);
+    for (size_t i = 0; i < values.size(); i++) {
+        check_expr(values[i]);
+
+        if (i < results->results.size()) {
+            convert_literal_to_str(values[i], results->results[i]);
+        }
     }
 
     if (values.size() != results->results.size()) {

@@ -12,6 +12,17 @@ constexpr int INDENT_WIDTH = 4;
 std::string initializer_text(const Initializer *init);
 
 /**
+ * A string literal converted to std::string's `Str` (spec 7.7): `{ "…", sizeof("…") - 1 }` when it is a whole
+ * initializer, else that list in a compound literal of Str's C type. `sizeof` counts the bytes as C reads the literal,
+ * and the `- 1` leaves out the terminating null character, which a C string literal always has.
+ */
+std::string str_literal_text(const Expr *literal, bool whole_initializer) {
+    std::string value = "{ " + literal->text + ", sizeof(" + literal->text + ") - 1 }";
+
+    return whole_initializer ? value : "(struct " + literal->str_literal->c_name + ")" + value;
+}
+
+/**
  * The C spelling of a resolved name: a module-level symbol's mangled name, except for a trait, which has none and
  * prints as written; a C struct an impl names prints as its C spelling (spec 3.7); anything else prints as written.
  *
@@ -458,10 +469,11 @@ std::string expr_text(const Expr *expr) {
     case ExprKind::IntLiteral:
     case ExprKind::FloatLiteral:
     case ExprKind::CharLiteral:
-    case ExprKind::StringLiteral:
     case ExprKind::BoolLiteral:
     case ExprKind::NullptrLiteral:
         return expr->text;
+    case ExprKind::StringLiteral:
+        return expr->str_literal != nullptr ? str_literal_text(expr, false) : expr->text;
     case ExprKind::Paren:
         return "(" + expr_text(expr->lhs) + ")";
     case ExprKind::Unary:
@@ -504,7 +516,7 @@ namespace {
 
 std::string initializer_text(const Initializer *init) {
     if (!init->is_list) {
-        return expr_text(init->expr);
+        return init->expr->str_literal != nullptr ? str_literal_text(init->expr, true) : expr_text(init->expr);
     }
 
     std::string out = "{";

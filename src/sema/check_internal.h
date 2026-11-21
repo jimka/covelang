@@ -174,6 +174,8 @@ private:
     const SemType *generic_type(Expr *expr);
     const SemType *integer_literal_type(const std::string &text);
     const SemType *float_literal_type(const std::string &text);
+    void convert_literal_to_str(Expr *expr, const SemType *target);
+    void convert_literal_arguments(Expr *call);
 
     // check_type.cpp
     const SemType *lower_type(const Type *type);
@@ -216,6 +218,7 @@ private:
     void check_statement_expr(Stmt *stmt);
     const SemType *check_expr_allowing(Expr *expr, const Expr *call);
     Expr *discarded_call(Expr *expr);
+    const SemType *function_return();
     const SemType *function_results();
     void check_results_return(Stmt *stmt, const SemType *results);
     void check_destructuring_declaration(Stmt *stmt);

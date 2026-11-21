@@ -510,6 +510,9 @@ struct Expr {
     /** Type checking: for a forwarding call, the function whose va_list variant it calls (spec 7.6). */
     const Symbol *va_callee = nullptr;
 
+    /** Type checking: for a string literal converted to std::string's `Str` (spec 7.7), `Str`'s tag symbol. */
+    const Symbol *str_literal = nullptr;
+
     /** Type checking: for `.m` found in a composed struct, the composed fields leading to it, dotted (5.2). */
     std::string composed_path;
 };
