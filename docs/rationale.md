@@ -103,7 +103,7 @@ int speaker__loud(struct speaker__Dog *d) {
 }
 ```
 
-**Why.** A trait is a contract the compiler checks: the impl defines exactly the functions the trait declares, with the declared types, and `Self` names the implementing type. The orphan rule keeps traits predictable: an impl of a trait for a type must be in the module of the trait or of the type, so two libraries cannot give the same type conflicting implementations. Inherent impls have no such rule, so any module can add methods to a type, as an extension method.
+**Why.** A trait is a contract the compiler checks: the impl defines exactly the functions the trait declares, with the declared types, and `Self` names the implementing type. The orphan rule keeps traits predictable: an impl of a trait for a type must be in the module of the trait or of the type, so two libraries cannot give the same type conflicting implementations. A C struct, a built-in type or a pointer type belongs to no module, so any module may implement a trait for one, and the program may hold only one impl of each trait for it: two libraries that implement one trait for `int` cannot be linked together, which the compiler reports. Inherent impls have no such rule, so any module can add methods to a type, as an extension method.
 
 **Cost.** None: a trait call resolves at compile time to one direct call. A trait is not a type, so there is no table of function pointers and no indirect call.
 
@@ -456,7 +456,7 @@ struct order__Point order__later(struct order__Point p, struct order__Point q) {
 }
 ```
 
-The comparison that C's `qsort` reaches through a function pointer is here a direct call the C compiler can inline, and the copy for `int` is `a < b` itself. A bound is satisfied by an impl anywhere in the program, and an impl may cover every instance of a generic struct whose arguments satisfy its bounds, `impl<T: ops::Eq> ops::Eq for Stack<T>`, with an instance's own impl winning.
+The comparison that C's `qsort` reaches through a function pointer is here a direct call the C compiler can inline, and the copy for `int` is `a < b` itself. A bound is satisfied by an impl anywhere in the program, and an impl may cover every instance of a generic struct whose arguments satisfy its bounds, `impl<T: ops::Eq> ops::Eq for Stack<T>`, with an instance's own impl winning. Impls may also attach to built-in and pointer types, `impl Hash for int` or `impl Hash for const char *`, so those types meet user bounds too ([spec 3.8](spec.md#38-impls-on-built-in-and-pointer-types)); their operators stay C's.
 
 **Cost.** None at run time beyond the copies themselves: each list of type arguments is one more function or struct in the C, as if written by hand, and a function's copy is compiled once in each module that uses it. A new instance struct changes the shared types header, so every module compiles again, as for any new type. The address of a copy can differ between modules.
 
@@ -536,11 +536,10 @@ int main(void) {
 - **Const by default.** Declarations would be immutable unless marked `mut`. It needs a per-pointer-level rule, adds friction at C APIs that write through a pointer, and stops most pasted C from compiling.
 - **`const self`.** Methods cannot yet be called on `const` values without the C compiler's warning.
 - **Trait extensions.** Default methods and trait objects.
-- **Impls on built-in types.** `int` cannot satisfy a trait such as `Show` yet, only the operator traits, as C defines them.
 - **Private impl members.** `static` is taken inside impls.
 - **Upcasting and downcasting.** `Circle *` to `Shape *`, and a container-of for the way back.
 - **Pointer composition.** `compose T *p;` would promote through a pointer.
 - **Multi-value functions in more places.** Pointers to them, and block-scope declarations.
 - **Inlining forwarding calls.** A call that forwards a `va_list` could get an inline copy.
 
-The first two are non-goals of [spec 1](spec.md#1-overview), const by default was considered and deferred, impls on built-in types are the next part of generics ([spec 8](spec.md#8-generics)), and the rest are the open questions of [spec 9](spec.md#9-open-questions), which gives the defaults chosen for now.
+The first two are non-goals of [spec 1](spec.md#1-overview), const by default was considered and deferred, and the rest are the open questions of [spec 9](spec.md#9-open-questions), which gives the defaults chosen for now.

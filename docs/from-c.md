@@ -78,6 +78,7 @@ Each module produces a generated header named by its C prefix (`geo.cove.h`, and
 | `struct Vec2` in module `geo` | `struct geo__Vec2` |
 | method `length_squared` in `impl Vec2`, module `geo` | `geo__Vec2__length_squared(struct geo__Vec2 *self)` |
 | `area` in `impl Measure for Circle`, module `geo` | `geo__Circle__geo__Measure__area` |
+| `squared` in `impl int`, module `geo` | `geo__int__squared(int *self)` |
 | `Stack<int>`, generic struct `Stack` in module `geo` | `struct geo__Stack__int` |
 
 - **`self` is the first argument**, as a pointer to the struct: `geo__Vec2__length_squared(&v)`.
@@ -145,6 +146,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | `int a, b;` | `int a; int b;` | [Syntax changes](rationale.md#syntax-changes) |
 | `vec2_length(&v)` | `v.length()` | [Methods and impl blocks](rationale.md#methods-and-impl-blocks) |
 | `vec2_new(1, 2)` | `Vec2::new(1, 2)` | [Methods and impl blocks](rationale.md#methods-and-impl-blocks) |
+| `str_hash(s)` on a `const char *` | `s.hash()`, from `impl Hash for const char *` | [Generics](rationale.md#generics) |
 | `p->next->value` | `p.next.value` | [Dot through pointers](rationale.md#dot-through-pointers) |
 | `c.body.pos.x` with a plain field | `c.pos.x` with `compose Body body;` | [Composition](rationale.md#composition) |
 | `__attribute__((warn_unused_result))` | The default; opt out with `[[discardable]]` | [Must-use results](rationale.md#must-use-results) |
