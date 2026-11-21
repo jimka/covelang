@@ -647,6 +647,30 @@ struct GenericCopies {
 };
 
 /**
+ * The `#include` lines of the module's imports, then of the modules its copies need: a copy can call any exported
+ * function of its generic's module, and the instance's own function that hides a generic impl's, of modules this
+ * module may not import.
+ */
+std::string copy_includes(const Module &module, const Instances &instances) {
+    std::vector<const Module *> included{&module};
+    add_imports(included, module);
+    std::vector<const Module *> needed = instances.impl_modules();
+
+    for (const FunctionCopy &copy : instances.functions()) {
+        needed.push_back(copy.generic->module);
+        add_imports(needed, *copy.generic->module);
+    }
+
+    for (const Module *target : needed) {
+        if (std::ranges::find(included, target) == included.end()) {
+            included.push_back(target);
+        }
+    }
+
+    return include_lines(included);
+}
+
+/**
  * Print every copy the code printed since start_module calls, and the copies those call, each prototype and definition
  * guarded so a translation unit has each once though a header it includes defines it too (spec 7.5, 8.5).
  */
@@ -670,24 +694,7 @@ GenericCopies emit_generic_copies(const Module &module, Instances &instances) {
         definitions.write("#endif\n");
     }
 
-    // A copy can call any exported function of its generic's module, and the instance's own function that hides a
-    // generic impl's, of modules this module may not import.
-    std::vector<const Module *> included{&module};
-    add_imports(included, module);
-    std::vector<const Module *> needed = instances.impl_modules();
-
-    for (const FunctionCopy &copy : instances.functions()) {
-        needed.push_back(copy.generic->module);
-        add_imports(needed, *copy.generic->module);
-    }
-
-    for (const Module *target : needed) {
-        if (std::ranges::find(included, target) == included.end()) {
-            included.push_back(target);
-        }
-    }
-
-    return {include_lines(included), prototypes.text(), definitions.text()};
+    return {copy_includes(module, instances), prototypes.text(), definitions.text()};
 }
 
 /**

@@ -53,6 +53,21 @@ Symbol &type_symbol(Program &program, const SemType *type, const Loc &loc) {
     return sym;
 }
 
+/** Report an impl head of `generic` that neither lists its type parameters in order nor names one instance (8.6). */
+void report_generic_impl_head(const NamePath &target, const Symbol &generic) {
+    std::string params;
+    std::string ints;
+
+    for (const TypeParam &param : *generic.type_params()) {
+        params += (params.empty() ? "" : ", ") + param.name.name;
+        ints += ints.empty() ? "int" : ", int";
+    }
+
+    error(target.loc(), "an impl of generic struct '" + generic.name + "' is written 'impl<" + params + "> " +
+                            generic.name + "<" + params + ">', with the struct's type parameters in order, or " +
+                            "names one instance, as in 'impl " + generic.name + "<" + ints + ">' (spec 8.6)");
+}
+
 /**
  * The symbol an impl of the generic struct `generic` attaches to (spec 8.6): the generic's for `impl<T> S<T>`, with
  * S's type parameters in order, else the type symbol of the one instance an impl such as `impl S<int>` names. Reports
@@ -82,17 +97,7 @@ Symbol *generic_impl_type(Program &program, const Module &module, const ImplDecl
     }
 
     if (!in_order) {
-        std::string params;
-        std::string ints;
-
-        for (const TypeParam &param : *generic.type_params()) {
-            params += (params.empty() ? "" : ", ") + param.name.name;
-            ints += ints.empty() ? "int" : ", int";
-        }
-
-        error(target.loc(), "an impl of generic struct '" + generic.name + "' is written 'impl<" + params + "> " +
-                                generic.name + "<" + params + ">', with the struct's type parameters in order, or " +
-                                "names one instance, as in 'impl " + generic.name + "<" + ints + ">' (spec 8.6)");
+        report_generic_impl_head(target, generic);
 
         return nullptr;
     }
@@ -131,12 +136,14 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, const ImplDe
     if (impl.type != nullptr) {
         const SemType *type = impl_head_type(module, *impl.type, program.types);
 
-        if (!allowed_type(type)) {
-            error(impl.loc, "impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int', "
-                            "and to unqualified pointer types such as 'const char *' (spec 3.8)");
+        if (allowed_type(type)) {
+            return &type_symbol(program, type, impl.loc);
         }
 
-        return allowed_type(type) ? &type_symbol(program, type, impl.loc) : nullptr;
+        error(impl.loc, "impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int', and "
+                        "to unqualified pointer types such as 'const char *' (spec 3.8)");
+
+        return nullptr;
     }
 
     if (reference_length(module, path.segments) != path.segments.size()) {
