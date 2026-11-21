@@ -44,7 +44,7 @@ enum class FieldsState : uint8_t { NotBuilt, Building, Built };
 /** A struct, union or enum. There is one per tag, so pointer identity is type identity. */
 struct TagInfo {
     TagKind kind = TagKind::Struct;
-    std::string name;                  // in messages: `struct tm`, `div_t` if named by a typedef, `Self` in a trait
+    std::string name;                  // in messages: `struct tm`, `div_t` if named by a typedef
     const TagDecl *def = nullptr;      // the Cove definition with a body; null for C tags and unknown members
     FieldsState fields_state = FieldsState::NotBuilt;
     std::vector<Field> fields;         // own fields, C11 anonymous members flattened; see Checker::fields_of
@@ -121,9 +121,6 @@ public:
     /** An instance's fields, built once from the generic's; null while the generic's own fields are not built. */
     const std::vector<Field> *instance_fields(TagInfo &instance);
 
-    /** The placeholder tag for `Self` in `trait`'s declarations, one per trait (spec 3.3). */
-    TagInfo &trait_self(const Symbol &trait);
-
     /** Array to pointer to its element, function to pointer to itself, anything else unchanged. */
     const SemType *decayed(const SemType *type);
 
@@ -153,7 +150,6 @@ private:
     std::unordered_map<const Symbol *, TagInfo *> _symbol_tags;
     std::unordered_map<const TagDecl *, TagInfo *> _definition_tags;
     std::map<std::pair<TagKind, std::string>, TagInfo *> _c_tags;
-    std::unordered_map<const Symbol *, TagInfo *> _trait_selves;
 };
 
 /** How a type is shown in diagnostics: `int`, `const char *`, `char[]`, `int (void)`, `struct Node`, `<unknown>`. */
@@ -187,12 +183,11 @@ std::string copy_c_name(const Symbol &generic, const std::vector<const SemType *
 std::string c_type_spelling(const SemType *type);
 
 /**
- * Type equality for trait signatures (spec 3.3): structural, with qualifiers compared below the top level of each
- * parameter and the return type, parameter lists and variadic-ness compared, the tag `self_placeholder` equal to
- * `self_type`, and unknown equal to anything.
+ * Type equality for trait signatures (spec 3.3), with the trait's `Self` already substituted: structural, with
+ * qualifiers compared below the top level of each parameter and the return type, parameter lists and variadic-ness
+ * compared, and unknown equal to anything.
  */
-bool matches_trait_type(const SemType *trait, const SemType *impl, const TagInfo *self_placeholder,
-                        const TagInfo *self_type);
+bool matches_trait_type(const SemType *trait, const SemType *impl);
 
 /**
  * Equality of two return type lists (spec 6.2): the same length, each element compared as trait signatures compare a

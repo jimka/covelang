@@ -242,6 +242,7 @@ const SemType *Checker::generic_function_type(NamePath &path) {
 
     std::vector<const SemType *> args = path.head_type_arg_types;
     args.insert(args.end(), path.type_arg_types.begin(), path.type_arg_types.end());
+    check_function_bounds(*path.sym, args, path.loc());
 
     return _types.substitute(decl_type(path.sym->decl), bind_function_type_args(*path.sym, args));
 }
@@ -344,11 +345,26 @@ const SemType *Checker::additive_type(const std::string &op, const SemType *lhs,
     return _types.common_arithmetic(left, right);
 }
 
-/** The type of a binary operator's result; comparisons and logical operators give `int`. */
+/**
+ * The type of a binary operator's result; comparisons and logical operators give `int`. An operator trait's operator
+ * on a `T` or on structs is an impl call (spec 8.8).
+ */
 const SemType *Checker::binary_type(Expr *expr) {
     const SemType *lhs = check_expr(expr->lhs);
     const SemType *rhs = check_expr(expr->rhs);
     const std::string &op = expr->op;
+    const OperatorTrait *entry = find_operator(op);
+    const SemType *left = _types.without_quals(lhs);
+    const SemType *right = _types.without_quals(rhs);
+
+    // An operator trait's operator on a `T`, or on two of one struct type (spec 8.8).
+    if (entry != nullptr && (left->kind == SemKind::Param || right->kind == SemKind::Param)) {
+        return bounded_operator_type(expr, *entry, left, right);
+    }
+
+    if (entry != nullptr && left == right && left->kind == SemKind::Tag && left->tag->kind == TagKind::Struct) {
+        return struct_operator_type(expr, *entry, left);
+    }
 
     if (reject_type_parameter(lhs, rhs, expr->loc, "'" + op + "'")) {
         return _types.unknown();
@@ -572,6 +588,10 @@ MemberLookup Checker::find_member(Expr *member) {
     const SemType *target = member_target(member, object);
     MemberLookup incomplete{.outcome = MemberLookup::Outcome::Incomplete};
 
+    if (!is_unknown(target) && target->kind == SemKind::Param && !target->param->bounds.empty()) {
+        return bound_member(member->member, target);
+    }
+
     if (is_unknown(target) ||
         reject_type_parameter(target, nullptr, member->member.loc, "'" + member->op + member->member.name + "'")) {
         return incomplete;
@@ -718,6 +738,11 @@ const SemType *Checker::member_type(Expr *expr) {
         const Symbol &function = *found.function;
         error(expr->member.loc, "'" + function.name + "' is a method of '" + impl_type_spelling(*function.impl->type) +
                                     "'; call it, as in 'x." + function.name + "()' (spec 3.4)");
+    }
+
+    if (found.outcome == MemberLookup::Outcome::Bound) {
+        error(expr->member.loc, "'" + expr->member.name + "' is a method of trait '" + found.trait->name +
+                                    "'; call it, as in 'x." + expr->member.name + "()' (spec 3.4)");
     }
 
     return _types.unknown();

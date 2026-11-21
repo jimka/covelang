@@ -82,15 +82,21 @@ const SemType *Checker::lower_named(NamePath &path) {
             return path.sym->decl != nullptr ? decl_type(path.sym->decl) : _types.unknown();
         case SymbolKind::Tag:
             if (path.sym->is_generic()) {
+                bool lowered = !path.type_arg_types.empty();
                 std::vector<const SemType *> args = type_arguments(path);
+
+                // Bounds are checked once per name; an impl head's at the head, not at `Self` in the impl (spec 8.7).
+                if (!lowered && !args.empty() && path.segments[0].name != "Self") {
+                    check_bounds(*path.sym->type_params(), args, path.loc(), path.sym->name);
+                }
 
                 return args.empty() ? _types.unknown() : _types.tag_type(_types.instance_tag(*path.sym, args));
             }
 
             return _types.tag_type(_types.tag_for_symbol(*path.sym));
         case SymbolKind::Trait:
-            // `Self` in a trait's declarations (spec 3.3).
-            return _types.tag_type(_types.trait_self(*path.sym));
+            // `Self` in a trait's declarations, a type parameter of the trait (spec 3.3, 8.7).
+            return _types.type_param(path.sym->trait_def->self_param);
         case SymbolKind::Function:
         case SymbolKind::Variable:
         case SymbolKind::EnumConstant:
@@ -115,6 +121,97 @@ std::vector<const SemType *> Checker::type_arguments(NamePath &path) {
                   path.type_arg_types.size() == path.sym->type_params()->size();
 
     return usable ? path.type_arg_types : std::vector<const SemType *>{};
+}
+
+/**
+ * True if `type` satisfies the bound `trait` (spec 8.7): a type parameter by its own bounds; any other type as C
+ * defines an operator trait's operators, or by the impl of `trait` that applies to it, a generic trait impl only when
+ * the instance's arguments satisfy its bounds.
+ */
+bool Checker::satisfies(const SemType *type, const Symbol &trait) {
+    const SemType *unqualified = _types.without_quals(type);
+
+    if (unqualified->kind == SemKind::Param) {
+        return std::ranges::any_of(unqualified->param->bounds, [&](const NamePath &bound) { return bound.sym == &trait; });
+    }
+
+    const OperatorTrait *row = find_operator_trait(trait);
+
+    if (row != nullptr && satisfies_intrinsically(unqualified, row->trait)) {
+        return true;
+    }
+
+    const ImplInfo *impl = find_type_trait_impl(_impls, unqualified, trait);
+    const std::vector<TypeParam> *params = impl != nullptr ? &impl->decl->type_params : nullptr;
+
+    // A generic trait impl's parameters are the struct's, in order (spec 8.6).
+    for (size_t i = 0; params != nullptr && i < params->size(); i++) {
+        for (const NamePath &bound : (*params)[i].bounds) {
+            if (bound.sym != nullptr && !satisfies(unqualified->tag->type_args[i], *bound.sym)) {
+                return false;
+            }
+        }
+    }
+
+    return impl != nullptr;
+}
+
+/** Report each of `args` that does not satisfy a bound of the type parameter of `generic` at its position (B2). */
+void Checker::check_bounds(const std::vector<TypeParam> &params, const std::vector<const SemType *> &args,
+                           const Loc &loc, const std::string &generic) {
+    for (size_t i = 0; i < params.size() && i < args.size(); i++) {
+        for (const NamePath &bound : params[i].bounds) {
+            if (bound.sym != nullptr && !satisfies(args[i], *bound.sym)) {
+                error(loc, "'" + describe_type(args[i]) + "' does not satisfy the bound '" + bound.sym->name +
+                               "' of type parameter '" + params[i].name.name + "' of '" + generic + "' (spec 8.7)");
+            }
+        }
+    }
+}
+
+/** check_bounds for a generic function's `args`, its impl's type arguments first, then its own (spec 8.6, 8.7). */
+void Checker::check_function_bounds(const Symbol &function, const std::vector<const SemType *> &args, const Loc &loc) {
+    const std::vector<TypeParam> *head = function.impl_type_params();
+    std::string name = function.impl != nullptr ? impl_function_spelling(function) : function.name;
+    auto own = args.begin() + static_cast<std::ptrdiff_t>(head != nullptr ? head->size() : 0);
+
+    if (head != nullptr) {
+        check_bounds(*head, args, loc, name);
+    }
+
+    check_bounds(function.decl->type_params, {own, args.end()}, loc, name);
+}
+
+/**
+ * Look `member` up in the bounds of the type parameter `target` (spec 8.7): exactly one bound must declare it, else
+ * B3 or B5 is reported and the lookup is Incomplete.
+ */
+MemberLookup Checker::bound_member(const Ident &member, const SemType *target) {
+    const TypeParam &param = *target->param;
+    MemberLookup found{.outcome = MemberLookup::Outcome::Incomplete};
+    std::string traits;
+
+    for (const NamePath &bound : param.bounds) {
+        const Decl *declared = bound.sym != nullptr ? find_trait_function(*bound.sym->trait_def, member.name) : nullptr;
+
+        if (declared != nullptr) {
+            traits += (traits.empty() ? "" : ", ") + bound.sym->name;
+            bool first = found.outcome == MemberLookup::Outcome::Incomplete;
+            found = MemberLookup{.outcome = first ? MemberLookup::Outcome::Bound : MemberLookup::Outcome::Ambiguous,
+                                 .trait = bound.sym, .declared = declared, .bound_type = target};
+        }
+    }
+
+    if (traits.empty()) {
+        error(member.loc, "'" + param.name.name + "' has no method '" + member.name + "': no bound of type parameter '" +
+                              param.name.name + "' declares it (spec 8.7)");
+    } else if (found.outcome == MemberLookup::Outcome::Ambiguous) {
+        error(member.loc, "'" + member.name + "' is declared by more than one bound of type parameter '" +
+                              param.name.name + "' (" + traits + ") (spec 8.7)");
+        found.outcome = MemberLookup::Outcome::Incomplete;
+    }
+
+    return found;
 }
 
 /**

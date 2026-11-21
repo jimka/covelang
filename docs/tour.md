@@ -416,7 +416,7 @@ int n = box::top<int>(&s);                                // 7
 const char *word = box::max<const char *>("pear", "apple", less_str);
 ```
 
-Cove makes one copy of `push` for each type it is used with, `box__push__int` here, and one struct per instance, `struct box__Stack__int`, so `Stack<int>` costs what a hand-written stack of `int` costs. A generic body is checked once, for every type at once: it can copy, assign, take the address of and take the size of a `T`, but not add or compare two of them, which is why `max` takes a `less` function. Type parameters that require a trait, so that `max` could use `<`, come later. The rules are in [spec 8](spec.md#8-generics).
+Cove makes one copy of `push` for each type it is used with, `box__push__int` here, and one struct per instance, `struct box__Stack__int`, so `Stack<int>` costs what a hand-written stack of `int` costs. A generic body is checked once, for every type at once: it can copy, assign, take the address of and take the size of a `T`, but not add or compare two of them, which is why `max` takes a `less` function; a bound lifts that, as [Bounds and operators](#bounds-and-operators) shows. The rules are in [spec 8](spec.md#8-generics).
 
 ### Methods on generic structs
 
@@ -505,6 +505,91 @@ impl Stack<char> {
 ```
 
 `s.push(4)` calls the copy `stack__Stack__push__int`, and `s.total()` the one function of `impl Stack<int>`. The rules, including the signature a replacing function must keep, are in [spec 8.6](spec.md#86-generic-impls).
+
+### Bounds and operators
+
+A bound, `<T: Tr>`, lets a generic body use what the trait `Tr` declares. The standard module `std::ops` declares the operator traits `Eq`, `Ord`, `Add`, `Sub`, `Mul` and `Div`, so with `T: ops::Ord` the body of `max` compares with `<` and needs no `less` function:
+
+```cove
+import std::ops;
+
+T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
+
+T sum<T: ops::Add>(const T *items, size_t n, T start) {
+    T total = start;
+
+    for (size_t i = 0; i < n; i++) {
+        total = total + items[i];
+    }
+
+    return total;
+}
+```
+
+Built-in types satisfy the operator traits as C defines their operators, so `max<int>` keeps C's `<`. A struct satisfies one through an impl, and then its operators call the impl, in generic code and in ordinary code alike:
+
+```cove
+import std::ops;
+
+struct Point { int x; int y; }
+
+/** By `x`, then `y`. */
+impl ops::Ord for Point {
+    int compare(const Self *other) {
+        if (self.x != other.x) {
+            return self.x < other.x ? -1 : 1;
+        }
+
+        return self.y < other.y ? -1 : self.y > other.y ? 1 : 0;
+    }
+}
+```
+
+```cove
+geo::Point m = box::max<geo::Point>(p, q);   // compare(&a, &b) < 0 in the copy
+bool before = p < q;                          // (geo__Point__std__ops__Ord__compare(&p, &q) < 0)
+```
+
+Any trait can be a bound, and `+` joins several. A body calls a bound's methods on a `T` as on a struct, and in each copy the call goes straight to that type's impl:
+
+```cove
+void show_twice<T: show::Show>(T x) {
+    x.show();
+    x.show();
+}
+```
+
+A generic struct may have bounds too, which whatever names it with a type parameter repeats, and a trait impl may cover every instance whose arguments satisfy its bounds. An instance's own impl of the trait wins over it:
+
+```cove
+struct Sorted<T: ops::Ord> { T items[8]; size_t count; }
+
+impl<T: ops::Ord> Sorted<T> {
+    T first() { return self.items[0]; }
+}
+
+impl<T: ops::Eq> ops::Eq for Stack<T> {
+    bool equals(const Self *other) {
+        if (self.count != other.count) {
+            return false;
+        }
+
+        for (size_t i = 0; i < self.count; i++) {
+            if (self.items[i] != other.items[i]) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
+
+impl show::Show for Stack<int> {
+    void show() { printf("<%zu ints>", self.count); }
+}
+```
+
+Now `a == b` works on two `Stack<int>`, since `int` is `Eq`, and `Sorted<Vec2>` is an error when `Vec2` has no `Ord` impl. The rules are in [spec 8.7](spec.md#87-bounds) and [spec 8.8](spec.md#88-operator-traits), and the operator traits in [std::ops](std/ops.md).
 
 ## 9. Putting it together
 

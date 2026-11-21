@@ -45,7 +45,21 @@ public:
     std::string method_copy_name(const Symbol &method, const SemType *receiver,
                                  const std::vector<const SemType *> &args);
 
-    /** `type` after substitution, as a copy spells it (c_type_spelling); registers the instances in it. */
+    /**
+     * The C name to call for `method` of `trait` on `type` with the method's own `args`, after substitution (spec 8.7,
+     * 8.8): the impl function, its inline copy or a copy; empty when no impl defines it, for a built-in type that
+     * satisfies an operator trait as C does. Its module joins impl_modules.
+     */
+    std::string bound_callee(const SemType *type, const Symbol &trait, const std::string &method,
+                             const std::vector<const SemType *> &args);
+
+    /** `type` with the arguments of the copy or instance being printed put in. */
+    const SemType *substituted(const SemType *type);
+
+    /**
+     * `type` after substitution and without its own qualifiers, as a copy spells the temporary that copies a receiver or
+     * an operand (c_type_spelling), which must be modifiable; registers the instances in it.
+     */
     std::string spelled_type(const SemType *type);
 
     /** The instance `path` names, with the arguments of the copy or instance being printed put in; not registered. */
@@ -64,6 +78,9 @@ public:
     /** The C spelling of a type parameter of the copy or instance being printed: its argument. */
     std::string type_parameter_text(const TypeParam &param);
 
+    /** The argument of a type parameter of the copy or instance being printed; null outside one. */
+    const SemType *type_argument(const TypeParam &param);
+
     /** The C name of an instance's struct tag: the generic's C name and each argument's mangled form (spec 8.5). */
     static std::string struct_name(const TagInfo &instance);
 
@@ -73,7 +90,10 @@ public:
     /** The program's struct instances in the order found; printing or ordering one may append more. */
     const std::vector<TagInfo *> &structs() const;
 
-    /** The modules of the hiding functions this module's copies call, each once (spec 8.6); cleared by start_module. */
+    /**
+     * The modules of the hiding functions this module's copies call, and of the impl functions its operators and bound
+     * calls call, each once (spec 8.6, 8.7); cleared by start_module.
+     */
     const std::vector<const Module *> &impl_modules() const;
 
     /** Binds type parameters to their arguments while a copy or an instance prints. */
@@ -92,6 +112,7 @@ public:
 private:
     std::vector<const SemType *> substituted(const std::vector<const SemType *> &types);
     std::string copy_name(const Symbol &generic, std::vector<const SemType *> args);
+    std::string impl_function_name(const Symbol &function);
     bool fits(const std::vector<const SemType *> &args, const Symbol &generic) const;
 
     TypeTable &_types;

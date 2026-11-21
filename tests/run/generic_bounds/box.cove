@@ -1,0 +1,161 @@
+// box: generic functions with bounds (spec 8.7), operators on a bounded T (spec 8.8), and trait impls for every
+// instance of a generic struct beside one instance's own (spec 8.6).
+import std::ops;
+import geo;
+import show;
+import c "stdio.h";
+import c "stddef.h";
+
+T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
+
+T sum<T: ops::Add>(const T *items, size_t n, T start) {
+    T total = start;
+
+    for (size_t i = 0; i < n; i++) {
+        total = total + items[i];
+    }
+
+    return total;
+}
+
+size_t index_of<T: ops::Eq>(const T *items, size_t n, T x) {
+    for (size_t i = 0; i < n; i++) {
+        if (items[i] == x) {
+            return i;
+        }
+    }
+
+    return n;
+}
+
+void show_twice<T: show::Show>(T x) {
+    x.show();
+    x.show();
+}
+
+/** A bound's method through a pointer, and on a call's result, which is copied. */
+void show_both<T: ops::Ord + show::Show>(T *p, T other) {
+    p.show();
+    max<T>(*p, other).show();
+}
+
+T sum3<T: ops::Add>(T a, T b, T c) { return a + b + c; }
+
+double apply_to<T: geo::Mapper>(T x, double (*f)(int)) { return x.apply<double>(f); }
+
+/** A trait with a static function, for every instance of Stack and for Stack<char> alone. */
+trait Size {
+    size_t size();
+    static Self empty();
+}
+
+struct Stack<T> { T items[8]; size_t count; }
+
+impl<T> Stack<T> {
+    static Stack<T> new() {
+        Stack<T> s = {};
+
+        return s;
+    }
+
+    static Stack<T> of(T x) {
+        Stack<T> s = Self::new();
+        s.push(x);
+
+        return s;
+    }
+
+    void push(T x) { self.items[self.count++] = x; }
+
+    T pop() { return self.items[--self.count]; }
+
+    /** Calls Size's size, which Stack<char>'s own impl of Size hides in its copy. */
+    size_t twice() { return self.size() * 2; }
+}
+
+impl<T> Size for Stack<T> {
+    size_t size() { return self.count; }
+
+    static Self empty() {
+        Stack<T> s = {};
+
+        return s;
+    }
+}
+
+impl Size for Stack<char> {
+    size_t size() { return 100; }
+
+    static Self empty() {
+        Stack<char> s = {};
+        s.count = 7;
+
+        return s;
+    }
+}
+
+impl<T: ops::Ord> Stack<T> {
+    T largest() {
+        T best = self.items[0];
+
+        for (size_t i = 1; i < self.count; i++) {
+            best = max<T>(best, self.items[i]);
+        }
+
+        return best;
+    }
+}
+
+impl<T: ops::Eq> ops::Eq for Stack<T> {
+    bool equals(const Self *other) {
+        if (self.count != other.count) {
+            return false;
+        }
+
+        for (size_t i = 0; i < self.count; i++) {
+            if (self.items[i] != other.items[i]) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
+
+impl<T: show::Show> show::Show for Stack<T> {
+    void show() {
+        printf("[");
+
+        for (size_t i = 0; i < self.count; i++) {
+            self.items[i].show();
+        }
+
+        printf("]");
+    }
+}
+
+impl show::Show for Stack<int> {
+    void show() { printf("<%zu ints>", self.count); }
+}
+
+/** An element of a const instance's array member is const, so it is copied as the left operand. */
+bool first_less<T: ops::Ord>(const Stack<T> *s, T x) { return s.items[0] < x; }
+
+struct Sorted<T: ops::Ord> { T items[8]; size_t count; }
+
+impl<T: ops::Ord> Sorted<T> {
+    /** Keeps the items in order. */
+    void insert(T x) {
+        size_t i = self.count;
+
+        while (i > 0 && x < self.items[i - 1]) {
+            self.items[i] = self.items[i - 1];
+            i--;
+        }
+
+        self.items[i] = x;
+        self.count++;
+    }
+
+    T first() { return self.items[0]; }
+}

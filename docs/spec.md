@@ -4,7 +4,7 @@ Oct 21, 2026 · Jimmy Karlsson
 
 ## 1. Overview
 
-Cove is C23 plus seven additions: file-level modules, impl blocks and traits that attach functions to struct types, automatic pointer dereferencing on member access, struct composition with member promotion, must-use return values by default, multiple return values, and generic functions, structs and impls. Everything not specified here follows ISO C23. This document states the rules; the [design rationale](rationale.md) explains why each feature is shaped as it is.
+Cove is C23 plus seven additions: file-level modules, impl blocks and traits that attach functions to struct types, automatic pointer dereferencing on member access, struct composition with member promotion, must-use return values by default, multiple return values, and generic functions, structs and impls, with trait bounds and operator traits. Everything not specified here follows ISO C23. This document states the rules; the [design rationale](rationale.md) explains why each feature is shaped as it is.
 
 **Goals**
 
@@ -212,7 +212,8 @@ int n = c.get();              // Counter__get(&c)
 
 - `impl Tr for T { ... }` must define every function the trait declares, with matching signatures (`Self` replaced by `T`), and nothing else.
 - Each type may implement a given trait at most once in the whole program.
-- Traits are checked at compile time only. v0 has no default method bodies, trait objects or generic bounds.
+- A trait function may have type parameters of its own, `U apply<U>(U (*f)(int));`; the impl's function must have as many, with the same bounds at each position (8.7).
+- Traits are checked at compile time only, and also serve as bounds on type parameters (8.7). v0 has no default method bodies or trait objects.
 
 ### 3.4 Calls
 
@@ -234,6 +235,8 @@ Qualified forms:
 | `Tr::m(p, args)` | Method `m` from trait `Tr`, with `p` passed as `self` |
 
 When a module is bound as `T` or `Tr` in the file, the module wins (2.5): `T::f` names the module's `f`. A method defined in both an inherent impl and a trait impl resolves to the inherent one; the trait version is reachable through `Tr::m`. A method defined by two trait impls for one type must be called in qualified form. A method with the same name as one of its struct's own fields, composed fields included, is an error. A method may share its name with a promoted field, which it then shadows (5.2).
+
+With an impl of one of `std::ops`'s operator traits, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*` and `/` on two values of a struct call the impl's function (8.8).
 
 ### 3.5 Impls across modules
 
@@ -705,13 +708,13 @@ Stack<int> s = {};
 int m = max<int>(3, 5, less_int);
 ```
 
-Not part of Cove yet: trait bounds on type parameters, a trait impl for every instance of a generic struct, type parameters on trait functions, type inference of type arguments, integer parameters (`Array<T, 16>`), specialisation and default type arguments. Every use writes its type arguments, so each can be added later without changing the meaning of existing code.
+Type parameters may have trait bounds (8.7), and operator traits give a bounded `T` and structs C's operators (8.8). Not part of Cove yet: impls on built-in and pointer types, type inference of type arguments, integer parameters (`Array<T, 16>`), specialisation and default type arguments. Every use writes its type arguments, so each can be added later without changing the meaning of existing code.
 
 ### 8.1 Generic functions
 
 `<T, U>` after a function's name declares its type parameters, which are type names in its return type, parameters and body.
 
-- A generic function is defined at file scope or in an inherent impl (8.6), with its body; a declaration without a body, a block-scope declaration, a typedef and type parameters on a function of a trait or a trait impl are errors. It may be `static`.
+- A generic function is defined at file scope or in an impl (8.6), with its body; a declaration without a body, a block-scope declaration and a typedef are errors. It may be `static`. A function declared in a trait may have type parameters without a body (8.7).
 - It cannot have a return type list (6.2) or a named variadic parameter (7.6) yet, nor can a function of a generic impl.
 - Its body is copied into every module that uses it (8.5), so it follows the rules of a copied body (7.5): no `static` local that is not `const`, and, unless the function is `static`, no use of a `static` function or variable of its module.
 - A function name is either generic or not: another declaration of a generic function's name is an error.
@@ -721,6 +724,7 @@ Not part of Cove yet: trait bounds on type parameters, a trait impl for every in
 `<T, U>` after a struct's tag declares its type parameters, which are type names in its body: `struct Pair<A, B> { A first; B second; }`.
 
 - A generic struct is defined at file scope, with its body. A union or enum cannot have type parameters.
+- Its type parameters may have bounds, `struct Sorted<T: ops::Ord>`, checked at each instance (8.7).
 - Its body cannot define a struct, union or enum, except an anonymous member (`union { T a; int b; };`): declare the type at file scope instead.
 - Impls on a generic struct, for every instance or for one, are described in 8.6.
 - An instance is a struct like any other: its members are the generic's with the arguments put in, and `compose`, member promotion (5.2) and designated initializers (5.5) work on it.
@@ -758,6 +762,8 @@ With `T a, b` and `T *p`:
 | `max<T>(a, b, less)`, `Stack<T> s;`, `push<T>(&s, a)` | |
 
 A type parameter converts only to and from itself: initializing, assigning, passing, returning or choosing between a `T` and a value of another type is an error. Conversions through pointers and in brace lists are left to the C compiler.
+
+A bound adds what its trait declares: its methods (8.7) and, for an operator trait, its operators (8.8).
 
 ### 8.5 Lowering
 
@@ -809,10 +815,11 @@ s.push(3);
 Stack<double> h = s.map<double>(half);
 ```
 
-- **A generic impl** is written `impl<T, U> S<T, U>`, with the struct's type parameters in order, each once and nothing else; they are type names in the whole impl, and `Self` is `S<T, U>`. Any other head with type parameters, such as `impl<T> S<int>` or `impl S` without arguments, is an error, and so are type parameters on the impl of a struct that is not generic. A trait impl for every instance, `impl<T> Tr for S<T>`, is not supported yet.
-- **Its functions** are generic functions (8.1) whose type parameters are the impl's, followed by their own: a method's receiver gives the impl's (`s.push(3)` on a `Stack<int>`), a static function's are written before `::` (`Stack<int>::new()`, `Self::new()` inside the impl), and a function's own follow its name (`s.map<double>(f)`, `Stack<double>::from<int>(a, 3, f)`). Each list of arguments gets a copy (8.5), named after the impl's arguments, then the function's own: `box__Stack__push__int`, `box__Stack__map__int__double`. A function with type parameters of its own may be a method or a static function; a function of a trait or a trait impl cannot have them yet. A function's own type parameter may not be named like one of the impl's. `Self` takes no type arguments of its own: it always names `S<T, U>` with the impl's parameters, or the instance. Writing a static function of a generic impl without the struct's type arguments, `Stack::new()`, is an error.
+- **A generic impl** is written `impl<T, U> S<T, U>`, with the struct's type parameters in order, each once and nothing else; they are type names in the whole impl, and `Self` is `S<T, U>`. Any other head with type parameters, such as `impl<T> S<int>` or `impl S` without arguments, is an error, and so are type parameters on the impl of a struct that is not generic. The impl's parameters may have bounds, and must repeat those of the struct (8.7).
+- **Its functions** are generic functions (8.1) whose type parameters are the impl's, followed by their own: a method's receiver gives the impl's (`s.push(3)` on a `Stack<int>`), a static function's are written before `::` (`Stack<int>::new()`, `Self::new()` inside the impl), and a function's own follow its name (`s.map<double>(f)`, `Stack<double>::from<int>(a, 3, f)`). Each list of arguments gets a copy (8.5), named after the impl's arguments, then the function's own: `box__Stack__push__int`, `box__Stack__map__int__double`. A function with type parameters of its own may be a method or a static function, also in a trait impl (8.7). A function's own type parameter may not be named like one of the impl's. `Self` takes no type arguments of its own: it always names `S<T, U>` with the impl's parameters, or the instance. Writing a static function of a generic impl without the struct's type arguments, `Stack::new()`, is an error.
+- **A trait impl for every instance**, `impl<T: ops::Eq> ops::Eq for Stack<T>`, conforms to the trait with `Self` as `S<T>` and applies to each instance whose arguments satisfy its bounds (8.7). A struct has at most one impl of a trait for every instance, which follows the orphan rule (3.5) with the generic struct's module.
 - **An impl on one instance**, `impl S<int>` or `impl Tr for S<int>`, takes built-in types, structs, typedefs, pointers and instances as type arguments, and attaches to that instance only, as an impl attaches to a struct. An inherent one may be in any module (3.5); a trait impl must be in the module that declares the generic struct or the one that declares the trait.
-- **Hiding:** a function of an impl on one instance hides the generic impl's function of the same name for that instance, in every module and inside the generic's copies too, which call the instance's function wherever they are printed. Every other instance uses the generic one. The hiding function must have the hidden one's signature: the same static-ness, the same number of type parameters of its own, and the generic function's type with the instance's arguments in place of the impl's parameters, since a generic body that calls it was checked against the generic one. Code that does not import the hiding impl's module gets the error and hint of 3.5, not the generic function. With `impl<T> Stack<T> { void push(T x); }` in module `box`:
+- **Hiding:** an instance's own impl of a trait wins over the trait impl for every instance, for that instance, in member calls, `Tr::m(p)`, bounds and operators alike: with `impl<T: Show> Show for Stack<T>` and `impl Show for Stack<int>`, `Stack<int>` uses its own impl, and needs nothing of `int`, while every other instance uses the generic one. A function of an impl on one instance hides the generic impl's inherent function of the same name for that instance, in every module and inside the generic's copies too, which call the instance's function wherever they are printed. Every other instance uses the generic one. The hiding function must have the hidden one's signature: the same static-ness, the same number of type parameters of its own, and the generic function's type with the instance's arguments in place of the impl's parameters, since a generic body that calls it was checked against the generic one. Code that does not import the hiding impl's module gets the error and hint of 3.5, not the generic function. With `impl<T> Stack<T> { void push(T x); }` in module `box`:
 
   | Impls | `c.push('x')` on a `Stack<char>` | `s.push(1)` on a `Stack<int>` |
   | --- | --- | --- |
@@ -834,12 +841,109 @@ Stack<double> h = s.map<double>(half);
 
 - **Lowering:** a generic impl prints nothing itself, and a module with nothing else to compile has no `.c` file. A method call of a generic impl's function calls its copy, `box__Stack__push__int(&s, 4)`; a receiver that is not an lvalue is copied as the instance, `(struct box__Stack__int[1]){ … }`. An impl on one instance prints like any impl, its functions named `<impl module>__<instance>__m` (3.6): `main__box__Stack__int__total`. A copy that calls a hiding function of a module it does not import includes that module's header.
 
+### 8.7 Bounds
+
+`<T: Tr>` bounds a type parameter by a trait, and `+` joins several: `<T: ops::Ord + show::Show>`. Bounds may be written on the type parameters of generic functions, structs and impls, and of functions declared in traits and defined in impls.
+
+```cove
+import std::ops;
+
+T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
+struct Sorted<T: ops::Ord> { T items[8]; size_t count; }
+impl<T: ops::Ord> Sorted<T> { void insert(T x) { … } }
+impl<T: ops::Eq> ops::Eq for Stack<T> { bool equals(const Self *other) { … } }
+trait Mapper { U apply<U>(U (*f)(int)); }
+```
+
+A bound names a trait (3.3), possibly through its module; anything else is an error.
+
+**Satisfaction.** A type satisfies a bound if:
+
+- it is a type parameter that has the same bound;
+- the bound is an operator trait the type satisfies as C defines its operators (8.8); or
+- an impl of the trait applies to it, anywhere in the program: the type's own, or for an instance with none of its own the trait impl for every instance (8.6), when the instance's arguments satisfy that impl's bounds.
+
+`Point` has `impl ops::Ord for Point` and `impl Show for Point`, `Vec2` has no impls, and `Stack<T>` has `impl<T: ops::Eq> ops::Eq for Stack<T>`:
+
+| Type argument | `ops::Eq` | `ops::Ord` | `ops::Add` | `Show` |
+| --- | --- | --- | --- | --- |
+| `int`, `const int`, `double` | yes | yes | yes | no |
+| `enum Color` | yes | yes | no | no |
+| `const char *` | yes | yes | no | no |
+| `int (*)(int)` | yes | no | no | no |
+| `Point` | no | yes | no | yes |
+| `Vec2` | no | no | no | no |
+| `Stack<int>` | yes, `int` is `Eq` | no | no | no |
+| `Stack<Vec2>` | no, `Vec2` is not `Eq` | no | no | no |
+| `T: ops::Ord` | no | yes | no | no |
+
+With `impl<T: Show> Show for Stack<T>`, `Stack<Point>` satisfies `Show` and `Stack<int>` does not; adding `impl Show for Stack<int>` makes it satisfy `Show` through its own impl, whatever the generic impl needs of `int`.
+
+**Where bounds are checked.** Wherever type arguments are given, each must satisfy every bound of the parameter it is given for, else the build stops with an error naming the type, the bound, the parameter and the generic:
+
+| Use | Checked against |
+| --- | --- |
+| `max<Point>(…)`, `Stack<int>::from<double>(…)` | the impl's parameters, then the function's own |
+| `Sorted<Vec2> s;`, `Sorted<T> *p` in a generic | the struct's parameters |
+| `s.largest()`, `s.map<U>(f)`, `p.apply<double>(f)`, `Mapper::apply<double>(&p, f)` | the impl's parameters with the receiver's arguments, then the function's own |
+| `impl<T> Sorted<T>`, `impl Sorted<int>` | the struct's parameters, once at the impl head |
+
+A struct's bounds are repeated by whatever names it with a type parameter: `void f<T>(Sorted<T> *p)` is an error, `void f<T: ops::Ord>(Sorted<T> *p)` is not, and `impl<T> Sorted<T>` is reported once at its head, not again at `Self` inside it. A body is checked once against its bounds, never per copy.
+
+**Calling a bound's methods.** With `T a` and `const T *p`, `a.m(args)` and `p.m(args)` call method `m` of the bound that declares it; exactly one of `T`'s bounds must declare `m`. Its type is the trait's declaration with `Self` as `T`; type arguments of its own follow its name as for a method (8.6), `a.apply<double>(half)`, and are checked against its bounds. `->` keeps its C meaning and cannot call it, a bound's static functions cannot be called yet, and an operator trait's methods are reached only through their operators (8.8). A call's result must be used (6.1). In each copy the call calls the function of the impl for the copy's type, its inline copy (7.5), or its own copy for a generic function: with `T: show::Show`, `x.show()` in the copy for `Point` is `geo__Point__show__Show__show(&x)`.
+
+**Trait functions with type parameters.** An impl's function must have as many type parameters as the trait's, with the same set of bounds at each position, and the trait's type once its parameters are read as the impl's. With `trait Mapper { U apply<U>(U (*f)(int)); }` and `trait Picker { U pick<U: ops::Ord>(U a, U b); }`:
+
+| Impl for `Point` | Result |
+| --- | --- |
+| `V apply<V>(V (*f)(int)) { … }` | conforms: `V` reads as `U` |
+| `double apply(double (*f)(int)) { … }` | an error: no type parameter |
+| `U pick<U>(U a, U b) { … }` | an error: the bound `Ord` is missing |
+| `U pick<U: ops::Ord + ops::Eq>(U a, U b) { … }` | an error: the bounds differ |
+
+Such a function is generic: `p.apply<double>(half)` and `Mapper::apply<double>(&p, half)` both call the copy `geo__Point__geo__Mapper__apply__double`.
+
+### 8.8 Operator traits
+
+The standard module `std::ops` declares six traits, whose functions give structs and bounded type parameters C's operators:
+
+```cove
+trait Eq  { bool equals(const Self *other); }
+trait Ord { int compare(const Self *other); }
+trait Add { Self add(const Self *other); }    // Sub, Mul and Div alike: sub, mul, div
+```
+
+| Operator | Trait | Lowering of `a op b` | Type |
+| --- | --- | --- | --- |
+| `==` | `Eq` | `equals(a, b)` | `int` |
+| `!=` | `Eq` | `!equals(a, b)` | `int` |
+| `<`, `<=`, `>`, `>=` | `Ord` | `(compare(a, b) < 0)`, with the operator in place of `<` | `int` |
+| `+`, `-`, `*`, `/` | `Add`, `Sub`, `Mul`, `Div` | `add(a, b)`, `sub(a, b)`, `mul(a, b)`, `div(a, b)` | the operands' |
+
+The compiler knows these traits by their module and name; no user module can be called `std::ops` (2.6).
+
+**Built-in types** satisfy them as C defines the operators, with no impl: `Eq` arithmetic types, enums and pointers; `Ord` arithmetic types, enums and pointers to objects; `Add`, `Sub`, `Mul` and `Div` arithmetic built-in types. A copy for a built-in type keeps C's operator.
+
+**Operands.** In a generic body, an operator in the table with an operand of type `T` needs both operands of type `T`, qualifiers aside, and a bound of `T` that is the operator's trait; with `T: ops::Ord`, `a < b` and `*p < a` are allowed, `a == b` needs `ops::Eq`, and `a < 1` is an error. Other operators (`%`, compound assignment, unary `-`, the bitwise operators) keep the rules of 8.4. In any code, generic or not, the operator on two values of one struct type calls the function of the impl of its trait that applies to that type (8.7), found anywhere in the program; with none, it is an error. Any other mix, such as `p < 3`, is left to the C compiler.
+
+**Lowering.** The operator becomes a direct call of the impl function, which the C compiler can inline. The left operand is passed as its address when it is a modifiable lvalue, else as a copy in a one-element array, `(struct T[1]){ a }`, as a method's receiver is (3.4); the right operand, a `const Self *`, as its address when it is an lvalue, else as such a copy. A modifiable lvalue has no qualifiers, counting those of an object it is a member of (`h.p` with `const Holder h`) and, in a copy, those a type argument brings (`a` in `max<const Point>`); an operand qualified otherwise than `const` is copied on the right too. In module `box`, with `T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }` and `Point` in module `geo`:
+
+| Source | For `int` | For `Point` |
+| --- | --- | --- |
+| `return a < b ? b : a;` | `return a < b ? b : a;` | `return (geo__Point__std__ops__Ord__compare(&a, &b) < 0) ? b : a;` |
+| `return *x != *y;` with `const T *x, *y` | `return *x != *y;` | `return !geo__Point__std__ops__Eq__equals((struct geo__Point[1]){ *x }, &*y);` |
+| `return a + b + c;` | `return a + b + c;` | `return geo__Point__std__ops__Add__add((struct geo__Point[1]){ geo__Point__std__ops__Add__add(&a, &b) }, &c);` |
+| `bool lt = p < q;` in ordinary code | | `bool lt = (geo__Point__std__ops__Ord__compare(&p, &q) < 0);` |
+| `s == t` with `Stack<int> s, t` | | `box__Stack__std__ops__Eq__equals__int(&s, &t)` |
+
+Each form has the C23 meaning of the operator (7.4): the call converts nothing, since both operands already have the parameter's type, the array copy lives until the end of the enclosing block, `!` and `compare(…) < 0` give an `int` as C's comparisons do, and a generic trait impl's function is called through its copy (8.6). An exported `inline` impl function is called through its inline copy.
+
 ## 9. Open questions
 
 These defaults were chosen for v0 and are the most likely to change.
 
 - [ ] **Const self:** add a way to declare a method with `const T *self`, so methods can be called on `const` values.
-- [ ] **Trait extensions:** default method bodies and trait objects (`dyn Tr`). Trait bounds on type parameters are planned (section 8).
+- [ ] **Trait extensions:** default method bodies and trait objects (`dyn Tr`).
 - [ ] **Private impl members:** a way to keep individual impl functions module-private, since `static` is taken inside impls.
 - [ ] **Implicit upcasting:** let `Circle *` convert to `Shape *` by computing `&p->base`, preserving null pointers. It would never apply by value, to arrays, or to `T **`.
 - [ ] **Downcasting:** an explicit container-of built-in to get from a `Shape *` back to the `Circle` containing it.

@@ -277,6 +277,16 @@ Symbol *lookup_trait(const Module &module, std::span<const Ident> reference, con
     return sym;
 }
 
+Symbol *lookup_trait_path(const Module &module, const NamePath &path) {
+    if (reference_length(module, path.segments) != path.segments.size()) {
+        error(path.loc(), "'" + path.spelling() + "' does not name a trait (spec 3)");
+
+        return nullptr;
+    }
+
+    return lookup_trait(module, path.segments, path.loc());
+}
+
 Symbol *struct_behind(Symbol &sym) {
     Symbol *end = chain_end(sym);
 

@@ -1,0 +1,29 @@
+// geo: a struct with operator trait impls (spec 8.8) and a trait whose function has a type parameter (spec 8.7).
+import std::ops;
+
+struct Point { int x; int y; }
+
+/** By `x`, then `y`. */
+impl ops::Ord for Point {
+    int compare(const Self *other) {
+        if (self.x != other.x) {
+            return self.x < other.x ? -1 : 1;
+        }
+
+        return self.y < other.y ? -1 : self.y > other.y ? 1 : 0;
+    }
+}
+
+impl ops::Add for Point {
+    Self add(const Self *other) {
+        Self sum = { self.x + other.x, self.y + other.y };
+
+        return sum;
+    }
+}
+
+trait Mapper { U apply<U>(U (*f)(int)); }
+
+impl Mapper for Point {
+    V apply<V>(V (*f)(int)) { return f(self.x); }
+}

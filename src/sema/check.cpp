@@ -259,16 +259,18 @@ void Checker::warn_if_discarded(const Expr *expr) {
 }
 
 /**
- * Warn if `call` calls a Cove function that returns a value and is not `[[discardable]]`, or a C function its header
- * marks must-use (spec 6.1).
+ * Warn if `call` calls a Cove function that returns a value and is not `[[discardable]]`, a bound's method that returns
+ * one, or a C function its header marks must-use (spec 6.1, 8.7).
  */
 void Checker::warn_unused_result(const Expr *call) {
     const Symbol *function = called_function(call);
     const Expr *callee_expr = strip_parens(call->lhs);
     const CName *c_function = callee_expr->kind == ExprKind::Name ? callee_expr->name.c_decl : nullptr;
 
-    // A C function is must-use only if its header marks it so (spec 6.1).
-    if (function == nullptr && (c_function == nullptr || !c_function->must_use)) {
+    bool bound_call = call->bound_trait != nullptr && !is_void(call->sem);
+
+    // A C function is must-use only if its header marks it so (spec 6.1); a bound's method always is (spec 8.7).
+    if (function == nullptr && !bound_call && (c_function == nullptr || !c_function->must_use)) {
         return;
     }
 

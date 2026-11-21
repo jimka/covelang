@@ -31,6 +31,8 @@ struct MemberLookup {
         Field,
         /** An impl function: the method, or failing that a static function, which the caller reports. */
         Method,
+        /** A function a bound of the type parameter looked into declares (spec 8.7). */
+        Bound,
         /** The type is complete, has no such field and no impl function in scope defines the name. */
         NotFound,
         /** Several trait impls in scope define the name (spec 3.4 step 4). */
@@ -63,6 +65,11 @@ struct MemberLookup {
 
     /** Clash: each candidate as a dotted path, `left.a.x`, in search order. */
     std::vector<std::string> clashes{};
+
+    /** Bound: the bound, the trait's declaration of the function, and the type parameter's type looked into. */
+    const Symbol *trait = nullptr;
+    const Decl *declared = nullptr;
+    const SemType *bound_type = nullptr;
 };
 
 /** A struct the depth search reaches (spec 5.2): the composed fields leading to it, and its tag. */
@@ -193,6 +200,11 @@ private:
     std::vector<const SemType *> type_arguments(NamePath &path);
     bool lower_type_args(const std::vector<Type *> &written, std::vector<const SemType *> &out);
     static std::string unusable_type_argument(const SemType *type, bool top_level);
+    bool satisfies(const SemType *type, const Symbol &trait);
+    void check_bounds(const std::vector<TypeParam> &params, const std::vector<const SemType *> &args, const Loc &loc,
+                      const std::string &generic);
+    void check_function_bounds(const Symbol &function, const std::vector<const SemType *> &args, const Loc &loc);
+    MemberLookup bound_member(const Ident &member, const SemType *target);
     const SemType *decl_type(const Decl *decl);
     const SemType *param_type(Param &param);
     const std::vector<Field> *fields_of(TagInfo &tag);
@@ -223,7 +235,16 @@ private:
     void check_trait_function(const ImplInfo &impl, const Decl &declared, const Decl &defined);
     const SemType *member_call_type(Expr *call);
     const SemType *method_call_type(Expr *call, const Symbol &function, TagInfo *owner);
-    const SemType *generic_method_type(Expr *call, const Symbol &function, TagInfo *owner);
+    const SemType *generic_call_type(Expr *call, NamePath &written, const Loc &loc, const Symbol &function,
+                                     const SemType *receiver);
+    bool own_type_arguments(NamePath &written, const Loc &loc, const std::string &name,
+                            const std::vector<TypeParam> &own);
+    const SemType *bound_method_call_type(Expr *call, const MemberLookup &found);
+    static bool same_bounds(const std::vector<TypeParam> &a, const std::vector<TypeParam> &b);
+    const SemType *bounded_operator_type(Expr *expr, const OperatorTrait &entry, const SemType *lhs,
+                                         const SemType *rhs);
+    const SemType *struct_operator_type(Expr *expr, const OperatorTrait &entry, const SemType *type);
+    const SemType *record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait, const SemType *type);
     const SemType *trait_call_type(Expr *call);
     static void report_missing_trait_impl(const Expr *call, const SemType *type, const Symbol &trait,
                                           const ImplInfo *impl);

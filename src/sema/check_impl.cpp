@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <set>
 
 #include "sema/check_internal.h"
 #include "support/diag.h"
@@ -45,6 +46,38 @@ bool is_lvalue(const Expr *expr) {
 }
 
 /**
+ * The qualifiers of the object `expr` designates, with those of each object it is a member or an array element of,
+ * which C gives the member or element too (C23 6.5.2.3, 6.7.4); the object a pointer points to is its pointee.
+ */
+uint8_t object_quals(const Expr *expr) {
+    expr = strip_parens(expr);
+    bool through_array = expr->kind == ExprKind::Index || (expr->kind == ExprKind::Unary && expr->op == "*");
+    const Expr *array = through_array && expr->lhs->sem->kind == SemKind::Array ? expr->lhs
+                        : expr->kind == ExprKind::Index && expr->rhs->sem->kind == SemKind::Array ? expr->rhs
+                                                                                                  : nullptr;
+
+    if (array != nullptr) {
+        return expr->sem->quals | object_quals(array);
+    }
+
+    if (expr->kind != ExprKind::Member) {
+        return expr->sem->quals;
+    }
+
+    if (expr->op == "." && expr->auto_derefs == 0) {
+        return expr->sem->quals | object_quals(expr->lhs);
+    }
+
+    const SemType *object = expr->lhs->sem;
+
+    for (int i = 0; i < std::max(expr->auto_derefs, 1) && object->base != nullptr; i++) {
+        object = object->base;
+    }
+
+    return expr->sem->quals | object->quals;
+}
+
+/**
  * The `_Generic` selection a struct receiver comes from, looking through parentheses and `.` members that do not
  * auto-deref, or null. Whether the selected association is an lvalue is unknown to the frontend.
  */
@@ -73,6 +106,12 @@ void Checker::check_impls() {
     for (const ImplInfo &impl : _impls.all) {
         _module = impl.module;
         check_field_clashes(impl);
+        const TagInfo &target = *impl_target_type(impl)->tag;
+
+        // An instance's arguments, or a generic impl's parameters, must satisfy the struct's bounds (spec 8.7).
+        if (!target.type_args.empty()) {
+            check_bounds(*target.sym->type_params(), target.type_args, impl.decl->target.loc(), target.sym->name);
+        }
 
         if (impl.trait != nullptr) {
             check_trait_conformance(impl);
@@ -138,7 +177,7 @@ bool Checker::same_signature(const Decl &expected, const Decl &actual, const Sub
     }
 
     return matches_trait_type(_types.substitute(decl_type(&expected), substitution),
-                              _types.substitute(decl_type(&actual), own), nullptr, nullptr);
+                              _types.substitute(decl_type(&actual), own));
 }
 
 /** A method named like a field could never be called through `.`, since fields come first (spec 3.4). */
@@ -193,7 +232,10 @@ void Checker::check_trait_conformance(const ImplInfo &impl) {
     }
 }
 
-/** Compare one impl function with the trait's declaration: static-ness, then the type with `Self` as T. */
+/**
+ * Compare one impl function with the trait's declaration: static-ness, its own type parameters and their bounds (spec
+ * 8.7), then the type with `Self` as T.
+ */
 void Checker::check_trait_function(const ImplInfo &impl, const Decl &declared, const Decl &defined) {
     const std::string &name = defined.name.name;
     const std::string &trait = impl.trait->name;
@@ -207,16 +249,33 @@ void Checker::check_trait_function(const ImplInfo &impl, const Decl &declared, c
         return;
     }
 
-    const SemType *declared_type = decl_type(&declared);
-    const SemType *defined_type = decl_type(&defined);
-    TagInfo &placeholder = _types.trait_self(*impl.trait);
-    TagInfo &target = *impl_target_type(impl)->tag;
+    if (!same_bounds(declared.type_params, defined.type_params)) {
+        error(defined.name.loc, "'" + name + "' does not match trait '" + trait + "': its type parameters or their " +
+                                    "bounds differ (spec 3.3, 8.7)");
 
-    if (!matches_trait_type(declared_type, defined_type, &placeholder, &target)) {
-        error(defined.name.loc, "'" + name + "' does not match trait '" + trait + "': the trait declares '" +
-                                    describe_type(declared_type) + "', this impl defines '" +
-                                    describe_type(defined_type) + "' (spec 3.3)");
+        return;
     }
+
+    if (!same_signature(declared, defined, Substitution{{&impl.trait->trait_def->self_param, impl_target_type(impl)}})) {
+        error(defined.name.loc, "'" + name + "' does not match trait '" + trait + "': the trait declares '" +
+                                    describe_type(decl_type(&declared)) + "', this impl defines '" +
+                                    describe_type(decl_type(&defined)) + "' (spec 3.3)");
+    }
+}
+
+/** The same number of type parameters, with the same set of bounds at each position (spec 8.7). */
+bool Checker::same_bounds(const std::vector<TypeParam> &a, const std::vector<TypeParam> &b) {
+    auto traits = [](const TypeParam &param) {
+        std::set<const Symbol *> syms;
+
+        for (const NamePath &bound : param.bounds) {
+            syms.insert(bound.sym);
+        }
+
+        return syms;
+    };
+
+    return std::ranges::equal(a, b, {}, traits, traits);
 }
 
 /** The type of `x.m(args)` or `x->m(args)`: a method call, or a call through a field (spec 3.4). */
@@ -226,6 +285,20 @@ const SemType *Checker::member_call_type(Expr *call) {
 
     for (Expr *arg : call->args) {
         check_expr(arg);
+    }
+
+    bool method = found.outcome == MemberLookup::Outcome::Method || found.outcome == MemberLookup::Outcome::Bound;
+
+    if (method && member->op == "->") {
+        error(member->member.loc, "'" + member->member.name + "' is a method; call it with '.', since '->' keeps its C "
+                                  "meaning (spec 4.2)");
+        member->sem = _types.unknown();
+
+        return member->sem;
+    }
+
+    if (found.outcome == MemberLookup::Outcome::Bound) {
+        return bound_method_call_type(call, found);
     }
 
     if (found.outcome == MemberLookup::Outcome::Method) {
@@ -249,13 +322,6 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, Tag
     const SemType *type = decl_type(function.decl);
     member->sem = type;
 
-    if (member->op == "->") {
-        error(member->member.loc, "'" + function.name + "' is a method; call it with '.', since '->' keeps its C "
-                                  "meaning (spec 4.2)");
-
-        return _types.unknown();
-    }
-
     if (!function.decl->has_self) {
         // A C struct named only by its tag has no `T::f` form outside its impls (spec 3.7).
         const std::string &type_name = function.impl->type->name;
@@ -274,12 +340,13 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, Tag
         return _types.unknown();
     }
 
-    type = generic_method_type(call, function, owner);
+    type = generic_call_type(call, member->name, member->member.loc, function, _types.tag_type(*owner));
 
     if (type == nullptr) {
         return _types.unknown();
     }
 
+    member->sem = type;
     call->method = &function;
     call->receiver = receiver_kind(member);
 
@@ -287,42 +354,96 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, Tag
 }
 
 /**
- * The type of method `function` of `owner` in `call` (spec 8.6): its declared type, with a generic impl's parameters
- * bound to the owner instance's arguments and the method's own to the ones written after its name, kept in the
- * member's `name`, and the instance recorded as the call's receiver_type. Null after an error.
+ * The type of impl function `function` in `call` (spec 8.6, 8.7): its declared type, with a generic impl's parameters
+ * bound to the arguments of the instance `receiver` and its own to those written in `written`, whose count is checked
+ * at `loc`, each checked against its bounds, and the instance recorded as the call's receiver_type. Null after an
+ * error.
  */
-const SemType *Checker::generic_method_type(Expr *call, const Symbol &function, TagInfo *owner) {
-    Expr *member = call->lhs;
-    const std::vector<TypeParam> *own = function.type_params();
-    size_t given = member->name.type_args.size();
-    size_t count = own != nullptr ? own->size() : 0;
-    std::string counted = std::to_string(count) + (count == 1 ? " type argument" : " type arguments");
-
-    if (given != count) {
-        error(member->member.loc, "'" + function.name + "' " +
-                                      (own == nullptr ? "is not generic, so it takes no type arguments"
-                                                      : "takes " + counted + ", but " + std::to_string(given) +
-                                                            (given == 1 ? " was" : " were") + " given") +
-                                      " (spec 8.6)");
-
+const SemType *Checker::generic_call_type(Expr *call, NamePath &written, const Loc &loc, const Symbol &function,
+                                          const SemType *receiver) {
+    if (!own_type_arguments(written, loc, function.name, function.decl->type_params)) {
         return nullptr;
     }
 
-    if (!lower_type_args(member->name.type_args, member->name.type_arg_types)) {
-        return nullptr;
-    }
+    const SemType *type = decl_type(function.decl);
 
     if (!function.is_generic()) {
-        return member->sem;
+        return type;
     }
 
     bool generic_impl = function.impl_type_params() != nullptr;
-    std::vector<const SemType *> args = generic_impl ? owner->type_args : std::vector<const SemType *>{};
-    args.insert(args.end(), member->name.type_arg_types.begin(), member->name.type_arg_types.end());
-    member->sem = _types.substitute(member->sem, bind_function_type_args(function, args));
-    call->receiver_type = generic_impl ? _types.tag_type(*owner) : nullptr;
+    std::vector<const SemType *> args = generic_impl ? receiver->tag->type_args : std::vector<const SemType *>{};
+    args.insert(args.end(), written.type_arg_types.begin(), written.type_arg_types.end());
+    check_function_bounds(function, args, loc);
+    call->receiver_type = generic_impl ? receiver : nullptr;
 
-    return member->sem;
+    return _types.substitute(type, bind_function_type_args(function, args));
+}
+
+/**
+ * Lower the type arguments written in `written` for function `name`, whose own type parameters are `own`, reporting a
+ * wrong count at `loc` (spec 8.6). Returns false after an error.
+ */
+bool Checker::own_type_arguments(NamePath &written, const Loc &loc, const std::string &name,
+                                 const std::vector<TypeParam> &own) {
+    size_t given = written.type_args.size();
+    size_t count = own.size();
+    std::string counted = std::to_string(count) + (count == 1 ? " type argument" : " type arguments");
+
+    if (given != count) {
+        error(loc, "'" + name + "' " +
+                       (own.empty() ? "is not generic, so it takes no type arguments"
+                                    : "takes " + counted + ", but " + std::to_string(given) +
+                                          (given == 1 ? " was" : " were") + " given") +
+                       " (spec 8.6)");
+
+        return false;
+    }
+
+    return lower_type_args(written.type_args, written.type_arg_types);
+}
+
+/**
+ * The type of `x.m(args)` where `x` is a `T` and a bound of T declares `m` (spec 8.7): the trait's declaration with
+ * `Self` as T and its own type parameters as the written arguments. The impl function is picked while the copy prints.
+ */
+const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &found) {
+    Expr *member = call->lhs;
+    const std::string &name = member->member.name;
+    const Symbol &trait = *found.trait;
+    const OperatorTrait *row = find_operator_trait(trait);
+    member->sem = _types.unknown();
+
+    if (row != nullptr) {
+        error(member->member.loc, "'" + name + "' of trait '" + trait.name + "' is reached through its operator, as " +
+                                      "in 'a " + std::string(row->op) + " b' (spec 8.8)");
+
+        return _types.unknown();
+    }
+
+    if (!found.declared->has_self) {
+        error(member->member.loc, "'" + name + "' is a static function of trait '" + trait.name + "'; a generic body " +
+                                      "cannot call a bound's static functions yet (spec 8.7)");
+
+        return _types.unknown();
+    }
+
+    const std::vector<TypeParam> &own = found.declared->type_params;
+
+    if (!own_type_arguments(member->name, member->member.loc, name, own)) {
+        return _types.unknown();
+    }
+
+    check_bounds(own, member->name.type_arg_types, member->member.loc, trait.name + "::" + name);
+    Substitution substitution = bind_type_params(own, member->name.type_arg_types);
+    substitution[&trait.trait_def->self_param] = _types.without_quals(found.bound_type);
+    member->sem = _types.substitute(decl_type(found.declared), substitution);
+    call->bound_trait = &trait;
+    call->receiver_type = _types.without_quals(found.bound_type);
+    call->receiver = receiver_kind(member);
+    check_argument_conversions(member->sem, call->args, 1);
+
+    return function_result(member->sem);
 }
 
 /** The type of `Tr::m(p, args)`: method `m` of `Tr`'s impl for the struct `p` points to (spec 3.4). */
@@ -345,9 +466,8 @@ const SemType *Checker::trait_call_type(Expr *call) {
     const Expr *first = call->args.front();
     const SemType *receiver = _types.decayed(first->sem);
     bool points_to_tag = receiver->kind == SemKind::Pointer && receiver->base->kind == SemKind::Tag;
-    const Symbol *type = points_to_tag ? impl_type_symbol(_impls, receiver->base) : nullptr;
 
-    if (type == nullptr) {
+    if (!points_to_tag) {
         error(first->loc, "the first argument of '" + callee->name.spelling() + "' must point to a struct that "
                           "implements '" + trait.name + "', but it has type '" + describe_type(first->sem) +
                           "' (spec 3.4)");
@@ -355,7 +475,7 @@ const SemType *Checker::trait_call_type(Expr *call) {
         return _types.unknown();
     }
 
-    const ImplInfo *impl = find_trait_impl(_impls, *type, trait);
+    const ImplInfo *impl = find_type_trait_impl(_impls, receiver->base, trait);
 
     if (impl == nullptr || !impl_in_scope(*_module, *impl->module)) {
         report_missing_trait_impl(call, receiver->base, trait, impl);
@@ -370,10 +490,19 @@ const SemType *Checker::trait_call_type(Expr *call) {
         return _types.unknown();
     }
 
-    callee->sem = decl_type(it->second->decl);
-    call->method = it->second;
+    const Symbol &function = *it->second;
+    const SemType *type =
+        generic_call_type(call, callee->name, callee->loc, function, _types.without_quals(receiver->base));
 
-    return callee->sem->kind == SemKind::Function ? callee->sem->base : _types.unknown();
+    if (type == nullptr) {
+        return _types.unknown();
+    }
+
+    callee->sem = type;
+    call->method = &function;
+    check_argument_conversions(type, call->args, 0);
+
+    return function_result(type);
 }
 
 /** `Tr::m(p)` where `p`'s struct has no impl of `Tr`, or one this file cannot see (spec 3.4, 3.5). */
@@ -382,6 +511,67 @@ void Checker::report_missing_trait_impl(const Expr *call, const SemType *type, c
     const Expr *first = call->args.front();
     std::string hint = impl != nullptr ? out_of_scope_hint(call->lhs->name.segments.back().name, *impl->module) : "";
     error(first->loc, "'" + describe_type(type) + "' does not implement trait '" + trait.name + "'" + hint);
+}
+
+/**
+ * An operator trait's operator with a `T` operand (spec 8.8): both operands must have type T, a bound of which must be
+ * the trait (O2, O1). Operand types come without qualifiers.
+ */
+const SemType *Checker::bounded_operator_type(Expr *expr, const OperatorTrait &entry, const SemType *lhs,
+                                              const SemType *rhs) {
+    const TypeParam &param = *(lhs->kind == SemKind::Param ? lhs : rhs)->param;
+    std::string op = std::string(entry.op);
+
+    if (lhs != rhs) {
+        error(expr->loc, "both operands of '" + op + "' must have type '" + param.name.name + "' (spec 8.8)");
+
+        return _types.unknown();
+    }
+
+    for (const NamePath &bound : param.bounds) {
+        const OperatorTrait *row = bound.sym != nullptr ? find_operator_trait(*bound.sym) : nullptr;
+
+        if (row != nullptr && row->trait == entry.trait) {
+            return record_operator(expr, entry, *bound.sym, lhs);
+        }
+    }
+
+    std::string trait = std::string(entry.trait);
+    error(expr->loc, "'" + op + "' on type parameter '" + param.name.name + "' needs the bound '" + trait +
+                         "' from std::ops, as in '<" + param.name.name + ": ops::" + trait + ">' (spec 8.8)");
+
+    return _types.unknown();
+}
+
+/** An operator trait's operator on two values of the struct `type`: an impl of the trait must apply to it (O3). */
+const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &entry, const SemType *type) {
+    const ImplInfo *impl = find_operator_impl(_impls, type, entry.trait);
+
+    if (impl == nullptr || !satisfies(type, *impl->trait)) {
+        error(expr->loc, "'" + std::string(entry.op) + "' on '" + describe_type(type) + "' needs an impl of '" +
+                             std::string(entry.trait) + "' from std::ops that applies to it (spec 8.8)");
+
+        return _types.unknown();
+    }
+
+    return record_operator(expr, entry, *impl->trait, type);
+}
+
+/**
+ * Record an operator as a call of `trait`'s function on `type` (spec 8.8): the left operand is passed by address when
+ * it is a modifiable lvalue, an object with no qualifiers, and copied otherwise, the right one, a `const Self *`, by
+ * address when it is an lvalue qualified at most `const`. A copy whose type arguments add qualifiers copies too.
+ */
+const SemType *Checker::record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait,
+                                        const SemType *type) {
+    bool modifiable = is_lvalue(expr->lhs) && object_quals(expr->lhs) == 0;
+    bool addressable = is_lvalue(expr->rhs) && (object_quals(expr->rhs) & ~QUAL_CONST) == 0;
+    expr->bound_trait = &trait;
+    expr->receiver_type = type;
+    expr->receiver = modifiable ? ReceiverKind::Address : ReceiverKind::Temporary;
+    expr->rhs_receiver = addressable ? ReceiverKind::Address : ReceiverKind::Temporary;
+
+    return entry.compares ? _types.builtin(BuiltinKind::Int) : type;
 }
 
 } // namespace cove

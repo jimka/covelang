@@ -427,12 +427,44 @@ int stack__first(int x) {
 
 Methods of a generic struct come from `impl<T> Stack<T>`, whose functions are generic functions copied like any other, so `s.push(x)` costs what `push<int>(&s, x)` costs. An impl may also name one instance, `impl Stack<char>`, and its function replaces the generic impl's function of the same name for that instance, in every module and inside the generic's own copies, so a type can get a faster or different version without a second container. The replacing function must keep the generic one's signature, since the generic body that calls it was checked against that signature. Rules: [spec 8.6](spec.md#86-generic-impls).
 
+A bound, `T: ops::Ord`, lets a body use what a trait declares, and the body is still checked once, against the bound. The operator traits of `std::ops` give a bounded `T` C's operators: a built-in type's copy keeps the operator, and a struct's calls the function of its impl directly, which ordinary code does too. Rules: [spec 8.7](spec.md#87-bounds) and [spec 8.8](spec.md#88-operator-traits).
+
+```cove
+// order.cove
+import std::ops;
+
+struct Point { int x; int y; }
+
+impl ops::Ord for Point {
+    int compare(const Self *other) { return self.x < other.x ? -1 : self.x > other.x; }
+}
+
+T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
+
+Point later(Point p, Point q) { return max<Point>(p, q); }
+```
+```c
+// generated C, abridged
+int order__Point__std__ops__Ord__compare(struct order__Point *self, const struct order__Point *other) {
+    return self->x < other->x ? -1 : self->x > other->x;
+}
+struct order__Point order__later(struct order__Point p, struct order__Point q) {
+    return order__max__order__Point(p, q);
+}
+[[maybe_unused]] static struct order__Point order__max__order__Point(struct order__Point a, struct order__Point b) {
+    return (order__Point__std__ops__Ord__compare(&a, &b) < 0) ? b : a;
+}
+```
+
+The comparison that C's `qsort` reaches through a function pointer is here a direct call the C compiler can inline, and the copy for `int` is `a < b` itself. A bound is satisfied by an impl anywhere in the program, and an impl may cover every instance of a generic struct whose arguments satisfy its bounds, `impl<T: ops::Eq> ops::Eq for Stack<T>`, with an instance's own impl winning.
+
 **Cost.** None at run time beyond the copies themselves: each list of type arguments is one more function or struct in the C, as if written by hand, and a function's copy is compiled once in each module that uses it. A new instance struct changes the shared types header, so every module compiles again, as for any new type. The address of a copy can differ between modules.
 
 **Not chosen.**
 - Type erasure, one `void *` version for all types: it costs an indirection per element and a call per operation, which a caller pays whether it needs them or not.
 - One copy for the whole program: it needs link-time optimization to inline, and every new use would compile the module that defines the generic.
-- Checking each copy, as C++ does: errors would appear at uses, and a body would mean whatever its arguments allow.
+- Checking each copy, as C++ does: errors would appear at uses, and a body would mean whatever its arguments allow. Bounds keep the body checked once, as in Rust.
+- Operator traits built into the language, visible with no import: they would need declarations without source and a rule for a user trait of the same name, where a module in `std` is ordinary Cove that costs nothing to a program that does not import it.
 - Type inference of type arguments: deferred; since every use writes its arguments now, inference can be added later without changing what existing code means.
 - Making a function of an impl on one instance that is named like a generic impl's an error: an instance could then never get its own version, which is the reason for an impl on one instance.
 
@@ -503,12 +535,12 @@ int main(void) {
 - **Replacing the preprocessor.** Cove adds what modules need and leaves the rest to C: macros are C, and a `#define` stays in its file.
 - **Const by default.** Declarations would be immutable unless marked `mut`. It needs a per-pointer-level rule, adds friction at C APIs that write through a pointer, and stops most pasted C from compiling.
 - **`const self`.** Methods cannot yet be called on `const` values without the C compiler's warning.
-- **Trait extensions.** Default methods, trait objects, and trait bounds on type parameters, which are planned.
-- **Methods on generic structs.** For now a generic function takes a `List<T> *`.
+- **Trait extensions.** Default methods and trait objects.
+- **Impls on built-in types.** `int` cannot satisfy a trait such as `Show` yet, only the operator traits, as C defines them.
 - **Private impl members.** `static` is taken inside impls.
 - **Upcasting and downcasting.** `Circle *` to `Shape *`, and a container-of for the way back.
 - **Pointer composition.** `compose T *p;` would promote through a pointer.
 - **Multi-value functions in more places.** Pointers to them, and block-scope declarations.
 - **Inlining forwarding calls.** A call that forwards a `va_list` could get an inline copy.
 
-The first two are non-goals of [spec 1](spec.md#1-overview), const by default was considered and deferred, bounds and methods on generic structs are the next part of generics ([spec 8](spec.md#8-generics)), and the rest are the open questions of [spec 9](spec.md#9-open-questions), which gives the defaults chosen for now.
+The first two are non-goals of [spec 1](spec.md#1-overview), const by default was considered and deferred, impls on built-in types are the next part of generics ([spec 8](spec.md#8-generics)), and the rest are the open questions of [spec 9](spec.md#9-open-questions), which gives the defaults chosen for now.

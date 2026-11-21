@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <deque>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -98,21 +99,49 @@ bool impl_in_scope(const Module &from, const Module &impl_module);
 /**
  * Look up the function of kind `kind` named `name` among the impls of `type` visible from `from`: inherent first,
  * then exactly one trait impl (spec 3.4). Functions of the other kind are ignored: they neither hide nor clash. For an
- * instance, `generic` is its generic's symbol, whose inherent functions count where `type`'s own do not hide them
- * (spec 8.6); a generic struct has no trait impls yet.
+ * instance, `generic` is its generic's symbol, whose inherent functions count where `type`'s own do not hide them, and
+ * whose trait impls count for the traits `type` has no impl of itself (spec 8.6).
  */
 ImplLookup lookup_impl_function(const ImplTable &table, const Symbol &type, const std::string &name, const Module &from,
                                 ImplFunctionKind kind, const Symbol *generic = nullptr);
 
 /**
- * The inherent function of `type`'s impls named like `function`, else null; scope is not checked. For an instance's
- * symbol and a generic impl's function, the function that hides it; for a generic's symbol and an instance's function,
- * the function it hides (spec 8.6).
+ * The function of `type`'s impls named like `function`, inherent, or of its impl of the same trait for a trait
+ * function, else null; scope is not checked. For an instance's symbol and a generic impl's function, the function that
+ * hides it; for a generic's symbol and an instance's function, the function it hides (spec 8.6).
  */
 const Symbol *hiding_function(const ImplTable &table, const Symbol &type, const Symbol &function);
 
 /** The impl of `trait` for `type`, or null. Scope is not checked. */
 const ImplInfo *find_trait_impl(const ImplTable &table, const Symbol &type, const Symbol &trait);
+
+/**
+ * The impl of `trait` that applies to `type`: the type's own, else for an instance its generic's (spec 8.6); null if
+ * none. Scope is not checked, and qualifiers are ignored.
+ */
+const ImplInfo *find_type_trait_impl(const ImplTable &table, const SemType *type, const Symbol &trait);
+
+/** An operator an operator trait provides (spec 8.8). Its call prints as `before + function(lhs, rhs) + after`. */
+struct OperatorTrait {
+    std::string_view op;
+    std::string_view trait;
+    std::string_view method;
+    std::string_view before;
+    std::string_view after;
+    bool compares;  // the result is `int`; else it has the operands' type
+};
+
+/** The operator trait row of operator `op`, or null for an operator no operator trait provides (spec 8.8). */
+const OperatorTrait *find_operator(std::string_view op);
+
+/** The first operator trait row of `trait`, null unless it is one of std::ops's operator traits (spec 8.8). */
+const OperatorTrait *find_operator_trait(const Symbol &trait);
+
+/** True if `type` satisfies operator trait `trait` with no impl, as C defines its operators (spec 8.8). */
+bool satisfies_intrinsically(const SemType *type, std::string_view trait);
+
+/** The impl of the operator trait named `trait` that applies to `type`, as find_type_trait_impl finds one; or null. */
+const ImplInfo *find_operator_impl(const ImplTable &table, const SemType *type, std::string_view trait);
 
 /** The trait's declaration of function `name`, or null. */
 const Decl *find_trait_function(const TraitDecl &trait, const std::string &name);

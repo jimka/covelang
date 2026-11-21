@@ -1,0 +1,94 @@
+// Bounds (spec 8.7), operator traits (spec 8.8) and trait impls for every instance of a generic struct (spec 8.6).
+import box { Stack, Sorted };
+import geo;
+import show;
+import c "stdio.h";
+import c "stddef.h";
+
+double half(int x) { return x / 2.0; }
+
+struct Holder { geo::Point p; }
+struct Row { geo::Point a[2]; }
+
+int main(void) {
+    printf("%d\n", box::max<int>(3, 5));
+    printf("%.1f\n", box::max<double>(2.5, 1.5));
+
+    geo::Point p = { 3, 4 };
+    geo::Point q = { 1, 9 };
+    geo::Point m = box::max<geo::Point>(p, q);
+    printf("%d %d\n", m.x, m.y);
+
+    int ints[] = { 1, 2, 3, 4 };
+    printf("%d\n", box::sum<int>(ints, 4, 0));
+
+    geo::Point points[] = { { 1, 2 }, { 3, 4 } };
+    geo::Point origin = { 0, 0 };
+    geo::Point total = box::sum<geo::Point>(points, 2, origin);
+    printf("%d %d\n", total.x, total.y);
+
+    const char *names[] = { "ann", "bob", "cy" };
+    printf("%zu\n", box::index_of<const char *>(names, 3, names[1]));
+
+    box::show_twice<geo::Point>(q);
+    printf("\n");
+
+    Stack<int> s = Stack<int>::new();
+    s.push(4);
+    s.push(9);
+    s.push(2);
+    printf("%d\n", s.largest());
+
+    Stack<geo::Point> sp = Stack<geo::Point>::of(q);
+    Stack<geo::Point> *ps = &sp;
+    ps.push(p);
+    printf("%d\n", ps.largest().x);
+
+    Sorted<int> z = {};
+    z.insert(5);
+    z.insert(1);
+    z.insert(3);
+    printf("%d\n", z.first());
+
+    geo::Point r = p + q;
+    printf("%d %d %d %d\n", p < q, q < p, r.x, r.y);
+
+    Stack<int> a = Stack<int>::of(1);
+    Stack<int> b = Stack<int>::of(1);
+    bool same = a == b;
+    b.push(2);
+    printf("%d %d\n", same, a != b);
+
+    Stack<int> stacks[] = { a, b };
+    printf("%zu\n", box::index_of<Stack<int>>(stacks, 2, b));
+
+    box::show_twice<Stack<geo::Point>>(Stack<geo::Point>::of(q));
+    printf("\n");
+    box::show_twice<Stack<int>>(b);
+    printf("\n");
+
+    printf("%.1f %.1f\n", p.apply<double>(half), geo::Mapper::apply<double>(&p, half));
+
+    box::show_both<geo::Point>(&q, p);
+    printf("\n");
+    geo::Point s3 = box::sum3<geo::Point>(p, q, p);
+    printf("%d %d %.1f\n", s3.x, s3.y, box::apply_to<geo::Point>(q, half));
+
+    sp.show();
+    show::Show::show(&sp);
+    printf("\n");
+    printf("%zu %zu %zu %zu\n", a.size(), box::Size::size(&b), Stack<double>::box::Size::empty().count,
+           Stack<char>::box::Size::empty().count);
+    printf("%zu %zu\n", a.twice(), Stack<char>::of('a').twice());
+
+    const geo::Point cp = { 3, 4 };
+    const Holder h = { p };
+    const Holder *hp = &h;
+    printf("%d %d %d\n", box::max<const geo::Point>(cp, q).x, h.p < q, hp.p < q);
+
+    const Row row = { { p, q } };
+    volatile geo::Point vq = { 1, 9 };
+    printf("%d %d %d %d %d\n", row.a[1] < p, *row.a < q, box::first_less<geo::Point>(&sp, p), vq < p, p < vq);
+
+    return 0;
+}

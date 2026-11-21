@@ -96,13 +96,6 @@ Symbol *generic_impl_type(Program &program, const Module &module, const ImplDecl
         return nullptr;
     }
 
-    if (impl.is_trait_impl()) {
-        error(target.loc(), "a trait impl for every instance of generic struct '" + generic.name + "' is not supported "
-                            "yet (spec 8.6)");
-
-        return nullptr;
-    }
-
     return &generic;
 }
 
@@ -146,17 +139,6 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, const ImplDe
     }
 
     return target;
-}
-
-/** Resolve the trait of `impl Tr for T` (spec 3.3). Reports and returns null if it is not a trait. */
-Symbol *resolve_impl_trait(const Module &module, const NamePath &path) {
-    if (reference_length(module, path.segments) != path.segments.size()) {
-        error(path.loc(), "'" + path.spelling() + "' does not name a trait (spec 3)");
-
-        return nullptr;
-    }
-
-    return lookup_trait(module, path.segments, path.loc());
 }
 
 /**
@@ -271,7 +253,7 @@ void add_impl_function(Module &module, ImplInfo &info, TypeImpls &impls, Decl &d
 void collect_impl(Program &program, Module &module, ImplDecl &impl) {
     ImplTable &table = program.impls;
     Symbol *type = resolve_impl_struct(program, module, impl);
-    Symbol *trait = impl.is_trait_impl() ? resolve_impl_trait(module, impl.trait) : nullptr;
+    Symbol *trait = impl.is_trait_impl() ? lookup_trait_path(module, impl.trait) : nullptr;
 
     if (type == nullptr || (impl.is_trait_impl() && trait == nullptr)) {
         return;
