@@ -195,7 +195,7 @@ int n = c.get();              // Counter__get(&c)
 
 ### 3.1 Methods and static functions
 
-- A function in an impl block is a **method** and receives an implicit first parameter `self` of type `T *`, where `T` is the impl's struct type.
+- A function in an impl block is a **method** and receives an implicit first parameter `self` of type `T *`, where `T` is the impl's struct type. The generated C marks it `[[maybe_unused]]`, so a method that never reads `self` draws no unused-parameter warning from the C compiler.
 - A function marked `static` inside an impl block or trait is a **static function** and has no `self`. Inside impls and traits, `static` means only this; it does not mean module-private.
 - Inside a trait or impl, `Self` names the implementing struct type.
 
@@ -528,6 +528,8 @@ struct Counter c = Counter__new();
 Counter__Incrementable__inc(&c, 2);
 int n = Counter__get(&c);
 ```
+
+The examples here and in the other documents leave out the `[[maybe_unused]]` on each generated `self` (3.1).
 
 - Each module becomes a generated header `<prefix>.cove.h`, holding its exported declarations and the copies of 7.5, and one `.c` file when it has a definition, a `static_assert` or a preprocessor line. A module with none of these, such as one that only imports C headers or declares types, has no `.c` file. Type definitions from all modules go into one shared generated header that every module header includes, so import cycles that use each other's types by value still compile.
 - The generated C carries `#line` directives, so debuggers and compiler errors point at the original `.cove` source.
