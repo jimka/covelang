@@ -126,6 +126,8 @@ bool trait_types_match(const SemType *a, const SemType *b, const TagInfo *placeh
         return a->tag == b->tag || (a->tag == placeholder && b->tag == target);
     case SemKind::Results:
         return results_types_match(a, b, placeholder, target);
+    case SemKind::Param:
+        return a->param == b->param;
     }
 
     return false;
@@ -167,11 +169,18 @@ bool results_types_match(const SemType *a, const SemType *b, const TagInfo *plac
 
 } // namespace
 
-/** Store a type in the arena. */
+/** Store a type in the arena, once per structure, so equal types are the same pointer (instances are keyed by it). */
 const SemType *TypeTable::make(SemType type) {
-    _types.push_back(std::move(type));
+    auto key = std::make_tuple(type.kind, type.quals, type.builtin, type.base, type.params, type.variadic, type.tag,
+                               type.results, type.param);
+    const SemType *&made = _interned[key];
 
-    return &_types.back();
+    if (made == nullptr) {
+        _types.push_back(std::move(type));
+        made = &_types.back();
+    }
+
+    return made;
 }
 
 /** Store a new TagInfo in the arena, named in messages as `struct name`, or `struct <anonymous>` if `name` is empty. */
@@ -245,16 +254,11 @@ const SemType *TypeTable::without_quals(const SemType *type) {
 }
 
 const SemType *TypeTable::derived(SemKind kind, const SemType *base) {
-    const SemType *&made = _derived[{kind, base}];
+    SemType type;
+    type.kind = kind;
+    type.base = base;
 
-    if (made == nullptr) {
-        SemType type;
-        type.kind = kind;
-        type.base = base;
-        made = make(std::move(type));
-    }
-
-    return made;
+    return make(std::move(type));
 }
 
 /** A pointer to `pointee`. */
@@ -267,11 +271,18 @@ const SemType *TypeTable::array_of(const SemType *element) {
     return derived(SemKind::Array, element);
 }
 
-/** A function type. */
+/**
+ * A function type. The qualifiers of its result and of each parameter are not part of it (C23 6.7.6.3), so equal types
+ * intern as one.
+ */
 const SemType *TypeTable::function(const SemType *result, std::vector<const SemType *> params, bool variadic) {
+    for (const SemType *&param : params) {
+        param = without_quals(param);
+    }
+
     SemType type;
     type.kind = SemKind::Function;
-    type.base = result;
+    type.base = without_quals(result);
     type.params = std::move(params);
     type.variadic = variadic;
 
@@ -312,6 +323,86 @@ TagInfo &TypeTable::tag_for_symbol(const Symbol &sym) {
     _symbol_tags[&sym] = &tag;
 
     return tag;
+}
+
+/** The type of a type parameter, one per parameter. */
+const SemType *TypeTable::type_param(const TypeParam &param) {
+    SemType type;
+    type.kind = SemKind::Param;
+    type.param = &param;
+
+    return make(std::move(type));
+}
+
+/** The instance of a generic struct, named in messages as `struct Pair<int, double>`. */
+TagInfo &TypeTable::instance_tag(const Symbol &generic, std::vector<const SemType *> args) {
+    TagInfo *&instance = _instances[{&generic, args}];
+
+    if (instance == nullptr) {
+        std::string described;
+
+        for (const SemType *arg : args) {
+            described += (described.empty() ? "" : ", ") + describe_type(arg);
+        }
+
+        instance = &make_tag(TagKind::Struct, generic.name + "<" + described + ">", generic.tag_def);
+        instance->sym = &generic;
+        instance->type_args = std::move(args);
+    }
+
+    return *instance;
+}
+
+const SemType *TypeTable::substitute(const SemType *type, const Substitution &substitution) {
+    if (type->kind == SemKind::Param) {
+        auto bound = substitution.find(type->param);
+
+        return bound == substitution.end() ? type : with_quals(bound->second, type->quals);
+    }
+
+    // Types are interned by structure, so a copy with its parts substituted is the type they make.
+    SemType copy = *type;
+    copy.base = type->base != nullptr ? substitute(type->base, substitution) : nullptr;
+
+    for (const SemType *&param : copy.params) {
+        param = substitute(param, substitution);
+    }
+
+    if (type->kind == SemKind::Function) {
+        return function(copy.base, std::move(copy.params), copy.variadic);
+    }
+
+    if (type->kind == SemKind::Tag && !type->tag->type_args.empty()) {
+        std::vector<const SemType *> args;
+
+        for (const SemType *arg : type->tag->type_args) {
+            args.push_back(substitute(arg, substitution));
+        }
+
+        copy.tag = &instance_tag(*type->tag->sym, std::move(args));
+    }
+
+    return make(std::move(copy));
+}
+
+const std::vector<Field> *TypeTable::instance_fields(TagInfo &instance) {
+    if (instance.fields_state != FieldsState::Built) {
+        const TagInfo &generic = tag_for_symbol(*instance.sym);
+
+        if (generic.fields_state != FieldsState::Built) {
+            return nullptr;
+        }
+
+        Substitution substitution = bind_type_params(instance.def->type_params, instance.type_args);
+
+        for (const Field &field : generic.fields) {
+            instance.fields.push_back(Field{field.name, substitute(field.type, substitution), field.is_composed});
+        }
+
+        instance.fields_state = FieldsState::Built;
+    }
+
+    return &instance.fields;
 }
 
 /** The placeholder struct that `Self` lowers to in `trait`'s declarations; trait conformance maps it to the impl's struct. */
@@ -478,6 +569,8 @@ std::string describe_type(const SemType *type) {
         return qualifiers_text(type->quals) + type->tag->name;
     case SemKind::Results:
         return describe_results(type);
+    case SemKind::Param:
+        return qualifiers_text(type->quals) + type->param->name.name;
     }
 
     return "<unknown>";
@@ -544,7 +637,21 @@ bool same_type(const SemType *a, const SemType *b) {
         return a->tag == b->tag;
     }
 
+    if (a->kind == SemKind::Param) {
+        return a->param == b->param;
+    }
+
     return a->kind == SemKind::Nullptr || same_type(a->base, b->base);
+}
+
+Substitution bind_type_params(const std::vector<TypeParam> &params, const std::vector<const SemType *> &args) {
+    Substitution substitution;
+
+    for (size_t i = 0; i < params.size() && i < args.size(); i++) {
+        substitution[&params[i]] = args[i];
+    }
+
+    return substitution;
 }
 
 } // namespace cove

@@ -22,9 +22,13 @@ namespace cove {
  *
  * Module file names use the mangling prefix, so `net::http` becomes `net__http.c`.
  *
+
+ * Printing finds the copies of generic functions and the instances of generic structs (spec 8.5) and interns their
+ * types, so the program is not const.
+ *
  * @param c_files - receives the paths of the generated .c files.
  * @returns false if an error was reported.
  */
-bool emit_program(const Program &program, const std::string &out_dir, std::vector<std::string> &c_files);
+bool emit_program(Program &program, const std::string &out_dir, std::vector<std::string> &c_files);
 
 } // namespace cove

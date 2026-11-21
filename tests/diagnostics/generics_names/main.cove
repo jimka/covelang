@@ -1,0 +1,21 @@
+struct Pair<A, B> { A first; B second; }
+struct Vec2 { float x; float y; }
+struct Outer<T> { struct { T x; } in; union { T a; int b; }; }
+struct Deep<T> { union { struct { T x; } s; int b; }; }
+struct Colors<T> { T value; enum { RED, BLUE }; }
+
+T id<T>(T x) { return x; }
+
+int main() {
+    int a = id(1);
+    Pair q;
+    struct Pair r;
+    int b = id<int, int>(1);
+    Pair<int> p;
+    Vec2<int> v;
+    struct Local<T> { T x; }
+    Pair<int, int> ok = {};
+    int c = id<int>(a);
+
+    return 0;
+}

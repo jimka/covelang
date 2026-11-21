@@ -1,0 +1,5 @@
+int main() {
+    int f<T>(T x);
+
+    return 0;
+}

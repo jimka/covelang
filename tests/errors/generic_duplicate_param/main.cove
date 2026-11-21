@@ -1,0 +1,2 @@
+struct Pair<T, T> { T a; }
+int main() { return 0; }

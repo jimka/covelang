@@ -47,10 +47,30 @@ void Checker::check_statement_expr(Stmt *stmt) {
         return;
     }
 
-    check_expr_allowing(stmt->expr, stmt->kind == StmtKind::Expr ? discarded_call(stmt->expr) : nullptr);
+    const SemType *type =
+        check_expr_allowing(stmt->expr, stmt->kind == StmtKind::Expr ? discarded_call(stmt->expr) : nullptr);
 
     if (stmt->kind == StmtKind::Return) {
         convert_literal_to_str(stmt->expr, function_return());
+    }
+
+    check_type_parameter_use(stmt, type);
+}
+
+/** Report a type parameter used as a condition, or a returned value that is not converted to the result (spec 8.4). */
+void Checker::check_type_parameter_use(const Stmt *stmt, const SemType *type) {
+    bool is_condition = stmt->kind == StmtKind::If || stmt->kind == StmtKind::While ||
+                        stmt->kind == StmtKind::DoWhile || stmt->kind == StmtKind::For ||
+                        stmt->kind == StmtKind::Switch;
+
+    if (is_condition && stmt->expr != nullptr) {
+        reject_type_parameter(type, nullptr, stmt->expr->loc, "a condition");
+    }
+
+    const SemType *result = function_return();
+
+    if (stmt->kind == StmtKind::Return && stmt->expr != nullptr && result != nullptr) {
+        check_type_parameter_conversion(result, type, stmt->expr->loc);
     }
 }
 

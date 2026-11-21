@@ -213,7 +213,7 @@ void Checker::check_composed_fields(const TagDecl &tag) {
 }
 
 /** Report `written`, the type of a composed field, unless it denotes a composable struct (spec 5.1). */
-void Checker::check_composed_type(const Type &written) {
+void Checker::check_composed_type(Type &written) {
     const SemType *type = lower_type(&written);
 
     if (composable_struct(type) != nullptr) {
@@ -245,6 +245,7 @@ InitCursor Checker::start_cursor(const SemType *target) {
 /** The top-level members of `tag` that positional initializers fill, in order; a union has only its first. */
 std::vector<InitMember> Checker::init_members(const TagInfo &tag) {
     std::vector<InitMember> members;
+    Substitution substitution = bind_type_params(tag.def->type_params, tag.type_args);
 
     for (const DeclGroup *group : tag.def->members) {
         if (group->kind != GroupKind::Declarations) {
@@ -257,7 +258,7 @@ std::vector<InitMember> Checker::init_members(const TagInfo &tag) {
 
         for (const Decl *decl : group->decls) {
             if (!decl->name.name.empty()) {
-                members.push_back(InitMember{decl->name.name, lower_type(decl->type)});
+                members.push_back(InitMember{decl->name.name, _types.substitute(lower_type(decl->type), substitution)});
             }
         }
     }

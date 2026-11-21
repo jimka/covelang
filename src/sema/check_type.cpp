@@ -1,11 +1,12 @@
 #include <algorithm>
 
 #include "sema/check_internal.h"
+#include "support/diag.h"
 
 namespace cove {
 
 /** Lower a syntactic type to a semantic type: derived layers around a lowered base. */
-const SemType *Checker::lower_type(const Type *type) {
+const SemType *Checker::lower_type(Type *type) {
     if (type == nullptr) {
         return _types.unknown();
     }
@@ -21,7 +22,7 @@ const SemType *Checker::lower_type(const Type *type) {
     if (type->kind == TypeKind::Function) {
         std::vector<const SemType *> params;
 
-        for (const Param &param : type->params) {
+        for (Param &param : type->params) {
             params.push_back(param_type(param));
         }
 
@@ -32,7 +33,7 @@ const SemType *Checker::lower_type(const Type *type) {
 }
 
 /** Lower a base type (builtin, typedef name, tag, `typeof`, `_Atomic(T)`), applying its qualifiers. */
-const SemType *Checker::lower_base(const Type *base) {
+const SemType *Checker::lower_base(Type *base) {
     if (base->kind == TypeKind::Builtin) {
         return _types.with_quals(_types.builtin(base->builtin), base->quals);
     }
@@ -59,7 +60,7 @@ const SemType *Checker::lower_base(const Type *base) {
     if (base->kind == TypeKind::Results) {
         std::vector<const SemType *> elements;
 
-        for (const Type *element : base->results) {
+        for (Type *element : base->results) {
             elements.push_back(lower_type(element));
         }
 
@@ -70,12 +71,22 @@ const SemType *Checker::lower_base(const Type *base) {
 }
 
 /** Lower a typedef or tag used as a type name; unknown if it names nothing the frontend can see, Cove or C header. */
-const SemType *Checker::lower_named(const NamePath &path) {
+const SemType *Checker::lower_named(NamePath &path) {
+    if (path.local.type_param != nullptr) {
+        return _types.type_param(*path.local.type_param);
+    }
+
     if (path.sym != nullptr) {
         switch (path.sym->kind) {
         case SymbolKind::Typedef:
             return path.sym->decl != nullptr ? decl_type(path.sym->decl) : _types.unknown();
         case SymbolKind::Tag:
+            if (path.sym->is_generic()) {
+                std::vector<const SemType *> args = type_arguments(path);
+
+                return args.empty() ? _types.unknown() : _types.tag_type(_types.instance_tag(*path.sym, args));
+            }
+
             return _types.tag_type(_types.tag_for_symbol(*path.sym));
         case SymbolKind::Trait:
             // `Self` in a trait's declarations (spec 3.3).
@@ -96,6 +107,80 @@ const SemType *Checker::lower_named(const NamePath &path) {
     }
 
     return path.c_decl != nullptr ? path.c_decl->type : _types.unknown();
+}
+
+/**
+ * The type arguments written after `path`, lowered once and kept in `path.type_arg_types`, where a type that cannot be
+ * an argument is reported (spec 8.3) and stands as unknown; empty unless they fit `path.sym`'s type parameters.
+ */
+std::vector<const SemType *> Checker::type_arguments(NamePath &path) {
+    if (path.type_arg_types.empty()) {
+        for (Type *written : path.type_args) {
+            const SemType *arg = lower_type(written);
+            std::string reason = unusable_type_argument(arg, true);
+
+            if (!reason.empty()) {
+                error(written->loc,
+                      "'" + describe_type(arg) + "' cannot be a type argument: " + reason + " (spec 8.3)");
+                arg = _types.unknown();
+            }
+
+            path.type_arg_types.push_back(arg);
+        }
+    }
+
+    std::vector<const SemType *> &args = path.type_arg_types;
+    bool usable = args.size() == path.sym->type_params()->size() && std::ranges::none_of(args, is_unknown);
+
+    return usable ? args : std::vector<const SemType *>{};
+}
+
+/**
+ * Why `type` cannot be a type argument (spec 8.3), or empty if it can. A copy of a generic declaration spells the
+ * argument in every module, so each type must be one that any module can spell and a copy can hold by value.
+ *
+ * @param top_level - the type is the argument itself, not a part of it: only then are `void`, functions and
+ * incomplete structs unusable, since a pointer to them is fine.
+ */
+std::string Checker::unusable_type_argument(const SemType *type, bool top_level) {
+    const TagInfo *tag = type->kind == SemKind::Tag ? type->tag : nullptr;
+    bool bit_int = type->kind == SemKind::Builtin &&
+                   (type->builtin == BuiltinKind::BitInt || type->builtin == BuiltinKind::UnsignedBitInt);
+    bool incomplete = tag != nullptr && tag->kind != TagKind::Enum && tag->def == nullptr &&
+                      tag->fields_state != FieldsState::Built;
+
+    if (type->kind == SemKind::Unknown || bit_int) {
+        return "Cove cannot see its type";
+    }
+
+    if (tag != nullptr && tag->def != nullptr && tag->sym == nullptr) {
+        return "it is a struct declared without a tag or at block scope";
+    }
+
+    if (type->kind == SemKind::Nullptr) {
+        return "it is the type of nullptr";
+    }
+
+    if (type->kind == SemKind::Array) {
+        return top_level ? "an array type cannot be copied" : "Cove does not keep array sizes in type arguments";
+    }
+
+    std::string reason = !top_level                         ? ""
+                         : is_void(type)                    ? "it is void"
+                         : type->kind == SemKind::Function ? "it is a function type; use a pointer to one"
+                         : incomplete                       ? "it is an incomplete struct; use a pointer to it"
+                                                            : "";
+    std::vector<const SemType *> parts = tag != nullptr ? tag->type_args : type->params;
+
+    if (type->base != nullptr) {
+        parts.push_back(type->base);
+    }
+
+    for (const SemType *part : parts) {
+        reason = reason.empty() ? unusable_type_argument(part, false) : reason;
+    }
+
+    return reason;
 }
 
 /** Lower a `struct`/`union`/`enum` specifier to the one TagInfo of that tag. */
@@ -145,7 +230,7 @@ const SemType *Checker::decl_type(const Decl *decl) {
 }
 
 /** The type of a parameter after C's adjustment of arrays and functions to pointers. */
-const SemType *Checker::param_type(const Param &param) {
+const SemType *Checker::param_type(Param &param) {
     auto memo = _param_types.find(&param);
 
     if (memo != _param_types.end()) {
@@ -168,6 +253,12 @@ const SemType *Checker::param_type(const Param &param) {
 const std::vector<Field> *Checker::fields_of(TagInfo &tag) {
     if (tag.fields_state == FieldsState::Built) {
         return &tag.fields;
+    }
+
+    if (!tag.type_args.empty() && tag.sym != nullptr) {
+        fields_of(_types.tag_for_symbol(*tag.sym));
+
+        return _types.instance_fields(tag);
     }
 
     if (tag.def == nullptr || tag.fields_state == FieldsState::Building) {

@@ -150,7 +150,8 @@ private:
     // check_expr.cpp
     const SemType *check_expr(Expr *expr);    // memoized in expr->sem; null in, null out
     const SemType *compute_type(Expr *expr);  // one switch over ExprKind, one helper call per case
-    const SemType *name_type(const NamePath &path);
+    const SemType *name_type(NamePath &path);
+    const SemType *generic_function_type(NamePath &path);
     const SemType *unary_type(Expr *expr);
     const SemType *binary_type(Expr *expr);
     const SemType *additive_type(const std::string &op, const SemType *lhs, const SemType *rhs);
@@ -171,6 +172,10 @@ private:
     const SemType *sizeof_type(Expr *expr);
     const SemType *cast_type(Expr *expr);
     const SemType *operand_type(Expr *expr);
+    static bool reject_type_parameter(const SemType *operand, const SemType *other, const Loc &loc,
+                                      const std::string &what);
+    static void check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc);
+    void check_argument_conversions(const SemType *function, const std::vector<Expr *> &args, size_t skipped);
     const SemType *generic_type(Expr *expr);
     const SemType *integer_literal_type(const std::string &text);
     const SemType *float_literal_type(const std::string &text);
@@ -178,12 +183,14 @@ private:
     void convert_literal_arguments(Expr *call);
 
     // check_type.cpp
-    const SemType *lower_type(const Type *type);
-    const SemType *lower_base(const Type *base);
-    const SemType *lower_named(const NamePath &path);
+    const SemType *lower_type(Type *type);
+    const SemType *lower_base(Type *base);
+    const SemType *lower_named(NamePath &path);
     const SemType *lower_tag(const TagDecl *tag);
+    std::vector<const SemType *> type_arguments(NamePath &path);
+    static std::string unusable_type_argument(const SemType *type, bool top_level);
     const SemType *decl_type(const Decl *decl);
-    const SemType *param_type(const Param &param);
+    const SemType *param_type(Param &param);
     const std::vector<Field> *fields_of(TagInfo &tag);
     void collect_fields(const TagDecl &def, std::vector<Field> &out);
     MemberLookup lookup_member(TagInfo &tag, const std::string &name);
@@ -195,7 +202,7 @@ private:
 
     // check_compose.cpp: composed fields and designated initializers (spec 5.1, 5.5)
     void check_composed_fields(const TagDecl &tag);
-    void check_composed_type(const Type &written);
+    void check_composed_type(Type &written);
     void check_initializer_list(Initializer &list, const SemType *target);
     InitCursor start_cursor(const SemType *target);
     std::vector<InitMember> init_members(const TagInfo &tag);
@@ -216,6 +223,7 @@ private:
     // check_results.cpp: multiple return values (spec 6.2–6.4)
     void check_for_init(Stmt *init);
     void check_statement_expr(Stmt *stmt);
+    void check_type_parameter_use(const Stmt *stmt, const SemType *type);
     const SemType *check_expr_allowing(Expr *expr, const Expr *call);
     Expr *discarded_call(Expr *expr);
     const SemType *function_return();
@@ -234,6 +242,7 @@ private:
     void note_static_use(const NamePath &path);
     void note_static_local(const Stmt *stmt);
     static void check_inline_function(const Decl &function);
+    static void check_generic_function(const Decl &function);
 
     TypeTable &_types;
     const ImplTable &_impls;

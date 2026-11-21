@@ -1,0 +1,3 @@
+struct G<T> { T v; G<T *> inner; }
+G<int> g;
+int main() { return 0; }

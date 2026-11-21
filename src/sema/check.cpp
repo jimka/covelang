@@ -47,6 +47,10 @@ void Checker::check_definitions(DeclGroup *group) {
                 check_inline_function(*decl);
             }
 
+            if (!decl->type_params.empty() && decl->sym != nullptr) {
+                check_generic_function(*decl);
+            }
+
             _function = nullptr;
         }
     }
@@ -130,6 +134,15 @@ void Checker::check_base_exprs(Type *type) {
 
         break;
     case TypeKind::Named:
+        for (Type *arg : type->name.type_args) {
+            check_type_exprs(arg);
+        }
+
+        if (!type->name.type_args.empty()) {
+            lower_base(type);
+        }
+
+        break;
     case TypeKind::Inferred:
     case TypeKind::Pointer:
     case TypeKind::Array:
@@ -142,6 +155,11 @@ void Checker::check_base_exprs(Type *type) {
 void Checker::check_tag(TagDecl *tag) {
     for (DeclGroup *member : tag->members) {
         check_group(member);
+    }
+
+    // The backend finds a generic's fields built, to print each instance's (spec 8.5).
+    if (!tag->type_params.empty() && tag->name.sym != nullptr) {
+        fields_of(_types.tag_for_symbol(*tag->name.sym));
     }
 
     for (Enumerator &enumerator : tag->enumerators) {
@@ -162,8 +180,12 @@ void Checker::check_initializer(Initializer *init, const SemType *target) {
         return;
     }
 
-    check_expr(init->expr);
+    const SemType *value = check_expr(init->expr);
     convert_literal_to_str(init->expr, target);
+
+    if (target != nullptr && value != nullptr) {
+        check_type_parameter_conversion(target, value, init->expr->loc);
+    }
 
     if (init->is_list) {
         check_initializer_list(*init, target);

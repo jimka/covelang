@@ -6,6 +6,7 @@
 #include <unordered_map>
 
 #include "backend/c_printer.h"
+#include "backend/instances.h"
 #include "support/diag.h"
 
 namespace fs = std::filesystem;
@@ -70,8 +71,15 @@ bool is_type_group(const DeclGroup *group) {
         return true;
     }
 
-    return group->decls.empty() && group->defined_tag() != nullptr;
+    // A generic struct prints nothing itself; its instances do (spec 8.5).
+    return group->decls.empty() && group->defined_tag() != nullptr && group->defined_tag()->type_params.empty();
 }
+
+/** What the types header defines: a type group, or an instance of a generic struct (spec 8.5). */
+struct TypeDefinition {
+    const DeclGroup *group = nullptr;
+    TagInfo *instance = nullptr;
+};
 
 std::string generated_banner(const std::string &source) {
     return std::string(BANNER_START) + source + ". Do not edit. */\n";
@@ -113,8 +121,13 @@ std::vector<const Symbol *> sorted_symbols(const Module &module) {
  */
 class TypeOrder {
 public:
-    /** The type definitions of every module, in build order, each after the definitions it needs complete. */
-    std::vector<const DeclGroup *> compute(const Program &program) {
+    TypeOrder(Instances &instances, TypeTable &types) : _instances(instances), _types(&types) {}
+
+    /**
+     * The type definitions of every module, in build order, each after the definitions it needs complete, then the
+     * instances of generic structs, which visiting registers more of.
+     */
+    std::vector<TypeDefinition> compute(const Program &program) {
         for (const std::vector<Module *> &component : program.build_order) {
             for (const Module *module : component) {
                 for (const DeclGroup *group : module->ast.items) {
@@ -123,6 +136,10 @@ public:
                     }
                 }
             }
+        }
+
+        for (size_t i = 0; i < _instances.structs().size(); i++) {
+            visit_instance(_instances.structs()[i]);
         }
 
         return std::move(_order);
@@ -136,22 +153,37 @@ private:
     };
 
     void visit(const DeclGroup *group) {
-        State &state = _state[group];
-
-        if (state == State::Done) {
+        if (!enter(group, group->loc)) {
             return;
         }
 
-        if (state == State::Visiting) {
-            error(group->loc, "type definitions contain each other by value");
-
-            return;
-        }
-
-        state = State::Visiting;
         std::vector<const Symbol *> deps;
         collect_group_deps(group, deps);
         report_self_containment(group, deps);
+        visit_deps(group, deps);
+
+        _state[group] = State::Done;
+        _order.push_back({group, nullptr});
+    }
+
+    /** Start visiting a group or an instance at `loc`; false if it is done, or being visited, a by-value cycle. */
+    bool enter(const void *definition, const Loc &loc) {
+        State &state = _state[definition];
+
+        if (state == State::Visiting) {
+            error(loc, "type definitions contain each other by value");
+        }
+
+        bool unvisited = state == State::Unvisited;
+        state = unvisited ? State::Visiting : state;
+
+        return unvisited;
+    }
+
+    /** Visit the definitions `group` or an instance needs complete: the `deps` symbols and the instances collected. */
+    void visit_deps(const DeclGroup *group, const std::vector<const Symbol *> &deps) {
+        std::vector<TagInfo *> instances = std::move(_instance_deps);
+        _instance_deps.clear();
 
         for (const Symbol *dep : deps) {
             if (dep->type_group != group && is_type_group(dep->type_group)) {
@@ -159,8 +191,54 @@ private:
             }
         }
 
-        _state[group] = State::Done;
-        _order.push_back(group);
+        for (TagInfo *instance : instances) {
+            visit_instance(instance);
+        }
+    }
+
+    /**
+     * Visit a registered instance of a generic struct. What it needs complete comes from the generic's members, walked
+     * with the instance's arguments bound so the instances they name are registered (typedefs, enum constants and
+     * instances, in array sizes too), and from its fields with the arguments put in (tags and instances by value).
+     */
+    void visit_instance(TagInfo *instance) {
+        if (!enter(instance, instance->def->loc)) {
+            return;
+        }
+
+        std::vector<const Symbol *> deps;
+        {
+            Instances::Scope scope(_instances, bind_type_params(instance->def->type_params, instance->type_args));
+            collect_tag_deps(instance->def, false, deps);
+        }
+
+        for (const Field &field : *_types->instance_fields(*instance)) {
+            _instances.note_struct_types(field.type);
+            add_value_deps(field.type, deps);
+        }
+
+        visit_deps(nullptr, deps);
+        _state[instance] = State::Done;
+        _order.push_back({nullptr, instance});
+    }
+
+    /** Add the tag or instance `type` holds by value, through arrays, to what its user needs complete. */
+    void add_value_deps(const SemType *type, std::vector<const Symbol *> &deps) {
+        while (type->kind == SemKind::Array) {
+            type = type->base;
+        }
+
+        if (type->kind != SemKind::Tag) {
+            return;
+        }
+
+        bool is_instance = !type->tag->type_args.empty();
+
+        if (is_instance && _instances.register_instance(*type->tag)) {
+            _instance_deps.push_back(type->tag);
+        } else if (!is_instance && type->tag->sym != nullptr && type->tag->sym->type_group != nullptr) {
+            deps.push_back(type->tag->sym);
+        }
     }
 
     /** Report a struct or union that has itself as a by-value member, a cycle of one definition. */
@@ -177,7 +255,7 @@ private:
         }
     }
 
-    void collect_group_deps(const DeclGroup *group, std::vector<const Symbol *> &deps) const {
+    void collect_group_deps(const DeclGroup *group, std::vector<const Symbol *> &deps) {
         if (group->kind == GroupKind::StaticAssert) {
             collect_expr_deps(group->assert_cond, deps);
 
@@ -194,13 +272,16 @@ private:
             collect_type_deps(group->base, false, deps);
         }
 
+        collect_type_deps(group->align_type, false, deps);
+        collect_expr_deps(group->align_expr, deps);
+
         for (const Decl *decl : group->decls) {
             collect_type_deps(decl->type, false, deps);
             collect_expr_deps(decl->bit_width, deps);
         }
     }
 
-    void collect_type_deps(const Type *type, bool through_pointer, std::vector<const Symbol *> &deps) const {
+    void collect_type_deps(const Type *type, bool through_pointer, std::vector<const Symbol *> &deps) {
         if (type == nullptr) {
             return;
         }
@@ -211,6 +292,7 @@ private:
             break;
         case TypeKind::Named:
             add_named_dep(type->name.sym, through_pointer, deps);
+            note_instance(type->name, through_pointer);
             break;
         case TypeKind::Tag:
             collect_tag_deps(type->tag, through_pointer, deps);
@@ -243,6 +325,20 @@ private:
         }
     }
 
+    /** Register the instance of a generic struct that `path` names, and need it complete unless behind a pointer. */
+    void note_instance(const NamePath &path, bool through_pointer) {
+        if (path.type_arg_types.empty() || path.sym->kind != SymbolKind::Tag) {
+            return;
+        }
+
+        TagInfo &instance = _instances.struct_instance(path);
+        bool registered = _instances.register_instance(instance);
+
+        if (registered && !through_pointer) {
+            _instance_deps.push_back(&instance);
+        }
+    }
+
     /** A typedef name always needs its typedef first; a tag needs its definition only when used by value. */
     static void add_named_dep(const Symbol *sym, bool through_pointer, std::vector<const Symbol *> &deps) {
         if (sym == nullptr) {
@@ -256,7 +352,7 @@ private:
         }
     }
 
-    void collect_tag_deps(const TagDecl *tag, bool through_pointer, std::vector<const Symbol *> &deps) const {
+    void collect_tag_deps(const TagDecl *tag, bool through_pointer, std::vector<const Symbol *> &deps) {
         if (!tag->has_body) {
             add_named_dep(tag->name.sym, through_pointer, deps);
 
@@ -274,7 +370,7 @@ private:
         collect_type_deps(tag->enum_base, false, deps);
     }
 
-    void collect_expr_deps(const Expr *expr, std::vector<const Symbol *> &deps) const {
+    void collect_expr_deps(const Expr *expr, std::vector<const Symbol *> &deps) {
         if (expr == nullptr) {
             return;
         }
@@ -293,8 +389,14 @@ private:
         }
     }
 
-    std::unordered_map<const DeclGroup *, State> _state;
-    std::vector<const DeclGroup *> _order;
+    Instances &_instances;
+    TypeTable *_types;
+
+    /** The instances the groups being collected hold by value, for visit_deps. */
+    std::vector<TagInfo *> _instance_deps;
+
+    std::unordered_map<const void *, State> _state;
+    std::vector<TypeDefinition> _order;
 };
 
 /** The word after `#` in a directive, such as "include" or "ifdef". */
@@ -337,7 +439,18 @@ std::vector<std::string> hoisted_includes(const Program &program) {
     return includes;
 }
 
-std::string emit_types_header(const Program &program, const std::vector<const DeclGroup *> &order) {
+/** The definition of an instance of a generic struct: the generic's members with its type arguments (spec 8.5). */
+void emit_instance_definition(CWriter &out, Instances &instances, const TagInfo &instance) {
+    const TagDecl &def = *instance.def;
+    Instances::Scope scope(instances, bind_type_params(def.type_params, instance.type_args));
+    std::string attrs = attributes_text(def.attrs);
+
+    out.sync(def.loc);
+    out.write("struct " + (attrs.empty() ? "" : attrs + " ") + Instances::struct_name(instance) + " {\n" +
+              members_text(&def, 1) + "};\n");
+}
+
+std::string emit_types_header(const Program &program, const std::vector<TypeDefinition> &order, Instances &instances) {
     CWriter out;
     out.write(generated_banner(program.entry->file->path));
     out.write("#ifndef COVE_TYPES_H\n#define COVE_TYPES_H\n\n");
@@ -356,15 +469,25 @@ std::string emit_types_header(const Program &program, const std::vector<const De
 
     for (const auto &module : program.modules) {
         for (const Symbol *sym : sorted_symbols(*module)) {
-            if (sym->kind == SymbolKind::Tag && sym->tag_kind != TagKind::Enum) {
+            if (sym->kind == SymbolKind::Tag && sym->tag_kind != TagKind::Enum && !sym->is_generic()) {
                 out.write(std::string(tag_keyword(sym->tag_kind)) + " " + sym->c_name + ";\n");
             }
         }
     }
 
-    for (const DeclGroup *group : order) {
-        out.sync(group->loc);
-        out.write(group_text(*group, 0) + "\n");
+    for (const TagInfo *instance : instances.structs()) {
+        out.write("struct " + Instances::struct_name(*instance) + ";\n");
+    }
+
+    for (const TypeDefinition &definition : order) {
+        if (definition.instance != nullptr) {
+            emit_instance_definition(out, instances, *definition.instance);
+
+            continue;
+        }
+
+        out.sync(definition.group->loc);
+        out.write(group_text(*definition.group, 0) + "\n");
     }
 
     out.write("\n#endif\n");
@@ -413,7 +536,7 @@ void emit_declarations(CWriter &out, const Module &module, bool statics) {
     bool stdarg_included = false;
 
     for (const Symbol *sym : sorted_symbols(module)) {
-        if (sym->is_static != statics || (statics && sym->definition == nullptr)) {
+        if (sym->is_static != statics || (statics && sym->definition == nullptr) || sym->is_generic()) {
             continue;
         }
 
@@ -453,11 +576,8 @@ void emit_declarations(CWriter &out, const Module &module, bool statics) {
     }
 }
 
-/** The headers of the modules `module` imports directly, then of those they re-export (spec 2.2), each once. */
-std::string import_includes(const Module &module) {
-    std::string out;
-    std::vector<const Module *> included{&module};
-
+/** Add to `included` the modules `module` imports directly, then those they re-export (spec 2.2), each once. */
+void add_imports(std::vector<const Module *> &included, const Module &module) {
     for (const Import &import : module.imports.imports) {
         if (import.target == nullptr) {
             continue;
@@ -469,12 +589,28 @@ std::string import_includes(const Module &module) {
         for (const Module *target : reached) {
             if (std::ranges::find(included, target) == included.end()) {
                 included.push_back(target);
-                out += "#include \"" + target->mangle_prefix + MODULE_HEADER_SUFFIX + "\"\n";
             }
         }
     }
+}
+
+/** The `#include` lines for the headers of `included`, except the first module's own. */
+std::string include_lines(const std::vector<const Module *> &included) {
+    std::string out;
+
+    for (size_t i = 1; i < included.size(); i++) {
+        out += "#include \"" + included[i]->mangle_prefix + MODULE_HEADER_SUFFIX + "\"\n";
+    }
 
     return out;
+}
+
+/** The headers of the modules `module` imports directly, then of those they re-export (spec 2.2), each once. */
+std::string import_includes(const Module &module) {
+    std::vector<const Module *> included{&module};
+    add_imports(included, module);
+
+    return include_lines(included);
 }
 
 /**
@@ -586,7 +722,7 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group) {
         return;
     }
 
-    if (is_type_group(&group) || group.decls.empty()) {
+    if (is_type_group(&group) || group.decls.empty() || !group.decls.front()->type_params.empty()) {
         return;
     }
 
@@ -607,27 +743,62 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group) {
     out.write(group_text(group, 0) + "\n");
 }
 
-/** The module's .c file, or "" if it holds only its includes: no definition, `static_assert` or preprocessor line. */
-std::string emit_module_source(const Module &module) {
-    CWriter out;
-    out.write(generated_banner(module.file->path));
-    out.write("#include \"" + module.mangle_prefix + MODULE_HEADER_SUFFIX + "\"\n");
-
-    out.write(import_includes(module));
-    out.write("\n");
-    emit_declarations(out, module, true);
-    size_t includes_end = out.text().size();
+/**
+ * The module's .c file, or "" if it holds no code: no definition, `static_assert`, preprocessor line or copy of a
+ * generic function (spec 8.5). The copies it uses come after its own code, so printing that finds them; their
+ * prototypes come before it, and the includes at the top come last, since copies decide them.
+ */
+std::string emit_module_source(const Module &module, Instances &instances) {
+    instances.start_module();
+    CWriter declarations;
+    emit_declarations(declarations, module, true);
+    CWriter code;
 
     for (const DeclGroup *group : module.ast.items) {
         if (group->kind == GroupKind::StaticAssert) {
-            out.sync(group->loc);
-            out.write(group_text(*group, 0) + "\n");
+            code.sync(group->loc);
+            code.write(group_text(*group, 0) + "\n");
         } else {
-            emit_top_level_group(out, *group);
+            emit_top_level_group(code, *group);
         }
     }
 
-    return out.text().size() == includes_end ? "" : out.text();
+    CWriter prototypes;
+    CWriter definitions;
+
+    // Printing a copy may add more, so this loop reads the list afresh each time, and copies the entry it prints.
+    for (size_t i = 0; i < instances.functions().size(); i++) {
+        FunctionCopy copy = instances.functions()[i];
+        const Decl &generic = *copy.generic->definition;
+        Instances::Scope scope(instances, bind_type_params(generic.type_params, copy.args));
+        std::string head = generic_copy_head(generic, copy.c_name);
+
+        prototypes.write(head + ";\n");
+        emit_function_definition(definitions, generic, head);
+    }
+
+    if (code.text().empty() && definitions.text().empty()) {
+        return "";
+    }
+
+    // A copy can call any exported function of its generic's module, which this module may not import.
+    std::vector<const Module *> included{&module};
+    add_imports(included, module);
+
+    for (const FunctionCopy &copy : instances.functions()) {
+        if (std::ranges::find(included, copy.generic->module) == included.end()) {
+            included.push_back(copy.generic->module);
+        }
+
+        add_imports(included, *copy.generic->module);
+    }
+
+    CWriter head;
+    head.write(generated_banner(module.file->path));
+    head.write("#include \"" + module.mangle_prefix + MODULE_HEADER_SUFFIX + "\"\n");
+    head.write(include_lines(included) + "\n");
+
+    return head.text() + declarations.text() + prototypes.text() + code.text() + definitions.text();
 }
 
 /**
@@ -654,9 +825,23 @@ bool remove_stale_files(const fs::path &dir, const std::vector<std::string> &wri
 
 } // namespace
 
-bool emit_program(const Program &program, const std::string &out_dir, std::vector<std::string> &c_files) {
+bool emit_program(Program &program, const std::string &out_dir, std::vector<std::string> &c_files) {
     int errors_before = error_count();
-    std::vector<const DeclGroup *> order = TypeOrder().compute(program);
+    Instances instances(program.types);
+    set_active_instances(&instances);
+
+    // Printing finds the generic copies and instances, so every module is printed before the types header, which
+    // defines the instances found (spec 8.5). Nothing is written until the last error check.
+    std::vector<std::pair<std::string, std::string>> texts;
+
+    for (const auto &module : program.modules) {
+        std::string source = emit_module_source(*module, instances);
+        texts.emplace_back(emit_module_header(*module), std::move(source));
+    }
+
+    std::vector<TypeDefinition> order = TypeOrder(instances, program.types).compute(program);
+    std::string types = emit_types_header(program, order, instances);
+    set_active_instances(nullptr);
 
     if (error_count() != errors_before) {
         return false;
@@ -673,21 +858,21 @@ bool emit_program(const Program &program, const std::string &out_dir, std::vecto
 
     fs::path dir(out_dir);
     std::vector<std::string> written = {TYPES_HEADER};
-    bool ok = write_file((dir / TYPES_HEADER).string(), emit_types_header(program, order));
+    bool ok = write_file((dir / TYPES_HEADER).string(), types);
 
-    for (const auto &module : program.modules) {
+    for (size_t i = 0; i < program.modules.size(); i++) {
+        const auto &module = program.modules[i];
         fs::path c_file = dir / (module->mangle_prefix + ".c");
         fs::path header = dir / (module->mangle_prefix + MODULE_HEADER_SUFFIX);
-        std::string source = emit_module_source(*module);
-        ok = write_file(header.string(), emit_module_header(*module)) && ok;
+        ok = write_file(header.string(), texts[i].first) && ok;
         written.push_back(header.filename().string());
 
         // A module with nothing to compile gets no .c (spec 7.4); remove_stale_files removes one an earlier run wrote.
-        if (source.empty()) {
+        if (texts[i].second.empty()) {
             continue;
         }
 
-        ok = write_file(c_file.string(), source) && ok;
+        ok = write_file(c_file.string(), texts[i].second) && ok;
         written.push_back(c_file.filename().string());
         c_files.push_back(c_file.string());
     }

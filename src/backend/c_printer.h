@@ -77,6 +77,12 @@ std::string function_head(const Decl &function, std::string_view specifiers, con
 /** The head of a copy: `[[maybe_unused]]`, or `[[gnu::always_inline, maybe_unused]]`, then `static inline` (spec 7.5). */
 std::string inline_copy_head(const Decl &function, bool always);
 
+/** The head of one copy of a generic function under its C name `name` (spec 8.5): `[[maybe_unused]] static …`. */
+std::string generic_copy_head(const Decl &function, const std::string &name);
+
+/** The members of a struct or union body, one declaration per line, indented `indent` levels. */
+std::string members_text(const TagDecl *tag, int indent);
+
 /** The name of a function's va_list variant, `<C name>__va__` (spec 7.6). */
 std::string va_variant_name(const Symbol &function);
 

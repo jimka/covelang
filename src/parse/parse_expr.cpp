@@ -345,7 +345,12 @@ Expr *Parser::parse_primary() {
     // `Self::new()` names an impl function of the impl's struct (spec 3.1, 3.4); a lone `Self` is a type, not a value.
     if (tok.kind == TokenKind::Identifier || (tok.is("Self") && at("::", 1))) {
         Expr *name = _ast.make<Expr>(ExprKind::Name, tok.loc);
+        bool generic = at_generic_function(0);
         name->name = parse_name_path();
+
+        if (generic && at("<")) {
+            name->name.type_args = parse_type_args();
+        }
 
         return name;
     }

@@ -1,0 +1,4 @@
+// pick: a generic function that calls box's generic function.
+import box;
+
+T larger<T>(T a, T b, bool (*less)(T, T)) { return box::max<T>(a, b, less); }

@@ -170,7 +170,10 @@ const SemType *Checker::member_call_type(Expr *call) {
     }
 
     if (found.outcome == MemberLookup::Outcome::Method) {
-        return method_call_type(call, *found.function);
+        const SemType *result = method_call_type(call, *found.function);
+        check_argument_conversions(call->lhs->sem, call->args, 1);
+
+        return result;
     }
 
     member->sem = found.outcome == MemberLookup::Outcome::Field ? found.field->type : _types.unknown();

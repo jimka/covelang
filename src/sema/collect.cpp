@@ -12,13 +12,25 @@ bool Symbol::is_type() const {
     return kind == SymbolKind::Typedef || kind == SymbolKind::Tag;
 }
 
+const std::vector<TypeParam> *Symbol::type_params() const {
+    const std::vector<TypeParam> *params = kind == SymbolKind::Function && decl != nullptr ? &decl->type_params
+                                           : kind == SymbolKind::Tag && tag_def != nullptr ? &tag_def->type_params
+                                                                                           : nullptr;
+
+    return params != nullptr && !params->empty() ? params : nullptr;
+}
+
+bool Symbol::is_generic() const {
+    return type_params() != nullptr;
+}
+
 bool Symbol::is_c_struct() const {
     return kind == SymbolKind::Tag && module == nullptr;
 }
 
 bool Symbol::is_exported_inline() const {
     return kind == SymbolKind::Function && !is_static && definition != nullptr && definition->group->is_inline &&
-           !definition->has_va_param();
+           !definition->has_va_param() && !is_generic();
 }
 
 Symbol *ModuleScope::find_own(const std::string &name) const {
@@ -277,7 +289,9 @@ private:
     bool merge_redeclaration(Symbol &sym, const DeclGroup *group, const Decl *decl) {
         bool defines = decl->has_body || decl->init != nullptr;
 
-        if (sym.kind == SymbolKind::Typedef || (defines && sym.definition != nullptr)) {
+        bool generic = sym.is_generic() || !decl->type_params.empty();
+
+        if (sym.kind == SymbolKind::Typedef || generic || (defines && sym.definition != nullptr)) {
             report_redefinition(decl->name, sym);
 
             return false;
@@ -489,6 +503,27 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
     // parses as one, so name resolution reports the ambiguity.
     return found.empty() ? binding->second->c_exported.typedefs.contains(name_text)
                          : std::ranges::any_of(found, is_type);
+}
+
+bool ModuleTypeOracle::names_generic_function(std::string_view module, std::string_view name) const {
+    auto is_generic_function = [](const Symbol *sym) { return sym->kind == SymbolKind::Function && sym->is_generic(); };
+    std::string name_text(name);
+
+    if (module.empty()) {
+        const Symbol *sym = find_unqualified(_module.scope, name_text);
+
+        return sym != nullptr && is_generic_function(sym);
+    }
+
+    auto binding = _module.scope.module_bindings.find(std::string(module));
+
+    if (binding == _module.scope.module_bindings.end()) {
+        return false;
+    }
+
+    std::vector<Symbol *> found = exported_declarations(*binding->second, name_text);
+
+    return std::ranges::any_of(found, [&](const Symbol *sym) { return !sym->is_static && is_generic_function(sym); });
 }
 
 } // namespace cove

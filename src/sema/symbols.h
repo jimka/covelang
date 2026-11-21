@@ -55,6 +55,11 @@ struct Symbol {
 
     bool is_type() const;
 
+    /** A generic function's or struct's type parameters (spec 8), or null for any other symbol. */
+    const std::vector<TypeParam> *type_params() const;
+
+    bool is_generic() const;
+
     /** A C struct an impl names (spec 3.7): its symbol in ImplTable::c_structs, a tag with no module. */
     bool is_c_struct() const;
 
