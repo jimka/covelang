@@ -26,7 +26,11 @@ pass=0
 fail=0
 
 # The generated C must be free of diagnostics: C23 requires one for every constraint violation, and a warning counts.
-STRICT_C=(--cflag -pedantic-errors --cflag -Werror)
+# Beyond C23's own, the compiler's common warnings (-Wall -Wextra) and checks for declarations and qualifiers that
+# generated C could get wrong. -Wshadow and -Wconversion are left out: tests shadow and convert on purpose.
+STRICT_C=(--cflag -pedantic-errors --cflag -Werror --cflag -Wall --cflag -Wextra --cflag -Wstrict-prototypes
+    --cflag -Wmissing-prototypes --cflag -Wmissing-declarations --cflag -Wold-style-definition
+    --cflag -Wredundant-decls --cflag -Wcast-qual --cflag -Wwrite-strings --cflag -Wundef --cflag -Wformat=2)
 
 report_failure() {
     fail=$((fail + 1))
