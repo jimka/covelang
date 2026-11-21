@@ -122,12 +122,12 @@ private:
         pop_scope();
     }
 
-    /** Resolve a trait's declarations, with `Self` naming the trait's placeholder (spec 3.3). */
+    /** Resolve a trait's declarations, with `Self` naming the trait (spec 3.3) and their own type parameters (8.7). */
     void resolve_trait(TraitDecl &trait) {
         _self_sym = trait.sym;
 
         for (DeclGroup *item : trait.items) {
-            resolve_group(item, false);
+            resolve_definitions(item);
         }
 
         _self_sym = nullptr;
@@ -371,6 +371,11 @@ private:
         }
 
         const std::vector<TypeParam> *params = path.sym != nullptr ? path.sym->type_params() : nullptr;
+
+        // `Tr::m<A>` names the trait, not the function, whose type parameters the checker counts (spec 8.7).
+        if (path.sym != nullptr && path.sym->kind == SymbolKind::Trait) {
+            return;
+        }
 
         if (params != nullptr && path.type_args.empty()) {
             report_missing_type_args(path);
@@ -642,7 +647,7 @@ private:
         if (rest.size() == 1) {
             resolve_type_function(path, found, rest[0].name, generic);
         } else {
-            resolve_trait_function_of_type(path, found, rest);
+            resolve_trait_function_of_type(path, found, rest, generic);
         }
 
         if (generic != nullptr && path.sym != nullptr && path.sym->impl_type_params() == nullptr) {
@@ -707,8 +712,9 @@ private:
                               traits + "); call it as " + calls + " (spec 3.4)");
     }
 
-    /** `T::Tr::f`: the static function `f` of `Tr`'s impl for `type` (spec 3.4). */
-    void resolve_trait_function_of_type(NamePath &path, const Symbol &type, std::span<const Ident> rest) {
+    /** `T::Tr::f`: static function `f` of `Tr`'s impl for `type`, else for `generic` if not null (spec 3.4, 8.6). */
+    void resolve_trait_function_of_type(NamePath &path, const Symbol &type, std::span<const Ident> rest,
+                                        const Symbol *generic) {
         size_t trait_length = reference_length(_module, rest);
 
         if (trait_length + 1 != rest.size()) {
@@ -725,6 +731,7 @@ private:
         }
 
         const ImplInfo *impl = find_trait_impl(_impls, type, *trait);
+        impl = impl == nullptr && generic != nullptr ? find_trait_impl(_impls, *generic, *trait) : impl;
 
         if (impl == nullptr || !impl_in_scope(_module, *impl->module)) {
             std::string hint = impl != nullptr ? out_of_scope_hint(name, *impl->module) : "";
@@ -804,10 +811,14 @@ private:
         _locals.emplace_back();
     }
 
-    /** Declare each type parameter in the current scope, naming itself (spec 8). */
+    /** Declare each type parameter in the current scope, naming itself, and resolve its bounds (spec 8, 8.7). */
     void declare_type_params(std::vector<TypeParam> &params) {
         for (TypeParam &param : params) {
             declare_local(param.name, LocalRef{.type_param = &param});
+
+            for (NamePath &bound : param.bounds) {
+                bound.sym = lookup_trait_path(_module, bound);
+            }
         }
     }
 

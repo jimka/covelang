@@ -1,0 +1,33 @@
+// std::ops: the operator traits (spec 8.8); see docs/std/ops.md. A bound on one lets a generic body use its operators
+// on a `T`, and an impl of one for a struct lowers its operators on that struct to the impl's function. Built-in
+// types satisfy them as C defines their operators, with no impl.
+
+/** `==`, as `equals(…)`, and `!=`, as `!equals(…)`: arithmetic types, enums and pointers satisfy it. */
+trait Eq {
+    bool equals(const Self *other);
+}
+
+/** `<`, `<=`, `>` and `>=`, as `compare(…) < 0` and so on: arithmetic types, enums and object pointers satisfy it. */
+trait Ord {
+    int compare(const Self *other);
+}
+
+/** `+`, as `add(…)`: arithmetic types satisfy it. */
+trait Add {
+    Self add(const Self *other);
+}
+
+/** `-`, as `sub(…)`: arithmetic types satisfy it. */
+trait Sub {
+    Self sub(const Self *other);
+}
+
+/** `*`, as `mul(…)`: arithmetic types satisfy it. */
+trait Mul {
+    Self mul(const Self *other);
+}
+
+/** `/`, as `div(…)`: arithmetic types satisfy it. */
+trait Div {
+    Self div(const Self *other);
+}

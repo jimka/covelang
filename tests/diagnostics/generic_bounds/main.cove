@@ -1,0 +1,72 @@
+import std::ops;
+
+struct Vec2 { float x; }
+struct Num { int n; }
+struct Cell { int c; }
+enum Color { RED, GREEN };
+
+trait Show { void show(); }
+trait Print { void show(); int print(); static Self zero(); }
+trait Picker { U pick<U: ops::Ord>(U a, U b); }
+trait Mapper { U apply<U>(U (*f)(int)); }
+
+T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
+T plus<T: ops::Add>(T a, T b) { return a + b; }
+bool same<T: ops::Eq>(T a, T b) { return a == b; }
+
+struct Sorted<T: ops::Ord> { T items[4]; }
+struct Stack<T> { T items[4]; int count; }
+
+impl<T: ops::Ord> Stack<T> { T largest() { return self.items[0]; } }
+impl<T: ops::Eq> ops::Eq for Stack<T> { bool equals(const Self *other) { return self.count == other.count; } }
+
+impl Picker for Vec2 { U pick<U>(U a, U b) { return a; } }
+impl Picker for Num { U pick<U: ops::Ord + ops::Eq>(U a, U b) { return a; } }
+impl Mapper for Vec2 { double apply(double (*f)(int)) { return f(1); } }
+impl Mapper for Num { V apply<V>(V (*f)(int)) { return f(self.n); } }
+
+void body<T: ops::Ord + Show + Print>(T a, T b, const T *p) {
+    bool lt = *p < a;
+    (void)lt;
+    (void)(a == b);
+    (void)(a + b);
+    (void)(a < 1);
+    (void)a.compare(&b);
+    a.show();
+    a.missing();
+    a.zero();
+    a.print();
+    (void)(a % b);
+}
+
+void loose<T>(Sorted<T> *s) { (void)s; }
+
+impl<T> Sorted<T> { int one() { return 1; } }
+impl Sorted<Vec2> { int two() { return 2; } }
+
+double mapped<T: Mapper>(T a, double (*f)(int)) { return a.apply(f) + a.apply<int, int>(f); }
+
+int main(void) {
+    Vec2 v = { 1 };
+    Vec2 w = { 2 };
+    (void)max<Vec2>(v, v);
+    (void)max<int (*)(int)>(nullptr, nullptr);
+    (void)plus<enum Color>(RED, GREEN);
+    (void)plus<const char *>("a", "b");
+    (void)same<const int>(1, 2);
+    (void)same<Stack<Vec2>>((Stack<Vec2>){}, (Stack<Vec2>){});
+    Sorted<Vec2> z;
+    (void)z;
+    Stack<Vec2> s = {};
+    (void)s.largest();
+    (void)(v < w);
+    Stack<Vec2> x = {};
+    Stack<Vec2> y = {};
+    (void)(x == y);
+    Cell c = { 1 };
+    Cell d = { 2 };
+    (void)(c < 3);
+    (void)(c + d);
+
+    return 0;
+}

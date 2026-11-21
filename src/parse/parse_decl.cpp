@@ -380,21 +380,15 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
 }
 
 /**
- * Reject a generic declaration that is not a generic function definition at file scope or in an inherent impl, a
- * function of a generic impl, which is generic too, that a copy cannot be made of, and a function's own type parameter
- * named like one of its impl's (spec 8.1, 8.6).
+ * Reject a generic declaration that is not a generic function definition at file scope or in an impl, or a declaration
+ * in a trait, a function of a generic impl, which is generic too, that a copy cannot be made of, and a function's own
+ * type parameter named like one of its impl's (spec 8.1, 8.6, 8.7).
  */
 void Parser::check_generic_declaration(const Decl &decl, DeclContext ctx) const {
     bool in_generic_impl = ctx == DeclContext::Impl && !_impl->type_params.empty();
 
     if (decl.type_params.empty() && !in_generic_impl) {
         return;
-    }
-
-    bool of_trait = ctx == DeclContext::Trait || (ctx == DeclContext::Impl && _impl->is_trait_impl());
-
-    if (of_trait && !decl.type_params.empty()) {
-        fatal(decl.name.loc, "a function of a trait or a trait impl cannot have type parameters yet (spec 8.6)");
     }
 
     for (const TypeParam &param : decl.type_params) {
@@ -406,8 +400,9 @@ void Parser::check_generic_declaration(const Decl &decl, DeclContext ctx) const 
         }
     }
 
-    if ((ctx != DeclContext::TopLevel && ctx != DeclContext::Impl) || !decl.is_function() ||
-        (decl.group->storage & STORAGE_TYPEDEF) != 0) {
+    bool allowed = ctx == DeclContext::TopLevel || ctx == DeclContext::Impl || ctx == DeclContext::Trait;
+
+    if (!allowed || !decl.is_function() || (decl.group->storage & STORAGE_TYPEDEF) != 0) {
         fatal(decl.name.loc, "type parameters are only allowed on a function defined at file scope or on a struct "
                              "(spec 8.1)");
     }
@@ -420,12 +415,12 @@ void Parser::check_generic_declaration(const Decl &decl, DeclContext ctx) const 
         fatal(decl.name.loc, "a generic function cannot have a named variadic parameter yet (spec 8.1)");
     }
 
-    if (!decl.has_body) {
+    if (!decl.has_body && ctx != DeclContext::Trait) {
         fatal(decl.name.loc, "generic function '" + decl.name.name + "' needs a body here (spec 8.1)");
     }
 }
 
-/** Parse `<A, B>` after a generic function's or struct's name, or after `impl` (spec 8.1, 8.2, 8.6). */
+/** Parse `<A, B: Tr>` after a generic function's or struct's name, or after `impl` (spec 8.1, 8.2, 8.6, 8.7). */
 std::vector<TypeParam> Parser::parse_type_params() {
     std::vector<TypeParam> params;
     advance();
@@ -437,7 +432,12 @@ std::vector<TypeParam> Parser::parse_type_params() {
             fatal(name.loc, "duplicate type parameter '" + name.name + "'");
         }
 
-        params.push_back(TypeParam{name});
+        params.push_back(TypeParam{name, {}});
+
+        // A bound list, `T: ops::Ord + Show` (spec 8.7).
+        for (bool more = accept(":"); more; more = accept("+")) {
+            params.back().bounds.push_back(parse_name_path());
+        }
     } while (accept(","));
 
     expect(">", "to close the type parameter list");
@@ -601,6 +601,7 @@ DeclGroup *Parser::parse_trait() {
     Loc loc = advance().loc;
     TraitDecl *trait = _ast.make<TraitDecl>(loc);
     trait->name = expect_declared_name("a trait name");
+    trait->self_param.name = Ident{"Self", trait->name.loc};
     expect("{", "to open the trait");
     _self_scope = SelfScope::Signature;
 

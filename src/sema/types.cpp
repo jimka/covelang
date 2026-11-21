@@ -100,12 +100,11 @@ std::string describe_function(const SemType *type) {
     return out + ")";
 }
 
-bool function_types_match(const SemType *a, const SemType *b, const TagInfo *placeholder, const TagInfo *target);
-bool results_types_match(const SemType *a, const SemType *b, const TagInfo *placeholder, const TagInfo *target);
+bool function_types_match(const SemType *a, const SemType *b);
+bool results_types_match(const SemType *a, const SemType *b);
 
 /** Trait-signature equality; `top_level` ignores the type's own qualifiers, as C does for parameters and results. */
-bool trait_types_match(const SemType *a, const SemType *b, const TagInfo *placeholder, const TagInfo *target,
-                       bool top_level) {
+bool trait_types_match(const SemType *a, const SemType *b, bool top_level) {
     if (a->kind == SemKind::Unknown || b->kind == SemKind::Unknown) {
         return true;
     }
@@ -122,13 +121,13 @@ bool trait_types_match(const SemType *a, const SemType *b, const TagInfo *placeh
         return a->builtin == b->builtin;
     case SemKind::Pointer:
     case SemKind::Array:
-        return trait_types_match(a->base, b->base, placeholder, target, false);
+        return trait_types_match(a->base, b->base, false);
     case SemKind::Function:
-        return function_types_match(a, b, placeholder, target);
+        return function_types_match(a, b);
     case SemKind::Tag:
-        return a->tag == b->tag || (a->tag == placeholder && b->tag == target);
+        return a->tag == b->tag;
     case SemKind::Results:
-        return results_types_match(a, b, placeholder, target);
+        return results_types_match(a, b);
     case SemKind::Param:
         return a->param == b->param;
     }
@@ -137,17 +136,17 @@ bool trait_types_match(const SemType *a, const SemType *b, const TagInfo *placeh
 }
 
 /** Variadic-ness, parameter count, result and each parameter, each compared ignoring its top-level qualifiers. */
-bool function_types_match(const SemType *a, const SemType *b, const TagInfo *placeholder, const TagInfo *target) {
+bool function_types_match(const SemType *a, const SemType *b) {
     if (a->variadic != b->variadic || a->params.size() != b->params.size()) {
         return false;
     }
 
-    if (!trait_types_match(a->base, b->base, placeholder, target, true)) {
+    if (!trait_types_match(a->base, b->base, true)) {
         return false;
     }
 
     for (size_t i = 0; i < a->params.size(); i++) {
-        if (!trait_types_match(a->params[i], b->params[i], placeholder, target, true)) {
+        if (!trait_types_match(a->params[i], b->params[i], true)) {
             return false;
         }
     }
@@ -156,13 +155,13 @@ bool function_types_match(const SemType *a, const SemType *b, const TagInfo *pla
 }
 
 /** The same number of elements, each compared ignoring its top-level qualifiers (spec 6.2). */
-bool results_types_match(const SemType *a, const SemType *b, const TagInfo *placeholder, const TagInfo *target) {
+bool results_types_match(const SemType *a, const SemType *b) {
     if (a->results.size() != b->results.size()) {
         return false;
     }
 
     for (size_t i = 0; i < a->results.size(); i++) {
-        if (!trait_types_match(a->results[i], b->results[i], placeholder, target, true)) {
+        if (!trait_types_match(a->results[i], b->results[i], true)) {
             return false;
         }
     }
@@ -371,6 +370,10 @@ const SemType *TypeTable::substitute(const SemType *type, const Substitution &su
         param = substitute(param, substitution);
     }
 
+    for (const SemType *&element : copy.results) {
+        element = substitute(element, substitution);
+    }
+
     if (type->kind == SemKind::Function) {
         return function(copy.base, std::move(copy.params), copy.variadic);
     }
@@ -406,21 +409,6 @@ const std::vector<Field> *TypeTable::instance_fields(TagInfo &instance) {
     }
 
     return &instance.fields;
-}
-
-/** The placeholder struct that `Self` lowers to in `trait`'s declarations; trait conformance maps it to the impl's struct. */
-TagInfo &TypeTable::trait_self(const Symbol &trait) {
-    auto it = _trait_selves.find(&trait);
-
-    if (it != _trait_selves.end()) {
-        return *it->second;
-    }
-
-    TagInfo &tag = make_tag(TagKind::Struct, "Self", nullptr);
-    tag.name = "Self";
-    _trait_selves[&trait] = &tag;
-
-    return tag;
 }
 
 /** The TagInfo of a block-scope or anonymous tag definition. */
@@ -612,13 +600,12 @@ TagInfo *composable_struct(const SemType *type) {
     return defined && type->quals == 0 ? type->tag : nullptr;
 }
 
-bool matches_trait_type(const SemType *trait, const SemType *impl, const TagInfo *self_placeholder,
-                        const TagInfo *self_type) {
-    return trait_types_match(trait, impl, self_placeholder, self_type, true);
+bool matches_trait_type(const SemType *trait, const SemType *impl) {
+    return trait_types_match(trait, impl, true);
 }
 
 bool results_match(const SemType *a, const SemType *b) {
-    return trait_types_match(a, b, nullptr, nullptr, true);
+    return trait_types_match(a, b, true);
 }
 
 /** Structural type equality ignoring top-level qualifiers; unknown equals nothing. */

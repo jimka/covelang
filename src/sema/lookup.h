@@ -48,6 +48,9 @@ Symbol *lookup_module_level(const Module &module, std::span<const Ident> referen
  */
 Symbol *lookup_trait(const Module &module, std::span<const Ident> reference, const Loc &loc);
 
+/** The trait `path` names, for `impl Tr for T` and a bound (spec 3.3, 8.7); reports and returns null if none. */
+Symbol *lookup_trait_path(const Module &module, const NamePath &path);
+
 /**
  * The Cove struct a type symbol denotes exactly, or null (spec 3; a scaffold choice the spec does not cover). A struct
  * tag denotes itself. A typedef denotes the struct its declared type names when that type is a plain base type (no

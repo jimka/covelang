@@ -1,6 +1,7 @@
 #include "sema/impls.h"
 
 #include <algorithm>
+#include <array>
 
 #include "program.h"
 #include "sema/types.h"
@@ -20,6 +21,39 @@ Symbol *inherent_function(const ImplTable &table, const Symbol *owner, const std
     auto it = impls->second.inherent_functions.find(name);
 
     return it == impls->second.inherent_functions.end() ? nullptr : it->second;
+}
+
+/** The operator traits' operators (spec 8.8); each trait's first row gives its operator in messages. */
+constexpr std::array OPERATORS{
+    OperatorTrait{"==", "Eq", "equals", "", "", true},      OperatorTrait{"!=", "Eq", "equals", "!", "", true},
+    OperatorTrait{"<", "Ord", "compare", "(", " < 0)", true}, OperatorTrait{"<=", "Ord", "compare", "(", " <= 0)", true},
+    OperatorTrait{">", "Ord", "compare", "(", " > 0)", true}, OperatorTrait{">=", "Ord", "compare", "(", " >= 0)", true},
+    OperatorTrait{"+", "Add", "add", "", "", false},         OperatorTrait{"-", "Sub", "sub", "", "", false},
+    OperatorTrait{"*", "Mul", "mul", "", "", false},         OperatorTrait{"/", "Div", "div", "", "", false},
+};
+
+/** The trait impls of `owner`, which may be null; empty if it has none. */
+const std::vector<ImplInfo *> &trait_impls_of(const ImplTable &table, const Symbol *owner) {
+    static const std::vector<ImplInfo *> none;
+    auto found = table.by_type.find(owner);
+
+    return found != table.by_type.end() ? found->second.trait_impls : none;
+}
+
+/** The first trait impl of `type`'s own symbol, then of its generic's for an instance, whose trait `matches`. */
+template <typename Match>
+const ImplInfo *own_or_generic_impl(const ImplTable &table, const SemType *type, Match matches) {
+    bool instance = type->kind == SemKind::Tag && !type->tag->type_args.empty();
+
+    for (const Symbol *owner : {impl_type_symbol(table, type), instance ? type->tag->sym : nullptr}) {
+        for (const ImplInfo *impl : trait_impls_of(table, owner)) {
+            if (matches(*impl->trait)) {
+                return impl;
+            }
+        }
+    }
+
+    return nullptr;
 }
 
 } // namespace
@@ -80,13 +114,17 @@ ImplLookup lookup_impl_function(const ImplTable &table, const Symbol &type, cons
     }
 
     result.out_of_scope = function;
-    auto found = table.by_type.find(&type);
 
-    if (found == table.by_type.end()) {
-        return result;
+    std::vector<const ImplInfo *> impls(trait_impls_of(table, &type).begin(), trait_impls_of(table, &type).end());
+
+    // The generic's impl of a trait counts only where the instance has none of its own (spec 8.6).
+    for (const ImplInfo *impl : trait_impls_of(table, generic)) {
+        if (find_trait_impl(table, type, *impl->trait) == nullptr) {
+            impls.push_back(impl);
+        }
     }
 
-    for (const ImplInfo *impl : found->second.trait_impls) {
+    for (const ImplInfo *impl : impls) {
         auto it = impl->functions.find(name);
 
         if (it == impl->functions.end() || !is_wanted(it->second)) {
@@ -112,23 +150,56 @@ ImplLookup lookup_impl_function(const ImplTable &table, const Symbol &type, cons
 }
 
 const Symbol *hiding_function(const ImplTable &table, const Symbol &type, const Symbol &function) {
-    return inherent_function(table, &type, function.name);
+    if (function.impl->trait == nullptr) {
+        return inherent_function(table, &type, function.name);
+    }
+
+    const ImplInfo *impl = find_trait_impl(table, type, *function.impl->trait);
+
+    return impl != nullptr && impl->functions.contains(function.name) ? impl->functions.at(function.name) : nullptr;
 }
 
 const ImplInfo *find_trait_impl(const ImplTable &table, const Symbol &type, const Symbol &trait) {
-    auto found = table.by_type.find(&type);
-
-    if (found == table.by_type.end()) {
-        return nullptr;
-    }
-
-    for (const ImplInfo *impl : found->second.trait_impls) {
+    for (const ImplInfo *impl : trait_impls_of(table, &type)) {
         if (impl->trait == &trait) {
             return impl;
         }
     }
 
     return nullptr;
+}
+
+const ImplInfo *find_type_trait_impl(const ImplTable &table, const SemType *type, const Symbol &trait) {
+    return own_or_generic_impl(table, type, [&trait](const Symbol &candidate) { return &candidate == &trait; });
+}
+
+const OperatorTrait *find_operator(std::string_view op) {
+    auto row = std::ranges::find(OPERATORS, op, &OperatorTrait::op);
+
+    return row != OPERATORS.end() ? &*row : nullptr;
+}
+
+const OperatorTrait *find_operator_trait(const Symbol &trait) {
+    auto row = std::ranges::find(OPERATORS, std::string_view(trait.name), &OperatorTrait::trait);
+    bool in_ops = trait.kind == SymbolKind::Trait && trait.module != nullptr && trait.module->name == "std::ops";
+
+    return in_ops && row != OPERATORS.end() ? &*row : nullptr;
+}
+
+/** Spec 8.8: `Eq` arithmetic types and pointers, `Ord` also but no function pointers, the others arithmetic builtins. */
+bool satisfies_intrinsically(const SemType *type, std::string_view trait) {
+    bool pointer = type->kind == SemKind::Pointer;
+    bool compared = trait == "Eq" || (trait == "Ord" && (!pointer || type->base->kind != SemKind::Function));
+
+    return compared ? is_arithmetic(type) || pointer : type->kind == SemKind::Builtin && is_arithmetic(type);
+}
+
+const ImplInfo *find_operator_impl(const ImplTable &table, const SemType *type, std::string_view trait) {
+    return own_or_generic_impl(table, type, [trait](const Symbol &candidate) {
+        const OperatorTrait *row = find_operator_trait(candidate);
+
+        return row != nullptr && row->trait == trait;
+    });
 }
 
 const Decl *find_trait_function(const TraitDecl &trait, const std::string &name) {

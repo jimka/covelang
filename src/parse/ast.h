@@ -36,9 +36,14 @@ struct Ident {
     Loc loc;
 };
 
-/** A type parameter of a generic function or struct (spec 8.1, 8.2). Part 2 adds its bounds here. */
+struct NamePath;
+
+/** A type parameter of a generic function, struct or impl (spec 8.1, 8.2, 8.6). */
 struct TypeParam {
     Ident name;
+
+    /** The traits after `:`, joined by `+` (spec 8.7); resolution fills each `sym`. */
+    std::vector<NamePath> bounds;
 };
 
 /**
@@ -408,6 +413,9 @@ struct TraitDecl {
     Loc loc;
     Ident name;
 
+    /** What `Self` lowers to in the trait's declarations, a type parameter named `Self` (spec 3.3, 8.7). */
+    TypeParam self_param;
+
     /** Function declarations and preprocessor lines, in source order. */
     std::vector<DeclGroup *> items;
 
@@ -531,6 +539,15 @@ struct Expr {
      * enclosing generic still in it (spec 8.6).
      */
     const SemType *receiver_type = nullptr;
+
+    /**
+     * Type checking: for an operator trait's operator on two structs or two `T`, or a bound's method called on a `T`,
+     * the trait (spec 8.7, 8.8); receiver_type is then the left operand's or receiver's type.
+     */
+    const Symbol *bound_trait = nullptr;
+
+    /** Type checking: for such an operator, how its right operand is passed; `receiver` says how its left one is. */
+    ReceiverKind rhs_receiver = ReceiverKind::None;
 
     /**
      * Type checking: for a call of an exported `inline` function, or one an `[[inline]]` statement holds, the function

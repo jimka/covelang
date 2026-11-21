@@ -180,11 +180,7 @@ std::string Instances::copy_name(const Symbol &generic, std::vector<const SemTyp
     }
 
     if (hider != nullptr) {
-        if (std::ranges::find(_impl_modules, hider->module) == _impl_modules.end()) {
-            _impl_modules.push_back(hider->module);
-        }
-
-        return hider->is_exported_inline() ? inline_copy_name(*hider, false) : hider->c_name;
+        return impl_function_name(*hider);
     }
 
     std::string name = copy_c_name(generic, args);
@@ -200,11 +196,42 @@ std::string Instances::copy_name(const Symbol &generic, std::vector<const SemTyp
     return name;
 }
 
-std::string Instances::spelled_type(const SemType *type) {
-    const SemType *substituted = _types.substitute(type, _substitution);
-    note_struct_types(substituted);
+/** The C name a call of the impl function `function`, not generic, calls, its module noted in impl_modules. */
+std::string Instances::impl_function_name(const Symbol &function) {
+    if (std::ranges::find(_impl_modules, function.module) == _impl_modules.end()) {
+        _impl_modules.push_back(function.module);
+    }
 
-    return c_type_spelling(substituted);
+    return function.is_exported_inline() ? inline_copy_name(function, false) : function.c_name;
+}
+
+std::string Instances::bound_callee(const SemType *type, const Symbol &trait, const std::string &method,
+                                    const std::vector<const SemType *> &args) {
+    const SemType *receiver = _types.substitute(type, _substitution);
+    const ImplInfo *impl = find_type_trait_impl(_impls, receiver, trait);
+
+    if (impl == nullptr || !impl->functions.contains(method)) {
+        return "";
+    }
+
+    const Symbol &function = *impl->functions.at(method);
+
+    if (function.is_generic()) {
+        return method_copy_name(function, function.impl_type_params() != nullptr ? receiver : nullptr, args);
+    }
+
+    return impl_function_name(function);
+}
+
+const SemType *Instances::substituted(const SemType *type) {
+    return _types.substitute(type, _substitution);
+}
+
+std::string Instances::spelled_type(const SemType *type) {
+    const SemType *spelled = _types.without_quals(substituted(type));
+    note_struct_types(spelled);
+
+    return c_type_spelling(spelled);
 }
 
 std::string Instances::type_parameter_text(const TypeParam &param) {

@@ -149,8 +149,8 @@ std::string member_text(const Expr *expr) {
 
 /** The `self` argument of a method call (spec 3.4 step 6, 4.1 rule 4), or empty if the call has none. */
 std::string receiver_text(const Expr *call) {
-    // The type checker records a receiver only together with the method it belongs to.
-    if (call->receiver == ReceiverKind::None || call->method == nullptr) {
+    // The type checker records a receiver only together with the method or bound it belongs to.
+    if (call->receiver == ReceiverKind::None || (call->method == nullptr && call->bound_trait == nullptr)) {
         return "";
     }
 
@@ -173,10 +173,10 @@ std::string receiver_text(const Expr *call) {
     case ReceiverKind::Temporary:
         // A one-element array compound literal copies the value and decays to a pointer to the copy, which lives
         // until the end of the enclosing block (spec 7.4). A promoted method copies only the composed field. A
-        // generic impl's method copies the receiver's instance, substituted in a copy (spec 8.6).
-        const Symbol &type = *call->method->impl->type;
+        // generic impl's method or a bound's copies the receiver's type, substituted in a copy (spec 8.6, 8.7).
+        const Symbol *type = call->method != nullptr ? call->method->impl->type : nullptr;
         std::string spelled = call->receiver_type != nullptr ? active_instances().spelled_type(call->receiver_type)
-                              : std::string(type.is_c_struct() ? "" : "struct ") + type.c_name;
+                              : std::string(type->is_c_struct() ? "" : "struct ") + type->c_name;
 
         return "(" + spelled + "[1]){ " + object + suffix + " }";
     }
@@ -185,14 +185,17 @@ std::string receiver_text(const Expr *call) {
 }
 
 /**
- * A call; a call of an impl function prints its C name, or a generic one its copy's (spec 8.6), and the receiver the
- * type checker recorded, a call of a copy prints the copy's name (spec 7.5), and a forwarding call the va_list
- * variant's (spec 7.6).
+ * A call; a call of an impl function prints its C name, or a generic one its copy's (spec 8.6), a bound's method the
+ * function of the impl for the copy's type (spec 8.7), and the receiver the type checker recorded, a call of a copy
+ * prints the copy's name (spec 7.5), and a forwarding call the va_list variant's (spec 7.6).
  */
 std::string call_text(const Expr *expr) {
     const Symbol *method = expr->method;
     std::string callee =
-        expr->va_callee != nullptr                     ? va_variant_name(*expr->va_callee)
+        expr->bound_trait != nullptr ? active_instances().bound_callee(expr->receiver_type, *expr->bound_trait,
+                                                                       expr->lhs->member.name,
+                                                                       expr->lhs->name.type_arg_types)
+        : expr->va_callee != nullptr                   ? va_variant_name(*expr->va_callee)
         : method != nullptr && method->is_generic()   ? active_instances().method_copy_name(
                                                           *method, expr->receiver_type, expr->lhs->name.type_arg_types)
         : method != nullptr                            ? method->c_name
@@ -210,6 +213,33 @@ std::string call_text(const Expr *expr) {
     }
 
     return out + ")";
+}
+
+/**
+ * An operand of an operator trait's call (spec 8.8): its address when its type in the copy being printed has no
+ * qualifier beyond `allowed`, else a copy of it in a one-element array.
+ */
+std::string operand_text(const Expr *operand, ReceiverKind kind, const SemType *type, uint8_t allowed) {
+    std::string text = expr_text(operand);
+    bool address = kind == ReceiverKind::Address && (active_instances().substituted(operand->sem)->quals & ~allowed) == 0;
+
+    return address ? "&" + text : "(" + active_instances().spelled_type(type) + "[1]){ " + text + " }";
+}
+
+/** A binary operator: C's, or the call of the impl function of its operator trait for the operands' type (spec 8.8). */
+std::string binary_text(const Expr *expr) {
+    const OperatorTrait *entry = expr->bound_trait != nullptr ? find_operator(expr->op) : nullptr;
+    std::string callee = entry != nullptr ? active_instances().bound_callee(expr->receiver_type, *expr->bound_trait,
+                                                                            std::string(entry->method), {})
+                                          : "";
+
+    if (callee.empty()) {
+        return expr_text(expr->lhs) + " " + expr->op + " " + expr_text(expr->rhs);
+    }
+
+    return std::string(entry->before) + callee + "(" + operand_text(expr->lhs, expr->receiver, expr->receiver_type, 0) +
+           ", " + operand_text(expr->rhs, expr->rhs_receiver, expr->receiver_type, QUAL_CONST) + ")" +
+           std::string(entry->after);
 }
 
 std::string generic_text(const Expr *expr) {
@@ -502,6 +532,7 @@ std::string expr_text(const Expr *expr) {
     case ExprKind::PostIncDec:
         return expr_text(expr->lhs) + expr->op;
     case ExprKind::Binary:
+        return binary_text(expr);
     case ExprKind::Assign:
         return expr_text(expr->lhs) + " " + expr->op + " " + expr_text(expr->rhs);
     case ExprKind::Conditional:
