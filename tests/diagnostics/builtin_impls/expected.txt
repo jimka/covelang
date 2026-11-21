@@ -11,5 +11,8 @@ main.cove:17:1: error: 'div_t' already implements trait 'Show' (spec 3.3)
 main.cove:16:1: note: previous impl is here
 main.cove:20:1: error: 'int' is not generic, so its impl takes no type parameters (spec 8.6)
 main.cove:21:12: error: module 'show' has no declaration named 'Nope'
+main.cove:22:15: error: module 'show' has no declaration named 'Gone'
+main.cove:23:6: error: 'Gone' is not a struct; impl blocks attach functions to structs (spec 3)
+main.cove:24:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int', and to unqualified pointer types such as 'const char *' (spec 3.8)
 show.cove:4:1: error: 'unsigned long' already implements trait 'Show' (spec 3.3)
 main.cove:19:1: note: previous impl is here
