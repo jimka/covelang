@@ -1,0 +1,56 @@
+# std::ops
+
+[The standard library](README.md)
+
+`std::ops` declares the operator traits (spec 8.8). A bound on one lets a generic body use its operators on a `T`, and
+an impl of one for a struct makes its operators on that struct direct calls of the impl's function, in generic and in
+ordinary code. The module has no code and no C file.
+
+```cove
+// money.cove
+import std::ops;
+import c "stdio.h";
+
+struct Money { long cents; }
+
+impl ops::Ord for Money {
+    int compare(const Self *other) { return (self.cents > other.cents) - (self.cents < other.cents); }
+}
+
+impl ops::Add for Money {
+    Self add(const Self *other) {
+        Self sum = { self.cents + other.cents };
+
+        return sum;
+    }
+}
+
+T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
+
+int main() {
+    Money rent = { 90000 };
+    Money food = { 30000 };
+    Money total = rent + food;
+
+    printf("%ld %ld %d\n", total.cents, max<Money>(rent, food).cents, max<int>(3, 5));
+
+    return food < rent ? 0 : 1;
+}
+```
+
+| Trait | Function | Operators | Built-in types that satisfy it with no impl |
+| --- | --- | --- | --- |
+| `ops::Eq` | `bool equals(const Self *other)` | `==`, `!=` (`!equals`) | arithmetic types, enums and pointers |
+| `ops::Ord` | `int compare(const Self *other)`, below, equal or above 0 | `<`, `<=`, `>`, `>=` (`compare(…) < 0` …) | arithmetic types, enums and pointers to objects |
+| `ops::Add` | `Self add(const Self *other)` | `+` | arithmetic built-in types |
+| `ops::Sub` | `Self sub(const Self *other)` | `-` | arithmetic built-in types |
+| `ops::Mul` | `Self mul(const Self *other)` | `*` | arithmetic built-in types |
+| `ops::Div` | `Self div(const Self *other)` | `/` | arithmetic built-in types |
+
+- A copy for a built-in type keeps C's operator, so `max<int>` compares with `<` itself.
+- A struct's impl lives in the struct's own module, as the orphan rule requires (spec 3.5); a C struct cannot have one
+  yet, since its trait impls must live in `std::ops` (spec 3.7).
+- An operator calls the impl with both operands of the struct's type: the left one by address when it is a modifiable
+  lvalue and copied otherwise, the right one by address when it is an lvalue (spec 8.8). Any other mix, such as `p < 3`,
+  is C's.
+- A generic body reaches these functions only through their operators; `a.compare(&b)` on a `T` is an error.
