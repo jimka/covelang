@@ -1,0 +1,219 @@
+// std::string: Str, a view of bytes, and String, an owning null-terminated byte string with short contents kept inline;
+// see docs/std/string.md. Strings are bytes, conventionally UTF-8. Its thin functions are `inline` (spec 7.5).
+export import std::libc::stddef { size_t };
+import std::libc::stdint;
+import std::libc::string;
+import std::libc::stdlib;
+
+/** A view of bytes that it does not own: data points to len bytes and is never assumed null-terminated. */
+struct Str {
+    const char *data;    // never null, even when len is 0, since the methods pass it to memcmp and memchr
+    size_t len;
+}
+
+enum : size_t {
+    INLINE_CAPACITY = 4 * sizeof(size_t) - 2,    // the bytes a String keeps inline: its four words, less the tag and the terminator
+    NOT_FOUND = SIZE_MAX,                        // the result of a search that finds nothing: no object is that large
+};
+
+/** An owning byte string: see docs/std/string.md. A zero-initialized String is the empty string. */
+struct String {
+    union {
+        struct {
+            char *_ptr;                               // the heap buffer: _cap bytes, then the terminator
+            size_t _len;                              // bytes in use, on the heap
+            size_t _cap;                              // bytes the heap buffer holds before its terminator
+            unsigned char _pad[sizeof(size_t) - 1];   // fills the fourth word up to _tag
+            unsigned char _tag;                       // the length while inline; INLINE_CAPACITY + 1 on the heap
+        };
+        char _small[4 * sizeof(size_t)];              // the inline bytes and their terminator; the last is _tag
+    };
+}
+
+static_assert(sizeof(String) == 4 * sizeof(size_t) && offsetof(String, _tag) == sizeof(String) - 1);
+
+/** A view of the C string text, measured with strlen: folded to a constant for a literal at -O1 and above. */
+inline Str view(const char *text) { return (Str){ text, strlen(text) }; }
+
+impl Str {
+    /** This view itself, so that a Str and a String are used alike. */
+    inline Str as_str() { return *self; }
+
+    /** Whether other has the same length and the same bytes. */
+    inline bool equals(Str other) { return self.len == other.len && memcmp(self.data, other.data, self.len) == 0; }
+
+    /** Negative, 0 or positive as this view orders before, with or after other by bytes; a prefix orders first. */
+    inline int compare(Str other) {
+        size_t common = self.len < other.len ? self.len : other.len;
+        int order = memcmp(self.data, other.data, common);
+
+        if (order != 0 || self.len == other.len) {
+            return order;
+        }
+
+        return self.len < other.len ? -1 : 1;
+    }
+
+    /** The bytes from start up to end. Needs start <= end <= len; nothing is checked. */
+    inline Str slice(size_t start, size_t end) { return (Str){ self.data + start, end - start }; }
+
+    /** Whether the view begins with prefix. */
+    inline bool starts_with(Str prefix) {
+        return prefix.len <= self.len && memcmp(self.data, prefix.data, prefix.len) == 0;
+    }
+
+    /** Whether the view ends with suffix. */
+    inline bool ends_with(Str suffix) {
+        return suffix.len <= self.len && memcmp(self.data + self.len - suffix.len, suffix.data, suffix.len) == 0;
+    }
+
+    /** The index of the first byte equal to c, or NOT_FOUND. */
+    inline size_t find_byte(char c) {
+        const char *at = memchr(self.data, c, self.len);
+
+        return at == nullptr ? NOT_FOUND : (size_t)(at - self.data);
+    }
+
+    /** The index of the first match of needle, or NOT_FOUND; an empty needle is found at 0. */
+    size_t find(Str needle) {
+        if (needle.len == 0) {
+            return 0;
+        }
+
+        // memchr searches only the starts that leave room for the whole needle, so i never passes len - needle.len.
+        for (size_t i = 0; needle.len <= self.len - i; i++) {
+            const char *at = memchr(self.data + i, needle.data[0], self.len - needle.len - i + 1);
+
+            if (at == nullptr) {
+                return NOT_FOUND;
+            }
+
+            i = (size_t)(at - self.data);
+
+            if (memcmp(at, needle.data, needle.len) == 0) {
+                return i;
+            }
+        }
+
+        return NOT_FOUND;
+    }
+
+    /** Whether needle occurs in the view. */
+    inline bool contains(Str needle) { return self.find(needle) != NOT_FOUND; }
+
+    /**
+     * Splits at the first separator: the part before it, the part after it, and whether it was found. Without a match,
+     * the whole view, an empty view at its end, and false.
+     */
+    inline (Str, Str, bool) cut(Str separator) {
+        size_t at = self.find(separator);
+
+        if (at == NOT_FOUND) {
+            return *self, self.slice(self.len, self.len), false;
+        }
+
+        return self.slice(0, at), self.slice(at + separator.len, self.len), true;
+    }
+}
+
+impl String {
+    /** The bytes in use, not counting the terminator. */
+    inline size_t len() { return self._tag > INLINE_CAPACITY ? self._len : self._tag; }
+
+    /** The bytes the string holds before it must grow, not counting the terminator. */
+    inline size_t capacity() { return self._tag > INLINE_CAPACITY ? self._cap : INLINE_CAPACITY; }
+
+    /** The bytes, null-terminated, so a String goes to C as it is. Valid until the string grows, is moved or freed. */
+    inline char *data() { return self._tag > INLINE_CAPACITY ? self._ptr : self._small; }
+
+    /** A view of the bytes in use. Valid until the string grows, is moved or freed. */
+    inline Str as_str() { return (Str){ self.data(), self.len() }; }
+
+    /**
+     * Makes room for capacity bytes plus the terminator, allocating exactly that when it must grow. False, with the
+     * string unchanged, when the allocation fails or capacity is above PTRDIFF_MAX.
+     */
+    bool reserve(size_t capacity) {
+        if (capacity <= self.capacity()) {
+            return true;
+        }
+
+        if (capacity > PTRDIFF_MAX) {
+            return false;
+        }
+
+        if (self._tag > INLINE_CAPACITY) {
+            char *grown = realloc(self._ptr, capacity + 1);
+
+            if (grown == nullptr) {
+                return false;
+            }
+
+            self._ptr = grown;
+        } else {
+            char *fresh = malloc(capacity + 1);
+
+            if (fresh == nullptr) {
+                return false;
+            }
+
+            // Copy the bytes and their terminator first: storing _ptr, _len and _cap overwrites the inline bytes.
+            memcpy(fresh, self._small, self._tag + 1);
+            self._len = self._tag;
+            self._ptr = fresh;
+            self._tag = INLINE_CAPACITY + 1;
+        }
+
+        self._cap = capacity;
+
+        return true;
+    }
+
+    /** Sets the length to len, which must not exceed capacity(), and writes the terminator; nothing is checked. */
+    inline void set_len(size_t len) {
+        self.data()[len] = '\0';
+
+        if (self._tag > INLINE_CAPACITY) {
+            self._len = len;
+        } else {
+            self._tag = (unsigned char)len;
+        }
+    }
+
+    /**
+     * Appends text. False, with the string unchanged, when it must grow and cannot; it then grows to the larger of
+     * the needed length and twice the capacity. text must not point into this string unless reserve made room first.
+     */
+    inline bool append(Str text) {
+        size_t len = self.len();
+        size_t capacity = self.capacity();
+
+        if (text.len > capacity - len) {
+            size_t doubled = 2 * capacity;
+
+            if (!self.reserve(len + text.len > doubled ? len + text.len : doubled)) {
+                return false;
+            }
+        }
+
+        memcpy(self.data() + len, text.data, text.len);
+        self.set_len(len + text.len);
+
+        return true;
+    }
+
+    /** Appends the byte c, as append does. */
+    inline bool append_byte(char c) { return self.append((Str){ &c, 1 }); }
+
+    /** Empties the string, keeping its capacity. */
+    inline void clear() { self.set_len(0); }
+
+    /** Frees the heap buffer, if any, and leaves the string empty and reusable; a second free does nothing. */
+    inline void free() {
+        if (self._tag > INLINE_CAPACITY) {
+            free(self._ptr);
+        }
+
+        *self = (String){};
+    }
+}

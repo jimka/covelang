@@ -1,0 +1,34 @@
+5 0
+1 0 0
+1 1 0
+slice "ell" 3
+1 1 0
+4 1
+0 0
+1 1
+2 1
+1 1 0
+key "key" 3
+value "value" 5
+1
+key "a" 1
+value "b=c" 3
+key "novalue" 7
+value "" 0
+0
+1
+32 0 30 ""
+30 30 30
+31 60 ! 0
+30
+100 "abc"
+80 abcdefghijab
+"12-34" 5
+0 "" 64
+0 30
+"again"
+0
+0
+3 "abc"
+1 0
+member

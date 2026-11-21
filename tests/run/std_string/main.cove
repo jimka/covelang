@@ -1,0 +1,149 @@
+// std::string's API (docs/std/string.md): Str views and String, the owning null-terminated byte string.
+import std::io;
+import std::libc::stdint;
+import std::libc::io as cio;
+import std::libc::string as cstring;
+import std::string { Str, String, view, NOT_FOUND, INLINE_CAPACITY };
+
+struct Record {
+    int id;
+    String name;
+}
+
+/** Prints the bytes of a view in quotes, then its length. */
+void show(const char *label, Str s) {
+    io::printf("%s \"%.*s\" %zu\n", label, (int)s.len, s.data, s.len);
+}
+
+void check_views() {
+    io::printf("%zu %zu\n", view("hello").len, view("").len);
+    io::printf("%d %d %d\n", view("abc").equals(view("abc")), view("abc").equals(view("abd")), view("ab").equals(view("abc")));
+    io::printf("%d %d %d\n", view("ab").compare(view("abc")) < 0, view("abd").compare(view("abc")) > 0, view("abc").compare(view("abc")));
+    show("slice", view("hello").slice(1, 4));
+    io::printf("%d %d %d\n", view("hello").starts_with(view("he")), view("hello").ends_with(view("lo")), view("hello").starts_with(view("hello!")));
+    io::printf("%zu %zu\n", view("hello world").find(view("o w")), view("aab").find(view("ab")));
+    io::printf("%zu %zu\n", view("abc").find(view("")), view("").find(view("")));
+    io::printf("%d %d\n", view("abc").find(view("abcd")) == NOT_FOUND, view("abc").find(view("x")) == NOT_FOUND);
+    io::printf("%zu %d\n", view("hello").find_byte('l'), view("hello").find_byte('z') == NOT_FOUND);
+    io::printf("%d %d %d\n", view("").contains(view("")), view("abc").contains(view("bc")), view("abc").contains(view("cb")));
+
+    Str key, Str value, bool found = view("key=value").cut(view("="));
+    show("key", key);
+    show("value", value);
+    io::printf("%d\n", found);
+
+    key, value, found = view("a=b=c").cut(view("="));
+    show("key", key);
+    show("value", value);
+
+    key, value, found = view("novalue").cut(view("="));
+    show("key", key);
+    show("value", value);
+    io::printf("%d\n", found);
+
+    Str one = view("x");
+    io::printf("%zu\n", one.as_str().len);
+}
+
+void check_growth() {
+    String s = {};
+    io::printf("%zu %zu %zu \"%s\"\n", sizeof(String), s.len(), s.capacity(), s.data());
+
+    // Thirty bytes still fit inline.
+    if (!s.append(view("0123456789012345678901234567890").slice(0, 30))) {
+        return;
+    }
+
+    io::printf("%zu %zu %zu\n", s.len(), s.capacity(), INLINE_CAPACITY);
+
+    // The thirty-first byte moves the contents to the heap, doubling the capacity.
+    if (!s.append_byte('!')) {
+        return;
+    }
+
+    io::printf("%zu %zu %c %d\n", s.len(), s.capacity(), s.data()[s.len() - 1], s.data()[s.len()]);
+    s.free();
+
+    // Reserving less than the capacity changes nothing; reserving more is exact.
+    if (!s.reserve(10)) {
+        return;
+    }
+
+    io::printf("%zu\n", s.capacity());
+
+    if (!s.append(view("abc")) || !s.reserve(100)) {
+        return;
+    }
+
+    io::printf("%zu \"%s\"\n", s.capacity(), s.data());
+    s.free();
+
+    // Appending a string to itself after a reserve that makes it a plain copy.
+    if (!s.append(view("abcdefghij"))) {
+        return;
+    }
+
+    for (int i = 0; i < 3; i++) {
+        if (!s.reserve(2 * s.len()) || !s.append(s.as_str())) {
+            return;
+        }
+    }
+
+    io::printf("%zu %.12s\n", s.len(), s.data());
+    s.free();
+
+    // Writing through data() and fixing the length by hand.
+    if (!s.reserve(64)) {
+        return;
+    }
+
+    snprintf(s.data(), s.capacity() + 1, "%d-%d", 12, 34);
+    s.set_len(5);
+    io::printf("\"%s\" %zu\n", s.data(), s.len());
+
+    s.clear();
+    io::printf("%zu \"%s\" %zu\n", s.len(), s.data(), s.capacity());
+
+    // free is repeatable and leaves a usable empty string.
+    s.free();
+    s.free();
+    io::printf("%zu %zu\n", s.len(), s.capacity());
+
+    if (!s.append(view("again"))) {
+        return;
+    }
+
+    io::printf("\"%s\"\n", s.data());
+    s.free();
+}
+
+void check_failures() {
+    String s = {};
+
+    if (!s.append(view("abc"))) {
+        return;
+    }
+
+    io::printf("%d\n", s.reserve(SIZE_MAX));
+    io::printf("%d\n", s.reserve((size_t)PTRDIFF_MAX));
+    io::printf("%zu \"%s\"\n", s.len(), s.data());
+    s.free();
+}
+
+int main() {
+    check_views();
+    check_growth();
+    check_failures();
+
+    Record record = { .id = 1 };
+    io::printf("%d %zu\n", record.id, record.name.len());
+
+    if (!record.name.append(view("member"))) {
+        return 1;
+    }
+
+    io::printf("%s\n", record.name.data());
+    record.name.free();
+
+    return 0;
+}

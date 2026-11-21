@@ -1,0 +1,124 @@
+// std::text::utf8: UTF-8 over byte strings, with Utf8 as the checked type; see docs/std/text.md. Valid means Unicode's
+// well-formed byte sequences (Unicode 15.0, Table 3-7). Its thin functions are `inline` (spec 7.5).
+export import std::libc::stdint { uint32_t };
+import std::string { Str };
+
+/** Bytes that validate found to be valid UTF-8; only validate makes one. Every Str method works on it, promoted. */
+struct Utf8 { compose Str bytes; }
+
+enum : uint32_t { REPLACEMENT = 0xFFFD };    // U+FFFD REPLACEMENT CHARACTER, what decode gives for invalid bytes
+
+/**
+ * The first code point of s and its length in bytes. An invalid or truncated sequence gives (REPLACEMENT, 1), and an
+ * empty s gives (REPLACEMENT, 0); a real U+FFFD in s gives (0xFFFD, 3), so the length tells them apart.
+ */
+inline (uint32_t, size_t) decode(Str s) {
+    const unsigned char *b = (const unsigned char *)s.data;
+
+    if (s.len == 0) {
+        return REPLACEMENT, 0;
+    }
+
+    if (b[0] < 0x80) {    // ASCII, one byte
+        return b[0], 1;
+    }
+
+    // The sequence length and the allowed range of the second byte, by first byte (Table 3-7).
+    size_t n = 0;
+    unsigned char low = 0x80;    // lowest allowed second byte
+    unsigned char high = 0xBF;   // highest allowed second byte
+
+    if (b[0] >= 0xC2 && b[0] <= 0xDF) {
+        n = 2;
+    } else if (b[0] >= 0xE0 && b[0] <= 0xEF) {
+        n = 3;
+        low = b[0] == 0xE0 ? 0xA0 : 0x80;     // E0 allows no overlong forms
+        high = b[0] == 0xED ? 0x9F : 0xBF;    // ED allows no surrogates
+    } else if (b[0] >= 0xF0 && b[0] <= 0xF4) {
+        n = 4;
+        low = b[0] == 0xF0 ? 0x90 : 0x80;     // F0 allows no overlong forms
+        high = b[0] == 0xF4 ? 0x8F : 0xBF;    // F4 allows nothing above U+10FFFF
+    }
+
+    if (n == 0 || n > s.len || b[1] < low || b[1] > high) {
+        return REPLACEMENT, 1;
+    }
+
+    uint32_t c = b[0] & (0x7F >> n);    // the first byte's payload bits: 0x1F, 0x0F or 0x07
+
+    for (size_t i = 1; i < n; i++) {
+        if ((b[i] & 0xC0) != 0x80) {    // every later byte is 10xxxxxx
+            return REPLACEMENT, 1;
+        }
+
+        c = c << 6 | (b[i] & 0x3F);    // each continuation byte adds six bits
+    }
+
+    return c, n;
+}
+
+/**
+ * The longest valid prefix of s and whether it is all of s. On failure, the prefix's length is the offset of the
+ * first invalid byte.
+ */
+(Utf8, bool) validate(Str s) {
+    size_t i = 0;
+
+    while (i < s.len) {
+        uint32_t c, size_t n = decode(s.slice(i, s.len));
+
+        if (c == REPLACEMENT && n == 1) {
+            return (Utf8){ .bytes = s.slice(0, i) }, false;
+        }
+
+        i += n;
+    }
+
+    return (Utf8){ .bytes = s }, true;
+}
+
+/** The number of code points in text: the bytes that do not continue a sequence, which is right only for valid text. */
+size_t count(Utf8 text) {
+    size_t points = 0;
+
+    for (size_t i = 0; i < text.len; i++) {
+        points += (text.data[i] & 0xC0) != 0x80;    // 10xxxxxx continues a sequence
+    }
+
+    return points;
+}
+
+/** Writes c to out as 1 to 4 bytes and returns how many; out has room for 4. A surrogate or c above U+10FFFF writes U+FFFD. */
+inline size_t encode(uint32_t c, char *out) {
+    if ((c >= 0xD800 && c <= 0xDFFF) || c > 0x10FFFF) {    // the surrogates, and the end of Unicode
+        c = REPLACEMENT;
+    }
+
+    if (c < 0x80) {
+        out[0] = (char)c;
+
+        return 1;
+    }
+
+    if (c < 0x800) {
+        out[0] = (char)(0xC0 | c >> 6);
+        out[1] = (char)(0x80 | (c & 0x3F));
+
+        return 2;
+    }
+
+    if (c < 0x10000) {
+        out[0] = (char)(0xE0 | c >> 12);
+        out[1] = (char)(0x80 | (c >> 6 & 0x3F));
+        out[2] = (char)(0x80 | (c & 0x3F));
+
+        return 3;
+    }
+
+    out[0] = (char)(0xF0 | c >> 18);
+    out[1] = (char)(0x80 | (c >> 12 & 0x3F));
+    out[2] = (char)(0x80 | (c >> 6 & 0x3F));
+    out[3] = (char)(0x80 | (c & 0x3F));
+
+    return 4;
+}
