@@ -1,12 +1,87 @@
 # Cove
 
-A C dialect: C23 with modules, methods and traits, auto-deref on `.`, struct composition, must-use return values and multiple return values. Everything lowers to plain C.
+Cove is C23 with modules, methods and traits, `.` through pointers, struct composition, multiple return values and must-use results. Every feature lowers to plain C you could have written by hand: no runtime, no hidden allocation, the same ABI, and C headers imported as they are.
 
-- [Language specification](docs/spec.md)
-- [A Tour of Cove](docs/tour.md)
-- [Building Cove programs](docs/build.md)
+## Why Cove
 
-Status: early scaffold. `cove` compiles modules, impl blocks, traits, struct composition, multiple return values and the C23 core to C, auto-derefs `.` on pointers, warns about ignored results, and hands the result to a C compiler.
+C is still the language of systems, libraries and ABIs, and its pain points are well known: headers that repeat declarations, name prefixes instead of namespaces, `->` beside `.`, out-parameters for a second result, error codes that are easy to drop. Languages that fix these also replace C's toolchain, ABI or memory model. Cove fixes these and keeps the rest of C23, compiling to readable C that gcc 13 or clang 18 builds, so your headers, libraries, debugger and optimizer keep working.
+
+## A first look
+
+```cove
+// counter.cove
+import std::io;
+
+struct Counter { int hits; int misses; }
+
+impl Counter {
+    void hit() { self.hits++; }          // self is a Counter *, and . dereferences it
+    void miss() { self.misses++; }
+
+    (int, int) totals() { return self.hits, self.misses; }
+}
+
+int main() {
+    Counter c = {};
+    Counter *p = &c;
+    p.hit();                             // a method call through a pointer
+    c.miss();
+
+    int hits, int misses = c.totals();   // two results, no out-parameters
+    io::printf("%d hits, %d misses\n", hits, misses);
+}
+```
+
+It compiles to this C:
+
+```c
+// generated C, abridged
+int main(void) {
+    struct counter__Counter c = {};
+    struct counter__Counter *p = &c;
+    counter__Counter__hit(p);
+    counter__Counter__miss(&c);
+    auto cove_r19_5__ = counter__Counter__totals(&c); int hits = cove_r19_5__._0; int misses = cove_r19_5__._1;
+    std__io__printf("%d hits, %d misses\n", hits, misses);
+}
+```
+
+```console
+$ cove run counter.cove
+1 hits, 1 misses
+```
+
+## Features
+
+- Modules: one file is one module, with generated headers and no name prefixes ([why](docs/rationale.md#modules)).
+- Methods: `impl` blocks attach functions to a struct, and `x.m()` calls them ([why](docs/rationale.md#methods-and-impl-blocks)).
+- Traits: compile-time contracts, checked by the compiler ([why](docs/rationale.md#traits)).
+- Dot through pointers: `.` works on values and pointers at any depth ([why](docs/rationale.md#dot-through-pointers)).
+- Composition: `compose` promotes a struct's members and methods ([why](docs/rationale.md#composition)).
+- Must-use results: ignoring a result is a warning by default ([why](docs/rationale.md#must-use-results)).
+- Multiple return values: `(int, Error) f()` instead of out-parameters ([why](docs/rationale.md#multiple-return-values)).
+- C headers: `import c "stdio.h";` reads a header, with typed macros and methods on C structs ([why](docs/rationale.md#c-headers)).
+- Inlining: `inline` and `[[inline]]` place bodies for the C compiler to inline ([why](docs/rationale.md#inlining)).
+- Named variadic parameters: `...args` forwards variable arguments without writing a `v` twin ([why](docs/rationale.md#named-variadic-parameters)).
+- Syntax changes: a few C forms are rejected so the rest parses without guessing ([why](docs/rationale.md#syntax-changes)).
+- A standard library that costs what its C calls cost: `std::libc` and `std::io` ([why](docs/rationale.md#the-standard-library)).
+
+## Documentation
+
+| I want to | Read |
+| --- | --- |
+| Learn Cove | [A Tour of Cove](docs/tour.md) |
+| Port C code, or mix C and Cove | [From C to Cove](docs/from-c.md) |
+| Understand a design choice | [Design rationale](docs/rationale.md) |
+| Look up a language rule | [Language specification](docs/spec.md) |
+| Look up a standard library module | [The standard library](docs/std/README.md) |
+| Look up a command or a `cove.project` key | [Building Cove programs](docs/build.md) |
+
+## Status
+
+Early: there are no releases yet, and the language is still changing (generics are next). Developed on Linux; elsewhere, set `COVE_HOME` ([docs/build.md](docs/build.md)).
+
+## Install
 
 ```sh
 make                          # builds build/debug_checked/cove
