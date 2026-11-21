@@ -1,1 +1,1 @@
-type parameters are only allowed on a function defined at file scope or on a struct (spec 8.1)
+type parameters are only allowed on a function at file scope, in an impl or in a trait, and on a struct (spec 8.1)

@@ -224,13 +224,14 @@ private:
     /** Resolve a type name used without a keyword: a typedef, or a struct tag used as a type name (spec 7.1). */
     void resolve_type_name(NamePath &path) {
         // `Self` is the impl's struct, or in a trait the trait itself, which has no C spelling (spec 3.1).
-        // In a generic impl or an impl on one instance, `Self` takes the head's type arguments, and none written.
+        // In a generic impl or an impl on one instance, `Self` takes the head's type arguments, and none written; in a
+        // trait none either, which resolve_type_args, skipping a trait's names, would not report (spec 8.3).
         if (!path.is_qualified() && path.segments[0].name == "Self") {
             path.sym = _self_sym;
 
-            if (_self_type_args != nullptr) {
+            if (_self_type_args != nullptr || (path.sym != nullptr && path.sym->kind == SymbolKind::Trait)) {
                 check_type_arg_count(path, "Self", nullptr, path.type_args.size());
-                path.type_args = *_self_type_args;
+                path.type_args = _self_type_args != nullptr ? *_self_type_args : std::vector<Type *>{};
             }
 
             return;
@@ -591,8 +592,9 @@ private:
 
         Symbol *head = is_self ? _self_sym : lookup_module_level(_module, segments.first(head_length));
 
-        if (is_self && _self_type_args != nullptr) {
-            path.head_type_args = *_self_type_args;
+        if (is_self) {
+            check_type_arg_count(path, "Self", nullptr, path.head_type_args.size());
+            path.head_type_args = _self_type_args != nullptr ? *_self_type_args : std::vector<Type *>{};
         }
 
         if (head == nullptr) {

@@ -309,11 +309,12 @@ bool Parser::at_type_name_start(size_t ahead) const {
 
 /**
  * True at `Stack<int>::`: a generic struct's type arguments before the `::` of one of its impl functions, an
- * expression, which no type name can start (spec 8.6).
+ * expression, which no type name can start (spec 8.6); also at `Self<int>::`, which resolution rejects (spec 8.3).
  */
 bool Parser::at_generic_head(size_t ahead) const {
-    size_t args = ahead + path_length(ahead);
-    size_t end = path_names_type(ahead) && at("<", args) ? angle_list_end(args) : 0;
+    bool self = at("Self", ahead);
+    size_t args = ahead + (self ? 1 : path_length(ahead));
+    size_t end = (self || path_names_type(ahead)) && at("<", args) ? angle_list_end(args) : 0;
 
     return end != 0 && at("::", end);
 }
@@ -417,9 +418,9 @@ bool Parser::at_call_type_args() const {
     return end != 0 && at("(", end);
 }
 
-/** True for `Self` used as a type (spec 3.1): `Self v`, `(Self){ ... }`, but not the call head `Self::new()`. */
+/** True for `Self` used as a type (spec 3.1): `Self v`, `(Self){ ... }`, but not a call head `Self::new()`. */
 bool Parser::at_self_type(size_t ahead) const {
-    return at("Self", ahead) && !at("::", ahead + 1);
+    return at("Self", ahead) && !at("::", ahead + 1) && !at_generic_head(ahead);
 }
 
 /** Parse `ident (:: ident)*`; the first segment may be `Self` inside an impl or trait (spec 3.1). */

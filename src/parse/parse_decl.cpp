@@ -403,8 +403,8 @@ void Parser::check_generic_declaration(const Decl &decl, DeclContext ctx) const 
     bool allowed = ctx == DeclContext::TopLevel || ctx == DeclContext::Impl || ctx == DeclContext::Trait;
 
     if (!allowed || !decl.is_function() || (decl.group->storage & STORAGE_TYPEDEF) != 0) {
-        fatal(decl.name.loc, "type parameters are only allowed on a function defined at file scope or on a struct "
-                             "(spec 8.1)");
+        fatal(decl.name.loc, "type parameters are only allowed on a function at file scope, in an impl or in a "
+                             "trait, and on a struct (spec 8.1)");
     }
 
     if (decl.group->base->kind == TypeKind::Results) {
