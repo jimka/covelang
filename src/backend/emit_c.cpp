@@ -662,7 +662,9 @@ GenericCopies emit_generic_copies(const Module &module, Instances &instances) {
         std::string head = generic_copy_head(generic, copy.c_name);
         std::string guard = copy.c_name + "__copy__";
 
-        prototypes.write("#ifndef " + guard + "\n" + head + ";\n#endif\n");
+        prototypes.write("#ifndef " + guard + "\n");
+        prototypes.sync(generic.group->loc);
+        prototypes.write(head + ";\n#endif\n");
         definitions.write("#ifndef " + guard + "\n#define " + guard + "\n");
         emit_function_definition(definitions, generic, head);
         definitions.write("#endif\n");
@@ -771,6 +773,7 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group) {
 
         for (const DeclGroup *item : items) {
             if (item->kind == GroupKind::Directive) {
+                out.sync(item->loc);
                 out.write(item->directive + "\n");
             } else if (group.kind == GroupKind::Impl && item->kind == GroupKind::Declarations &&
                        !item->decls.front()->sym->is_generic()) {
@@ -781,7 +784,9 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group) {
         return;
     }
 
+    // A directive maps to its own line, so it is not read as part of the copy prototypes or the code before it.
     if (group.kind == GroupKind::Directive) {
+        out.sync(group.loc);
         out.write(group.directive + "\n");
 
         return;
