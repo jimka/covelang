@@ -32,7 +32,10 @@ struct String {
 
 static_assert(sizeof(String) == 4 * sizeof(size_t) && offsetof(String, _tag) == sizeof(String) - 1);
 
-/** A view of the C string text, measured with strlen: folded to a constant for a literal at -O1 and above. */
+/**
+ * A view of the C string text, measured with strlen. For a literal, write the literal itself where a `Str` is wanted
+ * (spec 7.7): it keeps every byte, `\0` included, and calls no `strlen`.
+ */
 inline Str view(const char *text) { return (Str){ text, strlen(text) }; }
 
 impl Str {

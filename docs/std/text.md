@@ -10,12 +10,12 @@ own, only these two submodules (spec 2.6).
 ```cove
 // letters.cove
 import std::io;
-import std::string { Str, view };
+import std::string { Str };
 import std::text::utf8;
 import std::text::ascii;
 
 int main() {
-    utf8::Utf8 text, bool ok = utf8::validate(view("Grüße, World"));
+    utf8::Utf8 text, bool ok = utf8::validate("Grüße, World");
 
     if (!ok) {
         return 1;
@@ -55,6 +55,8 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
 
 - Only `validate` makes a `Utf8`; Cove cannot stop other code from writing `(Utf8){ … }`, so do not. On failure,
   the `Utf8`'s `len` is the offset of the first invalid byte, as Rust's `valid_up_to`.
+- A literal never becomes a `Utf8` by itself; `utf8::validate("…")` checks it
+  ([spec 7.7](../spec.md#77-string-literals-as-str)).
 - A promoted `Str` method on a `Utf8` needs `import std::string;` in the calling file (spec 5.2, 3.5). `slice` gives a
   `Str`, since a slice at an arbitrary byte may not be valid UTF-8.
 - Valid means Unicode's well-formed byte sequences (Unicode 15.0, Table 3-7): no overlong forms, no surrogates,

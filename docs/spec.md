@@ -638,6 +638,56 @@ and `say("warning", fmt, ...args)` to `log__say__va__("warning", fmt, args)`. Th
 
 Why the lowering is C23-equivalent: the wrapper invokes `va_start` and `va_end` in the same function, as C23 7.16.1 requires, and a `va_list` may be passed to another function, which reads the variable arguments with `va_arg` in order (C23 7.16). The variant's result initializes a temporary of the same type, so no conversion happens, and the wrapper returns it. A forwarding call passes its other arguments to the variant's parameters, which are the function's, so they convert as in a call of the function (C23 6.5.2.2).
 
+### 7.7 String literals as Str
+
+The compiler knows `std::string::Str` ([docs/std/string.md](std/string.md)). A string literal converts to it where its value is converted to a `Str` as if by assignment. A struct named `Str` in any other module is an ordinary struct.
+
+```cove
+// labels.cove
+import std::string { Str };
+
+struct Label { Str text; int width; }
+
+static Str units[] = { "B", "KiB", "MiB" };
+
+Str unit(int i) {
+    return i >= 0 && i < 3 ? units[i] : "?";
+}
+
+size_t measure(Str s) { return s.len; }
+
+int main() {
+    Label total = { "total", 8 };
+    Str nul = "a\0b";
+
+    return measure("four") == 4 && nul.len == 3 && total.text.len == 5 && unit(1).len == 3 ? 0 : 1;
+}
+```
+
+- A literal converts in these places: the initializer of an object at any scope, including a brace list item whose position the compiler follows (5.5); an argument whose parameter in the callee's prototype is `Str`, in any call form of 3.4, but not an argument after `...`; the value of `return` in a function returning `Str`, and a value of `return a, b;` whose element type is `Str` (6.2); the right operand of `=`; and a branch of `?:` that is itself in one of these places. Parentheses around the literal make no difference. The type may be `Str` with any qualifiers, through any typedef.
+- A literal converts when its first piece has no encoding prefix. Later pieces may be literals or string macros (2.4), so `"%" PRId64` converts. The `u8`, `u`, `U` and `L` forms, and a literal whose first piece is a macro, keep their C meaning.
+- The `Str`'s `data` points to the literal's array, which has static storage duration (C23 6.4.5), so it stays valid after the function returns. Its `len` counts every byte of the array but the terminating null character: `"a\0b"` has length 3, and `""` has length 0, with `data` pointing at the null character.
+- A positional literal item for a `Str` member or element fills it whole, so brace elision (C23 6.7.10) never starts at it. A brace list for a `Str` object itself keeps its C meaning, since its first member is `const char *`. Where the compiler cannot follow a brace list's position (5.5), a literal item keeps its C meaning. Brace elision that starts at an enclosing aggregate keeps its C meaning too: with `struct Outer { Entry e; int x; }`, `Outer o = { "one", 1, 2 };` initializes `o.e.key` as C does, its `data` from `"one"` and its `len` from 1, and `o.e.value` from 2, so give each `Str` member's aggregate its own braces, `{ { "one", 1 }, 2 }`.
+
+  | Cove | Meaning |
+  | --- | --- |
+  | `static const Str words[] = { "if", "else" };` | two elements, lengths 2 and 4 |
+  | `Entry e = { "one", 1 };`, `Entry` being `struct Entry { Str key; int value; }` | `key` is `"one"` with length 3, `value` is 1 |
+  | `Str s = { "abc", 2 };` | C's meaning: `data` is `"abc"`, `len` is 2 |
+  | `Str s = { "abc" };` | C's meaning: `data` is `"abc"`, `len` is 0 |
+
+- Everywhere else a literal is C's `char` array: `printf("hi")`, `const char *p = "hi";`. A literal never converts to a `std::text::utf8::Utf8` (section 8).
+
+When the literal itself, not in parentheses, is the whole initializer of an object or of a brace list item, it lowers to a brace list of `Str`'s two fields; everywhere else, to a compound literal of `Str`'s struct type holding that list. In module `m`:
+
+| Cove | Generated C |
+| --- | --- |
+| `Str s = "hi";` | `struct std__string__Str s = { "hi", sizeof("hi") - 1 };` |
+| `static const Str w[] = { "if" };` | `static const struct std__string__Str w[] = {{ "if", sizeof("if") - 1 }};` |
+| `n = m::width("abc");` | `n = m__width((struct std__string__Str){ "abc", sizeof("abc") - 1 });` |
+
+Why the lowering is C23-equivalent: the array converts to a pointer to its first element, which initializes `data` (C23 6.3.2.1, 6.7.10). `sizeof` of a string literal is the size of its array, the terminating null character included, and its operand is not evaluated (C23 6.4.5, 6.5.3.4), so the length is an integer constant expression and no second string exists. A brace list of an address constant and an integer constant expression is a valid initializer for an object of static storage duration (C23 6.6, 6.7.10); a compound literal is not, which is why a whole initializer gets the braces alone.
+
 ## 8. Open questions
 
 These defaults were chosen for v0 and are the most likely to change.
@@ -651,6 +701,7 @@ These defaults were chosen for v0 and are the most likely to change.
 - [ ] **Pointers to multi-value functions:** declarators and typedefs for pointers to functions with a return type list (6.2), such as `(int, Error) (*fp)(const char *)`. A pointer obtained without a declarator, `auto fp = parse;`, already works, and calls through it follow 6.4.
 - [ ] **Block-scope declarations of multi-value functions:** `(int, Error) parse(const char *s);` inside a function body. At block scope `(int, …` starts a cast, so telling the two apart needs more lookahead.
 - [ ] **Inlining forwarding calls:** a forwarding call (7.6) calls a function that takes a `va_list`, which C compilers can inline. `inline` and `[[inline]]` could give such calls a copy of the va_list variant (7.5).
+- [ ] **Literals as Utf8:** a string literal where a `std::text::utf8::Utf8` is wanted does not convert (7.7), since that would skip `utf8::validate`. The compiler could check the literal's bytes at compile time and convert it.
 
 **Decided: inline hint or force.** `inline` on a function stays a hint: it makes the body visible to callers and leaves the decision to the C compiler. Forcing belongs to the call site: `[[inline]]` before a statement always inlines its Cove calls (7.5).
 

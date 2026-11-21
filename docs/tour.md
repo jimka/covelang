@@ -349,7 +349,7 @@ int main() {
 }
 ```
 
-- **Strings:** `import std::string;` gives `Str`, a view of bytes, and `String`, which owns them and is null-terminated; growth returns `false` when memory runs out. `std::text::utf8` and `std::text::ascii` work on `Str`. [The reference](std/string.md) has the details.
+- **Strings:** `import std::string;` gives `Str`, a view of bytes, and `String`, which owns them and is null-terminated; growth returns `false` when memory runs out. `std::text::utf8` and `std::text::ascii` work on `Str`. [The reference](std/string.md) has the details. A string literal becomes a `Str` wherever a `Str` is wanted, with its length counted at compile time: `Str key, Str value, bool found = line.cut("=");`. Elsewhere it stays a C string ([spec 7.7](spec.md#77-string-literals-as-str)).
 
 - **Variadic functions:** name the variable arguments, and Cove calls `va_start` and `va_end` for you. Inside, `args` is a `va_list`, which `vprintf` takes and `va_arg` reads, and `...args` as the last argument passes it on to another Cove function that names its own:
 

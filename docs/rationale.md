@@ -338,6 +338,50 @@ int logger__warn__va__(const char *fmt, [[maybe_unused]] va_list args) {
 **Not chosen.**
 - Copying the `va_list` on a forward: C passes it to `vprintf` without a copy, so Cove does too; use `va_copy` where you need one.
 
+## String literals as Str
+
+A string literal becomes a `std::string::Str`, a pointer and a length, where the compiler sees that a `Str` is wanted. Rules: [spec 7.7](spec.md#77-string-literals-as-str).
+
+```cove
+// lengths.cove
+import std::io;
+import std::string { Str };
+
+static const Str words[] = { "if", "else" };
+
+size_t width(Str s) {
+    return s.len;
+}
+
+int main() {
+    io::printf("%zu %zu\n", words[1].len, width("a\0b"));
+
+    return 0;
+}
+```
+```c
+// generated C, abridged
+static const struct std__string__Str lengths__words[] = {{ "if", sizeof("if") - 1 }, { "else", sizeof("else") - 1 }};
+size_t lengths__width(struct std__string__Str s) {
+    return s.len;
+}
+int main(void) {
+    std__io__printf("%zu %zu\n", lengths__words[1].len, lengths__width((struct std__string__Str){ "a\0b", sizeof("a\0b") - 1 }));
+    return 0;
+}
+```
+
+**Why.** `string::view("x")` runs `strlen`, which only an optimizing compiler folds, stops at an embedded `\0`, and is noise at every call. The checker already knows the target type of an initializer, argument, return or assignment, so it can make the literal a `Str` there, with the length C itself counts. A literal is never a `char *` value in disguise, so the conversion cannot hide a `strlen`.
+
+**Cost.** None at run time: the length is a constant. The generated C writes each converted literal twice, the second time under `sizeof`, which creates no second string.
+
+**Not chosen.**
+- A prefix, `s"…"`: noise at every use, for a target type the compiler already knows.
+- Exported macros: macros never cross modules, and making them do so would bypass the module system.
+- Converting any `char *`: a hidden `strlen` per conversion.
+- Any struct shaped like `Str`, or a user's own `Str`: only std's `Str` is known to the compiler, as Rust's compiler knows `str`.
+- Converting to `Utf8`: it would skip validation.
+
 ## Syntax changes
 
 A few C forms are rejected so that the rest of Cove parses without guessing: definitions end at `}`, a declaration declares one name, a tag you declare is a type name, and source files use LF line endings. Rules: [spec 7.1](spec.md#71-differences-from-c23), [7.2](spec.md#72-definitions-end-at-the-closing-brace), [7.3](spec.md#73-one-declarator-per-declaration).

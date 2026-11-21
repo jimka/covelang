@@ -1,0 +1,172 @@
+// String literals as std::string's Str (spec 7.7): every place a literal converts, and the places it stays C's.
+import std::io;
+import std::libc::stdint;
+import std::libc::string as cstring;
+import std::string { Str, view };
+import std::text::utf8;
+
+typedef Str Text;
+
+struct Entry {
+    Str key;
+    int value;
+}
+
+struct Pair {
+    Str a;
+    Str b;
+}
+
+/** Sums the lengths of the views it is given, through each call form of spec 3.4. */
+struct Counter {
+    size_t total;
+}
+
+trait Adder {
+    void add_twice(Str s);
+}
+
+impl Counter {
+    static size_t measure(Str s) { return s.len; }
+    void add(Str s) { self->total += s.len; }
+}
+
+impl Adder for Counter {
+    void add_twice(Str s) { self->total += 2 * s.len; }
+}
+
+/** A function pointer in a struct field. */
+struct Ops {
+    size_t (*measure)(Str);
+}
+
+Str greeting = "hello";
+
+/** Prints the bytes of a view in quotes, then its length. */
+void show(const char *label, Str s) {
+    io::printf("%s \"%.*s\" %zu\n", label, (int)s.len, s.data, s.len);
+}
+
+/** The length of s, called with a literal argument. */
+size_t width(Str s) {
+    return s.len;
+}
+
+/** A literal returned as a Str. */
+Str name() {
+    return "cove";
+}
+
+/** A literal as one value of a return type list. */
+(Str, int) pair() {
+    return "pair", 2;
+}
+
+/** A literal in each branch of a returned ?:. */
+Str pick(bool b) {
+    return b ? "yes" : "no";
+}
+
+void check_initializers() {
+    static const Str words[] = { "if", "else", "while" };
+    Str empty = "";
+    Str z = "a\0b";
+    Str joined = "ab" "cd";
+    Str esc = "\x41\n";
+    Str fmt = "%" PRId64;
+    Str p = ("paren");
+    const Str c = "const";
+    Text t = "typedef";
+
+    show("greeting", greeting);
+    io::printf("words %zu %zu %zu %zu\n", sizeof words / sizeof words[0], words[0].len, words[1].len, words[2].len);
+    io::printf("empty %zu %d\n", empty.len, empty.data != nullptr);
+    io::printf("nul %zu %c\n", z.len, z.data[2]);
+    io::printf("joined %zu esc %zu\n", joined.len, esc.len);
+    io::printf("fmt %d\n", fmt.len == cstring::strlen(fmt.data));
+    io::printf("paren %zu const %zu typedef %zu\n", p.len, c.len, t.len);
+}
+
+void check_brace_lists() {
+    Entry e = { "one", 1 };
+    Entry d = { .value = 2, .key = "two" };
+    Str partial = { "abc", 2 };
+    bool yes = true;
+    Pair p1 = { ("x"), "yy" };
+    Pair p2 = { (yes ? "x" : "z"), "yy" };
+    Pair p3 = { yes ? ("x") : "z", "yy" };
+
+    show("e.key", e.key);
+    io::printf("e.value %d\n", e.value);
+    show("d.key", d.key);
+    show("partial", partial);
+    io::printf("paren items %zu %zu %zu %zu\n", p1.a.len, p1.b.len, p2.b.len, p3.b.len);
+}
+
+void check_calls() {
+    size_t (*fp)(Str) = width;
+    Str line = "key=value";
+    Str k, Str v, bool found = line.cut("=");
+    utf8::Utf8 text, bool ok = utf8::validate("Grüße");
+
+    io::printf("width %zu fp %zu\n", width("four"), fp("fives"));
+    show("k", k);
+    show("v", v);
+    io::printf("found %d\n", found);
+    io::printf("utf8 %d %d\n", ok, text.starts_with("Gr"));
+}
+
+void check_call_forms() {
+    Counter c = {};
+    Counter *cp = &c;
+    Ops ops = { width };
+    Str dp = (("dp"));
+
+    io::printf("T::f %zu\n", Counter::measure("abc"));
+    cp.add("four");
+    Adder::add_twice(cp, "xy");
+    c.add_twice("z");
+    io::printf("methods %zu\n", c.total);
+    io::printf("field fp %zu double paren %zu\n", ops.measure("abcdef"), dp.len);
+}
+
+void check_returns() {
+    Str s, int n = pair();
+
+    io::printf("name %zu\n", name().len);
+    show("pair", s);
+    io::printf("pair %d\n", n);
+    show("pick", pick(true));
+    show("pick", pick(false));
+}
+
+void check_assignments() {
+    Str s = view("x");
+    Entry e = { "one", 1 };
+    Entry *ep = &e;
+    Str arr[2] = {};
+
+    s = "assigned";
+    io::printf("assigned %zu\n", s.len);
+    e.key = "field";
+    io::printf("field %zu\n", e.key.len);
+    ep.key = "ptr";
+    io::printf("ptr %zu\n", e.key.len);
+    arr[1] = "elem";
+    io::printf("elem %zu\n", arr[1].len);
+}
+
+int main() {
+    const char *cp = "plain";
+
+    check_initializers();
+    check_brace_lists();
+    check_calls();
+    check_call_forms();
+    check_returns();
+    check_assignments();
+    io::printf("view %zu\n", view("abc").len);
+    io::printf("%s\n", cp);
+
+    return 0;
+}

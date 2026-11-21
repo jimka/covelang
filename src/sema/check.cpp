@@ -163,6 +163,7 @@ void Checker::check_initializer(Initializer *init, const SemType *target) {
     }
 
     check_expr(init->expr);
+    convert_literal_to_str(init->expr, target);
 
     if (init->is_list) {
         check_initializer_list(*init, target);

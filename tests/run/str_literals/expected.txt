@@ -1,0 +1,31 @@
+greeting "hello" 5
+words 3 2 4 5
+empty 0 1
+nul 3 b
+joined 4 esc 2
+fmt 1
+paren 5 const 5 typedef 7
+e.key "one" 3
+e.value 1
+d.key "two" 3
+partial "ab" 2
+paren items 1 2 2 2
+width 4 fp 5
+k "key" 3
+v "value" 5
+found 1
+utf8 1 1
+T::f 3
+methods 10
+field fp 6 double paren 2
+name 4
+pair "pair" 4
+pair 2
+pick "yes" 3
+pick "no" 2
+assigned 8
+field 5
+ptr 3
+elem 4
+view 3
+plain
