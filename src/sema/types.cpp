@@ -586,6 +586,17 @@ bool is_arithmetic(const SemType *type) {
     return is_integer(type) || is_floating(type);
 }
 
+/** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */
+std::vector<const SemType *> type_parts(const SemType *type) {
+    std::vector<const SemType *> parts = type->kind == SemKind::Tag ? type->tag->type_args : type->params;
+
+    if (type->base != nullptr) {
+        parts.push_back(type->base);
+    }
+
+    return parts;
+}
+
 /** True for struct and union types. */
 bool is_record(const SemType *type) {
     return type->kind == SemKind::Tag && type->tag->kind != TagKind::Enum;

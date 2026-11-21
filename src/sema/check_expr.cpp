@@ -8,6 +8,21 @@ namespace cove {
 
 namespace {
 
+/** The first type parameter `type` is or holds, through pointers, function types and instances; else null. */
+const SemType *type_param_in(const SemType *type) {
+    if (type == nullptr || type->kind == SemKind::Param) {
+        return type;
+    }
+
+    for (const SemType *part : type_parts(type)) {
+        if (const SemType *param = type_param_in(part)) {
+            return param;
+        }
+    }
+
+    return nullptr;
+}
+
 /** Lowercase copy of `text`, for case-insensitive literal suffixes. */
 std::string lowercase(const std::string &text) {
     std::string out = text;
@@ -120,8 +135,8 @@ const SemType *Checker::operand_type(Expr *expr) {
 }
 
 /**
- * Report an operation on a type parameter (spec 8.4): with no bounds, a generic body can only copy, assign, take the
- * address of and take the size of a value of type `T`.
+ * Report an operation on a type parameter that no bound provides (spec 8.4): a generic body can only copy, assign,
+ * take the address of and take the size of a value of type `T`, and use the methods and operators its bounds add.
  *
  * @param operand - the operand's type; `other` is a second operand, or null.
  * @param what - the operation as the message names it, such as `'+'` or `a call`.
@@ -131,9 +146,9 @@ bool Checker::reject_type_parameter(const SemType *operand, const SemType *other
                                     const std::string &what) {
     for (const SemType *type : {operand, other}) {
         if (type != nullptr && type->kind == SemKind::Param) {
-            error(loc, what + " needs a bound on type parameter '" + type->param->name.name + "'; a generic body can "
-                       "only copy, assign, take the address of and take the size of a '" + type->param->name.name +
-                       "' (spec 8.4)");
+            error(loc, what + " is not available for type parameter '" + type->param->name.name + "'; a generic "
+                       "body can only copy, assign, take the address of and take the size of a '" +
+                       type->param->name.name + "', and use what its bounds add (spec 8.4)");
 
             return true;
         }
@@ -873,9 +888,18 @@ const SemType *Checker::cast_type(Expr *expr) {
     return type;
 }
 
-/** The type of `_Generic`: the common type of its associations, else unknown. */
+/**
+ * The type of `_Generic`: the common type of its associations, else unknown. A selection on a type with a `T` in it,
+ * or among types with one, would depend on the copy, but a generic body is checked once (spec 8.4).
+ */
 const SemType *Checker::generic_type(Expr *expr) {
-    check_expr(expr->lhs);
+    const SemType *param = type_param_in(check_expr(expr->lhs));
+
+    for (GenericAssoc &assoc : expr->assocs) {
+        param = param != nullptr || assoc.type == nullptr ? param : type_param_in(lower_type(assoc.type));
+    }
+
+    reject_type_parameter(param, nullptr, expr->lhs->loc, "a '_Generic' selection");
 
     const SemType *result = nullptr;
     bool all_same = true;

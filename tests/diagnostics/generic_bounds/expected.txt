@@ -13,7 +13,7 @@ main.cove:35:7: error: 'show' is declared by more than one bound of type paramet
 main.cove:36:7: error: 'T' has no method 'missing': no bound of type parameter 'T' declares it (spec 8.7)
 main.cove:37:7: error: 'zero' is a static function of trait 'Print'; a generic body cannot call a bound's static functions yet (spec 8.7)
 main.cove:38:7: warning: result of 'print()' is unused; cast it to (void) to discard it (spec 6)
-main.cove:39:14: error: '%' needs a bound on type parameter 'T'; a generic body can only copy, assign, take the address of and take the size of a 'T' (spec 8.4)
+main.cove:39:14: error: '%' is not available for type parameter 'T'; a generic body can only copy, assign, take the address of and take the size of a 'T', and use what its bounds add (spec 8.4)
 main.cove:42:15: error: 'T' does not satisfy the bound 'Ord' of type parameter 'T' of 'Sorted' (spec 8.7)
 main.cove:49:60: error: 'apply' takes 1 type argument, but 0 were given (spec 8.6)
 main.cove:49:73: error: 'apply' takes 1 type argument, but 2 were given (spec 8.6)

@@ -274,13 +274,8 @@ std::string Checker::unusable_type_argument(const SemType *type, bool top_level)
                          : type->kind == SemKind::Function ? "it is a function type; use a pointer to one"
                          : incomplete                       ? "it is an incomplete struct; use a pointer to it"
                                                             : "";
-    std::vector<const SemType *> parts = tag != nullptr ? tag->type_args : type->params;
 
-    if (type->base != nullptr) {
-        parts.push_back(type->base);
-    }
-
-    for (const SemType *part : parts) {
+    for (const SemType *part : type_parts(type)) {
         reason = reason.empty() ? unusable_type_argument(part, false) : reason;
     }
 
