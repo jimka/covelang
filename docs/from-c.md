@@ -134,6 +134,9 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | `#include <string.h>` alone | `import std::libc::string;` | [The standard library](rationale.md#the-standard-library) |
 | `fprintf(stdout, "%d\n", n)` | `stdout.printf("%d\n", n)` with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
 | `fopen(path, "r")` | `io::open_file(path, io::READ)` with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
+| `char *buf` grown with `malloc`, `realloc` and `strcat` | `String` with `append`, `import std::string;` | [The standard library](rationale.md#the-standard-library) |
+| `strncmp(s, p, strlen(p)) == 0` | `s.starts_with(p)` on a `Str` | [The standard library](rationale.md#the-standard-library) |
+| `isdigit((unsigned char)c)` | `ascii::is_digit(c)`, `import std::text::ascii;` | [The standard library](rationale.md#the-standard-library) |
 | `#include "geo.h"` in `shapes.h`, so that `shapes.h`'s includers get geo too | `export import geo;` in `shapes.cove` | [Modules](rationale.md#modules) |
 | `geo_distance(a, b)` | `geo::distance(a, b)` | [Modules](rationale.md#modules) |
 | `typedef struct Vec2 Vec2;` | Not needed: `Vec2 v;` just works | [Syntax changes](rationale.md#syntax-changes) |

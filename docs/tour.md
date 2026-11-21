@@ -349,6 +349,8 @@ int main() {
 }
 ```
 
+- **Strings:** `import std::string;` gives `Str`, a view of bytes, and `String`, which owns them and is null-terminated; growth returns `false` when memory runs out. `std::text::utf8` and `std::text::ascii` work on `Str`. [The reference](std/string.md) has the details.
+
 - **Variadic functions:** name the variable arguments, and Cove calls `va_start` and `va_end` for you. Inside, `args` is a `va_list`, which `vprintf` takes and `va_arg` reads, and `...args` as the last argument passes it on to another Cove function that names its own:
 
 ```cove
@@ -426,5 +428,5 @@ After three steps the circle is at (3, 6) and the rectangle hasn't moved from (5
 - [From C to Cove](from-c.md): adopting Cove in a C project, calling C and being called from it, and a table of C patterns with their Cove form.
 - [The design rationale](rationale.md): why each feature is shaped as it is, with the C it lowers to and what it costs.
 - [The specification](spec.md): the rules, exactly.
-- [The standard library](std/README.md): `std::libc` and `std::io`.
+- [The standard library](std/README.md): `std::libc`, `std::io`, `std::string` and `std::text`.
 - [Building programs](build.md): projects, `cove.project`, packages and the commands.

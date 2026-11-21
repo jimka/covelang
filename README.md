@@ -64,7 +64,7 @@ $ cove run counter.cove
 - Inlining: `inline` and `[[inline]]` place bodies for the C compiler to inline ([why](docs/rationale.md#inlining)).
 - Named variadic parameters: `...args` forwards variable arguments without writing a `v` twin ([why](docs/rationale.md#named-variadic-parameters)).
 - Syntax changes: a few C forms are rejected so the rest parses without guessing ([why](docs/rationale.md#syntax-changes)).
-- A standard library that costs what its C calls cost: `std::libc` and `std::io` ([why](docs/rationale.md#the-standard-library)).
+- A standard library that costs what its C calls cost: `std::libc`, `std::io`, `std::string` and `std::text` ([why](docs/rationale.md#the-standard-library)).
 
 ## Documentation
 
