@@ -416,7 +416,95 @@ int n = box::top<int>(&s);                                // 7
 const char *word = box::max<const char *>("pear", "apple", less_str);
 ```
 
-Cove makes one copy of `push` for each type it is used with, `box__push__int` here, and one struct per instance, `struct box__Stack__int`, so `Stack<int>` costs what a hand-written stack of `int` costs. A generic body is checked once, for every type at once: it can copy, assign, take the address of and take the size of a `T`, but not add or compare two of them, which is why `max` takes a `less` function. Methods on generic structs, and type parameters that require a trait, so that `max` could use `<`, come later. The rules are in [spec 8](spec.md#8-generics).
+Cove makes one copy of `push` for each type it is used with, `box__push__int` here, and one struct per instance, `struct box__Stack__int`, so `Stack<int>` costs what a hand-written stack of `int` costs. A generic body is checked once, for every type at once: it can copy, assign, take the address of and take the size of a `T`, but not add or compare two of them, which is why `max` takes a `less` function. Type parameters that require a trait, so that `max` could use `<`, come later. The rules are in [spec 8](spec.md#8-generics).
+
+### Methods on generic structs
+
+`impl<T> Stack<T>` gives every instance of a generic struct its methods. Its functions are generic too, and may take type parameters of their own, as `map` and `from` do:
+
+```cove
+// stack.cove
+import c "stddef.h";
+
+struct Stack<T> { T items[8]; size_t count; }
+
+impl<T> Stack<T> {
+    static Stack<T> new() {
+        Stack<T> s = {};
+
+        return s;
+    }
+
+    /** Calls the generic's own static function and a method, which an instance's impl may hide. */
+    static Stack<T> of(T x) {
+        Stack<T> s = Self::new();
+        s.push(x);
+
+        return s;
+    }
+
+    static Stack<T> from<U>(const U *items, size_t n, T (*conv)(U)) {
+        Stack<T> s = Self::new();
+
+        for (size_t i = 0; i < n; i++) {
+            s.push(conv(items[i]));
+        }
+
+        return s;
+    }
+
+    void push(T x) { self.items[self.count++] = x; }
+
+    T pop() { return self.items[--self.count]; }
+
+    Stack<U> map<U>(U (*f)(T)) {
+        Stack<U> out = Stack<U>::new();
+
+        for (size_t i = 0; i < self.count; i++) {
+            out.push(f(self.items[i]));
+        }
+
+        return out;
+    }
+}
+```
+
+A method takes the impl's `T` from its receiver, a static function from the type arguments before `::`, and a function's own type arguments follow its name:
+
+```cove
+import stack { Stack };
+
+Stack<int> s = Stack<int>::new();
+s.push(4);
+s.push(9);
+Stack<double> h = s.map<double>(half);                    // h.items[1] is 4.5
+Stack<char> c = Stack<char>::of('a');
+```
+
+An impl may also name one instance. Its functions belong to that instance only, and one named like a function of the generic impl takes its place for that instance, also inside the generic's own bodies and in every module, so with this impl in the program `Stack<char>::of('a')` above pushes twice:
+
+```cove
+impl Stack<int> {
+    int total() {
+        int sum = 0;
+
+        for (size_t i = 0; i < self.count; i++) {
+            sum += self.items[i];
+        }
+
+        return sum;
+    }
+}
+
+impl Stack<char> {
+    void push(char x) {
+        self.items[self.count++] = x;
+        self.items[self.count++] = x;
+    }
+}
+```
+
+`s.push(4)` calls the copy `stack__Stack__push__int`, and `s.total()` the one function of `impl Stack<int>`. The rules, including the signature a replacing function must keep, are in [spec 8.6](spec.md#86-generic-impls).
 
 ## 9. Putting it together
 
