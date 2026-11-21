@@ -1,4 +1,4 @@
-// std::io's API (lib/std/README.md) with no other import: its own names as io::name, and the six stdio.h names it
+// std::io's API (docs/std/io.md) with no other import: its own names as io::name, and the six stdio.h names it
 // passes on (FILE, stdin, stdout, stderr, EOF, size_t) unqualified and as io::name.
 import std::io;
 

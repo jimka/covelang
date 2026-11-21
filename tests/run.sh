@@ -6,6 +6,7 @@
 #   tests/diagnostics/<name>/  `cove emit` (plus options in an optional `flags` file) must print exactly the diagnostic lines in expected.txt, paths relative to the test directory, and fail only if one is an error
 #   tests/deps/<name>.expected   `cove deps` output for tests/run/<name>/main.cove
 #   tests/project/test_<name>.sh  a bash script run with `bash -e` and $COVE set, in a fresh copy of tests/project/fixture
+#   README.md, docs/*.md, docs/std/*.md  every fence names its language, and each whole-file ```cove block compiles
 
 set -u
 
@@ -31,6 +32,33 @@ report_failure() {
     fail=$((fail + 1))
     echo "FAIL $1"
     sed 's/^/    /' "$TMP/stderr"
+}
+
+# Prints "<line> <path>" per whole file of a Markdown document: a ```cove block starting `// <path>.cove`.
+# Writes the block, without the indentation of its fence, to $TMP/block<line>. Prints "<line> -" for an opening fence
+# without a known language. $1 is the document.
+extract_whole_files() {
+    awk -v tmp="$TMP" '
+        !fence && match($0, /^ *```/) {
+            fence = 1
+            indent = RLENGTH - 3    # the fence is its indentation and three backticks
+            start = NR
+            lang = substr($0, RLENGTH + 1)
+            path = ""
+            if (lang !~ /^(cove|c|sh|console|toml|text)$/) print NR " -"
+            next
+        }
+        fence && /^ *```$/ { fence = 0; if (path != "") { close(file); print start " " path }; next }
+        fence {
+            line = $0
+            for (i = 0; i < indent && substr(line, 1, 1) == " "; i++) line = substr(line, 2)
+            if (NR == start + 1 && lang == "cove" && line ~ /^\/\/ [A-Za-z0-9_\/]+\.cove$/) {
+                path = substr(line, 4)    # after "// ", three characters
+                file = tmp "/block" start
+            }
+            if (path != "") print line > file
+        }
+    ' "$1"
 }
 
 for dir in tests/run/*/; do
@@ -100,6 +128,38 @@ for script in tests/project/test_*.sh; do
     else
         report_failure "$name"
     fi
+done
+
+# Whole files go in order into one directory per document, so a later one imports an earlier one; one with main is
+# built, any other is only emitted, both with -Werror.
+for doc in README.md docs/*.md docs/std/*.md; do
+    tree="$TMP/doc-trees/$doc"
+
+    while read -r line path; do
+        name="$doc:$line"
+
+        if [ "$path" == "-" ]; then
+            echo "a code block needs a language after the backticks: cove, c, sh, console, toml or text" >"$TMP/stderr"
+            report_failure "$name"
+            continue
+        fi
+
+        file="$tree/$path"
+        mkdir -p "$(dirname "$file")"
+        cp "$TMP/block$line" "$file"
+
+        if grep -q '^int main(' "$file"; then
+            "$COVE" build "$file" --root "$tree" -d "$TMP/doc-c" -o "$TMP/doc-exe" -Werror "${STRICT_C[@]}" </dev/null >/dev/null 2>"$TMP/stderr"
+        else
+            "$COVE" emit "$file" --root "$tree" -d "$TMP/doc-c" -Werror </dev/null >/dev/null 2>"$TMP/stderr"
+        fi
+
+        if [ $? -eq 0 ]; then
+            pass=$((pass + 1))
+        else
+            report_failure "$name"
+        fi
+    done < <(extract_whole_files "$doc")
 done
 
 echo "$pass passed, $fail failed"

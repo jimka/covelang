@@ -1,0 +1,157 @@
+# From C to Cove
+
+This guide is for C programmers who bring existing code over. What stays the same: the ABI, the layout of your structs, your headers, your libraries and your C compiler, since Cove compiles to plain C. You can adopt it one file at a time, and C and Cove call each other in both directions. To learn the language itself, read [the tour](tour.md); to see why each feature is shaped as it is, read [the design rationale](rationale.md).
+
+## Adopting Cove file by file
+
+**Keep your build.** Convert one `.c` file to a `.cove` module, generate its C with `cove emit`, and compile the generated files in your existing build. Take a module `geo.cove` with a function that has a C name of your choice and a function with two results:
+
+```cove
+// geo.cove
+struct Vec2 { float x; float y; }
+
+impl Vec2 {
+    float length_squared() { return self.x * self.x + self.y * self.y; }
+}
+
+[[export("geo_distance")]]
+int distance(int a, int b) { return a < b ? b - a : a - b; }
+
+(int, int) divmod(int a, int b) { return a / b, a % b; }
+```
+
+Your C code includes the generated header and calls the functions by their C names ([Calling Cove from C](#calling-cove-from-c) explains the names):
+
+```c
+// main.c
+#include <stdio.h>
+#include "geo.cove.h"
+
+int main(void) {
+    struct geo__divmod__ret qr = geo__divmod(7, 2);
+    printf("%d %d %d\n", geo_distance(3, 10), qr._0, qr._1);
+    return 0;
+}
+```
+
+Generate the C, then compile it with your own files. With several modules, run `cove emit` on one that imports the others, directly or not, so that one run writes them all: a run replaces the files the previous run wrote in that directory. The generated C needs C23, so use `-std=c2x` with gcc 13 or clang 18:
+
+```sh
+cove emit geo.cove -d build/cove
+cc -std=c2x -I build/cove main.c build/cove/*.c -o prog
+```
+
+**Move the build to Cove.** When most of the code is Cove, run `cove init` to create a project ([building programs](build.md#creating-a-project)) and keep the remaining C as a library. A Cove module reaches it through its header, and `link` names the library:
+
+```cove
+import c "legacy.h" link "legacy";
+```
+
+The project's `cove.project` says where the header and the library are:
+
+```toml
+[build]
+cflags = ["-I../c"]
+ldflags = ["-L../c"]
+```
+
+**Which to choose.** Keep your build while Cove is a few files among much C, or while another tool owns the build. Move to a project when the Cove modules are the program: `cove build` compiles only the modules that changed, in parallel, and finds the modules and headers for you.
+
+## Calling C from Cove
+
+`import c "header.h";` reads a header and makes its functions, types and macros usable unqualified and unchanged. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor). The details a C programmer meets first:
+
+- **Visibility.** In your own modules a header makes visible what it declares itself, not what the headers it includes declare, so `import c "stdio.h";` gives `printf` and `FILE` but not `size_t`. Import `stddef.h`, or `std::libc`, for that. `c_visibility = "transitive"` in `cove.project` gives C's meaning back. A module's headers are visible in the modules that import it directly.
+- **Names starting with `__`** are left out, since C reserves them for the implementation. List one to expose it: `import c "lw.h" { __lw_word };`.
+- **Qualified C names.** With `import std::libc;`, `libc::remove(path)` reaches C's `remove` even where a Cove function of that name hides it.
+- **Macros** are used as in C. An object-like macro that stands for a value has that value's type, so `INT_MAX` is an `int` and `stdout` a `FILE *`, and `.` auto-derefs it. Macros that take a type or expand to a string work too: `va_arg(args, int)`, `offsetof(Circle, base.x)`, `printf("%" PRId64 "\n", n)`. A function-like macro's result has no Cove type, so `.` on it is plain C.
+- **Libraries.** `import c "zlib.h" link "z";` also links the library, so a module holding that line is all its users need to import. `import c "png.h" pkg "libpng";` takes the compile and link flags from pkg-config, or from a `[pkg.libpng]` table in `cove.project` ([packages](build.md#packages)). A module that holds only such a line is a binding module for a C library.
+- **Methods on C structs.** An `impl` block can attach to a struct from a header, and `compose` can take one ([the tour](tour.md#7-working-with-c), [spec 3.7](spec.md#37-impls-on-c-structs)).
+
+## Calling Cove from C
+
+Each module produces a generated header named by its C prefix (`geo.cove.h`, and `util__mathx.cove.h` for `util::mathx`) and a `.c` file when it has something to compile: a module that only declares types gets none. Every module's type definitions are in one shared `cove_types.h`, which each header includes. C code includes the header and calls the mangled names ([spec 3.6](spec.md#36-symbol-names)):
+
+| Cove | C name |
+|---|---|
+| `divmod` in module `geo` | `geo__divmod` |
+| `struct Vec2` in module `geo` | `struct geo__Vec2` |
+| method `length_squared` in `impl Vec2`, module `geo` | `geo__Vec2__length_squared(struct geo__Vec2 *self)` |
+| `area` in `impl Measure for Circle`, module `geo` | `geo__Circle__geo__Measure__area` |
+
+- **`self` is the first argument**, as a pointer to the struct: `geo__Vec2__length_squared(&v)`.
+- **`[[export("c_name")]]`** gives a function or method a C name of your choice, so existing C callers keep their names:
+
+```cove
+impl Vec2 {
+    [[export("vec2_norm1")]]
+    float norm1() { return self.x + self.y; }
+}
+```
+
+```c
+// legacy.c
+#include "geo.cove.h" // generated by cove
+
+float diagonal(void) {
+    struct geo__Vec2 v = { 3, 4 };
+    return vec2_norm1(&v);   // self is the first argument
+}
+```
+
+- **Several results.** A function with a return type list returns a struct `struct <name>__ret` with the fields `_0`, `_1`, and so on, as `geo__divmod` does above.
+- **Variable arguments.** A function defined with `...args` also gets a variant `<name>__va__` that takes a `va_list`, which C code may call with a `va_list` of its own ([spec 7.6](spec.md#76-named-variadic-parameters)).
+- **`inline` functions** stay callable under their own name from C.
+
+Rules: [spec 3.6](spec.md#36-symbol-names), [spec 7.4](spec.md#74-lowering).
+
+## C that Cove rejects
+
+Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#syntax-changes) explains the syntax ones:
+
+| C you have | Write in Cove | Rule |
+|---|---|---|
+| An identifier named `import`, `impl`, `trait`, `compose`, `self` or `Self` | Rename it | [spec 7.1](spec.md#71-differences-from-c23) |
+| `struct A { … } a;` | `struct A { … }` and a separate `A a;` | [spec 7.2](spec.md#72-definitions-end-at-the-closing-brace) |
+| `int a, b;` or `float x, y;` as members | One declaration per name | [spec 7.3](spec.md#73-one-declarator-per-declaration) |
+| `for (int i = 0, j = n; …)` | Declare `j` before the loop | [spec 7.3](spec.md#73-one-declarator-per-declaration) |
+| `typedef int A, *B;` | One `typedef` per name | [spec 7.3](spec.md#73-one-declarator-per-declaration) |
+| A declared name containing `__` | Rename it; names from C headers are unaffected | [spec 7.1](spec.md#71-differences-from-c23) |
+| A call that ignores a result | Use it, cast it to `(void)`, or mark the function `[[discardable]]` | [spec 6.1](spec.md#61-must-use-results) |
+| A file with CRLF line endings | Convert it to LF | [spec 7.1](spec.md#71-differences-from-c23) |
+| A typedef and a struct tag with the same name but different types | Rename one | [spec 7.1](spec.md#71-differences-from-c23) |
+| `#include "geo.cove"` | `import geo;` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
+
+[Spec 7.1](spec.md#71-differences-from-c23) lists every change to C, and [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) the `#include` rule.
+
+## C patterns and their Cove form
+
+| In C | In Cove | Why |
+| --- | --- | --- |
+| `#include "geo.h"` | `import geo;` | [Modules](rationale.md#modules) |
+| `#include <stdio.h>` | `import c "stdio.h";` | [C headers](rationale.md#c-headers) |
+| `#include <stdio.h>`, `<stdlib.h>`, `<string.h>` … | `import std::libc;` | [The standard library](rationale.md#the-standard-library) |
+| `#include <string.h>` alone | `import std::libc::string;` | [The standard library](rationale.md#the-standard-library) |
+| `fprintf(stdout, "%d\n", n)` | `stdout.printf("%d\n", n)` with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
+| `fopen(path, "r")` | `io::open_file(path, io::READ)` with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
+| `#include "geo.h"` in `shapes.h`, so that `shapes.h`'s includers get geo too | `export import geo;` in `shapes.cove` | [Modules](rationale.md#modules) |
+| `geo_distance(a, b)` | `geo::distance(a, b)` | [Modules](rationale.md#modules) |
+| `typedef struct Vec2 Vec2;` | Not needed: `Vec2 v;` just works | [Syntax changes](rationale.md#syntax-changes) |
+| `struct Vec2 { … };` | `struct Vec2 { … }` | [Syntax changes](rationale.md#syntax-changes) |
+| `int a, b;` | `int a; int b;` | [Syntax changes](rationale.md#syntax-changes) |
+| `vec2_length(&v)` | `v.length()` | [Methods and impl blocks](rationale.md#methods-and-impl-blocks) |
+| `vec2_new(1, 2)` | `Vec2::new(1, 2)` | [Methods and impl blocks](rationale.md#methods-and-impl-blocks) |
+| `p->next->value` | `p.next.value` | [Dot through pointers](rationale.md#dot-through-pointers) |
+| `c.body.pos.x` with a plain field | `c.pos.x` with `compose Body body;` | [Composition](rationale.md#composition) |
+| `__attribute__((warn_unused_result))` | The default; opt out with `[[discardable]]` | [Must-use results](rationale.md#must-use-results) |
+| `int parse(const char *s, Error *err)` | `(int, Error) parse(const char *s)` | [Multiple return values](rationale.md#multiple-return-values) |
+| Forward declarations and header files | Not needed | [Modules](rationale.md#modules) |
+| `static inline` function in a header | `inline` on the function, in any module | [Inlining](rationale.md#inlining) |
+| `__attribute__((always_inline))` | `[[inline]]` before the calling statement | [Inlining](rationale.md#inlining) |
+| `va_list` with `va_start` and `va_end` boilerplate | `...args` | [Named variadic parameters](rationale.md#named-variadic-parameters) |
+| A `#define` constant shared through a header | An exported `enum` | [Modules](rationale.md#modules) |
+| Header guards | Not needed | [Modules](rationale.md#modules) |
+
+## Reading and debugging the generated C
+
+The generated C carries `#line` directives, so gdb, lldb and compiler errors point at your `.cove` lines. `cove emit` writes the C to `build/<profile>/c` in a project, and to `cove-out` or the directory of `-d` for a single file, so you can read exactly what a construct became. See [the commands](build.md#commands).

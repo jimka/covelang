@@ -1,2 +1,2 @@
-// assert.h, one topic of std::libc; see ../README.md.
+// assert.h, one topic of std::libc; see docs/std/libc.md.
 import c "assert.h";

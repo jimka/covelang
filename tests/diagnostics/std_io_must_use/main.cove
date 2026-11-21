@@ -1,4 +1,4 @@
-// Must-use results of std::io (lib/std/README.md): the writes are [[discardable]], the rest are not.
+// Must-use results of std::io (docs/std/io.md): the writes are [[discardable]], the rest are not.
 import std::io;
 
 int main() {

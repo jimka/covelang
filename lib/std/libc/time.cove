@@ -1,2 +1,2 @@
-// time.h, one topic of std::libc; see ../README.md.
+// time.h, one topic of std::libc; see docs/std/libc.md.
 import c "time.h";
