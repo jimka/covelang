@@ -39,6 +39,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 4. A `[build] path` key for project-local module directories.
 5. **A later LLVM IR backend** could replace the C backend with identical semantics. Nothing is planned for it.
 6. **A clash with a `std::io` method is reported at `std::io`'s line:** a user's `impl FILE` that defines `write` gets "'struct _IO_FILE' already has a function named 'write' (spec 3.2)" at `lib/std/io.cove`, not at the user's own impl.
+7. **Literals as `Utf8`** (future item, user decision 2026-11-21). Once [plans/std-strings.md](plans/std-strings.md) and [plans/str-literals.md](plans/str-literals.md) are implemented, a string literal converts to `std::string::Str` where one is wanted, but not to `std::text::utf8::Utf8`, since that would skip `utf8::validate`; `utf8::validate("…")` is the way. A later change could convert a literal to `Utf8` after checking its bytes at compile time. That needs Cove to decode the literal's escapes, and a literal with a string macro piece (`"%" PRId64`) still could not be checked, so it would keep needing `validate`.
 
 ## Decisions
 
