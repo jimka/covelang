@@ -11,14 +11,14 @@ unqualified and as `string::size_t`, with `export import std::libc::stddef { siz
 ```cove
 // words.cove
 import std::io;
-import std::string { Str, String, view };
+import std::string { Str, String };
 
 int main() {
-    Str rest = view("alpha,beta,gamma");
+    Str rest = "alpha,beta,gamma";
     String line = {};
 
     while (rest.len > 0) {
-        Str word, Str after, _ = rest.cut(view(","));
+        Str word, Str after, _ = rest.cut(",");
 
         if (!line.append(word) || !line.append_byte(' ')) {
             line.free();
@@ -45,7 +45,7 @@ int main() {
 
 | Function | Does | Cost |
 | --- | --- | --- |
-| `view(text)` | the view of the C string `text`, `(Str){ text, strlen(text) }` | inline; `strlen`, folded to a constant for a literal at `-O1` and above |
+| `view(text)` | the view of the C string `text`, `(Str){ text, strlen(text) }`, for C strings; a literal converts by itself | inline; `strlen`, folded to a constant for a literal at `-O1` and above |
 
 Methods of `Str`:
 
@@ -59,7 +59,7 @@ Methods of `Str`:
 | `find_byte(c)` | index of the first `c`, or `NOT_FOUND` | inline; `memchr` |
 | `find(needle)` | index of the first match, or `NOT_FOUND`; an empty needle is found at 0 | `memchr` for the first byte, `memcmp` at each candidate; worst case `len * needle.len` |
 | `contains(needle)` | `find(needle) != NOT_FOUND` | inline; `find` |
-| `cut(sep)` | before, after, found: `Str key, Str value, bool found = line.cut(view("="));` | inline; `find` |
+| `cut(sep)` | before, after, found: `Str key, Str value, bool found = line.cut("=");` | inline; `find` |
 
 Methods of `String`:
 
@@ -99,7 +99,8 @@ Methods of `String`:
 - `std::string` and `std::libc::string` both bind `string`, so a file that needs both writes
   `import std::libc::string as cstring;`.
 - The methods' names are taken on `Str` and `String` in every program that contains `std::string` (spec 3.2).
-- `view` of a literal with an embedded `\0` stops there: write `(Str){ "a\0b", 3 }` for one. At `-O0` the call is a
-  real `strlen`.
+- A literal converts to `Str` where one is wanted ([spec 7.7](../spec.md#77-string-literals-as-str)), with every
+  byte, `\0` included, and no `strlen`. `view` is for C strings. `Str s = { "abc" };` is a brace list of `Str`'s
+  fields, with length 0; write `Str s = "abc";`.
 - `std::string` has no `import c` line: its headers come through `std::libc::<topic>` modules, as for
   [std::io](io.md).
