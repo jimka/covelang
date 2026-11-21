@@ -382,6 +382,57 @@ int main(void) {
 - Any struct shaped like `Str`, or a user's own `Str`: only std's `Str` is known to the compiler, as Rust's compiler knows `str`.
 - Converting to `Utf8`: it would skip validation.
 
+## Generics
+
+A generic function or struct takes type parameters, `max<T>` or `struct Stack<T>`, and each use names its type arguments, `push<int>(&s, x)` or `Stack<int>`. Rules: [spec 8](spec.md#8-generics).
+
+```cove
+// stack.cove
+import c "stddef.h";
+
+struct Stack<T> { T items[4]; size_t count; }
+
+void push<T>(Stack<T> *s, T value) {
+    s->items[s->count] = value;
+    s->count++;
+}
+
+int first(int x) {
+    Stack<int> s = {};
+    push<int>(&s, x);
+
+    return s.items[0];
+}
+```
+```c
+// generated C, abridged
+struct stack__Stack__int {        // in cove_types.h
+    int items[4];
+    size_t count;
+};
+
+[[maybe_unused]] static void stack__push__int(struct stack__Stack__int *s, int value);
+int stack__first(int x) {
+    struct stack__Stack__int s = {};
+    stack__push__int(&s, x);
+    return s.items[0];
+}
+[[maybe_unused]] static void stack__push__int(struct stack__Stack__int *s, int value) {
+    s->items[s->count] = value;
+    s->count++;
+}
+```
+
+**Why.** C writes a container once per element type, by hand or with a macro that expands to a struct and its functions, or once for all types with `void *`, a size and a compare callback, which costs a pointer per element, a call per comparison and every check the compiler could have made. A generic is the macro done by the compiler: one copy per list of type arguments (monomorphization), with real types in it, so `Stack<int>` is the struct you would have written and `push<int>` inlines like a hand-written function. Each module that uses a copy gets a `static` copy of its own, so the C compiler can inline it without link-time optimization and a new use compiles only that module. A body is checked once, against what every type supports, rather than once per copy as C++ templates are, so an error in a generic shows at the generic, not at a use three modules away. Type arguments are always written, so a call says which copy it makes.
+
+**Cost.** None at run time beyond the copies themselves: each list of type arguments is one more function or struct in the C, as if written by hand, and a function's copy is compiled once in each module that uses it. A new instance struct changes the shared types header, so every module compiles again, as for any new type. The address of a copy can differ between modules.
+
+**Not chosen.**
+- Type erasure, one `void *` version for all types: it costs an indirection per element and a call per operation, which a caller pays whether it needs them or not.
+- One copy for the whole program: it needs link-time optimization to inline, and every new use would compile the module that defines the generic.
+- Checking each copy, as C++ does: errors would appear at uses, and a body would mean whatever its arguments allow.
+- Type inference of type arguments: deferred; since every use writes its arguments now, inference can be added later without changing what existing code means.
+
 ## Syntax changes
 
 A few C forms are rejected so that the rest of Cove parses without guessing: definitions end at `}`, a declaration declares one name, a tag you declare is a type name, and source files use LF line endings. Rules: [spec 7.1](spec.md#71-differences-from-c23), [7.2](spec.md#72-definitions-end-at-the-closing-brace), [7.3](spec.md#73-one-declarator-per-declaration).
@@ -447,14 +498,14 @@ int main(void) {
 
 - **Dynamic dispatch, exceptions and garbage collection.** Non-goals of v0.
 - **Replacing the preprocessor.** Cove adds what modules need and leaves the rest to C: macros are C, and a `#define` stays in its file.
-- **Generics:** being designed; a section of their own will replace this line.
 - **Const by default.** Declarations would be immutable unless marked `mut`. It needs a per-pointer-level rule, adds friction at C APIs that write through a pointer, and stops most pasted C from compiling.
 - **`const self`.** Methods cannot yet be called on `const` values without the C compiler's warning.
-- **Trait extensions.** Default methods, trait objects and generic bounds.
+- **Trait extensions.** Default methods, trait objects, and trait bounds on type parameters, which are planned.
+- **Methods on generic structs.** For now a generic function takes a `List<T> *`.
 - **Private impl members.** `static` is taken inside impls.
 - **Upcasting and downcasting.** `Circle *` to `Shape *`, and a container-of for the way back.
 - **Pointer composition.** `compose T *p;` would promote through a pointer.
 - **Multi-value functions in more places.** Pointers to them, and block-scope declarations.
 - **Inlining forwarding calls.** A call that forwards a `va_list` could get an inline copy.
 
-The first two are non-goals of [spec 1](spec.md#1-overview), generics are being designed, const by default was considered and deferred, and the rest are the open questions of [spec 8](spec.md#8-open-questions), which gives the defaults chosen for now.
+The first two are non-goals of [spec 1](spec.md#1-overview), const by default was considered and deferred, bounds and methods on generic structs are the next part of generics ([spec 8](spec.md#8-generics)), and the rest are the open questions of [spec 9](spec.md#9-open-questions), which gives the defaults chosen for now.
