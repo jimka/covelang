@@ -174,7 +174,7 @@ private:
     const SemType *index_type(Expr *expr);
     const SemType *member_type(Expr *expr);
     const SemType *member_target(Expr *expr, const SemType *object);
-    MemberLookup find_member(Expr *member);
+    MemberLookup find_member(Expr *member, bool called);
     void report_arrow_promotion(const Expr &member, const MemberLookup &found);
     void report_member_lookup(const Ident &member, const SemType *target, const MemberLookup &found,
                               const Expr *access);
@@ -211,8 +211,8 @@ private:
     void collect_fields(const TagDecl &def, std::vector<Field> &out);
     MemberLookup lookup_member(TagInfo &tag, const std::string &name);
     MemberLookup lookup_own_member(TagInfo &tag, const std::string &name);
-    ImplLookup lookup_tag_impls(TagInfo &tag, const std::string &name, ImplFunctionKind kind);
-    MemberLookup lookup_impl_member(TagInfo &tag, const std::string &name);  // methods only
+    ImplLookup lookup_type_impls(const SemType *type, const std::string &name, ImplFunctionKind kind);
+    MemberLookup lookup_impl_member(const SemType *type, const std::string &name);  // methods only
     MemberLookup lookup_at_depth(const std::vector<ComposedStruct> &level, const std::string &name);
     std::vector<ComposedStruct> next_depth(const std::vector<ComposedStruct> &level, const TagInfo &root);
     MemberLookup lookup_unpromoted(TagInfo &tag, const std::string &name, const Symbol *hidden);

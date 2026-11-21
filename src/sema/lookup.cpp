@@ -42,9 +42,10 @@ Symbol *typedef_target(const Symbol &typedef_sym) {
     const Module &module = *typedef_sym.module;
     const std::vector<Ident> &segments = struct_reference ? base->tag->name.segments : base->name.segments;
 
-    // A C typedef that `m::name` reaches is no Cove declaration to report missing; c_struct_behind follows it.
+    // A C typedef that `m::name` reaches is no Cove declaration to report missing; c_struct_behind or, for a typedef
+    // of a built-in or pointer type, impl_head_type follows it (spec 3.8).
     if (reference_length(module, segments) != segments.size() ||
-        (!struct_reference && c_typedef_struct(module, segments) != nullptr)) {
+        (!struct_reference && c_typedef_type(module, segments) != nullptr)) {
         return nullptr;
     }
 
@@ -125,7 +126,8 @@ const SemType *named_head_type(const Module &module, const NamePath &path, TypeT
 
     bool named_here = path.sym == nullptr && reference_length(module, path.segments) == path.segments.size();
     const SemType *c_type = named_here && path.type_args.empty() ? c_typedef_type(module, path.segments) : nullptr;
-    Symbol *sym = path.sym != nullptr ? path.sym : named_here ? lookup_module_level(module, path.segments) : nullptr;
+    bool look_up = named_here && c_type == nullptr;  // a lookup of `m::name` reports a name m lacks
+    Symbol *sym = path.sym != nullptr ? path.sym : look_up ? lookup_module_level(module, path.segments) : nullptr;
 
     if (c_type != nullptr || sym == nullptr) {
         return c_type;

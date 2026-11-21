@@ -1,0 +1,33 @@
+// Every way an impl may name a built-in or pointer type, and calls of their functions that are errors (spec 3.8).
+import c "stdio.h";
+import c "stddef.h";
+import c "time.h";
+import std::ops;
+
+struct Point { int x; int y; }
+struct Box<T> { T value; }
+typedef int Index;
+
+impl bool { bool flipped() { return !*self; } }
+impl double { double halved() { return *self / 2; } }
+impl unsigned long long { int digits() { return 0; } }
+impl Index { static Index zero() { return 0; } }
+impl void * { bool is_null() { return *self == nullptr; } }
+impl char ** { size_t count() { return 0; } }
+impl char * { size_t len() { return 0; } }
+impl FILE * { int fd() { return 0; } }
+impl Point * { int which() { return 1; } }
+impl struct tm * { int year() { return 0; } }
+impl Box<int> * { int get() { return 0; } }
+struct Keyed<T: ops::Ord> { T key; }
+impl Keyed<Point> * { void f() { } }
+
+int main(void) {
+    int n = 1;
+    const char *c = "x";
+    (void)n.zero();
+    (void)c.len();
+    (void)n.nope();
+
+    return 0;
+}

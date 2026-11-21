@@ -1,5 +1,6 @@
 // An impl on a C struct needs a C or Cove typedef that denotes an unqualified struct, or a struct tag a header
-// declares (spec 3.7).
+// declares (spec 3.7). A typedef of `int` or of a struct pointer names a built-in or pointer type (spec 3.8), so the
+// two impls of `struct cpair *` clash.
 import c "targets.h";
 
 impl cunion { void f() { } }

@@ -1,0 +1,28 @@
+// box: a generic function bounded by hash::Hash, and the trait's impl for a pointer type, outside the trait's module
+// (spec 3.5, 3.8).
+import hash;
+import c "stddef.h";
+
+/** The sum of the hashes of the `n` items at `items`. */
+size_t hash_sum<T: hash::Hash>(T *items, size_t n) {
+    size_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        sum += items[i].hash();
+    }
+
+    return sum;
+}
+
+impl hash::Hash for const char * {
+    /** djb2: 5381, then times 33 plus each byte. */
+    size_t hash() {
+        size_t h = 5381;
+
+        for (const char *c = *self; *c != '\0'; c++) {
+            h = h * 33 + (unsigned char)*c;
+        }
+
+        return h;
+    }
+}

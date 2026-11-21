@@ -1,0 +1,3 @@
+trait Show { int g(); }
+impl int for Show { int g() { return 4; } }
+int main() { return 0; }

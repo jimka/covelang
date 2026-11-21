@@ -1,0 +1,6 @@
+// show: a trait, and its impl for a built-in type in the trait's module (spec 3.8).
+trait Show { void show(); }
+
+impl Show for unsigned long {
+    void show() { }
+}

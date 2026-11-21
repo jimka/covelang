@@ -109,7 +109,7 @@ private:
         }
 
         // Collection made the symbol of an instance; `Self` names its generic with the head's arguments.
-        bool instance = impl.target.sym->type != nullptr;
+        bool instance = impl.target.sym->type != nullptr && impl.target.sym->type->kind == SemKind::Tag;
         _self_sym = instance ? struct_behind(*lookup_module_level(_module, impl.target.segments)) : impl.target.sym;
         _self_type_args = impl.target.type_args.empty() ? nullptr : &impl.target.type_args;
 

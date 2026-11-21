@@ -1,4 +1,4 @@
 struct P { int x; }
-typedef struct P *PP;
+typedef struct P *const PP;
 impl PP { int get() { return self.x; } }
 int main() { return 0; }
