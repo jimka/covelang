@@ -4,7 +4,7 @@ Oct 21, 2026 · Jimmy Karlsson
 
 ## 1. Overview
 
-Cove is C23 plus seven additions: file-level modules, impl blocks and traits that attach functions to struct types, automatic pointer dereferencing on member access, struct composition with member promotion, must-use return values by default, multiple return values, and generic functions and structs. Everything not specified here follows ISO C23. This document states the rules; the [design rationale](rationale.md) explains why each feature is shaped as it is.
+Cove is C23 plus seven additions: file-level modules, impl blocks and traits that attach functions to struct types, automatic pointer dereferencing on member access, struct composition with member promotion, must-use return values by default, multiple return values, and generic functions, structs and impls. Everything not specified here follows ISO C23. This document states the rules; the [design rationale](rationale.md) explains why each feature is shaped as it is.
 
 **Goals**
 
@@ -239,7 +239,7 @@ When a module is bound as `T` or `Tr` in the file, the module wins (2.5): `T::f`
 
 Impls may appear in modules other than the one declaring the type.
 
-- **Orphan rule:** `impl Tr for T` must appear in the module that declares `T` or the module that declares `Tr`. This keeps unrelated modules from writing conflicting implementations. A C struct belongs to no module, so for one only `Tr`'s module qualifies (3.7).
+- **Orphan rule:** `impl Tr for T` must appear in the module that declares `T` or the module that declares `Tr`. This keeps unrelated modules from writing conflicting implementations. A C struct belongs to no module, so for one only `Tr`'s module qualifies (3.7). For an instance of a generic struct, `impl Tr for Stack<int>`, the module that declares the generic stands in for `T`'s (8.6).
 - **Inherent impls** may appear in any module, which allows extension methods. Name uniqueness (3.2) is checked across the whole program.
 - **Scope:** An impl's functions can be called only where the module containing the impl is the current module, is imported directly, or is re-exported (2.2), with or without a list, by a module imported directly. Impls in the type's own module are therefore available wherever the type is named directly (`T` or `m::T`), since naming it requires importing its module. Code that only receives a `T` value, or names the type through another module's typedef, must import `T`'s module to call them.
 
@@ -252,6 +252,8 @@ Impls may appear in modules other than the one declaring the type.
 | `m` in `impl Tr for T` | `<path of T>__<path of Tr>__m` |
 | `m` in `impl T` or `impl Tr for T`, `T` a C struct (3.7) | `<impl module>__<T>__m` or `<impl module>__<T>__<path of Tr>__m` |
 | Copy of generic function `f` in module `a::b` (8.5) | `a__b__f__<arguments>` |
+| Copy of `m` in `impl<T> S<T>`, `S` in module `a::b` (8.6) | `a__b__S__m__<arguments>`, the impl's arguments first |
+| `m` in `impl S<A>` or `impl Tr for S<A>`, an impl on one instance (8.6) | `<impl module>__<instance>__m` or `<impl module>__<instance>__<path of Tr>__m` |
 | Instance of generic struct `S` in module `a::b` (8.5) | `a__b__S__<arguments>` |
 
 For example, `new` in `impl Request` in module `net::http` becomes `net__http__Request__new`, and `write` in `impl io::Writer for Request` becomes `net__http__Request__io__Writer__write`. Struct tags in the generated C use the same names. Examples elsewhere in this spec omit the module path for brevity. `main` is never mangled.
@@ -547,7 +549,7 @@ The examples here and in the other documents leave out the `[[maybe_unused]]` on
   ```
 
   A generated name ends in exactly two underscores after a letter or digit, which neither a Cove identifier nor a mangled symbol can (3.6). A destructuring declaration's temporary carries its line and column, so two in one block differ. Why each form is C23-equivalent to its Cove meaning: a value of `return a, b;` initializes a temporary of its element type, and initialization converts as if by assignment (C23 6.7.10), which is the conversion 6.2 requires. A call's result goes into an `auto` temporary, which takes the callee's struct type exactly (C23 6.7.10), so no conversion happens there. Each destructuring element is then initialized, or each target assigned, from one field, which converts it as its own declaration or assignment would (6.3). The generated C needs a compiler with C23 `auto`, such as gcc 13 or clang 18.
-- A generic function becomes one `static` copy per list of type arguments in each module that uses it, and a generic struct one struct per list of type arguments in the shared types header (8.5).
+- A generic function becomes one `static` copy per list of type arguments in each module that uses it, and a generic struct one struct per list of type arguments in the shared types header (8.5). A module header that holds the copies of 7.5 also holds the generic copies they call, each guarded so a translation unit defines it once (8.5).
 - Struct layout and calling convention are those of the target's C ABI.
 
 ### 7.5 Inlining
@@ -558,7 +560,7 @@ Cove inlines nothing itself. It places copies of function bodies where the C com
 - **`[[inline]]` before a statement** inlines every call of a Cove function in that statement, nested calls included: method calls, promoted methods, `T::f()`, `T::Tr::f()` and `Tr::m(p)`. The callee need not be `inline`. Calls of C functions, macros and function pointers are left alone.
 - `[[inline]]` may mark an expression statement, a `return`, a block-scope declaration or a destructuring declaration (6.3). It is an error on any other statement, on a statement that calls no Cove function, and on a file-scope declaration or an impl function, which are marked `inline` instead.
 - A call that cannot be inlined is an error: the callee has no body Cove sees, takes a variable number of arguments, or is the function the call is in.
-- A copy of a body is a second function in another translation unit, so the body may not define a `static` local that is not `const`. The body of an exported function may not use a `static` function or variable of its module either, even when every `[[inline]]` call is in that module, because its copy is in the header. A `static` function's copy is in its own `.c` file and may use them. An exported `inline` function must follow both rules too.
+- A copy of a body is a second function in another translation unit, so the body may not define a `static` local that is not `const`. The body of an exported function may not use a `static` function or variable of its module either, even when every `[[inline]]` call is in that module, because its copy is in the header. A `static` function's copy is in its own `.c` file and may use them. An exported `inline` function must follow both rules too. A copy may call generic functions; the header then also holds their copies (8.5), guarded so each translation unit defines one.
 
 ```cove
 // calc.cove
@@ -703,14 +705,14 @@ Stack<int> s = {};
 int m = max<int>(3, 5, less_int);
 ```
 
-Not part of Cove yet: trait bounds on type parameters, impls on generic structs, type inference of type arguments, integer parameters (`Array<T, 16>`), specialisation and default type arguments. Every use writes its type arguments, so each can be added later without changing the meaning of existing code.
+Not part of Cove yet: trait bounds on type parameters, a trait impl for every instance of a generic struct, type parameters on trait functions, type inference of type arguments, integer parameters (`Array<T, 16>`), specialisation and default type arguments. Every use writes its type arguments, so each can be added later without changing the meaning of existing code.
 
 ### 8.1 Generic functions
 
 `<T, U>` after a function's name declares its type parameters, which are type names in its return type, parameters and body.
 
-- A generic function is defined at file scope, with its body; a declaration without a body, a block-scope declaration, a typedef and type parameters on an impl or trait function are errors. It may be `static`.
-- It cannot have a return type list (6.2) or a named variadic parameter (7.6) yet.
+- A generic function is defined at file scope or in an inherent impl (8.6), with its body; a declaration without a body, a block-scope declaration, a typedef and type parameters on a function of a trait or a trait impl are errors. It may be `static`.
+- It cannot have a return type list (6.2) or a named variadic parameter (7.6) yet, nor can a function of a generic impl.
 - Its body is copied into every module that uses it (8.5), so it follows the rules of a copied body (7.5): no `static` local that is not `const`, and, unless the function is `static`, no use of a `static` function or variable of its module.
 - A function name is either generic or not: another declaration of a generic function's name is an error.
 
@@ -720,7 +722,7 @@ Not part of Cove yet: trait bounds on type parameters, impls on generic structs,
 
 - A generic struct is defined at file scope, with its body. A union or enum cannot have type parameters.
 - Its body cannot define a struct, union or enum, except an anonymous member (`union { T a; int b; };`): declare the type at file scope instead.
-- Impls on a generic struct are not supported yet; a generic function that takes a `List<T> *` takes their place.
+- Impls on a generic struct, for every instance or for one, are described in 8.6.
 - An instance is a struct like any other: its members are the generic's with the arguments put in, and `compose`, member promotion (5.2) and designated initializers (5.5) work on it.
 
 ### 8.3 Type arguments
@@ -786,7 +788,51 @@ A type parameter converts only to and from itself: initializing, assigning, pass
   | `int (*)(int)` | `typeof(int (*)(int)) x;` | `const typeof(int (*)(int)) x;` |
 
 - **Termination:** a generic whose copies need ever deeper type arguments, as `grow<T>` calling `grow<T *>`, would never finish. A type argument may nest at most 32 levels of pointers, function types and instances; past that, the build stops with an error at the generic.
-- An exported `inline` function, or an exported function that an `[[inline]]` call names, cannot use a generic function yet, since its copy is in a header and the generic's copies are `static` in each module. `[[inline]]` cannot force a call of a generic function, which already has a copy in the module (7.5).
+- **Copies in headers:** an exported `inline` function's copy, or an `[[inline]]` callee's, is in its module's header (7.5) and may call generic functions. That header then also holds the copies they call, prototypes before the inline copies and definitions after them. Each copy's definition is wrapped in `#ifndef <copy name>__copy__`, `#define <copy name>__copy__`, `#endif`, in headers and `.c` files alike, so a `.c` file that includes such a header and uses the same copy defines it once. `[[inline]]` cannot force a call of a generic function, which already has a copy in the module (7.5).
+
+### 8.6 Generic impls
+
+An impl of a generic struct is either generic, for every instance, or for one instance.
+
+```cove
+impl<T> Stack<T> {
+    static Stack<T> new() { Stack<T> s = {}; return s; }
+    void push(T x) { self.items[self.count++] = x; }
+    Stack<U> map<U>(U (*f)(T)) { … }
+}
+
+impl Stack<int> { int total() { … } }             // one instance
+impl Show for Stack<int> { void show() { … } }    // a trait impl on one instance
+
+Stack<int> s = Stack<int>::new();
+s.push(3);
+Stack<double> h = s.map<double>(half);
+```
+
+- **A generic impl** is written `impl<T, U> S<T, U>`, with the struct's type parameters in order, each once and nothing else; they are type names in the whole impl, and `Self` is `S<T, U>`. Any other head with type parameters, such as `impl<T> S<int>` or `impl S` without arguments, is an error, and so are type parameters on the impl of a struct that is not generic. A trait impl for every instance, `impl<T> Tr for S<T>`, is not supported yet.
+- **Its functions** are generic functions (8.1) whose type parameters are the impl's, followed by their own: a method's receiver gives the impl's (`s.push(3)` on a `Stack<int>`), a static function's are written before `::` (`Stack<int>::new()`, `Self::new()` inside the impl), and a function's own follow its name (`s.map<double>(f)`, `Stack<double>::from<int>(a, 3, f)`). Each list of arguments gets a copy (8.5), named after the impl's arguments, then the function's own: `box__Stack__push__int`, `box__Stack__map__int__double`. A function with type parameters of its own may be a method or a static function; a function of a trait or a trait impl cannot have them yet. A function's own type parameter may not be named like one of the impl's. `Self` takes no type arguments of its own: it always names `S<T, U>` with the impl's parameters, or the instance. Writing a static function of a generic impl without the struct's type arguments, `Stack::new()`, is an error.
+- **An impl on one instance**, `impl S<int>` or `impl Tr for S<int>`, takes built-in types, structs, typedefs, pointers and instances as type arguments, and attaches to that instance only, as an impl attaches to a struct. An inherent one may be in any module (3.5); a trait impl must be in the module that declares the generic struct or the one that declares the trait.
+- **Hiding:** a function of an impl on one instance hides the generic impl's function of the same name for that instance, in every module and inside the generic's copies too, which call the instance's function wherever they are printed. Every other instance uses the generic one. The hiding function must have the hidden one's signature: the same static-ness, the same number of type parameters of its own, and the generic function's type with the instance's arguments in place of the impl's parameters, since a generic body that calls it was checked against the generic one. Code that does not import the hiding impl's module gets the error and hint of 3.5, not the generic function. With `impl<T> Stack<T> { void push(T x); }` in module `box`:
+
+  | Impls | `c.push('x')` on a `Stack<char>` | `s.push(1)` on a `Stack<int>` |
+  | --- | --- | --- |
+  | only the generic impl | the copy `box__Stack__push__char` | `box__Stack__push__int` |
+  | plus `impl Stack<char> { void push(char x) }` in `main` | `main__box__Stack__char__push`, also inside a generic copy for `char` | `box__Stack__push__int` |
+  | plus `impl Stack<char> { long push(char x) }` | an error: not the generic `push`'s signature | |
+
+- **`<` after a member name or a qualified name** that does not denote a generic function starts type arguments when the token after it starts a type name and the matching `>` is directly followed by `(`. A type name is never an operand of a comparison, so no C expression changes meaning; the only Cove expression read differently is `x.m < A > (y)` with `A` a type. `Stack<int>::` always starts an expression, also at the start of a statement:
+
+  | Source in a body | Parsed as |
+  | --- | --- |
+  | `Stack<int> s = Stack<int>::new();` | the static function `new` of `Stack<int>` |
+  | `Stack<double>::from<int>(a, 3, f)` | the struct's arguments `<double>`, the function's `<int>` |
+  | `Vec2::scaled<float>(2)` | type arguments of an impl function of a struct that is not generic |
+  | `x = s.get<Pair<int, int>>(k);` | type arguments; `>>` closes both lists |
+  | `bool b = a.n < c > (d);` with variables `c` and `d` | two comparisons, as in C |
+  | `bool b = a.n < size;` | a comparison: no `>` follows |
+  | `Stack<int>::of(8).show();` | an expression statement |
+
+- **Lowering:** a generic impl prints nothing itself, and a module with nothing else to compile has no `.c` file. A method call of a generic impl's function calls its copy, `box__Stack__push__int(&s, 4)`; a receiver that is not an lvalue is copied as the instance, `(struct box__Stack__int[1]){ … }`. An impl on one instance prints like any impl, its functions named `<impl module>__<instance>__m` (3.6): `main__box__Stack__int__total`. A copy that calls a hiding function of a module it does not import includes that module's header.
 
 ## 9. Open questions
 

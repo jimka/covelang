@@ -1,0 +1,6 @@
+main.cove:7:6: error: an impl of generic struct 'Box' is written 'impl<T> Box<T>', with the struct's type parameters in order, or names one instance, as in 'impl Box<int>' (spec 8.6)
+main.cove:8:9: error: an impl of generic struct 'Box' is written 'impl<T> Box<T>', with the struct's type parameters in order, or names one instance, as in 'impl Box<int>' (spec 8.6)
+main.cove:9:9: error: 'Vec2' is not generic, so its impl takes no type parameters (spec 8.6)
+main.cove:10:18: error: a trait impl for every instance of generic struct 'Box' is not supported yet (spec 8.6)
+main.cove:11:6: error: an impl on one instance takes built-in types, structs, typedefs, pointers and instances as type arguments (spec 8.6)
+main.cove:12:1: error: impl of trait 'Named' for 'struct Bag<int>' must be in module 'other', which declares 'Bag', or in module 'other', which declares 'Named' (orphan rule, spec 3.5)

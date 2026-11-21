@@ -379,13 +379,35 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
     return decl;
 }
 
-/** Reject a generic declaration that is not a generic function definition at file scope (spec 8.1). */
+/**
+ * Reject a generic declaration that is not a generic function definition at file scope or in an inherent impl, a
+ * function of a generic impl, which is generic too, that a copy cannot be made of, and a function's own type parameter
+ * named like one of its impl's (spec 8.1, 8.6).
+ */
 void Parser::check_generic_declaration(const Decl &decl, DeclContext ctx) const {
-    if (decl.type_params.empty()) {
+    bool in_generic_impl = ctx == DeclContext::Impl && !_impl->type_params.empty();
+
+    if (decl.type_params.empty() && !in_generic_impl) {
         return;
     }
 
-    if (ctx != DeclContext::TopLevel || !decl.is_function() || (decl.group->storage & STORAGE_TYPEDEF) != 0) {
+    bool of_trait = ctx == DeclContext::Trait || (ctx == DeclContext::Impl && _impl->is_trait_impl());
+
+    if (of_trait && !decl.type_params.empty()) {
+        fatal(decl.name.loc, "a function of a trait or a trait impl cannot have type parameters yet (spec 8.6)");
+    }
+
+    for (const TypeParam &param : decl.type_params) {
+        auto named_alike = [&](const TypeParam &impl_param) { return impl_param.name.name == param.name.name; };
+
+        if (in_generic_impl && std::ranges::any_of(_impl->type_params, named_alike)) {
+            fatal(param.name.loc, "type parameter '" + param.name.name + "' already names a type parameter of the "
+                                  "impl (spec 8.6)");
+        }
+    }
+
+    if ((ctx != DeclContext::TopLevel && ctx != DeclContext::Impl) || !decl.is_function() ||
+        (decl.group->storage & STORAGE_TYPEDEF) != 0) {
         fatal(decl.name.loc, "type parameters are only allowed on a function defined at file scope or on a struct "
                              "(spec 8.1)");
     }
@@ -403,7 +425,7 @@ void Parser::check_generic_declaration(const Decl &decl, DeclContext ctx) const 
     }
 }
 
-/** Parse `<A, B>` after a generic function's or struct's name (spec 8.1, 8.2). */
+/** Parse `<A, B>` after a generic function's or struct's name, or after `impl` (spec 8.1, 8.2, 8.6). */
 std::vector<TypeParam> Parser::parse_type_params() {
     std::vector<TypeParam> params;
     advance();
@@ -472,36 +494,56 @@ void Parser::record_function_body(Decl *decl, DeclContext ctx) {
 }
 
 /**
- * Parse `impl T { ... }` or `impl Tr for T { ... }` (spec 3.2, 3.3), where T may be `struct X` (spec 3.7); the block
- * ends at its `}` (spec 7.2).
+ * Parse `impl T { ... }` or `impl Tr for T { ... }` (spec 3.2, 3.3), where T may be `struct X` (spec 3.7) or name a
+ * generic struct with type arguments, after `impl<T>` for a generic impl (spec 8.6); the block ends at its `}` (spec
+ * 7.2). The impl's type parameters are type names in the whole block.
  */
 DeclGroup *Parser::parse_impl() {
     Loc loc = advance().loc;
     ImplDecl *impl = _ast.make<ImplDecl>(loc);
-    impl->target_is_tag = accept("struct");
-    NamePath first = parse_name_path();
+
+    if (at("<")) {
+        impl->type_params = parse_type_params();
+    }
+
+    push_type_params(impl->type_params);
+    parse_impl_type(*impl);
 
     if (!impl->target_is_tag && accept("for")) {
-        impl->trait = std::move(first);
-        impl->target_is_tag = accept("struct");
-        impl->target = parse_name_path();
-    } else {
-        impl->target = std::move(first);
+        if (!impl->target.type_args.empty()) {
+            fatal(impl->target.loc(), "a trait takes no type arguments");
+        }
+
+        impl->trait = std::move(impl->target);
+        parse_impl_type(*impl);
     }
 
     expect("{", "to open the impl block");
     _self_scope = SelfScope::Signature;
+    _impl = impl;
 
     parse_items_until_brace(loc, "impl block", impl->items,
                             [this] { return parse_impl_or_trait_function(DeclContext::Impl); });
     advance();
     accept(";");
     _self_scope = SelfScope::None;
+    _impl = nullptr;
+    pop_scope();
 
     DeclGroup *group = _ast.make<DeclGroup>(GroupKind::Impl, loc);
     group->impl = impl;
 
     return group;
+}
+
+/** Read an impl's struct: `struct X`, or a possibly qualified name with any type arguments (spec 3.7, 8.6). */
+void Parser::parse_impl_type(ImplDecl &impl) {
+    impl.target_is_tag = accept("struct");
+    impl.target = parse_name_path();
+
+    if (at("<")) {
+        impl.target.type_args = parse_type_args();
+    }
 }
 
 /**

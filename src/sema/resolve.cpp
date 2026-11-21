@@ -1,5 +1,6 @@
 #include "sema/resolve.h"
 
+#include <algorithm>
 #include <span>
 #include <unordered_map>
 
@@ -19,7 +20,7 @@ bool is_local_type(const LocalRef &ref) {
 /** Resolves the names of one module. */
 class Resolver {
 public:
-    Resolver(Module &module, const ImplTable &impls, const TypeTable &types)
+    Resolver(Module &module, const ImplTable &impls, TypeTable &types)
         : _module(module), _scope(module.scope), _impls(impls), _types(types) {}
 
     void run() {
@@ -95,15 +96,30 @@ private:
         pop_scope();
     }
 
-    /** Resolve an impl block's signatures and bodies, with `Self` naming its struct (spec 3.1). */
+    /**
+     * Resolve an impl block's signatures and bodies, with `Self` naming its struct (spec 3.1), and in a generic impl or
+     * an impl on one instance the generic struct with the head's type arguments (spec 8.6).
+     */
     void resolve_impl(ImplDecl &impl) {
-        _self_sym = impl.target.sym;
+        push_scope();
+        declare_type_params(impl.type_params);
+
+        for (Type *arg : impl.target.type_args) {
+            resolve_type(arg);
+        }
+
+        // Collection made the symbol of an instance; `Self` names its generic with the head's arguments.
+        bool instance = impl.target.sym->type != nullptr;
+        _self_sym = instance ? struct_behind(*lookup_module_level(_module, impl.target.segments)) : impl.target.sym;
+        _self_type_args = impl.target.type_args.empty() ? nullptr : &impl.target.type_args;
 
         for (DeclGroup *item : impl.items) {
             resolve_definitions(item);
         }
 
         _self_sym = nullptr;
+        _self_type_args = nullptr;
+        pop_scope();
     }
 
     /** Resolve a trait's declarations, with `Self` naming the trait's placeholder (spec 3.3). */
@@ -206,8 +222,14 @@ private:
     /** Resolve a type name used without a keyword: a typedef, or a struct tag used as a type name (spec 7.1). */
     void resolve_type_name(NamePath &path) {
         // `Self` is the impl's struct, or in a trait the trait itself, which has no C spelling (spec 3.1).
+        // In a generic impl or an impl on one instance, `Self` takes the head's type arguments, and none written.
         if (!path.is_qualified() && path.segments[0].name == "Self") {
             path.sym = _self_sym;
+
+            if (_self_type_args != nullptr) {
+                check_type_arg_count(path, "Self", nullptr, path.type_args.size());
+                path.type_args = *_self_type_args;
+            }
 
             return;
         }
@@ -331,36 +353,73 @@ private:
         }
     }
 
-    /** Check the type arguments written after a name against the type parameters of what it names (spec 8.3). */
+    /**
+     * Check the type arguments written after a name against the type parameters of what it names (spec 8.3), and for
+     * an impl function those written after its struct against its impl's (spec 8.6).
+     */
     void resolve_type_args(NamePath &path) {
-        for (Type *arg : path.type_args) {
-            resolve_type(arg);
+        // `Self`'s arguments are the impl head's own nodes, which resolve_impl resolved in the impl's scope; those
+        // written after `Self::f` are the function's own (spec 8.6).
+        bool is_self = path.segments[0].name == "Self";
+
+        for (size_t i = 0; i < path.type_args.size() && !(is_self && !path.is_qualified()); i++) {
+            resolve_type(path.type_args[i]);
+        }
+
+        for (size_t i = 0; i < path.head_type_args.size() && !is_self; i++) {
+            resolve_type(path.head_type_args[i]);
         }
 
         const std::vector<TypeParam> *params = path.sym != nullptr ? path.sym->type_params() : nullptr;
-        size_t given = path.type_args.size();
 
-        if (params == nullptr && given != 0) {
-            error(path.loc(), "'" + path.spelling() + "' is not generic, so it takes no type arguments (spec 8.3)");
-        } else if (params != nullptr && given == 0) {
+        if (params != nullptr && path.type_args.empty()) {
             report_missing_type_args(path);
+        } else {
+            check_type_arg_count(path, path.spelling(), params, path.type_args.size());
+        }
+
+        const Symbol *function = path.sym;
+        const std::vector<TypeParam> *impl_params = function != nullptr ? function->impl_type_params() : nullptr;
+
+        if (impl_params != nullptr && path.head_type_args.empty()) {
+            const std::string &type = function->impl->type->name;
+            error(path.loc(), "'" + function->name + "' is generic; write the type arguments of its struct, as in '" +
+                                  type + "<" + example_args(*impl_params) + ">::" + function->name + "' (spec 8.6)");
+        } else if (function != nullptr && function->impl != nullptr) {
+            check_type_arg_count(path, function->impl->type->name, impl_params, path.head_type_args.size());
+        }
+    }
+
+    /**
+     * Report `given` type arguments written after `name` where `params` (null for something not generic) takes none or
+     * another number of them (spec 8.3).
+     */
+    static void check_type_arg_count(const NamePath &path, const std::string &name,
+                                     const std::vector<TypeParam> *params, size_t given) {
+        if (params == nullptr && given != 0) {
+            error(path.loc(), "'" + name + "' is not generic, so it takes no type arguments (spec 8.3)");
         } else if (params != nullptr && given != params->size()) {
             std::string expected =
                 std::to_string(params->size()) + (params->size() == 1 ? " type argument" : " type arguments");
-            error(path.loc(), "'" + path.spelling() + "' takes " + expected + ", but " + std::to_string(given) +
+            error(path.loc(), "'" + name + "' takes " + expected + ", but " + std::to_string(given) +
                                   (given == 1 ? " was" : " were") + " given (spec 8.3)");
         }
     }
 
-    static void report_missing_type_args(const NamePath &path) {
+    /** `int, int`: an `int` per type parameter in `params`, the type arguments a message suggests. */
+    static std::string example_args(const std::vector<TypeParam> &params) {
         std::string arguments = "int";
 
-        for (size_t i = 1; i < path.sym->type_params()->size(); i++) {
+        for (size_t i = 1; i < params.size(); i++) {
             arguments += ", int";
         }
 
+        return arguments;
+    }
+
+    static void report_missing_type_args(const NamePath &path) {
         error(path.loc(), "'" + path.spelling() + "' is generic; write its type arguments, as in '" + path.spelling() +
-                              "<" + arguments + ">' (spec 8.3)");
+                              "<" + example_args(*path.sym->type_params()) + ">' (spec 8.3)");
     }
 
     // ---- name lookup
@@ -525,6 +584,10 @@ private:
 
         Symbol *head = is_self ? _self_sym : lookup_module_level(_module, segments.first(head_length));
 
+        if (is_self && _self_type_args != nullptr) {
+            path.head_type_args = *_self_type_args;
+        }
+
         if (head == nullptr) {
             if (head_length == 1) {
                 report_unknown_head(path);
@@ -553,15 +616,37 @@ private:
         }
     }
 
-    /** `T::f` or `T::Tr::f` on struct `type`, null for a C struct no impl names, which has no functions (spec 3.7). */
+    /**
+     * `T::f` or `T::Tr::f` on struct `type`, null for a C struct no impl names, which has no functions (spec 3.7). For
+     * a generic struct, the impls of the instance its type arguments name, then the generic's (spec 8.6); a function
+     * of the instance's own impls takes no type arguments of the struct.
+     */
     void resolve_type_path(NamePath &path, const Symbol *type, std::span<const Ident> rest) {
         static const Symbol no_impls;  // in no impl table, so every lookup finds nothing
+        const Symbol *generic = type != nullptr && type->is_generic() ? type : nullptr;
+
+        if (generic != nullptr) {
+            std::vector<const SemType *> args;
+
+            for (const Type *arg : path.head_type_args) {
+                args.push_back(impl_head_type(_module, *arg, _types));
+            }
+
+            bool named =
+                args.size() == generic->type_params()->size() && std::ranges::find(args, nullptr) == args.end();
+            type = named ? impl_type_symbol(_impls, _types.tag_type(_types.instance_tag(*generic, args))) : nullptr;
+        }
+
         const Symbol &found = type != nullptr ? *type : no_impls;
 
         if (rest.size() == 1) {
-            resolve_type_function(path, found, rest[0].name);
+            resolve_type_function(path, found, rest[0].name, generic);
         } else {
             resolve_trait_function_of_type(path, found, rest);
+        }
+
+        if (generic != nullptr && path.sym != nullptr && path.sym->impl_type_params() == nullptr) {
+            path.head_type_args.clear();
         }
     }
 
@@ -571,8 +656,8 @@ private:
     }
 
     /** `T::f`: the static function `name`, inherent first, then exactly one trait impl (spec 3.4). */
-    void resolve_type_function(NamePath &path, const Symbol &type, const std::string &name) {
-        ImplLookup found = lookup_impl_function(_impls, type, name, _module, ImplFunctionKind::Static);
+    void resolve_type_function(NamePath &path, const Symbol &type, const std::string &name, const Symbol *generic) {
+        ImplLookup found = lookup_impl_function(_impls, type, name, _module, ImplFunctionKind::Static, generic);
 
         switch (found.outcome) {
         case ImplLookup::Outcome::Found:
@@ -582,15 +667,15 @@ private:
             report_ambiguous_static(path, name, found.candidates);
             break;
         case ImplLookup::Outcome::NotFound:
-            report_no_static_function(path, type, name, found.out_of_scope);
+            report_no_static_function(path, type, name, found.out_of_scope, generic);
             break;
         }
     }
 
     /** `T::f` found no static function: explain a method of that name, else report it missing (spec 3.1, 3.5). */
     void report_no_static_function(const NamePath &path, const Symbol &type, const std::string &name,
-                                   const Symbol *out_of_scope) const {
-        ImplLookup methods = lookup_impl_function(_impls, type, name, _module, ImplFunctionKind::Method);
+                                   const Symbol *out_of_scope, const Symbol *generic) const {
+        ImplLookup methods = lookup_impl_function(_impls, type, name, _module, ImplFunctionKind::Method, generic);
         const Symbol *method = methods.any();
 
         if (method != nullptr && trait_declares_static(*method)) {
@@ -779,8 +864,13 @@ private:
         resolve_expr(expr->cond);
         resolve_expr(expr->lhs);
 
-        // The right operand of `.` and `->` is a member name, kept in expr->member; it needs no resolution here.
+        // The right operand of `.` and `->` is a member name, kept in expr->member; it needs no resolution here, but a
+        // method's type arguments do (spec 8.6).
         resolve_expr(expr->rhs);
+
+        for (Type *arg : expr->name.type_args) {
+            resolve_type(arg);
+        }
 
         for (Expr *arg : expr->args) {
             resolve_expr(arg);
@@ -849,10 +939,16 @@ private:
     Module &_module;
     ModuleScope &_scope;
     const ImplTable &_impls;
-    const TypeTable &_types;
+    TypeTable &_types;
 
-    /** Inside an impl, its struct; inside a trait, the trait; what `Self` names (spec 3.1). Null elsewhere. */
+    /**
+     * Inside an impl, its struct, the generic one for a generic impl or an impl on one instance; inside a trait, the
+     * trait; what `Self` names (spec 3.1, 8.6). Null elsewhere.
+     */
     Symbol *_self_sym = nullptr;
+
+    /** Inside a generic impl or an impl on one instance, the head's type arguments, which `Self` takes (spec 8.6). */
+    const std::vector<Type *> *_self_type_args = nullptr;
 
     /** One block scope: its ordinary names, and its struct, union and enum tags, which C keeps apart (C23 6.2.3). */
     struct BlockScope {

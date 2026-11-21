@@ -1,0 +1,11 @@
+struct Box<T> { T v; }
+
+impl<T> Box<T> {
+    Self<int> dup() { return *self; }
+}
+
+impl Box<char> {
+    Self<double> twin() { return *self; }
+}
+
+int main() { return 0; }

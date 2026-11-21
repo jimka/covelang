@@ -1,0 +1,1 @@
+'new' is generic; write the type arguments of its struct, as in 'Box<int>::new' (spec 8.6)

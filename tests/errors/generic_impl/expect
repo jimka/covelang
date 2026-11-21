@@ -1,1 +1,1 @@
-impls on generic structs are not supported yet; write a generic function that takes a 'Box<T> *' (spec 8.2)
+an impl of generic struct 'Box' is written 'impl<T> Box<T>', with the struct's type parameters in order, or names one instance, as in 'impl Box<int>' (spec 8.6)

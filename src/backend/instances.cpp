@@ -1,8 +1,9 @@
 #include "backend/instances.h"
 
 #include <algorithm>
-#include <array>
 
+#include "backend/c_printer.h"
+#include "sema/impls.h"
 #include "support/diag.h"
 
 namespace cove {
@@ -43,111 +44,6 @@ size_t nesting(const SemType *type) {
     return deepest + (adds_level ? 1 : 0);
 }
 
-/** `text` without its leading `struct `, `union ` or `enum `. */
-std::string without_keyword(const std::string &text) {
-    for (std::string_view keyword : {"struct ", "union ", "enum "}) {
-        if (text.starts_with(keyword)) {
-            return text.substr(keyword.size());
-        }
-    }
-
-    return text;
-}
-
-/** The C spelling of a tag type: `struct main__Vec2`, or a C tag as its header names it: `struct tm`, `div_t`. */
-std::string tag_spelling(const TagInfo &tag) {
-    if (!tag.type_args.empty()) {
-        return "struct " + Instances::struct_name(tag);
-    }
-
-    // A C struct is spelled as its header names it, also when an impl gave it a symbol (spec 8.5).
-    return tag.sym == nullptr || tag.sym->is_c_struct() ? tag.name
-                                                        : std::string(tag_keyword(tag.kind)) + " " + tag.sym->c_name;
-}
-
-/** Each of `types` as `form` makes it text, joined by `separator`. */
-template <typename Form>
-std::string joined(const std::vector<const SemType *> &types, const std::string &separator, Form form) {
-    std::string text;
-
-    for (const SemType *type : types) {
-        text += (text.empty() ? "" : separator) + form(type);
-    }
-
-    return text;
-}
-
-/** The qualifiers in `quals` as words joined with `_`: `const_volatile`. */
-std::string qualifier_words(uint8_t quals) {
-    constexpr std::array<std::pair<uint8_t, std::string_view>, 4> WORDS = {{
-        {QUAL_CONST, "const"}, {QUAL_VOLATILE, "volatile"}, {QUAL_RESTRICT, "restrict"}, {QUAL_ATOMIC, "atomic"},
-    }};
-    std::string words;
-
-    for (const auto &[bit, word] : WORDS) {
-        words += (quals & bit) != 0 ? std::string(words.empty() ? "" : "_") + std::string(word) : "";
-    }
-
-    return words;
-}
-
-/**
- * The mangled form of a type in a C name (spec 8.5): `unsigned_long`, `const_char_ptr`, `char_ptr_const`, `main__Vec2`,
- * `_IO_FILE`, `fn_int_to_int_end_ptr`. A function's parameters are joined by `_and_`, which keeps `(long, long)` apart
- * from `(long long)`, and its form ends in `_end`, so a `_ptr` after it applies to the function, not to its result.
- * Type checking lets no other kind of type be an argument.
- */
-std::string mangled(const SemType *type) {
-    std::string words = qualifier_words(type->quals);
-
-    if (type->kind == SemKind::Pointer) {
-        return mangled(type->base) + "_ptr" + (words.empty() ? "" : "_" + words);
-    }
-
-    std::string form = type->kind == SemKind::Tag ? without_keyword(tag_spelling(*type->tag))
-                                                  : std::string(builtin_spelling(type->builtin));
-    std::ranges::replace(form, ' ', '_');
-
-    if (type->kind == SemKind::Function) {
-        std::string params = joined(type->params, "_and_", mangled);
-        params = (params.empty() ? "void" : params) + (type->variadic ? "_va" : "");
-        form = "fn_" + params + "_to_" + mangled(type->base) + "_end";
-    }
-
-    return (words.empty() ? "" : words + "_") + form;
-}
-
-/**
- * A declaration of `inner` (empty for a type name) with semantic type `type`, as C spells it, built inside-out like
- * declarator_text. Type checking lets no array be an argument, so only pointers and functions wrap the name.
- */
-std::string spelled(const SemType *type, const std::string &inner) {
-    std::string quals = qualifiers_text(type->quals);
-
-    if (type->kind == SemKind::Pointer) {
-        std::string text = "*" + quals + inner;
-
-        return spelled(type->base, type->base->kind == SemKind::Function ? "(" + text + ")" : text);
-    }
-
-    if (type->kind == SemKind::Function) {
-        std::string params = joined(type->params, ", ", [](const SemType *param) { return spelled(param, ""); });
-        params = params.empty() && !type->variadic ? "void" : params + (type->variadic ? ", ..." : "");
-
-        return spelled(type->base, inner + "(" + params + ")");
-    }
-
-    std::string base =
-        type->kind == SemKind::Tag ? tag_spelling(*type->tag) : std::string(builtin_spelling(type->builtin));
-
-    return quals + base + (inner.empty() ? "" : " " + inner);
-}
-
-/** The C name of a copy or an instance of `generic` for `args`: its C name and each argument's mangled form. */
-std::string copy_name(const Symbol &generic, const std::vector<const SemType *> &args) {
-    return generic.c_name + "__" + joined(args, "__", mangled);
-}
-
 } // namespace
 
 void set_active_instances(Instances *instances) {
@@ -170,6 +66,7 @@ Instances::Scope::~Scope() {
 void Instances::start_module() {
     _functions.clear();
     _function_keys.clear();
+    _impl_modules.clear();
 }
 
 const std::vector<FunctionCopy> &Instances::functions() const {
@@ -180,15 +77,19 @@ const std::vector<TagInfo *> &Instances::structs() const {
     return _structs;
 }
 
-std::string Instances::struct_name(const TagInfo &instance) {
-    return copy_name(*instance.sym, instance.type_args);
+const std::vector<const Module *> &Instances::impl_modules() const {
+    return _impl_modules;
 }
 
-/** The type arguments written on `path`, with the arguments of the copy or instance being printed put in. */
-std::vector<const SemType *> Instances::substituted_args(const NamePath &path) {
+std::string Instances::struct_name(const TagInfo &instance) {
+    return copy_c_name(*instance.sym, instance.type_args);
+}
+
+/** `types`, type arguments as written, with the arguments of the copy or instance being printed put in. */
+std::vector<const SemType *> Instances::substituted(const std::vector<const SemType *> &types) {
     std::vector<const SemType *> args;
 
-    for (const SemType *arg : path.type_arg_types) {
+    for (const SemType *arg : types) {
         args.push_back(_types.substitute(arg, _substitution));
     }
 
@@ -219,7 +120,7 @@ bool Instances::register_instance(TagInfo &instance) {
 }
 
 TagInfo &Instances::struct_instance(const NamePath &path) {
-    return _types.instance_tag(*path.sym, substituted_args(path));
+    return _types.instance_tag(*path.sym, substituted(path.type_arg_types));
 }
 
 void Instances::note_struct_types(const SemType *type) {
@@ -241,11 +142,55 @@ std::string Instances::name_text(const NamePath &path, bool as_type) {
         return as_type ? "struct " + name : name;
     }
 
-    std::vector<const SemType *> args = substituted_args(path);
-    std::string name = copy_name(*path.sym, args);
+    std::vector<const SemType *> args = substituted(path.head_type_arg_types);
+    std::vector<const SemType *> own = substituted(path.type_arg_types);
+    args.insert(args.end(), own.begin(), own.end());
 
-    if (_function_keys.insert({path.sym, args}).second && fits(args, *path.sym)) {
-        _functions.push_back(FunctionCopy{path.sym, args, name});
+    return copy_name(*path.sym, std::move(args));
+}
+
+std::string Instances::method_copy_name(const Symbol &method, const SemType *receiver,
+                                        const std::vector<const SemType *> &args) {
+    std::vector<const SemType *> all = receiver != nullptr ? substituted(receiver->tag->type_args)
+                                                           : std::vector<const SemType *>{};
+    std::vector<const SemType *> own = substituted(args);
+    all.insert(all.end(), own.begin(), own.end());
+
+    return copy_name(method, std::move(all));
+}
+
+/**
+ * The C name of the copy of `generic` for `args`, registered, its impl's arguments first; for a generic impl's
+ * function, the function that hides it in the instance's own impls instead, whose module is noted in impl_modules
+ * (spec 8.6).
+ */
+std::string Instances::copy_name(const Symbol &generic, std::vector<const SemType *> args) {
+    const std::vector<TypeParam> *head = generic.impl_type_params();
+    auto own_args = args.begin() + static_cast<std::ptrdiff_t>(head != nullptr ? head->size() : 0);
+    const Symbol *hider = nullptr;
+
+    if (head != nullptr) {
+        TagInfo &instance = _types.instance_tag(*generic.impl->type, {args.begin(), own_args});
+        const Symbol *own = impl_type_symbol(_impls, _types.tag_type(instance));
+        hider = own != nullptr ? hiding_function(_impls, *own, generic) : nullptr;
+    }
+
+    if (hider != nullptr && hider->is_generic()) {
+        return copy_name(*hider, {own_args, args.end()});
+    }
+
+    if (hider != nullptr) {
+        if (std::ranges::find(_impl_modules, hider->module) == _impl_modules.end()) {
+            _impl_modules.push_back(hider->module);
+        }
+
+        return hider->is_exported_inline() ? inline_copy_name(*hider, false) : hider->c_name;
+    }
+
+    std::string name = copy_c_name(generic, args);
+
+    if (_function_keys.insert({&generic, args}).second && fits(args, generic)) {
+        _functions.push_back(FunctionCopy{&generic, args, name});
 
         for (const SemType *arg : args) {
             note_struct_types(arg);
@@ -255,6 +200,13 @@ std::string Instances::name_text(const NamePath &path, bool as_type) {
     return name;
 }
 
+std::string Instances::spelled_type(const SemType *type) {
+    const SemType *substituted = _types.substitute(type, _substitution);
+    note_struct_types(substituted);
+
+    return c_type_spelling(substituted);
+}
+
 std::string Instances::type_parameter_text(const TypeParam &param) {
     auto bound = _substitution.find(&param);
 
@@ -262,10 +214,7 @@ std::string Instances::type_parameter_text(const TypeParam &param) {
         return param.name.name;
     }
 
-    const SemType *arg = bound->second;
-    bool plain = arg->quals == 0 && (arg->kind == SemKind::Builtin || arg->kind == SemKind::Tag);
-
-    return plain ? spelled(arg, "") : "typeof(" + spelled(arg, "") + ")";
+    return c_type_spelling(bound->second);
 }
 
 } // namespace cove

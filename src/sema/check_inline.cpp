@@ -24,21 +24,15 @@ struct CopyBlocker {
 
 /**
  * What keeps `function`'s body out of other translation units: a non-const static local, then, for an `exported`
- * function, a use of a static name of its module, then, for a copy `in_header`, a use of a generic function, whose
- * copies are static in the module that uses them (spec 8.5).
+ * function, a use of a static name of its module.
  */
-CopyBlocker copy_blocker(const Decl &function, bool exported, bool in_header) {
+CopyBlocker copy_blocker(const Decl &function, bool exported) {
     if (!function.static_local.name.empty()) {
         return {&function.static_local, "it defines the static local '" + function.static_local.name + "'"};
     }
 
     if (exported && !function.static_name.name.empty()) {
         return {&function.static_name, "it uses '" + function.static_name.name + "', which is static in its module"};
-    }
-
-    if (in_header && !function.generic_use.name.empty()) {
-        return {&function.generic_use, "it uses the generic function '" + function.generic_use.name +
-                                           "', whose copies are static in each module"};
     }
 
     return {};
@@ -132,7 +126,7 @@ void Checker::note_static_local(const Stmt *stmt) {
 
 /** Report an exported `inline` function whose body cannot be copied into other modules (spec 7.5). */
 void Checker::check_inline_function(const Decl &function) {
-    if (CopyBlocker blocker = copy_blocker(function, true, true); blocker.at != nullptr) {
+    if (CopyBlocker blocker = copy_blocker(function, true); blocker.at != nullptr) {
         error(blocker.at->loc, "'inline' function '" + function.name.name + "' is copied into the modules that call " +
                                    "it, but " + blocker.reason + " (spec 7.5)");
     }
@@ -140,7 +134,7 @@ void Checker::check_inline_function(const Decl &function) {
 
 /** Report a generic function whose body cannot be copied into the modules that use it (spec 8.1). */
 void Checker::check_generic_function(const Decl &function) {
-    if (CopyBlocker blocker = copy_blocker(function, !function.sym->is_static, false); blocker.at != nullptr) {
+    if (CopyBlocker blocker = copy_blocker(function, !function.sym->is_static); blocker.at != nullptr) {
         error(blocker.at->loc, "generic function '" + function.name.name + "' is copied into each module that uses it, "
                                    "but " + blocker.reason + " (spec 8.4)");
     }
@@ -152,7 +146,7 @@ void Checker::check_inline_calls() {
         Decl *body = inline_call.callee->definition;
         std::string reason = inline_refusal(inline_call);
         bool exported = !inline_call.callee->is_static;
-        CopyBlocker blocker = reason.empty() ? copy_blocker(*body, exported, exported) : CopyBlocker{};
+        CopyBlocker blocker = reason.empty() ? copy_blocker(*body, exported) : CopyBlocker{};
         reason += blocker.reason;  // at most one of the two is set
 
         if (reason.empty()) {

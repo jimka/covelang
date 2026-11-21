@@ -279,6 +279,11 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
             member->op = std::string(advance().text);
             member->lhs = expr;
             member->member = expect_identifier("a member name");
+
+            if (member->op == "." && at_call_type_args()) {
+                member->name.type_args = parse_type_args();
+            }
+
             expr = member;
         } else if (at("++") || at("--")) {
             Expr *post = _ast.make<Expr>(ExprKind::PostIncDec, loc);
@@ -343,12 +348,21 @@ Expr *Parser::parse_primary() {
     }
 
     // `Self::new()` names an impl function of the impl's struct (spec 3.1, 3.4); a lone `Self` is a type, not a value.
+    // `Stack<int>::new` names one of a generic struct's, the struct's type arguments before `::` (spec 8.6).
     if (tok.kind == TokenKind::Identifier || (tok.is("Self") && at("::", 1))) {
         Expr *name = _ast.make<Expr>(ExprKind::Name, tok.loc);
         bool generic = at_generic_function(0);
+        bool generic_head = at_generic_head(0);
         name->name = parse_name_path();
 
-        if (generic && at("<")) {
+        if (generic_head) {
+            name->name.head_type_args = parse_type_args();
+            expect("::", "after the type arguments, as in 'Stack<int>::new()'");
+            std::vector<Ident> rest = parse_name_path().segments;
+            name->name.segments.insert(name->name.segments.end(), rest.begin(), rest.end());
+        }
+
+        if ((generic && at("<")) || (name->name.is_qualified() && at_call_type_args())) {
             name->name.type_args = parse_type_args();
         }
 

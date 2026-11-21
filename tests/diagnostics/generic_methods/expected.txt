@@ -1,0 +1,5 @@
+main.cove:19:10: error: 'get' for 'struct Box<int>' must have the signature of the generic impl's 'get': 'int (struct Box<int> *)' (spec 8.6)
+main.cove:26:15: error: 'map' takes 1 type argument, but 2 were given (spec 8.6)
+main.cove:27:15: error: 'map' takes 1 type argument, but 0 were given (spec 8.6)
+main.cove:29:16: error: 'get' is not generic, so it takes no type arguments (spec 8.6)
+main.cove:31:17: error: 'struct Box<char>' has no member named 'get'; 'get' is defined in an impl in module 'hider', which this file does not import (spec 3.5)

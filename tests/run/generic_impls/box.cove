@@ -1,0 +1,44 @@
+// box: a generic struct with a generic impl (spec 8.6), used by main and wrap.
+import c "stddef.h";
+
+struct Stack<T> { T items[8]; size_t count; }
+
+impl<T> Stack<T> {
+    static Stack<T> new() {
+        Stack<T> s = {};
+
+        return s;
+    }
+
+    /** Calls the generic's own static function and a method, which an instance's impl may hide. */
+    static Stack<T> of(T x) {
+        Stack<T> s = Self::new();
+        s.push(x);
+
+        return s;
+    }
+
+    static Stack<T> from<U>(const U *items, size_t n, T (*conv)(U)) {
+        Stack<T> s = Self::new();
+
+        for (size_t i = 0; i < n; i++) {
+            s.push(conv(items[i]));
+        }
+
+        return s;
+    }
+
+    void push(T x) { self.items[self.count++] = x; }
+
+    T pop() { return self.items[--self.count]; }
+
+    Stack<U> map<U>(U (*f)(T)) {
+        Stack<U> out = Stack<U>::new();
+
+        for (size_t i = 0; i < self.count; i++) {
+            out.push(f(self.items[i]));
+        }
+
+        return out;
+    }
+}

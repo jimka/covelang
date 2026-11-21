@@ -1,0 +1,8 @@
+// user: calls a generic copy whose instance's own function, in main, hides the generic one; it imports only box.
+import box;
+
+int chars() {
+    box::Stack<char> c = box::Stack<char>::of('z');
+
+    return (int)c.count;
+}

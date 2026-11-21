@@ -35,7 +35,7 @@ std::string name_text(const NamePath &path, bool as_type) {
         return active_instances().type_parameter_text(*path.local.type_param);
     }
 
-    if (!path.type_arg_types.empty()) {
+    if (!path.type_arg_types.empty() || !path.head_type_arg_types.empty()) {
         return active_instances().name_text(path, as_type);
     }
 
@@ -172,23 +172,31 @@ std::string receiver_text(const Expr *call) {
         return std::string(static_cast<size_t>(member->auto_derefs - 1), '*') + object;
     case ReceiverKind::Temporary:
         // A one-element array compound literal copies the value and decays to a pointer to the copy, which lives
-        // until the end of the enclosing block (spec 7.4). A promoted method copies only the composed field.
+        // until the end of the enclosing block (spec 7.4). A promoted method copies only the composed field. A
+        // generic impl's method copies the receiver's instance, substituted in a copy (spec 8.6).
         const Symbol &type = *call->method->impl->type;
+        std::string spelled = call->receiver_type != nullptr ? active_instances().spelled_type(call->receiver_type)
+                              : std::string(type.is_c_struct() ? "" : "struct ") + type.c_name;
 
-        return "(" + std::string(type.is_c_struct() ? "" : "struct ") + type.c_name + "[1]){ " + object + suffix + " }";
+        return "(" + spelled + "[1]){ " + object + suffix + " }";
     }
 
     return "";
 }
 
 /**
- * A call; a call of an impl function prints its C name and the receiver the type checker recorded, a call of a copy
- * prints the copy's name (spec 7.5), and a forwarding call the va_list variant's (spec 7.6).
+ * A call; a call of an impl function prints its C name, or a generic one its copy's (spec 8.6), and the receiver the
+ * type checker recorded, a call of a copy prints the copy's name (spec 7.5), and a forwarding call the va_list
+ * variant's (spec 7.6).
  */
 std::string call_text(const Expr *expr) {
-    std::string callee = expr->va_callee != nullptr ? va_variant_name(*expr->va_callee)
-                         : expr->method != nullptr  ? expr->method->c_name
-                                                    : expr_text(expr->lhs);
+    const Symbol *method = expr->method;
+    std::string callee =
+        expr->va_callee != nullptr                     ? va_variant_name(*expr->va_callee)
+        : method != nullptr && method->is_generic()   ? active_instances().method_copy_name(
+                                                          *method, expr->receiver_type, expr->lhs->name.type_arg_types)
+        : method != nullptr                            ? method->c_name
+                                                       : expr_text(expr->lhs);
 
     std::string copy = expr->inline_callee != nullptr ? inline_copy_name(*expr->inline_callee, expr->always_inline) : "";
     std::string out = (copy.empty() ? callee : copy) + "(";

@@ -47,7 +47,7 @@ void Checker::check_definitions(DeclGroup *group) {
                 check_inline_function(*decl);
             }
 
-            if (!decl->type_params.empty() && decl->sym != nullptr) {
+            if (decl->sym != nullptr && decl->sym->is_generic()) {
                 check_generic_function(*decl);
             }
 

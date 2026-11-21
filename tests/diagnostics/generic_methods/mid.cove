@@ -1,0 +1,2 @@
+// Imports the hider without re-exporting it, so main cannot call its function.
+import hider;

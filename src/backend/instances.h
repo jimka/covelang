@@ -13,6 +13,9 @@
 
 namespace cove {
 
+struct ImplTable;
+struct Module;
+
 /** One copy of a generic function: the function, its type arguments and the C name of the copy. */
 struct FunctionCopy {
     const Symbol *generic = nullptr;
@@ -23,7 +26,7 @@ struct FunctionCopy {
 /** The registry of the function copies of the module being printed and the struct instances of the program. */
 class Instances {
 public:
-    explicit Instances(TypeTable &types) : _types(types) {}
+    Instances(TypeTable &types, const ImplTable &impls) : _types(types), _impls(impls) {}
 
     /** Forget the previous module's function copies: each module that uses a copy has a `static` copy of its own. */
     void start_module();
@@ -33,6 +36,17 @@ public:
      * unless `as_type`), the copy's name for a generic function. Registers what it names.
      */
     std::string name_text(const NamePath &path, bool as_type);
+
+    /**
+     * The C name of the copy of the generic impl method `method` for the instance `receiver` (null if the method's impl
+     * is not generic) and the method's own `args`: substituted, registered, or the instance's own function that hides
+     * it (spec 8.6).
+     */
+    std::string method_copy_name(const Symbol &method, const SemType *receiver,
+                                 const std::vector<const SemType *> &args);
+
+    /** `type` after substitution, as a copy spells it (c_type_spelling); registers the instances in it. */
+    std::string spelled_type(const SemType *type);
 
     /** The instance `path` names, with the arguments of the copy or instance being printed put in; not registered. */
     TagInfo &struct_instance(const NamePath &path);
@@ -59,6 +73,9 @@ public:
     /** The program's struct instances in the order found; printing or ordering one may append more. */
     const std::vector<TagInfo *> &structs() const;
 
+    /** The modules of the hiding functions this module's copies call, each once (spec 8.6); cleared by start_module. */
+    const std::vector<const Module *> &impl_modules() const;
+
     /** Binds type parameters to their arguments while a copy or an instance prints. */
     class Scope {
     public:
@@ -73,10 +90,12 @@ public:
     };
 
 private:
-    std::vector<const SemType *> substituted_args(const NamePath &path);
+    std::vector<const SemType *> substituted(const std::vector<const SemType *> &types);
+    std::string copy_name(const Symbol &generic, std::vector<const SemType *> args);
     bool fits(const std::vector<const SemType *> &args, const Symbol &generic) const;
 
     TypeTable &_types;
+    const ImplTable &_impls;
 
     /** The type arguments of the copy or instance being printed; empty for module code. */
     Substitution _substitution;
@@ -84,6 +103,7 @@ private:
     std::vector<FunctionCopy> _functions;
     std::set<std::pair<const Symbol *, std::vector<const SemType *>>> _function_keys;
     std::vector<TagInfo *> _structs;
+    std::vector<const Module *> _impl_modules;
     /** Each instance met, and whether it was registered: one nesting too deeply is reported once and left out. */
     std::unordered_map<const TagInfo *, bool> _registered;
 };

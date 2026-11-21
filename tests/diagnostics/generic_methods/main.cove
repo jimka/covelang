@@ -1,0 +1,35 @@
+import mid;
+
+struct Box<T> { T v; }
+
+impl<T> Box<T> {
+    T get() { return self.v; }
+
+    U map<U>(U (*f)(T)) { return f(self.v); }
+
+    /** `Self` keeps the impl's T, which a local typedef named T does not change. */
+    void reset() {
+        typedef long T;
+        Self *same = self;
+        (void)same;
+    }
+}
+
+impl Box<int> {
+    long get() { return self.v; }
+}
+
+static int twice(int x) { return 2 * x; }
+
+int main() {
+    Box<int> b = { 1 };
+    int m = b.map<int, int>(twice);
+    int n = b.map(twice);
+    Box<float> fb = { 1 };
+    int g = fb.get<int>();
+    Box<char> cb = { 'c' };
+    char h = cb.get();
+    bool less_greater = b.v < m > (n);    // two comparisons, as m is a value
+
+    return m + n + g + h + less_greater;
+}

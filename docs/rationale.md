@@ -425,6 +425,8 @@ int stack__first(int x) {
 
 **Why.** C writes a container once per element type, by hand or with a macro that expands to a struct and its functions, or once for all types with `void *`, a size and a compare callback, which costs a pointer per element, a call per comparison and every check the compiler could have made. A generic is the macro done by the compiler: one copy per list of type arguments (monomorphization), with real types in it, so `Stack<int>` is the struct you would have written and `push<int>` inlines like a hand-written function. Each module that uses a copy gets a `static` copy of its own, so the C compiler can inline it without link-time optimization and a new use compiles only that module. A body is checked once, against what every type supports, rather than once per copy as C++ templates are, so an error in a generic shows at the generic, not at a use three modules away. Type arguments are always written, so a call says which copy it makes.
 
+Methods of a generic struct come from `impl<T> Stack<T>`, whose functions are generic functions copied like any other, so `s.push(x)` costs what `push<int>(&s, x)` costs. An impl may also name one instance, `impl Stack<char>`, and its function replaces the generic impl's function of the same name for that instance, in every module and inside the generic's own copies, so a type can get a faster or different version without a second container. The replacing function must keep the generic one's signature, since the generic body that calls it was checked against that signature. Rules: [spec 8.6](spec.md#86-generic-impls).
+
 **Cost.** None at run time beyond the copies themselves: each list of type arguments is one more function or struct in the C, as if written by hand, and a function's copy is compiled once in each module that uses it. A new instance struct changes the shared types header, so every module compiles again, as for any new type. The address of a copy can differ between modules.
 
 **Not chosen.**
@@ -432,6 +434,7 @@ int stack__first(int x) {
 - One copy for the whole program: it needs link-time optimization to inline, and every new use would compile the module that defines the generic.
 - Checking each copy, as C++ does: errors would appear at uses, and a body would mean whatever its arguments allow.
 - Type inference of type arguments: deferred; since every use writes its arguments now, inference can be added later without changing what existing code means.
+- Making a function of an impl on one instance that is named like a generic impl's an error: an instance could then never get its own version, which is the reason for an impl on one instance.
 
 ## Syntax changes
 

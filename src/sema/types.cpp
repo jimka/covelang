@@ -1,5 +1,8 @@
 #include "sema/types.h"
 
+#include <algorithm>
+#include <array>
+
 namespace cove {
 
 namespace {
@@ -644,12 +647,136 @@ bool same_type(const SemType *a, const SemType *b) {
     return a->kind == SemKind::Nullptr || same_type(a->base, b->base);
 }
 
+namespace {
+
+/** `text` without its leading `struct `, `union ` or `enum `. */
+std::string without_keyword(const std::string &text) {
+    for (std::string_view keyword : {"struct ", "union ", "enum "}) {
+        if (text.starts_with(keyword)) {
+            return text.substr(keyword.size());
+        }
+    }
+
+    return text;
+}
+
+/** The C spelling of a tag type: `struct main__Vec2`, or a C tag as its header names it: `struct tm`, `div_t`. */
+std::string tag_spelling(const TagInfo &tag) {
+    if (!tag.type_args.empty()) {
+        return "struct " + copy_c_name(*tag.sym, tag.type_args);
+    }
+
+    // A C struct is spelled as its header names it, also when an impl gave it a symbol (spec 8.5).
+    return tag.sym == nullptr || tag.sym->is_c_struct() ? tag.name
+                                                        : std::string(tag_keyword(tag.kind)) + " " + tag.sym->c_name;
+}
+
+/** Each of `types` as `form` makes it text, joined by `separator`. */
+template <typename Form>
+std::string joined(const std::vector<const SemType *> &types, const std::string &separator, Form form) {
+    std::string text;
+
+    for (const SemType *type : types) {
+        text += (text.empty() ? "" : separator) + form(type);
+    }
+
+    return text;
+}
+
+/** The qualifiers in `quals` as words joined with `_`: `const_volatile`. */
+std::string qualifier_words(uint8_t quals) {
+    constexpr std::array<std::pair<uint8_t, std::string_view>, 4> WORDS = {{
+        {QUAL_CONST, "const"}, {QUAL_VOLATILE, "volatile"}, {QUAL_RESTRICT, "restrict"}, {QUAL_ATOMIC, "atomic"},
+    }};
+    std::string words;
+
+    for (const auto &[bit, word] : WORDS) {
+        words += (quals & bit) != 0 ? std::string(words.empty() ? "" : "_") + std::string(word) : "";
+    }
+
+    return words;
+}
+
+/**
+ * A declaration of `inner` (empty for a type name) with semantic type `type`, as C spells it, built inside-out like
+ * declarator_text. Type checking lets no array be an argument, so only pointers and functions wrap the name.
+ */
+std::string spelled(const SemType *type, const std::string &inner) {
+    std::string quals = qualifiers_text(type->quals);
+
+    if (type->kind == SemKind::Pointer) {
+        std::string text = "*" + quals + inner;
+
+        return spelled(type->base, type->base->kind == SemKind::Function ? "(" + text + ")" : text);
+    }
+
+    if (type->kind == SemKind::Function) {
+        std::string params = joined(type->params, ", ", [](const SemType *param) { return spelled(param, ""); });
+        params = params.empty() && !type->variadic ? "void" : params + (type->variadic ? ", ..." : "");
+
+        return spelled(type->base, inner + "(" + params + ")");
+    }
+
+    std::string base =
+        type->kind == SemKind::Tag ? tag_spelling(*type->tag) : std::string(builtin_spelling(type->builtin));
+
+    return quals + base + (inner.empty() ? "" : " " + inner);
+}
+
+} // namespace
+
+std::string mangled_type(const SemType *type) {
+    std::string words = qualifier_words(type->quals);
+
+    // Only collection and impl lookup meet a type parameter, which no type symbol's key may match (spec 8.6).
+    if (type->kind == SemKind::Param) {
+        return "<" + type->param->name.name + ">";
+    }
+
+    if (type->kind == SemKind::Pointer) {
+        return mangled_type(type->base) + "_ptr" + (words.empty() ? "" : "_" + words);
+    }
+
+    std::string form = type->kind == SemKind::Tag ? without_keyword(tag_spelling(*type->tag))
+                                                  : std::string(builtin_spelling(type->builtin));
+    std::ranges::replace(form, ' ', '_');
+
+    if (type->kind == SemKind::Function) {
+        std::string params = joined(type->params, "_and_", mangled_type);
+        params = (params.empty() ? "void" : params) + (type->variadic ? "_va" : "");
+        form = "fn_" + params + "_to_" + mangled_type(type->base) + "_end";
+    }
+
+    return (words.empty() ? "" : words + "_") + form;
+}
+
+std::string copy_c_name(const Symbol &generic, const std::vector<const SemType *> &args) {
+    return generic.c_name + "__" + joined(args, "__", mangled_type);
+}
+
+std::string c_type_spelling(const SemType *type) {
+    bool plain = type->quals == 0 && (type->kind == SemKind::Builtin || type->kind == SemKind::Tag);
+
+    return plain ? spelled(type, "") : "typeof(" + spelled(type, "") + ")";
+}
+
 Substitution bind_type_params(const std::vector<TypeParam> &params, const std::vector<const SemType *> &args) {
     Substitution substitution;
 
     for (size_t i = 0; i < params.size() && i < args.size(); i++) {
         substitution[&params[i]] = args[i];
     }
+
+    return substitution;
+}
+
+Substitution bind_function_type_args(const Symbol &function, const std::vector<const SemType *> &args) {
+    static const std::vector<TypeParam> none;
+    const std::vector<TypeParam> &head = function.impl_type_params() != nullptr ? *function.impl_type_params() : none;
+    const std::vector<TypeParam> &own = function.type_params() != nullptr ? *function.type_params() : none;
+    Substitution substitution = bind_type_params(head, args);
+    auto own_args = args.begin() + static_cast<std::ptrdiff_t>(std::min(head.size(), args.size()));
+    substitution.merge(bind_type_params(own, {own_args, args.end()}));
 
     return substitution;
 }

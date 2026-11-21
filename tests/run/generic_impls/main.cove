@@ -1,0 +1,164 @@
+// Generic impls (spec 8.6): methods of a generic struct, impls on one instance, and type parameters on impl functions.
+import box { Stack };
+import wrap;
+import user;
+import c "stdio.h";
+import c "stddef.h";
+
+struct Bag { compose Stack<int> st; }
+struct Pair<A, B> { A a; B b; }
+struct Vec2 { float x; float y; }
+struct Number { int n; }
+typedef const char *Text;
+
+trait Show { void show(); }
+
+static double half(int x) { return x / 2.0; }
+
+static double to_double(int x) { return x; }
+
+static float to_float(int x) { return (float)x; }
+
+struct Cell<T> { T v; }
+
+/** `Self::f` with type arguments of its own, and a local typedef named like the impl's T, which leaves `Self` alone. */
+impl<T> Cell<T> {
+    static U conv<U>(U d) { return d; }
+
+    static Self make(T v) {
+        Self cell = { v };
+
+        return cell;
+    }
+
+    T get() { return Self::conv<T>(self.v); }
+
+    Pair<int, int> same(Pair<int, int> p) {
+        (void)self;
+
+        return Self::conv<Pair<int, int>>(p);
+    }
+
+    /** The impl's last function, so a `Self` resolved in its scope would rebind `Self` for every one. */
+    void reset() {
+        typedef long T;
+        Self copy = Self::make(self.v);
+        *self = copy;
+        (void)sizeof(T);
+    }
+}
+
+/** Type parameters on the impl functions of a struct that is not generic. */
+impl Vec2 {
+    static Vec2 of<U>(U k, float (*f)(U)) {
+        Vec2 v = { f(k), f(k) };
+
+        return v;
+    }
+
+    U id<U>(U a) {
+        (void)self;
+
+        return a;
+    }
+}
+
+impl Stack<int> {
+    int total() {
+        int sum = 0;
+
+        for (size_t i = 0; i < self.count; i++) {
+            sum += self.items[i];
+        }
+
+        return sum;
+    }
+
+    static Stack<int> pair(int a, int b) {
+        Stack<int> s = Stack<int>::of(a);
+        s.push(b);
+
+        return s;
+    }
+}
+
+/** Reached through a typedef in `Stack<Text>::word()`, as typedefs are transparent in type arguments. */
+impl Stack<const char *> {
+    static Stack<const char *> word() { return Stack<const char *>::of("word"); }
+}
+
+impl Show for Stack<int> {
+    void show() {
+        printf("[");
+
+        for (size_t i = 0; i < self.count; i++) {
+            printf("%s%d", i == 0 ? "" : " ", self.items[i]);
+        }
+
+        printf("]\n");
+    }
+}
+
+/** Hides the generic push for Stack<char>, also inside the copies of the generic impl. */
+impl Stack<char> {
+    void push(char x) {
+        self.items[self.count++] = x;
+        self.items[self.count++] = x;
+    }
+}
+
+int main() {
+    Stack<int> s = Stack<int>::new();
+    s.push(4);
+    s.push(9);
+    s.push(2);
+    int last = s.pop();
+    printf("%d %d\n", last, (int)s.count);
+    printf("%d\n", s.total());
+
+    Stack<double> h = s.map<double>(half);
+    printf("%.1f\n", h.items[1]);
+
+    Stack<const char *> w = Stack<const char *>::of("hi");
+    printf("%s\n", w.pop());
+
+    Stack<int> *ps = &s;
+    ps.push(7);
+    printf("%d\n", (int)ps.count);
+    printf("%d %d\n", Stack<int>::of(5).total(), Stack<int>::of(6).pop());
+
+    wrap::push_int(&s, 1);
+    printf("%d\n", (int)s.count);
+
+    Bag bag = {};
+    bag.push(3);
+    printf("%d\n", bag.total());
+
+    Stack<char> c = Stack<char>::of('a');
+    c.push('b');
+    printf("%d\n", (int)c.count);
+
+    int ints[3] = { 1, 2, 3 };
+    Stack<double> d = Stack<double>::from<int>(ints, 3, to_double);
+    printf("%.1f\n", d.items[2]);
+
+    Stack<int>::of(8).show();
+    Show::show(&s);
+
+    Vec2 v = Vec2::of<int>(2, to_float);
+    Pair<int, int> p = { 1, 2 };
+    Pair<int, int> q = v.id<Pair<int, int>>(p);
+    printf("%.1f %d\n", v.y, q.b);
+
+    Cell<int> cell = { 7 };
+    cell.reset();
+    printf("%d %d\n", cell.get(), cell.same(p).b);
+
+    Number a = { 1 };
+    int size = 5;
+    bool less = a.n < size;
+    printf("%d %d %s\n", less, Stack<int>::pair(1, 2).total(), Stack<Text>::word().pop());
+    printf("%d\n", user::chars());
+
+    return 0;
+}

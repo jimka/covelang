@@ -1,0 +1,3 @@
+struct Box<T> { T v; }
+impl<T> Box<T> { static Box<T> new() { Box<T> b = {}; return b; } }
+int main() { Box<int> b = Box::new(); return b.v; }

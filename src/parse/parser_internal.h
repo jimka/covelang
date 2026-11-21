@@ -77,8 +77,8 @@ public:
     /** Pass 1: parse all top-level declarations, skipping function bodies. */
     void parse_translation_unit();
 
-    /** Pass 2: parse one function body recorded by pass 1. */
-    void parse_function_body(Decl *function, bool in_impl);
+    /** Pass 2: parse one function body recorded by pass 1; `impl` is the impl that defines it, else null. */
+    void parse_function_body(Decl *function, const ImplDecl *impl);
 
 private:
     // parser.cpp: token cursor
@@ -106,6 +106,9 @@ private:
     bool at_declaration_start(bool &force_type_name, size_t ahead = 0) const;
     bool at_self_type(size_t ahead) const;
     bool at_generic_function(size_t ahead) const;
+    size_t angle_list_end(size_t ahead) const;
+    bool at_call_type_args() const;
+    bool at_generic_head(size_t ahead) const;
     NamePath parse_name_path();
 
     // parser.cpp: attributes
@@ -132,6 +135,7 @@ private:
 
     // parse_decl.cpp: impl and trait blocks (spec 3)
     DeclGroup *parse_impl();
+    void parse_impl_type(ImplDecl &impl);
     DeclGroup *parse_impl_or_trait_function(DeclContext ctx);
     void parse_items_until_brace(const Loc &loc, const std::string &what, std::vector<DeclGroup *> &items,
                                  const std::function<DeclGroup *()> &parse_item);
@@ -228,6 +232,9 @@ private:
 
     /** Where `Self` and `self` are allowed at the cursor (spec 3.1). */
     SelfScope _self_scope = SelfScope::None;
+
+    /** The impl whose items are being parsed, or null. */
+    const ImplDecl *_impl = nullptr;
 
     /** True between the two halves of a `>>` that closes two type argument lists: the first `>` is consumed. */
     bool _split_greater = false;

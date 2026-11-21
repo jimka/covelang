@@ -1,0 +1,5 @@
+import main;
+
+impl main::Box<char> {
+    char get() { return 'h'; }
+}

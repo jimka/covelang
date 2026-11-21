@@ -12,6 +12,7 @@ namespace cove {
 
 struct Module;
 struct ImplInfo;
+struct SemType;
 
 enum class SymbolKind : uint8_t {
     Function,
@@ -53,14 +54,24 @@ struct Symbol {
     /** Trait: its declaration. */
     TraitDecl *trait_def = nullptr;
 
+    /** Tag: the type of a symbol in ImplTable::type_symbols, such as the instance of `impl Stack<int>` (spec 8.6). */
+    const SemType *type = nullptr;
+
     bool is_type() const;
 
     /** A generic function's or struct's type parameters (spec 8), or null for any other symbol. */
     const std::vector<TypeParam> *type_params() const;
 
+    /** Function: the type parameters of the generic impl that defines it, or null (spec 8.6). */
+    const std::vector<TypeParam> *impl_type_params() const;
+
+    /** A generic struct, or a function with type parameters of its own or of its impl. */
     bool is_generic() const;
 
-    /** A C struct an impl names (spec 3.7): its symbol in ImplTable::c_structs, a tag with no module. */
+    /**
+     * A tag with no module: a C struct an impl names (spec 3.7), in ImplTable::c_structs, or a symbol of
+     * ImplTable::type_symbols (spec 8.6).
+     */
     bool is_c_struct() const;
 
     /**

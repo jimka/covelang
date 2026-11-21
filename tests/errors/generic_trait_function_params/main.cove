@@ -1,0 +1,2 @@
+trait Mapper { U apply<U>(U x); }
+int main() { return 0; }

@@ -1,6 +1,5 @@
 main.cove:13:16: error: generic function 'counter' is copied into each module that uses it, but it defines the static local 'calls' (spec 8.4)
 main.cove:21:34: error: generic function 'uses_static' is copied into each module that uses it, but it uses 'hidden', which is static in its module (spec 8.4)
-main.cove:23:34: error: 'inline' function 'twice' is copied into the modules that call it, but it uses the generic function 'id', whose copies are static in each module (spec 7.5)
 main.cove:44:17: error: '+' needs a bound on type parameter 'T'; a generic body can only copy, assign, take the address of and take the size of a 'T' (spec 8.4)
 main.cove:45:19: error: '<' needs a bound on type parameter 'T'; a generic body can only copy, assign, take the address of and take the size of a 'T' (spec 8.4)
 main.cove:46:20: error: '==' needs a bound on type parameter 'T'; a generic body can only copy, assign, take the address of and take the size of a 'T' (spec 8.4)
