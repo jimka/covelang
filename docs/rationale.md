@@ -1,0 +1,413 @@
+# Cove Design Rationale
+
+This document explains why Cove's features are shaped as they are: what each one does, the C problem it answers, the C it lowers to and what it costs. [The specification](spec.md) holds the rules, and each section links the rules it explains. To learn the language, read [the tour](tour.md).
+
+## Principles
+
+- **Every feature lowers to C you could write by hand.** Cove is sugar over C23, so a reader can open the generated C and see what a feature does. Nothing in it needs a Cove library at run time.
+- **No runtime and no hidden allocation.** A method call is a function call, a module is a name prefix, and several return values are a struct. Nothing is allocated, boxed or looked up behind your back.
+- **The same ABI and layout as C.** A Cove struct is a C struct, so C code can read it, and Cove code can use any C library through its header, without a wrapper or a binding generator.
+- **Most C stays valid.** The exceptions are few and each has a reason ([spec 7.1](spec.md#71-differences-from-c23)); [From C to Cove](from-c.md#c-that-cove-rejects) lists them.
+- **You pay only for what you use.** A feature you do not write costs nothing, in run time or in code size, and a library module you do not import adds nothing to the build.
+
+Compiling to C, instead of to machine code, gives Cove three things. Any C compiler's optimizer works on the result, so the code is as fast as the C compiler makes it. `#line` directives point debuggers and compiler errors back at the `.cove` source. And there is no new toolchain to trust: gcc 13 or clang 18 builds the output, and your build system can too ([From C to Cove](from-c.md#adopting-cove-file-by-file)).
+
+## Modules
+
+A file is a module, named by its path, and what it declares is visible to the files that import it. Rules: [spec 2](spec.md#2-modules).
+
+```cove
+// shapes.cove
+struct Rect { float w; float h; }
+
+static float sq(float x) { return x * x; }
+
+float area(Rect *r) { return r->w * r->h; }
+```
+```c
+// generated C, abridged
+static float shapes__sq(float x) {
+    return x * x;
+}
+float shapes__area(struct shapes__Rect *r) {
+    return r->w * r->h;
+}
+```
+
+**Why.** C has one global namespace, so libraries prefix every name by hand (`png_`, `SDL_`) and repeat each declaration in a header. A module is the prefix made by the compiler: `area` in `shapes` is `shapes__area`, and the header is generated. `static` keeps its C meaning, a name visible in its file only. Names declared in Cove may not contain `__`, so a mangled name never clashes with a name you wrote. A module can pass another on with `export import`, which is how `std::io` offers a few `stdio.h` names without a wrapper for each.
+
+**Cost.** None at run time: the prefix is in the symbol name. Each module is one more `.c` file, which a project compiles only when it changed, and a module with nothing to compile gets none.
+
+**Not chosen.**
+- Forbidding import cycles: the compiler collects every module's declarations before it checks any function body, so modules that use each other need no forward declarations ([spec 2.3](spec.md#23-namespace-and-cycles)).
+- A `from m import n` form: the brace list on `import` already selects and renames names, `import m { n as z };`.
+
+## Methods and impl blocks
+
+An `impl` block attaches functions to a struct, and `x.m()` calls them. Inside a method, `self` is a pointer to the receiver. Rules: [spec 3](spec.md#3-impl-blocks-and-traits).
+
+```cove
+// meters.cove
+struct Meter { int ticks; }
+
+impl Meter {
+    void tick() { self.ticks++; }
+}
+
+int main() {
+    Meter m = {};
+    m.tick();
+}
+```
+```c
+// generated C, abridged
+void meters__Meter__tick(struct meters__Meter *self) {
+    self->ticks++;
+}
+int main(void) {
+    struct meters__Meter m = {};
+    meters__Meter__tick(&m);
+}
+```
+
+**Why.** C code that works on a struct already looks like methods, with a `Meter_tick(Meter *self)` prefix and a hand-written `self`. An impl block gives that convention one spelling, without a class: the struct stays a plain struct, and a method is a function whose first parameter the compiler adds. Because `self` is always a pointer, a method can change the receiver, as the C version would. Inside an impl, `static` means "no `self`", for a function called on the type (`Meter::new()`), since a function with a receiver is the common case.
+
+**Cost.** None. A method call is a call of an ordinary function with the receiver's address first. When the receiver is not an lvalue, the compiler passes the address of a copy.
+
+**Not chosen.**
+- Calling methods with `->` too: for now `->` keeps its C meaning, so `p->m()` is an error that suggests `p.m()`.
+
+## Traits
+
+A trait names functions that a type promises to provide, and an `impl Trait for Type` supplies them. Rules: [spec 3.3](spec.md#33-traits).
+
+```cove
+// speaker.cove
+trait Speak { int volume(); }
+
+struct Dog { int bark; }
+
+impl Speak for Dog {
+    int volume() { return self.bark; }
+}
+
+int loud(Dog *d) { return d.volume(); }
+```
+```c
+// generated C, abridged
+int speaker__Dog__speaker__Speak__volume(struct speaker__Dog *self) {
+    return self->bark;
+}
+int speaker__loud(struct speaker__Dog *d) {
+    return speaker__Dog__speaker__Speak__volume(d);
+}
+```
+
+**Why.** A trait is a contract the compiler checks: the impl defines exactly the functions the trait declares, with the declared types, and `Self` names the implementing type. The orphan rule keeps traits predictable: an impl of a trait for a type must be in the module of the trait or of the type, so two libraries cannot give the same type conflicting implementations. Inherent impls have no such rule, so any module can add methods to a type, as an extension method.
+
+**Cost.** None: a trait call resolves at compile time to one direct call. A trait is not a type, so there is no table of function pointers and no indirect call.
+
+**Not chosen.**
+- Trait objects (`dyn Trait`): a call through one is dynamic dispatch, which v0 leaves out ([spec 1](spec.md#1-overview)).
+
+## Dot through pointers
+
+`.` works on a value and on a pointer to it, at any depth of pointers. `->` keeps its C meaning. Rules: [spec 4](spec.md#4-member-access-and-auto-deref).
+
+```cove
+// pointers.cove
+struct Node { int value; struct Node *next; }
+
+int second(Node **head) {
+    return head.next.value;
+}
+```
+```c
+// generated C, abridged
+int pointers__second(struct pointers__Node **head) {
+    return (*head)->next->value;
+}
+```
+
+**Why.** In C the operator you write depends on whether you hold a value or a pointer, and changing a variable's type means rewriting every access to it. The compiler knows the type, so it can pick `.` or `->` for you. That also lets `self.x` in a method read like `v.x` on a value. Any depth works because C code often has `Node **`, and a rule that stopped at one level would give you an error message for something the compiler can see how to fix.
+
+**Cost.** None. The generated C has the `*` and `->` you would have written.
+
+**Not chosen.**
+- Letting an array decay for `.`, so that `arr.x` means `arr[0].x`: a future `arr.m()` should mean a method on the array, not on its first element, so `arr.x` is an error.
+- A null check on each dereference: it would add code C does not have, so `p.x` on a null `p` is undefined behaviour, as `p->x` is ([spec 4.3](spec.md#43-null-pointers)).
+
+## Composition
+
+`compose T name;` in a struct makes it contain a `T` whose members and methods can be used on the outer struct directly. Rules: [spec 5](spec.md#5-composition).
+
+```cove
+// composed.cove
+struct Shape { float x; float y; }
+
+impl Shape { float norm1() { return self.x + self.y; } }
+
+struct Circle { compose Shape base; float r; }
+
+float reach(Circle *c) {
+    return c.x + c.norm1();
+}
+```
+```c
+// generated C, abridged
+float composed__Shape__norm1(struct composed__Shape *self) {
+    return self->x + self->y;
+}
+float composed__reach(struct composed__Circle *c) {
+    return c->base.x + composed__Shape__norm1(&c->base);
+}
+```
+
+**Why.** C programs share fields by putting a common struct first or inside another, and then write `c->base.x` everywhere. Composition keeps that layout, so C code sees an ordinary member, and lets the compiler write the path. It follows Go's embedding: the shallowest member wins, and a clash at the same depth is an error only where it is used, so adding a field deep in a library breaks only code that uses a name that now clashes, though a field added at a shallower depth changes what a name reaches.
+
+**Cost.** None: the layout and the generated code are what you would write by hand. The path is printed in full.
+
+**Not chosen.**
+- No overriding: a promoted method is the composed struct's own, and its `self` is the composed field. Overriding would need dispatch.
+
+## Must-use results
+
+A call that ignores a result gives a warning. Cast to `void`, or mark the function `[[discardable]]`, when ignoring it is right. Rules: [spec 6.1](spec.md#61-must-use-results).
+
+```cove
+// in results.cove
+int parse(const char *s);
+
+int main() {
+    parse("42");          // warning: result of parse() is unused
+    int n = parse("42");  // fine
+    (void)parse("42");    // fine: discarded on purpose
+    return n;
+}
+```
+```c
+// generated C, abridged
+int main(void) {
+    int n = results__parse("42");
+    (void)results__parse("42");
+    return n;
+}
+```
+
+**Why.** The commonest silent bug in C is a dropped error code. Making the result matter by default turns it into a diagnostic. Functions that return something only for chaining, or whose result is rarely useful, say so with `[[discardable]]`. Functions from C headers are exempt unless the header marks them `[[nodiscard]]` or `warn_unused_result`, so `printf` and `memcpy` stay quiet.
+
+**Cost.** None in the output: the generated C is the same with or without the warning. Build with `-Werror` to make the warning an error.
+
+**Not chosen.**
+- Checking calls through function pointers: the property belongs to the function, not to its type, as with `[[nodiscard]]` in C ([spec 6.1](spec.md#61-must-use-results)).
+
+## Multiple return values
+
+A function can list several result types, `(int, int) divmod(…)`, and a caller takes them apart with `int q, int r = divmod(…);`. Rules: [spec 6.2](spec.md#62-multiple-return-values).
+
+```cove
+// pairs.cove
+(int, int) divmod(int a, int b) {
+    return a / b, a % b;
+}
+
+int main() {
+    int q, int r = divmod(7, 2);
+    return q + r - 4;
+}
+```
+```c
+// generated C, abridged
+struct pairs__divmod__ret { int _0; int _1; };
+struct pairs__divmod__ret pairs__divmod(int a, int b) {
+    { int cove_v0__ = a / b; int cove_v1__ = a % b; return (struct pairs__divmod__ret){ cove_v0__, cove_v1__ }; }
+}
+int main(void) {
+    auto cove_r7_5__ = pairs__divmod(7, 2); int q = cove_r7_5__._0; int r = cove_r7_5__._1;
+    return q + r - 4;
+}
+```
+
+**Why.** C returns one value, so a second one goes through an out-parameter, and the call site no longer says what is an input and what is an output. A struct return is the C way to return two values, and a small one is passed in registers on common ABIs (a large one through a hidden pointer, as in hand-written C). Cove writes that struct for you and takes it apart at the call. Each function gets a struct of its own, so there is no shared tuple type to name, and C code can call the function and read `_0` and `_1`. The temporaries convert each value to its declared type, so the meaning is C23's own ([spec 7.4](spec.md#74-lowering)).
+
+**Cost.** One struct return, as in hand-written C, and no allocation. The generated C needs `auto`, from C23: gcc 13 or clang 18.
+
+**Not chosen.**
+- A shared struct per list of types, a tuple type: it needs a registry and an encoding of the element types in a tag name, and sharing matters only where tuple values flow between functions, which Cove does not allow.
+
+## C headers
+
+`import c "stdio.h";` reads a C header, so Cove knows its functions, types and macros, and can attach methods to its structs. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor), [spec 3.7](spec.md#37-impls-on-c-structs).
+
+```cove
+// clib.cove
+import c "stdio.h";
+
+impl FILE {
+    void line(const char *text) { fputs(text, self); fputc('\n', self); }
+}
+
+int main() {
+    stdout.line("hi");
+}
+```
+```c
+// generated C, abridged
+void clib__FILE__line(FILE *self, const char *text) {
+    fputs(text, self);
+    fputc('\n', self);
+}
+int main(void) {
+    clib__FILE__line(stdout, "hi");
+}
+```
+
+**Why.** The point of Cove is that C libraries keep working, so a header has to be usable as it is. Cove reads it with libclang and the C compiler's flags, instead of guessing from the text, which gives the types that `.` and must-use need. A macro that stands for a value has that value's type, so `stdout.x` is `stdout->x`. In your own modules a header makes visible only what it declares, not what it includes (`stdio.h` does not bring `size_t`), so the imports of a file say what it uses. `c_visibility = "transitive"` gives C's meaning back.
+
+**Cost.** Reading headers is compile time: about 37 ms for `std::libc`, kept in a cache that the next build reads instead. The generated C still includes every header, and the C compiler sees what it always saw.
+
+**Not chosen.**
+- Reading every header of the program as one C file: C libraries declare shared typedefs in several headers under guards, so only the first header read would declare them, and the others' modules would not see them.
+
+## Inlining
+
+`inline` on a function lets callers' compilers inline it, and `[[inline]]` before a statement inlines every Cove call in it. Rules: [spec 7.5](spec.md#75-inlining).
+
+```cove
+// fast.cove
+inline int twice(int x) { return 2 * x; }
+
+int main() {
+    [[inline]] int a = twice(2);
+    return twice(a) - 8;
+}
+```
+```c
+// generated C, abridged
+[[maybe_unused]] static inline int fast__twice__inline__(int x) {
+    return 2 * x;
+}
+[[gnu::always_inline, maybe_unused]] static inline int fast__twice__always_inline__(int x) {
+    return 2 * x;
+}
+int main(void) {
+    int a = fast__twice__always_inline__(2);
+    return fast__twice__inline__(a) - 8;
+}
+```
+
+**Why.** A C compiler can inline only a body it can see, and a function in another `.c` file is invisible. C's own `inline` is easy to get wrong across files, so Cove puts the body in the module's header as a `static inline` copy and leaves the choice to the compiler. Forcing belongs to the call: `[[inline]]` calls a copy marked `always_inline`, and an error says when a call cannot be inlined. Cove inlines nothing itself.
+
+**Cost.** Each file that includes the header compiles the copies, a little compile time. At `-O0` each file that calls an `inline` function keeps its own copy.
+
+**Not chosen.**
+- `inline` as a force: the hint stays a hint, as in C, and force is at the call, where the author knows.
+- C's model, an inline definition in the header and a declaration in the `.c` file: C23 forbids an inline definition with external linkage to use any name with internal linkage, such as a `static inline` helper of a C header, so bodies that look fine would be rejected; a `static` copy has no such limit.
+
+## Named variadic parameters
+
+`int log(const char *fmt, ...args)` names the variable arguments as a `va_list`, which another such function can receive with `g(x, ...args)`. Rules: [spec 7.6](spec.md#76-named-variadic-parameters).
+
+```cove
+// logger.cove
+import c "stdio.h";
+
+int say(const char *fmt, ...args) {
+    return vprintf(fmt, args);
+}
+
+int warn(const char *fmt, ...args) {
+    return say(fmt, ...args);
+}
+```
+```c
+// generated C, abridged
+int logger__say(const char *fmt, ...) { va_list args; va_start(args, fmt); int cove_r__ = logger__say__va__(fmt, args); va_end(args); return cove_r__; }
+int logger__say__va__(const char *fmt, [[maybe_unused]] va_list args) {
+    return vprintf(fmt, args);
+}
+int logger__warn__va__(const char *fmt, [[maybe_unused]] va_list args) {
+    return logger__say__va__(fmt, args);
+}
+```
+
+**Why.** C's `...` cannot be forwarded: to pass variable arguments on, a function needs a second `v` version that takes a `va_list`, and a wrapper with `va_start` and `va_end` for each. Cove writes both. The function keeps its C signature, so C callers and function pointers work, and a forwarding call goes straight to the variant, with no re-packing.
+
+**Cost.** One extra function per variadic function, and a wrapper that is one line. A forwarding call costs a direct call. `inline` makes no copy of such a function, since C compilers do not inline a function that calls `va_start`.
+
+**Not chosen.**
+- Copying the `va_list` on a forward: C passes it to `vprintf` without a copy, so Cove does too; use `va_copy` where you need one.
+
+## Syntax changes
+
+A few C forms are rejected so that the rest of Cove parses without guessing: definitions end at `}`, a declaration declares one name, a tag you declare is a type name, and source files use LF line endings. Rules: [spec 7.1](spec.md#71-differences-from-c23), [7.2](spec.md#72-definitions-end-at-the-closing-brace), [7.3](spec.md#73-one-declarator-per-declaration).
+
+```cove
+// syntax.cove
+struct Point { float x; float y; }
+
+Point origin;
+```
+```c
+// generated C, abridged
+struct syntax__Point {
+    float x;
+    float y;
+};
+struct syntax__Point syntax__origin;
+```
+
+**Why.** Each rule removes an ambiguity that Cove's other features would otherwise inherit. If `struct A { … } a;` were allowed, `struct A { … }` followed by `a = foo();` would read as a declaration. A `,` after a declarator is free for `int n, Error e = f();`, and one name per declaration also ends `int *a, b;`, where `b` is not a pointer. A tag you declare is a type name, so `Node n;` works, but naming a tag, as in `struct stat st;`, does not make it one, so `stat(…)` still calls the function. CR bytes are rejected because the lexer has no use for them.
+
+**Cost.** None at run time. The cost is on porting: the rules reject some C, and [From C to Cove](from-c.md#c-that-cove-rejects) shows the replacement for each form.
+
+**Not chosen.**
+- Making every tag a type name: after `struct stat st;`, the name `stat` would be a type name and the call `stat(…)` would no longer parse.
+
+## The standard library
+
+`std` has `std::libc`, the C standard library, and `std::io`, files and streams as methods on `FILE`. Each is documented in [the reference](std/README.md).
+
+```cove
+// fileio.cove
+import std::io;
+
+int main() {
+    stdout.write_line("hi");
+    return stdout.flush();
+}
+```
+```c
+// generated C, abridged
+[[maybe_unused]] static inline int std__io__File__flush__inline__(std__io__File *self) {
+    return fflush(self);
+}
+int main(void) {
+    std__io__File__write_line__inline__(stdout, "hi");
+    return std__io__File__flush__inline__(stdout);
+}
+```
+
+**Why.** The standard library follows one rule: a wrapper is its C call, and checks, locks or allocates nothing more. `std::io` gives `stdio.h` readable names and methods (`file.write_line(s)`, `io::open_file(path, io::READ)`) and keeps C's errors, `NULL` or `EOF` and `errno`. The functions are `inline`, so `stdout.flush()` costs what `fflush(stdout)` costs. `std::libc` is the C headers in one import, or in twelve topic modules by header. A few topics cost less to read than `std::libc` (about 13 ms for `std::libc::io` against 37 ms when the header cache misses), but all twelve cost more (78 ms), so a module that needs most of libc imports `std::libc`.
+
+**Cost.** None beyond the C call, from `-O1` up: a constant `Mode` compiles to the `fopen` string. At `-O0` a file that calls a wrapper keeps a copy of it. A module you do not import adds nothing.
+
+**Not chosen.**
+- A runtime with buffering, locking or error objects of its own: it would make every program pay for what some need.
+- Re-exporting all of `stdio.h` from `std::io`: `std::io` is an API of its own, so it passes on only the six names that its functions and methods need with no other import (`FILE`, `stdout`, `EOF`, `size_t`, …).
+
+## What Cove leaves out, for now
+
+- **Dynamic dispatch, exceptions and garbage collection.** Non-goals of v0.
+- **Replacing the preprocessor.** Cove adds what modules need and leaves the rest to C: macros are C, and a `#define` stays in its file.
+- **Generics:** being designed; a section of their own will replace this line.
+- **Const by default.** Declarations would be immutable unless marked `mut`. It needs a per-pointer-level rule, adds friction at C APIs that write through a pointer, and stops most pasted C from compiling.
+- **`const self`.** Methods cannot yet be called on `const` values without the C compiler's warning.
+- **Trait extensions.** Default methods, trait objects and generic bounds.
+- **Private impl members.** `static` is taken inside impls.
+- **Upcasting and downcasting.** `Circle *` to `Shape *`, and a container-of for the way back.
+- **Pointer composition.** `compose T *p;` would promote through a pointer.
+- **Multi-value functions in more places.** Pointers to them, and block-scope declarations.
+- **Inlining forwarding calls.** A call that forwards a `va_list` could get an inline copy.
+
+The first two are non-goals of [spec 1](spec.md#1-overview), generics are being designed, const by default was considered and deferred, and the rest are the open questions of [spec 8](spec.md#8-open-questions), which gives the defaults chosen for now.

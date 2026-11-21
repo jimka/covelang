@@ -4,7 +4,7 @@ Oct 21, 2026 · Jimmy Karlsson
 
 ## 1. Overview
 
-Cove is C23 plus six additions: file-level modules, impl blocks and traits that attach functions to struct types, automatic pointer dereferencing on member access, struct composition with member promotion, must-use return values by default, and multiple return values. Everything not specified here follows ISO C23.
+Cove is C23 plus six additions: file-level modules, impl blocks and traits that attach functions to struct types, automatic pointer dereferencing on member access, struct composition with member promotion, must-use return values by default, and multiple return values. Everything not specified here follows ISO C23. This document states the rules; the [design rationale](rationale.md) explains why each feature is shaped as it is.
 
 **Goals**
 
