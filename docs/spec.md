@@ -4,7 +4,7 @@ Oct 21, 2026 · Jimmy Karlsson
 
 ## 1. Overview
 
-Cove is C23 plus six additions: file-level modules, impl blocks and traits that attach functions to struct types, automatic pointer dereferencing on member access, struct composition with member promotion, must-use return values by default, and multiple return values. Everything not specified here follows ISO C23. This document states the rules; the [design rationale](rationale.md) explains why each feature is shaped as it is.
+Cove is C23 plus seven additions: file-level modules, impl blocks and traits that attach functions to struct types, automatic pointer dereferencing on member access, struct composition with member promotion, must-use return values by default, multiple return values, and generic functions and structs. Everything not specified here follows ISO C23. This document states the rules; the [design rationale](rationale.md) explains why each feature is shaped as it is.
 
 **Goals**
 
@@ -14,7 +14,7 @@ Cove is C23 plus six additions: file-level modules, impl blocks and traits that 
 
 **Non-goals (v0)**
 
-- Dynamic dispatch, generics, exceptions, garbage collection.
+- Dynamic dispatch, exceptions, garbage collection.
 - Replacing the C preprocessor beyond what modules require.
 
 File extension: `.cove`. Compiler command: `cove`. Repository: `covelang`.
@@ -251,6 +251,8 @@ Impls may appear in modules other than the one declaring the type.
 | `m` in `impl T` | `<path of T>__m` |
 | `m` in `impl Tr for T` | `<path of T>__<path of Tr>__m` |
 | `m` in `impl T` or `impl Tr for T`, `T` a C struct (3.7) | `<impl module>__<T>__m` or `<impl module>__<T>__<path of Tr>__m` |
+| Copy of generic function `f` in module `a::b` (8.5) | `a__b__f__<arguments>` |
+| Instance of generic struct `S` in module `a::b` (8.5) | `a__b__S__<arguments>` |
 
 For example, `new` in `impl Request` in module `net::http` becomes `net__http__Request__new`, and `write` in `impl io::Writer for Request` becomes `net__http__Request__io__Writer__write`. Struct tags in the generated C use the same names. Examples elsewhere in this spec omit the module path for brevity. `main` is never mangled.
 
@@ -353,7 +355,7 @@ c.describe();             // Shape__describe(&c.base)      prints "area 0"
 - `compose` declares exactly one field, by value: no array, bit-field, initializer or second declarator. It may appear in any struct body, including a block-scope struct and a C11 anonymous struct member, but not in a union.
 - Macros see the C layout, as C code does: write `offsetof(Circle, base.x)`, not `offsetof(Circle, x)`.
 - A member that a header reaches through a macro, such as POSIX's `sa_handler`, is not promoted, because the macro expands to a path of its own: write `s.act.sa_handler`.
-- v0 composes by value only. Composing through a pointer is an open question (section 8).
+- v0 composes by value only. Composing through a pointer is an open question (section 9).
 
 ### 5.2 Lookup rules
 
@@ -386,7 +388,7 @@ Designated initializers may use promoted field names, resolved by the same looku
 
 ### 5.6 Conversions
 
-Composition adds no implicit conversions in v0. To pass a `Circle` where a `Shape *` is expected, write `&c.base`. Implicit upcasting and downcasting are open questions (section 8).
+Composition adds no implicit conversions in v0. To pass a `Circle` where a `Shape *` is expected, write `&c.base`. Implicit upcasting and downcasting are open questions (section 9).
 
 ## 6. Return values
 
@@ -427,7 +429,7 @@ struct Error { int code; }
 - A return type list is allowed on a function declared or defined at file scope, and on a function in an impl or trait, method or static. Specifiers such as `static` and `[[discardable]]` go before the list: `static (int, Error) parse(const char *s);`.
 - Inside such a function, `return a, b;` returns one value per type, in order: the comma separates values instead of being the comma operator. Each value is converted to its type as if by assignment, as `return` converts to a function's return type (C23 6.8.6.4), so `return 1, 0;` in a function returning `(int, int *)` returns a null pointer. The values are evaluated left to right. To use the comma operator in a value, parenthesize it: `return (log(), n), err;`.
 - `return g();` returns the values of a call whose function has the same return types. Types match as trait signatures match their results (3.3): top-level qualifiers are ignored. Any other `return` in such a function is an error, `return;` included.
-- A block-scope declaration of such a function, a declarator for a pointer to one, and a typedef of one are errors (section 8).
+- A block-scope declaration of such a function, a declarator for a pointer to one, and a typedef of one are errors (section 9).
 - The element types follow C's rules for struct members, except that an array type written in the list is an error, since a returned value could not be copied out of an array field. Cove adds no other rule, and the C compiler reports a type that cannot be a member, including an array hidden behind a typedef.
 - Trait conformance compares return type lists element by element (3.3).
 - Each such function returns a struct of its own (7.4), so two functions with the same list of types return different C types. Cove has no tuple type, so the difference cannot be observed in Cove. C callers see the struct.
@@ -545,13 +547,14 @@ The examples here and in the other documents leave out the `[[maybe_unused]]` on
   ```
 
   A generated name ends in exactly two underscores after a letter or digit, which neither a Cove identifier nor a mangled symbol can (3.6). A destructuring declaration's temporary carries its line and column, so two in one block differ. Why each form is C23-equivalent to its Cove meaning: a value of `return a, b;` initializes a temporary of its element type, and initialization converts as if by assignment (C23 6.7.10), which is the conversion 6.2 requires. A call's result goes into an `auto` temporary, which takes the callee's struct type exactly (C23 6.7.10), so no conversion happens there. Each destructuring element is then initialized, or each target assigned, from one field, which converts it as its own declaration or assignment would (6.3). The generated C needs a compiler with C23 `auto`, such as gcc 13 or clang 18.
+- A generic function becomes one `static` copy per list of type arguments in each module that uses it, and a generic struct one struct per list of type arguments in the shared types header (8.5).
 - Struct layout and calling convention are those of the target's C ABI.
 
 ### 7.5 Inlining
 
 Cove inlines nothing itself. It places copies of function bodies where the C compiler of another module can see them.
 
-- **`inline` on a function**, impl functions included, is a hint, while `[[inline]]` at a call forces inlining (decided, section 8). An exported `inline` function gets a copy of its body in its module's header, and every call of the function, in any module, calls that copy, which the C compiler may inline. The original stays in the module's `.c` file, so `&f` and C callers still reach one function. A `static inline` function needs no copy, since only its module can call it.
+- **`inline` on a function**, impl functions included, is a hint, while `[[inline]]` at a call forces inlining (decided, section 9). An exported `inline` function gets a copy of its body in its module's header, and every call of the function, in any module, calls that copy, which the C compiler may inline. The original stays in the module's `.c` file, so `&f` and C callers still reach one function. A `static inline` function needs no copy, since only its module can call it.
 - **`[[inline]]` before a statement** inlines every call of a Cove function in that statement, nested calls included: method calls, promoted methods, `T::f()`, `T::Tr::f()` and `Tr::m(p)`. The callee need not be `inline`. Calls of C functions, macros and function pointers are left alone.
 - `[[inline]]` may mark an expression statement, a `return`, a block-scope declaration or a destructuring declaration (6.3). It is an error on any other statement, on a statement that calls no Cove function, and on a file-scope declaration or an impl function, which are marked `inline` instead.
 - A call that cannot be inlined is an error: the callee has no body Cove sees, takes a variable number of arguments, or is the function the call is in.
@@ -622,7 +625,7 @@ int sum(int count, ...args) {
 
 - A forwarding call is a call of the function: its result is must-use unless the function is `[[discardable]]` (6.1), and a function with a return type list forwards in the positions of 6.4, such as `return pair(n, ...args);`.
 - A call without `...e`, and `&f`, reach `f` itself, an ordinary variadic C function, so function pointers and C callers work unchanged.
-- `inline` on such a function makes no copy (7.5), since C compilers do not inline a function that calls `va_start`. `[[inline]]` reports a call of one, forwarding or not, as one that takes a variable number of arguments (section 8).
+- `inline` on such a function makes no copy (7.5), since C compilers do not inline a function that calls `va_start`. `[[inline]]` reports a call of one, forwarding or not, as one that takes a variable number of arguments (section 9).
 
 The function becomes a wrapper of a second function, its **va_list variant**, named after its symbol (3.6) with `__va__` appended (7.4), which takes its parameters and then `[[maybe_unused]] va_list args`, since a body need not read it, and holds its body. In module `log`, `say` lowers to
 
@@ -676,7 +679,7 @@ int main() {
   | `Str s = { "abc", 2 };` | C's meaning: `data` is `"abc"`, `len` is 2 |
   | `Str s = { "abc" };` | C's meaning: `data` is `"abc"`, `len` is 0 |
 
-- Everywhere else a literal is C's `char` array: `printf("hi")`, `const char *p = "hi";`. A literal never converts to a `std::text::utf8::Utf8` (section 8).
+- Everywhere else a literal is C's `char` array: `printf("hi")`, `const char *p = "hi";`. A literal never converts to a `std::text::utf8::Utf8` (section 9).
 
 When the literal itself, not in parentheses, is the whole initializer of an object or of a brace list item, it lowers to a brace list of `Str`'s two fields; everywhere else, to a compound literal of `Str`'s struct type holding that list. In module `m`:
 
@@ -688,12 +691,109 @@ When the literal itself, not in parentheses, is the whole initializer of an obje
 
 Why the lowering is C23-equivalent: the array converts to a pointer to its first element, which initializes `data` (C23 6.3.2.1, 6.7.10). `sizeof` of a string literal is the size of its array, the terminating null character included, and its operand is not evaluated (C23 6.4.5, 6.5.3.4), so the length is an integer constant expression and no second string exists. A brace list of an address constant and an integer constant expression is a valid initializer for an object of static storage duration (C23 6.6, 6.7.10); a compound literal is not, which is why a whole initializer gets the braces alone.
 
-## 8. Open questions
+## 8. Generics
+
+A generic function or struct takes type parameters, and each use names its type arguments. Each list of type arguments gets its own copy in the generated C (8.5), so a generic costs what the same code written by hand for each type costs, and nothing at run time.
+
+```cove
+T max<T>(T a, T b, bool (*less)(T, T)) { return less(a, b) ? b : a; }
+struct Stack<T> { T items[4]; size_t count; }
+
+Stack<int> s = {};
+int m = max<int>(3, 5, less_int);
+```
+
+Not part of Cove yet: trait bounds on type parameters, impls on generic structs, type inference of type arguments, integer parameters (`Array<T, 16>`), specialisation and default type arguments. Every use writes its type arguments, so each can be added later without changing the meaning of existing code.
+
+### 8.1 Generic functions
+
+`<T, U>` after a function's name declares its type parameters, which are type names in its return type, parameters and body.
+
+- A generic function is defined at file scope, with its body; a declaration without a body, a block-scope declaration, a typedef and type parameters on an impl or trait function are errors. It may be `static`.
+- It cannot have a return type list (6.2) or a named variadic parameter (7.6) yet.
+- Its body is copied into every module that uses it (8.5), so it follows the rules of a copied body (7.5): no `static` local that is not `const`, and, unless the function is `static`, no use of a `static` function or variable of its module.
+- A function name is either generic or not: another declaration of a generic function's name is an error.
+
+### 8.2 Generic structs
+
+`<T, U>` after a struct's tag declares its type parameters, which are type names in its body: `struct Pair<A, B> { A first; B second; }`.
+
+- A generic struct is defined at file scope, with its body. A union or enum cannot have type parameters.
+- Its body cannot define a struct, union or enum, except an anonymous member (`union { T a; int b; };`): declare the type at file scope instead.
+- Impls on a generic struct are not supported yet; a generic function that takes a `List<T> *` takes their place.
+- An instance is a struct like any other: its members are the generic's with the arguments put in, and `compose`, member promotion (5.2) and designated initializers (5.5) work on it.
+
+### 8.3 Type arguments
+
+A generic is always named with its type arguments, as many as it has parameters: `max<int>`, `Stack<Vec2>`, `geo::Pair<int, Stack<int>>`. A non-generic name with type arguments is an error.
+
+- After a type name, `<` always starts type arguments, since `<` cannot follow a type name in C. After a name in an expression, it starts them only when the name denotes a generic function and no local declaration hides it: with `int max = 1;` in scope, `max < n` compares.
+- A `>>` that ends two lists of type arguments closes both: `Stack<Stack<int>>`. Elsewhere `>>` is a shift.
+- Typedefs are transparent: `Stack<size_t>` and `Stack<unsigned long>` are one type where `size_t` is `unsigned long`, and so are `Stack<Index>` and `Stack<int>` with `typedef int Index;`. Qualifiers count: `Stack<const int>` and `Stack<int>` are different types.
+- A type argument may be any type that any module can spell and a copy can hold by value:
+
+  | Type argument | Result |
+  | --- | --- |
+  | `int`, `const char *`, `size_t`, `FILE *`, `Vec2`, `geo::Vec2`, `Stack<int>`, `int (*)(int)`, a type parameter of the enclosing generic | accepted |
+  | `void`, a function type | an error; a pointer to one is accepted |
+  | an array type, or a type containing one | an error |
+  | an incomplete struct, such as a declared but never defined `struct Fwd` or an opaque C struct | an error; a pointer to one is accepted |
+  | a struct declared at block scope or without a tag (`typedef struct { … } P;`), even behind a pointer | an error |
+  | `_BitInt(N)`, `typeof(nullptr)`, or a C type the frontend cannot see | an error |
+
+### 8.4 Checking generic bodies
+
+A generic body is checked once, with each type parameter standing for every type at once, not once per copy. With no bounds, a body may do with a value of type `T` only what works for every type: copy it, assign it with `=`, take its address, take its size and alignment, pass it and return it. An operand whose own type is `T` is checked; a pointer to `T` has every operation of a pointer.
+
+With `T a, b` and `T *p`:
+
+| Allowed | Error |
+| --- | --- |
+| `T c = a;` `c = b;` `T *q = &a;` | `a + b`, `a < b`, `a == b`, `a && b`, `!a`, `-a`, `~a`, `*a`, `a++`, `++a`, `a += b` |
+| `sizeof(T)`, `sizeof a`, `alignof(T)` | `a[0]`, `a()`, `(int)a`, `a.x`, `p->x`, `p.x` |
+| `f(a)` for a parameter of type `T`, `return a;` | `if (a)`, `while (a)`, `a ? x : y`, `switch (a)` |
+| `(void)a;` `(T){0}` `*p` `p[1]` `p + 1` `p == q` `c ? a : b` | `T z = 0;`, `int n = a;`, `return 0;` in a function returning `T`, `c ? a : 0` |
+| `max<T>(a, b, less)`, `Stack<T> s;`, `push<T>(&s, a)` | |
+
+A type parameter converts only to and from itself: initializing, assigning, passing, returning or choosing between a `T` and a value of another type is an error. Conversions through pointers and in brace lists are left to the C compiler.
+
+### 8.5 Lowering
+
+- **A generic function** becomes a `[[maybe_unused]] static` copy for each list of type arguments, in the `.c` file of each module that uses it: its prototype before the module's own code, its definition after it, so a macro that module defines applies to the copy too. Each module has its own copies, so the C compiler can inline them without link-time optimization, and adding a use compiles only that module again. The address of a copy, `&max<int>`, can therefore differ between modules. A module that declares only generics has no `.c` file of its own. A copy that calls a function of its generic's module includes that module's header, even in a module that does not import it.
+- **A generic struct** becomes one struct per list of type arguments, defined once in the shared types header among the other type definitions, after those it uses by value, and forward-declared there. A new instance changes that header, so every module compiles again, as for any new type.
+- **Names:** the C name of a copy or an instance is the generic's (3.6), `__`, and each argument's mangled form, joined by `__`. A builtin is its spelling with spaces as `_`; a Cove struct, union or enum its C name; an instance its C name; a C tag its tag name, or its typedef name if it has no tag; a pointer its pointee's form, `_ptr`, and `_const`, `_volatile`, `_restrict` or `_atomic` for its own qualifiers; any other qualified type its form after `const_`, `volatile_`, `restrict_` or `atomic_`; a function type `fn_`, its parameters' forms joined by `_and_` (`void` for none, then `_va` if variadic), `_to_`, its result's form and `_end`, which keeps `int (*)(long, long)` apart from `int (*)(long long)` and `int *(*)(int)` from `int (**)(int)`. As in C, the own qualifiers of a function's result and parameters are not part of its type, also where a type argument puts them there, so `void (*)(const int)` is `void (*)(int)` and `const int (*)(void)` is `int (*)(void)`. In module `box`, with `Vec2` from module `main`:
+
+  | Use | C name |
+  | --- | --- |
+  | `max<int>` | `box__max__int` |
+  | `max<size_t>` (LP64) | `box__max__unsigned_long` |
+  | `max<const char *>` | `box__max__const_char_ptr` |
+  | `max<char *const>` | `box__max__char_ptr_const` |
+  | `Stack<Vec2>` | `struct box__Stack__main__Vec2` |
+  | `Pair<int, Pair<int, double>>` | `struct box__Pair__int__box__Pair__int__double` |
+  | `Stack<FILE *>` (glibc) | `struct box__Stack___IO_FILE_ptr` |
+  | `Stack<int (*)(int)>` | `struct box__Stack__fn_int_to_int_end_ptr` |
+
+  Two instances whose names clash, which only a type or module named like part of a mangled form can cause (a C tag `int_ptr`, a struct `and_x`), are reported by the C compiler.
+- **Spelling:** in a copy or an instance, `T` prints as its argument, made from the argument's type, so a typedef prints as what it names: bare for an unqualified builtin, struct, union or enum, else as `typeof(<type name>)`, which keeps declarators right for pointers and function pointers:
+
+  | `T` is | `T x;` | `const T x;` |
+  | --- | --- | --- |
+  | `int` | `int x;` | `const int x;` |
+  | `Vec2` | `struct main__Vec2 x;` | `const struct main__Vec2 x;` |
+  | `size_t` (LP64) | `unsigned long x;` | `const unsigned long x;` |
+  | `const char *` | `typeof(const char *) x;` | `const typeof(const char *) x;` |
+  | `int (*)(int)` | `typeof(int (*)(int)) x;` | `const typeof(int (*)(int)) x;` |
+
+- **Termination:** a generic whose copies need ever deeper type arguments, as `grow<T>` calling `grow<T *>`, would never finish. A type argument may nest at most 32 levels of pointers, function types and instances; past that, the build stops with an error at the generic.
+- An exported `inline` function, or an exported function that an `[[inline]]` call names, cannot use a generic function yet, since its copy is in a header and the generic's copies are `static` in each module. `[[inline]]` cannot force a call of a generic function, which already has a copy in the module (7.5).
+
+## 9. Open questions
 
 These defaults were chosen for v0 and are the most likely to change.
 
 - [ ] **Const self:** add a way to declare a method with `const T *self`, so methods can be called on `const` values.
-- [ ] **Trait extensions:** default method bodies, trait objects (`dyn Tr`) and generic bounds.
+- [ ] **Trait extensions:** default method bodies and trait objects (`dyn Tr`). Trait bounds on type parameters are planned (section 8).
 - [ ] **Private impl members:** a way to keep individual impl functions module-private, since `static` is taken inside impls.
 - [ ] **Implicit upcasting:** let `Circle *` convert to `Shape *` by computing `&p->base`, preserving null pointers. It would never apply by value, to arrays, or to `T **`.
 - [ ] **Downcasting:** an explicit container-of built-in to get from a `Shape *` back to the `Circle` containing it.

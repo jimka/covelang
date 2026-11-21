@@ -56,6 +56,9 @@ enum class DeclaratorMode : uint8_t {
 struct DeclaratorName {
     Ident name;
     Attributes attrs;
+
+    /** The type parameters written after the name, `max<T>` (spec 8.1). */
+    std::vector<TypeParam> type_params;
 };
 
 /**
@@ -95,12 +98,14 @@ private:
     void push_scope();
     void pop_scope();
     void declare(const std::string &name, bool is_type);
+    void push_type_params(const std::vector<TypeParam> &params);
     size_t path_length(size_t ahead) const;
     bool path_names_type(size_t ahead) const;
     bool at_type_name_start(size_t ahead) const;
     bool at_parenthesized_type() const;
     bool at_declaration_start(bool &force_type_name, size_t ahead = 0) const;
     bool at_self_type(size_t ahead) const;
+    bool at_generic_function(size_t ahead) const;
     NamePath parse_name_path();
 
     // parser.cpp: attributes
@@ -159,6 +164,12 @@ private:
     void parse_parameter_list(Type *function);
     void parse_va_param(Type *function);
     Type *parse_type_name(bool force_type_name);
+
+    // parse_decl.cpp: generics (spec 8)
+    std::vector<TypeParam> parse_type_params();
+    std::vector<Type *> parse_type_args();
+    void close_angle();
+    void check_generic_declaration(const Decl &decl, DeclContext ctx) const;
     Initializer *parse_initializer();
     Initializer *parse_initializer_list();
     std::vector<Designator> parse_designators();
@@ -217,6 +228,9 @@ private:
 
     /** Where `Self` and `self` are allowed at the cursor (spec 3.1). */
     SelfScope _self_scope = SelfScope::None;
+
+    /** True between the two halves of a `>>` that closes two type argument lists: the first `>` is consumed. */
+    bool _split_greater = false;
 };
 
 } // namespace cove

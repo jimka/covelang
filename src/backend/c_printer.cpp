@@ -1,5 +1,6 @@
 #include "backend/c_printer.h"
 
+#include "backend/instances.h"
 #include "sema/impls.h"
 
 namespace cove {
@@ -30,6 +31,14 @@ std::string str_literal_text(const Expr *literal, bool whole_initializer) {
  * keyword in front.
  */
 std::string name_text(const NamePath &path, bool as_type) {
+    if (path.local.type_param != nullptr) {
+        return active_instances().type_parameter_text(*path.local.type_param);
+    }
+
+    if (!path.type_arg_types.empty()) {
+        return active_instances().name_text(path, as_type);
+    }
+
     const Symbol *sym = path.sym;
     bool has_c_name = sym != nullptr && sym->kind != SymbolKind::Trait;
     std::string name = has_c_name ? sym->c_name : path.spelling();
@@ -71,17 +80,6 @@ std::string enumerators_text(const TagDecl *tag, int indent) {
         out += attrs.empty() ? "" : " " + attrs;
         out += enumerator.value != nullptr ? " = " + expr_text(enumerator.value) : "";
         out += ",\n";
-    }
-
-    return out;
-}
-
-std::string members_text(const TagDecl *tag, int indent) {
-    std::string out;
-
-    for (const DeclGroup *member : tag->members) {
-        bool directive = member->kind == GroupKind::Directive;
-        out += (directive ? "" : pad(indent)) + group_text(*member, indent) + "\n";
     }
 
     return out;
@@ -287,6 +285,17 @@ std::string attributes_text(const Attributes &attrs) {
     return out.empty() ? "" : "[[" + out + "]]";
 }
 
+std::string members_text(const TagDecl *tag, int indent) {
+    std::string out;
+
+    for (const DeclGroup *member : tag->members) {
+        bool directive = member->kind == GroupKind::Directive;
+        out += (directive ? "" : pad(indent)) + group_text(*member, indent) + "\n";
+    }
+
+    return out;
+}
+
 namespace {
 
 /** A base type as declaration specifiers, including a struct/union/enum body if it has one. */
@@ -408,6 +417,10 @@ std::string inline_copy_head(const Decl &function, bool always) {
     std::string attrs = always ? "[[gnu::always_inline, maybe_unused]] " : "[[maybe_unused]] ";
 
     return attrs + function_head(function, "static inline ", inline_copy_name(*function.sym, always));
+}
+
+std::string generic_copy_head(const Decl &function, const std::string &name) {
+    return "[[maybe_unused]] " + function_head(function, "static ", name);
 }
 
 std::string va_variant_name(const Symbol &function) {

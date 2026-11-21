@@ -2,7 +2,7 @@
 
 This guide walks through Cove by building a small program, one feature at a time. It assumes you know C. For exact rules and edge cases, see the [Cove Language Specification](spec.md); this guide shows how the pieces feel in use.
 
-Cove is C23 with a handful of additions: modules, methods and traits, automatic dereferencing with `.`, struct composition, multiple return values, and must-use return values. Everything compiles to plain C function calls and field accesses, with no runtime and no hidden costs. If you can picture the C a construct turns into, you understand it.
+Cove is C23 with a handful of additions: modules, methods and traits, automatic dereferencing with `.`, struct composition, multiple return values, must-use return values, and generic functions and structs. Everything compiles to plain C function calls and field accesses, with no runtime and no hidden costs. If you can picture the C a construct turns into, you understand it.
 
 ## 1. Getting started
 
@@ -192,7 +192,7 @@ Vec2 z = Vec2::zero();          // or Vec2::Default::zero()
 
 If two traits implemented by one type both define a method with the same name, plain `x.m()` is ambiguous; call it as `Measure::area(&c)` instead.
 
-> Traits are compile-time contracts for now. You cannot yet write a function that accepts "anything that implements `Measure`"; trait objects and generics are open questions in the spec.
+> Traits are compile-time contracts for now. You cannot yet write a function that accepts "anything that implements `Measure`"; trait objects are an open question in the spec, and generic functions (section 8) cannot yet require a trait.
 
 ### Extension methods
 
@@ -387,7 +387,38 @@ int main() {
 - **Calling Cove from C:** every module gets a generated C header; [From C to Cove](from-c.md#calling-cove-from-c) shows how C calls it, and how `[[export]]` gives a function a C name of your choice.
 - **Porting C code:** most C pastes in unchanged; [From C to Cove](from-c.md#c-that-cove-rejects) lists the exceptions.
 
-## 8. Putting it together
+## 8. Generics
+
+A generic function or struct takes type parameters in angle brackets after its name, and every use names the types it is for. In place of a container written as a macro, or a function that takes `void *` and a size, write it once:
+
+```cove
+// box.cove
+import c "stddef.h";
+
+struct Stack<T> { T items[4]; size_t count; }
+
+void push<T>(Stack<T> *s, T value) {
+    s->items[s->count] = value;
+    s->count++;
+}
+
+T top<T>(const Stack<T> *s) { return s->items[s->count - 1]; }
+
+T max<T>(T a, T b, bool (*less)(T, T)) { return less(a, b) ? b : a; }
+```
+
+```cove
+import box { Stack };
+
+Stack<int> s = {};
+box::push<int>(&s, 7);
+int n = box::top<int>(&s);                                // 7
+const char *word = box::max<const char *>("pear", "apple", less_str);
+```
+
+Cove makes one copy of `push` for each type it is used with, `box__push__int` here, and one struct per instance, `struct box__Stack__int`, so `Stack<int>` costs what a hand-written stack of `int` costs. A generic body is checked once, for every type at once: it can copy, assign, take the address of and take the size of a `T`, but not add or compare two of them, which is why `max` takes a `less` function. Methods on generic structs, and type parameters that require a trait, so that `max` could use `<`, come later. The rules are in [spec 8](spec.md#8-generics).
+
+## 9. Putting it together
 
 With everything above in `geo.cove` and `util/mathx.cove`, here is the finished `main.cove`:
 
@@ -423,7 +454,7 @@ circle r=1.0
 
 After three steps the circle is at (3, 6) and the rectangle hasn't moved from (5, 5), so the dot product is 3·5 + 6·5 = 45.
 
-## 9. Where next
+## 10. Where next
 
 - [From C to Cove](from-c.md): adopting Cove in a C project, calling C and being called from it, and a table of C patterns with their Cove form.
 - [The design rationale](rationale.md): why each feature is shaped as it is, with the C it lowers to and what it costs.

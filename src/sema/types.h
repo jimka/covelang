@@ -4,6 +4,7 @@
 #include <deque>
 #include <map>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -13,7 +14,8 @@
 
 namespace cove {
 
-enum class SemKind : uint8_t { Unknown, Builtin, Nullptr, Pointer, Array, Function, Tag, Results };
+/** `Param` is a type parameter of the enclosing generic declaration, opaque inside its body (spec 8.4). */
+enum class SemKind : uint8_t { Unknown, Builtin, Nullptr, Pointer, Array, Function, Tag, Results, Param };
 
 struct TagInfo;
 
@@ -27,6 +29,7 @@ struct SemType {
     bool variadic = false;                   // Function
     TagInfo *tag = nullptr;                  // Tag
     std::vector<const SemType *> results;    // Results: the element types (spec 6.2)
+    const TypeParam *param = nullptr;        // Param
 };
 
 /** A named member of a struct or union. */
@@ -48,7 +51,14 @@ struct TagInfo {
     const Symbol *sym = nullptr;       // the module-level tag symbol, or a C struct's ImplTable::c_structs symbol
                                        // once an impl names it; else null
     const SemType *type = nullptr;     // the tag's type, made on first use
+    std::vector<const SemType *> type_args;  // an instance of a generic struct: its arguments; `sym` is the generic's
 };
+
+/** Type arguments in place of type parameters (spec 8.5). */
+using Substitution = std::unordered_map<const TypeParam *, const SemType *>;
+
+/** The substitution binding each of `params` to the argument at its position. */
+Substitution bind_type_params(const std::vector<TypeParam> &params, const std::vector<const SemType *> &args);
 
 /** Owns every semantic type of the program. */
 class TypeTable {
@@ -96,6 +106,18 @@ public:
     /** Make `sym` the symbol of the C tag `tag`, which `tag_for_symbol(sym)` then returns (spec 3.7). */
     void attach_symbol(TagInfo &tag, const Symbol &sym);
 
+    /** The type of the type parameter `param`, opaque in the body of its generic declaration. */
+    const SemType *type_param(const TypeParam &param);
+
+    /** The instance of the generic struct `generic` for `args`: one tag per list of arguments (spec 8.5). */
+    TagInfo &instance_tag(const Symbol &generic, std::vector<const SemType *> args);
+
+    /** `type` with each parameter in `substitution` replaced by its argument; instances are made for new arguments. */
+    const SemType *substitute(const SemType *type, const Substitution &substitution);
+
+    /** An instance's fields, built once from the generic's; null while the generic's own fields are not built. */
+    const std::vector<Field> *instance_fields(TagInfo &instance);
+
     /** The placeholder tag for `Self` in `trait`'s declarations, one per trait (spec 3.3). */
     TagInfo &trait_self(const Symbol &trait);
 
@@ -111,7 +133,7 @@ public:
 private:
     const SemType *make(SemType type);
 
-    /** The pointer or array type (`kind`) over `base`, made on first use. */
+    /** The pointer or array type (`kind`) over `base`. */
     const SemType *derived(SemKind kind, const SemType *base);
     TagInfo &make_tag(TagKind kind, const std::string &name, const TagDecl *def);
 
@@ -120,7 +142,11 @@ private:
     const SemType *_unknown = nullptr;
     const SemType *_nullptr = nullptr;
     std::unordered_map<BuiltinKind, const SemType *> _builtins;
-    std::map<std::pair<SemKind, const SemType *>, const SemType *> _derived;
+    std::map<std::tuple<SemKind, uint8_t, BuiltinKind, const SemType *, std::vector<const SemType *>, bool, TagInfo *,
+                        std::vector<const SemType *>, const TypeParam *>,
+             const SemType *>
+        _interned;
+    std::map<std::pair<const Symbol *, std::vector<const SemType *>>, TagInfo *> _instances;
     std::unordered_map<const Symbol *, TagInfo *> _symbol_tags;
     std::unordered_map<const TagDecl *, TagInfo *> _definition_tags;
     std::map<std::pair<TagKind, std::string>, TagInfo *> _c_tags;

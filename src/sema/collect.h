@@ -25,6 +25,7 @@ public:
     explicit ModuleTypeOracle(const Module &module) : _module(module) {}
 
     bool names_type(std::string_view module, std::string_view name) const override;
+    bool names_generic_function(std::string_view module, std::string_view name) const override;
 
 private:
     const Module &_module;

@@ -1,0 +1,2 @@
+T id<T>(T x);
+int main() { return 0; }

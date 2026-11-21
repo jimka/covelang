@@ -36,6 +36,11 @@ struct Ident {
     Loc loc;
 };
 
+/** A type parameter of a generic function or struct (spec 8.1, 8.2). Part 2 adds its bounds here. */
+struct TypeParam {
+    Ident name;
+};
+
 /**
  * Resolution: the block-scope declaration a name refers to. At most one pointer is set; all are null for
  * module-level names (see NamePath::sym) and for names from C.
@@ -45,6 +50,7 @@ struct LocalRef {
     Param *param = nullptr;            // function parameter
     TagDecl *tag = nullptr;            // block-scope struct, union or enum definition
     Enumerator *enumerator = nullptr;  // constant of a block-scope enum
+    const TypeParam *type_param = nullptr;  // a type parameter of the enclosing generic declaration (spec 8)
 };
 
 /** A possibly qualified name as written, `x` or `geo::Vec2`. */
@@ -59,6 +65,12 @@ struct NamePath {
 
     /** Resolution: the C header declaration or macro this names, if no module or local declares it (spec 2.4, 2.5). */
     const CName *c_decl = nullptr;
+
+    /** Parser: the type arguments written after the name, `<int, Vec2>` (spec 8.3); empty if none. */
+    std::vector<Type *> type_args;
+
+    /** Type checking: the type arguments lowered, with `Param` types inside a generic declaration. */
+    std::vector<const SemType *> type_arg_types;
 
     Loc loc() const;
     bool is_qualified() const;
@@ -253,6 +265,9 @@ struct TagDecl {
     bool has_body = false;
     Loc body_end;
     std::vector<DeclGroup *> members;
+
+    /** A generic struct's type parameters (spec 8.2). */
+    std::vector<TypeParam> type_params;
     std::vector<Enumerator> enumerators;
 
     /** C23 fixed underlying type, `enum E : unsigned char { ... }`. */
@@ -280,6 +295,12 @@ struct Decl {
 
     /** Impl and trait functions: true for methods, which get the generated first parameter `self` (spec 3.1). */
     bool has_self = false;
+
+    /** A generic function's type parameters (spec 8.1). */
+    std::vector<TypeParam> type_params;
+
+    /** Type checking, for a function definition: the first generic function its body names, else an empty name. */
+    Ident generic_use;
 
     /** Type checking: an `[[inline]]` call names this function, so the backend emits its always-inline copy (spec 7.5). */
     bool forced_copy = false;

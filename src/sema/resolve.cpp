@@ -12,7 +12,8 @@ namespace {
 
 /** True if a block-scope name denotes a type: a tag or a typedef. */
 bool is_local_type(const LocalRef &ref) {
-    return ref.tag != nullptr || (ref.decl != nullptr && (ref.decl->group->storage & STORAGE_TYPEDEF) != 0);
+    return ref.tag != nullptr || ref.type_param != nullptr ||
+           (ref.decl != nullptr && (ref.decl->group->storage & STORAGE_TYPEDEF) != 0);
 }
 
 /** Resolves the names of one module. */
@@ -76,6 +77,13 @@ private:
 
     /** Resolve a file-scope or impl group, then the body of each function it defines. */
     void resolve_definitions(DeclGroup *group) {
+        // A generic function's type parameters are in scope in its signature and body (spec 8.1).
+        push_scope();
+
+        for (Decl *decl : group->decls) {
+            declare_type_params(decl->type_params);
+        }
+
         resolve_group(group, false);
 
         for (Decl *decl : group->decls) {
@@ -83,6 +91,8 @@ private:
                 resolve_function_body(decl);
             }
         }
+
+        pop_scope();
     }
 
     /** Resolve an impl block's signatures and bodies, with `Self` naming its struct (spec 3.1). */
@@ -167,6 +177,7 @@ private:
             break;
         case TypeKind::Named:
             resolve_type_name(type->name);
+            resolve_type_args(type->name);
             break;
         case TypeKind::Tag:
             resolve_tag(type->tag);
@@ -241,9 +252,24 @@ private:
             resolve_tag_reference(tag);
         }
 
+        bool collected = tag->name.sym != nullptr && tag->name.sym->tag_def == tag;
+
+        if (!tag->type_params.empty() && !collected) {
+            error(tag->loc, "a generic struct must be defined at file scope (spec 8.2)");
+        }
+
+        push_scope();
+        declare_type_params(tag->type_params);
+
+        if (!tag->type_params.empty()) {
+            reject_nested_definitions(*tag);
+        }
+
         for (DeclGroup *member : tag->members) {
             resolve_group(member, false);
         }
+
+        pop_scope();
 
         for (Enumerator &enumerator : tag->enumerators) {
             resolve_expr(enumerator.value);
@@ -279,6 +305,62 @@ private:
         }
 
         path.sym = sym;
+
+        if (sym->is_generic() && !tag->has_body) {
+            report_missing_type_args(path);
+        }
+    }
+
+    /**
+     * Report each struct, union or enum the body of a generic struct defines, other than an anonymous struct or union
+     * member, whose own members are checked the same way: an instance substitutes only the fields, and a definition
+     * would be printed once per instance (spec 8.2).
+     */
+    static void reject_nested_definitions(const TagDecl &body) {
+        for (const DeclGroup *member : body.members) {
+            const TagDecl *defined = member->kind == GroupKind::Declarations ? member->defined_tag() : nullptr;
+            bool anonymous_member = defined != nullptr && member->decls.empty() && !defined->has_name() &&
+                                    defined->kind != TagKind::Enum;
+
+            if (anonymous_member) {
+                reject_nested_definitions(*defined);
+            } else if (defined != nullptr) {
+                error(defined->loc, "a generic struct cannot define a struct, union or enum in its body; declare it at "
+                                    "file scope (spec 8.2)");
+            }
+        }
+    }
+
+    /** Check the type arguments written after a name against the type parameters of what it names (spec 8.3). */
+    void resolve_type_args(NamePath &path) {
+        for (Type *arg : path.type_args) {
+            resolve_type(arg);
+        }
+
+        const std::vector<TypeParam> *params = path.sym != nullptr ? path.sym->type_params() : nullptr;
+        size_t given = path.type_args.size();
+
+        if (params == nullptr && given != 0) {
+            error(path.loc(), "'" + path.spelling() + "' is not generic, so it takes no type arguments (spec 8.3)");
+        } else if (params != nullptr && given == 0) {
+            report_missing_type_args(path);
+        } else if (params != nullptr && given != params->size()) {
+            std::string expected =
+                std::to_string(params->size()) + (params->size() == 1 ? " type argument" : " type arguments");
+            error(path.loc(), "'" + path.spelling() + "' takes " + expected + ", but " + std::to_string(given) +
+                                  (given == 1 ? " was" : " were") + " given (spec 8.3)");
+        }
+    }
+
+    static void report_missing_type_args(const NamePath &path) {
+        std::string arguments = "int";
+
+        for (size_t i = 1; i < path.sym->type_params()->size(); i++) {
+            arguments += ", int";
+        }
+
+        error(path.loc(), "'" + path.spelling() + "' is generic; write its type arguments, as in '" + path.spelling() +
+                              "<" + arguments + ">' (spec 8.3)");
     }
 
     // ---- name lookup
@@ -637,6 +719,13 @@ private:
         _locals.emplace_back();
     }
 
+    /** Declare each type parameter in the current scope, naming itself (spec 8). */
+    void declare_type_params(std::vector<TypeParam> &params) {
+        for (TypeParam &param : params) {
+            declare_local(param.name, LocalRef{.type_param = &param});
+        }
+    }
+
     void pop_scope() {
         _locals.pop_back();
     }
@@ -680,6 +769,7 @@ private:
 
         if (expr->kind == ExprKind::Name) {
             resolve_value_name(expr->name);
+            resolve_type_args(expr->name);
 
             return;
         }

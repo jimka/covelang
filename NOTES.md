@@ -4,7 +4,7 @@ Working notes on where the Cove compiler stands, what was decided along the way,
 
 ## Status
 
-Every feature the spec defines works end to end: modules with cyclic imports, the C23 core, impl blocks and traits, auto-deref on `.`, struct composition with member promotion, and must-use return values. Each lowers to plain C23 that is handed to a C compiler. The test suite has 272 cases (`make test`), and the tour's programs, including the section 8 program, compile and run as tests, and every whole-file example in the user documents compiles. The standard library (`lib/std/`, [README](docs/std/README.md)) has `std::libc` with the fourteen common C headers, a `std::libc::<topic>` module per header group, and `std::io`, a readable API of its own over `stdio.h`: `io::File` with sixteen methods, `io::open_file` with an enum for the mode, and shortcuts to the standard output, passing on only `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t` of `stdio.h`. `std::string` has the view `Str` and the owning, null-terminated `String`, and `std::text` has `utf8` and `ascii` over them. A string literal converts to `std::string::Str` where one is wanted (spec 7.7).
+Every feature the spec defines works end to end: modules with cyclic imports, the C23 core, impl blocks and traits, auto-deref on `.`, struct composition with member promotion, must-use return values, multiple return values and generic functions and structs (part 1 of generics, without bounds). Each lowers to plain C23 that is handed to a C compiler. The test suite has 284 cases (`make test`), and the tour's programs, including the section 9 program, compile and run as tests, and every whole-file example in the user documents compiles. The standard library (`lib/std/`, [README](docs/std/README.md)) has `std::libc` with the fourteen common C headers, a `std::libc::<topic>` module per header group, and `std::io`, a readable API of its own over `stdio.h`: `io::File` with sixteen methods, `io::open_file` with an enum for the mode, and shortcuts to the standard output, passing on only `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t` of `stdio.h`. `std::string` has the view `Str` and the owning, null-terminated `String`, and `std::text` has `utf8` and `ascii` over them. A string literal converts to `std::string::Str` where one is wanted (spec 7.7).
 
 | Feature | Plan | Merged |
 | --- | --- | --- |
@@ -22,6 +22,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | A lasting header cache for `cove run`, fewer macro probes | [cold-header-reads.md](plans/implemented/cold-header-reads.md) | `feature/cold-header-reads` |
 | `std::io` API of its own: `io::File`, `io::open_file`, a listed re-export | [std-io-api.md](plans/implemented/std-io-api.md) | `feature/std-io-api` |
 | Pruning stale build files | [prune-stale-objects.md](plans/implemented/prune-stale-objects.md) | `feature/prune-stale-objects` |
+| Generics, part 1: generic functions and structs, explicit type arguments | [generics.md](plans/implemented/generics.md) | `feature/generics` |
 
 ## What is left
 
@@ -30,15 +31,16 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
    - the header cache (`<c dir>/cove-c-headers.cache`) is all or nothing: editing any header, or changing a module's header list, reads every context again, and a header that appears earlier on the search path is not noticed;
    - trait signatures match leniently wherever a type the frontend cannot see is involved;
 2. **Preprocessor gaps.** Preprocessor lines pass through without being interpreted. A type definition that uses a macro (an array size, say) fails to compile from the shared `cove_types.h`, and `#if` around declarations is ignored by the frontend. Header import would help with part of this. File-scope `#include`s in a `.cove` file are not read yet (c-header-import.md question 4); that needs a plan of its own, because the headers are read before parsing and the import pre-pass does not see those lines.
-3. **Spec section 8 open questions.** These are language-design decisions and stay open until decided explicitly:
+3. **Generics, part 2** ([generic-bounds.md](plans/generic-bounds.md), [generic-impls.md](plans/generic-impls.md), [builtin-impls.md](plans/builtin-impls.md)): trait bounds on type parameters, operator traits (`Eq`, `Ord`, `Add`, …), impls on built-in types and impls on generic structs; an inline copy that calls a generic becomes allowed then.
+4. **Spec section 9 open questions.** These are language-design decisions and stay open until decided explicitly:
    - `const self`: today a method called on a `const` value gets the C compiler's discarded-qualifier warning;
    - private impl members: today every impl function gets a prototype in its module's header;
-   - trait extensions: default method bodies, trait objects, generic bounds;
+   - trait extensions: default method bodies, trait objects;
    - implicit upcasting (`Circle *` to `Shape *`) and an explicit container-of for downcasting;
    - pointer composition (`compose T *p;`), which is a parse error today.
-4. A `[build] path` key for project-local module directories.
-5. **A later LLVM IR backend** could replace the C backend with identical semantics. Nothing is planned for it.
-6. **A clash with a `std::io` method is reported at `std::io`'s line:** a user's `impl FILE` that defines `write` gets "'struct _IO_FILE' already has a function named 'write' (spec 3.2)" at `lib/std/io.cove`, not at the user's own impl.
+5. A `[build] path` key for project-local module directories.
+6. **A later LLVM IR backend** could replace the C backend with identical semantics. Nothing is planned for it.
+7. **A clash with a `std::io` method is reported at `std::io`'s line:** a user's `impl FILE` that defines `write` gets "'struct _IO_FILE' already has a function named 'write' (spec 3.2)" at `lib/std/io.cove`, not at the user's own impl.
 7. **Literals as `Utf8`** (future item, user decision 2026-11-21). With [plans/implemented/std-strings.md](plans/implemented/std-strings.md) and [plans/implemented/str-literals.md](plans/implemented/str-literals.md) implemented, a string literal converts to `std::string::Str` where one is wanted, but not to `std::text::utf8::Utf8`, since that would skip `utf8::validate`; `utf8::validate("…")` is the way. A later change could convert a literal to `Utf8` after checking its bytes at compile time. That needs Cove to decode the literal's escapes, and a literal with a string macro piece (`"%" PRId64`) still could not be checked, so it would keep needing `validate`.
 
 ## Decisions
@@ -52,7 +54,7 @@ These are recorded in CLAUDE.md under "Decisions already made".
 - Trait impls follow an orphan rule; inherent impls may live in any module (extension methods).
 - `compose` follows Go's embedding rules: the shallowest depth wins and same-depth clashes are errors on use. There is no overriding and no implicit upcasting in v0.
 - Struct, union, enum, impl and trait definitions end at `}`, and declarators after a named struct body are rejected.
-- Auto-deref on `.` applies at any pointer depth. This closed what used to be a spec section 8 question.
+- Auto-deref on `.` applies at any pointer depth. This closed what used to be a spec open question (now section 9).
 - Arrays do not decay for `.`: `arr.x` is an error, because a future `arr.m()` should mean a method on the array, not on its first element.
 - Object-like macros are typed (spec 2.4, user decision 2026-11-17): one whose expansion is an expression has the C type of that expansion (`stdout` is `FILE *`, `NULL` is `void *`), so `.` auto-derefs it (`stdout.x` → `stdout->x`); function-like macros are C, not Cove: `.` on their result is plain C.
 - A method call on a receiver that is not an lvalue copies it into a one-element array compound literal, `(struct T[1]){ x }`. A compound literal lives until the end of its block, which covers the full expression. Chains like `v.scale(2).scale(0.25f)` need nothing extra because the inner call returns a pointer.
@@ -61,7 +63,15 @@ These are recorded in CLAUDE.md under "Decisions already made".
 - Renaming an imported name uses the brace list: `import a::b { n as z };` binds `b::n` unqualified as `z` only, and `z` stands for it wherever the listed name could (spec 2.5). There is no `from … import` form.
 - C header visibility (spec 2.2, 2.4, 2.5): what a module can use is separate from what it exposes. Its own `import c` headers are read after the headers of every module it imports, directly or not, so they may rely on them (`jpeglib.h` on `stdio.h`); it exposes only what its own headers bring beyond those, and sees its own and its direct imports' exposed names. `m::name` reaches a C name or macro m exposes, when m declares no `name`; names starting with `__` are not made visible, and pass through to C when used; `import c "h" { __foo };` makes a listed `__` name visible like the header's others, and only `__` names may be listed, with no `as`. In a module of the source root, a header makes visible only its own declarations and those of the private files it reaches through private files (a `bits` directory, a leading `_`, the header's own name), so `stdio.h` does not bring `size_t`; `[build] c_visibility = "transitive"` or `--c-visibility transitive` (the command line wins) restores C's meaning. Modules from `COVE_PATH` and the system directory always use C's meaning, so `std::libc` still exports everything its headers bring (user decision, 2026-11-14).
 - pkg-config packages (spec 2.4, [pkg-config.md](plans/implemented/pkg-config.md)): `import c "png.h" pkg "libpng";` is its own clause after `link`, and a package takes the place a `link` library would have in the link order. Its flags come from a `[pkg.<name>]` table in `cove.project` (keys `cflags` and `ldflags`), which replaces pkg-config for that package, else from pkg-config, run once with `--cflags` and once with `--libs` per package per run; `$PKG_CONFIG` picks the tool.
-- Const by default was considered and deferred (spec section 8).
+- Const by default was considered and deferred (spec section 9).
+
+### Generics (decided 2026-11-12 and 2026-11-21)
+
+1. **The user's decisions:** monomorphization, one C copy per list of type arguments, never type erasure (2026-11-12); generic functions and structs with explicit type arguments, bounds in part 2, and type inference, integer parameters, specialisation and default type arguments deferred (2026-11-12); the call syntax `f<int>(x)`, so the parser knows which names are generic functions (2026-11-21); bodies checked once, as in Rust, so a part 1 body only copies, assigns, addresses and sizes a `T` (2026-11-21); impls on built-in types allowed, in part 2 (2026-11-21); a `static` copy in each module that uses it, so the C compiler can inline without LTO (2026-11-21).
+2. **Defaults the user accepted (2026-11-21):** generic impls move to part 2; typedefs are transparent in type arguments and qualifiers count; any conversion between a `T` and another type is an error in a generic body; generics are spec section 8 and open questions section 9; a new instance struct changes `cove_types.h`; an inline copy that calls a generic stays an error until part 2.
+3. **Copies are found while the C is printed** (spec 8.5): the backend's `Instances` registry substitutes the type arguments of the copy being printed, so there is no separate instantiation pass. A type argument may nest at most 32 levels, which ends a generic that instantiates itself with ever deeper arguments.
+4. **An array is never a type argument**, nor part of one, since semantic types do not keep array sizes; a pointer to the element is.
+5. **The `src/` budget** was set by the user to the size reached after simplifying and the audit fixes (2026-11-21): 1,428 inserted and 1,307 net lines. The macro gap (a using module's `#define`s apply to copies) stays a documented known gap, also by the user's decision.
 
 ### Impl blocks and traits (decided 2026-11-07)
 
@@ -131,6 +141,6 @@ These defaults were accepted as they stand, to be revisited once there is more e
 
 - Each feature goes through `/plan` and then `/implement`. A plan is committed to main before its worktree is created, implementation happens on `feature/<slug>` in `.worktrees/<slug>`, and the plan moves through `plans/in-progress/` to `plans/implemented/`.
 - Questions the spec doesn't answer are put to the user with a default and a recommendation, and the answers are recorded in the plan's Decisions section before implementation starts.
-- Spec section 8's open questions are never resolved silently.
+- Spec section 9's open questions are never resolved silently.
 - Branches are merged by the user, never pushed or merged by Claude.
 - Commit messages follow the commit skill: a title of at most 80 characters, a prose body, and no prefixes or trailers.

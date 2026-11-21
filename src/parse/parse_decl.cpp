@@ -349,7 +349,11 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
     decl->name = name.name;
     decl->attrs = name.attrs;
 
+    decl->type_params = std::move(name.type_params);
+
     if (ctx == DeclContext::Member) {
+        check_generic_declaration(*decl, ctx);
+
         if (accept(":")) {
             decl->bit_width = parse_conditional();
         } else if (name.name.name.empty()) {
@@ -370,7 +374,82 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
         decl->init = parse_initializer();
     }
 
+    check_generic_declaration(*decl, ctx);
+
     return decl;
+}
+
+/** Reject a generic declaration that is not a generic function definition at file scope (spec 8.1). */
+void Parser::check_generic_declaration(const Decl &decl, DeclContext ctx) const {
+    if (decl.type_params.empty()) {
+        return;
+    }
+
+    if (ctx != DeclContext::TopLevel || !decl.is_function() || (decl.group->storage & STORAGE_TYPEDEF) != 0) {
+        fatal(decl.name.loc, "type parameters are only allowed on a function defined at file scope or on a struct "
+                             "(spec 8.1)");
+    }
+
+    if (decl.group->base->kind == TypeKind::Results) {
+        fatal(decl.name.loc, "a generic function cannot return several values yet (spec 8.1)");
+    }
+
+    if (decl.has_va_param()) {
+        fatal(decl.name.loc, "a generic function cannot have a named variadic parameter yet (spec 8.1)");
+    }
+
+    if (!decl.has_body) {
+        fatal(decl.name.loc, "generic function '" + decl.name.name + "' needs a body here (spec 8.1)");
+    }
+}
+
+/** Parse `<A, B>` after a generic function's or struct's name (spec 8.1, 8.2). */
+std::vector<TypeParam> Parser::parse_type_params() {
+    std::vector<TypeParam> params;
+    advance();
+
+    do {
+        Ident name = expect_declared_name("a type parameter name");
+
+        if (std::ranges::any_of(params, [&](const TypeParam &other) { return other.name.name == name.name; })) {
+            fatal(name.loc, "duplicate type parameter '" + name.name + "'");
+        }
+
+        params.push_back(TypeParam{name});
+    } while (accept(","));
+
+    expect(">", "to close the type parameter list");
+
+    return params;
+}
+
+/** Parse `<int, Vec2>` after a generic name (spec 8.3). */
+std::vector<Type *> Parser::parse_type_args() {
+    std::vector<Type *> args;
+    advance();
+
+    do {
+        args.push_back(parse_type_name(true));
+    } while (accept(","));
+
+    close_angle();
+
+    return args;
+}
+
+/**
+ * Consume the `>` that closes a type argument list. A `>>` closes two lists: the inner one consumes its first `>` by
+ * setting `_split_greater`, and the outer one then consumes the token.
+ */
+void Parser::close_angle() {
+    if (!at(">>")) {
+        expect(">", "to close the type argument list");
+    } else if (_split_greater) {
+        _split_greater = false;
+        advance();
+    } else {
+        _split_greater = true;
+    }
 }
 
 /** Record a function body's token range for pass 2 and skip over it. */
@@ -746,6 +825,10 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name) {
         Type *type = _ast.make<Type>(TypeKind::Named, peek().loc);
         type->name = parse_name_path();
 
+        if (at("<")) {
+            type->name.type_args = parse_type_args();
+        }
+
         return type;
     }
 
@@ -759,6 +842,18 @@ Type *Parser::parse_tag_specifier() {
 
     if (at_identifier()) {
         tag->name = parse_name_path();
+    }
+
+    if (at("<")) {
+        if (tag->kind != TagKind::Struct) {
+            fail_here("only a struct can have type parameters (spec 8.2)");
+        }
+
+        tag->type_params = parse_type_params();
+
+        if (!at("{")) {
+            fail_here("a generic struct is declared with its body, as in 'struct List<T> { … }' (spec 8.2)");
+        }
     }
 
     if (tag->kind == TagKind::Enum && at(":") && at_type_name_start(1)) {
@@ -797,9 +892,12 @@ Type *Parser::parse_tag_specifier() {
 void Parser::parse_struct_body(TagDecl *tag) {
     expect("{", "");
 
+    push_type_params(tag->type_params);
+
     parse_items_until_brace(tag->loc, "struct body", tag->members, [this, tag] {
         return at("compose") ? parse_compose_member(*tag) : parse_declaration(DeclContext::Member, true);
     });
+    pop_scope();
     tag->body_end = advance().loc;
 }
 
@@ -827,10 +925,14 @@ DeclGroup *Parser::parse_compose_member(const TagDecl &tag) {
         type->tag->name = parse_name_path();
     } else {
         type->name = parse_name_path();
+
+        if (at("<")) {
+            type->name.type_args = parse_type_args();
+        }
     }
 
     if (at("*")) {
-        fail_here("cannot compose through a pointer; v0 composes by value only (spec 5.1, 8)");
+        fail_here("cannot compose through a pointer; v0 composes by value only (spec 5.1, 9)");
     }
 
     DeclGroup *group = _ast.make<DeclGroup>(GroupKind::Declarations, loc);
@@ -931,12 +1033,22 @@ Type *Parser::parse_declarator(Type *base, DeclaratorMode mode, DeclaratorName &
 
     if (mode != DeclaratorMode::Abstract && at_identifier()) {
         out.name = expect_declared_name("a name");
+
+        if (mode == DeclaratorMode::Named && at("<")) {
+            out.type_params = parse_type_params();
+        }
+
         out.attrs = parse_attributes();
     } else if (mode == DeclaratorMode::Named) {
         fail_here("expected a name, found " + std::string(peek().text));
     }
 
-    return parse_declarator_suffix(base);
+    // The type parameters are type names in the parameter list.
+    push_type_params(out.type_params);
+    Type *type = parse_declarator_suffix(base);
+    pop_scope();
+
+    return type;
 }
 
 /**

@@ -1,0 +1,6 @@
+void grow<T>(T x, int n) {
+    if (n > 0) {
+        grow<T *>(&x, n - 1);
+    }
+}
+int main() { grow<int>(1, 3); return 0; }

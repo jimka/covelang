@@ -199,6 +199,13 @@ void collect_impl(Program &program, Module &module, ImplDecl &impl) {
         return;
     }
 
+    if (type->is_generic()) {
+        error(impl.target.loc(), "impls on generic structs are not supported yet; write a generic function that takes "
+                                 "a '" + type->name + "<T> *' (spec 8.2)");
+
+        return;
+    }
+
     impl.target.sym = type;
     impl.trait.sym = trait;
 

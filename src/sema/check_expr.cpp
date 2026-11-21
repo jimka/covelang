@@ -107,13 +107,72 @@ const SemType *Checker::compute_type(Expr *expr) {
 
 /** The type of the single operand, for parentheses and postfix `++`/`--`. */
 const SemType *Checker::operand_type(Expr *expr) {
-    return check_expr(expr->lhs);
+    const SemType *operand = check_expr(expr->lhs);
+
+    bool rejected = expr->kind == ExprKind::PostIncDec &&
+                    reject_type_parameter(operand, nullptr, expr->loc, "'" + expr->op + "'");
+
+    return rejected ? _types.unknown() : operand;
+}
+
+/**
+ * Report an operation on a type parameter (spec 8.4): with no bounds, a generic body can only copy, assign, take the
+ * address of and take the size of a value of type `T`.
+ *
+ * @param operand - the operand's type; `other` is a second operand, or null.
+ * @param what - the operation as the message names it, such as `'+'` or `a call`.
+ * @returns true if an operand is a type parameter.
+ */
+bool Checker::reject_type_parameter(const SemType *operand, const SemType *other, const Loc &loc,
+                                    const std::string &what) {
+    for (const SemType *type : {operand, other}) {
+        if (type != nullptr && type->kind == SemKind::Param) {
+            error(loc, what + " needs a bound on type parameter '" + type->param->name.name + "'; a generic body can "
+                       "only copy, assign, take the address of and take the size of a '" + type->param->name.name +
+                       "' (spec 8.4)");
+
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/** Report converting `value` to `target` when either is a type parameter and they differ (spec 8.4). */
+void Checker::check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc) {
+    bool involved = target->kind == SemKind::Param || value->kind == SemKind::Param;
+
+    if (involved && !is_unknown(target) && !is_unknown(value) && !same_type(target, value)) {
+        error(loc, "cannot convert '" + describe_type(value) + "' to '" + describe_type(target) +
+                       "': a type parameter converts only to and from itself (spec 8.4)");
+    }
+}
+
+/** Check each argument of a call against the parameter of `function` it passes to, after `skipped` parameters. */
+void Checker::check_argument_conversions(const SemType *function, const std::vector<Expr *> &args, size_t skipped) {
+    const SemType *pointer = _types.decayed(function);
+
+    if (!is_pointer(pointer) || pointer->base->kind != SemKind::Function) {
+        return;
+    }
+
+    const std::vector<const SemType *> &params = pointer->base->params;
+
+    for (size_t i = 0; i < args.size() && i + skipped < params.size(); i++) {
+        check_type_parameter_conversion(params[i + skipped], args[i]->sem, args[i]->loc);
+    }
 }
 
 /** An assignment has the unqualified type of its left operand. */
 const SemType *Checker::assign_type(Expr *expr) {
     const SemType *target = check_expr(expr->lhs);
-    check_expr(expr->rhs);
+    const SemType *value = check_expr(expr->rhs);
+
+    if (expr->op != "=") {
+        reject_type_parameter(target, value, expr->loc, "'" + expr->op + "'");
+    } else {
+        check_type_parameter_conversion(target, value, expr->loc);
+    }
 
     if (expr->op == "=") {
         convert_literal_to_str(expr->rhs, target);
@@ -133,7 +192,7 @@ const SemType *Checker::sizeof_type(Expr *expr) {
 }
 
 /** The type of a name from its resolved binding: Cove, local or C header (spec 2.4); unknown for anything else. */
-const SemType *Checker::name_type(const NamePath &path) {
+const SemType *Checker::name_type(NamePath &path) {
     note_static_use(path);
 
     if (path.sym != nullptr) {
@@ -141,7 +200,7 @@ const SemType *Checker::name_type(const NamePath &path) {
         case SymbolKind::Variable:
             return decl_type(path.sym->definition != nullptr ? path.sym->definition : path.sym->decl);
         case SymbolKind::Function:
-            return decl_type(path.sym->decl);
+            return path.sym->is_generic() ? generic_function_type(path) : decl_type(path.sym->decl);
         case SymbolKind::EnumConstant:
             return _types.builtin(BuiltinKind::Int);
         case SymbolKind::Typedef:
@@ -168,6 +227,24 @@ const SemType *Checker::name_type(const NamePath &path) {
     }
 
     return path.c_decl != nullptr ? path.c_decl->type : _types.unknown();
+}
+
+/**
+ * The type of the generic function `path.sym` with its type arguments: its declared type with each parameter replaced
+ * (spec 8.3); unknown after an error. The enclosing function remembers the first generic function it names (spec 7.5).
+ */
+const SemType *Checker::generic_function_type(NamePath &path) {
+    std::vector<const SemType *> args = type_arguments(path);
+
+    if (_function != nullptr && _function->generic_use.name.empty()) {
+        _function->generic_use = Ident{path.sym->name, path.loc()};
+    }
+
+    if (args.empty()) {
+        return _types.unknown();
+    }
+
+    return _types.substitute(decl_type(path.sym->decl), bind_type_params(*path.sym->type_params(), args));
 }
 
 /** The type of an integer literal from its suffix; unknown for `_BitInt` literals. */
@@ -221,6 +298,10 @@ const SemType *Checker::unary_type(Expr *expr) {
     const SemType *operand = check_expr(expr->lhs);
     const std::string &op = expr->op;
 
+    if (op != "&" && reject_type_parameter(operand, nullptr, expr->loc, "'" + op + "'")) {
+        return _types.unknown();
+    }
+
     if (op == "&") {
         return _types.pointer_to(operand);
     }
@@ -270,6 +351,10 @@ const SemType *Checker::binary_type(Expr *expr) {
     const SemType *rhs = check_expr(expr->rhs);
     const std::string &op = expr->op;
 
+    if (reject_type_parameter(lhs, rhs, expr->loc, "'" + op + "'")) {
+        return _types.unknown();
+    }
+
     if (op == "+" || op == "-") {
         return additive_type(op, lhs, rhs);
     }
@@ -313,10 +398,11 @@ const SemType *Checker::pointer_branch_type(const SemType *a, const SemType *b) 
 
 /** The type of `cond ? lhs : rhs`. */
 const SemType *Checker::conditional_type(Expr *expr) {
-    check_expr(expr->cond);
+    reject_type_parameter(check_expr(expr->cond), nullptr, expr->cond->loc, "a condition");
 
     const SemType *a = _types.decayed(check_expr(expr->lhs));
     const SemType *b = _types.decayed(check_expr(expr->rhs));
+    check_type_parameter_conversion(a, b, expr->loc);
 
     if (same_type(a, b)) {
         return a;
@@ -354,6 +440,12 @@ const SemType *Checker::call_type(Expr *expr) {
     for (Expr *arg : expr->args) {
         check_expr(arg);
     }
+
+    if (reject_type_parameter(callee_type, nullptr, expr->lhs->loc, "a call")) {
+        return _types.unknown();
+    }
+
+    check_argument_conversions(callee_type, expr->args, 0);
 
     return function_result(callee_type);
 }
@@ -433,8 +525,15 @@ void Checker::convert_literal_arguments(Expr *call) {
 
 /** The element type of `a[i]` (or `i[a]`) when one operand is a pointer or array. */
 const SemType *Checker::index_type(Expr *expr) {
-    const SemType *lhs = _types.decayed(check_expr(expr->lhs));
-    const SemType *rhs = _types.decayed(check_expr(expr->rhs));
+    const SemType *lhs = check_expr(expr->lhs);
+    const SemType *rhs = check_expr(expr->rhs);
+
+    if (reject_type_parameter(lhs, rhs, expr->loc, "'[]'")) {
+        return _types.unknown();
+    }
+
+    lhs = _types.decayed(lhs);
+    rhs = _types.decayed(rhs);
 
     if (is_pointer(lhs)) {
         return lhs->base;
@@ -474,7 +573,8 @@ MemberLookup Checker::find_member(Expr *member) {
     const SemType *target = member_target(member, object);
     MemberLookup incomplete{.outcome = MemberLookup::Outcome::Incomplete};
 
-    if (is_unknown(target)) {
+    if (is_unknown(target) ||
+        reject_type_parameter(target, nullptr, member->member.loc, "'" + member->op + member->member.name + "'")) {
         return incomplete;
     }
 
@@ -627,9 +727,15 @@ const SemType *Checker::member_type(Expr *expr) {
 /** The type of a cast or compound literal: the written type. */
 const SemType *Checker::cast_type(Expr *expr) {
     check_type_exprs(expr->type);
-    check_expr(expr->lhs);
 
+    const SemType *operand = check_expr(expr->lhs);
     const SemType *type = lower_type(expr->type);
+    bool to_void = expr->kind == ExprKind::Cast && is_void(type);
+
+    if (expr->kind == ExprKind::Cast && !to_void && reject_type_parameter(operand, type, expr->loc, "a cast")) {
+        return _types.unknown();
+    }
+
     check_initializer(expr->init, type);
 
     return type;

@@ -1,0 +1,6 @@
+// other: uses pick::larger<double> without importing box; the copy includes box's header itself.
+import pick;
+
+static bool less_double(double a, double b) { return a < b; }
+
+double best() { return pick::larger<double>(1.5, 2.5, less_double); }

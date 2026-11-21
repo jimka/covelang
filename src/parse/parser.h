@@ -20,6 +20,12 @@ public:
 
     /** True if `name` names a type at file scope: in `module` if that is not empty, else unqualified. */
     virtual bool names_type(std::string_view module, std::string_view name) const = 0;
+
+    /**
+     * True if `name` names a generic function at file scope: in `module` if that is not empty, else unqualified (spec
+     * 8.3). It decides whether a `<` after the name starts type arguments.
+     */
+    virtual bool names_generic_function(std::string_view module, std::string_view name) const = 0;
 };
 
 /**

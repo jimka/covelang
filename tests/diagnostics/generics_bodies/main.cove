@@ -1,0 +1,97 @@
+struct Box<T> { T value; }
+struct Fwd;
+struct Counter { int n; }
+typedef struct { int x; } Anon;
+
+impl Counter {
+    void add(int by) { self.n += by; }
+}
+
+T id<T>(T x) { return x; }
+
+int counter<T>(T x) {
+    static int calls = 0;
+    calls++;
+
+    return calls;
+}
+
+static int hidden() { return 1; }
+
+int uses_static<T>(T x) { return hidden(); }
+
+inline int twice(int x) { return id<int>(x) * 2; }
+
+void bodies<T>(T a, T b, T *p, int n) {
+    T c = a;
+    c = b;
+    T *q = &c;
+    size_t size = sizeof(T);
+    T d = (T){0};
+    T e = *p;
+    T f = p[1];
+    bool same = p == q;
+    T g = n > 0 ? a : b;
+    (void)id<T>(a);
+    (void)c;
+    (void)size;
+    (void)d;
+    (void)e;
+    (void)f;
+    (void)same;
+    (void)g;
+    (void)q;
+    int sum = a + b;
+    bool less = a < b;
+    bool equal = a == b;
+    bool both = a && b;
+    bool no = !a;
+    int minus = -a;
+    int flip = ~a;
+    int deref = *a;
+    a++;
+    ++a;
+    a += b;
+    int index = a[0];
+    int called = a();
+    int cast = (int)a;
+    int member = a.x;
+    int arrow = p->x;
+    int dot = p.x;
+    if (a) {
+        n = 1;
+    }
+    while (a) {
+        n = 2;
+    }
+    int cond = a ? 1 : 2;
+    switch (a) {
+    default:
+        break;
+    }
+    int i = a;
+    T z = 0;
+    int mixed = n > 0 ? a : 0;
+    int passed = id<int>(a);
+    Counter counter = {};
+    counter.add(a);
+}
+
+T zero<T>(T a) { return 0; }
+
+int main() {
+    Box<void> v;
+    Box<int[4]> arr;
+    Box<int (int)> fn;
+    Box<struct Fwd> fwd;
+    struct Local { int x; }
+    Box<Local> local;
+    Box<Anon> anon;
+    Box<_BitInt(8)> bits;
+    Box<int (*)[4]> rows;
+    Box<typeof(nullptr)> null;
+    [[inline]] int e = id<int>(1);
+    id<int>(2);
+
+    return 0;
+}

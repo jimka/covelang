@@ -1,0 +1,58 @@
+// box: generic structs and functions (spec 8), used by every other module of the test.
+import c "stddef.h";
+
+struct Pair<A, B> { A first; B second; }
+struct Stack<T> { T items[4]; size_t count; }
+
+/** Names Pair<T, T> only in an array size, which still makes its instance. */
+struct Padded<T> { T value; char pad[sizeof(Pair<T, T>)]; }
+
+/** Names Pair<T, long> only in an alignment, which still makes its instance. */
+struct Aligned<T> { alignas(Pair<T, long>) char raw[16]; }
+
+int compares = 0;
+
+void note_compare() { compares++; }
+
+T max<T>(T a, T b, bool (*less)(T, T)) {
+    note_compare();
+
+    return less(a, b) ? b : a;
+}
+
+void swap<T>(T *a, T *b) {
+    T tmp = *a;
+    *a = *b;
+    *b = tmp;
+}
+
+void push<T>(Stack<T> *s, T value) {
+    s->items[s->count] = value;
+    s->count++;
+}
+
+T top<T>(const Stack<T> *s) { return s->items[s->count - 1]; }
+
+void fill<T>(Stack<T> *s, T value, size_t n) {
+    if (n > 0) {
+        push<T>(s, value);
+        fill<T>(s, value, n - 1);
+    }
+}
+
+Pair<A, B> pair_of<A, B>(A first, B second) {
+    Pair<A, B> p = { first, second };
+
+    return p;
+}
+
+static T id<T>(T x) { return x; }
+
+int answer() { return id<int>(42); }
+
+/** A local named like a generic function hides it, so `id < n` compares. */
+int hidden(int n) {
+    int id = 2;
+
+    return id < n;
+}
