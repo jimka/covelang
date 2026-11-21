@@ -1,5 +1,5 @@
-// std::text::ascii: ASCII classes and case, ignoring the locale; see docs/std/text.md. Its thin functions are `inline`
-// (spec 7.5).
+// std::text::ascii: ASCII classes and case, ignoring the locale; see the standard library reference, docs/std/text.md
+// in the Cove repository. Its thin functions are `inline` (spec 7.5).
 import std::string { Str };
 
 /** Whether c is '0' to '9'. */

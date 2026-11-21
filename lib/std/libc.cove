@@ -1,4 +1,5 @@
-// The common C standard library headers, see docs/std/libc.md. Other headers: import c "h"; directly.
+// The common C standard library headers, see the standard library reference, docs/std/libc.md in the Cove repository.
+// Other headers: import c "h"; directly.
 import c "assert.h";
 import c "ctype.h";
 import c "errno.h";
