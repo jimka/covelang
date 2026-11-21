@@ -1039,7 +1039,7 @@ Each form has the C23 meaning of the operator (7.4): the call converts nothing, 
 
 These defaults were chosen for v0 and are the most likely to change.
 
-- [ ] **Const self:** add a way to declare a method with `const T *self`, so methods can be called on `const` values.
+- [ ] **Const self:** add a way to declare a method with `const T *self`, so methods can be called on qualified values. Today a method called on a `const`, `volatile` or `_Atomic` receiver, and a bound's method called on a `T` whose type argument has such a qualifier (`x.show()` in the copy for `const geo::Point`, 8.7), pass a qualified pointer as `self`, which the C compiler reports.
 - [ ] **Trait extensions:** default method bodies and trait objects (`dyn Tr`).
 - [ ] **Private impl members:** a way to keep individual impl functions module-private, since `static` is taken inside impls.
 - [ ] **Implicit upcasting:** let `Circle *` convert to `Shape *` by computing `&p->base`, preserving null pointers. It would never apply by value, to arrays, or to `T **`.
