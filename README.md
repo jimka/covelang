@@ -54,7 +54,7 @@ $ cove run counter.cove
 ## Features
 
 - Modules: one file is one module, with generated headers and no name prefixes ([why](docs/rationale.md#modules)).
-- Methods: `impl` blocks attach functions to a struct, and `x.m()` calls them ([why](docs/rationale.md#methods-and-impl-blocks)).
+- Methods: `impl` blocks attach functions to a struct, a built-in type such as `int` or a pointer type such as `char *`, and `x.m()` calls them ([why](docs/rationale.md#methods-and-impl-blocks)).
 - Traits: compile-time contracts, checked by the compiler ([why](docs/rationale.md#traits)).
 - Dot through pointers: `.` works on values and pointers at any depth ([why](docs/rationale.md#dot-through-pointers)).
 - Composition: `compose` promotes a struct's members and methods ([why](docs/rationale.md#composition)).
@@ -81,7 +81,7 @@ $ cove run counter.cove
 
 ## Status
 
-Early: there are no releases yet, and the language is still changing (impls on built-in types are next). Developed on Linux; elsewhere, set `COVE_HOME` ([docs/build.md](docs/build.md)).
+Early: there are no releases yet, and the language is still changing. Developed on Linux; elsewhere, set `COVE_HOME` ([docs/build.md](docs/build.md)).
 
 ## Install
 

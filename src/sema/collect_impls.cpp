@@ -5,8 +5,8 @@
 #include "support/diag.h"
 
 // Declaration collection for impl blocks (spec 3): resolves each impl's struct, which may be a C struct (spec 3.7) or a
-// generic struct, for a generic impl or an impl on one instance (spec 8.6), and trait, gives every impl function a
-// symbol and its mangled name (spec 3.6), and checks the program-wide rules that
+// generic struct, for a generic impl or an impl on one instance (spec 8.6), or its built-in or pointer type (spec 3.8),
+// and trait, gives every impl function a symbol and its mangled name (spec 3.6), and checks the program-wide rules that
 // need no types: unique inherent names (spec 3.2), one impl per type per trait (spec 3.3) and the orphan rule (spec
 // 3.5). Trait conformance needs types and is checked by the type checker.
 
@@ -34,8 +34,9 @@ Symbol &c_struct_symbol(Program &program, TagInfo &tag, const std::string &c_nam
 }
 
 /**
- * The symbol of `type`, an instance an impl names (spec 8.6), made by the first impl that names it, as c_struct_symbol
- * makes a C struct's: named as messages name the type (`struct Stack<int>`) and spelled as C spells it.
+ * The symbol of `type`, an instance, built-in or pointer type an impl names (spec 3.8, 8.6), made by the first impl
+ * that names it, as c_struct_symbol makes a C struct's: named as messages name the type (`struct Stack<int>`) and
+ * spelled as C spells it.
  */
 Symbol &type_symbol(Program &program, const SemType *type, const Loc &loc) {
     auto [entry, is_new] = program.impls.type_symbols.try_emplace(mangled_type(type));
@@ -100,11 +101,43 @@ Symbol *generic_impl_type(Program &program, const Module &module, const ImplDecl
 }
 
 /**
+ * True if an impl may attach to `type` as a type with no module (spec 3.8): an unqualified built-in arithmetic type,
+ * or an unqualified pointer to one, to `void` or to a struct, through any number of pointers.
+ */
+bool allowed_type(const SemType *type) {
+    if (type == nullptr || type->quals != 0) {
+        return false;
+    }
+
+    const SemType *base = type;
+
+    while (base->kind == SemKind::Pointer) {
+        base = base->base;
+    }
+
+    bool to_struct = base->kind == SemKind::Tag && base->tag->kind == TagKind::Struct;
+
+    return (base != type && (to_struct || is_void(base))) || (base->kind == SemKind::Builtin && is_arithmetic(base));
+}
+
+/**
  * Resolve an impl's struct (spec 3): a struct declared in a Cove module, or a C struct named by a C typedef, a Cove
- * typedef of one or `struct X` (spec 3.7). Reports and returns null otherwise.
+ * typedef of one or `struct X` (spec 3.7); or a built-in or pointer type, written as a type name or named by a
+ * typedef, whose symbol is in ImplTable::type_symbols (spec 3.8). Reports and returns null otherwise.
  */
 Symbol *resolve_impl_struct(Program &program, const Module &module, const ImplDecl &impl) {
     const NamePath &path = impl.target;
+
+    if (impl.type != nullptr) {
+        const SemType *type = impl_head_type(module, *impl.type, program.types);
+
+        if (!allowed_type(type)) {
+            error(impl.loc, "impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int', "
+                            "and to unqualified pointer types such as 'const char *' (spec 3.8)");
+        }
+
+        return allowed_type(type) ? &type_symbol(program, type, impl.loc) : nullptr;
+    }
 
     if (reference_length(module, path.segments) != path.segments.size()) {
         error(path.loc(), "'" + path.spelling() + "' does not name a struct (spec 3)");
@@ -115,7 +148,8 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, const ImplDe
     bool is_tag = impl.target_is_tag;
     std::string spelling = (is_tag ? "struct " : "") + path.segments.back().name;
     TagInfo *c_struct = is_tag ? nullptr : c_typedef_struct(module, path.segments);
-    Symbol *sym = c_struct != nullptr ? nullptr : lookup_module_level(module, path.segments);
+    const SemType *c_type = is_tag || c_struct != nullptr ? nullptr : c_typedef_type(module, path.segments);
+    Symbol *sym = c_struct != nullptr || c_type != nullptr ? nullptr : lookup_module_level(module, path.segments);
     Symbol *target = sym != nullptr && (!is_tag || sym->kind == SymbolKind::Tag) ? struct_behind(*sym) : nullptr;
 
     if (is_tag && sym == nullptr && !path.is_qualified()) {
@@ -129,9 +163,17 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, const ImplDe
         return &c_struct_symbol(program, *c_struct, sym != nullptr ? sym->c_name : spelling, path.loc());
     }
 
-    bool c_typedef = !is_tag && !path.is_qualified() && module.c_visible.typedefs.contains(spelling);
+    // A C or Cove typedef of a built-in or pointer type, such as `size_t` (spec 3.8); a name is looked up once, above.
+    bool cove_typedef = target == nullptr && !is_tag && sym != nullptr && path.type_args.empty();
+    const SemType *type = c_type != nullptr ? c_type
+                          : cove_typedef    ? impl_head_type(module, path, program.types)
+                                            : nullptr;
 
-    if (target == nullptr && (sym != nullptr || c_typedef)) {
+    if (allowed_type(type)) {
+        return &type_symbol(program, type, impl.loc);
+    }
+
+    if (target == nullptr && (sym != nullptr || c_type != nullptr)) {
         error(path.loc(), "'" + path.spelling() + "' is not a struct; impl blocks attach functions to structs (spec 3)");
     } else if (target == nullptr && !path.is_qualified()) {
         error(path.loc(), "unknown struct '" + spelling + "' in impl; impl blocks need a struct declared in a Cove "
@@ -142,24 +184,20 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, const ImplDe
 }
 
 /**
- * Spec 3.5: a trait impl lives in the module that declares the type or the one that declares the trait; for a C
- * struct, which belongs to no module, only the latter (spec 3.7); an instance's generic stands in for it (spec 8.6).
+ * Spec 3.5: a trait impl lives in the module that declares the type or the one that declares the trait; an instance's
+ * generic stands in for it (spec 8.6). A C struct, built-in or pointer type belongs to no module, so any module may
+ * implement a trait for one (spec 3.7, 3.8).
  */
 bool check_orphan_rule(const Module &module, const ImplDecl &impl, const Symbol &type, const Symbol &trait) {
-    const Symbol &declared = type.type != nullptr ? *type.type->tag->sym : type;
+    const Symbol &declared = type.type != nullptr && type.type->kind == SemKind::Tag ? *type.type->tag->sym : type;
 
-    if (&module == declared.module || &module == trait.module) {
+    if (declared.is_c_struct() || &module == declared.module || &module == trait.module) {
         return true;
     }
 
-    bool is_c = declared.is_c_struct();
-    std::string owner =
-        is_c ? "" : "module '" + declared.module->name + "', which declares '" + declared.name + "', or in ";
-    std::string reason = is_c ? "; a C struct belongs to no module" : "";
-
-    error(impl.loc, "impl of trait '" + trait.name + "' for '" + type.name + "' must be in " + owner + "module '" +
-                        trait.module->name + "', which declares '" + trait.name + "'" + reason +
-                        " (orphan rule, spec 3.5)");
+    error(impl.loc, "impl of trait '" + trait.name + "' for '" + type.name + "' must be in module '" +
+                        declared.module->name + "', which declares '" + declared.name + "', or in module '" +
+                        trait.module->name + "', which declares '" + trait.name + "' (orphan rule, spec 3.5)");
 
     return false;
 }
@@ -185,16 +223,16 @@ std::string symbol_path(const Symbol &sym) {
 
 /**
  * Spec 3.6: `<path of T>__m` or `<path of T>__<path of Tr>__m`, unless `[[export]]` names the function; for a C struct
- * the impl's module and T as the impl writes it stand for the path of T (spec 3.7), and for an instance the impl's
- * module and the instance's mangled form (spec 8.6).
+ * the impl's module and T as the impl writes it stand for the path of T (spec 3.7), and for an instance, a built-in or
+ * a pointer type the impl's module and the type's mangled form (spec 3.8, 8.6).
  */
 std::string impl_function_c_name(const ImplInfo &info, const Decl &decl) {
     if (std::string exported = export_name(decl.group->attrs, decl.attrs); !exported.empty()) {
         return exported;
     }
 
-    const std::string &written = info.decl->target.segments.back().name;
-    std::string type = info.type->type != nullptr ? mangled_type(info.type->type) : written;
+    const SemType *own = info.type->type;
+    std::string type = own != nullptr ? mangled_type(own) : info.decl->target.segments.back().name;
     std::string name = (info.type->is_c_struct() ? info.module->mangle_prefix + "__" + type : symbol_path(*info.type)) +
                        "__";
 
@@ -262,7 +300,7 @@ void collect_impl(Program &program, Module &module, ImplDecl &impl) {
     if (!type->is_generic() && (!impl.type_params.empty() || !impl.target.type_args.empty())) {
         std::string what = impl.type_params.empty() ? "it takes no type arguments (spec 8.3)"
                                                     : "its impl takes no type parameters (spec 8.6)";
-        error(impl.target.loc(), "'" + type->name + "' is not generic, so " + what);
+        error(impl.type != nullptr ? impl.loc : impl.target.loc(), "'" + type->name + "' is not generic, so " + what);
 
         return;
     }
@@ -275,6 +313,15 @@ void collect_impl(Program &program, Module &module, ImplDecl &impl) {
 
     impl.target.sym = type;
     impl.trait.sym = trait;
+    const OperatorTrait *operators = trait != nullptr ? find_operator_trait(*trait) : nullptr;
+
+    // C defines the operators of arithmetic and pointer types (spec 3.8, 8.8).
+    if (operators != nullptr && type->type != nullptr && type->type->kind != SemKind::Tag) {
+        error(impl.loc, "'" + type->name + "' takes no impl of '" + trait->name + "' from std::ops: C defines its " +
+                            "operators (spec 3.8, 8.8)");
+
+        return;
+    }
 
     if (trait != nullptr && (!check_orphan_rule(module, impl, *type, *trait) || implements_already(table, impl, *type, *trait))) {
         return;

@@ -1,0 +1,91 @@
+// Impls on built-in and pointer types (spec 3.8), and a C struct's trait impl outside the trait's module (spec 3.7).
+import box;
+import hash;
+import std::ops;
+import c "stdio.h";
+import c "stddef.h";
+import c "stdlib.h";
+import c "string.h";
+
+impl int {
+    int squared() { return *self * *self; }
+    static int zero() { return 0; }
+    int plus_zero() { return *self + Self::zero(); }
+}
+
+impl size_t {
+    size_t doubled() { return *self * 2; }
+}
+
+impl char * {
+    size_t len() { return strlen(*self); }
+}
+
+impl hash::size_t {
+    size_t tripled() { return *self * 3; }
+}
+
+/** A Cove typedef of a module's C typedef names the type that typedef names. */
+typedef hash::size_t Size;
+
+impl Size {
+    size_t quadrupled() { return *self * 4; }
+}
+
+impl char {
+    bool is_digit() { return *self >= '0' && *self <= '9'; }
+}
+
+struct Point { int x; int y; }
+
+impl Point * {
+    int which() { return 1; }
+    int x() { return 2; }
+}
+
+impl Point {
+    int which() { return 3; }
+    int doubled_y() { return self.y * 2; }
+}
+
+/** A generic struct whose instance only a pointer type's impl names, so the impl must make it defined. */
+struct Box<T> { T value; }
+
+impl Box<double> * {
+    bool is_null() { return *self == nullptr; }
+}
+
+impl ops::Eq for div_t {
+    bool equals(const Self *other) { return self.quot == other.quot && self.rem == other.rem; }
+}
+
+int main(void) {
+    int n = 6;
+    printf("%d %d\n", n.squared(), (2 + 3).squared());
+
+    size_t z = 21;
+    printf("%zu %zu %zu\n", z.doubled(), z.tripled(), z.quadrupled());
+
+    char text[] = "a1b";
+    char *s = text;
+    printf("%zu\n", s.len());
+    printf("%d %d\n", s.is_digit(), (s + 1).is_digit());
+
+    char **pp = &s;
+    printf("%zu\n", pp.len());
+
+    int ints[] = { 1, 2, 3 };
+    const char *names[] = { "a", "b" };
+    printf("%zu %zu\n", box::hash_sum<int>(ints, 3), box::hash_sum<const char *>(names, 2));
+
+    div_t a = div(7, 2);
+    div_t b = div(9, 2);
+    printf("%d %d\n", a == b, a == div(7, 2));
+
+    Point pt = { 4, 5 };
+    Point *p = &pt;
+    printf("%d %d %d %d %d\n", p.which(), pt.which(), p.doubled_y(), p.x, p.x());
+    printf("%zu %d\n", (s + 1).len(), n.plus_zero());
+
+    return 0;
+}

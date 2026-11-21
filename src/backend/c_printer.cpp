@@ -41,6 +41,11 @@ std::string name_text(const NamePath &path, bool as_type) {
 
     const Symbol *sym = path.sym;
     bool has_c_name = sym != nullptr && sym->kind != SymbolKind::Trait;
+
+    // `Self` of an impl on a pointer to an instance names the instance, which the types header must define (spec 3.8).
+    if (sym != nullptr && sym->type != nullptr) {
+        active_instances().note_struct_types(sym->type);
+    }
     std::string name = has_c_name ? sym->c_name : path.spelling();
 
     if (as_type && has_c_name && sym->kind == SymbolKind::Tag && !sym->is_c_struct()) {

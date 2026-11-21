@@ -219,7 +219,7 @@ int n = c.get();              // Counter__get(&c)
 
 Member calls `expr.m(args)` are resolved during type checking:
 
-1. Apply auto-deref (section 4) until `expr` has struct type `T`.
+1. Apply auto-deref (section 4) until `expr` has struct type `T`. First, while `expr` is a pointer, a method of an impl in scope on that pointer type wins (3.8).
 2. If `T` has a field named `m`, it is a field access (existing C behaviour).
 3. Otherwise, if an inherent impl of `T` in scope defines method `m`, call it.
 4. Otherwise, look among trait impls for `T` in scope. Exactly one must define `m`.
@@ -242,7 +242,7 @@ With an impl of one of `std::ops`'s operator traits, `==`, `!=`, `<`, `<=`, `>`,
 
 Impls may appear in modules other than the one declaring the type.
 
-- **Orphan rule:** `impl Tr for T` must appear in the module that declares `T` or the module that declares `Tr`. This keeps unrelated modules from writing conflicting implementations. A C struct belongs to no module, so for one only `Tr`'s module qualifies (3.7). For an instance of a generic struct, `impl Tr for Stack<int>`, the module that declares the generic stands in for `T`'s (8.6).
+- **Orphan rule:** `impl Tr for T` must appear in the module that declares `T` or the module that declares `Tr`. This keeps unrelated modules from writing conflicting implementations. A C struct, built-in or pointer type belongs to no module, so any module may implement a trait for one; each has at most one impl of a trait in the whole program (3.3, 3.7, 3.8). For an instance of a generic struct, `impl Tr for Stack<int>`, the module that declares the generic stands in for `T`'s (8.6).
 - **Inherent impls** may appear in any module, which allows extension methods. Name uniqueness (3.2) is checked across the whole program.
 - **Scope:** An impl's functions can be called only where the module containing the impl is the current module, is imported directly, or is re-exported (2.2), with or without a list, by a module imported directly. Impls in the type's own module are therefore available wherever the type is named directly (`T` or `m::T`), since naming it requires importing its module. Code that only receives a `T` value, or names the type through another module's typedef, must import `T`'s module to call them.
 
@@ -254,6 +254,7 @@ Impls may appear in modules other than the one declaring the type.
 | `m` in `impl T` | `<path of T>__m` |
 | `m` in `impl Tr for T` | `<path of T>__<path of Tr>__m` |
 | `m` in `impl T` or `impl Tr for T`, `T` a C struct (3.7) | `<impl module>__<T>__m` or `<impl module>__<T>__<path of Tr>__m` |
+| `m` in `impl T` or `impl Tr for T`, `T` a built-in or pointer type (3.8) | `<impl module>__<T's C-name form>__m` or `<impl module>__<T's C-name form>__<path of Tr>__m`, such as `unsigned_long` or `const_char_ptr` |
 | Copy of generic function `f` in module `a::b` (8.5) | `a__b__f__<arguments>` |
 | Copy of `m` in `impl<T> S<T>`, `S` in module `a::b` (8.6) | `a__b__S__m__<arguments>`, the impl's arguments first |
 | `m` in `impl S<A>` or `impl Tr for S<A>`, an impl on one instance (8.6) | `<impl module>__<instance>__m` or `<impl module>__<instance>__<path of Tr>__m` |
@@ -285,8 +286,54 @@ stdout.line("hi");       // main__FILE__line(stdout, "hi") in module main
 - The struct is named by a C typedef the module sees (2.2, 2.4), possibly as `m::name` (2.5), that denotes an unqualified struct: `impl FILE`, `impl div_t`. `impl struct tm` names it by its tag, which a header must declare. A Cove declaration of the same name wins, as for any C name. A Cove typedef names the C struct its chain of plain typedefs ends at: with `typedef struct tm Tm;`, `impl Tm` and `Tm::f()` work. The struct may be incomplete, as an opaque handle is (`typedef struct sqlite3 sqlite3;`), because methods receive a pointer.
 - Static functions are called through a C or Cove typedef of the struct (`csize::square(3)`, `Tm::f()`), or as `Self::f()` inside its impls.
 - Inherent impls may be in any module, and each function name is defined once per struct program-wide (3.2), however the impls name the struct: with glibc, `FILE` and `struct _IO_FILE` are the same struct. The scope rule of 3.5 applies unchanged.
-- A C struct belongs to no module, so `impl Tr for T` must be in the module that declares `Tr` (3.5).
-- Symbol names (3.6) take the impl's module in place of `T`'s path, and `T` as the impl names it, without `struct` or a module: `line` in `impl FILE` in module `io::ext` is `io__ext__FILE__line`, and `show` in `impl Show for struct tm` in module `fmt` is `fmt__tm__fmt__Show__show`.
+- Any module may hold `impl Tr for T`, `std::ops` traits included; a C struct has at most one impl of each trait in the whole program (3.3).
+- Symbol names (3.6) take the impl's module in place of `T`'s path, and `T` as the impl names it, without `struct` or a module: `line` in `impl FILE` in module `io::ext` is `io__ext__FILE__line`, and `show` in `impl fmt::Show for struct tm` in module `app` is `app__tm__fmt__Show__show`.
+
+### 3.8 Impls on built-in and pointer types
+
+An impl block may also attach to a built-in arithmetic type or a pointer type, which then has methods and may implement traits, so it meets user bounds (8.7):
+
+```cove
+impl int { int squared() { return *self * *self; } }
+impl size_t { size_t doubled() { return *self * 2; } }
+impl char * { size_t len() { return strlen(*self); } }
+
+trait Hash { size_t hash(); }
+impl Hash for const char * { size_t hash() { … } }
+
+int n = 6;    n.squared();          // main__int__squared(&n)
+char *s = …;  s.len();              // main__char_ptr__len(&s)
+```
+
+- **Allowed types:** an unqualified built-in arithmetic type (`bool`, the `char` types, the integer types, `float`, `double`, `long double`), or an unqualified pointer to a built-in type, qualified or not, `void` included, to a struct or instance, or to another such pointer. Pointers to functions, arrays and enums, `_BitInt` and `_Complex` are left out. Any other type is an error: `impl const int`, `impl char *const`, `impl void`, `impl int (*)(int)`, `impl _BitInt(8)`.
+- **Naming:** keywords and declarators as in a type name, `impl unsigned long`, `impl const char *`, `impl char **`, `impl FILE *`, `impl struct tm *`, `impl Point *`, `impl Stack<int> *`, or a C or Cove typedef that names an allowed type: `impl size_t` attaches to the type `size_t` names (`unsigned long` on LP64), and with `typedef int Index;`, `impl Index` to `int`. Impls that name one type alike share it: `impl size_t` and `impl unsigned long` may not both define `f` (3.2).
+- `Self` is the type and `self` a pointer to it: in `impl char *`, `self` is a `char **`.
+- **Calls:** `x.m()` passes `&x`, or a copy in a one-element array when `x` is not an lvalue (3.4 step 6). With `impl int { int squared() }`, `impl char * { size_t len() }` and `impl char { bool is_digit() }` in module `main`:
+
+  | Call | Lowers to |
+  | --- | --- |
+  | `n.squared()` with `int n` | `main__int__squared(&n)` |
+  | `(2 + 3).squared()` | `main__int__squared((int[1]){ (2 + 3) })` |
+  | `s.len()` with `char *s` | `main__char_ptr__len(&s)` |
+  | `s.is_digit()` | `main__char__is_digit(s)` |
+  | `(s + 1).is_digit()` | `main__char__is_digit((s + 1))` |
+  | `pp.len()` with `char **pp` | `main__char_ptr__len(pp)` |
+
+- **Pointer levels:** for a method call `x.m(…)`, the receiver's pointer levels are visited from the outside in before auto-deref goes past them (4.1). The shallowest level whose type has an impl in scope that defines the method `m` decides; otherwise lookup goes on at the last, non-pointer level as before. `self` follows the depth: `&x` at depth 0, `x` at depth 1, `*x` at depth 2. Only calls look at pointer levels: `p.x` without a call keeps its meaning, whatever `impl Point *` defines.
+
+  | Receiver `x` | Impls in scope | `x.m()` calls | `self` gets |
+  | --- | --- | --- | --- |
+  | `char *s` | `impl char *` defines `m` | the `char *` impl | `&s` |
+  | `char *s` | `impl char *` lacks `m`; `impl char` defines it | the `char` impl | `s` |
+  | `char **pp` | `impl char *` defines `m` | the `char *` impl | `pp` |
+  | `Point *p` | `impl Point *` and `impl Point` both define `m` | the `Point *` impl | `&p` |
+  | `Point *p` | only `impl Point` defines `m` | the `Point` impl | `p` |
+  | `const char *c` | only `impl char *` | not found | — |
+
+- **Exact types:** the receiver must have the impl's type, apart from its own top-level qualifiers; `.` converts nothing, so `impl const char *` does not apply to a `char *`.
+- **Static functions** are called only as `Self::f()` inside the type's impls; `int::zero()` is not a name.
+- **Trait impls** may be in any module, since these types belong to no module (3.5), with at most one impl per trait and type in the whole program: `impl Show for size_t` and `impl Show for unsigned long` in two modules are an error on LP64. An impl of a `std::ops` trait is an error, since C defines the operators of arithmetic and pointer types (8.8).
+- **Symbol names** (3.6) take the impl's module and the type's C-name form of 8.5: `squared` in `impl int` in module `main` is `main__int__squared`, `doubled` in `impl size_t` is `main__unsigned_long__doubled` on LP64, `len` in `impl char *` is `main__char_ptr__len`, and `hash` in `impl hash::Hash for const char *` in module `box` is `box__const_char_ptr__hash__Hash__hash`. `Self` prints as C spells the type, `typeof(char *)` for a pointer, so `len`'s head is `size_t main__char_ptr__len(typeof(char *) *self)`.
 
 ## 4. Member access and auto-deref
 
@@ -308,7 +355,7 @@ n.fun();            // methods too: T__Name__fun(n)
 
 1. For `expr.m`, while the type of `expr` is a pointer type, replace `expr` with `*expr`. This applies to any depth of indirection.
 2. The result must be a struct or union type, otherwise it is an error. Arrays do not decay for `.`: an array operand is not a pointer, so `arr.m` is an error rather than `arr[0].m`. `.` on an array addresses the array itself, never one of its elements.
-3. Member lookup then proceeds as in C, or as in section 3.4 for method calls, including members promoted from composed structs (section 5).
+3. Member lookup then proceeds as in C, or as in section 3.4 for method calls, including members promoted from composed structs (section 5). A method call first looks at the operand's pointer levels, outermost first, and a built-in type's impls apply to it (3.8).
 4. For method calls, `self` receives the address of the final struct. If the original operand already pointed to the struct directly, that pointer is passed unchanged and no copy or temporary is made.
 
 ### 4.2 The arrow operator
@@ -708,7 +755,7 @@ Stack<int> s = {};
 int m = max<int>(3, 5, less_int);
 ```
 
-Type parameters may have trait bounds (8.7), and operator traits give a bounded `T` and structs C's operators (8.8). Not part of Cove yet: impls on built-in and pointer types, type inference of type arguments, integer parameters (`Array<T, 16>`), specialisation and default type arguments. Every use writes its type arguments, so each can be added later without changing the meaning of existing code.
+Type parameters may have trait bounds (8.7), and operator traits give a bounded `T` and structs C's operators (8.8). Impls on built-in and pointer types are in 3.8. Not part of Cove yet: type inference of type arguments, integer parameters (`Array<T, 16>`), specialisation and default type arguments. Every use writes its type arguments, so each can be added later without changing the meaning of existing code.
 
 ### 8.1 Generic functions
 

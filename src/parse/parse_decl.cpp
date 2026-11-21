@@ -59,7 +59,7 @@ uint32_t specifier_weight(std::string_view keyword) {
 uint32_t add_specifier(uint32_t sum, uint32_t weight) {
     constexpr uint32_t MAX_COUNT = 3; // a field has two bits
 
-    return ((sum / weight) & MAX_COUNT) == MAX_COUNT ? sum : sum + weight;
+    return weight == 0 || ((sum / weight) & MAX_COUNT) == MAX_COUNT ? sum : sum + weight;
 }
 
 /** The valid sums of specifier weights (C23 6.7.3.1, without `_Imaginary`), each with the type it spells. */
@@ -509,7 +509,7 @@ DeclGroup *Parser::parse_impl() {
     push_type_params(impl->type_params);
     parse_impl_type(*impl);
 
-    if (!impl->target_is_tag && accept("for")) {
+    if (!impl->target_is_tag && impl->type == nullptr && accept("for")) {
         if (!impl->target.type_args.empty()) {
             fatal(impl->target.loc(), "a trait takes no type arguments");
         }
@@ -536,8 +536,21 @@ DeclGroup *Parser::parse_impl() {
     return group;
 }
 
-/** Read an impl's struct: `struct X`, or a possibly qualified name with any type arguments (spec 3.7, 8.6). */
+/**
+ * Read an impl's type: a type name that starts with a keyword other than `struct`, or a head below followed by `*`
+ * (spec 3.8); else `struct X`, or a possibly qualified name with any type arguments (spec 3.7, 8.6).
+ */
 void Parser::parse_impl_type(ImplDecl &impl) {
+    size_t tag = at("struct") ? 1 : 0;
+    size_t head = tag + path_length(tag);
+    head = at("<", head) ? angle_list_end(head) : head;
+
+    if ((peek().kind == TokenKind::Keyword && tag == 0 && at_type_name_start(0)) || (head > tag && at("*", head))) {
+        impl.type = parse_type_name(peek().kind != TokenKind::Keyword);
+
+        return;
+    }
+
     impl.target_is_tag = accept("struct");
     impl.target = parse_name_path();
 

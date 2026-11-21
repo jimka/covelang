@@ -581,10 +581,26 @@ const SemType *Checker::member_target(Expr *expr, const SemType *object) {
 
 /**
  * Check the operand of `.m` or `->m` and look `m` up in the record it reaches, recording auto-deref for `.` (spec 4.1)
- * and reporting a missing or ambiguous member. Incomplete when there is nothing to look into.
+ * and reporting a missing or ambiguous member. Incomplete when there is nothing to look into. A method `called`
+ * through `.` is first looked for in the impls of each pointer level, outermost first, and a built-in type's (spec 3.8).
  */
-MemberLookup Checker::find_member(Expr *member) {
+MemberLookup Checker::find_member(Expr *member, bool called) {
     const SemType *object = check_expr(member->lhs);
+    const std::string &name = member->member.name;
+    int depth = 0;
+
+    for (const SemType *level = object; called && member->op == "." && level->kind == SemKind::Pointer;
+         level = level->base, depth++) {
+        MemberLookup found = lookup_impl_member(level, name);
+
+        if (found.outcome != MemberLookup::Outcome::NotFound) {
+            member->auto_derefs = depth;
+            report_member_lookup(member->member, level, found, member);
+
+            return found;
+        }
+    }
+
     const SemType *target = member_target(member, object);
     MemberLookup incomplete{.outcome = MemberLookup::Outcome::Incomplete};
 
@@ -595,6 +611,19 @@ MemberLookup Checker::find_member(Expr *member) {
     if (is_unknown(target) ||
         reject_type_parameter(target, nullptr, member->member.loc, "'" + member->op + member->member.name + "'")) {
         return incomplete;
+    }
+
+    // A built-in type's method, else a static function, which the caller reports (spec 3.8).
+    if (target->kind == SemKind::Builtin && impl_type_symbol(_impls, target) != nullptr) {
+        MemberLookup found = lookup_impl_member(target, name);
+        Symbol *function = found.outcome == MemberLookup::Outcome::NotFound
+                               ? lookup_type_impls(target, name, ImplFunctionKind::Static).any()
+                               : nullptr;
+        found = function != nullptr ? MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = function}
+                                    : found;
+        report_member_lookup(member->member, target, found, member);
+
+        return found;
     }
 
     if (!is_record(target)) {
@@ -728,7 +757,7 @@ void Checker::report_member_lookup(const Ident &member, const SemType *target, c
 
 /** The type of `.m` or `->m` used as a value: a field's type (spec 4.1); a method must be called (spec 3.4). */
 const SemType *Checker::member_type(Expr *expr) {
-    MemberLookup found = find_member(expr);
+    MemberLookup found = find_member(expr, false);
 
     if (found.outcome == MemberLookup::Outcome::Field) {
         return found.field->type;

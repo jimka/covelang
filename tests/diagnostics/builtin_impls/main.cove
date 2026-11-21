@@ -1,0 +1,23 @@
+// Impl heads on built-in and pointer types, and trait impls for types that belong to no module (spec 3.5, 3.7, 3.8).
+import show;
+import std::ops;
+import c "stddef.h";
+import c "stdlib.h";
+
+impl const int { void f() { } }
+impl char *const { void f() { } }
+impl void { void f() { } }
+impl int (*)(int) { void f() { } }
+impl _BitInt(8) { void f() { } }
+impl ops::Ord for int { int compare(const Self *other) { return 0; } }
+impl ops::Eq for const char * { bool equals(const Self *other) { return true; } }
+impl size_t { int f() { return 0; } }
+impl unsigned long { int f() { return 1; } }
+impl show::Show for div_t { void show() { } }
+impl show::Show for div_t { void show() { } }
+impl show::Show for int { void show() { } }
+impl show::Show for size_t { void show() { } }
+impl<T> int { void f() { } }
+impl show::Nope { void f() { } }
+
+int main(void) { return 0; }

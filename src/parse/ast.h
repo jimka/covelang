@@ -398,6 +398,9 @@ struct ImplDecl {
     /** True when the target is written `struct X` (spec 3.7): X is then looked up as a struct tag. */
     bool target_is_tag = false;
 
+    /** An impl on a built-in or pointer type written as a type name, `int` or `const char *`; else null (spec 3.8). */
+    Type *type = nullptr;
+
     /** The trait implemented, possibly qualified; empty for an inherent impl. Collection fills `sym`. */
     NamePath trait;
 

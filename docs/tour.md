@@ -192,7 +192,7 @@ Vec2 z = Vec2::zero();          // or Vec2::Default::zero()
 
 If two traits implemented by one type both define a method with the same name, plain `x.m()` is ambiguous; call it as `Measure::area(&c)` instead.
 
-> Traits are compile-time contracts for now. You cannot yet write a function that accepts "anything that implements `Measure`"; trait objects are an open question in the spec, and generic functions (section 8) cannot yet require a trait.
+> Traits are compile-time contracts for now. You cannot yet write a function that accepts "anything that implements `Measure`"; trait objects are an open question in the spec. A generic function (section 8) can require a trait with a bound.
 
 ### Extension methods
 
@@ -210,7 +210,49 @@ impl Vec2 {
 `dot` is available only in files that import `util::mathx`; elsewhere, `Vec2` has just the methods `geo` gave it. Two limits keep this orderly:
 
 - A method name can be defined only once across all of a type's inherent impls, program-wide.
-- **Orphan rule:** a trait impl must live in the module of the type or of the trait. `impl Measure for Vec2` would be allowed in `geo`, but not in `util::mathx`, which declares neither.
+- **Orphan rule:** a trait impl must live in the module of the type or of the trait. `impl Measure for Vec2` would be allowed in `geo`, but not in `util::mathx`, which declares neither. A C struct, a built-in type or a pointer type belongs to no module, so any module may implement a trait for one, once per trait in the whole program.
+
+### Methods on built-in and pointer types
+
+An impl can also attach to a built-in arithmetic type such as `int` or `size_t`, or to a pointer type such as `char *`. `self` points to the value, so it is an `int *` in `impl int` and a `char **` in `impl char *`:
+
+```cove
+impl int {
+    int squared() { return *self * *self; }
+}
+
+impl char * {
+    size_t len() { return strlen(*self); }
+}
+
+int n = 6;
+char *s = "a1b";
+n.squared();            // main__int__squared(&n): 36
+(2 + 3).squared();      // a copy of the value: 25
+s.len();                // main__char_ptr__len(&s): 3
+```
+
+A method call tries the impls of the pointer type itself before auto-deref looks through it, so `s.len()` finds `impl char *`; a method only `impl char` defines would be called with `s`. The receiver must have the impl's type exactly: `impl char *` does not apply to a `const char *`.
+
+These types take trait impls too, so they meet the bounds of generic functions (section 8):
+
+```cove
+trait Hash { size_t hash(); }
+
+impl Hash for const char * {
+    size_t hash() {
+        size_t h = 5381;
+
+        for (const char *c = *self; *c != '\0'; c++) {
+            h = h * 33 + (unsigned char)*c;
+        }
+
+        return h;
+    }
+}
+```
+
+An impl of a `std::ops` trait for one is an error, since C already defines their operators. The rules are in [spec 3.8](spec.md#38-impls-on-built-in-and-pointer-types).
 
 ## 5. Composition
 
@@ -317,7 +359,7 @@ This prints `7 0`, `0 1` and `0`. Each element of the declaration is a type and 
 ## 7. Working with C
 
 - **Calling C from Cove:** `import c "header.h";`. In your own modules a header makes visible what it declares itself, not what the other headers it includes declare: `import c "stdio.h";` gives `printf` and `FILE` but not `size_t`, which comes with `import c "stddef.h";` or `import std::libc;`. Its functions, types and macros become available, unqualified and unchanged, in the module and in the modules that import it directly. A macro that stands for a value has that value's type, so `INT_MAX` is an `int` and `stdout` a `FILE *` to Cove, and `.` auto-derefs it like any pointer. [From C to Cove](from-c.md#calling-c-from-cove) covers qualified C names, names starting with `__`, linking libraries and pkg-config.
-- **Methods on C structs:** an impl block can attach to a struct from a header, named by its typedef or by its tag, and `compose` can take one (a trait impl for a C struct must live in the trait's module, since a C struct belongs to no module):
+- **Methods on C structs:** an impl block can attach to a struct from a header, named by its typedef or by its tag, and `compose` can take one (any module may implement a trait for a C struct, `std::ops` traits included, since a C struct belongs to no module):
 
 ```cove
 impl FILE {

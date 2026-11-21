@@ -106,11 +106,17 @@ void Checker::check_impls() {
     for (const ImplInfo &impl : _impls.all) {
         _module = impl.module;
         check_field_clashes(impl);
-        const TagInfo &target = *impl_target_type(impl)->tag;
+        const SemType *head = impl_target_type(impl);
 
-        // An instance's arguments, or a generic impl's parameters, must satisfy the struct's bounds (spec 8.7).
-        if (!target.type_args.empty()) {
-            check_bounds(*target.sym->type_params(), target.type_args, impl.decl->target.loc(), target.sym->name);
+        while (head->kind == SemKind::Pointer) {
+            head = head->base;
+        }
+
+        // An instance's arguments, or a generic impl's parameters, must satisfy the struct's bounds (spec 8.7), also
+        // behind a pointer type's impl (spec 3.8).
+        if (head->tag != nullptr && !head->tag->type_args.empty()) {
+            const Loc &loc = impl.decl->type != nullptr ? impl.decl->loc : impl.decl->target.loc();
+            check_bounds(*head->tag->sym->type_params(), head->tag->type_args, loc, head->tag->sym->name);
         }
 
         if (impl.trait != nullptr) {
@@ -281,7 +287,7 @@ bool Checker::same_bounds(const std::vector<TypeParam> &a, const std::vector<Typ
 /** The type of `x.m(args)` or `x->m(args)`: a method call, or a call through a field (spec 3.4). */
 const SemType *Checker::member_call_type(Expr *call) {
     Expr *member = call->lhs;
-    MemberLookup found = find_member(member);
+    MemberLookup found = find_member(member, true);
 
     for (Expr *arg : call->args) {
         check_expr(arg);
@@ -314,8 +320,9 @@ const SemType *Checker::member_call_type(Expr *call) {
 }
 
 /**
- * Record a call of impl function `function` of the struct `owner` through `.`, with its receiver (spec 3.4 step 6,
- * 4.1 rule 4), and with its type arguments for a generic one (spec 8.6).
+ * Record a call of impl function `function` of the struct `owner`, null for a built-in or pointer type (spec 3.8),
+ * through `.`, with its receiver (spec 3.4 step 6, 4.1 rule 4), and with its type arguments for a generic one (spec
+ * 8.6).
  */
 const SemType *Checker::method_call_type(Expr *call, const Symbol &function, TagInfo *owner) {
     Expr *member = call->lhs;
@@ -323,10 +330,13 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, Tag
     member->sem = type;
 
     if (!function.decl->has_self) {
-        // A C struct named only by its tag has no `T::f` form outside its impls (spec 3.7).
+        // A C struct named only by its tag, a built-in type or a pointer type has no `T::f` form outside its impls
+        // (spec 3.7, 3.8).
         const std::string &type_name = function.impl->type->name;
-        std::string self_call = "'Self::" + function.name + "()' in its impls or through a typedef";
-        std::string as = type_name.starts_with("struct ") ? self_call : "'" + type_name + "::" + function.name + "()'";
+        bool typed = function.impl->type->type != nullptr;
+        std::string self_call = "'Self::" + function.name + "()' in its impls" + (typed ? "" : " or through a typedef");
+        std::string as = typed || type_name.starts_with("struct ") ? self_call
+                                                                   : "'" + type_name + "::" + function.name + "()'";
         error(member->member.loc, "'" + function.name + "' is a static function of '" +
                                       impl_type_spelling(*function.impl->type) + "'; call it as " + as + " (spec 3.1)");
 
@@ -340,7 +350,8 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, Tag
         return _types.unknown();
     }
 
-    type = generic_call_type(call, member->name, member->member.loc, function, _types.tag_type(*owner));
+    type = generic_call_type(call, member->name, member->member.loc, function,
+                             owner != nullptr ? _types.tag_type(*owner) : nullptr);
 
     if (type == nullptr) {
         return _types.unknown();

@@ -48,8 +48,9 @@ int main() {
 | `ops::Div` | `Self div(const Self *other)` | `/` | arithmetic built-in types |
 
 - A copy for a built-in type keeps C's operator, so `max<int>` compares with `<` itself.
-- A struct's impl lives in the struct's own module, as the orphan rule requires (spec 3.5); a C struct cannot have one
-  yet, since its trait impls must live in `std::ops` (spec 3.7).
+- A struct's impl lives in the struct's own module, as the orphan rule requires (spec 3.5); a C struct's may live in any
+  module, once per trait program-wide (spec 3.7). A built-in or pointer type takes no impl of these traits, since C
+  defines its operators (spec 3.8).
 - An operator calls the impl with both operands of the struct's type: the left one by address when it is a modifiable
   lvalue and copied otherwise, the right one by address when it is an lvalue (spec 8.8). Any other mix, such as `p < 3`,
   is C's.

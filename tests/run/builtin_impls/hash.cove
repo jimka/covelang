@@ -1,0 +1,8 @@
+// hash: a trait, and its impl for a built-in type in the trait's module (spec 3.8).
+import c "stddef.h";
+
+trait Hash { size_t hash(); }
+
+impl Hash for int {
+    size_t hash() { return (size_t)*self; }
+}

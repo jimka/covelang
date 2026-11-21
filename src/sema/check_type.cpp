@@ -93,7 +93,8 @@ const SemType *Checker::lower_named(NamePath &path) {
                 return args.empty() ? _types.unknown() : _types.tag_type(_types.instance_tag(*path.sym, args));
             }
 
-            return _types.tag_type(_types.tag_for_symbol(*path.sym));
+            // `Self` in an impl on a built-in or pointer type is that type (spec 3.8).
+            return path.sym->type != nullptr ? path.sym->type : _types.tag_type(_types.tag_for_symbol(*path.sym));
         case SymbolKind::Trait:
             // `Self` in a trait's declarations, a type parameter of the trait (spec 3.3, 8.7).
             return _types.type_param(path.sym->trait_def->self_param);
@@ -483,7 +484,7 @@ MemberLookup Checker::lookup_own_member(TagInfo &tag, const std::string &name) {
     }
 
     if (tag.sym != nullptr) {
-        return lookup_impl_member(tag, name);
+        return lookup_impl_member(_types.tag_type(tag), name);
     }
 
     return MemberLookup{};
@@ -542,7 +543,7 @@ std::vector<ComposedStruct> Checker::next_depth(const std::vector<ComposedStruct
  */
 MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const std::string &name, const Symbol *hidden) {
     if (tag.sym != nullptr) {
-        ImplLookup statics = lookup_tag_impls(tag, name, ImplFunctionKind::Static);
+        ImplLookup statics = lookup_type_impls(_types.tag_type(tag), name, ImplFunctionKind::Static);
 
         if (const Symbol *function = statics.any()) {
             return MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = function, .owner = &tag};
@@ -561,20 +562,20 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const std::string &name, c
 }
 
 /**
- * Spec 3.4 steps 3–4 for `tag`'s impl functions of kind `kind`: its own impls, and for an instance also its generic's,
- * where its own do not hide them (spec 8.6).
+ * Spec 3.4 steps 3–4 for the impl functions of kind `kind` of `type`, a struct, built-in or pointer type (spec 3.8): its
+ * own impls, and for an instance also its generic's, where its own do not hide them (spec 8.6).
  */
-ImplLookup Checker::lookup_tag_impls(TagInfo &tag, const std::string &name, ImplFunctionKind kind) {
+ImplLookup Checker::lookup_type_impls(const SemType *type, const std::string &name, ImplFunctionKind kind) {
     static const Symbol no_impls;  // in no impl table, so it has no impls
-    const Symbol *generic = tag.type_args.empty() ? nullptr : tag.sym;
-    const Symbol *own = generic != nullptr ? impl_type_symbol(_impls, _types.tag_type(tag)) : tag.sym;
+    const Symbol *generic = type->kind == SemKind::Tag && !type->tag->type_args.empty() ? type->tag->sym : nullptr;
+    const Symbol *own = impl_type_symbol(_impls, type);
 
     return lookup_impl_function(_impls, own != nullptr ? *own : no_impls, name, *_module, kind, generic);
 }
 
 /** Spec 3.4 steps 3–4 for `x.m`: the method `m`, inherent first, then exactly one trait impl. */
-MemberLookup Checker::lookup_impl_member(TagInfo &tag, const std::string &name) {
-    ImplLookup methods = lookup_tag_impls(tag, name, ImplFunctionKind::Method);
+MemberLookup Checker::lookup_impl_member(const SemType *type, const std::string &name) {
+    ImplLookup methods = lookup_type_impls(type, name, ImplFunctionKind::Method);
 
     if (methods.outcome == ImplLookup::Outcome::Found) {
         return MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = methods.function};
