@@ -387,6 +387,26 @@ private:
         for (const Expr *arg : expr->args) {
             collect_expr_deps(arg, deps);
         }
+
+        for (const GenericAssoc &assoc : expr->assocs) {
+            collect_type_deps(assoc.type, false, deps);
+            collect_expr_deps(assoc.expr, deps);
+        }
+
+        collect_init_deps(expr->init, deps);
+    }
+
+    /** collect_expr_deps for each expression of a compound literal's initializer. */
+    void collect_init_deps(const Initializer *init, std::vector<const Symbol *> &deps) {
+        if (init == nullptr) {
+            return;
+        }
+
+        collect_expr_deps(init->expr, deps);
+
+        for (const InitItem &item : init->items) {
+            collect_init_deps(item.value, deps);
+        }
     }
 
     Instances &_instances;
