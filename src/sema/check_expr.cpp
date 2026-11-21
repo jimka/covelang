@@ -715,16 +715,26 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
                                : nullptr;
         found = function != nullptr ? MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = function}
                                     : found;
-        report_member_lookup(member->member, target, found, member);
+        std::string hint = found.function != nullptr ? out_of_scope_hint(name, *found.function->impl->module)
+                                                     : " (spec 3.8)";
+
+        // A call finds no method, as through a pointer below, or one only an impl out of scope defines (spec 3.5).
+        if (called && found.outcome == MemberLookup::Outcome::NotFound) {
+            error(member->member.loc, "'" + describe_type(target) + "' has no method named '" + name + "'" + hint);
+        } else {
+            report_member_lookup(member->member, target, found, member);
+        }
 
         return found;
     }
 
     if (!is_record(target)) {
-        // `->` to a non-record: the C compiler reports it.
-        if (member->op == ".") {
-            error(member->member.loc, "'." + member->member.name + "' needs a struct or union, but the operand has "
-                                      "type '" + describe_type(object) + "' (spec 4.1)");
+        // `->` to a non-record: the C compiler reports it. A call through a pointer found no impl's method above.
+        if (member->op == "." && called && object->kind == SemKind::Pointer) {
+            error(member->member.loc, "'" + describe_type(object) + "' has no method named '" + name + "' (spec 3.8)");
+        } else if (member->op == ".") {
+            error(member->member.loc, "'." + name + "' needs a struct or union, but the operand has type '" +
+                                          describe_type(object) + "' (spec 4.1)");
         }
 
         return incomplete;
