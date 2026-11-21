@@ -4,7 +4,7 @@ Working notes on where the Cove compiler stands, what was decided along the way,
 
 ## Status
 
-Every feature the spec defines works end to end: modules with cyclic imports, the C23 core, impl blocks and traits, auto-deref on `.`, struct composition with member promotion, must-use return values, multiple return values and generic functions and structs (part 1 of generics, without bounds). Each lowers to plain C23 that is handed to a C compiler. The test suite has 284 cases (`make test`), and the tour's programs, including the section 9 program, compile and run as tests, and every whole-file example in the user documents compiles. The standard library (`lib/std/`, [README](docs/std/README.md)) has `std::libc` with the fourteen common C headers, a `std::libc::<topic>` module per header group, and `std::io`, a readable API of its own over `stdio.h`: `io::File` with sixteen methods, `io::open_file` with an enum for the mode, and shortcuts to the standard output, passing on only `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t` of `stdio.h`. `std::string` has the view `Str` and the owning, null-terminated `String`, and `std::text` has `utf8` and `ascii` over them. A string literal converts to `std::string::Str` where one is wanted (spec 7.7).
+Every feature the spec defines works end to end: modules with cyclic imports, the C23 core, impl blocks and traits, auto-deref on `.`, struct composition with member promotion, must-use return values, multiple return values and generic functions, structs and impls (generics without bounds). Each lowers to plain C23 that is handed to a C compiler. The test suite has 292 cases (`make test`), and the tour's programs, including the section 9 program, compile and run as tests, and every whole-file example in the user documents compiles. The standard library (`lib/std/`, [README](docs/std/README.md)) has `std::libc` with the fourteen common C headers, a `std::libc::<topic>` module per header group, and `std::io`, a readable API of its own over `stdio.h`: `io::File` with sixteen methods, `io::open_file` with an enum for the mode, and shortcuts to the standard output, passing on only `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t` of `stdio.h`. `std::string` has the view `Str` and the owning, null-terminated `String`, and `std::text` has `utf8` and `ascii` over them. A string literal converts to `std::string::Str` where one is wanted (spec 7.7).
 
 | Feature | Plan | Merged |
 | --- | --- | --- |
@@ -23,6 +23,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | `std::io` API of its own: `io::File`, `io::open_file`, a listed re-export | [std-io-api.md](plans/implemented/std-io-api.md) | `feature/std-io-api` |
 | Pruning stale build files | [prune-stale-objects.md](plans/implemented/prune-stale-objects.md) | `feature/prune-stale-objects` |
 | Generics, part 1: generic functions and structs, explicit type arguments | [generics.md](plans/implemented/generics.md) | `feature/generics` |
+| Generics, part 2A: generic impls, impls on one instance, type parameters on impl functions | [generic-impls.md](plans/implemented/generic-impls.md) | `feature/generic-impls` |
 
 ## What is left
 
@@ -31,7 +32,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
    - the header cache (`<c dir>/cove-c-headers.cache`) is all or nothing: editing any header, or changing a module's header list, reads every context again, and a header that appears earlier on the search path is not noticed;
    - trait signatures match leniently wherever a type the frontend cannot see is involved;
 2. **Preprocessor gaps.** Preprocessor lines pass through without being interpreted. A type definition that uses a macro (an array size, say) fails to compile from the shared `cove_types.h`, and `#if` around declarations is ignored by the frontend. Header import would help with part of this. File-scope `#include`s in a `.cove` file are not read yet (c-header-import.md question 4); that needs a plan of its own, because the headers are read before parsing and the import pre-pass does not see those lines.
-3. **Generics, part 2** ([generic-bounds.md](plans/generic-bounds.md), [generic-impls.md](plans/generic-impls.md), [builtin-impls.md](plans/builtin-impls.md)): trait bounds on type parameters, operator traits (`Eq`, `Ord`, `Add`, …), impls on built-in types and impls on generic structs; an inline copy that calls a generic becomes allowed then.
+3. **Generics, part 2** ([generic-bounds.md](plans/generic-bounds.md), plan B, then [builtin-impls.md](plans/builtin-impls.md), plan C): trait bounds on type parameters, operator traits (`Eq`, `Ord`, `Add`, …), trait impls for every instance of a generic struct and type parameters on trait functions (B), and impls on built-in and pointer types (C).
 4. **Spec section 9 open questions.** These are language-design decisions and stay open until decided explicitly:
    - `const self`: today a method called on a `const` value gets the C compiler's discarded-qualifier warning;
    - private impl members: today every impl function gets a prototype in its module's header;
@@ -72,6 +73,7 @@ These are recorded in CLAUDE.md under "Decisions already made".
 3. **Copies are found while the C is printed** (spec 8.5): the backend's `Instances` registry substitutes the type arguments of the copy being printed, so there is no separate instantiation pass. A type argument may nest at most 32 levels, which ends a generic that instantiates itself with ever deeper arguments.
 4. **An array is never a type argument**, nor part of one, since semantic types do not keep array sizes; a pointer to the element is.
 5. **The `src/` budget** was set by the user to the size reached after simplifying and the audit fixes (2026-11-21): 1,428 inserted and 1,307 net lines. The macro gap (a using module's `#define`s apply to copies) stays a documented known gap, also by the user's decision.
+6. **Generic impls (2026-11-21):** impls on one instance are included, and the instance's function hides the generic impl's of its name, program-wide and inside copies, with the generic one's signature; type parameters on impl functions are included; an inline copy may call a generic, its header holding guarded copies. The `src/` budget became the size after behaviour-preserving cuts, by the user's decision (cut, then raise); the final numbers are in the plan's Implementation Notes.
 
 ### Impl blocks and traits (decided 2026-11-07)
 
