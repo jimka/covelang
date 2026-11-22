@@ -524,6 +524,17 @@ impl<T> Stack<T> {
 
     T pop() { return self.items[--self.count]; }
 
+    /** The top item and true, or a zeroed item and false when the stack is empty. */
+    (T, bool) try_pop() {
+        if (self.count == 0) {
+            T none = {};
+
+            return none, false;
+        }
+
+        return self.pop(), true;
+    }
+
     Stack<U> map<U>(U (*f)(T)) {
         Stack<U> out = Stack<U>::new();
 
@@ -546,7 +557,10 @@ s.push(4);
 s.push(9);
 Stack<double> h = s.map<double>(half);                    // h.items[1] is 4.5
 Stack<char> c = Stack<char>::of('a');
+int top, bool ok = s.try_pop();                           // 9, true
 ```
+
+A generic function may return several values like any other (section 6), as `try_pop` does.
 
 An impl may also name one instance. Its functions belong to that instance only, and one named like a function of the generic impl takes its place for that instance, also inside the generic's own bodies and in every module, so with this impl in the program `Stack<char>::of('a')` above pushes twice:
 

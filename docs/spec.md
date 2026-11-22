@@ -514,13 +514,13 @@ struct Error { int code; }
 }
 ```
 
-- A return type list is allowed on a function declared or defined at file scope, and on a function in an impl or trait, method or static. Specifiers such as `static` and `[[discardable]]` go before the list: `static (int, Error) parse(const char *s);`.
+- A return type list is allowed on a function declared or defined at file scope, and on a function in an impl or trait, method or static, generic or not (8.1, 8.6). Specifiers such as `static` and `[[discardable]]` go before the list: `static (int, Error) parse(const char *s);`.
 - Inside such a function, `return a, b;` returns one value per type, in order: the comma separates values instead of being the comma operator. Each value is converted to its type as if by assignment, as `return` converts to a function's return type (C23 6.8.6.4), so `return 1, 0;` in a function returning `(int, int *)` returns a null pointer. The values are evaluated left to right. To use the comma operator in a value, parenthesize it: `return (log(), n), err;`.
 - `return g();` returns the values of a call whose function has the same return types. Types match as trait signatures match their results (3.3): top-level qualifiers are ignored. Any other `return` in such a function is an error, `return;` included.
 - A block-scope declaration of such a function, a declarator for a pointer to one, and a typedef of one are errors (section 9).
 - The element types follow C's rules for struct members, except that an array type written in the list is an error, since a returned value could not be copied out of an array field. Cove adds no other rule, and the C compiler reports a type that cannot be a member, including an array hidden behind a typedef.
 - Trait conformance compares return type lists element by element (3.3).
-- Each such function returns a struct of its own (7.4), so two functions with the same list of types return different C types. Cove has no tuple type, so the difference cannot be observed in Cove. C callers see the struct.
+- Each such function returns a struct of its own (7.4), so two functions with the same list of types return different C types. Cove has no tuple type, so the difference cannot be observed in Cove. C callers see the struct. Each copy of a generic function returns a struct of its own too (8.5).
 
 ### 6.3 Destructuring
 
@@ -626,7 +626,7 @@ The examples here and in the other documents leave out the `[[maybe_unused]]` on
 - The generated C carries `#line` directives, so debuggers and compiler errors point at the original `.cove` source.
 - A method call passes the receiver's address as the first argument: `&x` for an lvalue, the pointer itself after auto-deref (`p`, `*pp`), and, when the receiver is not an lvalue, a one-element array compound literal `(struct T[1]){ x }`, which lives until the end of the enclosing block and so covers the full expression (3.4).
 - A promoted member lowers to its full field path: `c.x` to `c.base.x`, `p.x` to `p->base.x`, and the designator `.x` to `.base.x`. A promoted method receives `&c.base`, `&p->base`, or a copy of the composed field when the receiver is not an lvalue (5.3).
-- A function with a return type list returns a struct of its own, named after its symbol: `(int, Error) parse(…)` in module `num` returns `struct num__parse__ret { int _0; struct num__Error _1; }`. The struct is defined just before the function's prototype, in the module's header, or in its `.c` file for a `static` function. Returns and destructuring lower to plain statements whose temporaries are declared in order, so the values are evaluated left to right. In a function `f` of module `num` returning `(int, Error)`:
+- A function with a return type list returns a struct of its own, named after its symbol: `(int, Error) parse(…)` in module `num` returns `struct num__parse__ret { int _0; struct num__Error _1; }`. The struct is defined just before the function's prototype, in the module's header, or in its `.c` file for a `static` function. A copy of a generic function returns a struct named after the copy, `struct box__first__int__ret` for `first<int>` of module `box` (8.5). Returns and destructuring lower to plain statements whose temporaries are declared in order, so the values are evaluated left to right. In a function `f` of module `num` returning `(int, Error)`:
 
   ```text
   return n, err;              { int cove_v0__ = n; struct num__Error cove_v1__ = err; return (struct num__f__ret){ cove_v0__, cove_v1__ }; }
@@ -812,7 +812,7 @@ Type parameters may have trait bounds (8.7), and operator traits give a bounded 
 `<T, U>` after a function's name declares its type parameters, which are type names in its return type, parameters and body.
 
 - A generic function is defined at file scope or in an impl (8.6), with its body; a declaration without a body, a block-scope declaration and a typedef are errors. It may be `static`. A function declared in a trait may have type parameters without a body (8.7).
-- It cannot have a return type list (6.2) or a named variadic parameter (7.6) yet, nor can a function of a generic impl.
+- It may have a return type list (6.2), as may a function of a generic impl. It cannot have a named variadic parameter (7.6) yet, nor can a function of a generic impl.
 - Its body is copied into every module that uses it (8.5), so it follows the rules of a copied body (7.5): no `static` local that is not `const`, and, unless the function is `static`, no use of a `static` function or variable of its module.
 - A function name is either generic or not: another declaration of a generic function's name is an error.
 
@@ -858,13 +858,14 @@ With `T a, b` and `T *p`:
 | `(void)a;` `(T){0}` `*p` `p[1]` `p + 1` `p == q` `c ? a : b` | `T z = 0;`, `int n = a;`, `return 0;` in a function returning `T`, `c ? a : 0` |
 | `max<T>(a, b, less)`, `Stack<T> s;`, `push<T>(&s, a)` | |
 
-A type parameter converts only to and from itself: initializing, assigning, passing, returning or choosing between a `T` and a value of another type is an error. Conversions through pointers and in brace lists are left to the C compiler.
+A type parameter converts only to and from itself: initializing, assigning, passing, returning or choosing between a `T` and a value of another type is an error, also for a value of `return a, b;` and an element or target of a destructuring (6.2, 6.3): with `(T, int) pair<T>(T x)`, `T e, int n = pair<T>(x);` is allowed and `int a, int n = pair<T>(x);` is an error. Conversions through pointers and in brace lists are left to the C compiler.
 
 A bound adds what its trait declares: its methods (8.7) and, for an operator trait, its operators (8.8).
 
 ### 8.5 Lowering
 
 - **A generic function** becomes a `[[maybe_unused]] static` copy for each list of type arguments, in the `.c` file of each module that uses it: its prototype before the module's own code, its definition after it, so a macro that module defines applies to the copy too. Each module has its own copies, so the C compiler can inline them without link-time optimization, and adding a use compiles only that module again. The address of a copy, `&max<int>`, can therefore differ between modules. A module that declares only generics has no `.c` file of its own. A copy that calls a function of its generic's module includes that module's header, even in a module that does not import it.
+- **Several results:** a copy of a function with a return type list (6.2) returns a struct of its own, named after the copy: in module `box`, the copy of `(T, bool) first<T>(…)` for `int` returns `struct box__first__int__ret { int _0; bool _1; }`, and `pop` of `impl<T> Vec<T>` on a `Vec<int>` returns `struct box__Vec__pop__int__ret`. The struct is defined just before the copy's prototype, and both are skipped where `<copy name>__copy__` is already defined (see **Copies in headers**), so a translation unit defines the struct once.
 - **A generic struct** becomes one struct per list of type arguments, defined once in the shared types header among the other type definitions, after those it uses by value, and forward-declared there. A new instance changes that header, so every module compiles again, as for any new type.
 - **Names:** the C name of a copy or an instance is the generic's (3.6), its `[[export]]` name if it has one, `__`, and each argument's mangled form, joined by `__`. A builtin is its spelling with spaces as `_`; a Cove struct, union or enum its C name; an instance its C name, and `_end` inside another form, so a `_ptr` after it applies to the instance: `Box<P> *` is `…Box__P_end_ptr` and `Box<P *>` is `…Box__P_ptr`; a C tag its tag name, or its typedef name if it has no tag; a pointer its pointee's form, `_ptr`, and `_const`, `_volatile`, `_restrict` or `_atomic` for its own qualifiers; any other qualified type its form after `const_`, `volatile_`, `restrict_` or `atomic_`; a function type `fn_`, its parameters' forms joined by `_and_` (`void` for none, then `_va` if variadic), `_to_`, its result's form and `_end`, which keeps `int (*)(long, long)` apart from `int (*)(long long)` and `int *(*)(int)` from `int (**)(int)`. As in C, the own qualifiers of a function's result and parameters are not part of its type, also where a type argument puts them there, so `void (*)(const int)` is `void (*)(int)` and `const int (*)(void)` is `int (*)(void)`. In module `box`, with `Vec2` from module `main`:
 
@@ -892,7 +893,7 @@ A bound adds what its trait declares: its methods (8.7) and, for an operator tra
   | `int (*)(int)` | `typeof(int (*)(int)) x;` | `const typeof(int (*)(int)) x;` |
 
 - **Termination:** a generic whose copies need ever deeper type arguments, as `grow<T>` calling `grow<T *>`, would never finish. A type argument may nest at most 32 levels of pointers, function types and instances; past that, the build stops with an error at the generic.
-- **Copies in headers:** an exported `inline` function's copy, or an `[[inline]]` callee's, is in its module's header (7.5) and may call generic functions. That header then also holds the copies they call, prototypes before the inline copies and definitions after them. Each copy's definition is wrapped in `#ifndef <copy name>__copy__`, `#define <copy name>__copy__`, `#endif`, in headers and `.c` files alike, so a `.c` file that includes such a header and uses the same copy defines it once. `[[inline]]` cannot force a call of a generic function, which already has a copy in the module (7.5).
+- **Copies in headers:** an exported `inline` function's copy, or an `[[inline]]` callee's, is in its module's header (7.5) and may call generic functions. That header then also holds the copies they call, prototypes before the inline copies and definitions after them. Each copy's prototype is wrapped in `#ifndef <copy name>__copy__`, `#endif`, and its definition in `#ifndef <copy name>__copy__`, `#define <copy name>__copy__`, `#endif`, in headers and `.c` files alike, so a `.c` file that includes such a header and uses the same copy defines it once. `[[inline]]` cannot force a call of a generic function, which already has a copy in the module (7.5).
 
 ### 8.6 Generic impls
 
