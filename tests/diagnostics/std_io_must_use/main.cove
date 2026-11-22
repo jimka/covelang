@@ -2,7 +2,7 @@
 import std::io;
 
 int main() {
-    io::File *file = io::temp_file();
+    io::File *file, _ = io::temp_file();
     char buffer[8];
     io::printf("%d\n", 1);
     io::write("text");
@@ -17,10 +17,9 @@ int main() {
     file.getc();
     file.read_line(buffer, 8);
     file.read_bytes(buffer, 8);
+    file.read_exact(buffer, 8);
     file.seek(0, io::FROM_START);
     file.tell();
-    file.eof();
-    file.error();
     file.flush();
     file.close();
     io::open_file("/dev/null", io::READ);

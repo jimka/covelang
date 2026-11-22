@@ -405,9 +405,9 @@ stdout.line("hello");    // calls FILE's method: stdout is a FILE *
 import std::io;
 
 int main() {
-    io::File *file = io::open_file("notes.txt", io::WRITE);
+    io::File *file, io::Error e = io::open_file("notes.txt", io::WRITE);
 
-    if (file == nullptr) {
+    if (e.failed()) {
         return 1;
     }
 
@@ -415,7 +415,7 @@ int main() {
     io::write_line("done");              // puts
     stdout.write("bye\n");               // fputs to the standard output
 
-    return file.close() == EOF;
+    return file.close().failed();
 }
 ```
 
@@ -428,7 +428,7 @@ int main() {
 import std::io;
 
 /** printf with a prefix: args holds the arguments after fmt. */
-[[gnu::format(printf, 2, 3)]] int tagged(const char *tag, const char *fmt, ...args) {
+[[gnu::format(printf, 2, 3)]] io::Error tagged(const char *tag, const char *fmt, ...args) {
     stdout.printf("[%s] ", tag);
 
     return stdout.printf(fmt, ...args);    // forwards args to std::io's printf

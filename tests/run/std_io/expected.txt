@@ -3,18 +3,34 @@ write line
 method 2
 method line
 c
+bytes
+kept
+0 1 1
 1 1
 first
-s 0
-1 0
-0
-3 sec 9
+s 0 0
+0 3 sec 0 9 0
+1
 FIRST
-0
-1
-1
-1
-1
+0 sec
+1 end of file
+1 0
+1 0
 0 0
 0
+1 1
+1 1
+1 1
+1
+0
+1
+1
+1
+1
+1
+1 1
+1 0
+0
+1
+1
 0

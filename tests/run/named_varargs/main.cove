@@ -7,7 +7,7 @@ import std::io;
 import std::libc::io as stdio;    // printf and vprintf: std::io passes on only the stdio.h names it lists
 
 /** printf with a prefix: args holds the arguments after fmt. */
-[[gnu::format(printf, 2, 3)]] int tagged(const char *tag, const char *fmt, ...args) {
+[[gnu::format(printf, 2, 3)]] io::Error tagged(const char *tag, const char *fmt, ...args) {
     stdout.printf("[%s] ", tag);
 
     return stdout.printf(fmt, ...args);    // forwards args to std::io's printf

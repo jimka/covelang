@@ -10,18 +10,20 @@
 ```cove
 // notes.cove
 import std::io;
+import std::error;
 
 int main() {
-    io::File *file = io::open_file("notes.txt", io::WRITE);
+    io::File *file, io::Error e = io::open_file("notes.txt", io::WRITE);
 
-    if (file == nullptr) {
+    if (e.failed()) {
+        stderr.printf("notes.txt: %s\n", error::message(e));
         return 1;
     }
 
     file.printf("%d\n", 42);
     stdout.write_line("written");
 
-    return file.close() == EOF;
+    return file.close().failed();
 }
 ```
 

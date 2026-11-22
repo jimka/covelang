@@ -575,17 +575,17 @@ import std::io;
 
 int main() {
     stdout.write_line("hi");
-    return stdout.flush();
+    return stdout.flush().failed();
 }
 ```
 ```c
 // generated C, abridged
-[[maybe_unused]] static inline int std__io__File__flush__inline__(std__io__File *self) {
-    return fflush(self);
+[[maybe_unused]] static inline struct std__error__Error std__io__File__flush__inline__(std__io__File *self) {
+    return fflush(self) == EOF ? std__error__from_errno__inline__() : (struct std__error__Error){};
 }
 int main(void) {
     std__io__File__write_line__inline__(stdout, "hi");
-    return std__io__File__flush__inline__(stdout);
+    return std__error__Error__failed__inline__((struct std__error__Error[1]){ std__io__File__flush__inline__(stdout) });
 }
 ```
 

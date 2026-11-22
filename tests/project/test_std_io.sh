@@ -1,15 +1,15 @@
 source "$(dirname "$0")/lib.sh"
 
-# std::io's files by path (docs/std/io.md): each of open_file's modes as fopen's, then rename and remove, with C's
-# results.
+# std::io's files by path (docs/std/io.md): each of open_file's modes as fopen's, then rename and remove, each
+# reporting an io::Error.
 cat >source/main.cove <<'COVE'
 import std::io;
 
 /** Print the lines of the file at path, or "missing" when it cannot be opened for reading in mode. */
 void show_in(const char *path, io::Mode mode) {
-    io::File *file = io::open_file(path, mode);
+    io::File *file, io::Error e = io::open_file(path, mode);
 
-    if (file == nullptr) {
+    if (e.failed()) {
         io::write_line("missing");
 
         return;
@@ -17,7 +17,13 @@ void show_in(const char *path, io::Mode mode) {
 
     char line[16];
 
-    while (file.read_line(line, (int)sizeof line) != nullptr) {
+    while (true) {
+        char *got, _ = file.read_line(line, (int)sizeof line);
+
+        if (got == nullptr) {
+            break;
+        }
+
         io::write(line);
     }
 
@@ -29,21 +35,27 @@ void show(const char *path) { show_in(path, io::READ); }
 
 /** Write text to the file at path, opened in mode. */
 void put(const char *path, io::Mode mode, const char *text) {
-    io::File *file = io::open_file(path, mode);
+    io::File *file, _ = io::open_file(path, mode);
     file.write(text);
     (void)file.close();
 }
 
 /** Write text at the start of the file at path, opened in an update mode, then print its lines from the start. */
 void update(const char *path, io::Mode mode, const char *text) {
-    io::File *file = io::open_file(path, mode);
+    io::File *file, _ = io::open_file(path, mode);
     (void)file.seek(0, io::FROM_START);
     file.write(text);
     (void)file.seek(0, io::FROM_START);
 
     char line[16];
 
-    while (file.read_line(line, (int)sizeof line) != nullptr) {
+    while (true) {
+        char *got, _ = file.read_line(line, (int)sizeof line);
+
+        if (got == nullptr) {
+            break;
+        }
+
         io::write(line);
     }
 
@@ -67,11 +79,11 @@ int main() {
     update("notes.txt", io::APPEND_UPDATE_BINARY, "ab\n");
     update("notes.txt", io::WRITE_UPDATE_BINARY, "wb\n");
     show_in("missing.txt", io::READ_UPDATE_BINARY);         // r+ does not create the file
-    io::printf("%d\n", io::rename("notes.txt", "moved.txt"));
+    io::printf("%d\n", io::rename("notes.txt", "moved.txt").failed());
     show("notes.txt");
     show("moved.txt");
-    io::printf("%d\n", io::remove("moved.txt"));
-    io::printf("%d\n", io::remove("moved.txt") != 0);
+    io::printf("%d\n", io::remove("moved.txt").failed());
+    io::printf("%d\n", io::remove("moved.txt").failed());
 
     return 0;
 }
