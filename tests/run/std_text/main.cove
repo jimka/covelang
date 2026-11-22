@@ -83,7 +83,7 @@ int check_round_trip() {
         char out[4];
         size_t m = utf8::encode(c, out);
 
-        if (!copy.append((Str){ out, m })) {
+        if (copy.append((Str){ out, m }).failed()) {
             return 1;
         }
 

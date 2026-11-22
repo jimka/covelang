@@ -2,9 +2,12 @@
 // see the standard library reference, docs/std/string.md in the Cove repository. Strings are bytes, conventionally
 // UTF-8. Its thin functions are `inline` (spec 7.5).
 export import std::libc::stddef { size_t };
+// Importers get string::Error, the result of every growth, with its methods.
+export import std::error { Error };
 import std::libc::stdint;
 import std::libc::string;
-import std::libc::stdlib;
+import std::mem { Allocator };
+import std::vec;
 
 /** A view of bytes that it does not own: data points to len bytes and is never assumed null-terminated. */
 struct Str {
@@ -13,28 +16,31 @@ struct Str {
 }
 
 enum : size_t {
-    INLINE_CAPACITY = 4 * sizeof(size_t) - 2,    // the bytes a String keeps inline: its four words, less the tag and the terminator
+    INLINE_CAPACITY = 3 * sizeof(size_t) - 2,    // the bytes a String keeps inline: three words, less the length and the terminator
     NOT_FOUND = SIZE_MAX,                        // the result of a search that finds nothing: no object is that large
 };
 
 /**
  * An owning byte string: see the standard library reference, docs/std/string.md in the Cove repository. A
- * zero-initialized String is the empty string.
+ * zero-initialized String is the empty string and allocates from mem::heap.
  */
 struct String {
+    uintptr_t _alloc;    // the const Allocator *, null for mem::heap; bit 0 is set while the bytes are on the heap
     union {
         struct {
-            char *_ptr;                               // the heap buffer: _cap bytes, then the terminator
-            size_t _len;                              // bytes in use, on the heap
-            size_t _cap;                              // bytes the heap buffer holds before its terminator
-            unsigned char _pad[sizeof(size_t) - 1];   // fills the fourth word up to _tag
-            unsigned char _tag;                       // the length while inline; INLINE_CAPACITY + 1 on the heap
+            char *_ptr;     // the block: _cap bytes, then the terminator
+            size_t _len;    // bytes in use, on the heap
+            size_t _cap;    // bytes the block holds before its terminator
         };
-        char _small[4 * sizeof(size_t)];              // the inline bytes and their terminator; the last is _tag
+        struct {
+            char _small[3 * sizeof(size_t) - 1];    // the inline bytes and their terminator
+            unsigned char _tag;                     // the length while inline
+        };
     };
 }
 
 static_assert(sizeof(String) == 4 * sizeof(size_t) && offsetof(String, _tag) == sizeof(String) - 1);
+static_assert(alignof(Allocator) > 1, "bit 0 of String's _alloc must be free");
 
 /**
  * A view of the C string text, measured with strlen. For a literal, write the literal itself where a `Str` is wanted
@@ -126,65 +132,62 @@ impl Str {
 }
 
 impl String {
+    /** An empty string that allocates from alloc, null meaning mem::heap; alloc must outlive it. */
+    static inline Self make(const Allocator *alloc) { return (Self){ ._alloc = (uintptr_t)alloc }; }
+
+    // The heap test is hinted as unlikely: as a select, clang 18 read _ptr, _len or _cap over inline bytes just stored.
     /** The bytes in use, not counting the terminator. */
-    inline size_t len() const { return self._tag > INLINE_CAPACITY ? self._len : self._tag; }
+    inline size_t len() const { return __builtin_expect((self._alloc & 1) != 0, 0) ? self._len : self._tag; }
 
     /** The bytes the string holds before it must grow, not counting the terminator. */
-    inline size_t capacity() const { return self._tag > INLINE_CAPACITY ? self._cap : INLINE_CAPACITY; }
+    inline size_t capacity() const { return __builtin_expect((self._alloc & 1) != 0, 0) ? self._cap : INLINE_CAPACITY; }
 
     /** The bytes, null-terminated, so a String goes to C as it is. Valid until the string grows, is moved or freed. */
-    inline char *data() { return self._tag > INLINE_CAPACITY ? self._ptr : self._small; }
+    inline char *data() { return __builtin_expect((self._alloc & 1) != 0, 0) ? self._ptr : self._small; }
 
     /** A view of the bytes in use. Valid until the string grows, is moved or freed. */
     inline Str as_str() const {
-        return (Str){ self._tag > INLINE_CAPACITY ? self._ptr : self._small, self.len() };
+        return (Str){ __builtin_expect((self._alloc & 1) != 0, 0) ? self._ptr : self._small, self.len() };
     }
 
     /**
-     * Makes room for capacity bytes plus the terminator, allocating exactly that when it must grow. False, with the
-     * string unchanged, when the allocation fails or capacity is above PTRDIFF_MAX.
+     * Makes room for capacity bytes plus the terminator, allocating exactly that when it must grow. OUT_OF_MEMORY, with
+     * the string unchanged, when the allocation fails or capacity is PTRDIFF_MAX or more.
      */
-    bool reserve(size_t capacity) {
+    Error reserve(size_t capacity) {
         if (capacity <= self.capacity()) {
-            return true;
+            return (Error){};
         }
 
-        if (capacity > PTRDIFF_MAX) {
-            return false;
+        if (capacity >= PTRDIFF_MAX) {
+            return (Error){ error::OUT_OF_MEMORY, error::STD };
         }
 
-        if (self._tag > INLINE_CAPACITY) {
-            char *grown = realloc(self._ptr, capacity + 1);
+        size_t len = self.len();
+        size_t held = (self._alloc & 1) != 0 ? self._cap + 1 : 0;
 
-            if (grown == nullptr) {
-                return false;
-            }
+        // Inline (held 0), grow copies the bytes and their terminator into a new block; on the heap, it resizes it.
+        char *block, Error e = vec::grow((const Allocator *)(self._alloc & ~(uintptr_t)1), self.data(), len + 1, held,
+                                         capacity + 1, sizeof(char));
 
-            self._ptr = grown;
-        } else {
-            char *fresh = malloc(capacity + 1);
-
-            if (fresh == nullptr) {
-                return false;
-            }
-
-            // Copy the bytes and their terminator first: storing _ptr, _len and _cap overwrites the inline bytes.
-            memcpy(fresh, self._small, self._tag + 1);
-            self._len = self._tag;
-            self._ptr = fresh;
-            self._tag = INLINE_CAPACITY + 1;
+        if (e.failed()) {
+            return e;
         }
 
+        // Stored after grow has copied the inline bytes, which _ptr, _len and _cap overwrite.
+        self._ptr = block;
+        self._len = len;
         self._cap = capacity;
+        self._alloc |= 1;
 
-        return true;
+        return (Error){};
     }
 
     /** Sets the length to len, which must not exceed capacity(), and writes the terminator; nothing is checked. */
     inline void set_len(size_t len) {
         self.data()[len] = '\0';
 
-        if (self._tag > INLINE_CAPACITY) {
+        if (__builtin_expect((self._alloc & 1) != 0, 0)) {
             self._len = len;
         } else {
             self._tag = (unsigned char)len;
@@ -192,39 +195,43 @@ impl String {
     }
 
     /**
-     * Appends text. False, with the string unchanged, when it must grow and cannot; it then grows to the larger of
-     * the needed length and twice the capacity. text must not point into this string unless reserve made room first.
+     * Appends text. OUT_OF_MEMORY, with the string unchanged, when it must grow and cannot; it then grows to the
+     * larger of the needed length and twice the capacity. text must not point into this string unless reserve made
+     * room first. Its body is kept small, since inline is only a hint: growth is a call of reserve.
      */
-    inline bool append(Str text) {
+    inline Error append(Str text) {
         size_t len = self.len();
         size_t capacity = self.capacity();
 
         if (text.len > capacity - len) {
             size_t doubled = 2 * capacity;
+            Error e = self.reserve(len + text.len > doubled ? len + text.len : doubled);
 
-            if (!self.reserve(len + text.len > doubled ? len + text.len : doubled)) {
-                return false;
+            if (e.failed()) {
+                return e;
             }
         }
 
         memcpy(self.data() + len, text.data, text.len);
         self.set_len(len + text.len);
 
-        return true;
+        return (Error){};
     }
 
     /** Appends the byte c, as append does. */
-    inline bool append_byte(char c) { return self.append((Str){ &c, 1 }); }
+    inline Error append_byte(char c) { return self.append((Str){ &c, 1 }); }
 
     /** Empties the string, keeping its capacity. */
     inline void clear() { self.set_len(0); }
 
-    /** Frees the heap buffer, if any, and leaves the string empty and reusable; a second free does nothing. */
+    /** Gives any block back and leaves the string empty with the same allocator; a second free does nothing. */
     inline void free() {
-        if (self._tag > INLINE_CAPACITY) {
-            free(self._ptr);
+        uintptr_t alloc = self._alloc & ~(uintptr_t)1;
+
+        if ((self._alloc & 1) != 0) {
+            ((const Allocator *)alloc ?? &mem::heap).free(self._ptr);
         }
 
-        *self = (String){};
+        *self = (String){ ._alloc = alloc };
     }
 }

@@ -20,8 +20,9 @@ int main() {
     while (rest.len > 0) {
         Str word, Str after, _ = rest.cut(",");
 
-        if (!line.append(word) || !line.append_byte(' ')) {
+        if (line.append(word).failed() || line.append_byte(' ').failed()) {
             line.free();
+
             return 1;
         }
 
