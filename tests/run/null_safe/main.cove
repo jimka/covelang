@@ -142,7 +142,6 @@ int main() {
     default:
         break;
     }
-    printf("%d\n", chosen.max);
     int hits = 0;
     for (int i = 0; i < 3; i++) switch (steps) case 2: hits += (none ?? pc).value;
     printf("%d\n", hits);
