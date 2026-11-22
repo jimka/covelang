@@ -25,5 +25,7 @@ generics.
   modules read their headers with C's transitive meaning, so one that imports a C header passes on every name it brings.
 - Module names live apart from C's names (spec 2.5), so a C name or a local may share a module's name. An `m::name`
   for a C name, inside the scope of a local named `name`, prints as `name` and reaches the local (a known gap).
+- A method that only reads its receiver is const (spec 3.1), so it works on a `const` value; one that passes `self` to
+  a C function taking a pointer to non-const, as `std::io`'s do, is not.
 - Every module is one more header context to read when the header cache misses, and a module with nothing to
   compile adds no C file.
