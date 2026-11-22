@@ -1,0 +1,18 @@
+// Must-use results of std::pool (docs/std/pool.md): every function but remove and free.
+import std::pool { Pool, Handle };
+
+int main() {
+    Pool<int> p = {};
+    Handle<int> h = {};
+    Pool<int>::make(nullptr);
+    p.len();
+    p.at(h);
+    p.add(1);
+    h.is_null();
+    h.index();
+    h == h;
+    p.remove(h);
+    p.free();
+
+    return 0;
+}
