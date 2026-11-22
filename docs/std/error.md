@@ -2,10 +2,10 @@
 
 [The standard library](README.md)
 
-`std::error` is the error convention of std: std modules report failure through it, [std::io](io.md) among them,
-and `String`, which keeps a `bool` today, moves to it later. An `Error` is a code and a domain: a zero code means
-success, and the domain says which list of codes a nonzero code belongs to, `errno`'s values, std's own codes or a
-library's. A function that can fail returns its values and then an `Error`, through multiple return values (spec 6.2),
+`std::error` is the error convention of std: std modules report failure through it, [std::io](io.md) and
+[String](string.md) among them. An `Error` is a code and a domain: a zero code means success, and the domain says
+which list of codes a nonzero code belongs to, `errno`'s values, std's own codes or a library's. A function that can
+fail returns its values and then an `Error`, through multiple return values (spec 6.2),
 and the caller takes them apart: `int port, Error e = parse_port(text);`, then `e.failed()`. `import std::error;` gives
 these names as `error::name`, and passes on `int32_t` and `uint32_t` unqualified and as `error::int32_t`, with
 `export import std::libc::stdint { int32_t, uint32_t };` (spec 2.2).
