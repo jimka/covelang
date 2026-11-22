@@ -90,15 +90,15 @@ touched, and a `PROT_NONE` guard after the reservation makes an overrun fault in
 | `a.release()` | unmaps, zeroes the arena; a second call does nothing | a call; `munmap` | |
 | `a.alloc(size)` | the top; moves it by `size` rounded up to 8 | inline; an add, a mask, a store | must use |
 | `a.alloc_aligned(size, align)` | `alloc` after aligning the top to `align`, a power of two, when above 8 | inline; as `alloc`, plus a negate, a mask and an add when `align > 8`; a constant `align` decides at compile time | must use |
-| `a.make<T>()` | room for one `T`: `alloc_aligned(sizeof(T), alignof(T))` | a copy per type in each module, inlined from `-O1`; as `alloc` for `alignof(T) <= 8` | must use |
+| `a.make<T>()` | room for one `T`: `alloc_aligned(sizeof(T), alignof(T))` | a copy per type in each module; as `alloc` for `alignof(T) <= 8` | must use |
 | `a.grow_top(p, size)` | the top becomes `p` plus `size` rounded up to 8; `p` must be the latest allocation since the last `reset` | inline; an add, a mask, a store | |
 | `a.mark()` | the top, for `reset` | inline; a load | must use |
 | `a.reset(m)` | sets the top back to `m`, freeing everything allocated after the mark | inline; a store | |
 | `a.allocator()` | the arena behind the `Allocator` interface ([below](#stdmem)) | a call; returns two words | must use |
 | `Builder<T>::start(&a)` | an empty builder at the top | a copy; as `alloc_aligned(0, alignof(T))` | must use |
-| `b.push(x)` | appends `x` | a copy, inlined from `-O1`; a store and an increment | |
+| `b.push(x)` | appends `x` | a copy; a store and an increment | |
 | `b.finish()` | commits the elements: the arena's top moves past them | a copy; as `grow_top` | |
-| `b.data()`, `b.len()` | the elements; how many were pushed | a copy, inlined from `-O1`; a load | must use |
+| `b.data()`, `b.len()` | the elements; how many were pushed | a copy; a load | must use |
 
 `reserve` rounds up to `GUARD_SIZE`, so the guard starts on a page boundary:
 
