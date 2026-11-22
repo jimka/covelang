@@ -5,6 +5,9 @@ struct Deep<T> { union { struct { T x; } s; int b; }; }
 struct Colors<T> { T value; enum { RED, BLUE }; }
 
 T id<T>(T x) { return x; }
+[[export("lead")]] struct Lead<T> { T v; }
+[[export("plain")]] struct Plain { int v; }
+struct [[export("tagged")]] Tagged<T> { T v; }
 
 int main() {
     int a = id(1);

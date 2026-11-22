@@ -1,7 +1,9 @@
 #include "support/diag.h"
 
 #include <cstdio>
+#include <set>
 #include <string_view>
+#include <tuple>
 
 namespace cove {
 
@@ -9,6 +11,12 @@ namespace {
 
 int g_error_count = 0;
 bool g_warnings_as_errors = false;
+
+/** Each error reported, by place and message: one that several lookups reach, such as a name a typedef lacks, once. */
+std::set<std::tuple<const SourceFile *, uint32_t, std::string>> g_reported;
+
+/** Whether the last diagnostic other than a note was a repeated error, whose notes are left out with it. */
+bool g_repeated = false;
 
 /**
  * Print the source line of `loc` followed by a caret under its column, gcc style.
@@ -42,11 +50,18 @@ void report(const char *severity, const Loc &loc, const std::string &message) {
 } // namespace
 
 void error(const Loc &loc, const std::string &message) {
+    g_repeated = loc.file != nullptr && !g_reported.emplace(loc.file, loc.offset, message).second;
+
+    if (g_repeated) {
+        return;
+    }
+
     g_error_count++;
     report("error", loc, message);
 }
 
 void error(const std::string &path, uint32_t line, uint32_t col, const std::string &message) {
+    g_repeated = false;
     g_error_count++;
     std::fprintf(stderr, "%s:%u:%u: error: %s\n", path.c_str(), line, col, message.c_str());
 }
@@ -56,6 +71,8 @@ void set_warnings_as_errors(bool enabled) {
 }
 
 void warning(const Loc &loc, const std::string &message) {
+    g_repeated = false;
+
     if (g_warnings_as_errors) {
         g_error_count++;
         report("error", loc, message + " [-Werror]");
@@ -67,10 +84,15 @@ void warning(const Loc &loc, const std::string &message) {
 }
 
 void note(const Loc &loc, const std::string &message) {
+    if (g_repeated) {
+        return;
+    }
+
     report("note", loc, message);
 }
 
 void error_general(const std::string &message) {
+    g_repeated = false;
     g_error_count++;
     report("error", Loc{}, message);
 }

@@ -1,2 +1,2 @@
-// stdlib.h, one topic of std::libc; see docs/std/libc.md.
+// stdlib.h, one topic of std::libc; see the standard library reference, docs/std/libc.md in the Cove repository.
 import c "stdlib.h";

@@ -387,6 +387,26 @@ private:
         for (const Expr *arg : expr->args) {
             collect_expr_deps(arg, deps);
         }
+
+        for (const GenericAssoc &assoc : expr->assocs) {
+            collect_type_deps(assoc.type, false, deps);
+            collect_expr_deps(assoc.expr, deps);
+        }
+
+        collect_init_deps(expr->init, deps);
+    }
+
+    /** collect_expr_deps for each expression of a compound literal's initializer. */
+    void collect_init_deps(const Initializer *init, std::vector<const Symbol *> &deps) {
+        if (init == nullptr) {
+            return;
+        }
+
+        collect_expr_deps(init->expr, deps);
+
+        for (const InitItem &item : init->items) {
+            collect_init_deps(item.value, deps);
+        }
     }
 
     Instances &_instances;
@@ -627,29 +647,11 @@ struct GenericCopies {
 };
 
 /**
- * Print every copy the code printed since start_module calls, and the copies those call, each prototype and definition
- * guarded so a translation unit has each once though a header it includes defines it too (spec 7.5, 8.5).
+ * The `#include` lines of the module's imports, then of the modules its copies need: a copy can call any exported
+ * function of its generic's module, and the instance's own function that hides a generic impl's, of modules this
+ * module may not import.
  */
-GenericCopies emit_generic_copies(const Module &module, Instances &instances) {
-    CWriter prototypes;
-    CWriter definitions;
-
-    // Printing a copy may add more, so this loop reads the list afresh each time, and copies the entry it prints.
-    for (size_t i = 0; i < instances.functions().size(); i++) {
-        FunctionCopy copy = instances.functions()[i];
-        const Decl &generic = *copy.generic->definition;
-        Instances::Scope scope(instances, bind_function_type_args(*copy.generic, copy.args));
-        std::string head = generic_copy_head(generic, copy.c_name);
-        std::string guard = copy.c_name + "__copy__";
-
-        prototypes.write("#ifndef " + guard + "\n" + head + ";\n#endif\n");
-        definitions.write("#ifndef " + guard + "\n#define " + guard + "\n");
-        emit_function_definition(definitions, generic, head);
-        definitions.write("#endif\n");
-    }
-
-    // A copy can call any exported function of its generic's module, and the instance's own function that hides a
-    // generic impl's, of modules this module may not import.
+std::string copy_includes(const Module &module, const Instances &instances) {
     std::vector<const Module *> included{&module};
     add_imports(included, module);
     std::vector<const Module *> needed = instances.impl_modules();
@@ -665,7 +667,34 @@ GenericCopies emit_generic_copies(const Module &module, Instances &instances) {
         }
     }
 
-    return {include_lines(included), prototypes.text(), definitions.text()};
+    return include_lines(included);
+}
+
+/**
+ * Print every copy the code printed since start_module calls, and the copies those call, each prototype and definition
+ * guarded so a translation unit has each once though a header it includes defines it too (spec 7.5, 8.5).
+ */
+GenericCopies emit_generic_copies(const Module &module, Instances &instances) {
+    CWriter prototypes;
+    CWriter definitions;
+
+    // Printing a copy may add more, so this loop reads the list afresh each time, and copies the entry it prints.
+    for (size_t i = 0; i < instances.functions().size(); i++) {
+        FunctionCopy copy = instances.functions()[i];
+        const Decl &generic = *copy.generic->definition;
+        Instances::Scope scope(instances, bind_function_type_args(*copy.generic, copy.args));
+        std::string head = generic_copy_head(generic, copy.c_name);
+        std::string guard = copy.c_name + "__copy__";
+
+        prototypes.write("#ifndef " + guard + "\n");
+        prototypes.sync(generic.group->loc);
+        prototypes.write(head + ";\n#endif\n");
+        definitions.write("#ifndef " + guard + "\n#define " + guard + "\n");
+        emit_function_definition(definitions, generic, head);
+        definitions.write("#endif\n");
+    }
+
+    return {copy_includes(module, instances), prototypes.text(), definitions.text()};
 }
 
 /**
@@ -751,6 +780,7 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group) {
 
         for (const DeclGroup *item : items) {
             if (item->kind == GroupKind::Directive) {
+                out.sync(item->loc);
                 out.write(item->directive + "\n");
             } else if (group.kind == GroupKind::Impl && item->kind == GroupKind::Declarations &&
                        !item->decls.front()->sym->is_generic()) {
@@ -761,7 +791,9 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group) {
         return;
     }
 
+    // A directive maps to its own line, so it is not read as part of the copy prototypes or the code before it.
     if (group.kind == GroupKind::Directive) {
+        out.sync(group.loc);
         out.write(group.directive + "\n");
 
         return;

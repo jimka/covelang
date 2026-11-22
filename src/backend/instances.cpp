@@ -19,22 +19,11 @@ constexpr size_t MAX_TYPE_ARGUMENT_DEPTH = 32;
 
 Instances *active = nullptr;
 
-/** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */
-std::vector<const SemType *> parts(const SemType *type) {
-    std::vector<const SemType *> parts = type->kind == SemKind::Tag ? type->tag->type_args : type->params;
-
-    if (type->base != nullptr) {
-        parts.push_back(type->base);
-    }
-
-    return parts;
-}
-
 /** How deeply `type` nests pointers, function types and instances. */
 size_t nesting(const SemType *type) {
     size_t deepest = 0;
 
-    for (const SemType *part : parts(type)) {
+    for (const SemType *part : type_parts(type)) {
         deepest = std::max(deepest, nesting(part));
     }
 
@@ -128,7 +117,7 @@ void Instances::note_struct_types(const SemType *type) {
         register_instance(*type->tag);
     }
 
-    for (const SemType *part : parts(type)) {
+    for (const SemType *part : type_parts(type)) {
         note_struct_types(part);
     }
 }

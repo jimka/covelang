@@ -178,6 +178,7 @@ private:
     std::vector<Type *> parse_type_args();
     void close_angle();
     void check_generic_declaration(const Decl &decl, DeclContext ctx) const;
+    void reject_impl_param_names(const Decl &decl) const;
     Initializer *parse_initializer();
     Initializer *parse_initializer_list();
     std::vector<Designator> parse_designators();

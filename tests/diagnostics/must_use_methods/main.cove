@@ -1,4 +1,6 @@
-// Must-use results of impl functions (spec 6): methods, static functions, trait methods and [[discardable]].
+// Must-use results of impl functions (spec 6): methods, static functions, trait methods, operators and [[discardable]].
+import std::ops;
+
 struct Counter { int n; }
 
 impl Counter {
@@ -14,6 +16,18 @@ impl Named for Counter {
     int id() { return 7; }
 }
 
+impl ops::Add for Counter {
+    Counter add(const Self *other) { return (Counter){ self.n + other.n }; }
+}
+
+impl ops::Eq for Counter {
+    [[discardable]] bool equals(const Self *other) { return self.n == other.n; }
+}
+
+void twice<T: ops::Add>(T a) {
+    a + a;                              // warns
+}
+
 int main() {
     Counter c = Counter::new();
     Counter::new();                     // warns
@@ -25,5 +39,9 @@ int main() {
     (void)c.get();                      // explicit discard
     int n = c.get() + c.id();           // used
     c.id();                             // warns
+    c + c;                              // warns, as a call of add would
+    (c + c);                            // warns
+    c == c;                             // equals is [[discardable]]
+    (void)(c + c);                      // explicit discard
     return n;
 }

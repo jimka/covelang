@@ -261,6 +261,21 @@ void Checker::warn_if_discarded(const Expr *expr) {
         warn_if_discarded(expr->rhs);
     } else if (expr->kind == ExprKind::Call) {
         warn_unused_result(expr);
+    } else if (expr->kind == ExprKind::Binary && expr->bound_trait != nullptr) {
+        warn_unused_operator(expr);
+    }
+}
+
+/**
+ * Warn about an operator trait's operator on two structs or two `T`, a call of the impl's function, as about a call of
+ * that function: unless it is `[[discardable]]`, which only a struct's impl can tell (spec 6.1, 8.8).
+ */
+void Checker::warn_unused_operator(const Expr *expr) {
+    std::string method = std::string(find_operator(expr->op)->method);
+    const ImplInfo *impl = find_type_trait_impl(_impls, expr->receiver_type, *expr->bound_trait);
+
+    if (impl == nullptr || !impl->functions.contains(method) || !is_discardable(*impl->functions.at(method))) {
+        warning(expr->loc, "result of '" + expr->op + "' is unused; cast it to (void) to discard it (spec 6)");
     }
 }
 

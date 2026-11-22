@@ -1,5 +1,6 @@
 // std::string: Str, a view of bytes, and String, an owning null-terminated byte string with short contents kept inline;
-// see docs/std/string.md. Strings are bytes, conventionally UTF-8. Its thin functions are `inline` (spec 7.5).
+// see the standard library reference, docs/std/string.md in the Cove repository. Strings are bytes, conventionally
+// UTF-8. Its thin functions are `inline` (spec 7.5).
 export import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::libc::string;
@@ -16,7 +17,10 @@ enum : size_t {
     NOT_FOUND = SIZE_MAX,                        // the result of a search that finds nothing: no object is that large
 };
 
-/** An owning byte string: see docs/std/string.md. A zero-initialized String is the empty string. */
+/**
+ * An owning byte string: see the standard library reference, docs/std/string.md in the Cove repository. A
+ * zero-initialized String is the empty string.
+ */
 struct String {
     union {
         struct {

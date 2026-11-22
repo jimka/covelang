@@ -262,7 +262,7 @@ Impls may appear in modules other than the one declaring the type.
 
 For example, `new` in `impl Request` in module `net::http` becomes `net__http__Request__new`, and `write` in `impl io::Writer for Request` becomes `net__http__Request__io__Writer__write`. Struct tags in the generated C use the same names. Examples elsewhere in this spec omit the module path for brevity. `main` is never mangled.
 
-A name declared in Cove may not contain `__`, so mangled symbols cannot collide with user code. The rare remaining collisions, such as identifiers with leading or trailing underscores joining into the same string, are detected by a whole-program check and reported as errors. Names from C may contain `__` and are used as written, never mangled: a header's declarations, predefined identifiers such as `__func__`, and compiler built-ins such as `__builtin_expect`. The attribute `[[export("c_name")]]` overrides a declaration's symbol, for use from C.
+A name declared in Cove may not contain `__`, so mangled symbols cannot collide with user code. The rare remaining collisions, such as identifiers with leading or trailing underscores joining into the same string, are detected by a whole-program check and reported as errors. Names from C may contain `__` and are used as written, never mangled: a header's declarations, predefined identifiers such as `__func__`, and compiler built-ins such as `__builtin_expect`. The attribute `[[export("c_name")]]` overrides a declaration's symbol, for use from C; its name may not contain `__`, as a name declared in Cove may not, so it never takes a name Cove generates. A struct takes it after `struct`, where C places a struct's attributes: `struct [[export("vec")]] Vec<T>`; before `struct`, in a declaration with no declarator, it belongs to no declaration, as in C23, and is ignored with a warning. On a generic function or struct it sets the prefix of the C names of its copies and instances (8.5), `ident__int` for `[[export("ident")]] T id<T>(T x)` and `struct vec__int` for `Vec<int>`, so C code can use the instance structs; the copies stay `static` in each module.
 
 ### 3.7 Impls on C structs
 
@@ -305,7 +305,7 @@ int n = 6;    n.squared();          // main__int__squared(&n)
 char *s = …;  s.len();              // main__char_ptr__len(&s)
 ```
 
-- **Allowed types:** an unqualified built-in arithmetic type (`bool`, the `char` types, the integer types, `float`, `double`, `long double`), or an unqualified pointer to a built-in type, qualified or not, `void` included, to a struct or instance, or to another such pointer. Pointers to functions, arrays and enums, `_BitInt` and `_Complex` are left out. Any other type is an error: `impl const int`, `impl char *const`, `impl void`, `impl int (*)(int)`, `impl _BitInt(8)`.
+- **Allowed types:** an unqualified built-in arithmetic type (`bool`, the `char` types, the integer types, `float`, `double`, `long double`), or an unqualified pointer to a built-in type, qualified or not, `void` included, to a struct or instance, or to another such pointer. Pointers to unions, functions, arrays and enums, `_BitInt` and `_Complex` are left out. Any other type is an error: `impl const int`, `impl char *const`, `impl void`, `impl int (*)(int)`, `impl _BitInt(8)`, and `impl U *` for a union `U`.
 - **Naming:** keywords and declarators as in a type name, `impl unsigned long`, `impl const char *`, `impl char **`, `impl FILE *`, `impl struct tm *`, `impl Point *`, `impl Stack<int> *`, or a C or Cove typedef that names an allowed type: `impl size_t` attaches to the type `size_t` names (`unsigned long` on LP64), and with `typedef int Index;`, `impl Index` to `int`. Impls that name one type alike share it: `impl size_t` and `impl unsigned long` may not both define `f` (3.2).
 - `Self` is the type and `self` a pointer to it: in `impl char *`, `self` is a `char **`.
 - **Calls:** `x.m()` passes `&x`, or a copy in a one-element array when `x` is not an lvalue (3.4 step 6). With `impl int { int squared() }`, `impl char * { size_t len() }` and `impl char { bool is_digit() }` in module `main`:
@@ -492,6 +492,7 @@ parse("42");          // warning: result of parse() is unused
 ```
 
 - `[[discardable]]` on a function or method opts it out. Typical uses are functions that return `self` for chaining.
+- An operator trait's operator that calls an impl's function (8.8), `p + q;` on two structs or two `T`, is checked as a call of that function; on a `T`, whose copy's function is unknown, it is always must-use, as a bound's method is (8.7).
 - Casting a call to `void` discards its result explicitly, as in C.
 - A result is ignored when the call's value is thrown away: the call is an expression statement or the first or third clause of a `for`, the left operand of a comma, or the right operand of a comma, a branch of `?:` or either operand of `??` whose own value is thrown away, or the call that ends a `?.` chain whose value is thrown away (4.4). Parentheses make no difference. Calls through function pointers are not checked, because the property belongs to the function, not to its type.
 - Functions from imported C headers keep C semantics: they are must-use only if the header marks them `[[nodiscard]]` or `__attribute__((warn_unused_result))`. A function the header also defines as a macro is never must-use, since the macro is called.
@@ -845,7 +846,7 @@ A generic is always named with its type arguments, as many as it has parameters:
 
 ### 8.4 Checking generic bodies
 
-A generic body is checked once, with each type parameter standing for every type at once, not once per copy. With no bounds, a body may do with a value of type `T` only what works for every type: copy it, assign it with `=`, take its address, take its size and alignment, pass it and return it. An operand whose own type is `T` is checked; a pointer to `T` has every operation of a pointer.
+A generic body is checked once, with each type parameter standing for every type at once, not once per copy. With no bounds, a body may do with a value of type `T` only what works for every type: copy it, assign it with `=`, take its address, take its size and alignment, pass it and return it. An operand whose own type is `T` is checked; a pointer to `T` has every operation of a pointer, except as the operand of `_Generic`: a selection on a type that holds a `T`, or with one among its association types, is an error.
 
 With `T a, b` and `T *p`:
 
@@ -853,7 +854,7 @@ With `T a, b` and `T *p`:
 | --- | --- |
 | `T c = a;` `c = b;` `T *q = &a;` | `a + b`, `a < b`, `a == b`, `a && b`, `!a`, `-a`, `~a`, `*a`, `a++`, `++a`, `a += b` |
 | `sizeof(T)`, `sizeof a`, `alignof(T)` | `a[0]`, `a()`, `(int)a`, `a.x`, `p->x`, `p.x` |
-| `f(a)` for a parameter of type `T`, `return a;` | `if (a)`, `while (a)`, `a ? x : y`, `switch (a)` |
+| `f(a)` for a parameter of type `T`, `return a;` | `if (a)`, `while (a)`, `a ? x : y`, `switch (a)`, `_Generic(a, …)`, `_Generic(p, …)`, `_Generic(0, T: …)` |
 | `(void)a;` `(T){0}` `*p` `p[1]` `p + 1` `p == q` `c ? a : b` | `T z = 0;`, `int n = a;`, `return 0;` in a function returning `T`, `c ? a : 0` |
 | `max<T>(a, b, less)`, `Stack<T> s;`, `push<T>(&s, a)` | |
 
@@ -865,7 +866,7 @@ A bound adds what its trait declares: its methods (8.7) and, for an operator tra
 
 - **A generic function** becomes a `[[maybe_unused]] static` copy for each list of type arguments, in the `.c` file of each module that uses it: its prototype before the module's own code, its definition after it, so a macro that module defines applies to the copy too. Each module has its own copies, so the C compiler can inline them without link-time optimization, and adding a use compiles only that module again. The address of a copy, `&max<int>`, can therefore differ between modules. A module that declares only generics has no `.c` file of its own. A copy that calls a function of its generic's module includes that module's header, even in a module that does not import it.
 - **A generic struct** becomes one struct per list of type arguments, defined once in the shared types header among the other type definitions, after those it uses by value, and forward-declared there. A new instance changes that header, so every module compiles again, as for any new type.
-- **Names:** the C name of a copy or an instance is the generic's (3.6), `__`, and each argument's mangled form, joined by `__`. A builtin is its spelling with spaces as `_`; a Cove struct, union or enum its C name; an instance its C name; a C tag its tag name, or its typedef name if it has no tag; a pointer its pointee's form, `_ptr`, and `_const`, `_volatile`, `_restrict` or `_atomic` for its own qualifiers; any other qualified type its form after `const_`, `volatile_`, `restrict_` or `atomic_`; a function type `fn_`, its parameters' forms joined by `_and_` (`void` for none, then `_va` if variadic), `_to_`, its result's form and `_end`, which keeps `int (*)(long, long)` apart from `int (*)(long long)` and `int *(*)(int)` from `int (**)(int)`. As in C, the own qualifiers of a function's result and parameters are not part of its type, also where a type argument puts them there, so `void (*)(const int)` is `void (*)(int)` and `const int (*)(void)` is `int (*)(void)`. In module `box`, with `Vec2` from module `main`:
+- **Names:** the C name of a copy or an instance is the generic's (3.6), its `[[export]]` name if it has one, `__`, and each argument's mangled form, joined by `__`. A builtin is its spelling with spaces as `_`; a Cove struct, union or enum its C name; an instance its C name, and `_end` inside another form, so a `_ptr` after it applies to the instance: `Box<P> *` is `…Box__P_end_ptr` and `Box<P *>` is `…Box__P_ptr`; a C tag its tag name, or its typedef name if it has no tag; a pointer its pointee's form, `_ptr`, and `_const`, `_volatile`, `_restrict` or `_atomic` for its own qualifiers; any other qualified type its form after `const_`, `volatile_`, `restrict_` or `atomic_`; a function type `fn_`, its parameters' forms joined by `_and_` (`void` for none, then `_va` if variadic), `_to_`, its result's form and `_end`, which keeps `int (*)(long, long)` apart from `int (*)(long long)` and `int *(*)(int)` from `int (**)(int)`. As in C, the own qualifiers of a function's result and parameters are not part of its type, also where a type argument puts them there, so `void (*)(const int)` is `void (*)(int)` and `const int (*)(void)` is `int (*)(void)`. In module `box`, with `Vec2` from module `main`:
 
   | Use | C name |
   | --- | --- |
@@ -874,11 +875,12 @@ A bound adds what its trait declares: its methods (8.7) and, for an operator tra
   | `max<const char *>` | `box__max__const_char_ptr` |
   | `max<char *const>` | `box__max__char_ptr_const` |
   | `Stack<Vec2>` | `struct box__Stack__main__Vec2` |
-  | `Pair<int, Pair<int, double>>` | `struct box__Pair__int__box__Pair__int__double` |
+  | `Pair<int, Pair<int, double>>` | `struct box__Pair__int__box__Pair__int__double_end` |
+  | `max<Stack<int> *>`, `max<Stack<int *>>` | `box__max__box__Stack__int_end_ptr`, `box__max__box__Stack__int_ptr_end` |
   | `Stack<FILE *>` (glibc) | `struct box__Stack___IO_FILE_ptr` |
   | `Stack<int (*)(int)>` | `struct box__Stack__fn_int_to_int_end_ptr` |
 
-  Two instances whose names clash, which only a type or module named like part of a mangled form can cause (a C tag `int_ptr`, a struct `and_x`), are reported by the C compiler.
+  Two names that clash, which only a type or module named like part of a mangled form can cause (a C tag `int_ptr`, a struct `and_x` or `P_end`), are reported by the C compiler for instances and copies, and by Cove for two impl heads whose types share a form (3.8), such as `impl Box<P> *` beside `impl Box<P_end *>`, whose functions would share C names.
 - **Spelling:** in a copy or an instance, `T` prints as its argument, made from the argument's type, so a typedef prints as what it names: bare for an unqualified builtin, struct, union or enum, else as `typeof(<type name>)`, which keeps declarators right for pointers and function pointers:
 
   | `T` is | `T x;` | `const T x;` |
@@ -911,7 +913,7 @@ s.push(3);
 Stack<double> h = s.map<double>(half);
 ```
 
-- **A generic impl** is written `impl<T, U> S<T, U>`, with the struct's type parameters in order, each once and nothing else; they are type names in the whole impl, and `Self` is `S<T, U>`. Any other head with type parameters, such as `impl<T> S<int>` or `impl S` without arguments, is an error, and so are type parameters on the impl of a struct that is not generic. The impl's parameters may have bounds, and must repeat those of the struct (8.7).
+- **A generic impl** is written `impl<T, U> S<T, U>`, with the struct's type parameters in order, each once and nothing else; they are type names in the whole impl, and `Self` is `S<T, U>`, which takes no type arguments of its own: `Self<int>` and `Self<int>::new()` are errors, in any impl or trait. Any other head with type parameters, such as `impl<T> S<int>` or `impl S` without arguments, is an error, and so are type parameters on the impl of a struct that is not generic. The impl's parameters may have bounds, and must repeat those of the struct (8.7).
 - **Its functions** are generic functions (8.1) whose type parameters are the impl's, followed by their own: a method's receiver gives the impl's (`s.push(3)` on a `Stack<int>`), a static function's are written before `::` (`Stack<int>::new()`, `Self::new()` inside the impl), and a function's own follow its name (`s.map<double>(f)`, `Stack<double>::from<int>(a, 3, f)`). Each list of arguments gets a copy (8.5), named after the impl's arguments, then the function's own: `box__Stack__push__int`, `box__Stack__map__int__double`. A function with type parameters of its own may be a method or a static function, also in a trait impl (8.7). A function's own type parameter may not be named like one of the impl's. `Self` takes no type arguments of its own: it always names `S<T, U>` with the impl's parameters, or the instance. Writing a static function of a generic impl without the struct's type arguments, `Stack::new()`, is an error.
 - **A trait impl for every instance**, `impl<T: ops::Eq> ops::Eq for Stack<T>`, conforms to the trait with `Self` as `S<T>` and applies to each instance whose arguments satisfy its bounds (8.7). A struct has at most one impl of a trait for every instance, which follows the orphan rule (3.5) with the generic struct's module.
 - **An impl on one instance**, `impl S<int>` or `impl Tr for S<int>`, takes built-in types, structs, typedefs, pointers and instances as type arguments, and attaches to that instance only, as an impl attaches to a struct. An inherent one may be in any module (3.5); a trait impl must be in the module that declares the generic struct or the one that declares the trait.
@@ -982,7 +984,7 @@ With `impl<T: Show> Show for Stack<T>`, `Stack<Point>` satisfies `Show` and `Sta
 | `max<Point>(…)`, `Stack<int>::from<double>(…)` | the impl's parameters, then the function's own |
 | `Sorted<Vec2> s;`, `Sorted<T> *p` in a generic | the struct's parameters |
 | `s.largest()`, `s.map<U>(f)`, `p.apply<double>(f)`, `Mapper::apply<double>(&p, f)` | the impl's parameters with the receiver's arguments, then the function's own |
-| `impl<T> Sorted<T>`, `impl Sorted<int>` | the struct's parameters, once at the impl head |
+| `impl<T> Sorted<T>`, `impl Sorted<int>`, `impl Sorted<int> *`, `impl Box<Sorted<int>>` | the struct's parameters, once at the impl head, for every instance it names |
 
 A struct's bounds are repeated by whatever names it with a type parameter: `void f<T>(Sorted<T> *p)` is an error, `void f<T: ops::Ord>(Sorted<T> *p)` is not, and `impl<T> Sorted<T>` is reported once at its head, not again at `Self` inside it. A body is checked once against its bounds, never per copy.
 
@@ -1038,7 +1040,7 @@ Each form has the C23 meaning of the operator (7.4): the call converts nothing, 
 
 These defaults were chosen for v0 and are the most likely to change.
 
-- [ ] **Const self:** add a way to declare a method with `const T *self`, so methods can be called on `const` values.
+- [ ] **Const self:** add a way to declare a method with `const T *self`, so methods can be called on qualified values. Today a method called on a `const`, `volatile` or `_Atomic` receiver, and a bound's method called on a `T` whose type argument has such a qualifier (`x.show()` in the copy for `const geo::Point`, 8.7), pass a qualified pointer as `self`, which the C compiler reports.
 - [ ] **Trait extensions:** default method bodies and trait objects (`dyn Tr`).
 - [ ] **Private impl members:** a way to keep individual impl functions module-private, since `static` is taken inside impls.
 - [ ] **Implicit upcasting:** let `Circle *` convert to `Shape *` by computing `&p->base`, preserving null pointers. It would never apply by value, to arrays, or to `T **`.

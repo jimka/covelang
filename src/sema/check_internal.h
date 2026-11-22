@@ -154,6 +154,7 @@ private:
     // check.cpp: must-use (spec 6)
     void warn_if_discarded(const Expr *expr);
     void warn_unused_result(const Expr *call);
+    void warn_unused_operator(const Expr *expr);
     static const Symbol *called_function(const Expr *call);
     static bool is_discardable(const Symbol &function);
 

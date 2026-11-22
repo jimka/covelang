@@ -391,20 +391,15 @@ void Parser::check_generic_declaration(const Decl &decl, DeclContext ctx) const 
         return;
     }
 
-    for (const TypeParam &param : decl.type_params) {
-        auto named_alike = [&](const TypeParam &impl_param) { return impl_param.name.name == param.name.name; };
-
-        if (in_generic_impl && std::ranges::any_of(_impl->type_params, named_alike)) {
-            fatal(param.name.loc, "type parameter '" + param.name.name + "' already names a type parameter of the "
-                                  "impl (spec 8.6)");
-        }
+    if (in_generic_impl) {
+        reject_impl_param_names(decl);
     }
 
     bool allowed = ctx == DeclContext::TopLevel || ctx == DeclContext::Impl || ctx == DeclContext::Trait;
 
     if (!allowed || !decl.is_function() || (decl.group->storage & STORAGE_TYPEDEF) != 0) {
-        fatal(decl.name.loc, "type parameters are only allowed on a function defined at file scope or on a struct "
-                             "(spec 8.1)");
+        fatal(decl.name.loc, "type parameters are only allowed on a function at file scope, in an impl or in a "
+                             "trait, and on a struct (spec 8.1)");
     }
 
     if (decl.group->base->kind == TypeKind::Results) {
@@ -417,6 +412,18 @@ void Parser::check_generic_declaration(const Decl &decl, DeclContext ctx) const 
 
     if (!decl.has_body && ctx != DeclContext::Trait) {
         fatal(decl.name.loc, "generic function '" + decl.name.name + "' needs a body here (spec 8.1)");
+    }
+}
+
+/** Reject a type parameter of `decl`, a function of a generic impl, named like one of the impl's (spec 8.6). */
+void Parser::reject_impl_param_names(const Decl &decl) const {
+    for (const TypeParam &param : decl.type_params) {
+        auto named_alike = [&](const TypeParam &impl_param) { return impl_param.name.name == param.name.name; };
+
+        if (std::ranges::any_of(_impl->type_params, named_alike)) {
+            fatal(param.name.loc, "type parameter '" + param.name.name + "' already names a type parameter of the "
+                                  "impl (spec 8.6)");
+        }
     }
 }
 

@@ -1,4 +1,6 @@
-main.cove:23:1: error: 'struct Point' does not satisfy the bound 'Ord' of type parameter 'T' of 'Keyed' (spec 8.7)
-main.cove:28:13: error: 'zero' is a static function of 'int'; call it as 'Self::zero()' in its impls (spec 3.1)
-main.cove:29:13: error: '.len' needs a struct or union, but the operand has type 'const char *' (spec 4.1)
-main.cove:30:13: error: 'int' has no member named 'nope'
+main.cove:23:6: error: 'struct Point' does not satisfy the bound 'Ord' of type parameter 'T' of 'Keyed' (spec 8.7)
+main.cove:24:10: error: 'struct Point' does not satisfy the bound 'Ord' of type parameter 'T' of 'Keyed' (spec 8.7)
+main.cove:25:10: error: 'void' cannot be a type argument: it is void (spec 8.3)
+main.cove:30:13: error: 'zero' is a static function of 'int'; call it as 'Self::zero()' in its impls (spec 3.1)
+main.cove:31:13: error: 'const char *' has no method named 'len' (spec 3.8)
+main.cove:32:13: error: 'int' has no method named 'nope' (spec 3.8)

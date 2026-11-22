@@ -2,10 +2,27 @@ struct Box<T> { T v; }
 
 impl<T> Box<T> {
     Self<int> dup() { return *self; }
+    static int one() { return 1; }
+    static void touch() { }
+    int calls() {
+        Self<long>::touch();
+
+        return Self<int>::one();
+    }
 }
 
 impl Box<char> {
     Self<double> twin() { return *self; }
+}
+
+struct Plain { int v; }
+
+impl Plain {
+    Self<int> *same() { return self; }
+}
+
+trait Tr {
+    Self<int> *make();
 }
 
 int main() { return 0; }

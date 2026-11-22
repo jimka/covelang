@@ -1,7 +1,9 @@
 import c "shapes.h";
 
-[[export("main__csize__area")]] int area(void) { return 0; }
+struct csize_ { int w; }
 
-impl csize { int area() { return self.w * self.h; } }
+impl csize_ { int area() { return self.w; } }
+
+impl csize { int _area() { return self.w * self.h; } }
 
 int main() { return 0; }

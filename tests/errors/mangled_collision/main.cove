@@ -1,2 +1,4 @@
-[[export("main__foo")]] int bar;
-int foo;
+[[export("shared")]] int first;
+[[export("shared")]] int second;
+
+int main() { return 0; }

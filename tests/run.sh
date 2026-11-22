@@ -139,6 +139,12 @@ done
 for doc in README.md docs/*.md docs/std/*.md; do
     tree="$TMP/doc-trees/$doc"
 
+    # A file, not a process substitution, so a failing awk fails the run.
+    if ! extract_whole_files "$doc" >"$TMP/blocks" 2>"$TMP/stderr"; then
+        report_failure "$doc"
+        continue
+    fi
+
     while read -r line path; do
         name="$doc:$line"
 
@@ -163,7 +169,7 @@ for doc in README.md docs/*.md docs/std/*.md; do
         else
             report_failure "$name"
         fi
-    done < <(extract_whole_files "$doc")
+    done <"$TMP/blocks"
 done
 
 echo "$pass passed, $fail failed"

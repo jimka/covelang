@@ -1,2 +1,3 @@
-// math.h, linking libm, one topic of std::libc; see docs/std/libc.md.
+// math.h, linking libm, one topic of std::libc; see the standard library reference, docs/std/libc.md in the Cove
+// repository.
 import c "math.h" link "m";

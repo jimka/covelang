@@ -155,6 +155,9 @@ private:
 /** How a type is shown in diagnostics: `int`, `const char *`, `char[]`, `int (void)`, `struct Node`, `<unknown>`. */
 std::string describe_type(const SemType *type);
 
+/** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */
+std::vector<const SemType *> type_parts(const SemType *type);
+
 bool is_void(const SemType *type);
 bool is_integer(const SemType *type);     // integer builtins including bool and char, and enums
 bool is_arithmetic(const SemType *type);  // is_integer, plus float, double and long double

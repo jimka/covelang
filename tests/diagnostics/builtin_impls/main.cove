@@ -19,5 +19,13 @@ impl show::Show for int { void show() { } }
 impl show::Show for size_t { void show() { } }
 impl<T> int { void f() { } }
 impl show::Nope { void f() { } }
+typedef show::Gone Gone;
+impl Gone { void f() { } }
+impl Gone * { void h() { } }
+struct Q { int x; }
+struct Q_end { int x; }
+struct Hold<T> { T v; }
+impl Hold<Q> * { void f() { } }
+impl Hold<Q_end *> { void g() { } }
 
 int main(void) { return 0; }

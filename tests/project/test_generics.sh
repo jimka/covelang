@@ -4,7 +4,7 @@ source "$(dirname "$0")/lib.sh"
 rm -rf source/net
 printf 'T max<T>(T a, T b, bool (*less)(T, T)) { return less(a, b) ? b : a; }\nstruct Box<T> { T value; }\n' >source/util.cove
 printf 'import util;\n\nstatic bool less(int a, int b) { return a < b; }\n\nint other() {\n    util::Box<int> b = { 1 };\n    return util::max<int>(b.value, 2, less);\n}\n' >source/other.cove
-printf 'import util;\nimport other;\nimport c "stdio.h";\n\nstatic bool less(int a, int b) { return a < b; }\n\nint main() {\n    util::Box<int> b = { 7 };\n    printf("%%d\\n", util::max<int>(b.value, other::other(), less));\n\n    return 0;\n}\n' >source/main.cove
+printf 'import util;\nimport other;\nimport c "stdio.h";\n#define SEVEN 7\n\nstatic bool less(int a, int b) { return a < b; }\n\nint main() {\n    util::Box<int> b = { 7 };\n    printf("%%d\\n", util::max<int>(b.value, other::other(), less));\n\n    return 0;\n}\n' >source/main.cove
 prints 7 "$COVE" run
 
 test "$(grep -c '^\[\[maybe_unused\]\] static int util__max__int(.*) {' build/debug/c/main.c)" = 1
@@ -12,6 +12,9 @@ test "$(grep -c '^\[\[maybe_unused\]\] static int util__max__int(.*) {' build/de
 test "$(grep -c '^struct util__Box__int {' build/debug/c/cove_types.h)" = 1
 test "$(cat build/debug/c/*.c | grep -c 'struct util__Box__int {')" = 0
 test ! -e build/debug/c/util.c
+# A copy's prototype maps to its generic's line, as its definition does, and a directive after it to its own line.
+grep -B1 '^\[\[maybe_unused\]\] static int util__max__int(.*);$' build/debug/c/main.c | grep -q '^#line 1 ".*util.cove"$'
+grep -B1 '^#define SEVEN 7$' build/debug/c/main.c | grep -q '^#line 4 ".*main.cove"$'
 
 # Editing a generic body compiles every module that uses a copy of it again.
 sed -i 's/return less(a, b) ? b : a;/return less(b, a) ? a : b;/' source/util.cove
@@ -24,20 +27,29 @@ test "$(rebuilt "$COVE" build)" = other.o
 # The C names and spellings of type arguments (spec 8.5), including function pointer types that differ only in where
 # a pointer applies or how parameters split, ones that C takes as one type (the own qualifiers of parameters and of
 # the result do not count, also where a type parameter puts them in), and a C struct an impl names, which is still
-# spelled by its tag.
-printf 'import c "stddef.h";\nimport c "stdio.h";\nimport c "time.h";\n\nstruct Box<T> { T v; }\nstruct Pair<A, B> { A a; B b; }\nstruct Vec2 { float x; }\ntypedef struct tm Tm;\nimpl Tm { int year() { return self.tm_year; } }\n\nBox<int> b1;\nBox<size_t> b2;\nBox<const char *> b3;\nBox<char *const> b4;\nBox<Vec2> b5;\nPair<int, Pair<int, double>> b6;\nBox<FILE *> b7;\nBox<int (*)(int)> b8;\nBox<int *(*)(int)> b9;\nBox<int (**)(int)> b10;\nBox<struct tm> b11;\nBox<int (*)(long, long)> b12;\nBox<int (*)(long long)> b13;\nBox<void (*)(int *const, int)> b14;\nBox<void (*)(int *, const int)> b15;\nstruct Holder<T> { Box<void (*)(T)> b; }\nHolder<char *const> b16;\nBox<void (*)(char *)> b17;\nBox<const int (*)(void)> b18;\nBox<int (*)(void)> b19;\n' >source/names.cove
+# spelled by its tag, and an instance inside another form, which ends in `_end`, so `Box<Vec2> *` and `Box<Vec2 *>`
+# differ as arguments.
+printf 'import c "stddef.h";\nimport c "stdio.h";\nimport c "time.h";\n\nstruct Box<T> { T v; }\nstruct Pair<A, B> { A a; B b; }\nstruct Vec2 { float x; }\ntypedef struct tm Tm;\nimpl Tm { int year() { return self.tm_year; } }\n\nBox<int> b1;\nBox<size_t> b2;\nBox<const char *> b3;\nBox<char *const> b4;\nBox<Vec2> b5;\nPair<int, Pair<int, double>> b6;\nBox<FILE *> b7;\nBox<int (*)(int)> b8;\nBox<int *(*)(int)> b9;\nBox<int (**)(int)> b10;\nBox<struct tm> b11;\nBox<int (*)(long, long)> b12;\nBox<int (*)(long long)> b13;\nBox<void (*)(int *const, int)> b14;\nBox<void (*)(int *, const int)> b15;\nstruct Holder<T> { Box<void (*)(T)> b; }\nHolder<char *const> b16;\nBox<void (*)(char *)> b17;\nBox<const int (*)(void)> b18;\nBox<int (*)(void)> b19;\nBox<Box<Vec2> *> b20;\nBox<Box<Vec2 *>> b21;\n' >source/names.cove
 printf 'import names;\nimport c "stdio.h";\n\nint main() {\n    printf("%%d\\n", (int)sizeof(names::b11));\n\n    return 0;\n}\n' >source/main.cove
 rm source/other.cove
 "$COVE" build
 types=build/debug/c/cove_types.h
 for name in names__Box__int names__Box__unsigned_long names__Box__const_char_ptr names__Box__char_ptr_const \
-    names__Box__names__Vec2 names__Pair__int__names__Pair__int__double names__Box___IO_FILE_ptr \
+    names__Box__names__Vec2 names__Pair__int__names__Pair__int__double_end names__Box___IO_FILE_ptr \
     names__Box__fn_int_to_int_end_ptr names__Box__fn_int_to_int_ptr_end_ptr names__Box__fn_int_to_int_end_ptr_ptr \
     names__Box__tm names__Box__fn_long_and_long_to_int_end_ptr names__Box__fn_long_long_to_int_end_ptr \
-    names__Box__fn_int_ptr_and_int_to_void_end_ptr; do
+    names__Box__fn_int_ptr_and_int_to_void_end_ptr names__Box__names__Box__names__Vec2_end_ptr \
+    names__Box__names__Box__names__Vec2_ptr_end; do
     test "$(grep -c "^struct $name {" $types)" = 1
 done
 grep -q '^    typeof(const char \*) v;$' $types
 grep -q '^    typeof(int (\*)(int)) v;$' $types
 grep -q '^    struct tm v;$' $types
 test "$(grep -c 'fn_int_ptr_and_const_int\|fn_int_ptr_const_and_int\|fn_char_ptr_const_to\|to_const_int_end' $types)" = 0
+
+# [[export]] on a generic sets the prefix of its copies' and instances' C names; the copies stay static (spec 3.6, 8.5).
+printf 'struct [[export("vec")]] Vec<T> { T x; }\n[[export("ident")]] T id<T>(T x) { return x; }\n' >source/names.cove
+printf 'import names;\nimport c "stdio.h";\n\nint main() {\n    names::Vec<int> v = { names::id<int>(3) };\n    printf("%%d\\n", v.x);\n\n    return 0;\n}\n' >source/main.cove
+prints 3 "$COVE" run
+test "$(grep -c '^struct vec__int {' build/debug/c/cove_types.h)" = 1
+grep -q '^\[\[maybe_unused\]\] static int ident__int(int x) {' build/debug/c/main.c
