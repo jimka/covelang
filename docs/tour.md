@@ -382,6 +382,8 @@ int main() {
 
 This prints `7 0`, `0 1` and `0`. Each element of the declaration is a type and a name, like a declaration of its own. Under the hood each such function returns a small struct, so there is no allocation. A call that returns several values must be taken apart like this, returned with `return parse_digit(c);` from a function with the same types, or called as a statement, where ignoring it warns as usual.
 
+The standard library's error type works this way, an `Error` of a code and a domain: `int port, Error e = parse_port(text);`, then `e.failed()`. [std::error](std/error.md) has the details.
+
 ## 7. Working with C
 
 - **Calling C from Cove:** `import c "header.h";`. In your own modules a header makes visible what it declares itself, not what the other headers it includes declare: `import c "stdio.h";` gives `printf` and `FILE` but not `size_t`, which comes with `import c "stddef.h";` or `import std::libc;`. Its functions, types and macros become available, unqualified and unchanged, in the module and in the modules that import it directly. A macro that stands for a value has that value's type, so `INT_MAX` is an `int` and `stdout` a `FILE *` to Cove, and `.` auto-derefs it like any pointer. [From C to Cove](from-c.md#calling-c-from-cove) covers qualified C names, names starting with `__`, linking libraries and pkg-config.
@@ -714,5 +716,5 @@ After three steps the circle is at (3, 6) and the rectangle hasn't moved from (5
 - [From C to Cove](from-c.md): adopting Cove in a C project, calling C and being called from it, and a table of C patterns with their Cove form.
 - [The design rationale](rationale.md): why each feature is shaped as it is, with the C it lowers to and what it costs.
 - [The specification](spec.md): the rules, exactly.
-- [The standard library](std/README.md): `std::libc`, `std::io`, `std::string` and `std::text`.
+- [The standard library](std/README.md): `std::libc`, `std::io`, `std::string`, `std::text` and `std::error`.
 - [Building programs](build.md): projects, `cove.project`, packages and the commands.
