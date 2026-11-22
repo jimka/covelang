@@ -307,6 +307,9 @@ struct Decl {
     /** Impl and trait functions: true for methods, which get the generated first parameter `self` (spec 3.1). */
     bool has_self = false;
 
+    /** Methods: true when declared `const` after the parameter list, so `self` is a `const Self *` (spec 3.1). */
+    bool const_self = false;
+
     /** A generic function's type parameters (spec 8.1). */
     std::vector<TypeParam> type_params;
 

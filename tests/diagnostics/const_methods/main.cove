@@ -1,0 +1,49 @@
+// Non-const methods on const receivers, and trait impls and hiding functions with other constness (spec 3.1, 3.3, 8.6).
+import std::ops;
+
+struct Vec { int n; }
+struct Holder { Vec v; }
+struct Sized { compose Vec base; }
+struct Money { long cents; }
+
+impl Vec {
+    int len() const { return self.n; }
+    void grow() { self.n++; }
+    void bad() const { self.grow(); }
+}
+
+impl int { int bump() { return ++*self; } }
+
+trait Grow { void more(); }
+impl Grow for Vec { void more() { self.n++; } }
+trait Show { void show() const; }
+impl Show for Holder { void show() { } }
+trait Plain { void plain(); }
+impl Plain for Holder { void plain() const { } }
+impl ops::Ord for Money { int compare(const Self *other) { return (int)(self.cents - other.cents); } }
+
+void touch<T: Grow>(const T *p) { p.more(); }
+
+int main(void) {
+    const Vec c = { 1 };
+    const Vec *p = &c;
+    const Vec **pp = &p;
+    const Holder h = {};
+    const Sized s = {};
+    const int k = 1;
+    c.grow();
+    p.grow();
+    pp.grow();
+    h.v.grow();
+    s.grow();
+    (void)k.bump();
+    Grow::more(&c);
+    Grow::more(&h.v);
+    (void)c.len();
+
+    return 0;
+}
+
+struct Box<T> { T value; }
+impl<T> Box<T> { T get() const { return self.value; } }
+impl Box<int> { int get() { return self.value; } }

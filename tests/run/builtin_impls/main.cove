@@ -74,7 +74,7 @@ int size_of<T>(T *p) {
 }
 
 impl ops::Eq for div_t {
-    bool equals(const Self *other) { return self.quot == other.quot && self.rem == other.rem; }
+    bool equals(const Self *other) const { return self.quot == other.quot && self.rem == other.rem; }
 }
 
 int main(void) {

@@ -107,7 +107,7 @@ impl<T: ops::Ord> Stack<T> {
 }
 
 impl<T: ops::Eq> ops::Eq for Stack<T> {
-    bool equals(const Self *other) {
+    bool equals(const Self *other) const {
         if (self.count != other.count) {
             return false;
         }

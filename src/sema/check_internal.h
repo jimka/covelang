@@ -239,6 +239,7 @@ private:
     void check_field_clashes(const ImplInfo &impl);
     void check_trait_conformance(const ImplInfo &impl);
     void check_trait_function(const ImplInfo &impl, const Decl &declared, const Decl &defined);
+    void check_const_receiver(uint8_t quals, const Decl &method, const Loc &loc);
     const SemType *member_call_type(Expr *call);
     const SemType *method_call_type(Expr *call, const Symbol &function, TagInfo *owner);
     const SemType *generic_call_type(Expr *call, NamePath &written, const Loc &loc, const Symbol &function,

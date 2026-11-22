@@ -1,0 +1,2 @@
+trait Zero { static int zero() const; }
+int main() { return 0; }

@@ -4,30 +4,30 @@
 
 /** `==`, as `equals(…)`, and `!=`, as `!equals(…)`: arithmetic types, enums and pointers satisfy it. */
 trait Eq {
-    bool equals(const Self *other);
+    bool equals(const Self *other) const;
 }
 
 /** `<`, `<=`, `>` and `>=`, as `compare(…) < 0` and so on: arithmetic types, enums and object pointers satisfy it. */
 trait Ord {
-    int compare(const Self *other);
+    int compare(const Self *other) const;
 }
 
 /** `+`, as `add(…)`: arithmetic types satisfy it. */
 trait Add {
-    Self add(const Self *other);
+    Self add(const Self *other) const;
 }
 
 /** `-`, as `sub(…)`: arithmetic types satisfy it. */
 trait Sub {
-    Self sub(const Self *other);
+    Self sub(const Self *other) const;
 }
 
 /** `*`, as `mul(…)`: arithmetic types satisfy it. */
 trait Mul {
-    Self mul(const Self *other);
+    Self mul(const Self *other) const;
 }
 
 /** `/`, as `div(…)`: arithmetic types satisfy it. */
 trait Div {
-    Self div(const Self *other);
+    Self div(const Self *other) const;
 }

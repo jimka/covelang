@@ -26,11 +26,11 @@ import std::ops;
 struct Point { int x; int y; }
 
 impl ops::Ord for Point {
-    inline int compare(const Self *other) { return self.x < other.x ? -1 : self.x > other.x ? 1 : 0; }
+    inline int compare(const Self *other) const { return self.x < other.x ? -1 : self.x > other.x ? 1 : 0; }
 }
 
 impl ops::Add for Point {
-    Self add(const Self *other) {
+    Self add(const Self *other) const {
         Self sum = { self.x + other.x, self.y + other.y };
 
         return sum;

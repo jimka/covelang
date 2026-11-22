@@ -13,7 +13,7 @@ float distance(Vec2 a, Vec2 b) {
 impl Vec2 {
     static Vec2 new(float x, float y) { return (Vec2){ x, y }; }
 
-    float length() { return sqrtf(self.x * self.x + self.y * self.y); }
+    float length() const { return sqrtf(self.x * self.x + self.y * self.y); }
 
     [[discardable]] Vec2 *scale(float k) {
         self.x *= k;

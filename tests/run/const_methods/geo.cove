@@ -1,0 +1,20 @@
+// Const methods of another module (spec 3.1): an exported inline copy, and std::ops impls, whose functions are const.
+import std::ops;
+
+struct Point { int x; int y; }
+
+impl Point {
+    inline int sum() const { return self.x + self.y; }
+}
+
+impl ops::Ord for Point {
+    int compare(const Self *other) const { return (self.x > other.x) - (self.x < other.x); }
+}
+
+impl ops::Add for Point {
+    Self add(const Self *other) const {
+        Self total = { self.x + other.x, self.y + other.y };
+
+        return total;
+    }
+}

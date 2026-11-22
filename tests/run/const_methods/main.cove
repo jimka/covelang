@@ -1,0 +1,59 @@
+// Const methods (spec 3.1): calls on const receivers through each path the checker follows, compiled without a C
+// warning under the strict flags.
+import geo;
+import std::ops;
+import c "stdio.h";
+
+struct Vec { int n; }
+struct Holder { Vec v; }
+struct Sized { compose Vec base; int extra; }
+struct Box<T> { T value; }
+
+impl Vec {
+    int len() const { return self.n; }
+    void grow() { self.n++; }
+    int twice() const { return self.len() * 2; }
+}
+
+impl int { int doubled() const { return *self * 2; } }
+impl char * { int first() const { return **self; } }
+impl<T> Box<T> { T get() const { return self.value; } }
+
+trait Size { int size() const; }
+impl Size for Vec { int size() const { return self.n; } }
+
+int size_of<T: Size>(const T *p) { return p.size(); }
+T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
+
+Vec make(int n) {
+    Vec v = { n };
+
+    return v;
+}
+
+int main(void) {
+    Vec v = { 1 };
+    Vec *const q = &v;
+    const Vec c = { 3 };
+    const Vec *p = &c;
+    const Vec **pp = &p;
+    const Holder h = { { 5 } };
+    const Sized s = { { 7 }, 0 };
+    const int k = 21;
+    char text[] = "A";
+    char *const t = text;
+    const Box<int> b = { 9 };
+    const geo::Point a = { 1, 2 };
+    const geo::Point z = { 3, 4 };
+    volatile geo::Point w = { 5, 6 };
+
+    v.grow();
+    q.grow();
+    make(4).grow();
+    printf("%d %d %d %d %d %d\n", v.len(), c.len(), p.len(), pp.len(), h.v.len(), s.len());
+    printf("%d %d %d %d\n", c.twice(), Size::size(&c), size_of<Vec>(p), k.doubled());
+    printf("%d %d %d %d %d %d\n", t.first(), b.get(), a.sum(), a < z, (a + z).y, max<const geo::Point>(a, z).x);
+    printf("%d\n", w < z);
+
+    return 0;
+}
