@@ -73,7 +73,9 @@ depth 8: 511 nodes
 
 An arena reserves its memory with one `mmap` call, hands it out by moving one pointer, the top, forward, and frees
 everything after a saved top by moving the pointer back. The kernel gives it real memory only for the pages that are
-touched, and a `PROT_NONE` guard after the reservation makes an overrun fault instead of writing into other memory.
+touched. A 1 MiB `PROT_NONE` guard follows the reservation, and it catches only an overrun that touches it: one that
+skips the guard can silently write other memory. For checked allocation use [`a.allocator()`](#stdmem), and only it: its
+check assumes that no unchecked allocation has overrun the arena before.
 
 | Name | What it is |
 | --- | --- |
@@ -116,10 +118,10 @@ the C compiler's command line (`--cflag -DNDEBUG`, [std::libc](libc.md)); `NDEBU
 
 | Misuse | Debug build | Release build |
 | --- | --- | --- |
-| an allocation past the reservation | `assert` in `alloc` | faults on the guard when the memory is written from its start |
+| an allocation past the reservation | `assert` in `alloc` | not checked: an access that touches the guard faults; one that skips it can silently write other memory |
 | `grow_top(p, …)` where `p` is not the latest allocation | `assert` in `grow_top` | the next allocation's bytes are overwritten once the grown area is written |
 | `push` after another allocation from the same arena, or after a `finish` that committed elements | `assert` in `push` | the other allocation is overwritten |
-| `push` past the reservation | `assert` in `push` | faults on the guard |
+| `push` past the reservation | `assert` in `push` | not checked: the same |
 
 - An `Arena` has one owner: pass an `Arena *`. A copy of the struct is a second top over the same memory.
 - Pointers into the arena are invalid after a `reset` to an earlier mark, or `release`, and nothing checks it. A
@@ -147,8 +149,8 @@ Methods of `Allocator`, all `const`:
 | `al.resize(p, old_size, new_size)` | the block resized, possibly moved; null and `OUT_OF_MEMORY` on failure, and `p` still valid | inline; an indirect call and a test | must use |
 | `al.free(p)` | gives the block back | inline; an indirect call | |
 
-`a.allocator()` checks capacity, so a full arena reports `OUT_OF_MEMORY` instead of faulting; its `free` does nothing,
-and `resize` grows or shrinks the topmost block in place:
+`a.allocator()` checks capacity, so a full arena reports `OUT_OF_MEMORY` instead of overrunning; its `free` does
+nothing, and `resize` grows or shrinks the topmost block in place:
 
 | Through `arena.allocator()`, fresh 1 MiB arena | Result |
 | --- | --- |
