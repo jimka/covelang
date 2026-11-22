@@ -66,7 +66,7 @@ impl<T> Pool<T> {
      * Puts x in the slot removed last, else in a new one, and returns its handle; the null handle, an Error and no
      * change when the pool cannot grow or already has UINT32_MAX slots.
      */
-    (Handle<T>, Error) add(T x) {
+    inline (Handle<T>, Error) add(T x) {
         uint32_t id = self._free;
 
         // id - 1 in size_t: the null id 0 becomes SIZE_MAX, so one compare skips both an empty free list and an id

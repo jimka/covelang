@@ -99,7 +99,8 @@ Handle<Node> g, Error e = p.add(x);   // reuses h's slot: g == h is true, and p.
 | `size_t`, `uint32_t`, `Error` | `stddef.h`'s, `stdint.h`'s and `std::error`'s own, passed on |
 
 The methods of `Handle<T>` and `Pool<T>` are generic, so each module that uses them holds `static` copies (spec 8.5).
-What to inline is the C compiler's choice. The costs are the work of each method's body.
+`add` is written `inline`, a hint: what to inline is the C compiler's choice. The costs are the work of each method's
+body.
 
 | Method | Does | Cost | Result |
 | --- | --- | --- | --- |
