@@ -1,0 +1,72 @@
+// std::mem: Allocator, the allocator interface std containers take from their caller, and mem::heap over malloc;
+// see the standard library reference, docs/std/mem.md in the Cove repository. The arena allocator is
+// std::mem::arena. Its thin methods are inline (spec 7.5).
+export import std::libc::stddef { size_t };
+// Importers get mem::Error, the type of every failure here, with its methods.
+export import std::error { Error };
+import std::libc::stdlib;
+
+/**
+ * An allocator's functions, in C's convention: allocate and resize return null when they fail. resize has realloc's
+ * meaning: it may move the block, copying the smaller of the two sizes, and a failure leaves the old block valid.
+ */
+struct AllocatorFunctions {
+    void *(*allocate)(void *context, size_t size);
+    void *(*resize)(void *context, void *p, size_t old_size, size_t new_size);
+    void (*free)(void *context, void *p);
+}
+
+/**
+ * An allocator: the state its functions change, and the table of those functions. Blocks have malloc's alignment,
+ * alignof(max_align_t); sizes are greater than 0, and resize and free take only blocks this allocator returned.
+ */
+struct Allocator {
+    void *context;                          // the allocator's own state, passed to each function
+    const AllocatorFunctions *functions;    // what allocates, resizes and frees
+}
+
+/** malloc of size bytes; the heap has no context. */
+static void *heap_allocate([[maybe_unused]] void *context, size_t size) { return malloc(size); }
+
+/** realloc of p to new_size bytes, which copies by itself. */
+static void *heap_resize([[maybe_unused]] void *context, void *p, [[maybe_unused]] size_t old_size, size_t new_size) {
+    return realloc(p, new_size);
+}
+
+/** free of p. */
+static void heap_free([[maybe_unused]] void *context, void *p) { free(p); }
+
+static const AllocatorFunctions heap_functions = { heap_allocate, heap_resize, heap_free };
+
+/** The allocator over malloc, realloc and free: a container takes &mem::heap. */
+const Allocator heap = { nullptr, &heap_functions };
+
+impl Allocator {
+    /** A block of size bytes, size > 0, aligned to alignof(max_align_t); null and OUT_OF_MEMORY when none is left. */
+    inline (void *, Error) allocate(size_t size) const {
+        void *p = self.functions.allocate(self.context, size);
+
+        if (p == nullptr) {
+            return nullptr, (Error){ error::OUT_OF_MEMORY, error::STD };
+        }
+
+        return p, (Error){};
+    }
+
+    /**
+     * The block p of old_size bytes resized to new_size, possibly moved, with the smaller size's bytes copied; null and
+     * OUT_OF_MEMORY when none is left, and then p is still valid.
+     */
+    inline (void *, Error) resize(void *p, size_t old_size, size_t new_size) const {
+        void *resized = self.functions.resize(self.context, p, old_size, new_size);
+
+        if (resized == nullptr) {
+            return nullptr, (Error){ error::OUT_OF_MEMORY, error::STD };
+        }
+
+        return resized, (Error){};
+    }
+
+    /** Gives back the block p from this allocator; null does nothing. */
+    inline void free(void *p) const { self.functions.free(self.context, p); }
+}

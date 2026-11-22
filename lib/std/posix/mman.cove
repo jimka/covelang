@@ -1,0 +1,2 @@
+// sys/mman.h, one POSIX header; see the standard library reference, docs/std/posix.md in the Cove repository.
+import c "sys/mman.h";
