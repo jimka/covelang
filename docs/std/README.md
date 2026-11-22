@@ -18,7 +18,8 @@ generics.
 
 - Zero cost: a wrapper is its C call and checks, locks or allocates nothing more, and you import only what you use.
 - Names: a type (struct, union, enum, typedef or trait) is CamelCase, as `File` and `Mode` are; a function, method,
-  variable, parameter or module is lowercase snake_case, as `open_file`, `write_line` and `std::libc::io` are. A C name
+  variable, parameter or module is lowercase snake_case, as `open_file`, `write_line` and `std::libc::io` are; an
+  enumerator or constant is uppercase, as `READ`, `FROM_START` and `NOT_FOUND` are. A C name
   keeps C's spelling (`FILE`, `size_t`), and a wrapper is named for what it does, not for the C call it makes.
 - C headers reach only direct importers (spec 2.2), so import the module in each module that uses its C names. `std`
   modules read their headers with C's transitive meaning, so one that imports a C header passes on every name it brings.
