@@ -15,6 +15,9 @@ generics.
 - [`std::string`](string.md), byte strings: the view `Str` and the owning, null-terminated `String`.
 - [`std::text`](text.md), text over byte strings: `std::text::utf8` and `std::text::ascii`.
 - [`std::error`](error.md), the `Error` type, a code and a domain, and the error convention std modules follow.
+- [`std::mem`](mem.md), allocation: the `Allocator` interface for containers, `mem::heap`, and `std::mem::arena`'s
+  `Arena` and `Builder<T>`.
+- [`std::posix`](posix.md), POSIX headers by name, such as `std::posix::mman` for `sys/mman.h`.
 
 ## Rules for every module
 
@@ -29,8 +32,8 @@ generics.
 - Module names live apart from C's names (spec 2.5), so a C name or a local may share a module's name. An `m::name`
   for a C name, inside the scope of a local named `name`, prints as `name` and reaches the local (a known gap).
 - Errors: a function that can fail returns its values, then `std::error`'s `Error`
-  ([the convention](error.md#the-convention)), which its module passes on, as `io::Error`; end of file is not an
-  error for a plain read. `String` keeps a `bool` until it moves to it.
+  ([the convention](error.md#the-convention)), which its module passes on, as `io::Error`, as it passes on every type
+  its API returns; end of file is not an error for a plain read. `String` keeps a `bool` until it moves to it.
 - A method that only reads its receiver is const (spec 3.1), so it works on a `const` value; one that passes `self` to
   a C function taking a pointer to non-const, as `std::io`'s do, is not.
 - Every module is one more header context to read when the header cache misses, and a module with nothing to
