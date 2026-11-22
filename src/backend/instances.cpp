@@ -43,13 +43,16 @@ Instances &active_instances() {
     return *active;
 }
 
-Instances::Scope::Scope(Instances &instances, Substitution substitution)
-    : _instances(instances), _saved(std::move(instances._substitution)) {
+Instances::Scope::Scope(Instances &instances, Substitution substitution, std::string copy)
+    : _instances(instances), _saved(std::move(instances._substitution)),
+      _saved_copy(std::move(instances._printed_copy)) {
     _instances._substitution = std::move(substitution);
+    _instances._printed_copy = std::move(copy);
 }
 
 Instances::Scope::~Scope() {
     _instances._substitution = std::move(_saved);
+    _instances._printed_copy = std::move(_saved_copy);
 }
 
 void Instances::start_module() {
@@ -210,6 +213,10 @@ std::string Instances::bound_callee(const SemType *type, const Symbol &trait, co
     }
 
     return impl_function_name(function);
+}
+
+const std::string &Instances::printed_copy() const {
+    return _printed_copy;
 }
 
 const SemType *Instances::substituted(const SemType *type) {

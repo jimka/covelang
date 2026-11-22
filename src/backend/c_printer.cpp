@@ -515,7 +515,10 @@ std::string type_text(const Type *type, const std::string &name) {
 }
 
 std::string results_struct_type(const Decl &function) {
-    return "struct " + decl_name(function) + "__ret";
+    // A copy of a generic function returns a struct of its own, named after the copy (spec 8.5).
+    bool copy = function.sym != nullptr && function.sym->is_generic();
+
+    return "struct " + (copy ? active_instances().printed_copy() : decl_name(function)) + "__ret";
 }
 
 std::string results_struct_definition(const Decl &function) {

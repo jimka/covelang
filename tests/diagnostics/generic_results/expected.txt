@@ -1,0 +1,7 @@
+main.cove:7:12: error: cannot convert 'int' to 'T': a type parameter converts only to and from itself (spec 8.4)
+main.cove:11:12: error: cannot convert 'T' to 'int': a type parameter converts only to and from itself (spec 8.4)
+main.cove:15:9: error: cannot convert 'T' to 'int': a type parameter converts only to and from itself (spec 8.4)
+main.cove:18:5: error: cannot convert 'T' to 'long': a type parameter converts only to and from itself (spec 8.4)
+main.cove:21:7: error: cannot convert 'int' to 'T': a type parameter converts only to and from itself (spec 8.4)
+main.cove:22:8: error: cannot convert 'int' to 'T': a type parameter converts only to and from itself (spec 8.4)
+main.cove:28:12: error: 'forward' returns '(T, int)', but 'count_of()' returns '(int, int)' (spec 6.2)

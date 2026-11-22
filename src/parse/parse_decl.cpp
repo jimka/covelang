@@ -402,10 +402,6 @@ void Parser::check_generic_declaration(const Decl &decl, DeclContext ctx) const 
                              "trait, and on a struct (spec 8.1)");
     }
 
-    if (decl.group->base->kind == TypeKind::Results) {
-        fatal(decl.name.loc, "a generic function cannot return several values yet (spec 8.1)");
-    }
-
     if (decl.has_va_param()) {
         fatal(decl.name.loc, "a generic function cannot have a named variadic parameter yet (spec 8.1)");
     }

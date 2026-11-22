@@ -1,0 +1,33 @@
+// Spec 8.4's conversion rule for the values of `return a, b;` and for destructuring, in a generic body (spec 6.2, 6.3).
+(T, int) pair<T>(T x) {
+    return x, 1;
+}
+
+(T, int) zero_first<T>(T x) {
+    return 0, 1;
+}
+
+(int, int) count_of<T>(T x) {
+    return x, 1;
+}
+
+void destructure<T>(T x) {
+    int a, int b = pair<T>(x);
+    long c = 0;
+    int d = 0;
+    c, d = pair<T>(x);
+    T e, int f = pair<T>(x);
+    e, f = pair<T>(x);
+    T g, int h = count_of<T>(x);
+    _, e = pair<T>(x);
+    (void)a;
+    (void)b;
+}
+
+(T, int) forward<T>(T x) {
+    return count_of<T>(x);
+}
+
+int main() {
+    return 0;
+}

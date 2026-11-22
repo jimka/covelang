@@ -112,7 +112,10 @@ const SemType *Checker::function_results() {
     return base != nullptr && base->kind == SemKind::Results ? base : nullptr;
 }
 
-/** Check `return a, b;` or `return g();` in a function with a return type list (spec 6.2). */
+/**
+ * Check `return a, b;` or `return g();` in a function with a return type list (spec 6.2), and spec 8.4's conversion
+ * rule.
+ */
 void Checker::check_results_return(Stmt *stmt, const SemType *results) {
     stmt->results_function = _function;
     Expr *call = stmt->expr != nullptr ? strip_parens(stmt->expr) : nullptr;
@@ -135,10 +138,11 @@ void Checker::check_results_return(Stmt *stmt, const SemType *results) {
 
     // Each value on its own: checking the Comma node would warn that its left operand is unused.
     for (size_t i = 0; i < values.size(); i++) {
-        check_expr(values[i]);
+        const SemType *value = check_expr(values[i]);
 
         if (i < results->results.size()) {
             convert_literal_to_str(values[i], results->results[i]);
+            check_type_parameter_conversion(results->results[i], value, values[i]->loc);
         }
     }
 
@@ -148,7 +152,10 @@ void Checker::check_results_return(Stmt *stmt, const SemType *results) {
     }
 }
 
-/** Check `int n, Error e = f();`: its value is a call with as many values as elements (spec 6.3). */
+/**
+ * Check `int n, Error e = f();`: its value is a call with as many values as elements (spec 6.3), and spec 8.4's
+ * conversion rule.
+ */
 void Checker::check_destructuring_declaration(Stmt *stmt) {
     Expr *call = strip_parens(stmt->expr);
     int misplaced_before = _misplaced_calls;
@@ -167,10 +174,18 @@ void Checker::check_destructuring_declaration(Stmt *stmt) {
     }
 
     check_destructured_count(call, type, stmt->elements.size());
+
+    for (size_t i = 0; i < stmt->elements.size() && i < type->results.size(); i++) {
+        if (stmt->elements[i] != nullptr) {
+            const Decl *element = stmt->elements[i]->decls.front();
+            check_type_parameter_conversion(decl_type(element), type->results[i], element->name.loc);
+        }
+    }
 }
 
 /**
- * Check `a, b = f();` as a destructuring assignment if `f()` returns several values (spec 6.3), marking the statement.
+ * Check `a, b = f();` as a destructuring assignment if `f()` returns several values (spec 6.3), marking the statement,
+ * and spec 8.4's conversion rule.
  *
  * @returns false if the statement is not one; it is then checked as plain C.
  */
@@ -190,9 +205,15 @@ bool Checker::check_destructuring_assignment(Stmt *stmt) {
 
     targets.back() = assign->lhs;
 
-    for (Expr *target : targets) {
-        if (!is_discard(target)) {
-            check_expr(target);
+    const std::vector<const SemType *> &results = assign->rhs->sem->results;
+
+    for (size_t i = 0; i < targets.size(); i++) {
+        if (!is_discard(targets[i])) {
+            const SemType *target = check_expr(targets[i]);
+
+            if (i < results.size()) {
+                check_type_parameter_conversion(target, results[i], targets[i]->loc);
+            }
         }
     }
 

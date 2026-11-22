@@ -54,7 +54,10 @@ std::string declarator_text(const Type *type, const std::string &inner);
 /** A complete declaration of `name` (empty for a type name) with type `type`, without storage class. */
 std::string type_text(const Type *type, const std::string &name);
 
-/** The C type a function with a return type list returns, `struct <C name>__ret` (spec 7.4). */
+/**
+ * The C type a function with a return type list returns, `struct <C name>__ret`, or `struct <copy name>__ret` while a
+ * copy of a generic function prints (spec 7.4, 8.5).
+ */
 std::string results_struct_type(const Decl &function);
 
 /**

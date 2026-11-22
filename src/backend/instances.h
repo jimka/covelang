@@ -53,6 +53,9 @@ public:
     std::string bound_callee(const SemType *type, const Symbol &trait, const std::string &method,
                              const std::vector<const SemType *> &args);
 
+    /** The C name of the function copy being printed; empty outside one. */
+    const std::string &printed_copy() const;
+
     /** `type` with the arguments of the copy or instance being printed put in. */
     const SemType *substituted(const SemType *type);
 
@@ -99,7 +102,8 @@ public:
     /** Binds type parameters to their arguments while a copy or an instance prints. */
     class Scope {
     public:
-        Scope(Instances &instances, Substitution substitution);
+        /** Binds `substitution` and, for a function copy, its C name `copy` (printed_copy) until the scope ends. */
+        Scope(Instances &instances, Substitution substitution, std::string copy = {});
         ~Scope();
         Scope(const Scope &) = delete;
         Scope &operator=(const Scope &) = delete;
@@ -107,6 +111,7 @@ public:
     private:
         Instances &_instances;
         Substitution _saved;
+        std::string _saved_copy;
     };
 
 private:
@@ -120,6 +125,8 @@ private:
 
     /** The type arguments of the copy or instance being printed; empty for module code. */
     Substitution _substitution;
+    /** The C name of the function copy being printed; empty for module code and instances. */
+    std::string _printed_copy;
 
     std::vector<FunctionCopy> _functions;
     std::set<std::pair<const Symbol *, std::vector<const SemType *>>> _function_keys;
