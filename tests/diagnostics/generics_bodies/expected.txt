@@ -23,7 +23,7 @@ main.cove:67:16: error: a condition is not available for type parameter 'T'; a g
 main.cove:68:13: error: a condition is not available for type parameter 'T'; a generic body can only copy, assign, take the address of and take the size of a 'T', and use what its bounds add (spec 8.4)
 main.cove:72:27: error: a '_Generic' selection is not available for type parameter 'T'; a generic body can only copy, assign, take the address of and take the size of a 'T', and use what its bounds add (spec 8.4)
 main.cove:73:28: error: a '_Generic' selection is not available for type parameter 'T'; a generic body can only copy, assign, take the address of and take the size of a 'T', and use what its bounds add (spec 8.4)
-main.cove:74:27: error: a '_Generic' selection is not available for type parameter 'T'; a generic body can only copy, assign, take the address of and take the size of a 'T', and use what its bounds add (spec 8.4)
+main.cove:74:30: error: a '_Generic' selection is not available for type parameter 'T'; a generic body can only copy, assign, take the address of and take the size of a 'T', and use what its bounds add (spec 8.4)
 main.cove:75:13: error: cannot convert 'T' to 'int': a type parameter converts only to and from itself (spec 8.4)
 main.cove:76:11: error: cannot convert 'int' to 'T': a type parameter converts only to and from itself (spec 8.4)
 main.cove:77:23: error: cannot convert 'int' to 'T': a type parameter converts only to and from itself (spec 8.4)

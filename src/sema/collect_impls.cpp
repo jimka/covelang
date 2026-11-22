@@ -142,7 +142,14 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, const ImplDe
         const SemType *type = impl_head_type(module, *impl.type, program.types);
 
         if (allowed_type(type)) {
-            return &type_symbol(program, type, impl.loc);
+            const Type *head = impl.type;
+
+            // The symbol is placed at the head's type name, as an instance head's is.
+            while (head->kind == TypeKind::Pointer) {
+                head = head->base;
+            }
+
+            return &type_symbol(program, type, head->loc);
         }
 
         error(impl.loc, "impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int', and "
@@ -182,7 +189,7 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, const ImplDe
                                             : nullptr;
 
     if (allowed_type(type)) {
-        return &type_symbol(program, type, impl.loc);
+        return &type_symbol(program, type, path.loc());
     }
 
     if (target == nullptr && (sym != nullptr || c_type != nullptr)) {

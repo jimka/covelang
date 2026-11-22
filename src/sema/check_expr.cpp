@@ -904,12 +904,16 @@ const SemType *Checker::cast_type(Expr *expr) {
  */
 const SemType *Checker::generic_type(Expr *expr) {
     const SemType *param = type_param_in(check_expr(expr->lhs));
+    const Loc *loc = &expr->lhs->loc;
 
     for (GenericAssoc &assoc : expr->assocs) {
-        param = param != nullptr || assoc.type == nullptr ? param : type_param_in(lower_type(assoc.type));
+        if (param == nullptr && assoc.type != nullptr) {
+            param = type_param_in(lower_type(assoc.type));
+            loc = &assoc.type->loc;
+        }
     }
 
-    reject_type_parameter(param, nullptr, expr->lhs->loc, "a '_Generic' selection");
+    reject_type_parameter(param, nullptr, *loc, "a '_Generic' selection");
 
     const SemType *result = nullptr;
     bool all_same = true;
