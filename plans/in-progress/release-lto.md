@@ -291,3 +291,11 @@ This is a tooling change: [docs/build.md](../docs/build.md) is the reference tha
 [^apply-key]: Splitting `apply_key` into one function per value kind would add lines and separate the three maps that together say which keys exist. The added checks repeat the existing `strings` shape line for line.
 
 [^no-detect]: The brief reports that `-flto=auto` was checked to compile and link without warnings on gcc 13 and clang 18, the compilers Cove targets (C23 `auto` and `typeof_unqual` already need gcc 13 or clang 18).
+
+---
+
+## Implementation Notes
+
+- **One more reader test.** Step 5 lists four new `bad` lines; `tests/project/test_project_file.sh` also has `bad profile.release 'lto = truex' "unexpected text after the value"`, so that every row of the reader's error table under "`lto` is a bare `true` or `false`" is pinned by a test (`lto = yes` is covered by the changed `name = demo` line, which gives the same message).
+- **Size.** `src/` gains 28 lines of code and loses 4, within the budget of 30.
+- **Audit round 1: the flag's place is tested.** The plan's test script counted the lines of `obj/command` that hold `-flto=auto`, so a flag after the user flags would still pass. `test_lto.sh` now also checks that the compile command reads `-I source -flto=auto -O2` (and `-flto=auto -O1` with release `cflags` of the user's) and that the link command reads `-flto=auto -lm`. Audit round 2 found that the fixture has no link flags, so that last check could not tell the flag's insertion at the front from one at the end; the `-O1` step now also sets `[build] ldflags` and the profile's `ldflags`, and the test checks `-flto=auto -L. -Lsource -lm` (a `push_back` in place of the insertion fails it). The rule it pins is that `-flto=auto` comes right after the `-I` options in the compile command, before the user's cflags, and first in the link flags, before the user's ldflags. Only `make_cc_command` assembles those commands, and nothing reads their order, so the change is to the test alone.
