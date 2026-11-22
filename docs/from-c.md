@@ -143,6 +143,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | `-1` and `errno`, or a result through a pointer and an error code | `int n, Error e = f(…);` and `e.failed()`, `import std::error;` | [The standard library](rationale.md#the-standard-library) |
 | Many `malloc`ed nodes freed together, or an obstack | `Node *n = arena.make<Node>();` and `arena.reset(mark)`, `import std::mem::arena;` | [The standard library](rationale.md#the-standard-library) |
 | `int *items; size_t n, cap;` grown with `realloc` | `Vec<int>` with `push`, `import std::vec;` | [The standard library](rationale.md#the-standard-library) |
+| `struct node *next;` into an array of nodes, or `uint32_t next;` indexes with a hand-written free list | `Handle<Node> next;` into a `Pool<Node>`, `import std::pool;` | [The standard library](rationale.md#the-standard-library) |
 | `#include "geo.h"` in `shapes.h`, so that `shapes.h`'s includers get geo too | `export import geo;` in `shapes.cove` | [Modules](rationale.md#modules) |
 | `geo_distance(a, b)` | `geo::distance(a, b)` | [Modules](rationale.md#modules) |
 | `typedef struct Vec2 Vec2;` | Not needed: `Vec2 v;` just works | [Syntax changes](rationale.md#syntax-changes) |

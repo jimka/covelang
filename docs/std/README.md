@@ -18,6 +18,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   `Arena` and `Builder<T>`.
 - [`std::posix`](posix.md), POSIX headers by name, such as `std::posix::mman` for `sys/mman.h`.
 - [`std::vec`](vec.md), containers: the growable array `Vec<T>` and `SmallVec<T, C>` with inline capacity.
+- [`std::pool`](pool.md), 32-bit typed handles and `Pool<T>`, a slot pool with a free list, for linked structures
+  with 4-byte links.
 
 ## Rules for every module
 

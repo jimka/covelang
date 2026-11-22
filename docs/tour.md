@@ -427,6 +427,8 @@ int main() {
 
 - **Containers:** `import std::vec;` gives `Vec<T>`, a growable array, and `SmallVec<T, C>`, which keeps `sizeof(C)` elements inline first (`SmallVec<int, vec::Cap8>`). `Vec<int> v = {};` is empty and allocates from the heap; `v.push(x)` returns an `Error` you must use, `v.len()` is the length and `v.data()[i]` an element. [The reference](std/vec.md) has the details.
 
+- **Pools:** `import std::pool;` gives `Pool<T>` and `Handle<T>`, a 4-byte link to an item in the pool that copies freely: a list node holds `Handle<Node> next;` instead of `Node *next;`. `Handle<Node> h, Error e = p.add(node);` adds an item, `p.at(h)` is its address and `p.remove(h)` frees its slot for reuse. [The reference](std/pool.md) has the details.
+
 - **Variadic functions:** name the variable arguments, and Cove calls `va_start` and `va_end` for you. Inside, `args` is a `va_list`, which `vprintf` takes and `va_arg` reads, and `...args` as the last argument passes it on to another Cove function that names its own:
 
 ```cove
@@ -722,5 +724,5 @@ After three steps the circle is at (3, 6) and the rectangle hasn't moved from (5
 - [From C to Cove](from-c.md): adopting Cove in a C project, calling C and being called from it, and a table of C patterns with their Cove form.
 - [The design rationale](rationale.md): why each feature is shaped as it is, with the C it lowers to and what it costs.
 - [The specification](spec.md): the rules, exactly.
-- [The standard library](std/README.md): `std::libc`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem` and `std::vec`.
+- [The standard library](std/README.md): `std::libc`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::vec` and `std::pool`.
 - [Building programs](build.md): projects, `cove.project`, packages and the commands.
