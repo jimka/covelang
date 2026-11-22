@@ -55,6 +55,24 @@ impl Box<double> * {
     bool is_null() { return *self == nullptr; }
 }
 
+/** `Two<Point> *` and `Two<Point *>` are told apart, in their impls' symbols and in a copy's name (spec 8.5). */
+struct Two<T> { T a; T b; }
+
+impl Two<Point> * {
+    int kind() { return 1; }
+}
+
+impl Two<Point *> {
+    int kind() { return 2; }
+}
+
+/** The size of the type a copy is made for. */
+int size_of<T>(T *p) {
+    (void)p;
+
+    return (int)sizeof(T);
+}
+
 impl ops::Eq for div_t {
     bool equals(const Self *other) { return self.quot == other.quot && self.rem == other.rem; }
 }
@@ -86,6 +104,13 @@ int main(void) {
     Point *p = &pt;
     printf("%d %d %d %d %d\n", p.which(), pt.which(), p.doubled_y(), p.x, p.x());
     printf("%zu %d\n", (s + 1).len(), n.plus_zero());
+
+    Two<Point> two = { pt, pt };
+    Two<Point> *tp = &two;
+    Two<Point *> twos = { p, p };
+    int pointer_size = size_of<Two<Point> *>(nullptr);
+    printf("%d %d %d %d\n", tp.kind(), twos.kind(), pointer_size == (int)sizeof(tp),
+           size_of<Two<Point *>>(nullptr) == (int)sizeof(twos));
 
     return 0;
 }

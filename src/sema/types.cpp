@@ -721,6 +721,16 @@ std::string spelled(const SemType *type, const std::string &inner) {
     return quals + base + (inner.empty() ? "" : " " + inner);
 }
 
+/**
+ * The mangled form of `type` inside another form: an instance's ends in `_end`, so a `_ptr` after it applies to the
+ * instance, not to its last argument (`Two<P> *` is `Two__P_end_ptr`, `Two<P *>` is `Two__P_ptr`, spec 8.5).
+ */
+std::string part_form(const SemType *type) {
+    bool instance = type->kind == SemKind::Tag && !type->tag->type_args.empty();
+
+    return mangled_type(type) + (instance ? "_end" : "");
+}
+
 } // namespace
 
 std::string mangled_type(const SemType *type) {
@@ -732,7 +742,7 @@ std::string mangled_type(const SemType *type) {
     }
 
     if (type->kind == SemKind::Pointer) {
-        return mangled_type(type->base) + "_ptr" + (words.empty() ? "" : "_" + words);
+        return part_form(type->base) + "_ptr" + (words.empty() ? "" : "_" + words);
     }
 
     std::string form = type->kind == SemKind::Tag ? without_keyword(tag_spelling(*type->tag))
@@ -740,16 +750,16 @@ std::string mangled_type(const SemType *type) {
     std::ranges::replace(form, ' ', '_');
 
     if (type->kind == SemKind::Function) {
-        std::string params = joined(type->params, "_and_", mangled_type);
+        std::string params = joined(type->params, "_and_", part_form);
         params = (params.empty() ? "void" : params) + (type->variadic ? "_va" : "");
-        form = "fn_" + params + "_to_" + mangled_type(type->base) + "_end";
+        form = "fn_" + params + "_to_" + part_form(type->base) + "_end";
     }
 
     return (words.empty() ? "" : words + "_") + form;
 }
 
 std::string copy_c_name(const Symbol &generic, const std::vector<const SemType *> &args) {
-    return generic.c_name + "__" + joined(args, "__", mangled_type);
+    return generic.c_name + "__" + joined(args, "__", part_form);
 }
 
 std::string c_type_spelling(const SemType *type) {

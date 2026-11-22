@@ -48,6 +48,11 @@ Symbol &type_symbol(Program &program, const SemType *type, const Loc &loc) {
         sym.c_name = c_type_spelling(type);
         sym.loc = loc;
         sym.type = type;
+    } else if (sym.type != type) {
+        // Only a type named like part of a mangled form gives two types one form (spec 8.5).
+        error(loc, "'" + describe_type(type) + "' has the C name form '" + entry->first + "' of '" + sym.name +
+                       "', so their impls' functions would share C names (spec 8.5)");
+        note(sym.loc, "'" + sym.name + "' gets it in this impl");
     }
 
     return sym;

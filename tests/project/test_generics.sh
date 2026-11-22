@@ -27,17 +27,19 @@ test "$(rebuilt "$COVE" build)" = other.o
 # The C names and spellings of type arguments (spec 8.5), including function pointer types that differ only in where
 # a pointer applies or how parameters split, ones that C takes as one type (the own qualifiers of parameters and of
 # the result do not count, also where a type parameter puts them in), and a C struct an impl names, which is still
-# spelled by its tag.
-printf 'import c "stddef.h";\nimport c "stdio.h";\nimport c "time.h";\n\nstruct Box<T> { T v; }\nstruct Pair<A, B> { A a; B b; }\nstruct Vec2 { float x; }\ntypedef struct tm Tm;\nimpl Tm { int year() { return self.tm_year; } }\n\nBox<int> b1;\nBox<size_t> b2;\nBox<const char *> b3;\nBox<char *const> b4;\nBox<Vec2> b5;\nPair<int, Pair<int, double>> b6;\nBox<FILE *> b7;\nBox<int (*)(int)> b8;\nBox<int *(*)(int)> b9;\nBox<int (**)(int)> b10;\nBox<struct tm> b11;\nBox<int (*)(long, long)> b12;\nBox<int (*)(long long)> b13;\nBox<void (*)(int *const, int)> b14;\nBox<void (*)(int *, const int)> b15;\nstruct Holder<T> { Box<void (*)(T)> b; }\nHolder<char *const> b16;\nBox<void (*)(char *)> b17;\nBox<const int (*)(void)> b18;\nBox<int (*)(void)> b19;\n' >source/names.cove
+# spelled by its tag, and an instance inside another form, which ends in `_end`, so `Box<Vec2> *` and `Box<Vec2 *>`
+# differ as arguments.
+printf 'import c "stddef.h";\nimport c "stdio.h";\nimport c "time.h";\n\nstruct Box<T> { T v; }\nstruct Pair<A, B> { A a; B b; }\nstruct Vec2 { float x; }\ntypedef struct tm Tm;\nimpl Tm { int year() { return self.tm_year; } }\n\nBox<int> b1;\nBox<size_t> b2;\nBox<const char *> b3;\nBox<char *const> b4;\nBox<Vec2> b5;\nPair<int, Pair<int, double>> b6;\nBox<FILE *> b7;\nBox<int (*)(int)> b8;\nBox<int *(*)(int)> b9;\nBox<int (**)(int)> b10;\nBox<struct tm> b11;\nBox<int (*)(long, long)> b12;\nBox<int (*)(long long)> b13;\nBox<void (*)(int *const, int)> b14;\nBox<void (*)(int *, const int)> b15;\nstruct Holder<T> { Box<void (*)(T)> b; }\nHolder<char *const> b16;\nBox<void (*)(char *)> b17;\nBox<const int (*)(void)> b18;\nBox<int (*)(void)> b19;\nBox<Box<Vec2> *> b20;\nBox<Box<Vec2 *>> b21;\n' >source/names.cove
 printf 'import names;\nimport c "stdio.h";\n\nint main() {\n    printf("%%d\\n", (int)sizeof(names::b11));\n\n    return 0;\n}\n' >source/main.cove
 rm source/other.cove
 "$COVE" build
 types=build/debug/c/cove_types.h
 for name in names__Box__int names__Box__unsigned_long names__Box__const_char_ptr names__Box__char_ptr_const \
-    names__Box__names__Vec2 names__Pair__int__names__Pair__int__double names__Box___IO_FILE_ptr \
+    names__Box__names__Vec2 names__Pair__int__names__Pair__int__double_end names__Box___IO_FILE_ptr \
     names__Box__fn_int_to_int_end_ptr names__Box__fn_int_to_int_ptr_end_ptr names__Box__fn_int_to_int_end_ptr_ptr \
     names__Box__tm names__Box__fn_long_and_long_to_int_end_ptr names__Box__fn_long_long_to_int_end_ptr \
-    names__Box__fn_int_ptr_and_int_to_void_end_ptr; do
+    names__Box__fn_int_ptr_and_int_to_void_end_ptr names__Box__names__Box__names__Vec2_end_ptr \
+    names__Box__names__Box__names__Vec2_ptr_end; do
     test "$(grep -c "^struct $name {" $types)" = 1
 done
 grep -q '^    typeof(const char \*) v;$' $types
