@@ -46,3 +46,10 @@ grep -q '^    typeof(const char \*) v;$' $types
 grep -q '^    typeof(int (\*)(int)) v;$' $types
 grep -q '^    struct tm v;$' $types
 test "$(grep -c 'fn_int_ptr_and_const_int\|fn_int_ptr_const_and_int\|fn_char_ptr_const_to\|to_const_int_end' $types)" = 0
+
+# [[export]] on a generic sets the prefix of its copies' and instances' C names; the copies stay static (spec 3.6, 8.5).
+printf 'struct [[export("vec")]] Vec<T> { T x; }\n[[export("ident")]] T id<T>(T x) { return x; }\n' >source/names.cove
+printf 'import names;\nimport c "stdio.h";\n\nint main() {\n    names::Vec<int> v = { names::id<int>(3) };\n    printf("%%d\\n", v.x);\n\n    return 0;\n}\n' >source/main.cove
+prints 3 "$COVE" run
+test "$(grep -c '^struct vec__int {' build/debug/c/cove_types.h)" = 1
+grep -q '^\[\[maybe_unused\]\] static int ident__int(int x) {' build/debug/c/main.c

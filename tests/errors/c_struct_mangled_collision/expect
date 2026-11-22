@@ -1,1 +1,1 @@
-the C symbol name 'main__csize__area' of function 'csize::area' collides with function 'area'
+the C symbol name 'main__csize___area' of function 'csize::_area' collides with function 'csize_::area'

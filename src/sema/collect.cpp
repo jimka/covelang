@@ -99,6 +99,13 @@ std::string export_name(const Attributes &group_attrs, const Attributes &decl_at
         return "";
     }
 
+    // Every generated name holds `__`, so no export can take a copy's, an instance's or a mangled symbol's (spec 3.6).
+    if (name.find("__") != std::string::npos) {
+        error(attr->loc, "an [[export]] name may not contain '__', which marks the names Cove generates (spec 3.6)");
+
+        return "";
+    }
+
     return name;
 }
 
@@ -138,6 +145,13 @@ private:
         }
 
         TagDecl *tag = group->base->tag;
+        const Attribute *lead = group->decls.empty() ? find_attribute(group->attrs, "export") : nullptr;
+
+        // As in C23, an attribute before `struct` in a declaration with no declarator belongs to no declaration.
+        if (lead != nullptr) {
+            warning(lead->loc, "[[export]] before the tag keyword belongs to no declaration and is ignored; write it "
+                               "after the keyword, as in 'struct [[export(\"c_name\")]] S' (spec 3.6)");
+        }
 
         if (tag->has_body && tag->has_name()) {
             declare_tag(tag, group, true);
