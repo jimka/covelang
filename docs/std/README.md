@@ -3,8 +3,7 @@
 Each module of `std` is a `.cove` file in the repository's `lib/std/`, named `std::<path>`: `lib/std/io.cove` is
 `std::io`, and `lib/std/libc/io.cove` is `std::libc::io`, a module of its own beside `std::libc` (spec 2.6). `std`
 modules are found only in the system directory, installed as `<prefix>/lib/cove/` with `cove`. `make` links
-`build/lib/cove` to `lib/`, so the compiler built in this repo finds them without `COVE_HOME`. Containers wait for
-generics.
+`build/lib/cove` to `lib/`, so the compiler built in this repo finds them without `COVE_HOME`.
 
 ## Modules
 
@@ -18,6 +17,7 @@ generics.
 - [`std::mem`](mem.md), allocation: the `Allocator` interface for containers, `mem::heap`, and `std::mem::arena`'s
   `Arena` and `Builder<T>`.
 - [`std::posix`](posix.md), POSIX headers by name, such as `std::posix::mman` for `sys/mman.h`.
+- [`std::vec`](vec.md), containers: the growable array `Vec<T>` and `SmallVec<T, C>` with inline capacity.
 
 ## Rules for every module
 

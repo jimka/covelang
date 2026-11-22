@@ -2,7 +2,7 @@
 
 [The standard library](README.md)
 
-`std::mem` is allocation. `std::mem` itself holds `Allocator`, the interface std's containers will take from their
+`std::mem` is allocation. `std::mem` itself holds `Allocator`, the interface std's containers take from their
 caller to allocate, and `mem::heap`, the allocator over `malloc`. `std::mem::arena` holds `Arena`, a bump allocator
 over one large reservation, and `Builder<T>`, a vector built at the arena's top. `std::mem` has a module of its own
 and this one submodule (spec 2.6). Both pass on `size_t` and [std::error](error.md)'s `Error`, as `mem::Error` and
@@ -167,7 +167,7 @@ and `resize` grows or shrinks the topmost block in place:
   nothing.
 - The methods are `const`: they read only the `Allocator` struct, and the state they change is behind `context`. A
   container keeps a `const Allocator *`, the only pointer type that can point to `mem::heap`, and calls it only when
-  it grows.
+  it grows or is freed.
 
 An allocator of your own is a table of three functions and a context. Each function follows C's convention, null on
 failure, since a function pointer cannot have a return type list (spec 9):
