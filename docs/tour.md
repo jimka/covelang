@@ -104,7 +104,7 @@ An `impl` block attaches functions to a struct. Add one to `geo.cove`:
 impl Vec2 {
     static Vec2 new(float x, float y) { return (Vec2){ x, y }; }
 
-    float length() { return sqrtf(self.x * self.x + self.y * self.y); }
+    float length() const { return sqrtf(self.x * self.x + self.y * self.y); }
 
     [[discardable]] Vec2 *scale(float k) {
         self.x *= k;
@@ -114,7 +114,8 @@ impl Vec2 {
 }
 ```
 
-- **Methods get `self` for free.** Inside `length`, `self` is a `Vec2 *` pointing at the receiver. You never declare it.
+- **Methods get `self` for free.** Inside `scale`, `self` is a `Vec2 *` pointing at the receiver. You never declare it.
+- **`const` after the parameter list** makes `self` a `const Vec2 *`: `length` only reads the vector, so it can be called on a `const Vec2`, and calling `scale` on one is an error.
 - **`static` means no `self`.** `new` is a static function, called on the type rather than a value. (Inside an impl, `static` does not mean private.)
 - **`[[discardable]]`** lets callers ignore `scale`'s return value, which exists only for chaining. Section 6 explains why that matters.
 
@@ -616,7 +617,7 @@ struct Point { int x; int y; }
 
 /** By `x`, then `y`. */
 impl ops::Ord for Point {
-    int compare(const Self *other) {
+    int compare(const Self *other) const {
         if (self.x != other.x) {
             return self.x < other.x ? -1 : 1;
         }
@@ -650,7 +651,7 @@ impl<T: ops::Ord> Sorted<T> {
 }
 
 impl<T: ops::Eq> ops::Eq for Stack<T> {
-    bool equals(const Self *other) {
+    bool equals(const Self *other) const {
         if (self.count != other.count) {
             return false;
         }

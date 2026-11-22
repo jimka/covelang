@@ -56,6 +56,7 @@ $ cove run counter.cove
 - Modules: one file is one module, with generated headers and no name prefixes ([why](docs/rationale.md#modules)).
 - Methods: `impl` blocks attach functions to a struct, a built-in type such as `int` or a pointer type such as `char *`, and `x.m()` calls them ([why](docs/rationale.md#methods-and-impl-blocks)).
 - Traits: compile-time contracts, checked by the compiler ([why](docs/rationale.md#traits)).
+- Const methods: `int len() const` takes `self` as a pointer to `const`, so it works on `const` values ([why](docs/rationale.md#const-methods)).
 - Dot through pointers: `.` works on values and pointers at any depth ([why](docs/rationale.md#dot-through-pointers)).
 - Null-safe access: `p?.next?.count ?? 0` tests each pointer once, with no runtime ([why](docs/rationale.md#null-safe-access)).
 - Composition: `compose` promotes a struct's members and methods ([why](docs/rationale.md#composition)).

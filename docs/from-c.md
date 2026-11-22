@@ -147,6 +147,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | `int a, b;` | `int a; int b;` | [Syntax changes](rationale.md#syntax-changes) |
 | `vec2_length(&v)` | `v.length()` | [Methods and impl blocks](rationale.md#methods-and-impl-blocks) |
 | `vec2_new(1, 2)` | `Vec2::new(1, 2)` | [Methods and impl blocks](rationale.md#methods-and-impl-blocks) |
+| `size_t vec_len(const Vec *v)`, a function that only reads its struct | `size_t len() const` in `impl Vec` | [Const methods](rationale.md#const-methods) |
 | `str_hash(s)` on a `const char *` | `s.hash()`, from `impl Hash for const char *` | [Generics](rationale.md#generics) |
 | `p->next->value` | `p.next.value` | [Dot through pointers](rationale.md#dot-through-pointers) |
 | `p ? p : fallback`, or a variable when `p` is a call | `p ?? fallback` | [Null-safe access](rationale.md#null-safe-access) |
