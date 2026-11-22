@@ -729,8 +729,8 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     }
 
     if (!is_record(target)) {
-        // `->` to a non-record: the C compiler reports it. A call through a pointer found no impl's method above.
-        if (member->op == "." && called && object->kind == SemKind::Pointer) {
+        // `->` to a non-record: the C compiler reports it. A call found no impl's method above.
+        if (member->op == "." && called) {
             error(member->member.loc, "'" + describe_type(object) + "' has no method named '" + name + "' (spec 3.8)");
         } else if (member->op == ".") {
             error(member->member.loc, "'." + name + "' needs a struct or union, but the operand has type '" +
@@ -904,12 +904,16 @@ const SemType *Checker::cast_type(Expr *expr) {
  */
 const SemType *Checker::generic_type(Expr *expr) {
     const SemType *param = type_param_in(check_expr(expr->lhs));
+    const Loc *loc = &expr->lhs->loc;
 
     for (GenericAssoc &assoc : expr->assocs) {
-        param = param != nullptr || assoc.type == nullptr ? param : type_param_in(lower_type(assoc.type));
+        if (param == nullptr && assoc.type != nullptr) {
+            param = type_param_in(lower_type(assoc.type));
+            loc = &assoc.type->loc;
+        }
     }
 
-    reject_type_parameter(param, nullptr, expr->lhs->loc, "a '_Generic' selection");
+    reject_type_parameter(param, nullptr, *loc, "a '_Generic' selection");
 
     const SemType *result = nullptr;
     bool all_same = true;

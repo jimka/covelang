@@ -1,4 +1,5 @@
-// Missing members and non-struct operands for local types, anonymous members and '->' (spec 4.1, 4.2).
+// Missing members and non-struct operands for local types, anonymous members and '->', and method calls on
+// types with no impl (spec 3.8, 4.1, 4.2).
 struct Reg {
     int id;
     union { int raw; char bytes[4]; };
@@ -20,5 +21,7 @@ int main() {
     r.nope;
     m.x;
     cip.x;
+    m.go();
+    ok.nope();
     return ok;
 }
