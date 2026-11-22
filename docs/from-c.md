@@ -101,6 +101,7 @@ float diagonal(void) {
 }
 ```
 
+- **Generics.** Each instance of a generic struct is a struct in `cove_types.h`, `struct <name>__<arguments>`; `[[export("vec")]]` after `struct` makes `Vec<int>` `struct vec__int` for C code. A generic function's copies are `static` in each Cove module, so C code cannot call them ([spec 8.5](spec.md#85-lowering)).
 - **Several results.** A function with a return type list returns a struct `struct <name>__ret` with the fields `_0`, `_1`, and so on, as `geo__divmod` does above.
 - **Variable arguments.** A function defined with `...args` also gets a variant `<name>__va__` that takes a `va_list`, which C code may call with a `va_list` of its own ([spec 7.6](spec.md#76-named-variadic-parameters)).
 - **`inline` functions** stay callable under their own name from C.
