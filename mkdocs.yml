@@ -1,0 +1,75 @@
+# The documentation website: `make docs` builds it into build/site, `make docs-serve` serves it (CLAUDE.md).
+# The pages are the Markdown GitHub shows: tools/mkdocs/hooks.py adds the README as the front page and shows each
+# Cove example of the rationale beside its generated C as tabs.
+site_name: Cove
+site_description: C23 with modules, methods, traits and generics, lowered to plain C with no runtime
+docs_dir: docs
+site_dir: build/site
+
+hooks:
+  - tools/mkdocs/hooks.py
+
+# `make docs-serve` rebuilds when these change too, besides docs/ and this file.
+watch:
+  - README.md
+  - tools/mkdocs
+
+theme:
+  name: material
+  features:
+    - navigation.indexes   # std/README.md is the page of the "The standard library" section
+    - content.code.copy
+    - content.tabs.link    # choosing "Generated C" once switches every pair on the page
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+markdown_extensions:
+  - toc:
+      permalink: true
+      # GitHub's anchors (lowercase, punctuation dropped, each space a -), so a link works on both.
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.highlight:
+      # Pygments has no Cove lexer: C's highlights everything but Cove's own keywords.
+      extend_pygments_lang:
+        - name: cove
+          lang: c
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+# With --strict, each of these fails the build.
+validation:
+  nav:
+    omitted_files: warn
+  anchors: warn
+
+nav:
+  - Home: index.md
+  - A Tour of Cove: tour.md
+  - From C to Cove: from-c.md
+  - Design rationale: rationale.md
+  - Language specification: spec.md
+  - The standard library:
+      - std/README.md
+      - std/libc.md
+      - std/io.md
+      - std/ops.md
+      - std/string.md
+      - std/text.md
+      - std/error.md
+      - std/mem.md
+      - std/posix.md
+      - std/vec.md
+      - std/pool.md
+  - Building Cove programs: build.md

@@ -7,6 +7,7 @@
 #   tests/deps/<name>.expected   `cove deps` output for tests/run/<name>/main.cove
 #   tests/project/test_<name>.sh  a bash script run with `bash -e` and $COVE set, in a fresh copy of tests/project/fixture
 #   README.md, docs/*.md, docs/std/*.md  every fence names its language, and each whole-file ```cove block compiles
+#   mkdocs.yml   with MKDOCS set, `mkdocs build --strict` must succeed (make test sets it once `make docs` has run)
 
 set -u
 
@@ -171,6 +172,16 @@ for doc in README.md docs/*.md docs/std/*.md; do
         fi
     done <"$TMP/blocks"
 done
+
+# The website builds with no warning (mkdocs.yml) when MKDOCS names an mkdocs, as `make test` does once `make docs` has
+# installed one. Never --quiet: it drops the warnings that --strict counts.
+if [ -n "${MKDOCS:-}" ]; then
+    if NO_MKDOCS_2_WARNING=1 "$MKDOCS" build --strict --site-dir "$TMP/site" </dev/null >"$TMP/stderr" 2>&1; then
+        pass=$((pass + 1))
+    else
+        report_failure site
+    fi
+fi
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

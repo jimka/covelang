@@ -1,0 +1,85 @@
+"""
+MkDocs hooks for the documentation website (mkdocs.yml).
+
+The Markdown stays as GitHub renders it; these hooks adapt it while the site is built: `on_files` adds README.md as
+the front page, `on_page_markdown` points links to the README at that page and shows each Cove example of the
+rationale beside its generated C as two content tabs, and `on_page_content` warns about a list run into a paragraph.
+"""
+
+import logging
+import re
+from pathlib import Path
+
+from mkdocs.config.defaults import MkDocsConfig
+from mkdocs.structure.files import File, Files
+from mkdocs.structure.pages import Page
+
+log: logging.Logger = logging.getLogger("mkdocs.plugins.cove")  # under "mkdocs.", so strict mode counts its warnings
+
+# A ```cove block directly followed by a ```c block whose first line is `// generated C, abridged`; the Cove code
+# cannot cross a fence, so a ```cove block with no such partner stays as it is.
+PAIR: re.Pattern[str] = re.compile(
+    r"^```cove\n((?:(?!^```).)*?)^```\n```c\n(// generated C, abridged\n.*?)^```$", re.MULTILINE | re.DOTALL
+)
+# A link from a page in docs/ to the README; group 1 is the `../` of the page's own depth below docs/.
+README_LINK: re.Pattern[str] = re.compile(r"\]\(\.\./((?:\.\./)*)README\.md")
+# A paragraph holding a line that starts like a list item which GitHub lets interrupt a paragraph (an ordered one
+# only from 1); group 1 is that line.
+MERGED_LIST: re.Pattern[str] = re.compile(r"<p>(?:(?!</p>).)*?\n((?:[-*+]|1\.) [^\n]*)", re.DOTALL)
+QUOTED_LENGTH: int = 40  # how much of the line the warning quotes: enough to find it, short enough for one line
+TAB_INDENT: str = "    "  # pymdownx.tabbed takes a tab's content indented by Python-Markdown's tab length
+
+
+def _indent(code: str) -> str:
+    """
+    Indent each line of a code block that is not blank by one tab level.
+    """
+    return "".join(TAB_INDENT + line if line.strip() else line for line in code.splitlines(keepends=True))
+
+
+def _tabs(pair: re.Match[str]) -> str:
+    """
+    Write a Cove and generated-C pair as the content tabs "Cove" and "Generated C".
+
+    Args:
+        pair: a match of PAIR, the Cove code in group 1 and the C code in group 2.
+
+    Returns:
+        The two tabs, each holding its code block unchanged.
+    """
+    cove = f'=== "Cove"\n\n{TAB_INDENT}```cove\n{_indent(pair[1])}{TAB_INDENT}```\n\n'
+    c = f'=== "Generated C"\n\n{TAB_INDENT}```c\n{_indent(pair[2])}{TAB_INDENT}```'
+
+    return cove + c
+
+
+def on_files(files: Files, config: MkDocsConfig) -> Files:
+    """
+    Add README.md as the page index.md, with its links into docs/ made relative to the site's root.
+    """
+    readme = Path(config.config_file_path).parent / "README.md"
+    text = readme.read_text(encoding="utf-8").replace("](docs/", "](")
+    files.append(File.generated(config, "index.md", content=text))
+
+    return files
+
+
+def on_page_markdown(markdown: str, page: Page, config: MkDocsConfig, files: Files) -> str:
+    """
+    Point links to the README at index.md, and turn each Cove and generated-C pair into tabs.
+    """
+    markdown = README_LINK.sub(r"](\1index.md", markdown)
+
+    return PAIR.sub(_tabs, markdown)
+
+
+def on_page_content(html: str, page: Page, config: MkDocsConfig, files: Files) -> str:
+    """
+    Warn about each paragraph that holds a line starting like a list item: Python-Markdown starts a list only after a
+    blank line, so the list ran into the paragraph.
+    """
+    for item in MERGED_LIST.finditer(html):
+        start = re.sub(r"<[^>]+>", "", item[1])[:QUOTED_LENGTH]
+        log.warning(f"{page.file.src_uri}: add a blank line before the list item '{start}'")
+
+    return html

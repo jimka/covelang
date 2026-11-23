@@ -1,3 +1,4 @@
 /build/
 cove-out/
 .worktrees/
+/tools/mkdocs/__pycache__/
