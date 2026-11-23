@@ -91,6 +91,7 @@ Early: there are no releases yet, and the language is still changing. Developed 
 make                          # builds build/debug_checked/cove
 make test                     # runs tests/run.sh
 make PROFILE=release install  # installs /usr/local/bin/cove and the standard library; set PREFIX to change
+make docs                     # builds the website into build/site; the first run downloads MkDocs
 build/debug_checked/cove run tests/run/shapes/main.cove
 ```
 
