@@ -313,7 +313,10 @@ struct Decl {
     /** A generic function's type parameters (spec 8.1). */
     std::vector<TypeParam> type_params;
 
-    /** Type checking: an `[[inline]]` call names this function, so the backend emits its always-inline copy (spec 7.5). */
+    /**
+     * Type checking: an `[[inline]]` call names this function, which is not generic, so the backend emits its
+     * always-inline copy (spec 7.5).
+     */
     bool forced_copy = false;
 
     /**
@@ -697,5 +700,15 @@ private:
                std::deque<DeclGroup>, std::deque<Initializer>, std::deque<ImplDecl>, std::deque<TraitDecl>>
         _nodes;
 };
+
+/** `expr` without the parentheses around it; `E` is `Expr` or `const Expr`. */
+template <typename E>
+E *strip_parens(E *expr) {
+    while (expr->kind == ExprKind::Paren) {
+        expr = expr->lhs;
+    }
+
+    return expr;
+}
 
 } // namespace cove

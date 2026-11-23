@@ -2,6 +2,7 @@
 
 #include <set>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -16,11 +17,15 @@ namespace cove {
 struct ImplTable;
 struct Module;
 
-/** One copy of a generic function: the function, its type arguments and the C name of the copy. */
+/**
+ * One copy of a generic function: the function, its type arguments, the C name of the copy, and whether it is the
+ * always-inline copy that `[[inline]]` calls call (spec 7.5).
+ */
 struct FunctionCopy {
     const Symbol *generic = nullptr;
     std::vector<const SemType *> args;
     std::string c_name;
+    bool always_inline = false;
 };
 
 /** The registry of the function copies of the module being printed and the struct instances of the program. */
@@ -33,17 +38,18 @@ public:
 
     /**
      * The C name for `path`, a name written with type arguments: `struct <name>` for a generic struct (the bare name
-     * unless `as_type`), the copy's name for a generic function. Registers what it names.
+     * unless `as_type`), the copy's name for a generic function, its always-inline copy's when `inline_call`, the
+     * `[[inline]]` call it is the callee of, is given (spec 7.5). Registers what it names.
      */
-    std::string name_text(const NamePath &path, bool as_type);
+    std::string name_text(const NamePath &path, bool as_type, const Expr *inline_call = nullptr);
 
     /**
      * The C name of the copy of the generic impl method `method` for the instance `receiver` (null if the method's impl
      * is not generic) and the method's own `args`: substituted, registered, or the instance's own function that hides
-     * it (spec 8.6).
+     * it (spec 8.6); the always-inline copy when `inline_call`, the `[[inline]]` call it is the callee of, is given.
      */
     std::string method_copy_name(const Symbol &method, const SemType *receiver,
-                                 const std::vector<const SemType *> &args);
+                                 const std::vector<const SemType *> &args, const Expr *inline_call = nullptr);
 
     /**
      * The C name to call for `method` of `trait` on `type` with the method's own `args`, after substitution (spec 8.7,
@@ -116,7 +122,7 @@ public:
 
 private:
     std::vector<const SemType *> substituted(const std::vector<const SemType *> &types);
-    std::string copy_name(const Symbol &generic, std::vector<const SemType *> args);
+    std::string copy_name(const Symbol &generic, std::vector<const SemType *> args, const Expr *inline_call);
     std::string impl_function_name(const Symbol &function);
     bool fits(const std::vector<const SemType *> &args, const Symbol &generic) const;
 
@@ -129,7 +135,7 @@ private:
     std::string _printed_copy;
 
     std::vector<FunctionCopy> _functions;
-    std::set<std::pair<const Symbol *, std::vector<const SemType *>>> _function_keys;
+    std::set<std::tuple<const Symbol *, std::vector<const SemType *>, bool>> _function_keys;
     std::vector<TagInfo *> _structs;
     std::vector<const Module *> _impl_modules;
     /** Each instance met, and whether it was registered: one nesting too deeply is reported once and left out. */

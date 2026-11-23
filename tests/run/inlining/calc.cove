@@ -33,6 +33,65 @@ int digit(int i) {
 /** Compares with the original: a function's address is never its copy's. */
 bool is_twice(int (*f)(int)) { return f == twice; }
 
+/** A generic: an [[inline]] call has an always-inline copy of its own, beside the ordinary one (spec 7.5). */
+T picked<T>(T a, T b, bool first) {
+    if (first) {
+        return a;
+    }
+
+    return b;
+}
+
+/** An inline body that forces a generic, so calc's header holds that copy. */
+inline int magnitude(int x) {
+    [[inline]] return picked<int>(x, -x, x > 0);
+}
+
+struct Cell<T> { T value; int puts; }
+
+(T, int) read<T>(const Cell<T> *cell) {
+    return cell.value, cell.puts;
+}
+
+impl<T> Cell<T> {
+    static Cell<T> make(T value) { return (Cell<T>){ value, 0 }; }
+
+    void put(T value) {
+        self.value = value;
+        self.puts++;
+    }
+
+    /** Forces one of its two calls, in each copy for that copy's T. */
+    void put_twice(T a, T b) {
+        [[inline]] self.put(a);
+        self.put(b);
+    }
+
+    /** A marked Self::f() in a generic body. */
+    static Cell<T> made(T value) {
+        [[inline]] return Self::make(value);
+    }
+
+    void count_size<U>(U x) { self.puts += (int)sizeof x; }
+
+    /** Forces count_size; in the copy for char, Cell<char>'s count_size replaces it and is forced, being generic. */
+    void count_twice<U>(U x) {
+        [[inline]] self.count_size<U>(x);
+        [[inline]] self.count_size<U>(x);
+    }
+}
+
+impl Cell<char> {
+    void count_size<U>(U x) { self.puts += 100 * (int)sizeof x; }
+}
+
+trait Puts { int puts_of() const; }
+
+/** A trait impl for every instance, whose functions are generic. */
+impl<T> Puts for Cell<T> {
+    int puts_of() const { return self.puts; }
+}
+
 struct Counter { int n; }
 
 impl Counter {

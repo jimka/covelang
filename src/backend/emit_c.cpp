@@ -684,7 +684,7 @@ GenericCopies emit_generic_copies(const Module &module, Instances &instances) {
         FunctionCopy copy = instances.functions()[i];
         const Decl &generic = *copy.generic->definition;
         Instances::Scope scope(instances, bind_function_type_args(*copy.generic, copy.args), copy.c_name);
-        std::string head = generic_copy_head(generic, copy.c_name);
+        std::string head = generic_copy_head(generic, copy.c_name, copy.always_inline);
         std::string guard = copy.c_name + "__copy__";
         std::string results = results_struct_definition(generic);
 

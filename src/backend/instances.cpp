@@ -125,7 +125,7 @@ void Instances::note_struct_types(const SemType *type) {
     }
 }
 
-std::string Instances::name_text(const NamePath &path, bool as_type) {
+std::string Instances::name_text(const NamePath &path, bool as_type, const Expr *inline_call) {
     if (path.sym->kind == SymbolKind::Tag) {
         TagInfo &instance = struct_instance(path);
         register_instance(instance);
@@ -138,25 +138,26 @@ std::string Instances::name_text(const NamePath &path, bool as_type) {
     std::vector<const SemType *> own = substituted(path.type_arg_types);
     args.insert(args.end(), own.begin(), own.end());
 
-    return copy_name(*path.sym, std::move(args));
+    return copy_name(*path.sym, std::move(args), inline_call);
 }
 
 std::string Instances::method_copy_name(const Symbol &method, const SemType *receiver,
-                                        const std::vector<const SemType *> &args) {
+                                        const std::vector<const SemType *> &args, const Expr *inline_call) {
     std::vector<const SemType *> all = receiver != nullptr ? substituted(receiver->tag->type_args)
                                                            : std::vector<const SemType *>{};
     std::vector<const SemType *> own = substituted(args);
     all.insert(all.end(), own.begin(), own.end());
 
-    return copy_name(method, std::move(all));
+    return copy_name(method, std::move(all), inline_call);
 }
 
 /**
- * The C name of the copy of `generic` for `args`, registered, its impl's arguments first; for a generic impl's
- * function, the function that hides it in the instance's own impls instead, whose module is noted in impl_modules
- * (spec 8.6).
+ * The C name of the copy of `generic` for `args`, registered, its impl's arguments first, or of its always-inline copy
+ * when `inline_call`, the `[[inline]]` call it is the callee of, is given (spec 7.5); for a generic impl's function,
+ * the function that hides it in the instance's own impls instead, whose module is noted in impl_modules (spec 8.6),
+ * which an `[[inline]]` call cannot force unless it is generic.
  */
-std::string Instances::copy_name(const Symbol &generic, std::vector<const SemType *> args) {
+std::string Instances::copy_name(const Symbol &generic, std::vector<const SemType *> args, const Expr *inline_call) {
     const std::vector<TypeParam> *head = generic.impl_type_params();
     auto own_args = args.begin() + static_cast<std::ptrdiff_t>(head != nullptr ? head->size() : 0);
     const Symbol *hider = nullptr;
@@ -168,17 +169,24 @@ std::string Instances::copy_name(const Symbol &generic, std::vector<const SemTyp
     }
 
     if (hider != nullptr && hider->is_generic()) {
-        return copy_name(*hider, {own_args, args.end()});
+        return copy_name(*hider, {own_args, args.end()}, inline_call);
     }
 
     if (hider != nullptr) {
+        if (inline_call != nullptr) {
+            error(inline_call->loc, "cannot inline '" + generic.name + "()': a function of an impl on one instance " +
+                                        "replaces it here (spec 7.5)");
+            note(hider->loc, "the replacing '" + hider->name + "' is here");
+        }
+
         return impl_function_name(*hider);
     }
 
-    std::string name = copy_c_name(generic, args);
+    bool always = inline_call != nullptr;
+    std::string name = copy_c_name(generic, args) + (always ? ALWAYS_INLINE_SUFFIX : "");
 
-    if (_function_keys.insert({&generic, args}).second && fits(args, generic)) {
-        _functions.push_back(FunctionCopy{&generic, args, name});
+    if (_function_keys.insert({&generic, args, always}).second && fits(args, generic)) {
+        _functions.push_back(FunctionCopy{&generic, args, name, always});
 
         for (const SemType *arg : args) {
             note_struct_types(arg);

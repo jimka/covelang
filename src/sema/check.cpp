@@ -228,7 +228,7 @@ void Checker::check_stmt(Stmt *stmt) {
     _in_inline_statement = false;
 
     if (inline_attr != nullptr && _inline_calls.size() == calls_before) {
-        error(inline_attr->loc, "'[[inline]]' statement calls no Cove function (spec 7.5)");
+        error(inline_attr->loc, "'[[inline]]' statement calls no Cove function it can inline (spec 7.5)");
     }
 
     for (Stmt *item : stmt->items) {

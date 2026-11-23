@@ -1,0 +1,20 @@
+struct Box<T> { T value; }
+
+impl<T> Box<T> {
+    void set(T x) { self.value = x; }
+
+    void reset(T x) {
+        [[inline]] self.set(x);
+    }
+}
+
+impl Box<char> {
+    void set(char x) { self.value = x; }
+}
+
+int main() {
+    Box<char> box = {};
+    box.reset('x');
+
+    return 0;
+}

@@ -228,21 +228,27 @@ std::string receiver_text(const Expr *call) {
 /**
  * A call; a call of an impl function prints its C name, or a generic one its copy's (spec 8.6), a bound's method the
  * function of the impl for the copy's type (spec 8.7), and the receiver the type checker recorded, a call of a copy
- * prints the copy's name (spec 7.5), and a forwarding call the va_list variant's (spec 7.6).
+ * prints the copy's name (spec 7.5), an `[[inline]]` call of a generic its always-inline copy's, and a forwarding call
+ * the va_list variant's (spec 7.6).
  */
 std::string call_text(const Expr *expr) {
     const Symbol *method = expr->method;
+    const Expr *inline_call = expr->always_inline && expr->inline_callee->is_generic() ? expr : nullptr;
     std::string callee =
         expr->bound_trait != nullptr ? active_instances().bound_callee(expr->receiver_type, *expr->bound_trait,
                                                                        expr->lhs->member.name,
                                                                        expr->lhs->name.type_arg_types)
-        : expr->va_callee != nullptr                   ? va_variant_name(*expr->va_callee)
-        : method != nullptr && method->is_generic()   ? active_instances().method_copy_name(
-                                                          *method, expr->receiver_type, expr->lhs->name.type_arg_types)
-        : method != nullptr                            ? method->c_name
-                                                       : expr_text(expr->lhs);
+        : expr->va_callee != nullptr                 ? va_variant_name(*expr->va_callee)
+        : method != nullptr && method->is_generic() ? active_instances().method_copy_name(
+                                                        *method, expr->receiver_type, expr->lhs->name.type_arg_types,
+                                                        inline_call)
+        : method != nullptr      ? method->c_name
+        : inline_call != nullptr ? active_instances().name_text(strip_parens(expr->lhs)->name, false, inline_call)
+                                 : expr_text(expr->lhs);
 
-    std::string copy = expr->inline_callee != nullptr ? inline_copy_name(*expr->inline_callee, expr->always_inline) : "";
+    // A generic callee's name above already is its copy's, so inline_copy_name is for one that is not generic.
+    bool has_copy = expr->inline_callee != nullptr && inline_call == nullptr;
+    std::string copy = has_copy ? inline_copy_name(*expr->inline_callee, expr->always_inline) : "";
     std::string out = (copy.empty() ? callee : copy) + "(";
     std::string receiver = receiver_text(expr);
     bool first = receiver.empty();
@@ -433,6 +439,11 @@ std::string members_text(const TagDecl *tag, int indent) {
 
 namespace {
 
+/** The attributes of a copy: `[[maybe_unused]]`, or `[[gnu::always_inline, maybe_unused]]` when `always` (spec 7.5). */
+std::string copy_attributes(bool always) {
+    return always ? "[[gnu::always_inline, maybe_unused]] " : "[[maybe_unused]] ";
+}
+
 /** A base type as declaration specifiers, including a struct/union/enum body if it has one. */
 std::string base_type_text(const Type *base, int indent) {
     std::string quals = qualifiers_text(base->quals);
@@ -537,8 +548,7 @@ std::string results_struct_definition(const Decl &function) {
 }
 
 std::string inline_copy_name(const Symbol &function, bool always) {
-    // Generated names end in two underscores after a letter, which no Cove name or mangled symbol can (spec 7.4).
-    return function.c_name + (always ? "__always_inline__" : "__inline__");
+    return function.c_name + (always ? ALWAYS_INLINE_SUFFIX : "__inline__");
 }
 
 std::string function_head(const Decl &function, std::string_view specifiers, const std::string &name) {
@@ -552,14 +562,12 @@ std::string function_head(const Decl &function, std::string_view specifiers, con
 }
 
 std::string inline_copy_head(const Decl &function, bool always) {
-    std::string attrs = always ? "[[gnu::always_inline, maybe_unused]] " : "[[maybe_unused]] ";
-
-    return attrs + function_head(function, "static inline ", inline_copy_name(*function.sym, always));
+    return copy_attributes(always) + function_head(function, "static inline ", inline_copy_name(*function.sym, always));
 }
 
-std::string generic_copy_head(const Decl &function, const std::string &name) {
-    std::string specifiers = function.group->is_inline ? "static inline " : "static ";
-    std::string head = "[[maybe_unused]] " + function_head(function, specifiers, name);
+std::string generic_copy_head(const Decl &function, const std::string &name, bool always) {
+    std::string specifiers = always || function.group->is_inline ? "static inline " : "static ";
+    std::string head = copy_attributes(always) + function_head(function, specifiers, name);
     const Type *result = function.type->base;
 
     // A result `T` whose argument is qualified (`const Point`) would have a qualified return type, which C ignores
