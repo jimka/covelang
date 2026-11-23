@@ -419,7 +419,7 @@ int main() {
 }
 ```
 
-  Each function that can fail returns its values, then an `io::Error` ([std::error](std/error.md)'s `Error`), tested with `e.failed()`. End of file stays C's `EOF` or `NULL` and is not an error. The writes may be called as statements, dropping their `Error`.
+Each function that can fail returns its values, then an `io::Error` ([std::error](std/error.md)'s `Error`), tested with `e.failed()`. End of file stays C's `EOF` or `NULL` and is not an error. The writes may be called as statements, dropping their `Error`.
 
 - **Strings:** `import std::string;` gives `Str`, a view of bytes, and `String`, which owns them and is null-terminated; growth returns an `Error` of `std::error` when memory runs out, and `String::make(&alloc)` takes an allocator of `std::mem`. `std::text::utf8` and `std::text::ascii` work on `Str`. [The reference](std/string.md) has the details. A string literal becomes a `Str` wherever a `Str` is wanted, with its length counted at compile time: `Str key, Str value, bool found = line.cut("=");`. Elsewhere it stays a C string ([spec 7.7](spec.md#77-string-literals-as-str)).
 
@@ -443,7 +443,8 @@ import std::io;
 }
 ```
 
-  Forwarding does not copy `args`, so to pass it on twice, forward a `va_copy` the first time. A function with plain `...` stays C.
+Forwarding does not copy `args`, so to pass it on twice, forward a `va_copy` the first time. A function with plain `...` stays C.
+
 - **Inlining across modules:** each module compiles to its own C file, so a call into another module is a real call unless the C compiler sees the body. Mark a small function `inline` to let every caller's C compiler see it, or put `[[inline]]` before a statement to inline every Cove call in it, marked or not:
 
 ```cove
@@ -461,7 +462,8 @@ int main() {
 }
 ```
 
-  `[[inline]]` reports a call it cannot inline, such as one of the variadic `stdout.printf`. It forces a generic's call too, as in `[[inline]] vec::Error e = v.push(x);`; [From C to Cove](from-c.md#inlining-where-it-pays) shows where that pays.
+`[[inline]]` reports a call it cannot inline, such as one of the variadic `stdout.printf`. It forces a generic's call too, as in `[[inline]] vec::Error e = v.push(x);`; [From C to Cove](from-c.md#inlining-where-it-pays) shows where that pays.
+
 - **Calling Cove from C:** every module gets a generated C header; [From C to Cove](from-c.md#calling-cove-from-c) shows how C calls it, and how `[[export]]` gives a function a C name of your choice.
 - **Porting C code:** most C pastes in unchanged; [From C to Cove](from-c.md#c-that-cove-rejects) lists the exceptions.
 

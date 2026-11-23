@@ -39,6 +39,7 @@ float shapes__area(struct shapes__Rect *r) {
 **Cost.** None at run time: the prefix is in the symbol name. Each module is one more `.c` file, which a project compiles only when it changed, and a module with nothing to compile gets none.
 
 **Not chosen.**
+
 - Forbidding import cycles: the compiler collects every module's declarations before it checks any function body, so modules that use each other need no forward declarations ([spec 2.3](spec.md#23-namespace-and-cycles)).
 - A `from m import n` form: the brace list on `import` already selects and renames names, `import m { n as z };`.
 
@@ -75,6 +76,7 @@ int main(void) {
 **Cost.** None. A method call is a call of an ordinary function with the receiver's address first. When the receiver is not an lvalue, the compiler passes the address of a copy.
 
 **Not chosen.**
+
 - Calling methods with `->` too: for now `->` keeps its C meaning, so `p->m()` is an error that suggests `p.m()`.
 
 ## Const methods
@@ -110,6 +112,7 @@ int gauge__peek(const struct gauge__Gauge *g) {
 **Cost.** None: the `const` appears in the generated prototype and nowhere else.
 
 **Not chosen.**
+
 - Const by default, with a mark on methods that change `self`: see [What Cove leaves out](#what-cove-leaves-out-for-now).
 - Writing `self` out, `int read(const self)`: every method would have one parameter with a syntax of its own.
 - Inferring constness from the body: a method's signature would change with its body, and a trait could not state it.
@@ -146,6 +149,7 @@ int speaker__loud(struct speaker__Dog *d) {
 **Cost.** None: a trait call resolves at compile time to one direct call. A trait is not a type, so there is no table of function pointers and no indirect call.
 
 **Not chosen.**
+
 - Trait objects (`dyn Trait`): a call through one is dynamic dispatch, which v0 leaves out ([spec 1](spec.md#1-overview)).
 
 ## Dot through pointers
@@ -172,6 +176,7 @@ int pointers__second(struct pointers__Node **head) {
 **Cost.** None. The generated C has the `*` and `->` you would have written.
 
 **Not chosen.**
+
 - Letting an array decay for `.`, so that `arr.x` means `arr[0].x`: a future `arr.m()` should mean a method on the array, not on its first element, so `arr.x` is an error.
 - A null check on each dereference: it would add code C does not have, so `p.x` on a null `p` is undefined behaviour, as `p->x` is ([spec 4.3](spec.md#43-null-pointers)); `?.` adds the checks where you ask for them ([Null-safe access](#null-safe-access)).
 
@@ -201,6 +206,7 @@ int config__max_of(struct config__Config *cfg) {
 **Cost.** The tests you would write by hand, and one temporary per tested value, which the C compiler keeps in a register. Each operand runs once. The generated C needs C23 `typeof_unqual`: gcc 13 or clang 16.
 
 **Not chosen.**
+
 - Giving the address of a value that is not a pointer without `&`, so that `int *n = p?.count;` works: the chain's type would change from `int` to `int *` without the code saying so, while `&p?.count` says it.
 - `?.` on a struct value: a value is never null, so there is nothing to test.
 - Testing at `.` too, or only the first level: `.` keeps C's meaning of no checks, and `?.` tests every level auto-deref passes, so `pp?.x` on a `Node **` is safe at both levels.
@@ -238,6 +244,7 @@ float composed__reach(struct composed__Circle *c) {
 **Cost.** None: the layout and the generated code are what you would write by hand. The path is printed in full.
 
 **Not chosen.**
+
 - No overriding: a promoted method is the composed struct's own, and its `self` is the composed field. Overriding would need dispatch.
 
 ## Must-use results
@@ -269,6 +276,7 @@ int main(void) {
 **Cost.** None in the output: the generated C is the same with or without the warning. Build with `-Werror` to make the warning an error.
 
 **Not chosen.**
+
 - Checking calls through function pointers: the property belongs to the function, not to its type, as with `[[nodiscard]]` in C ([spec 6.1](spec.md#61-must-use-results)).
 
 ## Multiple return values
@@ -303,6 +311,7 @@ int main(void) {
 **Cost.** One struct return, as in hand-written C, and no allocation. The generated C needs `auto`, from C23: gcc 13 or clang 18.
 
 **Not chosen.**
+
 - A shared struct per list of types, a tuple type: it needs a registry and an encoding of the element types in a tag name, and sharing matters only where tuple values flow between functions, which Cove does not allow.
 - For a generic function, one struct named after the generic, its element types spelled per copy: two copies in one translation unit would define one tag twice with different members, so each copy names its struct after itself.
 
@@ -338,6 +347,7 @@ int main(void) {
 **Cost.** Reading headers is compile time: about 37 ms for `std::libc`, kept in a cache that the next build reads instead. The generated C still includes every header, and the C compiler sees what it always saw.
 
 **Not chosen.**
+
 - Reading every header of the program as one C file: C libraries declare shared typedefs in several headers under guards, so only the first header read would declare them, and the others' modules would not see them.
 
 ## Inlining
@@ -377,6 +387,7 @@ int main(void) {
 **Cost.** Each file that includes the header compiles the copies, a little compile time. At `-O0` each file that calls an `inline` function keeps its own copy. A forced generic call adds one copy per module and list of type arguments. Forced code can be larger and slower, so force only where it pays ([From C to Cove](from-c.md#inlining-where-it-pays)).
 
 **Not chosen.**
+
 - `inline` as a force: the hint stays a hint, as in C, and force is at the call, where the author knows.
 - C's model, an inline definition in the header and a declaration in the `.c` file: C23 forbids an inline definition with external linkage to use any name with internal linkage, such as a `static inline` helper of a C header, so bodies that look fine would be rejected; a `static` copy has no such limit.
 - `always_inline` on a generic's one copy: it would force the calls nobody marked.
@@ -414,6 +425,7 @@ int logger__warn__va__(const char *fmt, [[maybe_unused]] va_list args) {
 **Cost.** One extra function per variadic function, and a wrapper that is one line. A forwarding call costs a direct call. `inline` makes no copy of such a function, since C compilers do not inline a function that calls `va_start`.
 
 **Not chosen.**
+
 - Copying the `va_list` on a forward: C passes it to `vprintf` without a copy, so Cove does too; use `va_copy` where you need one.
 
 ## String literals as Str
@@ -454,6 +466,7 @@ int main(void) {
 **Cost.** None at run time: the length is a constant. The generated C writes each converted literal twice, the second time under `sizeof`, which creates no second string.
 
 **Not chosen.**
+
 - A prefix, `s"…"`: noise at every use, for a target type the compiler already knows.
 - Exported macros: macros never cross modules, and making them do so would bypass the module system.
 - Converting any `char *`: a hidden `strlen` per conversion.
@@ -539,6 +552,7 @@ The comparison that C's `qsort` reaches through a function pointer is here a dir
 **Cost.** None at run time beyond the copies themselves: each list of type arguments is one more function or struct in the C, as if written by hand, and a function's copy is compiled once in each module that uses it. A new instance struct changes the shared types header, so every module compiles again, as for any new type. The address of a copy can differ between modules.
 
 **Not chosen.**
+
 - Type erasure, one `void *` version for all types: it costs an indirection per element and a call per operation, which a caller pays whether it needs them or not.
 - One copy for the whole program: it needs link-time optimization to inline, and every new use would compile the module that defines the generic.
 - Checking each copy, as C++ does: errors would appear at uses, and a body would mean whatever its arguments allow. Bounds keep the body checked once, as in Rust.
@@ -570,6 +584,7 @@ struct syntax__Point syntax__origin;
 **Cost.** None at run time. The cost is on porting: the rules reject some C, and [From C to Cove](from-c.md#c-that-cove-rejects) shows the replacement for each form.
 
 **Not chosen.**
+
 - Making every tag a type name: after `struct stat st;`, the name `stat` would be a type name and the call `stat(…)` would no longer parse.
 
 ## The standard library
@@ -601,6 +616,7 @@ int main(void) {
 **Cost.** None beyond the C call and the test of its result that C code makes anyway, from `-O1` up: `errno` is read only after a failure, `ferror` only after a read reports end of file or an error, and a constant `Mode` compiles to the `fopen` string. At `-O0` a file that calls a wrapper keeps a copy of it. A module you do not import adds nothing. `std::error`'s `failed()` is one compare; `error::message(e)` is an ordinary call, and a program that imports `std::error` holds its C file and 39 bytes of thread-local storage per thread for the text of other domains. An arena allocation calls nothing: it is an add, a mask and a store, to which a debug build adds a store and an `assert`. A `Vec` is 32 bytes on 64-bit targets, and a `SmallVec` carries its inline storage, used or not; a program that imports `std::vec` holds `grow`, and each module a copy of each method it uses per instance. A `SmallVec` tests whether it is inline on each element access. A `String` is 32 bytes on 64-bit targets with 22 inline, and a program that imports `std::string` also holds the C files of `std::error`, `std::mem` and `std::vec`, whose `grow` its `reserve` calls. A `Pool` is 40 bytes on 64-bit targets, its slots are each the item's size rounded up to a multiple of 4, `at(h)` reads the slots' pointer and indexes from it, and each `add` compares the free list's head with the slots' count. `inline` is a hint, so what to inline is still the C compiler's choice.
 
 **Not chosen.**
+
 - A runtime with buffering, locking or allocated error objects of its own: it would make every program pay for what some need.
 - Re-exporting all of `stdio.h` from `std::io`: `std::io` is an API of its own, so it passes on only the six names that its functions and methods need with no other import (`FILE`, `stdout`, `EOF`, `size_t`, …).
 - A string type per encoding, or a trait over encodings: strings are bytes, and other encodings are handled by conversion functions.

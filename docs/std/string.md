@@ -101,12 +101,12 @@ Methods of `String`:
   heap; the other three hold the bytes inline, with the length in `_tag`, the last byte, or `_ptr`, `_len` and `_cap`.
   The `_` fields are private by convention: do not touch them.
 
-  | Contents | `_alloc` | Last byte, `_tag` | The three words after `_alloc` |
-  | --- | --- | --- | --- |
-  | zero-initialized (`String s = {};`) | 0 | 0 | all zero, so byte 0 of `_small` is the terminator |
-  | `String::make(&al)`, then `"hi"` appended | `&al` | 2 | `h`, `i`, `\0`, then whatever was there |
-  | 22 bytes | the allocator | 22 | the 22 bytes, then `\0` at index 22 |
-  | 23 bytes or more, or after `reserve` beyond 22 | the allocator, plus 1 | part of `_cap` | `_ptr`, `_len`, `_cap` |
+    | Contents | `_alloc` | Last byte, `_tag` | The three words after `_alloc` |
+    | --- | --- | --- | --- |
+    | zero-initialized (`String s = {};`) | 0 | 0 | all zero, so byte 0 of `_small` is the terminator |
+    | `String::make(&al)`, then `"hi"` appended | `&al` | 2 | `h`, `i`, `\0`, then whatever was there |
+    | 22 bytes | the allocator | 22 | the 22 bytes, then `\0` at index 22 |
+    | 23 bytes or more, or after `reserve` beyond 22 | the allocator, plus 1 | part of `_cap` | `_ptr`, `_len`, `_cap` |
 
 - A `String` has one owner. Copying the struct copies the block pointer, so only one copy may be changed or freed.
   `free()` leaves the `String` empty, so it can be reused, and a second `free()` does nothing.
