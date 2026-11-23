@@ -112,9 +112,11 @@ check assumes that no unchecked allocation has overrun the arena before.
 | `(1 << 20) + 1` | 2 MiB | 3 MiB |
 | `SIZE_MAX` | none: `ENOMEM` in the `ERRNO` domain, without calling `mmap` | none |
 
-A release build checks nothing on the fast path. A debug build checks misuse with `assert`, which follows `NDEBUG` on
-the C compiler's command line (`--cflag -DNDEBUG`, [std::libc](libc.md)); `NDEBUG` also removes one field, so an
-`Arena` is three words instead of four, and C code that includes the generated headers must agree on `NDEBUG`:
+A release build checks nothing on the fast path. A debug build checks misuse with `assert`, which `NDEBUG` removes: a
+project's release build defines it by default (`asserts`, [building programs](../build.md#coveproject)), and a single
+file only with `--cflag -DNDEBUG`. `NDEBUG` also removes one field, so an `Arena` is three words instead of four, and
+C code that includes the generated headers must agree on it: compile that code with `-DNDEBUG` when the Cove build
+has no asserts.
 
 | Misuse | Debug build | Release build |
 | --- | --- | --- |

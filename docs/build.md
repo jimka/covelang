@@ -56,8 +56,9 @@ libs = ["pthread"]            # linked as -lpthread, after the `import c … lin
 c_visibility = "transitive"   # what a C header makes visible (spec 2.4); default "strict"
 
 [profile.release]
-cflags = ["-O2", "-DNDEBUG"]
+cflags = ["-O2"]
 lto = true                    # link-time optimization, the default; false turns it off
+asserts = false               # -DNDEBUG removes asserts, the default; true keeps them
 
 # [pkg.libpng]                # flags of the package libpng, instead of pkg-config's
 # cflags = ["-I/opt/png/include"]
@@ -76,11 +77,14 @@ The file is a small subset of TOML, read line by line. A line is blank, a `# com
 | `[profile.debug]` | `cflags`, `ldflags` | list | `["-g", "-O0"]`, `[]` |
 | `[profile.release]` | `cflags`, `ldflags` | list | `["-O2"]`, `[]` |
 | `[profile.debug]`, `[profile.release]` | `lto` (compile and link with `-flto=auto`) | `true` or `false` | `false`, `true` |
+| `[profile.debug]`, `[profile.release]` | `asserts` (`false` compiles with `-DNDEBUG`) | `true` or `false` | `true`, `false` |
 | `[pkg.<name>]` | `cflags`, `ldflags` | lists of flags, as pkg-config prints them | without the table, pkg-config's |
 
 A profile key replaces that profile's default rather than adding to it.
 
 `lto` is separate from `cflags`, so release `cflags` of your own keep link-time optimization. It lets the C compiler inline a call into another module, which compiling one C file per module otherwise prevents: about 1.85 times as fast on small cross-module functions in hot loops, with gcc 13 and clang 18. The cost is a slower link after a change to one module, about twice as long on a 40-module project, since the whole program is optimized again. `lto = false` turns it off, as a C compiler without link-time optimization needs, such as a gcc built without its LTO plugin. A flag of your own comes after it and wins, so `--cflag -fno-lto` turns it off for one build. A single file never uses it.
+
+`asserts` is separate from `cflags` too, so release `cflags` of your own do not bring asserts back. `asserts = false` defines `NDEBUG`, for the C compiler and for reading the C headers. That removes every `assert` of C's `assert.h`: std's debug checks, such as the one in `Vec`'s `at` ([std::vec](std/vec.md)), and your own. As in C, a removed assert's expression is not evaluated, so keep side effects out of it, and a variable or function that only an assert uses is then unused, which `-Wall` warns about. `asserts = true` keeps them, unless other flags define `NDEBUG`. A flag of your own comes after and wins, so `--cflag -UNDEBUG` keeps the asserts for one build and `--cflag -DNDEBUG` removes them. A single file keeps them unless it is given `--cflag -DNDEBUG`.
 
 `c_visibility` decides what an `import c` header in a module of `source/` makes visible: with `"strict"`, its own declarations and those of its internal sub-headers, but not what other public headers it includes declare (`stdio.h` does not bring `size_t`); with `"transitive"`, everything, as in C. Modules from `COVE_PATH` and the system directory always use `"transitive"`.
 
@@ -138,7 +142,7 @@ cc -std=c2x -I build/debug/c -I source [-I <dir>…] <cflags> -c build/debug/c/n
 cc build/debug/obj/main.o build/debug/obj/net__greet.o -o build/debug/hello <ldflags> -lm
 ```
 
-`-I` follows `-I <c dir>` for the source root, then each other directory that supplied a module. `<cflags>` are `-flto=auto` when the profile's `lto` is on, then each package's compile flags, then `[build] cflags`, then the profile's `cflags`, then each `--cflag`. `<ldflags>` are `-flto=auto` when the profile's `lto` is on, then `[build] ldflags`, then the profile's `ldflags`, then for each library of `import c … link`, `-l<name>`, and for each package of `pkg`, its link flags (importers first, each once, an import's libraries before its packages), then `-l<name>` for each of `libs`. An object is named after its C file, so module `net::greet` gives `net__greet.o`.
+`-I` follows `-I <c dir>` for the source root, then each other directory that supplied a module. `<cflags>` are `-flto=auto` when the profile's `lto` is on, then `-DNDEBUG` when its `asserts` is off, then each package's compile flags, then `[build] cflags`, then the profile's `cflags`, then each `--cflag`. `<ldflags>` are `-flto=auto` when the profile's `lto` is on, then `[build] ldflags`, then the profile's `ldflags`, then for each library of `import c … link`, `-l<name>`, and for each package of `pkg`, its link flags (importers first, each once, an import's libraries before its packages), then `-l<name>` for each of `libs`. An object is named after its C file, so module `net::greet` gives `net__greet.o`.
 
 A module that has no definition, `static_assert` or preprocessor line, such as `std::libc::io`, gets its header but no C file and no object; every command that generates C removes a C file of it that an earlier run wrote.
 
@@ -150,7 +154,7 @@ Every project build runs the whole Cove frontend, but compiles only the objects 
 
 - it, its dependency file `obj/<module>.d`, which the C compiler writes with `-MD`, or its record `obj/<module>.sum` is missing;
 - a file the dependency file lists, such as the module's C file, a generated header or a C header it includes, is missing or its content changed: the record holds a digest of the paths and contents of those files, taken when the object was compiled. Modification times are not compared, so touching a file without changing it compiles nothing, and a clock that steps back cannot hide an edit;
-- the compile or link command changed, as when `lto` or a flag changes: `obj/command` holds both, and when they differ from the current ones every object is compiled again.
+- the compile or link command changed, as when `lto`, `asserts` or a flag changes: `obj/command` holds both, and when they differ from the current ones every object is compiled again.
 
 Until every compile of a build succeeds, `obj/command` (after a change of commands) and the records of the objects being compiled are removed, so a build that fails or is interrupted is followed by compiling those objects again.
 
@@ -165,7 +169,7 @@ Limits: paths with spaces in a dependency file are not supported; a C header edi
 Reading the headers named by `import c` is the slowest part of `cove` itself: libclang parses them twice for each module with a header of its own, about 37 ms with `std::libc` and 0.4 s with `<gtk/gtk.h>`. `cove` keeps what it read in `cove-c-headers.cache` in the directory of the generated C (`build/<profile>/c/` in a project, `cove-out/` or `-d DIR` for a single file; see below for `cove run`), and the next command that generates C there reads that file instead, when all of these are unchanged:
 
 - the `cove` executable and libclang's version;
-- the flags given to libclang, which are the C compiler's: every `-I` but the generated C's directory, `-flto=auto` when the profile's `lto` is on, the `cflags` of `[build]` and of the profile, each package's compile flags and each `--cflag`;
+- the flags given to libclang, which are the C compiler's: every `-I` but the generated C's directory, `-flto=auto` when the profile's `lto` is on, `-DNDEBUG` when its `asserts` is off, the `cflags` of `[build]` and of the profile, each package's compile flags and each `--cflag`;
 - each module's list of headers, in order, and whether it reads them with strict or transitive visibility;
 - the content of every file the headers include, directly or not, as libclang read it.
 

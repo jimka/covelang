@@ -137,7 +137,8 @@ Methods of `Vec<T>` and `SmallVec<T, C>`. They are generic, so each module that 
 - A failed `reserve` or `push` returns `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the container as it
   was; `reserve` also fails above `PTRDIFF_MAX` bytes, and a `SmallVec`'s above `UINT32_MAX` elements. Since `push`
   doubles, a full container fails to `push` from half that limit on: a full `SmallVec` with 2^31 or more elements.
-- `at(i)` checks `i < len()` with `assert` in debug builds only; `-DNDEBUG` removes it. `v.data()[i]` checks nothing.
+- `at(i)` checks `i < len()` with `assert` in debug builds only: `NDEBUG`, which a project's release build defines by
+  default ([building programs](../build.md#coveproject)), removes it. `v.data()[i]` checks nothing.
 - A container has one owner. Copying the struct copies the block pointer, so only one copy may grow or be freed.
   `free()` leaves it empty and reusable, and a second `free()` does nothing.
 - `data()` and `at(i)` are valid until the container grows, is freed or, for an inline `SmallVec`, is moved, since its
