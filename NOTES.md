@@ -146,6 +146,16 @@ These defaults were accepted as they stand, to be revisited once there is more e
 - **An empty C file is not free:** each one includes `cove_types.h` and so every C header of the program, about 16 ms per file. Twelve `std::libc::<topic>` imports cost 0.2 s until modules with nothing to compile stopped getting a `.c`: a warm single-file build of them went from 0.256 s to 0.070 s, against 0.073 s to 0.067 s for `import std::libc;`, and `cove run` from 0.355 s to 0.180 s (skip-empty-modules.md).
 - **Cold header reads are not shared across modules.** Parsing the twelve `std::libc::<topic>` contexts in twelve threads took 120–126 ms against 83–85 ms one after the other, and reparsing a context with a precompiled preamble saved 1–2 ms of 11 ms, so each context is still parsed on its own (cold-header-reads.md). One translation unit for every module would change what a header declares and which header brings a file, so it was not tried.
 
+## Known bugs
+
+Found on 2026-11-22 while planning `cove test` and mocks; none is fixed, and no plan covers the first four.
+
+- **An exported `constexpr` object does not build.** `constexpr int CAP = 4;` in `lib.cove` puts `extern const int lib__CAP;` in `lib.cove.h` and `constexpr int lib__CAP = 4;` in `lib.c`. gcc 13 rejects the pair ("underspecified declaration of 'lib__CAP', which is already declared", "static declaration follows non-static declaration"), since `constexpr` gives internal linkage (C23 6.2.2). clang 18 has no `constexpr` at all ("unknown type name 'constexpr'"), so there the fix may be a documented compiler requirement instead.
+- **`CC=clang make test` fails `std_libc` and `std_libc_topics`** on `feature/string-update` at `46c1edd`, through `-Wformat-nonliteral`; gcc passes them.
+- **A literal converted to `Str` breaks a function-like macro's argument.** With `#define SET(e) ((void)(e))`, `SET(s = "ab");` for a `Str s` prints the compound literal `(struct std__string__Str){ "ab", sizeof("ab") - 1 }` unparenthesized, so the preprocessor reads its comma as a second argument ("macro "SET" passed 2 arguments, but takes just 1"). Parenthesizing the compound literal should fix it (not tried).
+- **The ambiguous-trait-method hint is unusable for two traits of one name.** Two traits named `Show`, from two modules, both implemented for `int`, report "(Show, Show); call it as 'Show::show(p)' or 'Show::show(p)'": the names are not qualified, and `Tr::m(p)` cannot be called on a built-in (a known gap the hint still recommends).
+- **A release build keeps its asserts:** the release profile never defines `NDEBUG`, so std's debug-only checks (`Vec`, `SmallVec`, `Pool`, `Arena`) stay in. [plans/release-asserts.md](plans/release-asserts.md) fixes it.
+
 ## Working conventions
 
 - Each feature goes through `/plan` and then `/implement`. A plan is committed to main before its worktree is created, implementation happens on `feature/<slug>` in `.worktrees/<slug>`, and the plan moves through `plans/in-progress/` to `plans/implemented/`.
