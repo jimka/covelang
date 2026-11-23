@@ -145,7 +145,7 @@ impl String {
     /** The bytes, null-terminated, so a String goes to C as it is. Valid until the string grows, is moved or freed. */
     inline char *data() { return __builtin_expect((self._alloc & 1) != 0, 0) ? self._ptr : self._small; }
 
-    /** A view of the bytes in use. Valid until the string grows, is moved or freed. */
+    /** A view of the bytes in use. Valid until the string grows, shrinks, is moved or freed. */
     inline Str as_str() const {
         return (Str){ __builtin_expect((self._alloc & 1) != 0, 0) ? self._ptr : self._small, self.len() };
     }
@@ -195,31 +195,88 @@ impl String {
     }
 
     /**
-     * Appends text. OUT_OF_MEMORY, with the string unchanged, when it must grow and cannot; it then grows to the
-     * larger of the needed length and twice the capacity. text must not point into this string unless reserve made
-     * room first. Its body is kept small, since inline is only a hint: growth is a call of reserve.
+     * Appends text. OUT_OF_MEMORY, with the string unchanged, when it must grow and cannot; it grows as
+     * append_growing does. text may point into this string only within its bytes in use and when it needs no
+     * growth, which reserve can ensure. Its body is kept small, since inline is only a hint: growth is a call of
+     * append_growing.
      */
     inline Error append(Str text) {
-        size_t len = self.len();
-        size_t capacity = self.capacity();
+        bool heap = (self._alloc & 1) != 0;
+        size_t len = __builtin_expect(heap, 0) ? self._len : self._tag;
+        size_t room = (__builtin_expect(heap, 0) ? self._cap : INLINE_CAPACITY) - len;
 
-        if (text.len > capacity - len) {
-            size_t doubled = 2 * capacity;
-            Error e = self.reserve(len + text.len > doubled ? len + text.len : doubled);
-
-            if (e.failed()) {
-                return e;
-            }
+        if (text.len > room) {
+            return self.append_growing(text);
         }
 
-        memcpy(self.data() + len, text.data, text.len);
-        self.set_len(len + text.len);
+        char *p = __builtin_expect(heap, 0) ? self._ptr : self._small;
+        size_t end = len + text.len;
+
+        // The terminator is stored before the bytes are copied: stored after them, its address was reloaded after the
+        // call of memcpy, which delayed the next append (measured with gcc 13 and clang 18).
+        p[end] = '\0';
+        memcpy(p + len, text.data, text.len);
+
+        if (__builtin_expect(heap, 0)) {
+            self._len = end;
+        } else {
+            self._tag = (unsigned char)end;
+        }
+
+        return (Error){};
+    }
+
+    /**
+     * append's growth path, public only because the inline append calls it (spec 7.5): grows to the larger of the
+     * needed length and twice the capacity, rounded up, then appends text. It always grows, so call append instead.
+     * OUT_OF_MEMORY, with the string unchanged, when it cannot grow. text must not point into this string.
+     */
+    Error append_growing(Str text) {
+        size_t len = self.len();
+        size_t doubled = 2 * self.capacity();
+        size_t want = len + text.len > doubled ? len + text.len : doubled;
+        // Rounded up so that the block, with its terminator, is one size_t short of a multiple of 16 bytes: glibc's
+        // malloc hands out chunks of a multiple of 16 bytes and keeps one size_t of each, so the bytes it would leave
+        // unused become capacity.
+        Error e = self.reserve(((want + sizeof(size_t)) | 15) - sizeof(size_t));
+
+        if (e.failed()) {
+            return e;
+        }
+
+        memcpy(self._ptr + len, text.data, text.len);
+        self._ptr[len + text.len] = '\0';
+        self._len = len + text.len;
 
         return (Error){};
     }
 
     /** Appends the byte c, as append does. */
-    inline Error append_byte(char c) { return self.append((Str){ &c, 1 }); }
+    inline Error append_byte(char c) {
+        // One test of the heap bit, then each layout's own fields: a byte stored through data() may alias _alloc.
+        if (__builtin_expect((self._alloc & 1) == 0, 1)) {
+            size_t len = self._tag;
+
+            if (len < INLINE_CAPACITY) {
+                self._small[len] = c;
+                self._small[len + 1] = '\0';
+                self._tag = (unsigned char)(len + 1);
+
+                return (Error){};
+            }
+        } else if (self._len < self._cap) {
+            size_t len = self._len;
+            char *p = self._ptr;
+
+            p[len] = c;
+            p[len + 1] = '\0';
+            self._len = len + 1;
+
+            return (Error){};
+        }
+
+        return self.append((Str){ &c, 1 });
+    }
 
     /** Empties the string, keeping its capacity. */
     inline void clear() { self.set_len(0); }
