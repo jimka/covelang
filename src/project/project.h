@@ -19,6 +19,9 @@ struct Profile {
      * commands.
      */
     bool lto = false;
+
+    /** Keep C's `assert`s; when false, `-DNDEBUG` removes them, added before the package and user compile flags. */
+    bool asserts = true;
 };
 
 /** A `[pkg.<name>]` table: a pkg-config package's flags, used instead of asking pkg-config. */
@@ -38,8 +41,8 @@ struct Project {
     std::vector<std::string> cflags;
     std::vector<std::string> ldflags;
     std::vector<std::string> libs;
-    Profile debug{.cflags = {"-g", "-O0"}, .ldflags = {}, .lto = false};
-    Profile release{.cflags = {"-O2"}, .ldflags = {}, .lto = true};
+    Profile debug{.cflags = {"-g", "-O0"}, .ldflags = {}, .lto = false, .asserts = true};
+    Profile release{.cflags = {"-O2"}, .ldflags = {}, .lto = true, .asserts = false};
 
     /** The `[pkg.<name>]` tables, by package name. */
     std::map<std::string, Package> packages;

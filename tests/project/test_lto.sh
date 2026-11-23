@@ -10,7 +10,7 @@ prints "hello from greet" "$COVE" run --release
 [ "$(lto_lines release)" -eq 2 ]
 
 # The flag follows the -I options and precedes the profile's cflags in the compile command and -lm in the link.
-grep -q -- ' -I source -flto=auto -O2$' build/release/obj/command
+grep -q -- ' -I source -flto=auto -DNDEBUG -O2$' build/release/obj/command
 grep -q -- ' -flto=auto -lm$' build/release/obj/command
 prints "hello from greet" "$COVE" run
 [ "$(lto_lines debug)" -eq 0 ]
@@ -25,7 +25,7 @@ ldflags = ["-Lsource"]
 END
 "$COVE" build --release
 [ "$(lto_lines release)" -eq 2 ]
-grep -q -- ' -flto=auto -O1$' build/release/obj/command
+grep -q -- ' -flto=auto -DNDEBUG -O1$' build/release/obj/command
 grep -q -- ' -flto=auto -L\. -Lsource -lm$' build/release/obj/command
 
 # lto = false removes it, and the changed commands compile both objects again.
