@@ -725,3 +725,45 @@ The last row is why the documentation promises no general gain from the split.
 [^hider]: The backend prints each module's `.c` and header in turn, so when a copy finds the replacement, the header that would hold that function's always-inline copy may be finished, and `forced_copy` and the copy rules are settled by the checker. Two other answers were rejected: a silent ordinary call, which breaks "forces", and marking every possible replacement in the checker, which needs a search over instances and would refuse programs for copies they never make. The error is five lines, and the same call on every other instance still works.
 
 [^doc-place]: From C to Cove is the guide organised by what a C programmer wants to do, and both patterns are advice of that kind. The rationale's sections have a fixed shape (what, code, why, cost, not chosen), and the vec page covers only one of the patterns. A new page would also change the navigation of `plans/mkdocs-site.md`.
+
+---
+
+## Implementation Notes
+
+- **Drift.** None in the code: every function, line and message the plan names was found by its words at `461ab4a`. `make test` gave 335 there, 336 after the code commit and 338 after the documentation, the counts steps 7 and 9 predict.
+- **`Pool::add` in the documents.** After the plan was written the user had `Pool<T>::add` written `inline`, a hint like `Vec::push`. Where the plan's documents name std's hinted functions, `add` is named too: the From C to Cove section's fast path reads "such as `push` or a pool's `add`", and `docs/std/pool.md`, which the plan's file table does not list, gets the sentence the plan gives `docs/std/vec.md`: forcing `p.add(x)` forces that one `add` and leaves the `push` inside it a hint. As on the vec page, the sentence states what `[[inline]]` does and the hint inside, and promises no inlining.
+- **No `callee_name`.** The plan adds a helper that strips a callee's parentheses. The checker's `strip_parens` already does, but it was private to the checker (`src/sema/check_internal.h`), so it moved to `src/parse/ast.h`, beside the nodes it reads, and `call_text` calls it; the helper is gone (an advisory of audit round 1).
+- **Budget.** `git diff 461ab4a -- src`, without comments and blank lines: 50 lines added, 38 removed, 12 net of 30. With them: 87 added, 55 removed, 32 net of 50. Before `strip_parens` moved, it was 19 and 43.
+- **Manual checks** (Verification), with gcc 13.3 and clang 18.1.3, run on the code commit and again on its final form after the audit's fixes, with the same results.
+  - `make PROFILE=release` builds.
+  - *Unchanged C*: the start point built from `git archive 461ab4a` with `make PROFILE=release`, and the new compiler, both with `COVE_HOME` at the worktree's `lib/`, ran `cove emit` on the 57 `tests/run/*/main.cove` other than `inlining`; `diff -r -x cove-c-headers.cache` found no difference.
+  - *The test tests something*: with `copy_attributes(false)` in `generic_copy_head`, `tests/project/test_inlining.sh` failed at line 45, the count of text symbols with `__always_inline__`. Put back.
+  - `command -v gcc clang` finds both.
+  - *Examples*: `fill.cove` and `build_tree.cove` built with `cove build`, the strict flags of `tests/run.sh`, gcc and clang, at `-O0` and at `-O2 -DNDEBUG`: no diagnostic, exit status 0, and no text symbol with `__always_inline__`.
+- **Measurements**, the addendum's programs with the new compiler, `-std=c2x -O2 -DNDEBUG`, median user seconds of 7 runs pinned to CPU 3, load average 1.5 to 2.2 on 10 CPUs (clang's differences under about 15 % are noise).
+
+  | Program | gcc | clang | text, gcc | text, clang | gcc's calls left |
+  |---|---|---|---|---|---|
+  | 80 `push` sites, the hint | 0.49 | 0.11 | 8900 | 8168 | 23 `push`, 58 `grow` |
+  | 80 `push` sites, `push` forced | 0.06 | 0.13 | 4276 | 8792 | 20 `grow` |
+
+  | Program | gcc plain | gcc split | clang plain | clang split |
+  |---|---|---|---|---|
+  | tree build, depth 20 and 21 | 1.10 | 0.70 | 1.09 | 0.71 |
+  | generic tree build, `Node<int>`, depth 19 and 20 | 0.56 | 0.37 | 0.59 | 0.37 |
+
+  The C of the four programs measured (both `push` variants and both split builds) is the same at the final commit, so the timings stand. The forced `push` is 8 times faster with gcc and leaves no call of a `push` copy; with clang the difference is noise. Text is the whole `.text` section, so it differs from the addendum's figures. One more plain tree build, which takes its node before the depth test (`Node *node = (*next)++;` first, then `if (depth == 0)`), ran 0.44 with gcc, faster than the split, because gcc inlined the recursion into itself (141 call sites); clang took 1.08. The From C to Cove section already says that the split helps little when the compiler removes the calls itself and asks the reader to measure, so it is unchanged.
+- **Audit round 1's fix**, tests only. *Invariant*: a marked generic call either calls an always-inline copy or is the replacement error, never the ordinary copy, also through a replacing function with type parameters of its own (`copy_name` passes `inline_call` on when it recurses to it) and through a callee in parentheses (then `callee_name`, now `strip_parens`). These are read by `call_text`, `name_text`, `method_copy_name` and `copy_name`, and no code changed. The run test adds `count_twice<U>` in `impl<T> Cell<T>`, which forces `count_size<U>` twice, hidden in `impl Cell<char>` by a `count_size<U>` of its own, and a marked `(calc::picked<int>)(5, 6, true)`; the project test checks that the copy for `char` calls the replacing function's always-inline copy twice and that the parenthesized call names `calc__picked__int__always_inline__`. Passing `nullptr` in that recursion fails the project test at the count, and dropping the loop that stripped the parentheses crashes the run test, where before both passed the suite.
+- **The advisories of rounds 1 and 2**, fixed at convergence as the user decided for this run, with their invariants.
+  - *One `strip_parens`*: see "No `callee_name`" above. Its readers are the checker's files, which include `check_internal.h` and through it `program.h` and `ast.h`, and now `call_text`; the template is unchanged.
+  - *The replacement test pins its place*: it moved from `tests/errors/inline_generic_replaced/` to `tests/diagnostics/inline_generic_replaced/`, whose `expected.txt` holds the error at the call's `(`, 7:28, and the note at the replacing `set`, 12:10. It is still a directory of its own, as Potential Challenges asks, and the plan's file table names the old path.
+  - *The project test's C checks need no C compiler*: they read the C of a `cove emit` after the loop, in place of the last compiler's build, and also check the `#ifndef calc__picked__int__always_inline____copy__` guard in `calc.cove.h`, which Expected Behaviour calls guarded.
+  - *The rationale's abridged C* has the prototype of `fast__same__int__always_inline__` before `main`, as the real output has, so the excerpt is valid C.
+  - *`docs/build.md`*, not in the plan's file table, says that a generic's copies, forced or not, are in the C file of each module that uses it, so editing a generic recompiles those modules; it said that every copy an `[[inline]]` call names is in its module's header, and nothing of generics.
+  - *From C to Cove's fast path* names `push` alone again, as the plan wrote it: the call inside a pool's `add` is `push`, which is not rare. `docs/std/pool.md` keeps its sentence on `add`.
+  - *A test comment* says which function the copy for `char` forces.
+- **The final round's advisories**, fixed as the user decided for this run and not reviewed again.
+  - *Two more scope rows are tested*: a marked `Self::make(value)` in `impl<T> Cell<T>`'s static `made`, and a trait impl for every instance, `impl<T> Puts for Cell<T>`, marked through `other.puts_of()` and `calc::Puts::puts_of(&other)`; the run test prints `5 1 1`, and the project test checks that both call the always-inline copies. They go through `name_text` and `method_copy_name` into `copy_name`, as the tested rows do, and no code changed for them.
+  - *One comment on the names' form*: the sentence on generated names is on `ALWAYS_INLINE_SUFFIX` only, no longer repeated in `inline_copy_name`.
+  - *Left*: the replacement error names the callee by its declared name, `'set()'`, as the plan writes it, while the checker's refusals spell the call (`'lib::tally()'`), which would need the checker's `callee_ident` in the backend; a static function with type parameters of its own, a method of an impl on a built-in and a trait impl on one instance replacing the callee stay tested by hand only (the final round ran them), since they share the tested paths.
+
