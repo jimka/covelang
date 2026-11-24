@@ -1,0 +1,448 @@
+// std::vec's API (docs/std/vec.md): Vec<T> and SmallVec<T, C>, on the heap, from an arena and from a counting
+// allocator that can be told to fail.
+import std::io;
+import std::error { Error, OUT_OF_MEMORY, STD };
+import std::mem { Allocator };
+import std::mem::arena { Arena, GUARD_SIZE };
+import std::vec { Vec, SmallVec, Cap4, Cap8, Cap16, Cap32 };
+import std::libc::stddef;
+import std::libc::stdint;
+import std::libc::stdlib;
+
+struct Point {
+    int x;
+    int y;
+}
+
+/** A capacity type of the test's own: one element inline. */
+struct Cap1 {
+    char n[1];
+}
+
+/**
+ * The state of an allocator over calloc: the blocks it has out, the size allocate was last asked for or resize last
+ * gave, and whether it fails.
+ */
+struct Counter {
+    int blocks;
+    size_t size;
+    bool failing;
+}
+
+/** A zeroed block from calloc, counted when asked for, or null while failing. */
+static void *counted_allocate(void *context, size_t size) {
+    Counter *counter = context;
+    counter.size = size;
+
+    if (counter.failing) {
+        return nullptr;
+    }
+
+    counter.blocks++;
+
+    return calloc(1, size);
+}
+
+/** realloc of p, or null while failing or when old_size is not the block's size, so that the caller's growth fails. */
+static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size) {
+    Counter *counter = context;
+
+    if (counter.failing || old_size != counter.size) {
+        return nullptr;
+    }
+
+    counter.size = new_size;
+
+    return realloc(p, new_size);
+}
+
+/** free of p, counted. */
+static void counted_free(void *context, void *p) {
+    Counter *counter = context;
+    counter.blocks--;
+    free(p);
+}
+
+static const mem::AllocatorFunctions counted_functions = { counted_allocate, counted_resize, counted_free };
+
+/** Whether items holds 10, 11, 12 and so on, n of them. */
+static bool counts_from_ten(const int *items, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        if (items[i] != 10 + (int)i) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/** Whether p points into the size bytes at object, compared as integers since p may point into another object. */
+static bool points_into(const void *p, const void *object, size_t size) {
+    return (uintptr_t)p - (uintptr_t)object < size;
+}
+
+/** A Vec<int> from mem::heap: growth by doubling, pop, exact reserve and its failure, const reads, clear and free. */
+int check_heap_vec() {
+    Vec<int> v = {};
+    io::printf("%zu %zu %d\n", v.len(), v.capacity(), v.data() == nullptr);
+
+    for (int i = 0; i < 100; i++) {
+        if (v.push(i * i).failed()) {
+            return 1;
+        }
+    }
+
+    io::printf("%zu %zu %d %d\n", v.len(), v.capacity(), *v.at(9), v.data()[99]);
+
+    int last, bool found = v.pop();
+    io::printf("%d %d %zu\n", last, found, v.len());
+
+    vec::Error e = v.reserve(1000);
+    io::printf("%d %zu %d\n", e.failed(), v.capacity(), v.data()[98]);
+
+    e = v.reserve(10);
+    io::printf("%d %zu\n", e.failed(), v.capacity());
+
+    e = v.reserve(SIZE_MAX);
+    io::printf("%d %zu %zu\n", e.is(OUT_OF_MEMORY, STD), v.capacity(), v.len());
+
+    const Vec<int> *view = &v;
+    io::printf("%d %zu %zu\n", view.at(0) == v.data(), view.len(), view.capacity());
+
+    v.clear();
+    io::printf("%zu %zu\n", v.len(), v.capacity());
+
+    last, found = v.pop();
+    io::printf("%d %d\n", last, found);
+
+    v.free();
+    v.free();
+    io::printf("%zu %zu %d\n", v.len(), v.capacity(), v.data() == nullptr);
+
+    if (v.push(7).failed()) {
+        return 1;
+    }
+
+    io::printf("%d %zu\n", v.data()[0], v.capacity());
+    v.free();
+
+    return 0;
+}
+
+/** A Vec of structs: a field written through at(), and pop of a zero Point from the empty vector. */
+int check_struct_vec() {
+    Vec<Point> points = {};
+
+    if (points.push((Point){ 1, 2 }).failed()) {
+        return 1;
+    }
+
+    points.at(0).y = 5;
+    io::printf("%d %d\n", points.data()[0].x, points.data()[0].y);
+
+    Point p, bool got = points.pop();
+    io::printf("%d %d\n", p.y, got);
+
+    p, got = points.pop();
+    io::printf("%d %d %d\n", p.x, p.y, got);
+    points.free();
+
+    return 0;
+}
+
+/** A Vec from a 1 MiB arena grows in place at its top until it fills the arena; the failed push changes nothing. */
+int check_arena_vec() {
+    Arena a, Error made = Arena::reserve(GUARD_SIZE);
+
+    if (made.failed()) {
+        return 1;
+    }
+
+    Allocator al = a.allocator();
+    Vec<int> w = Vec<int>::make(&al);
+    size_t n = 0;
+    Error e = w.push(0);
+
+    while (!e.failed() && n <= GUARD_SIZE) {    // bounded, so a broken allocator path cannot run away
+        n++;
+        e = w.push((int)n);
+    }
+
+    io::printf("%zu %s %zu %d %zu\n", n, error::message(e), w.len(), w.data()[w.len() - 1], w.capacity());
+    w.free();
+    a.release();
+
+    return 0;
+}
+
+/** A SmallVec<int, Cap8> from mem::heap: inline up to 8, then on the heap, its count limit, clear and free. */
+int check_heap_small_vec() {
+    SmallVec<int, Cap8> s = {};
+    io::printf("%zu %d\n", s.capacity(), sizeof(s) == sizeof(void *) + 2 * sizeof(uint32_t) + 8 * sizeof(int));
+
+    for (int i = 0; i < 8; i++) {
+        if (s.push(i).failed()) {
+            return 1;
+        }
+    }
+
+    io::printf("%zu %zu %d\n", s.len(), s.capacity(), points_into(s.data(), &s, sizeof(s)));
+
+    if (s.push(8).failed()) {
+        return 1;
+    }
+
+    io::printf("%zu %zu %d %d %d\n", s.len(), s.capacity(), points_into(s.data(), &s, sizeof(s)), *s.at(0), *s.at(8));
+
+    int last, bool found = s.pop();
+    io::printf("%d %d %zu\n", last, found, s.len());
+
+    Error e = s.reserve((size_t)UINT32_MAX + 1);
+    io::printf("%d %zu\n", e.is(OUT_OF_MEMORY, STD), s.capacity());
+
+    s.clear();
+    io::printf("%zu %zu\n", s.len(), s.capacity());
+
+    s.free();
+    s.free();
+    io::printf("%zu %zu\n", s.len(), s.capacity());
+
+    return 0;
+}
+
+/** A SmallVec<int, Cap4> from an arena: nothing allocated while inline, a block from the arena once it spills. */
+int check_arena_small_vec() {
+    Arena b, Error made = Arena::reserve(GUARD_SIZE);
+
+    if (made.failed()) {
+        return 1;
+    }
+
+    Allocator bl = b.allocator();
+    SmallVec<int, Cap4> t = SmallVec<int, Cap4>::make(&bl);
+    char *before = b.mark();
+
+    for (int i = 0; i < 4; i++) {
+        if (t.push(i).failed()) {
+            return 1;
+        }
+    }
+
+    io::printf("%d %zu\n", b.mark() == before, t.capacity());
+
+    if (t.push(4).failed()) {
+        return 1;
+    }
+
+    const SmallVec<int, Cap4> *ct = &t;
+    io::printf("%d %zu %d %d %zu\n", b.mark() != before, t.capacity(), *t.at(4), (uintptr_t)t.data() >= (uintptr_t)before, ct.capacity());
+
+    Error e = t.reserve(GUARD_SIZE);
+    io::printf("%d %zu %zu %d\n", e.is(OUT_OF_MEMORY, STD), t.len(), t.capacity(), *t.at(4));
+    b.release();
+
+    return 0;
+}
+
+/** A Vec from a counting allocator: the minimum after reserve(1), failures, a size that wraps, and free. */
+int check_counted_vec() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Vec<int> v = Vec<int>::make(&counted);
+    v.free();    // empty: the allocator is not called, which would lower blocks
+
+    if (v.reserve(1).failed() || v.push(10).failed() || v.push(11).failed()) {
+        return 1;
+    }
+
+    const Vec<int> *view = &v;
+    io::printf("%zu %d %d\n", v.capacity(), counts_from_ten(view.data(), 2), counter.blocks);
+
+    Error e = v.reserve(SIZE_MAX / sizeof(int) + 2);    // times sizeof(int), this wraps to 4 bytes
+    io::printf("%d %zu\n", e.is(OUT_OF_MEMORY, STD), v.capacity());
+
+    counter.failing = true;
+    e = v.reserve(4);    // fits exactly, so the failing allocator is not asked
+    io::printf("%d\n", e.failed());
+
+    e = v.reserve(8);
+    io::printf("%d %zu %zu %d\n", e.is(OUT_OF_MEMORY, STD), v.len(), v.capacity(), counts_from_ten(v.data(), 2));
+
+    counter.failing = false;
+    v.clear();
+    e = v.reserve(16);
+    io::printf("%d %d\n", e.failed(), counter.blocks);
+
+    v.free();
+    io::printf("%d\n", counter.blocks);
+
+    e = v.reserve((size_t)PTRDIFF_MAX / sizeof(int) + 1);    // over PTRDIFF_MAX bytes: the allocator is not asked
+    io::printf("%d %d\n", e.is(OUT_OF_MEMORY, STD), counter.blocks);
+
+    if (v.push(10).failed()) {
+        return 1;
+    }
+
+    io::printf("%d\n", counter.blocks);
+    v.free();
+    v.free();    // a second free does nothing
+    io::printf("%d %zu\n", counter.blocks, v.len());
+
+    return 0;
+}
+
+/** A SmallVec from a counting allocator: inline reads, failures inline and on the heap, spills, and free. */
+int check_counted_small_vec() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    SmallVec<int, Cap8> s = SmallVec<int, Cap8>::make(&counted);
+    s.free();    // empty and inline: the allocator is not called
+
+    for (int i = 0; i < 8; i++) {
+        if (s.push(10 + i).failed()) {
+            return 1;
+        }
+    }
+
+    const SmallVec<int, Cap8> *view = &s;
+    io::printf("%d %d %zu %d\n", *s.at(7), counts_from_ten(s.data(), 8), view.len(), counter.blocks);
+
+    counter.failing = true;
+    Error e = s.reserve(8);    // fits inline, so the failing allocator is not asked
+    io::printf("%d %zu %d\n", e.failed(), s.capacity(), counter.blocks);
+
+    e = s.push(18);
+    io::printf("%d %zu %zu %d\n", e.is(OUT_OF_MEMORY, STD), s.len(), s.capacity(), counts_from_ten(s.data(), 8));
+
+    counter.failing = false;
+    e = s.push(18);
+    io::printf("%d %d %d\n", e.failed(), counts_from_ten(s.data(), 9), counter.blocks);
+
+    e = s.reserve(20);
+    io::printf("%d %zu %d\n", e.failed(), s.capacity(), counts_from_ten(s.data(), 9));
+
+    counter.failing = true;
+    e = s.reserve(40);
+    io::printf("%d %zu %d\n", e.is(OUT_OF_MEMORY, STD), s.capacity(), counts_from_ten(s.data(), 9));
+
+    e = s.reserve(5);    // fits on the heap, so the failing allocator is not asked
+    io::printf("%d %zu %d\n", e.failed(), s.capacity(), counter.blocks);
+
+    counter.failing = false;
+    s.clear();
+    e = s.reserve(24);
+    io::printf("%d %d\n", e.failed(), counter.blocks);
+
+    int none, bool any = s.pop();    // empty on the heap, where the first element was 10
+    io::printf("%d %d\n", none, any);
+
+    s.free();
+    io::printf("%d\n", counter.blocks);
+
+    if (s.push(10).failed() || s.push(11).failed()) {
+        return 1;
+    }
+
+    int last, bool found = s.pop();
+    io::printf("%d %d\n", last, found);
+
+    e = s.reserve(9);
+    io::printf("%d %zu %d %d\n", e.failed(), s.capacity(), *s.at(0), counter.blocks);
+
+    s.free();
+    last, found = s.pop();
+    io::printf("%d %d %d\n", last, found, counter.blocks);
+
+    if (s.push(10).failed() || s.push(11).failed()) {
+        return 1;
+    }
+
+    last, found = s.pop();
+    io::printf("%d %d\n", last, found);
+
+    s.free();
+    io::printf("%zu\n", s.len());
+
+    return 0;
+}
+
+/** The inline capacity of each capacity type, and the minimum that a SmallVec with one element inline grows to. */
+int check_capacity_types() {
+    SmallVec<char, Cap16> sixteen = {};
+    SmallVec<char, Cap32> thirty_two = {};
+    SmallVec<int, Cap1> one = {};
+    io::printf("%zu %zu %zu\n", sixteen.capacity(), thirty_two.capacity(), one.capacity());
+
+    if (one.push(10).failed() || one.push(11).failed()) {
+        return 1;
+    }
+
+    io::printf("%zu %d\n", one.capacity(), counts_from_ten(one.data(), 2));
+    one.free();
+    io::printf("%d %zu\n", sizeof(Vec<int>) == 4 * sizeof(void *), vec::MIN_CAPACITY);
+
+    Vec<max_align_t> aligned = {};    // an allocator's alignment is allowed, only more is not
+    SmallVec<max_align_t, Cap1> aligned_inline = {};
+
+    if (aligned.reserve(1).failed() || aligned_inline.reserve(2).failed()) {
+        return 1;
+    }
+
+    aligned.free();
+    aligned_inline.free();
+
+    return 0;
+}
+
+/** The size limits, and grow called directly: null on failure, with the allocator asked only within the limits. */
+int check_limits() {
+    Counter counter = { .failing = true };
+    Allocator counted = { &counter, &counted_functions };
+    int one = 10;
+
+    void *block, Error e = vec::grow(&counted, &one, 1, 0, (size_t)PTRDIFF_MAX / sizeof(int) + 1, sizeof(int));
+    io::printf("%d %d %d\n", block == nullptr, e.is(OUT_OF_MEMORY, STD), counter.size == 0);
+
+    block, e = vec::grow(&counted, &one, 1, 0, PTRDIFF_MAX, 1);
+    io::printf("%d %d %d\n", block == nullptr, e.is(OUT_OF_MEMORY, STD), counter.size == PTRDIFF_MAX);
+
+    block, e = vec::grow(&counted, &one, 1, 1, 2, sizeof(int));
+    io::printf("%d %d %d\n", block == nullptr, e.is(OUT_OF_MEMORY, STD), one);
+
+    SmallVec<char, Cap1> most = SmallVec<char, Cap1>::make(&counted);
+    e = most.reserve(UINT32_MAX);
+    io::printf("%d %d\n", e.is(OUT_OF_MEMORY, STD), counter.size == UINT32_MAX);
+
+    counter.failing = false;
+    int source[] = { 10, 11 };
+    block, e = vec::grow(&counted, source, 1, 0, 2, sizeof(int));
+
+    if (e.failed()) {
+        return 1;
+    }
+
+    io::printf("%d %d\n", ((int *)block)[0], ((int *)block)[1]);    // len elements copied, and the rest still zero
+    counted.free(block);
+
+    return 0;
+}
+
+int main() {
+    if (check_heap_vec() != 0 || check_struct_vec() != 0 || check_arena_vec() != 0) {
+        return 1;
+    }
+
+    if (check_heap_small_vec() != 0 || check_arena_small_vec() != 0) {
+        return 1;
+    }
+
+    if (check_counted_vec() != 0 || check_counted_small_vec() != 0 || check_capacity_types() != 0) {
+        return 1;
+    }
+
+    if (check_limits() != 0) {
+        return 1;
+    }
+
+    return 0;
+}

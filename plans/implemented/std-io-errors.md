@@ -16,7 +16,7 @@ The change is the library file, the three existing `std::io` tests rewritten (a 
 
 ## Decisions Made by the User
 
-Made on 2026-11-22; not open.
+Made on 2026-11-22; not open, except what is marked as a plan choice (relabelled 2026-11-22).
 
 1. `std::io` moves to the `std::error` convention. This reverses the decision that `std::io` reports errors as C does (CLAUDE.md, "Decisions already made", the `std::io` bullet), which this plan rewrites.
 2. Writes stay `[[discardable]]`: `io::printf(…);` keeps working with no handling, and its `Error` is dropped without a warning.
@@ -25,6 +25,8 @@ Made on 2026-11-22; not open.
 5. `errno` is read only on the failure path, through `error::from_errno()`, so a successful call costs what its C call costs.
 6. A failure never reads as success: `std::error`'s `from_errno()` returns a std-domain code (working name `error::UNKNOWN`) when `errno` is 0 after a failure. The amended `std-error` plan adds that guard; `std::io` relies on it and adds no code of its own for it.
 7. The `printf`s return only an `Error`, without the number of characters written.
+
+Plan choices, not the user's and open to change (relabelled 2026-11-22): `write_bytes` returns only an `Error`, and `eof()` and `error()` are removed.
 
 ---
 
@@ -669,7 +671,7 @@ Line 138 becomes `| `fopen(path, "r")` and a `NULL` test | `io::File *f, io::Err
 
 Replace the `std::io` bullet of "Decisions already made" (line 45) with:
 
-"- `std::io` (`lib/std/io.cove`) is a readable API of its own over `stdio.h` and passes on the listed names (user decisions, 2026-11-19 and 2026-11-22): `export import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t };` passes on those six `stdio.h` names and no other (spec 2.2), and `export import std::error { Error };` gives importers `io::Error`; it has no `import c` line, and it exports `typedef FILE File;`, `enum Mode` for `open_file` (twelve `fopen` modes, mapped by a `static const` table that folds to the string when inlined), `enum Origin` (`SEEK_*` values), `open_file`, `temp_file`, `remove`, `rename`, and the standard-output shortcuts `printf`, `write`, `write_line`, plus fifteen methods in `impl File`. Errors follow `std::error` (2026-11-22, replacing C's `NULL` or `EOF` and `errno`): each function that can fail returns its values, then an `Error`, `(Error){}` on success and `error::from_errno()`, read only after the C call failed, beside C's own failure value; end of file is not an error for `getc`, `read_line` and `read_bytes` (C's `EOF`, null line or short count with a success `Error`, `ferror` called only on that path), and `read_exact` reports it as `error::END_OF_FILE`; every wrapper is its one C call and a test of the result, `inline` except the two `printf`s, which name their variable arguments (spec 7.6); writes are `[[discardable]]` and return only an `Error`."
+"- `std::io` (`lib/std/io.cove`) is a readable API of its own over `stdio.h` and passes on the listed names (user decisions, 2026-11-19 and 2026-11-22): `export import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t };` passes on those six `stdio.h` names and no other (spec 2.2), and `export import std::error { Error };` gives importers `io::Error`; it has no `import c` line, and it exports `typedef FILE File;`, `enum Mode` for `open_file` (twelve `fopen` modes, mapped by a `static const` table that folds to the string when inlined), `enum Origin` (`SEEK_*` values), `open_file`, `temp_file`, `remove`, `rename`, and the standard-output shortcuts `printf`, `write`, `write_line`, plus fifteen methods in `impl File`. Errors follow `std::error` (2026-11-22, replacing C's `NULL` or `EOF` and `errno`): each function that can fail returns its values, then an `Error`, `(Error){}` on success and `error::from_errno()`, read only after the C call failed, beside C's own failure value; end of file is not an error for `getc`, `read_line` and `read_bytes` (C's `EOF`, null line or short count with a success `Error`, `ferror` called only on that path), and `read_exact` reports it as `error::END_OF_FILE`; every wrapper is its one C call and a test of the result, `inline` except the two `printf`s, which name their variable arguments (spec 7.6); writes are `[[discardable]]` and return only an `Error`." (Relabelled 2026-11-22: `write_bytes` returning only an `Error` and the removal of `eof()` and `error()` are plan choices, not user decisions.)
 
 ### `NOTES.md`
 

@@ -53,3 +53,13 @@ printf 'import names;\nimport c "stdio.h";\n\nint main() {\n    names::Vec<int> 
 prints 3 "$COVE" run
 test "$(grep -c '^struct vec__int {' build/debug/c/cove_types.h)" = 1
 grep -q '^\[\[maybe_unused\]\] static int ident__int(int x) {' build/debug/c/main.c
+
+# A generic function or method written `inline` keeps it on each copy, as a hint, also in a copy with a qualified type
+# argument as its result and in one a header holds (spec 8.5); one written without it stays `static` alone.
+printf 'inline T id<T>(T x) { return x; }\nT same<T>(T x) { return x; }\nstruct Vec<T> { T x; }\nimpl<T> Vec<T> { inline T first() { return self.x; } }\ninline int twice(int x) { return 2 * id<int>(x); }\n' >source/names.cove
+printf 'import names;\nimport c "stdio.h";\n\nint main() {\n    names::Vec<int> v = { 3 };\n    const int k = 4;\n    printf("%%d\\n", v.first() + names::same<int>(2) + names::id<const int>(k) + names::twice(1));\n\n    return 0;\n}\n' >source/main.cove
+prints 11 "$COVE" run --cflag -pedantic-errors --cflag -Werror --cflag -Wall --cflag -Wextra
+grep -q '^\[\[maybe_unused\]\] static inline int names__Vec__first__int(.*) {' build/debug/c/main.c
+grep -q '^\[\[maybe_unused\]\] static inline typeof_unqual(.*) names__id__const_int(.*) {' build/debug/c/main.c
+grep -q '^\[\[maybe_unused\]\] static inline int names__id__int(.*) {' build/debug/c/names.cove.h
+grep -q '^\[\[maybe_unused\]\] static int names__same__int(.*) {' build/debug/c/main.c

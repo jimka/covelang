@@ -68,7 +68,7 @@ $ cove run counter.cove
 - String literals as `Str`: `"…"` becomes a pointer and a length where a `Str` is wanted ([why](docs/rationale.md#string-literals-as-str)).
 - Generics: `struct Stack<T>`, `max<T>(…)` and `impl<T> Stack<T>`, one copy per type, with no `void *`, and trait bounds such as `T: ops::Ord`, whose operators work on structs through an impl ([why](docs/rationale.md#generics)).
 - Syntax changes: a few C forms are rejected so the rest parses without guessing ([why](docs/rationale.md#syntax-changes)).
-- A standard library that costs what its C calls cost: `std::libc`, `std::io`, `std::string`, `std::text`, `std::error` and `std::mem` ([why](docs/rationale.md#the-standard-library)).
+- A standard library that costs what its C calls cost: `std::libc`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem` and `std::vec` ([why](docs/rationale.md#the-standard-library)).
 
 ## Documentation
 

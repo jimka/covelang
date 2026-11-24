@@ -2,7 +2,7 @@
 
 This is a rough plan for Cove's standard library: what it should contain, which parts we write ourselves and which parts wrap existing C libraries, and the order to build them in. It is not a specification. Each module gets its own plan in `plans/` before it is implemented, and its page in `docs/std/` when it lands.
 
-Today std holds `std::libc` (the C standard library headers, whole or by topic), `std::io` (a readable API over `stdio.h`), `std::ops` (the operator traits), `std::string` (byte strings), `std::text` (UTF-8 and ASCII over them), `std::error` (the `Error` type and the error convention) and `std::mem` (the allocator interface and an arena).
+Today std holds `std::libc` (the C standard library headers, whole or by topic), `std::io` (a readable API over `stdio.h`), `std::ops` (the operator traits), `std::string` (byte strings), `std::text` (UTF-8 and ASCII over them), `std::error` (the `Error` type and the error convention), `std::mem` (the allocator interface and an arena) and `std::vec` (containers).
 
 ## Principles
 
@@ -34,7 +34,7 @@ Every later module depends on these.
 | `std::text::utf8`, `std::text::ascii` | The checked `Utf8` type and `validate`, code-point decoding, encoding and counting; locale-free ASCII classes and case. Planned in `plans/std-strings.md` | Build |
 | simdutf accelerator | Faster validation, UTF-16/32 transcoding, base64 in bulk, with the same function names and signatures as `std::text::utf8` where they overlap | Bind simdutf (see Strings) |
 | `std::fmt` | Formatting integers and floats into a buffer, floats as the shortest string that reads back exactly (Ryu-style) | Build |
-| `std::vec`, `std::map`, `std::set` | A growable array, an open-addressing hash map (Swiss-table style), a set on top of the map, slices | Build |
+| `std::vec`, `std::map`, `std::set` | A growable array, an open-addressing hash map (Swiss-table style), a set on top of the map, slices. `std::vec` has `Vec<T>` and `SmallVec<T, C>`. | Build |
 | `std::sort` | Pattern-defeating quicksort and binary search, monomorphized so the comparison inlines, which `qsort` cannot do | Build |
 | `std::hash` | A fast hash for the map (rapidhash or wyhash), SipHash for keys from untrusted input, CRC32 | Build |
 
@@ -165,7 +165,7 @@ Found on 2026-11-21 by probing against SDL3 3.4, SDL3_ttf, SDL3_image, SDL3_mixe
 - **Naming type parameters.** Types are CamelCase and functions, methods, variables and modules snake_case (decided 2026-11-21); enumerators and constants are C's uppercase, as `std::io`'s `READ` and `FROM_START` are (decided 2026-11-22); all in `docs/std/README.md`. Generic type parameters are open: single capitals (`T`), as the spec's examples use, or names.
 - **A common database interface.** One trait shared by all drivers, or an API per driver.
 - **Portability.** POSIX only for now, or Windows too. `std::mem::arena` is POSIX only for now (decided 2026-11-22).
-- **How allocators are passed.** Decided 2026-11-22: a container keeps a `const Allocator *` from its caller and calls it only to grow.
+- **How allocators are passed.** Decided 2026-11-22: a container keeps a `const Allocator *` from its caller and calls it only to grow and to free.
 - **Testing `ext::`.** The libraries' development packages must be installed. SDL's dummy video driver (`SDL_VIDEODRIVER=dummy`) runs window code headless; OpenGL and Vulkan need a GPU or a software driver (Mesa's llvmpipe, lavapipe). This machine lacks SDL3_net and FFmpeg's development packages.
 - **FFmpeg's version range.** Which major versions `ext::ffmpeg` supports, given yearly removals.
 - **simdutf's version.** The C API needs simdutf 8.0 or later. Check what the distributions we support ship; an older one installs only the C++ header, which Cove cannot import.

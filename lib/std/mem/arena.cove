@@ -17,7 +17,8 @@ enum : size_t {
     // measured as fast as 16-byte ones and as dense as each type's own alignment.
     ALIGNMENT = 8,
     // 1 MiB: a multiple of every Linux page size (4, 16 and 64 KiB), so the guard starts on a page boundary as mprotect
-    // requires, and large enough that an allocation step past the end lands in it.
+    // requires, and wider than most allocations. It catches only an overrun that touches it: one that skips it can
+    // write other memory, and allocator() is the way to allocate with a capacity check.
     GUARD_SIZE = (size_t)1 << 20,
 };
 

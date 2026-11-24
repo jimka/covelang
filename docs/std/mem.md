@@ -2,7 +2,7 @@
 
 [The standard library](README.md)
 
-`std::mem` is allocation. `std::mem` itself holds `Allocator`, the interface std's containers will take from their
+`std::mem` is allocation. `std::mem` itself holds `Allocator`, the interface std's containers take from their
 caller to allocate, and `mem::heap`, the allocator over `malloc`. `std::mem::arena` holds `Arena`, a bump allocator
 over one large reservation, and `Builder<T>`, a vector built at the arena's top. `std::mem` has a module of its own
 and this one submodule (spec 2.6). Both pass on `size_t` and [std::error](error.md)'s `Error`, as `mem::Error` and
@@ -73,7 +73,9 @@ depth 8: 511 nodes
 
 An arena reserves its memory with one `mmap` call, hands it out by moving one pointer, the top, forward, and frees
 everything after a saved top by moving the pointer back. The kernel gives it real memory only for the pages that are
-touched, and a `PROT_NONE` guard after the reservation makes an overrun fault instead of writing into other memory.
+touched. A 1 MiB `PROT_NONE` guard follows the reservation, and it catches only an overrun that touches it: one that
+skips the guard can silently write other memory. For checked allocation use [`a.allocator()`](#stdmem), and only it: its
+check assumes that no unchecked allocation has overrun the arena before.
 
 | Name | What it is |
 | --- | --- |
@@ -90,15 +92,15 @@ touched, and a `PROT_NONE` guard after the reservation makes an overrun fault in
 | `a.release()` | unmaps, zeroes the arena; a second call does nothing | a call; `munmap` | |
 | `a.alloc(size)` | the top; moves it by `size` rounded up to 8 | inline; an add, a mask, a store | must use |
 | `a.alloc_aligned(size, align)` | `alloc` after aligning the top to `align`, a power of two, when above 8 | inline; as `alloc`, plus a negate, a mask and an add when `align > 8`; a constant `align` decides at compile time | must use |
-| `a.make<T>()` | room for one `T`: `alloc_aligned(sizeof(T), alignof(T))` | a copy per type in each module, inlined from `-O1`; as `alloc` for `alignof(T) <= 8` | must use |
+| `a.make<T>()` | room for one `T`: `alloc_aligned(sizeof(T), alignof(T))` | a copy per type in each module; as `alloc` for `alignof(T) <= 8` | must use |
 | `a.grow_top(p, size)` | the top becomes `p` plus `size` rounded up to 8; `p` must be the latest allocation since the last `reset` | inline; an add, a mask, a store | |
 | `a.mark()` | the top, for `reset` | inline; a load | must use |
 | `a.reset(m)` | sets the top back to `m`, freeing everything allocated after the mark | inline; a store | |
 | `a.allocator()` | the arena behind the `Allocator` interface ([below](#stdmem)) | a call; returns two words | must use |
 | `Builder<T>::start(&a)` | an empty builder at the top | a copy; as `alloc_aligned(0, alignof(T))` | must use |
-| `b.push(x)` | appends `x` | a copy, inlined from `-O1`; a store and an increment | |
+| `b.push(x)` | appends `x` | a copy; a store and an increment | |
 | `b.finish()` | commits the elements: the arena's top moves past them | a copy; as `grow_top` | |
-| `b.data()`, `b.len()` | the elements; how many were pushed | a copy, inlined from `-O1`; a load | must use |
+| `b.data()`, `b.len()` | the elements; how many were pushed | a copy; a load | must use |
 
 `reserve` rounds up to `GUARD_SIZE`, so the guard starts on a page boundary:
 
@@ -116,10 +118,10 @@ the C compiler's command line (`--cflag -DNDEBUG`, [std::libc](libc.md)); `NDEBU
 
 | Misuse | Debug build | Release build |
 | --- | --- | --- |
-| an allocation past the reservation | `assert` in `alloc` | faults on the guard when the memory is written from its start |
+| an allocation past the reservation | `assert` in `alloc` | not checked: an access that touches the guard faults; one that skips it can silently write other memory |
 | `grow_top(p, …)` where `p` is not the latest allocation | `assert` in `grow_top` | the next allocation's bytes are overwritten once the grown area is written |
 | `push` after another allocation from the same arena, or after a `finish` that committed elements | `assert` in `push` | the other allocation is overwritten |
-| `push` past the reservation | `assert` in `push` | faults on the guard |
+| `push` past the reservation | `assert` in `push` | not checked: the same |
 
 - An `Arena` has one owner: pass an `Arena *`. A copy of the struct is a second top over the same memory.
 - Pointers into the arena are invalid after a `reset` to an earlier mark, or `release`, and nothing checks it. A
@@ -147,8 +149,8 @@ Methods of `Allocator`, all `const`:
 | `al.resize(p, old_size, new_size)` | the block resized, possibly moved; null and `OUT_OF_MEMORY` on failure, and `p` still valid | inline; an indirect call and a test | must use |
 | `al.free(p)` | gives the block back | inline; an indirect call | |
 
-`a.allocator()` checks capacity, so a full arena reports `OUT_OF_MEMORY` instead of faulting; its `free` does nothing,
-and `resize` grows or shrinks the topmost block in place:
+`a.allocator()` checks capacity, so a full arena reports `OUT_OF_MEMORY` instead of overrunning; its `free` does
+nothing, and `resize` grows or shrinks the topmost block in place:
 
 | Through `arena.allocator()`, fresh 1 MiB arena | Result |
 | --- | --- |
@@ -167,7 +169,7 @@ and `resize` grows or shrinks the topmost block in place:
   nothing.
 - The methods are `const`: they read only the `Allocator` struct, and the state they change is behind `context`. A
   container keeps a `const Allocator *`, the only pointer type that can point to `mem::heap`, and calls it only when
-  it grows.
+  it grows or is freed.
 
 An allocator of your own is a table of three functions and a context. Each function follows C's convention, null on
 failure, since a function pointer cannot have a return type list (spec 9):

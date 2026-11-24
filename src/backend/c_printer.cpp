@@ -558,7 +558,8 @@ std::string inline_copy_head(const Decl &function, bool always) {
 }
 
 std::string generic_copy_head(const Decl &function, const std::string &name) {
-    std::string head = "[[maybe_unused]] " + function_head(function, "static ", name);
+    std::string specifiers = function.group->is_inline ? "static inline " : "static ";
+    std::string head = "[[maybe_unused]] " + function_head(function, specifiers, name);
     const Type *result = function.type->base;
 
     // A result `T` whose argument is qualified (`const Point`) would have a qualified return type, which C ignores

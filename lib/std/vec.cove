@@ -1,0 +1,250 @@
+// std::vec: Vec<T>, a growable array, and SmallVec<T, C>, which keeps up to sizeof(C) elements inline before it
+// moves them to an allocator's block; see the standard library reference, docs/std/vec.md in the Cove repository.
+// Both grow through grow(), which takes and returns values; push and reserve are `inline`, a hint (spec 8.5).
+export import std::libc::stddef { size_t };
+// Importers get vec::Error, the result of every growth, with its methods.
+export import std::error { Error };
+import std::mem { Allocator };
+import std::libc::assert;
+import std::libc::stdint;
+import std::libc::string;
+
+enum : size_t {
+    MIN_CAPACITY = 4,    // push's capacity for an empty vector, skipping capacities 1 and 2; Rust's Vec starts at 4 too
+};
+
+/**
+ * Capacity types for SmallVec: a SmallVec<T, CapN> keeps N elements inline, since a capacity type's size is the count.
+ * 4 and 8 suit short lists, 16 and 32 short lists of small elements. Any type works: struct Cap12 { char n[12]; }.
+ */
+struct Cap4 { char n[4]; }
+struct Cap8 { char n[8]; }
+struct Cap16 { char n[16]; }
+struct Cap32 { char n[32]; }
+
+/**
+ * A block of need elements of size bytes from alloc, or mem::heap when alloc is null. With cap 0, data is not the
+ * allocator's (null, or a SmallVec's inline elements): a new block gets a copy of its len elements. Otherwise data is
+ * the allocator's block of cap elements, resized with realloc's meaning. On failure, null and the allocator's Error,
+ * with data unchanged. It takes and returns values and is never inlined, so a Vec's address never reaches it.
+ */
+[[gnu::noinline]] (void *, Error) grow(const Allocator *alloc, void *data, size_t len, size_t cap, size_t need, size_t size) {
+    if (need > PTRDIFF_MAX / size) {
+        return nullptr, (Error){ error::OUT_OF_MEMORY, error::STD };
+    }
+
+    const Allocator *from = alloc ?? &mem::heap;
+
+    if (cap != 0) {
+        return from.resize(data, cap * size, need * size);
+    }
+
+    void *block, Error e = from.allocate(need * size);
+
+    if (!e.failed() && len != 0) {
+        memcpy(block, data, len * size);
+    }
+
+    return block, e;
+}
+
+/**
+ * A growable array of T from an allocator. A zero-initialized Vec is empty and allocates from mem::heap; a Vec has one
+ * owner, since a copy shares its block.
+ */
+struct Vec<T> {
+    T *_data;                   // the elements; null until the first growth
+    size_t _len;                // the elements in use
+    size_t _cap;                // the elements _data holds
+    const Allocator *_alloc;    // where _data comes from; null for mem::heap
+}
+
+impl<T> Vec<T> {
+    /** An empty vector that allocates from alloc. */
+    static Self make(const Allocator *alloc) { return (Self){ ._alloc = alloc }; }
+
+    /** The elements in use. */
+    size_t len() const { return self._len; }
+
+    /** The elements the vector holds before it must grow. */
+    size_t capacity() const { return self._cap; }
+
+    /** The elements, null before the first growth; valid until the vector grows or is freed. */
+    T *data() const { return self._data; }
+
+    /** The address of element i; only debug builds check that i < len(). */
+    T *at(size_t i) const {
+        assert(i < self._len);    // debug builds only
+
+        return &self._data[i];
+    }
+
+    /** Makes room for n elements in all, allocating exactly n when it must grow; an Error and no change on failure. */
+    inline Error reserve(size_t n) {
+        static_assert(alignof(T) <= alignof(max_align_t), "an allocator's blocks are aligned to alignof(max_align_t)");
+
+        if (n <= self._cap) {
+            return (Error){};
+        }
+
+        void *data, Error e = grow(self._alloc, self._data, self._len, self._cap, n, sizeof(T));
+
+        if (e.failed()) {
+            return e;
+        }
+
+        self._data = data;
+        self._cap = n;
+
+        return (Error){};
+    }
+
+    /** Appends x, doubling the capacity, at least to MIN_CAPACITY, when full; an Error and no change on failure. */
+    inline Error push(T x) {
+        if (self._len == self._cap) {
+            Error e = self.reserve(2 * self._len > MIN_CAPACITY ? 2 * self._len : MIN_CAPACITY);
+
+            if (e.failed()) {
+                return e;
+            }
+        }
+
+        self._data[self._len++] = x;
+
+        return (Error){};
+    }
+
+    /** Removes the last element and returns it and true, or a zero-initialized T and false when empty. */
+    (T, bool) pop() {
+        if (self._len == 0) {
+            T none = {};
+
+            return none, false;
+        }
+
+        self._len--;
+
+        return self._data[self._len], true;
+    }
+
+    /** Empties the vector, keeping its capacity. */
+    void clear() { self._len = 0; }
+
+    /** Gives the block back to the allocator and leaves the vector empty and reusable; a second free does nothing. */
+    void free() {
+        if (self._cap != 0) {
+            (self._alloc ?? &mem::heap).free(self._data);
+        }
+
+        self._data = nullptr;
+        self._len = 0;
+        self._cap = 0;
+    }
+}
+
+/**
+ * A growable array of T that keeps up to sizeof(C) elements inside the struct and moves them to a block from its
+ * allocator when more come. A zero-initialized SmallVec is empty, inline, and allocates from mem::heap.
+ */
+struct SmallVec<T, C> {
+    const Allocator *_alloc;    // where the block comes from; null for mem::heap
+    uint32_t _len;              // the elements in use
+    uint32_t _cap;              // 0 while the elements are inline, else the elements _heap holds
+    union {
+        T _small[sizeof(C)];    // the inline elements, while _cap is 0
+        T *_heap;               // the allocator's block, once _cap is not 0
+    };
+}
+
+impl<T, C> SmallVec<T, C> {
+    /** An empty, inline vector that allocates from alloc. */
+    static Self make(const Allocator *alloc) { return (Self){ ._alloc = alloc }; }
+
+    /** The elements in use. */
+    size_t len() const { return self._len; }
+
+    /** The elements the vector holds before it must grow: sizeof(C) while inline. */
+    size_t capacity() const { return self._cap != 0 ? self._cap : sizeof(C); }
+
+    /** The elements, inline or in the block; valid until the vector grows, is freed or, while inline, is moved. */
+    T *data() { return self._cap != 0 ? self._heap : self._small; }
+
+    /** The address of element i; only debug builds check that i < len(). */
+    T *at(size_t i) {
+        assert(i < self._len);    // debug builds only
+
+        return &self.data()[i];
+    }
+
+    /**
+     * Makes room for n elements in all, allocating exactly n when it must grow; an Error and no change on failure,
+     * also for more than UINT32_MAX elements.
+     */
+    inline Error reserve(size_t n) {
+        static_assert(alignof(T) <= alignof(max_align_t), "an allocator's blocks are aligned to alignof(max_align_t)");
+
+        if (n <= self.capacity()) {
+            return (Error){};
+        }
+
+        if (n > UINT32_MAX) {
+            return (Error){ error::OUT_OF_MEMORY, error::STD };
+        }
+
+        void *data, Error e = grow(self._alloc, self.data(), self._len, self._cap, n, sizeof(T));
+
+        if (e.failed()) {
+            return e;
+        }
+
+        self._heap = data;    // after grow copied the inline elements, which _heap overlaps
+        self._cap = (uint32_t)n;
+
+        return (Error){};
+    }
+
+    /** Appends x, doubling the capacity, at least to MIN_CAPACITY, when full; an Error and no change on failure. */
+    inline Error push(T x) {
+        if (self._len == self.capacity()) {
+            size_t doubled = 2 * (size_t)self._len;    // in size_t, so it cannot wrap at uint32_t
+            Error e = self.reserve(doubled > MIN_CAPACITY ? doubled : MIN_CAPACITY);
+
+            if (e.failed()) {
+                return e;
+            }
+        }
+
+        self.data()[self._len++] = x;
+
+        return (Error){};
+    }
+
+    /** Removes the last element and returns it and true, or a zero-initialized T and false when empty. */
+    (T, bool) pop() {
+        if (self._len == 0) {
+            T none = {};
+
+            return none, false;
+        }
+
+        self._len--;
+
+        return self.data()[self._len], true;
+    }
+
+    /** Empties the vector, keeping its capacity. */
+    void clear() { self._len = 0; }
+
+    /**
+     * Gives the block, if any, back to the allocator and leaves the vector empty, inline and reusable; a second free
+     * does nothing.
+     */
+    void free() {
+        if (self._cap != 0) {
+            (self._alloc ?? &mem::heap).free(self._heap);
+        }
+
+        self._len = 0;
+        self._cap = 0;
+    }
+}

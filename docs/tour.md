@@ -423,7 +423,9 @@ int main() {
 
 - **Strings:** `import std::string;` gives `Str`, a view of bytes, and `String`, which owns them and is null-terminated; growth returns `false` when memory runs out. `std::text::utf8` and `std::text::ascii` work on `Str`. [The reference](std/string.md) has the details. A string literal becomes a `Str` wherever a `Str` is wanted, with its length counted at compile time: `Str key, Str value, bool found = line.cut("=");`. Elsewhere it stays a C string ([spec 7.7](spec.md#77-string-literals-as-str)).
 
-- **Memory:** `import std::mem::arena;` gives `Arena`, which allocates by moving a pointer through one large reservation: `Node *n = arena.make<Node>();`, and `arena.reset(mark)` frees everything allocated after `arena.mark()` at once. `std::mem`'s `Allocator` is what std's containers will take to allocate. [The reference](std/mem.md) has the details.
+- **Memory:** `import std::mem::arena;` gives `Arena`, which allocates by moving a pointer through one large reservation: `Node *n = arena.make<Node>();`, and `arena.reset(mark)` frees everything allocated after `arena.mark()` at once. `std::mem`'s `Allocator` is what std's containers take to allocate. [The reference](std/mem.md) has the details.
+
+- **Containers:** `import std::vec;` gives `Vec<T>`, a growable array, and `SmallVec<T, C>`, which keeps `sizeof(C)` elements inline first (`SmallVec<int, vec::Cap8>`). `Vec<int> v = {};` is empty and allocates from the heap; `v.push(x)` returns an `Error` you must use, `v.len()` is the length and `v.data()[i]` an element. [The reference](std/vec.md) has the details.
 
 - **Variadic functions:** name the variable arguments, and Cove calls `va_start` and `va_end` for you. Inside, `args` is a `va_list`, which `vprintf` takes and `va_arg` reads, and `...args` as the last argument passes it on to another Cove function that names its own:
 
@@ -720,5 +722,5 @@ After three steps the circle is at (3, 6) and the rectangle hasn't moved from (5
 - [From C to Cove](from-c.md): adopting Cove in a C project, calling C and being called from it, and a table of C patterns with their Cove form.
 - [The design rationale](rationale.md): why each feature is shaped as it is, with the C it lowers to and what it costs.
 - [The specification](spec.md): the rules, exactly.
-- [The standard library](std/README.md): `std::libc`, `std::io`, `std::string`, `std::text`, `std::error` and `std::mem`.
+- [The standard library](std/README.md): `std::libc`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem` and `std::vec`.
 - [Building programs](build.md): projects, `cove.project`, packages and the commands.
