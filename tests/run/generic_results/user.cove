@@ -1,0 +1,9 @@
+// user: a second module with its own copies of first<int> and Vec<int>::pop.
+import vec { Vec };
+
+int last_plus_first(Vec<int> *v) {
+    int head, bool found = vec::first<int>(v.data, v.len);
+    int last, bool popped = v.pop();
+
+    return found && popped ? head + last : -1;
+}

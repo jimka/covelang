@@ -671,8 +671,9 @@ std::string copy_includes(const Module &module, const Instances &instances) {
 }
 
 /**
- * Print every copy the code printed since start_module calls, and the copies those call, each prototype and definition
- * guarded so a translation unit has each once though a header it includes defines it too (spec 7.5, 8.5).
+ * Print every copy the code printed since start_module calls, and the copies those call, each prototype, after its
+ * results struct (spec 7.4), and definition guarded so a translation unit has each once though a header it includes
+ * defines it too (spec 7.5, 8.5).
  */
 GenericCopies emit_generic_copies(const Module &module, Instances &instances) {
     CWriter prototypes;
@@ -682,13 +683,14 @@ GenericCopies emit_generic_copies(const Module &module, Instances &instances) {
     for (size_t i = 0; i < instances.functions().size(); i++) {
         FunctionCopy copy = instances.functions()[i];
         const Decl &generic = *copy.generic->definition;
-        Instances::Scope scope(instances, bind_function_type_args(*copy.generic, copy.args));
+        Instances::Scope scope(instances, bind_function_type_args(*copy.generic, copy.args), copy.c_name);
         std::string head = generic_copy_head(generic, copy.c_name);
         std::string guard = copy.c_name + "__copy__";
+        std::string results = results_struct_definition(generic);
 
         prototypes.write("#ifndef " + guard + "\n");
         prototypes.sync(generic.group->loc);
-        prototypes.write(head + ";\n#endif\n");
+        prototypes.write((results.empty() ? "" : results + "\n") + head + ";\n#endif\n");
         definitions.write("#ifndef " + guard + "\n#define " + guard + "\n");
         emit_function_definition(definitions, generic, head);
         definitions.write("#endif\n");

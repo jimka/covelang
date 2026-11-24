@@ -1,0 +1,69 @@
+// vec: a growable vector whose growth path takes and returns values (spec 8.1, 8.6).
+import c "stddef.h";
+import c "stdlib.h";
+
+struct Vec<T> { T *data; size_t len; size_t cap; }
+
+/** A larger buffer holding `data`'s items and its capacity; the old buffer is freed by realloc. */
+(T *, size_t) grow<T>(T *data, size_t cap) {
+    size_t next = cap == 0 ? 4 : cap * 2;
+    T *more = realloc(data, next * sizeof(T));
+
+    return more, next;
+}
+
+/** The first of `n` items and true, or a zeroed value and false when there is none. */
+(T, bool) first<T>(const T *items, size_t n) {
+    if (n == 0) {
+        T none = {};
+
+        return none, false;
+    }
+
+    return items[0], true;
+}
+
+/** first<T>, forwarded: `return g<T>(…)` in a generic body. */
+(T, bool) first_of<T>(const Vec<T> *v) {
+    return first<T>(v->data, v->len);
+}
+
+impl<T> Vec<T> {
+    static (T *, size_t) grown(T *data, size_t cap) {
+        return grow<T>(data, cap);
+    }
+
+    void push(T x) {
+        if (self.len == self.cap) {
+            self.data, self.cap = Self::grown(self.data, self.cap);
+        }
+
+        self.data[self.len++] = x;
+    }
+
+    (T, bool) pop() {
+        if (self.len == 0) {
+            T none = {};
+
+            return none, false;
+        }
+
+        return self.data[--self.len], true;
+    }
+
+    /** `u` and the first item: a function's own type parameter beside the impl's. */
+    (U, T) paired<U>(U u) {
+        T head, _ = first<T>(self.data, self.len);
+
+        return u, head;
+    }
+
+    void release() { free(self.data); }
+}
+
+/** An exported inline function whose header copy calls first<int>, so the header holds that copy too (spec 8.5). */
+inline int head_or(const Vec<int> *v, int fallback) {
+    int head, bool found = first<int>(v->data, v->len);
+
+    return found ? head : fallback;
+}

@@ -260,12 +260,13 @@ int main(void) {
 }
 ```
 
-**Why.** C returns one value, so a second one goes through an out-parameter, and the call site no longer says what is an input and what is an output. A struct return is the C way to return two values, and a small one is passed in registers on common ABIs (a large one through a hidden pointer, as in hand-written C). Cove writes that struct for you and takes it apart at the call. Each function gets a struct of its own, so there is no shared tuple type to name, and C code can call the function and read `_0` and `_1`. The temporaries convert each value to its declared type, so the meaning is C23's own ([spec 7.4](spec.md#74-lowering)).
+**Why.** C returns one value, so a second one goes through an out-parameter, and the call site no longer says what is an input and what is an output. A struct return is the C way to return two values, and a small one is passed in registers on common ABIs (a large one through a hidden pointer, as in hand-written C). Cove writes that struct for you and takes it apart at the call. Each function gets a struct of its own, so there is no shared tuple type to name, and C code can call the function and read `_0` and `_1`. The temporaries convert each value to its declared type, so the meaning is C23's own ([spec 7.4](spec.md#74-lowering)). Generic functions and the functions of generic impls may return several values too, each copy through a struct of its own, so a container's growth path can take and return its buffer and capacity as values, `(T *, size_t) grow<T>(T *data, size_t cap)`, which the C compiler keeps in registers on common ABIs, where a function that takes the container's address makes it keep them in memory.
 
 **Cost.** One struct return, as in hand-written C, and no allocation. The generated C needs `auto`, from C23: gcc 13 or clang 18.
 
 **Not chosen.**
 - A shared struct per list of types, a tuple type: it needs a registry and an encoding of the element types in a tag name, and sharing matters only where tuple values flow between functions, which Cove does not allow.
+- For a generic function, one struct named after the generic, its element types spelled per copy: two copies in one translation unit would define one tag twice with different members, so each copy names its struct after itself.
 
 ## C headers
 

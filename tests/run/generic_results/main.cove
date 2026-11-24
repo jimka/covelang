@@ -1,0 +1,98 @@
+// Return type lists on generic functions and on functions of generic impls (spec 8.1, 8.5, 8.6, 8.7).
+import vec { Vec };
+import user;
+import c "stdio.h";
+import c "stdlib.h";
+
+struct Vec2 { float x; float y; }
+
+/** Hides the generic impl's pop for Vec<char>, with its signature (spec 8.6). */
+impl Vec<char> {
+    (char, bool) pop() { return '!', true; }
+}
+
+trait Source {
+    (int, bool) next();
+}
+
+struct Countdown { int at; }
+
+impl Source for Countdown {
+    (int, bool) next() {
+        self.at--;
+
+        return self.at, self.at > 0;
+    }
+}
+
+/** A trait function with a type parameter of its own and a return type list (spec 8.7). */
+trait Split {
+    (U, U) split<U>(U a);
+}
+
+/** A trait impl for every instance, whose function is copied per instance and argument (spec 8.6). */
+impl<T> Split for Vec<T> {
+    (U, U) split<U>(U a) { return a, a; }
+}
+
+/** Sums a source through a bound's method that returns two values (spec 8.7). */
+int drain<T: Source>(T *s) {
+    int total = 0;
+    int value, bool more = s.next();
+    total += value;
+
+    while (more) {
+        value, more = s.next();
+        total += value;
+    }
+
+    return total;
+}
+
+int main() {
+    Vec<int> v = {};
+
+    for (int i = 1; i <= 5; i++) {
+        v.push(i * 10);
+    }
+
+    int top, bool ok = v.pop();
+    printf("%d %d %d\n", top, ok, (int)v.cap);
+
+    double d, int head = v.paired<double>(2.5);
+    printf("%.1f %d\n", d, head);
+
+    int f, bool found = vec::first_of<int>(&v);
+    printf("%d %d %d\n", f, found, vec::head_or(&v, -1));
+    printf("%d\n", user::last_plus_first(&v));
+
+    Vec<Vec2> points = {};
+    points.push((Vec2){ 1, 2 });
+    Vec2 p, _ = points.pop();
+    Vec2 q, bool any = points.pop();
+    printf("%.0f %.0f %d %.0f\n", p.x, p.y, any, q.x);
+
+    int *raw, size_t cap = Vec<int>::grown(nullptr, 0);
+    printf("%d\n", (int)cap);
+    free(raw);
+
+    Vec<char> c = {};
+    char ch, bool got = c.pop();
+    printf("%c %d\n", ch, got);
+
+    Countdown down = { 4 };
+    printf("%d\n", drain<Countdown>(&down));
+
+    long l, long r = v.split<long>(7);
+    double x, double y = Split::split<double>(&v, 0.5);
+    printf("%ld %ld %.1f %.1f\n", l, r, x, y);
+
+    const char *words[] = { "cove" };
+    const char *word, bool has = vec::first<const char *>(words, 1);
+    printf("%s %d\n", word, has);
+
+    v.release();
+    points.release();
+
+    return 0;
+}
