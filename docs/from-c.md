@@ -165,11 +165,84 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | A `void *` helper that grows a buffer through the container's address, `vec_grow(&v, sizeof(int))` | `(T *, size_t) grow<T>(T *data, size_t cap)`, called as `v.data, v.cap = grow<int>(v.data, v.cap);` | [Multiple return values](rationale.md#multiple-return-values) |
 | Forward declarations and header files | Not needed | [Modules](rationale.md#modules) |
 | `static inline` function in a header | `inline` on the function, in any module | [Inlining](rationale.md#inlining) |
-| `__attribute__((always_inline))` | `[[inline]]` before the calling statement | [Inlining](rationale.md#inlining) |
+| `__attribute__((always_inline))` | `[[inline]]` before the calling statement, also for a generic's call | [Inlining](rationale.md#inlining) |
 | `va_list` with `va_start` and `va_end` boilerplate | `...args` | [Named variadic parameters](rationale.md#named-variadic-parameters) |
 | A pointer and `strlen("…")`, or a macro using `sizeof("…") - 1` | `"…"` where a `Str` is wanted, with `import std::string;` | [String literals as Str](rationale.md#string-literals-as-str) |
 | A `#define` constant shared through a header | An exported `enum` | [Modules](rationale.md#modules) |
 | Header guards | Not needed | [Modules](rationale.md#modules) |
+
+## Inlining where it pays
+
+`[[inline]]` forces the calls of one statement ([spec 7.5](spec.md#75-inlining)). Measure with your C compiler before keeping one, since a forced call can also make code larger and slower.
+
+**Force the fast path, not the growth path.** Mark the call every element takes, such as `push`, and leave the rare one inside it, such as `reserve`, to the compiler. This pays most with gcc, which stops inlining a hinted `push` when a function has many of them; clang often inlines them all unasked.
+
+```cove
+// fill.cove
+import std::vec { Vec };
+
+vec::Error fill_squares(Vec<int> *out, int n) {
+    for (int i = 0; i < n; i++) {
+        [[inline]] vec::Error pushed = out.push(i * i);    // forced: push, but not the reserve inside it
+
+        if (pushed.failed()) {
+            return pushed;
+        }
+    }
+
+    return (vec::Error){};
+}
+
+int main() {
+    Vec<int> squares = {};
+
+    if (fill_squares(&squares, 100).failed()) {
+        return 1;
+    }
+
+    squares.free();
+
+    return 0;
+}
+```
+
+`[[inline]]` marks a declaration, an expression statement or a `return`, not an `if`, so give the result a name first. It forces every call written in its statement: `[[inline]] bool bad = v.push(next()).failed();` forces `next` and `failed` too.
+
+**Split off a recursion's base case.** Put the test and the base case in one function and the recursive work in a second, and mark only the second one's calls of the first:
+
+```cove
+// build_tree.cove
+struct Node { Node *left; Node *right; }
+
+Node *branch(Node **next, int depth) {
+    Node *node = (*next)++;
+    [[inline]] node.left = build(next, depth - 1);     // forced: the test and the leaf
+    [[inline]] node.right = build(next, depth - 1);
+
+    return node;
+}
+
+Node *build(Node **next, int depth) {
+    if (depth == 0) {
+        Node *leaf = (*next)++;
+        leaf.left = nullptr;
+        leaf.right = nullptr;
+
+        return leaf;
+    }
+
+    return branch(next, depth);    // not marked: the recursion needs one real call
+}
+
+int main() {
+    Node nodes[15];    // a tree of depth 3
+    Node *next = nodes;
+
+    return build(&next, 3) == nodes ? 0 : 1;
+}
+```
+
+A leaf then costs no call, only the test and its work. That helps when the calls for leaves are much of the work, as in building a tree, and little when the compiler already removes them, as it can in a plain traversal. The same split works for generic functions. A function cannot force a call of itself, and a cycle of only forced calls cannot be inlined.
 
 ## Reading and debugging the generated C
 

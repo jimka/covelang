@@ -15,16 +15,6 @@
 
 namespace cove {
 
-/** `expr` without the parentheses around it; `E` is `Expr` or `const Expr`. */
-template <typename E>
-E *strip_parens(E *expr) {
-    while (expr->kind == ExprKind::Paren) {
-        expr = expr->lhs;
-    }
-
-    return expr;
-}
-
 /** The outcome of looking up member `m` in a struct or union (spec 3.4 steps 2–5, 4.1 rule 3, 5.2). */
 struct MemberLookup {
     enum class Outcome : uint8_t {

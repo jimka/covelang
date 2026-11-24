@@ -1,0 +1,2 @@
+main.cove:7:28: error: cannot inline 'set()': a function of an impl on one instance replaces it here (spec 7.5)
+main.cove:12:10: note: the replacing 'set' is here

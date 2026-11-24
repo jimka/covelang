@@ -69,6 +69,13 @@ std::string results_struct_definition(const Decl &function);
 /** A function's return type as declaration specifiers: its results struct, or its group's base type. */
 std::string function_base_text(const Decl &function);
 
+/**
+ * What an always-inline copy's name appends to its function's or generic copy's C name (spec 7.5), as `__inline__` an
+ * inline copy's. Generated names end in two underscores after a letter, which no Cove name or mangled symbol can (spec
+ * 7.4).
+ */
+constexpr const char *ALWAYS_INLINE_SUFFIX = "__always_inline__";
+
 /** The name of `function`'s inline copy, `<C name>__inline__`, or its always-inline copy, `<C name>__always_inline__`. */
 std::string inline_copy_name(const Symbol &function, bool always);
 
@@ -81,8 +88,12 @@ std::string function_head(const Decl &function, std::string_view specifiers, con
 /** The head of a copy: `[[maybe_unused]]`, or `[[gnu::always_inline, maybe_unused]]`, then `static inline` (spec 7.5). */
 std::string inline_copy_head(const Decl &function, bool always);
 
-/** The head of one copy of a generic function under its C name `name` (spec 8.5): `[[maybe_unused]] static …`. */
-std::string generic_copy_head(const Decl &function, const std::string &name);
+/**
+ * The head of one copy of a generic function under its C name `name` (spec 8.5): `[[maybe_unused]] static …`,
+ * `static inline` for a generic written `inline`, or, when `always`, an always-inline copy's attributes and
+ * `static inline` (spec 7.5).
+ */
+std::string generic_copy_head(const Decl &function, const std::string &name, bool always);
 
 /** The members of a struct or union body, one declaration per line, indented `indent` levels. */
 std::string members_text(const TagDecl *tag, int indent);

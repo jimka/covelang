@@ -107,8 +107,9 @@ returns the new block, so a `Vec`'s address never reaches it. An inline `SmallVe
 which are inside the struct.
 
 Methods of `Vec<T>` and `SmallVec<T, C>`. They are generic, so each module that uses them holds `static` copies
-(spec 8.5). `push` and `reserve` are written `inline`, a hint: what to inline is the C compiler's choice. The costs are
-the work of each method's body.
+(spec 8.5). `push` and `reserve` are written `inline`, a hint: what to inline is the C compiler's choice.
+`[[inline]] vec::Error e = v.push(x);` forces that one `push` and leaves its `reserve` a hint; see
+[Inlining where it pays](../from-c.md#inlining-where-it-pays). The costs are the work of each method's body.
 
 | Method | Does | Cost | Result |
 | --- | --- | --- | --- |

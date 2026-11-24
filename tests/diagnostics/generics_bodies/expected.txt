@@ -40,4 +40,3 @@ main.cove:93:9: error: '_BitInt' cannot be a type argument: Cove cannot see its 
 main.cove:94:14: error: 'int[] *' cannot be a type argument: Cove does not keep array sizes in type arguments (spec 8.3)
 main.cove:95:9: error: 'nullptr_t' cannot be a type argument: it is the type of nullptr (spec 8.3)
 main.cove:97:5: warning: result of 'id()' is unused; cast it to (void) to discard it (spec 6)
-main.cove:96:24: error: cannot inline 'id()': it is generic, and each module already has its own copy (spec 7.5)

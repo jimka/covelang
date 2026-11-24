@@ -1,6 +1,7 @@
 main.cove:10:3: error: '[[inline]]' marks a statement; mark the function 'inline' to let other modules inline its calls (spec 7.5)
-main.cove:18:7: error: '[[inline]]' statement calls no Cove function (spec 7.5)
+main.cove:18:7: error: '[[inline]]' statement calls no Cove function it can inline (spec 7.5)
 main.cove:19:7: error: '[[inline]]' applies to an expression statement, a declaration or a 'return' (spec 7.5)
+main.cove:31:7: error: '[[inline]]' statement calls no Cove function it can inline (spec 7.5)
 lib.cove:29:16: error: 'inline' function 'fresh' is copied into the modules that call it, but it defines the static local 'next' (spec 7.5)
 lib.cove:34:30: error: 'inline' function 'secret' is copied into the modules that call it, but it uses 'hidden', which is static in its module (spec 7.5)
 lib.cove:39:40: error: 'inline' function 'size' is copied into the modules that call it, but it uses 'hidden', which is static in its module (spec 7.5)
@@ -13,3 +14,4 @@ main.cove:16:20: error: cannot inline 'lib::tally()': it defines the static loca
 lib.cove:20:16: note: 'calls' is here
 main.cove:17:20: error: cannot inline 'lib::peek()': it uses 'hidden', which is static in its module (spec 7.5)
 lib.cove:26:21: note: 'hidden' is here
+main.cove:25:36: error: cannot inline 'count()': a function cannot inline a call to itself (spec 7.5)

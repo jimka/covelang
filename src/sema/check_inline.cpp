@@ -42,10 +42,6 @@ CopyBlocker copy_blocker(const Decl &function, bool exported) {
 std::string inline_refusal(const InlineCall &call) {
     const Decl *body = call.callee->definition;
 
-    if (call.callee->is_generic()) {
-        return "it is generic, and each module already has its own copy";
-    }
-
     if (body == nullptr || body->body == nullptr) {
         return "Cove sees no body for it";
     }
@@ -152,7 +148,7 @@ void Checker::check_inline_calls() {
         if (reason.empty()) {
             inline_call.call->inline_callee = inline_call.callee;
             inline_call.call->always_inline = true;
-            body->forced_copy = true;
+            body->forced_copy = !inline_call.callee->is_generic();  // a generic's copies are found while printing
 
             continue;
         }

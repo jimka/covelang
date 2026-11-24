@@ -37,5 +37,22 @@ int main() {
     [[inline]] printf("%c\n", calc::digit(7));
     printf("%d %d %d\n", calc::around(1), last(), calc::is_twice(calc::twice));
 
+    [[inline]] int big = calc::picked<int>(8, 9, true);      // a generic function, forced
+    int small = calc::picked<int>(6, 7, false);              // the ordinary copy
+    [[inline]] calc::Cell<int> cell = calc::Cell<int>::make(big);
+    [[inline]] cell.put(small);                              // a generic impl's method
+    cell.put_twice(1, 2);
+    [[inline]] int value, int puts = calc::read<int>(&cell);    // a generic with a return type list
+    printf("%d %d %d %d %d\n", big, small, value, puts, calc::magnitude(-4));
+    calc::Cell<char> chars = calc::Cell<char>::make('c');
+    chars.count_twice<short>(1);                             // a replacing function with type parameters, forced
+    [[inline]] int first = (calc::picked<int>)(5, 6, true);  // a generic named in parentheses
+    printf("%d %d\n", chars.puts, first);
+    calc::Cell<int> other = calc::Cell<int>::made(4);
+    other.put(5);
+    [[inline]] int through_dot = other.puts_of();               // a trait impl for every instance
+    [[inline]] int through_trait = calc::Puts::puts_of(&other);
+    printf("%d %d %d\n", other.value, through_dot, through_trait);
+
     return 0;
 }

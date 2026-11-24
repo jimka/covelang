@@ -20,3 +20,13 @@ int main() {
 
     return n;
 }
+
+int count<T>(T x, int n) {
+    [[inline]] return n == 0 ? 0 : count<long>(1, n - 1);
+}
+
+trait Show { int show(); }
+
+int shown<T: Show>(T x) {
+    [[inline]] return x.show();
+}

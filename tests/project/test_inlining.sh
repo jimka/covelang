@@ -26,3 +26,43 @@ for specifier in constexpr thread_local 'alignas(16)'; do
     fails "source/calc.cove:1:" "$COVE" build --cc cc
     [[ $stderr == *"C compiler 'cc' failed"* ]]
 done
+
+# [[inline]] forces a generic's call through an always-inline copy of its own, which gcc and clang leave no function of
+# at any level, beside the ordinary copy, which an unmarked call still calls at -O0 (spec 7.5). The run test's modules.
+run=$(dirname "$0")/../run/inlining
+cp "$run/main.cove" "$run/calc.cove" "$run/ring.cove" source/
+probe='int main(void) { double d = 1; auto p = &d; return (int)*p - 1; }'
+
+for cc in gcc clang; do
+    echo "$probe" | "$cc" -std=c2x -pedantic-errors -Werror -fsyntax-only -x c - 2>/dev/null || continue
+
+    for level in -O0 -O2; do
+        rm -rf build
+        prints "$(cat "$run/expected.txt")" "$COVE" run --cc "$cc" --cflag "$level" --cflag -pedantic-errors \
+            --cflag -Werror --cflag -Wall --cflag -Wextra
+        nm build/debug/obj/*.o >symbols
+        # Only text symbols: a forced function's static const local is data with the function's name in it.
+        test "$(grep -c ' [tT] .*__always_inline__' symbols)" = 0
+
+        if [ "$level" = -O0 ]; then
+            grep -q ' calc__picked__int$' symbols
+            grep -q ' calc__Cell__put__int$' symbols
+        fi
+    done
+done
+
+# The C, which needs no C compiler: magnitude's inline copy forces picked, so calc's header holds that copy, guarded.
+"$COVE" emit
+c=build/debug/c
+grep -q '^\[\[maybe_unused\]\] static int calc__picked__int(.*) {' $c/main.c
+grep -q '^\[\[gnu::always_inline, maybe_unused\]\] static inline int calc__picked__int__always_inline__(.*) {' $c/calc.cove.h
+grep -q '^#ifndef calc__picked__int__always_inline____copy__$' $c/calc.cove.h
+grep -q '^struct calc__read__int__always_inline____ret {' $c/main.c
+sed -n '/calc__Cell__put_twice__int(.*) {/,/^}/p' $c/main.c >body
+grep -q 'calc__Cell__put__int__always_inline__(self, a)' body
+grep -q 'calc__Cell__put__int(self, b)' body
+sed -n '/calc__Cell__count_twice__char__short(.*) {/,/^}/p' $c/main.c >body
+test "$(grep -c 'calc__calc__Cell__char__count_size__short__always_inline__(self, x)' body)" = 2
+grep -q 'int first = calc__picked__int__always_inline__(5, 6, true);' $c/main.c
+sed -n '/calc__Cell__made__int(.*) {/,/^}/p' $c/main.c | grep -q 'return calc__Cell__make__int__always_inline__(value);'
+test "$(grep -c 'calc__Cell__calc__Puts__puts_of__int__always_inline__(&other)' $c/main.c)" = 2
