@@ -1,0 +1,7 @@
+main.cove:7:5: warning: result of 'Pool::make()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:8:7: warning: result of 'len()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:9:7: warning: result of 'at()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:10:7: warning: result of 'add()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:11:7: warning: result of 'is_null()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:12:7: warning: result of 'index()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:13:7: warning: result of '==' is unused; cast it to (void) to discard it (spec 6)

@@ -1,0 +1,557 @@
+// std::pool's API (docs/std/pool.md): Handle<T> and Pool<T> on the heap, from an arena and from an allocator that
+// moves every block it grows and can be told to fail, with what stale handles do.
+import std::io;
+import std::error { Error, OUT_OF_MEMORY, STD };
+import std::mem { Allocator };
+import std::mem::arena { Arena, GUARD_SIZE };
+import std::ops;
+import std::pool { Pool, Handle, Slot };
+import std::libc::stdlib;
+import std::libc::string;
+
+/** A node of a singly linked list. */
+struct Node {
+    Handle<Node> next;
+    int value;
+}
+
+/** A node of a binary search tree. */
+struct TreeNode {
+    Handle<TreeNode> left;
+    Handle<TreeNode> right;
+    int key;
+}
+
+/** An item of 6 bytes, whose slot is rounded up to the free link's alignment. */
+struct Triple {
+    short values[3];
+}
+
+/** The state of the test's allocator: the blocks it has out, and whether it fails. */
+struct Counter {
+    int blocks;
+    bool failing;
+}
+
+/** A block from malloc, counted, or null while failing. */
+static void *counted_allocate(void *context, size_t size) {
+    Counter *counter = context;
+
+    if (counter.failing) {
+        return nullptr;
+    }
+
+    counter.blocks++;
+
+    return malloc(size);
+}
+
+/** A new block with p's bytes, so that a growth always moves the slots, or null while failing. */
+static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size) {
+    Counter *counter = context;
+
+    if (counter.failing) {
+        return nullptr;
+    }
+
+    void *moved = malloc(new_size);
+
+    if (moved != nullptr) {
+        memcpy(moved, p, old_size < new_size ? old_size : new_size);
+        free(p);
+    }
+
+    return moved;
+}
+
+/** free of p, counted. */
+static void counted_free(void *context, void *p) {
+    Counter *counter = context;
+    counter.blocks--;
+    free(p);
+}
+
+static const mem::AllocatorFunctions counted_functions = { counted_allocate, counted_resize, counted_free };
+
+/** Whether a equals b by ops::Eq, which handles satisfy. */
+static bool same<T: ops::Eq>(T a, T b) {
+    return a == b;
+}
+
+/** The handle of x added to q, or the null handle when that failed. */
+static Handle<int> added_to(Pool<int> *q, int x) {
+    Handle<int> h, Error e = q.add(x);
+
+    return e.failed() ? (Handle<int>){} : h;
+}
+
+/** Adds value at the front of the list that head starts, moving head to the new node; the Error of a failed add. */
+static Error push_front(Pool<Node> *p, Handle<Node> *head, int value) {
+    Handle<Node> h, Error e = p.add((Node){ *head, value });
+
+    if (!e.failed()) {
+        *head = h;
+    }
+
+    return e;
+}
+
+/** Prints the pool's item count, then each value of the list from head with its slot index. */
+static void print_list(const Pool<Node> *p, Handle<Node> head) {
+    io::printf("%zu:", p.len());
+    Handle<Node> h = head;
+
+    for (size_t i = 0; i < p.len() && !h.is_null(); i++) {    // bounded, so a broken free list cannot run away
+        io::printf(" %d@%u", p.at(h).value, h.index());
+        h = p.at(h).next;
+    }
+
+    io::printf("\n");
+}
+
+/** Adds key to the tree under root; the Error of a failed add. */
+static Error insert(Pool<TreeNode> *t, Handle<TreeNode> *root, int key) {
+    Handle<TreeNode> added, Error e = t.add((TreeNode){ .key = key });
+
+    if (e.failed()) {
+        return e;
+    }
+
+    Handle<TreeNode> *link = root;    // found after add, which may move the slots
+
+    for (size_t i = 0; i < t.len() && !link.is_null(); i++) {    // bounded, as print_list is
+        TreeNode *n = t.at(*link);
+        link = key < n.key ? &n.left : &n.right;
+    }
+
+    *link = added;
+
+    return e;
+}
+
+/** Prints the keys under h in order. */
+static void print_in_order(const Pool<TreeNode> *t, Handle<TreeNode> h) {
+    if (h.is_null()) {
+        return;
+    }
+
+    print_in_order(t, t.at(h).left);
+    io::printf(" %d", t.at(h).key);
+    print_in_order(t, t.at(h).right);
+}
+
+/** A list in a zero-initialized pool: removal, and reuse of the slot removed last first. */
+static int check_list(Pool<Node> *p) {
+    Handle<Node> head = {};
+    io::printf("%zu %zu %zu %d\n", p.len(), sizeof(Handle<Node>), sizeof(Node), head.is_null());
+
+    Handle<Node> two = {};
+
+    for (int i = 0; i < 5; i++) {
+        if (push_front(p, &head, i).failed()) {
+            return 1;
+        }
+
+        if (i == 2) {
+            two = head;
+        }
+    }
+
+    print_list(p, head);
+
+    Handle<Node> three = p.at(head).next;
+    p.at(three).next = p.at(two).next;
+    p.remove(two);
+    print_list(p, head);
+
+    if (push_front(p, &head, 20).failed()) {
+        return 1;
+    }
+
+    io::printf("%u %d %d %d\n", head.index(), head == two, head != two, p.at(two).value);
+
+    Handle<Node> four = p.at(head).next;
+    p.at(head).next = p.at(four).next;
+    p.remove(four);
+    Handle<Node> one = p.at(three).next;
+    p.at(three).next = p.at(one).next;
+    p.remove(one);
+    print_list(p, head);
+
+    for (int v = 30; v <= 32; v++) {
+        if (push_front(p, &head, v).failed()) {
+            return 1;
+        }
+    }
+
+    print_list(p, head);
+
+    return 0;
+}
+
+/** The null handle, a second free, and the slots from 0 again after free. */
+static int check_null_and_free(Pool<Node> *p) {
+    Handle<Node> none = {};
+    io::printf("%d %u %d\n", none.is_null(), none.index(), none == (Handle<Node>){});
+
+    p.free();
+    p.free();
+    io::printf("%zu\n", p.len());
+
+    Handle<Node> first, pool::Error e = p.add((Node){ .value = 7 });    // the re-export: pool::Error is Error
+
+    if (e.failed()) {
+        return 1;
+    }
+
+    io::printf("%u %d\n", first.index(), p.at(first).value);
+    p.free();
+
+    return 0;
+}
+
+/** A write through a stale handle that leaves the free link out of range: add then takes a new slot. */
+static int check_stale_write() {
+    Pool<int> q = {};
+    Handle<int> a, Error ea = q.add(1);
+    Handle<int> b, Error eb = q.add(2);
+
+    if (ea.failed() || eb.failed()) {
+        return 1;
+    }
+
+    q.remove(a);
+    *q.at(a) = 1000000;    // a write through a stale handle: it overwrites the removed slot's free-list link
+    Handle<int> c, Error ec = q.add(3);
+    Handle<int> d, Error ed = q.add(4);
+
+    if (ec.failed() || ed.failed()) {
+        return 1;
+    }
+
+    io::printf("%u %u %zu %d %d %d\n", c.index(), d.index(), q.len(), *q.at(b), *q.at(c), *q.at(d));
+    q.free();
+
+    return 0;
+}
+
+/** A tree in a pool from an arena. */
+static int check_tree() {
+    Arena arena, Error reserved = Arena::reserve(GUARD_SIZE);
+
+    if (reserved.failed()) {
+        return 1;
+    }
+
+    Allocator from_arena = arena.allocator();
+    Pool<TreeNode> t = Pool<TreeNode>::make(&from_arena);
+    Handle<TreeNode> root = {};
+    const int keys[] = { 50, 30, 80, 10, 40, 70, 90 };
+
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        if (insert(&t, &root, keys[i]).failed()) {
+            return 1;
+        }
+    }
+
+    io::printf("%zu %zu:", t.len(), sizeof(TreeNode));
+    print_in_order(&t, root);
+    io::printf("\n");
+    arena.release();
+
+    return 0;
+}
+
+/** A pool that fills a 1 MiB arena: the failed add returns the null handle and leaves the pool as it was. */
+static int check_full_arena() {
+    Arena arena, Error reserved = Arena::reserve(GUARD_SIZE);
+
+    if (reserved.failed()) {
+        return 1;
+    }
+
+    Allocator from_arena = arena.allocator();
+    Pool<int> ints = Pool<int>::make(&from_arena);
+    Handle<int> last = {};
+    pool::Error e = {};
+
+    for (size_t i = 0; i <= GUARD_SIZE; i++) {    // bounded, so a broken allocator path cannot run away
+        Handle<int> h, Error added = ints.add((int)ints.len());
+
+        if (added.failed()) {
+            io::printf("%d %d ", added.is(OUT_OF_MEMORY, STD), h.is_null());
+            e = added;
+            break;
+        }
+
+        last = h;
+    }
+
+    io::printf("%zu %u %d %s\n", ints.len(), last.index(), *ints.at(last), error::message(e));
+    arena.release();
+
+    return 0;
+}
+
+/** Removing through a stale handle: after a reuse it removes the new item, and twice it lists the slot twice. */
+static int check_stale_remove() {
+    Pool<int> q = {};
+    Handle<int> a, Error ea = q.add(10);
+    Handle<int> b, Error eb = q.add(20);
+
+    if (ea.failed() || eb.failed()) {
+        return 1;
+    }
+
+    q.remove(a);
+    Handle<int> c, Error ec = q.add(30);
+    q.remove(a);
+    io::printf("%d %zu %d\n", c == a, q.len(), *q.at(b));
+
+    q.remove(a);
+    io::printf("%zu\n", q.len());
+
+    Handle<int> d, Error ed = q.add(100000);
+    Handle<int> f, Error ef = q.add(200000);
+    Handle<int> g, Error eg = q.add(7);
+
+    if (ec.failed() || ed.failed() || ef.failed() || eg.failed()) {
+        return 1;
+    }
+
+    io::printf("%d %d %d %u\n", d == a, f == a, *q.at(d), g.index());
+    q.free();
+
+    return 0;
+}
+
+/** A stale write that names a live slot, and len() wrapping below 0. */
+static int check_stale_item() {
+    Pool<Node> p = {};
+    Handle<Node> h, Error eh = p.add((Node){ .value = 41 });
+    Handle<Node> live, Error elive = p.add((Node){ .value = 2 });
+
+    if (eh.failed() || elive.failed()) {
+        return 1;
+    }
+
+    p.remove(h);
+    p.at(h).next = live;    // the free link now names a live slot
+    Handle<Node> x, Error ex = p.add((Node){ .value = 4 });
+    Handle<Node> y, Error ey = p.add((Node){ .value = 5 });
+
+    if (ex.failed() || ey.failed()) {
+        return 1;
+    }
+
+    io::printf("%d %d %d\n", x == h, y == live, p.at(live).value);
+    p.free();
+
+    Handle<Node> only, Error eonly = p.add((Node){ .value = 6 });
+
+    if (eonly.failed()) {
+        return 1;
+    }
+
+    p.remove(only);
+    p.remove(only);
+    io::printf("%zu\n", p.len());
+    p.free();
+
+    return 0;
+}
+
+/**
+ * A free link one past the last slot, in a pool of count items with room for 4: add takes a new slot, a failed add
+ * keeps the link, and once the new slot brings it into range add follows it.
+ */
+static int check_free_link(int count) {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Pool<int> q = Pool<int>::make(&counted);
+    Handle<int> first = {};
+
+    for (int i = 0; i < count; i++) {
+        Handle<int> h = added_to(&q, 10 + i);
+
+        if (h.is_null()) {
+            return 1;
+        }
+
+        if (i == 0) {
+            first = h;
+        }
+    }
+
+    q.remove(first);
+    *q.at(first) = count + 1;    // the id of the slot one past the last
+    Handle<int> reused = added_to(&q, 1);
+    counter.failing = true;    // fails the next add only when the 4 slots are full
+    Handle<int> pushed, Error e = q.add(2);
+    io::printf("%u %d ", reused.index(), e.failed());
+    counter.failing = false;
+
+    if (e.failed()) {
+        pushed, e = q.add(2);
+
+        if (e.failed()) {
+            return 1;
+        }
+    }
+
+    io::printf("%u %d", pushed.index(), *q.at(pushed));
+    Handle<int> followed = added_to(&q, 3);
+    io::printf(" %u %d\n", followed.index(), *q.at(followed));
+    q.free();
+
+    return 0;
+}
+
+/** A second remove of one handle: the free slots listed after it are lost, and a live slot can be overwritten. */
+static int check_double_remove() {
+    Pool<int> q = {};
+    Handle<int> a = added_to(&q, 10);
+    Handle<int> b = added_to(&q, 20);
+
+    if (a.is_null() || b.is_null()) {
+        return 1;
+    }
+
+    q.remove(b);
+    q.remove(a);
+    q.remove(a);
+    Handle<int> c = added_to(&q, 0);
+    Handle<int> d = added_to(&q, 0);
+    Handle<int> f = added_to(&q, 5);
+    io::printf("%u %u %u\n", c.index(), d.index(), f.index());
+    q.free();
+
+    a = added_to(&q, 1);
+    b = added_to(&q, 2);
+
+    if (a.is_null() || b.is_null()) {
+        return 1;
+    }
+
+    q.remove(a);
+    q.remove(a);
+    c = added_to(&q, 2);    // b's id, which becomes the free link when a's slot is taken again
+    d = added_to(&q, 7);
+    f = added_to(&q, 99);
+    io::printf("%d %d %d\n", c == d, f == b, *q.at(b));
+    q.free();
+
+    return 0;
+}
+
+/** A pool from the counting allocator: failures, reuse without allocating, growth that moves, and free. */
+static int check_allocation() {
+    Counter counter = { .failing = true };
+    Allocator counted = { &counter, &counted_functions };
+    Pool<int> q = Pool<int>::make(&counted);
+
+    Handle<int> h, Error e = q.add(1);
+    io::printf("%d %d %zu\n", e.is(OUT_OF_MEMORY, STD), h.is_null(), q.len());
+
+    counter.failing = false;
+    Handle<int> added[4] = {};
+
+    for (int i = 0; i < 4; i++) {
+        added[i], e = q.add(10 + i);
+
+        if (e.failed()) {
+            return 1;
+        }
+    }
+
+    counter.failing = true;
+    q.remove(added[1]);
+    h, e = q.add(21);    // reuses the slot, so the failing allocator is not asked
+    io::printf("%d %u %zu\n", e.failed(), h.index(), q.len());
+
+    h, e = q.add(99);
+    io::printf("%d %d %zu %d\n", e.is(OUT_OF_MEMORY, STD), h.is_null(), q.len(), *q.at(added[1]));
+
+    counter.failing = false;
+    h, e = q.add(14);    // the slots move, and the handles stay valid
+    io::printf("%d %u %d %d %d\n", e.failed(), h.index(), *q.at(added[0]), *q.at(h), counter.blocks);
+
+    q.free();
+    q.free();
+    io::printf("%zu %d\n", q.len(), counter.blocks);
+
+    h, e = q.add(15);    // free keeps the allocator
+
+    if (e.failed()) {
+        return 1;
+    }
+
+    io::printf("%u %d\n", h.index(), counter.blocks);
+    q.free();
+
+    return 0;
+}
+
+/** make(nullptr) allocates from mem::heap, free forgets the free list, and handles satisfy an ops::Eq bound. */
+static int check_heap() {
+    Pool<int> q = Pool<int>::make(nullptr);
+    Handle<int> a, Error ea = q.add(1);
+
+    if (ea.failed()) {
+        return 1;
+    }
+
+    q.remove(a);
+    q.free();
+    const Handle<int> c, Error ec = q.add(2);
+    const Handle<int> d, Error ed = q.add(3);
+
+    if (ec.failed() || ed.failed()) {
+        return 1;
+    }
+
+    pool::uint32_t slot = c.index();
+    pool::size_t count = q.len();
+    io::printf("%u %u %zu %d\n", slot, d.index(), count, d.is_null());
+    io::printf("%d %d ", same<Handle<int>>(c, c), same<Handle<int>>(c, d));
+
+    Handle<int> none = {};
+    io::printf("%d %d %d\n", c == none, none == c, c != none);
+    q.free();
+
+    return 0;
+}
+
+/** A pool's size, and slots of an item's size rounded up to a multiple of 4. */
+static void print_sizes() {
+    io::printf("%d ", sizeof(Pool<int>) == 4 * sizeof(void *) + 2 * sizeof(pool::uint32_t));
+    io::printf("%zu %zu %zu\n", sizeof(Slot<char>), sizeof(Slot<Triple>), sizeof(Slot<Node>));
+}
+
+int main() {
+    Pool<Node> p = {};
+
+    if (check_list(&p) != 0 || check_null_and_free(&p) != 0 || check_stale_write() != 0) {
+        return 1;
+    }
+
+    if (check_tree() != 0 || check_full_arena() != 0) {
+        return 1;
+    }
+
+    if (check_stale_remove() != 0 || check_stale_item() != 0) {
+        return 1;
+    }
+
+    if (check_free_link(2) != 0 || check_free_link(4) != 0 || check_double_remove() != 0) {
+        return 1;
+    }
+
+    if (check_allocation() != 0 || check_heap() != 0) {
+        return 1;
+    }
+
+    print_sizes();
+
+    return 0;
+}

@@ -1,0 +1,110 @@
+// std::pool: Handle<T>, a 32-bit typed handle, and Pool<T>, a grow-only array of slots with a free list, so that
+// linked structures use 4-byte links that copy freely; see the standard library reference, docs/std/pool.md in the
+// Cove repository. Slots have no generation count: a stale handle reads whatever now lives in its slot.
+export import std::libc::stddef { size_t };
+// Importers get pool::uint32_t, the type of index.
+export import std::libc::stdint { uint32_t };
+// Importers get pool::Error, the result of add, with its methods.
+export import std::error { Error };
+import std::mem { Allocator };
+import std::ops;
+import std::vec { Vec };
+
+/**
+ * A 4-byte link to an item in a Pool<T>: its slot's index plus one, so a zero-initialized handle is the null handle.
+ * T is never stored; it makes handles to different types different types.
+ */
+struct Handle<T> {
+    uint32_t _id;    // the slot's index plus one; 0 for the null handle
+}
+
+impl<T> Handle<T> {
+    /** Whether this is the null handle. */
+    bool is_null() const { return self._id == 0; }
+
+    /** The slot's index; UINT32_MAX for the null handle. */
+    uint32_t index() const { return self._id - 1; }
+}
+
+impl<T> ops::Eq for Handle<T> {
+    /** Whether both name the same slot, or both are null. */
+    bool equals(const Self *other) const { return self._id == other._id; }
+}
+
+/** One slot of a pool, internal: the item, or, once removed, the link to the next free slot. */
+struct Slot<T> {
+    union {
+        T _item;           // the item, while the slot is in use
+        uint32_t _next;    // the id of the next free slot, 0 for none, once removed
+    };
+}
+
+/**
+ * A grow-only array of slots with a free list. A zero-initialized Pool is empty and allocates from mem::heap; a Pool
+ * has one owner, since a copy shares its block, while handles copy freely.
+ */
+struct Pool<T> {
+    Vec<Slot<T>> _slots;    // every slot used since the last free, in use or free; never shrinks
+    uint32_t _free;         // the id of the first free slot, 0 for none
+    uint32_t _len;          // the items in use
+}
+
+impl<T> Pool<T> {
+    /** An empty pool that allocates from alloc, mem::heap when it is null. */
+    static Self make(const Allocator *alloc) { return (Self){ ._slots = Vec<Slot<T>>::make(alloc) }; }
+
+    /** The items in use. */
+    size_t len() const { return self._len; }
+
+    /**
+     * The address of h's item, valid until an add grows the slots or the pool is freed. Only debug builds check that h
+     * names a slot; a stale handle gives whatever lives there now.
+     */
+    T *at(Handle<T> h) const { return &self._slots.at((size_t)h._id - 1)._item; }
+
+    /**
+     * Puts x in the slot removed last, else in a new one, and returns its handle; the null handle, an Error and no
+     * change when the pool cannot grow or already has UINT32_MAX slots.
+     */
+    (Handle<T>, Error) add(T x) {
+        uint32_t id = self._free;
+
+        // id - 1 in size_t: the null id 0 becomes SIZE_MAX, so one compare skips both an empty free list and an id
+        // that a write through a stale handle left out of range.
+        if ((size_t)id - 1 < self._slots.len()) {
+            Slot<T> *slot = self._slots.data() + (id - 1);
+            self._free = slot._next;    // before x overwrites the link
+            slot._item = x;
+        } else {
+            if (self._slots.len() == UINT32_MAX) {    // one more slot's id would wrap to 0, the null handle's
+                return (Handle<T>){}, (Error){ error::OUT_OF_MEMORY, error::STD };
+            }
+
+            Error e = self._slots.push((Slot<T>){ ._item = x });
+
+            if (e.failed()) {
+                return (Handle<T>){}, e;
+            }
+
+            id = (uint32_t)self._slots.len();
+        }
+
+        self._len++;
+
+        return (Handle<T>){ id }, (Error){};
+    }
+
+    /** Puts h's slot first on the free list, so h and its copies are stale; only debug builds check h's range. */
+    void remove(Handle<T> h) {
+        self._slots.at((size_t)h._id - 1)._next = self._free;
+        self._free = h._id;
+        self._len--;
+    }
+
+    /** Gives the slots back to the allocator and leaves the pool empty and reusable; a second free does nothing. */
+    void free() {
+        self._slots.free();
+        self._free = 0;
+        self._len = 0;
+    }
+}
