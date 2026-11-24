@@ -1,10 +1,21 @@
 source "$(dirname "$0")/lib.sh"
 
-# make test cannot see these in the run test's output. std::string's thin methods are written inline, so their copies
+# make test cannot see these in the tests' results. std::string's thin methods are written inline, so their copies
 # in its header are static inline, while reserve and append_growing, the growth path, are ordinary functions; the heap
 # test of the five methods on the fast path carries __builtin_expect, append tests its local four times and append_byte
 # once, and append stores the terminator before memcpy (docs/std/string.md).
-"$COVE" emit "$(dirname "$0")/../run/std_string/main.cove" -d c
+cat >copies.cove <<'COVE'
+import std::string { String };
+
+int main() {
+    String s = {};
+    bool failed = s.append("text").failed() || s.append_byte('!').failed();
+    s.free();
+
+    return failed;
+}
+COVE
+"$COVE" emit copies.cove -d c
 
 for method in make len capacity data as_str set_len append append_byte clear free; do
     grep -q "^\[\[maybe_unused\]\] static inline .*[ *]std__string__String__${method}__inline__(" c/std__string.cove.h
