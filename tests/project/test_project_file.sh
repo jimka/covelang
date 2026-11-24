@@ -26,6 +26,8 @@ bad build 'hello' "expected '[section]' or 'key = value'"
 bad profile.release 'lto = "yes"' "'lto' must be true or false"
 bad build 'lto = true' "unknown key 'lto' in [build]"
 bad profile.release 'lto = truex' "unexpected text after the value"
+bad profile.release 'asserts = "no"' "'asserts' must be true or false"
+bad build 'asserts = false' "unknown key 'asserts' in [build]"
 bad project 'name = true' "'name' must be a string, like \"text\""
 bad build 'cflags = false' "'cflags' must be a list of strings, like [\"-Wall\"]"
 bad project 'name = "my app"' \
@@ -66,10 +68,12 @@ c_visibility = "transitive"
 cflags = ["-g"]
 ldflags = []
 lto = true
+asserts = false
 
 [profile.release]
 cflags = []
 ldflags = []
 lto = false
+asserts = true
 END
 prints 'back\slash from greet' "$COVE" run

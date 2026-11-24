@@ -132,8 +132,10 @@ A handle whose item was removed is stale. What it does after `p.remove(h)`:
   `bool` may be invalid, and a pointer or a handle garbage. Keep a removed handle out of your structure, as you would a
   freed pointer.
 - `at(h)` and `remove(h)` check that `h` is in range with a debug `assert` only (the message names `Vec`'s `at` in
-  `std::vec`); `-DNDEBUG` removes it. In a release build the null handle, and any handle out of range (one from another
-  pool or from before `free()` can be), reads or writes outside the slots, as an index out of range does.
+  `std::vec`); `NDEBUG`, which a project's release build defines by default
+  ([building programs](../build.md#coveproject)), removes it. In a release build the null handle, and any handle out of
+  range (one from another pool or from before `free()` can be), reads or writes outside the slots, as an index out of
+  range does.
 - `at(h)` returns a pointer into the slots, valid until the next `add`, which may grow and move them, or `free()`.
   Handles stay valid: find pointers again after an `add`, as `insert` does above.
 - A failed `add` returns the null handle and `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the pool as it
