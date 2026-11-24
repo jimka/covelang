@@ -47,8 +47,8 @@ int main() {
 | `size_t` | `stddef.h`'s own, passed on |
 | `Error` | `std::error`'s `Error`, passed on: the result of every growth |
 
-Every function and method but `find` and `reserve` is written `inline`, a hint (spec 7.5): what to inline is the C
-compiler's choice. The costs are the work of each one's body.
+Every function and method but `find`, `reserve` and `append_growing` is written `inline`, a hint (spec 7.5): what to
+inline is the C compiler's choice. The costs are the work of each one's body.
 
 | Function | Does | Cost |
 | --- | --- | --- |
@@ -78,8 +78,9 @@ Methods of `String`:
 | `as_str()` | a view of the bytes in use | as `data()` and `len()` | must use |
 | `reserve(n)` | capacity at least `n`; an `Error` and no change on failure | a call, a test of bit 0 of `_alloc` and a compare if it fits; else also a call of `vec::grow`: the allocator's `allocate` of `n + 1` bytes and a copy of the inline bytes when leaving inline, or its `resize` to `n + 1` bytes | must use |
 | `set_len(n)` | sets the length to `n <= capacity()`, unchecked, and writes the terminator | two tests of bit 0 of `_alloc`, one of them in `data()`, and two stores | |
-| `append(t)` | appends `t`; an `Error` and no change on failure | the tests of `len()`, `capacity()` and `data()`, a compare with the room left, `memcpy` and `set_len`; when full, `reserve` of the larger of the needed length and twice the capacity | must use |
-| `append_byte(c)` | `append` of one byte | as `append` | must use |
+| `append(t)` | appends `t`; an `Error` and no change on failure | a test of bit 0 of `_alloc`, a compare with the room left, a store of the terminator, `memcpy` and a store of the length; when full, a call of `append_growing` | must use |
+| `append_growing(t)` | `append`'s growth path, public only because `append` is `inline` (spec 7.5): grows, then appends `t`, an `Error` and no change on failure; call `append` instead | a call; the tests of `len()` and `capacity()`, `reserve` of the larger of the needed length and twice the capacity, rounded up (below), then `memcpy` and two stores | must use |
+| `append_byte(c)` | `append` of one byte | a test of bit 0 of `_alloc`, a compare with the capacity and three stores; when full, `append` | must use |
 | `clear()` | `set_len(0)`, keeping the capacity | as `set_len` | |
 | `free()` | gives the block back to its allocator, if on the heap, and leaves the `String` empty with the same allocator | a test; the allocator's `free` when on the heap, then a 32-byte store | |
 
@@ -111,9 +112,10 @@ Methods of `String`:
 - A `String` has one owner. Copying the struct copies the block pointer, so only one copy may be changed or freed.
   `free()` leaves the `String` empty, so it can be reused, and a second `free()` does nothing.
 - `as_str()` and `data()` point into the `String`, into the struct itself while the bytes are inline. `append`,
-  `append_byte`, `reserve`, `free` and copying the struct elsewhere invalidate them. That includes appending a view
-  of the string to itself: call `s.reserve(2 * s.len())` first, and once that succeeds `s.append(s.as_str())` cannot
-  grow.
+  `append_growing`, `append_byte`, `reserve`, `free` and copying the struct elsewhere invalidate them, and `set_len`
+  and `clear` end views of the bytes past the new length. A view passed to `append` may point into the string only
+  within its bytes in use, and only when the append needs no growth: call `s.reserve(2 * s.len())` first, and once
+  that succeeds `s.append(s.as_str())` cannot grow.
 - `std::string` and `std::libc::string` both bind `string`, so a file that needs both writes
   `import std::libc::string as cstring;`.
 - The methods' names are taken on `Str` and `String` in every program that contains `std::string` (spec 3.2).
@@ -124,13 +126,65 @@ Methods of `String`:
   30 inline bytes would not: with gcc 13, building strings from three pieces of 1 to 12 bytes, a third of them past 22
   bytes, took 1.7 times as long at `-O2` (1.5 times with LTO) as with 30 inline bytes and no allocator. A larger
   `String` was measured and not chosen ([rationale](../rationale.md#the-standard-library)).
-- `len()`, `capacity()`, `data()`, `as_str()` and `set_len()` test bit 0 of `_alloc` with `__builtin_expect`, which
-  hints that the bytes are inline: without the hint, clang made the test a conditional move that read the heap fields
-  over inline bytes just written, 1.5 to 4 times slower on short strings.
+- `len()`, `capacity()`, `data()`, `as_str()`, `set_len()`, `append()` and `append_byte()` test bit 0 of `_alloc`
+  with `__builtin_expect`, which hints that the bytes are inline: without the hint, clang made the test a conditional
+  move that read the heap fields over inline bytes just written, 1.5 to 4 times slower on short strings.
+- `append` reads bit 0 once and stores the terminator before `memcpy`, and `append_byte` writes each layout's own
+  fields after one test of the bit. A `char` store may change `_alloc` as far as the C compiler knows, so it otherwise
+  tests the bit again after each store, and a terminator stored after `memcpy` had its address loaded again after the
+  call, which held back the next `append`. With gcc 13 and clang 18 at `-O2`, building a long string from short
+  pieces got 1.5 times faster, `append_byte` into a long string 1.8 times, and short appends with clang 1.25 to 1.55
+  times; no row measured got more than 6% slower.
+- When `append` grows, it rounds the capacity up so that the block, with its terminator, is 8 bytes short of a
+  multiple of 16 on 64-bit targets: from its inline bytes a `String` grows to 55, then 119, 247 and so on, rather than
+  44, 88, 176. glibc's `malloc` gives a request a chunk of a multiple of 16 bytes and keeps 8 of it, so it would give
+  a block of 45 bytes room for 56 anyway; the rounding turns those bytes into capacity. Measured with glibc 2.39, a
+  string that grows once takes the same memory, and strings built from pieces take 4 to 9% less. The rounding is a
+  constant, not a question to the allocator, so with another allocator it only adds up to 15 bytes. `reserve(n)` stays
+  exact.
 - A known gap: with optimization, gcc's `-Wstringop-overflow` can report correct code that appends a constant longer
-  than the inline capacity to a fresh `String`, or calls `set_len` after a `reserve` beyond it, also in a project's
+  than the inline capacity to a `String`, or calls `set_len` after a `reserve` beyond it, also in a project's
   default `cove build --release`, and with `--cflag -Werror` that build stops unless `-Wno-stringop-overflow` is
   given.
 - `std::string` has no `import c` line: its headers come through `std::libc::<topic>` modules, as for
   [std::io](io.md). It imports `std::error`, whose `Error` it passes on, `std::mem` and `std::vec`, whose `grow`
   `reserve` calls.
+
+## Performance
+
+A `String` that stays within 22 bytes calls no allocator, and one allocated once and kept, such as a map's key,
+pays for that one allocation. What costs is a fresh `String` for each item of a loop that grows past 22 bytes:
+each one allocates, may grow, and is freed. In loops that did nothing else, paths split and joined took 1.4 to 1.7
+times as long as the same work written with the fixes below, and log lines built from six pieces 3 to 5 times, and
+nothing in the code shows it. A program that also does other work loses a smaller share. The figures are from
+`research/string-performance.md` in the Cove repository, with gcc 13, clang 18 and glibc 2.39.
+
+- **Clear and reuse.** Keep one `String` outside the loop and call `clear()` for each item: it keeps its
+  capacity, so after the first items nothing is allocated.
+- **Reserve.** When the length is known beforehand, one `reserve(n)` allocates exactly `n + 1` bytes, and the
+  appends after it do not grow.
+- **A scratch string, copied exactly.** To keep each string you build, build it in one reused scratch `String`,
+  then copy it with `reserve(scratch.len())` and one `append`: for a million kept strings built from pieces, 20%
+  less memory and 1.15 to 1.2 times as fast as building each one in place.
+- **An arena.** `String::make(&from_arena)`, with the `Allocator` of a [std::mem](mem.md) arena that is reset
+  after each unit of work: an allocation moves a pointer and `free()` gives nothing back. No string may be used
+  after the reset.
+- **Views into one buffer.** Strings that do not change once made can be `Str` views into one buffer, such as a
+  file read whole: two thirds of the memory of a `String` each, with no block per string.
+
+In the measured jobs the first three were as fast as an arena; an arena was faster where many strings must each
+own a block and live together.
+
+The scratch copy:
+
+```cove
+    scratch.clear();
+    // … scratch.append(piece) for each piece, each result checked …
+    String kept = {};
+
+    if (kept.reserve(scratch.len()).failed() || kept.append(scratch.as_str()).failed()) {
+        kept.free();
+
+        return false;
+    }
+```

@@ -35,6 +35,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | `std::pool`: 32-bit typed `Handle<T>` and the slot pool `Pool<T>` | [std-pool.md](plans/implemented/std-pool.md) | `feature/std-pool` |
 | `std::string` on std's allocators and errors | [string-update.md](plans/implemented/string-update.md) | `feature/string-update` |
 | `[[inline]]` on generic calls: an always-inline copy | [generic-inline.md](plans/implemented/generic-inline.md) | `feature/generic-inline` |
+| `std::string`'s faster `append` and `append_byte`, growth rounded to `malloc`'s chunks | [string-append.md](plans/implemented/string-append.md) | `feature/string-append` |
 
 ## What is left
 
