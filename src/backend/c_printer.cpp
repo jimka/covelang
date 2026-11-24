@@ -258,11 +258,11 @@ std::string call_text(const Expr *expr) {
 
 /**
  * An operand of an operator trait's call (spec 8.8): its address when its type in the copy being printed has no
- * qualifier beyond `allowed`, else a copy of it in a one-element array.
+ * qualifier but `const`, else a copy of it in a one-element array.
  */
-std::string operand_text(const Expr *operand, ReceiverKind kind, const SemType *type, uint8_t allowed) {
+std::string operand_text(const Expr *operand, ReceiverKind kind, const SemType *type) {
     std::string text = expr_text(operand);
-    bool address = kind == ReceiverKind::Address && (active_instances().substituted(operand->sem)->quals & ~allowed) == 0;
+    bool address = kind == ReceiverKind::Address && (active_instances().substituted(operand->sem)->quals & ~QUAL_CONST) == 0;
 
     return address ? "&" + text : "(" + active_instances().spelled_type(type) + "[1]){ " + text + " }";
 }
@@ -278,9 +278,8 @@ std::string binary_text(const Expr *expr) {
         return expr_text(expr->lhs) + " " + expr->op + " " + expr_text(expr->rhs);
     }
 
-    return std::string(entry->before) + callee + "(" + operand_text(expr->lhs, expr->receiver, expr->receiver_type, 0) +
-           ", " + operand_text(expr->rhs, expr->rhs_receiver, expr->receiver_type, QUAL_CONST) + ")" +
-           std::string(entry->after);
+    return std::string(entry->before) + callee + "(" + operand_text(expr->lhs, expr->receiver, expr->receiver_type) +
+           ", " + operand_text(expr->rhs, expr->rhs_receiver, expr->receiver_type) + ")" + std::string(entry->after);
 }
 
 /**

@@ -196,6 +196,7 @@ int n = c.get();              // Counter__get(&c)
 ### 3.1 Methods and static functions
 
 - A function in an impl block is a **method** and receives an implicit first parameter `self` of type `T *`, where `T` is the impl's struct type. The generated C marks it `[[maybe_unused]]`, so a method that never reads `self` draws no unused-parameter warning from the C compiler.
+- A method declared with `const` after its parameter list, `int len() const`, is a **const method**: its `self` has type `const T *`, so the method can be called on a `const` value (3.4). A trait declares a const method alike. `const` on a static function is an error. Inside a const method, `self` is a pointer to `const` as in C, so writing through it is reported by the C compiler.
 - A function marked `static` inside an impl block or trait is a **static function** and has no `self`. Inside impls and traits, `static` means only this; it does not mean module-private.
 - Inside a trait or impl, `Self` names the implementing struct type.
 
@@ -210,7 +211,7 @@ int n = c.get();              // Counter__get(&c)
 
 `trait Tr { <function declarations> }` declares a set of required methods and static functions.
 
-- `impl Tr for T { ... }` must define every function the trait declares, with matching signatures (`Self` replaced by `T`), and nothing else.
+- `impl Tr for T { ... }` must define every function the trait declares, with matching signatures (`Self` replaced by `T`) and constness, and nothing else.
 - Each type may implement a given trait at most once in the whole program.
 - A trait function may have type parameters of its own, `U apply<U>(U (*f)(int));`; the impl's function must have as many, with the same bounds at each position (8.7).
 - Traits are checked at compile time only, and also serve as bounds on type parameters (8.7). v0 has no default method bodies or trait objects.
@@ -224,7 +225,7 @@ Member calls `expr.m(args)` are resolved during type checking:
 3. Otherwise, if an inherent impl of `T` in scope defines method `m`, call it.
 4. Otherwise, look among trait impls for `T` in scope. Exactly one must define `m`.
 5. Otherwise, repeat steps 2 to 4 for the structs `T` composes, one depth at a time (section 5).
-6. `self` receives `&expr`, or the address of the composed field the member was found in. If `expr` is not an lvalue, it is stored in a temporary that lives until the end of the full expression; for a promoted method only the composed field the method was found in is stored.
+6. `self` receives `&expr`, or the address of the composed field the member was found in. If `expr` is not an lvalue, it is stored in a temporary that lives until the end of the full expression; for a promoted method only the composed field the method was found in is stored. If the object `self` points to is `const` (a `const` lvalue, a member or element of one, or after auto-deref the target of a `const T *`), the method must be const (3.1), else it is an error. A copy of a receiver that is not an lvalue is not `const`, so any method may be called on it. `Tr::m(p)` follows the same rule for the object `p` points to.
 
 Qualified forms:
 
@@ -307,7 +308,7 @@ char *s = …;  s.len();              // main__char_ptr__len(&s)
 
 - **Allowed types:** an unqualified built-in arithmetic type (`bool`, the `char` types, the integer types, `float`, `double`, `long double`), or an unqualified pointer to a built-in type, qualified or not, `void` included, to a struct or instance, or to another such pointer. Pointers to unions, functions, arrays and enums, `_BitInt` and `_Complex` are left out. Any other type is an error: `impl const int`, `impl char *const`, `impl void`, `impl int (*)(int)`, `impl _BitInt(8)`, and `impl U *` for a union `U`.
 - **Naming:** keywords and declarators as in a type name, `impl unsigned long`, `impl const char *`, `impl char **`, `impl FILE *`, `impl struct tm *`, `impl Point *`, `impl Stack<int> *`, or a C or Cove typedef that names an allowed type: `impl size_t` attaches to the type `size_t` names (`unsigned long` on LP64), and with `typedef int Index;`, `impl Index` to `int`. Impls that name one type alike share it: `impl size_t` and `impl unsigned long` may not both define `f` (3.2).
-- `Self` is the type and `self` a pointer to it: in `impl char *`, `self` is a `char **`.
+- `Self` is the type and `self` a pointer to it: in `impl char *`, `self` is a `char **`, or a `char *const *` in a const method.
 - **Calls:** `x.m()` passes `&x`, or a copy in a one-element array when `x` is not an lvalue (3.4 step 6). With `impl int { int squared() }`, `impl char * { size_t len() }` and `impl char { bool is_digit() }` in module `main`:
 
   | Call | Lowers to |
@@ -458,6 +459,7 @@ Member lookup searches by depth: depth 0 is the struct's own members, depth 1 th
 
 - A promoted method receives the address of the composed field as `self`: `c.move(1, 1)` becomes `Shape__move(&c.base, 1, 1)`.
 - Through auto-deref the address is computed without a copy: with `Circle *p`, `p.move(1, 1)` becomes `Shape__move(&p->base, 1, 1)`. For a receiver that is not an lvalue only the composed field is copied: `make().move(1, 1)` becomes `Shape__move((struct Shape[1]){ make().base }, 1, 1)`.
+- The composed field of a `const` object is `const`, so with `const Circle c`, `c.move(1, 1)` is an error unless `move` is const (3.4).
 - Static functions are not promoted. `Circle::new()` does not find `Shape::new()`.
 - Trait impls do not transfer. Promoted trait methods can be called through `.`, but `Circle` does not count as implementing a trait because `Shape` does.
 
@@ -624,7 +626,7 @@ The examples here and in the other documents leave out the `[[maybe_unused]]` on
 
 - Each module becomes a generated header `<prefix>.cove.h`, holding its exported declarations and the copies of 7.5, and one `.c` file when it has a definition, a `static_assert` or a preprocessor line. A module with none of these, such as one that only imports C headers or declares types, has no `.c` file. Type definitions from all modules go into one shared generated header that every module header includes, so import cycles that use each other's types by value still compile.
 - The generated C carries `#line` directives, so debuggers and compiler errors point at the original `.cove` source.
-- A method call passes the receiver's address as the first argument: `&x` for an lvalue, the pointer itself after auto-deref (`p`, `*pp`), and, when the receiver is not an lvalue, a one-element array compound literal `(struct T[1]){ x }`, which lives until the end of the enclosing block and so covers the full expression (3.4).
+- A method call passes the receiver's address as the first argument: `&x` for an lvalue, the pointer itself after auto-deref (`p`, `*pp`), and, when the receiver is not an lvalue, a one-element array compound literal `(struct T[1]){ x }`, which lives until the end of the enclosing block and so covers the full expression (3.4). A const method's `self` is printed `const struct T *self`, in its prototype and definition; its calls lower like any method call.
 - A promoted member lowers to its full field path: `c.x` to `c.base.x`, `p.x` to `p->base.x`, and the designator `.x` to `.base.x`. A promoted method receives `&c.base`, `&p->base`, or a copy of the composed field when the receiver is not an lvalue (5.3).
 - A function with a return type list returns a struct of its own, named after its symbol: `(int, Error) parse(…)` in module `num` returns `struct num__parse__ret { int _0; struct num__Error _1; }`. The struct is defined just before the function's prototype, in the module's header, or in its `.c` file for a `static` function. A copy of a generic function returns a struct named after the copy, `struct box__first__int__ret` for `first<int>` of module `box` (8.5). Returns and destructuring lower to plain statements whose temporaries are declared in order, so the values are evaluated left to right. In a function `f` of module `num` returning `(int, Error)`:
 
@@ -950,7 +952,7 @@ import std::ops;
 T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
 struct Sorted<T: ops::Ord> { T items[8]; size_t count; }
 impl<T: ops::Ord> Sorted<T> { void insert(T x) { … } }
-impl<T: ops::Eq> ops::Eq for Stack<T> { bool equals(const Self *other) { … } }
+impl<T: ops::Eq> ops::Eq for Stack<T> { bool equals(const Self *other) const { … } }
 trait Mapper { U apply<U>(U (*f)(int)); }
 ```
 
@@ -989,7 +991,7 @@ With `impl<T: Show> Show for Stack<T>`, `Stack<Point>` satisfies `Show` and `Sta
 
 A struct's bounds are repeated by whatever names it with a type parameter: `void f<T>(Sorted<T> *p)` is an error, `void f<T: ops::Ord>(Sorted<T> *p)` is not, and `impl<T> Sorted<T>` is reported once at its head, not again at `Self` inside it. A body is checked once against its bounds, never per copy.
 
-**Calling a bound's methods.** With `T a` and `const T *p`, `a.m(args)` and `p.m(args)` call method `m` of the bound that declares it; exactly one of `T`'s bounds must declare `m`. Its type is the trait's declaration with `Self` as `T`; type arguments of its own follow its name as for a method (8.6), `a.apply<double>(half)`, and are checked against its bounds. `->` keeps its C meaning and cannot call it, a bound's static functions cannot be called yet, and an operator trait's methods are reached only through their operators (8.8). A call's result must be used (6.1). In each copy the call calls the function of the impl for the copy's type, its inline copy (7.5), or its own copy for a generic function: with `T: show::Show`, `x.show()` in the copy for `Point` is `geo__Point__show__Show__show(&x)`.
+**Calling a bound's methods.** With `T a` and `const T *p`, `a.m(args)` and `p.m(args)` call method `m` of the bound that declares it; exactly one of `T`'s bounds must declare `m`. On `p`, `m` must be const (3.4). Its type is the trait's declaration with `Self` as `T`; type arguments of its own follow its name as for a method (8.6), `a.apply<double>(half)`, and are checked against its bounds. `->` keeps its C meaning and cannot call it, a bound's static functions cannot be called yet, and an operator trait's methods are reached only through their operators (8.8). A call's result must be used (6.1). In each copy the call calls the function of the impl for the copy's type, its inline copy (7.5), or its own copy for a generic function: with `T: show::Show`, `x.show()` in the copy for `Point` is `geo__Point__show__Show__show(&x)`.
 
 **Trait functions with type parameters.** An impl's function must have as many type parameters as the trait's, with the same set of bounds at each position, and the trait's type once its parameters are read as the impl's. With `trait Mapper { U apply<U>(U (*f)(int)); }` and `trait Picker { U pick<U: ops::Ord>(U a, U b); }`:
 
@@ -1007,9 +1009,9 @@ Such a function is generic: `p.apply<double>(half)` and `Mapper::apply<double>(&
 The standard module `std::ops` declares six traits, whose functions give structs and bounded type parameters C's operators:
 
 ```cove
-trait Eq  { bool equals(const Self *other); }
-trait Ord { int compare(const Self *other); }
-trait Add { Self add(const Self *other); }    // Sub, Mul and Div alike: sub, mul, div
+trait Eq  { bool equals(const Self *other) const; }
+trait Ord { int compare(const Self *other) const; }
+trait Add { Self add(const Self *other) const; }    // Sub, Mul and Div alike: sub, mul, div
 ```
 
 | Operator | Trait | Lowering of `a op b` | Type |
@@ -1025,12 +1027,12 @@ The compiler knows these traits by their module and name; no user module can be 
 
 **Operands.** In a generic body, an operator in the table with an operand of type `T` needs both operands of type `T`, qualifiers aside, and a bound of `T` that is the operator's trait; with `T: ops::Ord`, `a < b` and `*p < a` are allowed, `a == b` needs `ops::Eq`, and `a < 1` is an error. Other operators (`%`, compound assignment, unary `-`, the bitwise operators) keep the rules of 8.4. In any code, generic or not, the operator on two values of one struct type calls the function of the impl of its trait that applies to that type (8.7), found anywhere in the program; with none, it is an error. Any other mix, such as `p < 3`, is left to the C compiler.
 
-**Lowering.** The operator becomes a direct call of the impl function, which the C compiler can inline. The left operand is passed as its address when it is a modifiable lvalue, else as a copy in a one-element array, `(struct T[1]){ a }`, as a method's receiver is (3.4); the right operand, a `const Self *`, as its address when it is an lvalue, else as such a copy. A modifiable lvalue has no qualifiers, counting those of an object it is a member of (`h.p` with `const Holder h`) and, in a copy, those a type argument brings (`a` in `max<const Point>`); an operand qualified otherwise than `const` is copied on the right too. In module `box`, with `T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }` and `Point` in module `geo`:
+**Lowering.** The operator becomes a direct call of the impl function, which the C compiler can inline. Each operand is passed as its address when it is an lvalue qualified at most `const`, else as a copy in a one-element array, `(struct T[1]){ a }`, as a method's receiver is (3.4); the trait's functions are const methods taking a `const Self *`. An operand's qualifiers count those of an object it is a member of (`h.p` with `const Holder h`) and, in a copy, those a type argument brings (`a` in `max<volatile Point>`). In module `box`, with `T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }` and `Point` in module `geo`:
 
 | Source | For `int` | For `Point` |
 | --- | --- | --- |
 | `return a < b ? b : a;` | `return a < b ? b : a;` | `return (geo__Point__std__ops__Ord__compare(&a, &b) < 0) ? b : a;` |
-| `return *x != *y;` with `const T *x, *y` | `return *x != *y;` | `return !geo__Point__std__ops__Eq__equals((struct geo__Point[1]){ *x }, &*y);` |
+| `return *x != *y;` with `const T *x, *y` | `return *x != *y;` | `return !geo__Point__std__ops__Eq__equals(&*x, &*y);` |
 | `return a + b + c;` | `return a + b + c;` | `return geo__Point__std__ops__Add__add((struct geo__Point[1]){ geo__Point__std__ops__Add__add(&a, &b) }, &c);` |
 | `bool lt = p < q;` in ordinary code | | `bool lt = (geo__Point__std__ops__Ord__compare(&p, &q) < 0);` |
 | `s == t` with `Stack<int> s, t` | | `box__Stack__std__ops__Eq__equals__int(&s, &t)` |
@@ -1041,7 +1043,6 @@ Each form has the C23 meaning of the operator (7.4): the call converts nothing, 
 
 These defaults were chosen for v0 and are the most likely to change.
 
-- [ ] **Const self:** add a way to declare a method with `const T *self`, so methods can be called on qualified values. Today a method called on a `const`, `volatile` or `_Atomic` receiver, and a bound's method called on a `T` whose type argument has such a qualifier (`x.show()` in the copy for `const geo::Point`, 8.7), pass a qualified pointer as `self`, which the C compiler reports.
 - [ ] **Trait extensions:** default method bodies and trait objects (`dyn Tr`).
 - [ ] **Private impl members:** a way to keep individual impl functions module-private, since `static` is taken inside impls.
 - [ ] **Implicit upcasting:** let `Circle *` convert to `Shape *` by computing `&p->base`, preserving null pointers. It would never apply by value, to arrays, or to `T **`.
@@ -1052,6 +1053,8 @@ These defaults were chosen for v0 and are the most likely to change.
 - [ ] **Inlining forwarding calls:** a forwarding call (7.6) calls a function that takes a `va_list`, which C compilers can inline. `inline` and `[[inline]]` could give such calls a copy of the va_list variant (7.5).
 - [ ] **Literals as Utf8:** a string literal where a `std::text::utf8::Utf8` is wanted does not convert (7.7), since that would skip `utf8::validate`. The compiler could check the literal's bytes at compile time and convert it.
 - [ ] **Null-coalescing assignment:** `p ??= q;`, assigning `q` only when `p` is null, as C# has.
+
+**Decided: const self.** A method is const when it says so, `int len() const`, as in C++ (3.1), rather than by default, which stays deferred below; calling a method that is not const on a `const` receiver is an error. No method can be declared for a `volatile` or `_Atomic` receiver: calling one on such a receiver, or calling a bound's method that is not const on a `T` in a copy whose type argument brings `const` (`x.show()` in the copy for `const geo::Point`, 8.7), passes a qualified pointer as `self`, which the C compiler reports.
 
 **Decided: inline hint or force.** `inline` on a function stays a hint: it makes the body visible to callers and leaves the decision to the C compiler. Forcing belongs to the call site: `[[inline]]` before a statement always inlines its Cove calls (7.5).
 

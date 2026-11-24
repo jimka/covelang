@@ -18,7 +18,7 @@ struct Sorted<T: ops::Ord> { T items[4]; }
 struct Stack<T> { T items[4]; int count; }
 
 impl<T: ops::Ord> Stack<T> { T largest() { return self.items[0]; } }
-impl<T: ops::Eq> ops::Eq for Stack<T> { bool equals(const Self *other) { return self.count == other.count; } }
+impl<T: ops::Eq> ops::Eq for Stack<T> { bool equals(const Self *other) const { return self.count == other.count; } }
 
 impl Picker for Vec2 { U pick<U>(U a, U b) { return a; } }
 impl Picker for Num { U pick<U: ops::Ord + ops::Eq>(U a, U b) { return a; } }

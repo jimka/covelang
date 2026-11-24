@@ -80,8 +80,9 @@ Methods of `String`:
   above `PTRDIFF_MAX`.
 - `data` is never null, even for a view of length 0, because the methods pass it to `memcmp` and `memchr`. The empty
   view is `view("")`; a zero-initialized `Str` (`{}`) is not valid input to the methods.
-- A method takes `Str *self`, so calling one on a `const Str` gets the C compiler's discarded-qualifier warning (spec 9,
-  "Const self"). Declare `Str` variables without `const`.
+- Every method of `Str`, and `len()`, `capacity()` and `as_str()` of `String`, is const (spec 3.1), so it works on a
+  `const Str` or a `const String`. `data()` is not, since it returns a `char *` through which the bytes can change, nor
+  are the methods that change the `String`.
 - The layout, with `_tag` the last byte of the struct. The `_` fields are private by convention: do not touch them.
 
   | Contents | `_tag` | Bytes before `_tag` |

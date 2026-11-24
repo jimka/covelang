@@ -130,10 +130,24 @@ void check_failures() {
     s.free();
 }
 
+// The read-only methods are const (spec 3.1), so they work on a const Str and a const String.
+void check_const() {
+    const Str v = "key=value";
+    Str key, Str rest, bool found = v.cut("=");
+    const String empty = {};
+
+    io::printf("%d %d %d %d %d\n", v.equals("key=value"), v.compare("key") > 0, v.starts_with("key"), v.ends_with("e"),
+               v.contains("=v"));
+    io::printf("%zu %zu %zu %zu ", v.find_byte('='), v.find("val"), v.slice(4, 9).len, v.as_str().len);
+    io::printf("%zu %zu %d\n", key.len, rest.len, found);
+    io::printf("%zu %zu %zu\n", empty.len(), empty.capacity(), empty.as_str().len);
+}
+
 int main() {
     check_views();
     check_growth();
     check_failures();
+    check_const();
 
     Record record = { .id = 1 };
     io::printf("%d %zu\n", record.id, record.name.len());

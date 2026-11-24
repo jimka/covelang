@@ -351,6 +351,9 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
 
     decl->type_params = std::move(name.type_params);
 
+    // `const` after a method's parameter list makes `self` a `const Self *` (spec 3.1, Parser::add_self_parameter).
+    decl->const_self = (ctx == DeclContext::Impl || ctx == DeclContext::Trait) && decl->is_function() && accept("const");
+
     if (ctx == DeclContext::Member) {
         check_generic_declaration(*decl, ctx);
 
@@ -642,6 +645,10 @@ void Parser::apply_static(DeclGroup *group) {
     group->storage = static_cast<uint8_t>(group->storage & ~STORAGE_STATIC);
 
     for (Decl *decl : group->decls) {
+        if (is_static && decl->const_self) {
+            fatal(decl->name.loc, "static function '" + decl->name.name + "' has no 'self' to make const (spec 3.1)");
+        }
+
         decl->has_self = !is_static;
 
         if (decl->has_self) {
@@ -650,11 +657,12 @@ void Parser::apply_static(DeclGroup *group) {
     }
 }
 
-/** Insert `[[maybe_unused]] Self *self` as the method's first parameter (spec 3.1). */
+/** Insert `[[maybe_unused]] Self *self`, `const Self *self` in a const method, as the first parameter (spec 3.1). */
 void Parser::add_self_parameter(Decl *method) {
     Loc loc = method->name.loc;
     Type *self_type = _ast.make<Type>(TypeKind::Named, loc);
     self_type->name.segments.push_back(Ident{"Self", loc});
+    self_type->quals = method->const_self ? QUAL_CONST : 0;
 
     Type *pointer = _ast.make<Type>(TypeKind::Pointer, loc);
     pointer->base = self_type;

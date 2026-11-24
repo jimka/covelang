@@ -99,6 +99,14 @@ ReceiverKind receiver_kind(const Expr *member) {
     return is_lvalue(member->lhs) ? ReceiverKind::Address : ReceiverKind::Temporary;
 }
 
+/**
+ * The qualifiers of the object `x.m()` passes to `self` (spec 3.4 step 6): none for a copy of a receiver that is not an
+ * lvalue, else those object_quals finds for the member, whose own function type has none, so the receiver's count.
+ */
+uint8_t receiver_quals(const Expr *member) {
+    return receiver_kind(member) == ReceiverKind::Temporary ? 0 : object_quals(member);
+}
+
 } // namespace
 
 /** Check every impl block before any function body, so conformance errors come first. */
@@ -242,7 +250,7 @@ void Checker::check_trait_conformance(const ImplInfo &impl) {
 }
 
 /**
- * Compare one impl function with the trait's declaration: static-ness, its own type parameters and their bounds (spec
+ * Compare an impl function with the trait's declaration: static-ness, constness, own type parameters and bounds (spec
  * 8.7), then the type with `Self` as T.
  */
 void Checker::check_trait_function(const ImplInfo &impl, const Decl &declared, const Decl &defined) {
@@ -258,6 +266,14 @@ void Checker::check_trait_function(const ImplInfo &impl, const Decl &declared, c
         return;
     }
 
+    if (declared.const_self != defined.const_self) {
+        std::string state = declared.const_self ? "const in trait '" + trait + "' but not in this impl"
+                                                : "not const in trait '" + trait + "' but const in this impl";
+        error(defined.name.loc, "'" + name + "' is " + state + " (spec 3.3)");
+
+        return;
+    }
+
     if (!same_bounds(declared.type_params, defined.type_params)) {
         error(defined.name.loc, "'" + name + "' does not match trait '" + trait + "': its type parameters or their " +
                                     "bounds differ (spec 3.3, 8.7)");
@@ -269,6 +285,20 @@ void Checker::check_trait_function(const ImplInfo &impl, const Decl &declared, c
         error(defined.name.loc, "'" + name + "' does not match trait '" + trait + "': the trait declares '" +
                                     describe_type(decl_type(&declared)) + "', this impl defines '" +
                                     describe_type(decl_type(&defined)) + "' (spec 3.3)");
+    }
+}
+
+/**
+ * Report a call of `method`, whose `self` is not const, on a receiver whose object is const (spec 3.1).
+ *
+ * @param quals - the qualifiers of the object `self` would point to.
+ * @param method - the impl function, or for a bound the trait's declaration.
+ * @param loc - where the error is reported: the method's name, or the first argument of `Tr::m(p)`.
+ */
+void Checker::check_const_receiver(uint8_t quals, const Decl &method, const Loc &loc) {
+    if ((quals & QUAL_CONST) != 0 && !method.const_self) {
+        error(loc, "method '" + method.name.name + "' is not const, so it cannot be called on a const receiver; if "
+                   "it does not modify 'self', declare it with 'const' after its parameter list (spec 3.1)");
     }
 }
 
@@ -363,6 +393,7 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, Tag
     member->sem = type;
     call->method = &function;
     call->receiver = receiver_kind(member);
+    check_const_receiver(receiver_quals(member), *function.decl, member->member.loc);
 
     return type->kind == SemKind::Function ? type->base : _types.unknown();
 }
@@ -455,6 +486,7 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     call->bound_trait = &trait;
     call->receiver_type = _types.without_quals(found.bound_type);
     call->receiver = receiver_kind(member);
+    check_const_receiver(receiver_quals(member), *found.declared, member->member.loc);
     check_argument_conversions(member->sem, call->args, 1);
 
     return function_result(member->sem);
@@ -479,6 +511,8 @@ const SemType *Checker::trait_call_type(Expr *call) {
     // The receiver must be a `T *` exactly; no auto-deref and no implicit `&` (a scaffold choice).
     const Expr *first = call->args.front();
     const SemType *receiver = _types.decayed(first->sem);
+    const Expr *address = strip_parens(first);
+    bool addressed = address->kind == ExprKind::Unary && address->op == "&";    // `&h.v` is a `Vec *` in a const `h` too
     bool points_to_tag = receiver->kind == SemKind::Pointer && receiver->base->kind == SemKind::Tag;
 
     if (!points_to_tag) {
@@ -514,6 +548,7 @@ const SemType *Checker::trait_call_type(Expr *call) {
 
     callee->sem = type;
     call->method = &function;
+    check_const_receiver(addressed ? object_quals(address->lhs) : receiver->base->quals, *function.decl, first->loc);
     check_argument_conversions(type, call->args, 0);
 
     return function_result(type);
@@ -572,18 +607,17 @@ const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &en
 }
 
 /**
- * Record an operator as a call of `trait`'s function on `type` (spec 8.8): the left operand is passed by address when
- * it is a modifiable lvalue, an object with no qualifiers, and copied otherwise, the right one, a `const Self *`, by
- * address when it is an lvalue qualified at most `const`. A copy whose type arguments add qualifiers copies too.
+ * Record an operator as a call of `trait`'s function on `type` (spec 8.8): each operand is passed by address when it is
+ * an lvalue qualified at most `const`, since the trait's function and its parameter are const, and copied otherwise. A
+ * copy whose type arguments add other qualifiers copies too.
  */
 const SemType *Checker::record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait,
                                         const SemType *type) {
-    bool modifiable = is_lvalue(expr->lhs) && object_quals(expr->lhs) == 0;
-    bool addressable = is_lvalue(expr->rhs) && (object_quals(expr->rhs) & ~QUAL_CONST) == 0;
+    auto addressable = [](const Expr *e) { return is_lvalue(e) && (object_quals(e) & ~QUAL_CONST) == 0; };
     expr->bound_trait = &trait;
     expr->receiver_type = type;
-    expr->receiver = modifiable ? ReceiverKind::Address : ReceiverKind::Temporary;
-    expr->rhs_receiver = addressable ? ReceiverKind::Address : ReceiverKind::Temporary;
+    expr->receiver = addressable(expr->lhs) ? ReceiverKind::Address : ReceiverKind::Temporary;
+    expr->rhs_receiver = addressable(expr->rhs) ? ReceiverKind::Address : ReceiverKind::Temporary;
 
     return entry.compares ? _types.builtin(BuiltinKind::Int) : type;
 }

@@ -5,7 +5,7 @@ struct Point { int x; int y; }
 
 /** By `x`, then `y`. */
 impl ops::Ord for Point {
-    int compare(const Self *other) {
+    int compare(const Self *other) const {
         if (self.x != other.x) {
             return self.x < other.x ? -1 : 1;
         }
@@ -15,7 +15,7 @@ impl ops::Ord for Point {
 }
 
 impl ops::Add for Point {
-    Self add(const Self *other) {
+    Self add(const Self *other) const {
         Self sum = { self.x + other.x, self.y + other.y };
 
         return sum;

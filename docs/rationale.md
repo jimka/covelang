@@ -77,6 +77,44 @@ int main(void) {
 **Not chosen.**
 - Calling methods with `->` too: for now `->` keeps its C meaning, so `p->m()` is an error that suggests `p.m()`.
 
+## Const methods
+
+A method declared with `const` after its parameter list only reads its receiver: its `self` is a pointer to `const`, so it can be called on a `const` value. Rules: [spec 3.1](spec.md#31-methods-and-static-functions).
+
+```cove
+// gauge.cove
+struct Gauge { int level; }
+
+impl Gauge {
+    int read() const { return self.level; }
+    void fill() { self.level++; }
+}
+
+int peek(const Gauge *g) { return g.read(); }
+```
+```c
+// generated C, abridged
+int gauge__Gauge__read(const struct gauge__Gauge *self) {
+    return self->level;
+}
+void gauge__Gauge__fill(struct gauge__Gauge *self) {
+    self->level++;
+}
+int gauge__peek(const struct gauge__Gauge *g) {
+    return gauge__Gauge__read(g);
+}
+```
+
+**Why.** C marks a function that only reads a struct with `const struct T *`, and C APIs hand out pointers to `const`; a method whose `self` could never be `const` could not be called on them without a C warning. C++'s spelling puts `const` where the generated `self` would be written, leaves every method that changes its receiver as it was, and needs no new keyword. Calling a method that is not const on a `const` receiver is a Cove error that names the method, rather than a C warning about the generated call. The operator traits' functions are const, so `a < b` works on `const` structs and passes both operands by address.
+
+**Cost.** None: the `const` appears in the generated prototype and nowhere else.
+
+**Not chosen.**
+- Const by default, with a mark on methods that change `self`: see [What Cove leaves out](#what-cove-leaves-out-for-now).
+- Writing `self` out, `int read(const self)`: every method would have one parameter with a syntax of its own.
+- Inferring constness from the body: a method's signature would change with its body, and a trait could not state it.
+- Overloading on constness, as C++ allows: a name is one function per type in Cove.
+
 ## Traits
 
 A trait names functions that a type promises to provide, and an `impl Trait for Type` supplies them. Rules: [spec 3.3](spec.md#33-traits).
@@ -469,7 +507,7 @@ import std::ops;
 struct Point { int x; int y; }
 
 impl ops::Ord for Point {
-    int compare(const Self *other) { return self.x < other.x ? -1 : self.x > other.x; }
+    int compare(const Self *other) const { return self.x < other.x ? -1 : self.x > other.x; }
 }
 
 T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
@@ -478,7 +516,7 @@ Point later(Point p, Point q) { return max<Point>(p, q); }
 ```
 ```c
 // generated C, abridged
-int order__Point__std__ops__Ord__compare(struct order__Point *self, const struct order__Point *other) {
+int order__Point__std__ops__Ord__compare(const struct order__Point *self, const struct order__Point *other) {
     return self->x < other->x ? -1 : self->x > other->x;
 }
 struct order__Point order__later(struct order__Point p, struct order__Point q) {
@@ -567,7 +605,6 @@ int main(void) {
 - **Dynamic dispatch, exceptions and garbage collection.** Non-goals of v0.
 - **Replacing the preprocessor.** Cove adds what modules need and leaves the rest to C: macros are C, and a `#define` stays in its file.
 - **Const by default.** Declarations would be immutable unless marked `mut`. It needs a per-pointer-level rule, adds friction at C APIs that write through a pointer, and stops most pasted C from compiling.
-- **`const self`.** A method takes `T *self`, so calling one on a `const`, `volatile` or `_Atomic` value gets the C compiler's warning. No way to declare a qualified `self` is chosen yet, and const by default would settle it differently.
 - **Trait extensions.** Default methods and trait objects. A trait object is dynamic dispatch, a non-goal of v0, and default methods are not designed yet.
 - **Private impl members.** `static` is taken inside impls, where it means "no `self`", so this needs another spelling, not chosen yet.
 - **Upcasting and downcasting.** `Circle *` to `Shape *`, and a container-of for the way back. `&p->base` alone does not keep a null pointer null, so an implicit conversion needs a test the source does not show; until one is chosen, `&c.base` is written out ([spec 5.6](spec.md#56-conversions)).

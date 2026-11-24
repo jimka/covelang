@@ -1,0 +1,2 @@
+int f() const { return 0; }
+int main() { return f(); }

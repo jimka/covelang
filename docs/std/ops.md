@@ -14,11 +14,11 @@ import c "stdio.h";
 struct Money { long cents; }
 
 impl ops::Ord for Money {
-    int compare(const Self *other) { return (self.cents > other.cents) - (self.cents < other.cents); }
+    int compare(const Self *other) const { return (self.cents > other.cents) - (self.cents < other.cents); }
 }
 
 impl ops::Add for Money {
-    Self add(const Self *other) {
+    Self add(const Self *other) const {
         Self sum = { self.cents + other.cents };
 
         return sum;
@@ -40,18 +40,17 @@ int main() {
 
 | Trait | Function | Operators | Built-in types that satisfy it with no impl |
 | --- | --- | --- | --- |
-| `ops::Eq` | `bool equals(const Self *other)` | `==`, `!=` (`!equals`) | arithmetic types, enums and pointers |
-| `ops::Ord` | `int compare(const Self *other)`, below, equal or above 0 | `<`, `<=`, `>`, `>=` (`compare(…) < 0` …) | arithmetic types, enums and pointers to objects |
-| `ops::Add` | `Self add(const Self *other)` | `+` | arithmetic built-in types |
-| `ops::Sub` | `Self sub(const Self *other)` | `-` | arithmetic built-in types |
-| `ops::Mul` | `Self mul(const Self *other)` | `*` | arithmetic built-in types |
-| `ops::Div` | `Self div(const Self *other)` | `/` | arithmetic built-in types |
+| `ops::Eq` | `bool equals(const Self *other) const` | `==`, `!=` (`!equals`) | arithmetic types, enums and pointers |
+| `ops::Ord` | `int compare(const Self *other) const`, below, equal or above 0 | `<`, `<=`, `>`, `>=` (`compare(…) < 0` …) | arithmetic types, enums and pointers to objects |
+| `ops::Add` | `Self add(const Self *other) const` | `+` | arithmetic built-in types |
+| `ops::Sub` | `Self sub(const Self *other) const` | `-` | arithmetic built-in types |
+| `ops::Mul` | `Self mul(const Self *other) const` | `*` | arithmetic built-in types |
+| `ops::Div` | `Self div(const Self *other) const` | `/` | arithmetic built-in types |
 
 - A copy for a built-in type keeps C's operator, so `max<int>` compares with `<` itself.
 - A struct's impl lives in the struct's own module, as the orphan rule requires (spec 3.5); a C struct's may live in any
   module, once per trait program-wide (spec 3.7). A built-in or pointer type takes no impl of these traits, since C
   defines its operators (spec 3.8).
-- An operator calls the impl with both operands of the struct's type: the left one by address when it is a modifiable
-  lvalue and copied otherwise, the right one by address when it is an lvalue (spec 8.8). Any other mix, such as `p < 3`,
-  is C's.
+- An operator calls the impl with both operands of the struct's type, each by address when it is an lvalue qualified at
+  most `const` and copied otherwise (spec 8.8). Any other mix, such as `p < 3`, is C's.
 - A generic body reaches these functions only through their operators; `a.compare(&b)` on a `T` is an error.
