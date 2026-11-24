@@ -2,11 +2,24 @@ source "$(dirname "$0")/lib.sh"
 
 # std::vec's push and reserve are written inline, so their copies carry the hint (spec 8.5): without it, gcc -O2 calls
 # them out of line and the vector's address escapes into them. grow, the growth path, is never inlined. make test
-# cannot see either in the run test's output.
-"$COVE" emit "$(dirname "$0")/../run/std_vec/main.cove" -d c
+# cannot see either in the tests' results.
+cat >copies.cove <<'COVE'
+import std::vec { Vec, SmallVec, Cap4 };
+
+int main() {
+    Vec<int> v = {};
+    SmallVec<int, Cap4> small = {};
+    bool failed = v.reserve(1).failed() || v.push(1).failed() || small.reserve(1).failed() || small.push(1).failed();
+    v.free();
+    small.free();
+
+    return failed;
+}
+COVE
+"$COVE" emit copies.cove -d c
 
 for function in Vec__push Vec__reserve SmallVec__push SmallVec__reserve; do
-    grep -q "^\[\[maybe_unused\]\] static inline struct std__error__Error std__vec__${function}__int" c/main.c
+    grep -q "^\[\[maybe_unused\]\] static inline struct std__error__Error std__vec__${function}__int" c/copies.c
 done
 
 grep -q '^\[\[gnu::noinline\]\] struct std__vec__grow__ret std__vec__grow(' c/std__vec.c
