@@ -328,7 +328,7 @@ int main(void) {
 }
 ```
 
-**Why.** A C compiler can inline only a body it can see, and a function in another `.c` file is invisible. C's own `inline` is easy to get wrong across files, so Cove puts the body in the module's header as a `static inline` copy and leaves the choice to the compiler. Forcing belongs to the call: `[[inline]]` calls a copy marked `always_inline`, and an error says when a call cannot be inlined. Cove inlines nothing itself.
+**Why.** A C compiler can inline only a body it can see, and a function in another `.c` file is invisible, except to link-time optimization, which a project's release build uses ([building programs](build.md#coveproject)) but a debug build and a single file do not. C's own `inline` is easy to get wrong across files, so Cove puts the body in the module's header as a `static inline` copy and leaves the choice to the compiler. Forcing belongs to the call: `[[inline]]` calls a copy marked `always_inline`, and an error says when a call cannot be inlined. Cove inlines nothing itself.
 
 **Cost.** Each file that includes the header compiles the copies, a little compile time. At `-O0` each file that calls an `inline` function keeps its own copy.
 

@@ -16,13 +16,18 @@ bad build 'cflag = []' "unknown key 'cflag' in [build]"
 bad build 'cflags = "-Wall"' "'cflags' must be a list of strings, like [\"-Wall\"]"
 bad build 'c_visibility = "loose"' "'c_visibility' must be \"strict\" or \"transitive\""
 bad project 'name = ["x"]' "'name' must be a string, like \"text\""
-bad project 'name = demo' "expected a \"string\" or a [list] after '='"
+bad project 'name = demo' "expected a \"string\", a [list], true or false after '='"
 bad project 'name = "demo' "missing closing '\"'"
 bad project 'name = "a\tb"' "unknown escape '\\t'; only \\\" and \\\\ are allowed"
 bad project 'name = "x" y' "unexpected text after the value"
 bad build 'cflags = ["a" "b"]' "expected ',' or ']' in the list"
 bad build 'cflags = [,]' 'expected a "string" in the list'
 bad build 'hello' "expected '[section]' or 'key = value'"
+bad profile.release 'lto = "yes"' "'lto' must be true or false"
+bad build 'lto = true' "unknown key 'lto' in [build]"
+bad profile.release 'lto = truex' "unexpected text after the value"
+bad project 'name = true' "'name' must be a string, like \"text\""
+bad build 'cflags = false' "'cflags' must be a list of strings, like [\"-Wall\"]"
 bad project 'name = "my app"' \
     "'my app' cannot be a project name; use letters, digits, '_' and '-', and not 'c' or 'obj'"
 
@@ -60,9 +65,11 @@ c_visibility = "transitive"
 [profile.debug]
 cflags = ["-g"]
 ldflags = []
+lto = true
 
 [profile.release]
 cflags = []
 ldflags = []
+lto = false
 END
 prints 'back\slash from greet' "$COVE" run

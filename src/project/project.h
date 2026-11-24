@@ -13,6 +13,12 @@ inline constexpr const char *PROJECT_FILE = "cove.project";
 struct Profile {
     std::vector<std::string> cflags;
     std::vector<std::string> ldflags;
+
+    /**
+     * Compile and link with link-time optimization, `-flto=auto`, added before the package and user flags of both
+     * commands.
+     */
+    bool lto = false;
 };
 
 /** A `[pkg.<name>]` table: a pkg-config package's flags, used instead of asking pkg-config. */
@@ -32,8 +38,8 @@ struct Project {
     std::vector<std::string> cflags;
     std::vector<std::string> ldflags;
     std::vector<std::string> libs;
-    Profile debug{.cflags = {"-g", "-O0"}, .ldflags = {}};
-    Profile release{.cflags = {"-O2"}, .ldflags = {}};
+    Profile debug{.cflags = {"-g", "-O0"}, .ldflags = {}, .lto = false};
+    Profile release{.cflags = {"-O2"}, .ldflags = {}, .lto = true};
 
     /** The `[pkg.<name>]` tables, by package name. */
     std::map<std::string, Package> packages;

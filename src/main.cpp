@@ -63,6 +63,12 @@ constexpr int EXIT_COMPILE_ERROR = 1;
 constexpr const char *C_STANDARD_FLAG = "-std=c2x";
 
 /**
+ * Link-time optimization for a profile with `lto`; `=auto` runs the link's jobs in parallel, and gcc and clang both
+ * accept it.
+ */
+constexpr const char *LTO_FLAG = "-flto=auto";
+
+/**
  * The directory for a single file's generated C: the default of `emit` and `build`, and inside `run`'s temporary
  * directory. The executable is named after the file, a valid module name segment, which never contains `-`.
  */
@@ -228,7 +234,8 @@ bool add_package_flags(const std::string &name, const cove::Project &project, st
  * Build the compiler command for generated C: the project's flags, the profile's, then the command line's.
  *
  * @param opts - the command line; its --cc wins over the project's cc, which wins over $CC.
- * @param profile - the selected profile's settings, debug or release.
+ * @param profile - the selected profile's settings, debug or release; with `lto`, `-flto=auto` goes before the package
+ * and user flags of both commands.
  * @param c_dir - the generated C's directory, searched for its headers.
  * @param program - the loaded program: each of its module_dirs is searched for C headers, and its link_items() are
  * linked before the project's libs, a package by its link flags, and a package's compile flags go before the user's.
@@ -249,6 +256,12 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
 
     for (const std::string &dir : program.module_dirs) {
         cmd.cflags.insert(cmd.cflags.end(), {"-I", dir});
+    }
+
+    // Before the package and user flags, so that a later -flto=… or -fno-lto of the user's wins.
+    if (profile.lto) {
+        cmd.cflags.emplace_back(LTO_FLAG);
+        cmd.ldflags.insert(cmd.ldflags.begin(), LTO_FLAG);
     }
 
     for (const cove::LinkItem &item : program.link_items()) {

@@ -20,9 +20,13 @@ constexpr const char *EXPECTED_LINE = "expected '[section]' or 'key = value'";
 /** The prefix of a `[pkg.<name>]` section header. */
 constexpr std::string_view PKG_SECTION_PREFIX = "pkg.";
 
-/** The value of `key = value`. A string is one item with `is_list` false. */
+/**
+ * The value of `key = value`. A string is one item with `is_list` false; `true` or `false` is one item with `is_bool`
+ * true.
+ */
 struct Value {
     bool is_list = false;
+    bool is_bool = false;
     std::vector<std::string> items;
 };
 
@@ -74,14 +78,27 @@ std::string read_string(std::string_view &text, std::string &out) {
 }
 
 /**
- * Read the value after `=`: a string, or a single-line list of strings, which may end with a comma.
+ * Read the value after `=`: a string, a single-line list of strings, which may end with a comma, or a bare `true` or
+ * `false`.
  *
  * @param text - the rest of the line after `=`; advanced past the value.
- * @param value - receives the string or the list.
+ * @param value - receives the string, the list, or `true` or `false`.
  * @returns an error message, or "" on success.
  */
 std::string read_value(std::string_view &text, Value &value) {
     skip_blanks(text);
+
+    // A bare `true` or `false`, the only value that is not a string or a list.
+    for (std::string_view word : {"true", "false"}) {
+        if (text.starts_with(word)) {
+            text.remove_prefix(word.size());
+            value.is_bool = true;
+            value.items = {std::string(word)};
+
+            return "";
+        }
+    }
+
     value.is_list = !text.empty() && text[0] == '[';
 
     if (value.is_list) {
@@ -98,7 +115,8 @@ std::string read_value(std::string_view &text, Value &value) {
         }
 
         if (text.empty() || text[0] != '"') {
-            return value.is_list ? "expected a \"string\" in the list" : "expected a \"string\" or a [list] after '='";
+            return value.is_list ? "expected a \"string\" in the list"
+                                 : "expected a \"string\", a [list], true or false after '='";
         }
 
         std::string message = read_string(text, value.items.emplace_back());
@@ -150,6 +168,9 @@ std::string apply_key(const std::string &section, const std::string &key, const 
         {"profile.debug.ldflags", &project.debug.ldflags}, {"profile.release.cflags", &project.release.cflags},
         {"profile.release.ldflags", &project.release.ldflags}};
 
+    std::map<std::string, bool *> bools = {{"profile.debug.lto", &project.debug.lto},
+                                           {"profile.release.lto", &project.release.lto}};
+
     std::string package = package_name(section);
 
     if (!package.empty()) {
@@ -163,7 +184,17 @@ std::string apply_key(const std::string &section, const std::string &key, const 
         return "'" + key + "' must come after a section header such as [project]";
     }
 
-    if (strings.contains(path) && value.is_list) {
+    if (bools.contains(path) && !value.is_bool) {
+        return "'" + key + "' must be true or false";
+    }
+
+    if (bools.contains(path)) {
+        *bools[path] = value.items[0] == "true";
+
+        return "";
+    }
+
+    if (strings.contains(path) && (value.is_list || value.is_bool)) {
         return "'" + key + "' must be a string, like \"text\"";
     }
 
