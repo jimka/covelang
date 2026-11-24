@@ -3,10 +3,12 @@
 [The standard library](README.md)
 
 `std::string` is byte strings, conventionally UTF-8, as in Go. `Str` is a view of bytes it does not own, and `String`
-owns its bytes, is always null-terminated, and keeps up to `INLINE_CAPACITY` bytes inside the struct, so a short
-`String` allocates nothing. `import std::string;` gives these names as `string::name`, and passes on `size_t`
-unqualified and as `string::size_t`, with `export import std::libc::stddef { size_t };` (spec 2.2). `std::text`
-([text.md](text.md)) works on `Str`.
+owns its bytes, is always null-terminated, and keeps up to `INLINE_CAPACITY` bytes (22 on 64-bit targets) inside the
+struct, so a short `String` allocates nothing. A longer one takes a block from an allocator of [std::mem](mem.md):
+`mem::heap`, unless `String::make` names another. A growth that fails returns an `Error` of [std::error](error.md).
+`import std::string;` gives these names as `string::name`. It passes on `size_t`, unqualified and as `string::size_t`,
+and `std::error`'s `Error`, as `string::Error`, each with an `export import` that lists it (spec 2.2).
+`std::text` ([text.md](text.md)) works on `Str`.
 
 ```cove
 // words.cove
@@ -20,8 +22,9 @@ int main() {
     while (rest.len > 0) {
         Str word, Str after, _ = rest.cut(",");
 
-        if (!line.append(word) || !line.append_byte(' ')) {
+        if (line.append(word).failed() || line.append_byte(' ').failed()) {
             line.free();
+
             return 1;
         }
 
@@ -38,70 +41,96 @@ int main() {
 | Name | What it is |
 | --- | --- |
 | `Str` | a view: `data` points to `len` bytes, never assumed null-terminated; both fields are public |
-| `String` | an owning byte string, null-terminated, 32 bytes on 64-bit targets; a zero-initialized `String` is empty |
-| `INLINE_CAPACITY` | the bytes a `String` keeps inline: `4 * sizeof(size_t) - 2`, 30 on 64-bit targets |
+| `String` | an owning byte string, null-terminated, 32 bytes on 64-bit targets: an allocator and three words; a zero-initialized `String` is empty and allocates from `mem::heap` |
+| `INLINE_CAPACITY` | the bytes a `String` keeps inline: `3 * sizeof(size_t) - 2`, 22 on 64-bit targets |
 | `NOT_FOUND` | what a search returns when it finds nothing: `SIZE_MAX` |
 | `size_t` | `stddef.h`'s own, passed on |
+| `Error` | `std::error`'s `Error`, passed on: the result of every growth |
+
+Every function and method but `find` and `reserve` is written `inline`, a hint (spec 7.5): what to inline is the C
+compiler's choice. The costs are the work of each one's body.
 
 | Function | Does | Cost |
 | --- | --- | --- |
-| `view(text)` | the view of the C string `text`, `(Str){ text, strlen(text) }`, for C strings; a literal converts by itself | inline; `strlen`, folded to a constant for a literal at `-O1` and above |
+| `view(text)` | the view of the C string `text`, `(Str){ text, strlen(text) }`, for C strings; a literal converts by itself | `strlen`, folded to a constant for a literal at `-O1` and above |
 
 Methods of `Str`:
 
 | Method | Does | Cost |
 | --- | --- | --- |
-| `as_str()` | the view itself | inline; a copy of two words |
-| `equals(t)` | same length and same bytes | inline; a length compare, then `memcmp` |
-| `compare(t)` | negative, 0 or positive, in byte order, a prefix first | inline; `memcmp` of the shorter length |
-| `slice(start, end)` | bytes `start` to `end`; needs `start <= end <= len`, unchecked | inline; an add and a subtract |
-| `starts_with(p)`, `ends_with(p)` | prefix or suffix test | inline; a compare, then `memcmp` |
-| `find_byte(c)` | index of the first `c`, or `NOT_FOUND` | inline; `memchr` |
+| `as_str()` | the view itself | a copy of two words |
+| `equals(t)` | same length and same bytes | a length compare, then `memcmp` |
+| `compare(t)` | negative, 0 or positive, in byte order, a prefix first | `memcmp` of the shorter length |
+| `slice(start, end)` | bytes `start` to `end`; needs `start <= end <= len`, unchecked | an add and a subtract |
+| `starts_with(p)`, `ends_with(p)` | prefix or suffix test | a compare, then `memcmp` |
+| `find_byte(c)` | index of the first `c`, or `NOT_FOUND` | `memchr` |
 | `find(needle)` | index of the first match, or `NOT_FOUND`; an empty needle is found at 0 | `memchr` for the first byte, `memcmp` at each candidate; worst case `len * needle.len` |
-| `contains(needle)` | `find(needle) != NOT_FOUND` | inline; `find` |
-| `cut(sep)` | before, after, found: `Str key, Str value, bool found = line.cut("=");` | inline; `find` |
+| `contains(needle)` | `find(needle) != NOT_FOUND` | `find` |
+| `cut(sep)` | before, after, found: `Str key, Str value, bool found = line.cut("=");` | `find` |
 
 Methods of `String`:
 
 | Method | Does | Cost | Result |
 | --- | --- | --- | --- |
-| `len()`, `capacity()` | bytes in use; bytes held before it must grow | inline; one branch on the tag | must use |
-| `data()` | the bytes, null-terminated | inline; one branch on the tag | must use |
-| `as_str()` | a view of the bytes in use | inline; one branch on the tag | must use |
-| `reserve(n)` | capacity at least `n`; `false` and unchanged on failure | nothing if it fits; else exactly one `malloc` (leaving inline) or `realloc` of `n + 1` bytes | must use |
-| `set_len(n)` | sets the length to `n <= capacity()`, unchecked, and writes the terminator | inline; two stores | |
-| `append(t)` | appends `t`; `false` and unchanged on failure | inline; `memcpy` and two stores; when full, `reserve` of the larger of the needed length and twice the capacity | must use |
+| `String::make(alloc)` | an empty `String` that allocates from `alloc`; null means `mem::heap` | a copy; a 32-byte store | must use |
+| `len()`, `capacity()` | bytes in use; bytes held before it must grow | a test of bit 0 of `_alloc` and a read | must use |
+| `data()` | the bytes, null-terminated | a test of bit 0 of `_alloc`, and a read once on the heap | must use |
+| `as_str()` | a view of the bytes in use | as `data()` and `len()` | must use |
+| `reserve(n)` | capacity at least `n`; an `Error` and no change on failure | a call, a test of bit 0 of `_alloc` and a compare if it fits; else also a call of `vec::grow`: the allocator's `allocate` of `n + 1` bytes and a copy of the inline bytes when leaving inline, or its `resize` to `n + 1` bytes | must use |
+| `set_len(n)` | sets the length to `n <= capacity()`, unchecked, and writes the terminator | two tests of bit 0 of `_alloc`, one of them in `data()`, and two stores | |
+| `append(t)` | appends `t`; an `Error` and no change on failure | the tests of `len()`, `capacity()` and `data()`, a compare with the room left, `memcpy` and `set_len`; when full, `reserve` of the larger of the needed length and twice the capacity | must use |
 | `append_byte(c)` | `append` of one byte | as `append` | must use |
-| `clear()` | `set_len(0)`, keeping the capacity | inline; two stores | |
-| `free()` | frees the heap buffer, leaves the `String` empty | inline; `free` when on the heap, then a 32-byte store | |
+| `clear()` | `set_len(0)`, keeping the capacity | as `set_len` | |
+| `free()` | gives the block back to its allocator, if on the heap, and leaves the `String` empty with the same allocator | a test; the allocator's `free` when on the heap, then a 32-byte store | |
 
-- A failed allocation returns `false` and leaves the `String` as it was. The result is must-use (spec 6.1), so
-  ignoring it warns, and `-Werror` makes that an error. Nothing aborts. `reserve` also returns `false` for a capacity
-  above `PTRDIFF_MAX`.
+- A failed allocation returns `(Error){ error::OUT_OF_MEMORY, error::STD }` and leaves the `String` as it was. The
+  result is must-use (spec 6.1), so ignoring it warns, and `-Werror` makes that an error. Nothing aborts. `reserve`
+  also fails for a capacity of `PTRDIFF_MAX` or more. `std::string` passes on `Error`, so `.failed()` needs no other
+  import; the codes and `error::message` need `import std::error;`.
+- A `String` keeps the `const Allocator *` it was made with and calls it only to grow and in `free()`; the allocator
+  must outlive it. `free()` keeps the allocator, so the `String` can be reused with it. From an arena of
+  `std::mem::arena`, `free()` gives nothing back, and a `String` that is the arena's latest allocation grows in place:
+  `String name = String::make(&from_arena);`, with `Allocator from_arena = arena.allocator();`. Since `append`
+  doubles, it can fail near the reservation's end where a smaller `reserve` would still fit.
 - `data` is never null, even for a view of length 0, because the methods pass it to `memcmp` and `memchr`. The empty
   view is `view("")`; a zero-initialized `Str` (`{}`) is not valid input to the methods.
 - Every method of `Str`, and `len()`, `capacity()` and `as_str()` of `String`, is const (spec 3.1), so it works on a
   `const Str` or a `const String`. `data()` is not, since it returns a `char *` through which the bytes can change, nor
   are the methods that change the `String`.
-- The layout, with `_tag` the last byte of the struct. The `_` fields are private by convention: do not touch them.
+- The first word, `_alloc`, holds the allocator pointer as a `uintptr_t`, with bit 0 set once the bytes are on the
+  heap; the other three hold the bytes inline, with the length in `_tag`, the last byte, or `_ptr`, `_len` and `_cap`.
+  The `_` fields are private by convention: do not touch them.
 
-  | Contents | `_tag` | Bytes before `_tag` |
-  | --- | --- | --- |
-  | empty (`String s = {};`) | 0 | all zero, so byte 0 is the terminator |
-  | `"hi"` | 2 | `h`, `i`, `\0`, then whatever was there |
-  | 30 bytes | 30 | the 30 bytes, then `\0` at index 30 |
-  | 31 bytes or more, or after `reserve` beyond 30 | 31 | `_ptr`, `_len`, `_cap`, padding |
+  | Contents | `_alloc` | Last byte, `_tag` | The three words after `_alloc` |
+  | --- | --- | --- | --- |
+  | zero-initialized (`String s = {};`) | 0 | 0 | all zero, so byte 0 of `_small` is the terminator |
+  | `String::make(&al)`, then `"hi"` appended | `&al` | 2 | `h`, `i`, `\0`, then whatever was there |
+  | 22 bytes | the allocator | 22 | the 22 bytes, then `\0` at index 22 |
+  | 23 bytes or more, or after `reserve` beyond 22 | the allocator, plus 1 | part of `_cap` | `_ptr`, `_len`, `_cap` |
 
-- A `String` has one owner. Copying the struct copies the heap pointer, so only one copy may be changed or freed.
+- A `String` has one owner. Copying the struct copies the block pointer, so only one copy may be changed or freed.
   `free()` leaves the `String` empty, so it can be reused, and a second `free()` does nothing.
 - `as_str()` and `data()` point into the `String`, into the struct itself while the bytes are inline. `append`,
   `append_byte`, `reserve`, `free` and copying the struct elsewhere invalidate them. That includes appending a view
-  of the string to itself: write `s.reserve(2 * s.len())` first, after which `s.append(s.as_str())` cannot grow.
+  of the string to itself: call `s.reserve(2 * s.len())` first, and once that succeeds `s.append(s.as_str())` cannot
+  grow.
 - `std::string` and `std::libc::string` both bind `string`, so a file that needs both writes
   `import std::libc::string as cstring;`.
 - The methods' names are taken on `Str` and `String` in every program that contains `std::string` (spec 3.2).
 - A literal converts to `Str` where one is wanted ([spec 7.7](../spec.md#77-string-literals-as-str)), with every
   byte, `\0` included, and no `strlen`. `view` is for C strings. `Str s = { "abc" };` is a brace list of `Str`'s
   fields, with length 0; write `Str s = "abc";`.
+- 22 bytes inline is what fits beside the allocator in 32 bytes, so a string of 23 to 30 bytes allocates where one of
+  30 inline bytes would not: with gcc 13, building strings from three pieces of 1 to 12 bytes, a third of them past 22
+  bytes, took 1.7 times as long at `-O2` (1.5 times with LTO) as with 30 inline bytes and no allocator. A larger
+  `String` was measured and not chosen ([rationale](../rationale.md#the-standard-library)).
+- `len()`, `capacity()`, `data()`, `as_str()` and `set_len()` test bit 0 of `_alloc` with `__builtin_expect`, which
+  hints that the bytes are inline: without the hint, clang made the test a conditional move that read the heap fields
+  over inline bytes just written, 1.5 to 4 times slower on short strings.
+- A known gap: with optimization, gcc's `-Wstringop-overflow` can report correct code that appends a constant longer
+  than the inline capacity to a fresh `String`, or calls `set_len` after a `reserve` beyond it, also in a project's
+  default `cove build --release`, and with `--cflag -Werror` that build stops unless `-Wno-stringop-overflow` is
+  given.
 - `std::string` has no `import c` line: its headers come through `std::libc::<topic>` modules, as for
-  [std::io](io.md).
+  [std::io](io.md). It imports `std::error`, whose `Error` it passes on, `std::mem` and `std::vec`, whose `grow`
+  `reserve` calls.

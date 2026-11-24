@@ -35,7 +35,7 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   for a C name, inside the scope of a local named `name`, prints as `name` and reaches the local (a known gap).
 - Errors: a function that can fail returns its values, then `std::error`'s `Error`
   ([the convention](error.md#the-convention)), which its module passes on, as `io::Error`, as it passes on every type
-  its API returns; end of file is not an error for a plain read. `String` keeps a `bool` until it moves to it.
+  its API returns; end of file is not an error for a plain read.
 - A method that only reads its receiver is const (spec 3.1), so it works on a `const` value; one that passes `self` to
   a C function taking a pointer to non-const, as `std::io`'s do, is not.
 - Every module is one more header context to read when the header cache misses, and a module with nothing to

@@ -17,6 +17,7 @@ int main() {
     utf8::validate(v);
     ascii::trim(v);
     s.free();
+    String::make(nullptr);
 
     return 0;
 }

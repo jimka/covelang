@@ -5,6 +5,9 @@ source "$(dirname "$0")/lib.sh"
 test -e c/main.c
 test ! -e c/std__pool.c
 
+# add is written inline, so its copies carry the hint (spec 8.5), which make test cannot see in the run test's output.
+grep -q '^\[\[maybe_unused\]\] static inline struct std__pool__Pool__add__int__ret std__pool__Pool__add__int(' c/main.c
+
 # at and remove reject the null handle with Vec::at's assert, in debug builds.
 for use in '(void)q.at(none)' 'q.remove(none)'; do
     printf 'import std::pool { Pool, Handle };\n\nint main() {\n    Pool<int> q = {};\n    Handle<int> added, pool::Error e = q.add(1);\n    (void)added;\n\n    if (e.failed()) {\n        return 1;\n    }\n\n    Handle<int> none = {};\n    %s;\n\n    return 0;\n}\n' "$use" >null.cove

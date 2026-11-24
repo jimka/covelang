@@ -6,3 +6,4 @@ main.cove:15:7: warning: result of 'cut()' is unused; cast it to (void) to disca
 main.cove:16:5: warning: result of 'string::view()' is unused; cast it to (void) to discard it (spec 6)
 main.cove:17:5: warning: result of 'utf8::validate()' is unused; cast it to (void) to discard it (spec 6)
 main.cove:18:5: warning: result of 'ascii::trim()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:20:5: warning: result of 'String::make()' is unused; cast it to (void) to discard it (spec 6)

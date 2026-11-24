@@ -1,13 +1,82 @@
-// std::string's API (docs/std/string.md): Str views and String, the owning null-terminated byte string.
+// std::string's API (docs/std/string.md): Str views and String, the owning null-terminated byte string, on the heap,
+// from an arena and from a counting allocator that can be told to fail.
 import std::io;
 import std::libc::stdint;
 import std::libc::io as cio;
 import std::libc::string as cstring;
+import std::libc::stdlib;
+import std::error { Error, OUT_OF_MEMORY, STD };
+import std::mem { Allocator };
+import std::mem::arena { Arena, GUARD_SIZE };
 import std::string { Str, String, view, NOT_FOUND, INLINE_CAPACITY };
 
 struct Record {
     int id;
     String name;
+}
+
+/**
+ * The state of an allocator over malloc: its calls, the blocks it has out, the size last asked for, the size of the
+ * block it gave last, and whether it fails.
+ */
+struct Counter {
+    int calls;
+    int blocks;
+    size_t asked;
+    size_t held;
+    bool failing;
+}
+
+/** A block filled with '#', so that a missing terminator shows, or null while failing. */
+static void *counted_allocate(void *context, size_t size) {
+    Counter *counter = context;
+    counter.calls++;
+    counter.asked = size;
+
+    if (counter.failing) {
+        return nullptr;
+    }
+
+    void *block = malloc(size);
+
+    if (block == nullptr) {
+        return nullptr;
+    }
+
+    counter.blocks++;
+    counter.held = size;
+
+    return memset(block, '#', size);
+}
+
+/** realloc of p, or null while failing or when old_size is not the block's size, so that the caller's growth fails. */
+static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size) {
+    Counter *counter = context;
+    counter.calls++;
+    counter.asked = new_size;
+
+    if (counter.failing || old_size != counter.held) {
+        return nullptr;
+    }
+
+    counter.held = new_size;
+
+    return realloc(p, new_size);
+}
+
+/** free of p, counted. */
+static void counted_free(void *context, void *p) {
+    Counter *counter = context;
+    counter.calls++;
+    counter.blocks--;
+    free(p);
+}
+
+static const mem::AllocatorFunctions counted_functions = { counted_allocate, counted_resize, counted_free };
+
+/** Whether p points into the size bytes at object, compared as integers since p may point into another object. */
+static bool points_into(const void *p, const void *object, size_t size) {
+    return (uintptr_t)p - (uintptr_t)object < size;
 }
 
 /** Prints the bytes of a view in quotes, then its length. */
@@ -49,15 +118,15 @@ void check_growth() {
     String s = {};
     io::printf("%zu %zu %zu \"%s\"\n", sizeof(String), s.len(), s.capacity(), s.data());
 
-    // Thirty bytes still fit inline.
-    if (!s.append(view("0123456789012345678901234567890").slice(0, 30))) {
+    // Twenty-two bytes still fit inline.
+    if (s.append(view("0123456789012345678901234567890").slice(0, 22)).failed()) {
         return;
     }
 
     io::printf("%zu %zu %zu\n", s.len(), s.capacity(), INLINE_CAPACITY);
 
-    // The thirty-first byte moves the contents to the heap, doubling the capacity.
-    if (!s.append_byte('!')) {
+    // The twenty-third byte moves the contents to the heap, doubling the capacity.
+    if (s.append_byte('!').failed()) {
         return;
     }
 
@@ -65,13 +134,13 @@ void check_growth() {
     s.free();
 
     // Reserving less than the capacity changes nothing; reserving more is exact.
-    if (!s.reserve(10)) {
+    if (s.reserve(10).failed()) {
         return;
     }
 
     io::printf("%zu\n", s.capacity());
 
-    if (!s.append(view("abc")) || !s.reserve(100)) {
+    if (s.append(view("abc")).failed() || s.reserve(100).failed()) {
         return;
     }
 
@@ -79,12 +148,12 @@ void check_growth() {
     s.free();
 
     // Appending a string to itself after a reserve that makes it a plain copy.
-    if (!s.append(view("abcdefghij"))) {
+    if (s.append(view("abcdefghij")).failed()) {
         return;
     }
 
     for (int i = 0; i < 3; i++) {
-        if (!s.reserve(2 * s.len()) || !s.append(s.as_str())) {
+        if (s.reserve(2 * s.len()).failed() || s.append(s.as_str()).failed()) {
             return;
         }
     }
@@ -93,7 +162,7 @@ void check_growth() {
     s.free();
 
     // Writing through data() and fixing the length by hand.
-    if (!s.reserve(64)) {
+    if (s.reserve(64).failed()) {
         return;
     }
 
@@ -109,7 +178,7 @@ void check_growth() {
     s.free();
     io::printf("%zu %zu\n", s.len(), s.capacity());
 
-    if (!s.append(view("again"))) {
+    if (s.append(view("again")).failed()) {
         return;
     }
 
@@ -120,14 +189,220 @@ void check_growth() {
 void check_failures() {
     String s = {};
 
-    if (!s.append(view("abc"))) {
+    if (s.append(view("abc")).failed()) {
         return;
     }
 
-    io::printf("%d\n", s.reserve(SIZE_MAX));
-    io::printf("%d\n", s.reserve((size_t)PTRDIFF_MAX));
+    io::printf("%d\n", s.reserve(SIZE_MAX).is(OUT_OF_MEMORY, STD));
+    io::printf("%d\n", s.reserve((size_t)PTRDIFF_MAX).is(OUT_OF_MEMORY, STD));
     io::printf("%zu \"%s\"\n", s.len(), s.data());
     s.free();
+}
+
+/** A String from mem::heap by name, then one from an arena. */
+void check_allocators() {
+    String h = String::make(&mem::heap);
+
+    if (h.append("a string longer than twenty-two bytes").failed()) {
+        return;
+    }
+
+    io::printf("%zu %zu\n", h.len(), h.capacity());
+    h.free();
+
+    Arena a, Error made = Arena::reserve(GUARD_SIZE);
+
+    if (made.failed()) {
+        return;
+    }
+
+    Allocator al = a.allocator();
+    String t = String::make(&al);
+    check_arena_growth(&a, &t);
+    check_arena_limit(&t);
+    check_arena_free(&a, &t);
+    a.release();
+}
+
+/** Short contents leave the arena alone; a reserve takes a block from it. */
+void check_arena_growth(Arena *a, String *t) {
+    char *start = a.mark();
+
+    if (t.append("short").failed()) {
+        return;
+    }
+
+    io::printf("%d %zu\n", a.mark() == start, t.capacity());
+
+    if (t.reserve(100).failed()) {
+        return;
+    }
+
+    io::printf("%d %d %zu \"%s\"\n", a.mark() != start, points_into(t.data(), start, GUARD_SIZE), t.capacity(),
+               t.data());
+}
+
+/** A growth that does not fit in the arena fails without change; appends fill it by growing in place. */
+void check_arena_limit(String *t) {
+    Error e = t.reserve(GUARD_SIZE);
+    io::printf("%d %zu \"%s\"\n", e.is(OUT_OF_MEMORY, STD), t.capacity(), t.data());
+
+    Str piece = "0123456789abcdef";
+    size_t appended = 0;
+
+    // Bounded by what the arena could hold, so that the test ends on a broken library.
+    while (appended <= GUARD_SIZE / piece.len) {
+        e = t.append(piece);
+
+        if (e.failed()) {
+            break;
+        }
+
+        appended++;
+    }
+
+    io::printf("%zu %zu %zu %s\n", appended, t.len(), t.capacity(), error::message(e));
+}
+
+/** free keeps the arena as the allocator. */
+void check_arena_free(Arena *a, String *t) {
+    char *top = a.mark();
+    t.free();
+    io::printf("%zu %zu\n", t.len(), t.capacity());
+
+    if (t.reserve(50).failed()) {
+        return;
+    }
+
+    io::printf("%d\n", a.mark() != top);
+    t.free();
+}
+
+/** The allocator's calls: none while the bytes fit, one per growth, with its exact sizes, and one per block freed. */
+void check_calls() {
+    Counter counter = { .failing = true };
+    Allocator counted = { &counter, &counted_functions };
+    String s = String::make(&counted);
+
+    check_calls_inline(&counter, &s);
+    check_calls_on_heap(&counter, &s);
+    check_calls_free(&counter, &s);
+}
+
+/** Inline, with an allocator that fails: no call until the bytes no longer fit, and no change on failure. */
+void check_calls_inline(Counter *counter, String *s) {
+    string::Error e = s.append("0123456789012345678901");
+    string::Error full = s.reserve(INLINE_CAPACITY);
+    io::printf("%d %d %d %d %d\n", e.failed(), full.failed(), counter.calls, points_into(s.data(), s, sizeof(*s)),
+               s.as_str().data == s.data());
+
+    e = s.append_byte('!');
+    io::printf("%d %d %zu %zu \"%s\" %zu\n", e.is(OUT_OF_MEMORY, STD), counter.calls, counter.asked, s.capacity(),
+               s.data(), s.len());
+
+    // PTRDIFF_MAX is the first capacity that fails before the allocator is asked.
+    e = s.reserve((size_t)PTRDIFF_MAX);
+    io::printf("%d %d\n", e.is(OUT_OF_MEMORY, STD), counter.calls);
+
+    e = s.reserve((size_t)PTRDIFF_MAX - 1);
+    io::printf("%d %d %d\n", e.is(OUT_OF_MEMORY, STD), counter.calls, counter.asked == (size_t)PTRDIFF_MAX);
+}
+
+/** In a block: the bytes and terminator copied, no call until full, then a resize from the block's size. */
+void check_calls_on_heap(Counter *counter, String *s) {
+    counter.failing = false;
+
+    if (s.reserve(30).failed()) {
+        return;
+    }
+
+    io::printf("%d %zu \"%s\" %zu %d %d\n", counter.calls, counter.asked, s.data(), s.len(),
+               points_into(s.data(), s, sizeof(*s)), s.as_str().data == s.data());
+
+    if (s.append("abcdefgh").failed()) {
+        return;
+    }
+
+    io::printf("%d %zu %zu\n", counter.calls, s.len(), s.capacity());
+
+    counter.failing = true;
+    string::Error e = s.append_byte('!');
+    io::printf("%d %zu %zu \"%s\" %zu\n", e.is(OUT_OF_MEMORY, STD), counter.asked, s.capacity(), s.data(), s.len());
+
+    counter.failing = false;
+    char more[100];    // more than twice the capacity of 30, so the needed length decides
+    memset(more, 'x', sizeof(more));
+
+    if (s.append((Str){ more, sizeof(more) }).failed()) {
+        return;
+    }
+
+    io::printf("%d %zu %zu %zu\n", counter.calls, counter.asked, s.len(), s.capacity());
+}
+
+/** free gives the block back once and keeps the allocator; a null allocator means mem::heap. */
+void check_calls_free(Counter *counter, String *s) {
+    s.free();
+    s.free();
+    io::printf("%d %d \"%s\"\n", counter.calls, counter.blocks, s.data());
+
+    if (s.append("abcdefghijklmnopqrstuvw").failed()) {
+        return;
+    }
+
+    io::printf("%d %zu\n", counter.blocks, counter.asked);
+    s.free();
+
+    String heap_string = String::make(nullptr);
+
+    if (heap_string.append("abcdefghijklmnopqrstuvw").failed()) {
+        return;
+    }
+
+    io::printf("%d %zu\n", counter.blocks, heap_string.capacity());
+    heap_string.free();
+}
+
+/** What needs no room, in both layouts: no call of the allocator, and a terminator after each change. */
+void check_without_growth() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    String s = String::make(&counted);
+    io::printf("%zu \"%s\"\n", s.len(), s.data());
+
+    // Inline, full at 22 bytes.
+    check_full(&counter, &s, "0123456789012345678901");
+
+    // In a block, full at the 30 bytes reserved; it comes from the same allocator after the clear and free above.
+    if (s.reserve(30).failed()) {
+        return;
+    }
+
+    check_full(&counter, &s, "012345678901234567890123456789");
+}
+
+/** Reserves what s has, fills it with text, then reserves less, appends nothing, shrinks, clears and frees it. */
+void check_full(Counter *counter, String *s, Str text) {
+    int calls = counter.calls;
+
+    if (s.reserve(s.capacity()).failed() || s.append(text).failed() || s.reserve(1).failed() || s.append("").failed()) {
+        return;
+    }
+
+    io::printf("%d %zu \"%s\"\n", counter.calls - calls, s.capacity(), s.data());
+
+    s.set_len(3);
+    io::printf("%zu \"%s\"\n", s.len(), s.data());
+
+    s.clear();
+    io::printf("%zu \"%s\"\n", s.len(), s.data());
+
+    if (s.append("xy").failed()) {
+        return;
+    }
+
+    s.free();
+    io::printf("%d %d %zu \"%s\"\n", counter.calls - calls, counter.blocks, s.len(), s.data());
 }
 
 // The read-only methods are const (spec 3.1), so they work on a const Str and a const String.
@@ -147,12 +422,15 @@ int main() {
     check_views();
     check_growth();
     check_failures();
+    check_allocators();
+    check_calls();
+    check_without_growth();
     check_const();
 
     Record record = { .id = 1 };
     io::printf("%d %zu\n", record.id, record.name.len());
 
-    if (!record.name.append(view("member"))) {
+    if (record.name.append(view("member")).failed()) {
         return 1;
     }
 
