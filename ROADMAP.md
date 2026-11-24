@@ -2,7 +2,7 @@
 
 This is a rough plan for Cove's standard library: what it should contain, which parts we write ourselves and which parts wrap existing C libraries, and the order to build them in. It is not a specification. Each module gets its own plan in `plans/` before it is implemented, and its page in `docs/std/` when it lands.
 
-Today std holds `std::libc` (the C standard library headers, whole or by topic), `std::io` (a readable API over `stdio.h`), `std::ops` (the operator traits), `std::string` (byte strings), `std::text` (UTF-8 and ASCII over them), `std::error` (the `Error` type and the error convention), `std::mem` (the allocator interface and an arena), `std::vec` (containers) and `std::pool` (handles and slot pools).
+Today std holds `std::libc` (the C standard library headers, whole or by topic), `std::io` (a readable API over `stdio.h`), `std::ops` (the operator traits), `std::string` (byte strings), `std::text` (UTF-8 and ASCII over them), `std::error` (the `Error` type and the error convention), `std::mem` (the allocator interface and an arena), `std::vec` (containers), `std::pool` (handles and slot pools) and `std::test` (what unit tests call).
 
 ## Principles
 
@@ -138,7 +138,7 @@ Found on 2026-11-21 by probing against SDL3 3.4, SDL3_ttf, SDL3_image, SDL3_mixe
 
 ## Alongside the library
 
-- **`cove test`** and assertion helpers, so std modules and user projects test themselves the same way.
+- **`cove test`** and assertion helpers, so std modules and user projects test themselves the same way. Done: `cove test` and `std::test` (`plans/implemented/cove-test.md`), and std's behaviour tests in `tests/std`; mocks and white-box access follow in `plans/test-mocks.md`.
 - **A benchmark harness**, because the build-or-bind decisions and the performance claims need measurements.
 - **A check for missing libraries.** Today a missing header is reported at its `import c` line, and a missing pkg-config package before any module is parsed. A missing `link` library is reported only by the linker, after everything has compiled, with nothing pointing at the import. Two proposed parts:
   - `cove build` looks up every `link` library right after the import pre-pass, and reports everything missing at once, each at its import line.
@@ -152,7 +152,7 @@ Found on 2026-11-21 by probing against SDL3 3.4, SDL3_ttf, SDL3_image, SDL3_mixe
 1. **`std::error` and `std::mem`**, since every later module uses them.
 2. **`std::string`, `std::text::utf8` and `std::text::ascii`** (if not done earlier) and **string literals as `Str`** (`plans/str-literals.md`), then **`std::fmt`**, then **the simdutf accelerator**, the first binding, which also tests the facade style on a C library.
 3. **Containers, `std::sort` and `std::hash`.**
-4. **`cove test`**, before the number of modules grows.
+4. **`cove test`**, before the number of modules grows. Done (`plans/implemented/cove-test.md`).
 5. **The operating system layer**: `std::fs` and `std::path`, `std::os`, `std::time`, `std::random`, `std::thread`, `std::cli`, then `std::net`.
 6. **Formats**: `std::json` first, then `std::csv`, `std::toml`, `std::ini`, `std::encoding` and `std::xml`.
 7. **Bindings**, roughly in order of demand: `std::db::sqlite`, `std::compress`, `std::regex`, `std::db::postgres` and `std::db::mysql`, `std::yaml`, `std::tls` and `std::http`, `std::crypto`.
