@@ -2,7 +2,7 @@
 
 This is a rough plan for Cove's standard library: what it should contain, which parts we write ourselves and which parts wrap existing C libraries, and the order to build them in. It is not a specification. Each module gets its own plan in `plans/` before it is implemented, and its page in `docs/std/` when it lands.
 
-Today std holds `std::libc` (the C standard library headers, whole or by topic), `std::io` (a readable API over `stdio.h`), `std::ops` (the operator traits), `std::string` (byte strings), `std::text` (UTF-8 and ASCII over them) and `std::error` (the `Error` type and the error convention).
+Today std holds `std::libc` (the C standard library headers, whole or by topic), `std::io` (a readable API over `stdio.h`), `std::ops` (the operator traits), `std::string` (byte strings), `std::text` (UTF-8 and ASCII over them), `std::error` (the `Error` type and the error convention) and `std::mem` (the allocator interface and an arena).
 
 ## Principles
 
@@ -10,7 +10,7 @@ Today std holds `std::libc` (the C standard library headers, whole or by topic),
 2. **Build or bind.** We write a module in Cove when we can match the best C implementation at a reasonable size, or when it is small and central to everything else (strings, containers). We bind a C library when it is faster than anything we would reasonably write (simdutf), when its specification is huge (YAML), or when a mistake would be dangerous (TLS, cryptography).
 3. **Every binding gets a facade.** A binding presents readable names, enums for flag arguments, methods, and multiple return values for a result and its error, the way `std::io` presents `io::open_file` instead of `fopen`. The raw C names stay reachable through a module that only imports the header, as `std::libc::io` does for `stdio.h`.
 4. **C libraries only.** Cove imports C headers, so a C++ library is a candidate only through a C API.
-5. **Explicit allocation.** A module that allocates takes an allocator from the caller. Until `std::mem` exists, the string module uses `malloc`, `realloc` and `free` only, and adopts the allocator interface later as an accepted API change (decided 2026-11-21).
+5. **Explicit allocation.** A module that allocates takes an allocator from the caller. `std::mem` holds the allocator interface; until it moves to it, the string module uses `malloc`, `realloc` and `free` only, and adopts the interface as an accepted API change (decided 2026-11-21).
 6. **One error convention.** Every std module reports errors in the same way, settled before the modules multiply.
 
 ## Before the library: generics
@@ -29,7 +29,7 @@ Every later module depends on these.
 | Module | Contents | Build or bind |
 |---|---|---|
 | `std::error` | The `Error` type and the convention for returning it, `T value, Error e = f();`. Planned in `plans/std-error.md`. | Build |
-| `std::mem` | An allocator trait, a heap allocator over `malloc`, an arena allocator | Build |
+| `std::mem` | The `Allocator` interface (a context and a table of functions), a heap allocator over `malloc`, an arena allocator with a vector builder. Planned in `plans/std-mem.md`. | Build |
 | `std::string` | `Str`, a byte view (pointer and length); `String`, an owning byte string with the small-string optimization; comparison, search, `cut`. Planned in `plans/std-strings.md`. Number parsing that returns a value and an error comes later | Build, using `memchr` and `memcmp` from libc |
 | `std::text::utf8`, `std::text::ascii` | The checked `Utf8` type and `validate`, code-point decoding, encoding and counting; locale-free ASCII classes and case. Planned in `plans/std-strings.md` | Build |
 | simdutf accelerator | Faster validation, UTF-16/32 transcoding, base64 in bulk, with the same function names and signatures as `std::text::utf8` where they overlap | Bind simdutf (see Strings) |
@@ -164,8 +164,8 @@ Found on 2026-11-21 by probing against SDL3 3.4, SDL3_ttf, SDL3_image, SDL3_mixe
 - **Strings and `std::error`.** `String`'s growing methods return a `bool` the caller must check. `std::error` has settled the convention, with `OUT_OF_MEMORY` for a failed allocation; moving `String` to it is a later plan.
 - **Naming type parameters.** Types are CamelCase and functions, methods, variables and modules snake_case (decided 2026-11-21); enumerators and constants are C's uppercase, as `std::io`'s `READ` and `FROM_START` are (decided 2026-11-22); all in `docs/std/README.md`. Generic type parameters are open: single capitals (`T`), as the spec's examples use, or names.
 - **A common database interface.** One trait shared by all drivers, or an API per driver.
-- **Portability.** POSIX only for now, or Windows too.
-- **How allocators are passed.** On every call, stored in each container, or with a default.
+- **Portability.** POSIX only for now, or Windows too. `std::mem::arena` is POSIX only for now (decided 2026-11-22).
+- **How allocators are passed.** Decided 2026-11-22: a container keeps a `const Allocator *` from its caller and calls it only to grow.
 - **Testing `ext::`.** The libraries' development packages must be installed. SDL's dummy video driver (`SDL_VIDEODRIVER=dummy`) runs window code headless; OpenGL and Vulkan need a GPU or a software driver (Mesa's llvmpipe, lavapipe). This machine lacks SDL3_net and FFmpeg's development packages.
 - **FFmpeg's version range.** Which major versions `ext::ffmpeg` supports, given yearly removals.
 - **simdutf's version.** The C API needs simdutf 8.0 or later. Check what the distributions we support ship; an older one installs only the C++ header, which Cove cannot import.

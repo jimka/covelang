@@ -1,0 +1,190 @@
+// std::mem::arena: Arena, a bump allocator over one mmap reservation, after Goose's data stacks, and Builder<T>;
+// see the standard library reference, docs/std/mem.md in the Cove repository. Debug builds check misuse with
+// assert; NDEBUG removes the checks and the _last field.
+export import std::libc::stddef { size_t };
+// Importers get arena::Allocator, the type allocator() returns, with its methods.
+export import std::mem { Allocator };
+// Importers get arena::Error, with its methods.
+export import std::error { Error };
+import std::posix::mman;
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::stdint;
+import std::libc::string;
+
+enum : size_t {
+    // 8: every allocation starts and ends on a multiple of 8, which keeps pointers and size_t aligned; 8-byte steps
+    // measured as fast as 16-byte ones and as dense as each type's own alignment.
+    ALIGNMENT = 8,
+    // 1 MiB: a multiple of every Linux page size (4, 16 and 64 KiB), so the guard starts on a page boundary as mprotect
+    // requires, and large enough that an allocation step past the end lands in it.
+    GUARD_SIZE = (size_t)1 << 20,
+};
+
+/**
+ * A bump allocator: one reservation, allocated from by moving _top forward and freed by moving it back. An Arena has
+ * one owner; pass an Arena *, since a copy would be a second top over the same memory. A zero-initialized Arena holds
+ * no reservation.
+ */
+struct Arena {
+    char *_top;     // the next free byte, always 8-aligned
+    char *_base;    // the start of the reservation
+    char *_end;     // the end of the reservation, where the guard starts
+#ifndef NDEBUG
+    char *_last;    // the start of the topmost allocation, the only one grow_top may grow
+#endif
+}
+
+impl Arena {
+    /**
+     * An arena of bytes rounded up to GUARD_SIZE, followed by a PROT_NONE guard of GUARD_SIZE; no memory is used until
+     * pages are touched. On failure, a zeroed arena and errno's Error, ENOMEM for a size no reservation can have.
+     */
+    static (Arena, Error) reserve(size_t bytes) {
+        if (bytes > (size_t)PTRDIFF_MAX - 2 * GUARD_SIZE) {
+            return (Arena){}, (Error){ ENOMEM, error::ERRNO };
+        }
+
+        size_t size = (bytes + GUARD_SIZE - 1) & ~(GUARD_SIZE - 1);
+
+        char *base = mmap(nullptr, size + GUARD_SIZE, PROT_READ | PROT_WRITE,
+                          MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+
+        if (base == MAP_FAILED) {
+            return (Arena){}, error::from_errno();
+        }
+
+        if (mprotect(base + size, GUARD_SIZE, PROT_NONE) != 0) {
+            Error failure = error::from_errno();    // before munmap, which may change errno
+            munmap(base, size + GUARD_SIZE);
+
+            return (Arena){}, failure;
+        }
+
+        return (Arena){ ._top = base, ._base = base, ._end = base + size }, (Error){};
+    }
+
+    /** Unmaps the reservation and zeroes the arena, so a second call does nothing. */
+    void release() {
+        if (self._base != nullptr) {
+            munmap(self._base, (size_t)(self._end - self._base) + GUARD_SIZE);
+        }
+
+        *self = (Arena){};
+    }
+
+    /** The top, 8-aligned, after moving it by size rounded up to 8. Only debug builds check the reservation's end. */
+    inline void *alloc(size_t size) {
+        char *p = self._top;
+        assert(p <= self._end && size <= (size_t)(self._end - p));    // overrun; debug builds only
+        self._top = p + ((size + ALIGNMENT - 1) & ~(ALIGNMENT - 1));
+#ifndef NDEBUG
+        self._last = p;
+#endif
+
+        return p;
+    }
+
+    /** alloc(size) after moving the top to a multiple of align, a power of two, when align is above ALIGNMENT. */
+    inline void *alloc_aligned(size_t size, size_t align) {
+        if (align > ALIGNMENT) {
+            self._top += -(uintptr_t)self._top & (align - 1);
+        }
+
+        return self.alloc(size);
+    }
+
+    /** Room for one T, aligned for it; a T aligned to 8 or less costs what alloc does. */
+    T *make<T>() { return self.alloc_aligned(sizeof(T), alignof(T)); }
+
+    /** Sets the top to p plus size rounded up to 8, growing or shrinking p, which must be the latest allocation. */
+    inline void grow_top(void *p, size_t size) {
+        assert((char *)p == self._last);    // only the latest allocation may grow; debug builds only
+        self._top = p;
+        (void)self.alloc(size);
+    }
+
+    /** The top, for reset to free everything allocated after it. */
+    inline char *mark() const { return self._top; }
+
+    /** Sets the top back to m, from mark, freeing everything allocated after it in one store. */
+    inline void reset(char *m) {
+        self._top = m;
+#ifndef NDEBUG
+        self._last = nullptr;
+#endif
+    }
+
+    /** This arena behind the Allocator interface, which checks capacity and reports OUT_OF_MEMORY. */
+    Allocator allocator() { return (Allocator){ self, &arena_functions }; }
+}
+
+/** The arena context's top, aligned to alignof(max_align_t), moved by size; null when size does not fit. */
+static void *arena_allocate(void *context, size_t size) {
+    Arena *arena = context;
+    size_t skip = -(uintptr_t)arena._top & (alignof(max_align_t) - 1);
+
+    // _end is page-aligned and _top 8-aligned, so _end - _top >= skip.
+    if (size > (size_t)(arena._end - arena._top) - skip) {
+        return nullptr;
+    }
+
+    return arena.alloc_aligned(size, alignof(max_align_t));
+}
+
+/** p resized in place when it is the topmost block and new_size fits, else a new block holding its bytes. */
+static void *arena_resize(void *context, void *p, size_t old_size, size_t new_size) {
+    Arena *arena = context;
+    char *start = p;
+    bool topmost = start + ((old_size + ALIGNMENT - 1) & ~(ALIGNMENT - 1)) == arena._top;
+
+    if (topmost && new_size <= (size_t)(arena._end - start)) {
+        arena._top = start;
+
+        return arena.alloc(new_size);
+    }
+
+    void *moved = arena_allocate(context, new_size);
+
+    if (moved != nullptr) {
+        memcpy(moved, p, old_size < new_size ? old_size : new_size);
+    }
+
+    return moved;
+}
+
+/** Does nothing: an arena frees only by reset and release. */
+static void arena_free([[maybe_unused]] void *context, [[maybe_unused]] void *p) {}
+
+static const mem::AllocatorFunctions arena_functions = { arena_allocate, arena_resize, arena_free };
+
+/**
+ * A vector built at an arena's top: push appends without a capacity check, and finish commits the elements to the
+ * arena. Nothing else may allocate from the arena between start and finish.
+ */
+struct Builder<T> {
+    T *_data;         // the elements, at the arena's top
+    size_t _len;      // the elements pushed
+    Arena *_arena;    // the arena whose top the builder grows
+}
+
+impl<T> Builder<T> {
+    /** An empty builder at arena's top. */
+    static Builder<T> start(Arena *arena) { return (Builder<T>){ arena.alloc_aligned(0, alignof(T)), 0, arena }; }
+
+    /** The elements, valid until a reset to a mark from before start, or release. */
+    T *data() const { return self._data; }
+
+    /** The number of elements pushed. */
+    size_t len() const { return self._len; }
+
+    /** Appends x. Only debug builds check that nothing else was allocated since start, and the reservation's end. */
+    void push(T x) {
+        assert(self._arena._top == (char *)self._data);    // nothing else allocated since start; debug builds only
+        assert(self._len < (size_t)(self._arena._end - (char *)self._data) / sizeof(T));    // overrun; debug builds only
+        self._data[self._len++] = x;
+    }
+
+    /** Commits the elements to the arena: its top moves past them. */
+    void finish() { self._arena.grow_top(self._data, self._len * sizeof(T)); }
+}

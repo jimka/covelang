@@ -1,0 +1,188 @@
+# std::mem
+
+[The standard library](README.md)
+
+`std::mem` is allocation. `std::mem` itself holds `Allocator`, the interface std's containers will take from their
+caller to allocate, and `mem::heap`, the allocator over `malloc`. `std::mem::arena` holds `Arena`, a bump allocator
+over one large reservation, and `Builder<T>`, a vector built at the arena's top. `std::mem` has a module of its own
+and this one submodule (spec 2.6). Both pass on `size_t` and [std::error](error.md)'s `Error`, as `mem::Error` and
+`arena::Error`, so `e.failed()` needs no other import, and the arena passes on `Allocator` too. The arena is POSIX only
+for now.
+
+```cove
+// tree.cove
+import std::io;
+import std::error { Error };
+import std::mem::arena { Arena, Builder };
+
+struct Node {
+    struct Node *left;
+    struct Node *right;
+}
+
+/** A complete binary tree of the given depth, every node allocated from arena. */
+Node *build(Arena *arena, int depth) {
+    Node *node = arena.make<Node>();
+    node.left = depth > 0 ? build(arena, depth - 1) : nullptr;
+    node.right = depth > 0 ? build(arena, depth - 1) : nullptr;
+
+    return node;
+}
+
+/** The number of nodes in the tree under node. */
+int count(const Node *node) { return node == nullptr ? 0 : 1 + count(node.left) + count(node.right); }
+
+int main() {
+    Arena arena, Error e = Arena::reserve((size_t)1 << 30);
+
+    if (e.failed()) {
+        io::printf("no arena: %s\n", error::message(e));
+        return 1;
+    }
+
+    for (int depth = 4; depth <= 8; depth += 2) {
+        char *mark = arena.mark();
+        io::printf("depth %d: %d nodes\n", depth, count(build(&arena, depth)));
+        arena.reset(mark);
+    }
+
+    Builder<int> squares = Builder<int>::start(&arena);
+
+    for (int i = 1; i <= 5; i++) {
+        squares.push(i * i);
+    }
+
+    squares.finish();
+    io::printf("%zu squares, the last %d\n", squares.len(), squares.data()[squares.len() - 1]);
+    arena.release();
+
+    return 0;
+}
+```
+
+It prints:
+
+```console
+depth 4: 31 nodes
+depth 6: 127 nodes
+depth 8: 511 nodes
+5 squares, the last 25
+```
+
+## std::mem::arena
+
+An arena reserves its memory with one `mmap` call, hands it out by moving one pointer, the top, forward, and frees
+everything after a saved top by moving the pointer back. The kernel gives it real memory only for the pages that are
+touched, and a `PROT_NONE` guard after the reservation makes an overrun fault instead of writing into other memory.
+
+| Name | What it is |
+| --- | --- |
+| `Arena` | a bump allocator over one reservation; its fields are private, and a zero-initialized `Arena` holds none |
+| `Builder<T>` | a vector of `T` built at an arena's top; its fields are private |
+| `ALIGNMENT` | 8: every allocation starts and ends on a multiple of 8 |
+| `GUARD_SIZE` | 1 MiB: the guard's size, and the step reservations round up to |
+| `size_t`, `Error` | `stddef.h`'s and `std::error`'s own, passed on |
+| `Allocator` | `std::mem`'s own, the type `allocator()` returns, passed on: a file that imports only the arena calls its methods |
+
+| Function | Does | Cost | Result |
+| --- | --- | --- | --- |
+| `Arena::reserve(bytes)` | an arena of `bytes` rounded up to 1 MiB, plus the guard; `ENOMEM` above `PTRDIFF_MAX - 2 * GUARD_SIZE`, else `mmap`'s or `mprotect`'s `errno` | a call; `mmap` and `mprotect`; no memory until pages are touched | must use |
+| `a.release()` | unmaps, zeroes the arena; a second call does nothing | a call; `munmap` | |
+| `a.alloc(size)` | the top; moves it by `size` rounded up to 8 | inline; an add, a mask, a store | must use |
+| `a.alloc_aligned(size, align)` | `alloc` after aligning the top to `align`, a power of two, when above 8 | inline; as `alloc`, plus a negate, a mask and an add when `align > 8`; a constant `align` decides at compile time | must use |
+| `a.make<T>()` | room for one `T`: `alloc_aligned(sizeof(T), alignof(T))` | a copy per type in each module, inlined from `-O1`; as `alloc` for `alignof(T) <= 8` | must use |
+| `a.grow_top(p, size)` | the top becomes `p` plus `size` rounded up to 8; `p` must be the latest allocation since the last `reset` | inline; an add, a mask, a store | |
+| `a.mark()` | the top, for `reset` | inline; a load | must use |
+| `a.reset(m)` | sets the top back to `m`, freeing everything allocated after the mark | inline; a store | |
+| `a.allocator()` | the arena behind the `Allocator` interface ([below](#stdmem)) | a call; returns two words | must use |
+| `Builder<T>::start(&a)` | an empty builder at the top | a copy; as `alloc_aligned(0, alignof(T))` | must use |
+| `b.push(x)` | appends `x` | a copy, inlined from `-O1`; a store and an increment | |
+| `b.finish()` | commits the elements: the arena's top moves past them | a copy; as `grow_top` | |
+| `b.data()`, `b.len()` | the elements; how many were pushed | a copy, inlined from `-O1`; a load | must use |
+
+`reserve` rounds up to `GUARD_SIZE`, so the guard starts on a page boundary:
+
+| `bytes` | Usable bytes | Mapped |
+| --- | --- | --- |
+| `0` | none: any allocation of more than 0 bytes overruns | 1 MiB, the guard |
+| `1` | 1 MiB | 2 MiB |
+| `1 << 30` (1 GiB) | 1 GiB | 1 GiB + 1 MiB |
+| `(1 << 20) + 1` | 2 MiB | 3 MiB |
+| `SIZE_MAX` | none: `ENOMEM` in the `ERRNO` domain, without calling `mmap` | none |
+
+A release build checks nothing on the fast path. A debug build checks misuse with `assert`, which follows `NDEBUG` on
+the C compiler's command line (`--cflag -DNDEBUG`, [std::libc](libc.md)); `NDEBUG` also removes one field, so an
+`Arena` is three words instead of four, and C code that includes the generated headers must agree on `NDEBUG`:
+
+| Misuse | Debug build | Release build |
+| --- | --- | --- |
+| an allocation past the reservation | `assert` in `alloc` | faults on the guard when the memory is written from its start |
+| `grow_top(p, …)` where `p` is not the latest allocation | `assert` in `grow_top` | the next allocation's bytes are overwritten once the grown area is written |
+| `push` after another allocation from the same arena, or after a `finish` that committed elements | `assert` in `push` | the other allocation is overwritten |
+| `push` past the reservation | `assert` in `push` | faults on the guard |
+
+- An `Arena` has one owner: pass an `Arena *`. A copy of the struct is a second top over the same memory.
+- Pointers into the arena are invalid after a `reset` to an earlier mark, or `release`, and nothing checks it. A
+  builder's elements stay valid until a `reset` to a mark from before its `start`.
+- One thread at a time uses an arena; one arena per thread is the pattern.
+- `MAP_NORESERVE` makes a large reservation free until it is touched, except with `vm.overcommit_memory = 2`, where
+  the kernel counts it and a large `reserve` can fail with `ENOMEM`.
+- With glibc before 2.37, `-std=c2x` hides `MAP_ANONYMOUS`: pass `--cflag -D_DEFAULT_SOURCE`, or add it to
+  `[build] cflags`.
+
+## std::mem
+
+| Name | What it is |
+| --- | --- |
+| `Allocator` | an allocator: `context`, its state, and `functions`, a `const AllocatorFunctions *` |
+| `AllocatorFunctions` | the table: `allocate(context, size)`, `resize(context, p, old_size, new_size)` and `free(context, p)`, which return null when they fail |
+| `heap` | the `const Allocator` over `malloc`, `realloc` and `free`: a container takes `&mem::heap` |
+| `size_t`, `Error` | `stddef.h`'s and `std::error`'s own, passed on |
+
+Methods of `Allocator`, all `const`:
+
+| Method | Does | Cost | Result |
+| --- | --- | --- | --- |
+| `al.allocate(size)` | a block: `void *p, Error e = al.allocate(n);`, null and `OUT_OF_MEMORY` when none is left | inline; an indirect call and a test | must use |
+| `al.resize(p, old_size, new_size)` | the block resized, possibly moved; null and `OUT_OF_MEMORY` on failure, and `p` still valid | inline; an indirect call and a test | must use |
+| `al.free(p)` | gives the block back | inline; an indirect call | |
+
+`a.allocator()` checks capacity, so a full arena reports `OUT_OF_MEMORY` instead of faulting; its `free` does nothing,
+and `resize` grows or shrinks the topmost block in place:
+
+| Through `arena.allocator()`, fresh 1 MiB arena | Result |
+| --- | --- |
+| `allocate(10)` | `x`, 16-aligned |
+| `resize(x, 10, 100)` | `x`: `x` is the topmost block |
+| `allocate(8)`, then `resize(x, 100, 200)` | a new block holding `x`'s 100 bytes; `x` is not topmost |
+| `allocate(1 << 20)` on a fresh 1 MiB arena | a block: it fits exactly |
+| then `allocate(1)` | null and `OUT_OF_MEMORY` |
+| then `resize(block, 1 << 20, (1 << 20) + 1)` | null and `OUT_OF_MEMORY`; the block is unchanged |
+
+- `resize` has `realloc`'s meaning: it may move the block, copies `old_size` bytes or `new_size` if smaller, and on
+  failure returns null and leaves the old block valid.
+- Every block from the interface has `malloc`'s alignment, `alignof(max_align_t)`; the interface takes no alignment
+  argument. `Arena::alloc_aligned` serves larger alignments directly.
+- Sizes are greater than 0, and `resize` and `free` take only blocks the same allocator returned. `free(nullptr)` does
+  nothing.
+- The methods are `const`: they read only the `Allocator` struct, and the state they change is behind `context`. A
+  container keeps a `const Allocator *`, the only pointer type that can point to `mem::heap`, and calls it only when
+  it grows.
+
+An allocator of your own is a table of three functions and a context. Each function follows C's convention, null on
+failure, since a function pointer cannot have a return type list (spec 9):
+
+```cove
+static void *counting_allocate(void *context, size_t size) {
+    size_t *count = context;
+    ++*count;
+
+    return malloc(size);
+}
+```
+
+A table `static const AllocatorFunctions counting = { counting_allocate, …, … };` and
+`const Allocator counted = { &count, &counting };` make an allocator a container can take as `&counted`.
+
+- `std::mem` and `std::mem::arena` have no `import c` line; `sys/mman.h` comes through
+  [`std::posix::mman`](posix.md), which the arena imports without passing it on.
