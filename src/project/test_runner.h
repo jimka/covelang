@@ -1,0 +1,47 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "program.h"
+
+// The runner of `cove test` (spec 7.8, docs/build.md): finds the test files, keeps concurrent runs apart and runs each
+// selected test in a process of its own.
+
+namespace cove {
+
+/** Seconds a test may run when `--timeout` is not given: far above a unit test's time, short enough to wait for. */
+inline constexpr unsigned DEFAULT_TEST_TIMEOUT = 10;
+
+/**
+ * Find every `*_test.cove` file under `root`, at any depth, sorted, skipping dot-files and what dot-directories hold.
+ *
+ * @param files - receives the paths, each starting with `root`.
+ * @returns false after reporting that `root` cannot be read or holds no test file.
+ */
+bool find_test_files(const std::string &root, std::vector<std::string> &files);
+
+/**
+ * Take an exclusive lock on `<out>.lock`, waiting for another run that holds it, and keep it until cove exits.
+ *
+ * @param out - the test build's directory, `build/<profile>-test`.
+ * @returns false after reporting that the lock file cannot be opened or locked.
+ */
+bool lock_test_build(const std::string &out);
+
+/**
+ * The tests `filter` selects: the one whose `module::name` is `filter`, else every one whose name contains it, in
+ * `program.tests` order. An empty filter selects every test.
+ */
+std::vector<const Symbol *> select_tests(const Program &program, const std::string &filter);
+
+/**
+ * Run each test as `<exe> <module::name> --worker`, at most `jobs` at once (0: one per core), print each as it ends
+ * with what it printed if it did not pass, then the totals. A test that runs longer than `timeout` seconds or prints
+ * more than 1 MiB is killed and fails.
+ *
+ * @returns true if none failed; false also after reporting that a test could not be started or waited for.
+ */
+bool run_tests(const std::string &exe, const std::vector<const Symbol *> &tests, int jobs, unsigned timeout);
+
+} // namespace cove

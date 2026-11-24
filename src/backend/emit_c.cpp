@@ -7,6 +7,7 @@
 
 #include "backend/c_printer.h"
 #include "backend/instances.h"
+#include "sema/tests.h"
 #include "support/diag.h"
 
 namespace fs = std::filesystem;
@@ -823,15 +824,31 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group) {
 }
 
 /**
+ * Around a test file's own code in a test build (spec 7.8): a narrowing conversion is an error, so that equal<int> of a
+ * long cannot pass by converting it. gcc and clang both read these; -Wsign-conversion is left off, as `5` for a size_t
+ * would need a cast.
+ */
+constexpr std::string_view TEST_CODE_START = "#pragma GCC diagnostic push\n"
+                                             "#pragma GCC diagnostic error \"-Wconversion\"\n"
+                                             "#pragma GCC diagnostic ignored \"-Wsign-conversion\"\n";
+constexpr std::string_view TEST_CODE_END = "#pragma GCC diagnostic pop\n";
+
+/** The generated main of a test build; no module's file is named so, as a module name never holds `-`. */
+constexpr const char *TEST_MAIN_FILE = "cove-test-main.c";
+
+/**
  * The module's .c file, or "" if it holds no code: no definition, `static_assert`, preprocessor line or copy of a
  * generic function (spec 8.5). The copies it uses come after its own code, so printing that finds them; their
  * prototypes come before it, and the includes at the top come last, since copies decide them.
+ *
+ * @param is_test_code - a test file of a test build: its own code makes a narrowing conversion an error (spec 7.8).
  */
-std::string emit_module_source(const Module &module, Instances &instances) {
+std::string emit_module_source(const Module &module, Instances &instances, bool is_test_code) {
     instances.start_module();
     CWriter declarations;
     emit_declarations(declarations, module, true);
     CWriter code;
+    code.write(is_test_code ? TEST_CODE_START : "");
 
     for (const DeclGroup *group : module.ast.items) {
         if (group->kind == GroupKind::StaticAssert) {
@@ -842,6 +859,8 @@ std::string emit_module_source(const Module &module, Instances &instances) {
         }
     }
 
+    // The copies stay outside: production generics must compile as they do in a normal build.
+    code.write(is_test_code ? TEST_CODE_END : "");
     GenericCopies copies = emit_generic_copies(module, instances);
 
     if (code.text().empty() && copies.definitions.empty()) {
@@ -878,6 +897,24 @@ bool remove_stale_files(const fs::path &dir, const std::vector<std::string> &wri
     return write_file(record, join_path(written, "\n") + "\n");
 }
 
+/** A test build's main: the table of its tests, by `module::name`, handed to std::test::run (spec 7.8). */
+std::string emit_test_main(const Program &program) {
+    std::string out = generated_banner(program.entry->file->path) + "#include \"std__test.cove.h\"\n";
+    std::string cases;
+
+    for (const Module *module : program.test_modules) {
+        out += "#include \"" + module->mangle_prefix + MODULE_HEADER_SUFFIX + "\"\n";
+    }
+
+    for (const Symbol *test : program.tests) {
+        cases += "    { \"" + test_name(*test) + "\", " + test->c_name + " },\n";
+    }
+
+    return out + "\nstatic const struct std__test__Case cases[] = {\n" + cases + "};\n\n" +
+           "int main(int argc, char **argv) {\n" +
+           "    return std__test__run(argc, argv, cases, sizeof(cases) / sizeof(cases[0]));\n}\n";
+}
+
 } // namespace
 
 bool emit_program(Program &program, const std::string &out_dir, std::vector<std::string> &c_files) {
@@ -890,7 +927,7 @@ bool emit_program(Program &program, const std::string &out_dir, std::vector<std:
     std::vector<std::pair<std::string, std::string>> texts;
 
     for (const auto &module : program.modules) {
-        std::string source = emit_module_source(*module, instances);
+        std::string source = emit_module_source(*module, instances, program.is_test_build() && is_test_module(*module));
         texts.emplace_back(emit_module_header(*module, instances), std::move(source));
     }
 
@@ -930,6 +967,12 @@ bool emit_program(Program &program, const std::string &out_dir, std::vector<std:
         ok = write_file(c_file.string(), texts[i].second) && ok;
         written.push_back(c_file.filename().string());
         c_files.push_back(c_file.string());
+    }
+
+    if (!program.tests.empty()) {
+        ok = write_file((dir / TEST_MAIN_FILE).string(), emit_test_main(program)) && ok;
+        written.emplace_back(TEST_MAIN_FILE);
+        c_files.push_back((dir / TEST_MAIN_FILE).string());
     }
 
     return ok && remove_stale_files(dir, written);

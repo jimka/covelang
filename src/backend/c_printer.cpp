@@ -1,6 +1,7 @@
 #include "backend/c_printer.h"
 
 #include "backend/instances.h"
+#include "program.h"
 #include "sema/impls.h"
 
 namespace cove {
@@ -225,11 +226,47 @@ std::string receiver_text(const Expr *call) {
     return "";
 }
 
+/** A C string literal of `text`, a source line or path, with `?` escaped so that gcc sees no trigraph in it. */
+std::string c_string(std::string_view text) {
+    std::string out = "\"";
+
+    for (char c : text) {
+        out += c == '"' || c == '\\' || c == '?' ? "\\" : "";
+        out += c;
+    }
+
+    return out + "\"";
+}
+
+/**
+ * A call of a std::test function that returns an Outcome, wrapped in std::test::report with the call's file, line and
+ * source line (spec 7.8). std::test's own calls are left alone, so only the place in the caller is reported. It is a
+ * language item, recognized by module and name as std's Str is (spec 7.7).
+ */
+std::string check_site_text(const Expr *expr, std::string call) {
+    const SemType *type = expr->sem;
+    const Symbol *result = type != nullptr && type->kind == SemKind::Tag ? type->tag->sym : nullptr;
+    const Symbol *callee = expr->lhs->name.sym;
+    const Module *lib = callee != nullptr ? callee->module : nullptr;
+    const Loc &loc = expr->lhs->loc;
+
+    if (lib == nullptr || lib->name != "std::test" || result == nullptr || result->module != lib ||
+        result->name != "Outcome" || callee->name == "report" || loc.file == lib->file.get()) {
+        return call;
+    }
+
+    std::string_view line = loc.file->line_text(loc.line);
+    line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
+
+    return "std__test__report__inline__(" + call + ", " + c_string(loc.file->path) + ", " +
+           std::to_string(loc.line) + ", " + c_string(line) + ")";
+}
+
 /**
  * A call; a call of an impl function prints its C name, or a generic one its copy's (spec 8.6), a bound's method the
  * function of the impl for the copy's type (spec 8.7), and the receiver the type checker recorded, a call of a copy
  * prints the copy's name (spec 7.5), an `[[inline]]` call of a generic its always-inline copy's, and a forwarding call
- * the va_list variant's (spec 7.6).
+ * the va_list variant's (spec 7.6). A check is wrapped in its report (spec 7.8).
  */
 std::string call_text(const Expr *expr) {
     const Symbol *method = expr->method;
@@ -259,7 +296,7 @@ std::string call_text(const Expr *expr) {
         first = false;
     }
 
-    return out + ")";
+    return check_site_text(expr, out + ")");
 }
 
 /**

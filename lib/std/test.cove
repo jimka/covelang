@@ -1,0 +1,270 @@
+// std::test: what a test calls, and the entry of the program `cove test` generates, which runs one test per process;
+// see the standard library reference, docs/std/test.md in the Cove repository. Its checks do not follow NDEBUG.
+export import std::error { Error };
+export import std::libc::stddef { size_t };
+export import std::string { Str };
+import std::ops;
+import std::posix::signal;
+import std::libc::io;
+import std::libc::stdlib;
+import std::libc::string as cstring;
+import std::libc::varargs;
+
+enum {
+    PASSED_STATUS = 96,     // the test returned with no failed check, so exit(0) is no pass; cove's runner has the same
+    SKIPPED_STATUS = 97,    // the test called skip; cove's runner has the same value
+    USAGE_STATUS = 2,       // no test has the name given: getopt's status for misuse
+    SHOWN_MAX = 160,        // the bytes of a value a failure shows, its terminator included: two terminal lines
+    QUOTED_MAX = 128,       // the bytes of a text it quotes, which leaves room for the quotes and the length
+    DETAILS_MAX = 640,      // the bytes of a failure's details: got and expected with their labels, or checkf's text
+};
+
+/** The result of a check. Cove adds the call's file, line and text to every call that returns one. */
+enum Outcome : int {
+    FATAL = -1,     // a failed require or succeeded: the test stops
+    FAILED = 0,     // a failed check: the test goes on
+    PASSED = 1,
+};
+
+/** One test, as the generated main lists it. */
+struct Case {
+    const char *name;
+    void (*body)();
+}
+
+static _Atomic int failures;
+static volatile sig_atomic_t expecting;
+static volatile sig_atomic_t pass_status;
+static thread_local char details[DETAILS_MAX];
+
+/** Counts a failed check; for this module's inline functions. */
+[[gnu::cold]] void count_failure() { failures++; }
+
+/** Prints a failed check with its place and details, then stops the test if it was fatal or an abort is expected. */
+[[gnu::cold, gnu::noinline]] void print_failure(Outcome outcome, const char *file, int line, const char *text) {
+    fprintf(stderr, "%s:%d: check failed: %s\n", file, line, text);
+
+    if (details[0] != '\0') {
+        fprintf(stderr, "%s\n", details);
+    }
+
+    details[0] = '\0';
+    fflush(stdout);
+    fflush(stderr);
+
+    if (outcome == FATAL || expecting) {
+        _Exit(EXIT_FAILURE);
+    }
+}
+
+/** What Cove wraps around each call that returns an Outcome, with the call's place. */
+[[discardable]] inline Outcome report(Outcome outcome, const char *file, int line, const char *text) {
+    if (outcome != PASSED) {
+        print_failure(outcome, file, line, text);
+    }
+
+    return outcome;
+}
+
+/** Counts a failed check if ok is false; the test goes on. */
+[[discardable]] inline Outcome check(bool ok) {
+    if (ok) {
+        return PASSED;
+    }
+
+    count_failure();
+
+    return FAILED;
+}
+
+/** Stops the test if ok is false. */
+[[discardable]] inline Outcome require(bool ok) {
+    if (ok) {
+        return PASSED;
+    }
+
+    count_failure();
+
+    return FATAL;
+}
+
+/** check, with a message for its failure, such as the case of a table that failed. */
+[[discardable, gnu::format(printf, 2, 3)]] Outcome checkf(bool ok, const char *format, ...args) {
+    if (ok) {
+        return PASSED;
+    }
+
+    vsnprintf(details, sizeof(details), format, args);
+    count_failure();
+
+    return FAILED;
+}
+
+/** Stops the test, with the error's message, if e is a failure. */
+[[discardable]] Outcome succeeded(Error e) {
+    if (!e.failed()) {
+        return PASSED;
+    }
+
+    snprintf(details, sizeof(details), "  error: %s", error::message(e));
+    count_failure();
+
+    return FATAL;
+}
+
+/** A type whose values equal prints: the built-in types below, until std::fmt takes this over. */
+trait Show {
+    void show_value(char *out, size_t size) const;
+}
+
+// One impl per built-in type, each its printf conversion. A typedef of one, such as size_t, is that type.
+impl Show for bool { void show_value(char *out, size_t size) const { snprintf(out, size, "%s", *self ? "true" : "false"); } }
+impl Show for char { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+impl Show for signed char { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+impl Show for unsigned char { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+impl Show for short { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+impl Show for unsigned short { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+impl Show for int { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+impl Show for unsigned int { void show_value(char *out, size_t size) const { snprintf(out, size, "%u", *self); } }
+impl Show for long { void show_value(char *out, size_t size) const { snprintf(out, size, "%ld", *self); } }
+impl Show for unsigned long { void show_value(char *out, size_t size) const { snprintf(out, size, "%lu", *self); } }
+impl Show for long long { void show_value(char *out, size_t size) const { snprintf(out, size, "%lld", *self); } }
+impl Show for unsigned long long { void show_value(char *out, size_t size) const { snprintf(out, size, "%llu", *self); } }
+// 9, 17 and 21 digits read back exactly as float, double and x87's long double (C23 FLT_, DBL_ and LDBL_DECIMAL_DIG).
+impl Show for float { void show_value(char *out, size_t size) const { snprintf(out, size, "%.9g", (double)*self); } }
+impl Show for double { void show_value(char *out, size_t size) const { snprintf(out, size, "%.17g", *self); } }
+impl Show for long double { void show_value(char *out, size_t size) const { snprintf(out, size, "%.21Lg", *self); } }
+// No other pointer type: an object pointer converts to these, and a char * would look like a comparison of text.
+impl Show for void * { void show_value(char *out, size_t size) const { snprintf(out, size, "%p", *self); } }
+impl Show for const void * { void show_value(char *out, size_t size) const { snprintf(out, size, "%p", *self); } }
+
+/** Keeps the two values of a failed equal, as text, for the report that follows, and counts the failure. */
+[[gnu::cold]] void unequal(const char *got, const char *expected) {
+    snprintf(details, sizeof(details), "       got: %s\n  expected: %s", got, expected);
+    count_failure();
+}
+
+/** unequal of two values. Out of line, so a check in a hot loop adds only its compare. */
+[[gnu::cold, gnu::noinline]] void unequal_values<T: Show>(T got, T expected) {
+    char shown_got[SHOWN_MAX];
+    char shown_expected[SHOWN_MAX];
+    got.show_value(shown_got, sizeof(shown_got));
+    expected.show_value(shown_expected, sizeof(shown_expected));
+    unequal(shown_got, shown_expected);
+}
+
+/** Counts a failure and prints both values if got == expected is false; the test goes on. */
+[[discardable]] Outcome equal<T: ops::Eq + Show>(T got, T expected) {
+    if (got == expected) {
+        return PASSED;
+    }
+
+    unequal_values<T>(got, expected);
+
+    return FAILED;
+}
+
+/** Writes text in quotes, cut after QUOTED_MAX bytes, and its length to out, of SHOWN_MAX bytes. */
+static void quote(char *out, Str text) {
+    int shown = text.len < QUOTED_MAX ? (int)text.len : QUOTED_MAX;
+    snprintf(out, SHOWN_MAX, "\"%.*s\" (%zu bytes)", shown, text.data, text.len);
+}
+
+/** Counts a failure and prints both texts if their bytes differ; a literal converts to Str. */
+[[discardable]] Outcome equal_text(Str got, Str expected) {
+    if (got.equals(expected)) {
+        return PASSED;
+    }
+
+    char shown_got[SHOWN_MAX];
+    char shown_expected[SHOWN_MAX];
+    quote(shown_got, got);
+    quote(shown_expected, expected);
+    unequal(shown_got, shown_expected);
+
+    return FAILED;
+}
+
+/** equal_text of two C strings; null equals only null. */
+[[discardable]] Outcome equal_c_text(const char *got, const char *expected) {
+    if (got != nullptr && expected != nullptr) {
+        return equal_text(string::view(got), string::view(expected));
+    }
+
+    if (got == expected) {
+        return PASSED;
+    }
+
+    unequal(got ?? "(null)", expected ?? "(null)");
+
+    return FAILED;
+}
+
+/** x, read back through volatile memory, so the optimizer cannot compute the result of a call on it. */
+T opaque<T>(T x) {
+    volatile T hidden = x;
+
+    return hidden;
+}
+
+/** Whether this build keeps assert, as std's debug checks do: false with NDEBUG. */
+inline bool debug_checks() {
+#ifdef NDEBUG
+    return false;
+#else
+    return true;
+#endif
+}
+
+/** The SIGABRT handler while an abort is expected: the test passes. */
+[[noreturn]] static void on_abort([[maybe_unused]] int signal_number) { _Exit((int)pass_status); }
+
+/** From here on the test passes only if it aborts; call it just before the statement that must. */
+void expect_abort() {
+    fflush(stdout);
+
+    if (failures != 0) {
+        _Exit(EXIT_FAILURE);
+    }
+
+    expecting = 1;
+    signal(SIGABRT, on_abort);
+}
+
+/** Stops the test and reports it as skipped, or as failed if a check had failed. */
+[[noreturn]] void skip(const char *reason) {
+    printf("skipped: %s\n", reason);
+    fflush(stdout);
+    _Exit(failures != 0 ? EXIT_FAILURE : SKIPPED_STATUS);
+}
+
+/** The generated main's work: run the test argv[1] names in this process, with `--worker` for cove's exit statuses. */
+int run(int argc, char **argv, const Case *cases, size_t count) {
+    pass_status = argc > 2 && strcmp(argv[2], "--worker") == 0 ? PASSED_STATUS : EXIT_SUCCESS;
+
+    for (size_t i = 0; argc > 1 && i < count; i++) {
+        if (strcmp(argv[1], cases[i].name) != 0) {
+            continue;
+        }
+
+        // Line buffered, so what a test printed survives its crash.
+        setvbuf(stdout, nullptr, _IOLBF, BUFSIZ);
+        cases[i].body();
+
+        if (expecting) {
+            fprintf(stderr, "%s: expected an abort, but the test returned\n", cases[i].name);
+
+            return EXIT_FAILURE;
+        }
+
+        return failures != 0 ? EXIT_FAILURE : (int)pass_status;
+    }
+
+    fprintf(stderr, "usage: %s <test>, one of:\n", argv[0]);
+
+    for (size_t i = 0; i < count; i++) {
+        fprintf(stderr, "  %s\n", cases[i].name);
+    }
+
+    return USAGE_STATUS;
+}

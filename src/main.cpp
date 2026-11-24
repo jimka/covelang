@@ -11,10 +11,12 @@
 #include "parse/parser.h"
 #include "project/init.h"
 #include "project/project.h"
+#include "project/test_runner.h"
 #include "sema/c_headers.h"
 #include "sema/check.h"
 #include "sema/collect.h"
 #include "sema/resolve.h"
+#include "sema/tests.h"
 #include "support/diag.h"
 #include "support/source.h"
 
@@ -23,6 +25,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr const char *USAGE = R"(usage: cove [<command> [options] [<file.cove>] [-- program arguments]]
+       cove test [--release] [--filter TEXT] [--timeout N] [-j N] [--cc CMD] [--cflag FLAG] [--c-visibility V] [-Werror]
 
 Without a file, a command works on the project (cove.project, which `cove init` creates) in this
 directory or a parent, and bare `cove` builds it.
@@ -34,6 +37,7 @@ commands:
   build       generate C and compile it into an executable
   run         build and run (a single file in a temporary directory); arguments after -- go to the program
   clean       remove the project's build directory
+  test        build the project's *_test.cove files and run each [[test]] in a process of its own
 
 options:
   --release         build the project's release profile instead of debug
@@ -45,6 +49,8 @@ options:
   --c-visibility V  what a source module's C header makes visible: strict (default) or transitive (spec 2.4)
   -j N              compile N C files at once in a project (default: one per core)
   -Werror           make cove's warnings errors (for the C compiler's, use --cflag -Werror)
+  --filter TEXT     test: only the tests whose module::name contains TEXT, or is exactly TEXT
+  --timeout N       test: seconds each test may run (default: 10)
 
 environment:
   COVE_PATH       directories searched for modules after the source root, separated by ':'
@@ -91,6 +97,10 @@ struct Options {
     int jobs = 0;
     std::vector<std::string> program_args;
 
+    /** `cove test`'s --filter, and its --timeout in seconds, 0 when not given. */
+    std::string filter;
+    unsigned timeout = 0;
+
     /** From cove::library_dirs(), read before a project command changes directory. */
     std::vector<std::string> library_dirs;
 };
@@ -123,6 +133,16 @@ bool take_option_value(const std::vector<std::string> &args, size_t &i, Options 
 
             return false;
         }
+    } else if (option == "--timeout") {
+        auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), opts.timeout);
+
+        if (ec != std::errc() || end != value.data() + value.size() || opts.timeout < 1) {
+            cove::error_general("'--timeout' needs a positive number of seconds, not '" + value + "'");
+
+            return false;
+        }
+    } else if (option == "--filter") {
+        opts.filter = value;
     } else if (option == "--c-visibility") {
         if (value != "strict" && value != "transitive") {
             cove::error_general("'--c-visibility' needs 'strict' or 'transitive', not '" + value + "'");
@@ -149,7 +169,7 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
         const std::string &arg = args[i];
 
         bool takes_value = arg == "--root" || arg == "-d" || arg == "-o" || arg == "--cc" || arg == "--cflag" ||
-                           arg == "-j" || arg == "--c-visibility";
+                           arg == "-j" || arg == "--c-visibility" || arg == "--filter" || arg == "--timeout";
 
         if (arg == "--") {
             opts.program_args.assign(args.begin() + static_cast<long>(i) + 1, args.end());
@@ -185,7 +205,15 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
 bool check_mode_options(const Options &opts, bool project_mode) {
     std::string message;
 
-    if (opts.command == "clean" && !opts.entry.empty()) {
+    bool is_test = opts.command == "test";
+
+    if (is_test && !opts.entry.empty()) {
+        message = "'test' takes no file; it tests the project's *_test.cove files, and --filter selects among them";
+    } else if (is_test && !opts.program_args.empty()) {
+        message = "'test' passes no arguments to tests; nothing may follow --";
+    } else if (!is_test && (!opts.filter.empty() || opts.timeout != 0)) {
+        message = "'--filter' and '--timeout' belong to 'cove test'";
+    } else if (opts.command == "clean" && !opts.entry.empty()) {
         message = "'clean' takes no file; it removes the project's build directory";
     } else if (!project_mode && opts.release) {
         message = "'--release' needs a project; a single file has no profiles";
@@ -315,7 +343,7 @@ bool generate_c(cove::Program &program, const std::vector<std::string> &cflags, 
         ok = cove::parse_module_declarations(*module, oracle) && ok;
     }
 
-    if (!ok || !cove::collect_declarations(program)) {
+    if (!ok || !cove::collect_declarations(program) || !cove::collect_tests(program)) {
         return false;
     }
 
@@ -433,6 +461,54 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
 }
 
 /**
+ * `cove test`: build the test files into one program in `build/<profile>-test`, then run the selected tests (spec 7.8).
+ *
+ * @returns 0 if a test was selected and none failed.
+ */
+int test_project(const Options &opts, const cove::Project &project, cove::Program &program) {
+    std::string out = opts.release ? "build/release-test" : "build/debug-test";
+    std::string exe = out + "/" + project.name;
+    const cove::Profile &profile = opts.release ? project.release : project.debug;
+    std::vector<std::string> c_files;
+    cove::CcCommand cmd;
+
+    if (!cove::lock_test_build(out) || !make_cc_command(opts, project, profile, out + "/c", program, cmd) ||
+        !generate_c(program, cmd.cflags, out + "/c", c_files)) {
+        return EXIT_COMPILE_ERROR;
+    }
+
+    std::vector<const cove::Symbol *> tests = cove::select_tests(program, opts.filter);
+
+    if (tests.empty()) {
+        cove::error_general(program.tests.empty() ? "no [[test]] functions found"
+                                                  : "no test matches '" + opts.filter + "'");
+
+        return EXIT_COMPILE_ERROR;
+    }
+
+    unsigned timeout = opts.timeout != 0 ? opts.timeout : cove::DEFAULT_TEST_TIMEOUT;
+    bool built = cove::compile_incrementally(cmd, c_files, out + "/obj", exe, opts.jobs);
+
+    return built && cove::run_tests(exe, tests, opts.jobs, timeout) ? 0 : EXIT_COMPILE_ERROR;
+}
+
+/**
+ * Load what a command works on: the test files for `test`, else the program from its entry file.
+ *
+ * @param project - the project in the current directory, or null for the single file `opts.entry`.
+ */
+bool load(const Options &opts, const cove::Project *project, cove::Program &program) {
+    if (opts.command == "test") {
+        std::vector<std::string> files;
+
+        return cove::find_test_files("source", files) && cove::load_tests(files, "source", opts.library_dirs, program);
+    }
+
+    return project != nullptr ? cove::load_program("source/main.cove", "source", opts.library_dirs, program)
+                              : cove::load_program(opts.entry, opts.root, opts.library_dirs, program);
+}
+
+/**
  * Run a command on a project or a single .cove file: load the program, then print its module graph or build it.
  *
  * @param project - the project in the current directory, or null for the single file `opts.entry`.
@@ -448,10 +524,7 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
 
     program.strict_c_visibility = visibility != "transitive";
 
-    bool loaded = project != nullptr ? cove::load_program("source/main.cove", "source", opts.library_dirs, program)
-                                     : cove::load_program(opts.entry, opts.root, opts.library_dirs, program);
-
-    if (!loaded || cove::error_count() > 0) {
+    if (!load(opts, project, program) || cove::error_count() > 0) {
         return EXIT_COMPILE_ERROR;
     }
 
@@ -459,6 +532,10 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
         cove::print_module_graph(program, std::cout);
 
         return 0;
+    }
+
+    if (opts.command == "test") {
+        return test_project(opts, *project, program);
     }
 
     if (project != nullptr) {
@@ -539,7 +616,8 @@ int main(int argc, char **argv) {
     Options opts;
 
     bool known_command = !args.empty() && (args[0] == "deps" || args[0] == "emit" || args[0] == "build" ||
-                                           args[0] == "run" || args[0] == "init" || args[0] == "clean");
+                                           args[0] == "run" || args[0] == "init" || args[0] == "clean" ||
+                                           args[0] == "test");
 
     if (!known_command || !parse_options(args, opts)) {
         std::cerr << USAGE;

@@ -24,6 +24,19 @@ bool load_program(const std::string &entry_path, const std::string &root, const 
                   Program &program);
 
 /**
+ * Discover the modules of a test build (spec 7.8): each test file as an entry, std::test, and what they import, and
+ * compute the build order. Sets `program.test_modules` and makes the first test file `program.entry`.
+ *
+ * @param files - the test files, each under `root`; not empty.
+ * @param root - the source root.
+ * @param library_dirs - searched in order after `root`, from library_dirs().
+ * @param program - receives the modules and build order.
+ * @returns false if any module is missing or malformed; errors are already reported.
+ */
+bool load_tests(const std::vector<std::string> &files, const std::string &root,
+                const std::vector<std::string> &library_dirs, Program &program);
+
+/**
  * The directories searched for modules after the source root: each COVE_PATH entry, then the system directory
  * (spec 2.6). Each is absolute, so the list stays valid after a project command changes directory, except the
  * default system directory where /proc/self/exe cannot be read (outside Linux): set COVE_HOME there.

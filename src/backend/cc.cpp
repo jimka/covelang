@@ -42,31 +42,6 @@ void redirect_output(const std::string &path) {
     close(fd);
 }
 
-/** Start `argv` in a child process without waiting, sending its output to `output` if not empty; returns its pid or -1. */
-pid_t start_process(const std::vector<std::string> &argv, const std::string &output) {
-    std::vector<char *> args;
-
-    for (const std::string &arg : argv) {
-        args.push_back(const_cast<char *>(arg.c_str()));
-    }
-
-    args.push_back(nullptr);
-    std::fflush(nullptr);
-    pid_t pid = fork();
-
-    if (pid == 0) {
-        if (!output.empty()) {
-            redirect_output(output);
-        }
-
-        execvp(args[0], args.data());
-        std::perror(args[0]);
-        _exit(EXEC_FAILED_STATUS);
-    }
-
-    return pid;
-}
-
 /** Convert a status from waitpid into an exit status as `run_process` returns it. */
 int exit_status(int wait_status) {
     if (WIFSIGNALED(wait_status)) {
@@ -152,15 +127,6 @@ bool remove_stale_objects(const std::string &record, const std::vector<std::stri
     return write_file(record, linked);
 }
 
-/** Read a finished compile's output and delete the file holding it. */
-std::string take_log(const std::string &log) {
-    std::unique_ptr<SourceFile> file = load_source(log);
-    std::error_code ec;
-    fs::remove(log, ec);
-
-    return file != nullptr ? file->text : "";
-}
-
 /**
  * Run `jobs` with at most `max_running` at once. After a failure no new job starts, but the running ones finish.
  *
@@ -244,6 +210,47 @@ std::string command_stamp(const CcCommand &cmd) {
 }
 
 } // namespace
+
+pid_t start_process(const std::vector<std::string> &argv, const std::string &output, unsigned time_limit) {
+    std::vector<char *> args;
+
+    for (const std::string &arg : argv) {
+        args.push_back(const_cast<char *>(arg.c_str()));
+    }
+
+    args.push_back(nullptr);
+    std::fflush(nullptr);
+    pid_t pid = fork();
+
+    if (pid == 0) {
+        if (!output.empty()) {
+            redirect_output(output);
+        }
+
+        // A pending alarm survives exec, so it ends the child even if cove dies.
+        if (time_limit != 0) {
+            int empty = open("/dev/null", O_RDONLY);
+
+            dup2(empty, STDIN_FILENO);
+            close(empty);
+            alarm(time_limit);
+        }
+
+        execvp(args[0], args.data());
+        std::perror(args[0]);
+        _exit(EXEC_FAILED_STATUS);
+    }
+
+    return pid;
+}
+
+std::string take_log(const std::string &log) {
+    std::unique_ptr<SourceFile> file = load_source(log);
+    std::error_code ec;
+    fs::remove(log, ec);
+
+    return file != nullptr ? file->text : "";
+}
 
 int run_process(const std::vector<std::string> &argv, const std::string &output) {
     pid_t pid = start_process(argv, output);

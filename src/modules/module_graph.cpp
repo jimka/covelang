@@ -44,14 +44,42 @@ public:
 
     /** Load the entry file and everything it imports, transitively. */
     bool load(const fs::path &entry) {
-        std::vector<std::string> segments;
+        _program.entry = add_entry(entry);
 
-        if (!module_path_of(entry, segments)) {
-            return false;
+        return _program.entry != nullptr && load_imports();
+    }
+
+    /** Load each test file as an entry, std::test, and what they import, transitively (spec 7.8). */
+    bool load_tests(const std::vector<std::string> &files) {
+        for (const std::string &file : files) {
+            Module *module = add_entry(fs::path(file).lexically_normal());
+
+            if (module == nullptr) {
+                return false;
+            }
+
+            _program.test_modules.push_back(module);
         }
 
-        _program.entry = add_module(segments, entry, true);
+        _program.entry = _program.test_modules.front();
 
+        // The generated main calls std::test::run, so it is loaded whether a test imports it or not.
+        Import runner;
+        runner.path = {std::string(STD_SEGMENT), "test"};
+
+        return find_or_add(runner) != nullptr && load_imports();
+    }
+
+private:
+    /** Add a file of the source root as a module, named by its path; null after reporting why it cannot be one. */
+    Module *add_entry(const fs::path &file) {
+        std::vector<std::string> segments;
+
+        return module_path_of(file, segments) ? add_module(segments, file, true) : nullptr;
+    }
+
+    /** Read every module added so far and each module they import, transitively. */
+    bool load_imports() {
         for (size_t i = 0; i < _program.modules.size(); i++) {
             read_module(*_program.modules[i]);
         }
@@ -59,7 +87,6 @@ public:
         return _ok;
     }
 
-private:
     /** Compute the module path of the entry file from its location under the root. */
     bool module_path_of(const fs::path &file, std::vector<std::string> &segments) {
         const fs::path &root = _dirs.front();
@@ -317,6 +344,34 @@ void add_reexports(Module &module, const Module &from) {
     }
 }
 
+/**
+ * The directories searched for modules, the source root `root` first, then `library_dirs`; records the root as the
+ * first of `program.module_dirs`.
+ */
+std::vector<fs::path> search_dirs(const std::string &root, const std::vector<std::string> &library_dirs,
+                                  Program &program) {
+    fs::path root_path = fs::path(root).lexically_normal();
+
+    if (root_path.empty()) {
+        root_path = ".";
+    }
+
+    program.module_dirs = {root_path.string()};
+    std::vector<fs::path> dirs{root_path};
+    dirs.insert(dirs.end(), library_dirs.begin(), library_dirs.end());
+
+    return dirs;
+}
+
+/** Compute the build order of the loaded modules and each module's re-exports (spec 2.2, 2.3). */
+void finish_graph(Program &program) {
+    program.build_order = BuildOrder(program).compute(program);
+
+    for (const auto &module : program.modules) {
+        add_reexports(*module, *module);
+    }
+}
+
 } // namespace
 
 std::vector<const Import *> Program::c_headers() const {
@@ -387,13 +442,7 @@ std::vector<std::string> library_dirs() {
 bool load_program(const std::string &entry_path, const std::string &root, const std::vector<std::string> &library_dirs,
                   Program &program) {
     fs::path entry = fs::path(entry_path).lexically_normal();
-    fs::path root_path = root.empty() ? entry.parent_path() : fs::path(root).lexically_normal();
-
-    if (root_path.empty()) {
-        root_path = ".";
-    }
-
-    program.module_dirs = {root_path.string()};
+    std::vector<fs::path> dirs = search_dirs(root.empty() ? entry.parent_path().string() : root, library_dirs, program);
 
     if (!fs::is_regular_file(entry)) {
         error_general("cannot find entry file '" + entry_path + "'");
@@ -401,19 +450,24 @@ bool load_program(const std::string &entry_path, const std::string &root, const 
         return false;
     }
 
-    std::vector<fs::path> dirs{root_path};
-    dirs.insert(dirs.end(), library_dirs.begin(), library_dirs.end());
-    ModuleLoader loader(program, dirs);
-
-    if (!loader.load(entry)) {
+    if (!ModuleLoader(program, dirs).load(entry)) {
         return false;
     }
 
-    program.build_order = BuildOrder(program).compute(program);
+    finish_graph(program);
 
-    for (const auto &module : program.modules) {
-        add_reexports(*module, *module);
+    return true;
+}
+
+bool load_tests(const std::vector<std::string> &files, const std::string &root,
+                const std::vector<std::string> &library_dirs, Program &program) {
+    std::vector<fs::path> dirs = search_dirs(root, library_dirs, program);
+
+    if (!ModuleLoader(program, dirs).load_tests(files)) {
+        return false;
     }
+
+    finish_graph(program);
 
     return true;
 }
