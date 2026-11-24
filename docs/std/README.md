@@ -13,6 +13,7 @@ generics.
 - [`std::ops`](ops.md), the operator traits `Eq`, `Ord`, `Add`, `Sub`, `Mul` and `Div` for bounds and structs.
 - [`std::string`](string.md), byte strings: the view `Str` and the owning, null-terminated `String`.
 - [`std::text`](text.md), text over byte strings: `std::text::utf8` and `std::text::ascii`.
+- [`std::error`](error.md), the `Error` type, a code and a domain, and the error convention std modules follow.
 
 ## Rules for every module
 
@@ -25,6 +26,8 @@ generics.
   modules read their headers with C's transitive meaning, so one that imports a C header passes on every name it brings.
 - Module names live apart from C's names (spec 2.5), so a C name or a local may share a module's name. An `m::name`
   for a C name, inside the scope of a local named `name`, prints as `name` and reaches the local (a known gap).
+- A function that can fail returns its values, then an `Error` ([the convention](error.md#the-convention)); `std::io`
+  and `String` keep C's errors and a `bool` until they move to it.
 - A method that only reads its receiver is const (spec 3.1), so it works on a `const` value; one that passes `self` to
   a C function taking a pointer to non-const, as `std::io`'s do, is not.
 - Every module is one more header context to read when the header cache misses, and a module with nothing to

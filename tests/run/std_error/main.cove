@@ -1,0 +1,81 @@
+// std::error's API (docs/std/error.md): Error, a code and a domain, its methods, from_errno and message.
+import std::io;
+import std::libc::errno;
+import std::libc::stdint;
+import std::libc::stdlib;
+import std::libc::string;
+import std::error { Error, ERRNO, STD, END_OF_FILE, OUT_OF_MEMORY, UNKNOWN };
+
+enum : uint32_t { NUMBERS = 0x5f3a91c2 };    // this test's own domain, a library's value above std's 0 to 255
+enum : int32_t { EMPTY = 1 };                // the one code of NUMBERS
+
+/**
+ * The decimal number in text: EMPTY in NUMBERS for "", errno's ERANGE when strtol overflows, and EINVAL for other
+ * text or a value outside int32_t.
+ */
+(int32_t, Error) parse(const char *text) {
+    if (*text == '\0') {
+        return 0, (Error){ EMPTY, NUMBERS };
+    }
+
+    char *end;
+    errno = 0;
+    long value = strtol(text, &end, 10);
+
+    if (errno != 0) {
+        return 0, error::from_errno();
+    }
+
+    if (*end != '\0' || value < INT32_MIN || value > INT32_MAX) {
+        return 0, (Error){ EINVAL, ERRNO };
+    }
+
+    return (int32_t)value, (Error){};
+}
+
+/** The results parse gives: success, errno's ERANGE and EINVAL, and the library's own code. */
+void check_parse() {
+    int32_t n, Error e = parse("42");
+    io::printf("%" PRId32 " %d %s\n", n, e.failed(), error::message(e));
+
+    n, e = parse("99999999999999999999");
+    io::printf("%" PRId32 " %d %d %d\n", n, e.failed(), e.is(ERANGE, ERRNO), strcmp(error::message(e), strerror(ERANGE)) == 0);
+
+    _, e = parse("4x");
+    io::printf("%d %d %d\n", e.is(EINVAL, ERRNO), e.is(EINVAL, STD), e.is(ERANGE, ERRNO));
+
+    _, e = parse("");
+    io::printf("%d %s\n", e.is(EMPTY, NUMBERS), error::message(e));
+}
+
+/** from_errno with errno set and with errno left at 0, and the texts of std's codes and of other domains. */
+void check_errno_and_messages() {
+    errno = ENOENT;
+    Error opened = error::from_errno();
+    io::printf("%d %d\n", opened.is(ENOENT, ERRNO), strcmp(error::message(opened), strerror(ENOENT)) == 0);
+
+    io::printf("%s\n", error::message((Error){ 0, ERRNO }));
+    io::printf("%s\n", error::message((Error){ END_OF_FILE, STD }));
+    io::printf("%s\n", error::message((Error){ OUT_OF_MEMORY, STD }));
+
+    errno = 0;
+    Error unset = error::from_errno();
+    io::printf("%d %d %s\n", unset.failed(), unset.is(UNKNOWN, STD), error::message(unset));
+
+    io::printf("%s\n", error::message((Error){ 99, STD }));
+    // Just past the end of std's table, and below its start, give the generic text too.
+    io::printf("%s\n", error::message((Error){ 4, STD }));
+    io::printf("%s\n", error::message((Error){ -1, STD }));
+    io::printf("%s\n", error::message((Error){ INT32_MIN, UINT32_MAX }));
+}
+
+int main() {
+    check_parse();
+    check_errno_and_messages();
+
+    const Error done = {};
+    io::printf("%d %d\n", done.failed(), done.is(0, 0));
+    io::printf("%zu\n", sizeof(Error));
+
+    return 0;
+}

@@ -1,0 +1,76 @@
+// std::error: Error, a code and a domain, and the error convention std modules follow; see the standard library
+// reference, docs/std/error.md in the Cove repository. Its thin functions are `inline` (spec 7.5).
+export import std::libc::stdint { int32_t, uint32_t };
+import std::libc::errno;
+import std::libc::io;
+import std::libc::string;
+
+/** A failure, or success when code is 0: a code and the domain whose list of codes it belongs to. */
+struct Error {
+    int32_t code;       // 0 on success; otherwise a code of the domain
+    uint32_t domain;    // whose code it is: ERRNO, STD, or a library's own value above 255
+}
+
+// Two 4-byte fields, so that a result of a pointer or size_t and an Error fits two registers on x86-64 (System V).
+static_assert(sizeof(Error) == 8);
+
+/** The domains std reserves, of the 0 to 255 it keeps; 0 is used only by the success value. */
+enum : uint32_t {
+    ERRNO = 1,    // code is an errno value (ENOENT, ERANGE, …)
+    STD = 2,      // code is one of std's codes below
+};
+
+/** std's codes, in domain STD, numbered from 1 without gaps: each has an entry in message's table. */
+enum : int32_t {
+    END_OF_FILE = 1,      // a read found no more input
+    OUT_OF_MEMORY = 2,    // an allocation failed
+    UNKNOWN = 3,          // a failure whose reason is not known, such as one that left errno at 0
+};
+
+/**
+ * The Error of the current errno, for a C call that just failed: ERRNO and errno, or UNKNOWN in STD when the call left
+ * errno at 0, so that a failure never reads as success. Call it before any other call can change errno.
+ */
+inline Error from_errno() {
+    int code = errno;
+
+    return code != 0 ? (Error){ code, ERRNO } : (Error){ UNKNOWN, STD };
+}
+
+/**
+ * The text of e: "no error" for code 0, strerror's for ERRNO, std's own for STD, else "error <code> in domain
+ * <domain>", which stays valid until the next such text on the same thread.
+ */
+const char *message(Error e) {
+    static const char *const std_messages[] = {
+        [END_OF_FILE] = "end of file",
+        [OUT_OF_MEMORY] = "out of memory",
+        [UNKNOWN] = "unknown error",
+    };
+    // The longest text the format below can give, so that snprintf never truncates.
+    static thread_local char generic[sizeof("error -2147483648 in domain 4294967295")];
+
+    if (e.code == 0) {
+        return "no error";
+    }
+
+    if (e.domain == ERRNO) {
+        return strerror(e.code);
+    }
+
+    if (e.domain == STD && e.code > 0 && e.code < (int32_t)(sizeof(std_messages) / sizeof(std_messages[0]))) {
+        return std_messages[e.code];
+    }
+
+    snprintf(generic, sizeof(generic), "error %" PRId32 " in domain %" PRIu32, e.code, e.domain);
+
+    return generic;
+}
+
+impl Error {
+    /** Whether this is a failure: a nonzero code. */
+    inline bool failed() const { return self.code != 0; }
+
+    /** Whether this is code in domain: both fields equal. */
+    inline bool is(int32_t code, uint32_t domain) const { return self.code == code && self.domain == domain; }
+}

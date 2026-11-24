@@ -567,7 +567,7 @@ struct syntax__Point syntax__origin;
 
 ## The standard library
 
-`std` has `std::libc`, the C standard library, `std::io`, files and streams as methods on `FILE`, `std::string`, byte strings, and `std::text`, UTF-8 and ASCII over them. Each is documented in [the reference](std/README.md).
+`std` has `std::libc`, the C standard library, `std::io`, files and streams as methods on `FILE`, `std::string`, byte strings, `std::text`, UTF-8 and ASCII over them, and `std::error`, the error type. Each is documented in [the reference](std/README.md).
 
 ```cove
 // fileio.cove
@@ -589,16 +589,20 @@ int main(void) {
 }
 ```
 
-**Why.** The standard library follows one rule: a wrapper is its C call, and checks, locks or allocates nothing more. `std::io` gives `stdio.h` readable names and methods (`file.write_line(s)`, `io::open_file(path, io::READ)`) and keeps C's errors, `NULL` or `EOF` and `errno`. The functions are `inline`, so `stdout.flush()` costs what `fflush(stdout)` costs. `std::libc` is the C headers in one import, or in twelve topic modules by header. A few topics cost less to read than `std::libc` (about 13 ms for `std::libc::io` against 37 ms when the header cache misses), but all twelve cost more (78 ms), so a module that needs most of libc imports `std::libc`. `std::string` and `std::text` treat strings as bytes, conventionally UTF-8, with a checked `Utf8` made by validation. A `String` is always null-terminated and keeps short contents inline, and a failed allocation returns `false`, which must-use makes the caller check.
+**Why.** The standard library follows one rule: a wrapper is its C call, and checks, locks or allocates nothing more. `std::io` gives `stdio.h` readable names and methods (`file.write_line(s)`, `io::open_file(path, io::READ)`) and keeps C's errors, `NULL` or `EOF` and `errno`. The functions are `inline`, so `stdout.flush()` costs what `fflush(stdout)` costs. `std::libc` is the C headers in one import, or in twelve topic modules by header. A few topics cost less to read than `std::libc` (about 13 ms for `std::libc::io` against 37 ms when the header cache misses), but all twelve cost more (78 ms), so a module that needs most of libc imports `std::libc`. `std::string` and `std::text` treat strings as bytes, conventionally UTF-8, with a checked `Utf8` made by validation. A `String` is always null-terminated and keeps short contents inline, and a failed allocation returns `false`, which must-use makes the caller check. `std::error` gives std one way to fail, the values, then an `Error` of a code and a domain, 8 bytes, so a result and its error return in registers; `errno` codes keep their numbers in a domain of their own. New modules follow it, and `std::io` and `String` move to it later.
 
-**Cost.** None beyond the C call, from `-O1` up: a constant `Mode` compiles to the `fopen` string. At `-O0` a file that calls a wrapper keeps a copy of it. A module you do not import adds nothing.
+**Cost.** None beyond the C call, from `-O1` up: a constant `Mode` compiles to the `fopen` string. At `-O0` a file that calls a wrapper keeps a copy of it. A module you do not import adds nothing. `std::error`'s `failed()` is one compare; `error::message(e)` is an ordinary call, and a program that imports `std::error` holds its C file and 39 bytes of thread-local storage per thread for the text of other domains.
 
 **Not chosen.**
-- A runtime with buffering, locking or error objects of its own: it would make every program pay for what some need.
+- A runtime with buffering, locking or allocated error objects of its own: it would make every program pay for what some need.
 - Re-exporting all of `stdio.h` from `std::io`: `std::io` is an API of its own, so it passes on only the six names that its functions and methods need with no other import (`FILE`, `stdout`, `EOF`, `size_t`, …).
 - A string type per encoding, or a trait over encodings: strings are bytes, and other encodings are handled by conversion functions.
 - Aborting on a failed allocation, as rapidstring's unchecked growth effectively does: the caller gets a result it must check.
 - An allocator parameter on `String`: it waits for generics and containers.
+- An error trait or an error object with a vtable: dynamic dispatch is a non-goal.
+- A registry of error domains filled at startup: it is code that runs before `main`; domains picked at random accept rare collisions instead.
+- `errno` alone: one global, overwritten by the next call.
+- A caller's buffer for `message`: every library's `message` would need one too.
 
 ## What Cove leaves out, for now
 

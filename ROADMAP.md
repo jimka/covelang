@@ -2,7 +2,7 @@
 
 This is a rough plan for Cove's standard library: what it should contain, which parts we write ourselves and which parts wrap existing C libraries, and the order to build them in. It is not a specification. Each module gets its own plan in `plans/` before it is implemented, and its page in `docs/std/` when it lands.
 
-Today std holds `std::libc` (the C standard library headers, whole or by topic) and `std::io` (a readable API over `stdio.h`).
+Today std holds `std::libc` (the C standard library headers, whole or by topic), `std::io` (a readable API over `stdio.h`), `std::ops` (the operator traits), `std::string` (byte strings), `std::text` (UTF-8 and ASCII over them) and `std::error` (the `Error` type and the error convention).
 
 ## Principles
 
@@ -28,7 +28,7 @@ Every later module depends on these.
 
 | Module | Contents | Build or bind |
 |---|---|---|
-| `std::error` | The `Error` type and the convention for returning it, `T value, Error e = f();` | Build |
+| `std::error` | The `Error` type and the convention for returning it, `T value, Error e = f();`. Planned in `plans/std-error.md`. | Build |
 | `std::mem` | An allocator trait, a heap allocator over `malloc`, an arena allocator | Build |
 | `std::string` | `Str`, a byte view (pointer and length); `String`, an owning byte string with the small-string optimization; comparison, search, `cut`. Planned in `plans/std-strings.md`. Number parsing that returns a value and an error comes later | Build, using `memchr` and `memcmp` from libc |
 | `std::text::utf8`, `std::text::ascii` | The checked `Utf8` type and `validate`, code-point decoding, encoding and counting; locale-free ASCII classes and case. Planned in `plans/std-strings.md` | Build |
@@ -161,7 +161,7 @@ Found on 2026-11-21 by probing against SDL3 3.4, SDL3_ttf, SDL3_image, SDL3_mixe
 ## Open questions
 
 - **Where bindings live and where their libraries come from.** Tier 5 lives in `ext::` (decided 2026-11-21); for tier 4 the question stays open. They could be std modules, which cost nothing until imported but need their libraries installed to build and test std; a second namespace shipped with Cove (such as `ext::`); or a separate set of packages on `COVE_PATH`, versioned on their own. A proposed rule: core types such as `String` never depend on an external library, which appears only behind a portable module with the same API. Their libraries could be vendored where a single C source file exists (the SQLite amalgamation) or found through pkg-config. simdutf's single-source release is C++, so it must come from an installed library. A vendored header-only C library can sit next to its module, since the directory that supplied a module is on the C compiler's include path.
-- **Strings and `std::error`.** `String`'s growing methods return a `bool` the caller must check. When `std::error` settles the error convention, they may change to it.
+- **Strings and `std::error`.** `String`'s growing methods return a `bool` the caller must check. `std::error` has settled the convention, with `OUT_OF_MEMORY` for a failed allocation; moving `String` to it is a later plan.
 - **Naming type parameters.** Types are CamelCase and functions, methods, variables and modules snake_case (decided 2026-11-21); enumerators and constants are C's uppercase, as `std::io`'s `READ` and `FROM_START` are (decided 2026-11-22); all in `docs/std/README.md`. Generic type parameters are open: single capitals (`T`), as the spec's examples use, or names.
 - **A common database interface.** One trait shared by all drivers, or an API per driver.
 - **Portability.** POSIX only for now, or Windows too.
