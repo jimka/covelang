@@ -1,0 +1,39 @@
+// std::text::ascii (docs/std/text.md): locale-free ASCII classes, case and trimming.
+import std::string { Str };
+import std::text::ascii;
+import std::test;
+
+[[test]] void classes() {
+    test::check(ascii::is_digit('5'));
+    test::check(!ascii::is_digit('a'));
+    test::check(ascii::is_alpha('q'));
+    test::check(ascii::is_alpha('Q'));
+    test::check(!ascii::is_alpha((char)0xC3));
+    test::check(!ascii::is_alnum('_'));
+    test::check(ascii::is_hex_digit('F'));
+    test::check(!ascii::is_hex_digit('g'));
+    test::check(ascii::is_space('\v'));
+    test::check(ascii::is_space('\r'));
+    test::check(!ascii::is_space('x'));
+    test::check(ascii::is_upper('A'));
+    test::check(!ascii::is_lower('A'));
+}
+
+[[test]] void case_conversion() {
+    test::equal<char>(ascii::to_upper('q'), 'Q');
+    test::equal<char>(ascii::to_upper('1'), '1');
+    test::equal<char>(ascii::to_lower('Q'), 'q');
+    test::equal<char>(ascii::to_lower((char)0xC3), (char)0xC3);
+}
+
+[[test]] void equals_ignore_case() {
+    test::check(ascii::equals_ignore_case("HeLLo", "hello"));
+    test::check(!ascii::equals_ignore_case("hello", "help!"));
+    test::check(!ascii::equals_ignore_case("a", "ab"));
+}
+
+[[test]] void trim() {
+    test::equal_text(ascii::trim("  hi \n"), "hi");
+    test::equal_text(ascii::trim("   "), "");
+    test::equal_text(ascii::trim("x"), "x");
+}
