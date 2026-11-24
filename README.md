@@ -68,7 +68,8 @@ $ cove run counter.cove
 - String literals as `Str`: `"…"` becomes a pointer and a length where a `Str` is wanted ([why](docs/rationale.md#string-literals-as-str)).
 - Generics: `struct Stack<T>`, `max<T>(…)` and `impl<T> Stack<T>`, one copy per type, with no `void *`, and trait bounds such as `T: ops::Ord`, whose operators work on structs through an impl ([why](docs/rationale.md#generics)).
 - Syntax changes: a few C forms are rejected so the rest parses without guessing ([why](docs/rationale.md#syntax-changes)).
-- A standard library that costs what its C calls cost: `std::libc`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::vec` and `std::pool` ([why](docs/rationale.md#the-standard-library)).
+- Tests: `[[test]]` functions beside the code, run by `cove test`, with no framework and no cost to a normal build ([why](docs/rationale.md#tests)).
+- A standard library that costs what its C calls cost: `std::libc`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::vec`, `std::pool` and `std::test` ([why](docs/rationale.md#the-standard-library)).
 
 ## Documentation
 
@@ -97,7 +98,7 @@ build/debug_checked/cove run tests/run/shapes/main.cove
 
 Building needs clang++ and clang-tidy, and libclang 18 with its headers (Debian and Ubuntu: `libclang-18-dev`). `make LLVM_CONFIG=llvm-config-NN` uses another LLVM version. The built `cove` loads that libclang when it runs, so an installed `cove` needs it too (Debian and Ubuntu: `libclang1-18`).
 
-A program with several files is a project ([Building Cove programs](docs/build.md)):
+A program with several files is a project, and `cove test` runs its tests ([Building Cove programs](docs/build.md)):
 
 ```sh
 export PATH="$PWD/build/debug_checked:$PATH"

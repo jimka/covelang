@@ -20,6 +20,7 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
 - [`std::vec`](vec.md), containers: the growable array `Vec<T>` and `SmallVec<T, C>` with inline capacity.
 - [`std::pool`](pool.md), 32-bit typed handles and `Pool<T>`, a slot pool with a free list, for linked structures
   with 4-byte links.
+- [`std::test`](test.md), what unit tests call: checks that `cove test` reports with their file, line and text.
 
 ## Rules for every module
 

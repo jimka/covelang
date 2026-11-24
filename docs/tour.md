@@ -721,10 +721,28 @@ circle r=1.0
 
 After three steps the circle is at (3, 6) and the rectangle hasn't moved from (5, 5), so the dot product is 3·5 + 6·5 = 45.
 
+### Testing it
+
+A test is a function marked `[[test]]` in a `*_test.cove` file beside the code. In a project with `geo.cove` in `source/`, this is `source/geo_test.cove`:
+
+```cove
+// geo_test.cove
+import geo { Vec2, distance };
+import std::test;
+
+[[test]] void distance_of_a_3_4_5_triangle() {
+    Vec2 a = { 0, 0 };
+    Vec2 b = { 3, 4 };
+    test::equal<float>(distance(a, b), 5);
+}
+```
+
+`cove test` runs each test in a process of its own and shows a failed check's file, line, text and values ([std::test](std/test.md), [Testing](build.md#testing)).
+
 ## 10. Where next
 
 - [From C to Cove](from-c.md): adopting Cove in a C project, calling C and being called from it, and a table of C patterns with their Cove form.
 - [The design rationale](rationale.md): why each feature is shaped as it is, with the C it lowers to and what it costs.
 - [The specification](spec.md): the rules, exactly.
-- [The standard library](std/README.md): `std::libc`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::vec` and `std::pool`.
+- [The standard library](std/README.md): `std::libc`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::vec`, `std::pool` and `std::test`.
 - [Building programs](build.md): projects, `cove.project`, packages and the commands.

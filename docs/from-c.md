@@ -167,6 +167,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | `static inline` function in a header | `inline` on the function, in any module | [Inlining](rationale.md#inlining) |
 | `__attribute__((always_inline))` | `[[inline]]` before the calling statement, also for a generic's call | [Inlining](rationale.md#inlining) |
 | `va_list` with `va_start` and `va_end` boilerplate | `...args` | [Named variadic parameters](rationale.md#named-variadic-parameters) |
+| A `main` of `assert`s, or a test framework's `RUN_TEST(f)` list | `[[test]] void f()` in a `*_test.cove` file, run by `cove test` | [Tests](rationale.md#tests) |
 | A pointer and `strlen("…")`, or a macro using `sizeof("…") - 1` | `"…"` where a `Str` is wanted, with `import std::string;` | [String literals as Str](rationale.md#string-literals-as-str) |
 | A `#define` constant shared through a header | An exported `enum` | [Modules](rationale.md#modules) |
 | Header guards | Not needed | [Modules](rationale.md#modules) |
