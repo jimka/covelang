@@ -5,6 +5,8 @@
 #   tests/errors/<name>/  an invalid program; `cove emit` on main.cove must fail with the text in `expect` on stderr
 #   tests/diagnostics/<name>/  `cove emit` (plus options in an optional `flags` file) must print exactly the diagnostic lines in expected.txt, paths relative to the test directory, and fail only if one is an error
 #   tests/deps/<name>.expected   `cove deps` output for tests/run/<name>/main.cove
+#   tests/std/    std's behaviour tests; `cove test` must pass in debug, in release and in release with asserts, each
+#                 running every test, and only release, which has no asserts, skipping some
 #   tests/project/test_<name>.sh  a bash script run with `bash -e` and $COVE set, in a fresh copy of tests/project/fixture
 #   README.md, docs/*.md, docs/std/*.md  every fence names its language, and each whole-file ```cove block compiles
 #   mkdocs.yml   with MKDOCS set, `mkdocs build --strict` must succeed (make test sets it once `make docs` has run)
@@ -116,6 +118,29 @@ for expected in tests/deps/*.expected; do
     "$COVE" deps "tests/run/$(basename "$expected" .expected)/main.cove" >"$TMP/actual" 2>"$TMP/stderr"
 
     if diff "$TMP/actual" "$expected" >>"$TMP/stderr"; then
+        pass=$((pass + 1))
+    else
+        report_failure "$name"
+    fi
+done
+
+# A copy, so cove test writes its build directory and its tests their files outside the tree. -UNDEBUG: optimized code
+# with the asserts that release leaves out.
+cp -r tests/std "$TMP/std"
+std_tests=""    # how many tests the debug run, the first, ran; each later run must run as many
+
+for options in "" "--release" "--release --cflag -UNDEBUG"; do
+    name="std ${options:-debug}"
+    # Only plain --release removes the asserts, so only it skips the tests that need them, and it must skip some and
+    # pass the rest.
+    release=0
+    [ "$options" == "--release" ] && release=1
+
+    # $options is unquoted on purpose: it holds zero or more separate options.
+    if (cd "$TMP/std" && "$COVE" test $options -Werror "${STRICT_C[@]}") </dev/null >"$TMP/stderr" 2>&1 &&
+        [[ $(tail -n 1 "$TMP/stderr") =~ ^([0-9]+)\ passed,\ 0\ failed,\ ([0-9]+)\ skipped$ ]] &&
+        ran=$((BASH_REMATCH[1] + BASH_REMATCH[2])) && std_tests=${std_tests:-$ran} &&
+        ((BASH_REMATCH[1] > 0 && ran == std_tests && (BASH_REMATCH[2] > 0) == release)); then
         pass=$((pass + 1))
     else
         report_failure "$name"

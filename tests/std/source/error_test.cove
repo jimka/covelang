@@ -1,0 +1,96 @@
+// std::error's API (docs/std/error.md): Error, a code and a domain, its methods, from_errno and message.
+import std::libc::errno;
+import std::libc::stdint;
+import std::libc::stdlib;
+import std::libc::string;
+import std::error { Error, ERRNO, STD, END_OF_FILE, OUT_OF_MEMORY, UNKNOWN };
+import std::test;
+
+enum : uint32_t { NUMBERS = 0x5f3a91c2 };    // this test's own domain, a library's value above std's 0 to 255
+enum : int32_t { EMPTY = 1 };                // the one code of NUMBERS
+
+/**
+ * The decimal number in text: EMPTY in NUMBERS for "", errno's ERANGE when strtol overflows, and EINVAL for other
+ * text or a value outside int32_t.
+ */
+static (int32_t, Error) parse(const char *text) {
+    if (*text == '\0') {
+        return 0, (Error){ EMPTY, NUMBERS };
+    }
+
+    char *end;
+    errno = 0;
+    long value = strtol(text, &end, 10);
+
+    if (errno != 0) {
+        return 0, error::from_errno();
+    }
+
+    if (*end != '\0' || value < INT32_MIN || value > INT32_MAX) {
+        return 0, (Error){ EINVAL, ERRNO };
+    }
+
+    return (int32_t)value, (Error){};
+}
+
+[[test]] void success_has_its_value_and_no_error() {
+    int32_t n, Error e = parse("42");
+    test::equal<int32_t>(n, 42);
+    test::check(!e.failed());
+    test::equal_c_text(error::message(e), "no error");
+}
+
+[[test]] void errno_failures_keep_code_and_domain() {
+    int32_t n, Error e = parse("99999999999999999999");
+    test::equal<int32_t>(n, 0);
+    test::check(e.failed());
+    test::check(e.is(ERANGE, ERRNO));
+    test::equal_c_text(error::message(e), strerror(ERANGE));
+
+    _, e = parse("4x");
+    test::check(e.is(EINVAL, ERRNO));
+    test::check(!e.is(EINVAL, STD));
+    test::check(!e.is(ERANGE, ERRNO));
+}
+
+[[test]] void a_library_domain_gets_the_generic_text() {
+    _, Error e = parse("");
+    test::check(e.is(EMPTY, NUMBERS));
+    test::equal_c_text(error::message(e), "error 1 in domain 1597673922");
+}
+
+[[test]] void from_errno_reads_errno() {
+    errno = ENOENT;
+    Error opened = error::from_errno();
+    test::check(opened.is(ENOENT, ERRNO));
+    test::equal_c_text(error::message(opened), strerror(ENOENT));
+}
+
+[[test]] void from_errno_with_errno_unset_is_unknown() {
+    errno = 0;
+    Error unset = error::from_errno();
+    test::check(unset.failed());
+    test::check(unset.is(UNKNOWN, STD));
+    test::equal_c_text(error::message(unset), "unknown error");
+}
+
+[[test]] void messages_of_std_codes() {
+    test::equal_c_text(error::message((Error){ 0, ERRNO }), "no error");
+    test::equal_c_text(error::message((Error){ END_OF_FILE, STD }), "end of file");
+    test::equal_c_text(error::message((Error){ OUT_OF_MEMORY, STD }), "out of memory");
+}
+
+[[test]] void codes_outside_the_table_get_the_generic_text() {
+    test::equal_c_text(error::message((Error){ 99, STD }), "error 99 in domain 2");
+    // Just past the end of std's table, and below its start, give the generic text too.
+    test::equal_c_text(error::message((Error){ 4, STD }), "error 4 in domain 2");
+    test::equal_c_text(error::message((Error){ -1, STD }), "error -1 in domain 2");
+    test::equal_c_text(error::message((Error){ INT32_MIN, UINT32_MAX }), "error -2147483648 in domain 4294967295");
+}
+
+[[test]] void success_is_zero() {
+    const Error done = {};
+    test::check(!done.failed());
+    test::check(done.is(0, 0));
+    test::equal<size_t>(sizeof(Error), 8);
+}
