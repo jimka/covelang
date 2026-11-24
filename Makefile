@@ -22,6 +22,13 @@ TARGET        := $(BUILDDIR)/cove
 LIBDIR        := lib
 PREFIX        ?= /usr/local
 
+# The documentation website (mkdocs.yml). Its first build installs MkDocs and the Material theme, pinned in
+# tools/mkdocs/requirements.txt, into a virtual environment under build/; only that install needs the network.
+DOCS_VENV     := $(ROOT_BUILDDIR)/docs-venv
+DOCS_STAMP    := $(DOCS_VENV)/installed
+# NO_MKDOCS_2_WARNING silences the theme's notice about its successor, which it prints on every run.
+MKDOCS        := NO_MKDOCS_2_WARNING=1 $(DOCS_VENV)/bin/mkdocs
+
 # libclang reads the headers that `import c` names (CLAUDE.md, architecture step 6). Set LLVM_CONFIG for another version.
 LLVM_CONFIG   ?= llvm-config-18
 
@@ -85,7 +92,7 @@ clean:
 	rm -rf $(ROOT_BUILDDIR)
 
 test: $(TARGET)
-	$(Q)./tests/run.sh $(TARGET)
+	$(Q)MKDOCS=$(if $(wildcard $(DOCS_STAMP)),$(abspath $(DOCS_VENV)/bin/mkdocs)) ./tests/run.sh $(TARGET)
 
 # Installs cove as $(PREFIX)/bin/cove and the standard library as $(PREFIX)/lib/cove, replacing an earlier one.
 install: $(TARGET)
@@ -98,4 +105,18 @@ lint:
 	@echo "  $(CXXTIDY) $(SRCS)"
 	$(Q)$(CXXTIDY) --quiet --warnings-as-errors='*' $(SRCS) -- $(filter-out -MMD -MP,$(CXXFLAGS)) $(INCS)
 
-.PHONY: clean test lint install
+$(DOCS_STAMP): tools/mkdocs/requirements.txt
+	python3 -m venv $(DOCS_VENV)
+	$(DOCS_VENV)/bin/pip install --quiet --requirement $<
+	touch $@
+
+# Builds the website into build/site. --strict fails it on a broken link or anchor, a page missing from the nav, or a
+# list run into a paragraph (tools/mkdocs/hooks.py).
+docs: $(DOCS_STAMP)
+	$(MKDOCS) build --strict
+
+# Serves the website at http://127.0.0.1:8000 and rebuilds it on every change.
+docs-serve: $(DOCS_STAMP)
+	$(MKDOCS) serve
+
+.PHONY: clean test lint install docs docs-serve

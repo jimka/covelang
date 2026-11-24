@@ -311,25 +311,25 @@ char *s = …;  s.len();              // main__char_ptr__len(&s)
 - `Self` is the type and `self` a pointer to it: in `impl char *`, `self` is a `char **`, or a `char *const *` in a const method.
 - **Calls:** `x.m()` passes `&x`, or a copy in a one-element array when `x` is not an lvalue (3.4 step 6). With `impl int { int squared() }`, `impl char * { size_t len() }` and `impl char { bool is_digit() }` in module `main`:
 
-  | Call | Lowers to |
-  | --- | --- |
-  | `n.squared()` with `int n` | `main__int__squared(&n)` |
-  | `(2 + 3).squared()` | `main__int__squared((int[1]){ (2 + 3) })` |
-  | `s.len()` with `char *s` | `main__char_ptr__len(&s)` |
-  | `s.is_digit()` | `main__char__is_digit(s)` |
-  | `(s + 1).is_digit()` | `main__char__is_digit((s + 1))` |
-  | `pp.len()` with `char **pp` | `main__char_ptr__len(pp)` |
+    | Call | Lowers to |
+    | --- | --- |
+    | `n.squared()` with `int n` | `main__int__squared(&n)` |
+    | `(2 + 3).squared()` | `main__int__squared((int[1]){ (2 + 3) })` |
+    | `s.len()` with `char *s` | `main__char_ptr__len(&s)` |
+    | `s.is_digit()` | `main__char__is_digit(s)` |
+    | `(s + 1).is_digit()` | `main__char__is_digit((s + 1))` |
+    | `pp.len()` with `char **pp` | `main__char_ptr__len(pp)` |
 
 - **Pointer levels:** for a method call `x.m(…)`, the receiver's pointer levels are visited from the outside in before auto-deref goes past them (4.1). The shallowest level whose type has an impl in scope that defines the method `m` decides; otherwise lookup goes on at the last, non-pointer level as before. `self` follows the depth: `&x` at depth 0, `x` at depth 1, `*x` at depth 2. Only calls look at pointer levels: `p.x` without a call keeps its meaning, whatever `impl Point *` defines.
 
-  | Receiver `x` | Impls in scope | `x.m()` calls | `self` gets |
-  | --- | --- | --- | --- |
-  | `char *s` | `impl char *` defines `m` | the `char *` impl | `&s` |
-  | `char *s` | `impl char *` lacks `m`; `impl char` defines it | the `char` impl | `s` |
-  | `char **pp` | `impl char *` defines `m` | the `char *` impl | `pp` |
-  | `Point *p` | `impl Point *` and `impl Point` both define `m` | the `Point *` impl | `&p` |
-  | `Point *p` | only `impl Point` defines `m` | the `Point` impl | `p` |
-  | `const char *c` | only `impl char *` | not found | — |
+    | Receiver `x` | Impls in scope | `x.m()` calls | `self` gets |
+    | --- | --- | --- | --- |
+    | `char *s` | `impl char *` defines `m` | the `char *` impl | `&s` |
+    | `char *s` | `impl char *` lacks `m`; `impl char` defines it | the `char` impl | `s` |
+    | `char **pp` | `impl char *` defines `m` | the `char *` impl | `pp` |
+    | `Point *p` | `impl Point *` and `impl Point` both define `m` | the `Point *` impl | `&p` |
+    | `Point *p` | only `impl Point` defines `m` | the `Point` impl | `p` |
+    | `const char *c` | only `impl char *` | not found | — |
 
 - **Exact types:** the receiver must have the impl's type, apart from its own top-level qualifiers; `.` converts nothing, so `impl const char *` does not apply to a `char *`.
 - **Static functions** are called only as `Self::f()` inside the type's impls; `int::zero()` is not a name.
@@ -630,28 +630,30 @@ The examples here and in the other documents leave out the `[[maybe_unused]]` on
 - A promoted member lowers to its full field path: `c.x` to `c.base.x`, `p.x` to `p->base.x`, and the designator `.x` to `.base.x`. A promoted method receives `&c.base`, `&p->base`, or a copy of the composed field when the receiver is not an lvalue (5.3).
 - A function with a return type list returns a struct of its own, named after its symbol: `(int, Error) parse(…)` in module `num` returns `struct num__parse__ret { int _0; struct num__Error _1; }`. The struct is defined just before the function's prototype, in the module's header, or in its `.c` file for a `static` function. A copy of a generic function returns a struct named after the copy, `struct box__first__int__ret` for `first<int>` of module `box` (8.5). Returns and destructuring lower to plain statements whose temporaries are declared in order, so the values are evaluated left to right. In a function `f` of module `num` returning `(int, Error)`:
 
-  ```text
-  return n, err;              { int cove_v0__ = n; struct num__Error cove_v1__ = err; return (struct num__f__ret){ cove_v0__, cove_v1__ }; }
-  return parse(s);            { auto cove_r__ = num__parse(s); return (struct num__f__ret){ cove_r__._0, cove_r__._1 }; }
-  int n, Error e = parse(s);  auto cove_r12_5__ = num__parse(s); int n = cove_r12_5__._0; struct num__Error e = cove_r12_5__._1;
-  n, _ = parse(s);            auto cove_r13_5__ = num__parse(s); n = cove_r13_5__._0;
-  ```
+    ```text
+    return n, err;              { int cove_v0__ = n; struct num__Error cove_v1__ = err; return (struct num__f__ret){ cove_v0__, cove_v1__ }; }
+    return parse(s);            { auto cove_r__ = num__parse(s); return (struct num__f__ret){ cove_r__._0, cove_r__._1 }; }
+    int n, Error e = parse(s);  auto cove_r12_5__ = num__parse(s); int n = cove_r12_5__._0; struct num__Error e = cove_r12_5__._1;
+    n, _ = parse(s);            auto cove_r13_5__ = num__parse(s); n = cove_r13_5__._0;
+    ```
 
-  A generated name ends in exactly two underscores after a letter or digit, which neither a Cove identifier nor a mangled symbol can (3.6). A destructuring's temporary carries its line and column, so two in one block differ. Why each form is C23-equivalent to its Cove meaning: a value of `return a, b;` initializes a temporary of its element type, and initialization converts as if by assignment (C23 6.7.10), which is the conversion 6.2 requires. A call's result goes into an `auto` temporary, which takes the callee's struct type exactly (C23 6.7.10), so no conversion happens there. Each destructuring element is then initialized, or each target assigned, from one field, which converts it as its own declaration or assignment would (6.3). Braces end a scope, and with it the life of a compound literal (C23 6.5.2.5), such as one in the call or the copy of a receiver that is not an lvalue (3.4), so a destructuring assignment in a block gets none, as a declaration gets none, and a label before it in a block is followed by `;`, as before a declaration; the body of a control statement is a block in C already (C23 6.8.4, 6.8.5), so a destructuring assignment there is braced. Jumping past the temporary is allowed, since a struct type is never variably modified. The generated C needs a compiler with C23 `auto`, such as gcc 13 or clang 18.
+    A generated name ends in exactly two underscores after a letter or digit, which neither a Cove identifier nor a mangled symbol can (3.6). A destructuring's temporary carries its line and column, so two in one block differ. Why each form is C23-equivalent to its Cove meaning: a value of `return a, b;` initializes a temporary of its element type, and initialization converts as if by assignment (C23 6.7.10), which is the conversion 6.2 requires. A call's result goes into an `auto` temporary, which takes the callee's struct type exactly (C23 6.7.10), so no conversion happens there. Each destructuring element is then initialized, or each target assigned, from one field, which converts it as its own declaration or assignment would (6.3). Braces end a scope, and with it the life of a compound literal (C23 6.5.2.5), such as one in the call or the copy of a receiver that is not an lvalue (3.4), so a destructuring assignment in a block gets none, as a declaration gets none, and a label before it in a block is followed by `;`, as before a declaration; the body of a control statement is a block in C already (C23 6.8.4, 6.8.5), so a destructuring assignment there is braced. Jumping past the temporary is allowed, since a struct type is never variably modified. The generated C needs a compiler with C23 `auto`, such as gcc 13 or clang 18.
+
 - A generic function becomes one `static` copy per list of type arguments in each module that uses it, and a generic struct one struct per list of type arguments in the shared types header (8.5). A module header that holds the copies of 7.5 also holds the generic copies they call, each guarded so a translation unit defines it once (8.5).
 - `??` and `?.` (4.4) store each value they test in a temporary, declared just before the statement that holds them as `[[maybe_unused]] typeof_unqual(<value>) cove_n<line>_<col>_<level>__;`, at the operator's line and column, level 0 for `??` and 1 to n for the pointer levels a `?.` tests. A declaration keeps its names in scope, so its temporaries come before it unbraced, as they do for an expression statement in a block, whose compound literals live to the end of the block (C23 6.5.2.5); any other statement is wrapped in braces with them, and a `for` whose condition or increment needs temporaries moves its first-clause declaration into those braces before them. With `T t;` standing for each declaration:
 
-  ```text
-  int n = cfg?.limits?.max ?? 64;   T t1; T t2; int n = ((t1 = cfg) && (t2 = t1->limits) ? t2->max : 64);
-  name = p ?? "anon";               T t0; name = ((t0 = p) ? t0 : "anon");
-  q = p?.next ?? q;                 T t1; T t0; q = ((t1 = p) && (t0 = t1->next) ? t0 : q);
-  q = p?.next;                      T t1; q = ((t1 = p) ? t1->next : nullptr);
-  p?.close();                       T t1; ((t1 = p) ? (void)Node__close(t1) : (void)0);
-  int *c = &p?.count;               T t1; int *c = ((t1 = p) ? &t1->count : nullptr);
-  x = pp?.value ?? 0;               T t1; T t2; x = ((t1 = pp) && (t2 = *t1) ? t2->value : 0);
-  ```
+    ```text
+    int n = cfg?.limits?.max ?? 64;   T t1; T t2; int n = ((t1 = cfg) && (t2 = t1->limits) ? t2->max : 64);
+    name = p ?? "anon";               T t0; name = ((t0 = p) ? t0 : "anon");
+    q = p?.next ?? q;                 T t1; T t0; q = ((t1 = p) && (t0 = t1->next) ? t0 : q);
+    q = p?.next;                      T t1; q = ((t1 = p) ? t1->next : nullptr);
+    p?.close();                       T t1; ((t1 = p) ? (void)Node__close(t1) : (void)0);
+    int *c = &p?.count;               T t1; int *c = ((t1 = p) ? &t1->count : nullptr);
+    x = pp?.value ?? 0;               T t1; T t2; x = ((t1 = pp) && (t2 = *t1) ? t2->value : 0);
+    ```
 
-  Why each form is C23-equivalent to its Cove meaning: `typeof_unqual` does not evaluate an operand whose type is not variably modified, and a declaration without an initializer runs no code, so nothing moves before the statement. Each operand is evaluated once, where it was written, by the assignment to its temporary, whose type is the operand's own without qualifiers, as its value has after lvalue conversion, so no conversion happens. `&&` and `?:` evaluate their first operand first, with a sequence point after it, and their second only when needed, which is the rule that a failed test skips the rest. `t ? t : b` has the type of `a ? a : b` (4.4); `nullptr` beside a pointer gives that pointer's type, and two `void` branches are allowed. Braces end a scope, and with it the life of a compound literal, so an expression statement in a block gets none, while the body of a control statement is a block in C already (6.8.4, 6.8.5) and a label in a block takes its statement's temporaries unbraced too. Jumping past a declaration of a type that is not variably modified is allowed; a `goto` or `case` that jumps past a statement whose tested operand has a variably modified type is rejected by the C compiler. `[[maybe_unused]]` covers an operand of `sizeof`, `typeof` or `_Generic`, which is not evaluated. The generated C needs a compiler with C23 `typeof_unqual`, such as gcc 13 or clang 16.
+    Why each form is C23-equivalent to its Cove meaning: `typeof_unqual` does not evaluate an operand whose type is not variably modified, and a declaration without an initializer runs no code, so nothing moves before the statement. Each operand is evaluated once, where it was written, by the assignment to its temporary, whose type is the operand's own without qualifiers, as its value has after lvalue conversion, so no conversion happens. `&&` and `?:` evaluate their first operand first, with a sequence point after it, and their second only when needed, which is the rule that a failed test skips the rest. `t ? t : b` has the type of `a ? a : b` (4.4); `nullptr` beside a pointer gives that pointer's type, and two `void` branches are allowed. Braces end a scope, and with it the life of a compound literal, so an expression statement in a block gets none, while the body of a control statement is a block in C already (6.8.4, 6.8.5) and a label in a block takes its statement's temporaries unbraced too. Jumping past a declaration of a type that is not variably modified is allowed; a `goto` or `case` that jumps past a statement whose tested operand has a variably modified type is rejected by the C compiler. `[[maybe_unused]]` covers an operand of `sizeof`, `typeof` or `_Generic`, which is not evaluated. The generated C needs a compiler with C23 `typeof_unqual`, such as gcc 13 or clang 16.
+
 - Struct layout and calling convention are those of the target's C ABI.
 
 ### 7.5 Inlining
@@ -720,13 +722,13 @@ int sum(int count, ...args) {
 - **Forwarding:** a call whose last argument is `...e`, where `e` is a `va_list`, passes `e` in place of variable arguments. `e` may be the function's own `args`, a copy made with `va_copy`, or a `va_list` a function with plain `...` started itself. The callee must be a Cove function whose definition has a named variadic parameter, called in any form of 3.4. A function with plain `...`, a C function, a macro or a function pointer is an error.
 - Forwarding passes `e` as C passes a `va_list` to `vprintf`, without a copy, so once the callee has read from it, `e` may only be ended (C23 7.16). To forward the same arguments twice, forward a copy first:
 
-  ```cove
-  va_list copy;
-  va_copy(copy, args);
-  int once = sum(count, ...copy);
-  va_end(copy);
-  int twice = once + sum(count, ...args);
-  ```
+    ```cove
+    va_list copy;
+    va_copy(copy, args);
+    int once = sum(count, ...copy);
+    va_end(copy);
+    int twice = once + sum(count, ...args);
+    ```
 
 - A forwarding call is a call of the function: its result is must-use unless the function is `[[discardable]]` (6.1), and a function with a return type list forwards in the positions of 6.4, such as `return pair(n, ...args);`.
 - A call without `...e`, and `&f`, reach `f` itself, an ordinary variadic C function, so function pointers and C callers work unchanged.
@@ -777,12 +779,12 @@ int main() {
 - The `Str`'s `data` points to the literal's array, which has static storage duration (C23 6.4.5), so it stays valid after the function returns. Its `len` counts every byte of the array but the terminating null character: `"a\0b"` has length 3, and `""` has length 0, with `data` pointing at the null character.
 - A positional literal item for a `Str` member or element fills it whole, so brace elision (C23 6.7.10) never starts at it. A brace list for a `Str` object itself keeps its C meaning, since its first member is `const char *`. Where the compiler cannot follow a brace list's position (5.5), a literal item keeps its C meaning. Brace elision that starts at an enclosing aggregate keeps its C meaning too: with `struct Outer { Entry e; int x; }`, `Outer o = { "one", 1, 2 };` initializes `o.e.key` as C does, its `data` from `"one"` and its `len` from 1, and `o.e.value` from 2, so give each `Str` member's aggregate its own braces, `{ { "one", 1 }, 2 }`.
 
-  | Cove | Meaning |
-  | --- | --- |
-  | `static const Str words[] = { "if", "else" };` | two elements, lengths 2 and 4 |
-  | `Entry e = { "one", 1 };`, `Entry` being `struct Entry { Str key; int value; }` | `key` is `"one"` with length 3, `value` is 1 |
-  | `Str s = { "abc", 2 };` | C's meaning: `data` is `"abc"`, `len` is 2 |
-  | `Str s = { "abc" };` | C's meaning: `data` is `"abc"`, `len` is 0 |
+    | Cove | Meaning |
+    | --- | --- |
+    | `static const Str words[] = { "if", "else" };` | two elements, lengths 2 and 4 |
+    | `Entry e = { "one", 1 };`, `Entry` being `struct Entry { Str key; int value; }` | `key` is `"one"` with length 3, `value` is 1 |
+    | `Str s = { "abc", 2 };` | C's meaning: `data` is `"abc"`, `len` is 2 |
+    | `Str s = { "abc" };` | C's meaning: `data` is `"abc"`, `len` is 0 |
 
 - Everywhere else a literal is C's `char` array: `printf("hi")`, `const char *p = "hi";`. A literal never converts to a `std::text::utf8::Utf8` (section 9).
 
@@ -838,14 +840,14 @@ A generic is always named with its type arguments, as many as it has parameters:
 - Typedefs are transparent: `Stack<size_t>` and `Stack<unsigned long>` are one type where `size_t` is `unsigned long`, and so are `Stack<Index>` and `Stack<int>` with `typedef int Index;`. Qualifiers count: `Stack<const int>` and `Stack<int>` are different types.
 - A type argument may be any type that any module can spell and a copy can hold by value:
 
-  | Type argument | Result |
-  | --- | --- |
-  | `int`, `const char *`, `size_t`, `FILE *`, `Vec2`, `geo::Vec2`, `Stack<int>`, `int (*)(int)`, a type parameter of the enclosing generic | accepted |
-  | `void`, a function type | an error; a pointer to one is accepted |
-  | an array type, or a type containing one | an error |
-  | an incomplete struct, such as a declared but never defined `struct Fwd` or an opaque C struct | an error; a pointer to one is accepted |
-  | a struct declared at block scope or without a tag (`typedef struct { … } P;`), even behind a pointer | an error |
-  | `_BitInt(N)`, `typeof(nullptr)`, or a C type the frontend cannot see | an error |
+    | Type argument | Result |
+    | --- | --- |
+    | `int`, `const char *`, `size_t`, `FILE *`, `Vec2`, `geo::Vec2`, `Stack<int>`, `int (*)(int)`, a type parameter of the enclosing generic | accepted |
+    | `void`, a function type | an error; a pointer to one is accepted |
+    | an array type, or a type containing one | an error |
+    | an incomplete struct, such as a declared but never defined `struct Fwd` or an opaque C struct | an error; a pointer to one is accepted |
+    | a struct declared at block scope or without a tag (`typedef struct { … } P;`), even behind a pointer | an error |
+    | `_BitInt(N)`, `typeof(nullptr)`, or a C type the frontend cannot see | an error |
 
 ### 8.4 Checking generic bodies
 
@@ -872,28 +874,29 @@ A bound adds what its trait declares: its methods (8.7) and, for an operator tra
 - **A generic struct** becomes one struct per list of type arguments, defined once in the shared types header among the other type definitions, after those it uses by value, and forward-declared there. A new instance changes that header, so every module compiles again, as for any new type.
 - **Names:** the C name of a copy or an instance is the generic's (3.6), its `[[export]]` name if it has one, `__`, and each argument's mangled form, joined by `__`. A builtin is its spelling with spaces as `_`; a Cove struct, union or enum its C name; an instance its C name, and `_end` inside another form, so a `_ptr` after it applies to the instance: `Box<P> *` is `…Box__P_end_ptr` and `Box<P *>` is `…Box__P_ptr`; a C tag its tag name, or its typedef name if it has no tag; a pointer its pointee's form, `_ptr`, and `_const`, `_volatile`, `_restrict` or `_atomic` for its own qualifiers; any other qualified type its form after `const_`, `volatile_`, `restrict_` or `atomic_`; a function type `fn_`, its parameters' forms joined by `_and_` (`void` for none, then `_va` if variadic), `_to_`, its result's form and `_end`, which keeps `int (*)(long, long)` apart from `int (*)(long long)` and `int *(*)(int)` from `int (**)(int)`. As in C, the own qualifiers of a function's result and parameters are not part of its type, also where a type argument puts them there, so `void (*)(const int)` is `void (*)(int)` and `const int (*)(void)` is `int (*)(void)`. In module `box`, with `Vec2` from module `main`:
 
-  | Use | C name |
-  | --- | --- |
-  | `max<int>` | `box__max__int` |
-  | `max<size_t>` (LP64) | `box__max__unsigned_long` |
-  | `max<const char *>` | `box__max__const_char_ptr` |
-  | `max<char *const>` | `box__max__char_ptr_const` |
-  | `Stack<Vec2>` | `struct box__Stack__main__Vec2` |
-  | `Pair<int, Pair<int, double>>` | `struct box__Pair__int__box__Pair__int__double_end` |
-  | `max<Stack<int> *>`, `max<Stack<int *>>` | `box__max__box__Stack__int_end_ptr`, `box__max__box__Stack__int_ptr_end` |
-  | `Stack<FILE *>` (glibc) | `struct box__Stack___IO_FILE_ptr` |
-  | `Stack<int (*)(int)>` | `struct box__Stack__fn_int_to_int_end_ptr` |
+    | Use | C name |
+    | --- | --- |
+    | `max<int>` | `box__max__int` |
+    | `max<size_t>` (LP64) | `box__max__unsigned_long` |
+    | `max<const char *>` | `box__max__const_char_ptr` |
+    | `max<char *const>` | `box__max__char_ptr_const` |
+    | `Stack<Vec2>` | `struct box__Stack__main__Vec2` |
+    | `Pair<int, Pair<int, double>>` | `struct box__Pair__int__box__Pair__int__double_end` |
+    | `max<Stack<int> *>`, `max<Stack<int *>>` | `box__max__box__Stack__int_end_ptr`, `box__max__box__Stack__int_ptr_end` |
+    | `Stack<FILE *>` (glibc) | `struct box__Stack___IO_FILE_ptr` |
+    | `Stack<int (*)(int)>` | `struct box__Stack__fn_int_to_int_end_ptr` |
 
-  Two names that clash, which only a type or module named like part of a mangled form can cause (a C tag `int_ptr`, a struct `and_x` or `P_end`), are reported by the C compiler for instances and copies, and by Cove for two impl heads whose types share a form (3.8), such as `impl Box<P> *` beside `impl Box<P_end *>`, whose functions would share C names.
+    Two names that clash, which only a type or module named like part of a mangled form can cause (a C tag `int_ptr`, a struct `and_x` or `P_end`), are reported by the C compiler for instances and copies, and by Cove for two impl heads whose types share a form (3.8), such as `impl Box<P> *` beside `impl Box<P_end *>`, whose functions would share C names.
+
 - **Spelling:** in a copy or an instance, `T` prints as its argument, made from the argument's type, so a typedef prints as what it names: bare for an unqualified builtin, struct, union or enum, else as `typeof(<type name>)`, which keeps declarators right for pointers and function pointers:
 
-  | `T` is | `T x;` | `const T x;` |
-  | --- | --- | --- |
-  | `int` | `int x;` | `const int x;` |
-  | `Vec2` | `struct main__Vec2 x;` | `const struct main__Vec2 x;` |
-  | `size_t` (LP64) | `unsigned long x;` | `const unsigned long x;` |
-  | `const char *` | `typeof(const char *) x;` | `const typeof(const char *) x;` |
-  | `int (*)(int)` | `typeof(int (*)(int)) x;` | `const typeof(int (*)(int)) x;` |
+    | `T` is | `T x;` | `const T x;` |
+    | --- | --- | --- |
+    | `int` | `int x;` | `const int x;` |
+    | `Vec2` | `struct main__Vec2 x;` | `const struct main__Vec2 x;` |
+    | `size_t` (LP64) | `unsigned long x;` | `const unsigned long x;` |
+    | `const char *` | `typeof(const char *) x;` | `const typeof(const char *) x;` |
+    | `int (*)(int)` | `typeof(int (*)(int)) x;` | `const typeof(int (*)(int)) x;` |
 
 - **Termination:** a generic whose copies need ever deeper type arguments, as `grow<T>` calling `grow<T *>`, would never finish. A type argument may nest at most 32 levels of pointers, function types and instances; past that, the build stops with an error at the generic.
 - **Copies in headers:** an exported `inline` function's copy, or an `[[inline]]` callee's, is in its module's header (7.5) and may call generic functions. That header then also holds the copies they call, prototypes before the inline copies and definitions after them. Each copy's prototype is wrapped in `#ifndef <copy name>__copy__`, `#endif`, and its definition in `#ifndef <copy name>__copy__`, `#define <copy name>__copy__`, `#endif`, in headers and `.c` files alike, so a `.c` file that includes such a header and uses the same copy defines it once.
@@ -923,23 +926,23 @@ Stack<double> h = s.map<double>(half);
 - **An impl on one instance**, `impl S<int>` or `impl Tr for S<int>`, takes built-in types, structs, typedefs, pointers and instances as type arguments, and attaches to that instance only, as an impl attaches to a struct. An inherent one may be in any module (3.5); a trait impl must be in the module that declares the generic struct or the one that declares the trait.
 - **Hiding:** an instance's own impl of a trait wins over the trait impl for every instance, for that instance, in member calls, `Tr::m(p)`, bounds and operators alike: with `impl<T: Show> Show for Stack<T>` and `impl Show for Stack<int>`, `Stack<int>` uses its own impl, and needs nothing of `int`, while every other instance uses the generic one. A function of an impl on one instance hides the generic impl's inherent function of the same name for that instance, in every module and inside the generic's copies too, which call the instance's function wherever they are printed. Every other instance uses the generic one. The hiding function must have the hidden one's signature: the same static-ness, the same number of type parameters of its own, and the generic function's type with the instance's arguments in place of the impl's parameters, since a generic body that calls it was checked against the generic one. Code that does not import the hiding impl's module gets the error and hint of 3.5, not the generic function. With `impl<T> Stack<T> { void push(T x); }` in module `box`:
 
-  | Impls | `c.push('x')` on a `Stack<char>` | `s.push(1)` on a `Stack<int>` |
-  | --- | --- | --- |
-  | only the generic impl | the copy `box__Stack__push__char` | `box__Stack__push__int` |
-  | plus `impl Stack<char> { void push(char x) }` in `main` | `main__box__Stack__char__push`, also inside a generic copy for `char` | `box__Stack__push__int` |
-  | plus `impl Stack<char> { long push(char x) }` | an error: not the generic `push`'s signature | |
+    | Impls | `c.push('x')` on a `Stack<char>` | `s.push(1)` on a `Stack<int>` |
+    | --- | --- | --- |
+    | only the generic impl | the copy `box__Stack__push__char` | `box__Stack__push__int` |
+    | plus `impl Stack<char> { void push(char x) }` in `main` | `main__box__Stack__char__push`, also inside a generic copy for `char` | `box__Stack__push__int` |
+    | plus `impl Stack<char> { long push(char x) }` | an error: not the generic `push`'s signature | |
 
 - **`<` after a member name or a qualified name** that does not denote a generic function starts type arguments when the token after it starts a type name and the matching `>` is directly followed by `(`. A type name is never an operand of a comparison, so no C expression changes meaning; the only Cove expression read differently is `x.m < A > (y)` with `A` a type. `Stack<int>::` always starts an expression, also at the start of a statement:
 
-  | Source in a body | Parsed as |
-  | --- | --- |
-  | `Stack<int> s = Stack<int>::new();` | the static function `new` of `Stack<int>` |
-  | `Stack<double>::from<int>(a, 3, f)` | the struct's arguments `<double>`, the function's `<int>` |
-  | `Vec2::scaled<float>(2)` | type arguments of an impl function of a struct that is not generic |
-  | `x = s.get<Pair<int, int>>(k);` | type arguments; `>>` closes both lists |
-  | `bool b = a.n < c > (d);` with variables `c` and `d` | two comparisons, as in C |
-  | `bool b = a.n < size;` | a comparison: no `>` follows |
-  | `Stack<int>::of(8).show();` | an expression statement |
+    | Source in a body | Parsed as |
+    | --- | --- |
+    | `Stack<int> s = Stack<int>::new();` | the static function `new` of `Stack<int>` |
+    | `Stack<double>::from<int>(a, 3, f)` | the struct's arguments `<double>`, the function's `<int>` |
+    | `Vec2::scaled<float>(2)` | type arguments of an impl function of a struct that is not generic |
+    | `x = s.get<Pair<int, int>>(k);` | type arguments; `>>` closes both lists |
+    | `bool b = a.n < c > (d);` with variables `c` and `d` | two comparisons, as in C |
+    | `bool b = a.n < size;` | a comparison: no `>` follows |
+    | `Stack<int>::of(8).show();` | an expression statement |
 
 - **Lowering:** a generic impl prints nothing itself, and a module with nothing else to compile has no `.c` file. A method call of a generic impl's function calls its copy, `box__Stack__push__int(&s, 4)`; a receiver that is not an lvalue is copied as the instance, `(struct box__Stack__int[1]){ … }`. An impl on one instance prints like any impl, its functions named `<impl module>__<instance>__m` (3.6): `main__box__Stack__int__total`. A copy that calls a hiding function of a module it does not import includes that module's header.
 
