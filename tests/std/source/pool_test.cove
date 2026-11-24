@@ -1,0 +1,532 @@
+// std::pool's API (docs/std/pool.md): Handle<T> and Pool<T> on the heap, from an arena and from an allocator that
+// moves every block it grows and can be told to fail, with what stale handles do.
+import std::error { Error, OUT_OF_MEMORY, STD };
+import std::mem { Allocator };
+import std::mem::arena { Arena, GUARD_SIZE };
+import std::ops;
+import std::pool { Pool, Handle, Slot };
+import std::libc::io;
+import std::libc::stdlib;
+import std::libc::string;
+import std::test;
+
+enum {
+    SHOWN_SIZE = 128,    // the bytes of a list or tree shown as text: the longest here is about 40
+};
+
+/** A node of a singly linked list. */
+struct Node {
+    Handle<Node> next;
+    int value;
+}
+
+/** A node of a binary search tree. */
+struct TreeNode {
+    Handle<TreeNode> left;
+    Handle<TreeNode> right;
+    int key;
+}
+
+/** An item of 6 bytes, whose slot is rounded up to the free link's alignment. */
+struct Triple {
+    short values[3];
+}
+
+/** The state of the test's allocator: the blocks it has out, and whether it fails. */
+struct Counter {
+    int blocks;
+    bool failing;
+}
+
+/** A block from malloc, counted, or null while failing. */
+static void *counted_allocate(void *context, size_t size) {
+    Counter *counter = context;
+
+    if (counter.failing) {
+        return nullptr;
+    }
+
+    counter.blocks++;
+
+    return malloc(size);
+}
+
+/** A new block with p's bytes, so that a growth always moves the slots, or null while failing. */
+static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size) {
+    Counter *counter = context;
+
+    if (counter.failing) {
+        return nullptr;
+    }
+
+    void *moved = malloc(new_size);
+
+    if (moved != nullptr) {
+        memcpy(moved, p, old_size < new_size ? old_size : new_size);
+        free(p);
+    }
+
+    return moved;
+}
+
+/** free of p, counted. */
+static void counted_free(void *context, void *p) {
+    Counter *counter = context;
+    counter.blocks--;
+    free(p);
+}
+
+static const mem::AllocatorFunctions counted_functions = { counted_allocate, counted_resize, counted_free };
+
+/** Whether a equals b by ops::Eq, which handles satisfy. */
+static bool same<T: ops::Eq>(T a, T b) {
+    return a == b;
+}
+
+/** The handle of x added to q, or the null handle when that failed. */
+static Handle<int> added_to(Pool<int> *q, int x) {
+    Handle<int> h, Error e = q.add(x);
+
+    return e.failed() ? (Handle<int>){} : h;
+}
+
+/** Adds value at the front of the list that head starts, moving head to the new node; the test stops if that fails. */
+static void push_front(Pool<Node> *p, Handle<Node> *head, int value) {
+    Handle<Node> h, Error e = p.add((Node){ *head, value });
+    test::succeeded(e);
+    *head = h;
+}
+
+/** Writes the pool's item count to out, then each value of the list from head with its slot index. */
+static const char *list_text(char *out, const Pool<Node> *p, Handle<Node> head) {
+    int used = snprintf(out, SHOWN_SIZE, "%zu:", p.len());
+    Handle<Node> h = head;
+
+    for (size_t i = 0; i < p.len() && !h.is_null(); i++) {    // bounded, so a broken free list cannot run away
+        used += snprintf(out + used, SHOWN_SIZE - (size_t)used, " %d@%u", p.at(h).value, h.index());
+        h = p.at(h).next;
+    }
+
+    return out;
+}
+
+/** Adds key to the tree under root; the test stops if that fails. */
+static void insert(Pool<TreeNode> *t, Handle<TreeNode> *root, int key) {
+    Handle<TreeNode> added, Error e = t.add((TreeNode){ .key = key });
+    test::succeeded(e);
+    Handle<TreeNode> *link = root;    // found after add, which may move the slots
+
+    for (size_t i = 0; i < t.len() && !link.is_null(); i++) {    // bounded, as list_text is
+        TreeNode *n = t.at(*link);
+        link = key < n.key ? &n.left : &n.right;
+    }
+
+    *link = added;
+}
+
+/** Appends the keys under h in order to out, of SHOWN_SIZE bytes, from its byte used; returns the bytes used then. */
+static int in_order_text(char *out, int used, const Pool<TreeNode> *t, Handle<TreeNode> h) {
+    if (h.is_null()) {
+        return used;
+    }
+
+    used = in_order_text(out, used, t, t.at(h).left);
+    used += snprintf(out + used, SHOWN_SIZE - (size_t)used, " %d", t.at(h).key);
+
+    return in_order_text(out, used, t, t.at(h).right);
+}
+
+[[test]] void a_list_reuses_the_slot_removed_last_first() {
+    Pool<Node> p = {};
+    char shown[SHOWN_SIZE];
+    Handle<Node> head = {};
+    test::equal<size_t>(p.len(), 0);
+    test::equal<size_t>(sizeof(Handle<Node>), 4);
+    test::equal<size_t>(sizeof(Node), 8);
+    test::check(head.is_null());
+
+    Handle<Node> two = {};
+
+    for (int i = 0; i < 5; i++) {
+        push_front(&p, &head, i);
+
+        if (i == 2) {
+            two = head;
+        }
+    }
+
+    test::equal_c_text(list_text(shown, &p, head), "5: 4@4 3@3 2@2 1@1 0@0");
+
+    Handle<Node> three = p.at(head).next;
+    p.at(three).next = p.at(two).next;
+    p.remove(two);
+    test::equal_c_text(list_text(shown, &p, head), "4: 4@4 3@3 1@1 0@0");
+
+    push_front(&p, &head, 20);
+    test::equal<uint32_t>(head.index(), 2);
+    test::check(head == two);
+    test::check(!(head != two));
+    test::equal<int>(p.at(two).value, 20);
+
+    Handle<Node> four = p.at(head).next;
+    p.at(head).next = p.at(four).next;
+    p.remove(four);
+    Handle<Node> one = p.at(three).next;
+    p.at(three).next = p.at(one).next;
+    p.remove(one);
+    test::equal_c_text(list_text(shown, &p, head), "3: 20@2 3@3 0@0");
+
+    for (int v = 30; v <= 32; v++) {
+        push_front(&p, &head, v);
+    }
+
+    test::equal_c_text(list_text(shown, &p, head), "6: 32@5 31@4 30@1 20@2 3@3 0@0");
+    p.free();
+}
+
+[[test]] void the_null_handle_and_free() {
+    Pool<Node> p = {};
+    push_front(&p, &(Handle<Node>){}, 1);
+    Handle<Node> none = {};
+    test::check(none.is_null());
+    test::equal<uint32_t>(none.index(), 4294967295U);
+    test::check(none == (Handle<Node>){});
+
+    p.free();
+    p.free();
+    test::equal<size_t>(p.len(), 0);
+
+    Handle<Node> first, pool::Error e = p.add((Node){ .value = 7 });    // the re-export: pool::Error is Error
+    test::succeeded(e);
+    test::equal<uint32_t>(first.index(), 0);
+    test::equal<int>(p.at(first).value, 7);
+    p.free();
+}
+
+[[test]] void at_checks_the_null_handle() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    Pool<int> q = {};
+    Handle<int> added, pool::Error e = q.add(1);
+    (void)added;
+    test::succeeded(e);
+    test::expect_abort();
+    (void)q.at((Handle<int>){});
+}
+
+[[test]] void remove_checks_the_null_handle() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    Pool<int> q = {};
+    Handle<int> added, pool::Error e = q.add(1);
+    (void)added;
+    test::succeeded(e);
+    test::expect_abort();
+    q.remove((Handle<int>){});
+}
+
+[[test]] void a_stale_write_past_the_slots_makes_add_take_a_new_slot() {
+    Pool<int> q = {};
+    Handle<int> a, Error ea = q.add(1);
+    Handle<int> b, Error eb = q.add(2);
+    test::succeeded(ea);
+    test::succeeded(eb);
+
+    q.remove(a);
+    *q.at(a) = 1000000;    // a write through a stale handle: it overwrites the removed slot's free-list link
+    Handle<int> c, Error ec = q.add(3);
+    Handle<int> d, Error ed = q.add(4);
+    test::succeeded(ec);
+    test::succeeded(ed);
+
+    test::equal<uint32_t>(c.index(), 0);
+    test::equal<uint32_t>(d.index(), 2);
+    test::equal<size_t>(q.len(), 3);
+    test::equal<int>(*q.at(b), 2);
+    test::equal<int>(*q.at(c), 3);
+    test::equal<int>(*q.at(d), 4);
+    q.free();
+}
+
+[[test]] void a_tree_in_a_pool_from_an_arena() {
+    Arena arena, Error reserved = Arena::reserve(GUARD_SIZE);
+    test::succeeded(reserved);
+    Allocator from_arena = arena.allocator();
+    Pool<TreeNode> t = Pool<TreeNode>::make(&from_arena);
+    Handle<TreeNode> root = {};
+    const int keys[] = { 50, 30, 80, 10, 40, 70, 90 };
+
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        insert(&t, &root, keys[i]);
+    }
+
+    char shown[SHOWN_SIZE] = "";
+    (void)in_order_text(shown, 0, &t, root);
+    test::equal<size_t>(t.len(), 7);
+    test::equal<size_t>(sizeof(TreeNode), 12);
+    test::equal_c_text(shown, " 10 30 40 50 70 80 90");
+    arena.release();
+}
+
+[[test]] void a_failed_add_leaves_a_full_pool_as_it_was() {
+    Arena arena, Error reserved = Arena::reserve(GUARD_SIZE);
+    test::succeeded(reserved);
+    Allocator from_arena = arena.allocator();
+    Pool<int> ints = Pool<int>::make(&from_arena);
+    Handle<int> last = {};
+    pool::Error e = {};
+
+    for (size_t i = 0; i <= GUARD_SIZE; i++) {    // bounded, so a broken allocator path cannot run away
+        Handle<int> h, Error added = ints.add((int)ints.len());
+
+        if (added.failed()) {
+            test::check(added.is(OUT_OF_MEMORY, STD));
+            test::check(h.is_null());
+            e = added;
+            break;
+        }
+
+        last = h;
+    }
+
+    // GUARD_SIZE bytes hold 262144 slots of an int.
+    test::equal<size_t>(ints.len(), 262144);
+    test::equal<uint32_t>(last.index(), 262143);
+    test::equal<int>(*ints.at(last), 262143);
+    test::equal_c_text(error::message(e), "out of memory");
+    arena.release();
+}
+
+[[test]] void a_stale_remove_removes_the_new_item() {
+    Pool<int> q = {};
+    Handle<int> a, Error ea = q.add(10);
+    Handle<int> b, Error eb = q.add(20);
+    test::succeeded(ea);
+    test::succeeded(eb);
+
+    q.remove(a);
+    Handle<int> c, Error ec = q.add(30);
+    test::succeeded(ec);
+    q.remove(a);
+    test::check(c == a);
+    test::equal<size_t>(q.len(), 1);
+    test::equal<int>(*q.at(b), 20);
+
+    q.remove(a);
+    test::equal<size_t>(q.len(), 0);
+
+    Handle<int> d, Error ed = q.add(100000);
+    Handle<int> f, Error ef = q.add(200000);
+    Handle<int> g, Error eg = q.add(7);
+    test::succeeded(ed);
+    test::succeeded(ef);
+    test::succeeded(eg);
+    test::check(d == a);
+    test::check(f == a);
+    test::equal<int>(*q.at(d), 200000);
+    test::equal<uint32_t>(g.index(), 2);
+    q.free();
+}
+
+[[test]] void a_stale_write_can_name_a_live_slot_until_free() {
+    Pool<Node> p = {};
+    Handle<Node> h, Error eh = p.add((Node){ .value = 41 });
+    Handle<Node> live, Error elive = p.add((Node){ .value = 2 });
+    test::succeeded(eh);
+    test::succeeded(elive);
+
+    p.remove(h);
+    p.at(h).next = live;    // the free link now names a live slot
+    Handle<Node> x, Error ex = p.add((Node){ .value = 4 });
+    Handle<Node> y, Error ey = p.add((Node){ .value = 5 });
+    test::succeeded(ex);
+    test::succeeded(ey);
+    test::check(x == h);
+    test::check(y == live);
+    test::equal<int>(p.at(live).value, 5);
+    p.free();
+
+    // The pool works again after free: a double remove then makes len() wrap below 0.
+    Handle<Node> only, Error eonly = p.add((Node){ .value = 6 });
+    test::succeeded(eonly);
+    p.remove(only);
+    p.remove(only);
+    test::equal<size_t>(p.len(), 4294967295U);
+    p.free();
+}
+
+/**
+ * Writes what follows a free link one past the last slot, in a pool of count items with room for 4: the slot add then
+ * takes, whether an add that must grow failed, and the slot and value of the next two adds.
+ */
+static const char *free_link_text(char *out, int count) {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Pool<int> q = Pool<int>::make(&counted);
+    Handle<int> first = {};
+
+    for (int i = 0; i < count; i++) {
+        Handle<int> h = added_to(&q, 10 + i);
+        test::require(!h.is_null());
+
+        if (i == 0) {
+            first = h;
+        }
+    }
+
+    q.remove(first);
+    *q.at(first) = count + 1;    // the id of the slot one past the last
+    Handle<int> reused = added_to(&q, 1);
+    counter.failing = true;    // fails the next add only when the 4 slots are full
+    Handle<int> pushed, Error e = q.add(2);
+    bool failed = e.failed();
+    counter.failing = false;
+
+    if (failed) {
+        pushed, e = q.add(2);
+        test::succeeded(e);
+    }
+
+    // Read before the next add, which may take the same slot.
+    int used = snprintf(out, SHOWN_SIZE, "%u %d %u %d", reused.index(), failed, pushed.index(), *q.at(pushed));
+    Handle<int> followed = added_to(&q, 3);
+    snprintf(out + used, SHOWN_SIZE - (size_t)used, " %u %d", followed.index(), *q.at(followed));
+    q.free();
+
+    return out;
+}
+
+[[test]] void a_free_link_past_the_slots() {
+    char shown[SHOWN_SIZE];
+    test::equal_c_text(free_link_text(shown, 2), "0 0 2 2 2 3");
+    // A failed add keeps the link, and once the new slot brings it into range add follows it.
+    test::equal_c_text(free_link_text(shown, 4), "0 1 4 2 4 3");
+}
+
+[[test]] void a_double_remove_loses_free_slots_or_overwrites_a_live_one() {
+    Pool<int> q = {};
+    Handle<int> a = added_to(&q, 10);
+    Handle<int> b = added_to(&q, 20);
+    test::require(!a.is_null() && !b.is_null());
+
+    q.remove(b);
+    q.remove(a);
+    q.remove(a);
+    Handle<int> c = added_to(&q, 0);
+    Handle<int> d = added_to(&q, 0);
+    Handle<int> f = added_to(&q, 5);
+    test::equal<uint32_t>(c.index(), 0);
+    test::equal<uint32_t>(d.index(), 0);
+    test::equal<uint32_t>(f.index(), 2);
+
+    // The pool works again after free, from slot 0.
+    q.free();
+    a = added_to(&q, 1);
+    b = added_to(&q, 2);
+    test::require(!a.is_null() && !b.is_null());
+    test::equal<uint32_t>(a.index(), 0);
+    test::equal<uint32_t>(b.index(), 1);
+
+    // A double remove can also overwrite a live slot.
+
+    q.remove(a);
+    q.remove(a);
+    c = added_to(&q, 2);    // b's id, which becomes the free link when a's slot is taken again
+    d = added_to(&q, 7);
+    f = added_to(&q, 99);
+    test::check(c == d);
+    test::check(f == b);
+    test::equal<int>(*q.at(b), 99);
+    q.free();
+}
+
+[[test]] void allocation_failures_reuse_and_moving_growth() {
+    Counter counter = { .failing = true };
+    Allocator counted = { &counter, &counted_functions };
+    Pool<int> q = Pool<int>::make(&counted);
+
+    Handle<int> h, Error e = q.add(1);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::check(h.is_null());
+    test::equal<size_t>(q.len(), 0);
+
+    counter.failing = false;
+    Handle<int> added[4] = {};
+
+    for (int i = 0; i < 4; i++) {
+        added[i], e = q.add(10 + i);
+        test::succeeded(e);
+    }
+
+    counter.failing = true;
+    q.remove(added[1]);
+    h, e = q.add(21);    // reuses the slot, so the failing allocator is not asked
+    test::check(!e.failed());
+    test::equal<uint32_t>(h.index(), 1);
+    test::equal<size_t>(q.len(), 4);
+
+    h, e = q.add(99);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::check(h.is_null());
+    test::equal<size_t>(q.len(), 4);
+    test::equal<int>(*q.at(added[1]), 21);
+
+    counter.failing = false;
+    h, e = q.add(14);    // the slots move, and the handles stay valid
+    test::check(!e.failed());
+    test::equal<uint32_t>(h.index(), 4);
+    test::equal<int>(*q.at(added[0]), 10);
+    test::equal<int>(*q.at(h), 14);
+    test::equal<int>(counter.blocks, 1);
+
+    q.free();
+    q.free();
+    test::equal<size_t>(q.len(), 0);
+    test::equal<int>(counter.blocks, 0);
+
+    h, e = q.add(15);    // free keeps the allocator
+    test::succeeded(e);
+    test::equal<uint32_t>(h.index(), 0);
+    test::equal<int>(counter.blocks, 1);
+    q.free();
+}
+
+[[test]] void the_heap_pool_and_handle_equality() {
+    Pool<int> q = Pool<int>::make(nullptr);
+    Handle<int> a, Error ea = q.add(1);
+    test::succeeded(ea);
+
+    q.remove(a);
+    q.free();    // free forgets the free list
+    const Handle<int> c, Error ec = q.add(2);
+    const Handle<int> d, Error ed = q.add(3);
+    test::succeeded(ec);
+    test::succeeded(ed);
+
+    pool::uint32_t slot = c.index();
+    pool::size_t count = q.len();
+    test::equal<uint32_t>(slot, 0);
+    test::equal<uint32_t>(d.index(), 1);
+    test::equal<size_t>(count, 2);
+    test::check(!d.is_null());
+    test::check(same<Handle<int>>(c, c));
+    test::check(!same<Handle<int>>(c, d));
+
+    Handle<int> none = {};
+    test::check(!(c == none));
+    test::check(!(none == c));
+    test::check(c != none);
+    q.free();
+}
+
+[[test]] void sizes() {
+    test::equal<size_t>(sizeof(Pool<int>), 4 * sizeof(void *) + 2 * sizeof(pool::uint32_t));
+    // Slots of an item's size rounded up to a multiple of 4.
+    test::equal<size_t>(sizeof(Slot<char>), 4);
+    test::equal<size_t>(sizeof(Slot<Triple>), 8);
+    test::equal<size_t>(sizeof(Slot<Node>), 8);
+}
