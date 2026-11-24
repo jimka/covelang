@@ -58,6 +58,7 @@ public:
                 return false;
             }
 
+            module->is_test_file = true;
             _program.test_modules.push_back(module);
         }
 

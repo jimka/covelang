@@ -197,6 +197,19 @@ bool is_must_use(CXCursor function) {
     return found;
 }
 
+/**
+ * True for a function its header says does not return: libclang shows GNU's attribute at the end of the function's
+ * type, and `_Noreturn` and `[[noreturn]]` only in the declaration it prints, which a body may follow.
+ */
+bool is_noreturn(CXCursor function) {
+    std::string type = take(clang_getTypeSpelling(clang_getCursorType(function)));
+    std::string text = take(clang_getCursorPrettyPrinted(function, nullptr));
+    std::string head = " " + text.substr(0, text.find('{'));  // a name holding it, set_Noreturn_handler, has no space
+
+    return type.ends_with("__attribute__((noreturn))") || head.find(" _Noreturn") != std::string::npos ||
+           head.find("[[noreturn]]") != std::string::npos;
+}
+
 /** `clang_getInclusions`' callback: map a file to the header whose `#include` in the in-memory file brought it. */
 void visit_inclusion(CXFile file, CXSourceLocation *stack, unsigned depth, CXClientData lines_of) {
     if (depth > 0) {  // depth 0 is the in-memory file; the bottom of the stack is one of its `#include` lines
@@ -266,8 +279,9 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
     if (kind == CXCursor_TypedefDecl) {
         out.typedefs[name] = CName{convert(clang_getTypedefDeclUnderlyingType(cursor))};
     } else if (kind == CXCursor_FunctionDecl || kind == CXCursor_VarDecl || kind == CXCursor_EnumConstantDecl) {
-        out.values[name] = CName{convert(clang_getCursorType(cursor)),
-                                 kind == CXCursor_FunctionDecl && is_must_use(cursor)};
+        bool function = kind == CXCursor_FunctionDecl;
+        out.values[name] = CName{convert(clang_getCursorType(cursor)), function && is_must_use(cursor),
+                                 function && is_noreturn(cursor)};
     } else if (kind == CXCursor_MacroDefinition) {
         auto typed = _macro_types.find(name);
         out.macros[name] = CName{typed != _macro_types.end() ? typed->second : _types.unknown()};
@@ -823,6 +837,7 @@ void HeaderReader::read_entries(std::istream &in) {
         size_t count = 0;
         size_t type = 0;
         int must_use = 0;
+        int noreturn = 0;
         std::string name;
 
         if (word == "tag") {
@@ -855,10 +870,10 @@ void HeaderReader::read_entries(std::istream &in) {
             in >> name;
             _program.c_macros.insert(name);
         } else {
-            in >> index >> type >> must_use >> name;
+            in >> index >> type >> must_use >> noreturn >> name;
             CDeclarations &c = lines->at(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
-            names[name] = CName{types.at(type), must_use != 0};
+            names[name] = CName{types.at(type), must_use != 0, noreturn != 0};
         }
     }
 }
@@ -984,7 +999,7 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                                               {"value", &lines[line].values}, {"macro", &lines[line].macros}}) {
                 for (const auto &[name, c] : *names) {
                     body << word << ' ' << line << ' ' << write_type(c.type, head) << ' '
-                         << static_cast<int>(c.must_use) << ' ' << name << '\n';
+                         << static_cast<int>(c.must_use) << ' ' << static_cast<int>(c.noreturn) << ' ' << name << '\n';
                 }
             }
         }

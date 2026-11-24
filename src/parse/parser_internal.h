@@ -111,7 +111,7 @@ private:
     bool at_self_type(size_t ahead) const;
     bool at_generic_function(size_t ahead) const;
     size_t angle_list_end(size_t ahead) const;
-    bool at_call_type_args() const;
+    bool at_call_type_args(bool as_value = false) const;
     bool at_generic_head(size_t ahead) const;
     NamePath parse_name_path();
 
@@ -233,6 +233,10 @@ private:
     Ast &_ast;
     const std::vector<Token> &_tokens;
     const TypeOracle &_oracle;
+
+    /** A test file of a test build, where a qualified name with type arguments may be a value (spec 7.9). */
+    const bool _in_test_file;
+
     size_t _pos = 0;
 
     /** Innermost last. Maps each declared name to whether it is a type name. */

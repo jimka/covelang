@@ -119,7 +119,7 @@ struct InlineCall {
 /** Types every expression of the modules it is given. */
 class Checker {
 public:
-    Checker(TypeTable &types, const ImplTable &impls, const std::unordered_set<std::string> &c_macros);
+    explicit Checker(Program &program);
 
     /** Check trait conformance and method/field clashes of every impl block (spec 3.3, 3.4). */
     void check_impls();
@@ -269,6 +269,9 @@ private:
     void note_static_local(const Stmt *stmt);
     static void check_inline_function(const Decl &function);
     static void check_generic_function(const Decl &function);
+
+    /** The program being checked, whose mocks check_mock records (spec 7.9). */
+    Program &_program;
 
     TypeTable &_types;
     const ImplTable &_impls;

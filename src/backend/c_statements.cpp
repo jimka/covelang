@@ -1,4 +1,5 @@
 #include "backend/c_printer.h"
+#include "sema/symbols.h"
 
 namespace cove {
 
@@ -35,6 +36,17 @@ std::string destructuring_temporary(const Stmt *stmt) {
     return "cove_r" + std::to_string(stmt->loc.line) + "_" + std::to_string(stmt->loc.col) + "__";
 }
 
+/** `return (struct f__ret){ cove_r__._0, … };`: the results temporary's values in `function`'s struct (spec 7.4). */
+std::string returned_results(const Decl &function) {
+    std::string fields;
+
+    for (size_t i = 0; i < function.group->base->results.size(); i++) {
+        fields += (i > 0 ? ", " : "") + std::string(RESULTS_TEMPORARY) + "._" + std::to_string(i);
+    }
+
+    return "return (" + results_struct_type(function) + "){ " + fields + " };";
+}
+
 /**
  * `{ T0 v0 = a; …; return (struct f__ret){ v0, … }; }` for a `return` in a function with a return type list (spec 7.4).
  *
@@ -56,9 +68,8 @@ std::string results_return_text(const Stmt *stmt) {
         }
     } else {
         out += std::string("auto ") + RESULTS_TEMPORARY + " = " + expr_text(stmt->expr) + "; ";
-        for (size_t i = 0; i < types.size(); i++) {
-            fields += (i > 0 ? ", " : "") + std::string(RESULTS_TEMPORARY) + "._" + std::to_string(i);
-        }
+
+        return out + returned_results(*stmt->results_function) + " }";
     }
 
     return out + "return (" + results_struct_type(*stmt->results_function) + "){ " + fields + " }; }";
@@ -141,16 +152,20 @@ bool declares_first(const Stmt *stmt) {
     return stmt->destructures || !statement_temporaries(stmt).empty();
 }
 
-/** Emit a compound statement whose `{` continues the current line. */
-void emit_compound(CWriter &out, const Stmt *stmt, int indent) {
-    out.write("{\n");
+/**
+ * Emit a compound statement whose `{` continues the current line, followed on that line by `first`, and preceded on the
+ * line of its `}` by `last`.
+ */
+void emit_compound(CWriter &out, const Stmt *stmt, int indent, const std::string &first = "",
+                   const std::string &last = "") {
+    out.write("{" + first + "\n");
 
     for (const Stmt *item : stmt->items) {
         emit_statement(out, item, indent + 1, true);
     }
 
     out.sync(stmt->end_loc);
-    out.write(pad(indent) + "}\n");
+    out.write(pad(indent) + last + "}\n");
 }
 
 /** Emit the body of a control statement: inline if it is a block, otherwise indented on the next line. */
@@ -342,10 +357,29 @@ const std::string &CWriter::text() const {
     return _out;
 }
 
+std::string forwarded_return_text(const Decl &function, const std::string &callee) {
+    std::string arguments;
+
+    for (const Param &param : function.type->params) {
+        arguments += (arguments.empty() ? "" : ", ") + param.name.name;
+    }
+
+    std::string call = callee + "(" + arguments + ")";
+
+    if (function.group->base->kind == TypeKind::Results) {
+        return std::string("auto ") + RESULTS_TEMPORARY + " = " + call + "; " + returned_results(function);
+    }
+
+    return function.returns_void ? call + "; return;" : "return " + call + ";";
+}
+
 void emit_function_definition(CWriter &out, const Decl &function, const std::string &head) {
     out.sync(function.group->loc);
     out.write(head + " ");
-    emit_compound(out, function.body, 0);
+
+    // Reaching the `}` of main returns 0, which its renamed copy in a test build keeps (C23 5.1.2.2.3, spec 7.9).
+    std::string last = function.sym != nullptr && function.sym->was_main ? "return 0; " : "";
+    emit_compound(out, function.body, 0, hook_prologue(function), last);
 }
 
 } // namespace cove

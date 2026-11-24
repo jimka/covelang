@@ -1,0 +1,110 @@
+#include "backend/c_printer.h"
+#include "backend/instances.h"
+#include "program.h"
+#include "support/diag.h"
+
+// The C of mocks (spec 7.9): hooks, the uses of mocked C functions, and the calls of std::test's mock and unmock.
+
+namespace cove {
+
+namespace {
+
+/** What mock and unmock print where mocks have no hooks, so that no test goes on without its mock. */
+constexpr const char *MOCKS_OFF = "std__test__skip(\"mocks are off under --release\")";
+
+/** The hook of `function`, a function's or copy's C name, registered so that it is declared and defined. */
+std::string hook_name(const std::string &function) {
+    return *active_instances().mocks.used_hooks.insert(function + "__mock__").first;
+}
+
+/**
+ * The adapter from `fake` to `target`, a function with several results of C name `name`: each returns a struct of its
+ * own, so the adapter returns what the fake returns in the target's struct.
+ */
+std::string adapter(const NamePath &target, const std::string &name, const std::string &fake) {
+    const Symbol &sym = *target.sym;
+    const Decl &decl = sym.definition != nullptr ? *sym.definition : *sym.decl;
+    std::vector<const SemType *> args = target.head_type_arg_types;
+    args.insert(args.end(), target.type_arg_types.begin(), target.type_arg_types.end());
+
+    Instances &instances = active_instances();
+    Instances::Scope scope(instances, bind_function_type_args(sym, args), name);
+    std::string out = "cove_fake" + std::to_string(instances.mocks.adapters++) + "__";
+    std::string head = function_base_text(decl) + " " + declarator_text(decl.type, out);
+    instances.adapters += "[[maybe_unused]] static " + head + " { " + forwarded_return_text(decl, fake) + " }\n";
+
+    return out;
+}
+
+} // namespace
+
+std::string use_text(const NamePath &path) {
+    std::string name = name_text(path, false);
+    Instances &instances = active_instances();
+    const Symbol *sym = path.sym;
+    const LocalRef &local = path.local;
+    bool binding = sym != nullptr && sym->kind == SymbolKind::Function && sym->definition == nullptr;
+    bool from_c = sym == nullptr && local.decl == nullptr && local.param == nullptr && local.enumerator == nullptr;
+
+    if ((!binding && !from_c) || !instances.mocks.c_functions.contains(name) ||
+        path.loc().file == instances.mocks.unmocked) {
+        return name;
+    }
+
+    if (instances.in_static_initializer) {
+        error(path.loc(), "'" + name + "' is mocked by a test, and a static initializer cannot follow a mock; put a "
+                              "Cove function in between and mock that (spec 7.9)");
+    }
+
+    std::string hook = hook_name(name);
+
+    // A function designator, as the name is, so `&f` keeps working. typeof(f) also leaves out gcc's const and pure.
+    return "(*(" + hook + " != nullptr ? (typeof(" + name + ") *)" + hook + " : &" + name + "))";
+}
+
+std::string hook_prologue(const Decl &function) {
+    Instances &instances = active_instances();
+    const Symbol *sym = function.sym;
+
+    if (!instances.mocks.functions.contains(sym)) {
+        return "";
+    }
+
+    std::string name = sym->is_generic() ? instances.printed_copy() : sym->c_name;
+
+    // An always-inline copy tests its ordinary copy's hook.
+    if (name.ends_with(ALWAYS_INLINE_SUFFIX)) {
+        name.resize(name.rfind(ALWAYS_INLINE_SUFFIX));
+    }
+
+    std::string hook = hook_name(name);
+    std::string callee = "((typeof(" + name + ") *)" + hook + ")";
+
+    return " if (" + hook + " != nullptr) { " + forwarded_return_text(function, callee) + " }";
+}
+
+std::string mock_text(const Expr &call, bool mocks) {
+    const NamePath &target = call.args[0]->name;
+    std::string name = name_text(target, false);
+    std::string type = "typeof(" + name + ") *";
+    bool hooks = active_instances().mocks.hooks;
+    std::string value = hooks ? "nullptr" : "sizeof(" + type + ")";
+
+    if (mocks) {
+        bool several = target.sym != nullptr && target.sym->decl->group->base->kind == TypeKind::Results;
+        std::string fake = expr_text(call.args[1]);
+
+        // With one result C checks the fake's type: the selection has no association for another.
+        value = !several ? "_Generic((" + fake + "), " + type + ": (" + fake + "))"
+                : hooks  ? adapter(target, name, fake)
+                         : fake;
+    }
+
+    if (!hooks) {
+        return "((void)" + value + ", " + MOCKS_OFF + ")";
+    }
+
+    return "((void)(" + hook_name(name) + " = (void (*)(void))" + value + "))";
+}
+
+} // namespace cove

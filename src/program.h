@@ -1,7 +1,9 @@
 #pragma once
 
 #include <memory>
+#include <set>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "lex/lexer.h"
@@ -51,6 +53,9 @@ struct Module {
 
     /** Found in the source root, not in COVE_PATH or the system directory (spec 2.6): strict C visibility applies. */
     bool in_source_root = false;
+
+    /** A test file of a test build (spec 7.8), which reaches every module's statics (spec 7.9); set by load_tests. */
+    bool is_test_file = false;
 };
 
 /** A library or a pkg-config package that an `import c` names (spec 2.4). */
@@ -61,6 +66,27 @@ struct LinkItem {
     bool is_package = false;
 
     bool operator==(const LinkItem &) const = default;
+};
+
+/** What the tests of a test build mock (spec 7.9), and the hooks the printed C uses. */
+struct Mocks {
+    /** Mocks have hooks: cove test without --release, set by the driver. */
+    bool hooks = false;
+
+    /** The mocked Cove functions with a body, whose definitions test their hooks. */
+    std::unordered_set<const Symbol *> functions;
+
+    /** The C names of the mocked C functions and bindings, whose uses in Cove code test their hooks. */
+    std::unordered_set<std::string> c_functions;
+
+    /** std::test's file, whose code tests no hook, so that a check reports under any mock. */
+    const SourceFile *unmocked = nullptr;
+
+    /** Every hook the printed C uses, which the types header declares and the generated main defines. */
+    std::set<std::string> used_hooks;
+
+    /** How many adapters of fakes with several results were printed, which numbers the next. */
+    size_t adapters = 0;
 };
 
 struct Program {
@@ -93,6 +119,9 @@ struct Program {
 
     /** Every impl block, by struct type (spec 3); filled by declaration collection. */
     ImplTable impls;
+
+    /** The mocks of a test build (spec 7.9); empty in every other build. */
+    Mocks mocks;
 
     /** Every name a header defines as a macro: a C struct member by such a name is C, as `sa_handler` is in POSIX. */
     std::unordered_set<std::string> c_macros;

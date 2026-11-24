@@ -36,6 +36,21 @@ static _Atomic int failures;
 static volatile sig_atomic_t expecting;
 static volatile sig_atomic_t pass_status;
 static thread_local char details[DETAILS_MAX];
+static thread_local Error stopped_by;
+
+/**
+ * mock(f, fake): from here to the test's end or unmock(f), each call of f calls fake, which has f's type. f is a
+ * function's name, `T::m` for a method. Cove writes the code of the call (spec 7.9).
+ */
+void mock(...);
+
+/** unmock(f): f is itself again. */
+void unmock(...);
+
+/** Whether two texts have the same bytes: not Str's equals, which a test may mock. */
+static bool same_bytes(Str a, Str b) {
+    return a.len == b.len && (a.len == 0 || memcmp(a.data, b.data, a.len) == 0);
+}
 
 /** Counts a failed check; for this module's inline functions. */
 [[gnu::cold]] void count_failure() { failures++; }
@@ -51,6 +66,12 @@ static thread_local char details[DETAILS_MAX];
     details[0] = '\0';
     fflush(stdout);
     fflush(stderr);
+
+    // Last, as a test may mock what message calls: the failure is counted and printed by now.
+    if (stopped_by.code != 0) {
+        fprintf(stderr, "  error: ");
+        fprintf(stderr, "%s\n", error::message(stopped_by) ?? "(null)");
+    }
 
     if (outcome == FATAL || expecting) {
         _Exit(EXIT_FAILURE);
@@ -102,11 +123,11 @@ static thread_local char details[DETAILS_MAX];
 
 /** Stops the test, with the error's message, if e is a failure. */
 [[discardable]] Outcome succeeded(Error e) {
-    if (!e.failed()) {
+    if (e.code == 0) {    // not failed(), which a test may mock
         return PASSED;
     }
 
-    snprintf(details, sizeof(details), "  error: %s", error::message(e));
+    stopped_by = e;
     count_failure();
 
     return FATAL;
@@ -172,7 +193,7 @@ static void quote(char *out, Str text) {
 
 /** Counts a failure and prints both texts if their bytes differ; a literal converts to Str. */
 [[discardable]] Outcome equal_text(Str got, Str expected) {
-    if (got.equals(expected)) {
+    if (same_bytes(got, expected)) {
         return PASSED;
     }
 
@@ -188,7 +209,7 @@ static void quote(char *out, Str text) {
 /** equal_text of two C strings; null equals only null. */
 [[discardable]] Outcome equal_c_text(const char *got, const char *expected) {
     if (got != nullptr && expected != nullptr) {
-        return equal_text(string::view(got), string::view(expected));
+        return equal_text((Str){ got, strlen(got) }, (Str){ expected, strlen(expected) });
     }
 
     if (got == expected) {
@@ -216,8 +237,10 @@ inline bool debug_checks() {
 #endif
 }
 
-/** The SIGABRT handler while an abort is expected: the test passes. */
-[[noreturn]] static void on_abort([[maybe_unused]] int signal_number) { _Exit((int)pass_status); }
+/** The SIGABRT handler while an abort is expected: the test passes, unless a check failed before. */
+[[noreturn]] static void on_abort([[maybe_unused]] int signal_number) {
+    _Exit(failures != 0 ? EXIT_FAILURE : (int)pass_status);
+}
 
 /** From here on the test passes only if it aborts; call it just before the statement that must. */
 void expect_abort() {
