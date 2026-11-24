@@ -739,6 +739,20 @@ import std::test;
 
 `cove test` runs each test in a process of its own and shows a failed check's file, line, text and values ([std::test](std/test.md), [Testing](build.md#testing)).
 
+A test can replace a function for the rest of its process, and reach a module's statics. If `geo.cove` has
+`long uptime() { return time(nullptr) - 100; }`, this test fixes the clock:
+
+```cove
+static time_t at_200([[maybe_unused]] time_t *t) { return 200; }
+
+[[test]] void reads_the_clock() {
+    test::mock(time, at_200);    // every call of time in Cove code calls at_200
+    test::equal<long>(geo::uptime(), 100);
+}
+```
+
+Under `cove test --release` such a test is skipped ([std::test](std/test.md#mocks)).
+
 ## 10. Where next
 
 - [From C to Cove](from-c.md): adopting Cove in a C project, calling C and being called from it, and a table of C patterns with their Cove form.

@@ -200,6 +200,8 @@ $ gdb --args build/debug-test/score score_test::clamps_high_scores
   `build/release-test.lock`.
 - A sanitizer goes in both `cflags` and `ldflags` with `-fno-sanitize-recover=all`, such as
   `cflags = ["-fsanitize=undefined", "-fno-sanitize-recover=all"]`; without it UBSan only prints, and the test passes.
+- Under `--release` there are no mocks: a test that calls `test::mock` or `test::unmock` is reported as `skip`, and the
+  rest test the code that ships ([std::test](std/test.md#mocks)).
 - A file whose name, or the name of a directory it is in under `source/`, starts with `.` is not a test file, so an
   editor's lock file such as `.#score_test.cove` is left alone.
 - Limits: test files in symlinked directories are not found, and a test file that is not found is not reported. A

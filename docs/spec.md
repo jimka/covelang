@@ -125,7 +125,7 @@ req.send();          // methods need no qualification
 - Module names have a namespace of their own in each file, and a module name is looked up only directly before `::`. A bare name never refers to a module, so a variable, function, parameter, local, type or C name may have the same name as a module: with `import util::io;`, `int io = 3;` is allowed and `io::answer()` still calls the module's function. Two imports that bind the same module name are an error.
 - Before `::`, a module name wins over a type or trait of the same name: with `import lib;` and a struct `lib` in the file, `lib::f()` names module `lib`'s `f`. The struct's static functions are then reached through a typedef (`typedef struct lib L;`, `L::f()`) or as `Self::f()` inside its impls. A trait of that name is reached by importing the module under another name with `as`.
 - A name made usable unqualified by `import a::b { n };` shares the file's namespace with the module's own declarations. A clash between it and a declaration of the module, or another unqualified imported name, is an error. An alias counts under its new name: `{ n as z }` clashes with a declaration named `z`.
-- In a module `m` that re-exports others (2.2), `m::name` names `m`'s own declaration `name`, `static` or not. Without one, it searches by depth, as member lookup does (5.2): depth 1 is the modules `m` re-exports, depth 2 the modules they re-export, and so on. The shallowest depth with a declaration wins; two different declarations there make `m::name` an error where it is used, and a module reached by two paths counts once. A re-export with a list takes part only for the names it lists, and for those it is searched as a whole re-export is. A `static` declaration is not passed on and hides the name in its module's own re-exports. A brace list `import m { name };` lists whatever `m::name` names, a Cove declaration or a C name. With `mid` holding `export import a; export import b; int n;`, `a` holding `export import c; int x; int y;`, `b` holding `export import c; int x;` and `c` holding `int y; int z; static int s;`, a file with `import mid;` sees:
+- In a module `m` that re-exports others (2.2), `m::name` names `m`'s own declaration `name`, `static` or not. Without one, it searches by depth, as member lookup does (5.2): depth 1 is the modules `m` re-exports, depth 2 the modules they re-export, and so on. The shallowest depth with a declaration wins; two different declarations there make `m::name` an error where it is used, and a module reached by two paths counts once. A re-export with a list takes part only for the names it lists, and for those it is searched as a whole re-export is. A `static` declaration is not passed on and hides the name in its module's own re-exports. In a test build a test file's `m::name` also names `m`'s own `static` declarations (7.9). A brace list `import m { name };` lists whatever `m::name` names, a Cove declaration or a C name. With `mid` holding `export import a; export import b; int n;`, `a` holding `export import c; int x; int y;`, `b` holding `export import c; int x;` and `c` holding `int y; int z; static int s;`, a file with `import mid;` sees:
 
 | Use | Names | Why |
 |---|---|---|
@@ -237,6 +237,8 @@ Qualified forms:
 
 When a module is bound as `T` or `Tr` in the file, the module wins (2.5): `T::f` names the module's `f`. A method defined in both an inherent impl and a trait impl resolves to the inherent one; the trait version is reachable through `Tr::m`. A method defined by two trait impls for one type must be called in qualified form. A method with the same name as one of its struct's own fields, composed fields included, is an error. A method may share its name with a promoted field, which it then shadows (5.2).
 
+As the first argument of `std::test`'s `mock` and `unmock`, `T::m` and `T::Tr::m` may name a method (7.9).
+
 With an impl of one of `std::ops`'s operator traits, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*` and `/` on two values of a struct call the impl's function (8.8).
 
 ### 3.5 Impls across modules
@@ -261,7 +263,7 @@ Impls may appear in modules other than the one declaring the type.
 | `m` in `impl S<A>` or `impl Tr for S<A>`, an impl on one instance (8.6) | `<impl module>__<instance>__m` or `<impl module>__<instance>__<path of Tr>__m` |
 | Instance of generic struct `S` in module `a::b` (8.5) | `a__b__S__<arguments>` |
 
-For example, `new` in `impl Request` in module `net::http` becomes `net__http__Request__new`, and `write` in `impl io::Writer for Request` becomes `net__http__Request__io__Writer__write`. Struct tags in the generated C use the same names. Examples elsewhere in this spec omit the module path for brevity. `main` is never mangled.
+For example, `new` in `impl Request` in module `net::http` becomes `net__http__Request__new`, and `write` in `impl io::Writer for Request` becomes `net__http__Request__io__Writer__write`. Struct tags in the generated C use the same names. Examples elsewhere in this spec omit the module path for brevity. `main` is never mangled, except outside a test file in a test build (7.8).
 
 A name declared in Cove may not contain `__`, so mangled symbols cannot collide with user code. The rare remaining collisions, such as identifiers with leading or trailing underscores joining into the same string, are detected by a whole-program check and reported as errors. Names from C may contain `__` and are used as written, never mangled: a header's declarations, predefined identifiers such as `__func__`, and compiler built-ins such as `__builtin_expect`. The attribute `[[export("c_name")]]` overrides a declaration's symbol, for use from C; its name may not contain `__`, as a name declared in Cove may not, so it never takes a name Cove generates. A struct takes it after `struct`, where C places a struct's attributes: `struct [[export("vec")]] Vec<T>`; before `struct`, in a declaration with no declarator, it belongs to no declaration, as in C23, and is ignored with a warning. On a generic function or struct it sets the prefix of the C names of its copies and instances (8.5), `ident__int` for `[[export("ident")]] T id<T>(T x)` and `struct vec__int` for `Vec<int>`, so C code can use the instance structs; the copies stay `static` in each module.
 
@@ -804,13 +806,31 @@ A test is a function marked `[[test]]` in a test file: a module of the source ro
 
 - `[[test]]` takes no arguments and marks an exported function `void name()` with a body, at file scope and without type parameters. Anywhere else it is an error, in every build.
 - `[[test]]` is consumed by Cove and changes nothing about the function.
-- A test build has a `main` of its own, so a module in it that defines `main` is an error.
+- A test build has a `main` of its own. A `main` in a test file is an error; a `main` in another module is renamed `<prefix>__main` in the test build, and returns 0 when its body reaches its `}`, so a test can call it (7.9).
 - In a test build a test file takes no `[[export]]`, and no function of its impls on one instance may hide a function of a module that is not a test file (8.6): either would change the code under test for every test. Impls on the test file's own types, and functions that hide nothing, are allowed.
 - In a test build a narrowing conversion in a test file's own code is an error of the C compiler (`-Wconversion` without `-Wsign-conversion`). Copies of generic and `inline` functions are compiled as in any build.
+- A test file may mock functions and reach other modules' statics (7.9).
 - **Checks:** a direct call of a function of `std::test` whose result is `std::test`'s `Outcome` passes that result through `std::test::report`, with the call's file, line and the text of that line. The enum and `report` are a language item, recognized by module and name as `Str` is (7.7). Calls inside `std::test` are left alone.
 
 ```c
 std__test__report__inline__(std__test__check__inline__(n == 1), "source/a_test.cove", 8, "test::check(n == 1);");
+```
+
+### 7.9 Mocks and statics in tests
+
+In a test build (7.8), `std::test::mock(f, fake)` makes every call of `f` call `fake` until `unmock(f)` or the end of the test's process, and a test file reaches every module's `static` names.
+
+- **Statics.** In a test file, `m::name` and `import m { name };` name `m`'s own `static` declaration too. It stays `static` in Cove, so 7.5's and 8.4's rules apply to it as before, and gets external linkage in the test build's C: it is declared in `m`'s header without `static` and without `inline`, a `constexpr` object is defined there, and an array of unknown size is declared incomplete. Naming a static generic gives every static of its module external linkage, since its copy is printed in the test file. Outside a test build, and in a module no test file names, statics are unchanged. The module that defines `main` is reached like any other, its `main` as `m::main` (7.8).
+- **Targets.** `f` is a function's name: a Cove function, a generic's copy (`twice<int>`), a static, a binding without a body, a C function a header of the file declares, or a method or static function written `T::m`, `T::Tr::m` or `T::m<A>`. In mock's and unmock's first argument, `T::m` names a method when `T` has no static function `m`, and `T` may be a typedef written in Cove of a built-in or pointer type to name its impls' functions (3.8). `fake` has `f`'s type, a method's with `self` as its first parameter. For a function with several results, `fake` must be the name of a function of `f`'s type.
+- **Where it applies.** A mocked Cove function is replaced in every call: direct, through a pointer or table saved at any time, in its inline, always-inline and generic copies, a bound's method and an operator (8.7, 8.8). A mocked C function or binding is replaced in each use of its name in Cove code, `&f` included, but not where C calls it: in a C library, a header's inline function, a macro's expansion, or through a pointer saved before `mock` ran. `std::test`'s own code is never replaced, so a check reports under any mock.
+- **Errors.** `f` cannot be: a variable; a C name a macro also defines; a C name the file's headers do not declare, such as a `__builtin_`; a function that does not return; a Cove function with variable arguments; one with an attribute that lets the C compiler assume what it does (`const`, `pure`, `malloc`, `noreturn`, `returns_nonnull`, `unsequenced`, `reproducible`, `leaf`, `alloc_size`, `assume_aligned`, with any prefix, also spelled `__name__`); or a generic's copy inside a generic function. A mocked C function in a file-scope, `static` or `constexpr` initializer is an error. Outside a test build `mock` and `unmock` are errors. Each refused case is mocked by putting a Cove function in between.
+- **Release.** Under `cove test --release`, mocks have no hooks: a call of `mock` or `unmock` checks its arguments and skips the test, as `std::test::skip` does, and the program is compiled as without mocks. A macro is not an error there.
+- **Lowering.** Each mocked function, copy and C name has a hook, `void (*<C name>__mock__)(void)`, declared in the types header and defined in the generated main. A mocked Cove function's definitions start, on the line of their `{`, with `if (h != nullptr) { return ((typeof(f) *)h)(args); }`; an always-inline copy of a generic tests its ordinary copy's hook. A mocked C name `f` prints as `(*(h != nullptr ? (typeof(f) *)h : &f))`. `mock(f, g)` prints as `((void)(h = (void (*)(void))_Generic((g), typeof(f) *: (g))))`, so C reports a fake of another type; with several results the hook holds an adapter `cove_fake<n>__` that calls `g` and returns its values in `f`'s struct (7.4). An unnamed parameter of a mocked function gets the name `cove_p<i>__`.
+
+```c
+int dep__plain(int x) { if (dep__plain__mock__ != nullptr) { return ((typeof(dep__plain) *)dep__plain__mock__)(x); }
+    return x + 1;
+}
 ```
 
 ## 8. Generics
