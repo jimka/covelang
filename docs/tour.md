@@ -405,9 +405,9 @@ stdout.line("hello");    // calls FILE's method: stdout is a FILE *
 import std::io;
 
 int main() {
-    io::File *file = io::open_file("notes.txt", io::WRITE);
+    io::File *file, io::Error e = io::open_file("notes.txt", io::WRITE);
 
-    if (file == nullptr) {
+    if (e.failed()) {
         return 1;
     }
 
@@ -415,9 +415,11 @@ int main() {
     io::write_line("done");              // puts
     stdout.write("bye\n");               // fputs to the standard output
 
-    return file.close() == EOF;
+    return file.close().failed();
 }
 ```
+
+  Each function that can fail returns its values, then an `io::Error` ([std::error](std/error.md)'s `Error`), tested with `e.failed()`. End of file stays C's `EOF` or `NULL` and is not an error. The writes may be called as statements, dropping their `Error`.
 
 - **Strings:** `import std::string;` gives `Str`, a view of bytes, and `String`, which owns them and is null-terminated; growth returns `false` when memory runs out. `std::text::utf8` and `std::text::ascii` work on `Str`. [The reference](std/string.md) has the details. A string literal becomes a `Str` wherever a `Str` is wanted, with its length counted at compile time: `Str key, Str value, bool found = line.cut("=");`. Elsewhere it stays a C string ([spec 7.7](spec.md#77-string-literals-as-str)).
 
@@ -428,7 +430,7 @@ int main() {
 import std::io;
 
 /** printf with a prefix: args holds the arguments after fmt. */
-[[gnu::format(printf, 2, 3)]] int tagged(const char *tag, const char *fmt, ...args) {
+[[gnu::format(printf, 2, 3)]] io::Error tagged(const char *tag, const char *fmt, ...args) {
     stdout.printf("[%s] ", tag);
 
     return stdout.printf(fmt, ...args);    // forwards args to std::io's printf

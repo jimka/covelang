@@ -2,8 +2,8 @@
 
 [The standard library](README.md)
 
-`std::error` is the error convention of std: new std modules report failure through it, and `std::io` and `String`,
-which keep C's errors and a `bool` today, move to it later. An `Error` is a code and a domain: a zero code means
+`std::error` is the error convention of std: std modules report failure through it, [std::io](io.md) among them,
+and `String`, which keeps a `bool` today, moves to it later. An `Error` is a code and a domain: a zero code means
 success, and the domain says which list of codes a nonzero code belongs to, `errno`'s values, std's own codes or a
 library's. A function that can fail returns its values and then an `Error`, through multiple return values (spec 6.2),
 and the caller takes them apart: `int port, Error e = parse_port(text);`, then `e.failed()`. `import std::error;` gives

@@ -4,24 +4,27 @@
 
 `std::io` is files and the standard streams, as an API of its own over `stdio.h`. It passes on the listed names:
 `import std::io;` gives `stdio.h`'s `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t`, unqualified and as
-`io::name`, with `export import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t };` (spec 2.2), and
+`io::name`, with `export import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t };` (spec 2.2),
+`std::error`'s `Error` as `io::Error`, with its methods, through `export import std::error { Error };`, and
 `std::io`'s own names below as `io::name`. The rest of `stdio.h` stays in `std::libc::io` and `std::libc`.
 
 ```cove
 // notes.cove
 import std::io;
+import std::error;
 
 int main() {
-    io::File *file = io::open_file("notes.txt", io::WRITE);
+    io::File *file, io::Error e = io::open_file("notes.txt", io::WRITE);
 
-    if (file == nullptr) {
+    if (e.failed()) {
+        stderr.printf("notes.txt: %s\n", error::message(e));
         return 1;
     }
 
     file.printf("%d\n", 42);
     stdout.write_line("written");
 
-    return file.close() == EOF;
+    return file.close().failed();
 }
 ```
 
@@ -31,16 +34,17 @@ int main() {
 | `FILE`, `stdin`, `stdout`, `stderr`, `EOF`, `size_t` | `stdio.h`'s own, passed on |
 | `io::Mode` | how `open_file` opens a file (below) |
 | `io::Origin` | where `seek` counts from: `io::FROM_START`, `io::FROM_CURRENT` or `io::FROM_END` |
+| `io::Error` | `std::error`'s `Error` ([std::error](error.md)), passed on: the last result of every function that can fail |
 
 | Function | Calls | Returns | Result |
 | --- | --- | --- | --- |
-| `open_file(path, mode)` | `fopen` | the stream, or `NULL` | must use |
-| `temp_file()` | `tmpfile` | the stream, or `NULL` | must use |
-| `remove(path)` | `remove` | 0, or nonzero | must use |
-| `rename(old_path, new_path)` | `rename` | 0, or nonzero | must use |
-| `printf(format, ...)` | `vprintf` | the number of characters written, or a negative value | discardable |
-| `write(text)` | `fputs(text, stdout)` | non-negative, or `EOF` | discardable |
-| `write_line(text)` | `puts` | non-negative, or `EOF` | discardable |
+| `open_file(path, mode)` | `fopen` | the stream and an `Error`; `NULL` on failure | must use |
+| `temp_file()` | `tmpfile` | the stream and an `Error`; `NULL` on failure | must use |
+| `remove(path)` | `remove` | an `Error` | must use |
+| `rename(old_path, new_path)` | `rename` | an `Error` | must use |
+| `printf(format, ...)` | `vprintf` | an `Error` | discardable |
+| `write(text)` | `fputs(text, stdout)` | an `Error` | discardable |
+| `write_line(text)` | `puts` | an `Error` | discardable |
 
 | Mode | `fopen` | Mode | `fopen` |
 | --- | --- | --- | --- |
@@ -55,34 +59,99 @@ Methods of `io::File`:
 
 | Method | Calls | Returns | Result |
 | --- | --- | --- | --- |
-| `printf(format, ...)` | `vfprintf` | the number of characters written, or a negative value | discardable |
-| `write(text)` | `fputs` | non-negative, or `EOF` | discardable |
-| `write_line(text)` | `fputs`, then `fputc('\n')` | non-negative, or `EOF` | discardable |
-| `putc(c)` | `fputc` | `c`, or `EOF` | discardable |
-| `write_bytes(data, size)` | `fwrite(data, 1, size, file)` | the bytes written, fewer on error | discardable |
-| `getc()` | `fgetc` | the next character, or `EOF` | must use |
-| `read_line(buffer, size)` | `fgets` | `buffer`, or `NULL` at end of file or on error | must use |
-| `read_bytes(buffer, size)` | `fread(buffer, 1, size, file)` | bytes read, fewer at end of file or error | must use |
-| `seek(offset, origin)` | `fseek`, with `SEEK_SET`, `SEEK_CUR` or `SEEK_END` | 0, or nonzero | must use |
-| `tell()` | `ftell` | the position, or -1 | must use |
+| `printf(format, ...)` | `vfprintf` | an `Error` | discardable |
+| `write(text)` | `fputs` | an `Error` | discardable |
+| `write_line(text)` | `fputs`, then `fputc('\n')` | an `Error` | discardable |
+| `putc(c)` | `fputc` | an `Error` | discardable |
+| `write_bytes(data, size)` | `fwrite(data, 1, size, file)` | an `Error` unless all `size` bytes are written | discardable |
+| `getc()` | `fgetc`, and `ferror` after `EOF` | the next character, or `EOF` at end of file or on an error, and an `Error` for the error | must use |
+| `read_line(buffer, size)` | `fgets`, and `ferror` after `NULL` | `buffer`, or `NULL` at end of file or on an error, and an `Error` for the error | must use |
+| `read_bytes(buffer, size)` | `fread(buffer, 1, size, file)`, and `ferror` after a short count | the bytes read, fewer at end of file or on an error, and an `Error` for the error | must use |
+| `read_exact(buffer, size)` | `fread(buffer, 1, size, file)`, and `ferror` after a short count | an `Error`: `error::END_OF_FILE` in `error::STD` if the file ends first | must use |
+| `seek(offset, origin)` | `fseek`, with `SEEK_SET`, `SEEK_CUR` or `SEEK_END` | an `Error` | must use |
+| `tell()` | `ftell` | the position and an `Error`; -1 on failure | must use |
 | `rewind()` | `rewind` | nothing | |
-| `flush()` | `fflush` | 0, or `EOF` | must use |
-| `close()` | `fclose` | 0, or `EOF` | must use |
-| `eof()` | `feof` | `true` at end of file | must use |
-| `error()` | `ferror` | `true` after an error | must use |
+| `flush()` | `fflush` | an `Error` | must use |
+| `close()` | `fclose` | an `Error`; the stream is closed either way | must use |
 | `clear_error()` | `clearerr` | nothing | |
 
-- Errors are C's: a function returns what its C call returns, and `errno` says why (`import std::libc::errno;`).
-  No wrapper checks, locks or allocates anything its C call does not.
-- Every function but the two `printf`s is `inline` (spec 7.5), so `stdout.write(s)` can cost what
-  `fputs(s, stdout)` costs, and `[[inline]]` forces it. A constant mode costs nothing: at `-O1` and above, gcc 13 and
-  clang 18 compile `io::open_file(path, io::READ)` to `fopen(path, "r")`. A `Mode` that is not one of the
-  enumerators is undefined behaviour, as a bad mode string is for `fopen`. The `printf`s are variadic, so they stay
-  ordinary functions and `[[inline]]` rejects them. Each module that includes `std::io`'s header compiles 21 small
-  `static inline` functions, and at `-O0` emits a copy of each one it calls.
-- `stdout.printf("%d\n", n)` lowers to `std__io__File__printf(stdout, "%d\n", n)`. The writes are `[[discardable]]`
-  because a stream remembers its errors: check `error()`, or the result of `flush()` or `close()`, where buffered
-  output is written.
+A multi-value call cannot be a condition (spec 6.4), so a read loop takes the results apart inside the loop:
+
+```cove
+// lines.cove
+import std::io;
+import std::error;
+
+/** The number of newline characters in the file at path. */
+(long, io::Error) count_lines(const char *path) {
+    io::File *file, io::Error e = io::open_file(path, io::READ);
+
+    if (e.failed()) {
+        return 0, e;
+    }
+
+    long lines = 0;
+
+    while (true) {
+        int c, io::Error read = file.getc();    // end of file is EOF, not an error
+
+        if (read.failed()) {
+            (void)file.close();
+            return 0, read;
+        }
+
+        if (c == EOF) {
+            return lines, file.close();
+        }
+
+        lines += c == '\n';
+    }
+}
+
+int main(int argc, char **argv) {
+    for (int i = 1; i < argc; i++) {
+        long lines, io::Error e = count_lines(argv[i]);
+
+        if (e.failed()) {
+            stderr.printf("%s: %s\n", argv[i], error::message(e));
+            continue;
+        }
+
+        io::printf("%ld %s\n", lines, argv[i]);
+    }
+
+    return 0;
+}
+```
+
+- Errors follow [std::error](error.md): every function that can fail returns its values, then an `io::Error`,
+  `(Error){}` on success and on failure `errno`'s code in `error::ERRNO`, read only after the C call failed. A value
+  beside a failed `Error` is what the C call returned (`NULL`, `EOF`, -1 or a short count). `import std::error;`
+  gives `error::message(e)` and the codes, and `import std::libc::errno;` gives `ENOENT` and the others for
+  `e.is(ENOENT, error::ERRNO)`. A destructuring with `_`, `io::File *f, _ = …;`, drops the `Error` with no warning
+  (spec 6.4).
+- End of file is not an error: `getc`, `read_line` and `read_bytes` give `EOF`, `NULL` or a short count with a
+  success `Error`. They call `ferror` only after the C call reported end of file or an error, so a normal read costs
+  its C call and one compare. `read_exact` is the one read for which an early end of file is an error,
+  `error::END_OF_FILE` in `error::STD`; the bytes read so far are in `buffer`, but their number is not returned.
+- A stream's error indicator stays set until `clear_error()` or `rewind()`, so once a read or write on a stream has
+  failed, end of file on it is reported as an error, with whatever `errno` then holds. Call `clear_error()` after
+  handling an error to go on reading.
+- A failed call always gives a failed `Error`: when the C call left `errno` at 0, which POSIX does not allow but C23
+  does, the code is `error::UNKNOWN` in `error::STD` ([std::error](error.md)).
+- Every function but the two `printf`s is `inline` (spec 7.5), so a call costs its C call and one test of its result,
+  plus `ferror` only after an end of file or a failure and a read of `errno` only after a failure, and `[[inline]]`
+  forces it. A caller that tests `e.failed()` right after a call gets the code it would write in C: at `-O1` and above,
+  gcc 13 and clang 18 compile `io::open_file(path, io::READ)` followed by that test to `fopen(path, "r")` and a null
+  test. A `Mode` that is not one of the enumerators is undefined behaviour, as a bad mode string is for `fopen`. The
+  `printf`s are variadic, so they stay ordinary functions and `[[inline]]` rejects them. Each module that includes
+  `std::io`'s header compiles 20 small `static inline` functions and `std::error`'s three, and at `-O0` emits a copy of
+  each one it calls.
+- `stdout.printf("%d\n", n)` lowers to `std__io__File__printf(stdout, "%d\n", n)`. The writes are `[[discardable]]`,
+  so `io::printf(…);` drops its `Error` without a warning; keep it, `io::Error e = file.write(s);`, or check the
+  `Error` of `flush()` or `close()`, where buffered output is written.
+- The `printf`s return only an `Error`. `std::libc::io`'s `printf` and `fprintf` give the number of characters
+  written, and its `feof` and `ferror` read the stream's indicators.
 - `std::io` passes on no other `stdio.h` name: `io::fopen` is an error, and Cove does not know a bare `printf`. It
   still compiles, as an unknown C name, because every header reaches the generated C (a known gap of the
   scaffold). Write `nullptr` for `NULL`.
@@ -95,6 +164,8 @@ Methods of `io::File`:
 - The `printf`s name their variable arguments and pass them to `vprintf` and `vfprintf` (spec 7.6), so a function
   that names its own forwards them with `io::printf(format, ...args)` or `file.printf(format, ...args)`. In the
   method's `gnu::format` the indexes count the hidden `self` as parameter 1:
-  `[[gnu::format(printf, 2, 3)]] int printf(const char *format, ...args)`.
+  `[[gnu::format(printf, 2, 3)]] Error printf(const char *format, ...args)`.
 - `std::io` has no `import c` line. A header it needs comes through a `std::libc::<topic>` module, for the
-  reason the topics import no other module ([std::libc](libc.md#topics)).
+  reason the topics import no other module ([std::libc](libc.md#topics)). It imports `std::error` for `Error`, so
+  a program that imports `std::io` also holds `std::error`'s C file and, when the header cache misses, reads three
+  more libc topics (`std::libc::stdint`, `errno` and `string`).

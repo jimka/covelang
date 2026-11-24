@@ -9,7 +9,8 @@ generics.
 ## Modules
 
 - [`std::libc`](libc.md), the C standard library, whole or in twelve `std::libc::<topic>` modules by header.
-- [`std::io`](io.md), files and the standard streams, a readable API of its own over `stdio.h`.
+- [`std::io`](io.md), files and the standard streams, a readable API of its own over `stdio.h` that returns
+  `std::error`'s `Error`.
 - [`std::ops`](ops.md), the operator traits `Eq`, `Ord`, `Add`, `Sub`, `Mul` and `Div` for bounds and structs.
 - [`std::string`](string.md), byte strings: the view `Str` and the owning, null-terminated `String`.
 - [`std::text`](text.md), text over byte strings: `std::text::utf8` and `std::text::ascii`.
@@ -17,7 +18,8 @@ generics.
 
 ## Rules for every module
 
-- Zero cost: a wrapper is its C call and checks, locks or allocates nothing more, and you import only what you use.
+- Zero cost: a wrapper is its C call and a test of the C result, which turns a failure into an `Error`; it checks,
+  locks or allocates nothing more, and you import only what you use.
 - Names: a type (struct, union, enum, typedef or trait) is CamelCase, as `File` and `Mode` are; a function, method,
   variable, parameter or module is lowercase snake_case, as `open_file`, `write_line` and `std::libc::io` are; an
   enumerator or constant is uppercase, as `READ`, `FROM_START` and `NOT_FOUND` are. A C name
@@ -26,8 +28,9 @@ generics.
   modules read their headers with C's transitive meaning, so one that imports a C header passes on every name it brings.
 - Module names live apart from C's names (spec 2.5), so a C name or a local may share a module's name. An `m::name`
   for a C name, inside the scope of a local named `name`, prints as `name` and reaches the local (a known gap).
-- A function that can fail returns its values, then an `Error` ([the convention](error.md#the-convention)); `std::io`
-  and `String` keep C's errors and a `bool` until they move to it.
+- Errors: a function that can fail returns its values, then `std::error`'s `Error`
+  ([the convention](error.md#the-convention)), which its module passes on, as `io::Error`; end of file is not an
+  error for a plain read. `String` keeps a `bool` until it moves to it.
 - A method that only reads its receiver is const (spec 3.1), so it works on a `const` value; one that passes `self` to
   a C function taking a pointer to non-const, as `std::io`'s do, is not.
 - Every module is one more header context to read when the header cache misses, and a module with nothing to

@@ -136,7 +136,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | `#include <stdio.h>`, `<stdlib.h>`, `<string.h>` … | `import std::libc;` | [The standard library](rationale.md#the-standard-library) |
 | `#include <string.h>` alone | `import std::libc::string;` | [The standard library](rationale.md#the-standard-library) |
 | `fprintf(stdout, "%d\n", n)` | `stdout.printf("%d\n", n)` with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
-| `fopen(path, "r")` | `io::open_file(path, io::READ)` with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
+| `fopen(path, "r")` and a `NULL` test | `io::File *f, io::Error e = io::open_file(path, io::READ);` and `e.failed()`, with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
 | `char *buf` grown with `malloc`, `realloc` and `strcat` | `String` with `append`, `import std::string;` | [The standard library](rationale.md#the-standard-library) |
 | `strncmp(s, p, strlen(p)) == 0` | `s.starts_with(p)` on a `Str` | [The standard library](rationale.md#the-standard-library) |
 | `isdigit((unsigned char)c)` | `ascii::is_digit(c)`, `import std::text::ascii;` | [The standard library](rationale.md#the-standard-library) |
