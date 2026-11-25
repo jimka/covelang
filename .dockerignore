@@ -1,0 +1,9 @@
+# An allowlist: the build context holds only what the Dockerfile copies.
+*
+!LICENSE
+!Makefile
+!README.md
+!docs/
+!lib/
+!src/
+!tests/

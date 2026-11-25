@@ -250,3 +250,68 @@ Reading the headers named by `import c` is the slowest part of `cove` itself: li
 A change to any of these makes `cove` read every module's headers again and rewrite the cache; a run that fails while reading them leaves it as it was, and a cache file that was edited or cut short is ignored and written again. As for objects, only contents count, not modification times. `cove clean` removes the cache with the rest of `build/`; for a single file, delete it or its directory. `cove run file.cove` generates its C in a new temporary directory, so it keeps the cache in `$XDG_CACHE_HOME/cove/run/` instead, or in `$HOME/.cache/cove/run/` when `XDG_CACHE_HOME` is unset or not absolute: one file per source file, named by a digest of its absolute path. Nothing removes these files; deleting the directory is always safe. When neither variable is an absolute path, or that directory cannot be created, as with a `HOME` of `/dev/null`, `cove run` reads the headers every time. When the directory exists but the file cannot be written, as on a full disk, `cove run` fails with `cannot write`, as a build does. Two files that share `cove-out/` replace each other's cache.
 
 Limits: a header that would now be found where none was before is not noticed, such as one added to a directory searched before the one that supplied it, or one that a `__has_include` tests; neither is a change of variables such as `CPATH` that change the include search. Delete the cache or run `cove clean` after such a change. `cove run` names its cache file by the source file's absolute path, but the key holds the source root as the command line spells it, so running one file by two spellings, such as `cove run p/main.cove` and `cove run main.cove` inside `p/`, reads the headers again whenever the spelling changes. The cache is off where `/proc/self/exe` cannot be read (outside Linux).
+
+## Container images
+
+Each release publishes container images that hold `cove` with everything it needs, so a project builds without installing Cove, on your machine or in CI:
+
+| Image | Holds |
+|---|---|
+| `ghcr.io/jimka/cove:<version>`, `latest` | `cove` and the standard library, gcc 13 as `cc`, libclang 18, pkg-config and git, on Ubuntu 24.04 |
+| `ghcr.io/jimka/cove:<version>-clang`, `clang` | the same, plus clang 18 |
+
+`<version>` is the release without its `v`, such as `0.1.0`. In CI, name a version, so that a new release does not change your build; `latest` and `clang` move with each release. The images are for x86-64 only. The clang image does not change the C compiler: select clang with `cc = "clang"` or `--cc clang`, as anywhere else. The images have no entrypoint, their working directory is `/work`, and with no command they start `bash`. To build the project in the current directory, or to work in a shell there:
+
+```sh
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/jimka/cove:0.1.0 cove build
+docker run --rm -it -u "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/jimka/cove:0.1.0
+```
+
+`-v` mounts the project at `/work`, and `-u` makes the files `cove` writes yours instead of root's. `cove run file.cove` keeps its cache of the C headers in the home directory, which does not outlast the container (with `-u`, often one it cannot write), so it reads the headers every time ([The C header cache](#the-c-header-cache)); a project keeps its cache in `build/`.
+
+In CI, the jobs below run as root, and an error, or a warning under `-Werror`, fails the job; once the project has tests, add `cove test` before the build (with none it fails, see [Testing](#testing)). In GitHub Actions, a job runs its steps in the image, in `.github/workflows/build.yml`:
+
+```yaml
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ghcr.io/jimka/cove:0.1.0
+    steps:
+      - uses: actions/checkout@v7
+      - run: cove build --release -Werror
+```
+
+In GitLab CI, in `.gitlab-ci.yml`, here for a project named `hello`:
+
+```yaml
+build:
+  image: ghcr.io/jimka/cove:0.1.0
+  script: [cove build --release -Werror]
+  artifacts:
+    paths: [build/release/hello]
+```
+
+The images hold only the C standard library's development files. A project that imports another C library needs that library's: install them in the job, before the build (`apt-get update && apt-get install -y zlib1g-dev`), or derive an image of your own; without them, `cove` reports the missing header, or the package that pkg-config cannot find ([Packages](#packages)):
+
+```dockerfile
+FROM ghcr.io/jimka/cove:0.1.0
+RUN apt-get update && apt-get install -y --no-install-recommends zlib1g-dev && rm -rf /var/lib/apt/lists/*
+```
+
+A program built in the images links glibc 2.39 and needs glibc 2.38 or later wherever it runs, because under C23 glibc binds `strtol`, `scanf` and similar functions to their `__isoc23_` versions, new in 2.38. On Debian 12 or Ubuntu 22.04 it fails with ``version `GLIBC_2.38' not found``. To run a release on older systems, link it statically. A static program needs each library's static archive (`libz.a` is in `zlib1g-dev`), and glibc's functions that load modules at run time, such as `getaddrinfo` and `getpwnam`, still need the shared glibc of the system it runs on; the linker warns about them.
+
+```toml
+[profile.release]
+ldflags = ["-static"]
+```
+
+To build the images from a clone of the repository, the last command running the test suite against the installed `cove` as an unprivileged user, as CI does, without the website check:
+
+```sh
+docker build -t cove .                             # cove with gcc
+docker build --target cove-clang -t cove:clang .   # the same, plus clang
+docker build --target test .                       # runs tests/run.sh against the installed cove
+```
