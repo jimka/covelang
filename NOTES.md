@@ -158,14 +158,13 @@ These defaults were accepted as they stand, to be revisited once there is more e
 
 ## Known bugs
 
-Found on 2026-11-22 while planning `cove test` and mocks; none is fixed, and no plan covers the first four.
+Found on 2026-11-22 while planning `cove test` and mocks, unless an entry gives another date; none is fixed, and no plan covers any of them.
 
 - **An exported `constexpr` object does not build.** `constexpr int CAP = 4;` in `lib.cove` puts `extern const int lib__CAP;` in `lib.cove.h` and `constexpr int lib__CAP = 4;` in `lib.c`. gcc 13 rejects the pair ("underspecified declaration of 'lib__CAP', which is already declared", "static declaration follows non-static declaration"), since `constexpr` gives internal linkage (C23 6.2.2). clang 18 has no `constexpr` at all ("unknown type name 'constexpr'"), so there the fix may be a documented compiler requirement instead.
 - **`CC=clang make test` fails `std_libc` and `std_libc_topics`** on `feature/string-update` at `46c1edd`, through `-Wformat-nonliteral`; gcc passes them.
 - **A literal converted to `Str` breaks a function-like macro's argument.** With `#define SET(e) ((void)(e))`, `SET(s = "ab");` for a `Str s` prints the compound literal `(struct std__string__Str){ "ab", sizeof("ab") - 1 }` unparenthesized, so the preprocessor reads its comma as a second argument ("macro "SET" passed 2 arguments, but takes just 1"). Parenthesizing the compound literal should fix it (not tried).
 - **The ambiguous-trait-method hint is unusable for two traits of one name.** Two traits named `Show`, from two modules, both implemented for `int`, report "(Show, Show); call it as 'Show::show(p)' or 'Show::show(p)'": the names are not qualified, and `Tr::m(p)` cannot be called on a built-in (a known gap the hint still recommends).
 - **An exported array of unknown size is never declared in its module's header.** `const int table[] = {1, 2, 3};` in `lib.cove` gets no declaration in `lib.cove.h` (`emit_declarations` in `src/backend/emit_c.cpp` skips it), so a module that uses `lib::table` fails in C with "'lib__table' undeclared" (found 2026-11-24 by test-mocks' audit, reproduced on main at `e09aa22`). test-mocks declares one as `extern T name[];`, but only for a static a test file reaches; the same line for every exported one should fix it.
-- **A release build keeps its asserts:** the release profile never defines `NDEBUG`, so std's debug-only checks (`Vec`, `SmallVec`, `Pool`, `Arena`) stay in. [plans/release-asserts.md](plans/release-asserts.md) fixes it.
 
 ## Working conventions
 
