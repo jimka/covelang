@@ -30,6 +30,7 @@ hello/
                          and the list of linked objects
     hello                the executable
   build/release/         output of the release profile
+  build/debug-test/      output of `cove test` (see Testing), and build/release-test/ with --release
 ```
 
 Module names are paths relative to `source/`, or to the `COVE_PATH` or system directory a module is found in (see Finding modules). The entry is always `source/main.cove`.
@@ -114,6 +115,7 @@ A table replaces pkg-config for its package; a missing key is `[]`, and a table 
 | `cove build` | build `build/<profile>/<name>` | build the file's name without `.cove`, or `-o FILE` |
 | `cove run [-- args]` | build, then run the program with `args` | build in a temporary directory and run |
 | `cove clean` | remove `build/` | |
+| `cove test` | build and run the tests of `source/` | error |
 
 Without a file argument, a command works on the project found in the current directory or the nearest parent that has a `cove.project`, so it can run from any subdirectory. Naming a file always selects single-file mode, even inside a project. `cove run` runs the program in the directory `cove` was started from.
 
@@ -127,11 +129,81 @@ Options:
 | `--c-visibility V` | `strict` (the default) or `transitive`, overriding the project's `c_visibility`; for a single file, the only way to set it (spec 2.4) |
 | `-j N` | project only: compile `N` C files at once (default: one per core); ignored for a single file |
 | `-Werror` | make cove's warnings errors (for the C compiler's, use `--cflag -Werror`) |
+| `--filter TEXT` | `cove test` only: the tests whose `module::name` contains `TEXT`, or just the one named exactly `TEXT` |
+| `--timeout N` | `cove test` only: seconds each test may run (default: 10) |
 | `--root DIR` | single file only: the source root (default: the file's directory) |
 | `-d DIR` | single file only: the directory for generated C |
 | `-o FILE` | single file only: the executable to write (default: the file's name without `.cove`, in the current directory; a directory of that name is an error) |
 
 The C compiler is `--cc`, else `[build] cc`, else `$CC`, else `cc`.
+
+## Testing
+
+A test is a `[[test]]` function in a `*_test.cove` file under `source/`, at any depth, beside the code it tests
+([spec 7.8](spec.md#78-tests), [std::test](std/test.md)). `cove test` builds every such file, what they import and
+`std::test` into one program, `build/debug-test/<name>`, with a generated `main` that holds the table of tests, then
+runs each test in a process of its own, up to `-j N` at once, and prints each as it ends. `source/main.cove` is not part
+of it, so a library without one can be tested, and no other command reads a test file that `source/main.cove` does not
+import.
+
+```text
+score/
+  cove.project
+  source/score.cove        the module under test
+  source/score_test.cove   its tests, module score_test
+  build/debug-test/        c/ and obj/ as for a profile, the executable score, and the lock file beside it
+```
+
+A run with `clamp` of the [std::test](std/test.md) example broken:
+
+```console
+$ cove test -j 1
+FAIL score_test::clamps_high_scores (1 ms): exit status 1
+source/score_test.cove:6: check failed: test::equal<int>(score::clamp(250), 100);
+       got: 250
+  expected: 100
+ok   score_test::tens_checks_its_argument (1 ms)
+1 passed, 1 failed, 0 skipped
+```
+
+A passing test's output is hidden; any other's follows its line. How the test's process ends decides:
+
+| How the test ends | Printed | Counts as |
+|---|---|---|
+| it returns with no failed check | `ok   <name> (<ms> ms)` | passed |
+| it calls `test::skip` with no failed check | `skip <name> (<ms> ms)`, then its output | skipped |
+| `exit(0)` before the test returned | `FAIL …: exited before the test finished` | failed |
+| a failed check (status 1), or another exit | `FAIL …: exit status <n>` | failed |
+| a signal, such as a crash or an abort it did not expect | `FAIL …: <the signal's description>`, as `strsignal` gives it, such as `Segmentation fault` | failed |
+| still running after `--timeout` seconds (default 10) | killed; `FAIL …: timed out after <s> s` | failed |
+| more than 1 MiB of output | killed; `FAIL …: printed more than 1 MiB` | failed |
+
+The last line gives the totals, and the status is 0 only if a test ran and none failed. `--filter TEXT` runs the tests
+whose `module::name` contains `TEXT`, or, when one is named exactly `TEXT`, that test alone: with `v_test::push` and
+`v_test::push_many`, `--filter push` runs both and `--filter v_test::push` the first. No test files, none with a
+`[[test]]`, or a filter that matches nothing is an error, status 1. A test reads end of file on its standard input.
+
+`--release` builds `build/release-test/` with the release profile, whose `asserts` is off by default, so `NDEBUG` is
+defined and a test of an `assert` skips. `--cflag -UNDEBUG` keeps them for one run, optimized, as the `asserts`
+paragraph above says. `cove test` adds no flag of its own to the profile's.
+
+The executable runs one test without the runner, for a debugger: it exits 0 for a pass, 1 for a failure and 97 for a
+skip, and run without a name or with an unknown one, it lists the tests and exits 2.
+
+```console
+$ gdb --args build/debug-test/score score_test::clamps_high_scores
+```
+
+- Tests run in the project directory, at once and in no fixed order, so give the files a test writes names of its
+  own, or run with `-j 1`.
+- A second `cove test` in the same profile waits until the first ends, through `build/debug-test.lock` or
+  `build/release-test.lock`.
+- A sanitizer goes in both `cflags` and `ldflags` with `-fno-sanitize-recover=all`, such as
+  `cflags = ["-fsanitize=undefined", "-fno-sanitize-recover=all"]`; without it UBSan only prints, and the test passes.
+- A file whose name, or the name of a directory it is in under `source/`, starts with `.` is not a test file, so an
+  editor's lock file such as `.#score_test.cove` is left alone.
+- Limits: test files in symlinked directories are not found, and a test file that is not found is not reported. A
+  process that a test starts is not killed with it.
 
 ## The compile commands
 

@@ -1,0 +1,175 @@
+// std::mem::arena's API (docs/std/mem.md): Arena, its allocator, and Builder<T>.
+import std::libc::errno;
+import std::libc::stddef;
+import std::libc::stdint;
+import std::libc::string as cstring;
+import std::error { Error, ERRNO, STD, OUT_OF_MEMORY };
+import std::mem { Allocator };
+import std::mem::arena { Arena, Builder, GUARD_SIZE };
+import std::test;
+import arena_only;
+
+struct Node {
+    struct Node *left;
+    struct Node *right;
+}
+
+/** A type aligned above the arena's 8-byte steps. */
+struct Wide {
+    alignas(32) char bytes[32];
+}
+
+/** A fresh arena of one GUARD_SIZE, which the test must be able to reserve. */
+static Arena fresh() {
+    Arena a, Error e = Arena::reserve(1);
+    test::succeeded(e);
+
+    return a;
+}
+
+[[test]] void allocates_in_8_byte_steps_and_aligns_above() {
+    Arena a = fresh();
+    char *base = a.mark();
+
+    char *n1 = (char *)a.make<Node>();
+    char *n2 = (char *)a.make<Node>();
+    test::equal<ptrdiff_t>(n1 - base, 0);
+    test::equal<ptrdiff_t>(n2 - n1, 16);
+
+    char *p = a.alloc(3);
+    char *q = a.alloc(1);
+    test::equal<ptrdiff_t>(p - base, 32);
+    test::equal<ptrdiff_t>(q - p, 8);
+    test::equal<uintptr_t>((uintptr_t)q % 8, 0);
+
+    char *w = (char *)a.make<Wide>();
+    test::equal<ptrdiff_t>(w - base, 64);
+    test::equal<uintptr_t>((uintptr_t)w % 32, 0);
+    a.release();
+}
+
+[[test]] void reset_returns_to_a_mark() {
+    Arena a = fresh();
+    char *m = a.mark();
+    (void)a.alloc(100);
+    a.reset(m);
+    test::check(a.alloc(1) == m);
+    a.release();
+}
+
+[[test]] void grow_top_grows_the_latest_allocation() {
+    Arena a = fresh();
+    char *g = a.alloc(8);
+    a.grow_top(g, 64);
+    test::equal<ptrdiff_t>((char *)a.alloc(1) - g, 64);
+    a.release();
+}
+
+[[test]] void grow_top_checks_the_latest_allocation() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    Arena a = fresh();
+    char *first = a.alloc(8);
+    (void)a.alloc(8);
+    test::expect_abort();
+    a.grow_top(first, 16);
+}
+
+[[test]] void builder_commits_its_items() {
+    Arena a = fresh();
+    Builder<int> b = Builder<int>::start(&a);
+
+    for (int i = 1; i <= 5; i++) {
+        b.push(i);
+    }
+
+    b.finish();
+    int sum = 0;
+
+    for (size_t i = 0; i < b.len(); i++) {
+        sum += b.data()[i];
+    }
+
+    test::equal<size_t>(b.len(), 5);
+    test::equal<int>(sum, 15);
+    // Five 4-byte ints take 20 bytes, rounded up to the arena's 8-byte steps.
+    test::equal<ptrdiff_t>((char *)a.alloc(1) - (char *)b.data(), 24);
+    a.release();
+}
+
+[[test]] void an_empty_builder_takes_nothing() {
+    Arena a = fresh();
+    Builder<int> empty = Builder<int>::start(&a);
+    empty.finish();
+    const Builder<int> *view = &empty;
+    test::equal<size_t>(empty.len(), 0);
+    test::check(a.mark() == (char *)empty.data());
+    test::equal<size_t>(view.len(), 0);
+    a.release();
+}
+
+[[test]] void the_allocator_resizes_the_top_in_place_and_moves_the_rest() {
+    Arena a = fresh();
+    // A top that is not 16-aligned: the allocator's blocks still are.
+    (void)a.alloc(8);
+    Allocator al = a.allocator();
+    void *x, Error e = al.allocate(10);
+    test::succeeded(e);
+    memcpy(x, "arena", 6);
+    void *y;
+    y, e = al.resize(x, 10, 100);
+    test::check(!e.failed());
+    test::check(y == x);
+    test::equal<uintptr_t>((uintptr_t)x % 16, 0);
+
+    void *z;
+    z, e = al.allocate(8);
+    void *moved;
+    moved, e = al.resize(y, 100, 200);
+    test::check(!e.failed());
+    test::check(moved != y && moved != z);
+    test::equal<uintptr_t>((uintptr_t)z % 16, 0);
+    test::equal<uintptr_t>((uintptr_t)moved % 16, 0);
+    test::equal_c_text((char *)moved, "arena");
+    al.free(moved);
+    a.release();
+}
+
+[[test]] void arena_alone_gives_its_allocator() {
+    Arena a = fresh();
+    test::check(arena_only::allocates(&a));
+    a.release();
+}
+
+[[test]] void release_twice_is_harmless() {
+    Arena a = fresh();
+    a.release();
+    a.release();
+    test::check(a.mark() == nullptr);
+}
+
+[[test]] void a_full_arena_reports_out_of_memory() {
+    Arena small = fresh();
+    Allocator sa = small.allocator();
+    void *all, Error e = sa.allocate(GUARD_SIZE);
+    test::check(!e.failed());
+
+    void *more;
+    more, e = sa.allocate(1);
+    test::check(more == nullptr);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal_c_text(error::message(e), "out of memory");
+
+    more, e = sa.resize(all, GUARD_SIZE, GUARD_SIZE + 1);
+    test::check(more == nullptr);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    small.release();
+}
+
+[[test]] void a_huge_reservation_fails() {
+    Arena huge, Error e = Arena::reserve(SIZE_MAX);
+    test::check(e.is(ENOMEM, ERRNO));
+    test::check(huge.mark() == nullptr);
+}

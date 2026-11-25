@@ -104,7 +104,10 @@ using Attributes = std::vector<Attribute>;
 /** Find an unprefixed attribute by name, or return null. */
 const Attribute *find_attribute(const Attributes &attrs, std::string_view name);
 
-/** True for attributes Cove consumes itself (`export`, `discardable`, `inline`) and never passes to the C compiler. */
+/**
+ * True for attributes Cove consumes itself (`export`, `discardable`, `inline`, `test`) and never passes to the C
+ * compiler.
+ */
 bool is_cove_attribute(const Attribute &attr);
 
 enum class BuiltinKind : uint8_t {

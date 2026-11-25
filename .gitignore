@@ -2,3 +2,4 @@
 cove-out/
 .worktrees/
 /tools/mkdocs/__pycache__/
+/tests/std/build/

@@ -1,0 +1,19 @@
+// std::mem's API (docs/std/mem.md): the Allocator interface and mem::heap.
+import std::libc::string as cstring;
+import std::mem { Allocator };
+import std::test;
+
+[[test]] void heap_allocates_and_resizes_with_a_copy() {
+    const Allocator *heap = &mem::heap;
+    char *h, mem::Error e = heap.allocate(16);
+    test::succeeded(e);
+    memcpy(h, "heap", 5);
+    h, e = heap.resize(h, 16, 1024);
+    test::require(!e.failed());
+    test::equal_c_text(h, "heap");
+    heap.free(h);
+}
+
+[[test]] void an_allocator_is_two_pointers() {
+    test::equal<size_t>(sizeof(Allocator), 2 * sizeof(void *));
+}

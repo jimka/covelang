@@ -1,0 +1,91 @@
+// std::text::utf8 (docs/std/text.md): decoding, validating and encoding.
+import std::string { Str, String };
+import std::text::utf8;
+import std::test;
+
+[[test]] void decode() {
+    struct Row { const char *label; Str bytes; uint32_t code; size_t size; }
+    const Row rows[] = {
+        { "a", "A", 0x41, 1 },
+        { "overlong", "\xC0\xAF", 0xFFFD, 1 },
+        { "e-acute", "\xC3\xA9", 0xE9, 2 },
+        { "e0 overlong", "\xE0\x80\x80", 0xFFFD, 1 },
+        { "euro", "\xE2\x82\xAC", 0x20AC, 3 },
+        { "surrogate", "\xED\xA0\x80", 0xFFFD, 1 },
+        { "emoji", "\xF0\x9F\x98\x80", 0x1F600, 4 },
+        { "plane 4", "\xF1\x80\x80\x80", 0x40000, 4 },
+        { "too big", "\xF4\x90\x80\x80", 0xFFFD, 1 },
+        { "ff", "\xFF", 0xFFFD, 1 },
+        { "empty", "", 0xFFFD, 0 },
+        { "truncated", "\xE2\x82", 0xFFFD, 1 },
+        { "fffd", "\xEF\xBF\xBD", 0xFFFD, 3 },
+        { "continuation", "\x80", 0xFFFD, 1 },
+        { "bad third", "\xE2\x82\x41", 0xFFFD, 1 },
+    };
+
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        uint32_t c, size_t n = utf8::decode(rows[i].bytes);
+        test::checkf(c == rows[i].code && n == rows[i].size, "%s: %X %zu", rows[i].label, (unsigned)c, n);
+    }
+}
+
+[[test]] void validate() {
+    struct Row { const char *label; Str bytes; bool ok; size_t len; size_t count; }
+    const Row rows[] = {
+        { "mixed", "h\xC3\xA9llo \xE2\x82\xAC", true, 10, 7 },
+        { "bad", "ab\xC0\xAF", false, 2, 0 },
+        { "short", "ok\xE2\x82", false, 2, 0 },
+        { "empty", "", true, 0, 0 },
+        { "fffd", "\xEF\xBF\xBD", true, 3, 1 },
+    };
+
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        utf8::Utf8 text, bool ok = utf8::validate(rows[i].bytes);
+        size_t count = ok ? utf8::count(text) : 0;
+        test::checkf(ok == rows[i].ok && text.len == rows[i].len && count == rows[i].count, "%s: %d %zu %zu",
+                     rows[i].label, ok, text.len, count);
+    }
+}
+
+[[test]] void a_valid_text_is_its_bytes() {
+    utf8::Utf8 text, bool ok = utf8::validate("h\xC3\xA9llo");
+    test::require(ok);
+    test::check(text.equals("h\xC3\xA9llo"));
+    test::equal<size_t>(text.slice(1, 3).len, 2);
+    test::equal<size_t>(text.as_str().len, 6);
+}
+
+[[test]] void encode() {
+    struct Row { uint32_t code; Str bytes; }
+    const Row rows[] = {
+        { 0x41, "A" },
+        { 0xE9, "\xC3\xA9" },
+        { 0x20AC, "\xE2\x82\xAC" },
+        { 0x1F600, "\xF0\x9F\x98\x80" },
+        { 0xD800, "\xEF\xBF\xBD" },
+        { 0x110000, "\xEF\xBF\xBD" },
+    };
+
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        char out[4];
+        size_t n = utf8::encode(rows[i].code, out);
+        test::equal_text((Str){ out, n }, rows[i].bytes);
+    }
+}
+
+[[test]] void decoding_then_encoding_gives_the_input() {
+    Str input = "Gr\xC3\xBC\xC3\x9F" "e";
+    String copy = {};
+    Str rest = input;
+
+    while (rest.len > 0) {
+        uint32_t c, size_t n = utf8::decode(rest);
+        char out[4];
+        size_t m = utf8::encode(c, out);
+        test::succeeded(copy.append((Str){ out, m }));
+        rest = rest.slice(n, rest.len);
+    }
+
+    test::equal_text(copy.as_str(), input);
+    copy.free();
+}

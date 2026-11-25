@@ -1,9 +1,7 @@
-// std::io's API (docs/std/io.md): its own names as io::name, the six stdio.h names it passes on (FILE, stdin, stdout,
-// stderr, EOF, size_t) unqualified and as io::name, and its errors: values first, then an io::Error, which is
-// std::error's Error, set from errno only when the C call failed. End of file is not an error, except for read_exact.
+// std::io's API (docs/std/io.md) as only standard output shows it: its own names as io::name and the six stdio.h names
+// it passes on (FILE, stdin, stdout, stderr, EOF, size_t) unqualified and as io::name. Its files and their errors are
+// tested in tests/std/source/io_test.cove.
 import std::io;
-import std::error;
-import std::libc::errno;
 
 int main() {
     // The standard output, through the shortcuts and the stream's methods: discardable writes, whose Error a plain
@@ -20,91 +18,6 @@ int main() {
     io::Error written = stdout.write_line("kept");
     io::printf("%d %d %d\n", written.failed(), io::stdin != nullptr, stderr != nullptr);
 
-    // Opening a file that does not exist: a null stream and errno's ENOENT.
-    io::File *missing, io::Error e = io::open_file("/nonexistent-cove-test/notes.txt", io::READ);
-    io::printf("%d %d\n", missing == nullptr, e.is(ENOENT, error::ERRNO));
-
-    // Reading back what was written to a temporary file, which holds "first\nsecond", 12 bytes.
-    io::File *file, io::Error opened = io::temp_file();
-
-    if (opened.failed()) {
-        return 1;
-    }
-
-    file.write_line("first");
-    file.write("second");
-    file.rewind();
-
-    char buffer[16];
-    char *line, io::Error first = file.read_line(buffer, (int)sizeof buffer);
-    int c, io::Error got = file.getc();
-    io::printf("%s%c %d %d\n", line, c, first.failed(), got.failed());
-
-    // Bytes, seek and tell.
-    e = file.seek(-6, io::FROM_END);
-    size_t count, io::Error read = file.read_bytes(buffer, 3);
-    long position, io::Error told = file.tell();
-    io::printf("%d %zu %.3s %d %ld %d\n", e.failed(), count, buffer, read.failed(), position, told.failed());
-    e = file.seek(-1, io::FROM_START);
-    io::printf("%d\n", e.is(EINVAL, error::ERRNO));
-    e = file.seek(0, io::FROM_START);
-    file.write_bytes("FIRST", 5);
-    e = file.seek(-5, io::FROM_CURRENT);
-    line, e = file.read_line(buffer, (int)sizeof buffer);
-    io::printf("%s", line);
-
-    // read_exact: all the bytes asked for, or END_OF_FILE when the file ends first.
-    e = file.read_exact(buffer, 3);
-    io::printf("%d %.3s\n", e.failed(), buffer);
-    e = file.read_exact(buffer, 4);
-    io::printf("%d %s\n", e.is(error::END_OF_FILE, error::STD), error::message(e));
-
-    // End of file is not an error: C's EOF, null line or short count, with a success Error.
-    c, e = file.getc();
-    io::printf("%d %d\n", c == EOF, e.failed());
-    line, e = file.read_line(buffer, (int)sizeof buffer);
-    io::printf("%d %d\n", line == nullptr, e.failed());
-    count, e = file.read_bytes(buffer, sizeof buffer);
-    io::printf("%zu %d\n", count, e.failed());
-    io::printf("%d\n", file.close().failed());
-
-    // A read error: reading a stream opened only for writing fails with EBADF, with C's EOF or null line too.
-    io::File *out, _ = io::open_file("/dev/null", io::WRITE);
-    c, e = out.getc();
-    io::printf("%d %d\n", c == EOF, e.is(EBADF, error::ERRNO));
-    line, e = out.read_line(buffer, (int)sizeof buffer);
-    io::printf("%d %d\n", line == nullptr, e.is(EBADF, error::ERRNO));
-    count, e = out.read_bytes(buffer, 4);
-    io::printf("%d %d\n", count == 0, e.is(EBADF, error::ERRNO));
-    e = out.read_exact(buffer, 4);
-    io::printf("%d\n", e.is(EBADF, error::ERRNO));
-    io::printf("%d\n", out.close().failed());
-
-    // A write error: writing to a stream opened only for reading, through each write. The error indicator it sets
-    // stays until clear_error or rewind, so until then end of file is reported as an error, with whatever errno holds.
-    io::File *in, _ = io::open_file("/dev/null", io::READ);
-    e = in.write_line("x");
-    io::printf("%d\n", e.is(EBADF, error::ERRNO));
-    e = in.write("x");
-    io::printf("%d\n", e.is(EBADF, error::ERRNO));
-    e = in.putc('x');
-    io::printf("%d\n", e.is(EBADF, error::ERRNO));
-    e = in.write_bytes("x", 1);
-    io::printf("%d\n", e.is(EBADF, error::ERRNO));
-    e = in.printf("%d", 1);
-    io::printf("%d\n", e.is(EBADF, error::ERRNO));
-    c, e = in.getc();
-    io::printf("%d %d\n", c == EOF, e.failed());
-    in.clear_error();
-    c, e = in.getc();
-    io::printf("%d %d\n", c == EOF, e.failed());
-    io::printf("%d\n", in.close().failed());
-
-    // Files by path.
-    e = io::remove("/nonexistent-cove-test/notes.txt");
-    io::printf("%d\n", e.is(ENOENT, error::ERRNO));
-    e = io::rename("/nonexistent-cove-test/a", "/nonexistent-cove-test/b");
-    io::printf("%d\n", e.is(ENOENT, error::ERRNO));
     io::printf("%d\n", stdout.flush().failed());
 
     return 0;

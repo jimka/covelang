@@ -73,6 +73,15 @@ struct Program {
     std::vector<std::unique_ptr<Module>> modules;
     Module *entry = nullptr;
 
+    /** The entries of a test build, the test files `cove test` found (spec 7.8); empty in every other command. */
+    std::vector<Module *> test_modules;
+
+    /** The `[[test]]` functions of a test build, by test module, then in source order; filled by collect_tests. */
+    std::vector<const Symbol *> tests;
+
+    /** Whether this is the program `cove test` builds. */
+    bool is_test_build() const { return !test_modules.empty(); }
+
     /**
      * Strongly connected components of the import graph, dependencies first. Modules in one component import each
      * other in a cycle, which is allowed (spec 2.3).

@@ -1,0 +1,3 @@
+# std's behaviour tests, which make test runs with cove test (CLAUDE.md).
+[project]
+name = "std-tests"

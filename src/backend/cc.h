@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <sys/types.h>
 #include <vector>
 
 namespace cove {
@@ -16,6 +17,19 @@ inline constexpr int EXEC_FAILED_STATUS = 127;
  * @returns the exit status, 128 + signal number if it was killed by a signal, or -1 if it could not be started.
  */
 int run_process(const std::vector<std::string> &argv, const std::string &output = "");
+
+/**
+ * Start a program in a child process without waiting for it, without a shell.
+ *
+ * @param argv - program name (looked up in PATH) followed by its arguments.
+ * @param output - if not empty, the file that receives the program's stdout and stderr.
+ * @param time_limit - if not 0, the child reads /dev/null and gets SIGALRM after this many seconds.
+ * @returns the child's pid, or -1 if it could not be started.
+ */
+pid_t start_process(const std::vector<std::string> &argv, const std::string &output, unsigned time_limit = 0);
+
+/** Read the output a finished child wrote to the file `log`, and delete the file. */
+std::string take_log(const std::string &log);
 
 /** Split a command string such as "ccache gcc" on whitespace. Quoting is not supported. */
 std::vector<std::string> split_command(const std::string &command);

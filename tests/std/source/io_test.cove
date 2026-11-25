@@ -1,0 +1,141 @@
+// std::io's API (docs/std/io.md): its files and their errors, values first, then an io::Error, which is std::error's
+// Error, set from errno only when the C call failed. End of file is not an error, except for read_exact. What only
+// standard output shows stays in tests/run/std_io.
+import std::io;
+import std::error;
+import std::libc::errno;
+import std::string { Str };
+import std::test;
+
+/** A temporary file holding "first\nsecond", 12 bytes, rewound to its start; the test stops if it cannot be made. */
+static io::File *first_and_second() {
+    io::File *file, io::Error opened = io::temp_file();
+    test::succeeded(opened);
+    test::succeeded(file.write_line("first"));
+    test::succeeded(file.write("second"));
+    file.rewind();
+
+    return file;
+}
+
+[[test]] void opening_a_missing_file_is_errnos_enoent() {
+    io::File *missing, io::Error e = io::open_file("/nonexistent-cove-test/notes.txt", io::READ);
+    test::check(missing == nullptr);
+    test::check(e.is(ENOENT, error::ERRNO));
+}
+
+[[test]] void a_temp_file_reads_back_lines_and_bytes() {
+    io::File *file = first_and_second();
+    char buffer[16];
+    char *line, io::Error first = file.read_line(buffer, (int)sizeof buffer);
+    int c, io::Error got = file.getc();
+    test::equal_c_text(line, "first\n");
+    test::equal<int>(c, 's');
+    test::check(!first.failed());
+    test::check(!got.failed());
+
+    // Bytes, seek and tell.
+    io::Error e = file.seek(-6, io::FROM_END);
+    size_t count, io::Error read = file.read_bytes(buffer, 3);
+    long position, io::Error told = file.tell();
+    test::check(!e.failed());
+    test::equal<size_t>(count, 3);
+    test::equal_text((Str){ buffer, 3 }, "sec");
+    test::check(!read.failed());
+    test::equal<long>(position, 9);
+    test::check(!told.failed());
+
+    e = file.seek(-1, io::FROM_START);
+    test::check(e.is(EINVAL, error::ERRNO));
+    test::succeeded(file.close());
+}
+
+[[test]] void a_write_after_a_seek_reads_back() {
+    io::File *file = first_and_second();
+    char buffer[16];
+    test::succeeded(file.seek(0, io::FROM_START));
+    test::succeeded(file.write_bytes("FIRST", 5));
+    test::succeeded(file.seek(-5, io::FROM_CURRENT));
+    char *line, io::Error e = file.read_line(buffer, (int)sizeof buffer);
+    test::check(!e.failed());
+    test::equal_c_text(line, "FIRST\n");
+
+    // read_exact: all the bytes asked for, or END_OF_FILE when the file ends first.
+    e = file.read_exact(buffer, 3);
+    test::check(!e.failed());
+    test::equal_text((Str){ buffer, 3 }, "sec");
+    e = file.read_exact(buffer, 4);
+    test::check(e.is(error::END_OF_FILE, error::STD));
+    test::equal_c_text(error::message(e), "end of file");
+    test::succeeded(file.close());
+}
+
+[[test]] void end_of_file_is_not_an_error() {
+    io::File *file = first_and_second();
+    char buffer[16];
+    test::succeeded(file.read_exact(buffer, 12));
+
+    // C's EOF, null line or short count, with a success Error.
+    int c, io::Error e = file.getc();
+    test::check(c == EOF);
+    test::check(!e.failed());
+    char *line;
+    line, e = file.read_line(buffer, (int)sizeof buffer);
+    test::check(line == nullptr);
+    test::check(!e.failed());
+    size_t count;
+    count, e = file.read_bytes(buffer, sizeof buffer);
+    test::equal<size_t>(count, 0);
+    test::check(!e.failed());
+    test::check(!file.close().failed());
+}
+
+[[test]] void reading_a_stream_opened_for_writing_is_ebadf() {
+    io::File *out, io::Error opened = io::open_file("/dev/null", io::WRITE);
+    test::succeeded(opened);
+    char buffer[16];
+
+    // With C's EOF or null line too.
+    int c, io::Error e = out.getc();
+    test::check(c == EOF);
+    test::check(e.is(EBADF, error::ERRNO));
+    char *line;
+    line, e = out.read_line(buffer, (int)sizeof buffer);
+    test::check(line == nullptr);
+    test::check(e.is(EBADF, error::ERRNO));
+    size_t count;
+    count, e = out.read_bytes(buffer, 4);
+    test::equal<size_t>(count, 0);
+    test::check(e.is(EBADF, error::ERRNO));
+    e = out.read_exact(buffer, 4);
+    test::check(e.is(EBADF, error::ERRNO));
+    test::check(!out.close().failed());
+}
+
+[[test]] void writing_a_stream_opened_for_reading_is_ebadf() {
+    io::File *in, io::Error opened = io::open_file("/dev/null", io::READ);
+    test::succeeded(opened);
+
+    // Through each write.
+    test::check(in.write_line("x").is(EBADF, error::ERRNO));
+    test::check(in.write("x").is(EBADF, error::ERRNO));
+    test::check(in.putc('x').is(EBADF, error::ERRNO));
+    test::check(in.write_bytes("x", 1).is(EBADF, error::ERRNO));
+    test::check(in.printf("%d", 1).is(EBADF, error::ERRNO));
+
+    // The error indicator it sets stays until clear_error or rewind, so until then end of file is reported as an
+    // error, with whatever errno holds.
+    int c, io::Error e = in.getc();
+    test::check(c == EOF);
+    test::check(e.failed());
+    in.clear_error();
+    c, e = in.getc();
+    test::check(c == EOF);
+    test::check(!e.failed());
+    test::check(!in.close().failed());
+}
+
+[[test]] void files_by_path() {
+    test::check(io::remove("/nonexistent-cove-test/notes.txt").is(ENOENT, error::ERRNO));
+    test::check(io::rename("/nonexistent-cove-test/a", "/nonexistent-cove-test/b").is(ENOENT, error::ERRNO));
+}

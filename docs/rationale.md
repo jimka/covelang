@@ -587,9 +587,51 @@ struct syntax__Point syntax__origin;
 
 - Making every tag a type name: after `struct stat st;`, the name `stat` would be a type name and the call `stat(…)` would no longer parse.
 
+## Tests
+
+A `[[test]]` function in a `*_test.cove` file beside the code is a test, and `cove test` runs each in a process of its own. Rules: [spec 7.8](spec.md#78-tests).
+
+```cove
+// clamp_test.cove
+import std::test;
+
+static int clamp(int score) {
+    return score > 100 ? 100 : score;
+}
+
+[[test]] void clamps() {
+    test::check(clamp(250) == 100);
+}
+```
+```c
+// generated C, abridged
+void clamp_test__clamps(void) {
+    std__test__report__inline__(std__test__check__inline__(clamp_test__clamp(250) == 100), "source/clamp_test.cove", 9, "test::check(clamp(250) == 100);");
+}
+// cove-test-main.c
+static const struct std__test__Case cases[] = {
+    { "clamp_test::clamps", clamp_test__clamps },
+};
+int main(int argc, char **argv) {
+    return std__test__run(argc, argv, cases, sizeof(cases) / sizeof(cases[0]));
+}
+```
+
+**Why.** C has no test runner, so each project picks a framework and registers every test a second time, or finds them with macros and linker tricks. The compiler already knows every function, so it writes the table. It also knows where each check is written, so a check needs no macro to report its file, line and text. A process per test keeps a crash, a hang or changed global state in that one test, and starting it by exec leaves the test a clean process for threads and debuggers. The checks are not `assert`, so a release run still checks.
+
+**Cost.** None in a normal build: test files and `std::test` are not read. A test build is one program, so one test file that does not compile stops all tests. With optimization a passing check is a compare and a branch where the C compiler inlines it, and each test costs one process: 1,000 trivial tests ran in under two seconds.
+
+**Not chosen.**
+
+- One program per test file: 100 files took about 30 times as long to build and run.
+- `fork` without exec: the child inherits the runner's state, and gdb cannot start one test.
+- Registration by constructors or linker sections: a static library loses them.
+- Tests inside the module they test: every build would read them.
+- A text form for every type: `equal` prints built-in types until std has formatting.
+
 ## The standard library
 
-`std` has `std::libc`, the C standard library, `std::io`, files and streams as methods on `FILE`, `std::string`, byte strings, `std::text`, UTF-8 and ASCII over them, `std::error`, the error type, `std::mem`, allocation, `std::vec`, containers, and `std::pool`, handles and slot pools. Each is documented in [the reference](std/README.md).
+`std` has `std::libc`, the C standard library, `std::io`, files and streams as methods on `FILE`, `std::string`, byte strings, `std::text`, UTF-8 and ASCII over them, `std::error`, the error type, `std::mem`, allocation, `std::vec`, containers, `std::pool`, handles and slot pools, and `std::test`, what unit tests call. Each is documented in [the reference](std/README.md).
 
 ```cove
 // fileio.cove

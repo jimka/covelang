@@ -1,0 +1,587 @@
+// std::string's API (docs/std/string.md): Str views and String, the owning null-terminated byte string, on the heap,
+// from an arena and from a counting allocator that can be told to fail.
+import std::libc::stdint;
+import std::libc::io as cio;
+import std::libc::string as cstring;
+import std::libc::stdlib;
+import std::error { Error, OUT_OF_MEMORY, STD };
+import std::mem { Allocator };
+import std::mem::arena { Arena, GUARD_SIZE };
+import std::string { Str, String, view, NOT_FOUND, INLINE_CAPACITY };
+import std::test;
+
+struct Record {
+    int id;
+    String name;
+}
+
+/**
+ * The state of an allocator over malloc: its calls, the blocks it has out, the size last asked for, the size of the
+ * block it gave last, and whether it fails.
+ */
+struct Counter {
+    int calls;
+    int blocks;
+    size_t asked;
+    size_t held;
+    bool failing;
+}
+
+/** A block filled with '#', so that a missing terminator shows, or null while failing. */
+static void *counted_allocate(void *context, size_t size) {
+    Counter *counter = context;
+    counter.calls++;
+    counter.asked = size;
+
+    if (counter.failing) {
+        return nullptr;
+    }
+
+    void *block = malloc(size);
+
+    if (block == nullptr) {
+        return nullptr;
+    }
+
+    counter.blocks++;
+    counter.held = size;
+
+    return memset(block, '#', size);
+}
+
+/** realloc of p, or null while failing or when old_size is not the block's size, so that the caller's growth fails. */
+static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size) {
+    Counter *counter = context;
+    counter.calls++;
+    counter.asked = new_size;
+
+    if (counter.failing || old_size != counter.held) {
+        return nullptr;
+    }
+
+    counter.held = new_size;
+
+    return realloc(p, new_size);
+}
+
+/** free of p, counted. */
+static void counted_free(void *context, void *p) {
+    Counter *counter = context;
+    counter.calls++;
+    counter.blocks--;
+    free(p);
+}
+
+static const mem::AllocatorFunctions counted_functions = { counted_allocate, counted_resize, counted_free };
+
+/** Whether p points into the size bytes at object, compared as integers since p may point into another object. */
+static bool points_into(const void *p, const void *object, size_t size) {
+    return (uintptr_t)p - (uintptr_t)object < size;
+}
+
+[[test]] void views_compare_and_slice() {
+    test::equal<size_t>(view("hello").len, 5);
+    test::equal<size_t>(view("").len, 0);
+    test::check(view("abc").equals(view("abc")));
+    test::check(!view("abc").equals(view("abd")));
+    test::check(!view("ab").equals(view("abc")));
+    test::check(view("ab").compare(view("abc")) < 0);
+    test::check(view("abd").compare(view("abc")) > 0);
+    test::equal<int>(view("abc").compare(view("abc")), 0);
+    test::equal_text(view("hello").slice(1, 4), "ell");
+    test::check(view("hello").starts_with(view("he")));
+    test::check(view("hello").ends_with(view("lo")));
+    test::check(!view("hello").starts_with(view("hello!")));
+
+    Str one = view("x");
+    test::equal<size_t>(one.as_str().len, 1);
+}
+
+[[test]] void views_find() {
+    test::equal<size_t>(view("hello world").find(view("o w")), 4);
+    test::equal<size_t>(view("aab").find(view("ab")), 1);
+    test::equal<size_t>(view("abc").find(view("")), 0);
+    test::equal<size_t>(view("").find(view("")), 0);
+    test::check(view("abc").find(view("abcd")) == NOT_FOUND);
+    test::check(view("abc").find(view("x")) == NOT_FOUND);
+    test::equal<size_t>(view("hello").find_byte('l'), 2);
+    test::check(view("hello").find_byte('z') == NOT_FOUND);
+    test::check(view("").contains(view("")));
+    test::check(view("abc").contains(view("bc")));
+    test::check(!view("abc").contains(view("cb")));
+}
+
+[[test]] void views_cut() {
+    Str key, Str value, bool found = view("key=value").cut(view("="));
+    test::equal_text(key, "key");
+    test::equal_text(value, "value");
+    test::check(found);
+
+    key, value, found = view("a=b=c").cut(view("="));
+    test::equal_text(key, "a");
+    test::equal_text(value, "b=c");
+
+    key, value, found = view("novalue").cut(view("="));
+    test::equal_text(key, "novalue");
+    test::equal_text(value, "");
+    test::check(!found);
+}
+
+[[test]] void a_string_moves_to_the_heap_past_its_inline_bytes() {
+    String s = {};
+    test::equal<size_t>(sizeof(String), 32);
+    test::equal<size_t>(s.len(), 0);
+    test::equal<size_t>(s.capacity(), 22);
+    test::equal_c_text(s.data(), "");
+
+    // Twenty-two bytes still fit inline.
+    test::succeeded(s.append(view("0123456789012345678901234567890").slice(0, 22)));
+    test::equal<size_t>(s.len(), 22);
+    test::equal<size_t>(s.capacity(), 22);
+    test::equal<size_t>(INLINE_CAPACITY, 22);
+
+    // The twenty-third byte moves the contents to the heap, doubling the capacity and rounding it up to 55.
+    test::succeeded(s.append_byte('!'));
+    test::equal<size_t>(s.len(), 23);
+    test::equal<size_t>(s.capacity(), 55);
+    test::equal<char>(s.data()[s.len() - 1], '!');
+    test::equal<char>(s.data()[s.len()], '\0');
+    s.free();
+}
+
+[[test]] void reserve_is_exact_above_the_capacity() {
+    String s = {};
+
+    // Reserving less than the capacity changes nothing; reserving more is exact.
+    test::succeeded(s.reserve(10));
+    test::equal<size_t>(s.capacity(), 22);
+    test::succeeded(s.append(view("abc")));
+    test::succeeded(s.reserve(100));
+    test::equal<size_t>(s.capacity(), 100);
+    test::equal_c_text(s.data(), "abc");
+    s.free();
+}
+
+[[test]] void a_string_appended_to_itself() {
+    String s = {};
+
+    // Appending a string to itself after a reserve that makes it a plain copy.
+    test::succeeded(s.append(view("abcdefghij")));
+
+    for (int i = 0; i < 3; i++) {
+        test::succeeded(s.reserve(2 * s.len()));
+        test::succeeded(s.append(s.as_str()));
+    }
+
+    test::equal<size_t>(s.len(), 80);
+    test::equal_text(s.as_str().slice(0, 12), "abcdefghijab");
+    s.free();
+}
+
+[[test]] void data_set_len_clear_and_free() {
+    String s = {};
+
+    // Writing through data() and fixing the length by hand.
+    test::succeeded(s.reserve(64));
+    snprintf(s.data(), s.capacity() + 1, "%d-%d", 12, 34);
+    s.set_len(5);
+    test::equal_c_text(s.data(), "12-34");
+    test::equal<size_t>(s.len(), 5);
+
+    s.clear();
+    test::equal<size_t>(s.len(), 0);
+    test::equal_c_text(s.data(), "");
+    test::equal<size_t>(s.capacity(), 64);
+
+    // free is repeatable and leaves a usable empty string.
+    s.free();
+    s.free();
+    test::equal<size_t>(s.len(), 0);
+    test::equal<size_t>(s.capacity(), 22);
+    test::succeeded(s.append(view("again")));
+    test::equal_c_text(s.data(), "again");
+    s.free();
+}
+
+[[test]] void a_reserve_too_large_fails_without_change() {
+    String s = {};
+    test::succeeded(s.append(view("abc")));
+    test::check(s.reserve(SIZE_MAX).is(OUT_OF_MEMORY, STD));
+    test::check(s.reserve((size_t)PTRDIFF_MAX).is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(s.len(), 3);
+    test::equal_c_text(s.data(), "abc");
+    s.free();
+}
+
+[[test]] void a_string_from_the_heap_by_name() {
+    String h = String::make(&mem::heap);
+    test::succeeded(h.append("a string longer than twenty-two bytes"));
+    test::equal<size_t>(h.len(), 37);
+    test::equal<size_t>(h.capacity(), 55);
+    h.free();
+}
+
+/** An arena of GUARD_SIZE bytes, which the test must be able to reserve. */
+static Arena fresh_arena() {
+    Arena a, Error made = Arena::reserve(GUARD_SIZE);
+    test::succeeded(made);
+
+    return a;
+}
+
+[[test]] void a_string_from_an_arena_takes_a_block_only_to_grow() {
+    Arena a = fresh_arena();
+    Allocator al = a.allocator();
+    String t = String::make(&al);
+    char *start = a.mark();
+
+    // Short contents leave the arena alone; a reserve takes a block from it.
+    test::succeeded(t.append("short"));
+    test::check(a.mark() == start);
+    test::equal<size_t>(t.capacity(), 22);
+
+    test::succeeded(t.reserve(100));
+    test::check(a.mark() != start);
+    test::check(points_into(t.data(), start, GUARD_SIZE));
+    test::equal<size_t>(t.capacity(), 100);
+    test::equal_c_text(t.data(), "short");
+    a.release();
+}
+
+[[test]] void a_string_fills_its_arena_by_growing_in_place() {
+    Arena a = fresh_arena();
+    Allocator al = a.allocator();
+    String t = String::make(&al);
+    test::succeeded(t.append("short"));
+    test::succeeded(t.reserve(100));
+
+    // A growth that does not fit in the arena fails without change.
+    Error e = t.reserve(GUARD_SIZE);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(t.capacity(), 100);
+    test::equal_c_text(t.data(), "short");
+
+    Str piece = "0123456789abcdef";
+    size_t appended = 0;
+
+    // Bounded by what the arena could hold, so that the test ends on a broken library.
+    while (appended <= GUARD_SIZE / piece.len) {
+        e = t.append(piece);
+
+        if (e.failed()) {
+            break;
+        }
+
+        appended++;
+    }
+
+    test::equal<size_t>(appended, 57343);
+    test::equal<size_t>(t.len(), 917493);
+    test::equal<size_t>(t.capacity(), 917495);
+    test::equal_c_text(error::message(e), "out of memory");
+    a.release();
+}
+
+[[test]] void free_keeps_the_arena_as_the_allocator() {
+    Arena a = fresh_arena();
+    Allocator al = a.allocator();
+    String t = String::make(&al);
+    test::succeeded(t.reserve(100));
+    char *top = a.mark();
+    t.free();
+    test::equal<size_t>(t.len(), 0);
+    test::equal<size_t>(t.capacity(), 22);
+
+    test::succeeded(t.reserve(50));
+    test::check(a.mark() != top);
+    t.free();
+    a.release();
+}
+
+[[test]] void inline_the_allocator_is_not_called_until_the_bytes_no_longer_fit() {
+    Counter counter = { .failing = true };
+    Allocator counted = { &counter, &counted_functions };
+    String s = String::make(&counted);
+
+    string::Error e = s.append("0123456789012345678901");
+    string::Error full = s.reserve(INLINE_CAPACITY);
+    test::check(!e.failed());
+    test::check(!full.failed());
+    test::equal<int>(counter.calls, 0);
+    test::check(points_into(s.data(), &s, sizeof(s)));
+    test::check(s.as_str().data == s.data());
+
+    // No change on failure.
+    e = s.append_byte('!');
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<int>(counter.calls, 1);
+    test::equal<size_t>(counter.asked, 56);
+    test::equal<size_t>(s.capacity(), 22);
+    test::equal_c_text(s.data(), "0123456789012345678901");
+    test::equal<size_t>(s.len(), 22);
+
+    // PTRDIFF_MAX is the first capacity that fails before the allocator is asked.
+    e = s.reserve((size_t)PTRDIFF_MAX);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<int>(counter.calls, 1);
+
+    e = s.reserve((size_t)PTRDIFF_MAX - 1);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<int>(counter.calls, 2);
+    test::equal<size_t>(counter.asked, (size_t)PTRDIFF_MAX);
+}
+
+[[test]] void in_a_block_the_allocator_is_called_once_per_growth() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    String s = String::make(&counted);
+    test::succeeded(s.append("0123456789012345678901"));
+
+    // The bytes and terminator are copied to the block.
+    test::succeeded(s.reserve(30));
+    test::equal<int>(counter.calls, 1);
+    test::equal<size_t>(counter.asked, 31);
+    test::equal_c_text(s.data(), "0123456789012345678901");
+    test::equal<size_t>(s.len(), 22);
+    test::check(!points_into(s.data(), &s, sizeof(s)));
+    test::check(s.as_str().data == s.data());
+
+    // No call until full.
+    test::succeeded(s.append("abcdefgh"));
+    test::equal<int>(counter.calls, 1);
+    test::equal<size_t>(s.len(), 30);
+    test::equal<size_t>(s.capacity(), 30);
+
+    // Then a resize from the block's size, which fails without change.
+    counter.failing = true;
+    string::Error e = s.append_byte('!');
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(counter.asked, 72);
+    test::equal<size_t>(s.capacity(), 30);
+    test::equal_c_text(s.data(), "0123456789012345678901abcdefgh");
+    test::equal<size_t>(s.len(), 30);
+
+    counter.failing = false;
+    char more[100];    // more than twice the capacity of 30, so the needed length decides
+    memset(more, 'x', sizeof(more));
+    test::succeeded(s.append((Str){ more, sizeof(more) }));
+    test::equal<int>(counter.calls, 3);
+    test::equal<size_t>(counter.asked, 136);
+    test::equal<size_t>(s.len(), 130);
+    test::equal<size_t>(s.capacity(), 135);
+    s.free();
+}
+
+[[test]] void free_gives_the_block_back_once_and_keeps_the_allocator() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    String s = String::make(&counted);
+    test::succeeded(s.reserve(30));
+
+    s.free();
+    s.free();
+    test::equal<int>(counter.calls, 2);
+    test::equal<int>(counter.blocks, 0);
+    test::equal_c_text(s.data(), "");
+
+    test::succeeded(s.append("abcdefghijklmnopqrstuvw"));
+    test::equal<int>(counter.blocks, 1);
+    test::equal<size_t>(counter.asked, 56);
+    s.free();
+
+    // A null allocator means mem::heap.
+    String heap_string = String::make(nullptr);
+    test::succeeded(heap_string.append("abcdefghijklmnopqrstuvw"));
+    test::equal<int>(counter.blocks, 0);
+    test::equal<size_t>(heap_string.capacity(), 55);
+    heap_string.free();
+}
+
+[[test]] void append_byte_in_both_layouts() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    String s = String::make(&counted);
+
+    // Inline: the byte goes over one that set_len cut off, and the terminator after it.
+    test::succeeded(s.append("abcdef"));
+    s.set_len(2);
+    test::succeeded(s.append_byte('x'));
+    test::equal<int>(counter.calls, 0);
+    test::equal_c_text(s.data(), "abx");
+    test::equal<size_t>(s.len(), 3);
+
+    // In a block filled with '#', which shows a missing terminator.
+    test::succeeded(s.reserve(30));
+    test::succeeded(s.append_byte('y'));
+    test::equal<int>(counter.calls, 1);
+    test::equal_c_text(s.data(), "abxy");
+    test::equal<size_t>(s.len(), 4);
+    test::equal<size_t>(s.capacity(), 30);
+
+    // Full at 30 bytes: the next byte grows the block, to 2 * 30 rounded up to 71.
+    test::succeeded(s.append("abcdefghijklmnopqrstuvwxyz"));
+    test::succeeded(s.append_byte('!'));
+    test::equal<int>(counter.calls, 2);
+    test::equal<size_t>(counter.asked, 72);
+    test::equal<size_t>(s.len(), 31);
+    test::equal<size_t>(s.capacity(), 71);
+    test::equal<char>(s.data()[30], '!');
+    test::equal<char>(s.data()[31], '\0');
+    s.free();
+}
+
+[[test]] void append_rounds_up_to_7_past_a_multiple_of_16() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    String s = String::make(&counted);
+    char bytes[100];    // more than any case appends, sliced to each length
+    memset(bytes, 'x', sizeof(bytes));
+
+    // 55 needed bytes are already 7 past a multiple of 16; 56 round up to 71.
+    test::succeeded(s.append((Str){ bytes, 55 }));
+    test::equal<size_t>(counter.asked, 56);
+    test::equal<size_t>(s.capacity(), 55);
+    s.free();
+
+    test::succeeded(s.append((Str){ bytes, 56 }));
+    test::equal<size_t>(counter.asked, 72);
+    test::equal<size_t>(s.capacity(), 71);
+
+    // A failed growth leaves the bytes, the length and the capacity, in a block and inline.
+    counter.failing = true;
+    Error e = s.append((Str){ bytes, 16 });
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(counter.asked, 152);
+    test::equal<size_t>(s.len(), 56);
+    test::equal<size_t>(s.capacity(), 71);
+    test::equal<char>(s.data()[56], '\0');
+    s.free();
+
+    test::succeeded(s.append("0123456789"));
+    e = s.append("abcdefghijklm");
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(counter.asked, 56);
+    test::equal<size_t>(s.len(), 10);
+    test::equal<size_t>(s.capacity(), 22);
+    test::equal_c_text(s.data(), "0123456789");
+    s.free();
+}
+
+[[test]] void a_view_of_its_own_bytes_appends_without_growth() {
+    String s = {};
+
+    // Each view ends at the last byte in use, next to where the copy starts.
+    test::succeeded(s.append("abcdef"));
+    test::succeeded(s.append(s.as_str().slice(3, 6)));
+    test::equal_c_text(s.data(), "abcdefdef");
+    test::equal<size_t>(s.len(), 9);
+
+    // On the heap: 40 is past the 22 inline bytes and leaves room for the view.
+    test::succeeded(s.reserve(40));
+    test::succeeded(s.append(s.as_str().slice(4, 9)));
+    test::equal_c_text(s.data(), "abcdefdefefdef");
+    test::equal<size_t>(s.len(), 14);
+    test::equal<size_t>(s.capacity(), 40);
+    s.free();
+}
+
+[[test]] void append_growing_grows_even_when_the_text_would_fit() {
+    String s = {};
+
+    // To twice the capacity of 40, rounded up to 87.
+    test::succeeded(s.reserve(40));
+    test::succeeded(s.append_growing("x"));
+    test::equal_c_text(s.data(), "x");
+    test::equal<size_t>(s.len(), 1);
+    test::equal<size_t>(s.capacity(), 87);
+    s.free();
+}
+
+/**
+ * Reserves what s has, fills it with text, then reserves less, appends nothing, shrinks, clears and frees it: no call
+ * of the allocator but the free, and a terminator after each change.
+ */
+static void fill_and_empty(Counter *counter, String *s, Str text, size_t capacity, int free_calls) {
+    int calls = counter.calls;
+    test::succeeded(s.reserve(s.capacity()));
+    test::succeeded(s.append(text));
+    test::succeeded(s.reserve(1));
+    test::succeeded(s.append(""));
+    test::equal<int>(counter.calls - calls, 0);
+    test::equal<size_t>(s.capacity(), capacity);
+    test::equal_text(s.as_str(), text);
+    test::equal<char>(s.data()[text.len], '\0');
+
+    s.set_len(3);
+    test::equal<size_t>(s.len(), 3);
+    test::equal_c_text(s.data(), "012");
+
+    s.clear();
+    test::equal<size_t>(s.len(), 0);
+    test::equal_c_text(s.data(), "");
+
+    test::succeeded(s.append("xy"));
+    s.free();
+    test::equal<int>(counter.calls - calls, free_calls);
+    test::equal<int>(counter.blocks, 0);
+    test::equal<size_t>(s.len(), 0);
+    test::equal_c_text(s.data(), "");
+}
+
+[[test]] void full_inline_needs_no_allocator() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    String s = String::make(&counted);
+    test::equal<size_t>(s.len(), 0);
+    test::equal_c_text(s.data(), "");
+
+    // Inline, full at 22 bytes.
+    fill_and_empty(&counter, &s, "0123456789012345678901", 22, 0);
+
+    // The freed string keeps its allocator: the next block comes from it.
+    test::succeeded(s.reserve(30));
+    test::equal<int>(counter.blocks, 1);
+    s.free();
+}
+
+[[test]] void full_in_a_block_needs_no_allocator_but_to_free() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    String s = String::make(&counted);
+
+    // In a block, full at the 30 bytes reserved.
+    test::succeeded(s.reserve(30));
+    fill_and_empty(&counter, &s, "012345678901234567890123456789", 30, 1);
+}
+
+// The read-only methods are const (spec 3.1), so they work on a const Str and a const String.
+[[test]] void const_views_and_strings() {
+    const Str v = "key=value";
+    Str key, Str rest, bool found = v.cut("=");
+    const String empty = {};
+
+    test::check(v.equals("key=value"));
+    test::check(v.compare("key") > 0);
+    test::check(v.starts_with("key"));
+    test::check(v.ends_with("e"));
+    test::check(v.contains("=v"));
+    test::equal<size_t>(v.find_byte('='), 3);
+    test::equal<size_t>(v.find("val"), 4);
+    test::equal<size_t>(v.slice(4, 9).len, 5);
+    test::equal<size_t>(v.as_str().len, 9);
+    test::equal<size_t>(key.len, 3);
+    test::equal<size_t>(rest.len, 5);
+    test::check(found);
+    test::equal<size_t>(empty.len(), 0);
+    test::equal<size_t>(empty.capacity(), 22);
+    test::equal<size_t>(empty.as_str().len, 0);
+}
+
+[[test]] void a_string_member() {
+    Record record = { .id = 1 };
+    test::equal<int>(record.id, 1);
+    test::equal<size_t>(record.name.len(), 0);
+    test::succeeded(record.name.append(view("member")));
+    test::equal_c_text(record.name.data(), "member");
+    record.name.free();
+}
