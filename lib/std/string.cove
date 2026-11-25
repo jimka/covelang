@@ -1,3 +1,7 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 // std::string: Str, a view of bytes, and String, an owning null-terminated byte string with short contents kept inline;
 // see the standard library reference, docs/std/string.md in the Cove repository. Strings are bytes, conventionally
 // UTF-8. Its thin functions are `inline` (spec 7.5).

@@ -1,3 +1,7 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 // std::io: files and the standard streams over stdio.h, as an API of its own that passes on only the stdio.h names it
 // lists; see the standard library reference, docs/std/io.md in the Cove repository. Every function that can fail
 // returns its values, then an Error (std::error), read from errno only when the C call failed. Its functions are

@@ -1,3 +1,7 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 // std::test: what a test calls, and the entry of the program `cove test` generates, which runs one test per process;
 // see the standard library reference, docs/std/test.md in the Cove repository. Its checks do not follow NDEBUG.
 export import std::error { Error };

@@ -104,3 +104,7 @@ A program with several files is a project, and `cove test` runs its tests ([Buil
 export PATH="$PWD/build/debug_checked:$PATH"
 cove init hello && cd hello && cove run
 ```
+
+## License
+
+Cove is licensed under the [Apache License v2.0 with LLVM Exceptions](https://github.com/jimka/covelang/blob/main/LICENSE). The exceptions mean that the parts of the standard library that compiling places in your programs carry no notice or attribution requirement.

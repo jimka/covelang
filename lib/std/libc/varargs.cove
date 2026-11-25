@@ -1,2 +1,6 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 // stdarg.h, one topic of std::libc; see the standard library reference, docs/std/libc.md in the Cove repository.
 import c "stdarg.h";

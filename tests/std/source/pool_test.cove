@@ -1,3 +1,7 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 // std::pool's API (docs/std/pool.md): Handle<T> and Pool<T> on the heap, from an arena and from an allocator that
 // moves every block it grows and can be told to fail, with what stale handles do.
 import std::error { Error, OUT_OF_MEMORY, STD };

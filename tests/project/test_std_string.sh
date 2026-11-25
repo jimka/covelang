@@ -1,3 +1,7 @@
+# Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+# See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 source "$(dirname "$0")/lib.sh"
 
 # make test cannot see these in the tests' results. std::string's thin methods are written inline, so their copies

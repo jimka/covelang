@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+# See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 # Runs the compiler test suite: tests/run.sh path/to/cove
 #
 #   tests/run/<name>/     a program; `cove run` on main.cove must print expected.txt

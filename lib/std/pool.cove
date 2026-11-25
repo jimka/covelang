@@ -1,3 +1,7 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 // std::pool: Handle<T>, a 32-bit typed handle, and Pool<T>, a grow-only array of slots with a free list, so that
 // linked structures use 4-byte links that copy freely; see the standard library reference, docs/std/pool.md in the
 // Cove repository. Slots have no generation count: a stale handle reads whatever now lives in its slot.
