@@ -54,6 +54,14 @@ Decided on 2026-11-21; `plans/std-strings.md` has the details.
 - **String literals convert to `Str` where a `Str` is expected** (implemented, spec 7.7). A plain `"…"` stays C's `char` array, so C calls are unchanged, but where the checker sees that a `Str` is the target (an initializer, an argument, a return, an assignment), the literal lowers to `(Str){ "…", n }`, or `{ "…", n }` in a static initializer, with the length counted by the compiler. `line.cut("=")` replaces `line.cut(view("="))`, `static const Str keywords[] = { "if", "else" };` becomes possible, no `strlen` runs even at `-O0`, and embedded `\0` bytes keep their length. The rule applies only to literals, never to `char *` values, and only to std's `Str`, which the checker recognizes as a language item, as Rust's compiler knows `str`. Rejected: a prefix such as `s"…"` (noisier at every use), and exported macros (they would cross the module system). `string::view` stays for C strings. A literal does not convert to `Utf8`, which would skip validation; converting after a compile-time check of its bytes is a future item (NOTES.md, What is left).
 - **simdutf** is C++, but has had a C API, `simdutf_c.h`, since version 8.0. A Cove module imports it with `import c "simdutf_c.h" pkg "simdutf";`. Its single-source release cannot be used, since Cove compiles only C, and static linking also needs `-lstdc++`.
 
+## After tier 1: a compiler written in Cove
+
+A goal, decided on 2026-11-25: port the compiler from C++ to Cove once tier 1 is complete, with the parts of tier 2 it uses written alongside the port.
+
+- **What it waits for.** The compiler, about 20,000 lines of C++, rests on containers and strings throughout. Of tier 1 it still needs `std::map` and `std::set` (symbol, header and module tables), `std::hash` (those maps, and the content digests of incremental builds and the header cache), `std::fmt` (numbers in diagnostics and in the emitted C) and `std::sort`. Its ordered maps and sets exist mostly to make output stable, which a port gets by sorting keys where it writes them. simdutf is not needed.
+- **Tier 2 alongside.** Cove calls POSIX directly, so the port does not strictly need tier 2, but the compiler walks directories, starts the C compiler, compiles in parallel for `-j` and parses a command line. `std::fs` and `std::path`, `std::os`, `std::thread` and `std::cli` are written as the port reaches them, designed against a real program. Tiers 3 to 5 are not needed: `cove.project` has its own line reader, and libclang, the one C dependency, has a C API (`clang-c/Index.h`).
+- **Open: bootstrapping.** Each release would be built by the previous one, the published image (`ghcr.io/jimka/cove`) serving as that compiler in CI, so the compiler's source can use a language feature only once a release has shipped it. Proposals, not decided: check a fixed point (the compiler built by itself emits the same C as the compiler built by that build), and ship the compiler's generated C with each release so Cove builds from source with only a C compiler and libclang, as Nim does. Still to probe: that `clang-c/Index.h` imports cleanly.
+
 ## Tier 2: the operating system
 
 These are thin wrappers over libc and POSIX in the style of `std::io`. POSIX comes first, and Linux-only facilities such as `epoll` come later.
@@ -153,7 +161,7 @@ Found on 2026-11-21 by probing against SDL3 3.4, SDL3_ttf, SDL3_image, SDL3_mixe
 2. **`std::string`, `std::text::utf8` and `std::text::ascii`** (if not done earlier) and **string literals as `Str`** (`plans/str-literals.md`), then **`std::fmt`**, then **the simdutf accelerator**, the first binding, which also tests the facade style on a C library.
 3. **Containers, `std::sort` and `std::hash`.**
 4. **`cove test`**, before the number of modules grows. Done (`plans/implemented/cove-test.md`).
-5. **The operating system layer**: `std::fs` and `std::path`, `std::os`, `std::time`, `std::random`, `std::thread`, `std::cli`, then `std::net`.
+5. **A compiler written in Cove** (After tier 1), with **the operating system layer** alongside: `std::fs` and `std::path`, `std::os`, `std::thread` and `std::cli` as the port reaches them, then `std::time`, `std::random` and `std::net`.
 6. **Formats**: `std::json` first, then `std::csv`, `std::toml`, `std::ini`, `std::encoding` and `std::xml`.
 7. **Bindings**, roughly in order of demand: `std::db::sqlite`, `std::compress`, `std::regex`, `std::db::postgres` and `std::db::mysql`, `std::yaml`, `std::tls` and `std::http`, `std::crypto`.
 8. **The compiler work for the bindings**: the four gaps, which can come at any point before tier 5; companion C files also serve tier 4's vendored libraries.
