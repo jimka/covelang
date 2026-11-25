@@ -76,6 +76,23 @@ These are thin wrappers over libc and POSIX in the style of `std::io`. POSIX com
 | `std::cli` | Command-line argument parsing | Build |
 | `std::net` | TCP and UDP sockets, address resolution, then readiness polling | Build |
 
+## Terminal interfaces
+
+Added on 2026-11-25. Full-screen terminal programs get a terminal layer written in Cove, in the style of termbox2 and crossterm, not a facade over ncurses.
+
+- **Why build.** Principle 2 favors it: a cell grid that compares each frame with the last and flushes in one `write()` matches ncurses' screen optimization; the part of the specification that matters is small, since nearly every terminal in use understands xterm's escape sequences, and terminfo mostly serves old hardware terminals; and nothing in it is dangerous. ncurses also works against std's conventions: global state (`stdscr`, `LINES`, `COLS`), `ERR` and `OK` without `errno`, much of the API in function-like macros (`getyx`, `getmaxyx`, `COLOR_PAIR`, `attron`), which Cove leaves untyped, 24-bit color that depends on terminfo entries, and a wide-character API that needs `setlocale` and `NCURSES_WIDECHAR` or `_XOPEN_SOURCE_EXTENDED` before the header (gap 3's wrapper header).
+- **ncurses already works raw.** `import c "ncursesw/curses.h" pkg "ncursesw";` builds and runs today (tried on 2026-11-25 with ncursesw 6.4): `typedef WINDOW Window;` with an `impl Window`, auto-deref on `stdscr` and `int h, int w = stdscr.size();` over `getmaxyx` all work, so a program that wants curses now can have it without std.
+
+| Module | Contents | Build or bind |
+|---|---|---|
+| `std::posix::termios` | `termios.h`, and `sys/ioctl.h` for `TIOCGWINSZ`, as header-only modules like `std::posix::mman` | Header only |
+| `std::text::width` | Display width of code points, from Unicode's East Asian Width table and its zero-width categories, for terminal layout and any column-aligned output | Build, generating the tables |
+| `std::term` | Raw mode on and off, the alternate screen, cursor and size; styles in 16, 256 and 24-bit color, as enums and a struct; `Event e, Error err = term.read_event(timeout_ms);` decoding keys, SGR mouse reports, bracketed paste and resizes (`SIGWINCH`); a `Screen` of cells drawn into, then `flush()`, which compares it with the previous frame and builds the escape sequences in a `String` written with one `write()`. `Str` arguments, `Error` results, an allocator for the cell buffers, no globals | Build |
+| Widgets | Boxes, lists, text input and layout on top of `std::term` | Build, probably outside std |
+| `ext::ncurses` | ncursesw, with form, menu and panel | Bind, only if terminfo for unusual terminals or those libraries are wanted |
+
+Cove has no destructors, so nothing restores the terminal by itself, and a crash or Ctrl-C would leave the shell in raw mode. `std::term` has an explicit `restore()`; whether it also offers an opt-in that restores the terminal at `atexit` and on fatal signals, and what that opt-in looks like, is for its plan to settle. `std::term` needs `std::string`, `std::vec`, `std::text::utf8` and `std::error`, which exist, and `std::posix::signal`, which exists too.
+
 ## Tier 3: formats written in Cove
 
 These modules depend on nothing outside std. Each parser has a pull layer that never allocates. Building a tree is an opt-in layer on top of it, allocated from the caller's allocator.
@@ -162,15 +179,17 @@ Found on 2026-11-21 by probing against SDL3 3.4, SDL3_ttf, SDL3_image, SDL3_mixe
 3. **Containers, `std::sort` and `std::hash`.**
 4. **`cove test`**, before the number of modules grows. Done (`plans/implemented/cove-test.md`).
 5. **A compiler written in Cove** (After tier 1), with **the operating system layer** alongside: `std::fs` and `std::path`, `std::os`, `std::thread` and `std::cli` as the port reaches them, then `std::time`, `std::random` and `std::net`.
-6. **Formats**: `std::json` first, then `std::csv`, `std::toml`, `std::ini`, `std::encoding` and `std::xml`.
-7. **Bindings**, roughly in order of demand: `std::db::sqlite`, `std::compress`, `std::regex`, `std::db::postgres` and `std::db::mysql`, `std::yaml`, `std::tls` and `std::http`, `std::crypto`.
-8. **The compiler work for the bindings**: the four gaps, which can come at any point before tier 5; companion C files also serve tier 4's vendored libraries.
-9. **`ext::`**: `ext::sdl` with its satellites and `ext::cglm` first (cglm's operators need `plans/generic-bounds.md`), then `ext::gl`, `ext::vulkan` with its loader, VMA and shaders, `ext::ffmpeg`, and `ext::tess` if wanted.
+6. **Terminal interfaces**: `std::posix::termios` and `std::text::width`, then `std::term`, then widgets. They need nothing after tier 1, so they can move earlier or later as demand decides; `ext::ncurses` only if wanted.
+7. **Formats**: `std::json` first, then `std::csv`, `std::toml`, `std::ini`, `std::encoding` and `std::xml`.
+8. **Bindings**, roughly in order of demand: `std::db::sqlite`, `std::compress`, `std::regex`, `std::db::postgres` and `std::db::mysql`, `std::yaml`, `std::tls` and `std::http`, `std::crypto`.
+9. **The compiler work for the bindings**: the four gaps, which can come at any point before tier 5; companion C files also serve tier 4's vendored libraries.
+10. **`ext::`**: `ext::sdl` with its satellites and `ext::cglm` first (cglm's operators need `plans/generic-bounds.md`), then `ext::gl`, `ext::vulkan` with its loader, VMA and shaders, `ext::ffmpeg`, and `ext::tess` if wanted.
 
 ## Open questions
 
 - **Where bindings live and where their libraries come from.** Tier 5 lives in `ext::` (decided 2026-11-21); for tier 4 the question stays open. They could be std modules, which cost nothing until imported but need their libraries installed to build and test std; a second namespace shipped with Cove (such as `ext::`); or a separate set of packages on `COVE_PATH`, versioned on their own. A proposed rule: core types such as `String` never depend on an external library, which appears only behind a portable module with the same API. Their libraries could be vendored where a single C source file exists (the SQLite amalgamation) or found through pkg-config. simdutf's single-source release is C++, so it must come from an installed library. A vendored header-only C library can sit next to its module, since the directory that supplied a module is on the C compiler's include path.
 - **Naming type parameters.** Types are CamelCase and functions, methods, variables and modules snake_case (decided 2026-11-21); enumerators and constants are C's uppercase, as `std::io`'s `READ` and `FROM_START` are (decided 2026-11-22); all in `docs/std/README.md`. Generic type parameters are open: single capitals (`T`), as the spec's examples use, or names.
+- **Terminal restore and an ncurses binding.** Whether `std::term` offers an opt-in that restores the terminal at exit and on fatal signals, and, if an ncurses binding is ever wanted, whether it lives in `ext::` or with tier 4 (the question above).
 - **A common database interface.** One trait shared by all drivers, or an API per driver.
 - **Portability.** POSIX only for now, or Windows too. `std::mem::arena` is POSIX only for now (decided 2026-11-22).
 - **How allocators are passed.** Decided 2026-11-22: a container keeps a `const Allocator *` from its caller and calls it only to grow and to free.
