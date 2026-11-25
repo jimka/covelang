@@ -471,6 +471,7 @@ int test_project(const Options &opts, const cove::Project &project, cove::Progra
     const cove::Profile &profile = opts.release ? project.release : project.debug;
     std::vector<std::string> c_files;
     cove::CcCommand cmd;
+    program.mocks.hooks = !opts.release;
 
     if (!cove::lock_test_build(out) || !make_cc_command(opts, project, profile, out + "/c", program, cmd) ||
         !generate_c(program, cmd.cflags, out + "/c", c_files)) {

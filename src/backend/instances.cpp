@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "backend/c_printer.h"
+#include "program.h"
 #include "sema/impls.h"
 #include "support/diag.h"
 
@@ -56,6 +57,7 @@ Instances::Scope::~Scope() {
 }
 
 void Instances::start_module() {
+    adapters.clear();
     _functions.clear();
     _function_keys.clear();
     _impl_modules.clear();
@@ -190,6 +192,11 @@ std::string Instances::copy_name(const Symbol &generic, std::vector<const SemTyp
 
         for (const SemType *arg : args) {
             note_struct_types(arg);
+        }
+
+        // An always-inline copy tests its ordinary copy's hook, by that copy's type (spec 7.9).
+        if (always && mocks.functions.contains(&generic)) {
+            (void)copy_name(generic, args, nullptr);
         }
     }
 

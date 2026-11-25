@@ -216,7 +216,7 @@ std::vector<Symbol *> exported_declarations(const Module &target, const std::str
     return found;
 }
 
-Symbol *lookup_exported(const Module &target, const std::string &name, const Loc &loc) {
+Symbol *lookup_exported(const Module &from, const Module &target, const std::string &name, const Loc &loc) {
     std::vector<Symbol *> found = exported_declarations(target, name);
 
     if (found.empty()) {
@@ -232,7 +232,11 @@ Symbol *lookup_exported(const Module &target, const std::string &name, const Loc
         return nullptr;
     }
 
-    if (found[0]->is_static) {
+    if (found[0]->is_static && from.is_test_file) {
+        for (const auto &[own_name, own] : target.scope.symbols) {
+            own->is_reached |= own->is_static && (own.get() == found[0] || found[0]->is_generic());
+        }
+    } else if (found[0]->is_static) {
         error(loc, "'" + name + "' is static in module '" + target.name + "'");
 
         return nullptr;
@@ -255,7 +259,7 @@ Symbol *lookup_module_level(const Module &module, std::span<const Ident> referen
         return nullptr;
     }
 
-    return lookup_exported(*binding->second, reference[1].name, reference[1].loc);
+    return lookup_exported(module, *binding->second, reference[1].name, reference[1].loc);
 }
 
 Symbol *lookup_trait(const Module &module, std::span<const Ident> reference, const Loc &loc) {

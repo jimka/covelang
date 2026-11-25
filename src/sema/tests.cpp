@@ -1,6 +1,7 @@
 #include "sema/tests.h"
 
 #include <algorithm>
+#include <array>
 #include <span>
 
 #include "sema/impls.h"
@@ -105,6 +106,58 @@ bool check_symbol(Program &program, const Symbol &sym) {
     return ok;
 }
 
+/**
+ * The attributes that let a C compiler drop, merge or end at a call, or assume what it returns or touches, so that a
+ * hook or fake would be skipped or misread.
+ */
+constexpr auto BLOCKING_ATTRIBUTES = std::to_array<std::string_view>({"const", "pure", "malloc", "noreturn",
+    "returns_nonnull", "unsequenced", "reproducible", "leaf", "alloc_size", "assume_aligned"});
+
+/** True if `attrs` hold one of BLOCKING_ATTRIBUTES, with any prefix and also spelled `__name__` (C23 6.7.12.1). */
+bool has_blocking(const Attributes &attrs) {
+    auto blocking = [](const Attribute &attr) {
+        std::string_view name = attr.name;
+        // `__name__` has two underscores on each side
+        bool wrapped = name.size() > 4 && name.starts_with("__") && name.ends_with("__");
+
+        return std::ranges::count(BLOCKING_ATTRIBUTES, wrapped ? name.substr(2, name.size() - 4) : name) > 0;
+    };
+
+    return std::ranges::any_of(attrs, blocking);
+}
+
+/** True if the declaration `decl`, which may be null, lets a C compiler skip a hook or a fake. */
+bool blocks_mocks(const Decl *decl) {
+    return decl != nullptr && (decl->group->is_noreturn || has_blocking(decl->group->attrs) || has_blocking(decl->attrs));
+}
+
+/** Why `target`, what mock names in `caller`'s body, cannot be mocked, or empty (spec 7.9). */
+std::string mock_refusal(const Program &program, const NamePath &target, const Decl *caller) {
+    const Symbol *sym = target.sym;
+
+    if (sym == nullptr) {
+        const CName *c = target.c_decl;
+
+        // Optimization makes macros of some C functions, which matters only where a hook would replace their uses.
+        return program.mocks.hooks && program.c_macros.contains(target.spelling()) ? "it is a macro"
+               : c == nullptr ? "Cove sees no C function of that name (is its header imported here?)"
+               : c->type->kind != SemKind::Function && c->type->kind != SemKind::Unknown ? "it is not a function"
+               : c->noreturn ? "it does not return"
+                             : "";
+    }
+
+    // A generic's body cannot tell which function its copy's type arguments reach (spec 8.6).
+    bool in_generic = sym->is_generic() && caller != nullptr && caller->sym->is_generic();
+    const Decl *body = sym->definition;
+    bool variadic = body != nullptr && (body->type->variadic || body->has_va_param());
+
+    return sym->kind != SymbolKind::Function ? "it is not a function"
+           : in_generic ? "a generic's copy is mocked only outside generic functions"
+           : variadic   ? "it takes a variable number of arguments"
+           : blocks_mocks(sym->decl) || blocks_mocks(body) ? "an attribute tells the C compiler what it does"
+                                                           : "";
+}
+
 } // namespace
 
 bool is_test_module(const Module &module) {
@@ -115,6 +168,80 @@ std::string test_name(const Symbol &test) {
     return test.module->name + "::" + test.name;
 }
 
+const Symbol *mock_function(const Expr &expr) {
+    const Expr *callee = expr.lhs != nullptr ? strip_parens(expr.lhs) : nullptr;
+    const Symbol *sym = callee != nullptr && callee->kind == ExprKind::Name ? callee->name.sym : nullptr;
+    bool in_std_test = sym != nullptr && sym->module != nullptr && sym->module->name == "std::test";
+
+    return in_std_test && (sym->name == "mock" || sym->name == "unmock") ? sym : nullptr;
+}
+
+void check_mock(Program &program, const Expr &call, const Decl *caller) {
+    const Symbol *function = mock_function(call);
+
+    if (function == nullptr) {
+        return;
+    }
+
+    bool mocks = function->name == "mock";
+
+    if (!program.is_test_build() || call.args.size() != (mocks ? 2U : 1U) || call.args[0]->kind != ExprKind::Name) {
+        error(call.lhs->loc, "mock(function, fake) and unmock(function) take a function's name and "
+                             "work only in cove test (spec 7.9)");
+
+        return;
+    }
+
+    const NamePath &target = call.args[0]->name;
+
+    if (target.sym != nullptr && target.sym->kind == SymbolKind::Trait) {
+        return;  // name_type reported `Tr::m` when it typed the argument (spec 3.4)
+    }
+
+    if (std::string why = mock_refusal(program, target, caller); !why.empty()) {
+        error(target.loc(), "cannot mock '" + target.spelling() + "': " + why +
+                                "; put a Cove function in between and mock that (spec 7.9)");
+
+        return;
+    }
+
+    const SemType *type = call.args[0]->sem;
+
+    // With several results each function returns a struct of its own (spec 7.4), so an adapter calls the fake.
+    if (mocks && type->kind == SemKind::Function && type->base->kind == SemKind::Results) {
+        const Expr *fake = call.args[1];
+
+        if (fake->kind != ExprKind::Name || fake->name.sym == nullptr || !matches_trait_type(type, fake->sem)) {
+            error(fake->loc, "the fake of a function with several results must be the name of a function of type '" +
+                                 describe_type(type) + "' (spec 7.9)");
+        }
+    }
+
+    if (!program.mocks.hooks) {
+        return;  // --release has no hooks
+    }
+
+    program.mocks.unmocked = function->module->file.get();
+    const Symbol *sym = target.sym;
+
+    if (sym != nullptr && sym->definition != nullptr) {
+        program.mocks.functions.insert(sym);
+    } else {
+        program.mocks.c_functions.insert(sym != nullptr ? sym->c_name : target.spelling());
+    }
+
+    if (sym != nullptr) {
+        std::vector<Param> &params = (sym->definition != nullptr ? sym->definition : sym->decl)->type->params;
+
+        // The hook and the adapter pass each parameter on by its name.
+        for (size_t i = 0; i < params.size(); i++) {
+            if (params[i].name.name.empty()) {
+                params[i].name.name = "cove_p" + std::to_string(i) + "__";
+            }
+        }
+    }
+}
+
 bool collect_tests(Program &program) {
     bool ok = true;
 
@@ -122,6 +249,11 @@ bool collect_tests(Program &program) {
         size_t first = program.tests.size();
 
         for (const auto &[name, sym] : module->scope.symbols) {
+            if (program.is_test_build() && sym->c_name == "main" && !is_test_module(*module)) {
+                sym->c_name = module->mangle_prefix + "__main";
+                sym->was_main = true;
+            }
+
             ok = check_symbol(program, *sym) && ok;
         }
 

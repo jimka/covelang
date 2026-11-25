@@ -83,7 +83,7 @@ bool parse_module_bodies(Module &module, const TypeOracle &oracle) {
 }
 
 Parser::Parser(Module &module, const TypeOracle &oracle)
-    : _ast(module.ast), _tokens(module.tokens), _oracle(oracle) {}
+    : _ast(module.ast), _tokens(module.tokens), _oracle(oracle), _in_test_file(module.is_test_file) {}
 
 void Parser::parse_translation_unit() {
     push_scope();
@@ -410,12 +410,13 @@ size_t Parser::angle_list_end(size_t ahead) const {
 
 /**
  * True at `<` starting a call's type arguments after `.name` or a qualified name (spec 8.6): the next token starts a
- * type name, which no comparison's operand can, and the matching `>` is directly followed by `(`.
+ * type name, which no comparison's operand can, and the matching `>` is directly followed by `(` or, where the name may
+ * be a value (`as_value`), by a `,` or `)`, which C allows after no `>` (spec 7.9).
  */
-bool Parser::at_call_type_args() const {
+bool Parser::at_call_type_args(bool as_value) const {
     size_t end = at("<") && at_type_name_start(1) ? angle_list_end(0) : 0;
 
-    return end != 0 && at("(", end);
+    return end != 0 && (at("(", end) || (as_value && (at(",", end) || at(")", end))));
 }
 
 /** True for `Self` used as a type (spec 3.1): `Self v`, `(Self){ ... }`, but not a call head `Self::new()`. */

@@ -511,6 +511,10 @@ std::string emit_types_header(const Program &program, const std::vector<TypeDefi
         out.write(group_text(*definition.group, 0) + "\n");
     }
 
+    for (const std::string &hook : program.mocks.used_hooks) {
+        out.write("extern void (*" + hook + ")(void);\n");
+    }
+
     out.write("\n#endif\n");
 
     return out.text();
@@ -549,15 +553,22 @@ std::string variable_declaration_text(const Symbol &sym, const std::string &stor
  * Declarations of the module's functions and variables, a function's results struct (spec 7.4) first and the
  * prototypes of its copies (spec 7.5) after it.
  *
- * @param statics - false for the exported ones, which go in the module's header; true for the static ones with a
- * definition, whose forward declarations come at the top of the .c file. Cove needs no forward declarations
- * (spec 2.3), but C does.
+ * @param statics - false for the exported ones and the statics a test file reaches (spec 7.9), which go in the module's
+ * header; true for the other static ones with a definition, whose forward declarations come at the top of the .c file.
+ * Cove needs no forward declarations (spec 2.3), but C does.
  */
 void emit_declarations(CWriter &out, const Module &module, bool statics) {
     bool stdarg_included = false;
 
     for (const Symbol *sym : sorted_symbols(module)) {
-        if (sym->is_static != statics || (statics && sym->definition == nullptr) || sym->is_generic()) {
+        // A reached static is declared in the header, but its always-inline copy stays in its module (spec 7.9).
+        if (statics && sym->is_reached && sym->definition != nullptr && sym->definition->forced_copy) {
+            out.write(inline_copy_head(*sym->definition, true) + ";\n");
+        }
+
+        bool internal = sym->is_static && !sym->is_reached;
+
+        if (internal != statics || (statics && sym->definition == nullptr) || sym->is_generic()) {
             continue;
         }
 
@@ -583,14 +594,21 @@ void emit_declarations(CWriter &out, const Module &module, bool statics) {
                 out.write(inline_copy_head(*definition, false) + ";\n");
             }
 
-            if (forced) {
+            if (forced && sym->is_static == statics) {
                 out.write(inline_copy_head(*definition, true) + ";\n");
             }
+        } else if (sym->is_reached && (primary_decl(*sym)->group->storage & STORAGE_CONSTEXPR) != 0) {
+            // constexpr gives internal linkage (C23 6.2.2), so the header defines a reached one (spec 7.9).
+            out.write("[[maybe_unused]] " + group_text(*primary_decl(*sym)->group, 0) + "\n");
         } else if (sym->kind == SymbolKind::Variable) {
             const Decl *decl = primary_decl(*sym);
             bool constexpr_static = statics && (decl->group->storage & STORAGE_CONSTEXPR) != 0;
 
-            if (!has_unrepeatable_type(decl->type) && !constexpr_static) {
+            // `extern int table[];` can be declared again, which a test file that reaches it needs.
+            bool unsized =
+                sym->is_reached && decl->type->kind == TypeKind::Array && !has_unrepeatable_type(decl->type->base);
+
+            if ((unsized || !has_unrepeatable_type(decl->type)) && !constexpr_static) {
                 out.write(variable_declaration_text(*sym, statics ? "static " : "extern ") + "\n");
             }
         }
@@ -697,6 +715,9 @@ GenericCopies emit_generic_copies(const Module &module, Instances &instances) {
         definitions.write("#endif\n");
     }
 
+    // Adapters call fakes and copies, which are declared by now.
+    prototypes.write(instances.adapters);
+
     return {copy_includes(module, instances), prototypes.text(), definitions.text()};
 }
 
@@ -763,7 +784,8 @@ void emit_definition(CWriter &out, const Decl &decl) {
 
     if (decl.has_va_param()) {
         emit_va_wrapper(out, decl, head);
-        emit_function_definition(out, decl, va_variant_head(decl, decl.sym->is_static ? "static " : ""));
+        bool internal = decl.sym->is_static && !decl.sym->is_reached;
+        emit_function_definition(out, decl, va_variant_head(decl, internal ? "static " : ""));
 
         return;  // no copies: is_exported_inline is false, and [[inline]] refuses a variadic callee
     }
@@ -815,7 +837,10 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group) {
     bool all_prototypes = std::all_of(group.decls.begin(), group.decls.end(), [](const Decl *d) { return d->is_function(); });
     bool no_initializers = std::all_of(group.decls.begin(), group.decls.end(), [](const Decl *d) { return d->init == nullptr; });
 
-    if (all_prototypes || ((group.storage & STORAGE_EXTERN) != 0 && no_initializers)) {
+    const Symbol *sym = group.decls.front()->sym;
+    bool in_header = sym != nullptr && sym->is_reached && (group.storage & STORAGE_CONSTEXPR) != 0;
+
+    if (all_prototypes || in_header || ((group.storage & STORAGE_EXTERN) != 0 && no_initializers)) {
         return;
     }
 
@@ -897,13 +922,20 @@ bool remove_stale_files(const fs::path &dir, const std::vector<std::string> &wri
     return write_file(record, join_path(written, "\n") + "\n");
 }
 
-/** A test build's main: the table of its tests, by `module::name`, handed to std::test::run (spec 7.8). */
+/**
+ * A test build's main: the hooks of its mocks (spec 7.9) and the table of its tests, by `module::name`, handed to
+ * std::test::run (spec 7.8).
+ */
 std::string emit_test_main(const Program &program) {
     std::string out = generated_banner(program.entry->file->path) + "#include \"std__test.cove.h\"\n";
     std::string cases;
 
     for (const Module *module : program.test_modules) {
         out += "#include \"" + module->mangle_prefix + MODULE_HEADER_SUFFIX + "\"\n";
+    }
+
+    for (const std::string &hook : program.mocks.used_hooks) {
+        out += "void (*" + hook + ")(void);\n";
     }
 
     for (const Symbol *test : program.tests) {
@@ -919,7 +951,7 @@ std::string emit_test_main(const Program &program) {
 
 bool emit_program(Program &program, const std::string &out_dir, std::vector<std::string> &c_files) {
     int errors_before = error_count();
-    Instances instances(program.types, program.impls);
+    Instances instances(program.types, program.impls, program.mocks);
     set_active_instances(&instances);
 
     // Printing finds the generic copies and instances, so every module is printed before the types header, which
@@ -932,6 +964,7 @@ bool emit_program(Program &program, const std::string &out_dir, std::vector<std:
     }
 
     std::vector<TypeDefinition> order = TypeOrder(instances, program.types).compute(program);
+    program.mocks.c_functions.clear();  // the hooks are declared after the type definitions, which need only types
     std::string types = emit_types_header(program, order, instances);
     set_active_instances(nullptr);
 

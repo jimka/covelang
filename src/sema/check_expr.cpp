@@ -2,6 +2,7 @@
 #include <cctype>
 
 #include "sema/check_internal.h"
+#include "sema/tests.h"
 #include "support/diag.h"
 
 namespace cove {
@@ -62,6 +63,7 @@ const SemType *Checker::check_expr(Expr *expr) {
 
     if (expr->kind == ExprKind::Call) {
         note_call(expr);
+        check_mock(_program, *expr, _function);
         check_forwarding(expr);
         convert_literal_arguments(expr);
     }

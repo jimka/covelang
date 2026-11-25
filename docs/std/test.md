@@ -78,6 +78,8 @@ Helpers:
 | `debug_checks()` | whether the build keeps `assert`: false with `NDEBUG`, as in a release build ([building programs](../build.md#coveproject)) |
 | `expect_abort()` | from here on the test passes only if it aborts; call it just before the statement that must abort, after every check |
 | `skip(reason)` | stops the test and reports it as skipped, with `reason`, or as failed if a check had failed |
+| `mock(f, fake)` | replaces `f` until `unmock(f)` or the test's end; under `--release`, skips the test ([Mocks](#mocks)). Costs a hook test per call of a mocked function, in debug test builds only |
+| `unmock(f)` | makes `f` itself again |
 
 The checks never follow `NDEBUG`, so a release run still checks. A test of an `assert` starts with
 `if (!test::debug_checks()) { test::skip(…); }`, as in the example above: where the assert is removed, `expect_abort`
@@ -112,6 +114,99 @@ type it has: `equal<int>(4294967296UL, 0)` would otherwise pass, the argument co
 The rule covers the test file's own functions, not the copies of generic and `inline` functions it uses, which compile
 as in any build, nor helper modules.
 
+## Mocks
+
+A test replaces a function for the rest of its process with `test::mock(f, fake)`, where `fake` has `f`'s type, and
+gets it back with `test::unmock(f)`. A test file also reaches every module's `static` names, as `m::name` (spec 7.9).
+With this `source/net.cove`:
+
+```cove
+import c "time.h";
+
+struct Conn {
+    int fd;
+}
+
+impl Conn {
+    int send(int n) { return self.fd + n; }
+}
+
+int send_twice() {
+    Conn c = { 3 };
+
+    return c.send(1) + c.send(2);
+}
+
+long uptime() { return time(nullptr) - 100; }
+
+static int retries(int failures) { return failures + 1; }
+```
+
+and this `source/net_test.cove`:
+
+```cove
+import net;
+import std::test;
+import c "time.h";
+
+static int hundred([[maybe_unused]] net::Conn *c, [[maybe_unused]] int n) { return 100; }
+static time_t at_200([[maybe_unused]] time_t *t) { return 200; }
+
+[[test]] void sends_twice() {
+    test::mock(net::Conn::send, hundred);    // a method
+    test::equal<int>(net::send_twice(), 200);
+}
+
+[[test]] void reads_the_clock() {
+    test::mock(time, at_200);                // a C function
+    test::equal<long>(net::uptime(), 100);
+}
+
+[[test]] void white_box() {
+    test::equal<int>(net::retries(41), 42);  // a static function
+}
+```
+
+`cove test` gives `3 passed, 0 failed, 0 skipped`, and `cove test --release`, which has no mocks,
+`1 passed, 0 failed, 2 skipped`. A fake of the wrong type is a C compile error at the test's line.
+
+You can mock a function where Cove code calls it; for anything else, put a Cove function in between and mock that. A
+mocked Cove function is replaced in every call, through pointers, inline and generic copies, bounds and operators
+included. A mocked C function is replaced where Cove code names it, which is why the test file imports its header.
+
+| Target | Names |
+|---|---|
+| `dep::Conn::send` | `Conn`'s method `send` |
+| `dep::Conn::dep::Read::take` | the method `take` of `Conn`'s impl of `Read`; plain `dep::Conn::take` is ambiguous when `Peek` defines `take` too |
+| `dep::Box<int>::get`, `dep::Box<char>::get` | the generic impl's copy for `int`; the instance's own function for `char` |
+| `CText::width` with `typedef const char *CText;` | the method `width` of `impl const char *` (spec 3.8) |
+| `dep::B<long>::conv<int>`, `S::m::Pick::pick<int>` | a method's copy with type arguments of its own |
+| `dep::twice<int>`, `dep::hidden`, `dep::version`, `atoi` | a generic's copy, a static, a binding, a C function |
+
+What cannot be mocked is an error, `cannot mock '<name>': ` and a reason, ending `; put a Cove function in between and
+mock that (spec 7.9)`:
+
+| Target | Reason |
+|---|---|
+| a variable, an enumerator | `it is not a function` |
+| a C name with a macro of its name, also one optimization makes (`toupper` at `-O2`) | `it is a macro` |
+| a C name the file's headers do not declare: a local, a `__builtin_`, a name of a header the file does not import | `Cove sees no C function of that name (is its header imported here?)` |
+| a C function its header marks `noreturn`, `_Noreturn` or `[[noreturn]]` | `it does not return` |
+| a Cove function with `...` or `...args` | `it takes a variable number of arguments` |
+| a Cove function or binding marked `noreturn`, or with `const`, `pure`, `malloc`, `noreturn`, `returns_nonnull`, `unsequenced`, `reproducible`, `leaf`, `alloc_size` or `assume_aligned`, any prefix, also spelled `__name__` | `an attribute tells the C compiler what it does` |
+| a generic with type arguments, inside a generic function | `a generic's copy is mocked only outside generic functions` |
+
+Under `--release`, where nothing is replaced, a macro is not an error. A mocked C function in a file-scope, `static` or
+`constexpr` initializer is an error, since C requires that value to be constant, and the fake of a function with
+several results must be the name of a function of exactly its type.
+
+A static that a test file names, as `m::name` or through `import m { name };`, stays static in Cove, so the rules for
+`inline` and generic functions see it as before, but has external linkage in the test build's C: it is declared in its
+module's header without `static` and without `inline`. Naming a static generic gives every static of its module
+external linkage. The module that defines `main` is reached like any other: in a test build its `main` is renamed, so a
+test calls it as `m::main(argc, argv)`, and it returns 0 when its body reaches its end. Outside a test build, a
+module's statics stay its own.
+
 ## Limits
 
 - A reported line is the line where the call starts, so a call over several lines shows its first.
@@ -122,6 +217,13 @@ as in any build, nor helper modules.
 - A header or module that a test imports can change the C of the code under test, as `NDEBUG` defined by a header
   would, since the C headers of a program are shared.
 - A floating `equal` is `==`, so NaN equals nothing, and `-0.0` equals `0.0`.
+- A mock does not replace C calling C, a macro's expansion, or a pointer to a C function saved before `mock` ran. A
+  static of anonymous struct type cannot be reached, and `sizeof` of a reached array of unknown size does not compile.
+  A reached static is declared in its module's header as written, so one whose declaration names another static, such
+  as `static int copy[sizeof table / sizeof table[0]];` or a `constexpr` defined from another, compiles only when a
+  test names that static too, and one that uses a macro its `.cove` file defines does not compile.
+  A test that mocks `std::test`'s own functions gets what it asked for. A parameter named like the C name that
+  `[[export]]` gives a mocked function hides that function from its own hook, and the C compiler reports it.
 - The rest of what `std::test` exports (`Case`, `report`, `count_failure`, `print_failure`, `unequal`,
   `unequal_values` and `run`, and the constants `PASSED_STATUS`, `SKIPPED_STATUS`, `USAGE_STATUS`, `SHOWN_MAX`,
   `QUOTED_MAX` and `DETAILS_MAX`) is for the C that `cove test` generates and for `std::test`'s own inline functions,

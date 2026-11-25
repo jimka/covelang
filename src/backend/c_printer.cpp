@@ -3,6 +3,7 @@
 #include "backend/instances.h"
 #include "program.h"
 #include "sema/impls.h"
+#include "sema/tests.h"
 
 namespace cove {
 
@@ -22,42 +23,6 @@ std::string str_literal_text(const Expr *literal, bool whole_initializer) {
     std::string value = "{ " + literal->text + ", sizeof(" + literal->text + ") - 1 }";
 
     return whole_initializer ? value : "(struct " + literal->str_literal->c_name + ")" + value;
-}
-
-/**
- * The C spelling of a resolved name: a module-level symbol's mangled name, except for a trait, which has none and
- * prints as written; a C struct an impl names prints as its C spelling (spec 3.7); anything else prints as written.
- *
- * @param as_type - the name is used as a type name, so a struct, union or enum, module-level or block-scope, gets its
- * keyword in front.
- */
-std::string name_text(const NamePath &path, bool as_type) {
-    if (path.local.type_param != nullptr) {
-        return active_instances().type_parameter_text(*path.local.type_param);
-    }
-
-    if (!path.type_arg_types.empty() || !path.head_type_arg_types.empty()) {
-        return active_instances().name_text(path, as_type);
-    }
-
-    const Symbol *sym = path.sym;
-    bool has_c_name = sym != nullptr && sym->kind != SymbolKind::Trait;
-
-    // `Self` of an impl on a pointer to an instance names the instance, which the types header must define (spec 3.8).
-    if (sym != nullptr && sym->type != nullptr) {
-        active_instances().note_struct_types(sym->type);
-    }
-    std::string name = has_c_name ? sym->c_name : path.spelling();
-
-    if (as_type && has_c_name && sym->kind == SymbolKind::Tag && !sym->is_c_struct()) {
-        return std::string(tag_keyword(sym->tag_kind)) + " " + name;
-    }
-
-    if (as_type && sym == nullptr && path.local.tag != nullptr) {
-        return std::string(tag_keyword(path.local.tag->kind)) + " " + name;
-    }
-
-    return name;
 }
 
 std::string params_text(const Type *function) {
@@ -269,6 +234,10 @@ std::string check_site_text(const Expr *expr, std::string call) {
  * the va_list variant's (spec 7.6). A check is wrapped in its report (spec 7.8).
  */
 std::string call_text(const Expr *expr) {
+    if (const Symbol *mock = mock_function(*expr)) {
+        return mock_text(*expr, mock->name == "mock");
+    }
+
     const Symbol *method = expr->method;
     const Expr *inline_call = expr->always_inline && expr->inline_callee->is_generic() ? expr : nullptr;
     std::string callee =
@@ -406,7 +375,12 @@ std::string declarator_entry_text(const Decl *decl) {
     }
 
     if (decl->init != nullptr) {
+        // A file-scope, static or constexpr object's value is fixed before a test runs (spec 7.9).
+        active_instances().in_static_initializer =
+            decl->sym != nullptr || (decl->group->storage & (STORAGE_STATIC | STORAGE_CONSTEXPR)) != 0;
+
         out += " = " + initializer_text(decl->init);
+        active_instances().in_static_initializer = false;
     }
 
     return out;
@@ -432,6 +406,35 @@ Attributes va_variant_attributes(Attributes attrs) {
 }
 
 } // namespace
+
+std::string name_text(const NamePath &path, bool as_type) {
+    if (path.local.type_param != nullptr) {
+        return active_instances().type_parameter_text(*path.local.type_param);
+    }
+
+    if (!path.type_arg_types.empty() || !path.head_type_arg_types.empty()) {
+        return active_instances().name_text(path, as_type);
+    }
+
+    const Symbol *sym = path.sym;
+    bool has_c_name = sym != nullptr && sym->kind != SymbolKind::Trait;
+
+    // `Self` of an impl on a pointer to an instance names the instance, which the types header must define (spec 3.8).
+    if (sym != nullptr && sym->type != nullptr) {
+        active_instances().note_struct_types(sym->type);
+    }
+    std::string name = has_c_name ? sym->c_name : path.spelling();
+
+    if (as_type && has_c_name && sym->kind == SymbolKind::Tag && !sym->is_c_struct()) {
+        return std::string(tag_keyword(sym->tag_kind)) + " " + name;
+    }
+
+    if (as_type && sym == nullptr && path.local.tag != nullptr) {
+        return std::string(tag_keyword(path.local.tag->kind)) + " " + name;
+    }
+
+    return name;
+}
 
 std::string decl_name(const Decl &decl) {
     return decl.sym != nullptr ? decl.sym->c_name : decl.name.name;
@@ -655,14 +658,18 @@ std::string function_base_text(const Decl &function) {
 std::string storage_text(const DeclGroup &group, bool with_inline) {
     std::string attrs = attributes_text(group.attrs);
     std::string out = attrs.empty() ? "" : attrs + " ";
+
+    // A static that a test file reaches has external linkage, and as in an exported function no `inline` (spec 7.9).
+    const Symbol *sym = group.decls.empty() ? nullptr : group.decls.front()->sym;
+    bool reached = sym != nullptr && sym->is_reached;
     out += (group.storage & STORAGE_TYPEDEF) != 0 ? "typedef " : "";
     out += (group.storage & STORAGE_EXTERN) != 0 ? "extern " : "";
-    out += (group.storage & STORAGE_STATIC) != 0 ? "static " : "";
+    out += (group.storage & STORAGE_STATIC) != 0 && !reached ? "static " : "";
     out += (group.storage & STORAGE_THREAD_LOCAL) != 0 ? "thread_local " : "";
     out += (group.storage & STORAGE_AUTO) != 0 ? "auto " : "";
     out += (group.storage & STORAGE_REGISTER) != 0 ? "register " : "";
     out += (group.storage & STORAGE_CONSTEXPR) != 0 ? "constexpr " : "";
-    out += group.is_inline && with_inline ? "inline " : "";
+    out += group.is_inline && with_inline && !reached ? "inline " : "";
     out += group.is_noreturn ? "_Noreturn " : "";
 
     if (group.align_type != nullptr || group.align_expr != nullptr) {
@@ -676,7 +683,7 @@ std::string storage_text(const DeclGroup &group, bool with_inline) {
 std::string expr_text(const Expr *expr) {
     switch (expr->kind) {
     case ExprKind::Name:
-        return name_text(expr->name, false);
+        return use_text(expr->name);
     case ExprKind::IntLiteral:
     case ExprKind::FloatLiteral:
     case ExprKind::CharLiteral:

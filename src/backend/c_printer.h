@@ -115,6 +115,33 @@ std::string storage_text(const DeclGroup &group, bool with_inline = true);
 
 std::string expr_text(const Expr *expr);
 
+/**
+ * The C spelling of a resolved name: a module-level symbol's mangled name, except for a trait, which has none and
+ * prints as written; a C struct an impl names prints as its C spelling (spec 3.7); anything else prints as written.
+ *
+ * @param as_type - the name is used as a type name, so a struct, union or enum, module-level or block-scope, gets its
+ * keyword in front.
+ */
+std::string name_text(const NamePath &path, bool as_type);
+
+/**
+ * The call of `callee` with `function`'s parameters, returned as `function` returns: the result struct of a function
+ * with several results rebuilt as `function`'s (spec 7.4), and `return;` after the call for a `void` function.
+ */
+std::string forwarded_return_text(const Decl &function, const std::string &callee);
+
+/** A name as an expression: name_text, or through its hook when it names a mocked C function or binding (spec 7.9). */
+std::string use_text(const NamePath &path);
+
+/** The test of the hook that starts a mocked Cove function's definition `function`, or "" (spec 7.9). */
+std::string hook_prologue(const Decl &function);
+
+/**
+ * A call of std::test's mock (`mocks`) or unmock: the hook set or cleared, or where mocks have no hooks, the fake
+ * checked and the test skipped (spec 7.9).
+ */
+std::string mock_text(const Expr &call, bool mocks);
+
 /** The declarations of the temporaries `exprs` need (spec 7.4), each `[[maybe_unused]] typeof_unqual(<value>) <name>; `. */
 std::string temporary_declarations(const std::vector<const Expr *> &exprs);
 

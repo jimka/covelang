@@ -37,6 +37,12 @@ struct Symbol {
 
     bool is_static = false;
 
+    /** A test build's renamed main, whose end still returns 0 as C's main does (C23 5.1.2.2.3). */
+    bool was_main = false;
+
+    /** A static a test file names (spec 7.9), which has external linkage in the test build's C. */
+    bool is_reached = false;
+
     /** First declaration (Function, Variable, Typedef) and the one with a body or initializer, if any. */
     Decl *decl = nullptr;
     Decl *definition = nullptr;

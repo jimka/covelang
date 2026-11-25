@@ -15,6 +15,7 @@
 namespace cove {
 
 struct ImplTable;
+struct Mocks;
 struct Module;
 
 /**
@@ -31,7 +32,16 @@ struct FunctionCopy {
 /** The registry of the function copies of the module being printed and the struct instances of the program. */
 class Instances {
 public:
-    Instances(TypeTable &types, const ImplTable &impls) : _types(types), _impls(impls) {}
+    Instances(TypeTable &types, const ImplTable &impls, Mocks &mocks) : mocks(mocks), _types(types), _impls(impls) {}
+
+    /** The program's mocks, with the hooks printing uses (spec 7.9). */
+    Mocks &mocks;
+
+    /** The adapters of the mocks the module being printed makes (spec 7.9); cleared by start_module. */
+    std::string adapters;
+
+    /** While true, a static initializer prints, which cannot test a hook (spec 7.9). */
+    bool in_static_initializer = false;
 
     /** Forget the previous module's function copies: each module that uses a copy has a `static` copy of its own. */
     void start_module();

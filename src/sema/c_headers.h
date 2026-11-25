@@ -18,6 +18,9 @@ struct CName {
 
     /** A function its header marks `[[nodiscard]]` or `__attribute__((warn_unused_result))` (spec 6.1). */
     bool must_use = false;
+
+    /** A function its header marks `noreturn`, `_Noreturn` or `[[noreturn]]`, which no test can mock (spec 7.9). */
+    bool noreturn = false;
 };
 
 /**

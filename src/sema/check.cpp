@@ -6,11 +6,11 @@
 namespace cove {
 
 /**
- * Create a checker that allocates types in `types`, finds impl functions in `impls` and leaves to C the struct members
- * that `c_macros` names.
+ * Create a checker of `program` that allocates types in its table, finds impl functions in its impls and leaves to C
+ * the struct members that its C macros name.
  */
-Checker::Checker(TypeTable &types, const ImplTable &impls, const std::unordered_set<std::string> &c_macros)
-    : _types(types), _impls(impls), _c_macros(c_macros) {}
+Checker::Checker(Program &program)
+    : _program(program), _types(program.types), _impls(program.impls), _c_macros(program.c_macros) {}
 
 /** Check every top-level group of the module, including the items of impl and trait blocks. */
 void Checker::check_module(Module &module) {
@@ -353,7 +353,7 @@ bool Checker::is_discardable(const Symbol &function) {
  */
 bool check_types(Program &program) {
     int errors_before = error_count();
-    Checker checker(program.types, program.impls, program.c_macros);
+    Checker checker(program);
     checker.check_impls();
 
     for (const auto &module : program.modules) {

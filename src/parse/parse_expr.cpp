@@ -428,7 +428,7 @@ Expr *Parser::parse_primary() {
             name->name.segments.insert(name->name.segments.end(), rest.begin(), rest.end());
         }
 
-        if ((generic && at("<")) || (name->name.is_qualified() && at_call_type_args())) {
+        if ((generic && at("<")) || (name->name.is_qualified() && at_call_type_args(_in_test_file))) {
             name->name.type_args = parse_type_args();
         }
 

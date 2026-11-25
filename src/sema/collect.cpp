@@ -407,7 +407,7 @@ void bind_selected_names(Module &module, std::unordered_map<std::string, Loc> &b
             continue;
         }
 
-        Symbol *sym = lookup_exported(target, name.name, name.loc);
+        Symbol *sym = lookup_exported(module, target, name.name, name.loc);
 
         if (sym == nullptr) {
             continue;
@@ -543,7 +543,9 @@ bool ModuleTypeOracle::names_generic_function(std::string_view module, std::stri
 
     std::vector<Symbol *> found = exported_declarations(*binding->second, name_text);
 
-    return std::ranges::any_of(found, [&](const Symbol *sym) { return !sym->is_static && is_generic_function(sym); });
+    auto visible = [&](const Symbol *sym) { return !sym->is_static || _module.is_test_file; };
+
+    return std::ranges::any_of(found, [&](const Symbol *sym) { return visible(sym) && is_generic_function(sym); });
 }
 
 } // namespace cove

@@ -29,9 +29,11 @@ std::vector<Symbol *> exported_declarations(const Module &target, const std::str
 
 /**
  * The one declaration `m::name` names (spec 2.5), or null after reporting at `loc` that there is none, that two
- * re-exported modules at one depth declare it, or that target's own declaration is static.
+ * re-exported modules at one depth declare it, or that target's own declaration is static and `from`, the module that
+ * names it, is no test file of a test build. A test file reaches it (spec 7.9), and with a static generic every static
+ * of target, since the generic's copy in the test file names them.
  */
-Symbol *lookup_exported(const Module &target, const std::string &name, const Loc &loc);
+Symbol *lookup_exported(const Module &from, const Module &target, const std::string &name, const Loc &loc);
 
 /**
  * Look up a one- or two-segment module-level reference in `module`'s file scope (spec 2.5). One segment: the module's

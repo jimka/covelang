@@ -5,6 +5,7 @@
 #include <unordered_map>
 
 #include "sema/lookup.h"
+#include "sema/tests.h"
 #include "support/diag.h"
 
 namespace cove {
@@ -607,6 +608,10 @@ private:
             resolve_type_path(path, type, rest);
         } else if (const TagInfo *behind = c_struct_behind(*head, _types)) {
             resolve_type_path(path, behind->sym, rest);
+        } else if (_names_target && head->kind == SymbolKind::Typedef) {
+            // mock's `T::m`, where the typedef T names a built-in or pointer type (spec 3.8, 7.9)
+            const SemType *named = impl_head_type(*head->module, *head->decl->type, _types);
+            resolve_type_path(path, named != nullptr ? impl_type_symbol(_impls, named) : nullptr, rest);
         } else {
             error(path.loc(), "'" + head->name + "' in '" + path.spelling() + "' is not a struct or trait (spec 3.4)");
         }
@@ -664,9 +669,16 @@ private:
         return path.segments[path.segments.size() - rest_length - 1].name;
     }
 
-    /** `T::f`: the static function `name`, inherent first, then exactly one trait impl (spec 3.4). */
+    /**
+     * `T::f`: the static function `name`, inherent first, then exactly one trait impl (spec 3.4); as mock's target, a
+     * method if there is no such static function (spec 7.9).
+     */
     void resolve_type_function(NamePath &path, const Symbol &type, const std::string &name, const Symbol *generic) {
         ImplLookup found = lookup_impl_function(_impls, type, name, _module, ImplFunctionKind::Static, generic);
+
+        if (_names_target && found.outcome == ImplLookup::Outcome::NotFound) {
+            found = lookup_impl_function(_impls, type, name, _module, ImplFunctionKind::Method, generic);
+        }
 
         switch (found.outcome) {
         case ImplLookup::Outcome::Found:
@@ -695,25 +707,28 @@ private:
         } else {
             const Symbol *hidden = out_of_scope != nullptr ? out_of_scope : methods.out_of_scope;
             std::string hint = hidden != nullptr ? out_of_scope_hint(name, *hidden->impl->module) : "";
-            error(path.loc(), "'" + written_type(path, 1) + "' has no static function named '" + name + "'" + hint);
+            std::string kind = _names_target ? "method or static function" : "static function";
+            error(path.loc(), "'" + written_type(path, 1) + "' has no " + kind + " named '" + name + "'" + hint);
         }
     }
 
-    /** `T::f` where several trait impls in scope define `f` (spec 3.4 step 4). */
+    /** `T::f` where several trait impls in scope define `f` (spec 3.4 step 4), or mock's `T::m` (spec 7.9). */
     static void report_ambiguous_static(const NamePath &path, const std::string &name,
                                         const std::vector<Symbol *> &candidates) {
         const std::string &type = written_type(path, 1);
+        bool method = candidates.front()->decl->has_self;  // only mock's target finds methods (spec 7.9)
         std::string traits;
         std::string calls;
 
         for (const Symbol *candidate : candidates) {
             const std::string &trait = candidate->impl->trait->name;
             traits += (traits.empty() ? "" : ", ") + trait;
-            calls += (calls.empty() ? "" : " or ") + ("'" + type + "::" + trait + "::" + name + "()'");
+            calls += (calls.empty() ? "" : " or ") + ("'" + type + "::" + trait + "::" + name + (method ? "'" : "()'"));
         }
 
-        error(path.loc(), "static function '" + name + "' of '" + type + "' is defined by more than one trait (" +
-                              traits + "); call it as " + calls + " (spec 3.4)");
+        error(path.loc(), (method ? "method '" : "static function '") + name + "' of '" + type + "' is defined by " +
+                              "more than one trait (" + traits + "); " + (method ? "name" : "call") + " it as " +
+                              calls + " (spec 3.4)");
     }
 
     /** `T::Tr::f`: static function `f` of `Tr`'s impl for `type`, else for `generic` if not null (spec 3.4, 8.6). */
@@ -748,8 +763,11 @@ private:
         bind_trait_function(path, *impl, name);
     }
 
-    /** Bind `T::Tr::f` to the static function `name` of `impl`, which this file can see (spec 3.4). */
-    static void bind_trait_function(NamePath &path, const ImplInfo &impl, const std::string &name) {
+    /**
+     * Bind `T::Tr::f` to the static function `name` of `impl`, which this file can see (spec 3.4), or as mock's target
+     * to a method (spec 7.9).
+     */
+    void bind_trait_function(NamePath &path, const ImplInfo &impl, const std::string &name) const {
         const Symbol &trait = *impl.trait;
         const Decl *declared = find_trait_function(*trait.trait_def, name);
         auto it = impl.functions.find(name);
@@ -758,12 +776,12 @@ private:
         // fails conformance, which resolution errors would otherwise hide.
         if (declared == nullptr) {
             error(path.loc(), "trait '" + trait.name + "' has no function named '" + name + "'");
-        } else if (declared->has_self) {
+        } else if (declared->has_self && !_names_target) {
             error(path.loc(), "'" + name + "' is a method; call it as '" + trait.name + "::" + name + "(p)' (spec 3.4)");
         } else if (it == impl.functions.end()) {
             error(path.loc(), "impl of trait '" + trait.name + "' for '" + impl.type->name + "' is missing '" + name +
                                   "' (spec 3.3)");
-        } else if (it->second->decl->has_self) {
+        } else if (it->second->decl->has_self && !declared->has_self) {
             report_static_in_trait(path, name, trait);
         } else {
             path.sym = it->second;
@@ -888,7 +906,9 @@ private:
         }
 
         for (Expr *arg : expr->args) {
+            _names_target = arg == expr->args.front() && mock_function(*expr) != nullptr;
             resolve_expr(arg);
+            _names_target = false;
         }
 
         for (GenericAssoc &assoc : expr->assocs) {
@@ -973,6 +993,9 @@ private:
 
     std::vector<BlockScope> _locals;
     bool _in_function = false;
+
+    /** Resolving the first argument of std::test's mock or unmock, whose `T::m` may name a method (spec 7.9). */
+    bool _names_target = false;
 };
 
 } // namespace
