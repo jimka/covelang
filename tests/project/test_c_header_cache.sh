@@ -93,6 +93,19 @@ head -c 100 saved >"$cache"
 cmp saved "$cache"
 diff -r -x cove-c-headers.cache fresh build/debug/c
 
+# Runs that read the same headers write the same cache, wherever its tags are in memory: with sixteen structs, a
+# writer that followed their addresses would write another order in most runs, so five runs nearly always catch it.
+for i in $(seq 16); do printf 'struct s%d { int v; };\n' "$i"; done >source/many.h
+printf 'import c "many.h";\nint main() { return 0; }\n' >source/main.cove
+"$COVE" emit
+cp "$cache" saved
+
+for _ in 1 2 3 4 5; do
+    rm "$cache"
+    "$COVE" emit
+    cmp saved "$cache"
+done
+
 # `cove run` on a file keeps its cache in $XDG_CACHE_HOME/cove/run, one file per source file, although each run
 # builds in a new temporary directory: the second run reads it and leaves it alone.
 mkdir solo solo2
