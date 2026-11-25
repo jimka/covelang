@@ -98,6 +98,8 @@ build/debug_checked/cove run tests/run/shapes/main.cove
 
 Building needs clang++ and clang-tidy, and libclang 18 with its headers (Debian and Ubuntu: `libclang-18-dev`). `make LLVM_CONFIG=llvm-config-NN` uses another LLVM version. The built `cove` loads that libclang when it runs, so an installed `cove` needs it too (Debian and Ubuntu: `libclang1-18`).
 
+The container images `ghcr.io/jimka/cove` hold `cove` with everything it needs, to build Cove projects without installing it and in CI ([Container images](docs/build.md#container-images)).
+
 A program with several files is a project, and `cove test` runs its tests ([Building Cove programs](docs/build.md)):
 
 ```sh
