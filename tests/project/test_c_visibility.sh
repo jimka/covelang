@@ -1,3 +1,7 @@
+# Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+# See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 source "$(dirname "$0")/lib.sh"
 
 # outer.h includes the public inner.h and the private bits/part.h (spec 2.4).

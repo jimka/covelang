@@ -1,3 +1,7 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 // std::io's API (docs/std/io.md): its files and their errors, values first, then an io::Error, which is std::error's
 // Error, set from errno only when the C call failed. End of file is not an error, except for read_exact. What only
 // standard output shows stays in tests/run/std_io.

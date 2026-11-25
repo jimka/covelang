@@ -1,3 +1,7 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 // std::error's API (docs/std/error.md): Error, a code and a domain, its methods, from_errno and message.
 import std::libc::errno;
 import std::libc::stdint;

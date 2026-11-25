@@ -1,3 +1,7 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 // std::string's API (docs/std/string.md): Str views and String, the owning null-terminated byte string, on the heap,
 // from an arena and from a counting allocator that can be told to fail.
 import std::libc::stdint;

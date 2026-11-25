@@ -1,3 +1,7 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 // std::vec: Vec<T>, a growable array, and SmallVec<T, C>, which keeps up to sizeof(C) elements inline before it
 // moves them to an allocator's block; see the standard library reference, docs/std/vec.md in the Cove repository.
 // Both grow through grow(), which takes and returns values; push and reserve are `inline`, a hint (spec 8.5).

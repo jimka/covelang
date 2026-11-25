@@ -1,3 +1,7 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 // std::vec's API (docs/std/vec.md): Vec<T> and SmallVec<T, C>, on the heap, from an arena and from a counting
 // allocator that can be told to fail.
 import std::error { Error, OUT_OF_MEMORY, STD };

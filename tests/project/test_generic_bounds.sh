@@ -1,3 +1,7 @@
+# Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+# See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 source "$(dirname "$0")/lib.sh"
 
 # The run test's modules (spec 8.7, 8.8), built by each compiler present that has C23's auto (gcc 13, clang 18).

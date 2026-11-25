@@ -1,3 +1,7 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 // std::text::utf8: UTF-8 over byte strings, with Utf8 as the checked type; see the standard library reference,
 // docs/std/text.md in the Cove repository. Valid means Unicode's well-formed byte sequences (Unicode 15.0, Table 3-7).
 // Its thin functions are `inline` (spec 7.5).

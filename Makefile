@@ -1,3 +1,7 @@
+# Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+# See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 # Builds the cove compiler.
 #
 # Adapted from the shared ~/cpp/_helper/Makefile template (same profiles, warning set and clang-tidy gate),

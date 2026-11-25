@@ -1,3 +1,7 @@
+# Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+# See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 source "$(dirname "$0")/lib.sh"
 
 # util holds only generics, so it has no C file; every module that uses a copy has a static copy of its own (spec 8.5).

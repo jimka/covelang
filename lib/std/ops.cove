@@ -1,3 +1,7 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
 // std::ops: the operator traits (spec 8.8); see the standard library reference, docs/std/ops.md in the Cove repository.
 // A bound on one lets a generic body use its operators on a `T`, and an impl of one for a struct lowers its operators
 // on that struct to the impl's function. Built-in types satisfy them as C defines their operators, with no impl.
