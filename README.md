@@ -84,7 +84,7 @@ $ cove run counter.cove
 
 ## Status
 
-Early: there are no releases yet, and the language is still changing. Developed on Linux; elsewhere, set `COVE_HOME` ([docs/build.md](docs/build.md)).
+Early: the first release is 0.1.0, and the language is still changing. Developed on Linux; elsewhere, set `COVE_HOME` ([docs/build.md](docs/build.md)).
 
 ## Install
 
