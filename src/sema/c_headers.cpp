@@ -972,15 +972,18 @@ bool HeaderReader::save_cache() {
  */
 void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
     // Two USRs may share one tag (c_tag shares by kind and name), which is written once.
+    std::vector<const TagInfo *> tags;  // in index order; _tag_ids' own order follows addresses, which change per run
+
     for (const auto &[usr, tag] : _tags) {
         if (_tag_ids.emplace(tag, _tag_ids.size()).second) {
+            tags.push_back(tag);
             head << "tag " << static_cast<int>(tag->kind) << ' ' << tag->name << '\n';
         }
     }
 
-    for (const auto &[tag, id] : _tag_ids) {
-        if (tag != nullptr && tag->fields_state == FieldsState::Built) {
-            body << "fields " << id << ' ' << tag->fields.size();
+    for (const TagInfo *tag : tags) {
+        if (tag->fields_state == FieldsState::Built) {
+            body << "fields " << _tag_ids.at(tag) << ' ' << tag->fields.size();
 
             for (const Field &field : tag->fields) {
                 body << ' ' << write_type(field.type, head) << ' ' << field.name;
