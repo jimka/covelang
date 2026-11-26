@@ -473,6 +473,41 @@ int main(void) {
 - Any struct shaped like `Str`, or a user's own `Str`: only std's `Str` is known to the compiler, as Rust's compiler knows `str`.
 - Converting to `Utf8`: it would skip validation.
 
+## 128-bit integers
+
+`int128_t` and `uint128_t` are built-in 128-bit integers, and C's `__int128` spells the same types. Rules: [spec 7.10](spec.md#710-128-bit-integers).
+
+```cove
+// mulhi.cove
+import c "stdint.h";
+
+uint64_t multiply_high(uint64_t a, uint64_t b) {
+    uint128_t product = (uint128_t)a * b;
+
+    return (uint64_t)(product >> 64);
+}
+```
+```c
+// generated C, abridged
+__extension__ typedef unsigned __int128 uint128_t;    // in the shared types header
+uint64_t mulhi__multiply_high(uint64_t a, uint64_t b) {
+    uint128_t product = (uint128_t)a * b;
+    return (uint64_t)(product >> 64);
+}
+```
+
+**Why.** Fast hashing (rapidhash, foldhash) and number formatting (Dragonbox, Schubfach, fast_float) are built on the full 128-bit product of two 64-bit values. C reaches it only through `__int128`, an extension, and gcc and clang compile `(uint128_t)a * b` to one multiply instruction. The names follow `<stdint.h>`'s pattern, which C23 reserves for such types; as keywords they need no import and no header. `__int128` is accepted so pasted C and C headers keep their types.
+
+**Cost.** None at run time: the type is the C compiler's own. Every types header carries two `__extension__` typedefs.
+
+**Not chosen.**
+
+- `i128` and `u128`: they would decide the naming of fixed-width types, which is deferred.
+- `unsigned _BitInt(128)`: gcc 13 has no `_BitInt`.
+- The product from four 32-bit multiplies: portable, but gcc and clang leave it at four multiplies and 24 to 30 instructions, against one multiply and 4 to 5.
+- A helper header in C: std would hold C code beside Cove.
+- Names a declaration can shadow, as a typedef can be: pasted `typedef unsigned __int128 uint128_t;` would keep compiling, at the cost of a second way to look up a type name.
+
 ## Generics
 
 A generic function or struct takes type parameters, `max<T>` or `struct Stack<T>`, and each use names its type arguments, `push<int>(&s, x)` or `Stack<int>`. Rules: [spec 8](spec.md#8-generics).
