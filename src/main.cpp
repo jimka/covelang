@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "backend/cc.h"
@@ -49,7 +50,7 @@ options:
   -d DIR            single file: directory for generated C (default: cove-out)
   -o FILE           single file: executable to write (default: the file's name without .cove)
   --cc CMD          C compiler (default: the project's cc, else $CC, else cc)
-  --cflag FLAG      extra C compiler flag; repeatable
+  --cflag FLAG      extra C compiler flag; repeatable; --target=<triple> also picks target files (spec 2.7)
   --c-visibility V  what a source module's C header makes visible: strict (default) or transitive (spec 2.4)
   -j N              compile N C files at once in a project (default: one per core)
   -Werror           make cove's warnings errors (for the C compiler's, use --cflag -Werror)
@@ -80,6 +81,21 @@ constexpr const char *LTO_FLAG = "-flto=auto";
 
 /** Removes C's `assert`s, std's debug checks among them, for a profile without `asserts`. */
 constexpr const char *NDEBUG_FLAG = "-DNDEBUG";
+
+/** The architecture cove was built for: libclang's default target, so the default for target files (spec 2.7). */
+#if defined(__x86_64__)
+constexpr std::string_view HOST_ARCH = "x86_64";
+#elif defined(__aarch64__)
+constexpr std::string_view HOST_ARCH = "aarch64";
+#else
+constexpr std::string_view HOST_ARCH;
+#endif
+
+/** clang's flag that names the target triple, `--target=aarch64-linux-gnu`, as libclang reads it too. */
+constexpr std::string_view TARGET_FLAG = "--target=";
+
+/** The older spelling of TARGET_FLAG, with the triple as the next flag: `-target aarch64-linux-gnu`. */
+constexpr std::string_view LEGACY_TARGET_FLAG = "-target";
 
 /**
  * The directory for a single file's generated C: the default of `emit` and `build`, and inside `run`'s temporary
@@ -265,6 +281,20 @@ bool add_package_flags(const std::string &name, const cove::Project &project, st
     return false;
 }
 
+/** The project's profile that the command line selects: release with `--release`, else debug. */
+const cove::Profile &selected_profile(const Options &opts, const cove::Project &project) {
+    return opts.release ? project.release : project.debug;
+}
+
+/** The user's C flags in the C compiler's order: `[build] cflags`, the profile's `cflags`, then each `--cflag`. */
+std::vector<std::string> user_cflags(const Options &opts, const cove::Project &project, const cove::Profile &profile) {
+    std::vector<std::string> flags = project.cflags;
+    flags.insert(flags.end(), profile.cflags.begin(), profile.cflags.end());
+    flags.insert(flags.end(), opts.cflags.begin(), opts.cflags.end());
+
+    return flags;
+}
+
 /**
  * Build the compiler command for generated C: the project's flags, the profile's, then the command line's.
  *
@@ -314,9 +344,8 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
         }
     }
 
-    for (const std::vector<std::string> *flags : {&project.cflags, &profile.cflags, &opts.cflags}) {
-        cmd.cflags.insert(cmd.cflags.end(), flags->begin(), flags->end());
-    }
+    std::vector<std::string> user = user_cflags(opts, project, profile);
+    cmd.cflags.insert(cmd.cflags.end(), user.begin(), user.end());
 
     for (const std::string &lib : project.libs) {
         cmd.ldflags.push_back("-l" + lib);
@@ -436,10 +465,9 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
     std::string out = opts.release ? "build/release" : "build/debug";
     std::string exe = out + "/" + project.name;
     std::vector<std::string> c_files;
-    const cove::Profile &profile = opts.release ? project.release : project.debug;
     cove::CcCommand cmd;
 
-    if (!make_cc_command(opts, project, profile, out + "/c", program, cmd) ||
+    if (!make_cc_command(opts, project, selected_profile(opts, project), out + "/c", program, cmd) ||
         !generate_c(program, cmd.cflags, out + "/c", c_files)) {
         return EXIT_COMPILE_ERROR;
     }
@@ -472,7 +500,7 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
 int test_project(const Options &opts, const cove::Project &project, cove::Program &program) {
     std::string out = opts.release ? "build/release-test" : "build/debug-test";
     std::string exe = out + "/" + project.name;
-    const cove::Profile &profile = opts.release ? project.release : project.debug;
+    const cove::Profile &profile = selected_profile(opts, project);
     std::vector<std::string> c_files;
     cove::CcCommand cmd;
     program.mocks.hooks = !opts.release;
@@ -495,6 +523,27 @@ int test_project(const Options &opts, const cove::Project &project, cove::Progra
     bool built = cove::compile_incrementally(cmd, c_files, out + "/obj", exe, opts.jobs);
 
     return built && cove::run_tests(exe, tests, opts.jobs, timeout) ? 0 : EXIT_COMPILE_ERROR;
+}
+
+/**
+ * The architecture the build targets, which picks target files (spec 2.7): the first part of the triple that the last
+ * `--target=<triple>` or `-target <triple>` in `flags` names (`aarch64` for `aarch64-linux-gnu`), else HOST_ARCH.
+ *
+ * @param flags - the user's C flags, as user_cflags orders them.
+ * @returns the architecture's name, or "" on a host HOST_ARCH does not name when no flag gives one.
+ */
+std::string target_arch(const std::vector<std::string> &flags) {
+    std::string triple;
+
+    for (size_t i = 0; i < flags.size(); i++) {
+        if (flags[i].starts_with(TARGET_FLAG)) {
+            triple = flags[i].substr(TARGET_FLAG.size());
+        } else if (flags[i] == LEGACY_TARGET_FLAG && i + 1 < flags.size()) {
+            triple = flags[++i];
+        }
+    }
+
+    return triple.empty() ? std::string(HOST_ARCH) : triple.substr(0, triple.find('-'));
 }
 
 /**
@@ -528,6 +577,9 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
         !opts.c_visibility.empty() || project == nullptr ? opts.c_visibility : project->c_visibility;
 
     program.strict_c_visibility = visibility != "transitive";
+
+    program.target_arch =
+        target_arch(project != nullptr ? user_cflags(opts, *project, selected_profile(opts, *project)) : opts.cflags);
 
     if (!load(opts, project, program) || cove::error_count() > 0) {
         return EXIT_COMPILE_ERROR;

@@ -32,6 +32,14 @@ prints() {
     fi
 }
 
+# warns NAME CMD...: CMD must succeed; print yes if it warns that NAME's result is unused, else no.
+warns() {
+    local name=$1 err
+    shift
+    err=$("$@" 2>&1 >/dev/null) || return 1
+    [[ $err == *"result of '$name()' is unused"* ]] && echo yes || echo no
+}
+
 # stamps DIR: print each file under DIR with its modification time, sorted; a file that was written shows a new time.
 stamps() {
     find "$1" -type f -printf '%P %T@\n' 2>/dev/null | sort

@@ -136,6 +136,9 @@ struct Program {
     /** The C header cache file, set by the driver for `cove run`; empty for `cove-c-headers.cache` beside the C. */
     std::string c_header_cache;
 
+    /** The architecture whose target files the import pre-pass picks (spec 2.7), set by the driver; empty picks none. */
+    std::string target_arch;
+
     /** The first `import c` of each header, across all modules in build order, imported modules first. */
     std::vector<const Import *> c_headers() const;
 
