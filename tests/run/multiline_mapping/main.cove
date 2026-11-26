@@ -1,0 +1,101 @@
+// Each value printed is a __LINE__ that the C compiler read inside a statement written over several lines, so it must
+// be the line that holds it here. Without newline padding, every value of a statement would be its first line.
+import c "stdio.h";
+
+#define SAME(x) (x)
+
+/** Print `what` and two lines, and return false, so that a condition can report the lines it is on. */
+bool show(const char *what, int first, int second) {
+    printf("%s %d %d\n", what, first, second);
+
+    return false;
+}
+
+struct Holder {
+    int line;
+}
+
+struct Pair {
+    int first;
+    int second;
+}
+
+impl Holder {
+    void report(int first, int second) const {
+        (void)show("method", first, second);
+    }
+}
+
+int table[] = {
+    __LINE__,
+    __LINE__,
+};
+
+/** A generic, so that the statement below prints in a copy after the module's own code. */
+void in_copy<T>(T unused) {
+    (void)unused;
+    (void)show("generic copy", __LINE__,
+               __LINE__);
+}
+
+/** Exported and inline, so that the statement below prints in the header's copy too. */
+inline int in_inline_copy() {
+    return show("inline copy", __LINE__,
+                __LINE__);
+}
+
+void with_args(const char *what, ...args) {
+    (void)args;
+    (void)show(what, __LINE__,
+               __LINE__);
+}
+
+int main() {
+    (void)show("call", __LINE__,
+
+               // a comment and blank lines
+
+               __LINE__);
+    (void)show("macro argument", __LINE__, SAME(
+        __LINE__));
+    printf("%s %d"
+           " %d\n", "string pieces", __LINE__, __LINE__);
+
+    if (show("if", __LINE__, 0) ||
+        show("if", 0, __LINE__)) {
+        return 1;
+    }
+
+    while (show("while", __LINE__, 0) ||
+           show("while", 0, __LINE__)) {
+    }
+
+    for (int line = __LINE__;
+         line != 0 && !show("for", line, __LINE__);
+         line = 0) {
+    }
+
+    Pair designated = {
+        .first = __LINE__,
+        .second = __LINE__,
+    };
+    (void)show("designators", designated.first, designated.second);
+    (void)show("file-scope initializer", table[0], table[1]);
+
+    int *missing = nullptr;
+    (void)show("coalesce", __LINE__,
+               *(missing ?? &(int){__LINE__}));
+    (void)show("negation", __LINE__, - -__LINE__);  // a mark between the two `-` must not fuse them into `--`
+    Holder holder = {};
+    Holder *held = &holder;
+    (void)show("chain", __LINE__,
+               __LINE__ + 0 * (held?.line ?? 0));
+
+    holder.report(__LINE__,
+                  __LINE__);
+    in_copy<int>(0);
+    (void)in_inline_copy();
+    with_args("named variadic", 0);
+
+    return 0;
+}

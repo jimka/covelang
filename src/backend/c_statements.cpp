@@ -356,6 +356,17 @@ std::string line_mark(const Loc &loc) {
     return loc.file == nullptr ? "" : std::string(MARK_START) + std::to_string(loc.line) + MARK_END;
 }
 
+std::string without_marks(std::string_view text) {
+    std::string out;
+
+    for (size_t mark = text.find(MARK_START); mark != std::string_view::npos; mark = text.find(MARK_START)) {
+        out += text.substr(0, mark);
+        text.remove_prefix(text.find(MARK_END, mark + MARK_START.size()) + 1);
+    }
+
+    return out + std::string(text);
+}
+
 void CWriter::write(std::string_view text) {
     while (true) {
         size_t mark = text.find(MARK_START);
