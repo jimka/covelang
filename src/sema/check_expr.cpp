@@ -893,6 +893,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     MemberLookup found = lookup_member(*target->tag, member->member.name);
     report_member_lookup(member->member, target, found, member);
     member->composed_path = dotted_path(found.path);
+    member->field = found.field;
     report_arrow_promotion(*member, found);
 
     return found;

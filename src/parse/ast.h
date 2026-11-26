@@ -32,6 +32,7 @@ struct Initializer;
 struct Param;
 struct Enumerator;
 struct SemType;
+struct Field;
 struct ImplDecl;
 struct TraitDecl;
 
@@ -451,6 +452,9 @@ struct Designator {
 
     /** Type checking: for a promoted field designator, the composed fields before it, dotted: `outer.base` (5.5). */
     std::string composed_path;
+
+    /** Type checking: for a field designator, the field it names, for cove check --index; else null. */
+    const Field *named_field = nullptr;
 };
 
 struct InitItem {
@@ -609,6 +613,9 @@ struct Expr {
     /** Type checking: for `.m` found in a composed struct, the composed fields leading to it, dotted (5.2). */
     std::string composed_path;
 
+    /** Type checking: for `.m` or `->m` naming a field, the field, for cove check --index; else null. */
+    const Field *field = nullptr;
+
     /** Parser: for Member, written `?.`, a `.` that first tests each pointer level for null (spec 4.4). */
     bool null_safe = false;
 
@@ -710,6 +717,12 @@ const Expr *lane_group_of(const Expr *expr);
 class Ast {
 public:
     std::vector<DeclGroup *> items;
+
+    /** Every node of one kind, in the order they were made (cove check --index). */
+    template <typename Node>
+    const std::deque<Node> &all() const {
+        return std::get<std::deque<Node>>(_nodes);
+    }
 
     /** Make a node with default fields (a Decl). */
     template <typename Node>

@@ -2,7 +2,7 @@
   "name": "cove",
   "publisher": "covelang",
   "displayName": "Cove",
-  "description": "Cove language support: highlighting, diagnostics on save, breakpoints, and std's types and Cove names in gdb and LLDB",
+  "description": "Cove language support: highlighting, diagnostics on save, navigation, breakpoints, and std's types and Cove names in gdb and LLDB",
   "version": "0.1.0",
   "license": "SEE LICENSE IN LICENSE.txt",
   "private": true,
@@ -19,6 +19,7 @@
   },
   "activationEvents": ["onLanguage:cove", "workspaceContains:**/cove.project"],
   "contributes": {
+    "configurationDefaults": { "[cove]": { "editor.semanticHighlighting.enabled": true } },
     "languages": [
       { "id": "cove", "aliases": ["Cove", "cove"], "extensions": [".cove"], "configuration": "./language-configuration.json" },
       { "id": "toml", "filenames": ["cove.project"] }
@@ -61,7 +62,7 @@
         "cove.checkOnSave": {
           "type": "boolean",
           "default": true,
-          "description": "Run `cove check` when a .cove file is saved, and show its errors and warnings."
+          "description": "Run `cove check --index` when a .cove file is saved, or opened while its project has no index, and show its errors and warnings; navigation and semantic colours use its index."
         }
       }
     }

@@ -8,6 +8,7 @@
 
 const { registerCheckOnSave } = require('./check');
 const { registerDebugSetup } = require('./debug');
+const { registerIndex } = require('./index');
 
 /**
  * Start every feature. VS Code disposes what they register, through `context`, when the extension stops.
@@ -15,7 +16,7 @@ const { registerDebugSetup } = require('./debug');
  * @param context - the extension's context.
  */
 function activate(context) {
-    registerCheckOnSave(context);
+    registerCheckOnSave(context, registerIndex(context));
     registerDebugSetup(context);
 }
 
