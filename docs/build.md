@@ -143,6 +143,7 @@ Options:
 | `--timeout N` | `cove test` only: seconds each test may run (default: 10) |
 | `--bench` | `cove test` only: run the `[[bench]]` functions instead of the tests, with the release profile, one at a time, with no timeout unless `--timeout` gives one, and print what each prints |
 | `--tests` | `cove check` only, in a project: check the test build instead of the program ([Checking](#checking)) |
+| `--index` | `cove check` only: also print the editor index on stdout ([The editor index](#the-editor-index)) |
 | `--root DIR` | single file only: the source root (default: the file's directory) |
 | `-d DIR` | single file only: the directory for generated C |
 | `-o FILE` | single file only: the executable to write (default: the file's name without `.cove`, in the current directory; a directory of that name, or the source file itself, is an error) |
@@ -194,6 +195,33 @@ Where a build stops a module at its first syntax error inside a function body, `
 `cove check` works on a project or on a single file, like the other commands. In a project it checks the program that `source/main.cove` starts. `cove check --tests` checks the test build instead, as `cove test` would compile it: every `*_test.cove` file and what they import, with the rules of a test build ([spec 7.8](spec.md#78-tests)). A test build does not read `source/main.cove`, so run both to check every file of a project.
 
 The only file `cove check` writes is the C header cache, the one `cove run` would use: in a project the build's own, so that a check and a build each reuse what the other read, and for a single file the one in `$XDG_CACHE_HOME/cove/run/` ([The C header cache](#the-c-header-cache)). It writes no generated C, no list of generated files, no object and no lock, so it can run while `cove build` or `cove test` runs in the same project. It reads the files as saved: an editor's unsaved text is not seen.
+
+## The editor index
+
+`cove check --index` also prints an index of the checked program on stdout, for editors: one line for each name written in a Cove file of the program, with what the name is and where it is declared. Every module the check loads is in it, std's included, and `cove check --tests --index` gives the test build's. The diagnostics stay on stderr, and the exit status is the check's. The index is printed once name resolution has finished without an error, so a type error, or a syntax error inside a function body, still gives one, without what that error left unresolved. An error that stops the check earlier prints none: a syntax error outside a function body, an import that cannot be found, or an error of name resolution, such as an unknown module in `m::name`. The VS Code extension reads the index ([editors](editors.md#navigation-hover-and-colours)).
+
+Each line holds ten fields, separated by tabs:
+
+| Field | Meaning |
+|---|---|
+| role | `top`: a declaration at file scope or a function of an impl, which an outline lists; `decl`: any other declaration, of a field, a parameter, a type parameter, a local, a local enum's constant or a trait's function; `use`: any other name |
+| file, line, column | where the name is: the file as diagnostics name it, the line from 1 and the column in bytes from 1 |
+| length | the name's length in bytes |
+| kind | `namespace` (a module), `struct` (also a union), `enum`, `type` (a typedef), `typeParameter`, `interface` (a trait), `function`, `method`, `variable`, `parameter`, `property` (a field), `enumMember` or `macro` |
+| target file, line, column | where the name is declared, written the same way, and a declaration's own place for a declaration; an empty file and `0` and `0` when the place is not known |
+| detail | for a `use`, the type of what it names as cove's messages spell it, such as `struct Point` or `int (int)`, when it is known; for the `top` line of an impl's function, the impl, such as `Point` or `Point::Area`; otherwise empty |
+
+For `p.sum() + twice(p.x)`, with `sum` a method of `Point` in `geo.cove` and `twice` declared in `calc.h`, three of the lines are, with `|` in place of each tab:
+
+```text
+use|source/main.cove|6|17|1|variable|source/main.cove|5|11|struct Point
+use|source/main.cove|6|19|3|method|source/geo.cove|12|9|
+use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)
+```
+
+The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used; the header cache keeps these places. A reader takes the lines with ten fields and skips any other line, which a later version may add.
+
+What the index leaves out: the segments of an import path before the module's name (`std` in `import std::string;`), the module before `::` of a C name (`io` in `io::printf`, with `std::libc::io` imported as `io`), C names in an import's list, attributes and their arguments, labels, macros and string pieces a `.cove` file defines, and compiler built-ins such as `__builtin_expect`. Names it knows but cannot place: members of a C struct, a C struct's tag, an enum's underlying type, and the type of an impl on a C struct, a built-in or pointer type or one instance of a generic struct. `self` points to its method's name. A method call through a trait points to the impl the call calls, not to the trait's declaration.
 
 ## Testing
 
@@ -332,7 +360,7 @@ Reading the headers named by `import c` is the slowest part of `cove` itself: li
 - each module's list of headers, in order, and whether it reads them with strict or transitive visibility;
 - the content of every file the headers include, directly or not, as libclang read it.
 
-A change to any of these makes `cove` read every module's headers again and rewrite the cache; a run that fails while reading them leaves it as it was, and a cache file that was edited or cut short is ignored and written again. As for objects, only contents count, not modification times. `cove clean` removes the cache with the rest of `build/`; for a single file, delete it or its directory. `cove run file.cove` keeps its C, and so the cache, in the file's cache directory (see [Scripts](#scripts)). When neither `XDG_CACHE_HOME` nor `HOME` is an absolute path, or that directory cannot be created, as with a `HOME` of `/dev/null`, `cove run` builds in a temporary directory and reads the headers every time. When the directory exists but the file cannot be written, as on a full disk, `cove run` fails with `cannot write`, as a build does. Two files that share `cove-out/` replace each other's cache. `cove check` keeps the cache that `cove run` would: the build's in a project, `build/<profile>-test/c/`'s with `--tests`, and the one in `$XDG_CACHE_HOME/cove/run/` for a single file, or in `cove-out/` or `-d DIR` when neither variable is absolute. A build that reads the cache while a check rewrites it finds it cut short, and reads the headers again.
+A change to any of these makes `cove` read every module's headers again and rewrite the cache; a run that fails while reading them leaves it as it was, and a cache file that was edited or cut short is ignored and written again. As for objects, only contents count, not modification times. `cove clean` removes the cache with the rest of `build/`; for a single file, delete it or its directory. `cove run file.cove` keeps its C, and so the cache, in the file's cache directory (see [Scripts](#scripts)). When neither `XDG_CACHE_HOME` nor `HOME` is an absolute path, or that directory cannot be created, as with a `HOME` of `/dev/null`, `cove run` builds in a temporary directory and reads the headers every time. When the directory exists but the file cannot be written, as on a full disk, `cove run` fails with `cannot write`, as a build does. Two files that share `cove-out/` replace each other's cache. `cove check` keeps the cache that `cove run` would: the build's in a project, `build/<profile>-test/c/`'s with `--tests`, and the one in `$XDG_CACHE_HOME/cove/run/` for a single file, or in `cove-out/` or `-d DIR` when neither variable is absolute. A build that reads the cache while a check rewrites it finds it cut short, and reads the headers again. The cache also keeps where each header declares each name, for the editor index.
 
 Limits: a header that would now be found where none was before is not noticed, such as one added to a directory searched before the one that supplied it, or one that a `__has_include` tests; neither is a change of variables such as `CPATH` that change the include search. Delete the cache or run `cove clean` after such a change. `cove run` names its cache directory by the source file's absolute path, but the key holds the source root as the command line spells it, so running one file by two spellings, such as `cove run p/main.cove` and `cove run main.cove` inside `p/`, reads the headers again whenever the spelling changes. The cache is off where `/proc/self/exe` cannot be read (outside Linux).
 
