@@ -42,6 +42,16 @@ bool is_pointer(const SemType *type) {
     return type->kind == SemKind::Pointer;
 }
 
+/** The most letters a swizzle has: one per lane `xyzw` names (spec 7.11). */
+constexpr size_t MAX_SWIZZLE_LETTERS = 4;
+
+/** True for `name`, 1 to 4 of the letters `x`, `y`, `z` and `w`: a swizzle's shape (spec 7.11). */
+bool swizzle_shaped(const std::string &name) {
+    bool letters = name.find_first_not_of(SWIZZLE_LETTERS) == std::string::npos;
+
+    return !name.empty() && name.size() <= MAX_SWIZZLE_LETTERS && letters;
+}
+
 /** True for std::string's `Str` with any qualifiers: the struct a string literal converts to (spec 7.7). */
 bool is_std_str(const SemType *type) {
     const Symbol *sym = type != nullptr && type->kind == SemKind::Tag ? type->tag->sym : nullptr;
@@ -134,6 +144,10 @@ const SemType *Checker::compute_type(Expr *expr) {
 const SemType *Checker::operand_type(Expr *expr) {
     const SemType *operand = check_expr(expr->lhs);
 
+    if (expr->kind == ExprKind::PostIncDec) {
+        reject_lane_group_operation(expr->lhs, expr->op);
+    }
+
     bool rejected = expr->kind == ExprKind::PostIncDec &&
                     reject_type_parameter(operand, nullptr, expr->loc, "'" + expr->op + "'");
 
@@ -163,13 +177,31 @@ bool Checker::reject_type_parameter(const SemType *operand, const SemType *other
     return false;
 }
 
-/** Report converting `value` to `target` when either is a type parameter and they differ (spec 8.4). */
+/**
+ * Report converting `value` to `target` when either is a type parameter and they differ (spec 8.4), or when both are
+ * vectors of different lane counts, also behind as many pointers (spec 7.11). Every implicit conversion the checker
+ * sees calls it.
+ */
 void Checker::check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc) {
     bool involved = target->kind == SemKind::Param || value->kind == SemKind::Param;
 
     if (involved && !is_unknown(target) && !is_unknown(value) && !same_type(target, value)) {
         error(loc, "cannot convert '" + describe_type(value) + "' to '" + describe_type(target) +
                        "': a type parameter converts only to and from itself (spec 8.4)");
+    }
+
+    const SemType *to = target;
+    const SemType *from = value;
+
+    while (to->kind == SemKind::Pointer && from->kind == SemKind::Pointer) {
+        to = to->base;
+        from = from->base;
+    }
+
+    if (to->kind == SemKind::Vector && from->kind == SemKind::Vector && to->lanes != from->lanes) {
+        error(loc, "cannot convert '" + describe_type(value) + "' to '" + describe_type(target) + "': a vector " +
+                       "converts only to a vector of its lane count; spread it, as in '(Vec4){ v, 0 }', or swizzle " +
+                       "it (spec 7.11)");
     }
 }
 
@@ -201,6 +233,17 @@ const SemType *Checker::assign_type(Expr *expr) {
 
     if (expr->op == "=") {
         convert_literal_to_str(expr->rhs, target);
+    } else if (target->kind == SemKind::Vector) {
+        // `v += p` checks the lane counts as `v + p` does.
+        vector_operator_type(expr, _types.without_quals(target), _types.without_quals(value));
+    }
+
+    // A write into a swizzle of several lanes stores into its lanes, unless its object is itself such a value (7.11).
+    const Expr *written = strip_parens(expr->lhs);
+    bool several = lane_group_of(written) == written;
+
+    if (!reject_lane_group_operation(several ? written->lhs : written, expr->op) && several) {
+        swizzle_write(expr);
     }
 
     return _types.without_quals(target);
@@ -327,6 +370,10 @@ const SemType *Checker::unary_type(Expr *expr) {
         return _types.unknown();
     }
 
+    if (op == "&" || op == "++" || op == "--") {
+        reject_lane_group_operation(expr->lhs, op);
+    }
+
     if (op == "&") {
         return _types.pointer_to(operand);
     }
@@ -347,7 +394,27 @@ const SemType *Checker::unary_type(Expr *expr) {
         return operand;
     }
 
+    // `-`, `+` and `~`, lane by lane on a vector (spec 7.11).
+    if (operand->kind == SemKind::Vector) {
+        return _types.without_quals(operand);
+    }
+
     return is_arithmetic(operand) ? _types.promoted(operand) : _types.unknown();
+}
+
+/**
+ * Report `op`, an assignment, `&`, `++` or `--`, on `operand` when it is or names lanes of a swizzle of several lanes,
+ * which is a new vector, not an lvalue (spec 7.11). True after an error.
+ */
+bool Checker::reject_lane_group_operation(const Expr *operand, const std::string &op) {
+    const Expr *group = lane_group_of(operand);
+
+    if (group != nullptr) {
+        error(group->member.loc, "'" + op + "' needs an lvalue, but '." + group->member.name +
+                                     "' reads its lanes into a new vector (spec 7.11)");
+    }
+
+    return group != nullptr;
 }
 
 /** The type of `lhs + rhs` or `lhs - rhs`, with pointer arithmetic. */
@@ -372,7 +439,7 @@ const SemType *Checker::additive_type(const std::string &op, const SemType *lhs,
 
 /**
  * The type of a binary operator's result; comparisons and logical operators give `int`. An operator trait's operator
- * on a `T` or on structs is an impl call (spec 8.8).
+ * on a `T` or on structs is an impl call (spec 8.8), and an operator with a vector operand works lane by lane (7.11).
  */
 const SemType *Checker::binary_type(Expr *expr) {
     const SemType *lhs = check_expr(expr->lhs);
@@ -395,6 +462,10 @@ const SemType *Checker::binary_type(Expr *expr) {
         return _types.unknown();
     }
 
+    if ((left->kind == SemKind::Vector || right->kind == SemKind::Vector) && op != "&&" && op != "||") {
+        return vector_operator_type(expr, left, right);
+    }
+
     if (op == "+" || op == "-") {
         return additive_type(op, lhs, rhs);
     }
@@ -411,6 +482,33 @@ const SemType *Checker::binary_type(Expr *expr) {
 
     // Comparisons and logical operators.
     return _types.builtin(BuiltinKind::Int);
+}
+
+/**
+ * The type of a binary operator with a vector operand, `left` and `right` without qualifiers (spec 7.11): the vector's,
+ * a scalar operand broadcast; for an ordering comparison the lane mask; for `==` and `!=` a `bool`, the mask held in a
+ * temporary to reduce. Two vectors must have one lane count, also for a compound assignment such as `+=`.
+ */
+const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, const SemType *right) {
+    const std::string &op = expr->op;
+    const SemType *vector = left->kind == SemKind::Vector ? left : right;
+
+    if (left->kind == SemKind::Vector && right->kind == SemKind::Vector && left->lanes != right->lanes) {
+        error(expr->loc, "'" + op + "' needs vectors of one lane count, but has '" + describe_type(left) + "' and '" +
+                             describe_type(right) + "' (spec 7.11)");
+
+        return _types.unknown();
+    }
+
+    if (op == "==" || op == "!=") {
+        hold_temporary(expr, VALUE_TEMPORARY, _types.lane_mask(vector));
+
+        return _types.builtin(BuiltinKind::Bool);
+    }
+
+    bool ordering = op == "<" || op == "<=" || op == ">" || op == ">=";
+
+    return ordering ? _types.lane_mask(vector) : vector;
 }
 
 /** The type of `?:` when a branch is a pointer; unknown if neither is. */
@@ -458,11 +556,34 @@ const SemType *Checker::branches_type(const SemType *a, const SemType *b, const 
     return pointer_branch_type(a, b);
 }
 
-/** Note that `expr`, a `?.` member or a `??`, needs temporaries before the statement being checked (spec 7.4). */
+/**
+ * Note that `expr`, a `?.` member, a `??` or a vector operation, needs temporaries before the statement being checked
+ * (spec 7.4, 7.11).
+ */
 void Checker::note_temporary(const Expr *expr) {
-    if (_statement != nullptr) {  // null only outside bodies, where the parser rejects both operators
+    if (_statement != nullptr) {  // null only outside bodies, where the parser rejects `?.` and `??`
         _statement->temporaries.push_back(expr);
     }
+}
+
+/**
+ * Record that a vector operation `expr` stores a value of `type` in its temporary at `level`, declared before the
+ * statement being checked (spec 7.11); an error outside a function body, where there is no statement.
+ */
+void Checker::hold_temporary(Expr *expr, VectorTemporary level, const SemType *type) {
+    if (_statement == nullptr) {
+        error(expr->loc, "this vector operation stores a value in a temporary, so it is allowed only in a function "
+                         "body (spec 7.11)");
+
+        return;
+    }
+
+    if (expr->temporary_types.empty()) {
+        note_temporary(expr);
+    }
+
+    expr->temporary_types.resize(std::max<size_t>(expr->temporary_types.size(), level + 1));
+    expr->temporary_types[level] = type;
 }
 
 /**
@@ -643,6 +764,19 @@ const SemType *Checker::index_type(Expr *expr) {
         return _types.unknown();
     }
 
+    // A vector's lane; a literal past the last lane would read a 3-lane vector's hidden fourth one (spec 7.11).
+    if (lhs->kind == SemKind::Vector) {
+        bool literal = expr->rhs->kind == ExprKind::IntLiteral;
+        unsigned long long lane = literal ? std::strtoull(expr->rhs->text.c_str(), nullptr, 0) : 0;
+
+        if (lane >= lhs->lanes) {
+            error(expr->rhs->loc, "lane " + std::to_string(lane) + " is past the last lane of '" + describe_type(lhs) +
+                                      "', which has " + std::to_string(lhs->lanes) + " (spec 7.11)");
+        }
+
+        return lhs->base;
+    }
+
     lhs = _types.decayed(lhs);
     rhs = _types.decayed(rhs);
 
@@ -700,6 +834,11 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     const SemType *target = member_target(member, object);
     MemberLookup incomplete{.outcome = MemberLookup::Outcome::Incomplete};
 
+    // A swizzle counts as a field, before impl methods (spec 7.11).
+    if (target != nullptr && target->kind == SemKind::Vector && swizzle_shaped(name)) {
+        return swizzle_member(member, target);
+    }
+
     if (!note_null_tests(member, object)) {
         return incomplete;
     }
@@ -713,8 +852,10 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
         return incomplete;
     }
 
-    // A built-in type's method, else a static function, which the caller reports (spec 3.8).
-    if (target->kind == SemKind::Builtin && impl_type_symbol(_impls, target) != nullptr) {
+    // A built-in or vector type's method, else a static function, which the caller reports (spec 3.8).
+    bool builtin = target->kind == SemKind::Builtin || target->kind == SemKind::Vector;
+
+    if (builtin && impl_type_symbol(_impls, target) != nullptr) {
         MemberLookup found = lookup_impl_member(target, name);
         Symbol *function = found.outcome == MemberLookup::Outcome::NotFound
                                ? lookup_type_impls(target, name, ImplFunctionKind::Static).any()
@@ -738,6 +879,9 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
         // `->` to a non-record: the C compiler reports it. A call found no impl's method above.
         if (member->op == "." && called) {
             error(member->member.loc, "'" + describe_type(object) + "' has no method named '" + name + "' (spec 3.8)");
+        } else if (member->op == "." && target->kind == SemKind::Vector) {
+            error(member->member.loc, "'." + name + "' is neither a swizzle, written with 'x', 'y', 'z' and 'w', nor a "
+                                      "method of '" + describe_type(target) + "' (spec 7.11)");
         } else if (member->op == ".") {
             error(member->member.loc, "'." + name + "' needs a struct or union, but the operand has type '" +
                                           describe_type(object) + "' (spec 4.1)");
@@ -752,6 +896,80 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     report_arrow_promotion(*member, found);
 
     return found;
+}
+
+/**
+ * Check the swizzle `member` of `vector` (spec 7.11): one letter is a lane of the lane type, several a new vector of
+ * that many lanes, whose object is held in a temporary unless it names a variable that is not volatile, so it is read
+ * once. Incomplete after an error.
+ */
+MemberLookup Checker::swizzle_member(Expr *member, const SemType *vector) {
+    const std::string &letters = member->member.name;
+    const Loc &loc = member->member.loc;
+    std::string type = describe_type(vector);
+    std::string lanes = std::to_string(vector->lanes);
+    size_t past = letters.find_first_not_of(SWIZZLE_LETTERS.substr(0, vector->lanes));
+    std::string written = member->null_safe ? "?." : member->op;
+
+    if (written != ".") {
+        error(loc, "a swizzle follows '.', which reaches through pointers, not '" + written + "' (spec 4.1, 7.11)");
+    } else if (vector->lanes > MAX_SWIZZLE_LETTERS) {
+        error(loc, "swizzles read vectors of up to 4 lanes, and '" + type + "' has " + lanes + "; use a subscript such "
+                   "as 'v[0]' (spec 7.11)");
+    } else if (past != std::string::npos) {
+        error(loc, "'" + type + "' has " + lanes + " lanes, so it has no lane '" + letters[past] + "' (spec 7.11)");
+    }
+
+    if (written != "." || vector->lanes > MAX_SWIZZLE_LETTERS || past != std::string::npos) {
+        return MemberLookup{.outcome = MemberLookup::Outcome::Incomplete};
+    }
+
+    member->swizzle = true;
+
+    if (letters.size() > 1 && (!names_variable(member->lhs) || (vector->quals & QUAL_VOLATILE) != 0)) {
+        hold_temporary(member, VALUE_TEMPORARY, _types.without_quals(vector));
+    }
+
+    const SemType *lane = vector->base;
+    const SemType *field = letters.size() == 1 ? lane : _types.vector(lane, static_cast<uint8_t>(letters.size()));
+    _swizzles.push_back(Field{letters, field});
+
+    return MemberLookup{.outcome = MemberLookup::Outcome::Field, .field = &_swizzles.back()};
+}
+
+/**
+ * Check a write into a swizzle of several lanes, `v.zx = w` or `v.xy += w` (spec 7.11): each lane named once. The value
+ * goes in a temporary, and the object's address in another unless it names a variable, in place of the read's own.
+ */
+void Checker::swizzle_write(Expr *assign) {
+    Expr *member = strip_parens(assign->lhs);
+    const std::string &letters = member->member.name;
+
+    for (size_t i = 0; i < letters.size(); i++) {
+        if (letters.find(letters[i], i + 1) != std::string::npos) {
+            error(member->member.loc, "a swizzle that is written names each lane once, but '." + letters + "' names '" +
+                                          letters[i] + "' twice (spec 7.11)");
+
+            return;
+        }
+    }
+
+    if (_statement != nullptr) {
+        std::erase(_statement->temporaries, member);
+    }
+
+    member->temporary_types.clear();
+    hold_temporary(assign, VALUE_TEMPORARY, member->sem);
+
+    if (!names_variable(member->lhs)) {
+        const SemType *object = member->lhs->sem;
+
+        for (int level = 0; level < member->auto_derefs; level++) {
+            object = object->base;
+        }
+
+        hold_temporary(assign, ADDRESS_TEMPORARY, _types.pointer_to(object));
+    }
 }
 
 /** Report `p->x` where `x` is promoted: `->` keeps its C meaning, so only `.` and the full path reach it (spec 5.2). */

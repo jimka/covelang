@@ -14,11 +14,12 @@
 
 namespace cove {
 
-namespace {
-
-/** True if `expr` names a variable or parameter. */
 bool names_variable(const Expr *expr) {
     const NamePath &name = expr->name;
+
+    if (expr->kind != ExprKind::Name) {
+        return false;
+    }
 
     if (name.local.decl != nullptr) {
         return (name.local.decl->group->storage & STORAGE_TYPEDEF) == 0;
@@ -27,8 +28,19 @@ bool names_variable(const Expr *expr) {
     return name.local.param != nullptr || (name.sym != nullptr && name.sym->kind == SymbolKind::Variable);
 }
 
-/** C's lvalue rules for the expression kinds the AST has; a non-lvalue receiver is copied (spec 3.4 step 6). */
+namespace {
+
+/**
+ * C's lvalue rules for the expression kinds the AST has; a non-lvalue receiver is copied (spec 3.4 step 6). A vector's
+ * lane has no address, as clang has it, and a swizzle of several lanes is a new vector, so both are copied (7.11).
+ */
 bool is_lvalue(const Expr *expr) {
+    const Expr *lane = strip_parens(expr);
+
+    if (lane->swizzle || (lane->kind == ExprKind::Index && lane->lhs->sem->kind == SemKind::Vector)) {
+        return false;
+    }
+
     if (expr->kind == ExprKind::Name) {
         return names_variable(expr);
     }

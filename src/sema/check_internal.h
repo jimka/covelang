@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <deque>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -108,6 +109,9 @@ bool is_anonymous_member(const DeclGroup &group);
 /** `path`'s field names joined with `.`, as in `outer.base`. */
 std::string dotted_path(const std::vector<const Field *> &path);
 
+/** True if `expr` names a variable or parameter, so reading it again has no effect. */
+bool names_variable(const Expr *expr);
+
 /** True for a type the frontend cannot see into: null or the unknown type. */
 inline bool is_unknown(const SemType *type) {
     return type == nullptr || type->kind == SemKind::Unknown;
@@ -167,6 +171,11 @@ private:
     const SemType *chain_type(Expr *chain);
     void note_temporary(const Expr *expr);
     bool note_null_tests(Expr *member, const SemType *object);
+    const SemType *vector_operator_type(Expr *expr, const SemType *left, const SemType *right);
+    MemberLookup swizzle_member(Expr *member, const SemType *vector);
+    void swizzle_write(Expr *assign);
+    void hold_temporary(Expr *expr, VectorTemporary level, const SemType *type);
+    bool reject_lane_group_operation(const Expr *operand, const std::string &op);
     const SemType *comma_type(Expr *expr);
     const SemType *call_type(Expr *expr);
     const SemType *function_result(const SemType *callee);
@@ -221,6 +230,7 @@ private:
     void check_composed_fields(const TagDecl &tag);
     void check_composed_type(Type &written);
     void check_initializer_list(Initializer &list, const SemType *target);
+    void check_vector_list(Initializer &list, const SemType *target);
     InitCursor start_cursor(const SemType *target);
     std::vector<InitMember> init_members(const TagInfo &tag);
     const SemType *designated_type(InitItem &item, const SemType *target, DesignatedFields &out);
@@ -303,6 +313,9 @@ private:
 
     /** True while the checker checks the expressions of an `[[inline]]` statement. */
     bool _in_inline_statement = false;
+
+    /** The fields swizzle_member returns, one per swizzle checked; a deque keeps them in place (spec 7.11). */
+    std::deque<Field> _swizzles;
 
     std::unordered_map<const Decl *, const SemType *> _decl_types;
     std::unordered_set<const Decl *> _decls_in_progress;

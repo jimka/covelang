@@ -87,6 +87,12 @@ const SemType *impl_head_type(const Module &module, const Type &type, TypeTable 
 const SemType *impl_head_type(const Module &module, const NamePath &path, TypeTable &types);
 
 /**
+ * The type a Cove typedef declares, read in its own module as impl heads read types (impl_head_type), its vector
+ * attribute applied (spec 7.11); null when it names no type an impl head can take.
+ */
+const SemType *typedef_head_type(const Symbol &typedef_sym, TypeTable &types);
+
+/**
  * The C struct a Cove typedef denotes (spec 3.7): its chain of plain typedefs, as struct_behind follows it, ends at a
  * C typedef of an unqualified struct or at `struct X` for a struct tag a header declares. Null otherwise, also when
  * the chain ends at a Cove struct.

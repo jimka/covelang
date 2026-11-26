@@ -214,6 +214,7 @@ bool Checker::check_destructuring_assignment(Stmt *stmt) {
     for (size_t i = 0; i < targets.size(); i++) {
         if (!is_discard(targets[i])) {
             const SemType *target = check_expr(targets[i]);
+            reject_lane_group_operation(targets[i], "=");    // lanes read into a new vector are no target (7.11)
 
             if (i < results.size()) {
                 check_type_parameter_conversion(target, results[i], targets[i]->loc);

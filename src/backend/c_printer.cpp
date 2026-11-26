@@ -141,11 +141,123 @@ std::pair<std::string, int> member_object(const Expr *member) {
     return {expr_text(member->lhs), member->auto_derefs};
 }
 
+/** `object`, a vector expression, dereferenced `derefs` times: `v`, `(*p)`, `(**pp)`. */
+std::string dereferenced(const std::string &object, int derefs) {
+    return derefs == 0 ? object : "(" + std::string(static_cast<size_t>(derefs), '*') + object + ")";
+}
+
+/** Lane `lane` of `object` dereferenced `derefs` times: `v[1]`, `(*p)[1]`. */
+std::string lane_text(const std::string &object, int derefs, size_t lane) {
+    return dereferenced(object, derefs) + "[" + std::to_string(lane) + "]";
+}
+
+/** The lanes the swizzle `member` names, read from `object` dereferenced `derefs` times (spec 7.11). */
+std::vector<std::string> named_lanes(const Expr *member, const std::string &object, int derefs) {
+    std::vector<std::string> lanes;
+
+    for (char letter : member->member.name) {
+        lanes.push_back(lane_text(object, derefs, SWIZZLE_LETTERS.find(letter)));
+    }
+
+    return lanes;
+}
+
+/** `texts` joined by `, `. */
+std::string comma_list(const std::vector<std::string> &texts) {
+    std::string out;
+
+    for (const std::string &text : texts) {
+        out += (out.empty() ? "" : ", ") + text;
+    }
+
+    return out;
+}
+
+/** A vector expression's lanes as C element texts, and the assignment, empty if none, that must run before them. */
+struct Lanes {
+    std::string prefix;
+    std::vector<std::string> elements{};
+};
+
+/**
+ * A swizzle's named lanes, through its VALUE_TEMPORARY when it has one; a spread item's lanes, through its
+ * SPREAD_TEMPORARY when it has one; else a variable's lanes `v[0]` to `v[n - 1]` (spec 7.11).
+ */
+Lanes vector_lanes(const Expr *expr) {
+    if (expr->swizzle && expr->temporary_types.empty()) {
+        return {"", named_lanes(expr, expr_text(expr->lhs), expr->auto_derefs)};
+    }
+
+    if (expr->swizzle) {
+        std::string temporary = temporary_name(expr, VALUE_TEMPORARY);
+
+        return {temporary + " = " + dereferenced(expr_text(expr->lhs), expr->auto_derefs),
+                named_lanes(expr, temporary, 0)};
+    }
+
+    bool held = expr->temporary_types.size() > SPREAD_TEMPORARY;
+    std::string object = held ? temporary_name(expr, SPREAD_TEMPORARY) : expr_text(expr);
+    Lanes lanes{.prefix = held ? object + " = " + expr_text(expr) : ""};
+
+    for (size_t lane = 0; lane < expr->sem->lanes; lane++) {
+        lanes.elements.push_back(lane_text(object, 0, lane));
+    }
+
+    return lanes;
+}
+
+/** A swizzle (spec 7.11): one lane, `v[2]`, or a compound literal of lane reads, `(V2){ v[1], v[0] }`. */
+std::string swizzle_text(const Expr *member) {
+    if (member->member.name.size() == 1) {
+        return lane_text(expr_text(member->lhs), member->auto_derefs, SWIZZLE_LETTERS.find(member->member.name[0]));
+    }
+
+    Lanes lanes = vector_lanes(member);
+    std::string spelled = active_instances().spelled_type(member->sem);
+    std::string literal = "(" + spelled + "){ " + comma_list(lanes.elements) + " }";
+
+    return lanes.prefix.empty() ? literal : "(" + lanes.prefix + ", " + literal + ")";
+}
+
+/**
+ * A write into a swizzle (spec 7.11): the value in its temporary, then a store into each named lane, through the
+ * object's address in a temporary unless the object names a variable, then the value unless it is thrown away:
+ * `(t0 = w, v[2] = t0[0], v[0] = t0[1], t0)`. A compound assignment stores `(V2){ v[0], v[1] } + (w)`.
+ */
+std::string swizzle_write_text(const Expr *assign) {
+    const Expr *member = strip_parens(assign->lhs);
+    bool addressed = assign->temporary_types.size() > ADDRESS_TEMPORARY;
+    std::string address = temporary_name(assign, ADDRESS_TEMPORARY);
+    std::string value = temporary_name(assign, VALUE_TEMPORARY);
+    std::string object = dereferenced(expr_text(member->lhs), member->auto_derefs);
+    std::vector<std::string> lanes = addressed ? named_lanes(member, address, 1) : named_lanes(member, object, 0);
+    std::string written = expr_text(assign->rhs);
+    std::string out = addressed ? address + " = &" + object + ", " : "";
+
+    if (assign->op != "=") {
+        std::string op = assign->op.substr(0, assign->op.size() - 1);
+        written = "(" + active_instances().spelled_type(member->sem) + "){ " + comma_list(lanes) + " } " + op + " (" +
+                  written + ")";
+    }
+
+    out += value + " = " + written;
+
+    for (size_t lane = 0; lane < lanes.size(); lane++) {
+        out += ", " + lanes[lane] + " = " + lane_text(value, 0, lane);
+    }
+
+    return "(" + out + (assign->any_chain_value ? "" : ", " + value) + ")";
+}
+
 /**
  * `lhs.m`, or with auto-deref (spec 4.1) `lhs->m`, `(*lhs)->m`, `(**lhs)->m` for one, two, three levels. A promoted
  * member prints the composed fields it goes through between the operator and the member (spec 5.2).
  */
 std::string member_text(const Expr *expr) {
+    if (expr->swizzle) {
+        return swizzle_text(expr);
+    }
+
     auto [object, derefs] = member_object(expr);
     const std::string &path = expr->composed_path;
     std::string member = (path.empty() ? "" : path + ".") + expr->member.name;
@@ -283,8 +395,28 @@ std::string operand_text(const Expr *operand, ReceiverKind kind, const SemType *
     return address ? "&" + text : "(" + active_instances().spelled_type(type) + "[1]){ " + text + " }";
 }
 
+/**
+ * `v == w` or `v != w` on vectors (spec 7.11): the lane mask in its temporary, then the lanes Cove reads, joined by `&`
+ * for `==` and `|` for `!=`, so a 3-lane vector's fourth lane never decides.
+ */
+std::string vector_equality_text(const Expr *expr) {
+    std::string temporary = temporary_name(expr, VALUE_TEMPORARY);
+    std::string lanes;
+
+    for (size_t lane = 0; lane < expr->temporary_types[VALUE_TEMPORARY]->lanes; lane++) {
+        lanes += (lane == 0 ? "" : expr->op == "==" ? " & " : " | ") + lane_text(temporary, 0, lane);
+    }
+
+    return "((" + temporary + " = (" + expr_text(expr->lhs) + " " + expr->op + " " + expr_text(expr->rhs) +
+           ")), (bool)((" + lanes + ") != 0))";
+}
+
 /** A binary operator: C's, or the call of the impl function of its operator trait for the operands' type (spec 8.8). */
 std::string binary_text(const Expr *expr) {
+    if (!expr->temporary_types.empty()) {
+        return vector_equality_text(expr);
+    }
+
     const OperatorTrait *entry = expr->bound_trait != nullptr ? find_operator(expr->op) : nullptr;
     std::string callee = entry != nullptr ? active_instances().bound_callee(expr->receiver_type, *expr->bound_trait,
                                                                             std::string(entry->method), {})
@@ -446,6 +578,14 @@ std::string decl_name(const Decl &decl) {
 
 std::string named_declarator_text(const Decl &decl) {
     std::string attrs = attributes_text(decl.attrs);
+    const Attribute *vector = find_attribute(decl.attrs, "vector");
+
+    // `[[vector(n)]]` is C's vector_size with the bytes counted by C, 3 lanes stored as 4 (spec 7.11).
+    if (vector != nullptr) {
+        std::string lanes = std::to_string(stored_lanes(static_cast<int>(attribute_count(*vector))));
+        std::string size = lanes + " * sizeof(" + type_text(decl.type, "") + ")";
+        attrs += (attrs.empty() ? "" : " ") + ("[[gnu::vector_size(" + size + ")]]");
+    }
 
     return declarator_text(decl.type, decl_name(decl) + (attrs.empty() ? "" : " " + attrs));
 }
@@ -705,7 +845,8 @@ std::string expr_text(const Expr *expr) {
     case ExprKind::Binary:
         return binary_text(expr);
     case ExprKind::Assign:
-        return expr_text(expr->lhs) + " " + expr->op + " " + expr_text(expr->rhs);
+        return !expr->temporary_types.empty() ? swizzle_write_text(expr)
+                                              : expr_text(expr->lhs) + " " + expr->op + " " + expr_text(expr->rhs);
     case ExprKind::Conditional:
         return expr_text(expr->cond) + " ? " + expr_text(expr->lhs) + " : " + expr_text(expr->rhs);
     case ExprKind::Comma:
@@ -744,6 +885,20 @@ std::string temporary_declarations(const std::vector<const Expr *> &exprs) {
     std::string out;
 
     for (const Expr *expr : exprs) {
+        // A vector operation's, each declared with its type spelled (spec 7.11).
+        for (size_t level = 0; level < expr->temporary_types.size(); level++) {
+            const SemType *type = expr->temporary_types[level];
+
+            if (type != nullptr) {
+                std::string name = temporary_name(expr, static_cast<int>(level));
+                out += "[[maybe_unused]] " + active_instances().spelled_type(type) + " " + name + "; ";
+            }
+        }
+
+        if (!expr->temporary_types.empty()) {
+            continue;
+        }
+
         if (expr->kind == ExprKind::Coalesce) {
             out += temporary_declaration(coalesce_value(expr), temporary_name(expr, 0));
 
@@ -766,6 +921,7 @@ std::string initializer_text(const Initializer *init) {
     }
 
     std::string out = "{";
+    std::string prefixes;    // the assignments to spread items' temporaries, before the list (spec 7.11)
 
     for (size_t i = 0; i < init->items.size(); i++) {
         const InitItem &item = init->items[i];
@@ -776,10 +932,21 @@ std::string initializer_text(const Initializer *init) {
         }
 
         out += item.designators.empty() ? "" : " = ";
-        out += initializer_text(item.value);
+        bool positional = !item.value->is_list && item.designators.empty();
+
+        if (init->spread_type != nullptr && positional && item.value->expr->sem->kind == SemKind::Vector) {
+            Lanes lanes = vector_lanes(item.value->expr);
+            prefixes += lanes.prefix.empty() ? "" : lanes.prefix + ", ";
+            out += comma_list(lanes.elements);
+        } else {
+            out += initializer_text(item.value);
+        }
     }
 
-    return out + "}";
+    // C leaves the order of a list's items unspecified (C23 6.7.10), so temporaries are assigned before it.
+    std::string spelled = prefixes.empty() ? "" : "(" + active_instances().spelled_type(init->spread_type) + ")";
+
+    return prefixes.empty() ? out + "}" : "(" + prefixes + spelled + out + "})";
 }
 
 } // namespace

@@ -11,6 +11,12 @@ namespace cove {
 
 namespace {
 
+/** The most bytes a vector may hold (spec 7.11): an AVX-512 register's 64, the widest SIMD register gcc targets. */
+constexpr long long MAX_VECTOR_BYTES = 64;
+
+/** The most digits attribute_count reads: 18 decimal digits always fit a `long long`, so std::stoll cannot throw. */
+constexpr size_t MAX_COUNT_DIGITS = 18;
+
 /** Integer conversion ranks, low to high. A signed type and its unsigned partner share a rank. */
 enum class IntegerRank : uint8_t { Bool, Char, Short, Int, Long, LongLong, Int128, NotInteger };
 
@@ -80,6 +86,23 @@ bool is_floating(const SemType *type) {
     return type->kind == SemKind::Builtin && float_rank(type->builtin) != FloatRank::NotFloating;
 }
 
+/**
+ * The bytes of one lane of builtin `kind`, or 0 if it is no lane type (spec 7.11). The sizes are LP64's, the C ABI of
+ * every 64-bit platform Cove targets; the frontend needs them only to count `vector_size`'s lanes and apply the limit.
+ */
+size_t lane_size(BuiltinKind kind) {
+    constexpr std::array<std::pair<BuiltinKind, size_t>, 13> SIZES = {{
+        {BuiltinKind::Char, 1}, {BuiltinKind::SignedChar, 1}, {BuiltinKind::UnsignedChar, 1},
+        {BuiltinKind::Short, 2}, {BuiltinKind::UnsignedShort, 2}, {BuiltinKind::Int, 4},
+        {BuiltinKind::UnsignedInt, 4}, {BuiltinKind::Float, 4}, {BuiltinKind::Long, 8},
+        {BuiltinKind::UnsignedLong, 8}, {BuiltinKind::LongLong, 8}, {BuiltinKind::UnsignedLongLong, 8},
+        {BuiltinKind::Double, 8},
+    }};
+    const auto *row = std::ranges::find(SIZES, kind, &std::pair<BuiltinKind, size_t>::first);
+
+    return row != SIZES.end() ? row->second : 0;
+}
+
 /** Describe a return type list as `(int, struct Error)`. */
 std::string describe_results(const SemType *type) {
     std::string out = "(";
@@ -138,6 +161,8 @@ bool trait_types_match(const SemType *a, const SemType *b, bool top_level) {
         return results_types_match(a, b);
     case SemKind::Param:
         return a->param == b->param;
+    case SemKind::Vector:
+        return a->lanes == b->lanes && trait_types_match(a->base, b->base, false);
     }
 
     return false;
@@ -182,7 +207,7 @@ bool results_types_match(const SemType *a, const SemType *b) {
 /** Store a type in the arena, once per structure, so equal types are the same pointer (instances are keyed by it). */
 const SemType *TypeTable::make(SemType type) {
     auto key = std::make_tuple(type.kind, type.quals, type.builtin, type.base, type.params, type.variadic, type.tag,
-                               type.results, type.param);
+                               type.results, type.param, type.lanes);
     const SemType *&made = _interned[key];
 
     if (made == nullptr) {
@@ -306,6 +331,26 @@ const SemType *TypeTable::results(std::vector<const SemType *> elements) {
     type.results = std::move(elements);
 
     return make(std::move(type));
+}
+
+const SemType *TypeTable::vector(const SemType *lane, uint8_t lanes) {
+    SemType type;
+    type.kind = SemKind::Vector;
+    type.base = lane;
+    type.lanes = lanes;
+
+    return make(std::move(type));
+}
+
+/** gcc's mask of a comparison of 8-byte lanes has `long` lanes, and of 1-byte lanes `signed char` ones (spec 7.11). */
+const SemType *TypeTable::lane_mask(const SemType *vector) {
+    size_t size = lane_size(vector->base->builtin);
+    BuiltinKind kind = size == 8   ? BuiltinKind::Long
+                       : size == 4 ? BuiltinKind::Int
+                       : size == 2 ? BuiltinKind::Short
+                                   : BuiltinKind::SignedChar;
+
+    return this->vector(builtin(kind), vector->lanes);
 }
 
 /** The type of a tag, one per TagInfo. */
@@ -577,6 +622,9 @@ std::string describe_type(const SemType *type) {
         return describe_results(type);
     case SemKind::Param:
         return qualifiers_text(type->quals) + type->param->name.name;
+    case SemKind::Vector:
+        return qualifiers_text(type->quals) + describe_type(type->base) + " [[vector(" + std::to_string(type->lanes) +
+               ")]]";
     }
 
     return "<unknown>";
@@ -657,7 +705,70 @@ bool same_type(const SemType *a, const SemType *b) {
         return a->param == b->param;
     }
 
-    return a->kind == SemKind::Nullptr || same_type(a->base, b->base);
+    // Only vectors have lanes; pointers and arrays have 0.
+    return a->kind == SemKind::Nullptr || (a->lanes == b->lanes && same_type(a->base, b->base));
+}
+
+int stored_lanes(int lanes) {
+    return lanes == 3 ? 4 : lanes;
+}
+
+bool valid_vector(const SemType *lane, long long lanes) {
+    size_t size = lane->kind == SemKind::Builtin ? lane_size(lane->builtin) : 0;
+    bool power_of_two = lanes > 0 && (lanes & (lanes - 1)) == 0;
+
+    return size != 0 && (lanes == 3 || (power_of_two && lanes * static_cast<long long>(size) <= MAX_VECTOR_BYTES));
+}
+
+const Attribute *vector_attribute(const Attributes &attrs) {
+    for (const Attribute &attr : attrs) {
+        bool lanes = attr.prefix.empty() && attr.name == "vector";
+        bool bytes = attr.prefix == "gnu" && (attr.name == "vector_size" || attr.name == "__vector_size__");
+
+        if (lanes || bytes) {
+            return &attr;
+        }
+    }
+
+    return nullptr;
+}
+
+long long attribute_count(const Attribute &attr) {
+    const std::string &text = attr.args;    // the tokens joined by single spaces
+    bool decimal = !text.empty() && text.size() <= MAX_COUNT_DIGITS && (text[0] != '0' || text == "0") &&
+                   std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; });
+
+    return decimal ? std::stoll(text) : -1;
+}
+
+const SemType *vector_attribute_type(TypeTable &types, const Attribute &attr, const SemType *lane,
+                                     std::string &problem) {
+    if (lane->kind == SemKind::Unknown) {
+        return lane;
+    }
+
+    long long count = attribute_count(attr);
+    const SemType *plain = types.without_quals(lane);
+    size_t size = plain->kind == SemKind::Builtin ? lane_size(plain->builtin) : 0;
+    bool bytes = attr.name != "vector";
+    long long divisor = static_cast<long long>(std::max<size_t>(size, 1));
+    long long lanes = !bytes ? count : count % divisor == 0 ? count / divisor : 0;
+
+    if (count < 0) {
+        problem = "'vector' takes its lane count, and 'vector_size' its size in bytes, as a decimal integer literal "
+                  "(spec 7.11)";
+    } else if (size == 0) {
+        problem = "a vector's lanes are an integer type other than 'bool', 'float' or 'double', not '" +
+                  describe_type(lane) + "' (spec 7.11)";
+    } else if (!valid_vector(plain, lanes) || (bytes && lanes == 3)) {  // C's sizes are powers of two
+        std::string written = (attr.prefix.empty() ? "" : attr.prefix + "::") + attr.name + "(" + attr.args + ")";
+        problem = "a vector has 3 lanes or a power of two lanes, at most 64 bytes in all, so '" + written + "' on '" +
+                  describe_type(lane) + "' does not fit (spec 7.11)" +
+                  (bytes && lanes == 3 ? "; write [[vector(3)]] for 3 lanes" : "");
+    }
+
+    // A qualified lane type qualifies the vector, as in C.
+    return problem.empty() ? types.with_quals(types.vector(plain, static_cast<uint8_t>(lanes)), lane->quals) : nullptr;
 }
 
 namespace {
@@ -711,6 +822,18 @@ std::string qualifier_words(uint8_t quals) {
 }
 
 /**
+ * A vector type as C spells it without a typedef (spec 7.11):
+ * `typeof(float __attribute__((vector_size(4 * sizeof(float)))))`. The C23 attribute form is not accepted inside a type
+ * name, and `sizeof` lets the C compiler count the bytes.
+ */
+std::string vector_spelling(const SemType *type) {
+    std::string lane(builtin_spelling(type->base->builtin));
+
+    return "typeof(" + lane + " __attribute__((vector_size(" + std::to_string(stored_lanes(type->lanes)) +
+           " * sizeof(" + lane + ")))))";
+}
+
+/**
  * A declaration of `inner` (empty for a type name) with semantic type `type`, as C spells it, built inside-out like
  * declarator_text. Type checking lets no array be an argument, so only pointers and functions wrap the name.
  */
@@ -730,8 +853,9 @@ std::string spelled(const SemType *type, const std::string &inner) {
         return spelled(type->base, inner + "(" + params + ")");
     }
 
-    std::string base =
-        type->kind == SemKind::Tag ? tag_spelling(*type->tag) : std::string(builtin_spelling(type->builtin));
+    std::string base = type->kind == SemKind::Tag      ? tag_spelling(*type->tag)
+                       : type->kind == SemKind::Vector ? vector_spelling(type)
+                                                       : std::string(builtin_spelling(type->builtin));
 
     return quals + base + (inner.empty() ? "" : " " + inner);
 }
@@ -764,6 +888,10 @@ std::string mangled_type(const SemType *type) {
                                                   : std::string(builtin_spelling(type->builtin));
     std::ranges::replace(form, ' ', '_');
 
+    if (type->kind == SemKind::Vector) {
+        form = part_form(type->base) + "_x" + std::to_string(type->lanes);
+    }
+
     if (type->kind == SemKind::Function) {
         std::string params = joined(type->params, "_and_", part_form);
         params = (params.empty() ? "void" : params) + (type->variadic ? "_va" : "");
@@ -778,7 +906,8 @@ std::string copy_c_name(const Symbol &generic, const std::vector<const SemType *
 }
 
 std::string c_type_spelling(const SemType *type) {
-    bool plain = type->quals == 0 && (type->kind == SemKind::Builtin || type->kind == SemKind::Tag);
+    bool plain = type->quals == 0 &&
+                 (type->kind == SemKind::Builtin || type->kind == SemKind::Tag || type->kind == SemKind::Vector);
 
     return plain ? spelled(type, "") : "typeof(" + spelled(type, "") + ")";
 }

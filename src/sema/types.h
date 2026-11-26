@@ -18,8 +18,11 @@
 
 namespace cove {
 
-/** `Param` is a type parameter of the enclosing generic declaration, opaque inside its body (spec 8.4). */
-enum class SemKind : uint8_t { Unknown, Builtin, Nullptr, Pointer, Array, Function, Tag, Results, Param };
+/**
+ * `Param` is a type parameter of the enclosing generic declaration, opaque inside its body (spec 8.4). `Vector` is a
+ * vector of `lanes` lanes of `base` (spec 7.11).
+ */
+enum class SemKind : uint8_t { Unknown, Builtin, Nullptr, Pointer, Array, Function, Tag, Results, Param, Vector };
 
 struct TagInfo;
 
@@ -34,6 +37,7 @@ struct SemType {
     TagInfo *tag = nullptr;                  // Tag
     std::vector<const SemType *> results;    // Results: the element types (spec 6.2)
     const TypeParam *param = nullptr;        // Param
+    uint8_t lanes = 0;                       // Vector: the lane count as written, 3 included; `base` is the lane type
 };
 
 /** A named member of a struct or union. */
@@ -93,6 +97,12 @@ public:
     /** The result of a function with a return type list: one type per value (spec 6.2). */
     const SemType *results(std::vector<const SemType *> elements);
 
+    /** A vector of `lanes` lanes of `lane`, an unqualified builtin that valid_vector accepts (spec 7.11). */
+    const SemType *vector(const SemType *lane, uint8_t lanes);
+
+    /** The lane mask `<` gives on `vector`: the signed integer vector of its lane width and count (spec 7.11). */
+    const SemType *lane_mask(const SemType *vector);
+
     /** The tag a module-level tag symbol declares. */
     TagInfo &tag_for_symbol(const Symbol &sym);
 
@@ -147,7 +157,7 @@ private:
     const SemType *_nullptr = nullptr;
     std::unordered_map<BuiltinKind, const SemType *> _builtins;
     std::map<std::tuple<SemKind, uint8_t, BuiltinKind, const SemType *, std::vector<const SemType *>, bool, TagInfo *,
-                        std::vector<const SemType *>, const TypeParam *>,
+                        std::vector<const SemType *>, const TypeParam *, uint8_t>,
              const SemType *>
         _interned;
     std::map<std::pair<const Symbol *, std::vector<const SemType *>>, TagInfo *> _instances;
@@ -176,17 +186,42 @@ TagInfo *composable_struct(const SemType *type);
 bool same_type(const SemType *a, const SemType *b);  // structural, ignoring top-level quals; unknown equals nothing
 
 /**
+ * True if a vector may have `lanes` lanes of `lane` (spec 7.11): a builtin lane_size knows, 3 or a power of two lanes,
+ * at most 64 bytes.
+ */
+bool valid_vector(const SemType *lane, long long lanes);
+
+/** The lanes C stores for a vector of `lanes` lanes: 4 for 3, since a register holds 4 (spec 7.11). */
+int stored_lanes(int lanes);
+
+/** A typedef's vector attribute, `[[vector(n)]]` or `[[gnu::vector_size(n)]]`, or null (spec 7.11). */
+const Attribute *vector_attribute(const Attributes &attrs);
+
+/** The decimal integer literal an attribute's argument holds, or -1 if it holds something else. */
+long long attribute_count(const Attribute &attr);
+
+/**
+ * The type a typedef with vector attribute `attr` declares over `lane` (spec 7.11): the vector, or unknown when the
+ * frontend cannot see `lane`; null, with `problem` set to the message, when the attribute or lane type is not allowed.
+ */
+const SemType *vector_attribute_type(TypeTable &types, const Attribute &attr, const SemType *lane,
+                                     std::string &problem);
+
+/**
  * The mangled form of a type in a C name (spec 8.5): `unsigned_long`, `const_char_ptr`, `char_ptr_const`, `main__Vec2`,
- * `_IO_FILE`, `fn_int_to_int_end_ptr`. A function's parameters are joined by `_and_`, which keeps `(long, long)` apart
- * from `(long long)`, and its form ends in `_end`, so a `_ptr` after it applies to the function, not to its result.
- * Type checking lets no other kind of type be an argument.
+ * `_IO_FILE`, `fn_int_to_int_end_ptr`, `float_x4` (spec 7.11). A function's parameters are joined by `_and_`, which
+ * keeps `(long, long)` apart from `(long long)`, and its form ends in `_end`, so a `_ptr` after it applies to the
+ * function, not to its result. Type checking lets no other kind of type be an argument.
  */
 std::string mangled_type(const SemType *type);
 
 /** The C name of a copy or an instance of `generic` for `args`: its C name and each argument's mangled form. */
 std::string copy_c_name(const Symbol &generic, const std::vector<const SemType *> &args);
 
-/** `type` as a copy spells it in C: bare if it is an unqualified builtin or tag, else through `typeof` (spec 8.5). */
+/**
+ * `type` as a copy spells it in C: bare if it is an unqualified builtin, tag or vector, else through `typeof` (spec
+ * 7.11, 8.5).
+ */
 std::string c_type_spelling(const SemType *type);
 
 /**
