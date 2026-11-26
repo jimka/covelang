@@ -38,7 +38,7 @@ Every later module depends on these.
 | `std::sort` | An unstable sort after ipnsort (pdqsort's successor in Rust's standard library), a stable one after driftsort if wanted (it needs a buffer, so an allocator and an `Error`), and a branchless binary search, monomorphized so the comparison inlines, which `qsort` cannot do | Build |
 | `std::hash` | rapidhash for byte strings, one folded multiply for integer and pointer keys (as foldhash does), SipHash-1-3 for keys from untrusted input, CRC32 by slice-by-8 tables with carry-less-multiply folding later | Build |
 
-`research/tier1-performance.md` surveys the projects and techniques behind these rows. Its first finding: rapidhash, foldhash, Dragonbox, Schubfach and fast_float all need a 64×64→128-bit multiply, which Cove cannot write yet (the frontend does not model `__int128`). Decided on 2026-11-26: the frontend learns `__int128` for C compatibility and the built-in names `int128_t` and `uint128_t`, which std writes, before `std::hash` and `std::fmt`.
+`research/tier1-performance.md` surveys the projects and techniques behind these rows. Its first finding: rapidhash, foldhash, Dragonbox, Schubfach and fast_float all need a 64×64→128-bit multiply, which Cove writes with the built-in `uint128_t` (decided 2026-11-26, spec 7.10, `plans/implemented/int128-types.md`); the frontend also accepts C's `__int128`.
 
 ## Strings
 
