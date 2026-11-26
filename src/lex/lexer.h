@@ -95,6 +95,7 @@ private:
 
 /**
  * Lex a whole file.
+ * Malformed input is reported and throws FatalError, as Lexer::next does.
  *
  * @param file - file to lex.
  * @param start_offset - byte offset to start at, between tokens; used to skip the import section, which the

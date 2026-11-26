@@ -53,9 +53,9 @@ void parse_group_bodies(Parser &parser, const DeclGroup &group, const ImplDecl *
 } // namespace
 
 bool parse_module_declarations(Module &module, const TypeOracle &oracle) {
-    module.tokens = tokenize(*module.file, module.imports.body_offset);
-
     try {
+        module.tokens = tokenize(*module.file, module.imports.body_offset);
+
         Parser parser(module, oracle);
         parser.parse_translation_unit();
 

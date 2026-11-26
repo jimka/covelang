@@ -1,0 +1,7 @@
+// A block comment that is never closed, at file scope after a declaration, is reported at its start, not a crash.
+int count = 0;
+
+/* never closed
+int main() {
+    return count;
+}

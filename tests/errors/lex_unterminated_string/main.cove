@@ -1,0 +1,6 @@
+// A string literal that reaches the end of its line, inside a function body, is reported as an error, not a crash.
+int main() {
+    const char *s = "abc;
+
+    return s[0];
+}

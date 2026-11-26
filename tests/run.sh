@@ -6,8 +6,8 @@
 # Runs the compiler test suite: tests/run.sh path/to/cove
 #
 #   tests/run/<name>/     a program; `cove run` on main.cove must print expected.txt
-#   tests/errors/<name>/  an invalid program; `cove emit` on main.cove must fail with the text in `expect` on stderr
-#   tests/diagnostics/<name>/  `cove emit` (plus options in an optional `flags` file) must print exactly the diagnostic lines in expected.txt, paths relative to the test directory, and fail only if one is an error
+#   tests/errors/<name>/  an invalid program; `cove emit` on main.cove must fail, not by a signal, with the text in `expect` on stderr
+#   tests/diagnostics/<name>/  `cove emit` (plus options in an optional `flags` file) must print exactly the diagnostic lines in expected.txt, paths relative to the test directory, and fail only if one is an error, never by a signal
 #   tests/deps/<name>.expected   `cove deps` output for tests/run/<name>/main.cove
 #   tests/std/    std's behaviour tests; `cove test` must pass in debug, in release and in release with asserts, each
 #                 running every test, and only release, which has no asserts, skipping some
@@ -38,6 +38,10 @@ fail=0
 STRICT_C=(--cflag -pedantic-errors --cflag -Werror --cflag -Wall --cflag -Wextra --cflag -Wstrict-prototypes
     --cflag -Wmissing-prototypes --cflag -Wmissing-declarations --cflag -Wold-style-definition
     --cflag -Wredundant-decls --cflag -Wcast-qual --cflag -Wwrite-strings --cflag -Wundef --cflag -Wformat=2)
+
+# Bash reports a process killed by a signal as status 128 plus the signal's number. An error test must not pass when an
+# abort or a crash in cove follows the diagnostic it expects.
+FIRST_SIGNAL_STATUS=128
 
 report_failure() {
     fail=$((fail + 1))
@@ -89,7 +93,8 @@ for dir in tests/errors/*/; do
     "$COVE" emit "$dir/main.cove" -d "$TMP/out" >/dev/null 2>"$TMP/stderr"
     status=$?
 
-    if [ $status -ne 0 ] && grep -qF -- "$(cat "$dir/expect")" "$TMP/stderr"; then
+    if [ $status -ne 0 ] && [ $status -lt $FIRST_SIGNAL_STATUS ] &&
+        grep -qF -- "$(cat "$dir/expect")" "$TMP/stderr"; then
         pass=$((pass + 1))
     else
         echo "expected failure containing: $(cat "$dir/expect")" >>"$TMP/stderr"
@@ -109,7 +114,8 @@ for dir in tests/diagnostics/*/; do
     should_fail=0
     grep -q ': error: ' "$dir/expected.txt" && should_fail=1
 
-    if [ "$actual" == "$(cat "$dir/expected.txt")" ] && [ $((status != 0)) -eq $should_fail ]; then
+    if [ "$actual" == "$(cat "$dir/expected.txt")" ] && [ $((status != 0)) -eq $should_fail ] &&
+        [ $status -lt $FIRST_SIGNAL_STATUS ]; then
         pass=$((pass + 1))
     else
         diff <(echo "$actual") "$dir/expected.txt" >>"$TMP/stderr"

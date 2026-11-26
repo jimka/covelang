@@ -1,0 +1,6 @@
+// A character that starts no token, inside a function body, is reported as an error, not a crash.
+int main() {
+    int x = 1 @ 2;
+
+    return x;
+}
