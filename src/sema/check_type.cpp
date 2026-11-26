@@ -303,7 +303,10 @@ const SemType *Checker::lower_tag(const TagDecl *tag) {
     return _types.tag_type(_types.c_tag(tag->kind, tag->name.spelling()));
 }
 
-/** The type a declaration declares, memoized; C23 `auto` takes its initializer's type. */
+/**
+ * The type a declaration declares, memoized; C23 `auto` takes its initializer's type, and a typedef's vector attribute
+ * makes a vector of its type (spec 7.11), reported once since the result is memoized.
+ */
 const SemType *Checker::decl_type(const Decl *decl) {
     auto memo = _decl_types.find(decl);
 
@@ -324,6 +327,19 @@ const SemType *Checker::decl_type(const Decl *decl) {
     } else if (decl->init != nullptr && !decl->init->is_list) {
         // C23 `auto`: the declared type is the initializer's, after array and function decay and without qualifiers.
         result = _types.without_quals(_types.decayed(check_expr(decl->init->expr)));
+    }
+
+    const Attribute *vector = (decl->group->storage & STORAGE_TYPEDEF) != 0 ? vector_attribute(decl->attrs) : nullptr;
+
+    if (vector != nullptr) {
+        std::string problem;
+        const SemType *type = vector_attribute_type(_types, *vector, result, problem);
+
+        if (type == nullptr) {
+            error(vector->loc, problem);
+        }
+
+        result = type != nullptr ? type : _types.unknown();
     }
 
     _decls_in_progress.erase(decl);

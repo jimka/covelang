@@ -109,8 +109,8 @@ using Attributes = std::vector<Attribute>;
 const Attribute *find_attribute(const Attributes &attrs, std::string_view name);
 
 /**
- * True for attributes Cove consumes itself (`export`, `discardable`, `inline`, `test`) and never passes to the C
- * compiler.
+ * True for attributes Cove consumes itself (`export`, `discardable`, `inline`, `test`, `vector`) and never passes to
+ * the C compiler as written.
  */
 bool is_cove_attribute(const Attribute &attr);
 
@@ -461,6 +461,9 @@ struct Initializer {
     Expr *expr = nullptr;
     bool is_list = false;
     std::vector<InitItem> items;
+
+    /** Type checking: for a brace list of a vector that spreads a vector item, that vector type, unqualified (7.11). */
+    const SemType *spread_type = nullptr;
 };
 
 enum class ExprKind : uint8_t {
@@ -493,6 +496,16 @@ enum class ExprKind : uint8_t {
     Coalesce,
     /** A chain, `p?.a.b` (spec 4.4): `lhs` is the postfix expression from the first `?.` on; `loc` is that `?.`. */
     Chain,
+};
+
+/** The letters of a swizzle, naming lanes 0 to 3 (spec 7.11). */
+constexpr std::string_view SWIZZLE_LETTERS = "xyzw";
+
+/** The levels of Expr::temporary_types (spec 7.11). */
+enum VectorTemporary : uint8_t {
+    VALUE_TEMPORARY = 0,    // a `==` or `!=`'s lane mask, a swizzle's object, a swizzle write's value
+    ADDRESS_TEMPORARY = 1,  // the address of the object a swizzle write stores into
+    SPREAD_TEMPORARY = 2,   // a vector item of a brace list, spread into lanes
 };
 
 /** How a method call passes its receiver as `self` (spec 3.4 step 6, 4.1 rule 4). */
@@ -604,6 +617,15 @@ struct Expr {
 
     /** Type checking: for Coalesce, the left value is stored in a temporary and tested (spec 4.4, 7.4). */
     bool tests_value = false;
+
+    /** Type checking: for a Member, a swizzle of a vector's lanes (spec 7.11). */
+    bool swizzle = false;
+
+    /**
+     * Type checking: the type of each temporary a vector operation stores a value in, by VectorTemporary level; null
+     * for a level it does not use (spec 7.11).
+     */
+    std::vector<const SemType *> temporary_types;
 };
 
 enum class StmtKind : uint8_t {
@@ -673,6 +695,12 @@ std::vector<Expr *> comma_operands(Expr *expr);
 
 /** True for the unqualified name `_` as a destructuring target, which discards its value (spec 6.3). */
 bool is_discard(const Expr *expr);
+
+/**
+ * The swizzle of several lanes that `expr` is, or names lanes of through swizzles and subscripts, parentheses aside: a
+ * new vector, so neither is an lvalue (spec 7.11); null if there is none.
+ */
+const Expr *lane_group_of(const Expr *expr);
 
 /** Owns all AST nodes of one module and lists its top-level declarations in source order. */
 class Ast {

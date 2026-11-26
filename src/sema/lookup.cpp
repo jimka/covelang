@@ -121,6 +121,25 @@ const SemType *head_type(const Module &module, const Type &type, TypeTable &type
     return base != nullptr ? types.with_quals(base, type.quals) : nullptr;
 }
 
+/**
+ * The type the Cove typedef `sym` declares, transparent as in type arguments (spec 8.3): its declared type, read in its
+ * own module, with its vector attribute applied (spec 7.11); null when it names no type a head takes, or contains
+ * itself, which `expanding` tells.
+ */
+const SemType *typedef_type(const Symbol &sym, TypeTable &types, std::vector<const Symbol *> &expanding) {
+    if (sym.decl == nullptr || std::ranges::find(expanding, &sym) != expanding.end()) {
+        return nullptr;
+    }
+
+    expanding.push_back(&sym);
+    const SemType *type = head_type(*sym.module, *sym.decl->type, types, expanding);
+    expanding.pop_back();
+    const Attribute *vector = vector_attribute(sym.decl->attrs);
+    std::string problem;
+
+    return type != nullptr && vector != nullptr ? vector_attribute_type(types, *vector, type, problem) : type;
+}
+
 /** impl_head_type of a named type, with `expanding` as head_type has it. */
 const SemType *named_head_type(const Module &module, const NamePath &path, TypeTable &types,
                                std::vector<const Symbol *> &expanding) {
@@ -137,17 +156,8 @@ const SemType *named_head_type(const Module &module, const NamePath &path, TypeT
         return c_type;
     }
 
-    // A Cove typedef is transparent, as in type arguments (spec 8.3): its declared type, read in its own module.
     if (sym->kind == SymbolKind::Typedef) {
-        if (sym->decl == nullptr || !path.type_args.empty() || std::ranges::find(expanding, sym) != expanding.end()) {
-            return nullptr;
-        }
-
-        expanding.push_back(sym);
-        const SemType *type = head_type(*sym->module, *sym->decl->type, types, expanding);
-        expanding.pop_back();
-
-        return type;
+        return path.type_args.empty() ? typedef_type(*sym, types, expanding) : nullptr;
     }
 
     const std::vector<TypeParam> *params = sym->type_params();
@@ -338,6 +348,12 @@ const SemType *impl_head_type(const Module &module, const NamePath &path, TypeTa
     std::vector<const Symbol *> expanding;
 
     return named_head_type(module, path, types, expanding);
+}
+
+const SemType *typedef_head_type(const Symbol &typedef_sym, TypeTable &types) {
+    std::vector<const Symbol *> expanding;
+
+    return typedef_type(typedef_sym, types, expanding);
 }
 
 TagInfo *c_struct_behind(Symbol &sym, const TypeTable &types) {

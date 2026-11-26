@@ -214,15 +214,15 @@ $ gdb --args build/debug-test/score score_test::clamps_high_scores
 A project compiles each generated C file into its own object, then links the objects, all from the project directory:
 
 ```text
-cc -std=c2x -I build/debug/c -I source [-I <dir>…] <cflags> -c build/debug/c/net__greet.c -o build/debug/obj/net__greet.o -MD -MF build/debug/obj/net__greet.d
+cc -std=c2x -Wno-psabi -I build/debug/c -I source [-I <dir>…] <cflags> -c build/debug/c/net__greet.c -o build/debug/obj/net__greet.o -MD -MF build/debug/obj/net__greet.d
 cc build/debug/obj/main.o build/debug/obj/net__greet.o -o build/debug/hello <ldflags> -lm
 ```
 
-`-I` follows `-I <c dir>` for the source root, then each other directory that supplied a module. `<cflags>` are `-flto=auto` when the profile's `lto` is on, then `-DNDEBUG` when its `asserts` is off, then each package's compile flags, then `[build] cflags`, then the profile's `cflags`, then each `--cflag`. `<ldflags>` are `-flto=auto` when the profile's `lto` is on, then `[build] ldflags`, then the profile's `ldflags`, then for each library of `import c … link`, `-l<name>`, and for each package of `pkg`, its link flags (importers first, each once, an import's libraries before its packages), then `-l<name>` for each of `libs`. An object is named after its C file, so module `net::greet` gives `net__greet.o`.
+`-I` follows `-I <c dir>` for the source root, then each other directory that supplied a module. `<cflags>` are `-flto=auto` when the profile's `lto` is on, then `-DNDEBUG` when its `asserts` is off, then each package's compile flags, then `[build] cflags`, then the profile's `cflags`, then each `--cflag`. `<ldflags>` are `-flto=auto` when the profile's `lto` is on, then `[build] ldflags`, then the profile's `ldflags`, then for each library of `import c … link`, `-l<name>`, and for each package of `pkg`, its link flags (importers first, each once, an import's libraries before its packages), then `-l<name>` for each of `libs`. An object is named after its C file, so module `net::greet` gives `net__greet.o`. `-Wno-psabi` silences gcc's warning that a vector of 32 bytes or more passed by value without AVX changes the ABI, which matters only between objects built with different flags, which one build does not mix (spec 7.11); a `--cflag -Wpsabi` comes later and wins.
 
 A module that has no definition, `static_assert` or preprocessor line, such as `std::libc::io`, gets its header but no C file and no object; every command that generates C removes a C file of it that an earlier run wrote.
 
-A single file is compiled and linked in one compiler call, `cc -std=c2x -I <c dir> -I <root> [-I <dir>…] <cflags> <c files> -o <exe> [-l<link>…] -lm`, with the packages' compile flags and then the `--cflag`s as `<cflags>`, and `-l<name>` for each `link` library and each package's link flags, ordered as in a project.
+A single file is compiled and linked in one compiler call, `cc -std=c2x -Wno-psabi -I <c dir> -I <root> [-I <dir>…] <cflags> <c files> -o <exe> [-l<link>…] -lm`, with the packages' compile flags and then the `--cflag`s as `<cflags>`, and `-l<name>` for each `link` library and each package's link flags, ordered as in a project.
 
 ## Incremental builds
 
@@ -245,7 +245,7 @@ Limits: paths with spaces in a dependency file are not supported; a C header edi
 Reading the headers named by `import c` is the slowest part of `cove` itself: libclang parses them twice for each module with a header of its own, about 37 ms with `std::libc` and 0.4 s with `<gtk/gtk.h>`. `cove` keeps what it read in `cove-c-headers.cache` in the directory of the generated C (`build/<profile>/c/` in a project, `cove-out/` or `-d DIR` for a single file; see below for `cove run`), and the next command that generates C there reads that file instead, when all of these are unchanged:
 
 - the `cove` executable and libclang's version;
-- the flags given to libclang, which are the C compiler's: every `-I` but the generated C's directory, `-flto=auto` when the profile's `lto` is on, `-DNDEBUG` when its `asserts` is off, the `cflags` of `[build]` and of the profile, each package's compile flags and each `--cflag`;
+- the flags given to libclang, which are the C compiler's: `-Wno-psabi`, every `-I` but the generated C's directory, `-flto=auto` when the profile's `lto` is on, `-DNDEBUG` when its `asserts` is off, the `cflags` of `[build]` and of the profile, each package's compile flags and each `--cflag`;
 - each module's list of headers, in order, and whether it reads them with strict or transitive visibility;
 - the content of every file the headers include, directly or not, as libclang read it.
 

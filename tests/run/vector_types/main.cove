@@ -1,0 +1,110 @@
+// Vector types (spec 7.11): both typedef forms, swizzles, writes, spreads, operators, a header's vector type, impls
+// and generics.
+import std::ops;
+import c "stdio.h";
+import c "simd.h";
+
+typedef float Vec2 [[vector(2)]];
+typedef float Vec3 [[vector(3)]];
+typedef float Vec4 [[vector(4)]];
+typedef int IVec4 [[vector(4)]];
+typedef float Vec8 [[gnu::vector_size(32)]];
+
+impl Vec3 {
+    float dot(Vec3 other) const {
+        Vec3 m = *self * other;
+
+        return m.x + m.y + m.z;
+    }
+}
+
+impl float {
+    float doubled() const {
+        return *self * 2;
+    }
+}
+
+/** Twice `a`, through ops::Add, which a vector meets with C's operator (spec 8.8). */
+T twice<T: ops::Add>(T a) {
+    return a + a;
+}
+
+/** A fresh vector, counting the calls, so the test sees an operand evaluated once. */
+Vec4 next(int *calls) {
+    ++*calls;
+
+    return (Vec4){ 1, 2, 3, 4 };
+}
+
+/** `v` itself, counting the calls, so the test sees the object of a write evaluated once. */
+Vec4 *same(Vec4 *v, int *calls) {
+    ++*calls;
+
+    return v;
+}
+
+/** A fresh 3-lane vector, counting the calls, so the test sees a spread item evaluated once. */
+Vec3 three(int *calls) {
+    ++*calls;
+
+    return (Vec3){ 5, 6, 7 };
+}
+
+/** A 32-byte vector by value, which gcc warns about without AVX unless given -Wno-psabi. */
+Vec8 add8(Vec8 a, Vec8 b) {
+    return a + b;
+}
+
+int main() {
+    Vec4 v = { 1, 2, 3, 4 };
+    Vec3 p = v.xyz;
+    Vec2 yx = v.yx;
+    printf("%g %g %g %g\n", p.x, p.z, yx.x, v.wwzz.y);
+
+    v.zx = (Vec2){ 9, 8 };
+    printf("%g %g\n", v.x, v.z);
+    v.xy += (Vec2){ 1, 1 };
+    printf("%g %g\n", v.x, v.y);
+
+    int calls = 0;
+    Vec2 ww = next(&calls).ww;
+    printf("%g %d\n", ww.y, calls);
+
+    Vec4 h = { p, 1 };
+    Vec4 q = (Vec4){ next(&calls).zy, 7, 8 };
+    printf("%g %g %g %d\n", h.w, q.x, q.z, calls);
+
+    Vec3 a = { 1, 2, 3 };
+    Vec3 c = a / a * a;
+    printf("%d %d %d\n", a == c, a != c, v == 9);
+
+    IVec4 m = v < (Vec4){ 5, 5, 10, 5 };
+    printf("%d %d %d %d\n", m.x, m.y, m.z, m.w);
+
+    Vec4 s = v * 2 - 1;
+    printf("%g %g\n", s.x, twice<Vec4>(s).w);
+    printf("%g\n", p.dot(p));
+
+    f4 k = f4_scale((f4){ 1, 2, 3, 4 }, 0.5f);
+    printf("%g %g\n", k.y, twice<f4>(k).zw.x);
+
+    Vec8 e = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    printf("%g\n", add8(e, e)[7]);
+
+    IVec4 bits = (IVec4)(Vec4){ 1, 0, 0, 0 };
+    printf("%x %g\n", (unsigned)bits.x, v[2]);
+
+    calls = 0;
+    same(&v, &calls).xy = (Vec2){ 5, 6 };
+    same(&v, &calls).zw += (Vec2){ 1, 1 };
+    Vec2 u = v.wz = (Vec2){ 7, 8 };
+    Vec4 t = (Vec4){ three(&calls), 1 };
+    printf("%g %g %g %g %g %g %g %d\n", v.x, v.y, v.z, v.w, u.y, t.z, t.w, calls);
+
+    volatile Vec4 vv = { 1, 2, 3, 4 };
+    Vec2 z = vv.wx;
+    Vec4 zz = { vv };
+    printf("%g %g %g\n", v.y.doubled(), z.x, zz.z);
+
+    return 0;
+}

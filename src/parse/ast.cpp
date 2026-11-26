@@ -36,7 +36,7 @@ const Attribute *find_attribute(const Attributes &attrs, std::string_view name) 
 
 bool is_cove_attribute(const Attribute &attr) {
     return attr.prefix.empty() && (attr.name == "export" || attr.name == "discardable" || attr.name == "inline" ||
-                                   attr.name == "test");
+                                   attr.name == "test" || attr.name == "vector");
 }
 
 std::string_view builtin_spelling(BuiltinKind kind) {
@@ -162,6 +162,17 @@ std::string qualifiers_text(uint8_t quals) {
 
 bool is_discard(const Expr *expr) {
     return expr->kind == ExprKind::Name && !expr->name.is_qualified() && expr->name.spelling() == "_";
+}
+
+const Expr *lane_group_of(const Expr *expr) {
+    expr = strip_parens(expr);
+
+    if (expr->swizzle && expr->member.name.size() > 1) {
+        return expr;
+    }
+
+    // A subscript reaches a group only through a swizzle, whose result is a vector.
+    return expr->swizzle || expr->kind == ExprKind::Index ? lane_group_of(expr->lhs) : nullptr;
 }
 
 } // namespace cove

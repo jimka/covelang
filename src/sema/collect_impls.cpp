@@ -115,8 +115,8 @@ Symbol *generic_impl_type(Program &program, const Module &module, const ImplDecl
 }
 
 /**
- * True if an impl may attach to `type` as a type with no module (spec 3.8): an unqualified built-in arithmetic type,
- * or an unqualified pointer to one, to `void` or to a struct, through any number of pointers.
+ * True if an impl may attach to `type` as a type with no module (spec 3.8): an unqualified built-in arithmetic or
+ * vector type (spec 7.11), or an unqualified pointer to one, to `void` or to a struct, through any number of pointers.
  */
 bool allowed_type(const SemType *type) {
     if (type == nullptr || type->quals != 0) {
@@ -131,7 +131,8 @@ bool allowed_type(const SemType *type) {
 
     bool to_struct = base->kind == SemKind::Tag && base->tag->kind == TagKind::Struct;
 
-    return (base != type && (to_struct || is_void(base))) || (base->kind == SemKind::Builtin && is_arithmetic(base));
+    return (base != type && (to_struct || is_void(base))) || (base->kind == SemKind::Builtin && is_arithmetic(base)) ||
+           base->kind == SemKind::Vector;
 }
 
 /**
@@ -156,8 +157,8 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, const ImplDe
             return &type_symbol(program, type, head->loc);
         }
 
-        error(impl.loc, "impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int', and "
-                        "to unqualified pointer types such as 'const char *' (spec 3.8)");
+        error(impl.loc, "impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int', to "
+                        "vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)");
 
         return nullptr;
     }

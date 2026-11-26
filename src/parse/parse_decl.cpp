@@ -362,6 +362,12 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
     decl->type = parse_declarator(group->base, ctx == DeclContext::Member ? DeclaratorMode::Either : DeclaratorMode::Named, name);
     decl->name = name.name;
     decl->attrs = name.attrs;
+    const Attribute *vector = find_attribute(decl->attrs, "vector");
+
+    if (vector != nullptr && (group->storage & STORAGE_TYPEDEF) == 0) {
+        fatal(vector->loc, "[[vector(n)]] makes a vector type, so it belongs on a typedef: 'typedef float Vec4 "
+                           "[[vector(4)]];' (spec 7.11)");
+    }
 
     decl->type_params = std::move(name.type_params);
 

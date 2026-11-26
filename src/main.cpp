@@ -74,6 +74,12 @@ constexpr int EXIT_COMPILE_ERROR = 1;
 constexpr const char *C_STANDARD_FLAG = "-std=c2x";
 
 /**
+ * Silences gcc's warning that a vector of 32 bytes or more passed by value without AVX changes the ABI, which matters
+ * only between objects built with different flags, which one build does not mix (spec 7.11).
+ */
+constexpr const char *PSABI_FLAG = "-Wno-psabi";
+
+/**
  * Link-time optimization for a profile with `lto`; `=auto` runs the link's jobs in parallel, and gcc and clang both
  * accept it.
  */
@@ -296,7 +302,8 @@ std::vector<std::string> user_cflags(const Options &opts, const cove::Project &p
 }
 
 /**
- * Build the compiler command for generated C: the project's flags, the profile's, then the command line's.
+ * Build the compiler command for generated C: `-std=c2x` and `-Wno-psabi`, then the project's flags, the profile's,
+ * then the command line's.
  *
  * @param opts - the command line; its --cc wins over the project's cc, which wins over $CC.
  * @param profile - the selected profile's settings, debug or release; with `lto`, `-flto=auto` goes before the package
@@ -316,7 +323,9 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
                      : env_cc != nullptr && *env_cc != '\0' ? env_cc
                                                               : "cc";
 
-    cmd = {.cc = cove::split_command(cc), .cflags = {C_STANDARD_FLAG, "-I", c_dir}, .ldflags = project.ldflags};
+    cmd = {.cc = cove::split_command(cc),
+           .cflags = {C_STANDARD_FLAG, PSABI_FLAG, "-I", c_dir},
+           .ldflags = project.ldflags};
     cmd.ldflags.insert(cmd.ldflags.end(), profile.ldflags.begin(), profile.ldflags.end());
 
     for (const std::string &dir : program.module_dirs) {

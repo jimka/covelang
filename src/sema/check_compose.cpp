@@ -274,8 +274,14 @@ std::vector<InitMember> Checker::init_members(const TagInfo &tag) {
     return members;
 }
 
-/** Check a brace list for an object of type `target` (null when unknown), item by item (spec 5.5). */
+/** Check a brace list for an object of type `target` (null when unknown), item by item (spec 5.5, 7.11). */
 void Checker::check_initializer_list(Initializer &list, const SemType *target) {
+    if (target != nullptr && target->kind == SemKind::Vector) {
+        check_vector_list(list, target);
+
+        return;
+    }
+
     InitCursor cursor = start_cursor(target);
     std::vector<DesignatedFields> designated;
 
@@ -300,6 +306,40 @@ void Checker::check_initializer_list(Initializer &list, const SemType *target) {
     }
 
     check_whole_and_promoted(designated);
+}
+
+/**
+ * Check a brace list for a vector of type `target` (spec 7.11), each item against the lane type. A vector item without
+ * designators spreads its lanes, its value held in a temporary unless it names a variable that is not volatile or is a
+ * swizzle; without designators, the items may give no more lanes than `target` has.
+ */
+void Checker::check_vector_list(Initializer &list, const SemType *target) {
+    size_t given = 0;
+    bool designated = false;
+
+    for (InitItem &item : list.items) {
+        for (Designator &designator : item.designators) {
+            check_expr(designator.index);
+        }
+
+        check_initializer(item.value, target->base);
+        Expr *value = item.value->expr;
+        bool spreads = !item.value->is_list && item.designators.empty() && value->sem->kind == SemKind::Vector;
+        designated = designated || !item.designators.empty();
+        given += spreads ? value->sem->lanes : 1;
+        list.spread_type = spreads ? _types.without_quals(target) : list.spread_type;
+
+        bool volatile_lanes = spreads && (value->sem->quals & QUAL_VOLATILE) != 0;
+
+        if (spreads && (!names_variable(value) || volatile_lanes) && !value->swizzle) {
+            hold_temporary(value, SPREAD_TEMPORARY, _types.without_quals(value->sem));
+        }
+    }
+
+    if (!designated && given > target->lanes) {
+        error(list.loc, "this brace list gives " + std::to_string(given) + " lanes, but '" + describe_type(target) +
+                            "' has " + std::to_string(target->lanes) + " (spec 7.11)");
+    }
 }
 
 /** The type a designated item initializes, walking its designators from `target`; null when unknown or invalid. */

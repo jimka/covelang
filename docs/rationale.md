@@ -541,6 +541,60 @@ uint64_t mulhi__multiply_high(uint64_t a, uint64_t b) {
 - A helper header in C: std would hold C code beside Cove.
 - Names a declaration can shadow, as a typedef can be: pasted `typedef unsigned __int128 uint128_t;` would keep compiling, at the cost of a second way to look up a type name.
 
+## Vector types
+
+`typedef float Vec4 [[vector(4)]];` declares a SIMD vector with C's operators lane by lane, swizzles and a `bool` from `==`. Rules: [spec 7.11](spec.md#711-vector-types).
+
+```cove
+// vectors.cove
+typedef float Vec3 [[vector(3)]];
+typedef float Vec4 [[vector(4)]];
+
+impl Vec3 {
+    float dot(Vec3 other) const {
+        Vec3 m = *self * other;
+
+        return m.x + m.y + m.z;
+    }
+}
+
+Vec4 point(Vec3 p) {
+    return (Vec4){ p, 1 };
+}
+
+bool same_xy(Vec4 a, Vec4 b) {
+    return a.xy == b.xy;
+}
+```
+```c
+// generated C, abridged; V2 is typeof(float __attribute__((vector_size(2 * sizeof(float)))))
+typedef float vectors__Vec3 [[gnu::vector_size(4 * sizeof(float))]];    // in the shared types header
+typedef float vectors__Vec4 [[gnu::vector_size(4 * sizeof(float))]];
+float vectors__float_x3__dot(const typeof(float __attribute__((vector_size(4 * sizeof(float))))) *self, vectors__Vec3 other) {
+    vectors__Vec3 m = *self * other;
+    return m[0] + m[1] + m[2];
+}
+vectors__Vec4 vectors__point(vectors__Vec3 p) {
+    return (vectors__Vec4){p[0], p[1], p[2], 1};
+}
+bool vectors__same_xy(vectors__Vec4 a, vectors__Vec4 b) {
+    { [[maybe_unused]] typeof(int __attribute__((vector_size(2 * sizeof(int))))) t;
+      return ((t = ((V2){ a[0], a[1] } == (V2){ b[0], b[1] })), (bool)((t[0] & t[1]) != 0)); }
+}
+```
+
+**Why.** Game math wants `a + b` on 2, 3 and 4 lanes and SIMD code wants it on 16 or 32; gcc and clang already compile their `vector_size` extension to SSE, AVX or NEON, so Cove types it rather than wrapping a library. A swizzle as a compound literal of lane reads compiles to the same single shuffle as `__builtin_shufflevector`, with no power-of-two limit. `==` gives one `bool` because `if (pos == target)` is what game code means, while the ordering comparisons keep SIMD's masks. A 3-lane vector takes 16 bytes because a register holds 4 lanes, and packed storage measured no slower.
+
+**Cost.** None at run time beyond C's: the operators are the C compiler's. A value a lowering reads more than once costs a local the compiler keeps in a register. `==` costs a reduction over the mask.
+
+**Not chosen.**
+
+- A type syntax such as `float[<3>]` or built-in names such as `float3`: new grammar, and names do not scale to SIMD widths.
+- `rgba` swizzles: two spellings of one thing.
+- `==` as C's mask: `if (a == b)` would not compile.
+- A statement expression `({ … })` for values read twice: not C23, as for `??`.
+- A generated typedef per vector type without one: a registry like the struct instances' for something `typeof` already spells.
+
 ## Generics
 
 A generic function or struct takes type parameters, `max<T>` or `struct Stack<T>`, and each use names its type arguments, `push<int>(&s, x)` or `Stack<int>`. Rules: [spec 8](spec.md#8-generics).

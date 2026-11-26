@@ -79,6 +79,11 @@ void Checker::check_group(DeclGroup *group) {
     check_expr(group->align_expr);
 
     for (Decl *decl : group->decls) {
+        // A vector typedef's problems are reported also when nothing uses it (spec 7.11).
+        if (vector_attribute(decl->attrs) != nullptr) {
+            decl_type(decl);
+        }
+
         check_derived_exprs(decl->type);
         check_expr(decl->bit_width);
         check_initializer(decl->init, decl->init != nullptr ? decl_type(decl) : nullptr);

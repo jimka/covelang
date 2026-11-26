@@ -423,6 +423,14 @@ const SemType *HeaderReader::convert_unqualified(CXType type) {
         return _types.tag_type(tag_of(clang_getTypeDeclaration(type)));
     }
 
+    // gcc's `vector_size` and clang's `ext_vector_type` (spec 7.11).
+    if (type.kind == CXType_Vector || type.kind == CXType_ExtVector) {
+        const SemType *lane = _types.without_quals(convert(clang_getElementType(type)));
+        long long lanes = clang_getNumElements(type);
+
+        return valid_vector(lane, lanes) ? _types.vector(lane, static_cast<uint8_t>(lanes)) : _types.unknown();
+    }
+
     return _types.unknown();
 }
 
@@ -893,6 +901,7 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::vector<TagIn
     size_t tag = 0;
     size_t base = 0;
     size_t count = 0;
+    int lanes = 0;
     in >> kind >> quals >> builtin >> variadic >> tag >> base >> count;
     std::vector<const SemType *> params(count);
 
@@ -902,6 +911,8 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::vector<TagIn
         param = types.at(index);
     }
 
+    in >> lanes;
+
     auto sem = static_cast<SemKind>(kind);
     const SemType *type = sem == SemKind::Builtin    ? _types.builtin(static_cast<BuiltinKind>(builtin))
                           : sem == SemKind::Pointer  ? _types.pointer_to(types.at(base))
@@ -909,6 +920,7 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::vector<TagIn
                           : sem == SemKind::Function ? _types.function(types.at(base), std::move(params), variadic != 0)
                           : sem == SemKind::Tag      ? _types.tag_type(*tags.at(tag))
                           : sem == SemKind::Nullptr  ? _types.nullptr_type()
+                          : sem == SemKind::Vector   ? _types.vector(types.at(base), static_cast<uint8_t>(lanes))
                                                      : _types.unknown();
 
     return _types.with_quals(type, static_cast<uint8_t>(quals));
@@ -916,7 +928,7 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::vector<TagIn
 
 /**
  * The index of `type` in the cache file. On its first use, append to `out` the `type` lines of its parts, then its own:
- * kind, qualifiers, builtin, variadic flag, tag, base, and the number and indexes of its parameters.
+ * kind, qualifiers, builtin, variadic flag, tag, base, the number and indexes of its parameters, and its lanes.
  */
 size_t HeaderReader::write_type(const SemType *type, std::ostream &out) {
     if (auto found = _type_ids.find(type); found != _type_ids.end()) {
@@ -938,7 +950,7 @@ size_t HeaderReader::write_type(const SemType *type, std::ostream &out) {
         out << ' ' << param;
     }
 
-    out << '\n';
+    out << ' ' << static_cast<int>(type->lanes) << '\n';
     size_t index = _type_ids.size();
     _type_ids.emplace(type, index);
 

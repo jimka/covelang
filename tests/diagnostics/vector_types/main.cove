@@ -1,0 +1,53 @@
+// Vector types (spec 7.11): typedefs whose lanes do not fit, an operation that needs a temporary outside a body, and
+// the checks on swizzles, writes, operators, conversions, subscripts, brace lists and bounds.
+import std::ops;
+
+typedef float Vec2 [[vector(2)]];
+typedef float Vec3 [[vector(3)]];
+typedef float Vec4 [[vector(4)]];
+typedef float Vec8 [[vector(8)]];
+typedef float Five [[vector(5)]];
+typedef bool Flags [[vector(4)]];
+typedef float Twelve [[gnu::vector_size(12)]];
+typedef float Sum [[gnu::vector_size(4 * 4)]];
+typedef float Zero [[vector(0)]];
+
+static Vec4 K = { 1, 2, 3, 4 };
+static bool SAME = K == K;
+
+T same<T: ops::Eq>(T a) {
+    return a;
+}
+
+(float, Vec2) pair() {
+    return 1, (Vec2){ 2, 3 };
+}
+
+int main(void) {
+    Vec4 v = { 1, 2, 3, 4 };
+    Vec3 p = { 1, 2, 3 };
+    Vec8 e = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    Vec4 *ptr = &v;
+    float w = p.w;
+    float x = e.x;
+    Vec2 n = ptr?.xy;
+    Vec3 c = v.rgb;
+    v.xx = (Vec2){ 1, 2 };
+    v.xy++;
+    Vec4 s = p + v;
+    Vec4 t = p;
+    float l = p[3];
+    Vec3 q = (Vec3){ 1, 2, 3, 4 };
+    Vec4 r = same<Vec4>(v);
+    v.xy.x = 7;
+    v.xyz[1] = 8;
+    v.zyx.xy = (Vec2){ 1, 2 };
+    v += p;
+    v.xy.x, v.zw = pair();
+    ++v.xy.x;
+    float *lane = &v.xy.x;
+    Vec4 *wide = &p;
+    Vec2 arrow = ptr->xy;
+
+    return 0;
+}

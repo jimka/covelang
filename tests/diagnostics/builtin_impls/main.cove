@@ -28,4 +28,8 @@ struct Hold<T> { T v; }
 impl Hold<Q> * { void f() { } }
 impl Hold<Q_end *> { void g() { } }
 
+typedef float Vec4 [[vector(4)]];
+impl ops::Add for Vec4 { Self add(const Self *other) const { return *self + *other; } }
+impl Vec4 { float first() const { return (*self)[0]; } }
+
 int main(void) { return 0; }

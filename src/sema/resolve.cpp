@@ -614,7 +614,7 @@ private:
             resolve_type_path(path, behind->sym, rest);
         } else if (_names_target && head->kind == SymbolKind::Typedef) {
             // mock's `T::m`, where the typedef T names a built-in or pointer type (spec 3.8, 7.9)
-            const SemType *named = impl_head_type(*head->module, *head->decl->type, _types);
+            const SemType *named = typedef_head_type(*head, _types);
             resolve_type_path(path, named != nullptr ? impl_type_symbol(_impls, named) : nullptr, rest);
         } else {
             error(path.loc(), "'" + head->name + "' in '" + path.spelling() + "' is not a struct or trait (spec 3.4)");
