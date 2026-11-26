@@ -174,8 +174,10 @@ std::string apply_key(const std::string &section, const std::string &key, const 
 
     std::map<std::string, bool *> bools = {{"profile.debug.lto", &project.debug.lto},
                                            {"profile.debug.asserts", &project.debug.asserts},
+                                           {"profile.debug.debug_info", &project.debug.debug_info},
                                            {"profile.release.lto", &project.release.lto},
-                                           {"profile.release.asserts", &project.release.asserts}};
+                                           {"profile.release.asserts", &project.release.asserts},
+                                           {"profile.release.debug_info", &project.release.debug_info}};
 
     std::string package = package_name(section);
 

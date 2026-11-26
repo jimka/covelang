@@ -2,6 +2,7 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
+#include <array>
 #include <charconv>
 #include <climits>
 #include <cstdlib>
@@ -49,6 +50,7 @@ commands:
 
 options:
   --release         build the project's release profile instead of debug
+  --no-debug-info   leave out debug information, whatever the profile's debug_info says
   --root DIR        single file: source root; module names are paths relative to it (default: the file's directory)
   -d DIR            single file: directory for generated C (default: cove-out)
   -o FILE           single file: executable to write (default: the file's name without .cove)
@@ -89,6 +91,15 @@ constexpr const char *PSABI_FLAG = "-Wno-psabi";
  */
 constexpr const char *LTO_FLAG = "-flto=auto";
 
+/**
+ * Debug information, in both commands, since gcc's link-time optimization writes it at link: DWARF 4, whose file table
+ * binutils 2.42 reads correctly (sourceware PR 30783), and no columns, which would be the generated C's.
+ */
+constexpr std::array<const char *, 3> DEBUG_FLAGS = {"-g", "-gdwarf-4", "-gno-column-info"};
+
+/** Compresses the debug sections at link, to about a third of their size; gdb, perf and addr2line read them. */
+constexpr const char *COMPRESS_DEBUG_FLAG = "-Wl,--compress-debug-sections=zlib";
+
 /** Removes C's `assert`s, std's debug checks among them, for a profile without `asserts`. */
 constexpr const char *NDEBUG_FLAG = "-DNDEBUG";
 
@@ -124,6 +135,7 @@ struct Options {
     std::string c_visibility;
     bool warnings_as_errors = false;
     bool release = false;
+    bool debug_info = true;
     int jobs = 0;
     std::vector<std::string> program_args;
 
@@ -220,6 +232,8 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
             // Benchmarks measure optimized code, so --bench builds the release profile.
             opts.bench = true;
             opts.release = true;
+        } else if (arg == "--no-debug-info") {
+            opts.debug_info = false;
         } else if (arg.size() > 1 && arg[0] == '-') {
             cove::error_general("unknown option '" + arg + "'");
 
@@ -321,9 +335,11 @@ std::vector<std::string> user_cflags(const Options &opts, const cove::Project &p
  * Build the compiler command for generated C: `-std=c2x` and `-Wno-psabi`, then the project's flags, the profile's,
  * then the command line's.
  *
- * @param opts - the command line; its --cc wins over the project's cc, which wins over $CC.
- * @param profile - the selected profile's settings, debug or release; with `lto`, `-flto=auto` goes before the package
- * and user flags of both commands; without `asserts`, `-DNDEBUG` goes there too, in the compile command only.
+ * @param opts - the command line; its --cc wins over the project's cc, which wins over $CC, and --no-debug-info over
+ * the profile's `debug_info`.
+ * @param profile - the selected profile's settings, debug or release; with `debug_info`, `-g -gdwarf-4
+ * -gno-column-info` goes before the package and user flags of both commands, and the link also compresses the debug
+ * sections; with `lto`, `-flto=auto` goes there too; without `asserts`, `-DNDEBUG` as well, in the compile command only.
  * @param c_dir - the generated C's directory, searched for its headers.
  * @param program - the loaded program: each of its module_dirs is searched for C headers, and its link_items() are
  * linked before the project's libs, a package by its link flags, and a package's compile flags go before the user's.
@@ -346,6 +362,13 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
 
     for (const std::string &dir : program.module_dirs) {
         cmd.cflags.insert(cmd.cflags.end(), {"-I", dir});
+    }
+
+    // Before the package and user flags too, so that a later -g… of the user's wins; libclang never sees them.
+    if (opts.debug_info && profile.debug_info) {
+        cmd.cflags.insert(cmd.cflags.end(), DEBUG_FLAGS.begin(), DEBUG_FLAGS.end());
+        cmd.ldflags.insert(cmd.ldflags.begin(), COMPRESS_DEBUG_FLAG);
+        cmd.ldflags.insert(cmd.ldflags.begin(), DEBUG_FLAGS.begin(), DEBUG_FLAGS.end());
     }
 
     // Before the package and user flags, so that a later -flto=… or -fno-lto of the user's wins.

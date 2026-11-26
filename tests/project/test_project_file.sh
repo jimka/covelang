@@ -32,6 +32,8 @@ bad build 'lto = true' "unknown key 'lto' in [build]"
 bad profile.release 'lto = truex' "unexpected text after the value"
 bad profile.release 'asserts = "no"' "'asserts' must be true or false"
 bad build 'asserts = false' "unknown key 'asserts' in [build]"
+bad profile.release 'debug_info = "no"' "'debug_info' must be true or false"
+bad build 'debug_info = false' "unknown key 'debug_info' in [build]"
 bad project 'name = true' "'name' must be a string, like \"text\""
 bad build 'cflags = false' "'cflags' must be a list of strings, like [\"-Wall\"]"
 bad project 'name = "my app"' \
@@ -73,11 +75,13 @@ cflags = ["-g"]
 ldflags = []
 lto = true
 asserts = false
+debug_info = false
 
 [profile.release]
 cflags = []
 ldflags = []
 lto = false
 asserts = true
+debug_info = true
 END
 prints 'back\slash from greet' "$COVE" run
