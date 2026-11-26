@@ -1,0 +1,32 @@
+// The usual arithmetic conversions on LP64 (C23 6.3.1.8): each result's type is the only one with the method called.
+import c "stdio.h";
+
+impl unsigned int { const char *name() const { return "unsigned int"; } }
+impl long { const char *name() const { return "long"; } }
+impl unsigned long { const char *name() const { return "unsigned long"; } }
+impl long long { const char *name() const { return "long long"; } }
+impl unsigned long long { const char *name() const { return "unsigned long long"; } }
+impl int128_t { const char *name() const { return "int128_t"; } }
+
+int main() {
+    int i = 1;
+    unsigned int u = 1;
+    long l = 1;
+    unsigned long ul = 1;
+    long long ll = 1;
+    unsigned long long ull = 1;
+    int128_t wide = 1;
+
+    // long long cannot hold every unsigned long, both being 64 bits, so both become unsigned long long.
+    printf("%s\n", (ll + ul).name());
+    printf("%s\n", (ul + ll).name());
+
+    printf("%s\n", (i + u).name());
+    printf("%s\n", (l + u).name());
+    printf("%s\n", (ll + u).name());
+    printf("%s\n", (l + ul).name());
+    printf("%s\n", (ll + ull).name());
+    printf("%s\n", (wide + ull).name());
+
+    return 0;
+}

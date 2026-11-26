@@ -538,8 +538,15 @@ const SemType *TypeTable::common_arithmetic(const SemType *a, const SemType *b) 
     IntegerRank unsigned_rank = left_unsigned ? left_rank : right_rank;
     IntegerRank signed_rank = left_unsigned ? right_rank : left_rank;
 
-    // On LP64 targets a signed type of higher rank represents every value of the unsigned one.
-    return unsigned_rank >= signed_rank ? unsigned_type : signed_type;
+    if (unsigned_rank >= signed_rank) {
+        return unsigned_type;
+    }
+
+    // On LP64 a signed type of higher rank is wider, so it holds every value of the unsigned one, except long long
+    // beside unsigned long, both of 64 bits: both then convert to unsigned long long (C23 6.3.1.8).
+    bool same_width = signed_rank == IntegerRank::LongLong && unsigned_rank == IntegerRank::Long;
+
+    return same_width ? builtin(BuiltinKind::UnsignedLongLong) : signed_type;
 }
 
 /** How a type is shown in diagnostics. */
