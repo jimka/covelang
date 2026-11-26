@@ -53,10 +53,19 @@ RUN apt-get update \
 # The suite runs unprivileged, against the installed compiler, with both C compilers present.
 FROM cove-clang AS test
 
+# python3 runs the VS Code extension's checks (tests/project/test_vscode.sh); without node, gdb or LLDB here, that
+# test skips its other parts.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN useradd --create-home tester
 WORKDIR /home/tester/cove
-COPY --chown=tester README.md ./
+COPY --chown=tester README.md LICENSE ./
 COPY --chown=tester docs ./docs
+COPY --chown=tester src/lex/lexer.cpp ./src/lex/
+COPY --chown=tester editors ./editors
+COPY --chown=tester tools/vscode ./tools/vscode
 COPY --chown=tester tests ./tests
 USER tester
 RUN bash tests/run.sh /usr/local/bin/cove

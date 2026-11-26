@@ -60,7 +60,7 @@ extract_whole_files() {
             start = NR
             lang = substr($0, RLENGTH + 1)
             path = ""
-            if (lang !~ /^(cove|c|sh|console|toml|text|yaml|dockerfile)$/) print NR " -"
+            if (lang !~ /^(cove|c|sh|console|toml|text|yaml|dockerfile|json)$/) print NR " -"
             next
         }
         fence && /^ *```$/ { fence = 0; if (path != "") { close(file); print start " " path }; next }
@@ -185,7 +185,7 @@ for doc in README.md docs/*.md docs/std/*.md; do
         name="$doc:$line"
 
         if [ "$path" == "-" ]; then
-            echo "a code block needs a language after the backticks: cove, c, sh, console, toml, text, yaml or dockerfile" >"$TMP/stderr"
+            echo "a code block needs a language after the backticks: cove, c, sh, console, toml, text, yaml, dockerfile or json" >"$TMP/stderr"
             report_failure "$name"
             continue
         fi
