@@ -30,6 +30,8 @@ namespace cove {
  * Printing finds the copies of generic functions and the instances of generic structs (spec 8.5) and interns their
  * types, so the program is not const.
  *
+ * @param out_dir - the directory to write into, or "" to write nothing (cove check), which still prints the program for
+ * the errors printing finds.
  * @param c_files - receives the paths of the generated .c files.
  * @returns false if an error was reported.
  */

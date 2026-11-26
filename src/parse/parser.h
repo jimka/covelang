@@ -49,8 +49,10 @@ bool parse_module_declarations(Module &module, const TypeOracle &oracle);
  * Pass 2: parse the bodies of the module's function definitions.
  *
  * @param oracle - type-name knowledge from declaration collection.
+ * @param recover - cove check: go on after a body with a syntax error, which then keeps no body (a null Decl::body), to
+ * report the other bodies' errors too; without it the module's first syntax error ends its pass 2.
  * @returns false on a syntax error, already reported.
  */
-bool parse_module_bodies(Module &module, const TypeOracle &oracle);
+bool parse_module_bodies(Module &module, const TypeOracle &oracle, bool recover);
 
 } // namespace cove
