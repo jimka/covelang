@@ -659,6 +659,7 @@ enum class StmtKind : uint8_t {
  * the call of Destructure.
  * `body` is the then-branch, loop body or labeled statement; labeled statements may have no body when the label
  * ends a block (C23).
+ * `end_loc` is the `}` of Compound and the `while` of DoWhile.
  */
 struct Stmt {
     StmtKind kind = StmtKind::Null;

@@ -51,7 +51,8 @@ std::string enumerators_text(const TagDecl *tag, int indent) {
 
     for (const Enumerator &enumerator : tag->enumerators) {
         std::string attrs = attributes_text(enumerator.attrs);
-        out += pad(indent) + (enumerator.sym != nullptr ? enumerator.sym->c_name : enumerator.name.name);
+        std::string name = enumerator.sym != nullptr ? enumerator.sym->c_name : enumerator.name.name;
+        out += line_mark(enumerator.name.loc) + pad(indent) + name;
         out += attrs.empty() ? "" : " " + attrs;
         out += enumerator.value != nullptr ? " = " + expr_text(enumerator.value) : "";
         out += ",\n";
@@ -74,7 +75,7 @@ std::string tag_text(const TagDecl *tag, int indent) {
     out += " {\n";
     out += tag->kind == TagKind::Enum ? enumerators_text(tag, indent + 1) : members_text(tag, indent + 1);
 
-    return out + pad(indent) + "}";
+    return out + line_mark(tag->body_end) + pad(indent) + "}";
 }
 
 /** The object of `->` after `auto_derefs` levels of auto-deref: `p`, `(*pp)`, `(**ppp)` (spec 4.1). */
@@ -651,7 +652,7 @@ std::string members_text(const TagDecl *tag, int indent) {
 
     for (const DeclGroup *member : tag->members) {
         bool directive = member->kind == GroupKind::Directive;
-        out += (directive ? "" : pad(indent)) + group_text(*member, indent) + "\n";
+        out += line_mark(member->loc) + (directive ? "" : pad(indent)) + group_text(*member, indent) + "\n";
     }
 
     return out;

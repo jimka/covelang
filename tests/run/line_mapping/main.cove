@@ -1,0 +1,94 @@
+// Each value printed is a __LINE__ that the C compiler read through cove's #line directives, so it must be the line
+// that holds it here. A blank line or comment between two items makes the generated C drift from this file.
+import c "stdio.h";
+
+import lib;
+
+/** Print `line` after `what`, and return false, so that a condition can report the line it is on. */
+bool at(const char *what, int line) {
+    printf("%s %d\n", what, line);
+
+    return false;
+}
+
+struct Members {
+    char first[__LINE__];
+
+    // a comment and a blank line
+
+    char second[__LINE__];
+}
+
+struct Spaced<T> {
+    T value;
+
+    char line[__LINE__];
+}
+
+enum Enumerators {
+    FIRST = __LINE__,
+
+
+    SECOND = __LINE__,
+}
+
+struct Counter {
+    int n;
+}
+
+impl Counter {
+#ifdef COVE_LINE_MAPPING_UNDEFINED
+
+
+    int skipped() { return 0; }
+#endif
+    int method() {
+        return __LINE__;
+    }
+}
+
+#ifdef COVE_LINE_MAPPING_UNDEFINED
+
+
+int skipped() { return 0; }
+#endif
+int function() {
+    return __LINE__;
+}
+
+int main() {
+    if (at("if", __LINE__)) {
+        (void)at("never", 0);
+    } else if (at("else if", __LINE__)) {
+        (void)at("never", 0);
+    }
+
+    do {
+        (void)at("do", __LINE__);
+    } while (at("while", __LINE__));
+
+#ifdef COVE_LINE_MAPPING_UNDEFINED
+    (void)at("never", 0);
+
+
+    (void)at("never", 0);
+#endif
+    (void)at("after #endif", __LINE__);
+
+    Members members = {};
+    Spaced<int> spaced = {};
+    struct {
+        int line;
+
+    } closed = { __LINE__ };
+    Counter counter = {};
+    printf("members %zu %zu\n", sizeof(members.first), sizeof(members.second));
+    printf("instance %zu\n", sizeof(spaced.line));
+    printf("closing brace %d\n", closed.line);
+    printf("enumerators %d %d\n", FIRST, SECOND);
+    printf("after a skipped impl item %d\n", counter.method());
+    printf("after a skipped function %d\n", function());
+    printf("generic copies %d %d\n", lib::first_line(), lib::second_line());
+
+    return 0;
+}

@@ -18,6 +18,12 @@
 
 namespace cove {
 
+/**
+ * A line mark: printed before text that comes from `loc`, so that the CWriter writing the text pads it with newlines
+ * to `loc`'s line, forwards only. Empty for a location with no file.
+ */
+std::string line_mark(const Loc &loc);
+
 /** Indentation for nesting depth `indent`. */
 std::string pad(int indent);
 
@@ -34,6 +40,9 @@ public:
 
     /** Make the next output line map to `loc`. Must be called at the start of a line. */
     void sync(const Loc &loc);
+
+    /** Forget the mapped line, so the next sync writes a `#line`: the preprocessor ignores those in a skipped group. */
+    void forget();
 
     const std::string &text() const;
 
