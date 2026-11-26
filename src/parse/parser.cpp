@@ -18,7 +18,8 @@ constexpr auto TYPE_START_KEYWORDS = std::to_array<std::string_view>({
     "double",        "signed",        "unsigned",      "bool",          "_Bool",         "_Complex",
     "_Imaginary",    "_Decimal32",    "_Decimal64",    "_Decimal128",   "_BitInt",       "struct",
     "union",         "enum",          "typeof",        "typeof_unqual", "_Atomic",       "const",
-    "volatile",      "restrict",      "alignas",       "_Alignas",
+    "volatile",      "restrict",      "alignas",       "_Alignas",      "__int128",      "int128_t",
+    "uint128_t",
 });
 
 /** Keywords that can begin a declaration but not a type name. */

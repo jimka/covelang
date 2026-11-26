@@ -120,6 +120,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | `for (int i = 0, j = n; …)` | Declare `j` before the loop | [spec 7.3](spec.md#73-one-declarator-per-declaration) |
 | `typedef int A, *B;` | One `typedef` per name | [spec 7.3](spec.md#73-one-declarator-per-declaration) |
 | A declared name containing `__` | Rename it; names from C headers are unaffected | [spec 7.1](spec.md#71-differences-from-c23) |
+| `typedef unsigned __int128 uint128_t;`, or an identifier named `int128_t` or `uint128_t` | Delete the typedef, since both names are built in; rename the identifier | [spec 7.10](spec.md#710-128-bit-integers) |
 | A call that ignores a result | Use it, cast it to `(void)`, or mark the function `[[discardable]]` | [spec 6.1](spec.md#61-must-use-results) |
 | A file with CRLF line endings | Convert it to LF | [spec 7.1](spec.md#71-differences-from-c23) |
 | A typedef and a struct tag with the same name but different types | Rename one | [spec 7.1](spec.md#71-differences-from-c23) |
@@ -170,6 +171,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | A `main` of `assert`s, or a test framework's `RUN_TEST(f)` list | `[[test]] void f()` in a `*_test.cove` file, run by `cove test` | [Tests](rationale.md#tests) |
 | A link-time `--wrap`, a function pointer kept only for tests, or `#include "x.c"` to reach statics | `test::mock(f, fake)` and `m::name` in a `*_test.cove` file | [Mocks](rationale.md#mocks) |
 | A pointer and `strlen("…")`, or a macro using `sizeof("…") - 1` | `"…"` where a `Str` is wanted, with `import std::string;` | [String literals as Str](rationale.md#string-literals-as-str) |
+| `unsigned __int128`, GCC's `__uint128_t`, or a helper header around them | `uint128_t`, built in | [128-bit integers](rationale.md#128-bit-integers) |
 | A `#define` constant shared through a header | An exported `enum` | [Modules](rationale.md#modules) |
 | Header guards | Not needed | [Modules](rationale.md#modules) |
 

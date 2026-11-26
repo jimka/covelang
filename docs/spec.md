@@ -308,7 +308,7 @@ int n = 6;    n.squared();          // main__int__squared(&n)
 char *s = …;  s.len();              // main__char_ptr__len(&s)
 ```
 
-- **Allowed types:** an unqualified built-in arithmetic type (`bool`, the `char` types, the integer types, `float`, `double`, `long double`), or an unqualified pointer to a built-in type, qualified or not, `void` included, to a struct or instance, or to another such pointer. Pointers to unions, functions, arrays and enums, `_BitInt` and `_Complex` are left out. Any other type is an error: `impl const int`, `impl char *const`, `impl void`, `impl int (*)(int)`, `impl _BitInt(8)`, and `impl U *` for a union `U`.
+- **Allowed types:** an unqualified built-in arithmetic type (`bool`, the `char` types, the integer types, `int128_t` and `uint128_t` included (7.10), `float`, `double`, `long double`), or an unqualified pointer to a built-in type, qualified or not, `void` included, to a struct or instance, or to another such pointer. Pointers to unions, functions, arrays and enums, `_BitInt` and `_Complex` are left out. Any other type is an error: `impl const int`, `impl char *const`, `impl void`, `impl int (*)(int)`, `impl _BitInt(8)`, and `impl U *` for a union `U`.
 - **Naming:** keywords and declarators as in a type name, `impl unsigned long`, `impl const char *`, `impl char **`, `impl FILE *`, `impl struct tm *`, `impl Point *`, `impl Stack<int> *`, or a C or Cove typedef that names an allowed type: `impl size_t` attaches to the type `size_t` names (`unsigned long` on LP64), and with `typedef int Index;`, `impl Index` to `int`. Impls that name one type alike share it: `impl size_t` and `impl unsigned long` may not both define `f` (3.2).
 - `Self` is the type and `self` a pointer to it: in `impl char *`, `self` is a `char **`, or a `char *const *` in a const method.
 - **Calls:** `x.m()` passes `&x`, or a copy in a one-element array when `x` is not an lvalue (3.4 step 6). With `impl int { int squared() }`, `impl char * { size_t len() }` and `impl char { bool is_digit() }` in module `main`:
@@ -563,7 +563,7 @@ Cove is close to a superset of C23; the differences below are the only places va
 
 | Change | Effect on C code |
 | --- | --- |
-| New keywords `import`, `impl`, `trait`, `compose`, `self`, `Self` | Identifiers with these names must be renamed |
+| New keywords `import`, `impl`, `trait`, `compose`, `self`, `Self`, `int128_t`, `uint128_t` (7.10) | Identifiers with these names must be renamed |
 | A struct, union or enum tag declared in Cove, by a definition or by `struct Node;`, is a type name (`Node n;` means `struct Node n;`); naming a tag, as in `struct stat st;`, does not make it one | Code with a typedef and a struct tag of the same name but different types is rejected |
 | No declarators after a named struct, union or enum body (7.2) | `struct A { … } a;` must be split into a definition and a declaration |
 | One declarator per declaration (7.3) | `int a, b;`, `float x, y;` members and `for (int i = 0, j = n; …)` must be split into one declaration per name |
@@ -832,6 +832,33 @@ int dep__plain(int x) { if (dep__plain__mock__ != nullptr) { return ((typeof(dep
     return x + 1;
 }
 ```
+
+### 7.10 128-bit integers
+
+`int128_t` and `uint128_t` are built-in types: signed and unsigned integers of 128 bits, for products and sums that overflow 64 bits.
+
+```cove
+uint128_t product = (uint128_t)a * b;    // a and b are uint64_t
+uint64_t low = (uint64_t)product;
+uint64_t high = (uint64_t)(product >> 64);
+```
+
+- **Names.** `int128_t` and `uint128_t` are keywords (7.1) and need no import. Declaring either name is an error, also as a typedef pasted from C, `typedef unsigned __int128 uint128_t;`: delete such a typedef.
+- **C's spelling.** `__int128`, the GCC and Clang extension, is accepted: `__int128` and `signed __int128` are `int128_t`, and `unsigned __int128` is `uint128_t`. They combine with no other type keyword: `long __int128` and `unsigned int128_t` are errors. Diagnostics, mangled names and the generated C name the types `int128_t` and `uint128_t`, however they were written.
+- **Conversions.** They are integer types of rank above `long long`, so the usual arithmetic conversions treat them as C treats `__int128`: `uint64_t * uint128_t` is `uint128_t`, `int128_t + unsigned long` is `int128_t`.
+- **Literals.** No literal has a 128-bit type. A literal keeps its C type, at most `unsigned long long`; a wider constant is a cast and a shift, `(uint128_t)1 << 100`.
+- **C headers.** A header's `__int128` and `unsigned __int128`, also through a typedef or GCC's `__int128_t` and `__uint128_t`, have these types (2.4).
+- **Elsewhere.** They are arithmetic built-in types like the others: an impl may attach to them (3.8, `impl uint128_t` with symbols `<module>__uint128_t__m`), they may be type arguments (8.3, copies `…__uint128_t`), and they satisfy the operator traits as C defines their operators (8.8).
+- **Lowering.** The shared types header declares both names before any `import c` header:
+
+    ```c
+    #ifdef __SIZEOF_INT128__
+    __extension__ typedef __int128 int128_t;
+    __extension__ typedef unsigned __int128 uint128_t;
+    #endif
+    ```
+
+    and every 128-bit type prints as one of them. `__extension__` keeps gcc's `-pedantic-errors` from rejecting `__int128`. A C header may declare the same typedef with the same type, which C allows; one that declares either name as another type is reported by the C compiler. On a target without a 128-bit integer, a program that uses the types fails in the C compiler, and one that does not compiles; Cove targets 64-bit platforms.
 
 ## 8. Generics
 

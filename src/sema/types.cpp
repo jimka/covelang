@@ -12,7 +12,7 @@ namespace cove {
 namespace {
 
 /** Integer conversion ranks, low to high. A signed type and its unsigned partner share a rank. */
-enum class IntegerRank : uint8_t { Bool, Char, Short, Int, Long, LongLong, NotInteger };
+enum class IntegerRank : uint8_t { Bool, Char, Short, Int, Long, LongLong, Int128, NotInteger };
 
 /** Real floating types, low to high. */
 enum class FloatRank : uint8_t { Float, Double, LongDouble, NotFloating };
@@ -43,6 +43,10 @@ IntegerRank integer_rank(BuiltinKind kind) {
         return IntegerRank::LongLong;
     }
 
+    if (kind == BuiltinKind::Int128 || kind == BuiltinKind::UnsignedInt128) {
+        return IntegerRank::Int128;
+    }
+
     return IntegerRank::NotInteger;
 }
 
@@ -63,7 +67,7 @@ FloatRank float_rank(BuiltinKind kind) {
 bool is_unsigned_builtin(BuiltinKind kind) {
     return kind == BuiltinKind::Bool || kind == BuiltinKind::UnsignedChar || kind == BuiltinKind::UnsignedShort ||
            kind == BuiltinKind::UnsignedInt || kind == BuiltinKind::UnsignedLong ||
-           kind == BuiltinKind::UnsignedLongLong;
+           kind == BuiltinKind::UnsignedLongLong || kind == BuiltinKind::UnsignedInt128;
 }
 
 /** True for enum types. */
@@ -534,8 +538,15 @@ const SemType *TypeTable::common_arithmetic(const SemType *a, const SemType *b) 
     IntegerRank unsigned_rank = left_unsigned ? left_rank : right_rank;
     IntegerRank signed_rank = left_unsigned ? right_rank : left_rank;
 
-    // On LP64 targets a signed type of higher rank represents every value of the unsigned one.
-    return unsigned_rank >= signed_rank ? unsigned_type : signed_type;
+    if (unsigned_rank >= signed_rank) {
+        return unsigned_type;
+    }
+
+    // On LP64 a signed type of higher rank is wider, so it holds every value of the unsigned one, except long long
+    // beside unsigned long, both of 64 bits: both then convert to unsigned long long (C23 6.3.1.8).
+    bool same_width = signed_rank == IntegerRank::LongLong && unsigned_rank == IntegerRank::Long;
+
+    return same_width ? builtin(BuiltinKind::UnsignedLongLong) : signed_type;
 }
 
 /** How a type is shown in diagnostics. */
