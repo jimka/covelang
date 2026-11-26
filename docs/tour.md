@@ -93,6 +93,7 @@ The rules worth remembering:
 - **No forward declarations or headers.** Modules can even import each other in a cycle; the compiler gathers all declarations before checking bodies.
 - **Imports are not transitive,** unless re-exported. If `main` uses something from `util::mathx`, it imports it directly. A module can pass one on instead: with `export import util::mathx;` in `geo`, a file that imports `geo` reaches mathx's names as `geo::name`, can call its methods, and sees its C names. With a list, only the listed names pass on: with `export import geo { Vec2, distance };` in a module `shapes`, a file that imports `shapes` reaches `shapes::Vec2` and `shapes::distance`, and can still call Vec2's methods, but no other name of `geo`; `shapes` can use the two unqualified.
 - **Macros stay in their file.** A `#define` in `geo.cove` is not visible in `main.cove`; export constants as `enum` or `const` instead.
+- **A module can have a version per architecture.** Beside `geo.cove`, a `geo.x86_64.cove` replaces it when the build targets x86-64, so it can use that architecture's intrinsics while other targets keep `geo.cove` ([spec 2.7](spec.md#27-target-files)).
 
 Under the hood, `geo::distance` is an ordinary C function named `geo__distance`.
 

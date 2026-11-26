@@ -39,6 +39,8 @@ Module names are paths relative to `source/`, or to the `COVE_PATH` or system di
 
 `import foo;` looks for `foo.cove` in `source/`, then in each directory of the colon-separated environment variable `COVE_PATH`, then in the system directory, and the first match wins. The system directory is `COVE_HOME` if set, else `../lib/cove` beside the `cove` executable (found through `/proc/self/exe`, so other systems need `COVE_HOME`). The top-level name `std` is reserved: `import std::text;` looks only in the system directory. A relative `COVE_PATH` entry means a directory under where `cove` was started.
 
+A module may have a target file per architecture beside its file: when the build targets x86-64, `import group;` takes `group.x86_64.cove` instead of `group.cove` from the directory where it finds either (spec 2.7). The target is the architecture of the last `--target=<triple>` or `-target <triple>` in the C flags (`[build] cflags`, the profile's `cflags`, then each `--cflag`), the first part of the triple, as clang reads it; without one it is the architecture `cove` was built for. `cove deps` shows the file each module comes from. A change of target changes the commands or the generated C, so incremental builds and the header cache follow it, and the C file names stay the same. Limits: a cross compiler that is not clang, such as `aarch64-linux-gnu-gcc` given by `--cc`, takes no `--target` flag, so `cove` picks the target files of its own architecture, as libclang reads the headers for it too.
+
 The standard library's `std` modules are in the repository's `lib/std/`; [docs/std/](std/README.md) documents them, starting with `std::libc`, the C standard library, and its topic modules such as `std::libc::io`. `make PROFILE=release install` copies `cove` to `/usr/local/bin` and `lib/` to `/usr/local/lib/cove`, its default system directory; `PREFIX=DIR` installs under `DIR` instead, and `DESTDIR` is honoured for packaging. A compiler built with `make` and run from the repository finds `lib/` through the link `build/lib/cove`. `cove` reads the headers named by `import c` through libclang, with the same flags it gives the C compiler, so a header that is missing or does not parse is reported by `cove` itself. What it read is kept for the next run (see The C header cache).
 
 A binding module wraps a C library. With `~/covelib/zlib.cove` holding the single line `import c "zlib.h" link "z";` and `COVE_PATH=~/covelib`, a program that does `import zlib;` links `-lz`. A library that ships a pkg-config file is named by its package instead: `import c "png.h" pkg "libpng";` (see Packages). See spec 2.6 and 2.4.
@@ -125,7 +127,7 @@ Options:
 |---|---|
 | `--release` | project only: use the release profile instead of debug |
 | `--cc CMD` | the C compiler, which may have several words, such as `"ccache cc"` |
-| `--cflag FLAG` | an extra compile flag; repeatable |
+| `--cflag FLAG` | an extra compile flag; repeatable; `--target=<triple>` also picks target files (see Finding modules) |
 | `--c-visibility V` | `strict` (the default) or `transitive`, overriding the project's `c_visibility`; for a single file, the only way to set it (spec 2.4) |
 | `-j N` | project only: compile `N` C files at once (default: one per core); ignored for a single file |
 | `-Werror` | make cove's warnings errors (for the C compiler's, use `--cflag -Werror`) |

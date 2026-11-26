@@ -17,14 +17,6 @@ printf '[[nodiscard]] int cfg_get(void);\n' >source/_cfg.h
 printf '[[nodiscard]] int other_get(void);\n' >source/other.h
 printf 'import c "cfg.h";\nint main() { cfg_get(); other_get(); return 0; }\n' >source/main.cove
 
-# warns NAME CMD...: CMD must succeed; print yes if it warns that NAME's result is unused, else no.
-warns() {
-    local name=$1 err
-    shift
-    err=$("$@" 2>&1 >/dev/null) || return 1
-    [[ $err == *"result of '$name()' is unused"* ]] && echo yes || echo no
-}
-
 # stamp: the cache file's modification time; a run that rewrites the cache changes it.
 stamp() {
     find "$cache" -printf '%T@\n'

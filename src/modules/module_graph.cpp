@@ -210,6 +210,24 @@ private:
         return target;
     }
 
+    /**
+     * The file of the module at `stem` (`net/http`) in `dir`: its target file for the build's architecture
+     * (`net/http.x86_64.cove`) if that exists, else `net/http.cove`, which may not exist either (spec 2.7).
+     */
+    fs::path module_file(const fs::path &dir, const std::string &stem) const {
+        const std::string &arch = _program.target_arch;
+
+        if (!arch.empty()) {
+            fs::path target_file = (dir / (stem + "." + arch + std::string(SOURCE_EXTENSION))).lexically_normal();
+
+            if (fs::is_regular_file(target_file)) {
+                return target_file;
+            }
+        }
+
+        return (dir / (stem + std::string(SOURCE_EXTENSION))).lexically_normal();
+    }
+
     Module *find_or_add(const Import &import) {
         std::string name = import.module_name();
 
@@ -225,14 +243,14 @@ private:
             }
         }
 
-        std::string relative = join_path(import.path, "/") + std::string(SOURCE_EXTENSION);
+        std::string stem = join_path(import.path, "/");
 
         // A std module comes only from the system directory, the last one searched (spec 2.6).
         size_t first = import.path.front() == STD_SEGMENT ? _dirs.size() - 1 : 0;
         std::string looked;
 
         for (size_t i = first; i < _dirs.size(); i++) {
-            fs::path file = (_dirs[i] / relative).lexically_normal();
+            fs::path file = module_file(_dirs[i], stem);
 
             if (fs::is_regular_file(file)) {
                 std::string dir = _dirs[i].string();

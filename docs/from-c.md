@@ -136,6 +136,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | `#include <stdio.h>` | `import c "stdio.h";` | [C headers](rationale.md#c-headers) |
 | `#include <stdio.h>`, `<stdlib.h>`, `<string.h>` … | `import std::libc;` | [The standard library](rationale.md#the-standard-library) |
 | `#include <string.h>` alone | `import std::libc::string;` | [The standard library](rationale.md#the-standard-library) |
+| `#if defined(__x86_64__)` around SSE2 code, `#else` a portable version | `group.x86_64.cove` beside `group.cove` | [Target files](rationale.md#target-files) |
 | `fprintf(stdout, "%d\n", n)` | `stdout.printf("%d\n", n)` with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
 | `fopen(path, "r")` and a `NULL` test | `io::File *f, io::Error e = io::open_file(path, io::READ);` and `e.failed()`, with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
 | `char *buf` grown with `malloc`, `realloc` and `strcat` | `String` with `append`, `import std::string;` | [The standard library](rationale.md#the-standard-library) |

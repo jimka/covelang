@@ -21,7 +21,7 @@ File extension: `.cove`. Compiler command: `cove`. Repository: `covelang`.
 
 ## 2. Modules
 
-Each `.cove` file is one module, named by its path relative to the directory it is found in (2.6). All imports appear at the top of the file, before any declaration.
+Each `.cove` file is one module, named by its path relative to the directory it is found in (2.6), and a target file stands in for it on its architecture (2.7). All imports appear at the top of the file, before any declaration.
 
 ```cove
 import geometry;                    // geometry.cove
@@ -149,7 +149,7 @@ With lists: `mid` holds `export import a { y, z, w }; export import b;`, `a` hol
 
 ### 2.6 Finding modules
 
-`import a::b;` looks for `a/b.cove` in these places, in order, and the first match wins:
+`import a::b;` looks for `a/b.cove`, or its target file `a/b.<arch>.cove` (2.7), in these places, in order, and the first match wins:
 
 1. The source root.
 2. Each directory of the environment variable `COVE_PATH`, separated by `:`. Empty entries are skipped, and a relative entry is taken from the directory `cove` starts in.
@@ -165,6 +165,22 @@ The top-level name `std` is reserved for system modules: `import std::…` looks
 | `import net::greet;` | `source/net/greet.cove`, `/opt/a/net/greet.cove` | `source/net/greet.cove`: the source root comes first |
 | `import std::text;` | `source/std/text.cove`, `/usr/local/lib/cove/std/text.cove` | the system directory's file |
 | `import std::text;` | `source/std/text.cove` only | error: cannot find module |
+
+### 2.7 Target files
+
+A module may have a version for one architecture in a target file beside its file: `group.x86_64.cove` is module `group` when the build targets x86-64, in place of `group.cove`. In each directory that 2.6 searches, `import group;` takes `group.<arch>.cove` if it exists, else `group.cove`, where `<arch>` is the build's architecture, and the first directory holding either file wins.
+
+- The architecture is the first part of the target triple that the last `--target=<triple>` or `-target <triple>` among the C flags names, as clang reads them: `--target=aarch64-linux-gnu` targets `aarch64`. Without such a flag it is the architecture `cove` was built for, `x86_64` or `aarch64`. The names are the triple's: x86-64 is `x86_64` and 64-bit Arm is `aarch64`. There are no names for operating systems.
+- A target file is the whole module: it has its own imports, and nothing of `group.cove` is read when it is used. Both files should declare the same names with the same types, which the compiler does not check. Generated C, diagnostics and `cove deps` name the file that was read.
+- A target file is never a module of its own: `group.x86_64` is not a valid module name, so no import names it, and naming it as an entry file is an error. An entry file, such as a project's `source/main.cove`, a file named on the command line or a test file (7.8), is used as named, with no target file.
+- A module may have target files only: `simd.x86_64.cove` alone is module `simd` on x86-64, and on any other target `import simd;` cannot find the module.
+
+| Files | Target | Module `group` is |
+|---|---|---|
+| `source/group.cove`, `source/group.x86_64.cove` | `x86_64` | `source/group.x86_64.cove` |
+| `source/group.cove`, `source/group.x86_64.cove` | `aarch64` | `source/group.cove` |
+| `source/group.x86_64.cove` only | `aarch64` | error: cannot find module |
+| `source/group.cove`, `lib/group.x86_64.cove` with `lib` on `COVE_PATH` | `x86_64` | `source/group.cove`: the source root comes first |
 
 ## 3. Impl blocks and traits
 
