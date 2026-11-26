@@ -63,6 +63,7 @@ $ cove run counter.cove
 - Must-use results: ignoring a result is a warning by default ([why](docs/rationale.md#must-use-results)).
 - Multiple return values: `(int, Error) f()` instead of out-parameters ([why](docs/rationale.md#multiple-return-values)).
 - C headers: `import c "stdio.h";` reads a header, with typed macros and methods on C structs ([why](docs/rationale.md#c-headers)).
+- Target files: `group.x86_64.cove` replaces `group.cove` when the build targets x86-64, so a module can use one architecture's intrinsics and still build elsewhere ([why](docs/rationale.md#target-files)).
 - Inlining: `inline` and `[[inline]]` place bodies for the C compiler to inline ([why](docs/rationale.md#inlining)).
 - Named variadic parameters: `...args` forwards variable arguments without writing a `v` twin ([why](docs/rationale.md#named-variadic-parameters)).
 - String literals as `Str`: `"…"` becomes a pointer and a length where a `Str` is wanted ([why](docs/rationale.md#string-literals-as-str)).
