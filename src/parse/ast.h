@@ -128,6 +128,8 @@ enum class BuiltinKind : uint8_t {
     UnsignedLong,
     LongLong,
     UnsignedLongLong,
+    Int128,
+    UnsignedInt128,
     Float,
     Double,
     LongDouble,
@@ -141,7 +143,7 @@ enum class BuiltinKind : uint8_t {
     UnsignedBitInt,
 };
 
-/** The canonical C spelling of a builtin type, without the `_BitInt` width. */
+/** The canonical C spelling of a builtin type (no `_BitInt` width; 128-bit integers as `cove_types.h` names them). */
 std::string_view builtin_spelling(BuiltinKind kind);
 
 /** Type qualifier bits. */

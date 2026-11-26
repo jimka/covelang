@@ -67,6 +67,10 @@ std::string_view builtin_spelling(BuiltinKind kind) {
         return "long long";
     case BuiltinKind::UnsignedLongLong:
         return "unsigned long long";
+    case BuiltinKind::Int128:
+        return "int128_t";
+    case BuiltinKind::UnsignedInt128:
+        return "uint128_t";
     case BuiltinKind::Float:
         return "float";
     case BuiltinKind::Double:

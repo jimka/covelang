@@ -14,7 +14,7 @@ namespace cove {
 
 namespace {
 
-/** C23 keywords (6.4.1) plus the Cove keywords of spec 7.1. */
+/** C23 keywords (6.4.1), GCC's `__int128`, and the Cove keywords of spec 7.1. */
 constexpr auto KEYWORDS = std::to_array<std::string_view>({
     "alignas",        "alignof",        "auto",           "bool",           "break",          "case",
     "char",           "const",          "constexpr",      "continue",       "default",        "do",
@@ -26,7 +26,8 @@ constexpr auto KEYWORDS = std::to_array<std::string_view>({
     "void",           "volatile",       "while",          "_Alignas",       "_Alignof",       "_Atomic",
     "_BitInt",        "_Bool",          "_Complex",       "_Decimal128",    "_Decimal32",     "_Decimal64",
     "_Generic",       "_Imaginary",     "_Noreturn",      "_Static_assert", "_Thread_local",  "import",
-    "impl",           "trait",          "compose",        "self",           "Self",
+    "impl",           "trait",          "compose",        "self",           "Self",           "__int128",
+    "int128_t",       "uint128_t",
 });
 
 /** Punctuators, longest first so the first match is the longest one. Digraphs are not supported yet. */

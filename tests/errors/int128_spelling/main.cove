@@ -1,0 +1,6 @@
+// A diagnostic names the type uint128_t, however the source spelled it (spec 7.10).
+unsigned __int128 wide;
+
+void f() {
+    wide.grow();
+}

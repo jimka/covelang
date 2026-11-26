@@ -12,7 +12,7 @@ namespace cove {
 namespace {
 
 /** Integer conversion ranks, low to high. A signed type and its unsigned partner share a rank. */
-enum class IntegerRank : uint8_t { Bool, Char, Short, Int, Long, LongLong, NotInteger };
+enum class IntegerRank : uint8_t { Bool, Char, Short, Int, Long, LongLong, Int128, NotInteger };
 
 /** Real floating types, low to high. */
 enum class FloatRank : uint8_t { Float, Double, LongDouble, NotFloating };
@@ -43,6 +43,10 @@ IntegerRank integer_rank(BuiltinKind kind) {
         return IntegerRank::LongLong;
     }
 
+    if (kind == BuiltinKind::Int128 || kind == BuiltinKind::UnsignedInt128) {
+        return IntegerRank::Int128;
+    }
+
     return IntegerRank::NotInteger;
 }
 
@@ -63,7 +67,7 @@ FloatRank float_rank(BuiltinKind kind) {
 bool is_unsigned_builtin(BuiltinKind kind) {
     return kind == BuiltinKind::Bool || kind == BuiltinKind::UnsignedChar || kind == BuiltinKind::UnsignedShort ||
            kind == BuiltinKind::UnsignedInt || kind == BuiltinKind::UnsignedLong ||
-           kind == BuiltinKind::UnsignedLongLong;
+           kind == BuiltinKind::UnsignedLongLong || kind == BuiltinKind::UnsignedInt128;
 }
 
 /** True for enum types. */

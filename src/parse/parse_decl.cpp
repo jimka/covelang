@@ -21,7 +21,7 @@ namespace {
  * C lets the keywords appear in any order and mixed with other specifiers (`long const unsigned long int`), so they
  * are added up first and the sum is resolved to one BuiltinKind at the end.
  */
-enum SpecifierWeight : uint32_t {
+enum SpecifierWeight : uint64_t {
     VOID = 1U << 0,
     BOOL = 1U << 2,
     CHAR = 1U << 4,
@@ -38,18 +38,25 @@ enum SpecifierWeight : uint32_t {
     DECIMAL64 = 1U << 26,
     DECIMAL128 = 1U << 28,
     BITINT = 1U << 30,
+    INT128 = 1ULL << 32,   // GCC's `__int128`
+    INT128_T = 1ULL << 34, // Cove's built-in names (spec 7.10)
+    UINT128_T = 1ULL << 36,
 };
 
-constexpr std::array<std::pair<std::string_view, uint32_t>, 17> SPECIFIER_WEIGHTS = {{
+/** The largest count a weight's two-bit field holds. */
+constexpr uint64_t MAX_COUNT = 3;
+
+constexpr std::array<std::pair<std::string_view, uint64_t>, 20> SPECIFIER_WEIGHTS = {{
     {"void", VOID},           {"bool", BOOL},           {"_Bool", BOOL},          {"char", CHAR},
     {"short", SHORT},         {"int", INT},             {"long", LONG},           {"float", FLOAT},
     {"double", DOUBLE},       {"signed", SIGNED},       {"unsigned", UNSIGNED},   {"_Complex", COMPLEX},
     {"_Imaginary", IMAGINARY}, {"_Decimal32", DECIMAL32}, {"_Decimal64", DECIMAL64},
-    {"_Decimal128", DECIMAL128}, {"_BitInt", BITINT},
+    {"_Decimal128", DECIMAL128}, {"_BitInt", BITINT}, {"__int128", INT128}, {"int128_t", INT128_T},
+    {"uint128_t", UINT128_T},
 }};
 
 /** The weight of `keyword` if it is a builtin type specifier, else 0. */
-uint32_t specifier_weight(std::string_view keyword) {
+uint64_t specifier_weight(std::string_view keyword) {
     for (const auto &[spelling, weight] : SPECIFIER_WEIGHTS) {
         if (spelling == keyword) {
             return weight;
@@ -60,14 +67,12 @@ uint32_t specifier_weight(std::string_view keyword) {
 }
 
 /** Add `weight` to `sum`, but stop counting a keyword at three so a fourth cannot carry into the next field. */
-uint32_t add_specifier(uint32_t sum, uint32_t weight) {
-    constexpr uint32_t MAX_COUNT = 3; // a field has two bits
-
+uint64_t add_specifier(uint64_t sum, uint64_t weight) {
     return weight == 0 || ((sum / weight) & MAX_COUNT) == MAX_COUNT ? sum : sum + weight;
 }
 
-/** The valid sums of specifier weights (C23 6.7.3.1, without `_Imaginary`), each with the type it spells. */
-constexpr std::array<std::pair<uint32_t, BuiltinKind>, 40> BUILTIN_COMBINATIONS = {{
+/** The valid sums of specifier weights (C23 6.7.3.1 without `_Imaginary`, and spec 7.10), each with its type. */
+constexpr std::array<std::pair<uint64_t, BuiltinKind>, 45> BUILTIN_COMBINATIONS = {{
     {VOID, BuiltinKind::Void},
     {BOOL, BuiltinKind::Bool},
     {CHAR, BuiltinKind::Char},
@@ -96,6 +101,11 @@ constexpr std::array<std::pair<uint32_t, BuiltinKind>, 40> BUILTIN_COMBINATIONS 
     {SIGNED + LONG + LONG + INT, BuiltinKind::LongLong},
     {UNSIGNED + LONG + LONG, BuiltinKind::UnsignedLongLong},
     {UNSIGNED + LONG + LONG + INT, BuiltinKind::UnsignedLongLong},
+    {INT128, BuiltinKind::Int128},
+    {SIGNED + INT128, BuiltinKind::Int128},
+    {UNSIGNED + INT128, BuiltinKind::UnsignedInt128},
+    {INT128_T, BuiltinKind::Int128},
+    {UINT128_T, BuiltinKind::UnsignedInt128},
     {FLOAT, BuiltinKind::Float},
     {FLOAT + COMPLEX, BuiltinKind::FloatComplex},
     {DOUBLE, BuiltinKind::Double},
@@ -111,7 +121,7 @@ constexpr std::array<std::pair<uint32_t, BuiltinKind>, 40> BUILTIN_COMBINATIONS 
 }};
 
 /** The builtin type a sum of specifier weights spells, or nullopt for an invalid combination. */
-std::optional<BuiltinKind> builtin_kind(uint32_t sum) {
+std::optional<BuiltinKind> builtin_kind(uint64_t sum) {
     for (const auto &[valid_sum, kind] : BUILTIN_COMBINATIONS) {
         if (valid_sum == sum) {
             return kind;
@@ -687,7 +697,7 @@ void Parser::add_self_parameter(Decl *method) {
  */
 void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_type_name) {
     spec.loc = peek().loc;
-    uint32_t specifiers = 0;
+    uint64_t specifiers = 0;
     Type *explicit_type = nullptr;
     Expr *bitint_width = nullptr;
     uint8_t quals = 0;
@@ -730,7 +740,10 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
         std::optional<BuiltinKind> kind = builtin_kind(specifiers);
 
         if (!kind) {
-            fatal(spec.loc, "invalid combination of type specifiers");
+            // Either name with another type keyword, as in a pasted `typedef unsigned __int128 uint128_t;` (spec 7.10).
+            bool names_128 = (specifiers & ((INT128_T + UINT128_T) * MAX_COUNT)) != 0;
+            fatal(spec.loc, std::string("invalid combination of type specifiers") +
+                                (names_128 ? "; 'int128_t' and 'uint128_t' are built-in type names (spec 7.10)" : ""));
         }
 
         explicit_type = _ast.make<Type>(TypeKind::Builtin, spec.loc);
