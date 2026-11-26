@@ -184,7 +184,7 @@ Found on 2026-11-21 by probing against SDL3 3.4, SDL3_ttf, SDL3_image, SDL3_mixe
 7. **Formats**: `std::json` first, then `std::csv`, `std::toml`, `std::ini`, `std::encoding` and `std::xml`.
 8. **Bindings**, roughly in order of demand: `std::db::sqlite`, `std::compress`, `std::regex`, `std::db::postgres` and `std::db::mysql`, `std::yaml`, `std::tls` and `std::http`, `std::crypto`.
 9. **The compiler work for the bindings**: the four gaps, which can come at any point before tier 5; companion C files also serve tier 4's vendored libraries.
-10. **`ext::`**: `ext::sdl` with its satellites first, with built-in vector types, then matrix types and `std::math` (`research/vector-types.md`) beside it, then `ext::gl`, `ext::vulkan` with its loader, VMA and shaders, `ext::ffmpeg`, and `ext::tess` if wanted.
+10. **`ext::`**: `ext::sdl` with its satellites first, with built-in vector types (spec 7.11, `plans/implemented/vector-types.md`), then `std::math` over them and matrix types (`research/vector-types.md`) beside it, then `ext::gl`, `ext::vulkan` with its loader, VMA and shaders, `ext::ffmpeg`, and `ext::tess` if wanted.
 
 ## Open questions
 
