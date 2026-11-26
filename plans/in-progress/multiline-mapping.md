@@ -401,6 +401,18 @@ No language feature changes, so the tour, rationale, `from-c.md`, README and `do
 
 ---
 
+## Implementation Notes
+
+- **Start point.** The branch starts at `feature/debug-info` (`35a3b51`), which holds line-mapping-fixes and debug-info, not `main` at `8cd0038`. Every symbol the steps name was where the plan expects it, so each edit applied as written, only at shifted line numbers. `MARK_END` is a `char`, not a `string_view`; `without_marks`'s `text.find(MARK_END, …)` works with it unchanged.
+- **Step checks.** Step 3's counts hold: 10 `line_mark`, 15 `mark + ` and 2 `without_marks` in `c_printer.cpp`.
+- **Spec wording.** The plan's replacement sentence for spec 7.4 ends "the rest of the statement maps to later lines", which drops line-mapping-fixes' case of a struct, union or enum body written on fewer lines than its members, which still drifts forwards (the known gaps keep it). The sentence now ends "the rest of the statement or body maps to later lines", so the spec still states that case.
+- **CLAUDE.md punctuation.** The known gaps' new first entry holds semicolons, so the two entries after it (the body drift and the generated code after the last mapped item) are now separated by semicolons too; their text is unchanged.
+- **Tests.** The new test failed on the unchanged compiler with every later-line value equal to its statement's first line, as *Expected Behaviour* predicts, and passes with gcc, clang and gcc at `-O2`. With the strip in `temporary_declaration` removed, the `coalesce` and `chain` rows read `87 87` and `92 92`, as predicted. `make test` passes 355 of 355; `cove test` in a copy of `tests/std` passes 89 of 89.
+- **Verification.** Same tokens: 67 programs of `tests/run` and `tests/diagnostics` emitted, with gcc and with clang, by the compiler before and after the change (both using `build/lib/cove` as the system directory, so the banners' paths match): 433 files each, 27 changed in whitespace, 0 token mismatches, and no `\x01` byte; the 52 C files `cove test` writes for `tests/std`: 6 changed, 0 mismatches. gdb on `-g -O0` builds with gcc 13 and clang 18 places breakpoints at lines 65, 70, 74, 87 and 92 on those lines. `make PROFILE=release` builds.
+- **Size.** Against the start point (`git diff 35a3b51 -- src`, changed lines counted, doc comments and blank lines not): 36 code lines added and 24 removed, within the budget of 40.
+
+---
+
 ## Notes
 
 [^prototype]: This design was built in a scratch copy of main (8cd0038) with line-mapping-fixes' design applied first, outside the repository. It came to 35 code lines, counting changed lines (the adapter line was not yet split). `make` and `make PROFILE=release` built through the clang-tidy gate. `tests/run.sh` passed 349 of 349 with the test of *Expected Behaviour* added, and `cove test` in a copy of `tests/std` passed 89 of 89. The token comparison of *Verification* matched on 86 programs and on the 54 files of the `tests/std` build, of which 41 changed in whitespace. The test printed `expected.txt` with gcc 13 and clang 18, and with gcc at `-O2`. Emitting a 16,400-line program took 0.07 to 0.09 s before and after.
