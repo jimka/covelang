@@ -465,6 +465,21 @@ int main() {
 
 `[[inline]]` reports a call it cannot inline, such as one of the variadic `stdout.printf`. It forces a generic's call too, as in `[[inline]] vec::Error e = v.push(x);`; [From C to Cove](from-c.md#inlining-where-it-pays) shows where that pays.
 
+- **Vector types:** a typedef with `[[vector(n)]]` gives the C compiler's SIMD vectors, which a header's `__m128` already is once its import lists it (`import c "immintrin.h" { __m128 };`), with C's operators lane by lane, swizzles, and methods through `impl Vec3` as for `int`. A 3-lane vector takes 16 bytes, so keep packed data in `float[3]`; the rules are in [spec 7.11](spec.md#711-vector-types).
+
+```cove
+typedef float Vec2 [[vector(2)]];
+typedef float Vec3 [[vector(3)]];
+typedef float Vec4 [[vector(4)]];
+
+Vec4 v = { 1, 2, 3, 4 };
+Vec3 p = v.xyz;              // a swizzle: 1, 2, 3
+v.zx = (Vec2){ 9, 8 };       // writes v.z and v.x
+Vec4 h = { p, 1 };           // a spread: 1, 2, 3, 1
+Vec4 s = v * 2 + h;          // lane by lane; the 2 applies to each lane
+bool same = h == v;          // one bool: every lane equal
+```
+
 - **Calling Cove from C:** every module gets a generated C header; [From C to Cove](from-c.md#calling-cove-from-c) shows how C calls it, and how `[[export]]` gives a function a C name of your choice.
 - **Porting C code:** most C pastes in unchanged; [From C to Cove](from-c.md#c-that-cove-rejects) lists the exceptions.
 

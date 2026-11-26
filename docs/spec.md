@@ -236,8 +236,8 @@ int n = c.get();              // Counter__get(&c)
 
 Member calls `expr.m(args)` are resolved during type checking:
 
-1. Apply auto-deref (section 4) until `expr` has struct type `T`. First, while `expr` is a pointer, a method of an impl in scope on that pointer type wins (3.8).
-2. If `T` has a field named `m`, it is a field access (existing C behaviour).
+1. Apply auto-deref (section 4) until `expr` has struct or vector type `T`. First, while `expr` is a pointer, a method of an impl in scope on that pointer type wins (3.8).
+2. If `T` has a field named `m`, or `T` is a vector and `m` a swizzle (7.11), it is a field access (existing C behaviour).
 3. Otherwise, if an inherent impl of `T` in scope defines method `m`, call it.
 4. Otherwise, look among trait impls for `T` in scope. Exactly one must define `m`.
 5. Otherwise, repeat steps 2 to 4 for the structs `T` composes, one depth at a time (section 5).
@@ -324,7 +324,7 @@ int n = 6;    n.squared();          // main__int__squared(&n)
 char *s = …;  s.len();              // main__char_ptr__len(&s)
 ```
 
-- **Allowed types:** an unqualified built-in arithmetic type (`bool`, the `char` types, the integer types, `int128_t` and `uint128_t` included (7.10), `float`, `double`, `long double`), or an unqualified pointer to a built-in type, qualified or not, `void` included, to a struct or instance, or to another such pointer. Pointers to unions, functions, arrays and enums, `_BitInt` and `_Complex` are left out. Any other type is an error: `impl const int`, `impl char *const`, `impl void`, `impl int (*)(int)`, `impl _BitInt(8)`, and `impl U *` for a union `U`.
+- **Allowed types:** an unqualified built-in arithmetic type (`bool`, the `char` types, the integer types, `int128_t` and `uint128_t` included (7.10), `float`, `double`, `long double`), a vector type (7.11), or an unqualified pointer to one, or an unqualified pointer to a built-in type, qualified or not, `void` included, to a struct or instance, or to another such pointer. Pointers to unions, functions, arrays and enums, `_BitInt` and `_Complex` are left out. Any other type is an error: `impl const int`, `impl char *const`, `impl void`, `impl int (*)(int)`, `impl _BitInt(8)`, and `impl U *` for a union `U`.
 - **Naming:** keywords and declarators as in a type name, `impl unsigned long`, `impl const char *`, `impl char **`, `impl FILE *`, `impl struct tm *`, `impl Point *`, `impl Stack<int> *`, or a C or Cove typedef that names an allowed type: `impl size_t` attaches to the type `size_t` names (`unsigned long` on LP64), and with `typedef int Index;`, `impl Index` to `int`. Impls that name one type alike share it: `impl size_t` and `impl unsigned long` may not both define `f` (3.2).
 - `Self` is the type and `self` a pointer to it: in `impl char *`, `self` is a `char **`, or a `char *const *` in a const method.
 - **Calls:** `x.m()` passes `&x`, or a copy in a one-element array when `x` is not an lvalue (3.4 step 6). With `impl int { int squared() }`, `impl char * { size_t len() }` and `impl char { bool is_digit() }` in module `main`:
@@ -351,8 +351,8 @@ char *s = …;  s.len();              // main__char_ptr__len(&s)
 
 - **Exact types:** the receiver must have the impl's type, apart from its own top-level qualifiers; `.` converts nothing, so `impl const char *` does not apply to a `char *`.
 - **Static functions** are called only as `Self::f()` inside the type's impls; `int::zero()` is not a name.
-- **Trait impls** may be in any module, since these types belong to no module (3.5), with at most one impl per trait and type in the whole program: `impl Show for size_t` and `impl Show for unsigned long` in two modules are an error on LP64. An impl of a `std::ops` trait is an error, since C defines the operators of arithmetic and pointer types (8.8).
-- **Symbol names** (3.6) take the impl's module and the type's C-name form of 8.5: `squared` in `impl int` in module `main` is `main__int__squared`, `doubled` in `impl size_t` is `main__unsigned_long__doubled` on LP64, `len` in `impl char *` is `main__char_ptr__len`, and `hash` in `impl hash::Hash for const char *` in module `box` is `box__const_char_ptr__hash__Hash__hash`. `Self` prints as C spells the type, `typeof(char *)` for a pointer, so `len`'s head is `size_t main__char_ptr__len(typeof(char *) *self)`.
+- **Trait impls** may be in any module, since these types belong to no module (3.5), with at most one impl per trait and type in the whole program: `impl Show for size_t` and `impl Show for unsigned long` in two modules are an error on LP64. An impl of a `std::ops` trait is an error, since C defines the operators of arithmetic, vector and pointer types (8.8).
+- **Symbol names** (3.6) take the impl's module and the type's C-name form of 8.5: `squared` in `impl int` in module `main` is `main__int__squared`, `doubled` in `impl size_t` is `main__unsigned_long__doubled` on LP64, `len` in `impl char *` is `main__char_ptr__len`, `dot` in `impl Vec3` is `main__float_x3__dot` (7.11), and `hash` in `impl hash::Hash for const char *` in module `box` is `box__const_char_ptr__hash__Hash__hash`. `Self` prints as C spells the type, `typeof(char *)` for a pointer, so `len`'s head is `size_t main__char_ptr__len(typeof(char *) *self)`.
 
 ## 4. Member access and auto-deref
 
@@ -373,8 +373,8 @@ n.fun();            // methods too: T__Name__fun(n)
 ### 4.1 Rules
 
 1. For `expr.m`, while the type of `expr` is a pointer type, replace `expr` with `*expr`. This applies to any depth of indirection.
-2. The result must be a struct or union type, otherwise it is an error. Arrays do not decay for `.`: an array operand is not a pointer, so `arr.m` is an error rather than `arr[0].m`. `.` on an array addresses the array itself, never one of its elements.
-3. Member lookup then proceeds as in C, or as in section 3.4 for method calls, including members promoted from composed structs (section 5). A method call first looks at the operand's pointer levels, outermost first, and a built-in type's impls apply to it (3.8).
+2. The result must be a struct, union or vector type, otherwise it is an error. Arrays do not decay for `.`: an array operand is not a pointer, so `arr.m` is an error rather than `arr[0].m`. `.` on an array addresses the array itself, never one of its elements.
+3. Member lookup then proceeds as in C, or as in section 3.4 for method calls, including members promoted from composed structs (section 5). A method call first looks at the operand's pointer levels, outermost first, and a built-in type's impls apply to it (3.8). A vector's members are its swizzles (7.11) and its impls' methods.
 4. For method calls, `self` receives the address of the final struct. If the original operand already pointed to the struct directly, that pointer is passed unchanged and no copy or temporary is made.
 
 ### 4.2 The arrow operator
@@ -555,7 +555,7 @@ int count, _ = parse("4");
 
 - A destructuring declaration is a statement at block scope. Each element is a type and a name, or `_`. Elements take no storage class, attributes, alignment or initializer. The one `=` follows the last element and is followed by the call.
 - The call is evaluated first. Then each element is declared in order and initialized from its value, as if by its own declaration. A name is in scope from its element on, so a later element's type may use it: `int n, typeof(n) m = f();`. Names in the call refer to what was in scope before the statement.
-- A destructuring assignment `a, b = f();` is an expression statement whose right operand is a call that returns several values. Each target is an expression C can assign to, or `_`. The call is evaluated first, then each target is assigned its value, left to right. When `f()` returns one value, `a, b = f();` keeps its C meaning.
+- A destructuring assignment `a, b = f();` is an expression statement whose right operand is a call that returns several values. Each target is an expression C can assign to, or `_`; a swizzle of several lanes is not one (7.11). The call is evaluated first, then each target is assigned its value, left to right. When `f()` returns one value, `a, b = f();` keeps its C meaning.
 - The number of elements or targets must equal the number of values.
 - In both forms `_` always discards, even where a variable named `_` is in scope. Elsewhere `_` is an ordinary identifier.
 - Neither form is allowed at file scope or in a clause of a `for`.
@@ -589,6 +589,7 @@ Cove is close to a superset of C23; the differences below are the only places va
 | A name declared in Cove may not contain `__` | Declarations such as `int my__var;` must be renamed; uses of C names such as `__builtin_expect` are unaffected |
 | Source files use LF line endings | A file containing a carriage return, as CRLF line endings do, is rejected; convert it to LF |
 | `import` only at the top of a file | Not applicable to C code |
+| `==` and `!=` on two vectors give one `bool` (7.11) | GNU C that uses a vector `==` as a lane mask must write `(a <= b) & (a >= b)` |
 
 ### 7.2 Definitions end at the closing brace
 
@@ -671,6 +672,8 @@ The examples here and in the other documents leave out the `[[maybe_unused]]` on
     ```
 
     Why each form is C23-equivalent to its Cove meaning: `typeof_unqual` does not evaluate an operand whose type is not variably modified, and a declaration without an initializer runs no code, so nothing moves before the statement. Each operand is evaluated once, where it was written, by the assignment to its temporary, whose type is the operand's own without qualifiers, as its value has after lvalue conversion, so no conversion happens. `&&` and `?:` evaluate their first operand first, with a sequence point after it, and their second only when needed, which is the rule that a failed test skips the rest. `t ? t : b` has the type of `a ? a : b` (4.4); `nullptr` beside a pointer gives that pointer's type, and two `void` branches are allowed. Braces end a scope, and with it the life of a compound literal, so an expression statement in a block gets none, while the body of a control statement is a block in C already (6.8.4, 6.8.5) and a label in a block takes its statement's temporaries unbraced too. Jumping past a declaration of a type that is not variably modified is allowed; a `goto` or `case` that jumps past a statement whose tested operand has a variably modified type is rejected by the C compiler. `[[maybe_unused]]` covers an operand of `sizeof`, `typeof` or `_Generic`, which is not evaluated. The generated C needs a compiler with C23 `typeof_unqual`, such as gcc 13 or clang 16.
+
+    Vector operations store values read more than once in temporaries declared the same way, with the vector's spelled type in place of `typeof_unqual` (7.11).
 
 - Struct layout and calling convention are those of the target's C ABI.
 
@@ -876,6 +879,79 @@ uint64_t high = (uint64_t)(product >> 64);
 
     and every 128-bit type prints as one of them. `__extension__` keeps gcc's `-pedantic-errors` from rejecting `__int128`. A C header may declare the same typedef with the same type, which C allows; one that declares either name as another type is reported by the C compiler. On a target without a 128-bit integer, a program that uses the types fails in the C compiler, and one that does not compiles; Cove targets 64-bit platforms.
 
+### 7.11 Vector types
+
+A vector type holds a fixed number of lanes of one arithmetic type and has C's operators lane by lane, as the GCC and Clang vector extension defines them; the C compiler lowers them to SSE, AVX or NEON as its flags allow.
+
+```cove
+typedef float Vec3 [[vector(3)]];
+typedef float Vec4 [[vector(4)]];
+typedef float V8f [[gnu::vector_size(32)]];    // C's form: 32 bytes, 8 lanes
+```
+
+- **Declaring.** `[[vector(n)]]` after a typedef's name declares a vector of `n` lanes of the typedef's type, and `[[gnu::vector_size(n)]]` one of `n` bytes, as in C. Each takes a decimal integer literal. `[[vector(n)]]` anywhere else is an error. A C header's vector types, such as `immintrin.h`'s `__m128` and `__m256i`, are vector types too; their names start with `__`, so an import lists them to make them visible (2.4): `import c "immintrin.h" { __m128, __m256i };`.
+- **Lanes.** The lane type is an integer type other than `bool`, also through a typedef such as `int32_t`, or `float` or `double`. The lane count is 3, or a power of two whose lanes take at most 64 bytes; `vector_size` counts bytes, which must be a power of two:
+
+    | Typedef | Result |
+    | --- | --- |
+    | `typedef float Vec4 [[vector(4)]];` | 4 lanes |
+    | `typedef double D8 [[vector(8)]];` | 8 lanes, 64 bytes |
+    | `typedef int32_t I4 [[gnu::vector_size(16)]];` | 4 lanes of `int` |
+    | `typedef float Five [[vector(5)]];`, `typedef double D16 [[vector(16)]];` | an error: no such lane count |
+    | `typedef float V3 [[gnu::vector_size(12)]];` | an error; write `[[vector(3)]]` |
+    | `typedef float V [[gnu::vector_size(4 * 4)]];` | an error: not a literal |
+    | `typedef bool B4 [[vector(4)]];`, `typedef long double L2 [[vector(2)]];`, `typedef char *P [[vector(2)]];` | an error: no such lane type |
+
+- **Three lanes.** A 3-lane vector is stored as 4 lanes: a `Vec3` takes 16 bytes and is aligned to 16. Nothing in Cove reads the fourth lane: no swizzle, no literal subscript, no comparison. Keep packed points in a `float[3]` or a struct, and spread them into a vector to compute.
+- **Types.** Two vector types are the same when their lane types and counts agree; typedefs are transparent, so `Vec4` and `__m128` are one type, while `Vec3` and `Vec4` are two. Messages write a vector type `float [[vector(4)]]`.
+- **Operators.** With `Vec4 v, w` and `Vec3 p`:
+
+    | Operands | Result type |
+    | --- | --- |
+    | `v + w`, `v - w`, `v * w`, `v / w`, `v % w`, `v & w`, `v \| w`, `v ^ w`, `v << w`, `v >> w` | `Vec4`, the left operand's type |
+    | `v * 2`, `2.0f - v` | `Vec4`: the scalar applies to each lane, when it converts to the lane type without loss |
+    | `v < w`, `v <= 1`, `v > w`, `v >= w` | the lane mask, `int [[vector(4)]]`: each lane -1 or 0 |
+    | `v == w`, `v == 0` | `bool`: every lane equal |
+    | `v != w` | `bool`: some lane differs |
+    | `p + v`, `p == v` | an error: lane counts differ |
+    | `-v`, `+v`, `~v` | `Vec4` |
+
+    The two operands must have the same lane count, and the result has the left one's type. The lane mask of 8-byte lanes has `long` lanes, of 4-byte lanes `int`, of 2-byte `short` and of 1-byte `signed char`. For a lane mask of equality, write `(a <= b) & (a >= b)`. `&&`, `||`, `!` and conditions keep C's rules.
+
+- **Conversions.** A vector converts implicitly only to a vector of the same lane count: `Vec4 v = p;` with `Vec3 p` is an error. The rule holds through pointers too: `Vec4 *q = &p;` is an error. A cast keeps C's meaning and reinterprets the bits: `(IVec4)v` gives the bit patterns of `v`'s floats.
+- **Subscripts.** `v[i]` is one lane, as in C. An integer literal at or past the lane count is an error, so `p[3]` on a `Vec3` is.
+- **Swizzles.** On a vector of up to 4 lanes, `.` followed by 1 to 4 of the letters `x`, `y`, `z` and `w`, lanes 0 to 3, names lanes:
+
+    | `Vec4 v`, `Vec2 w` | Meaning |
+    | --- | --- |
+    | `v.x` | lane 0, an lvalue of the lane type: `v.x = 1`, `v.y++` |
+    | `v.zyx`, `v.xxyy` | a new vector of that many lanes of the lane type; letters may repeat |
+    | `v.zx = w` | stores `w`'s lanes into lanes 2 and 0; letters may not repeat |
+    | `v.xy += w` | `v.xy = v.xy + w`, with `v` evaluated once |
+
+    Read, a swizzle of several lanes gives a new vector, not an lvalue: only `=` and compound assignment store through it, as the table shows. So `&`, `++` and `--` on it are errors, as is any write into its lanes through another swizzle or a subscript, such as `v.xy.x = 1`, and a destructuring target that is one or reaches into one (6.3), such as `v.zw` in `n, v.zw = f();`. A lane, `v.x` or `v[0]`, has no address, as clang has it, so a method called on one receives a copy (3.4 step 6). A letter past the lane count (`p.w` on a `Vec3`), a swizzle of a vector of more than 4 lanes (use subscripts) and a swizzle after `?.` or `->` are errors. A swizzle counts as a field in member lookup (3.4): it comes before a method of the same name. Its object is evaluated once.
+
+- **Brace lists.** A vector item without a designator in a vector's brace list gives all its lanes: `(Vec4){ p, 1 }`, `Vec4 h = { v.xy, v.zw };`. The items may not give more lanes than the vector has: `(Vec3){ 1, 2, 3, 4 }` is an error. Missing lanes are zero, as in C.
+- **Impls, generics, bounds.** A vector type takes impls as a built-in type does (3.8): `dot` in `impl Vec3` is `main__float_x3__dot`. It may be a type argument (8.3), with the mangled form `float_x4` (8.5). It satisfies `Add`, `Sub`, `Mul` and `Div` through C's operators, and not `Eq` or `Ord` (8.8).
+- **Lowering.** A typedef keeps its attribute, `[[vector(3)]]` printed `[[gnu::vector_size(4 * sizeof(float))]]`; a vector type without a typedef is spelled `typeof(float __attribute__((vector_size(2 * sizeof(float)))))`. Each value read more than once goes in a temporary `[[maybe_unused]] <spelled type> cove_n<line>_<col>_<level>__;`, placed before the statement as in 7.4: level 0 for a mask, a swizzle's object or a written value, 1 for the address written into, 2 for a spread item. With `V2` and `V4` standing for the spelled types and `T t0;` for each temporary's declaration, in module `main`, with `Vec4 v, x`, `Vec2 u, w`, `Vec3 a, c, p`, `Vec4 *g()`, `Vec3 f()` and `Vec4 h()`:
+
+    ```text
+    Vec2 y = v.yx;                  main__Vec2 y = (V2){ v[1], v[0] };
+    Vec2 b = h().ww;                T t0; main__Vec2 b = (t0 = main__h(), (V2){ t0[3], t0[3] });
+    v.zx = w;                       T t0; (t0 = w, v[2] = t0[0], v[0] = t0[1]);
+    v.xy += w;                      T t0; (t0 = (V2){ v[0], v[1] } + (w), v[0] = t0[0], v[1] = t0[1]);
+    g().xy = w;                     T t1; T t0; (t1 = &(*main__g()), t0 = w, (*t1)[0] = t0[0], (*t1)[1] = t0[1]);
+    u = v.zx = w;                   T t0; u = (t0 = w, v[2] = t0[0], v[0] = t0[1], t0);
+    bool e = a == c;                T t0; bool e = ((t0 = (a == c)), (bool)((t0[0] & t0[1] & t0[2]) != 0));
+    bool d = v != x;                T t0; bool d = ((t0 = (v != x)), (bool)((t0[0] | t0[1] | t0[2] | t0[3]) != 0));
+    Vec4 k = { p, 1 };              main__Vec4 k = {p[0], p[1], p[2], 1};
+    Vec4 q = (Vec4){ v.xy, v.zw };  main__Vec4 q = (main__Vec4){v[0], v[1], v[2], v[3]};
+    Vec4 r = (Vec4){ f(), 1 };      T t2; main__Vec4 r = (main__Vec4)(t2 = main__f(), (V4){t2[0], t2[1], t2[2], 1});
+    Vec4 s = { h().zy, 7, 8 };      T t0; main__Vec4 s = (t0 = main__h(), (V4){t0[2], t0[1], 7, 8});
+    ```
+
+    Why each form is C23-equivalent to its Cove meaning: each value read more than once is evaluated once, by the assignment to its temporary, which has the value's own type, so no conversion happens; the comma operator sequences that assignment before the reads; a brace list's items are evaluated in an unspecified order (C23 6.7.10), so a temporary is assigned before the list, in a comma expression, never inside it; an operand that names a variable is read directly, since reading it again has no effect, unless it is `volatile`, whose every read counts. A write whose value is thrown away leaves out the final `, t0`. A vector operation that needs a temporary is allowed only in a function body. The generated C passes `-Wno-psabi`: gcc otherwise warns that a vector of 32 bytes or more passed by value without AVX changes the ABI, which matters only between objects built with different flags.
+
 ## 8. Generics
 
 A generic function or struct takes type parameters, and each use names its type arguments. Each list of type arguments gets its own copy in the generated C (8.5), so a generic costs what the same code written by hand for each type costs, and nothing at run time.
@@ -920,7 +996,7 @@ A generic is always named with its type arguments, as many as it has parameters:
 
     | Type argument | Result |
     | --- | --- |
-    | `int`, `const char *`, `size_t`, `FILE *`, `Vec2`, `geo::Vec2`, `Stack<int>`, `int (*)(int)`, a type parameter of the enclosing generic | accepted |
+    | `int`, `const char *`, `size_t`, `FILE *`, `Vec2`, `geo::Vec2`, `Stack<int>`, `int (*)(int)`, a vector type such as `Vec4` or `__m128` (7.11), a type parameter of the enclosing generic | accepted |
     | `void`, a function type | an error; a pointer to one is accepted |
     | an array type, or a type containing one | an error |
     | an incomplete struct, such as a declared but never defined `struct Fwd` or an opaque C struct | an error; a pointer to one is accepted |
@@ -950,11 +1026,12 @@ A bound adds what its trait declares: its methods (8.7) and, for an operator tra
 - **A generic function** becomes a `[[maybe_unused]] static` copy for each list of type arguments, in the `.c` file of each module that uses it: its prototype before the module's own code, its definition after it, so a macro that module defines applies to the copy too. Each module has its own copies, so the C compiler can inline them without link-time optimization, and adding a use compiles only that module again. A generic function or method written `inline` has `static inline` copies, a hint to the C compiler as in 7.5. The address of a copy, `&max<int>`, can therefore differ between modules. A module that declares only generics has no `.c` file of its own. A copy that calls a function of its generic's module includes that module's header, even in a module that does not import it. A call that `[[inline]]` forces calls a copy of its own, `[[gnu::always_inline, maybe_unused]] static inline`, named after the copy with `__always_inline__` appended: `box__max__int__always_inline__` (7.5). It is printed, guarded and, for several results, given its struct as any copy is, under that name.
 - **Several results:** a copy of a function with a return type list (6.2) returns a struct of its own, named after the copy: in module `box`, the copy of `(T, bool) first<T>(…)` for `int` returns `struct box__first__int__ret { int _0; bool _1; }`, and `pop` of `impl<T> Vec<T>` on a `Vec<int>` returns `struct box__Vec__pop__int__ret`. The struct is defined just before the copy's prototype, and both are skipped where `<copy name>__copy__` is already defined (see **Copies in headers**), so a translation unit defines the struct once.
 - **A generic struct** becomes one struct per list of type arguments, defined once in the shared types header among the other type definitions, after those it uses by value, and forward-declared there. A new instance changes that header, so every module compiles again, as for any new type.
-- **Names:** the C name of a copy or an instance is the generic's (3.6), its `[[export]]` name if it has one, `__`, and each argument's mangled form, joined by `__`. A builtin is its spelling with spaces as `_`; a Cove struct, union or enum its C name; an instance its C name, and `_end` inside another form, so a `_ptr` after it applies to the instance: `Box<P> *` is `…Box__P_end_ptr` and `Box<P *>` is `…Box__P_ptr`; a C tag its tag name, or its typedef name if it has no tag; a pointer its pointee's form, `_ptr`, and `_const`, `_volatile`, `_restrict` or `_atomic` for its own qualifiers; any other qualified type its form after `const_`, `volatile_`, `restrict_` or `atomic_`; a function type `fn_`, its parameters' forms joined by `_and_` (`void` for none, then `_va` if variadic), `_to_`, its result's form and `_end`, which keeps `int (*)(long, long)` apart from `int (*)(long long)` and `int *(*)(int)` from `int (**)(int)`. As in C, the own qualifiers of a function's result and parameters are not part of its type, also where a type argument puts them there, so `void (*)(const int)` is `void (*)(int)` and `const int (*)(void)` is `int (*)(void)`. In module `box`, with `Vec2` from module `main`:
+- **Names:** the C name of a copy or an instance is the generic's (3.6), its `[[export]]` name if it has one, `__`, and each argument's mangled form, joined by `__`. A builtin is its spelling with spaces as `_`; a vector its lane type's form, `_x` and its lane count, `float_x4`, `float_x3` (7.11); a Cove struct, union or enum its C name; an instance its C name, and `_end` inside another form, so a `_ptr` after it applies to the instance: `Box<P> *` is `…Box__P_end_ptr` and `Box<P *>` is `…Box__P_ptr`; a C tag its tag name, or its typedef name if it has no tag; a pointer its pointee's form, `_ptr`, and `_const`, `_volatile`, `_restrict` or `_atomic` for its own qualifiers; any other qualified type its form after `const_`, `volatile_`, `restrict_` or `atomic_`; a function type `fn_`, its parameters' forms joined by `_and_` (`void` for none, then `_va` if variadic), `_to_`, its result's form and `_end`, which keeps `int (*)(long, long)` apart from `int (*)(long long)` and `int *(*)(int)` from `int (**)(int)`. As in C, the own qualifiers of a function's result and parameters are not part of its type, also where a type argument puts them there, so `void (*)(const int)` is `void (*)(int)` and `const int (*)(void)` is `int (*)(void)`. In module `box`, with `Vec2` from module `main`:
 
     | Use | C name |
     | --- | --- |
     | `max<int>` | `box__max__int` |
+    | `max<Vec4>` | `box__max__float_x4` |
     | `max<size_t>` (LP64) | `box__max__unsigned_long` |
     | `max<const char *>` | `box__max__const_char_ptr` |
     | `max<char *const>` | `box__max__char_ptr_const` |
@@ -975,6 +1052,7 @@ A bound adds what its trait declares: its methods (8.7) and, for an operator tra
     | `size_t` (LP64) | `unsigned long x;` | `const unsigned long x;` |
     | `const char *` | `typeof(const char *) x;` | `const typeof(const char *) x;` |
     | `int (*)(int)` | `typeof(int (*)(int)) x;` | `const typeof(int (*)(int)) x;` |
+    | `Vec4` | `typeof(float __attribute__((vector_size(4 * sizeof(float))))) x;` | `const typeof(float __attribute__((vector_size(4 * sizeof(float))))) x;` |
 
 - **Termination:** a generic whose copies need ever deeper type arguments, as `grow<T>` calling `grow<T *>`, would never finish. A type argument may nest at most 32 levels of pointers, function types and instances; past that, the build stops with an error at the generic.
 - **Copies in headers:** an exported `inline` function's copy, or an `[[inline]]` callee's, is in its module's header (7.5) and may call generic functions. That header then also holds the copies they call, prototypes before the inline copies and definitions after them. Each copy's prototype is wrapped in `#ifndef <copy name>__copy__`, `#endif`, and its definition in `#ifndef <copy name>__copy__`, `#define <copy name>__copy__`, `#endif`, in headers and `.c` files alike, so a `.c` file that includes such a header and uses the same copy defines it once.
@@ -1105,7 +1183,7 @@ trait Add { Self add(const Self *other) const; }    // Sub, Mul and Div alike: s
 
 The compiler knows these traits by their module and name; no user module can be called `std::ops` (2.6).
 
-**Built-in types** satisfy them as C defines the operators, with no impl: `Eq` arithmetic types, enums and pointers; `Ord` arithmetic types, enums and pointers to objects; `Add`, `Sub`, `Mul` and `Div` arithmetic built-in types. A copy for a built-in type keeps C's operator.
+**Built-in types** satisfy them as C defines the operators, with no impl: `Eq` arithmetic types, enums and pointers; `Ord` arithmetic types, enums and pointers to objects; `Add`, `Sub`, `Mul` and `Div` arithmetic built-in types. Vector types satisfy `Add`, `Sub`, `Mul` and `Div` as C defines their operators, lane by lane, and neither `Eq` nor `Ord`, since their `==` gives one `bool` (7.11). A copy for a built-in or vector type keeps C's operator.
 
 **Operands.** In a generic body, an operator in the table with an operand of type `T` needs both operands of type `T`, qualifiers aside, and a bound of `T` that is the operator's trait; with `T: ops::Ord`, `a < b` and `*p < a` are allowed, `a == b` needs `ops::Eq`, and `a < 1` is an error. Other operators (`%`, compound assignment, unary `-`, the bitwise operators) keep the rules of 8.4. In any code, generic or not, the operator on two values of one struct type calls the function of the impl of its trait that applies to that type (8.7), found anywhere in the program; with none, it is an error. Any other mix, such as `p < 3`, is left to the C compiler.
 
