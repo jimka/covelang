@@ -79,14 +79,11 @@ void Checker::check_group(DeclGroup *group) {
     check_expr(group->align_expr);
 
     for (Decl *decl : group->decls) {
-        // A vector typedef's problems are reported also when nothing uses it (spec 7.11).
-        if (vector_attribute(decl->attrs) != nullptr) {
-            decl_type(decl);
-        }
-
         check_derived_exprs(decl->type);
         check_expr(decl->bit_width);
-        check_initializer(decl->init, decl->init != nullptr ? decl_type(decl) : nullptr);
+        // Also reports a vector typedef's problems when nothing uses it (spec 7.11).
+        decl->sem = decl_type(decl);
+        check_initializer(decl->init, decl->init != nullptr ? decl->sem : nullptr);
     }
 }
 
@@ -166,8 +163,9 @@ void Checker::check_tag(TagDecl *tag) {
         check_group(member);
     }
 
-    // The backend finds a generic's fields built, to print each instance's (spec 8.5).
-    if (!tag->type_params.empty() && tag->name.sym != nullptr) {
+    // The backend finds a generic's fields built, to print each instance's (spec 8.5), and cove check --index every
+    // struct's, to list its members.
+    if (tag->name.sym != nullptr) {
         fields_of(_types.tag_for_symbol(*tag->name.sym));
     }
 

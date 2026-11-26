@@ -208,6 +208,9 @@ struct Param {
     Type *type = nullptr;
     Attributes attrs;
     bool is_register = false;
+
+    /** Type checking: the parameter's type after adjustment, for cove check --index; null until checked. */
+    const SemType *sem = nullptr;
 };
 
 /**
@@ -316,6 +319,9 @@ struct Decl {
 
     /** Resolution. */
     Symbol *sym = nullptr;
+
+    /** Type checking: the type it declares, for cove check --index; null until checked. */
+    const SemType *sem = nullptr;
 
     /** Impl and trait functions: true for methods, which get the generated first parameter `self` (spec 3.1). */
     bool has_self = false;
