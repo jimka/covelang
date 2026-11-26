@@ -12,6 +12,9 @@
 #   tests/std/    std's behaviour tests; `cove test` must pass in debug, in release and in release with asserts, each
 #                 running every test, and only release, which has no asserts, skipping some
 #   tests/project/test_<name>.sh  a bash script run with `bash -e` and $COVE set, in a fresh copy of tests/project/fixture
+#   tests/profile/  with python3, tools/perf2cpuprofile.py must turn perf-script.txt into expected.cpuprofile and
+#                   flat-script.txt (perf record without --call-graph) into flat.cpuprofile, and find no samples in
+#                   no input or in default-script.txt (perf script without -F)
 #   README.md, docs/*.md, docs/std/*.md  every fence names its language, and each whole-file ```cove block compiles
 #   mkdocs.yml   with MKDOCS set, `mkdocs build --strict` must succeed (make test sets it once `make docs` has run)
 
@@ -207,6 +210,37 @@ for doc in README.md docs/*.md docs/std/*.md; do
         fi
     done <"$TMP/blocks"
 done
+
+# The profile converter (docs/profiling.md) on a recorded `perf script` text, so it needs no perf; with python3 only,
+# as the converter is Python.
+if command -v python3 >/dev/null; then
+    if python3 tools/perf2cpuprofile.py <tests/profile/perf-script.txt >"$TMP/profile" 2>"$TMP/stderr" &&
+        diff <(python3 -m json.tool "$TMP/profile") tests/profile/expected.cpuprofile >>"$TMP/stderr"; then
+        pass=$((pass + 1))
+    else
+        report_failure profile/convert
+    fi
+
+    if python3 tools/perf2cpuprofile.py <tests/profile/flat-script.txt >"$TMP/profile" 2>"$TMP/stderr" &&
+        diff <(python3 -m json.tool "$TMP/profile") tests/profile/flat.cpuprofile >>"$TMP/stderr"; then
+        pass=$((pass + 1))
+    else
+        report_failure profile/flat
+    fi
+
+    if ! python3 tools/perf2cpuprofile.py </dev/null >/dev/null 2>"$TMP/stderr" && grep -q 'no samples' "$TMP/stderr"; then
+        pass=$((pass + 1))
+    else
+        report_failure profile/no-samples
+    fi
+
+    if ! python3 tools/perf2cpuprofile.py <tests/profile/default-script.txt >/dev/null 2>"$TMP/stderr" &&
+        grep -q 'no samples' "$TMP/stderr"; then
+        pass=$((pass + 1))
+    else
+        report_failure profile/default
+    fi
+fi
 
 # The website builds with no warning (mkdocs.yml) when MKDOCS names an mkdocs, as `make test` does once `make docs` has
 # installed one. Never --quiet: it drops the warnings that --strict counts.
