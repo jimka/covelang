@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 #include <charconv>
+#include <climits>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -30,7 +31,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr const char *USAGE = R"(usage: cove [<command> [options] [<file.cove>] [-- program arguments]]
-       cove test [--release] [--filter TEXT] [--timeout N] [-j N] [--cc CMD] [--cflag FLAG] [--c-visibility V] [-Werror]
+       cove test [--release] [--bench] [--filter TEXT] [--timeout N] [-j N] [--cc CMD] [--cflag FLAG] [--c-visibility V] [-Werror]
 
 Without a file, a command works on the project (cove.project, which `cove init` creates) in this
 directory or a parent, and bare `cove` builds it.
@@ -56,6 +57,7 @@ options:
   -Werror           make cove's warnings errors (for the C compiler's, use --cflag -Werror)
   --filter TEXT     test: only the tests whose module::name contains TEXT, or is exactly TEXT
   --timeout N       test: seconds each test may run (default: 10)
+  --bench           test: run the [[bench]] functions instead, release profile, one at a time, no timeout
 
 environment:
   COVE_PATH       directories searched for modules after the source root, separated by ':'
@@ -123,7 +125,8 @@ struct Options {
     int jobs = 0;
     std::vector<std::string> program_args;
 
-    /** `cove test`'s --filter, and its --timeout in seconds, 0 when not given. */
+    /** `cove test`'s --bench, --filter, and its --timeout in seconds, 0 when not given. */
+    bool bench = false;
     std::string filter;
     unsigned timeout = 0;
 
@@ -211,6 +214,10 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
             opts.warnings_as_errors = true;
         } else if (arg == "--release") {
             opts.release = true;
+        } else if (arg == "--bench") {
+            // Benchmarks measure optimized code, so --bench builds the release profile.
+            opts.bench = true;
+            opts.release = true;
         } else if (arg.size() > 1 && arg[0] == '-') {
             cove::error_general("unknown option '" + arg + "'");
 
@@ -237,8 +244,8 @@ bool check_mode_options(const Options &opts, bool project_mode) {
         message = "'test' takes no file; it tests the project's *_test.cove files, and --filter selects among them";
     } else if (is_test && !opts.program_args.empty()) {
         message = "'test' passes no arguments to tests; nothing may follow --";
-    } else if (!is_test && (!opts.filter.empty() || opts.timeout != 0)) {
-        message = "'--filter' and '--timeout' belong to 'cove test'";
+    } else if (!is_test && (!opts.filter.empty() || opts.timeout != 0 || opts.bench)) {
+        message = "'--filter', '--timeout' and '--bench' belong to 'cove test'";
     } else if (opts.command == "clean" && !opts.entry.empty()) {
         message = "'clean' takes no file; it removes the project's build directory";
     } else if (!project_mode && opts.release) {
@@ -519,19 +526,23 @@ int test_project(const Options &opts, const cove::Project &project, cove::Progra
         return EXIT_COMPILE_ERROR;
     }
 
-    std::vector<const cove::Symbol *> tests = cove::select_tests(program, opts.filter);
+    std::vector<const cove::Symbol *> tests = cove::select_tests(program, opts.filter, opts.bench);
 
     if (tests.empty()) {
-        cove::error_general(program.tests.empty() ? "no [[test]] functions found"
-                                                  : "no test matches '" + opts.filter + "'");
+        std::string kind = opts.bench ? "bench" : "test";
+        cove::error_general(cove::select_tests(program, "", opts.bench).empty()
+                                ? "no [[" + kind + "]] functions found"
+                                : "no " + kind + " matches '" + opts.filter + "'");
 
         return EXIT_COMPILE_ERROR;
     }
 
-    unsigned timeout = opts.timeout != 0 ? opts.timeout : cove::DEFAULT_TEST_TIMEOUT;
+    // UINT_MAX means no limit: run_tests keeps the child's alarm from wrapping around.
+    unsigned timeout = opts.timeout != 0 ? opts.timeout : opts.bench ? UINT_MAX : cove::DEFAULT_TEST_TIMEOUT;
     bool built = cove::compile_incrementally(cmd, c_files, out + "/obj", exe, opts.jobs);
+    int jobs = opts.bench ? 1 : opts.jobs;
 
-    return built && cove::run_tests(exe, tests, opts.jobs, timeout) ? 0 : EXIT_COMPILE_ERROR;
+    return built && cove::run_tests(exe, tests, jobs, timeout, opts.bench) ? 0 : EXIT_COMPILE_ERROR;
 }
 
 /**

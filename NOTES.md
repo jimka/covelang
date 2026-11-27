@@ -39,6 +39,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | `cove test`: `[[test]]` functions in `*_test.cove` files, `std::test`, std's tests in `tests/std` | [cove-test.md](plans/implemented/cove-test.md) | `feature/cove-test` |
 | Mocks and white-box tests: `test::mock`, `test::unmock`, statics reached from test files, the module with `main` | [test-mocks.md](plans/implemented/test-mocks.md) | `feature/test-mocks` |
 | `std::mem`'s allocators take each block's alignment, and `free` its size | [allocator-alignment.md](plans/implemented/allocator-alignment.md) | `feature/allocator-alignment` |
+| Benchmarks: `[[bench]]`, `std::bench`, `cove test --bench` | [std-bench.md](plans/implemented/std-bench.md) | `feature/std-bench` |
 
 ## What is left
 

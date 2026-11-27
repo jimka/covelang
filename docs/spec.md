@@ -824,7 +824,8 @@ Why the lowering is C23-equivalent: the array converts to a pointer to its first
 A test is a function marked `[[test]]` in a test file: a module of the source root whose name ends in `_test`, such as `scores_test` from `scores_test.cove`. `cove test` builds the project's test files into one program, the test build ([Building Cove programs](build.md#testing)). Every other build ignores the files it does not import.
 
 - `[[test]]` takes no arguments and marks an exported function `void name()` with a body, at file scope and without type parameters. Anywhere else it is an error, in every build.
-- `[[test]]` is consumed by Cove and changes nothing about the function.
+- A benchmark is a function marked `[[bench]]`, under `[[test]]`'s rules. A test build holds both; `cove test` runs the tests, and `cove test --bench` the benchmarks ([Building Cove programs](build.md#benchmarks)). A function marked both is a benchmark.
+- `[[test]]` and `[[bench]]` are consumed by Cove and change nothing about the function.
 - A test build has a `main` of its own. A `main` in a test file is an error; a `main` in another module is renamed `<prefix>__main` in the test build, and returns 0 when its body reaches its `}`, so a test can call it (7.9).
 - In a test build a test file takes no `[[export]]`, and no function of its impls on one instance may hide a function of a module that is not a test file (8.6): either would change the code under test for every test. Impls on the test file's own types, and functions that hide nothing, are allowed.
 - In a test build a narrowing conversion in a test file's own code is an error of the C compiler (`-Wconversion` without `-Wsign-conversion`). Copies of generic and `inline` functions are compiled as in any build.

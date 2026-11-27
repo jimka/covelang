@@ -73,4 +73,5 @@ nav:
       - std/vec.md
       - std/pool.md
       - std/test.md
+      - std/bench.md
   - Building Cove programs: build.md

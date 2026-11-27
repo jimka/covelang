@@ -3,7 +3,8 @@
 [The standard library](README.md)
 
 `std::test` is what a test calls. A test is an exported `void name()` marked `[[test]]` in a `*_test.cove` file beside
-the code it tests (spec 7.8), and [`cove test`](../build.md#testing) runs each in a process of its own.
+the code it tests (spec 7.8), and [`cove test`](../build.md#testing) runs each in a process of its own. A `[[bench]]`
+function in the same files is a benchmark, which `cove test --bench` runs with [`std::bench`](bench.md).
 
 ```cove
 // score.cove

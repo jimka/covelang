@@ -34,18 +34,19 @@ bool find_test_files(const std::string &root, std::vector<std::string> &files);
 bool lock_test_build(const std::string &out);
 
 /**
- * The tests `filter` selects: the one whose `module::name` is `filter`, else every one whose name contains it, in
- * `program.tests` order. An empty filter selects every test.
+ * The tests `filter` selects, or the benchmarks when `benches` is set: the one whose `module::name` is `filter`, else
+ * every one whose name contains it, in `program.tests` order. An empty filter selects every one of that kind.
  */
-std::vector<const Symbol *> select_tests(const Program &program, const std::string &filter);
+std::vector<const Symbol *> select_tests(const Program &program, const std::string &filter, bool benches);
 
 /**
  * Run each test as `<exe> <module::name> --worker`, at most `jobs` at once (0: one per core), print each as it ends
- * with what it printed if it did not pass, then the totals. A test that runs longer than `timeout` seconds or prints
- * more than 1 MiB is killed and fails.
+ * with what it printed if it did not pass, or always with `show_output`, then the totals. A test that runs longer than
+ * `timeout` seconds or prints more than 1 MiB is killed and fails.
  *
  * @returns true if none failed; false also after reporting that a test could not be started or waited for.
  */
-bool run_tests(const std::string &exe, const std::vector<const Symbol *> &tests, int jobs, unsigned timeout);
+bool run_tests(const std::string &exe, const std::vector<const Symbol *> &tests, int jobs, unsigned timeout,
+               bool show_output);
 
 } // namespace cove

@@ -80,8 +80,8 @@ std::string failure_reason(const RunningTest &test, int status) {
     return code == 0 ? "exited before the test finished" : "exit status " + std::to_string(code);
 }
 
-/** Count and print a test that ended with `status`, and what it wrote if it did not pass. */
-void report_test(const RunningTest &test, int status, Totals &totals) {
+/** Count and print a test that ended with `status`, and what it wrote if it did not pass or `show_output` is set. */
+void report_test(const RunningTest &test, int status, Totals &totals, bool show_output) {
     auto elapsed = std::chrono::steady_clock::now() - test.start;
     auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
     std::string output = take_log(test.log);
@@ -100,7 +100,7 @@ void report_test(const RunningTest &test, int status, Totals &totals) {
 
     std::cout << "\n";
 
-    if (!passed && !output.empty()) {
+    if ((!passed || show_output) && !output.empty()) {
         std::cout << output << (output.ends_with('\n') ? "" : "\n");
     }
 
@@ -166,10 +166,14 @@ bool lock_test_build(const std::string &out) {
     return true;
 }
 
-std::vector<const Symbol *> select_tests(const Program &program, const std::string &filter) {
+std::vector<const Symbol *> select_tests(const Program &program, const std::string &filter, bool benches) {
     std::vector<const Symbol *> selected;
 
     for (const Symbol *test : program.tests) {
+        if (is_bench(*test) != benches) {
+            continue;
+        }
+
         std::string name = test_name(*test);
 
         if (name == filter) {
@@ -184,7 +188,8 @@ std::vector<const Symbol *> select_tests(const Program &program, const std::stri
     return selected;
 }
 
-bool run_tests(const std::string &exe, const std::vector<const Symbol *> &tests, int jobs, unsigned timeout) {
+bool run_tests(const std::string &exe, const std::vector<const Symbol *> &tests, int jobs, unsigned timeout,
+               bool show_output) {
     size_t limit = jobs > 0 ? static_cast<size_t>(jobs) : std::max(1U, std::thread::hardware_concurrency());
     std::map<pid_t, RunningTest> running;
     Totals totals;
@@ -227,7 +232,7 @@ bool run_tests(const std::string &exe, const std::vector<const Symbol *> &tests,
         }
 
         if (auto it = running.find(pid); it != running.end()) {
-            report_test(it->second, status, totals);
+            report_test(it->second, status, totals, show_output);
             running.erase(it);
         }
     }

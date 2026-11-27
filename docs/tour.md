@@ -769,6 +769,9 @@ static time_t at_200([[maybe_unused]] time_t *t) { return 200; }
 
 Under `cove test --release` such a test is skipped ([std::test](std/test.md#mocks)).
 
+A `[[bench]]` function in the same file is a benchmark: `cove test` only compiles it, and `cove test --bench` runs it
+optimized and prints how long its loop takes per iteration ([std::bench](std/bench.md)).
+
 ## 10. Where next
 
 - [From C to Cove](from-c.md): adopting Cove in a C project, calling C and being called from it, and a table of C patterns with their Cove form.

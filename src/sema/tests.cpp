@@ -18,14 +18,14 @@ namespace {
 /** The end of a test file's module name, `scores_test` for `scores_test.cove` (spec 7.8). */
 constexpr std::string_view TEST_MODULE_SUFFIX = "_test";
 
-/** The `[[test]]` of any declaration of a module's function or variable, or null. */
-const Attribute *test_attribute(const Symbol &sym) {
+/** The attribute `[[name]]` of any declaration of a module's function or variable, or null. */
+const Attribute *test_attribute(const Symbol &sym, std::string_view name) {
     const Attribute *attr = nullptr;
 
     for (const Decl *decl : {sym.definition, sym.decl}) {
         if (decl != nullptr && decl->group != nullptr) {
-            attr = attr != nullptr ? attr : find_attribute(decl->attrs, "test");
-            attr = attr != nullptr ? attr : find_attribute(decl->group->attrs, "test");
+            attr = attr != nullptr ? attr : find_attribute(decl->attrs, name);
+            attr = attr != nullptr ? attr : find_attribute(decl->group->attrs, name);
         }
     }
 
@@ -87,18 +87,21 @@ bool check_test_build(const Program &program, const Symbol &sym) {
     return true;
 }
 
-/** Check one symbol and, in a test build, record it if it is a test. Returns false after an error. */
+/** Check one symbol and, in a test build, record it if it is a test or a benchmark. Returns false after an error. */
 bool check_symbol(Program &program, const Symbol &sym) {
     bool ok = !program.is_test_build() || check_test_build(program, sym);
-    const Attribute *attr = test_attribute(sym);
+    const Attribute *test = test_attribute(sym, "test");
+    const Attribute *bench = test_attribute(sym, "bench");
+    // A function may carry both, so the one checked is a [[test]] with arguments, else the [[bench]] if there is one.
+    const Attribute *attr = bench != nullptr && (test == nullptr || !test->has_args) ? bench : test;
 
     if (attr == nullptr) {
         return ok;
     }
 
     if (!is_test_module(*sym.module) || attr->has_args || !is_test_shaped(sym)) {
-        error(attr->loc, "[[test]] marks an exported function 'void name()' with a body, at the file scope of a "
-                         "*_test.cove file in the source root (spec 7.8)");
+        error(attr->loc, "[[" + attr->name + "]] marks an exported function 'void name()' with a body, at the file "
+                         "scope of a *_test.cove file in the source root (spec 7.8)");
 
         return false;
     }
@@ -170,6 +173,10 @@ bool is_test_module(const Module &module) {
 
 std::string test_name(const Symbol &test) {
     return test.module->name + "::" + test.name;
+}
+
+bool is_bench(const Symbol &sym) {
+    return test_attribute(sym, "bench") != nullptr;
 }
 
 const Symbol *mock_function(const Expr &expr) {

@@ -165,7 +165,7 @@ Found on 2026-11-21 by probing against SDL3 3.4, SDL3_ttf, SDL3_image, SDL3_mixe
 ## Alongside the library
 
 - **`cove test`** and assertion helpers, so std modules and user projects test themselves the same way. Done: `cove test` and `std::test` (`plans/implemented/cove-test.md`), and std's behaviour tests in `tests/std`; mocks and white-box access too, `test::mock` and statics reached from test files (`plans/implemented/test-mocks.md`).
-- **A benchmark harness**, because the build-or-bind decisions and the performance claims need measurements.
+- **A benchmark harness**, because the build-or-bind decisions and the performance claims need measurements. Done: `std::bench` and `cove test --bench` (`plans/implemented/std-bench.md`).
 - **A check for missing libraries.** Today a missing header is reported at its `import c` line, and a missing pkg-config package before any module is parsed. A missing `link` library is reported only by the linker, after everything has compiled, with nothing pointing at the import. Two proposed parts:
   - `cove build` looks up every `link` library right after the import pre-pass, and reports everything missing at once, each at its import line.
   - A check-only command runs the same checks without compiling, for a project or for every installed module, and exits nonzero if anything is missing, for CI and after an install. It could be `cove doctor` or `cove deps --check`.
