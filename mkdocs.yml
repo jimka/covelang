@@ -63,6 +63,7 @@ nav:
   - The standard library:
       - std/README.md
       - std/libc.md
+      - std/types.md
       - std/io.md
       - std/ops.md
       - std/string.md

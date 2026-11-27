@@ -2,7 +2,7 @@
 
 This is a rough plan for Cove's standard library: what it should contain, which parts we write ourselves and which parts wrap existing C libraries, and the order to build them in. It is not a specification. Each module gets its own plan in `plans/` before it is implemented, and its page in `docs/std/` when it lands.
 
-Today std holds `std::libc` (the C standard library headers, whole or by topic), `std::io` (a readable API over `stdio.h`), `std::ops` (the operator traits), `std::string` (byte strings), `std::text` (UTF-8 and ASCII over them), `std::error` (the `Error` type and the error convention), `std::mem` (the allocator interface and an arena), `std::vec` (containers), `std::pool` (handles and slot pools) and `std::test` (what unit tests call).
+Today std holds `std::libc` (the C standard library headers, whole or by topic), `std::types` (the type names, their limits and names for vector types), `std::io` (a readable API over `stdio.h`), `std::ops` (the operator traits), `std::string` (byte strings), `std::text` (UTF-8 and ASCII over them), `std::error` (the `Error` type and the error convention), `std::mem` (the allocator interface and an arena), `std::vec` (containers), `std::pool` (handles and slot pools) and `std::test` (what unit tests call).
 
 ## Principles
 

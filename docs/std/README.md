@@ -8,6 +8,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
 ## Modules
 
 - [`std::libc`](libc.md), the C standard library, whole or in twelve `std::libc::<topic>` modules by header.
+- [`std::types`](types.md), the type names of `stdint.h` and `stddef.h` with the integer and floating limits, and
+  names for the common vector types.
 - [`std::io`](io.md), files and the standard streams, a readable API of its own over `stdio.h` that returns
   `std::error`'s `Error`.
 - [`std::ops`](ops.md), the operator traits `Eq`, `Ord`, `Add`, `Sub`, `Mul` and `Div` for bounds and structs.
