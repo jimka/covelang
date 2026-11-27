@@ -88,11 +88,12 @@ Methods of `String`:
   result is must-use (spec 6.1), so ignoring it warns, and `-Werror` makes that an error. Nothing aborts. `reserve`
   also fails for a capacity of `PTRDIFF_MAX` or more. `std::string` passes on `Error`, so `.failed()` needs no other
   import; the codes and `error::message` need `import std::error;`.
-- A `String` keeps the `const Allocator *` it was made with and calls it only to grow and in `free()`; the allocator
-  must outlive it. `free()` keeps the allocator, so the `String` can be reused with it. From an arena of
-  `std::mem::arena`, `free()` gives nothing back, and a `String` that is the arena's latest allocation grows in place:
-  `String name = String::make(&from_arena);`, with `Allocator from_arena = arena.allocator();`. Since `append`
-  doubles, it can fail near the reservation's end where a smaller `reserve` would still fit.
+- A `String` keeps the `const Allocator *` it was made with and calls it only to grow and in `free()`, with alignment 1;
+  the allocator must outlive it. `free()` keeps the allocator, so the `String` can be reused with it. From an arena of
+  `std::mem::arena`, `free()` gives the block back only while it is the arena's latest allocation, and a `String` that
+  is the arena's latest allocation grows in place: `String name = String::make(&from_arena);`, with
+  `Allocator from_arena = arena.allocator();`. Since `append` doubles, it can fail near the reservation's end where a
+  smaller `reserve` would still fit.
 - `data` is never null, even for a view of length 0, because the methods pass it to `memcmp` and `memchr`. The empty
   view is `view("")`; a zero-initialized `Str` (`{}`) is not valid input to the methods.
 - Every method of `Str`, and `len()`, `capacity()` and `as_str()` of `String`, is const (spec 3.1), so it works on a
@@ -166,9 +167,9 @@ nothing in the code shows it. A program that also does other work loses a smalle
 - **A scratch string, copied exactly.** To keep each string you build, build it in one reused scratch `String`,
   then copy it with `reserve(scratch.len())` and one `append`: for a million kept strings built from pieces, 20%
   less memory and 1.15 to 1.2 times as fast as building each one in place.
-- **An arena.** `String::make(&from_arena)`, with the `Allocator` of a [std::mem](mem.md) arena that is reset
-  after each unit of work: an allocation moves a pointer and `free()` gives nothing back. No string may be used
-  after the reset.
+- **An arena.** `String::make(&from_arena)`, with the `Allocator` of a [std::mem](mem.md) arena that is reset after each
+  unit of work: an allocation moves a pointer and `free()` gives back only the latest block. No string may be used after
+  the reset.
 - **Views into one buffer.** Strings that do not change once made can be `Str` views into one buffer, such as a
   file read whole: two thirds of the memory of a `String` each, with no block per string.
 

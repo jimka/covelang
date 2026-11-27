@@ -139,36 +139,55 @@ has no asserts.
 | Name | What it is |
 | --- | --- |
 | `Allocator` | an allocator: `context`, its state, and `functions`, a `const AllocatorFunctions *` |
-| `AllocatorFunctions` | the table: `allocate(context, size)`, `resize(context, p, old_size, new_size)` and `free(context, p)`, which return null when they fail |
-| `heap` | the `const Allocator` over `malloc`, `realloc` and `free`: a container takes `&mem::heap` |
+| `AllocatorFunctions` | the table: `allocate(context, size, align)`, `resize(context, p, old_size, new_size, align)` and `free(context, p, size, align)`, which return null when they fail |
+| `heap` | the `const Allocator` over `malloc`, `realloc` and `free`, and `aligned_alloc` above `malloc`'s alignment: a container takes `&mem::heap` |
 | `size_t`, `Error` | `stddef.h`'s and `std::error`'s own, passed on |
 
 Methods of `Allocator`, all `const`:
 
 | Method | Does | Cost | Result |
 | --- | --- | --- | --- |
-| `al.allocate(size)` | a block: `void *p, Error e = al.allocate(n);`, null and `OUT_OF_MEMORY` when none is left | inline; an indirect call and a test | must use |
-| `al.resize(p, old_size, new_size)` | the block resized, possibly moved; null and `OUT_OF_MEMORY` on failure, and `p` still valid | inline; an indirect call and a test | must use |
-| `al.free(p)` | gives the block back | inline; an indirect call | |
+| `al.allocate(size, align)` | a block aligned to `align`, a power of two: `void *p, Error e = al.allocate(n, alignof(T));`; null and `OUT_OF_MEMORY` when none is left | inline; an indirect call and a test, and a debug `assert` of the power of two | must use |
+| `al.resize(p, old_size, new_size, align)` | the block resized, possibly moved; null and `OUT_OF_MEMORY` on failure, and `p` still valid | inline; an indirect call and a test, and a debug `assert` of the power of two | must use |
+| `al.free(p, size, align)` | gives the block back; `size` and `align` as allocated or last resized; null does nothing | inline; an indirect call | |
 
-`a.allocator()` checks capacity, so a full arena reports `OUT_OF_MEMORY` instead of overrunning; its `free` does
-nothing, and `resize` grows or shrinks the topmost block in place:
+`mem::heap` asks C for alignment only above `malloc`'s:
 
-| Through `arena.allocator()`, fresh 1 MiB arena | Result |
+| Call on `mem::heap` | C calls |
 | --- | --- |
-| `allocate(10)` | `x`, 16-aligned |
-| `resize(x, 10, 100)` | `x`: `x` is the topmost block |
-| `allocate(8)`, then `resize(x, 100, 200)` | a new block holding `x`'s 100 bytes; `x` is not topmost |
-| `allocate(1 << 20)` on a fresh 1 MiB arena | a block: it fits exactly |
-| then `allocate(1)` | null and `OUT_OF_MEMORY` |
-| then `resize(block, 1 << 20, (1 << 20) + 1)` | null and `OUT_OF_MEMORY`; the block is unchanged |
+| `allocate(100, 8)` | `malloc(100)` |
+| `allocate(100, 64)` | `aligned_alloc(64, 100)` |
+| `resize(p, 100, 4096, 16)` | `realloc(p, 4096)` |
+| `resize(p, 100, 4096, 64)` | `aligned_alloc(64, 4096)`, then on success `memcpy` of 100 bytes and `free(p)` |
+| `free(p, 4096, 64)` | `free(p)` |
+
+Up to `alignof(max_align_t)` this costs one compare more than `malloc` alone; above it, every growth of a container
+copies, since `realloc` keeps only `malloc`'s alignment.
+
+`a.allocator()` checks capacity, so a full arena reports `OUT_OF_MEMORY` instead of overrunning; its `free` takes back
+the topmost block and leaves any other until `reset`, and `resize` grows or shrinks the topmost block in place:
+
+| Through `arena.allocator()`, each row on a fresh 1 MiB arena | Result |
+| --- | --- |
+| `x = allocate(10, 16)` | `x`, 16-aligned |
+| `x = allocate(10, 16)`, `resize(x, 10, 100, 16)` | `x`: `x` is the topmost block |
+| `x = allocate(10, 16)`, `allocate(8, 16)`, `resize(x, 10, 200, 16)` | a new block holding `x`'s 10 bytes; `x` is not topmost |
+| `alloc(8)`, `allocate(3, 1)` | the top itself: alignments up to 8 cost no skip |
+| `allocate(64, 64)` | a block at a multiple of 64 |
+| `b = allocate(1 << 20, 16)` | `b`: it fits exactly |
+| `b = allocate(1 << 20, 16)`, `allocate(1, 16)` | null and `OUT_OF_MEMORY` |
+| `b = allocate(1 << 20, 16)`, `resize(b, 1 << 20, (1 << 20) + 1, 16)` | null and `OUT_OF_MEMORY`; `b` is unchanged |
+| `allocate((1 << 20) - 8, 8)`, `allocate(1, 64)` | null and `OUT_OF_MEMORY`: the skip to a multiple of 64 passes the end |
+| `x = allocate(10, 16)`, `y = allocate(10, 16)`, `free(x, 10, 16)` | nothing: `x` is not topmost |
+| `x = allocate(10, 16)`, `y = allocate(10, 16)`, `free(y, 10, 16)` | the top moves back to `y` |
 
 - `resize` has `realloc`'s meaning: it may move the block, copies `old_size` bytes or `new_size` if smaller, and on
   failure returns null and leaves the old block valid.
-- Every block from the interface has `malloc`'s alignment, `alignof(max_align_t)`; the interface takes no alignment
-  argument. `Arena::alloc_aligned` serves larger alignments directly.
-- Sizes are greater than 0, and `resize` and `free` take only blocks the same allocator returned. `free(nullptr)` does
-  nothing.
+- Every block has at least the alignment asked for, any power of two. `resize` and `free` take the block's alignment,
+  and `free` its size, both as it was allocated or last resized; `free(nullptr, …)` does nothing. An allocator may give
+  more alignment: `mem::heap` gives `malloc`'s 16 to `align` 1, while the arena's allocator moves in 8-byte steps up to
+  `align` 8. `Allocator`'s methods check the power of two with a debug `assert`.
+- Sizes are greater than 0, and `resize` and `free` take only blocks the same allocator returned.
 - The methods are `const`: they read only the `Allocator` struct, and the state they change is behind `context`. A
   container keeps a `const Allocator *`, the only pointer type that can point to `mem::heap`, and calls it only when
   it grows or is freed.
@@ -177,11 +196,11 @@ An allocator of your own is a table of three functions and a context. Each funct
 failure, since a function pointer cannot have a return type list (spec 9):
 
 ```cove
-static void *counting_allocate(void *context, size_t size) {
+static void *counting_allocate(void *context, size_t size, size_t align) {
     size_t *count = context;
     ++*count;
 
-    return malloc(size);
+    return align <= alignof(max_align_t) ? malloc(size) : aligned_alloc(align, size);
 }
 ```
 
