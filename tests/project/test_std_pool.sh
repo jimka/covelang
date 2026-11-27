@@ -31,7 +31,3 @@ fails "incompatible type" "$COVE" build typed.cove -o typed
 # Of stdint.h, only uint32_t is passed on.
 printf 'import std::pool;\n\npool::int32_t other = 0;\n' >passed_on.cove
 fails "int32_t" "$COVE" emit passed_on.cove -d c
-
-# An item aligned above an allocator's blocks does not compile, as in a Vec.
-printf 'import std::pool { Pool, Handle };\n\nstruct Wide {\n    alignas(32) char c;\n}\n\nint main() {\n    Pool<Wide> q = {};\n    Handle<Wide> added, pool::Error e = q.add((Wide){});\n    (void)added;\n\n    return e.failed();\n}\n' >wide.cove
-fails "static assertion failed" "$COVE" build wide.cove -o wide

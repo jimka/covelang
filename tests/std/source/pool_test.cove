@@ -10,6 +10,7 @@ import std::mem::arena { Arena, GUARD_SIZE };
 import std::ops;
 import std::pool { Pool, Handle, Slot };
 import std::libc::io;
+import std::libc::stdint;
 import std::libc::stdlib;
 import std::libc::string;
 import std::test;
@@ -36,6 +37,11 @@ struct Triple {
     short values[3];
 }
 
+/** A cache line, aligned above malloc's alignment. */
+struct Line {
+    alignas(64) char bytes[64];
+}
+
 /** The state of the test's allocator: the blocks it has out, and whether it fails. */
 struct Counter {
     int blocks;
@@ -43,7 +49,7 @@ struct Counter {
 }
 
 /** A block from malloc, counted, or null while failing. */
-static void *counted_allocate(void *context, size_t size) {
+static void *counted_allocate(void *context, size_t size, [[maybe_unused]] size_t align) {
     Counter *counter = context;
 
     if (counter.failing) {
@@ -56,7 +62,7 @@ static void *counted_allocate(void *context, size_t size) {
 }
 
 /** A new block with p's bytes, so that a growth always moves the slots, or null while failing. */
-static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size) {
+static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size, [[maybe_unused]] size_t align) {
     Counter *counter = context;
 
     if (counter.failing) {
@@ -74,7 +80,8 @@ static void *counted_resize(void *context, void *p, size_t old_size, size_t new_
 }
 
 /** free of p, counted. */
-static void counted_free(void *context, void *p) {
+static void counted_free(void *context, void *p,
+                         [[maybe_unused]] size_t size, [[maybe_unused]] size_t align) {
     Counter *counter = context;
     counter.blocks--;
     free(p);
@@ -524,6 +531,18 @@ static const char *free_link_text(char *out, int count) {
     test::check(!(c == none));
     test::check(!(none == c));
     test::check(c != none);
+    q.free();
+}
+
+[[test]] void over_aligned_items_get_aligned_slots() {
+    Pool<Line> q = {};
+
+    for (int i = 0; i < 20; i++) {
+        Handle<Line> h, Error e = q.add((Line){ { (char)i } });
+        test::succeeded(e);
+        test::equal<uintptr_t>((uintptr_t)q.at(h) % 64, 0);
+    }
+
     q.free();
 }
 

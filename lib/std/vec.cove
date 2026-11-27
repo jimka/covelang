@@ -27,12 +27,14 @@ struct Cap16 { char n[16]; }
 struct Cap32 { char n[32]; }
 
 /**
- * A block of need elements of size bytes from alloc, or mem::heap when alloc is null. With cap 0, data is not the
- * allocator's (null, or a SmallVec's inline elements): a new block gets a copy of its len elements. Otherwise data is
- * the allocator's block of cap elements, resized with realloc's meaning. On failure, null and the allocator's Error,
- * with data unchanged. It takes and returns values and is never inlined, so a Vec's address never reaches it.
+ * A block of need elements of size bytes, aligned to align, from alloc, or mem::heap when alloc is null. With cap 0,
+ * data is not the allocator's (null, or a SmallVec's inline elements): a new block gets a copy of its len elements.
+ * Otherwise data is the allocator's block of cap elements, resized with realloc's meaning. On failure, null and the
+ * allocator's Error, with data unchanged. It takes and returns values and is never inlined, so a Vec's address never
+ * reaches it.
  */
-[[gnu::noinline]] (void *, Error) grow(const Allocator *alloc, void *data, size_t len, size_t cap, size_t need, size_t size) {
+[[gnu::noinline]] (void *, Error) grow(const Allocator *alloc, void *data, size_t len, size_t cap, size_t need, size_t size,
+                                       size_t align) {
     if (need > PTRDIFF_MAX / size) {
         return nullptr, (Error){ error::OUT_OF_MEMORY, error::STD };
     }
@@ -40,10 +42,10 @@ struct Cap32 { char n[32]; }
     const Allocator *from = alloc ?? &mem::heap;
 
     if (cap != 0) {
-        return from.resize(data, cap * size, need * size);
+        return from.resize(data, cap * size, need * size, align);
     }
 
-    void *block, Error e = from.allocate(need * size);
+    void *block, Error e = from.allocate(need * size, align);
 
     if (!e.failed() && len != 0) {
         memcpy(block, data, len * size);
@@ -85,13 +87,11 @@ impl<T> Vec<T> {
 
     /** Makes room for n elements in all, allocating exactly n when it must grow; an Error and no change on failure. */
     inline Error reserve(size_t n) {
-        static_assert(alignof(T) <= alignof(max_align_t), "an allocator's blocks are aligned to alignof(max_align_t)");
-
         if (n <= self._cap) {
             return (Error){};
         }
 
-        void *data, Error e = grow(self._alloc, self._data, self._len, self._cap, n, sizeof(T));
+        void *data, Error e = grow(self._alloc, self._data, self._len, self._cap, n, sizeof(T), alignof(T));
 
         if (e.failed()) {
             return e;
@@ -137,7 +137,7 @@ impl<T> Vec<T> {
     /** Gives the block back to the allocator and leaves the vector empty and reusable; a second free does nothing. */
     void free() {
         if (self._cap != 0) {
-            (self._alloc ?? &mem::heap).free(self._data);
+            (self._alloc ?? &mem::heap).free(self._data, self._cap * sizeof(T), alignof(T));
         }
 
         self._data = nullptr;
@@ -185,8 +185,6 @@ impl<T, C> SmallVec<T, C> {
      * also for more than UINT32_MAX elements.
      */
     inline Error reserve(size_t n) {
-        static_assert(alignof(T) <= alignof(max_align_t), "an allocator's blocks are aligned to alignof(max_align_t)");
-
         if (n <= self.capacity()) {
             return (Error){};
         }
@@ -195,7 +193,7 @@ impl<T, C> SmallVec<T, C> {
             return (Error){ error::OUT_OF_MEMORY, error::STD };
         }
 
-        void *data, Error e = grow(self._alloc, self.data(), self._len, self._cap, n, sizeof(T));
+        void *data, Error e = grow(self._alloc, self.data(), self._len, self._cap, n, sizeof(T), alignof(T));
 
         if (e.failed()) {
             return e;
@@ -245,7 +243,7 @@ impl<T, C> SmallVec<T, C> {
      */
     void free() {
         if (self._cap != 0) {
-            (self._alloc ?? &mem::heap).free(self._heap);
+            (self._alloc ?? &mem::heap).free(self._heap, self._cap * sizeof(T), alignof(T));
         }
 
         self._len = 0;

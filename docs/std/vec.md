@@ -100,7 +100,7 @@ sinks, last first: 5 4
 
 | Function | Does | Cost | Result |
 | --- | --- | --- | --- |
-| `grow(alloc, data, len, cap, need, size)` | a block of `need` elements of `size` bytes from `alloc`, or `mem::heap` when it is null: a new one with `data`'s `len` elements copied when `cap` is 0, else `data` resized; null and the `Error` on failure | a call, never inlined; a division and a compare, then the allocator's `allocate` and a `memcpy`, or its `resize` | must use |
+| `grow(alloc, data, len, cap, need, size, align)` | a block of `need` elements of `size` bytes, aligned to `align`, from `alloc`, or `mem::heap` when it is null: a new one with `data`'s `len` elements copied when `cap` is 0, else `data` resized; null and the `Error` on failure | a call, never inlined; a division and a compare, then the allocator's `allocate` and a `memcpy`, or its `resize` | must use |
 
 `grow` is the growth path both containers share; a container of your own may call it too. It takes the fields and
 returns the new block, so a `Vec`'s address never reaches it. An inline `SmallVec` passes the address of its elements,
@@ -145,13 +145,15 @@ Methods of `Vec<T>` and `SmallVec<T, C>`. They are generic, so each module that 
   elements are inside the struct.
 - The allocator must outlive the container. From an arena, a vector that is the arena's latest allocation grows in
   place; any allocation after it makes the next growth copy, and the old block stays until the arena is reset or
-  released. `free()` gives nothing back to an arena. Since `push` doubles, it can fail near the reservation's end where
-  a smaller `reserve` would still fit.
+  released. `free()` gives the block back to an arena only while it is the arena's latest allocation. Since `push`
+  doubles, it can fail near the reservation's end where a smaller `reserve` would still fit.
 - A capacity type is any type whose size is the count: `Cap4` to `Cap32`, or your own `struct Cap12 { char n[12]; }`.
   Choose it from the data: inline capacity helps only when most lists fit (measured with a research prototype: 8 inline
   was 3.5 times faster than a heap vector per list for graph adjacency lists, 4 inline only 1.76 times).
-- An element type aligned above `alignof(max_align_t)` is a compile-time error at `reserve`, since allocator blocks
-  have that alignment. An element type of size 0, a GNU extension, is not supported: `grow` divides by the size.
+- Elements of any alignment work: the containers pass `alignof(T)` to the allocator, and an element type aligned above
+  `alignof(max_align_t)`, such as a 32-byte vector type or an `alignas(64)` struct, makes every growth on `mem::heap`
+  allocate, copy and free, since `realloc` keeps only `malloc`'s alignment. An element type of size 0, a GNU extension,
+  is not supported: `grow` divides by the size.
 - `len()`, `capacity()` and `Vec`'s `data()` and `at(i)` may be called on a `const` container; `SmallVec`'s `data()`
   and `at(i)` may not.
 - A known gap: with optimization, gcc's `-Warray-bounds` (in `-Wall`) can report correct code that indexes a `SmallVec`

@@ -9,36 +9,60 @@ export import std::libc::stddef { size_t };
 // Importers get mem::Error, the type of every failure here, with its methods.
 export import std::error { Error };
 import std::libc::stdlib;
+import std::libc::assert;
+import std::libc::string;
 
 /**
  * An allocator's functions, in C's convention: allocate and resize return null when they fail. resize has realloc's
  * meaning: it may move the block, copying the smaller of the two sizes, and a failure leaves the old block valid.
+ * Each takes the block's alignment, a power of two; resize and free take the one the block was allocated with, and free
+ * the block's size, from its allocate or last resize. free of null does nothing.
  */
 struct AllocatorFunctions {
-    void *(*allocate)(void *context, size_t size);
-    void *(*resize)(void *context, void *p, size_t old_size, size_t new_size);
-    void (*free)(void *context, void *p);
+    void *(*allocate)(void *context, size_t size, size_t align);
+    void *(*resize)(void *context, void *p, size_t old_size, size_t new_size, size_t align);
+    void (*free)(void *context, void *p, size_t size, size_t align);
 }
 
 /**
- * An allocator: the state its functions change, and the table of those functions. Blocks have malloc's alignment,
- * alignof(max_align_t); sizes are greater than 0, and resize and free take only blocks this allocator returned.
+ * An allocator: the state its functions change, and the table of those functions. Blocks have at least the alignment
+ * asked for; sizes are greater than 0, and resize and free take only blocks this allocator returned.
  */
 struct Allocator {
     void *context;                          // the allocator's own state, passed to each function
     const AllocatorFunctions *functions;    // what allocates, resizes and frees
 }
 
-/** malloc of size bytes; the heap has no context. */
-static void *heap_allocate([[maybe_unused]] void *context, size_t size) { return malloc(size); }
+/** malloc of size bytes up to malloc's alignment, else aligned_alloc; the heap has no context. */
+static void *heap_allocate([[maybe_unused]] void *context, size_t size, size_t align) {
+    if (align <= alignof(max_align_t)) {
+        return malloc(size);
+    }
 
-/** realloc of p to new_size bytes, which copies by itself. */
-static void *heap_resize([[maybe_unused]] void *context, void *p, [[maybe_unused]] size_t old_size, size_t new_size) {
-    return realloc(p, new_size);
+    return aligned_alloc(align, size);
 }
 
-/** free of p. */
-static void heap_free([[maybe_unused]] void *context, void *p) { free(p); }
+/** realloc of p up to malloc's alignment, which copies by itself; above it a new block, a copy and a free of p. */
+static void *heap_resize([[maybe_unused]] void *context, void *p, size_t old_size, size_t new_size, size_t align) {
+    if (align <= alignof(max_align_t)) {
+        return realloc(p, new_size);
+    }
+
+    void *moved = aligned_alloc(align, new_size);
+
+    if (moved != nullptr) {
+        memcpy(moved, p, old_size < new_size ? old_size : new_size);
+        free(p);
+    }
+
+    return moved;
+}
+
+/** free of p, which takes aligned_alloc's blocks too; the heap needs neither size nor alignment. */
+static void heap_free([[maybe_unused]] void *context, void *p, [[maybe_unused]] size_t size,
+                      [[maybe_unused]] size_t align) {
+    free(p);
+}
 
 static const AllocatorFunctions heap_functions = { heap_allocate, heap_resize, heap_free };
 
@@ -46,9 +70,10 @@ static const AllocatorFunctions heap_functions = { heap_allocate, heap_resize, h
 const Allocator heap = { nullptr, &heap_functions };
 
 impl Allocator {
-    /** A block of size bytes, size > 0, aligned to alignof(max_align_t); null and OUT_OF_MEMORY when none is left. */
-    inline (void *, Error) allocate(size_t size) const {
-        void *p = self.functions.allocate(self.context, size);
+    /** A block of size bytes, size > 0, aligned to align, a power of two; null and OUT_OF_MEMORY when none is left. */
+    inline (void *, Error) allocate(size_t size, size_t align) const {
+        assert(align != 0 && (align & (align - 1)) == 0);    // a power of two; debug builds only
+        void *p = self.functions.allocate(self.context, size, align);
 
         if (p == nullptr) {
             return nullptr, (Error){ error::OUT_OF_MEMORY, error::STD };
@@ -59,10 +84,11 @@ impl Allocator {
 
     /**
      * The block p of old_size bytes resized to new_size, possibly moved, with the smaller size's bytes copied; null and
-     * OUT_OF_MEMORY when none is left, and then p is still valid.
+     * OUT_OF_MEMORY when none is left, and then p is still valid. align is the block's alignment.
      */
-    inline (void *, Error) resize(void *p, size_t old_size, size_t new_size) const {
-        void *resized = self.functions.resize(self.context, p, old_size, new_size);
+    inline (void *, Error) resize(void *p, size_t old_size, size_t new_size, size_t align) const {
+        assert(align != 0 && (align & (align - 1)) == 0);    // a power of two; debug builds only
+        void *resized = self.functions.resize(self.context, p, old_size, new_size, align);
 
         if (resized == nullptr) {
             return nullptr, (Error){ error::OUT_OF_MEMORY, error::STD };
@@ -71,6 +97,9 @@ impl Allocator {
         return resized, (Error){};
     }
 
-    /** Gives back the block p from this allocator; null does nothing. */
-    inline void free(void *p) const { self.functions.free(self.context, p); }
+    /**
+     * Gives back the block p of size bytes and alignment align, as allocated or last resized, to this allocator; null
+     * does nothing.
+     */
+    inline void free(void *p, size_t size, size_t align) const { self.functions.free(self.context, p, size, align); }
 }

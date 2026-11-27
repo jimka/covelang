@@ -4,20 +4,45 @@
 
 // std::mem's API (docs/std/mem.md): the Allocator interface and mem::heap.
 import std::libc::string as cstring;
+import std::libc::stdint;
 import std::mem { Allocator };
 import std::test;
 
 [[test]] void heap_allocates_and_resizes_with_a_copy() {
     const Allocator *heap = &mem::heap;
-    char *h, mem::Error e = heap.allocate(16);
+    char *h, mem::Error e = heap.allocate(16, 1);
     test::succeeded(e);
     memcpy(h, "heap", 5);
-    h, e = heap.resize(h, 16, 1024);
+    h, e = heap.resize(h, 16, 1024, 1);
     test::require(!e.failed());
     test::equal_c_text(h, "heap");
-    heap.free(h);
+    heap.free(h, 1024, 1);
 }
 
 [[test]] void an_allocator_is_two_pointers() {
     test::equal<size_t>(sizeof(Allocator), 2 * sizeof(void *));
+}
+
+[[test]] void heap_blocks_above_mallocs_alignment() {
+    const Allocator *heap = &mem::heap;
+    char *h, mem::Error e = heap.allocate(100, 64);
+    test::succeeded(e);
+    test::equal<uintptr_t>((uintptr_t)h % 64, 0);
+    memcpy(h, "aligned", 8);
+    h, e = heap.resize(h, 100, 100000, 64);
+    test::require(!e.failed());
+    test::equal<uintptr_t>((uintptr_t)h % 64, 0);
+    test::equal_c_text(h, "aligned");
+    heap.free(h, 100000, 64);
+}
+
+[[test]] void an_alignment_must_be_a_power_of_two() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    test::expect_abort();
+    void *p, mem::Error e = mem::heap.allocate(16, 3);
+    (void)p;
+    (void)e;
 }

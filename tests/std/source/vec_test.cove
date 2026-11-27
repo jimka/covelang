@@ -24,18 +24,20 @@ struct Cap1 {
 }
 
 /**
- * The state of an allocator over calloc: the blocks it has out, the size allocate was last asked for or resize last
- * gave, and whether it fails.
+ * The state of an allocator over calloc: the blocks it has out, the size allocate was last asked for, resize last gave
+ * or free last received, and whether it fails.
  */
 struct Counter {
     int blocks;
     size_t size;
+    size_t align;    // the alignment the last call passed
     bool failing;
 }
 
 /** A zeroed block from calloc, counted when asked for, or null while failing. */
-static void *counted_allocate(void *context, size_t size) {
+static void *counted_allocate(void *context, size_t size, size_t align) {
     Counter *counter = context;
+    counter.align = align;
     counter.size = size;
 
     if (counter.failing) {
@@ -48,8 +50,9 @@ static void *counted_allocate(void *context, size_t size) {
 }
 
 /** realloc of p, or null while failing or when old_size is not the block's size, so that the caller's growth fails. */
-static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size) {
+static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size, size_t align) {
     Counter *counter = context;
+    counter.align = align;
 
     if (counter.failing || old_size != counter.size) {
         return nullptr;
@@ -61,8 +64,10 @@ static void *counted_resize(void *context, void *p, size_t old_size, size_t new_
 }
 
 /** free of p, counted. */
-static void counted_free(void *context, void *p) {
+static void counted_free(void *context, void *p, size_t size, size_t align) {
     Counter *counter = context;
+    counter.size = size;
+    counter.align = align;
     counter.blocks--;
     free(p);
 }
@@ -454,13 +459,51 @@ static bool points_into(const void *p, const void *object, size_t size) {
     test::equal<size_t>(vec::MIN_CAPACITY, 4);
 }
 
-[[test]] void an_allocators_alignment_is_allowed() {
-    Vec<max_align_t> aligned = {};
-    SmallVec<max_align_t, Cap1> aligned_inline = {};
-    test::succeeded(aligned.reserve(1));
-    test::succeeded(aligned_inline.reserve(2));
-    aligned.free();
-    aligned_inline.free();
+/** A vector of 8 floats, 32 bytes, aligned to 32 by clang and by gcc with AVX. */
+typedef float float_x8 [[vector(8)]];
+
+/** A cache line. */
+struct Line {
+    alignas(64) char bytes[64];
+}
+
+[[test]] void over_aligned_elements_get_aligned_blocks() {
+    Vec<float_x8> lanes = {};
+    SmallVec<Line, Cap1> lines = {};
+
+    for (int i = 0; i < 100; i++) {
+        test::succeeded(lanes.push((float_x8){ (float)i }));
+        test::succeeded(lines.push((Line){ { (char)i } }));
+        test::equal<uintptr_t>((uintptr_t)lanes.data() % alignof(float_x8), 0);
+        test::equal<uintptr_t>((uintptr_t)lines.data() % 64, 0);
+    }
+
+    test::equal<float>((*lanes.at(99))[0], 99.0f);
+    test::equal<int>(lines.at(99).bytes[0], 99);
+    lanes.free();
+    lines.free();
+}
+
+[[test]] void the_allocator_receives_the_alignment() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Vec<Line> lines = Vec<Line>::make(&counted);
+    test::succeeded(lines.reserve(1));
+    test::equal<size_t>(counter.align, 64);
+    counter.align = 0;
+    test::succeeded(lines.reserve(2));
+    test::equal<size_t>(counter.align, 64);
+    counter.align = 0;
+    lines.free();
+    test::equal<size_t>(counter.size, 2 * sizeof(Line));
+    test::equal<size_t>(counter.align, 64);
+
+    SmallVec<Line, Cap1> few = SmallVec<Line, Cap1>::make(&counted);
+    test::succeeded(few.reserve(3));
+    counter.align = 0;
+    few.free();
+    test::equal<size_t>(counter.size, 3 * sizeof(Line));
+    test::equal<size_t>(counter.align, 64);
 }
 
 [[test]] void grow_asks_the_allocator_only_within_the_limits() {
@@ -468,17 +511,18 @@ static bool points_into(const void *p, const void *object, size_t size) {
     Allocator counted = { &counter, &counted_functions };
     int one = 10;
 
-    void *block, Error e = vec::grow(&counted, &one, 1, 0, (size_t)PTRDIFF_MAX / sizeof(int) + 1, sizeof(int));
+    void *block, Error e = vec::grow(&counted, &one, 1, 0, (size_t)PTRDIFF_MAX / sizeof(int) + 1, sizeof(int),
+                                     alignof(int));
     test::check(block == nullptr);
     test::check(e.is(OUT_OF_MEMORY, STD));
     test::equal<size_t>(counter.size, 0);
 
-    block, e = vec::grow(&counted, &one, 1, 0, PTRDIFF_MAX, 1);
+    block, e = vec::grow(&counted, &one, 1, 0, PTRDIFF_MAX, 1, 1);
     test::check(block == nullptr);
     test::check(e.is(OUT_OF_MEMORY, STD));
     test::equal<size_t>(counter.size, PTRDIFF_MAX);
 
-    block, e = vec::grow(&counted, &one, 1, 1, 2, sizeof(int));
+    block, e = vec::grow(&counted, &one, 1, 1, 2, sizeof(int), alignof(int));
     test::check(block == nullptr);
     test::check(e.is(OUT_OF_MEMORY, STD));
     test::equal<int>(one, 10);
@@ -493,10 +537,10 @@ static bool points_into(const void *p, const void *object, size_t size) {
     Counter counter = {};
     Allocator counted = { &counter, &counted_functions };
     int source[] = { 10, 11 };
-    void *block, Error e = vec::grow(&counted, source, 1, 0, 2, sizeof(int));
+    void *block, Error e = vec::grow(&counted, source, 1, 0, 2, sizeof(int), alignof(int));
     test::succeeded(e);
     // len elements copied, and the rest still zero.
     test::equal<int>(((int *)block)[0], 10);
     test::equal<int>(((int *)block)[1], 0);
-    counted.free(block);
+    counted.free(block, 2 * sizeof(int), alignof(int));
 }

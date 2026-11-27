@@ -140,8 +140,8 @@ A handle whose item was removed is stale. What it does after `p.remove(h)`:
   Handles stay valid: find pointers again after an `add`, as `insert` does above.
 - A failed `add` returns the null handle and `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the pool as it
   was. A pool holds at most `UINT32_MAX` slots.
-- A slot is `T`'s size rounded up to a multiple of 4, at least 4 bytes. An item type aligned above
-  `alignof(max_align_t)` is a compile-time error at `add`, as in a `Vec`. The array never shrinks until `free()`.
+- A slot is `T`'s size rounded up to a multiple of 4, at least 4 bytes. An over-aligned item type gets slots aligned for
+  it, as in a `Vec`. The array never shrinks until `free()`.
 - A pool has one owner, as a `Vec` does: copying the struct copies the block pointer, so only one copy may add, remove
   or be freed. Handles, unlike the pool, copy freely. `free()` leaves the pool empty and reusable, and a second
   `free()` does nothing.

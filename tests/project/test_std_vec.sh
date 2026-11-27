@@ -34,9 +34,3 @@ for container in 'Vec<int>' 'SmallVec<int, Cap8>'; do
     fails "Assertion" "$COVE" run past.cove
     "$COVE" run past.cove --cflag -DNDEBUG
 done
-
-# An element aligned above an allocator's blocks does not compile.
-for container in 'Vec<Wide>' 'SmallVec<Wide, Cap4>'; do
-    printf 'import std::vec { Vec, SmallVec, Cap4 };\n\nstruct Wide {\n    alignas(32) char c;\n}\n\nint main() {\n    %s v = {};\n\n    return v.reserve(8).failed();\n}\n' "$container" >wide.cove
-    fails "static assertion failed" "$COVE" build wide.cove -o wide
-done

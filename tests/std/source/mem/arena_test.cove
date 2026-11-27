@@ -119,25 +119,78 @@ static Arena fresh() {
     // A top that is not 16-aligned: the allocator's blocks still are.
     (void)a.alloc(8);
     Allocator al = a.allocator();
-    void *x, Error e = al.allocate(10);
+    void *x, Error e = al.allocate(10, 16);
     test::succeeded(e);
     memcpy(x, "arena", 6);
     void *y;
-    y, e = al.resize(x, 10, 100);
+    y, e = al.resize(x, 10, 100, 16);
     test::check(!e.failed());
     test::check(y == x);
     test::equal<uintptr_t>((uintptr_t)x % 16, 0);
 
     void *z;
-    z, e = al.allocate(8);
+    z, e = al.allocate(8, 16);
     void *moved;
-    moved, e = al.resize(y, 100, 200);
+    moved, e = al.resize(y, 100, 200, 16);
     test::check(!e.failed());
     test::check(moved != y && moved != z);
     test::equal<uintptr_t>((uintptr_t)z % 16, 0);
     test::equal<uintptr_t>((uintptr_t)moved % 16, 0);
     test::equal_c_text((char *)moved, "arena");
-    al.free(moved);
+    al.free(moved, 200, 16);
+    a.release();
+}
+
+[[test]] void the_allocator_aligns_as_asked() {
+    Arena a = fresh();
+    (void)a.alloc(8);
+    Allocator al = a.allocator();
+    char *base = a.mark();
+    char *bytes, Error e = al.allocate(3, 1);
+    test::succeeded(e);
+    test::check(bytes == base);
+    void *line;
+    line, e = al.allocate(64, 64);
+    test::succeeded(e);
+    test::equal<uintptr_t>((uintptr_t)line % 64, 0);
+    // A top that is not 64-aligned, so the moved block must skip to the next multiple of 64.
+    (void)a.alloc(8);
+    void *moved;
+    moved, e = al.resize(bytes, 3, 100, 64);
+    test::succeeded(e);
+    test::equal<uintptr_t>((uintptr_t)moved % 64, 0);
+    a.release();
+}
+
+[[test]] void free_takes_back_only_the_topmost_block() {
+    Arena a = fresh();
+    Allocator al = a.allocator();
+    char *x, Error e = al.allocate(10, 16);
+    test::succeeded(e);
+    char *y;
+    y, e = al.allocate(10, 16);
+    test::succeeded(e);
+    char *top = a.mark();
+    al.free(x, 10, 16);
+    test::check(a.mark() == top);
+    al.free(y, 10, 16);
+    test::check(a.mark() == y);
+    al.free(nullptr, 0, 1);
+    test::check(a.mark() == y);
+    a.release();
+}
+
+[[test]] void an_alignment_past_the_end_reports_out_of_memory() {
+    Arena a = fresh();
+    Allocator al = a.allocator();
+    void *most, Error e = al.allocate(GUARD_SIZE - 8, 8);
+    test::check(most != nullptr && !e.failed());
+    // Twice the end's lowest set bit: the 8 bytes left lie below a multiple of it, so the skip passes the end.
+    uintptr_t end = (uintptr_t)a.mark() + 8;
+    void *more;
+    more, e = al.allocate(1, 2 * (end & -end));
+    test::check(more == nullptr);
+    test::check(e.is(OUT_OF_MEMORY, STD));
     a.release();
 }
 
@@ -157,16 +210,16 @@ static Arena fresh() {
 [[test]] void a_full_arena_reports_out_of_memory() {
     Arena small = fresh();
     Allocator sa = small.allocator();
-    void *all, Error e = sa.allocate(GUARD_SIZE);
+    void *all, Error e = sa.allocate(GUARD_SIZE, 16);
     test::check(!e.failed());
 
     void *more;
-    more, e = sa.allocate(1);
+    more, e = sa.allocate(1, 16);
     test::check(more == nullptr);
     test::check(e.is(OUT_OF_MEMORY, STD));
     test::equal_c_text(error::message(e), "out of memory");
 
-    more, e = sa.resize(all, GUARD_SIZE, GUARD_SIZE + 1);
+    more, e = sa.resize(all, GUARD_SIZE, GUARD_SIZE + 1, 16);
     test::check(more == nullptr);
     test::check(e.is(OUT_OF_MEMORY, STD));
     small.release();

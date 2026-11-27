@@ -8,8 +8,8 @@ import std::mem::arena { Arena };
 /** Whether an allocation through a's allocator, named as arena::Allocator, succeeds and can be freed. */
 bool allocates(Arena *a) {
     arena::Allocator al = a.allocator();
-    void *p, arena::Error e = al.allocate(16);
-    al.free(p);
+    void *p, arena::Error e = al.allocate(16, 16);
+    al.free(p, 16, 16);
 
     return !e.failed() && p != nullptr;
 }

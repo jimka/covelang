@@ -28,13 +28,16 @@ struct Counter {
     int blocks;
     size_t asked;
     size_t held;
+    size_t align;    // the alignment the last allocate or resize passed
+    size_t freed;    // the size free last received
     bool failing;
 }
 
 /** A block filled with '#', so that a missing terminator shows, or null while failing. */
-static void *counted_allocate(void *context, size_t size) {
+static void *counted_allocate(void *context, size_t size, size_t align) {
     Counter *counter = context;
     counter.calls++;
+    counter.align = align;
     counter.asked = size;
 
     if (counter.failing) {
@@ -54,9 +57,10 @@ static void *counted_allocate(void *context, size_t size) {
 }
 
 /** realloc of p, or null while failing or when old_size is not the block's size, so that the caller's growth fails. */
-static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size) {
+static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size, size_t align) {
     Counter *counter = context;
     counter.calls++;
+    counter.align = align;
     counter.asked = new_size;
 
     if (counter.failing || old_size != counter.held) {
@@ -69,9 +73,10 @@ static void *counted_resize(void *context, void *p, size_t old_size, size_t new_
 }
 
 /** free of p, counted. */
-static void counted_free(void *context, void *p) {
+static void counted_free(void *context, void *p, size_t size, [[maybe_unused]] size_t align) {
     Counter *counter = context;
     counter.calls++;
+    counter.freed = size;
     counter.blocks--;
     free(p);
 }
@@ -345,6 +350,7 @@ static Arena fresh_arena() {
     test::succeeded(s.reserve(30));
     test::equal<int>(counter.calls, 1);
     test::equal<size_t>(counter.asked, 31);
+    test::equal<size_t>(counter.align, 1);
     test::equal_c_text(s.data(), "0123456789012345678901");
     test::equal<size_t>(s.len(), 22);
     test::check(!points_into(s.data(), &s, sizeof(s)));
@@ -374,6 +380,8 @@ static Arena fresh_arena() {
     test::equal<size_t>(s.len(), 130);
     test::equal<size_t>(s.capacity(), 135);
     s.free();
+    // free receives the block's size: the capacity and the terminator.
+    test::equal<size_t>(counter.freed, 136);
 }
 
 [[test]] void free_gives_the_block_back_once_and_keeps_the_allocator() {

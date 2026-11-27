@@ -124,21 +124,21 @@ impl Arena {
     Allocator allocator() { return (Allocator){ self, &arena_functions }; }
 }
 
-/** The arena context's top, aligned to alignof(max_align_t), moved by size; null when size does not fit. */
-static void *arena_allocate(void *context, size_t size) {
+/** The arena context's top, aligned to align, moved by size; null when the alignment and size do not fit. */
+static void *arena_allocate(void *context, size_t size, size_t align) {
     Arena *arena = context;
-    size_t skip = -(uintptr_t)arena._top & (alignof(max_align_t) - 1);
+    size_t skip = -(uintptr_t)arena._top & (align - 1);    // 0 for align <= 8, since the top is 8-aligned
+    size_t room = (size_t)(arena._end - arena._top);
 
-    // _end is page-aligned and _top 8-aligned, so _end - _top >= skip.
-    if (size > (size_t)(arena._end - arena._top) - skip) {
+    if (skip > room || size > room - skip) {
         return nullptr;
     }
 
-    return arena.alloc_aligned(size, alignof(max_align_t));
+    return arena.alloc_aligned(size, align);
 }
 
 /** p resized in place when it is the topmost block and new_size fits, else a new block holding its bytes. */
-static void *arena_resize(void *context, void *p, size_t old_size, size_t new_size) {
+static void *arena_resize(void *context, void *p, size_t old_size, size_t new_size, size_t align) {
     Arena *arena = context;
     char *start = p;
     bool topmost = start + ((old_size + ALIGNMENT - 1) & ~(ALIGNMENT - 1)) == arena._top;
@@ -149,7 +149,7 @@ static void *arena_resize(void *context, void *p, size_t old_size, size_t new_si
         return arena.alloc(new_size);
     }
 
-    void *moved = arena_allocate(context, new_size);
+    void *moved = arena_allocate(context, new_size, align);
 
     if (moved != nullptr) {
         memcpy(moved, p, old_size < new_size ? old_size : new_size);
@@ -158,8 +158,15 @@ static void *arena_resize(void *context, void *p, size_t old_size, size_t new_si
     return moved;
 }
 
-/** Does nothing: an arena frees only by reset and release. */
-static void arena_free([[maybe_unused]] void *context, [[maybe_unused]] void *p) {}
+/** Takes p back when it is the topmost block, so the top moves back to it; any other block waits for reset. */
+static void arena_free(void *context, void *p, size_t size, [[maybe_unused]] size_t align) {
+    Arena *arena = context;
+    char *start = p;
+
+    if (start != nullptr && start + ((size + ALIGNMENT - 1) & ~(ALIGNMENT - 1)) == arena._top) {
+        arena._top = start;
+    }
+}
 
 static const mem::AllocatorFunctions arena_functions = { arena_allocate, arena_resize, arena_free };
 
