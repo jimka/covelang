@@ -38,6 +38,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | `std::string`'s faster `append` and `append_byte`, growth rounded to `malloc`'s chunks | [string-append.md](plans/implemented/string-append.md) | `feature/string-append` |
 | `cove test`: `[[test]]` functions in `*_test.cove` files, `std::test`, std's tests in `tests/std` | [cove-test.md](plans/implemented/cove-test.md) | `feature/cove-test` |
 | Mocks and white-box tests: `test::mock`, `test::unmock`, statics reached from test files, the module with `main` | [test-mocks.md](plans/implemented/test-mocks.md) | `feature/test-mocks` |
+| `std::mem`'s allocators take each block's alignment, and `free` its size | [allocator-alignment.md](plans/implemented/allocator-alignment.md) | `feature/allocator-alignment` |
 
 ## What is left
 
