@@ -172,7 +172,7 @@ impl String {
 
         // Inline (held 0), grow copies the bytes and their terminator into a new block; on the heap, it resizes it.
         char *block, Error e = vec::grow((const Allocator *)(self._alloc & ~(uintptr_t)1), self.data(), len + 1, held,
-                                         capacity + 1, sizeof(char));
+                                         capacity + 1, sizeof(char), alignof(char));
 
         if (e.failed()) {
             return e;
@@ -290,7 +290,7 @@ impl String {
         uintptr_t alloc = self._alloc & ~(uintptr_t)1;
 
         if ((self._alloc & 1) != 0) {
-            ((const Allocator *)alloc ?? &mem::heap).free(self._ptr);
+            ((const Allocator *)alloc ?? &mem::heap).free(self._ptr, self._cap + 1, alignof(char));
         }
 
         *self = (String){ ._alloc = alloc };
