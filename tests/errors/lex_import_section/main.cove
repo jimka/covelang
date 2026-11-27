@@ -1,0 +1,6 @@
+// A lexer error in the import section is reported by the import pre-pass.
+import std::io @;
+
+int main() {
+    return 0;
+}

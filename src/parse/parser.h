@@ -41,7 +41,7 @@ public:
  * unambiguous.
  *
  * @param oracle - type-name knowledge; before collection it knows only the C headers.
- * @returns false on a syntax error, already reported.
+ * @returns false on a lexical or syntax error, already reported.
  */
 bool parse_module_declarations(Module &module, const TypeOracle &oracle);
 
