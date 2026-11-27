@@ -1,0 +1,5 @@
+typedef int Count;
+
+Count twice(Count n) {
+    return 2 * n;
+}

@@ -1,0 +1,10 @@
+// A module named types: its header's include guard is its own, not that of the shared header cove_types.h.
+import c "stdio.h";
+import types;
+
+int main() {
+    types::Count n = types::twice(21);
+    printf("%d\n", n);
+
+    return 0;
+}

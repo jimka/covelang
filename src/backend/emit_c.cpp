@@ -107,14 +107,13 @@ std::string generated_banner(const std::string &source) {
     return std::string(BANNER_START) + source + ". Do not edit. */\n";
 }
 
+/**
+ * The include guard of the module header of `prefix`: the prefix as it is, so modules named alike but for case get
+ * guards of their own, and a trailing `__`, which no mangled name and no Cove name has, so the guard is no other name
+ * of the program, such as `cove_types.h`'s `COVE_TYPES_H` for a module named `types`.
+ */
 std::string header_guard(const std::string &prefix) {
-    std::string guard = "COVE_";
-
-    for (char c : prefix) {
-        guard += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    }
-
-    return guard + "_H";
+    return prefix + "__h__";
 }
 
 /** A module's symbols and impl functions ordered by source position, so output does not depend on hash-map order. */
