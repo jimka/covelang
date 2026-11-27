@@ -843,6 +843,37 @@ void find_test__find_4_kib(void) {
 - A body passed as a function pointer and called per iteration: an indirect call of 1 to 2 ns that blocks inlining, so a body of a few nanoseconds would mostly measure the call.
 - An `asm` barrier in `keep`: Cove does not parse `asm`, and a signal fence measured within 1.5% of it.
 
+## Scripts
+
+A file whose first line is `#!/usr/bin/env -S cove run` runs as `./tool`, and `cove` keeps its build, so a second run starts no C compiler. Rules: [spec 2.1](spec.md#21-placement-rule) and [Scripts](build.md#scripts).
+
+```cove
+#!/usr/bin/env -S cove run
+import std::io;
+
+int main(int argc, char **argv) {
+    io::printf("%d arguments, first %s\n", argc - 1, argc > 1 ? argv[1] : "none");
+
+    return 0;
+}
+```
+```console
+$ chmod +x count
+$ ./count a -v
+2 arguments, first a
+```
+
+**Why.** A small tool should not need a project or a build line, and it should still get the optimizing C compiler, which an interpreter for C would give up. The build is kept and reused as a project's is, so a second run of a hello world with `std::io` takes about 20 ms instead of about 90 ms. `cove` replaces itself with the program, so a shell, `make` or `systemd` sees the program's exit status and signals, not those of a `cove` process waiting beside it.
+
+**Cost.** Nothing in the language or in the generated C: the interpreter line is skipped like a comment, and C rejects `#!` anyway. The first run compiles everything; each later run still parses, checks and writes the C. Each script keeps a directory under `$XDG_CACHE_HOME/cove/run/` that nothing removes.
+
+**Not chosen.**
+
+- A cache that skips the Cove frontend for an unchanged script: it would save under 10 ms of a run's 20 ms, with a second rule for staleness beside the incremental build's.
+- Keeping `cove`'s options after the file: `cove` would take a script's own `--release` or `-j`.
+- Dropping a `--` right after the file: `./tool -- -file` would reach the program as `-file`, which its option parser reads as an option.
+- A second executable name, `cove-script`, chosen through `argv[0]`: deferred until the argument rule proves awkward.
+
 ## The standard library
 
 `std` has `std::libc`, the C standard library, `std::types`, the type names and their limits with names for vector types, `std::io`, files and streams as methods on `FILE`, `std::string`, byte strings, `std::text`, UTF-8 and ASCII over them, `std::error`, the error type, `std::mem`, allocation, `std::vec`, containers, `std::pool`, handles and slot pools, `std::test`, what unit tests call, and `std::bench`, what benchmarks call. Each is documented in [the reference](std/README.md).

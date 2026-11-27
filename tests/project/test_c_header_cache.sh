@@ -102,8 +102,8 @@ for _ in 1 2 3 4 5; do
     cmp saved "$cache"
 done
 
-# `cove run` on a file keeps its cache in $XDG_CACHE_HOME/cove/run, one file per source file, although each run
-# builds in a new temporary directory: the second run reads it and leaves it alone.
+# `cove run` on a file keeps its cache in its build directory under $XDG_CACHE_HOME/cove/run, one per source file:
+# the second run reads it and leaves it alone.
 mkdir solo solo2
 printf '[[nodiscard]] static inline int solo_get(void) { return 0; }\n' >solo/solo.h
 printf 'import c "solo.h";\nint main() { solo_get(); return 0; }\n' >solo/main.cove

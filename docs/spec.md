@@ -23,6 +23,8 @@ File extension: `.cove`. Compiler command: `cove`. Repository: `covelang`.
 
 Each `.cove` file is one module, named by its path relative to the directory it is found in (2.6), and a target file stands in for it on its architecture (2.7). All imports appear at the top of the file, before any declaration.
 
+An entry file named on the command line whose name does not end in `.cove`, such as a script ([Building Cove programs](build.md#scripts)), is the module `main`: it is named as if it were `main.cove` in its directory.
+
 ```cove
 import geometry;                    // geometry.cove
 import net::http;                   // net/http.cove
@@ -43,6 +45,8 @@ struct Point { float x; float y; }
 A file consists of an import section followed by declarations. Only comments, blank lines and `import` statements, `export import` included, may appear in the import section. An `import` after any other token is a compile error.
 
 This lets the compiler read every file's dependencies with a cheap pre-pass, before full parsing.
+
+The import section may also hold, as the file's first line, an interpreter line: a line whose first two characters are `#!`, such as `#!/usr/bin/env -S cove run`. The compiler ignores it, so that the file can run as a script; it still counts as a line for line numbers.
 
 ### 2.2 Visibility
 
@@ -588,6 +592,7 @@ Cove is close to a superset of C23; the differences below are the only places va
 | `??` and `?.` operators (4.4) | None; neither is valid C23, and `?.` before a digit keeps its C meaning (`c?.5:1`) |
 | A name declared in Cove may not contain `__` | Declarations such as `int my__var;` must be renamed; uses of C names such as `__builtin_expect` are unaffected |
 | Source files use LF line endings | A file containing a carriage return, as CRLF line endings do, is rejected; convert it to LF |
+| A first line starting with `#!` is ignored (2.1) | None: `#!` is no C directive, and C compilers reject it |
 | `import` only at the top of a file | Not applicable to C code |
 | `==` and `!=` on two vectors give one `bool` (7.11) | GNU C that uses a vector `==` as a lane mask must write `(a <= b) & (a >= b)` |
 

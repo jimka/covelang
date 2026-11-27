@@ -23,6 +23,9 @@ namespace {
 
 constexpr std::string_view SOURCE_EXTENSION = ".cove";
 
+/** The module name of an entry file that does not end in `.cove`, such as a script: a project's entry module's. */
+constexpr std::string_view SCRIPT_MODULE = "main";
+
 /** The reserved top-level module segment: `std::...` modules come only from the system directory (spec 2.6). */
 constexpr std::string_view STD_SEGMENT = "std";
 
@@ -92,7 +95,10 @@ private:
         return _ok;
     }
 
-    /** Compute the module path of the entry file from its location under the root. */
+    /**
+     * Compute the module path of the entry file from its location under the root; a file whose name does not end in
+     * `.cove`, such as a script, is the module `main` of its directory.
+     */
     bool module_path_of(const fs::path &file, std::vector<std::string> &segments) {
         const fs::path &root = _dirs.front();
         fs::path rel = file.lexically_relative(root);
@@ -103,13 +109,12 @@ private:
             return false;
         }
 
-        if (rel.extension() != SOURCE_EXTENSION) {
-            error_general("'" + file.string() + "' is not a .cove file");
-
-            return false;
+        // An entry file without the extension, such as a script, is named as if it were main.cove beside it (spec 2).
+        if (rel.extension() == SOURCE_EXTENSION) {
+            rel.replace_extension();
+        } else {
+            rel.replace_filename(SCRIPT_MODULE);
         }
-
-        rel.replace_extension();
 
         for (const fs::path &part : rel) {
             segments.push_back(part.string());

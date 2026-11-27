@@ -1,0 +1,144 @@
+# Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+# See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+source "$(dirname "$0")/lib.sh"
+
+# A script's first line is `#!/usr/bin/env -S cove run`: `env` must find this cove, which keeps its builds here.
+export PATH="$(dirname "$COVE"):$PATH"
+export XDG_CACHE_HOME=$PWD/xdg
+mkdir tools
+
+# A module the script imports may start with an interpreter line too.
+printf '#!/usr/bin/env -S cove run\nint twice(int n) { return 2 * n; }\n' >tools/helper.cove
+
+cat >tools/my-tool <<'END'
+#!/usr/bin/env -S cove run
+import std::libc::io;
+import helper;
+
+int main(int argc, char **argv) {
+    for (int i = 0; i < argc; i++) {
+        printf("%s\n", argv[i]);
+    }
+
+    printf("%d\n", helper::twice(argc));
+
+    return 0;
+}
+END
+
+chmod +x tools/my-tool
+prints "$(printf 'tools/my-tool\na\n-v\n--\nx\n10')" tools/my-tool a -v -- x
+
+# A second run of an unchanged script compiles and links nothing.
+before=$(stamps xdg/cove/run | grep -E '/(obj|bin)/')
+test -n "$before"
+tools/my-tool >/dev/null
+test "$(stamps xdg/cove/run | grep -E '/(obj|bin)/')" = "$before"
+
+# An edit of a module the script imports is seen by the next run.
+sed -i 's/2 \* n/3 * n/' tools/helper.cove
+prints "$(printf 'tools/my-tool\n3')" tools/my-tool
+
+# cove's options go before the file; everything after it is the program's.
+prints "$(printf 'tools/my-tool\n--cflag\n-DX\n9')" "$COVE" run --cflag -DUNUSED tools/my-tool --cflag -DX
+
+# The program's exit status is the script's.
+printf '#!%s run\nint main() { return 7; }\n' "$COVE" >seven
+chmod +x seven
+status=0
+./seven || status=$?
+test "$status" = 7
+
+# `env` and cove each replace themselves, so the program has the process the shell started.
+cat >pid <<'END'
+#!/usr/bin/env -S cove run
+import c "stdio.h";
+import c "unistd.h";
+
+int main() {
+    printf("%d\n", (int)getpid());
+
+    return 0;
+}
+END
+
+chmod +x pid
+./pid >pid.out &
+started=$!
+wait "$started"
+test "$(cat pid.out)" = "$started"
+
+# The interpreter line still counts as a line, so diagnostics keep their line numbers.
+printf '#!/usr/bin/env -S cove run\nint main() {\n    return 0 0;\n}\n' >broken
+chmod +x broken
+fails "broken:3:" ./broken
+
+# Only `#!` at the very start of a file is an interpreter line; anywhere else it is a preprocessor line C rejects.
+printf ' #!/usr/bin/env -S cove run\nint main() { return 0; }\n' >spaced.cove
+fails "invalid preprocessing directive" "$COVE" run spaced.cove
+printf 'int main() { return 0; }\n#!/usr/bin/env -S cove run\n' >second.cove
+fails "invalid preprocessing directive" "$COVE" run second.cove
+printf '#include <stdlib.h>\nint main() { return EXIT_SUCCESS; }\n' >include.cove
+"$COVE" run include.cove
+
+# A file without .cove is the module main.
+[[ $("$COVE" deps tools/my-tool) == *"main ("* ]]
+cp tools/my-tool tools/my-tool.cove
+fails "not a valid module name segment" "$COVE" run tools/my-tool.cove
+rm tools/my-tool.cove
+
+# `cove build` would write the executable over the script, named like it.
+cp tools/my-tool saved
+(cd tools && fails "would replace the source file" "$COVE" build my-tool)
+cmp saved tools/my-tool
+"$COVE" build tools/my-tool -o built
+prints "$(printf './built\n3')" ./built
+
+# Two runs of one script started at once take turns building, and both run.
+rm -rf xdg
+tools/my-tool one >one.out &
+first=$!
+tools/my-tool one >two.out &
+second=$!
+wait "$first"
+wait "$second"
+test "$(cat one.out)" = "$(printf 'tools/my-tool\none\n6')"
+cmp one.out two.out
+
+# cove gives up the lock when it becomes the program, so a run whose program is still running holds up no other.
+cat >waiter <<'END'
+#!/usr/bin/env -S cove run
+import c "stdio.h";
+
+int main(int argc, char **argv) {
+    if (argc > 1) {
+        printf("waiting\n");
+        fflush(stdout);
+        fclose(fopen(argv[1], "r"));
+    }
+
+    return 0;
+}
+END
+
+chmod +x waiter
+mkfifo hold
+timeout 60 ./waiter hold >held.out &
+held=$!
+
+for _ in $(seq 600); do
+    [[ -s held.out ]] && break
+    sleep 0.1
+done
+
+test -s held.out
+timeout 20 ./waiter
+echo >hold
+wait "$held"
+
+# Without a usable cache home, the script builds in a temporary directory, which is gone once the program runs.
+mkdir tmp
+prints "$(printf 'tools/my-tool\na\n6')" env -u XDG_CACHE_HOME HOME=/dev/null TMPDIR="$PWD/tmp" "$COVE" run tools/my-tool a
+test -z "$(ls -A tmp)"

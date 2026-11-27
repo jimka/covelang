@@ -32,5 +32,5 @@ grep -q '^\[\[gnu::noinline\]\] struct std__vec__grow__ret std__vec__grow(' c/st
 for container in 'Vec<int>' 'SmallVec<int, Cap8>'; do
     printf 'import std::vec { Vec, SmallVec, Cap8 };\n\nint main() {\n    %s v = {};\n\n    if (v.reserve(8).failed()) {\n        return 1;\n    }\n\n    vec::size_t past = v.len();\n    (void)v.at(past);\n    v.free();\n\n    return 0;\n}\n' "$container" >past.cove
     fails "Assertion" "$COVE" run past.cove
-    "$COVE" run past.cove --cflag -DNDEBUG
+    "$COVE" run --cflag -DNDEBUG past.cove
 done

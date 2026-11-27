@@ -30,7 +30,7 @@ END
 prints "a is 3" "$COVE" run
 grep -qE -- ' -Lclib -la -lb -lc -lm$' build/debug/obj/command
 
-prints "a is 3" "$COVE" run source/main.cove --cflag -Lclib
+prints "a is 3" "$COVE" run --cflag -Lclib source/main.cove
 
 deps=$("$COVE" deps)
 [[ $deps == *$'\n    import c "ab.h" link "a", "b"'* ]]

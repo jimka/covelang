@@ -23,6 +23,8 @@ $ cove run hello.cove
 Hello, Cove
 ```
 
+With `#!/usr/bin/env -S cove run` as its first line and `chmod +x hello.cove`, the file runs as `./hello.cove`, or as `./hello` when it is named without `.cove` ([Scripts](build.md#scripts)).
+
 A program with several files is easier to build as a project: `cove init hello` creates one, and `cove run` inside it builds and runs it. See [Building Cove Programs](build.md).
 
 Three things already differ from C:

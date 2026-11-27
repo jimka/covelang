@@ -74,8 +74,7 @@ public:
     /** Pass libclang the C compiler's flags, with `-w` appended, and read the in-memory file in `c_dir`. */
     HeaderReader(Program &program, const std::vector<std::string> &cflags, const std::string &c_dir)
         : _program(program), _types(program.types), _path(c_dir + "/" + HEADERS_FILE),
-          _cache_path(program.c_header_cache.empty() ? c_dir + "/" + CACHE_FILE : program.c_header_cache),
-          _c_dir(c_dir) {
+          _cache_path(c_dir + "/" + CACHE_FILE), _c_dir(c_dir) {
         for (const std::string &flag : cflags) {
             _args.push_back(flag.c_str());
         }
