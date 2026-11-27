@@ -194,6 +194,9 @@ bool valid_vector(const SemType *lane, long long lanes);
 /** The lanes C stores for a vector of `lanes` lanes: 4 for 3, since a register holds 4 (spec 7.11). */
 int stored_lanes(int lanes);
 
+/** The bytes of one lane of builtin `kind` (LP64), or 0 if it is no lane type (spec 7.11). */
+size_t lane_size(BuiltinKind kind);
+
 /** A typedef's vector attribute, `[[vector(n)]]` or `[[gnu::vector_size(n)]]`, or null (spec 7.11). */
 const Attribute *vector_attribute(const Attributes &attrs);
 

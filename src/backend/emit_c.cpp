@@ -37,7 +37,7 @@ constexpr const char *GENERATED_RECORD = "cove-generated";
 
 /**
  * Definitions every generated file shares, through `cove_types.h`: compatibility definitions for C compilers without
- * C23 keywords, so the output also builds with e.g. gcc 11, and the 128-bit integer types.
+ * C23 keywords, so the output also builds with e.g. gcc 11, the 128-bit integer types and the test of a vector `==`.
  *
  * The check is on compiler versions, not __STDC_VERSION__: gcc 13 supports the C23 keywords under `-std=c2x` but
  * still reports 202000L there, and redefining its real `nullptr` as a macro would lose `nullptr_t`. The versions are
@@ -45,6 +45,10 @@ constexpr const char *GENERATED_RECORD = "cove-generated";
  *
  * `int128_t` and `uint128_t` name the 128-bit integers in builtin_spelling (spec 7.10). `__extension__` keeps gcc's
  * `-pedantic-errors` from rejecting `__int128`, and the guard keeps other programs compiling on a target without one.
+ *
+ * `COVE_VECTOR_TEST(lanes, whole)` picks the test of a vector `==` or `!=` (spec 7.11): gcc gets `whole`, the lane mask
+ * read as one integer, because for `lanes` it stores the mask to memory once per lane; other compilers get `lanes`,
+ * which clang already compiles to one mask move.
  */
 constexpr std::string_view PRELUDE = R"(#if defined(__clang__)
 #define COVE_PRE_C23 (__clang_major__ < 16)
@@ -71,6 +75,11 @@ constexpr std::string_view PRELUDE = R"(#if defined(__clang__)
 #ifdef __SIZEOF_INT128__
 __extension__ typedef __int128 int128_t;
 __extension__ typedef unsigned __int128 uint128_t;
+#endif
+#if defined(__GNUC__) && !defined(__clang__) && defined(__SIZEOF_INT128__)
+#define COVE_VECTOR_TEST(lanes, whole) (whole)
+#else
+#define COVE_VECTOR_TEST(lanes, whole) (lanes)
 #endif
 )";
 
