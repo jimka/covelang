@@ -207,6 +207,11 @@ impl String {
     inline Error append(Str text) {
         bool heap = (self._alloc & 1) != 0;
         size_t len = __builtin_expect(heap, 0) ? self._len : self._tag;
+
+        if (!heap && len > INLINE_CAPACITY) {
+            __builtin_unreachable();    // tells gcc that room cannot wrap, which it otherwise warns about at p[end]
+        }
+
         size_t room = (__builtin_expect(heap, 0) ? self._cap : INLINE_CAPACITY) - len;
 
         if (text.len > room) {
