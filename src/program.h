@@ -35,8 +35,8 @@ struct Module {
 
     /**
      * The modules this module re-exports with `export import`, with or without a list, those they re-export, and so
-     * on, each once and never itself (spec 2.2); set by the import pre-pass. Impl scope and the backend's includes use
-     * it; the C fold follows each line's list instead.
+     * on, each once and never itself (spec 2.2); set by the import pre-pass. Impl scope, `*` imports (spec 2.5) and the
+     * backend's includes use it; the C fold follows each line's list instead.
      */
     std::vector<Module *> reexports;
 

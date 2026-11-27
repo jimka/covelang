@@ -135,6 +135,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | In C | In Cove | Why |
 | --- | --- | --- |
 | `#include "geo.h"` | `import geo;` | [Modules](rationale.md#modules) |
+| `#include "geo.h"` and geo's names used without a prefix | `import geo { * };` | [Modules](rationale.md#modules) |
 | `#include <stdio.h>` | `import c "stdio.h";` | [C headers](rationale.md#c-headers) |
 | `#include <stdio.h>`, `<stdlib.h>`, `<string.h>` … | `import std::libc;` | [The standard library](rationale.md#the-standard-library) |
 | `#include <string.h>` alone | `import std::libc::string;` | [The standard library](rationale.md#the-standard-library) |

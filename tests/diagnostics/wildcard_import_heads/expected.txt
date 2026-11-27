@@ -1,0 +1,4 @@
+main.cove:10:6: error: 'Tr' is ambiguous: modules 'a' and 'b', which this file reaches through imports with '*', both declare it (spec 2.5)
+main.cove:14:6: error: 'Item' is ambiguous: modules 'a' and 'b', which this file reaches through imports with '*', both declare it (spec 2.5)
+main.cove:18:6: error: 'div_t' is ambiguous: modules 'a' and 'b', which this file reaches through imports with '*', both declare it (spec 2.5)
+main.cove:22:13: error: 'tm' is ambiguous: modules 'a' and 'b', which this file reaches through imports with '*', both declare it (spec 2.5)

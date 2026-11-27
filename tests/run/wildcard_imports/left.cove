@@ -1,0 +1,5 @@
+int shared = 1;
+
+int only_left = 3;
+
+int abs(int v) { return v + 100; }

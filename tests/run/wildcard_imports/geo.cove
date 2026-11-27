@@ -1,0 +1,28 @@
+// Declarations of each kind that `import geo { * };` binds unqualified, and a module geo re-exports with `*`, which
+// passes it on whole and binds its names here (spec 2.2, 2.5).
+export import extra { * };
+
+struct Point { int x; int y; }
+
+typedef struct Point Pt;
+
+enum Color { RED, GREEN }
+
+int counter = 5;
+
+static int hidden = 7;
+
+trait Area {
+    int area();
+}
+
+impl Point {
+    static Point new(int x, int y) { return (Point){ x, y }; }
+    int sum() { return self.x + self.y; }
+}
+
+int twice(int v) { return 2 * v + hidden - hidden; }
+
+int with_bonus() { return bonus + 2; }
+
+T first<T>(T a) { return a; }

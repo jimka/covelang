@@ -60,6 +60,9 @@ struct LocalRef {
     TagDecl *tag = nullptr;            // block-scope struct, union or enum definition
     Enumerator *enumerator = nullptr;  // constant of a block-scope enum
     const TypeParam *type_param = nullptr;  // a type parameter of the enclosing generic declaration (spec 8)
+
+    /** Equal when both name the same declaration; `LocalRef{}` names none. */
+    bool operator==(const LocalRef &) const = default;
 };
 
 /** A possibly qualified name as written, `x` or `geo::Vec2`. */

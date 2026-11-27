@@ -1,0 +1,11 @@
+struct Item { int w; }
+
+int shared;
+
+int unused;
+
+trait Tr {
+    int m();
+}
+
+struct Box<T> { T v; }

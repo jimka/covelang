@@ -175,8 +175,10 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, const ImplDe
     const SemType *c_type = is_tag || c_struct != nullptr ? nullptr : c_typedef_type(module, path.segments);
     Symbol *sym = c_struct != nullptr || c_type != nullptr ? nullptr : lookup_module_level(module, path.segments);
     Symbol *target = sym != nullptr && (!is_tag || sym->kind == SymbolKind::Tag) ? struct_behind(*sym) : nullptr;
+    // A name `*` imports make ambiguous, reported by lookup_module_level, is neither unknown nor a C struct (spec 2.5).
+    bool ambiguous = !path.is_qualified() && module.scope.ambiguous_imports.contains(path.segments[0].name);
 
-    if (is_tag && sym == nullptr && !path.is_qualified()) {
+    if (is_tag && sym == nullptr && !path.is_qualified() && !ambiguous) {
         c_struct = program.types.find_c_tag(TagKind::Struct, path.segments[0].name);
     } else if (!is_tag && sym != nullptr && target == nullptr) {
         c_struct = c_struct_behind(*sym, program.types);
@@ -199,7 +201,7 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, const ImplDe
 
     if (target == nullptr && (sym != nullptr || c_type != nullptr)) {
         error(path.loc(), "'" + path.spelling() + "' is not a struct; impl blocks attach functions to structs (spec 3)");
-    } else if (target == nullptr && !path.is_qualified()) {
+    } else if (target == nullptr && !path.is_qualified() && !ambiguous) {
         error(path.loc(), "unknown struct '" + spelling + "' in impl; impl blocks need a struct declared in a Cove "
                           "module or a C header (spec 3)");
     }

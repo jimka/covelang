@@ -1,0 +1,24 @@
+// A name that two declarations give through '*' imports is reported once where an impl head uses it, as a trait or
+// as the type the impl attaches to, and a C type of its name does not stand in for it (spec 2.5).
+import c "stdlib.h";
+import c "time.h";
+import a { * };
+import b { * };
+
+struct S { int v; }
+
+impl Tr for S {
+    int m() { return self.v; }
+}
+
+impl Item {
+    int get() { return 0; }
+}
+
+impl div_t {
+    int get() { return 0; }
+}
+
+impl struct tm {
+    int get() { return 0; }
+}

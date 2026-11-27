@@ -34,14 +34,16 @@ float shapes__area(struct shapes__Rect *r) {
 }
 ```
 
-**Why.** C has one global namespace, so libraries prefix every name by hand (`png_`, `SDL_`) and repeat each declaration in a header. A module is the prefix made by the compiler: `area` in `shapes` is `shapes__area`, and the header is generated. `static` keeps its C meaning, a name visible in its file only. Names declared in Cove may not contain `__`, so a mangled name never clashes with a name you wrote. A module can pass another on with `export import`, which is how `std::io` offers a few `stdio.h` names without a wrapper for each.
+**Why.** C has one global namespace, so libraries prefix every name by hand (`png_`, `SDL_`) and repeat each declaration in a header. A module is the prefix made by the compiler: `area` in `shapes` is `shapes__area`, and the header is generated. `static` keeps its C meaning, a name visible in its file only. Names declared in Cove may not contain `__`, so a mangled name never clashes with a name you wrote. A module can pass another on with `export import`, which is how `std::io` offers a few `stdio.h` names without a wrapper for each. `import m { * };` makes a module's names unqualified for a file that uses it throughout. Its names yield to the file's own declarations and listed names, and two that collide are an error only where used, so a module that adds an export does not break the files that import it with `*`.
 
-**Cost.** None at run time: the prefix is in the symbol name. Each module is one more `.c` file, which a project compiles only when it changed, and a module with nothing to compile gets none.
+**Cost.** None at run time: the prefix is in the symbol name. Each module is one more `.c` file, which a project compiles only when it changed, and a module with nothing to compile gets none. `*` is resolved by the compiler and changes no generated C.
 
 **Not chosen.**
 
 - Forbidding import cycles: the compiler collects every module's declarations before it checks any function body, so modules that use each other need no forward declarations ([spec 2.3](spec.md#23-namespace-and-cycles)).
 - A `from m import n` form: the brace list on `import` already selects and renames names, `import m { n as z };`.
+- Holding `*` to a list's rules, where every clash is an error at the import: a new export in a module would break every file that imports it with `*` and declares or imports that name, used or not.
+- The later import winning, as in Python: which declaration a name reaches would depend on the order of the imports.
 
 ## Methods and impl blocks
 
