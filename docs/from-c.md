@@ -138,6 +138,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | `#include <stdio.h>` | `import c "stdio.h";` | [C headers](rationale.md#c-headers) |
 | `#include <stdio.h>`, `<stdlib.h>`, `<string.h>` … | `import std::libc;` | [The standard library](rationale.md#the-standard-library) |
 | `#include <string.h>` alone | `import std::libc::string;` | [The standard library](rationale.md#the-standard-library) |
+| `#include <stdint.h>` and `<limits.h>` for `int32_t` and `INT32_MAX` | `import std::types;` | [The standard library](rationale.md#the-standard-library) |
 | `#if defined(__x86_64__)` around SSE2 code, `#else` a portable version | `group.x86_64.cove` beside `group.cove` | [Target files](rationale.md#target-files) |
 | `fprintf(stdout, "%d\n", n)` | `stdout.printf("%d\n", n)` with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
 | `fopen(path, "r")` and a `NULL` test | `io::File *f, io::Error e = io::open_file(path, io::READ);` and `e.failed()`, with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
@@ -176,7 +177,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | A timing loop with `clock_gettime`, best-of-N repetitions and a `volatile` sink | `[[bench]]` with `std::bench`, run by `cove test --bench` | [Benchmarks](rationale.md#benchmarks) |
 | A pointer and `strlen("…")`, or a macro using `sizeof("…") - 1` | `"…"` where a `Str` is wanted, with `import std::string;` | [String literals as Str](rationale.md#string-literals-as-str) |
 | `unsigned __int128`, GCC's `__uint128_t`, or a helper header around them | `uint128_t`, built in | [128-bit integers](rationale.md#128-bit-integers) |
-| `struct { float x, y, z; }` with `vec3_add(a, b)`, or cglm's `glm_vec3_add(a, b, dest)` | `typedef float Vec3 [[vector(3)]];` and `a + b` | [Vector types](rationale.md#vector-types) |
+| `struct { float x, y, z; }` with `vec3_add(a, b)`, or cglm's `glm_vec3_add(a, b, dest)` | `typedef float Vec3 [[vector(3)]];` and `a + b`, or `types::Vec3f` from `import std::types;` | [Vector types](rationale.md#vector-types) |
 | `__builtin_shufflevector(v, v, 2, 1, 0, 3)` or `_mm_shuffle_ps` | `v.zyxw`, also on an `__m128` its import lists: `import c "immintrin.h" { __m128 };` | [Vector types](rationale.md#vector-types) |
 | `_mm_movemask_ps(_mm_cmpeq_ps(a, b)) == 0xF` | `a == b`, with `__m128` listed as above | [Vector types](rationale.md#vector-types) |
 | A `#define` constant shared through a header | An exported `enum` | [Modules](rationale.md#modules) |

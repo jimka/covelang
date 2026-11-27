@@ -1,0 +1,15 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::types::floating: float.h's limits of float, double and long double, passed on from std::libc::limits; see the
+// standard library reference, docs/std/types.md in the Cove repository.
+export import std::libc::limits {
+    FLT_RADIX,
+    FLT_MANT_DIG, FLT_DIG, FLT_DECIMAL_DIG, FLT_EPSILON, FLT_MIN, FLT_TRUE_MIN, FLT_MAX,
+    FLT_MIN_EXP, FLT_MAX_EXP, FLT_MIN_10_EXP, FLT_MAX_10_EXP,
+    DBL_MANT_DIG, DBL_DIG, DBL_DECIMAL_DIG, DBL_EPSILON, DBL_MIN, DBL_TRUE_MIN, DBL_MAX,
+    DBL_MIN_EXP, DBL_MAX_EXP, DBL_MIN_10_EXP, DBL_MAX_10_EXP,
+    LDBL_MANT_DIG, LDBL_DIG, LDBL_DECIMAL_DIG, LDBL_EPSILON, LDBL_MIN, LDBL_TRUE_MIN, LDBL_MAX,
+    LDBL_MIN_EXP, LDBL_MAX_EXP, LDBL_MIN_10_EXP, LDBL_MAX_10_EXP
+};

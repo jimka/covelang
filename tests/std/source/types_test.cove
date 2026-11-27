@@ -1,0 +1,189 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::types' API (docs/std/types.md): the vector names, their identities, and the integer and floating limits, all
+// through one import of std::types.
+import std::types { Vec4f, Vec4i };
+import std::test;
+
+/**
+ * One vector name, its size, lane size and lane kind as compiled, and the size, storage lanes and kind it should have.
+ * A lane is unsigned when 0 - 1 wraps above 0, and floating when (0 + 1) / 2 stays above 0.
+ */
+struct Shape {
+    const char *name;
+    size_t size;
+    size_t lane_size;
+    bool wraps;               // 0 - 1 > 0 in lane 0
+    bool halves;              // (0 + 1) / 2 > 0 in lane 0
+    size_t expected_size;
+    size_t expected_lanes;    // lanes in storage: 4 for a 3-lane type
+    char expected_kind;       // 'u' unsigned, 'i' signed, 'f' floating
+}
+
+/** A vector type of the test's own, the same type as types::Vec16u8. */
+typedef uint8_t Bytes [[vector(16)]];
+
+/** 3-lane types of the test's own, the same types as types::Vec3f, Vec3d, Vec3i and Vec3u and not their 4-lane ones. */
+typedef float Floats3 [[vector(3)]];
+typedef double Doubles3 [[vector(3)]];
+typedef int32_t Ints3 [[vector(3)]];
+typedef uint32_t Uints3 [[vector(3)]];
+
+/** 4-lane types of the test's own, the same types as types::Vec4i64 and Vec4u64 and not 3-lane ones of 8-byte lanes. */
+typedef int64_t Longs4 [[vector(4)]];
+typedef uint64_t Ulongs4 [[vector(4)]];
+
+[[test]] void vector_types_have_their_sizes_and_lanes() {
+    // Local, since pass 1 cannot read sizeof(types::Vec2f) at file scope.
+    Shape shapes[] = {
+        { "Vec2f", sizeof(types::Vec2f), sizeof(((types::Vec2f){})[0]), ((types::Vec2f){} - 1)[0] > 0,
+          (((types::Vec2f){} + 1) / 2)[0] > 0, 8, 2, 'f' },
+        { "Vec3f", sizeof(types::Vec3f), sizeof(((types::Vec3f){})[0]), ((types::Vec3f){} - 1)[0] > 0,
+          (((types::Vec3f){} + 1) / 2)[0] > 0, 16, 4, 'f' },
+        { "Vec4f", sizeof(Vec4f), sizeof(((Vec4f){})[0]), ((Vec4f){} - 1)[0] > 0,
+          (((Vec4f){} + 1) / 2)[0] > 0, 16, 4, 'f' },
+        { "Vec2d", sizeof(types::Vec2d), sizeof(((types::Vec2d){})[0]), ((types::Vec2d){} - 1)[0] > 0,
+          (((types::Vec2d){} + 1) / 2)[0] > 0, 16, 2, 'f' },
+        { "Vec3d", sizeof(types::Vec3d), sizeof(((types::Vec3d){})[0]), ((types::Vec3d){} - 1)[0] > 0,
+          (((types::Vec3d){} + 1) / 2)[0] > 0, 32, 4, 'f' },
+        { "Vec4d", sizeof(types::Vec4d), sizeof(((types::Vec4d){})[0]), ((types::Vec4d){} - 1)[0] > 0,
+          (((types::Vec4d){} + 1) / 2)[0] > 0, 32, 4, 'f' },
+        { "Vec2i", sizeof(types::Vec2i), sizeof(((types::Vec2i){})[0]), ((types::Vec2i){} - 1)[0] > 0,
+          (((types::Vec2i){} + 1) / 2)[0] > 0, 8, 2, 'i' },
+        { "Vec3i", sizeof(types::Vec3i), sizeof(((types::Vec3i){})[0]), ((types::Vec3i){} - 1)[0] > 0,
+          (((types::Vec3i){} + 1) / 2)[0] > 0, 16, 4, 'i' },
+        { "Vec4i", sizeof(Vec4i), sizeof(((Vec4i){})[0]), ((Vec4i){} - 1)[0] > 0,
+          (((Vec4i){} + 1) / 2)[0] > 0, 16, 4, 'i' },
+        { "Vec2u", sizeof(types::Vec2u), sizeof(((types::Vec2u){})[0]), ((types::Vec2u){} - 1)[0] > 0,
+          (((types::Vec2u){} + 1) / 2)[0] > 0, 8, 2, 'u' },
+        { "Vec3u", sizeof(types::Vec3u), sizeof(((types::Vec3u){})[0]), ((types::Vec3u){} - 1)[0] > 0,
+          (((types::Vec3u){} + 1) / 2)[0] > 0, 16, 4, 'u' },
+        { "Vec4u", sizeof(types::Vec4u), sizeof(((types::Vec4u){})[0]), ((types::Vec4u){} - 1)[0] > 0,
+          (((types::Vec4u){} + 1) / 2)[0] > 0, 16, 4, 'u' },
+        { "Vec16u8", sizeof(types::Vec16u8), sizeof(((types::Vec16u8){})[0]), ((types::Vec16u8){} - 1)[0] > 0,
+          (((types::Vec16u8){} + 1) / 2)[0] > 0, 16, 16, 'u' },
+        { "Vec16i8", sizeof(types::Vec16i8), sizeof(((types::Vec16i8){})[0]), ((types::Vec16i8){} - 1)[0] > 0,
+          (((types::Vec16i8){} + 1) / 2)[0] > 0, 16, 16, 'i' },
+        { "Vec8u16", sizeof(types::Vec8u16), sizeof(((types::Vec8u16){})[0]), ((types::Vec8u16){} - 1)[0] > 0,
+          (((types::Vec8u16){} + 1) / 2)[0] > 0, 16, 8, 'u' },
+        { "Vec8i16", sizeof(types::Vec8i16), sizeof(((types::Vec8i16){})[0]), ((types::Vec8i16){} - 1)[0] > 0,
+          (((types::Vec8i16){} + 1) / 2)[0] > 0, 16, 8, 'i' },
+        { "Vec4u32", sizeof(types::Vec4u32), sizeof(((types::Vec4u32){})[0]), ((types::Vec4u32){} - 1)[0] > 0,
+          (((types::Vec4u32){} + 1) / 2)[0] > 0, 16, 4, 'u' },
+        { "Vec4i32", sizeof(types::Vec4i32), sizeof(((types::Vec4i32){})[0]), ((types::Vec4i32){} - 1)[0] > 0,
+          (((types::Vec4i32){} + 1) / 2)[0] > 0, 16, 4, 'i' },
+        { "Vec2u64", sizeof(types::Vec2u64), sizeof(((types::Vec2u64){})[0]), ((types::Vec2u64){} - 1)[0] > 0,
+          (((types::Vec2u64){} + 1) / 2)[0] > 0, 16, 2, 'u' },
+        { "Vec2i64", sizeof(types::Vec2i64), sizeof(((types::Vec2i64){})[0]), ((types::Vec2i64){} - 1)[0] > 0,
+          (((types::Vec2i64){} + 1) / 2)[0] > 0, 16, 2, 'i' },
+        { "Vec4f32", sizeof(types::Vec4f32), sizeof(((types::Vec4f32){})[0]), ((types::Vec4f32){} - 1)[0] > 0,
+          (((types::Vec4f32){} + 1) / 2)[0] > 0, 16, 4, 'f' },
+        { "Vec2f64", sizeof(types::Vec2f64), sizeof(((types::Vec2f64){})[0]), ((types::Vec2f64){} - 1)[0] > 0,
+          (((types::Vec2f64){} + 1) / 2)[0] > 0, 16, 2, 'f' },
+        { "Vec32u8", sizeof(types::Vec32u8), sizeof(((types::Vec32u8){})[0]), ((types::Vec32u8){} - 1)[0] > 0,
+          (((types::Vec32u8){} + 1) / 2)[0] > 0, 32, 32, 'u' },
+        { "Vec32i8", sizeof(types::Vec32i8), sizeof(((types::Vec32i8){})[0]), ((types::Vec32i8){} - 1)[0] > 0,
+          (((types::Vec32i8){} + 1) / 2)[0] > 0, 32, 32, 'i' },
+        { "Vec16u16", sizeof(types::Vec16u16), sizeof(((types::Vec16u16){})[0]), ((types::Vec16u16){} - 1)[0] > 0,
+          (((types::Vec16u16){} + 1) / 2)[0] > 0, 32, 16, 'u' },
+        { "Vec16i16", sizeof(types::Vec16i16), sizeof(((types::Vec16i16){})[0]), ((types::Vec16i16){} - 1)[0] > 0,
+          (((types::Vec16i16){} + 1) / 2)[0] > 0, 32, 16, 'i' },
+        { "Vec8u32", sizeof(types::Vec8u32), sizeof(((types::Vec8u32){})[0]), ((types::Vec8u32){} - 1)[0] > 0,
+          (((types::Vec8u32){} + 1) / 2)[0] > 0, 32, 8, 'u' },
+        { "Vec8i32", sizeof(types::Vec8i32), sizeof(((types::Vec8i32){})[0]), ((types::Vec8i32){} - 1)[0] > 0,
+          (((types::Vec8i32){} + 1) / 2)[0] > 0, 32, 8, 'i' },
+        { "Vec4u64", sizeof(types::Vec4u64), sizeof(((types::Vec4u64){})[0]), ((types::Vec4u64){} - 1)[0] > 0,
+          (((types::Vec4u64){} + 1) / 2)[0] > 0, 32, 4, 'u' },
+        { "Vec4i64", sizeof(types::Vec4i64), sizeof(((types::Vec4i64){})[0]), ((types::Vec4i64){} - 1)[0] > 0,
+          (((types::Vec4i64){} + 1) / 2)[0] > 0, 32, 4, 'i' },
+        { "Vec8f32", sizeof(types::Vec8f32), sizeof(((types::Vec8f32){})[0]), ((types::Vec8f32){} - 1)[0] > 0,
+          (((types::Vec8f32){} + 1) / 2)[0] > 0, 32, 8, 'f' },
+        { "Vec4f64", sizeof(types::Vec4f64), sizeof(((types::Vec4f64){})[0]), ((types::Vec4f64){} - 1)[0] > 0,
+          (((types::Vec4f64){} + 1) / 2)[0] > 0, 32, 4, 'f' },
+    };
+
+    for (size_t i = 0; i < sizeof(shapes) / sizeof(shapes[0]); i++) {
+        Shape s = shapes[i];
+        char kind = s.wraps ? 'u' : s.halves ? 'f' : 'i';
+
+        test::checkf(s.size == s.expected_size && s.size / s.lane_size == s.expected_lanes && kind == s.expected_kind,
+                     "%s: %zu bytes, %zu lanes of kind %c", s.name, s.size, s.size / s.lane_size, kind);
+    }
+}
+
+// Each pointer initialization compiles only when its two types are one.
+[[test]] void one_shape_is_one_type() {
+    Vec4f v = { 1, 2, 3, 4 };
+    types::Vec4f32 *same = &v;
+    typeof(v < v) mask = v < *same;
+    Vec4i *mask_type = &mask;
+    test::equal<int32_t>((*mask_type)[0], 0);
+
+    Vec4i ints = { 5, 6, 7, 8 };
+    types::Vec4i32 *ints_same = &ints;
+    test::equal<int32_t>((*ints_same)[3], 8);
+
+    types::Vec4u uints = { 1, 2, 3, 4 };
+    types::Vec4u32 *uints_same = &uints;
+    test::equal<uint32_t>((*uints_same)[0], 1);
+
+    types::Vec2d pair = { 1, 2 };
+    types::Vec2f64 *pair_same = &pair;
+    test::equal<double>((*pair_same)[1], 2);
+
+    types::Vec4d quad = { 1, 2, 3, 4 };
+    types::Vec4f64 *quad_same = &quad;
+    test::equal<double>((*quad_same)[3], 4);
+
+    // A user's typedef of uint8_t x 16 is the same type, and its lanes are unsigned.
+    types::Vec16u8 u = {};
+    Bytes *own = &u;
+    *own -= 1;
+    test::equal<uint8_t>(u[15], UINT8_MAX);
+
+    // A 3-lane name has 3 lanes: Cove rejects a pointer between 3 and 4 lanes, though both take 4 lanes of storage.
+    types::Vec3f f3 = { 1, 2, 3 };
+    Floats3 *own_f3 = &f3;
+    types::Vec3d d3 = { 1, 2, 3 };
+    Doubles3 *own_d3 = &d3;
+    types::Vec3i i3 = { 1, 2, 3 };
+    Ints3 *own_i3 = &i3;
+    types::Vec3u u3 = { 1, 2, 3 };
+    Uints3 *own_u3 = &u3;
+    // In parentheses: spec 7.11 allows no swizzle after ->.
+    test::check((*own_f3).z == 3 && (*own_d3).z == 3 && (*own_i3).z == 3 && (*own_u3).z == 3);
+
+    // Vec4i64 and Vec4u64 have no other name of their lane type and count, and 3 lanes of 8 bytes take 32 bytes too.
+    types::Vec4i64 i4 = { 1, 2, 3, 4 };
+    Longs4 *own_i4 = &i4;
+    types::Vec4u64 u4 = { 1, 2, 3, 4 };
+    Ulongs4 *own_u4 = &u4;
+    test::check((*own_i4).w == 4 && (*own_u4).w == 4);
+
+    // By value only: clang's mask of 8-byte lanes is a long long vector.
+    types::Vec2f64 d = { 1, 2 };
+    types::Vec2i64 m = d < 2;
+    test::equal<int64_t>(m[0], -1);
+    test::equal<int64_t>(m[1], 0);
+}
+
+// The values assume a 64-bit LP64 target, which is all Cove targets.
+[[test]] void limits_are_visible_and_right() {
+    test::equal<int32_t>(INT32_MAX, 2147483647);
+    test::equal<int64_t>(types::INT64_MIN, -INT64_MAX - 1);
+    test::equal<uint8_t>(UINT8_MAX, 255);
+    test::equal<size_t>(SIZE_MAX, (size_t)-1);
+    test::equal<ptrdiff_t>(PTRDIFF_MAX, INTPTR_MAX);
+    test::equal<int>(CHAR_BIT, 8);
+    test::equal<int>(INT_MAX, INT32_MAX);
+    test::equal<long>(LONG_MAX, INT64_MAX);
+    test::equal<float>(FLT_EPSILON, 0x1p-23f);
+    test::equal<double>(DBL_EPSILON, 0x1p-52);
+    test::equal<int>(DBL_MANT_DIG, 53);
+    test::check(LDBL_MANT_DIG >= DBL_MANT_DIG);
+
+    nullptr_t none = nullptr;
+    test::check(none == nullptr && alignof(max_align_t) >= alignof(double));
+}

@@ -1,0 +1,9 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::types: the basic type names and their limits in one import, which re-exports its three submodules whole; see
+// the standard library reference, docs/std/types.md in the Cove repository.
+export import std::types::integer;
+export import std::types::floating;
+export import std::types::vector;
