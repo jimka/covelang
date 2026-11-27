@@ -565,6 +565,10 @@ Vec4 point(Vec3 p) {
 bool same_xy(Vec4 a, Vec4 b) {
     return a.xy == b.xy;
 }
+
+bool same(Vec4 a, Vec4 b) {
+    return a == b;
+}
 ```
 ```c
 // generated C, abridged; V2 is typeof(float __attribute__((vector_size(2 * sizeof(float)))))
@@ -581,11 +585,15 @@ bool vectors__same_xy(vectors__Vec4 a, vectors__Vec4 b) {
     { [[maybe_unused]] typeof(int __attribute__((vector_size(2 * sizeof(int))))) t;
       return ((t = ((V2){ a[0], a[1] } == (V2){ b[0], b[1] })), (bool)((t[0] & t[1]) != 0)); }
 }
+bool vectors__same(vectors__Vec4 a, vectors__Vec4 b) {
+    { [[maybe_unused]] typeof(int __attribute__((vector_size(4 * sizeof(int))))) t;
+      return ((t = (a == b)), (bool)COVE_VECTOR_TEST((t[0] & t[1] & t[2] & t[3]) != 0, ~(int128_t)t == 0)); }
+}
 ```
 
 **Why.** Game math wants `a + b` on 2, 3 and 4 lanes and SIMD code wants it on 16 or 32; gcc and clang already compile their `vector_size` extension to SSE, AVX or NEON, so Cove types it rather than wrapping a library. A swizzle as a compound literal of lane reads compiles to the same single shuffle as `__builtin_shufflevector`, with no power-of-two limit. `==` gives one `bool` because `if (pos == target)` is what game code means, while the ordering comparisons keep SIMD's masks. A 3-lane vector takes 16 bytes because a register holds 4 lanes, and packed storage measured no slower.
 
-**Cost.** None at run time beyond C's: the operators are the C compiler's. A value a lowering reads more than once costs a local the compiler keeps in a register. `==` costs a reduction over the mask.
+**Cost.** None at run time beyond C's: the operators are the C compiler's. A value a lowering reads more than once costs a local the compiler keeps in a register. `==` costs a reduction over the mask: a few instructions for a mask of up to 16 bytes and 4 or more lanes, which gcc reads as one integer and clang turns into one mask move; with gcc, a wider mask costs a read per lane.
 
 **Not chosen.**
 
@@ -594,6 +602,8 @@ bool vectors__same_xy(vectors__Vec4 a, vectors__Vec4 b) {
 - `==` as C's mask: `if (a == b)` would not compile.
 - A statement expression `({ … })` for values read twice: not C23, as for `??`.
 - A generated typedef per vector type without one: a registry like the struct instances' for something `typeof` already spells.
+- One test for every compiler: reading the mask whole costs clang up to three instructions where it already turns the lane test into one mask move, as for `(b & 0x80) == 0`, and the lane test costs gcc a store per lane.
+- Reading a mask over 16 bytes in 8- or 16-byte pieces: gcc without AVX then compares the vectors one lane at a time, which is worse than the lane test.
 
 ## Generics
 
