@@ -71,8 +71,8 @@ $ cove run counter.cove
 - Vector types: `typedef float Vec4 [[vector(4)]];` gives SIMD vectors with C's operators, `v.xyz` swizzles, `(Vec4){ v.xyz, 1 }` and one `bool` from `==`, lowered to the C compiler's vector extension ([why](docs/rationale.md#vector-types)).
 - Generics: `struct Stack<T>`, `max<T>(…)` and `impl<T> Stack<T>`, one copy per type, with no `void *`, and trait bounds such as `T: ops::Ord`, whose operators work on structs through an impl ([why](docs/rationale.md#generics)).
 - Syntax changes: a few C forms are rejected so the rest parses without guessing ([why](docs/rationale.md#syntax-changes)).
-- Tests: `[[test]]` functions beside the code, run by `cove test`, with no framework and no cost to a normal build ([why](docs/rationale.md#tests)), mocks of any function, C ones included, and access to statics ([why](docs/rationale.md#mocks)).
-- A standard library that costs what its C calls cost: `std::libc`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::vec`, `std::pool` and `std::test` ([why](docs/rationale.md#the-standard-library)).
+- Tests: `[[test]]` functions beside the code, run by `cove test` ([why](docs/rationale.md#tests)), and benchmarks beside them, run by `cove test --bench` ([why](docs/rationale.md#benchmarks)), with no framework and no cost to a normal build, mocks of any function, C ones included, and access to statics ([why](docs/rationale.md#mocks)).
+- A standard library that costs what its C calls cost: `std::libc`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::vec`, `std::pool`, `std::bench` and `std::test` ([why](docs/rationale.md#the-standard-library)).
 
 ## Documentation
 

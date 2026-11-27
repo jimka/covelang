@@ -118,6 +118,7 @@ A table replaces pkg-config for its package; a missing key is `[]`, and a table 
 | `cove run [-- args]` | build, then run the program with `args` | build in a temporary directory and run |
 | `cove clean` | remove `build/` | |
 | `cove test` | build and run the tests of `source/` | error |
+| `cove test --bench` | build the tests of `source/` in release and run their benchmarks | error |
 
 Without a file argument, a command works on the project found in the current directory or the nearest parent that has a `cove.project`, so it can run from any subdirectory. Naming a file always selects single-file mode, even inside a project. `cove run` runs the program in the directory `cove` was started from.
 
@@ -133,6 +134,7 @@ Options:
 | `-Werror` | make cove's warnings errors (for the C compiler's, use `--cflag -Werror`) |
 | `--filter TEXT` | `cove test` only: the tests whose `module::name` contains `TEXT`, or just the one named exactly `TEXT` |
 | `--timeout N` | `cove test` only: seconds each test may run (default: 10) |
+| `--bench` | `cove test` only: run the `[[bench]]` functions instead of the tests, with the release profile, one at a time, with no timeout unless `--timeout` gives one, and print what each prints |
 | `--root DIR` | single file only: the source root (default: the file's directory) |
 | `-d DIR` | single file only: the directory for generated C |
 | `-o FILE` | single file only: the executable to write (default: the file's name without `.cove`, in the current directory; a directory of that name is an error) |
@@ -208,6 +210,33 @@ $ gdb --args build/debug-test/score score_test::clamps_high_scores
   editor's lock file such as `.#score_test.cove` is left alone.
 - Limits: test files in symlinked directories are not found, and a test file that is not found is not reported. A
   process that a test starts is not killed with it.
+
+## Benchmarks
+
+A benchmark is a `[[bench]]` function in a test file, under the rules of a test, that measures its code with
+[std::bench](std/bench.md). `cove test` compiles the benchmarks but does not run them; `cove test --bench` runs the
+benchmarks instead of the tests:
+
+- It builds `build/release-test/`, the same build as `cove test --release`, so `asserts` is off by default and a
+  benchmark that calls `test::mock` is skipped. `--release --bench` means the same.
+- The benchmarks run one at a time, in source order, each in a process of its own. Each prints as a test does,
+  `ok   <name> (<ms> ms)`, followed by the lines it printed, a passing benchmark's too.
+- There is no time limit unless `--timeout N` gives one.
+- `-j N` sets only how many C files compile at once.
+- `--filter TEXT` selects among the benchmarks as among tests. No `[[bench]]` function at all, or a filter that
+  matches none, is an error, status 1.
+
+```console
+$ cove test --bench --filter memchr
+ok   find_test::find_against_memchr (634 ms)
+find_byte 4 KiB               1651.95 ns/op  ±1.7%
+memchr 4 KiB                    20.10 ns/op  ±4.5%  0.0122x find_byte 4 KiB
+1 passed, 0 failed, 0 skipped
+```
+
+The debug or release executable runs one benchmark by name, as it runs a test: `build/release-test/find
+find_test::find_against_memchr`. Run benchmarks on a quiet machine, and to compare instruction sets, set `-march` flags
+in the release profile's `cflags`.
 
 ## The compile commands
 
