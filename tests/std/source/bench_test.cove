@@ -1,0 +1,42 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::bench (docs/std/bench.md): the loop of next() for one variant and for a comparison.
+import std::bench;
+import std::test;
+
+[[test]] void start_measures_to_the_end() {
+    bench::Bench b = bench::start("empty");
+    size_t last = 0;
+    int same = 0;    // how many counts in a row, up to the last, equal the last
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        same = n == last ? same + 1 : 1;
+        last = n;
+
+        for (size_t i = 0; i < n; i++) {
+            bench::keep(&i);
+        }
+    }
+
+    test::check(same >= 21);    // the measured samples, SAMPLES of them, share the calibrated count
+    test::equal<size_t>(b.next(), 0);
+}
+
+[[test]] void compare_alternates() {
+    bench::Bench b = bench::compare("a", "b");
+    int expected = 0;
+    bool alternates = true;
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        alternates = alternates && b.variant() == expected;
+        expected = 1 - expected;
+
+        for (size_t i = 0; i < n; i++) {
+            bench::keep(&i);
+        }
+    }
+
+    test::check(alternates);
+}

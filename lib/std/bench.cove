@@ -1,0 +1,150 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::bench: measuring the time of code in a [[bench]] function, which cove test --bench runs; see the standard
+// library reference, docs/std/bench.md in the Cove repository.
+export import std::libc::stddef { size_t };
+import std::libc::io;
+import std::libc::stdint;
+import std::libc::stdlib;
+import std::libc::time;
+
+enum {
+    SAMPLES = 21,               // measured samples per variant: odd, so the median is one sample; quartiles at 5 and 15
+    VARIANTS_MAX = 2,           // compare takes two
+    SAMPLE_NS = 10000000,       // 10 ms: far above the clock's resolution, and a comparison still takes about 0.5 s
+    ITERATION_BITS = 40,        // calibration stops at 2^40 iterations, which no real loop runs in 10 ms
+    REMOVED_NS = 1000,          // a sample under 1 us, 10^4 times shorter than SAMPLE_NS, timed the clock, not work
+};
+
+/** A measurement of one variant, or a comparison of two; made by start or compare. */
+struct Bench {
+    const char *_names[VARIANTS_MAX];
+    int _variants;              // 1 or 2
+    int _variant;               // the variant of the running sample; -1 before the first
+    bool _calibrating;
+    int _taken;                 // samples measured so far, of SAMPLES * _variants
+    size_t _n;                  // iterations per sample
+    int64_t _start;             // when the running sample started, in ns
+    double _times[VARIANTS_MAX][SAMPLES];   // ns per iteration of each measured sample
+}
+
+/** Where keep stores its pointer; exported only for keep's inline copy. */
+const void *volatile sink;
+
+/** The wall clock in ns, or 0 if it fails: C11's TIME_UTC, since -std=c2x hides clock_gettime and CLOCK_MONOTONIC. */
+static int64_t now_ns() {
+    struct timespec t = {};
+    (void)timespec_get(&t, TIME_UTC);
+
+    return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;    // 10^9 ns in a second
+}
+
+/** The qsort order of two doubles: negative, zero or positive as a is below, equal to or above b. */
+static int by_value(const void *a, const void *b) {
+    double x = *(const double *)a;
+    double y = *(const double *)b;
+
+    return (x > y) - (x < y);
+}
+
+/**
+ * Sort one variant's per-iteration times.
+ *
+ * @param times - SAMPLES times in ns, sorted in place.
+ * @returns the median, then half the interquartile range as a percentage of the median.
+ */
+static (double, double) median_and_spread(double *times) {
+    qsort(times, SAMPLES, sizeof(double), by_value);
+    double median = times[SAMPLES / 2];
+
+    return median, median > 0 ? (times[3 * SAMPLES / 4] - times[SAMPLES / 4]) / 2 / median * 100 : 0;
+}
+
+/**
+ * Print one line per variant: its median and spread, the second's as a multiple of the first's, or "no time" for a
+ * variant whose median sample took under REMOVED_NS, as every sample does once calibration reached its cap.
+ */
+static void print_result(Bench *b) {
+    double first = 0;
+
+    for (int v = 0; v < b._variants; v++) {
+        double median, double spread = median_and_spread(b._times[v]);
+
+        if (median * (double)b._n < REMOVED_NS) {
+            printf("%-24s no time: the compiler removed the work; pass its inputs and results to bench::keep\n",
+                   b._names[v]);
+            continue;
+        }
+
+        printf("%-24s %12.2f ns/op  ±%.1f%%", b._names[v], median, spread);
+
+        if (v == 0) {
+            first = median;
+        } else if (first > 0) {
+            printf("  %.3gx %s", median / first, b._names[0]);
+        }
+
+        printf("\n");
+    }
+}
+
+/** A measurement of one variant, printed under name. */
+Bench start(const char *name) {
+    return (Bench){ ._names = { name }, ._variants = 1, ._variant = -1, ._calibrating = true, ._n = 1 };
+}
+
+/** A comparison of two variants, measured in turns, sample by sample; the second printed as a multiple of the first. */
+Bench compare(const char *first, const char *second) {
+    return (Bench){ ._names = { first, second }, ._variants = 2, ._variant = -1, ._calibrating = true, ._n = 1 };
+}
+
+impl Bench {
+    /**
+     * End the running sample, if one is, and start the next; out of line, so it does not change the timed loop.
+     *
+     * @returns how many iterations the next sample runs, or 0 once the result is printed.
+     */
+    [[gnu::noinline]] size_t next() {
+        int64_t end = now_ns();
+        int total = SAMPLES * self._variants;
+
+        if (self._taken == total) {
+            return 0;    // printed already: a call after the end does nothing
+        }
+
+        if (self._variant >= 0) {
+            int64_t elapsed = end - self._start;
+
+            if (!self._calibrating) {
+                self._times[self._variant][self._taken / self._variants] = (double)elapsed / (double)self._n;
+                self._taken++;
+            } else if (elapsed >= SAMPLE_NS || self._n >> ITERATION_BITS != 0) {
+                self._calibrating = false;
+            } else {
+                self._n *= 2;
+            }
+        }
+
+        if (self._taken == total) {
+            print_result(self);
+
+            return 0;
+        }
+
+        self._variant = (self._variant + 1) % self._variants;
+        self._start = now_ns();
+
+        return self._n;
+    }
+
+    /** The variant the running sample is for: 0, or 1 for the second of a comparison; inline, as the loop reads it. */
+    inline int variant() const { return self._variant; }
+}
+
+/** Make the compiler assume that what p points to is read and changed here, so the work behind it is not removed. */
+inline void keep(const void *p) {
+    sink = p;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+}

@@ -18,11 +18,14 @@ bool is_test_module(const Module &module);
 /** A test's name as `cove test` prints and selects it: `module::name`. */
 std::string test_name(const Symbol &test);
 
+/** Whether a function of `Program::tests` is a benchmark: it has `[[bench]]` (spec 7.8). */
+bool is_bench(const Symbol &sym);
+
 /**
- * Check every `[[test]]` in the program, and in a test build what it cannot hold: in a test file a `main`, an
- * `[[export]]` or a function that hides one of a module under test (spec 7.8). In a test build, rename a `main` outside
- * the test files `<prefix>__main` (spec 7.9), fill `program.tests` and warn about a test file without a test. Runs
- * after declaration collection.
+ * Check every `[[test]]` and `[[bench]]` in the program, and in a test build what it cannot hold: in a test file a
+ * `main`, an `[[export]]` or a function that hides one of a module under test (spec 7.8). In a test build, rename a
+ * `main` outside the test files `<prefix>__main` (spec 7.9), fill `program.tests` with the tests and the benchmarks and
+ * warn about a test file without either. Runs after declaration collection.
  *
  * @returns false if any error was reported.
  */

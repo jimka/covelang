@@ -6,6 +6,7 @@
 import std::string { Str, String };
 import std::text::utf8;
 import std::test;
+import std::bench;
 
 [[test]] void decode() {
     struct Row { const char *label; Str bytes; uint32_t code; size_t size; }
@@ -92,4 +93,22 @@ import std::test;
 
     test::equal_text(copy.as_str(), input);
     copy.free();
+}
+
+[[bench]] void validates_4_kib_of_ascii() {
+    static char text[4096];    // 4 KiB: a page of text, long enough that the scan outweighs the call
+
+    for (size_t i = 0; i < sizeof(text); i++) {
+        text[i] = 'a';
+    }
+
+    bench::Bench b = bench::start("validate 4 KiB ascii");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t i = 0; i < n; i++) {
+            bench::keep(text);
+            _, bool ok = utf8::validate((Str){ text, sizeof(text) });
+            bench::keep(&ok);
+        }
+    }
 }
