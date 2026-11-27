@@ -26,12 +26,14 @@ inline constexpr unsigned DEFAULT_TEST_TIMEOUT = 10;
 bool find_test_files(const std::string &root, std::vector<std::string> &files);
 
 /**
- * Take an exclusive lock on `<out>.lock`, waiting for another run that holds it, and keep it until cove exits.
+ * Take an exclusive lock on `<out>.lock`, waiting for another run that holds it, and keep it until cove exits or
+ * replaces itself with a program, as the lock file is not inherited.
  *
- * @param out - the test build's directory, `build/<profile>-test`.
- * @returns false after reporting that the lock file cannot be opened or locked.
+ * @param out - the build's directory: `build/<profile>-test`, or the directory where `cove run` builds a file.
+ * @param report - whether to report a failure; `cove run` builds elsewhere instead.
+ * @returns false, after reporting it if asked, when the lock file cannot be opened or locked.
  */
-bool lock_test_build(const std::string &out);
+bool lock_build(const std::string &out, bool report = true);
 
 /**
  * The tests `filter` selects, or the benchmarks when `benches` is set: the one whose `module::name` is `filter`, else

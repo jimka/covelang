@@ -52,7 +52,8 @@ bool is_keyword(std::string_view word);
  *
  * Pulling tokens one at a time lets the import pre-pass stop at the end of the import section without lexing the
  * rest of the file. Comments and whitespace are skipped. Preprocessor lines become single Directive tokens, because
- * the frontend does not preprocess yet; they are passed through to the generated C.
+ * the frontend does not preprocess yet; they are passed through to the generated C. A first line starting with `#!`
+ * is skipped (spec 2.1).
  *
  * Malformed input (an unterminated comment or literal, a stray character) is reported and throws FatalError.
  * An identifier containing `__` is reported but lexing continues (spec 3.6).

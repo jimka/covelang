@@ -60,6 +60,12 @@ bool is_keyword(std::string_view word) {
 Lexer::Lexer(const SourceFile &file, uint32_t start_offset) : _file(file), _text(file.text) {
     advance(start_offset);
 
+    // An interpreter line, `#!/usr/bin/env -S cove run`, is skipped to its newline, which keeps the line count
+    // (spec 2.1).
+    if (_pos == 0 && _text.starts_with("#!")) {
+        advance(std::min(_text.find('\n'), _text.size()));
+    }
+
     size_t line_begin = _text.rfind('\n', _pos == 0 ? 0 : _pos - 1);
     line_begin = line_begin == std::string_view::npos || _pos == 0 ? 0 : line_begin + 1;
     _at_line_start = _text.substr(line_begin, _pos - line_begin).find_first_not_of(" \t\f\v") == std::string_view::npos;

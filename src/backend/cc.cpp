@@ -8,6 +8,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
 #include <filesystem>
 #include <map>
@@ -213,9 +214,8 @@ std::string command_stamp(const CcCommand &cmd) {
     return cc + " " + join_path(cmd.cflags, " ") + "\n" + cc + " " + join_path(cmd.ldflags, " ") + "\n";
 }
 
-} // namespace
-
-pid_t start_process(const std::vector<std::string> &argv, const std::string &output, unsigned time_limit) {
+/** The pointers execvp and fexecve take: each argument's text, then a null pointer. */
+std::vector<char *> c_argv(const std::vector<std::string> &argv) {
     std::vector<char *> args;
 
     for (const std::string &arg : argv) {
@@ -223,6 +223,14 @@ pid_t start_process(const std::vector<std::string> &argv, const std::string &out
     }
 
     args.push_back(nullptr);
+
+    return args;
+}
+
+} // namespace
+
+pid_t start_process(const std::vector<std::string> &argv, const std::string &output, unsigned time_limit) {
+    std::vector<char *> args = c_argv(argv);
     std::fflush(nullptr);
     pid_t pid = fork();
 
@@ -265,6 +273,28 @@ int run_process(const std::vector<std::string> &argv, const std::string &output)
     }
 
     return exit_status(status);
+}
+
+void exec_program(const std::string &exe, const std::vector<std::string> &argv, const std::string &remove_dir) {
+    // Opened first, so the program still runs once its directory is removed. Not inherited by the program.
+    int fd = open(exe.c_str(), O_RDONLY | O_CLOEXEC);
+
+    if (fd < 0) {
+        error_general("cannot run '" + exe + "': " + std::strerror(errno));
+
+        return;
+    }
+
+    std::error_code ignored;
+
+    if (!remove_dir.empty()) {
+        fs::remove_all(remove_dir, ignored);
+    }
+
+    std::vector<char *> args = c_argv(argv);
+    std::fflush(nullptr);
+    fexecve(fd, args.data(), environ);
+    error_general("cannot run '" + exe + "': " + std::strerror(errno));
 }
 
 std::vector<std::string> split_command(const std::string &command) {

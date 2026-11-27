@@ -26,7 +26,7 @@ cd "$(dirname "$0")/.."
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
-# cove run keeps its header cache under XDG_CACHE_HOME; the tests must not read or fill the developer's.
+# cove run keeps its builds under XDG_CACHE_HOME; the tests must not read or fill the developer's.
 export XDG_CACHE_HOME="$TMP/cache"
 
 pass=0
@@ -74,7 +74,7 @@ extract_whole_files() {
 
 for dir in tests/run/*/; do
     name="run/$(basename "$dir")"
-    actual=$("$COVE" run "$dir/main.cove" "${STRICT_C[@]}" 2>"$TMP/stderr")
+    actual=$("$COVE" run "${STRICT_C[@]}" "$dir/main.cove" 2>"$TMP/stderr")
 
     if [ $? -eq 0 ] && [ "$actual" == "$(cat "$dir/expected.txt")" ]; then
         pass=$((pass + 1))

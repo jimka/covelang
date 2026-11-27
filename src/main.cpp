@@ -9,6 +9,7 @@
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <sys/statvfs.h>
 #include <vector>
 
 #include "backend/cc.h"
@@ -30,7 +31,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr const char *USAGE = R"(usage: cove [<command> [options] [<file.cove>] [-- program arguments]]
+constexpr const char *USAGE = R"(usage: cove [<command> [options] [<file>] [-- program arguments]]
+       cove run [options] <file> [program arguments]
        cove test [--release] [--bench] [--filter TEXT] [--timeout N] [-j N] [--cc CMD] [--cflag FLAG] [--c-visibility V] [-Werror]
 
 Without a file, a command works on the project (cove.project, which `cove init` creates) in this
@@ -41,7 +43,7 @@ commands:
   deps        print the module graph and build order (runs only the import pre-pass)
   emit        write the generated C files
   build       generate C and compile it into an executable
-  run         build and run (a single file in a temporary directory); arguments after -- go to the program
+  run         build and run; with a file, every argument after it goes to the program (a script's #! line)
   clean       remove the project's build directory
   test        build the project's *_test.cove files and run each [[test]] in a process of its own
 
@@ -53,7 +55,7 @@ options:
   --cc CMD          C compiler (default: the project's cc, else $CC, else cc)
   --cflag FLAG      extra C compiler flag; repeatable; --target=<triple> also picks target files (spec 2.7)
   --c-visibility V  what a source module's C header makes visible: strict (default) or transitive (spec 2.4)
-  -j N              compile N C files at once in a project (default: one per core)
+  -j N              compile N C files at once in a project or for 'run' on a file (default: one per core)
   -Werror           make cove's warnings errors (for the C compiler's, use --cflag -Werror)
   --filter TEXT     test: only the tests whose module::name contains TEXT, or is exactly TEXT
   --timeout N       test: seconds each test may run (default: 10)
@@ -62,7 +64,7 @@ options:
 environment:
   COVE_PATH       directories searched for modules after the source root, separated by ':'
   COVE_HOME       the system directory, which holds the std modules (default: <cove's directory>/../lib/cove)
-  XDG_CACHE_HOME  where 'cove run' on a file keeps its C header cache (default: ~/.cache)
+  XDG_CACHE_HOME  where 'cove run' on a file keeps its build (default: ~/.cache)
   PKG_CONFIG      the pkg-config program for 'import c … pkg' (default: pkg-config)
 )";
 
@@ -224,6 +226,13 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
             return false;
         } else if (opts.entry.empty()) {
             opts.entry = arg;
+
+            // `cove run FILE`: the rest is the program's, `--` included, as an interpreter passes a script's arguments.
+            if (opts.command == "run") {
+                opts.program_args.assign(args.begin() + static_cast<long>(i) + 1, args.end());
+
+                break;
+            }
         } else {
             cove::error_general("unexpected argument '" + arg + "'");
 
@@ -251,11 +260,11 @@ bool check_mode_options(const Options &opts, bool project_mode) {
     } else if (!project_mode && opts.release) {
         message = "'--release' needs a project; a single file has no profiles";
     } else if (project_mode && !opts.output.empty()) {
-        message = "'-o' needs a .cove file; a project's executable is build/<profile>/<name>";
+        message = "'-o' needs a source file; a project's executable is build/<profile>/<name>";
     } else if (project_mode && !opts.out_dir.empty()) {
-        message = "'-d' needs a .cove file; a project's generated C goes to build/<profile>/c";
+        message = "'-d' needs a source file; a project's generated C goes to build/<profile>/c";
     } else if (project_mode && !opts.root.empty()) {
-        message = "'--root' needs a .cove file; a project's sources are in source/";
+        message = "'--root' needs a source file; a project's sources are in source/";
     }
 
     if (!message.empty()) {
@@ -429,50 +438,89 @@ int run_executable(const std::string &exe, const Options &opts) {
 }
 
 /**
- * Where `cove run` keeps the C header cache of `entry`, as it builds in a new temporary directory each time:
- * `<cache home>/cove/run/<digest of entry's absolute path>.cache`, the cache home being `$XDG_CACHE_HOME`, else
- * `$HOME/.cache`, each only if absolute, as the XDG base directory rules say.
+ * The directory where `cove run` builds `entry`, kept so that the next run compiles only what changed:
+ * `<cache home>/cove/run/<digest of entry's absolute path>`, with its `bin` directory created, the cache home being
+ * `$XDG_CACHE_HOME`, else `$HOME/.cache`, each only if absolute, as the XDG base directory rules say.
  *
  * @param entry - the source file, as the command line names it.
- * @returns the path, or "" when neither variable is absolute, which keeps the cache in the temporary C directory.
+ * @returns the directory, or "" when neither variable is absolute, the directory cannot be created or it is on a file
+ * system mounted `noexec`, from which the program could not run.
  */
-std::string run_cache_path(const std::string &entry) {
+std::string run_build_dir(const std::string &entry) {
     for (const auto &[variable, dir] : {std::pair{"XDG_CACHE_HOME", ""}, {"HOME", ".cache"}}) {
         const char *base = std::getenv(variable);
 
         if (base != nullptr && fs::path(base).is_absolute()) {
-            std::string name = cove::text_digest(fs::absolute(entry).lexically_normal().string()) + ".cache";
+            std::string name = cove::text_digest(fs::absolute(entry).lexically_normal().string());
+            fs::path path = fs::path(base) / dir / "cove" / "run" / name;
+            std::error_code ec;
+            fs::create_directories(path / "bin", ec);
+            struct statvfs mount{};
+            bool noexec = statvfs(path.c_str(), &mount) == 0 && (mount.f_flag & ST_NOEXEC) != 0;
 
-            return (fs::path(base) / dir / "cove" / "run" / name).string();
+            return ec || noexec ? "" : path.string();
         }
     }
 
     return "";
 }
 
-/** Build in a fresh temporary directory, run the program, and return its exit status. */
-int build_and_run(const Options &opts, cove::Program &program) {
+/** Create a new temporary directory with a `bin` directory, where `cove run` builds; "" after reporting it cannot. */
+std::string make_temp_build_dir() {
     std::string pattern = (fs::temp_directory_path() / "cove-run-XXXXXX").string();
+    std::error_code ec;
 
-    if (mkdtemp(pattern.data()) == nullptr) {
+    if (mkdtemp(pattern.data()) == nullptr || !fs::create_directory(fs::path(pattern) / "bin", ec)) {
         cove::error_general("cannot create a temporary directory");
 
+        return "";
+    }
+
+    return pattern;
+}
+
+/**
+ * `cove run` on a file: build it in run_build_dir, compiling only what changed, or else in a temporary directory, then
+ * replace cove with the program, which gets the file's path as argv[0] and the program arguments after it.
+ *
+ * @returns EXIT_COMPILE_ERROR when the build or the exec fails; otherwise it does not return.
+ */
+int build_and_run(const Options &opts, cove::Program &program) {
+    std::string dir = run_build_dir(opts.entry);
+    std::string temp_dir;
+
+    // A cache directory that cannot be locked, on a file system without flock, is not used either.
+    if (dir.empty() || !cove::lock_build(dir, false)) {
+        temp_dir = make_temp_build_dir();
+        dir = temp_dir;
+    }
+
+    if (dir.empty()) {
         return EXIT_COMPILE_ERROR;
     }
 
-    fs::path dir(pattern);
-    std::string exe = (dir / fs::path(opts.entry).stem()).string();
-    int status = EXIT_COMPILE_ERROR;
-    program.c_header_cache = run_cache_path(opts.entry);
+    std::string exe = dir + "/bin/" + fs::path(opts.entry).stem().string();
+    std::vector<std::string> c_files;
+    cove::CcCommand cmd;
+    bool ok = make_cc_command(opts, cove::Project{}, cove::Profile{}, dir + "/c", program, cmd);
 
-    if (build(opts, program, (dir / SINGLE_FILE_C_DIR).string(), exe)) {
-        status = run_executable(exe, opts);
+    // As in `cove build`'s single compiler call, the --cflags reach the link too, such as -L or -fsanitize=address.
+    cmd.ldflags.insert(cmd.ldflags.begin(), opts.cflags.begin(), opts.cflags.end());
+
+    if (ok && generate_c(program, cmd.cflags, dir + "/c", c_files) &&
+        cove::compile_incrementally(cmd, c_files, dir + "/obj", exe, opts.jobs)) {
+        std::vector<std::string> argv = {opts.entry};
+        argv.insert(argv.end(), opts.program_args.begin(), opts.program_args.end());
+        cove::exec_program(exe, argv, temp_dir);
     }
 
     std::error_code ignored;
-    fs::remove_all(dir, ignored);
 
-    return status;
+    if (!temp_dir.empty()) {
+        fs::remove_all(temp_dir, ignored);
+    }
+
+    return EXIT_COMPILE_ERROR;
 }
 
 /** Run a project's build output as far as the command asks; the program runs in `start_dir`. */
@@ -521,7 +569,7 @@ int test_project(const Options &opts, const cove::Project &project, cove::Progra
     cove::CcCommand cmd;
     program.mocks.hooks = !opts.release;
 
-    if (!cove::lock_test_build(out) || !make_cc_command(opts, project, profile, out + "/c", program, cmd) ||
+    if (!cove::lock_build(out) || !make_cc_command(opts, project, profile, out + "/c", program, cmd) ||
         !generate_c(program, cmd.cflags, out + "/c", c_files)) {
         return EXIT_COMPILE_ERROR;
     }
@@ -583,7 +631,7 @@ bool load(const Options &opts, const cove::Project *project, cove::Program &prog
 }
 
 /**
- * Run a command on a project or a single .cove file: load the program, then print its module graph or build it.
+ * Run a command on a project or a single file: load the program, then print its module graph or build it.
  *
  * @param project - the project in the current directory, or null for the single file `opts.entry`.
  * @param start_dir - where `cove run` runs a project's program.
@@ -636,6 +684,15 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
         return EXIT_COMPILE_ERROR;
     }
 
+    // A file without .cove, such as a script, is its own default executable name.
+    std::error_code ec;
+
+    if (!exe.empty() && fs::equivalent(exe, opts.entry, ec)) {
+        cove::error_general("the executable '" + exe + "' would replace the source file; name it with -o");
+
+        return EXIT_COMPILE_ERROR;
+    }
+
     return build(opts, program, opts.out_dir.empty() ? SINGLE_FILE_C_DIR : opts.out_dir, exe) ? 0 : EXIT_COMPILE_ERROR;
 }
 
@@ -648,7 +705,7 @@ int run_project(const Options &opts) {
 
     if (dir.empty()) {
         cove::error_general("no cove.project found in this directory or any parent; run 'cove init' to create one, "
-                            "or name a .cove file");
+                            "or name a source file");
 
         return EXIT_COMPILE_ERROR;
     }

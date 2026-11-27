@@ -149,16 +149,19 @@ bool find_test_files(const std::string &root, std::vector<std::string> &files) {
     return true;
 }
 
-bool lock_test_build(const std::string &out) {
+bool lock_build(const std::string &out, bool report) {
     std::string path = out + ".lock";
     std::error_code ignored;
     fs::create_directories(fs::path(path).parent_path(), ignored);
 
-    // Never closed, so held until cove exits. Not inherited, so a process a test leaves behind does not hold it.
+    // Never closed, so held until cove exits or replaces itself. Not inherited, so neither the program `cove run`
+    // replaces itself with nor a process a test leaves behind holds it.
     int fd = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, LOCK_FILE_MODE);
 
     if (fd < 0 || flock(fd, LOCK_EX) != 0) {
-        error_general("cannot lock '" + path + "': " + std::strerror(errno));
+        if (report) {
+            error_general("cannot lock '" + path + "': " + std::strerror(errno));
+        }
 
         return false;
     }

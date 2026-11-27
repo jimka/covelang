@@ -133,9 +133,6 @@ struct Program {
     /** Read the source root's `import c` headers with strict visibility (spec 2.4): the default, set by the driver. */
     bool strict_c_visibility = false;
 
-    /** The C header cache file, set by the driver for `cove run`; empty for `cove-c-headers.cache` beside the C. */
-    std::string c_header_cache;
-
     /** The architecture whose target files the import pre-pass picks (spec 2.7), set by the driver; empty picks none. */
     std::string target_arch;
 

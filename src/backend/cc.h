@@ -23,6 +23,16 @@ inline constexpr int EXEC_FAILED_STATUS = 127;
 int run_process(const std::vector<std::string> &argv, const std::string &output = "");
 
 /**
+ * Replace cove's process with the executable `exe`, without a shell. `exe` is opened first, then `remove_dir`, if not
+ * empty, is removed, so a program may run from a directory that is gone by the time it starts.
+ *
+ * @param argv - the program's arguments, argv[0] being the name the program sees.
+ * @param remove_dir - a directory to remove once `exe` is open, or "".
+ * Returns only on failure, after reporting "cannot run '<exe>': <reason>".
+ */
+void exec_program(const std::string &exe, const std::vector<std::string> &argv, const std::string &remove_dir);
+
+/**
  * Start a program in a child process without waiting for it, without a shell.
  *
  * @param argv - program name (looked up in PATH) followed by its arguments.
