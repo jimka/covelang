@@ -378,6 +378,12 @@ private:
             resolve_type(path.head_type_args[i]);
         }
 
+        // An ambiguous `*` name no local hides has been reported by lookup_module_level (spec 2.5).
+        if (path.sym == nullptr && !path.is_qualified() && path.local == LocalRef{} &&
+            _scope.ambiguous_imports.contains(path.segments[0].name)) {
+            return;
+        }
+
         const std::vector<TypeParam> *params = path.sym != nullptr ? path.sym->type_params() : nullptr;
 
         // `Tr::m<A>` names the trait, not the function, whose type parameters the checker counts (spec 8.7).
@@ -603,7 +609,8 @@ private:
         }
 
         if (head == nullptr) {
-            if (head_length == 1) {
+            // An ambiguous `*` name has been reported by lookup_module_level (spec 2.5).
+            if (head_length == 1 && !_scope.ambiguous_imports.contains(segments[0].name)) {
                 report_unknown_head(path);
             }
         } else if (head->kind == SymbolKind::Trait) {

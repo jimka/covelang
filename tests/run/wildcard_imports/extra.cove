@@ -1,0 +1,2 @@
+// Passed on by geo, so `import geo { * };` binds its names too (spec 2.2, 2.5).
+int bonus = 40;

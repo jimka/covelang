@@ -57,6 +57,9 @@ struct Import {
      */
     std::vector<ImportedName> names;
 
+    /** `import a::b { * };`: every name `b::name` names a Cove declaration by is usable unqualified (spec 2.5). */
+    bool is_wildcard = false;
+
     /** For `import c "h";`, the header name without quotes. */
     std::string header;
 

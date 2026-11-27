@@ -1,0 +1,2 @@
+import c "stdio.h" { * };
+import lib { yes, * };

@@ -1,0 +1,2 @@
+main.cove:1:22: error: '*' cannot be listed after 'import c'; list the names starting with '__' (spec 2.4)
+main.cove:2:19: error: '*' must be the only name in an import list (spec 2.5)

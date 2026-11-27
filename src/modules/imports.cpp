@@ -18,7 +18,7 @@ namespace {
  *
  * Grammar (spec 2):
  *     import c "header.h" [{ name (, name)* [,] }] [link "name" (, "name")*] [pkg "name" (, "name")*] ;
- *     [export] import seg (:: seg)* [as alias] [{ name [as alias] (, name [as alias])* [,] }] ;
+ *     [export] import seg (:: seg)* [as alias] [{ (name [as alias] (, name [as alias])* [,] | *) }] ;
  *
  * `export` re-exports the module (spec 2.2), or with a list only the listed names; it takes no `as` alias, on the module
  * or in the list, and is not allowed before `import c`.
@@ -131,6 +131,12 @@ private:
         }
 
         while (!_tok.is("}")) {
+            if (_tok.is("*")) {
+                parse_wildcard(import);
+
+                continue;
+            }
+
             Loc loc = _tok.loc;
             std::string text = expect_identifier("name", false);
 
@@ -163,6 +169,24 @@ private:
         }
 
         expect("}", "to close the import list");
+    }
+
+    /** Parse `*`, the only entry of a module import's list (spec 2.5); a C header's list cannot hold it (spec 2.4). */
+    void parse_wildcard(Import &import) {
+        Loc loc = _tok.loc;
+        advance();
+
+        if (_tok.is(",")) {
+            advance();
+        }
+
+        if (import.kind == ImportKind::CHeader) {
+            error(loc, "'*' cannot be listed after 'import c'; list the names starting with '__' (spec 2.4)");
+        } else if (!import.names.empty() || !_tok.is("}")) {
+            error(loc, "'*' must be the only name in an import list (spec 2.5)");
+        } else {
+            import.is_wildcard = true;
+        }
     }
 
     /** Parse an optional `as alias`, which replaces `binding` and `binding_loc` (spec 2.5). */

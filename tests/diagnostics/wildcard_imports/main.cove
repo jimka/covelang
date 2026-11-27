@@ -1,0 +1,19 @@
+// A name that two declarations give through '*' imports is ambiguous where it is used, and only there, also when
+// one module re-exports both (spec 2.5); a qualified name still works.
+import a { * };
+import b { * };
+import mid { * };
+
+int value() { return shared; }
+
+int size() { Item i = {}; return (int)sizeof i; }
+
+int depth() { return deep; }
+
+int fine() { return a::shared + b::shared; }
+
+struct S { int v; }
+
+int call() { S s = {}; return Tr::m(&s); }
+
+int boxed() { Box<int> b = {}; return b.v; }

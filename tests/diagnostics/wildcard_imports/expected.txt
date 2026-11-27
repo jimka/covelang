@@ -1,0 +1,5 @@
+main.cove:7:22: error: 'shared' is ambiguous: modules 'a' and 'b', which this file reaches through imports with '*', both declare it (spec 2.5)
+main.cove:9:14: error: 'Item' is ambiguous: modules 'a' and 'b', which this file reaches through imports with '*', both declare it (spec 2.5)
+main.cove:11:22: error: 'deep' is ambiguous: modules 'p' and 'q', which this file reaches through imports with '*', both declare it (spec 2.5)
+main.cove:17:31: error: 'Tr' is ambiguous: modules 'a' and 'b', which this file reaches through imports with '*', both declare it (spec 2.5)
+main.cove:19:15: error: 'Box' is ambiguous: modules 'a' and 'b', which this file reaches through imports with '*', both declare it (spec 2.5)

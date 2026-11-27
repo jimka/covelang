@@ -98,8 +98,11 @@ struct ModuleScope {
     /** Module names bound by `import a::b;` (as `b`) or `import a::b as x;` (as `x`). */
     std::unordered_map<std::string, Module *> module_bindings;
 
-    /** Names bound unqualified by selective imports. */
+    /** Names bound unqualified by selective imports, `*` included (spec 2.5). */
     std::unordered_map<std::string, Symbol *> imported;
+
+    /** Names that `*` imports give two or more declarations for, which are errors where used unqualified (spec 2.5). */
+    std::unordered_map<std::string, std::vector<Symbol *>> ambiguous_imports;
 
     /**
      * Functions of the impl blocks in this module (spec 3). They are not names in the module's namespace: calls find

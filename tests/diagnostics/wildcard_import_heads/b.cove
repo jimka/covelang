@@ -1,0 +1,9 @@
+struct Item { int w; }
+
+trait Tr {
+    int m();
+}
+
+struct div_t { int q; }
+
+struct tm { int t; }

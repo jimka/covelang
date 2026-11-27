@@ -264,6 +264,12 @@ Symbol *lookup_module_level(const Module &module, std::span<const Ident> referen
     const std::string &first = reference[0].name;
 
     if (reference.size() == 1) {
+        if (auto ambiguous = scope.ambiguous_imports.find(first); ambiguous != scope.ambiguous_imports.end()) {
+            error(reference[0].loc, "'" + first + "' is ambiguous: modules '" + ambiguous->second[0]->module->name +
+                                        "' and '" + ambiguous->second[1]->module->name + "', which this file reaches "
+                                        "through imports with '*', both declare it (spec 2.5)");
+        }
+
         return find_unqualified(scope, first);
     }
 
@@ -281,7 +287,8 @@ Symbol *lookup_trait(const Module &module, std::span<const Ident> reference, con
     std::string spelling = reference.size() == 1 ? reference[0].name : reference[0].name + "::" + reference[1].name;
 
     if (sym == nullptr) {
-        if (reference.size() == 1) {
+        // An ambiguous `*` name has been reported by lookup_module_level (spec 2.5).
+        if (reference.size() == 1 && !module.scope.ambiguous_imports.contains(spelling)) {
             error(loc, "unknown trait '" + spelling + "'");
         }
 
@@ -322,8 +329,10 @@ const SemType *c_typedef_type(const Module &module, std::span<const Ident> refer
         return nullptr;
     }
 
+    // A name `*` imports make ambiguous is Cove's, which lookup_module_level reports (spec 2.5).
     bool has_cove = qualified ? !exported_declarations(*binding->second, name).empty()
-                              : find_unqualified(module.scope, name) != nullptr;
+                              : find_unqualified(module.scope, name) != nullptr ||
+                                    module.scope.ambiguous_imports.contains(name);
 
     const CDeclarations &c = qualified ? binding->second->c_exported : module.c_visible;
     auto found = c.typedefs.find(name);
