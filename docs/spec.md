@@ -943,14 +943,17 @@ typedef float V8f [[gnu::vector_size(32)]];    // C's form: 32 bytes, 8 lanes
     g().xy = w;                     T t1; T t0; (t1 = &(*main__g()), t0 = w, (*t1)[0] = t0[0], (*t1)[1] = t0[1]);
     u = v.zx = w;                   T t0; u = (t0 = w, v[2] = t0[0], v[0] = t0[1], t0);
     bool e = a == c;                T t0; bool e = ((t0 = (a == c)), (bool)((t0[0] & t0[1] & t0[2]) != 0));
-    bool d = v != x;                T t0; bool d = ((t0 = (v != x)), (bool)((t0[0] | t0[1] | t0[2] | t0[3]) != 0));
+    bool d = v != x;                T t0; bool d = ((t0 = (v != x)), (bool)COVE_VECTOR_TEST((t0[0] | t0[1] | t0[2] | t0[3]) != 0, (int128_t)t0 != 0));
+    bool m = v == x;                T t0; bool m = ((t0 = (v == x)), (bool)COVE_VECTOR_TEST((t0[0] & t0[1] & t0[2] & t0[3]) != 0, ~(int128_t)t0 == 0));
     Vec4 k = { p, 1 };              main__Vec4 k = {p[0], p[1], p[2], 1};
     Vec4 q = (Vec4){ v.xy, v.zw };  main__Vec4 q = (main__Vec4){v[0], v[1], v[2], v[3]};
     Vec4 r = (Vec4){ f(), 1 };      T t2; main__Vec4 r = (main__Vec4)(t2 = main__f(), (V4){t2[0], t2[1], t2[2], 1});
     Vec4 s = { h().zy, 7, 8 };      T t0; main__Vec4 s = (t0 = main__h(), (V4){t0[2], t0[1], 7, 8});
     ```
 
-    Why each form is C23-equivalent to its Cove meaning: each value read more than once is evaluated once, by the assignment to its temporary, which has the value's own type, so no conversion happens; the comma operator sequences that assignment before the reads; a brace list's items are evaluated in an unspecified order (C23 6.7.10), so a temporary is assigned before the list, in a comma expression, never inside it; an operand that names a variable is read directly, since reading it again has no effect, unless it is `volatile`, whose every read counts. A write whose value is thrown away leaves out the final `, t0`. A vector operation that needs a temporary is allowed only in a function body. The generated C passes `-Wno-psabi`: gcc otherwise warns that a vector of 32 bytes or more passed by value without AVX changes the ABI, which matters only between objects built with different flags.
+    A mask of at least 4 lanes and at most 16 bytes gets two tests in `COVE_VECTOR_TEST(lanes, whole)`, which the shared types header defines as its second argument for gcc and as its first for other compilers: the whole test reads the mask as one integer of its size, `int`, `long` or `int128_t` (7.10). Any other mask, such as `a == c` above, gets the lane test alone.
+
+    Why each form is C23-equivalent to its Cove meaning: each value read more than once is evaluated once, by the assignment to its temporary, which has the value's own type, so no conversion happens; the comma operator sequences that assignment before the reads; a brace list's items are evaluated in an unspecified order (C23 6.7.10), so a temporary is assigned before the list, in a comma expression, never inside it; an operand that names a variable is read directly, since reading it again has no effect, unless it is `volatile`, whose every read counts. A write whose value is thrown away leaves out the final `, t0`. A vector operation that needs a temporary is allowed only in a function body. A cast of a vector to an integer of its size keeps its bytes, as GNU C defines it; a mask whose lanes are all -1 has every bit set and one whose lanes are all 0 has none, in any byte order, so `~(int128_t)t0 == 0` holds exactly when every lane is equal and `(int128_t)t0 != 0` when some lane differs. The generated C passes `-Wno-psabi`: gcc otherwise warns that a vector of 32 bytes or more passed by value without AVX changes the ABI, which matters only between objects built with different flags.
 
 ## 8. Generics
 

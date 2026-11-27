@@ -86,23 +86,6 @@ bool is_floating(const SemType *type) {
     return type->kind == SemKind::Builtin && float_rank(type->builtin) != FloatRank::NotFloating;
 }
 
-/**
- * The bytes of one lane of builtin `kind`, or 0 if it is no lane type (spec 7.11). The sizes are LP64's, the C ABI of
- * every 64-bit platform Cove targets; the frontend needs them only to count `vector_size`'s lanes and apply the limit.
- */
-size_t lane_size(BuiltinKind kind) {
-    constexpr std::array<std::pair<BuiltinKind, size_t>, 13> SIZES = {{
-        {BuiltinKind::Char, 1}, {BuiltinKind::SignedChar, 1}, {BuiltinKind::UnsignedChar, 1},
-        {BuiltinKind::Short, 2}, {BuiltinKind::UnsignedShort, 2}, {BuiltinKind::Int, 4},
-        {BuiltinKind::UnsignedInt, 4}, {BuiltinKind::Float, 4}, {BuiltinKind::Long, 8},
-        {BuiltinKind::UnsignedLong, 8}, {BuiltinKind::LongLong, 8}, {BuiltinKind::UnsignedLongLong, 8},
-        {BuiltinKind::Double, 8},
-    }};
-    const auto *row = std::ranges::find(SIZES, kind, &std::pair<BuiltinKind, size_t>::first);
-
-    return row != SIZES.end() ? row->second : 0;
-}
-
 /** Describe a return type list as `(int, struct Error)`. */
 std::string describe_results(const SemType *type) {
     std::string out = "(";
@@ -203,6 +186,23 @@ bool results_types_match(const SemType *a, const SemType *b) {
 }
 
 } // namespace
+
+/**
+ * The bytes of one lane of builtin `kind`, or 0 if it is no lane type (spec 7.11). The sizes are LP64's, the C ABI of
+ * every 64-bit platform Cove targets; the frontend needs them only to count `vector_size`'s lanes and apply the limit.
+ */
+size_t lane_size(BuiltinKind kind) {
+    constexpr std::array<std::pair<BuiltinKind, size_t>, 13> SIZES = {{
+        {BuiltinKind::Char, 1}, {BuiltinKind::SignedChar, 1}, {BuiltinKind::UnsignedChar, 1},
+        {BuiltinKind::Short, 2}, {BuiltinKind::UnsignedShort, 2}, {BuiltinKind::Int, 4},
+        {BuiltinKind::UnsignedInt, 4}, {BuiltinKind::Float, 4}, {BuiltinKind::Long, 8},
+        {BuiltinKind::UnsignedLong, 8}, {BuiltinKind::LongLong, 8}, {BuiltinKind::UnsignedLongLong, 8},
+        {BuiltinKind::Double, 8},
+    }};
+    const auto *row = std::ranges::find(SIZES, kind, &std::pair<BuiltinKind, size_t>::first);
+
+    return row != SIZES.end() ? row->second : 0;
+}
 
 /** Store a type in the arena, once per structure, so equal types are the same pointer (instances are keyed by it). */
 const SemType *TypeTable::make(SemType type) {
