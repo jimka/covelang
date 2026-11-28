@@ -362,13 +362,6 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
     decl->type = parse_declarator(group->base, ctx == DeclContext::Member ? DeclaratorMode::Either : DeclaratorMode::Named, name);
     decl->name = name.name;
     decl->attrs = name.attrs;
-    const Attribute *vector = find_attribute(decl->attrs, "vector");
-
-    if (vector != nullptr && (group->storage & STORAGE_TYPEDEF) == 0) {
-        fatal(vector->loc, "[[vector(n)]] makes a vector type, so it belongs on a typedef: 'typedef float Vec4 "
-                           "[[vector(4)]];' (spec 7.11)");
-    }
-
     decl->type_params = std::move(name.type_params);
 
     // `const` after a method's parameter list makes `self` a `const Self *` (spec 3.1, Parser::add_self_parameter).
@@ -569,9 +562,11 @@ DeclGroup *Parser::parse_impl() {
 void Parser::parse_impl_type(ImplDecl &impl) {
     size_t tag = at("struct") ? 1 : 0;
     size_t head = tag + path_length(tag);
+    bool vector = at_lane_count(head);    // impl int32_t<4> (spec 7.11)
     head = at("<", head) ? angle_list_end(head) : head;
 
-    if ((peek().kind == TokenKind::Keyword && tag == 0 && at_type_name_start(0)) || (head > tag && at("*", head))) {
+    if ((peek().kind == TokenKind::Keyword && tag == 0 && at_type_name_start(0)) ||
+        (head > tag && (vector || at("*", head)))) {
         impl.type = parse_type_name(peek().kind != TokenKind::Keyword);
 
         return;
@@ -771,6 +766,19 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
     }
 
     explicit_type->quals |= quals;
+
+    // `float<4>`, `unsigned char<16>`, `Real<2>`: a vector of the built-in or named type (spec 7.11).
+    if (at("<") && (explicit_type->kind == TypeKind::Builtin || explicit_type->kind == TypeKind::Named)) {
+        advance();
+
+        if (peek().kind != TokenKind::Number) {
+            fail_here(std::string(LANE_COUNT_RULE));
+        }
+
+        explicit_type->lanes = Ident{std::string(peek().text), advance().loc};
+        close_angle();
+    }
+
     spec.base = explicit_type;
     check_specifiers_allowed(spec, ctx);
 }
@@ -915,7 +923,7 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name) {
         Type *type = _ast.make<Type>(TypeKind::Named, peek().loc);
         type->name = parse_name_path();
 
-        if (at("<")) {
+        if (at("<") && !at_lane_count()) {
             type->name.type_args = parse_type_args();
         }
 

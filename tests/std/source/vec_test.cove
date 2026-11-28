@@ -460,7 +460,7 @@ static bool points_into(const void *p, const void *object, size_t size) {
 }
 
 /** A vector of 8 floats, 32 bytes, aligned to 32 by clang and by gcc with AVX. */
-typedef float float_x8 [[vector(8)]];
+typedef float<8> float_x8;
 
 /** A cache line. */
 struct Line {

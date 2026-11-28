@@ -902,33 +902,35 @@ uint64_t high = (uint64_t)(product >> 64);
 A vector type holds a fixed number of lanes of one arithmetic type and has C's operators lane by lane, as the GCC and Clang vector extension defines them; the C compiler lowers them to SSE, AVX or NEON as its flags allow.
 
 ```cove
-typedef float Vec3 [[vector(3)]];
-typedef float Vec4 [[vector(4)]];
-typedef float V8f [[gnu::vector_size(32)]];    // C's form: 32 bytes, 8 lanes
+typedef float<3> Vec3;
+typedef float<4> Vec4;
+float<4> mix(float<4> a, float<4> b, float t);    // no typedef needed
+typedef float V8f [[gnu::vector_size(32)]];       // C's form: 32 bytes, 8 lanes
 ```
 
-- **Declaring.** `[[vector(n)]]` after a typedef's name declares a vector of `n` lanes of the typedef's type, and `[[gnu::vector_size(n)]]` one of `n` bytes, as in C. Each takes a decimal integer literal. `[[vector(n)]]` anywhere else is an error. A C header's vector types, such as `immintrin.h`'s `__m128` and `__m256i`, are vector types too; their names start with `__`, so an import lists them to make them visible (2.4): `import c "immintrin.h" { __m128, __m256i };`.
+- **Declaring.** A type followed by a lane count in angle brackets, `float<4>`, is a vector of that many lanes of that type. It works wherever a type does: in declarations, parameters, return types and return type lists, members, casts, compound literals, `sizeof`, `typeof`, `_Generic`, impl heads such as `impl float<4>` and `impl int32_t<4>`, and type arguments such as `Pair<float<2>>`, whose `>>` closes both lists (8.3). The count is a decimal integer literal and follows all the declaration specifiers, which may come in any order (`unsigned char<16>`, `char unsigned<16>`, `long long<2>`); `const float<4>` and `float const<4>` are a `const` vector. Qualifiers and storage classes go before the type, so `float<4> const v` is an error. The type before `<` is a built-in type or a typedef name the file knows as a type (`int32_t<4>`, `Real<2>`). After a type, `<` followed by a number is a lane count and anything else type arguments; in an expression, `n < 4 > m` with a value `n` stays two comparisons. `[[gnu::vector_size(n)]]` after a typedef's name declares a vector of `n` bytes, as in C, also with a decimal integer literal. `[[vector(n)]]`, Cove's earlier spelling, is an error that shows the new one. A C header's vector types, such as `immintrin.h`'s `__m128` and `__m256i`, are vector types too; their names start with `__`, so an import lists them to make them visible (2.4): `import c "immintrin.h" { __m128, __m256i };`.
 - **Lanes.** The lane type is an integer type other than `bool`, also through a typedef such as `int32_t`, or `float` or `double`. The lane count is 3, or a power of two whose lanes take at most 64 bytes; `vector_size` counts bytes, which must be a power of two:
 
-    | Typedef | Result |
+    | Type | Result |
     | --- | --- |
-    | `typedef float Vec4 [[vector(4)]];` | 4 lanes |
-    | `typedef double D8 [[vector(8)]];` | 8 lanes, 64 bytes |
+    | `float<4>` | 4 lanes |
+    | `double<8>` | 8 lanes, 64 bytes |
     | `typedef int32_t I4 [[gnu::vector_size(16)]];` | 4 lanes of `int` |
-    | `typedef float Five [[vector(5)]];`, `typedef double D16 [[vector(16)]];` | an error: no such lane count |
-    | `typedef float V3 [[gnu::vector_size(12)]];` | an error; write `[[vector(3)]]` |
-    | `typedef float V [[gnu::vector_size(4 * 4)]];` | an error: not a literal |
-    | `typedef bool B4 [[vector(4)]];`, `typedef long double L2 [[vector(2)]];`, `typedef char *P [[vector(2)]];` | an error: no such lane type |
+    | `float<5>`, `double<16>`, `float<0>` | an error: no such lane count |
+    | `typedef float V3 [[gnu::vector_size(12)]];` | an error; write `float<3>` |
+    | `float<4u>`, `float<N>`, `typedef float V [[gnu::vector_size(4 * 4)]];` | an error: not a decimal integer literal |
+    | `bool<4>`, `long double<2>`, `CharPtr<2>` with `typedef char *CharPtr;` | an error: no such lane type |
+    | `Vec4<2>` with `typedef float<4> Vec4;`, `T<4>` for a type parameter `T` | an error: a vector and a type parameter are no lane type |
 
 - **Three lanes.** A 3-lane vector is stored as 4 lanes: a `Vec3` takes 16 bytes and is aligned to 16. Nothing in Cove reads the fourth lane: no swizzle, no literal subscript, no comparison. Keep packed points in a `float[3]` or a struct, and spread them into a vector to compute.
-- **Types.** Two vector types are the same when their lane types and counts agree; typedefs are transparent, so `Vec4` and `__m128` are one type, while `Vec3` and `Vec4` are two. Messages write a vector type `float [[vector(4)]]`.
+- **Types.** Two vector types are the same when their lane types and counts agree; typedefs are transparent, so `Vec4` and `__m128` are one type, while `Vec3` and `Vec4` are two. Messages write a vector type as its lane type's built-in name and its count: `float<4>`, and `int<4>` for `int32_t<4>`.
 - **Operators.** With `Vec4 v, w` and `Vec3 p`:
 
     | Operands | Result type |
     | --- | --- |
     | `v + w`, `v - w`, `v * w`, `v / w`, `v % w`, `v & w`, `v \| w`, `v ^ w`, `v << w`, `v >> w` | `Vec4`, the left operand's type |
     | `v * 2`, `2.0f - v` | `Vec4`: the scalar applies to each lane, when it converts to the lane type without loss |
-    | `v < w`, `v <= 1`, `v > w`, `v >= w` | the lane mask, `int [[vector(4)]]`: each lane -1 or 0 |
+    | `v < w`, `v <= 1`, `v > w`, `v >= w` | the lane mask, `int<4>`: each lane -1 or 0 |
     | `v == w`, `v == 0` | `bool`: every lane equal |
     | `v != w` | `bool`: some lane differs |
     | `p + v`, `p == v` | an error: lane counts differ |
@@ -950,8 +952,8 @@ typedef float V8f [[gnu::vector_size(32)]];    // C's form: 32 bytes, 8 lanes
     Read, a swizzle of several lanes gives a new vector, not an lvalue: only `=` and compound assignment store through it, as the table shows. So `&`, `++` and `--` on it are errors, as is any write into its lanes through another swizzle or a subscript, such as `v.xy.x = 1`, and a destructuring target that is one or reaches into one (6.3), such as `v.zw` in `n, v.zw = f();`. A lane, `v.x` or `v[0]`, has no address, as clang has it, so a method called on one receives a copy (3.4 step 6). A letter past the lane count (`p.w` on a `Vec3`), a swizzle of a vector of more than 4 lanes (use subscripts) and a swizzle after `?.` or `->` are errors. A swizzle counts as a field in member lookup (3.4): it comes before a method of the same name. Its object is evaluated once.
 
 - **Brace lists.** A vector item without a designator in a vector's brace list gives all its lanes: `(Vec4){ p, 1 }`, `Vec4 h = { v.xy, v.zw };`. The items may not give more lanes than the vector has: `(Vec3){ 1, 2, 3, 4 }` is an error. Missing lanes are zero, as in C.
-- **Impls, generics, bounds.** A vector type takes impls as a built-in type does (3.8): `dot` in `impl Vec3` is `main__float_x3__dot`. It may be a type argument (8.3), with the mangled form `float_x4` (8.5). It satisfies `Add`, `Sub`, `Mul` and `Div` through C's operators, and not `Eq` or `Ord` (8.8).
-- **Lowering.** A typedef keeps its attribute, `[[vector(3)]]` printed `[[gnu::vector_size(4 * sizeof(float))]]`; a vector type without a typedef is spelled `typeof(float __attribute__((vector_size(2 * sizeof(float)))))`. Each value read more than once goes in a temporary `[[maybe_unused]] <spelled type> cove_n<line>_<col>_<level>__;`, placed before the statement as in 7.4: level 0 for a mask, a swizzle's object or a written value, 1 for the address written into, 2 for a spread item. With `V2` and `V4` standing for the spelled types and `T t0;` for each temporary's declaration, in module `main`, with `Vec4 v, x`, `Vec2 u, w`, `Vec3 a, c, p`, `Vec4 *g()`, `Vec3 f()` and `Vec4 h()`:
+- **Impls, generics, bounds.** A vector type takes impls as a built-in type does (3.8): `dot` in `impl Vec3` is `main__float_x3__dot`, and `impl float<3>` names the same type as `impl Vec3`. It may be a type argument (8.3), with the mangled form `float_x4` (8.5). It satisfies `Add`, `Sub`, `Mul` and `Div` through C's operators, and not `Eq` or `Ord` (8.8).
+- **Lowering.** A vector type prints as `typeof(float __attribute__((vector_size(4 * sizeof(float)))))`, 3 lanes as 4, its qualifiers before it and its lane type as written (`int32_t<4>` prints `typeof(int32_t __attribute__((vector_size(4 * sizeof(int32_t)))))`), and a typedef of one as `typedef typeof(…) main__Vec3;`; a typedef in C's form keeps its attribute. Each value read more than once goes in a temporary `[[maybe_unused]] <spelled type> cove_n<line>_<col>_<level>__;`, placed before the statement as in 7.4: level 0 for a mask, a swizzle's object or a written value, 1 for the address written into, 2 for a spread item. With `V2` and `V4` standing for the spelled types and `T t0;` for each temporary's declaration, in module `main`, with `Vec4 v, x`, `Vec2 u, w`, `Vec3 a, c, p`, `Vec4 *g()`, `Vec3 f()` and `Vec4 h()`:
 
     ```text
     Vec2 y = v.yx;                  main__Vec2 y = (V2){ v[1], v[0] };
@@ -1063,7 +1065,7 @@ A generic is always named with its type arguments, as many as it has parameters:
 
     | Type argument | Result |
     | --- | --- |
-    | `int`, `const char *`, `size_t`, `FILE *`, `Vec2`, `geo::Vec2`, `Stack<int>`, `int (*)(int)`, a vector type such as `Vec4` or `__m128` (7.11), a type parameter of the enclosing generic | accepted |
+    | `int`, `const char *`, `size_t`, `FILE *`, `Vec2`, `geo::Vec2`, `Stack<int>`, `int (*)(int)`, a vector type such as `float<4>`, `Vec4` or `__m128` (7.11), a type parameter of the enclosing generic | accepted |
     | `void`, a function type | an error; a pointer to one is accepted |
     | an array type, or a type containing one | an error |
     | an incomplete struct, such as a declared but never defined `struct Fwd` or an opaque C struct | an error; a pointer to one is accepted |

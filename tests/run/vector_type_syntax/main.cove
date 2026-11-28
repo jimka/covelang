@@ -1,0 +1,87 @@
+// The vector type syntax (spec 7.11): `float<4>` in each position a type takes, multi-keyword and typedef-name lane
+// types, const vectors, impls and type arguments closed by `>>`.
+import std::ops;
+import c "stdio.h";
+import c "stdint.h";
+
+typedef float<4> Vec4;
+typedef float Real;
+typedef Real<2> Reals;
+typedef unsigned char<16> Bytes;
+typedef long long<2> Longs;
+
+struct Particle {
+    float<4> position;
+    const float<3> *anchor;
+}
+
+struct Pair<T> {
+    T first;
+    T second;
+}
+
+impl float<4> {
+    float sum() const {
+        return self.x + self.y + self.z + self.w;
+    }
+
+    Self halved() const {
+        return *self / 2;
+    }
+}
+
+/** `Vec4` is `float<4>`, so its impl adds to the same type's methods (spec 7.11). */
+impl Vec4 {
+    float first() const {
+        return self.x;
+    }
+}
+
+impl int32_t<2> {
+    int product() const {
+        return self.x * self.y;
+    }
+}
+
+static const float<4> ORIGIN = { 0, 0, 0, 1 };
+
+/** Twice `a`, through ops::Add, which a vector meets with C's operator (spec 8.8). */
+T twice<T: ops::Add>(T a) {
+    return a + a;
+}
+
+/** `v` scaled by `k`, and the lane count, to show a vector in a return type list. */
+(float<4>, int) scaled(float<4> v, float k) {
+    return v * k, 4;
+}
+
+int main(void) {
+    float<4> a = { 1, 2, 3, 4 };
+    Vec4 same = a;                               // typedefs are transparent
+    const float<4> c = a + same;
+    float const<4> d = c;                        // specifiers in any order
+    char unsigned<16> bytes = (Bytes){ 7 };      // `unsigned char<16>`
+    Bytes copy = bytes;
+    long long<2> longs = { 5, 6 };
+    Longs more = longs;
+    int32_t<4> ints = (int<4>){ 1, 2, 3, 4 };    // `int32_t` is `int`
+    int32_t<2> pair2 = { 3, 4 };
+    Reals reals = (Real<2>){ 0.5f, 1.5f };
+    float<4> bits = (float<4>)ints;              // a cast keeps C's meaning: the bits
+    float<4> half = a.halved();
+    struct Particle p = { ORIGIN, nullptr };
+    Pair<float<2>> halves = { { 1, 2 }, { 3, 4 } };
+    float<4> doubled = twice<float<4>>(a);
+    float<4> s, int lanes = scaled(a, 3);
+    int generic = _Generic(a, float<4>: 1, default: 0);
+    size_t size = sizeof(float<4>) + sizeof(unsigned char<16>) + sizeof(float<3>);
+
+    printf("%g %g %g\n", (double)d.sum(), (double)half.sum(), (double)doubled.sum());
+    printf("%g %g\n", (double)a.first(), (double)same.sum());    // each impl's method on the other's spelling
+    printf("%d %d %d %d\n", copy[0], (int)more[1], ints.w, pair2.product());
+    printf("%g %g %d\n", (double)reals.y, (double)p.position.w, bits[0] == 0 ? 0 : 1);
+    printf("%g %g\n", (double)halves.first.y, (double)halves.second.x);
+    printf("%g %d %d %zu\n", (double)s.sum(), lanes, generic, size);
+
+    return 0;
+}

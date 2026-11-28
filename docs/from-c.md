@@ -122,7 +122,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | `typedef int A, *B;` | One `typedef` per name | [spec 7.3](spec.md#73-one-declarator-per-declaration) |
 | A declared name containing `__` | Rename it; names from C headers are unaffected | [spec 7.1](spec.md#71-differences-from-c23) |
 | `typedef unsigned __int128 uint128_t;`, or an identifier named `int128_t` or `uint128_t` | Delete the typedef, since both names are built in; rename the identifier | [spec 7.10](spec.md#710-128-bit-integers) |
-| `typedef float v4 __attribute__((vector_size(16)));` | `typedef float v4 [[gnu::vector_size(16)]];`, or `typedef float Vec4 [[vector(4)]];` | [spec 7.11](spec.md#711-vector-types) |
+| `typedef float v4 __attribute__((vector_size(16)));` | `typedef float v4 [[gnu::vector_size(16)]];`, or `float<4>` (`typedef float<4> Vec4;` for a name) | [spec 7.11](spec.md#711-vector-types) |
 | A vector `a == b` used as a lane mask | `(a <= b) & (a >= b)`; `==` gives one `bool` | [spec 7.11](spec.md#711-vector-types) |
 | A call that ignores a result | Use it, cast it to `(void)`, or mark the function `[[discardable]]` | [spec 6.1](spec.md#61-must-use-results) |
 | A file with CRLF line endings | Convert it to LF | [spec 7.1](spec.md#71-differences-from-c23) |
@@ -182,7 +182,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | A timing loop with `clock_gettime`, best-of-N repetitions and a `volatile` sink | `[[bench]]` with `std::bench`, run by `cove test --bench` | [Benchmarks](rationale.md#benchmarks) |
 | A pointer and `strlen("…")`, or a macro using `sizeof("…") - 1` | `"…"` where a `Str` is wanted, with `import std::string;` | [String literals as Str](rationale.md#string-literals-as-str) |
 | `unsigned __int128`, GCC's `__uint128_t`, or a helper header around them | `uint128_t`, built in | [128-bit integers](rationale.md#128-bit-integers) |
-| `struct { float x, y, z; }` with `vec3_add(a, b)`, or cglm's `glm_vec3_add(a, b, dest)` | `typedef float Vec3 [[vector(3)]];` and `a + b`, or `types::Vec3f` from `import std::types;` | [Vector types](rationale.md#vector-types) |
+| `struct { float x, y, z; }` with `vec3_add(a, b)`, or cglm's `glm_vec3_add(a, b, dest)` | `float<3>` and `a + b`, or `types::Vec3f` from `import std::types;` | [Vector types](rationale.md#vector-types) |
 | `__builtin_shufflevector(v, v, 2, 1, 0, 3)` or `_mm_shuffle_ps` | `v.zyxw`, also on an `__m128` its import lists: `import c "immintrin.h" { __m128 };` | [Vector types](rationale.md#vector-types) |
 | `_mm_movemask_ps(_mm_cmpeq_ps(a, b)) == 0xF` | `a == b`, with `__m128` listed as above | [Vector types](rationale.md#vector-types) |
 | A `#define` constant shared through a header | An exported `enum` | [Modules](rationale.md#modules) |

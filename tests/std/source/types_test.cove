@@ -23,17 +23,17 @@ struct Shape {
 }
 
 /** A vector type of the test's own, the same type as types::Vec16u8. */
-typedef uint8_t Bytes [[vector(16)]];
+typedef uint8_t<16> Bytes;
 
 /** 3-lane types of the test's own, the same types as types::Vec3f, Vec3d, Vec3i and Vec3u and not their 4-lane ones. */
-typedef float Floats3 [[vector(3)]];
-typedef double Doubles3 [[vector(3)]];
-typedef int32_t Ints3 [[vector(3)]];
-typedef uint32_t Uints3 [[vector(3)]];
+typedef float<3> Floats3;
+typedef double<3> Doubles3;
+typedef int32_t<3> Ints3;
+typedef uint32_t<3> Uints3;
 
 /** 4-lane types of the test's own, the same types as types::Vec4i64 and Vec4u64 and not 3-lane ones of 8-byte lanes. */
-typedef int64_t Longs4 [[vector(4)]];
-typedef uint64_t Ulongs4 [[vector(4)]];
+typedef int64_t<4> Longs4;
+typedef uint64_t<4> Ulongs4;
 
 [[test]] void vector_types_have_their_sizes_and_lanes() {
     // Local, since pass 1 cannot read sizeof(types::Vec2f) at file scope.

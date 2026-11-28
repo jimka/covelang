@@ -451,6 +451,11 @@ bool Parser::at_call_type_args(bool as_value) const {
     return end != 0 && (at("(", end) || (as_value && (at(",", end) || at(")", end))));
 }
 
+/** True at the `<` of a vector's lane count, `<4>` (spec 7.11): a number, which no type argument starts. */
+bool Parser::at_lane_count(size_t ahead) const {
+    return at("<", ahead) && peek(ahead + 1).kind == TokenKind::Number;
+}
+
 /** True for `Self` used as a type (spec 3.1): `Self v`, `(Self){ ... }`, but not a call head `Self::new()`. */
 bool Parser::at_self_type(size_t ahead) const {
     return at("Self", ahead) && !at("::", ahead + 1) && !at_generic_head(ahead);
@@ -543,6 +548,11 @@ Attribute Parser::parse_attribute() {
     if (accept("::")) {
         attr.prefix = attr.name;
         attr.name = take_name();
+    }
+
+    if (attr.prefix.empty() && attr.name == "vector") {
+        fatal(attr.loc, "a vector type is written with its lane count after the lane type, as in 'typedef float<4> "
+                        "Vec4;' or 'float<4> v;', not with [[vector(n)]] (spec 7.11)");
     }
 
     if (at("(")) {

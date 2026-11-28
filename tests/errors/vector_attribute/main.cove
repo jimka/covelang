@@ -1,0 +1,3 @@
+typedef float Vec4 [[vector(4)]];
+
+int main(void) { return 0; }

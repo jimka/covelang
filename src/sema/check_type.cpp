@@ -33,7 +33,19 @@ const SemType *Checker::lower_type(Type *type) {
         return _types.function(lower_type(type->base), std::move(params), type->variadic);
     }
 
-    return lower_base(type);
+    return type->lanes.name.empty() ? lower_base(type) : lower_vector(type);
+}
+
+/** Lower `float<4>`, a vector of the base `type` names (spec 7.11); unknown after reporting why it cannot be one. */
+const SemType *Checker::lower_vector(Type *type) {
+    std::string problem;
+    const SemType *vector = vector_type(_types, lower_base(type), type->lanes.name, problem);
+
+    if (vector == nullptr) {
+        error(type->lanes.loc, problem);
+    }
+
+    return vector != nullptr ? vector : _types.unknown();
 }
 
 /** Lower a base type (builtin, typedef name, tag, `typeof`, `_Atomic(T)`), applying its qualifiers. */

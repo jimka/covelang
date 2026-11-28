@@ -605,12 +605,12 @@ uint64_t mulhi__multiply_high(uint64_t a, uint64_t b) {
 
 ## Vector types
 
-`typedef float Vec4 [[vector(4)]];` declares a SIMD vector with C's operators lane by lane, swizzles and a `bool` from `==`. Rules: [spec 7.11](spec.md#711-vector-types).
+`float<4>` is a SIMD vector of 4 `float` lanes, with C's operators lane by lane, swizzles and a `bool` from `==`. Rules: [spec 7.11](spec.md#711-vector-types).
 
 ```cove
 // vectors.cove
-typedef float Vec3 [[vector(3)]];
-typedef float Vec4 [[vector(4)]];
+typedef float<3> Vec3;
+typedef float<4> Vec4;
 
 impl Vec3 {
     float dot(Vec3 other) const {
@@ -634,8 +634,8 @@ bool same(Vec4 a, Vec4 b) {
 ```
 ```c
 // generated C, abridged; V2 is typeof(float __attribute__((vector_size(2 * sizeof(float)))))
-typedef float vectors__Vec3 [[gnu::vector_size(4 * sizeof(float))]];    // in the shared types header
-typedef float vectors__Vec4 [[gnu::vector_size(4 * sizeof(float))]];
+typedef typeof(float __attribute__((vector_size(4 * sizeof(float))))) vectors__Vec3;    // in the shared types header
+typedef typeof(float __attribute__((vector_size(4 * sizeof(float))))) vectors__Vec4;
 float vectors__float_x3__dot(const typeof(float __attribute__((vector_size(4 * sizeof(float))))) *self, vectors__Vec3 other) {
     vectors__Vec3 m = *self * other;
     return m[0] + m[1] + m[2];
@@ -653,13 +653,14 @@ bool vectors__same(vectors__Vec4 a, vectors__Vec4 b) {
 }
 ```
 
-**Why.** Game math wants `a + b` on 2, 3 and 4 lanes and SIMD code wants it on 16 or 32; gcc and clang already compile their `vector_size` extension to SSE, AVX or NEON, so Cove types it rather than wrapping a library. A swizzle as a compound literal of lane reads compiles to the same single shuffle as `__builtin_shufflevector`, with no power-of-two limit. `==` gives one `bool` because `if (pos == target)` is what game code means, while the ordering comparisons keep SIMD's masks. A 3-lane vector takes 16 bytes because a register holds 4 lanes, and packed storage measured no slower.
+**Why.** Game math wants `a + b` on 2, 3 and 4 lanes and SIMD code wants it on 16 or 32; gcc and clang already compile their `vector_size` extension to SSE, AVX or NEON, so Cove types it rather than wrapping a library. A swizzle as a compound literal of lane reads compiles to the same single shuffle as `__builtin_shufflevector`, with no power-of-two limit. `==` gives one `bool` because `if (pos == target)` is what game code means, while the ordering comparisons keep SIMD's masks. A 3-lane vector takes 16 bytes because a register holds 4 lanes, and packed storage measured no slower. The lane count follows the type, so a vector needs no typedef and reads like the generic types beside it (`Stack<int>`, `Pair<float<2>>`), and `<` followed by a number was free after a type, since no type argument starts with a number and no C expression puts a type before `<`.
 
 **Cost.** None at run time beyond C's: the operators are the C compiler's. A value a lowering reads more than once costs a local the compiler keeps in a register. `==` costs a reduction over the mask: a few instructions for a mask of up to 16 bytes and 4 or more lanes, which gcc reads as one integer and clang turns into one mask move; with gcc, a wider mask costs a read per lane.
 
 **Not chosen.**
 
-- A type syntax such as `float[<3>]` or built-in names such as `float3`: new grammar, and names do not scale to SIMD widths.
+- `[[vector(n)]]` on a typedef, Cove's first spelling: every vector type needed a typedef, so a parameter, cast or type argument could not name one directly.
+- `float[<3>]` or built-in names such as `float3`: `[<` is new punctuation, and names do not scale to SIMD widths.
 - `rgba` swizzles: two spellings of one thing.
 - `==` as C's mask: `if (a == b)` would not compile.
 - A statement expression `({ … })` for values read twice: not C23, as for `??`.
