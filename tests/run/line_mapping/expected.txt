@@ -1,0 +1,12 @@
+if 60
+else if 62
+do 67
+while 68
+after #endif 76
+members 15 19
+instance 25
+closing brace 83
+enumerators 29 32
+after a skipped impl item 46
+after a skipped function 56
+generic copies 3 11

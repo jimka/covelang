@@ -285,7 +285,7 @@ Stmt *Parser::parse_while_or_switch(StmtKind kind) {
 Stmt *Parser::parse_do_while() {
     Stmt *stmt = _ast.make<Stmt>(StmtKind::DoWhile, advance().loc);
     stmt->body = parse_statement();
-    expect("while", "after the do-while body");
+    stmt->end_loc = expect("while", "after the do-while body").loc;
     stmt->expr = parse_parenthesized_condition();
     expect(";", "after do-while");
 

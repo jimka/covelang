@@ -2,12 +2,21 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
+#include <algorithm>
+#include <charconv>
+
 #include "backend/c_printer.h"
 #include "sema/symbols.h"
 
 namespace cove {
 
 namespace {
+
+/** The start of a line mark: a raw newline, which no C token holds, then a byte no C source holds. */
+constexpr std::string_view MARK_START = "\n\x01";
+
+/** The end of a line mark, after the mark's line number. */
+constexpr char MARK_END = '\x01';
 
 /** Escape a path for use inside a `#line` string. */
 std::string escape_path(const std::string &path) {
@@ -227,6 +236,7 @@ void emit_if(CWriter &out, const Stmt *stmt, int indent) {
         return;
     }
 
+    out.sync(stmt->else_body->loc);
     out.write(pad(indent) + "else ");
 
     if (stmt->else_body->kind == StmtKind::If && stmt->else_body->attrs.empty() &&
@@ -244,6 +254,7 @@ void emit_loop(CWriter &out, const Stmt *stmt, int indent) {
     } else if (stmt->kind == StmtKind::DoWhile) {
         out.write("do ");
         emit_statement_body(out, stmt->body, indent);
+        out.sync(stmt->end_loc);
         out.write(pad(indent) + "while (" + expr_text(stmt->expr) + ");\n");
     } else {
         std::string cond = stmt->expr != nullptr ? " " + expr_text(stmt->expr) : "";
@@ -260,7 +271,9 @@ void emit_loop(CWriter &out, const Stmt *stmt, int indent) {
  */
 void emit_statement(CWriter &out, const Stmt *stmt, int indent, bool block_item) {
     if (stmt->kind == StmtKind::Decl && stmt->decl->kind == GroupKind::Directive) {
+        out.sync(stmt->loc);
         out.write(stmt->decl->directive + "\n");
+        out.forget();
 
         return;
     }
@@ -339,12 +352,32 @@ void emit_statement(CWriter &out, const Stmt *stmt, int indent, bool block_item)
 
 } // namespace
 
-void CWriter::write(std::string_view text) {
-    for (char c : text) {
-        _line += c == '\n' ? 1 : 0;
-    }
+std::string line_mark(const Loc &loc) {
+    return loc.file == nullptr ? "" : std::string(MARK_START) + std::to_string(loc.line) + MARK_END;
+}
 
-    _out += text;
+void CWriter::write(std::string_view text) {
+    while (true) {
+        size_t mark = text.find(MARK_START);
+        std::string_view plain = text.substr(0, mark);
+        _line += static_cast<uint32_t>(std::ranges::count(plain, '\n'));
+        _out += plain;
+
+        if (mark == std::string_view::npos) {
+            return;
+        }
+
+        text.remove_prefix(mark + MARK_START.size());
+        uint32_t line = 0;
+        const char *digits_end = std::from_chars(text.data(), text.data() + text.size(), line).ptr;
+        text.remove_prefix(static_cast<size_t>(digits_end - text.data()) + 1);  // the line number and MARK_END
+
+        // Forwards only, and by newlines, which may stand between any two tokens, even in a macro's arguments.
+        if (_file != nullptr && line > _line) {
+            _out.append(line - _line, '\n');
+            _line = line;
+        }
+    }
 }
 
 void CWriter::sync(const Loc &loc) {
@@ -355,6 +388,10 @@ void CWriter::sync(const Loc &loc) {
     _out += "#line " + std::to_string(loc.line) + " \"" + escape_path(loc.file->path) + "\"\n";
     _file = loc.file;
     _line = loc.line;
+}
+
+void CWriter::forget() {
+    _file = nullptr;
 }
 
 const std::string &CWriter::text() const {

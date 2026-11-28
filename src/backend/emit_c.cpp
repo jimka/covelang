@@ -730,9 +730,11 @@ GenericCopies emit_generic_copies(const Module &module, Instances &instances) {
         prototypes.write("#ifndef " + guard + "\n");
         prototypes.sync(generic.group->loc);
         prototypes.write((results.empty() ? "" : results + "\n") + head + ";\n#endif\n");
+        prototypes.forget();
         definitions.write("#ifndef " + guard + "\n#define " + guard + "\n");
         emit_function_definition(definitions, generic, head);
         definitions.write("#endif\n");
+        definitions.forget();
     }
 
     // Adapters call fakes and copies, which are declared by now.
@@ -827,6 +829,7 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group) {
             if (item->kind == GroupKind::Directive) {
                 out.sync(item->loc);
                 out.write(item->directive + "\n");
+                out.forget();
             } else if (group.kind == GroupKind::Impl && item->kind == GroupKind::Declarations &&
                        !item->decls.front()->sym->is_generic()) {
                 emit_definition(out, *item->decls.front());  // a generic function prints only its copies (spec 8.6)
@@ -840,6 +843,7 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group) {
     if (group.kind == GroupKind::Directive) {
         out.sync(group.loc);
         out.write(group.directive + "\n");
+        out.forget();
 
         return;
     }

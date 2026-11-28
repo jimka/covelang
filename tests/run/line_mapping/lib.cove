@@ -1,0 +1,23 @@
+// The copy of first<int> is in lib.cove.h too, for the inline first_line, so lib.c skips its own guarded copy, and
+// the copy of second<int> that follows must still map to line 11, or its definition conflicts with its prototype.
+int first<T>(T unused, char (*line)[__LINE__]) {
+    (void)unused;
+
+    return (int)sizeof(*line);
+}
+// Three lines here put second on the line where the generated lib.c,
+// counting from the skipped copy's own #line,
+// would have continued without one.
+int second<T>(T unused, char (*line)[__LINE__]) {
+    (void)unused;
+
+    return (int)sizeof(*line);
+}
+
+inline int first_line() {
+    return first<int>(0, nullptr);
+}
+
+int second_line() {
+    return 0 * first<int>(0, nullptr) + second<int>(0, nullptr);
+}
