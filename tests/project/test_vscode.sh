@@ -65,6 +65,7 @@ const vscode = {
     },
     Uri: { file: fsPath => ({ fsPath }) },
     CompletionItem: class { constructor(label, kind) { Object.assign(this, { label, kind }); } },
+    SnippetString: class { constructor(value) { this.value = value; } },
     CompletionItemKind: new Proxy({}, { get: (_, kind) => kind }),
     languages: {
         registerCompletionItemProvider: (selector, provider) => { completer = provider; },
@@ -305,7 +306,8 @@ fs.writeFileSync(`${scope}/source/main.cove`, [
     'impl Box {\n    static Box make() {\n        Box made = {};\n\n        return made;\n    }\n}\n',
     'int pick<T>(T a) {\n    typedef int Count;\n    enum Mode { ON }\n    struct Local {\n        int field;\n    }\n' +
     '    int proto(int pp);\n    T copy = a;\n    Count c = ON;\n\n' +
-    '    return c;\n}\n'].join('\n'));
+    '    return c;\n}\n', 'struct Pair<K, V> {\n    K k;\n    V v;\n}\n',
+    'void touch(int n) {\n    int unused = n;\n\n    return;\n}\n'].join('\n'));
 const inScope = parseIndex(scope, childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: scope })
     .toString());
 const scopeFile = `${scope}/source/main.cove`;
@@ -316,8 +318,8 @@ const typedAt = (after, text) => {
     return scopeNames(found, scopeFile, { line: after, character: text.length });
 };
 const named = m => [...m.keys()].filter(k => m.get(k).kind !== 'keyword').sort();
-const fileNames = ['Box', 'Item', 'MAIN_LIMIT', 'counter', 'kit', 'kit_c', 'main', 'pick', 'renamed', 'sum', 'wa',
-    'wa_only', 'wb'];
+const fileNames = ['Box', 'Item', 'MAIN_LIMIT', 'Pair', 'counter', 'kit', 'kit_c', 'main', 'pick', 'renamed', 'sum',
+    'touch', 'wa', 'wa_only', 'wb'];
 assert.deepStrictEqual(named(typedAt(25, '        t')), [...fileNames, 'handler', 'i', 'n', 'total'].sort());
 assert.strictEqual(typedAt(25, '        t').get('total').type, 'long');
 assert.deepStrictEqual(named(typedAt(32, '    t')), [...fileNames, 'handler', 'n', 'total'].sort());
@@ -375,6 +377,39 @@ const expected = ['total', 'i', 'handler', 'n', 'main', 'pick', 'sum', 'Box', 'c
     'kit_c', 'MAIN_LIMIT', 'kit', 'wa', 'wb', 'return'];
 assert.deepStrictEqual(ordered('        t').filter(label => expected.includes(label)), expected);
 assert.deepStrictEqual(ordered('        kit::'), ['other_fn', 'Item', 'kit_c']);
+// What choosing an item inserts: a module name with `::`, completion opened again; a function or method with its
+// brackets, the cursor inside when it takes arguments (a method's `self` not counted) and after them when not; a type,
+// a typedef or a type keyword with a space, a generic one with `<>` and a stop per type parameter, named after it, then
+// one past `> `; a generic function with both, its type parameters' stops first, then one in its brackets; `return`
+// with a space unless its function returns `void`; another keyword that always takes more with a space; anything else
+// bare.
+const itemsAt = (before, text, after = '') => {
+    const lines = inScope.get(scopeFile).lines;
+    const at = lineOf(before);
+    const current = [...lines.slice(0, at), text + after, ...lines.slice(at)];
+    const document = { uri: { fsPath: scopeFile }, getText: () => current.join('\n'), lineAt: n => ({ text: current[n] }) };
+    const items = completer.provideCompletionItems(document, { line: at, character: text.length });
+    return new Map(items.map(i => [i.label, i]));
+};
+const inserted = i => (i.insertText?.value ?? i.insertText);
+const inLoop = itemsAt('        total += 1;', '        ');
+assert.deepStrictEqual(['kit', 'sum', 'main', 'kit_c', 'pick', 'struct', 'if', 'return', 'int', 'total', 'Box', 'Item',
+    'Pair', 'break'].map(label => inserted(inLoop.get(label))), ['kit::', 'sum($0)', 'main()', 'kit_c($0)', 'pick<${1:T}>($2)',
+    'struct ', 'if ', 'return ', 'int ', undefined, 'Box ', 'Item ', 'Pair<${1:K}, ${2:V}> $0', undefined]);
+assert.strictEqual(inserted(itemsAt('    return;', '    ').get('return')), undefined); // in `void touch`
+// The trailing space only where nothing follows on the line: not before the `>` of type arguments being typed, the
+// `)` of a cast or a space already there, and the rest of the name being completed does not count.
+for (const after of ['>', ')', ' x', ', V>']) {
+    const at = itemsAt('        total += 1;', '        Pair<in', after);
+    assert.deepStrictEqual(['int', 'Box', 'Pair', 'struct'].map(label => inserted(at.get(label))),
+        ['int', 'Box', 'Pair<${1:K}, ${2:V}>$0', 'struct'], after);
+}
+assert.strictEqual(inserted(itemsAt('        total += 1;', '        in', 'tx').get('int')), 'int ');
+assert.deepStrictEqual(['T', 'Count'].map(label => inserted(itemsAt('    return c;', '    ').get(label))), ['T ', 'Count ']);
+assert.strictEqual(inLoop.get('kit').command.command, 'editor.action.triggerSuggest');
+assert.ok(!inLoop.get('sum').command && !inLoop.get('sum').commitCharacters);
+assert.deepStrictEqual(['get', 'v'].map(label => inserted(itemsAt('        return made;', '        made.').get(label))),
+    ['get()', undefined]);
 // Where nothing fits, VS Code's word list stays off in Cove files too.
 const manifest = JSON.parse(fs.readFileSync(`${process.env.EXT}/package.json`));
 assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.wordBasedSuggestions'], 'off');

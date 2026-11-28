@@ -26,6 +26,16 @@ const LOCAL_KINDS = new Set(['variable', 'parameter', 'typeParameter', 'type', '
 /** The kinds that sort before the other names of their context. */
 const FUNCTION_KINDS = new Set(['function', 'method']);
 
+/** The keywords always followed by more, type names among them, which choosing inserts with a space. */
+const SPACED_KEYWORDS = new Set(['auto', 'bool', 'case', 'char', 'compose', 'const', 'constexpr', 'do', 'double',
+    'else', 'enum', 'extern', 'float', 'for', 'goto', 'if', 'impl', 'import', 'inline', 'int', 'int128_t', 'long',
+    'register', 'restrict', 'short', 'signed', 'static', 'struct', 'switch', 'thread_local', 'trait', 'typedef',
+    'uint128_t', 'union', 'unsigned', 'void', 'volatile', 'while', '_Bool', '_Complex', '_Decimal128', '_Decimal32',
+    '_Decimal64', '_Imaginary', '_Noreturn', '_Thread_local', '__int128']);
+
+/** The kinds that name a type, which choosing inserts with a space, or with `<>` when generic. */
+const TYPE_KINDS = new Set(['struct', 'enum', 'type', 'typeParameter']);
+
 /** The kinds of record whose detail is the type of a value that a receiver can start with. */
 const VALUE_KINDS = new Set(['variable', 'parameter', 'function', 'macro']);
 
@@ -63,8 +73,10 @@ function complete(document, position) {
     const texts = new Map();
     const read = path => texts.get(path) ?? texts.set(path, readLines(path)).get(path);
     const linesOf = path => found.index.get(path)?.lines ?? read(path);
+    // A space after a chosen name only where nothing follows it on the line, past the rest of the word at the cursor.
+    const atEnd = !document.lineAt(position.line).text.slice(position.character).replace(/^\w*/, '');
 
-    return names ? [...names.values()].map(m => item(m, linesOf)) : undefined;
+    return names ? [...names.values()].map(m => item(m, linesOf, atEnd ? ' ' : '')) : undefined;
 }
 
 /**
@@ -237,8 +249,12 @@ function scopeNames(found, file, position) {
     (index.imports.get(file) ?? []).forEach(add(depth + 1));
     bound.forEach(b => [...exportsOf(index, b.file, done).values()].filter(isC).forEach(add(depth + 2)));
     bound.forEach(b => add(depth + 3)({ name: b.name, kind: 'namespace', file: '', type: b.file }));
+    // `return` takes a value unless its function returns `void`, as its saved line spells before the name.
+    const inFunction = ['function', 'method', 'impl'].includes(outer?.kind);
+    const head = inFunction ? entry.lines[outer.line].slice(0, outer.start) : '';
+    const spaced = name => SPACED_KEYWORDS.has(name) || (name === 'return' && !/\bvoid\s*$/.test(head));
     index.keywords.filter(k => k !== 'self' && k !== 'Self')
-        .forEach(name => add(depth + 4)({ name, kind: 'keyword', file: '' }));
+        .forEach(name => add(depth + 4)({ name, kind: 'keyword', file: '', spaced: spaced(name) }));
 
     return result;
 }
@@ -267,13 +283,44 @@ function exportsOf(index, module, done) {
 /**
  * A completion item: a field shows its type, anything else its declaration's line, read through `linesOf`. It sorts by
  * its rank, then functions before other names, then by name, as VS Code orders equally good matches by `sortText`.
+ * Choosing it inserts a module name with `::` and opens completion again, a function or method with its brackets, the
+ * cursor inside when it takes arguments, a type with `space`, a generic one or a generic function with `<>` and a stop
+ * per type parameter first, a keyword always followed by more with `space` (`member.spaced`), and anything else as
+ * named; `space` is a space where nothing follows on the line, else empty.
  */
-function item(member, linesOf) {
+function item(member, linesOf, space) {
     const result = new vscode.CompletionItem(member.name, vscode.CompletionItemKind[ITEM_KINDS[member.kind]]);
     result.sortText = `${String(member.rank).padStart(3, '0')}${FUNCTION_KINDS.has(member.kind) ? 0 : 1}${member.name}`;
     const isField = member.kind === 'property' || member.kind === 'composed';
     const line = member.file && !isField ? declarationOf(linesOf(member.file), member.line) : '';
     result.detail = line ? line.replace(/\s*\{.*$/, '') : member.type;
+
+    if (member.kind === 'namespace') {
+        result.insertText = `${member.name}::`;
+        result.command = { command: 'editor.action.triggerSuggest', title: 'Complete' };
+
+        return result;
+    }
+
+    // A generic's type parameters, from its declaration's line, each a stop named after it, bounds left out.
+    const escape = text => text.replace(/[$}\\]/g, '\\$&');
+    const params = line.match(new RegExp(`\\b${member.name}\\s*<([^>]*)>`))?.[1].split(',') ?? [];
+    const stops = params.map((p, i) => `\${${i + 1}:${escape(p.split(':')[0].trim())}}`).join(', ');
+    const generic = params.length > 0;
+    const name = escape(member.name);
+
+    if (FUNCTION_KINDS.has(member.kind)) {
+        const list = member.type?.match(/\((.*)\)$/)?.[1] ?? line.match(/\(([^)]*)\)/)?.[1] ?? '';
+        const args = list.split(',').filter(p => p.trim() && p.trim() !== 'void').length >
+            (member.kind === 'method' ? 1 : 0);
+        const inside = args ? `$${params.length + 1}` : '';
+        result.insertText = generic ? new vscode.SnippetString(`${name}<${stops}>(${inside})`) :
+            args ? new vscode.SnippetString(`${name}($0)`) : `${member.name}()`;
+    } else if (TYPE_KINDS.has(member.kind)) {
+        result.insertText = generic ? new vscode.SnippetString(`${name}<${stops}>${space}$0`) : member.name + space;
+    } else if (member.spaced) {
+        result.insertText = member.name + space;
+    }
 
     return result;
 }
