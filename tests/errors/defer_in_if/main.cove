@@ -1,0 +1,7 @@
+import c "stdio.h";
+
+int main() {
+    if (1) defer puts("x");
+
+    return 0;
+}

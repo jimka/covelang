@@ -46,6 +46,7 @@ void Checker::check_definitions(DeclGroup *group) {
             const SemType *type = decl_type(decl);
             decl->returns_void = type->kind == SemKind::Function && is_void(type->base);
             check_stmt(decl->body);
+            check_gotos();
 
             if (decl->sym != nullptr && decl->sym->is_exported_inline()) {
                 check_inline_function(*decl);
@@ -207,6 +208,8 @@ void Checker::check_stmt(Stmt *stmt) {
 
     Stmt *enclosing = _statement;
     _statement = stmt;
+    bool scoped = enter_jump_scope(stmt);
+    note_jump(stmt);
     const Attribute *inline_attr = inline_statement(stmt);  // null unless [[inline]] marks a leaf statement
     size_t calls_before = _inline_calls.size();
     _in_inline_statement = inline_attr != nullptr;
@@ -244,6 +247,11 @@ void Checker::check_stmt(Stmt *stmt) {
 
     check_stmt(stmt->body);
     check_stmt(stmt->else_body);
+
+    if (scoped) {
+        leave_jump_scope(stmt);
+    }
+
     _statement = enclosing;
 }
 

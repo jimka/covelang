@@ -1,0 +1,41 @@
+block: body
+block: second defer
+block: first defer
+nested: inner defer
+nested: outer defer
+nested: inner body
+nested: inner defer
+nested: after the block
+nested: outer defer
+loop: body 0
+loop: end of 0
+loop: end of 1
+loop: end of 2
+switch: case 1
+switch: case 1 defer
+switch: default
+goto: block defer
+goto: done
+back: defer of round 1
+back: defer of round 2
+back: leaving
+back: defer of round 3
+parse: defer
+forward: defer
+forward: 6 0
+parse: defer
+parse: 0 1
+swap_later: 1 2
+names: second is bee
+first: ay
+names: second is missing
+first: none
+nested defer: body
+inner: first
+inner: last
+keep: 2.5 7 2
+bump: 0 1
+tick: 1 11
+log: 5 (logged)
+main: last statement
+main: end

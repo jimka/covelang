@@ -192,6 +192,7 @@ private:
     Stmt *parse_statement();
     Stmt *parse_unlabeled_statement();
     Stmt *parse_compound();
+    Stmt *parse_defer();
     Stmt *parse_if();
     Stmt *parse_while_or_switch(StmtKind kind);
     Stmt *parse_do_while();

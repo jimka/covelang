@@ -244,11 +244,25 @@ Stmt *Parser::parse_compound() {
             fatal(stmt->loc, "block is never closed");
         }
 
-        stmt->items.push_back(parse_block_item());
+        stmt->items.push_back(at("defer") ? parse_defer() : parse_block_item());
     }
 
     stmt->end_loc = advance().loc;
     pop_scope();
+
+    return stmt;
+}
+
+/** Parse `defer statement` (spec 7.12). parse_compound calls it, so a `defer` is always a block item. */
+Stmt *Parser::parse_defer() {
+    Stmt *stmt = _ast.make<Stmt>(StmtKind::Defer, advance().loc);
+    bool force_type_name = false;
+
+    if (at_declaration_start(force_type_name)) {
+        fatal(peek().loc, "'defer' takes a statement, not a declaration (spec 7.12)");
+    }
+
+    stmt->body = parse_statement();
 
     return stmt;
 }

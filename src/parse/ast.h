@@ -662,6 +662,8 @@ enum class StmtKind : uint8_t {
     Goto,
     Return,
     Label,
+    /** `defer statement` (spec 7.12): `body` is the deferred statement. */
+    Defer,
     Null,
 };
 
@@ -670,7 +672,7 @@ enum class StmtKind : uint8_t {
  *
  * `expr` is the expression of Expr and Return, the condition of If/While/DoWhile/Switch/For, the value of Case and
  * the call of Destructure.
- * `body` is the then-branch, loop body or labeled statement; labeled statements may have no body when the label
+ * `body` is the then-branch, loop body, labeled statement or deferred statement of Defer; labeled statements may have no body when the label
  * ends a block (C23).
  * `end_loc` is the `}` of Compound, the `while` of DoWhile and the last token of For.
  */
@@ -696,6 +698,15 @@ struct Stmt {
 
     /** Type checking: for `return` in a function with a return type list (spec 6.2), that function. */
     const Decl *results_function = nullptr;
+
+    /**
+     * Type checking: the `defer` statements whose deferred statements this statement runs as it leaves their scope, in
+     * the order they run: at the `}` of a Compound, or before a `break`, `continue`, `goto` or `return` (spec 7.12).
+     */
+    std::vector<const Stmt *> defers;
+
+    /** Type checking: for a `return` with `defers`, the function it returns from, whose return type holds the value. */
+    const Decl *function = nullptr;
 
     /**
      * Type checking: the `?.` members and `??` whose temporaries are declared before this statement, inner ones first

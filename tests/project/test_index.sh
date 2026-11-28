@@ -387,3 +387,4 @@ keywords=$("$COVE" check --index | grep '^keyword' | tr '\t' '|')
 grep -qx 'keyword|return' <<<"$keywords"
 grep -qx 'keyword|int128_t' <<<"$keywords"
 grep -qx 'keyword|self' <<<"$keywords"
+grep -qx 'keyword|defer' <<<"$keywords"

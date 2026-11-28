@@ -27,7 +27,7 @@ const LOCAL_KINDS = new Set(['variable', 'parameter', 'typeParameter', 'type', '
 const FUNCTION_KINDS = new Set(['function', 'method']);
 
 /** The keywords always followed by more, type names among them, which choosing inserts with a space. */
-const SPACED_KEYWORDS = new Set(['auto', 'bool', 'case', 'char', 'compose', 'const', 'constexpr', 'do', 'double',
+const SPACED_KEYWORDS = new Set(['auto', 'bool', 'case', 'char', 'compose', 'const', 'constexpr', 'defer', 'do', 'double',
     'else', 'enum', 'extern', 'float', 'for', 'goto', 'if', 'impl', 'import', 'inline', 'int', 'int128_t', 'long',
     'register', 'restrict', 'short', 'signed', 'static', 'struct', 'switch', 'thread_local', 'trait', 'typedef',
     'uint128_t', 'union', 'unsigned', 'void', 'volatile', 'while', '_Bool', '_Complex', '_Decimal128', '_Decimal32',

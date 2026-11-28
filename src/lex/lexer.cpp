@@ -27,7 +27,7 @@ constexpr auto KEYWORDS = std::to_array<std::string_view>({
     "_BitInt",        "_Bool",          "_Complex",       "_Decimal128",    "_Decimal32",     "_Decimal64",
     "_Generic",       "_Imaginary",     "_Noreturn",      "_Static_assert", "_Thread_local",  "import",
     "impl",           "trait",          "compose",        "self",           "Self",           "__int128",
-    "int128_t",       "uint128_t",
+    "int128_t",       "uint128_t",      "defer",
 });
 
 /** Punctuators, longest first so the first match is the longest one. Digraphs are not supported yet. */

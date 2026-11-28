@@ -1,0 +1,193 @@
+// defer (spec 7.12): when deferred statements run, in which order, what a return gives, and copies at every exit.
+import c "stdio.h";
+import lib;
+
+struct Error { int code; }
+struct Node { const char *name; Node *next; }
+struct Counter { int n; }
+
+impl Counter {
+    /** Returns the count, then increments it: the value is taken before the defer runs. */
+    int bump() {
+        defer self.n++;
+
+        return self.n;
+    }
+}
+
+/** Prints one step of the trace. */
+static void say(const char *what) { printf("%s\n", what); }
+
+/** Two defers run after the body, the later one first. */
+static void block_end() {
+    defer say("block: first defer");
+    defer say("block: second defer");
+    say("block: body");
+}
+
+/** A return from an inner block runs the inner defer, then the outer one. */
+static void nested_return(int stop) {
+    defer say("nested: outer defer");
+
+    {
+        defer say("nested: inner defer");
+
+        if (stop) {
+            return;
+        }
+
+        say("nested: inner body");
+    }
+
+    say("nested: after the block");
+}
+
+/** A defer in a loop body runs on each iteration: at the body's end, at continue and at break. */
+static void loop() {
+    for (int i = 0; i < 4; i++) {
+        defer printf("loop: end of %d\n", i);
+
+        if (i == 1) {
+            continue;
+        }
+
+        if (i == 2) {
+            break;
+        }
+
+        printf("loop: body %d\n", i);
+    }
+}
+
+/** break in a switch runs the defers of the blocks it leaves inside the switch. */
+static void switch_break(int k) {
+    switch (k) {
+    case 1: {
+        defer say("switch: case 1 defer");
+        say("switch: case 1");
+        break;
+    }
+    default:
+        say("switch: default");
+        break;
+    }
+}
+
+/** goto out of a block runs its defers. */
+static void goto_out() {
+    {
+        defer say("goto: block defer");
+        goto done;
+    }
+
+done:
+    say("goto: done");
+}
+
+/** goto back to before a defer in the same block leaves its scope, so it runs (TS 25755, example t). */
+static void goto_back() {
+    int round = 0;
+
+again:
+    round++;
+    defer printf("back: defer of round %d\n", round);
+
+    if (round < 3) {
+        goto again;
+    }
+
+    say("back: leaving");
+}
+
+/** The values of `return a, b;` are taken before the defer runs. */
+static (int, Error) parse(int x) {
+    defer say("parse: defer");
+
+    if (x < 0) {
+        return 0, (Error){ 1 };
+    }
+
+    return x * 2, (Error){ 0 };
+}
+
+/** `return g();` runs g, with its own defer, before this function's defer. */
+static (int, Error) forward(int x) {
+    defer say("forward: defer");
+
+    return parse(x);
+}
+
+/** The defer changes a after the values are taken. */
+static (int, int) swap_later(int a, int b) {
+    defer a = b;
+
+    return a, b;
+}
+
+/** `??` in the returned value and `?.` with `??` in the deferred statement, each with temporaries of its own. */
+static const char *first_name(Node *n) {
+    defer printf("names: second is %s\n", n?.next?.name ?? "missing");
+
+    return n?.name ?? "none";
+}
+
+/** A deferred block holding a defer of its own, which runs at the end of that block. */
+static void nested_defer() {
+    defer {
+        defer say("inner: last");
+        say("inner: first");
+    }
+
+    say("nested defer: body");
+}
+
+/** One copy per type argument, each with its return temporary spelled as the argument. */
+T keep<T>(T value, int *count) {
+    defer *count += 1;
+
+    return value;
+}
+
+int main() {
+    block_end();
+    nested_return(1);
+    nested_return(0);
+    loop();
+    switch_break(1);
+    switch_break(2);
+    goto_out();
+    goto_back();
+
+    int n, Error e = forward(3);
+    printf("forward: %d %d\n", n, e.code);
+    n, e = parse(-1);
+    printf("parse: %d %d\n", n, e.code);
+    int a, int b = swap_later(1, 2);
+    printf("swap_later: %d %d\n", a, b);
+
+    Node second = { "bee", nullptr };
+    Node first = { "ay", &second };
+    printf("first: %s\n", first_name(&first));
+    printf("first: %s\n", first_name(nullptr));
+
+    nested_defer();
+
+    int count = 0;
+    double d = keep<double>(2.5, &count);
+    int k = keep<int>(7, &count);
+    printf("keep: %g %d %d\n", d, k, count);
+
+    Counter c = {};
+    int old = c.bump();
+    printf("bump: %d %d\n", old, c.n);
+
+    int ticks = 1;
+    int before = lib::tick(&ticks);
+    printf("tick: %d %d\n", before, ticks);
+    (void)lib::log_line("log: %d", 5);
+
+    defer say("main: end");
+    say("main: last statement");
+
+    return 0;
+}
