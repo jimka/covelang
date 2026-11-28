@@ -43,6 +43,7 @@ commands:
   init [DIR]  create a project in DIR (default: the current directory)
   deps        print the module graph and build order (runs only the import pre-pass)
   emit        write the generated C files
+  check       report the errors and warnings emit would, writing no C (for editors)
   build       generate C and compile it into an executable
   run         build and run; with a file, every argument after it goes to the program (a script's #! line)
   clean       remove the project's build directory
@@ -62,6 +63,7 @@ options:
   --filter TEXT     test: only the tests whose module::name contains TEXT, or is exactly TEXT
   --timeout N       test: seconds each test may run (default: 10)
   --bench           test: run the [[bench]] functions instead, release profile, one at a time, no timeout
+  --tests           check: the project's test build (its *_test.cove files) instead of its program
 
 environment:
   COVE_PATH       directories searched for modules after the source root, separated by ':'
@@ -143,6 +145,9 @@ struct Options {
     bool bench = false;
     std::string filter;
     unsigned timeout = 0;
+
+    /** `cove check`'s --tests: check the test build instead of the program. */
+    bool tests = false;
 
     /** From cove::library_dirs(), read before a project command changes directory. */
     std::vector<std::string> library_dirs;
@@ -226,6 +231,8 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
             }
         } else if (arg == "-Werror") {
             opts.warnings_as_errors = true;
+        } else if (arg == "--tests") {
+            opts.tests = true;
         } else if (arg == "--release") {
             opts.release = true;
         } else if (arg == "--bench") {
@@ -269,6 +276,10 @@ bool check_mode_options(const Options &opts, bool project_mode) {
         message = "'test' passes no arguments to tests; nothing may follow --";
     } else if (!is_test && (!opts.filter.empty() || opts.timeout != 0 || opts.bench)) {
         message = "'--filter', '--timeout' and '--bench' belong to 'cove test'";
+    } else if (opts.tests && opts.command != "check") {
+        message = "'--tests' belongs to 'cove check'";
+    } else if (opts.tests && !project_mode) {
+        message = "'--tests' needs a project; a single file has no test files";
     } else if (opts.command == "clean" && !opts.entry.empty()) {
         message = "'clean' takes no file; it removes the project's build directory";
     } else if (!project_mode && opts.release) {
@@ -406,13 +417,15 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
 }
 
 /**
- * Read the C headers, then parse, collect, resolve and type-check every module, then write the generated C into
- * `c_dir`. Each stage runs only if the previous one succeeded.
+ * Read the C headers, then parse, collect, resolve and type-check every module, then print the C and write it into
+ * `c_dir`. Each stage runs only if the previous one succeeded, except that `check_only` goes on past function bodies
+ * with a syntax error.
  *
  * @param cflags - the C compiler's flags, which libclang uses to read the C headers.
+ * @param check_only - for `cove check`: recover from syntax errors in function bodies, and write no C.
  */
 bool generate_c(cove::Program &program, const std::vector<std::string> &cflags, const std::string &c_dir,
-                std::vector<std::string> &c_files) {
+                std::vector<std::string> &c_files, bool check_only) {
     if (!cove::read_c_headers(program, cflags, c_dir)) {
         return false;
     }
@@ -430,13 +443,14 @@ bool generate_c(cove::Program &program, const std::vector<std::string> &cflags, 
 
     for (const auto &module : program.modules) {
         cove::ModuleTypeOracle oracle(*module);
-        ok = cove::parse_module_bodies(*module, oracle) && ok;
+        ok = cove::parse_module_bodies(*module, oracle, check_only) && ok;
     }
 
-    // Some errors, such as identifiers containing `__`, are reported without stopping their stage.
-    ok = ok && cove::resolve_names(program) && cove::check_types(program) && cove::error_count() == 0;
+    // Some errors, such as identifiers containing `__`, are reported without stopping their stage. `cove check` goes
+    // on past a function body with a syntax error, to report the other bodies' errors too.
+    ok = (ok || check_only) && cove::resolve_names(program) && cove::check_types(program) && cove::error_count() == 0;
 
-    return ok && cove::emit_program(program, c_dir, c_files);
+    return ok && cove::emit_program(program, check_only ? "" : c_dir, c_files);
 }
 
 /** Generate C into `out_dir` and, if `exe` is not empty, compile it. */
@@ -445,7 +459,7 @@ bool build(const Options &opts, cove::Program &program, const std::string &out_d
     cove::CcCommand cmd;
 
     if (!make_cc_command(opts, cove::Project{}, cove::Profile{}, out_dir, program, cmd) ||
-        !generate_c(program, cmd.cflags, out_dir, c_files)) {
+        !generate_c(program, cmd.cflags, out_dir, c_files, opts.command == "check")) {
         return false;
     }
 
@@ -530,7 +544,7 @@ int build_and_run(const Options &opts, cove::Program &program) {
     // As in `cove build`'s single compiler call, the --cflags reach the link too, such as -L or -fsanitize=address.
     cmd.ldflags.insert(cmd.ldflags.begin(), opts.cflags.begin(), opts.cflags.end());
 
-    if (ok && generate_c(program, cmd.cflags, dir + "/c", c_files) &&
+    if (ok && generate_c(program, cmd.cflags, dir + "/c", c_files, false) &&
         cove::compile_incrementally(cmd, c_files, dir + "/obj", exe, opts.jobs)) {
         std::vector<std::string> argv = {opts.entry};
         argv.insert(argv.end(), opts.program_args.begin(), opts.program_args.end());
@@ -555,11 +569,11 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
     cove::CcCommand cmd;
 
     if (!make_cc_command(opts, project, selected_profile(opts, project), out + "/c", program, cmd) ||
-        !generate_c(program, cmd.cflags, out + "/c", c_files)) {
+        !generate_c(program, cmd.cflags, out + "/c", c_files, opts.command == "check")) {
         return EXIT_COMPILE_ERROR;
     }
 
-    if (opts.command == "emit") {
+    if (opts.command == "emit" || opts.command == "check") {
         return 0;
     }
 
@@ -581,6 +595,7 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
 
 /**
  * `cove test`: build the test files into one program in `build/<profile>-test`, then run the selected tests (spec 7.8).
+ * `cove check --tests`: only the checks, which take no lock and write nothing but the C header cache.
  *
  * @returns 0 if a test was selected and none failed.
  */
@@ -590,11 +605,17 @@ int test_project(const Options &opts, const cove::Project &project, cove::Progra
     const cove::Profile &profile = selected_profile(opts, project);
     std::vector<std::string> c_files;
     cove::CcCommand cmd;
+    bool check = opts.command == "check";  // `cove check --tests`: the test build's checks, with no lock and no output
     program.mocks.hooks = !opts.release;
 
-    if (!cove::lock_build(out) || !make_cc_command(opts, project, profile, out + "/c", program, cmd) ||
-        !generate_c(program, cmd.cflags, out + "/c", c_files)) {
+    if ((!check && !cove::lock_build(out)) ||
+        !make_cc_command(opts, project, profile, out + "/c", program, cmd) ||
+        !generate_c(program, cmd.cflags, out + "/c", c_files, check)) {
         return EXIT_COMPILE_ERROR;
+    }
+
+    if (check) {
+        return 0;
     }
 
     std::vector<const cove::Symbol *> tests = cove::select_tests(program, opts.filter, opts.bench);
@@ -638,12 +659,12 @@ std::string target_arch(const std::vector<std::string> &flags) {
 }
 
 /**
- * Load what a command works on: the test files for `test`, else the program from its entry file.
+ * Load what a command works on: the test files for `test` and `check --tests`, else the program from its entry file.
  *
  * @param project - the project in the current directory, or null for the single file `opts.entry`.
  */
 bool load(const Options &opts, const cove::Project *project, cove::Program &program) {
-    if (opts.command == "test") {
+    if (opts.command == "test" || opts.tests) {
         std::vector<std::string> files;
 
         return cove::find_test_files("source", files) && cove::load_tests(files, "source", opts.library_dirs, program);
@@ -682,7 +703,7 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
         return 0;
     }
 
-    if (opts.command == "test") {
+    if (opts.command == "test" || opts.tests) {
         return test_project(opts, *project, program);
     }
 
@@ -693,6 +714,10 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
     if (opts.command == "run") {
         return build_and_run(opts, program);
     }
+
+    // A single file's check reads its headers in the C directory `cove run` builds in, keeping the header cache there,
+    // so that it writes nothing beside the file.
+    std::string run_dir = opts.command == "check" ? run_build_dir(opts.entry) : "";
 
     std::string exe;
 
@@ -716,7 +741,9 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
         return EXIT_COMPILE_ERROR;
     }
 
-    return build(opts, program, opts.out_dir.empty() ? SINGLE_FILE_C_DIR : opts.out_dir, exe) ? 0 : EXIT_COMPILE_ERROR;
+    std::string out_dir = !run_dir.empty() ? run_dir + "/c" : opts.out_dir.empty() ? SINGLE_FILE_C_DIR : opts.out_dir;
+
+    return build(opts, program, out_dir, exe) ? 0 : EXIT_COMPILE_ERROR;
 }
 
 /** Run a project command from the directory of the project found at or above the current one. */
@@ -774,7 +801,7 @@ int main(int argc, char **argv) {
 
     bool known_command = !args.empty() && (args[0] == "deps" || args[0] == "emit" || args[0] == "build" ||
                                            args[0] == "run" || args[0] == "init" || args[0] == "clean" ||
-                                           args[0] == "test");
+                                           args[0] == "test" || args[0] == "check");
 
     if (!known_command || !parse_options(args, opts)) {
         std::cerr << USAGE;

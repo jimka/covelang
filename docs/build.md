@@ -118,6 +118,7 @@ A table replaces pkg-config for its package; a missing key is `[]`, and a table 
 | `cove init [DIR]` | create a project | |
 | `cove deps` | print the module graph and build order | same |
 | `cove emit` | write the C to `build/<profile>/c` | write the C to `cove-out` or `-d DIR` |
+| `cove check` | report what `cove emit` would, writing no C ([Checking](#checking)) | same |
 | `cove build` | build `build/<profile>/<name>` | build the file's name without `.cove`, or `-o FILE` |
 | `cove run [-- args]` | build, then run the program with `args` | |
 | `cove run FILE [args]` | | build in the file's cache directory, compiling only what changed, then run the program with `args` in cove's place (see [Scripts](#scripts)) |
@@ -141,6 +142,7 @@ Options:
 | `--filter TEXT` | `cove test` only: the tests whose `module::name` contains `TEXT`, or just the one named exactly `TEXT` |
 | `--timeout N` | `cove test` only: seconds each test may run (default: 10) |
 | `--bench` | `cove test` only: run the `[[bench]]` functions instead of the tests, with the release profile, one at a time, with no timeout unless `--timeout` gives one, and print what each prints |
+| `--tests` | `cove check` only, in a project: check the test build instead of the program ([Checking](#checking)) |
 | `--root DIR` | single file only: the source root (default: the file's directory) |
 | `-d DIR` | single file only: the directory for generated C |
 | `-o FILE` | single file only: the executable to write (default: the file's name without `.cove`, in the current directory; a directory of that name, or the source file itself, is an error) |
@@ -182,6 +184,16 @@ It is built as a project is ([Incremental builds](#incremental-builds)), so a se
 A script is compiled without optimization unless its first line adds `--cflag -O2`: a single file has no profiles. Nothing removes a script's directory; deleting `cove/run` is always safe.
 
 Limits: running one script by two spellings of its path (`./tool`, `~/bin/tool`) shares its directory, but the `-I` flag and the `#line` paths follow the spelling, so a change of spelling compiles everything again; a script reached through a symbolic link has the link's directory as its source root.
+
+## Checking
+
+`cove check` reports what `cove emit` would, without writing any C or running the C compiler, so an editor can run it on every save. It runs the whole frontend: the import pre-pass, the C headers, both parse passes, declaration collection, name resolution, type checking and, when those find no error, the printing of the C, which finds a few errors of its own, such as two structs that contain each other by value. Its diagnostics are those of the other commands, on stderr in the same format, `path:line:col: severity: message` followed by the source line and a caret; in a project, paths are relative to the project directory. It exits with 0 when there was no error (warnings do not count, unless `-Werror` makes them errors), with 1 when there was one, and with 2 for a command line it rejects.
+
+Where a build stops a module at its first syntax error inside a function body, `cove check` parses every function body, then resolves and type-checks the program without the bodies that failed, so a mistake in one function does not hide the errors of the others. A syntax error outside a function body, such as in a declaration or a struct, a brace without its partner, or a lexical error such as a string without its closing quote, still ends the check once every module's declarations are parsed, as it ends a build. A function whose body failed counts as having none, so an `[[inline]]` call of it also reports that Cove sees no body for it.
+
+`cove check` works on a project or on a single file, like the other commands. In a project it checks the program that `source/main.cove` starts. `cove check --tests` checks the test build instead, as `cove test` would compile it: every `*_test.cove` file and what they import, with the rules of a test build ([spec 7.8](spec.md#78-tests)). A test build does not read `source/main.cove`, so run both to check every file of a project.
+
+The only file `cove check` writes is the C header cache, the one `cove run` would use: in a project the build's own, so that a check and a build each reuse what the other read, and for a single file the one in `$XDG_CACHE_HOME/cove/run/` ([The C header cache](#the-c-header-cache)). It writes no generated C, no list of generated files, no object and no lock, so it can run while `cove build` or `cove test` runs in the same project. It reads the files as saved: an editor's unsaved text is not seen.
 
 ## Testing
 
@@ -320,7 +332,7 @@ Reading the headers named by `import c` is the slowest part of `cove` itself: li
 - each module's list of headers, in order, and whether it reads them with strict or transitive visibility;
 - the content of every file the headers include, directly or not, as libclang read it.
 
-A change to any of these makes `cove` read every module's headers again and rewrite the cache; a run that fails while reading them leaves it as it was, and a cache file that was edited or cut short is ignored and written again. As for objects, only contents count, not modification times. `cove clean` removes the cache with the rest of `build/`; for a single file, delete it or its directory. `cove run file.cove` keeps its C, and so the cache, in the file's cache directory (see [Scripts](#scripts)). When neither `XDG_CACHE_HOME` nor `HOME` is an absolute path, or that directory cannot be created, as with a `HOME` of `/dev/null`, `cove run` builds in a temporary directory and reads the headers every time. When the directory exists but the file cannot be written, as on a full disk, `cove run` fails with `cannot write`, as a build does. Two files that share `cove-out/` replace each other's cache.
+A change to any of these makes `cove` read every module's headers again and rewrite the cache; a run that fails while reading them leaves it as it was, and a cache file that was edited or cut short is ignored and written again. As for objects, only contents count, not modification times. `cove clean` removes the cache with the rest of `build/`; for a single file, delete it or its directory. `cove run file.cove` keeps its C, and so the cache, in the file's cache directory (see [Scripts](#scripts)). When neither `XDG_CACHE_HOME` nor `HOME` is an absolute path, or that directory cannot be created, as with a `HOME` of `/dev/null`, `cove run` builds in a temporary directory and reads the headers every time. When the directory exists but the file cannot be written, as on a full disk, `cove run` fails with `cannot write`, as a build does. Two files that share `cove-out/` replace each other's cache. `cove check` keeps the cache that `cove run` would: the build's in a project, `build/<profile>-test/c/`'s with `--tests`, and the one in `$XDG_CACHE_HOME/cove/run/` for a single file, or in `cove-out/` or `-d DIR` when neither variable is absolute. A build that reads the cache while a check rewrites it finds it cut short, and reads the headers again.
 
 Limits: a header that would now be found where none was before is not noticed, such as one added to a directory searched before the one that supplied it, or one that a `__has_include` tests; neither is a change of variables such as `CPATH` that change the include search. Delete the cache or run `cove clean` after such a change. `cove run` names its cache directory by the source file's absolute path, but the key holds the source root as the command line spells it, so running one file by two spellings, such as `cove run p/main.cove` and `cove run main.cove` inside `p/`, reads the headers again whenever the spelling changes. The cache is off where `/proc/self/exe` cannot be read (outside Linux).
 

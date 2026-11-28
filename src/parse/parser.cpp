@@ -41,13 +41,35 @@ std::string describe(const Token &tok) {
     return "'" + std::string(tok.text) + "'";
 }
 
-/** Pass 2 for one group: parse the body of each function it defines, in `impl` or at file scope (null). */
-void parse_group_bodies(Parser &parser, const DeclGroup &group, const ImplDecl *impl) {
+/**
+ * Pass 2 for one group: parse the body of each function it defines, in `impl` or at file scope (null).
+ *
+ * @param recover - go on after a body with a syntax error, which then keeps no body, instead of throwing.
+ * @returns false if a body had a syntax error, already reported.
+ */
+bool parse_group_bodies(Module &module, const TypeOracle &oracle, const DeclGroup &group, const ImplDecl *impl,
+                        bool recover) {
+    bool ok = true;
+
     for (Decl *decl : group.decls) {
-        if (decl->has_body) {
+        if (!decl->has_body) {
+            continue;
+        }
+
+        // A parser for each body, so that one that stops halfway leaves no scope behind for the next.
+        try {
+            Parser parser(module, oracle);
             parser.parse_function_body(decl, impl);
+        } catch (const FatalError &) {
+            if (!recover) {
+                throw;
+            }
+
+            ok = false;
         }
     }
+
+    return ok;
 }
 
 } // namespace
@@ -65,23 +87,23 @@ bool parse_module_declarations(Module &module, const TypeOracle &oracle) {
     }
 }
 
-bool parse_module_bodies(Module &module, const TypeOracle &oracle) {
+bool parse_module_bodies(Module &module, const TypeOracle &oracle, bool recover) {
     try {
-        Parser parser(module, oracle);
+        bool ok = true;
 
         for (DeclGroup *group : module.ast.items) {
             if (group->kind != GroupKind::Impl) {
-                parse_group_bodies(parser, *group, nullptr);
+                ok = parse_group_bodies(module, oracle, *group, nullptr, recover) && ok;
 
                 continue;
             }
 
             for (DeclGroup *item : group->impl->items) {
-                parse_group_bodies(parser, *item, group->impl);
+                ok = parse_group_bodies(module, oracle, *item, group->impl, recover) && ok;
             }
         }
 
-        return true;
+        return ok;
     } catch (const FatalError &) {
         return false;
     }
