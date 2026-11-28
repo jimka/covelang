@@ -6,12 +6,14 @@ source "$(dirname "$0")/lib.sh"
 
 # cove check --index (docs/build.md, The editor index): a line per name, with what it is and where it is declared; the
 # type of each declaration, the members of each type the lines name, whose impls each module can call, and what m::name
-# reaches through each imported module; the same lines when the C names come from the header cache; an index after a type error or a broken body, none after an
-# error that stops name resolution; the test build's files with --tests.
+# reaches through each module; each file's blocks, module names and imported names, and the keywords; the same lines
+# when the C names come from the header cache; an index after a type error or a broken body, none after an error that
+# stops name resolution; the test build's files with --tests.
 
-# index ARGS...: cove check --index ARGS, with `|` for each tab, as the expected lines below are written.
+# index ARGS...: cove check --index ARGS, with `|` for each tab, as the expected lines below are written, without the
+# keyword lines, which the last part checks.
 index() {
-    "$COVE" check --index "$@" | tr '\t' '|'
+    "$COVE" check --index "$@" | tr '\t' '|' | sed '/^keyword|/d'
 }
 
 printf 'int twice(int x);\n#define LIMIT 10\n' >source/calc.h
@@ -70,6 +72,8 @@ use|source/main.cove|6|45|4|interface|source/geo.cove|7|7|
 use|source/main.cove|6|51|4|method|source/geo.cove|18|9|
 use|source/main.cove|6|57|1|variable|source/main.cove|5|11|struct Point
 use|source/main.cove|8|12|5|variable|source/main.cove|6|9|int
+block|source/main.cove|4|5|9|1|function
+block|source/main.cove|4|12|9|1|block
 top|source/geo.cove|2|8|5|struct|source/geo.cove|2|8|
 decl|source/geo.cove|3|9|1|property|source/geo.cove|3|9|int
 decl|source/geo.cove|4|9|1|property|source/geo.cove|4|9|int
@@ -88,8 +92,17 @@ use|source/geo.cove|19|16|4|parameter|source/geo.cove|18|9|const struct Point *
 use|source/geo.cove|19|21|1|property|source/geo.cove|3|9|int
 use|source/geo.cove|19|25|4|parameter|source/geo.cove|18|9|const struct Point *
 use|source/geo.cove|19|30|1|property|source/geo.cove|4|9|int
+block|source/geo.cove|12|9|14|5|method
+block|source/geo.cove|18|9|20|5|method
+block|source/geo.cove|12|21|14|5|block
+block|source/geo.cove|18|22|20|5|block
+binding|source/main.cove|geo|source/geo.cove
 export|source/geo.cove|Area|interface|source/geo.cove|7|7|0
 export|source/geo.cove|Point|struct|source/geo.cove|2|8|0
+export|source/main.cove|LIMIT|macro|source/calc.h|2|9|0
+export|source/main.cove|main|function|source/main.cove|4|5|0
+export|source/main.cove|twice|function|source/calc.h|1|5|0
+import|source/main.cove|Point|struct|source/geo.cove|2|8|0
 member|struct Point|area|method|source/geo.cove|18|9|int (const struct Point *)
 member|struct Point|sum|method|source/geo.cove|12|9|int (const struct Point *)
 member|struct Point|x|property|source/geo.cove|3|9|int
@@ -279,4 +292,98 @@ for name in dropped other_fn __secret whole_fn deeper_fn deep_c; do
     [[ $out != *"export|source/lib.cove|$name|"* ]]
 done
 
-[[ $out != *"export|source/main.cove|"* ]]
+grep -qxF 'export|source/main.cove|main|function|source/main.cove|3|5|0' <<<"$out"
+[[ $out != *"export|source/main.cove|own|"* ]]
+
+# Scope completion's lines: a block per function definition (`method` for one with `self`, `impl` for a static
+# function of an impl), compound statement and
+# `for`, a braceless `for` ending at its last token; a binding line per module name; an import line per name a list
+# binds, renamed or not, `_` names included, and per name `*` binds, but none for `dup`, which two `*` imports give;
+# the export lines of main, which nothing imports, with its own header's C names and its static marked; the keywords.
+printf 'int kit_c(int x);\n' >source/kit.h
+cat >source/kit.cove <<'COVE'
+import c "kit.h";
+
+struct Item {
+    int weight;
+}
+
+int other_fn(void) {
+    return 2;
+}
+
+int _kit_private(void) {
+    return 3;
+}
+COVE
+printf 'int dup(void) {\n    return 1;\n}\n\nint wa_only(void) {\n    return 2;\n}\n' >source/wa.cove
+printf 'int dup(void) {\n    return 3;\n}\n' >source/wb.cove
+printf '#define MAIN_LIMIT 4\n' >source/main.h
+cat >source/main.cove <<'COVE'
+import kit { Item, other_fn as renamed, _kit_private };
+import wa { * };
+import wb { * };
+import c "main.h";
+
+static int counter;
+
+struct Box {
+    int v;
+}
+
+impl Box {
+    int get() const {
+        return self.v;
+    }
+}
+
+int sum(int n) {
+    int total = 0;
+
+    for (int i = 0; i < n; i++) {
+        total += i;
+    }
+
+    for (int k = 0; k < n; k++) total += k;
+
+    return total;
+}
+
+int main() {
+    return sum(1) + renamed() + wa_only() + MAIN_LIMIT + kit_c(counter) - 10;
+}
+
+impl Box {
+    static int zero() {
+        return 0;
+    }
+}
+COVE
+out=$(index)
+
+for line in 'block|source/main.cove|13|9|15|5|method' \
+    'block|source/main.cove|18|5|28|1|function' \
+    'block|source/main.cove|18|16|28|1|block' \
+    'block|source/main.cove|21|5|23|5|block' \
+    'block|source/main.cove|21|33|23|5|block' \
+    'block|source/main.cove|25|5|25|43|block' \
+    'block|source/main.cove|35|16|37|5|impl' \
+    'binding|source/main.cove|kit|source/kit.cove' \
+    'binding|source/main.cove|wa|source/wa.cove' \
+    'binding|source/main.cove|wb|source/wb.cove' \
+    'import|source/main.cove|Item|struct|source/kit.cove|3|8|0' \
+    'import|source/main.cove|_kit_private|function|source/kit.cove|11|5|0' \
+    'import|source/main.cove|renamed|function|source/kit.cove|7|5|0' \
+    'import|source/main.cove|wa_only|function|source/wa.cove|5|5|0' \
+    'export|source/main.cove|MAIN_LIMIT|macro|source/main.h|1|9|0' \
+    'export|source/main.cove|counter|variable|source/main.cove|6|12|1' \
+    'export|source/kit.cove|kit_c|function|source/kit.h|1|5|0'; do
+    grep -qxF "$line" <<<"$out"
+done
+
+[[ $out != *"import|source/main.cove|dup|"* ]]
+[[ $out != *"import|source/main.cove|other_fn|"* ]]
+keywords=$("$COVE" check --index | grep '^keyword' | tr '\t' '|')
+grep -qx 'keyword|return' <<<"$keywords"
+grep -qx 'keyword|int128_t' <<<"$keywords"
+grep -qx 'keyword|self' <<<"$keywords"

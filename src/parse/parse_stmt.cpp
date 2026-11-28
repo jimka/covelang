@@ -320,6 +320,7 @@ Stmt *Parser::parse_for() {
 
     expect(")", "to close the for clauses");
     stmt->body = parse_statement();
+    stmt->end_loc = _tokens[_pos - 1].loc;
     pop_scope();
 
     return stmt;

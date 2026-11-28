@@ -2,11 +2,12 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// Completion after `.` and `m::`, from the index of the last check (docs/build.md, The editor index): the fields and
-// methods of the type before the `.`, which the index lists under that type's spelling, and the declarations of a
-// module. The line being typed has no records, so the type comes from records of the same name on unchanged lines.
-// Only what the file can reach is offered: methods of impls in its scope (spec 3.5), as the index's scope lines say,
-// and after `m::` what `m::name` reaches (spec 2.5), as the index's export lines say.
+// Completion from the index of the last check (docs/build.md, The editor index): after `.` the fields and methods of
+// the type before it, which the index lists under that type's spelling; after `m::` the declarations of a module; and
+// elsewhere the names in scope. The line being typed has no records, so a type comes from records of the same name on
+// unchanged lines. Only what the file can reach is offered: methods of impls in its scope (spec 3.5), as the index's
+// scope lines say, after `m::` what `m::name` reaches (spec 2.5), as its export lines say, and elsewhere the locals of
+// the blocks that hold the cursor and the names the file sees, as its block, export, import and binding lines say.
 'use strict';
 
 const vscode = require('vscode');
@@ -16,7 +17,11 @@ const { entryOf, declarationOf } = require('./index');
 /** VS Code's item kind for each kind a member or a module's declaration has. */
 const ITEM_KINDS = { property: 'Field', composed: 'Field', method: 'Method', struct: 'Struct', enum: 'Enum',
     type: 'Class', interface: 'Interface', function: 'Function', variable: 'Variable', enumMember: 'EnumMember',
-    macro: 'Constant' };
+    macro: 'Constant', parameter: 'Variable', typeParameter: 'TypeParameter', namespace: 'Module', keyword: 'Keyword' };
+
+/** The kinds of `decl` record a block can declare: a body's declarations and a function's parameters. */
+const LOCAL_KINDS = new Set(['variable', 'parameter', 'typeParameter', 'type', 'struct', 'enum', 'enumMember',
+    'function']);
 
 /** The kinds of record whose detail is the type of a value that a receiver can start with. */
 const VALUE_KINDS = new Set(['variable', 'parameter', 'function', 'macro']);
@@ -39,14 +44,19 @@ function registerCompletion(context) {
     context.subscriptions.push(vscode.languages.registerCompletionItemProvider(selector, provider, '.', ':'));
 }
 
-/** The items at a position: what `m::` reaches after it, the receiver's members after `.`; else none. */
+/**
+ * The items at a position: what `m::` reaches after it, the receiver's members after `.`, none after `->`, another
+ * `:` (a label, `case`, another `::`) or in a number, else the names in scope.
+ */
 function complete(document, position) {
     const found = entryOf(document);
     const before = document.lineAt(position.line).text.slice(0, position.character);
     const module = before.match(/\b([A-Za-z_]\w*)::\w*$/);
     const file = document.uri.fsPath;
     const members = () => membersAt(found, file, position.line, before);
-    const names = !found ? null : module ? moduleNames(found, file, module[1]) : members();
+    const scope = () => (/(?:->|:|\b\d)\w*$/.test(before) ? null : scopeNames(found, file, position));
+    const names = !found ? null : module ? moduleNames(found, file, module[1]) : /\.\w*$/.test(before) ? members() :
+        scope();
     const texts = new Map();
     const read = path => texts.get(path) ?? texts.set(path, readLines(path)).get(path);
     const linesOf = path => found.index.get(path)?.lines ?? read(path);
@@ -160,14 +170,66 @@ function returnType(type) {
  * @param file - the document's file.
  */
 function moduleNames(found, file, name) {
-    const binding = found.entry.records.find(r => r.kind === 'namespace' && r.target &&
-        found.entry.lines[r.line].slice(r.start, r.end) === name);
-    const reached = binding ? [...exportsOf(found.index, binding.target.file, new Map()).values()] : [];
-
-    const isPrivate = e => e.name.startsWith('_') && e.file !== file && e.file.endsWith('.cove');
-    const shown = e => (!e.isStatic || found.index.tests.has(file)) && !isPrivate(e);
+    const binding = (found.index.bindings.get(file) ?? []).find(b => b.name === name);
+    const reached = binding ? [...exportsOf(found.index, binding.file, new Map()).values()] : [];
+    const shown = e => (!e.isStatic || found.index.tests.has(file)) && !isPrivate(e, file);
 
     return new Map(reached.filter(shown).map(e => [e.name, e]));
+}
+
+/** Whether a Cove name starting with `_`, private by convention, is declared in a file other than `file`. */
+function isPrivate(entry, file) {
+    return entry.name.startsWith('_') && entry.file !== file && entry.file.endsWith('.cove');
+}
+
+/**
+ * The names the document can use at `position`, by name, the first of a name winning (spec 2.5): the locals of the
+ * blocks that hold the cursor, declared before it, innermost and latest first, with `self` and `Self` in an impl's
+ * function; the file's own declarations, the names its imports bind, the C names it sees (spec 2.2), from its own
+ * export lines and those of the modules it imports; its module names; the keywords. Cove names starting with `_` count
+ * only in their own file.
+ *
+ * @param position - the cursor, in the document as it is now; the index's places are mapped to it by `found.mapping`.
+ */
+function scopeNames(found, file, position) {
+    const { index, entry, mapping } = found;
+    const blocks = index.blocks.get(file) ?? [];
+    const saved = (line, character) => ({ line, character });
+    const now = (line, character) => ({ line: mapping.toCurrent(line), character });
+    const holds = (b, line, character) => before(saved(b.line, b.start), saved(line, character)) &&
+        !before(saved(b.endLine, b.end), saved(line, character));
+    const holdsCursor = b => now(b.line).line >= 0 && now(b.endLine).line >= 0 &&
+        before(now(b.line, b.start), position) && !before(now(b.endLine, b.end), position);
+    const outer = blocks.find(holdsCursor);
+    const own = blocks.filter(b => b === outer || (outer && holds(outer, b.line, b.start)));
+    const innermost = r => own.filter(b => holds(b, r.line, r.start)).at(-1);
+    const local = r => r.role === 'decl' && LOCAL_KINDS.has(r.kind);
+    const visible = (r, b = innermost(r)) => b && holdsCursor(b) && (r.kind !== 'parameter' || b.kind !== 'block') &&
+        now(r.line).line >= 0 && before(now(r.line, r.start), position);
+    const result = new Map();
+    const add = e => !result.has(e.name) && !isPrivate(e, file) && result.set(e.name, e);
+
+    entry.records.filter(local).filter(r => visible(r)).sort((a, b) => b.line - a.line || b.start - a.start)
+        .forEach(r => add({ name: entry.lines[r.line].slice(r.start, r.end), kind: r.kind, file: '', type: r.detail }));
+
+    [outer?.kind === 'method' && 'self', ['method', 'impl'].includes(outer?.kind) && 'Self'].filter(Boolean)
+        .forEach(name => add({ name, kind: name === 'self' ? 'parameter' : 'struct', file: '' }));
+
+    const done = new Map();
+    const isC = e => !e.file.endsWith('.cove');
+    const bound = index.bindings.get(file) ?? [];
+    [...exportsOf(index, file, done).values()].filter(e => e.file === file || isC(e)).forEach(add);
+    (index.imports.get(file) ?? []).forEach(add);
+    bound.forEach(b => [...exportsOf(index, b.file, done).values()].filter(isC).forEach(add));
+    bound.forEach(b => add({ name: b.name, kind: 'namespace', file: '', type: b.file }));
+    index.keywords.filter(k => k !== 'self' && k !== 'Self').forEach(name => add({ name, kind: 'keyword', file: '' }));
+
+    return result;
+}
+
+/** Whether place `a`, `{ line, character }`, comes before place `b`. */
+function before(a, b) {
+    return a.line < b.line || (a.line === b.line && a.character < b.character);
 }
 
 /** A module's names, by name: its export lines, then those it inherits; `none` lines block a name, then go. */
@@ -196,4 +258,4 @@ function item(member, linesOf) {
     return result;
 }
 
-module.exports = { registerCompletion, membersAt, moduleNames };
+module.exports = { registerCompletion, membersAt, moduleNames, scopeNames };
