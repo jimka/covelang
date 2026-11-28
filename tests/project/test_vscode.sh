@@ -49,8 +49,10 @@ const os = require('os');
 const Module = require('module');
 const load = Module._load;
 const warnings = [];
+let covePath = process.env.COVE; // the setting cove.path
 let saved = null; // the save handler check.js registers
 let checked = null; // a promise of the end of the last check started
+let completer = null; // the completion provider completion.js registers
 const spawned = []; // the arguments of each check started
 const vscode = {
     DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2 },
@@ -62,7 +64,11 @@ const vscode = {
         fire() { this.listeners.forEach(listener => listener()); }
     },
     Uri: { file: fsPath => ({ fsPath }) },
+    CompletionItem: class { constructor(label, kind) { Object.assign(this, { label, kind }); } },
+    SnippetString: class { constructor(value) { this.value = value; } },
+    CompletionItemKind: new Proxy({}, { get: (_, kind) => kind }),
     languages: {
+        registerCompletionItemProvider: (selector, provider) => { completer = provider; },
         createDiagnosticCollection: () => ({ set() {}, delete() {}, dispose() {} }),
         registerDefinitionProvider() {},
         registerHoverProvider() {},
@@ -73,7 +79,7 @@ const vscode = {
     window: { showWarningMessage: message => warnings.push(message) },
     workspace: {
         isTrusted: true,
-        getConfiguration: () => ({ get: key => ({ checkOnSave: true, path: process.env.COVE })[key] }),
+        getConfiguration: () => ({ get: key => ({ checkOnSave: true, path: covePath })[key] }),
         onDidSaveTextDocument: handler => { saved = handler; },
         onDidOpenTextDocument() {},
         onDidGrantWorkspaceTrust() {},
@@ -129,6 +135,14 @@ const indexed = [];
     await save(`${lib}/source/twice.cove`);
     assert.strictEqual(warnings.length, 2);
 
+    // A cove older than the extension rejects its command line, status 2 with its usage: the warning says so.
+    covePath = `${process.cwd()}/old-cove`;
+    fs.writeFileSync(covePath, '#!/bin/sh\necho "usage: cove [<command>]" >&2\nexit 2\n', { mode: 0o755 });
+    await save(`${lib}/source/twice.cove`);
+    assert.deepStrictEqual(warnings.slice(2), [`cove check --tests --index: ${covePath} rejects this command line, so ` +
+        'it is older than this extension; set cove.path to a cove built from the same checkout']);
+    covePath = process.env.COVE;
+
     // A project's program and its test build share the project's slot, so a check of one may hold it when a file of
     // the other opens, or a save of the other may replace it: each still gets its index without a save of its own.
     const { registerIndex } = require(`${process.env.EXT}/index.js`);
@@ -175,7 +189,7 @@ const moved = lineMapping(['a', 'b', 'c', 'd'], ['a', 'x', 'y', 'c', 'd']);
 assert.deepStrictEqual([0, 1, 2, 3].map(moved.toCurrent), [0, -1, 3, 4]);
 assert.deepStrictEqual([0, 1, 2, 3, 4].map(moved.toSaved), [0, -1, -1, 2, 3]);
 assert.strictEqual(declarationOf(['    struct Point {'], 0), 'struct Point');
-const { membersAt, moduleNames } = require(`${process.env.EXT}/completion.js`);
+const { membersAt, moduleNames, scopeNames } = require(`${process.env.EXT}/completion.js`);
 fs.writeFileSync(`${proj}/source/shapes.cove`, 'struct Base {\n    int id;\n}\n\nstatic int hidden;\n');
 fs.writeFileSync(`${proj}/source/use.cove`, 'import shapes;\n\nvoid f(const Circle *c) {\n}\n');
 const shapes = parseIndex(proj, [
@@ -207,6 +221,8 @@ assert.strictEqual(typed('    d.'), null);
 fs.writeFileSync(`${proj}/source/app.cove`, 'import lib;\n');
 const libs = parseIndex(proj, [
     'use\tsource/app.cove\t1\t8\t3\tnamespace\tsource/lib.cove\t1\t1\t',
+    'binding\tsource/app.cove\tlib\tsource/lib.cove',
+    'binding\tsource/app.cove\taliased\tsource/lib.cove',
     'passes\tsource/lib.cove\tsource/whole.cove',
     'passes\tsource/whole.cove\tsource/deeper.cove',
     'export\tsource/deeper.cove\tdeep_c\tfunction\tsource/deep.h\t1\t5\t0',
@@ -226,6 +242,12 @@ const app = `${proj}/source/app.cove`;
 const inApp = { index: libs, entry: libs.get(app), mapping: lineMapping(libs.get(app).lines, libs.get(app).lines) };
 const reached = ['LIB_LIMIT', '__listed', 'deep_c', 'deeper_fn', 'kept', 'own', 'whole_fn'];
 assert.deepStrictEqual([...moduleNames(inApp, app, 'lib').keys()].sort(), reached);
+assert.deepStrictEqual([...moduleNames(inApp, app, 'aliased').keys()].sort(), reached); // a binding line, no record
+// m's own names first, then each module it passes on whole by its distance through `passes` lines, then a name
+// re-exported by a list, whose module is not among them, then the C names.
+const ranks = new Map([...moduleNames(inApp, app, 'lib').values()].map(e => [e.name, e.rank]));
+assert.deepStrictEqual(Object.fromEntries(ranks), { own: 0, whole_fn: 1, deeper_fn: 2, kept: 3, LIB_LIMIT: 4,
+    __listed: 4, deep_c: 4 });
 libs.tests.add(app);
 assert.deepStrictEqual([...moduleNames(inApp, app, 'lib').keys()].sort(), [...reached, 'helper'].sort());
 assert.strictEqual(moduleNames(inApp, app, 'other').size, 0);
@@ -256,8 +278,141 @@ assert.deepStrictEqual(names('    pt?.view().'), ['len']);
 assert.deepStrictEqual(names('    arr[t.n].'), ['weight']);
 assert.deepStrictEqual(names('    o.'), ['b', 'c', 'd', 'deep']);
 assert.strictEqual(at('    o.').get('deep').type, 'long');
+assert.deepStrictEqual(['c', 'd', 'b', 'deep'].map(n => at('    o.').get(n).rank), [0, 0, 1, 1]); // own, then promoted
 assert.deepStrictEqual(names('    t.n.'), ['doubled']);
 assert.strictEqual(at('    arr.'), null);
+// The names in scope, against a real index, at a line typed where a saved line was: the locals of the blocks that
+// hold the cursor, declared before it, the innermost first (the loop's `long total`), a parameter of the function but
+// not of a local function pointer, `self` and `Self` only in a method; the file's own names, its static included, the
+// names its imports bind but not `_kit_private` or the ambiguous `dup`, the C names of its header and of kit's, its
+// module names and the keywords.
+const scope = `${process.cwd()}/scope`;
+fs.mkdirSync(`${scope}/source`, { recursive: true });
+fs.writeFileSync(`${scope}/cove.project`, '[project]\nname = "scope"\n');
+fs.writeFileSync(`${scope}/source/kit.h`, 'int kit_c(int x);\n');
+fs.writeFileSync(`${scope}/source/kit.cove`, 'import c "kit.h";\n\nstruct Item {\n    int weight;\n}\n\n' +
+    'int other_fn(void) {\n    return 2;\n}\n\nint _kit_private(void) {\n    return 3;\n}\n');
+fs.writeFileSync(`${scope}/source/wa.cove`, 'int dup(void) {\n    return 1;\n}\n\nint wa_only(void) {\n    return 2;\n}\n');
+fs.writeFileSync(`${scope}/source/wb.cove`, 'int dup(void) {\n    return 3;\n}\n');
+fs.writeFileSync(`${scope}/source/main.h`, '#define MAIN_LIMIT 4\n');
+fs.writeFileSync(`${scope}/source/main.cove`, [
+    'import kit { Item, other_fn as renamed, _kit_private };\nimport wa { * };\nimport wb { * };\nimport c "main.h";\n',
+    'static int counter;\n', 'struct Box {\n    int v;\n}\n',
+    'impl Box {\n    int get() const {\n        int got = self.v;\n\n        return got;\n    }\n}\n',
+    'int sum(int n) {\n    int total = 0;\n    void (*handler)(int unused) = nullptr;\n\n' +
+    '    for (int i = 0; i < n; i++) {\n        long total = i;\n\n        total += 1;\n    }\n\n' +
+    '    {\n        int sibling = 0;\n    }\n\n    int later = 1;\n\n    return total + later;\n}\n',
+    'int main() {\n    return sum(1) + renamed() + wa_only() + MAIN_LIMIT + kit_c(counter) - 10;\n}\n',
+    'impl Box {\n    static Box make() {\n        Box made = {};\n\n        return made;\n    }\n}\n',
+    'int pick<T>(T a) {\n    typedef int Count;\n    enum Mode { ON }\n    struct Local {\n        int field;\n    }\n' +
+    '    int proto(int pp);\n    T copy = a;\n    Count c = ON;\n\n' +
+    '    return c;\n}\n', 'struct Pair<K, V> {\n    K k;\n    V v;\n}\n',
+    'void touch(int n) {\n    int unused = n;\n\n    return;\n}\n'].join('\n'));
+const inScope = parseIndex(scope, childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: scope })
+    .toString());
+const scopeFile = `${scope}/source/main.cove`;
+const typedAt = (after, text) => {
+    const entry = inScope.get(scopeFile);
+    const current = [...entry.lines.slice(0, after), text, ...entry.lines.slice(after)];
+    const found = { index: inScope, entry, mapping: lineMapping(entry.lines, current) };
+    return scopeNames(found, scopeFile, { line: after, character: text.length });
+};
+const named = m => [...m.keys()].filter(k => m.get(k).kind !== 'keyword').sort();
+const fileNames = ['Box', 'Item', 'MAIN_LIMIT', 'Pair', 'counter', 'kit', 'kit_c', 'main', 'pick', 'renamed', 'sum',
+    'touch', 'wa', 'wa_only', 'wb'];
+assert.deepStrictEqual(named(typedAt(25, '        t')), [...fileNames, 'handler', 'i', 'n', 'total'].sort());
+assert.strictEqual(typedAt(25, '        t').get('total').type, 'long');
+assert.deepStrictEqual(named(typedAt(32, '    t')), [...fileNames, 'handler', 'n', 'total'].sort());
+assert.strictEqual(typedAt(32, '    t').get('total').type, 'int');
+assert.deepStrictEqual(named(typedAt(14, '        g')), [...fileNames, 'Self', 'got', 'self'].sort());
+assert.deepStrictEqual(named(typedAt(7, '')), fileNames);
+assert.ok(typedAt(25, '        t').has('return') && !typedAt(7, '').has('self'));
+// A static function of an impl has `Self` but no `self`; a generic function's type parameter and a body's typedef,
+// enum, enumerator, struct and prototype are locals too, but not the struct's field or the prototype's parameter.
+const lineOf = text => inScope.get(scopeFile).lines.indexOf(text);
+assert.deepStrictEqual(named(typedAt(lineOf('        return made;'), '        m')), [...fileNames, 'Self', 'made'].sort());
+assert.deepStrictEqual(named(typedAt(lineOf('    return c;'), '    c')),
+    [...fileNames, 'Count', 'Local', 'Mode', 'ON', 'T', 'a', 'c', 'copy', 'proto'].sort());
+// With only the function's first line edited, its own block and its body no longer map, but the loop's blocks still
+// do: Ctrl+Space on the unchanged blank line in the loop's body offers the loop's locals.
+const edited = (() => {
+    const entry = inScope.get(scopeFile);
+    const current = [...entry.lines];
+    const blank = lineOf('        long total = i;') + 1;
+    current[lineOf('int sum(int n) {')] = 'int sum(int n, int m) {';
+    assert.strictEqual(current[blank], '');
+    return scopeNames({ index: inScope, entry, mapping: lineMapping(entry.lines, current) }, scopeFile,
+        { line: blank, character: 0 });
+})();
+assert.deepStrictEqual(named(edited), [...fileNames, 'i', 'total'].sort());
+assert.strictEqual(edited.get('total').type, 'long');
+// The provider picks its source by the text before the cursor: after a lone `:` (a label, `case`, `default`), `->`,
+// `::` after anything but a module name, or in a number, nothing; after `.` the members, of which a `long` has none;
+// after `m::` the module's names; elsewhere the names in scope.
+require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(scopeFile),
+    childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: scope }).toString());
+require(`${process.env.EXT}/completion.js`).registerCompletion({ subscriptions: [] });
+const offered = text => {
+    const lines = inScope.get(scopeFile).lines;
+    const current = [...lines.slice(0, 25), text, ...lines.slice(25)];
+    const document = { uri: { fsPath: scopeFile }, getText: () => current.join('\n'), lineAt: n => ({ text: current[n] }) };
+    return completer.provideCompletionItems(document, { line: 25, character: text.length })?.map(i => i.label);
+};
+for (const text of ['        default:', '        case 1:', '        out:', '        total->', '        x = 12',
+    '        Box<int>::', '        total.']) {
+    assert.strictEqual(offered(text), undefined, text);
+}
+assert.ok(offered('        kit::').includes('Item') && !offered('        kit::').includes('total'));
+assert.ok(offered('        t').includes('total') && offered('        case 1: t').includes('total'));
+// Sorted as VS Code sorts on sortText: the closest context first, the loop's body, the `for`, the function, then the
+// file, its imports, the C names, its modules and the keywords, each with its functions first, alphabetical.
+const ordered = text => {
+    const lines = inScope.get(scopeFile).lines;
+    const current = [...lines.slice(0, 25), text, ...lines.slice(25)];
+    const document = { uri: { fsPath: scopeFile }, getText: () => current.join('\n'), lineAt: n => ({ text: current[n] }) };
+    const items = completer.provideCompletionItems(document, { line: 25, character: text.length });
+    return items.sort((a, b) => a.sortText.toLowerCase().localeCompare(b.sortText.toLowerCase())).map(i => i.label);
+};
+const expected = ['total', 'i', 'handler', 'n', 'main', 'pick', 'sum', 'Box', 'counter', 'renamed', 'wa_only', 'Item',
+    'kit_c', 'MAIN_LIMIT', 'kit', 'wa', 'wb', 'return'];
+assert.deepStrictEqual(ordered('        t').filter(label => expected.includes(label)), expected);
+assert.deepStrictEqual(ordered('        kit::'), ['other_fn', 'Item', 'kit_c']);
+// What choosing an item inserts: a module name with `::`, completion opened again; a function or method with its
+// brackets, the cursor inside when it takes arguments (a method's `self` not counted) and after them when not; a type,
+// a typedef or a type keyword with a space, a generic one with `<>` and a stop per type parameter, named after it, then
+// one past `> `; a generic function with both, its type parameters' stops first, then one in its brackets; `return`
+// with a space unless its function returns `void`; another keyword that always takes more with a space; anything else
+// bare.
+const itemsAt = (before, text, after = '') => {
+    const lines = inScope.get(scopeFile).lines;
+    const at = lineOf(before);
+    const current = [...lines.slice(0, at), text + after, ...lines.slice(at)];
+    const document = { uri: { fsPath: scopeFile }, getText: () => current.join('\n'), lineAt: n => ({ text: current[n] }) };
+    const items = completer.provideCompletionItems(document, { line: at, character: text.length });
+    return new Map(items.map(i => [i.label, i]));
+};
+const inserted = i => (i.insertText?.value ?? i.insertText);
+const inLoop = itemsAt('        total += 1;', '        ');
+assert.deepStrictEqual(['kit', 'sum', 'main', 'kit_c', 'pick', 'struct', 'if', 'return', 'int', 'total', 'Box', 'Item',
+    'Pair', 'break'].map(label => inserted(inLoop.get(label))), ['kit::', 'sum($0)', 'main()', 'kit_c($0)', 'pick<${1:T}>($2)',
+    'struct ', 'if ', 'return ', 'int ', undefined, 'Box ', 'Item ', 'Pair<${1:K}, ${2:V}> $0', undefined]);
+assert.strictEqual(inserted(itemsAt('    return;', '    ').get('return')), undefined); // in `void touch`
+// The trailing space only where nothing follows on the line: not before the `>` of type arguments being typed, the
+// `)` of a cast or a space already there, and the rest of the name being completed does not count.
+for (const after of ['>', ')', ' x', ', V>']) {
+    const at = itemsAt('        total += 1;', '        Pair<in', after);
+    assert.deepStrictEqual(['int', 'Box', 'Pair', 'struct'].map(label => inserted(at.get(label))),
+        ['int', 'Box', 'Pair<${1:K}, ${2:V}>$0', 'struct'], after);
+}
+assert.strictEqual(inserted(itemsAt('        total += 1;', '        in', 'tx').get('int')), 'int ');
+assert.deepStrictEqual(['T', 'Count'].map(label => inserted(itemsAt('    return c;', '    ').get(label))), ['T ', 'Count ']);
+assert.strictEqual(inLoop.get('kit').command.command, 'editor.action.triggerSuggest');
+assert.ok(!inLoop.get('sum').command && !inLoop.get('sum').commitCharacters);
+assert.deepStrictEqual(['get', 'v'].map(label => inserted(itemsAt('        return made;', '        made.').get(label))),
+    ['get()', undefined]);
+// Where nothing fits, VS Code's word list stays off in Cove files too.
+const manifest = JSON.parse(fs.readFileSync(`${process.env.EXT}/package.json`));
+assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.wordBasedSuggestions'], 'off');
 END
 fi
 

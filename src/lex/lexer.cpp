@@ -57,6 +57,10 @@ bool is_keyword(std::string_view word) {
     return contains(KEYWORDS, word);
 }
 
+std::span<const std::string_view> keywords() {
+    return KEYWORDS;
+}
+
 Lexer::Lexer(const SourceFile &file, uint32_t start_offset) : _file(file), _text(file.text) {
     advance(start_offset);
 

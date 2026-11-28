@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -46,6 +47,9 @@ bool contains(const std::array<std::string_view, N> &list, std::string_view word
 
 /** True if `word` is a C23 or Cove keyword. */
 bool is_keyword(std::string_view word);
+
+/** Every C23 and Cove keyword, for the editor index's keyword lines. */
+std::span<const std::string_view> keywords();
 
 /**
  * Converts source text to tokens on demand.

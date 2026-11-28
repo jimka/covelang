@@ -31,8 +31,14 @@ const MEMBER_FIELDS = 8;
 /** The fields of a scope or passes line: the line's kind and two modules' files. */
 const SCOPE_FIELDS = 3;
 
-/** The fields of a test line: `test` and a test file's path. */
+/** The fields of a test or keyword line: `test` and a test file's path, or `keyword` and a keyword. */
 const TEST_FIELDS = 2;
+
+/** The fields of a block line: `block`, the file, the line and column of its start and of its end, and its kind. */
+const BLOCK_FIELDS = 7;
+
+/** The fields of a binding line: `binding`, the file, a module name it binds and that module's file. */
+const BINDING_FIELDS = 4;
 
 /** The index of each check target, by `keyOf`: each Cove file's lines as read and its records. */
 const indexes = new Map();
@@ -209,7 +215,9 @@ function semanticTokens(document, legend) {
  * each type to its members, `{ name, kind, file, line, type }`; `scopes`, from each module's file to the files of the
  * modules whose impls it can call; `exports`, from a module's file to its export lines, `{ name, kind, file, line,
  * isStatic }`; `passes`, from a module's file to the files of the modules whose exports it inherits; `tests`, the Set
- * of test files.
+ * of test files; `imports`, from a file to the names its imports bind, read as export lines are; `bindings`, from a
+ * file to its module names, `{ name, file }`; `blocks`, from a file to its blocks, sorted by their start, `{ line,
+ * start, endLine, end, kind }` in UTF-16 units from 0; `keywords`, the keywords.
  */
 function parseIndex(cwd, text) {
     const texts = new Map();
@@ -220,6 +228,7 @@ function parseIndex(cwd, text) {
         .length;
     const files = new Map();
     const [members, scopes, exports, passes, tests] = [new Map(), new Map(), new Map(), new Map(), new Set()];
+    const [imports, bindings, blocks, keywords] = [new Map(), new Map(), new Map(), []];
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
 
     for (const f of text.split('\n').map(row => row.split('\t'))) {
@@ -227,12 +236,20 @@ function parseIndex(cwd, text) {
 
         if (f.length === MEMBER_FIELDS && f[0] === 'member') {
             add(members, f[1], { ...declared(), type: f[7] });
-        } else if (f.length === MEMBER_FIELDS && f[0] === 'export') {
-            add(exports, fileOf(f[1]), { ...declared(), isStatic: f[7] === '1' });
+        } else if (f.length === MEMBER_FIELDS && (f[0] === 'export' || f[0] === 'import')) {
+            add(f[0] === 'export' ? exports : imports, fileOf(f[1]), { ...declared(), isStatic: f[7] === '1' });
         } else if (f.length === SCOPE_FIELDS && (f[0] === 'scope' || f[0] === 'passes')) {
             add(f[0] === 'scope' ? scopes : passes, fileOf(f[1]), fileOf(f[2]));
         } else if (f.length === TEST_FIELDS && f[0] === 'test') {
             tests.add(fileOf(f[1]));
+        } else if (f.length === TEST_FIELDS && f[0] === 'keyword') {
+            keywords.push(f[1]);
+        } else if (f.length === BINDING_FIELDS && f[0] === 'binding') {
+            add(bindings, fileOf(f[1]), { name: f[2], file: fileOf(f[3]) });
+        } else if (f.length === BLOCK_FIELDS && f[0] === 'block') {
+            const [file, line, endLine] = [fileOf(f[1]), f[2] - 1, f[4] - 1];
+            add(blocks, file, { line, start: columnOf(file, line, f[3] - 1), endLine,
+                end: columnOf(file, endLine, f[5] - 1), kind: f[6] });
         }
 
         if (f.length !== FIELDS) {
@@ -255,7 +272,8 @@ function parseIndex(cwd, text) {
             end: columnOf(file, line, column + length), kind: f[5], target: target || null, detail: f[9] });
     }
 
-    Object.assign(files, { members, scopes, exports, passes, tests });
+    blocks.forEach(list => list.sort((a, b) => a.line - b.line || a.start - b.start));
+    Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords });
 
     return files;
 }

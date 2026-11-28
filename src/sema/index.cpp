@@ -9,6 +9,7 @@
 #include <set>
 #include <sstream>
 
+#include "lex/lexer.h"
 #include "sema/impls.h"
 #include "sema/lookup.h"
 
@@ -57,6 +58,11 @@ std::string target_of(const Loc &loc) {
     return loc.file == nullptr ? target_of("", 0, 0) : target_of(loc.file->path, loc.line, loc.col);
 }
 
+/** How an export or import line ends for a symbol: its kind, where it is declared, and 1 if static, else 0. */
+std::string declared(const Symbol &sym) {
+    return std::string(symbol_kind(sym)) + '\t' + target_of(declared_at(sym)) + '\t' + (sym.is_static ? "1" : "0");
+}
+
 class Indexer {
 public:
     explicit Indexer(std::ostream &out) : _out(out) {}
@@ -89,8 +95,11 @@ public:
         }
     }
 
-    /** Write the records of `module`'s file, in the order of their places, and, if `imported`, what `m::` reaches. */
-    void module(const Module &module, bool imported) {
+    /**
+     * Write the records of `module`'s file, in the order of their places, and its block lines; keep the names it binds
+     * and what `m::` reaches through it, which also gives completion the file's own names and C names.
+     */
+    void module(const Module &module) {
         _module = &module;
         imports();
         declarations();
@@ -101,21 +110,23 @@ public:
         }
 
         _lines.clear();
+        blocks();
+        bindings();
+        exports(module);
 
-        // Only an imported module can be `m`; a test file reaches the statics of the modules it names (spec 7.9).
-        if (imported) {
-            exports(module);
-        } else if (module.is_test_file) {
+        // A test file reaches the statics of the modules it names (spec 7.9).
+        if (module.is_test_file) {
             _sorted.insert("test\t" + module.file->path + '\n');
         }
     }
 
 private:
     /**
-     * Keep the `export` lines of `module`, which an importer names as `m` (spec 2.5): for each name `m::name` reaches,
-     * how it resolves, where that differs from what the first module `module` passes on whole resolves it to, and a
-     * `passes` line for each such module, written now so that its order is the imports' order. A module that passes on
-     * `module` in turn, a cycle, is not inherited from.
+     * Keep the `export` lines of `module`, which an importer names as `m`, and whose names declared in `module`'s file
+     * and C names are among those the file sees unqualified (spec 2.5): for each name `m::name` reaches, how it
+     * resolves, where that differs from what the first module `module` passes on whole resolves it to, and a `passes`
+     * line for each such module, written now so that its order is the imports' order. A module that passes on `module`
+     * in turn, a cycle, is not inherited from.
      */
     void exports(const Module &module) {
         std::set<std::string> names;
@@ -166,8 +177,7 @@ private:
         std::vector<Symbol *> found = exported_declarations(module, name);
 
         if (found.size() == 1) {
-            return std::string(symbol_kind(*found[0])) + '\t' + target_of(declared_at(*found[0])) + '\t' +
-                   (found[0]->is_static ? "1" : "0");
+            return declared(*found[0]);
         }
 
         const CDeclarations &c = module.c_exported;
@@ -184,6 +194,52 @@ private:
 
         return std::string(names == &c.typedefs ? "type" : value) + '\t' +
                target_of(c_name.file, c_name.line, c_name.col) + "\t0";
+    }
+
+    /**
+     * Keep a `binding` line for each module name the file binds, which it can put before `::`, and an `import` line for
+     * each name its imports bind unqualified, listed or by `*` (spec 2.5); an ambiguous `*` name binds none.
+     */
+    void bindings() {
+        const std::string &file = _module->file->path;
+
+        for (const auto &[name, target] : _module->scope.module_bindings) {
+            _sorted.insert("binding\t" + file + '\t' + name + '\t' + target->file->path + '\n');
+        }
+
+        for (const auto &[name, sym] : _module->scope.imported) {
+            _sorted.insert("import\t" + file + '\t' + name + '\t' + declared(*sym) + '\n');
+        }
+    }
+
+    /**
+     * Write a `block` line for each scope a body opens (C23 6.2.1): a function definition's, from its name to its `}`,
+     * which holds its parameters and type parameters, then each compound statement's and each `for`'s. A body that did
+     * not parse, which `cove check` goes on past, gives no line for its function or for a statement the error falls in,
+     * which has no end, while the statements it finished before the error keep theirs.
+     */
+    void blocks() {
+        for (const Decl &decl : _module->ast.all<Decl>()) {
+            bool in_impl = decl.sym != nullptr && decl.sym->impl != nullptr;
+
+            if (decl.body != nullptr) {
+                block(decl.name.loc, decl.body->end_loc, decl.has_self ? "method" : in_impl ? "impl" : "function");
+            }
+        }
+
+        for (const Stmt &stmt : _module->ast.all<Stmt>()) {
+            if (stmt.kind == StmtKind::Compound || stmt.kind == StmtKind::For) {
+                block(stmt.loc, stmt.end_loc, "block");
+            }
+        }
+    }
+
+    /** Write a block line: its start and end, the `}` or the last token of a `for`, and its kind. */
+    void block(const Loc &from, const Loc &to, const char *kind) {
+        if (to.file != nullptr) {
+            _out << "block\t" << _module->file->path << '\t' << from.line << '\t' << from.col << '\t' << to.line << '\t'
+                 << to.col << '\t' << kind << '\n';
+        }
     }
 
     /** Each imported module's name, to the module's file, and each listed name, to what it names. */
@@ -479,14 +535,9 @@ private:
 
 void write_index(Program &program, std::ostream &out) {
     Indexer indexer(out);
-    std::set<const Module *> imported;
 
     for (const auto &module : program.modules) {
-        std::ranges::for_each(module->imports.imports, [&](const Import &import) { imported.insert(import.target); });
-    }
-
-    for (const auto &module : program.modules) {
-        indexer.module(*module, imported.contains(module.get()));
+        indexer.module(*module);
     }
 
     indexer.members(program);
@@ -498,6 +549,10 @@ void write_index(Program &program, std::ostream &out) {
                 out << "scope\t" << from->file->path << '\t' << to->file->path << '\n';
             }
         }
+    }
+
+    for (std::string_view word : keywords()) {
+        out << "keyword\t" << word << '\n';
     }
 }
 

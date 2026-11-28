@@ -219,9 +219,9 @@ use|source/main.cove|6|19|3|method|source/geo.cove|12|9|
 use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)
 ```
 
-The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used; the header cache keeps these places. A reader takes the lines with ten fields as names, and the member, export, passes, test and scope lines below as what they are, and skips any other line, which a later version may add.
+The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used; the header cache keeps these places. A reader takes the lines with ten fields as names, and the block, binding, export, import, member, passes, test, scope and keyword lines below as what they are, and skips any other line, which a later version may add.
 
-After the names come the `export`, `member` and `test` lines below, sorted, and last the `scope` lines. An editor's completion reads them. A `member` line is written for each field and method of each type that a line's detail names, of what that type points to, holds as an array or returns as a function, at any depth, and of the types of those members in turn. Each holds eight fields, separated by tabs:
+Each file's names are followed by its `block` lines. After the names of every file come the `binding`, `export`, `import`, `member` and `test` lines below, sorted, then the `scope` lines, and last the `keyword` lines. An editor's completion reads them. A `member` line is written for each field and method of each type that a line's detail names, of what that type points to, holds as an array or returns as a function, at any depth, and of the types of those members in turn. Each holds eight fields, separated by tabs:
 
 | Field | Meaning |
 |---|---|
@@ -250,7 +250,7 @@ scope|source/main.cove|source/geo.cove
 
 An editor offers a method of a member line only in a file whose scope lines name the method's file.
 
-Each module that another module imports also has lines for what `m::name` reaches when `m` names it ([spec 2.5](spec.md#25-qualified-names)): its declarations, what it passes on with `export import`, and the C names and macros it exposes. An `export` line holds eight fields: `export`, the module's file, the name, its kind (or `none`), where it is declared (for a C name, in its header), and `1` for a static declaration, which only a test file reaches, else `0`. A module that passes on another whole, with no list, writes a `passes` line (`passes`, its file, the other's file) right after its names, and export lines only for the names it resolves differently, with `none` for one it does not reach; its names are its export lines, then those of each module its passes lines name, in their order, the first of a name winning, without `none` names:
+Each module also has lines for what `m::name` reaches when `m` names it ([spec 2.5](spec.md#25-qualified-names)): its declarations, what it passes on with `export import`, and the C names and macros it exposes. An `export` line holds eight fields: `export`, the module's file, the name, its kind (or `none`), where it is declared (for a C name, in its header), and `1` for a static declaration, which only a test file reaches, else `0`. A module that passes on another whole, with no list, writes a `passes` line (`passes`, its file, the other's file) right after its names and block lines, and export lines only for the names it resolves differently, with `none` for one it does not reach; its names are its export lines, then those of each module its passes lines name, in their order, the first of a name winning, without `none` names:
 
 ```text
 passes|source/lib.cove|source/whole.cove
@@ -260,6 +260,24 @@ export|source/whole.cove|whole_fn|function|source/whole.cove|3|5|0
 ```
 
 Here `lib::` reaches `kept`, which `lib` lists from `part`, and `whole_fn`, from `whole`, but not `whole_helper`, which is static in `whole`. A `test` line (`test` and a file) names each test file of a test build.
+
+A module that nothing imports, such as the module of `main.cove` or a test file, has export lines too: completion reads from them the names a file declares and the C names it sees.
+
+For completion at a name with nothing before it, three more kinds of line say what a file can name there ([editors](editors.md#completion)). A `block` line, seven fields, gives each scope a function body opens: `block`, the file, the line and column of the scope's start and of its end, and its kind. A function definition's scope runs from its name to its body's `}` and holds its parameters and type parameters; its kind is `method` for a function with `self`, `impl` for another function of an impl, and `function` otherwise. A compound statement's scope runs from its `{` to its `}`, and a `for`'s from the `for` to the last token of its body; their kind is `block`. A `decl` line belongs to the innermost scope that holds its place. For `main.cove` of the first example:
+
+```text
+block|source/main.cove|4|5|9|1|function
+block|source/main.cove|4|12|9|1|block
+```
+
+A `binding` line, four fields, gives each module name a file binds, which it can put before `::`: `binding`, the file, the name and the module's file. An `import` line, with the fields of an export line, gives each name a file's imports bind unqualified, listed, renamed with `as` or brought by `*` ([spec 2.5](spec.md#25-qualified-names)); a name that two `*` imports give has none, since using it is an error. So a file sees unqualified its locals, the names of its own export lines that it declares or that are C names, the names of its import lines, and the C names of the export lines of each module its binding lines name ([spec 2.2](spec.md#22-visibility)):
+
+```text
+binding|source/main.cove|geo|source/geo.cove
+import|source/main.cove|Point|struct|source/geo.cove|2|8|0
+```
+
+Last comes a `keyword` line, two fields, for each keyword of the language, such as `keyword|return`.
 
 What the index leaves out: the segments of an import path before the module's name (`std` in `import std::string;`), the module before `::` of a C name (`io` in `io::printf`, with `std::libc::io` imported as `io`), C names in an import's list, attributes and their arguments, labels, macros and string pieces a `.cove` file defines, and compiler built-ins such as `__builtin_expect`. Names it knows but cannot place: members of a C struct, a C struct's tag, an enum's underlying type, and the type of an impl on a C struct, a built-in or pointer type or one instance of a generic struct. `self` points to its method's name. A method call through a trait points to the impl the call calls, not to the trait's declaration.
 
