@@ -1,0 +1,4 @@
+enum { N = 4 };
+typedef float<N> Vec4;
+
+int main(void) { return 0; }

@@ -4,15 +4,15 @@ import std::ops;
 import c "stdio.h";
 import c "simd.h";
 
-typedef float Vec2 [[vector(2)]];
-typedef float Vec3 [[vector(3)]];
-typedef float Vec4 [[vector(4)]];
-typedef int IVec4 [[vector(4)]];
+typedef float<2> Vec2;
+typedef float<3> Vec3;
+typedef float<4> Vec4;
+typedef int<4> IVec4;
 typedef float Vec8 [[gnu::vector_size(32)]];
-typedef unsigned char Bytes16 [[vector(16)]];
-typedef unsigned char Bytes8 [[vector(8)]];
-typedef unsigned char Bytes4 [[vector(4)]];
-typedef short Shorts8 [[vector(8)]];
+typedef unsigned char<16> Bytes16;
+typedef unsigned char<8> Bytes8;
+typedef unsigned char<4> Bytes4;
+typedef short<8> Shorts8;
 
 impl Vec3 {
     float dot(Vec3 other) const {

@@ -1,16 +1,16 @@
-// Vector types (spec 7.11): typedefs whose lanes do not fit, an operation that needs a temporary outside a body, and
+// Vector types (spec 7.11): vector types whose lanes do not fit, an operation that needs a temporary outside a body, and
 // the checks on swizzles, writes, operators, conversions, subscripts, brace lists and bounds.
 import std::ops;
 
-typedef float Vec2 [[vector(2)]];
-typedef float Vec3 [[vector(3)]];
-typedef float Vec4 [[vector(4)]];
-typedef float Vec8 [[vector(8)]];
-typedef float Five [[vector(5)]];
-typedef bool Flags [[vector(4)]];
+typedef float<2> Vec2;
+typedef float<3> Vec3;
+typedef float<4> Vec4;
+typedef float<8> Vec8;
+typedef float<5> Five;
+typedef bool<4> Flags;
 typedef float Twelve [[gnu::vector_size(12)]];
 typedef float Sum [[gnu::vector_size(4 * 4)]];
-typedef float Zero [[vector(0)]];
+typedef float<0> Zero;
 
 static Vec4 K = { 1, 2, 3, 4 };
 static bool SAME = K == K;
@@ -50,4 +50,43 @@ int main(void) {
     Vec2 arrow = ptr->xy;
 
     return 0;
+}
+
+typedef float<4u> Suffixed;
+typedef double<16> Wide;
+typedef long double<2> Long;
+typedef Vec4<2> Nested;
+typedef int Count;
+
+/** A vector type of a type parameter, which is no lane type. */
+T lanes<T>(T a) {
+    T<4> v = { a, a, a, a };
+
+    return a;
+}
+
+/** A typedef's lanes are spelled by their built-in type in messages: 'int<2>'. */
+void spelled(void) {
+    Count<4> counts = (Count<2>){ 1, 2 };
+}
+
+/** Two comparisons, not a vector type, since `n` is a value. */
+bool chained(int n, int m) {
+    return n < 4 > m;
+}
+
+/** A vector type inside `sizeof` or `alignof` is checked as anywhere else. */
+int widths<T>(void) {
+    return (int)(sizeof(float<5>) + sizeof(T<4>) + alignof(bool<4>));
+}
+
+typedef char *CharPtr;
+typedef CharPtr<2> Pointers;
+typedef float<4> Both [[gnu::vector_size(16)]];
+typedef float<99999999999999999999> Huge;
+
+/** A vector type in a builtin's type argument is checked as anywhere else. */
+void builtins(int n, ...args) {
+    int offset = (int)__builtin_offsetof(bool<4>, x);
+    float lane = __builtin_va_arg(args, float<5>)[0];
 }

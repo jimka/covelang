@@ -118,7 +118,19 @@ const SemType *head_type(const Module &module, const Type &type, TypeTable &type
         base = struct_reference_type(module, *type.tag, types);
     }
 
-    return base != nullptr ? types.with_quals(base, type.quals) : nullptr;
+    base = base != nullptr ? types.with_quals(base, type.quals) : nullptr;
+    std::string problem;
+
+    // `impl float<4>`, `impl int32_t<4>`; `impl float<5>` says why it is no vector (spec 7.11).
+    if (base != nullptr && !type.lanes.name.empty()) {
+        base = vector_type(types, base, type.lanes.name, problem);
+    }
+
+    if (!problem.empty()) {
+        error(type.lanes.loc, problem);
+    }
+
+    return base;
 }
 
 /**

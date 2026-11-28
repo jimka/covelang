@@ -198,15 +198,30 @@ int stored_lanes(int lanes);
 /** The bytes of one lane of builtin `kind` (LP64), or 0 if it is no lane type (spec 7.11). */
 size_t lane_size(BuiltinKind kind);
 
-/** A typedef's vector attribute, `[[vector(n)]]` or `[[gnu::vector_size(n)]]`, or null (spec 7.11). */
+/**
+ * A vector type as C spells it without a typedef, from its lane type's C text and lane count (spec 7.11):
+ * `typeof(float __attribute__((vector_size(4 * sizeof(float)))))`.
+ */
+std::string vector_spelling(const std::string &lane, long long lanes);
+
+/** A typedef's vector attribute, `[[gnu::vector_size(n)]]`, or null (spec 7.11). */
 const Attribute *vector_attribute(const Attributes &attrs);
 
-/** The decimal integer literal an attribute's argument holds, or -1 if it holds something else. */
-long long attribute_count(const Attribute &attr);
+/**
+ * The value of `text` if it is a decimal integer literal, as a lane count or an attribute's argument, read from its
+ * first MAX_COUNT_DIGITS digits when longer, which is still more than any vector fits; else -1.
+ */
+long long decimal_count(const std::string &text);
 
 /**
- * The type a typedef with vector attribute `attr` declares over `lane` (spec 7.11): the vector, or unknown when the
- * frontend cannot see `lane`; null, with `problem` set to the message, when the attribute or lane type is not allowed.
+ * The vector of `lanes` lanes of `lane`, the count as written (spec 7.11), qualified as `lane` is, or unknown when the
+ * frontend cannot see `lane`; null, with `problem` set to the message, when the lane type or count is not allowed.
+ */
+const SemType *vector_type(TypeTable &types, const SemType *lane, const std::string &lanes, std::string &problem);
+
+/**
+ * The type a typedef with vector attribute `attr` declares over `lane` (spec 7.11): vector_type for the lanes its bytes
+ * hold, or null, with `problem` set to the message, when the attribute does not fit.
  */
 const SemType *vector_attribute_type(TypeTable &types, const Attribute &attr, const SemType *lane,
                                      std::string &problem);

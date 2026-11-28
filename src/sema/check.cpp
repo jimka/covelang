@@ -114,10 +114,15 @@ void Checker::check_derived_exprs(Type *type) {
     }
 }
 
-/** Check the expressions inside a base type: `_BitInt` widths, `typeof` operands, tag bodies. */
+/** Check the expressions inside a base type: `_BitInt` widths, `typeof` operands, tag bodies, lane counts. */
 void Checker::check_base_exprs(Type *type) {
     if (type == nullptr) {
         return;
+    }
+
+    // `sizeof(float<5>)` lowers no type, so the lanes are checked here (spec 7.11).
+    if (!type->lanes.name.empty()) {
+        lower_vector(type);
     }
 
     switch (type->kind) {

@@ -20,7 +20,7 @@ done
 
 main=build/debug/c/main.c
 types=build/debug/c/cove_types.h
-grep -qF 'typedef float main__Vec3 [[gnu::vector_size(4 * sizeof(float))]];' $types
+grep -qF 'typedef typeof(float __attribute__((vector_size(4 * sizeof(float))))) main__Vec3;' $types
 grep -qF 'typedef float main__Vec8 [[gnu::vector_size(32)]];' $types
 grep -qF '(typeof(float __attribute__((vector_size(2 * sizeof(float)))))){ v[1], v[0] }' $main
 grep -qF 'main__float_x3__dot(&p, p)' $main

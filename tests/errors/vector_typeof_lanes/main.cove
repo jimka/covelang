@@ -1,0 +1,3 @@
+typedef typeof(1.0f)<4> Vec4;
+
+int main(void) { return 0; }

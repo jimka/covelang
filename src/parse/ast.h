@@ -113,8 +113,8 @@ using Attributes = std::vector<Attribute>;
 const Attribute *find_attribute(const Attributes &attrs, std::string_view name);
 
 /**
- * True for attributes Cove consumes itself (`export`, `discardable`, `inline`, `test`, `vector`) and never passes to
- * the C compiler as written.
+ * True for attributes Cove consumes itself (`export`, `discardable`, `inline`, `test`, `bench`) and never passes to the
+ * C compiler as written.
  */
 bool is_cove_attribute(const Attribute &attr);
 
@@ -213,6 +213,10 @@ struct Param {
     const SemType *sem = nullptr;
 };
 
+/** The rule a vector's lane count breaks: the parser reports it for no number, the checker for another (7.11). */
+inline constexpr std::string_view LANE_COUNT_RULE =
+    "a vector's lane count is a decimal integer literal, as in 'float<4>' (spec 7.11)";
+
 /**
  * A type as written.
  *
@@ -224,6 +228,9 @@ struct Type {
     Loc loc;
     uint8_t quals = 0;
     Attributes attrs;
+
+    /** A base kind: the lane count `4` of `float<4>`, which makes a vector of this type, and its place (spec 7.11). */
+    Ident lanes;
 
     // Builtin
     BuiltinKind builtin = BuiltinKind::Int;

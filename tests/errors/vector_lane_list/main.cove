@@ -1,0 +1,3 @@
+typedef float<4, 4> Mat4;
+
+int main(void) { return 0; }

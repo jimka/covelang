@@ -1,0 +1,3 @@
+typedef _Atomic(float)<4> Vec4;
+
+int main(void) { return 0; }

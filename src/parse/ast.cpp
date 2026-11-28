@@ -36,7 +36,7 @@ const Attribute *find_attribute(const Attributes &attrs, std::string_view name) 
 
 bool is_cove_attribute(const Attribute &attr) {
     return attr.prefix.empty() && (attr.name == "export" || attr.name == "discardable" || attr.name == "inline" ||
-                                   attr.name == "test" || attr.name == "bench" || attr.name == "vector");
+                                   attr.name == "test" || attr.name == "bench");
 }
 
 std::string_view builtin_spelling(BuiltinKind kind) {

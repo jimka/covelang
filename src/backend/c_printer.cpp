@@ -616,14 +616,6 @@ std::string decl_name(const Decl &decl) {
 
 std::string named_declarator_text(const Decl &decl) {
     std::string attrs = attributes_text(decl.attrs);
-    const Attribute *vector = find_attribute(decl.attrs, "vector");
-
-    // `[[vector(n)]]` is C's vector_size with the bytes counted by C, 3 lanes stored as 4 (spec 7.11).
-    if (vector != nullptr) {
-        std::string lanes = std::to_string(stored_lanes(static_cast<int>(attribute_count(*vector))));
-        std::string size = lanes + " * sizeof(" + type_text(decl.type, "") + ")";
-        attrs += (attrs.empty() ? "" : " ") + ("[[gnu::vector_size(" + size + ")]]");
-    }
 
     return declarator_text(decl.type, decl_name(decl) + (attrs.empty() ? "" : " " + attrs));
 }
@@ -666,29 +658,26 @@ std::string copy_attributes(bool always) {
     return always ? "[[gnu::always_inline, maybe_unused]] " : "[[maybe_unused]] ";
 }
 
-/** A base type as declaration specifiers, including a struct/union/enum body if it has one. */
-std::string base_type_text(const Type *base, int indent) {
-    std::string quals = qualifiers_text(base->quals);
-
+/** A base type's specifiers without its qualifiers, including a struct/union/enum body if it has one. */
+std::string unqualified_base_text(const Type *base, int indent) {
     switch (base->kind) {
     case TypeKind::Builtin: {
         std::string width = base->bitint_width != nullptr ? "(" + expr_text(base->bitint_width) + ")" : "";
 
-        return quals + std::string(builtin_spelling(base->builtin)) + width;
+        return std::string(builtin_spelling(base->builtin)) + width;
     }
     case TypeKind::Named:
-        return quals + name_text(base->name, true);
+        return name_text(base->name, true);
     case TypeKind::Tag:
-        return quals + tag_text(base->tag, indent);
+        return tag_text(base->tag, indent);
     case TypeKind::Typeof: {
         std::string operand = base->typeof_type != nullptr ? type_text(base->typeof_type, "") : expr_text(base->typeof_expr);
 
-        return quals + (base->typeof_unqual ? "typeof_unqual(" : "typeof(") + operand + ")";
+        return (base->typeof_unqual ? "typeof_unqual(" : "typeof(") + operand + ")";
     }
     case TypeKind::AtomicSpecifier:
-        return quals + "_Atomic(" + type_text(base->base, "") + ")";
+        return "_Atomic(" + type_text(base->base, "") + ")";
     case TypeKind::Inferred:
-        return quals.empty() ? "" : quals.substr(0, quals.size() - 1);
     case TypeKind::Results:  // printed by function_base_text, which needs the function
     case TypeKind::Pointer:
     case TypeKind::Array:
@@ -697,6 +686,18 @@ std::string base_type_text(const Type *base, int indent) {
     }
 
     return "";
+}
+
+/** A base type as declaration specifiers; `float<4>` as C's vector type, its qualifiers outside (spec 7.11). */
+std::string base_type_text(const Type *base, int indent) {
+    std::string quals = qualifiers_text(base->quals);
+    std::string text = unqualified_base_text(base, indent);
+
+    if (base->kind == TypeKind::Inferred) {
+        return quals.empty() ? "" : quals.substr(0, quals.size() - 1);
+    }
+
+    return quals + (base->lanes.name.empty() ? text : vector_spelling(text, decimal_count(base->lanes.name)));
 }
 
 } // namespace
