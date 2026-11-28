@@ -23,6 +23,7 @@ WORKDIR /src
 COPY Makefile ./
 COPY src ./src
 COPY lib ./lib
+COPY tools/perf2cpuprofile.py ./tools/
 RUN make -j"$(nproc)" PROFILE=release && make PROFILE=release DESTDIR=/out install
 
 # What cove needs to run: a C compiler, pkg-config, libclang and clang's built-in headers, which libclang reads.
@@ -53,8 +54,8 @@ RUN apt-get update \
 # The suite runs unprivileged, against the installed compiler, with both C compilers present.
 FROM cove-clang AS test
 
-# python3 runs the VS Code extension's checks (tests/project/test_vscode.sh); without node, gdb or LLDB here, that
-# test skips its other parts.
+# python3 runs the profile converter's test and the VS Code extension's checks (tests/project/test_vscode.sh); without
+# node, gdb or LLDB here, the latter skips its other parts.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 \
     && rm -rf /var/lib/apt/lists/*
@@ -66,6 +67,7 @@ COPY --chown=tester docs ./docs
 COPY --chown=tester src/lex/lexer.cpp ./src/lex/
 COPY --chown=tester editors ./editors
 COPY --chown=tester tools/vscode ./tools/vscode
+COPY --chown=tester tools/perf2cpuprofile.py ./tools/
 COPY --chown=tester tests ./tests
 USER tester
 RUN bash tests/run.sh /usr/local/bin/cove

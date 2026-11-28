@@ -1,0 +1,78 @@
+# Profiling Cove Programs
+
+Cove has no profiler of its own and needs none. Every build carries debug information that names `.cove` files and lines ([cove.project](build.md#coveproject)), Linux perf samples the program, `cove-perf2cpuprofile` turns perf's text into a `.cpuprofile` file, and VS Code shows it: a table of functions with Cove names, and a time above each sampled line of your source.
+
+## What you need
+
+- Linux perf (Debian and Ubuntu: `linux-tools-generic`), Python 3.9 or later for the converter, and VS Code, whose built-in profile viewer opens `.cpuprofile` files.
+- `make PROFILE=release install` installs the converter as `cove-perf2cpuprofile`, beside `cove`. In a clone of the repository it is `tools/perf2cpuprofile.py`.
+- On WSL, `/usr/bin/perf` looks for the tools of the running kernel, which no package provides for WSL's kernel, and fails with `WARNING: perf not found for kernel …-microsoft`. Run the perf that `linux-tools-generic` installed, under its versioned directory, instead: `ls /usr/lib/linux-tools*/perf` lists one per installed version, `/usr/lib/linux-tools-<version>/perf`. An alias saves typing the path:
+
+    ```sh
+    alias perf="$(ls /usr/lib/linux-tools*/perf | sort -V | tail -n 1)"
+    ```
+
+- perf profiles your own programs in user space when `kernel.perf_event_paranoid` is 2 or less. Some distributions set a higher value; `sudo sysctl kernel.perf_event_paranoid=2` lowers it until the next reboot.
+- The container images hold neither perf nor Python ([Container images](build.md#container-images)): profile on your own machine.
+
+## Recording a profile
+
+In a project directory:
+
+```sh
+cove build --release
+perf record -F 997 --call-graph dwarf -o build/perf.data -- build/release/hello
+perf script -F time,ip,sym,srcline --full-source-path -i build/perf.data | cove-perf2cpuprofile > build/hello.cpuprofile
+code build/hello.cpuprofile
+```
+
+- Profile the release build: it is what ships, and it has debug information too.
+- `-F 997` samples 997 times a second, a prime, so that sampling does not fall into step with a periodic timer.
+- `--call-graph dwarf` walks the stack through the debug information, since optimized C keeps no frame pointers.
+- The program's arguments follow the program, after `--`.
+- Record the executable, not `cove run`, which would record the compilers too.
+- The files go in `build/`, which the `.gitignore` of `cove init` ignores.
+- Convert before you edit the source: the lines are those of the recorded build.
+
+## Reading it in VS Code
+
+The viewer opens as a table of functions with their own ("self") and total time. Clicking a row opens its file at its line, and VS Code then shows times above the sampled lines of that file (`Clear` removes them). Each function's row stands at its first sampled line and holds that line's own time, and each other line a sample ended on is a row `name:line` below it. A flame chart needs the extension *Flame Chart Visualizer for JavaScript Profiles* (`ms-vscode.vscode-js-profile-flame`).
+
+The times are the run's length shared out in proportion to the samples, as `perf report` counts them. The samples of every thread go into one tree.
+
+Functions of `.cove` files show Cove's names; other functions keep their C names:
+
+| Symbol in the executable | Frame's file | Shown as | Why |
+|---|---|---|---|
+| `geo__Vec__weight` | `geo.cove` | `geo::Vec::weight` | a method of `impl Vec` in module `geo` |
+| `geo__twice__inline__`, `geo__twice__always_inline__` | `geo.cove` | `geo::twice` | inline copies merge with their function ([spec 7.5](spec.md#75-inlining)) |
+| `geo__sum` above `geo__sum__va__` | `geo.cove` | `geo::sum`, twice in a row | a named variadic function's wrapper, then the variant that holds its body ([spec 7.6](spec.md#76-named-variadic-parameters)) |
+| `box__max__int`, `box__Stack__push__int` | `box.cove` | `box::max::int`, `box::Stack::push::int` | a generic's copy |
+| `geo__sum.constprop.0` | `geo.cove` | `geo::sum` | a compiler's clone merges with its function |
+| `__GI___qsort_r` | `./stdlib/qsort.c` | `__GI___qsort_r` | C |
+| `clib__helper` | `/work/hello/clib/helper.c` | `clib__helper` | C, even with `__` |
+| `geo__fib` | none (built with `--no-debug-info`) | `geo__fib` | no file tells Cove from C |
+
+The C name of a generic's copy does not say where the module path ends, so its type arguments read as more `::` parts. `[unknown]` is time in the kernel, which perf does not name for an unprivileged user.
+
+## Optimized code, debug builds and sanitizers
+
+- Inlined functions still appear as frames of their own, since perf reads the inlining from the debug information. With optimization, a line's code may be moved or merged with another's, so time can land on a neighbouring line.
+- The debug profile (`-O0`) profiles code that does not ship; use it only to see unoptimized code line by line.
+- Sanitizers slow a program unevenly, so never profile with them. To check a program with them instead, with reports that name `.cove` lines:
+
+    ```toml
+    [profile.debug]
+    cflags = ["-O0", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
+    ldflags = ["-fsanitize=address,undefined"]
+    ```
+
+    A report reads like `source/main.cove:5:14: runtime error: signed integer overflow: …`: the line is Cove's, the column the generated C's. For tests, see [Testing](build.md#testing).
+
+## Limits
+
+- `perf script` looks up each address's line through addr2line, which is slow on executables with much debug information: a small Cove program converts 3,832 samples in 0.14 s, but 223 samples of a 33 MB executable took 11 s. A shorter run or a lower `-F` helps.
+- DWARF unwinding copies 8 KB of stack per sample, so `perf.data` grows by about 8 MB a second at `-F 997`, and a stack deeper than that copy is cut short; `--call-graph dwarf,65528` copies the most perf allows.
+- A function's row stands at its first sampled line, not at its definition. A line that only calls other functions gets no time of its own.
+- Without debug information (`--no-debug-info`, `debug_info = false`), frames keep their C names and have no lines; so do C libraries without debug information.
+- `perf report --stdio --sort sym,srcline` gives the same lines as text, with C names.

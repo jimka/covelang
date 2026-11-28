@@ -77,3 +77,4 @@ nav:
       - std/bench.md
   - Building Cove programs: build.md
   - Editors and debugging: editors.md
+  - Profiling Cove programs: profiling.md

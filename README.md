@@ -86,6 +86,7 @@ $ cove run counter.cove
 | Look up a standard library module | [The standard library](docs/std/README.md) |
 | Look up a command or a `cove.project` key | [Building Cove programs](docs/build.md) |
 | Set up VS Code, or debug a program | [Editors and debugging](docs/editors.md) |
+| Find where a program spends its time | [Profiling Cove programs](docs/profiling.md) |
 
 ## Status
 
@@ -96,7 +97,7 @@ Early: the first release is 0.1.0, and the language is still changing. Developed
 ```sh
 make                          # builds build/debug_checked/cove
 make test                     # runs tests/run.sh
-make PROFILE=release install  # installs /usr/local/bin/cove and the standard library; set PREFIX to change
+make PROFILE=release install  # installs /usr/local/bin/cove, cove-perf2cpuprofile and the standard library; set PREFIX to change
 make docs                     # builds the website into build/site; the first run downloads MkDocs
 make vscode                   # writes build/cove.vsix, the VS Code extension (docs/editors.md)
 build/debug_checked/cove run tests/run/shapes/main.cove
