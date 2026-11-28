@@ -94,8 +94,8 @@ private:
     }
 
     void parse_module_import(Import &import) {
-        import.path.push_back(expect_identifier("module name", true));
         import.binding_loc = _tok.loc;
+        import.path.push_back(expect_identifier("module name", true));
 
         while (_tok.is("::")) {
             advance();

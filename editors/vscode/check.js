@@ -2,8 +2,8 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// Diagnostics on save: `cove check` on the saved file's project, or on the file alone, with its errors and warnings
-// shown in the editor and the Problems view (docs/build.md, Checking).
+// Diagnostics on save: `cove check --index` on the saved file's project, or on the file alone, with its errors and
+// warnings shown in the editor and the Problems view (docs/build.md, Checking), and its index given to index.js.
 'use strict';
 
 const childProcess = require('child_process');
@@ -22,21 +22,33 @@ const SEVERITIES = {
 };
 
 /**
- * Check each .cove file when it is saved, in a trusted workspace, unless `cove.checkOnSave` is off. A save replaces
- * what the last check of the same target reported, and stops that check if it is still running.
+ * Check each .cove file when it is saved, in a trusted workspace, unless `cove.checkOnSave` is off, and each open file
+ * of a target no check has ended for, when it opens and after each check. A save replaces what the last check of the
+ * same target reported, and stops that check if it is still running.
  *
  * @param context - the extension's context.
+ * @param index - index.js's store, which takes each check's index.
  */
-function registerCheckOnSave(context) {
+function registerCheckOnSave(context, index) {
     const collection = vscode.languages.createDiagnosticCollection('cove');
     // target key -> { child, files, failure }: its running check, and the files and the failure its last check showed
     const checks = new Map();
+    const enabled = document => vscode.workspace.getConfiguration('cove').get('checkOnSave') &&
+        vscode.workspace.isTrusted && document.languageId === 'cove' && document.uri.scheme === 'file';
 
     const onSave = document => {
-        const enabled = vscode.workspace.getConfiguration('cove').get('checkOnSave');
+        if (enabled(document)) {
+            runCheck(checkTarget(document.uri.fsPath), collection, checks, index);
+        }
+    };
 
-        if (enabled && vscode.workspace.isTrusted && document.languageId === 'cove' && document.uri.scheme === 'file') {
-            runCheck(checkTarget(document.uri.fsPath), collection, checks);
+    // A file of a target no check has ended for, with none running, is checked when it opens, so that navigation works,
+    // and after each check ends, since that check may have held the project's slot or replaced the target's check.
+    const onOpen = document => {
+        const target = enabled(document) ? checkTarget(document.uri.fsPath) : null;
+
+        if (target && !index.has(target) && !checks.get(target.key)?.child) {
+            runCheck(target, collection, checks, index);
         }
     };
 
@@ -46,7 +58,11 @@ function registerCheckOnSave(context) {
         }
     };
 
-    context.subscriptions.push(collection, vscode.workspace.onDidSaveTextDocument(onSave), { dispose: stopAll });
+    context.subscriptions.push(collection, vscode.workspace.onDidSaveTextDocument(onSave), { dispose: stopAll },
+        vscode.workspace.onDidOpenTextDocument(onOpen),
+        index.onDidChange(() => vscode.workspace.textDocuments.forEach(onOpen)),
+        vscode.workspace.onDidGrantWorkspaceTrust(() => vscode.workspace.textDocuments.forEach(onOpen)));
+    vscode.workspace.textDocuments.forEach(onOpen);
 }
 
 /**
@@ -66,13 +82,13 @@ function checkTarget(file) {
         if (file.startsWith(path.join(dir, 'source') + path.sep)) {
             const tests = file.endsWith('_test.cove') || !fs.existsSync(path.join(dir, 'source', 'main.cove'));
 
-            return { key: dir, cwd: dir, args: tests ? ['check', '--tests'] : ['check'] };
+            return { key: dir, cwd: dir, args: tests ? ['check', '--tests', '--index'] : ['check', '--index'] };
         }
 
         break;
     }
 
-    return { key: file, cwd: path.dirname(file), args: ['check', path.basename(file)] };
+    return { key: file, cwd: path.dirname(file), args: ['check', '--index', path.basename(file)] };
 }
 
 /**
@@ -83,17 +99,20 @@ function checkTarget(file) {
  * @param target - what to check, from checkTarget.
  * @param collection - the extension's diagnostics.
  * @param checks - the state of each target.
+ * @param index - index.js's store, which takes the check's index.
  */
-function runCheck(target, collection, checks) {
+function runCheck(target, collection, checks, index) {
     const check = checks.get(target.key) ?? { child: null, files: [], failure: null };
     const cove = vscode.workspace.getConfiguration('cove').get('path');
     const child = childProcess.spawn(cove, target.args, { cwd: target.cwd });
     const stderr = [];
+    const stdout = [];
 
     check.child?.kill();
     check.child = child;
     checks.set(target.key, check);
     child.stderr.on('data', chunk => stderr.push(chunk));
+    child.stdout.on('data', chunk => stdout.push(chunk));
 
     // A cove that cannot start reports here, and its close event then finds the check no longer current.
     child.on('error', error => {
@@ -109,6 +128,7 @@ function runCheck(target, collection, checks) {
         }
 
         check.child = null;
+        index.update(target, Buffer.concat(stdout).toString());
 
         const text = Buffer.concat(stderr).toString();
         const found = parseDiagnostics(target.cwd, text);
@@ -187,4 +207,4 @@ function readLines(file) {
     }
 }
 
-module.exports = { registerCheckOnSave, checkTarget, parseDiagnostics };
+module.exports = { registerCheckOnSave, checkTarget, parseDiagnostics, readLines };

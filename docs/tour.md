@@ -783,4 +783,4 @@ optimized and prints how long its loop takes per iteration ([std::bench](std/ben
 - [The specification](spec.md): the rules, exactly.
 - [The standard library](std/README.md): `std::libc`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::vec`, `std::pool` and `std::test`.
 - [Building programs](build.md): projects, `cove.project`, packages and the commands.
-- [Editors and debugging](editors.md): the VS Code extension, diagnostics on save, and debugging in gdb and LLDB.
+- [Editors and debugging](editors.md): the VS Code extension, diagnostics on save, navigation, and debugging in gdb and LLDB.

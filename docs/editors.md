@@ -1,6 +1,6 @@
 # Editors and Debugging
 
-Cove comes with a VS Code extension, in `editors/vscode/` of the repository. It colours `.cove` files and `cove` blocks in Markdown, checks each `.cove` file you save with `cove check` and shows its errors and warnings, lets you set breakpoints in `.cove` files, and makes gdb and LLDB show std's types readably and Cove names in the call stack. It has no dependencies and needs no network. Debugging uses the debuggers you already have: the generated C carries `#line` directives, and every build includes debug information ([building programs](build.md#coveproject)), so gdb and LLDB stop on Cove lines.
+Cove comes with a VS Code extension, in `editors/vscode/` of the repository. It colours `.cove` files and `cove` blocks in Markdown, checks each `.cove` file you save with `cove check` and shows its errors and warnings, takes you to definitions, finds references, shows types on hover, lists a file's declarations in the outline and colours names by what they are, lets you set breakpoints in `.cove` files, and makes gdb and LLDB show std's types readably and Cove names in the call stack. It has no dependencies and needs no network. Debugging uses the debuggers you already have: the generated C carries `#line` directives, and every build includes debug information ([building programs](build.md#coveproject)), so gdb and LLDB stop on Cove lines.
 
 ## Installing the extension
 
@@ -20,7 +20,7 @@ Debugging also needs Microsoft's C/C++ extension (`ms-vscode.cpptools`) with gdb
 | Setting | Default | Meaning |
 |---|---|---|
 | `cove.path` | `cove` | The `cove` that checks saved files: a name on `PATH` or an absolute path |
-| `cove.checkOnSave` | `true` | Check each `.cove` file when it is saved |
+| `cove.checkOnSave` | `true` | Check each `.cove` file when it is saved, and a file of a project or single file with no index yet when it opens; when off, no check runs and navigation has no index |
 
 Point `cove.path` at a release build (`make PROFILE=release`, then `build/release/cove`, or an installed `cove`): the default `build/debug_checked/cove` checks with sanitizers and is about twenty times slower.
 
@@ -30,14 +30,30 @@ When you save a `.cove` file, the extension runs [`cove check`](build.md#checkin
 
 | Saved file | Runs, in |
 |---|---|
-| a file under `source/` of a project | `cove check`, in the project directory |
-| a test file, `source/…/name_test.cove` | `cove check --tests`, in the project directory |
-| a file under `source/` of a library, a project without `source/main.cove` | `cove check --tests`, in the project directory |
-| any other `.cove` file | `cove check name.cove`, in the file's directory |
+| a file under `source/` of a project | `cove check --index`, in the project directory |
+| a test file, `source/…/name_test.cove` | `cove check --tests --index`, in the project directory |
+| a file under `source/` of a library, a project without `source/main.cove` | `cove check --tests --index`, in the project directory |
+| any other `.cove` file | `cove check --index name.cove`, in the file's directory |
+
+The extension adds `--index`, and keeps the index the check prints for navigation (see below).
 
 Each check replaces what the last check of the same project, or of the same single file, reported. So after you save a test file you see the errors of the test build, and after you save another file those of the program. `cove check` reads files as saved, so unsaved changes in other files are not seen. A check that cannot run, such as one with a `cove` older than the `check` command, shows a message instead, once: later saves that fail the same way stay quiet. So a library with neither `source/main.cove` nor a test file, where cove has nothing to check, shows cove's message at the first save and no diagnostics until it has one of them.
 
 Checks run only in a workspace you trust, since `cove check` runs pkg-config and passes your project's C flags to libclang.
+
+## Navigation, hover and colours
+
+The extension answers go to definition (F12, or Ctrl+click), hover, Find All References (Shift+F12), the outline (the Outline view and Ctrl+Shift+O) and semantic colours from the index of the last check ([the editor index](build.md#the-editor-index)). The first time you open a file of a project or a single file, the extension checks it, so these work before your first save.
+
+| Feature | What it gives |
+|---|---|
+| Go to definition | the declaration of a variable, parameter, field, function, method, type, trait or module, also one in std, and for a C name its declaration in the header |
+| Hover | the declaration's line, and for a variable, parameter, field, enum constant or macro its type, as cove's messages spell it |
+| Find All References | every use of the same declaration in the program, or in the test build for a test file |
+| Outline | the file's declarations at file scope and the functions of its impls, each with its impl |
+| Semantic colours | each name coloured by what it is, which corrects the grammar's guesses about lower-case typedefs, function pointers and macros |
+
+The index follows your files as saved. While a file has unsaved changes, the lines above and below those you changed since the last save keep their navigation and colours; the changed lines have none, and show the grammar's colours, until you save. A check that stops before name resolution, as after a syntax error outside a function body, keeps the last index. The program's index and the test build's are kept apart, and a test file uses the test build's. Install the extension and `cove` from the same checkout: an older `cove` rejects `--index`, and every save then shows its usage text.
 
 ## Building from VS Code
 
@@ -125,8 +141,9 @@ A `source` line with the script's absolute path in `~/.gdbinit` loads it in ever
 - `??` and `?.` are not debugger syntax, and the temporaries they and multiple return values use show among the locals as `cove_…__`.
 - C macros cannot be evaluated.
 - Only the types in the table above have printers; others show their fields.
-- The colours come from a grammar, which guesses where it would need to resolve names: a CamelCase name is coloured as a type and a name before `(` as a function, so a lower-case typedef, a function-like macro or a function pointer can get the wrong colour.
+- The colours come from a grammar, which guesses where it would need to resolve names: a CamelCase name is coloured as a type and a name before `(` as a function, so a lower-case typedef, a function-like macro or a function pointer can get the wrong colour. Semantic colours correct this once a check has indexed the file.
+- Navigation misses what the index leaves out ([the editor index](build.md#the-editor-index)), such as the module in `io::printf` for a C function, and references of a trait's method declaration find none, since each call points to the impl it calls.
 
 ## Other editors
 
-The VS Code extension is the only one so far. `cove check` works from any editor that can run a command on save and read `path:line:column: severity: message` lines, and the grammar in `editors/vscode/syntaxes/cove.tmLanguage.json` is a TextMate grammar, which several editors read.
+The VS Code extension is the only one so far. `cove check` works from any editor that can run a command on save and read `path:line:column: severity: message` lines, and the grammar in `editors/vscode/syntaxes/cove.tmLanguage.json` is a TextMate grammar, which several editors read. `cove check --index` prints the same index for any tool ([the editor index](build.md#the-editor-index)); a thin language server around it is the planned route for other editors.

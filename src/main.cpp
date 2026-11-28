@@ -23,6 +23,7 @@
 #include "sema/c_headers.h"
 #include "sema/check.h"
 #include "sema/collect.h"
+#include "sema/index.h"
 #include "sema/resolve.h"
 #include "sema/tests.h"
 #include "support/diag.h"
@@ -64,6 +65,7 @@ options:
   --timeout N       test: seconds each test may run (default: 10)
   --bench           test: run the [[bench]] functions instead, release profile, one at a time, no timeout
   --tests           check: the project's test build (its *_test.cove files) instead of its program
+  --index           check: also print the editor index of the checked program on stdout (docs/build.md)
 
 environment:
   COVE_PATH       directories searched for modules after the source root, separated by ':'
@@ -149,6 +151,9 @@ struct Options {
     /** `cove check`'s --tests: check the test build instead of the program. */
     bool tests = false;
 
+    /** `cove check`'s --index: print the editor index on stdout after the checks. */
+    bool index = false;
+
     /** From cove::library_dirs(), read before a project command changes directory. */
     std::vector<std::string> library_dirs;
 };
@@ -233,6 +238,8 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
             opts.warnings_as_errors = true;
         } else if (arg == "--tests") {
             opts.tests = true;
+        } else if (arg == "--index") {
+            opts.index = true;
         } else if (arg == "--release") {
             opts.release = true;
         } else if (arg == "--bench") {
@@ -280,6 +287,8 @@ bool check_mode_options(const Options &opts, bool project_mode) {
         message = "'--tests' belongs to 'cove check'";
     } else if (opts.tests && !project_mode) {
         message = "'--tests' needs a project; a single file has no test files";
+    } else if (opts.index && opts.command != "check") {
+        message = "'--index' belongs to 'cove check'";
     } else if (opts.command == "clean" && !opts.entry.empty()) {
         message = "'clean' takes no file; it removes the project's build directory";
     } else if (!project_mode && opts.release) {
@@ -423,9 +432,10 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
  *
  * @param cflags - the C compiler's flags, which libclang uses to read the C headers.
  * @param check_only - for `cove check`: recover from syntax errors in function bodies, and write no C.
+ * @param index - for `cove check --index`: print the editor index on stdout once name resolution succeeded.
  */
 bool generate_c(cove::Program &program, const std::vector<std::string> &cflags, const std::string &c_dir,
-                std::vector<std::string> &c_files, bool check_only) {
+                std::vector<std::string> &c_files, bool check_only, bool index) {
     if (!cove::read_c_headers(program, cflags, c_dir)) {
         return false;
     }
@@ -448,7 +458,13 @@ bool generate_c(cove::Program &program, const std::vector<std::string> &cflags, 
 
     // Some errors, such as identifiers containing `__`, are reported without stopping their stage. `cove check` goes
     // on past a function body with a syntax error, to report the other bodies' errors too.
-    ok = (ok || check_only) && cove::resolve_names(program) && cove::check_types(program) && cove::error_count() == 0;
+    bool resolved = (ok || check_only) && cove::resolve_names(program);
+    ok = resolved && cove::check_types(program) && cove::error_count() == 0;
+
+    // `cove check --index`: what resolution and type checking found, also when they reported errors.
+    if (index && resolved) {
+        cove::write_index(program, std::cout);
+    }
 
     return ok && cove::emit_program(program, check_only ? "" : c_dir, c_files);
 }
@@ -459,7 +475,7 @@ bool build(const Options &opts, cove::Program &program, const std::string &out_d
     cove::CcCommand cmd;
 
     if (!make_cc_command(opts, cove::Project{}, cove::Profile{}, out_dir, program, cmd) ||
-        !generate_c(program, cmd.cflags, out_dir, c_files, opts.command == "check")) {
+        !generate_c(program, cmd.cflags, out_dir, c_files, opts.command == "check", opts.index)) {
         return false;
     }
 
@@ -544,7 +560,7 @@ int build_and_run(const Options &opts, cove::Program &program) {
     // As in `cove build`'s single compiler call, the --cflags reach the link too, such as -L or -fsanitize=address.
     cmd.ldflags.insert(cmd.ldflags.begin(), opts.cflags.begin(), opts.cflags.end());
 
-    if (ok && generate_c(program, cmd.cflags, dir + "/c", c_files, false) &&
+    if (ok && generate_c(program, cmd.cflags, dir + "/c", c_files, false, false) &&
         cove::compile_incrementally(cmd, c_files, dir + "/obj", exe, opts.jobs)) {
         std::vector<std::string> argv = {opts.entry};
         argv.insert(argv.end(), opts.program_args.begin(), opts.program_args.end());
@@ -569,7 +585,7 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
     cove::CcCommand cmd;
 
     if (!make_cc_command(opts, project, selected_profile(opts, project), out + "/c", program, cmd) ||
-        !generate_c(program, cmd.cflags, out + "/c", c_files, opts.command == "check")) {
+        !generate_c(program, cmd.cflags, out + "/c", c_files, opts.command == "check", opts.index)) {
         return EXIT_COMPILE_ERROR;
     }
 
@@ -610,7 +626,7 @@ int test_project(const Options &opts, const cove::Project &project, cove::Progra
 
     if ((!check && !cove::lock_build(out)) ||
         !make_cc_command(opts, project, profile, out + "/c", program, cmd) ||
-        !generate_c(program, cmd.cflags, out + "/c", c_files, check)) {
+        !generate_c(program, cmd.cflags, out + "/c", c_files, check, opts.index)) {
         return EXIT_COMPILE_ERROR;
     }
 

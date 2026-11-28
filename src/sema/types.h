@@ -45,6 +45,7 @@ struct Field {
     std::string name;
     const SemType *type = nullptr;
     bool is_composed = false;  // declared with `compose` (spec 5.1)
+    Loc loc{};                 // where a Cove struct declares it, for cove check --index; no file for a C member
 };
 
 enum class FieldsState : uint8_t { NotBuilt, Building, Built };

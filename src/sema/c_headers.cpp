@@ -286,15 +286,24 @@ void HeaderReader::read_declaration(CXCursor cursor) {
 
 /** Add the typedef, function, variable, enumeration constant or macro `cursor` declares as `name` to `out`. */
 void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string &name, CDeclarations &out) {
+    CName *c = nullptr;
+
     if (kind == CXCursor_TypedefDecl) {
-        out.typedefs[name] = CName{convert(clang_getTypedefDeclUnderlyingType(cursor))};
+        c = &(out.typedefs[name] = CName{convert(clang_getTypedefDeclUnderlyingType(cursor))});
     } else if (kind == CXCursor_FunctionDecl || kind == CXCursor_VarDecl || kind == CXCursor_EnumConstantDecl) {
         bool function = kind == CXCursor_FunctionDecl;
-        out.values[name] = CName{convert(clang_getCursorType(cursor)), function && is_must_use(cursor),
-                                 function && is_noreturn(cursor)};
+        c = &(out.values[name] = CName{convert(clang_getCursorType(cursor)), function && is_must_use(cursor),
+                                       function && is_noreturn(cursor)});
     } else if (kind == CXCursor_MacroDefinition) {
         auto typed = _macro_types.find(name);
-        out.macros[name] = CName{typed != _macro_types.end() ? typed->second : _types.unknown()};
+        const SemType *type = typed != _macro_types.end() ? typed->second : _types.unknown();
+        c = &(out.macros[name] = CName{type, false, false, true});
+    }
+
+    if (c != nullptr) {
+        CXFile file = nullptr;
+        clang_getExpansionLocation(clang_getCursorLocation(cursor), &file, &c->line, &c->col, nullptr);
+        c->file = file != nullptr ? take(clang_getFileName(file)) : "";
     }
 }
 
@@ -891,7 +900,10 @@ void HeaderReader::read_entries(std::istream &in) {
             in >> index >> type >> must_use >> noreturn >> name;
             CDeclarations &c = lines->at(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
-            names[name] = CName{types.at(type), must_use != 0, noreturn != 0};
+            CName &read = names[name] = CName{types.at(type), must_use != 0, noreturn != 0, word == "macro"};
+            in >> read.line >> read.col;
+            in.get();  // the space before the file, which may contain spaces
+            std::getline(in, read.file);
         }
     }
 }
@@ -1024,7 +1036,8 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                                               {"value", &lines[line].values}, {"macro", &lines[line].macros}}) {
                 for (const auto &[name, c] : *names) {
                     body << word << ' ' << line << ' ' << write_type(c.type, head) << ' '
-                         << static_cast<int>(c.must_use) << ' ' << static_cast<int>(c.noreturn) << ' ' << name << '\n';
+                         << static_cast<int>(c.must_use) << ' ' << static_cast<int>(c.noreturn) << ' ' << name << ' '
+                         << c.line << ' ' << c.col << ' ' << c.file << '\n';
                 }
             }
         }

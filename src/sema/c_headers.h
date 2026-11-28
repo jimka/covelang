@@ -25,6 +25,14 @@ struct CName {
 
     /** A function its header marks `noreturn`, `_Noreturn` or `[[noreturn]]`, which no test can mock (spec 7.9). */
     bool noreturn = false;
+
+    /** A macro, which an editor colours as one (cove check --index). */
+    bool is_macro = false;
+
+    /** Where a header declares it, for cove check --index: the file as libclang names it, line and byte column. */
+    std::string file{};
+    unsigned line = 0;
+    unsigned col = 0;
 };
 
 /**
