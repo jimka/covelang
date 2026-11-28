@@ -4,6 +4,8 @@
 !Makefile
 !README.md
 !docs/
+!editors/
 !lib/
 !src/
 !tests/
+!tools/vscode/

@@ -1,0 +1,22 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// The Cove extension's entry point (docs/editors.md). Each feature lives in a file of its own and registers itself
+// here; the extension needs no package beyond VS Code's API and Node's own modules.
+'use strict';
+
+const { registerCheckOnSave } = require('./check');
+const { registerDebugSetup } = require('./debug');
+
+/**
+ * Start every feature. VS Code disposes what they register, through `context`, when the extension stops.
+ *
+ * @param context - the extension's context.
+ */
+function activate(context) {
+    registerCheckOnSave(context);
+    registerDebugSetup(context);
+}
+
+module.exports = { activate };

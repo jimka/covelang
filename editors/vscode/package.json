@@ -1,0 +1,69 @@
+{
+  "name": "cove",
+  "publisher": "covelang",
+  "displayName": "Cove",
+  "description": "Cove language support: highlighting, diagnostics on save, breakpoints, and std's types and Cove names in gdb and LLDB",
+  "version": "0.1.0",
+  "license": "SEE LICENSE IN LICENSE.txt",
+  "private": true,
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.js",
+  "extensionKind": ["workspace"],
+  "categories": ["Programming Languages", "Debuggers", "Linters"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Checking runs cove, which runs pkg-config and passes the project's C flags to libclang, so it waits until the workspace is trusted.",
+      "restrictedConfigurations": ["cove.path"]
+    }
+  },
+  "activationEvents": ["onLanguage:cove", "workspaceContains:**/cove.project"],
+  "contributes": {
+    "languages": [
+      { "id": "cove", "aliases": ["Cove", "cove"], "extensions": [".cove"], "configuration": "./language-configuration.json" },
+      { "id": "toml", "filenames": ["cove.project"] }
+    ],
+    "grammars": [
+      { "language": "cove", "scopeName": "source.cove", "path": "./syntaxes/cove.tmLanguage.json" },
+      {
+        "scopeName": "markdown.cove.codeblock",
+        "path": "./syntaxes/cove.markdown.json",
+        "injectTo": ["text.html.markdown"],
+        "embeddedLanguages": { "meta.embedded.block.cove": "cove" }
+      }
+    ],
+    "breakpoints": [{ "language": "cove" }],
+    "problemMatchers": [
+      {
+        "name": "cove",
+        "owner": "cove",
+        "source": "cove",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^([^\\s:][^:]*):(\\d+):(\\d+): (?:fatal )?(error|warning|note): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      }
+    ],
+    "configuration": {
+      "title": "Cove",
+      "properties": {
+        "cove.path": {
+          "type": "string",
+          "default": "cove",
+          "scope": "machine-overridable",
+          "description": "The cove compiler that checks saved files: a name on PATH or an absolute path. A release build is about twenty times faster than build/debug_checked/cove."
+        },
+        "cove.checkOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run `cove check` when a .cove file is saved, and show its errors and warnings."
+        }
+      }
+    }
+  }
+}

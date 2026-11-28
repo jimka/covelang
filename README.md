@@ -85,6 +85,7 @@ $ cove run counter.cove
 | Look up a language rule | [Language specification](docs/spec.md) |
 | Look up a standard library module | [The standard library](docs/std/README.md) |
 | Look up a command or a `cove.project` key | [Building Cove programs](docs/build.md) |
+| Set up VS Code, or debug a program | [Editors and debugging](docs/editors.md) |
 
 ## Status
 
@@ -97,6 +98,7 @@ make                          # builds build/debug_checked/cove
 make test                     # runs tests/run.sh
 make PROFILE=release install  # installs /usr/local/bin/cove and the standard library; set PREFIX to change
 make docs                     # builds the website into build/site; the first run downloads MkDocs
+make vscode                   # writes build/cove.vsix, the VS Code extension (docs/editors.md)
 build/debug_checked/cove run tests/run/shapes/main.cove
 ```
 

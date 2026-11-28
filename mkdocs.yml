@@ -76,3 +76,4 @@ nav:
       - std/test.md
       - std/bench.md
   - Building Cove programs: build.md
+  - Editors and debugging: editors.md

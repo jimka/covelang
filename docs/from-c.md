@@ -260,4 +260,4 @@ A leaf then costs no call, only the test and its work. That helps when the calls
 
 ## Reading and debugging the generated C
 
-The generated C carries `#line` directives, so gdb, lldb and compiler errors point at your `.cove` lines. Every build includes the debug information they need, also a release build ([building programs](build.md#coveproject)). `cove emit` writes the C to `build/<profile>/c` in a project, and to `cove-out` or the directory of `-d` for a single file, so you can read exactly what a construct became. See [the commands](build.md#commands).
+The generated C carries `#line` directives, so gdb, lldb and compiler errors point at your `.cove` lines. Every build includes the debug information they need, also a release build ([building programs](build.md#coveproject)). `cove emit` writes the C to `build/<profile>/c` in a project, and to `cove-out` or the directory of `-d` for a single file, so you can read exactly what a construct became. See [the commands](build.md#commands). For VS Code, and for readable std values and Cove names in gdb, see [editors and debugging](editors.md).

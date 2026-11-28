@@ -123,4 +123,14 @@ docs: $(DOCS_STAMP)
 docs-serve: $(DOCS_STAMP)
 	$(MKDOCS) serve
 
-.PHONY: clean test lint install docs docs-serve
+# The VS Code extension (docs/editors.md): the grammar, generated from the lexer's keywords when they change, and
+# the package, written with Python's standard library, without npm or the network.
+GRAMMAR := editors/vscode/syntaxes/cove.tmLanguage.json
+
+$(GRAMMAR): src/lex/lexer.cpp tools/vscode/gen_grammar.py
+	python3 tools/vscode/gen_grammar.py src/lex/lexer.cpp > $@.tmp && mv $@.tmp $@
+
+vscode: $(GRAMMAR)
+	python3 tools/vscode/package_vsix.py editors/vscode LICENSE $(ROOT_BUILDDIR)/cove.vsix
+
+.PHONY: clean test lint install docs docs-serve vscode
