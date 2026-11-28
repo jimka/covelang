@@ -41,7 +41,7 @@ Module names are paths relative to `source/`, or to the `COVE_PATH` or system di
 
 A module may have a target file per architecture beside its file: when the build targets x86-64, `import group;` takes `group.x86_64.cove` instead of `group.cove` from the directory where it finds either (spec 2.7). The target is the architecture of the last `--target=<triple>` or `-target <triple>` in the C flags (`[build] cflags`, the profile's `cflags`, then each `--cflag`), the first part of the triple, as clang reads it; without one it is the architecture `cove` was built for. `cove deps` shows the file each module comes from. A change of target changes the commands or the generated C, so incremental builds and the header cache follow it, and the C file names stay the same. Limits: a cross compiler that is not clang, such as `aarch64-linux-gnu-gcc` given by `--cc`, takes no `--target` flag, so `cove` picks the target files of its own architecture, as libclang reads the headers for it too.
 
-The standard library's `std` modules are in the repository's `lib/std/`; [docs/std/](std/README.md) documents them, starting with `std::libc`, the C standard library, and its topic modules such as `std::libc::io`. `make PROFILE=release install` copies `cove` to `/usr/local/bin` and `lib/` to `/usr/local/lib/cove`, its default system directory; `PREFIX=DIR` installs under `DIR` instead, and `DESTDIR` is honoured for packaging. A compiler built with `make` and run from the repository finds `lib/` through the link `build/lib/cove`. `cove` reads the headers named by `import c` through libclang, with the same flags it gives the C compiler, so a header that is missing or does not parse is reported by `cove` itself. What it read is kept for the next run (see The C header cache).
+The standard library's `std` modules are in the repository's `lib/std/`; [docs/std/](std/README.md) documents them, starting with `std::libc`, the C standard library, and its topic modules such as `std::libc::io`. `make PROFILE=release install` copies `cove` to `/usr/local/bin` and `lib/` to `/usr/local/lib/cove`, its default system directory; `PREFIX=DIR` installs under `DIR` instead, and `DESTDIR` is honoured for packaging. A compiler built with `make` and run from the repository finds `lib/` through the link `build/lib/cove`. `cove` reads the headers named by `import c` through libclang, with the same flags it gives the C compiler but its `-g…` ones, so a header that is missing or does not parse is reported by `cove` itself. What it read is kept for the next run (see The C header cache).
 
 A binding module wraps a C library. With `~/covelib/zlib.cove` holding the single line `import c "zlib.h" link "z";` and `COVE_PATH=~/covelib`, a program that does `import zlib;` links `-lz`. A library that ships a pkg-config file is named by its package instead: `import c "png.h" pkg "libpng";` (see Packages). See spec 2.6 and 2.4.
 
@@ -62,6 +62,7 @@ c_visibility = "transitive"   # what a C header makes visible (spec 2.4); defaul
 cflags = ["-O2"]
 lto = true                    # link-time optimization, the default; false turns it off
 asserts = false               # -DNDEBUG removes asserts, the default; true keeps them
+debug_info = true             # debug information, the default; false leaves it out
 
 # [pkg.libpng]                # flags of the package libpng, instead of pkg-config's
 # cflags = ["-I/opt/png/include"]
@@ -77,10 +78,11 @@ The file is a small subset of TOML, read line by line. A line is blank, a `# com
 | `[build]` | `cflags`, `ldflags` | list | `[]` |
 | `[build]` | `libs` (linked after the libraries of `import c … link` and the link flags of its `pkg` packages) | list of library names | `[]` |
 | `[build]` | `c_visibility` (applies to the modules in `source/`) | `"strict"` or `"transitive"` | `"strict"` |
-| `[profile.debug]` | `cflags`, `ldflags` | list | `["-g", "-O0"]`, `[]` |
+| `[profile.debug]` | `cflags`, `ldflags` | list | `["-O0"]`, `[]` |
 | `[profile.release]` | `cflags`, `ldflags` | list | `["-O2"]`, `[]` |
 | `[profile.debug]`, `[profile.release]` | `lto` (compile and link with `-flto=auto`) | `true` or `false` | `false`, `true` |
 | `[profile.debug]`, `[profile.release]` | `asserts` (`false` compiles with `-DNDEBUG`) | `true` or `false` | `true`, `false` |
+| `[profile.debug]`, `[profile.release]` | `debug_info` (compile and link with debug information) | `true` or `false` | `true`, `true` |
 | `[pkg.<name>]` | `cflags`, `ldflags` | lists of flags, as pkg-config prints them | without the table, pkg-config's |
 
 A profile key replaces that profile's default rather than adding to it.
@@ -88,6 +90,8 @@ A profile key replaces that profile's default rather than adding to it.
 `lto` is separate from `cflags`, so release `cflags` of your own keep link-time optimization. It lets the C compiler inline a call into another module, which compiling one C file per module otherwise prevents: about 1.85 times as fast on small cross-module functions in hot loops, with gcc 13 and clang 18. The cost is a slower link after a change to one module, about twice as long on a 40-module project, since the whole program is optimized again. `lto = false` turns it off, as a C compiler without link-time optimization needs, such as a gcc built without its LTO plugin. A flag of your own comes after it and wins, so `--cflag -fno-lto` turns it off for one build. A single file never uses it.
 
 `asserts` is separate from `cflags` too, so release `cflags` of your own do not bring asserts back. `asserts = false` defines `NDEBUG`, for the C compiler and for reading the C headers. That removes every `assert` of C's `assert.h`: std's debug checks, such as the one in `Vec`'s `at` ([std::vec](std/vec.md)), and your own. As in C, a removed assert's expression is not evaluated, so keep side effects out of it, and a variable or function that only an assert uses is then unused, which `-Wall` warns about. `asserts = true` keeps them, unless other flags define `NDEBUG`. A flag of your own comes after and wins, so `--cflag -UNDEBUG` keeps the asserts for one build and `--cflag -DNDEBUG` removes them. A single file keeps them unless it is given `--cflag -DNDEBUG`.
+
+`debug_info` includes debug information, in both profiles and for a single file, so gdb, perf and addr2line name the `.cove` file and line of an address, in a release build too. Cove adds `-g -gdwarf-4 -gno-column-info` to the compile and link commands and `-Wl,--compress-debug-sections=zlib` to the link. DWARF 4 is used because binutils 2.42, Ubuntu 24.04's, misreads the file table of DWARF 5, so perf and addr2line would name the wrong files; columns are left out because they would be the generated C's. The program does not load its debug information, so it costs disk space, not speed: on the 5,600 lines of C that std's tests generate, gcc 13 at `-O2` writes an executable of 168 kB without it and 418 kB with it, compressed (1,082 kB uncompressed), and compiling takes about a quarter longer at `-O2` and 5% longer at `-O0`. `debug_info = false` in a profile, or `--no-debug-info` for one build, leaves all of these flags out; the option wins over the key. A flag of your own comes after Cove's and wins, so `--cflag -gdwarf-5` gives DWARF 5. To turn debug information off, use the key or the option, not `-g0` in `cflags`: with `lto` and gcc, the link writes the debug information, and `cflags` do not reach the link. A C compiler other than gcc and clang gets the same flags; one that rejects them needs `debug_info = false`. Changing `debug_info` compiles every object again but does not read the C headers again, since libclang gets no `-g…` flag.
 
 `c_visibility` decides what an `import c` header in a module of `source/` makes visible: with `"strict"`, its own declarations and those of its internal sub-headers, but not what other public headers it includes declare (`stdio.h` does not bring `size_t`); with `"transitive"`, everything, as in C. Modules from `COVE_PATH` and the system directory always use `"transitive"`.
 
@@ -128,6 +132,7 @@ Options:
 | Option | Meaning |
 |---|---|
 | `--release` | project only: use the release profile instead of debug |
+| `--no-debug-info` | leave out debug information, whatever the profile's `debug_info` says |
 | `--cc CMD` | the C compiler, which may have several words, such as `"ccache cc"` |
 | `--cflag FLAG` | an extra compile flag; repeatable; `--target=<triple>` also picks target files (see Finding modules) |
 | `--c-visibility V` | `strict` (the default) or `transitive`, overriding the project's `c_visibility`; for a single file, the only way to set it (spec 2.4) |
@@ -284,11 +289,11 @@ cc -std=c2x -Wno-psabi -I build/debug/c -I source [-I <dir>…] <cflags> -c buil
 cc build/debug/obj/main.o build/debug/obj/net__greet.o -o build/debug/hello <ldflags> -lm
 ```
 
-`-I` follows `-I <c dir>` for the source root, then each other directory that supplied a module. `<cflags>` are `-flto=auto` when the profile's `lto` is on, then `-DNDEBUG` when its `asserts` is off, then each package's compile flags, then `[build] cflags`, then the profile's `cflags`, then each `--cflag`. `<ldflags>` are `-flto=auto` when the profile's `lto` is on, then `[build] ldflags`, then the profile's `ldflags`, then for each library of `import c … link`, `-l<name>`, and for each package of `pkg`, its link flags (importers first, each once, an import's libraries before its packages), then `-l<name>` for each of `libs`. An object is named after its C file, so module `net::greet` gives `net__greet.o`. `-Wno-psabi` silences gcc's warning that a vector of 32 bytes or more passed by value without AVX changes the ABI, which matters only between objects built with different flags, which one build does not mix (spec 7.11); a `--cflag -Wpsabi` comes later and wins.
+`-I` follows `-I <c dir>` for the source root, then each other directory that supplied a module. `<cflags>` are `-g -gdwarf-4 -gno-column-info` when debug information is on, then `-flto=auto` when the profile's `lto` is on, then `-DNDEBUG` when its `asserts` is off, then each package's compile flags, then `[build] cflags`, then the profile's `cflags`, then each `--cflag`. `<ldflags>` are `-flto=auto` when the profile's `lto` is on, then `-g -gdwarf-4 -gno-column-info -Wl,--compress-debug-sections=zlib` when debug information is on, then `[build] ldflags`, then the profile's `ldflags`, then for each library of `import c … link`, `-l<name>`, and for each package of `pkg`, its link flags (importers first, each once, an import's libraries before its packages), then `-l<name>` for each of `libs`. An object is named after its C file, so module `net::greet` gives `net__greet.o`. `-Wno-psabi` silences gcc's warning that a vector of 32 bytes or more passed by value without AVX changes the ABI, which matters only between objects built with different flags, which one build does not mix (spec 7.11); a `--cflag -Wpsabi` comes later and wins.
 
 A module that has no definition, `static_assert` or preprocessor line, such as `std::libc::io`, gets its header but no C file and no object; every command that generates C removes a C file of it that an earlier run wrote.
 
-`cove build` on a single file is compiled and linked in one compiler call, `cc -std=c2x -Wno-psabi -I <c dir> -I <root> [-I <dir>…] <cflags> <c files> -o <exe> [-l<link>…] -lm`, with the packages' compile flags and then the `--cflag`s as `<cflags>`, and `-l<name>` for each `link` library and each package's link flags, ordered as in a project. `cove run` on a file compiles and links as a project does, in its cache directory, with the `--cflag`s first in `<ldflags>` too, so that `--cflag -L<dir>` or `--cflag -fsanitize=address` reaches the link as in the single call.
+`cove build` on a single file is compiled and linked in one compiler call, `cc -std=c2x -Wno-psabi -I <c dir> -I <root> [-I <dir>…] <cflags> <c files> -o <exe> <ldflags> -lm`, with the debug flags (unless `--no-debug-info` is given), the packages' compile flags and then the `--cflag`s as `<cflags>`, and as `<ldflags>` the debug and compression flags, then `-l<name>` for each `link` library and each package's link flags, ordered as in a project. `cove run` on a file compiles and links as a project does, in its cache directory, with the `--cflag`s first in `<ldflags>` too, so that `--cflag -L<dir>` or `--cflag -fsanitize=address` reaches the link as in the single call.
 
 ## Incremental builds
 
@@ -296,7 +301,7 @@ Every project build, and every `cove run` on a file, runs the whole Cove fronten
 
 - it, its dependency file `obj/<module>.d`, which the C compiler writes with `-MD`, or its record `obj/<module>.sum` is missing;
 - a file the dependency file lists, such as the module's C file, a generated header or a C header it includes, is missing or its content changed: the record holds a digest of the paths and contents of those files, taken when the object was compiled. Modification times are not compared, so touching a file without changing it compiles nothing, and a clock that steps back cannot hide an edit;
-- the compile or link command changed, as when `lto`, `asserts` or a flag changes: `obj/command` holds both, and when they differ from the current ones every object is compiled again.
+- the compile or link command changed, as when `lto`, `asserts`, `debug_info` or a flag changes: `obj/command` holds both, and when they differ from the current ones every object is compiled again.
 
 Until every compile of a build succeeds, `obj/command` (after a change of commands) and the records of the objects being compiled are removed, so a build that fails or is interrupted is followed by compiling those objects again.
 
@@ -311,7 +316,7 @@ Limits: paths with spaces in a dependency file are not supported; a C header edi
 Reading the headers named by `import c` is the slowest part of `cove` itself: libclang parses them twice for each module with a header of its own, about 37 ms with `std::libc` and 0.4 s with `<gtk/gtk.h>`. `cove` keeps what it read in `cove-c-headers.cache` in the directory of the generated C (`build/<profile>/c/` in a project, `cove-out/` or `-d DIR` for a single file; see below for `cove run`), and the next command that generates C there reads that file instead, when all of these are unchanged:
 
 - the `cove` executable and libclang's version;
-- the flags given to libclang, which are the C compiler's: `-Wno-psabi`, every `-I` but the generated C's directory, `-flto=auto` when the profile's `lto` is on, `-DNDEBUG` when its `asserts` is off, the `cflags` of `[build]` and of the profile, each package's compile flags and each `--cflag`;
+- the flags given to libclang, which are the C compiler's except any that starts with `-g`, so `debug_info` does not count: `-Wno-psabi`, every `-I` but the generated C's directory, `-flto=auto` when the profile's `lto` is on, `-DNDEBUG` when its `asserts` is off, the `cflags` of `[build]` and of the profile, each package's compile flags and each `--cflag`;
 - each module's list of headers, in order, and whether it reads them with strict or transitive visibility;
 - the content of every file the headers include, directly or not, as libclang read it.
 

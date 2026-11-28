@@ -59,7 +59,8 @@ struct CDeclarations {
  * `program.strict_c_visibility`, a source-root module's headers make visible only their own declarations and those of
  * their private files (spec 2.4).
  *
- * @param cflags - the C compiler's flags, so libclang sees the same include directories and macros.
+ * @param cflags - the C compiler's flags, so libclang sees the same include directories and macros; flags starting with
+ * `-g`, which change only the debug information, are left out, also of the cache key.
  * @param c_dir - the directory of `cove_types.h`, where a quoted header is searched first, as the C compiler does.
  * @returns false after reporting the libclang errors of the first file that has any, or that the cache cannot be
  * written.

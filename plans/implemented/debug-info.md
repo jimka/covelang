@@ -421,6 +421,17 @@ In "Reading and debugging the generated C" (line 254), after the first sentence,
 
 ---
 
+## Implementation Notes
+
+- **Start point.** The branch starts at `feature/line-mapping-fixes` (`7e207db`), not `main` at `8cd0038`; none of the passages this plan edits changed in between, so every edit applied as written, only at shifted line numbers.
+- **Step checks.** Steps 2 and 4 expect `grep -c 'debug_info' src/project/project.h` and `grep -c 'DEBUG_FLAGS' src/main.cpp` to print 4; both print 3, since `grep -c` counts lines and the edits are exactly the plan's text: in `project.h` the field and the two initializers, in `main.cpp` the definition and the two lines of the `if` that insert it (the doc comments name neither identifier).
+- **Tests.** `make test` passes 354 tests, 355 once `make docs` has installed MkDocs and the site build counts too, the prototype's 348 plus those the start point added, `project/test_debug_info` among them; the new test failed on the unchanged compiler at its first `grep -q` (line 31), as step 1 predicted.
+- **Verification.** With `CC=clang`, `test_debug_info.sh`, `test_lto.sh`, `test_pkg_config.sh`, `test_asserts.sh` and `test_project_file.sh` each exit 0. Row 6 gives DWARF 5 and no compression flag in the link; row 7 leaves 6 debug sections with gcc and none with clang. On a gcc release build of the fixture, `gdb -batch -ex 'info line main'` prints `Line 4 of "source/main.cove"`, and perf records and reports with `--sort srcline` without an error about the sections; on a 400-million-step loop built as a single file at `-O2`, perf attributes 86% of the samples to `hot.cove:6` and 14% to `hot.cove:5`, read from a compressed `.debug_line`. The perf of the plan's path, `/usr/lib/linux-tools/6.8.0-149-generic/perf`, no longer exists on this machine; `/usr/lib/linux-tools-6.8.0-151/perf` was used. LLDB is not installed, so it was not checked. `make docs` builds with `--strict`.
+- **Audit round 1: the flag order in `CLAUDE.md`.** The plan's wording for the Driver item said that `debug_info` puts its flags "before `-flto=auto`" in both commands; that holds for the compile command only, since the `lto` block inserts at the front of the link flags after the debug block has, so the link reads `-flto=auto -g -gdwarf-4 -gno-column-info -Wl,--compress-debug-sections=zlib`. The item now says so. Invariant: the debug flags follow the `-I` options and precede `-flto=auto` in the compile command, and follow `-flto=auto` at the front of the link flags; `make_cc_command` alone builds that order, `test_lto.sh` and `test_debug_info.sh` assert it, and `docs/build.md`'s compile-command paragraph already stated it. Only the description changed.
+- **Size.** Against the start point (`git diff 7e207db -- src`): 21 code lines added and 4 removed, 17 of net growth, within the budget of 25.
+
+---
+
 ## Notes
 
 [^user-measured]: The user measured on 2026-11-22 that the bytes a program loads are identical with and without `-g`: the debug sections are not part of any loaded segment.

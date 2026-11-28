@@ -89,5 +89,5 @@ printf '[project]\nname = "app"\n' >cove.project
 echo 'import c "fake.h" link "m" pkg "fake", "other";' >path/fake.cove
 sed -i 's/link "c";/link "c" pkg "fake";/' source/main.cove
 prints "a is 3" "$COVE" run
-grep -q -- " -I$here/inc -DOTHER -g " build/debug/obj/command
+grep -q -- " -I$here/inc -DOTHER -O0\$" build/debug/obj/command
 grep -qE -- " -lc -L$here/clib -la -lb -lm -lm\$" build/debug/obj/command
