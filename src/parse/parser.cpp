@@ -252,6 +252,11 @@ void Parser::reject_unsupported_keyword() const {
         fatal(tok.loc, "'" + std::string(tok.text) + "' blocks are only allowed at file scope (spec 3)");
     }
 
+    if (tok.is("defer")) {
+        fatal(tok.loc, "'defer' stands directly in a block: not after a label or an attribute, and not as the body of "
+                       "'if', 'else', a loop or a 'case' (spec 7.12)");
+    }
+
     if (tok.is("compose")) {
         fatal(tok.loc, "'compose' declares a struct member; it is only allowed in a struct body (spec 5.1)");
     }

@@ -1,0 +1,96 @@
+// Jumps and deferred statements (spec 7.12): what a deferred statement may not hold, and jumps past a defer.
+import c "stdio.h";
+
+static int value(void) { return 1; }
+
+void inside(int k) {
+    defer {
+        return;                          // error: 'return' cannot leave a deferred statement (spec 7.12)
+    }
+
+    while (k) {
+        defer {
+            break;                       // error: 'break' cannot leave a deferred statement (spec 7.12)
+        }
+        defer {
+            continue;                    // error: 'continue' cannot leave a deferred statement (spec 7.12)
+        }
+        defer {
+            for (;;) {
+                break;                   // fine: the loop is inside the deferred statement
+            }
+        }
+    }
+
+    defer {
+        goto out;                        // error: 'goto' cannot leave a deferred statement, which has no labels
+    }
+
+    defer {
+    again:                               // error: a deferred statement has no labels, since each exit runs a copy
+        ;
+    }
+
+    defer {
+        static int calls;                // error: a deferred statement cannot declare a 'static' or 'thread_local'
+        calls++;
+    }
+
+    defer value();                       // warning: result of 'value()' is unused; cast it to (void) to discard it
+
+out:
+    ;
+}
+
+void past(int k) {
+    switch (k) {
+    case 0:
+        ;
+        defer puts("zero");
+        break;
+    case 1:                              // error: this 'case' label jumps past the defer on line <zero> into its scope
+        break;
+    }
+
+    switch (k) {
+    case 0: {
+        defer {
+        case 2:                          // error: a 'case' label cannot jump into a deferred statement
+            ;
+        }
+        break;
+    }
+    default:
+        break;
+    }
+
+    goto skip;                           // error: 'goto skip' jumps past the defer on line <skipped> into its scope
+    defer puts("skipped");
+skip:
+    ;
+
+    goto inner;                          // error: 'goto inner' jumps past the defer on line <inner> into its scope
+    {
+        defer puts("inner");
+    inner:
+        ;
+    }
+}
+
+void allowed(int k) {
+again:
+    ;
+    defer puts("each round");
+
+    if (k-- > 0) {
+        goto again;                      // fine: back to before the defer, which runs
+    }
+
+    {
+        defer puts("block");
+        goto done;                       // fine: out of the block
+    }
+
+done:
+    ;
+}

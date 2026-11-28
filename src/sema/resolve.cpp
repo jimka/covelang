@@ -74,6 +74,7 @@ private:
             resolve_expr(decl->bit_width);
 
             if (declares_locals) {
+                reject_capture(decl->name);
                 declare_local(decl->name, LocalRef{.decl = decl});
             }
 
@@ -243,6 +244,8 @@ private:
         }
 
         if (!path.is_qualified()) {
+            note_deferred_use(path.segments[0].name);
+
             if (const LocalRef *local = find_local(path.segments[0].name)) {
                 if (!is_local_type(*local)) {
                     error(path.loc(), "'" + path.spelling() + "' is not a type");
@@ -276,6 +279,7 @@ private:
 
         if (tag->has_name() && local_definition) {
             const Ident &name = tag->name.segments[0];
+            reject_capture(name);
             declare_local(name, LocalRef{.tag = tag});
             _locals.back().tags[name.name] = tag;
         } else if (tag->has_name()) {
@@ -305,6 +309,7 @@ private:
             resolve_expr(enumerator.value);
 
             if (_in_function) {
+                reject_capture(enumerator.name);
                 declare_local(enumerator.name, LocalRef{.enumerator = &enumerator});
             }
         }
@@ -315,6 +320,8 @@ private:
         NamePath &path = tag->name;
 
         if (!path.is_qualified()) {
+            note_deferred_use(path.segments[0].name);
+
             if (TagDecl *local = find_local_tag(path.segments[0].name)) {
                 path.local = LocalRef{.tag = local};
 
@@ -534,6 +541,10 @@ private:
 
         path.segments.erase(path.segments.begin(), path.segments.end() - 1);
 
+        if (through != nullptr) {
+            note_deferred_use(path.segments[0].name);  // `m::name` prints bare, as C spells it
+        }
+
         // A macro hides a declaration of its name, so a value name may name one; a type name never does (spec 2.4).
         const std::string &name = path.segments[0].name;
         const std::unordered_map<std::string, CName> &names = as_type                  ? c->typedefs
@@ -569,6 +580,8 @@ private:
 
     void resolve_value_name(NamePath &path) {
         if (!path.is_qualified()) {
+            note_deferred_use(path.segments[0].name);
+
             if (const LocalRef *local = find_local(path.segments[0].name)) {
                 if (is_local_type(*local)) {
                     error(path.loc(), "'" + path.spelling() + "' is a type, not a value");
@@ -916,6 +929,42 @@ private:
         return nullptr;
     }
 
+    // ---- deferred statements (spec 7.12)
+
+    /** Resolve `defer statement`, then record the names it uses on the block that holds it. */
+    void resolve_defer(Stmt *stmt) {
+        _deferred.push_back({_locals.size(), stmt->loc.line, {}});
+        resolve_stmt(stmt->body);
+        _locals.back().deferred.merge(_deferred.back().names);  // the first defer to use a name keeps it
+        _deferred.pop_back();
+    }
+
+    /** Note a use of `name` by each deferred statement being resolved that does not declare `name` itself. */
+    void note_deferred_use(const std::string &name) {
+        for (DeferredUses &uses : _deferred) {
+            auto declares = [&](const BlockScope &scope) { return scope.names.contains(name); };
+
+            if (!std::ranges::any_of(std::span(_locals).subspan(uses.depth), declares)) {
+                uses.names.try_emplace(name, uses.line);
+            }
+        }
+    }
+
+    /** Report a block-scope declaration of a name a pending `defer` uses, whose copies would see it. */
+    void reject_capture(const Ident &name) {
+        size_t outermost = _deferred.empty() ? 0 : _deferred.back().depth;
+
+        for (size_t i = _locals.size(); i > outermost; i--) {
+            if (auto it = _locals[i - 1].deferred.find(name.name); it != _locals[i - 1].deferred.end()) {
+                error(name.loc, "'" + name.name + "' cannot be declared here: the defer on line " +
+                                    std::to_string(it->second) + " uses that name, and its copies at later exits " +
+                                    "would refer to this declaration (spec 7.12)");
+
+                return;
+            }
+        }
+    }
+
     // ---- expressions and statements
 
     void resolve_expr(Expr *expr) {
@@ -976,6 +1025,12 @@ private:
             return;
         }
 
+        if (stmt->kind == StmtKind::Defer) {
+            resolve_defer(stmt);
+
+            return;
+        }
+
         bool scoped = stmt->kind == StmtKind::Compound || stmt->kind == StmtKind::For;
 
         if (scoped) {
@@ -1030,7 +1085,20 @@ private:
     struct BlockScope {
         std::unordered_map<std::string, LocalRef> names;
         std::unordered_map<std::string, TagDecl *> tags;
+
+        /** The names this block's `defer`s use, each with the line of the first `defer` using it (spec 7.12). */
+        std::unordered_map<std::string, uint32_t> deferred;
     };
+
+    /** A deferred statement being resolved: the scope depth it starts at, its line, and the names it uses from outside. */
+    struct DeferredUses {
+        size_t depth = 0;
+        uint32_t line = 0;
+        std::unordered_map<std::string, uint32_t> names;
+    };
+
+    /** The deferred statements being resolved, innermost last (spec 7.12). */
+    std::vector<DeferredUses> _deferred;
 
     std::vector<BlockScope> _locals;
     bool _in_function = false;

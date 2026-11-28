@@ -1,0 +1,4 @@
+main.cove:11:15: error: 'p' cannot be declared here: the defer on line 8 uses that name, and its copies at later exits would refer to this declaration (spec 7.12)
+main.cove:19:9: error: 'free' cannot be declared here: the defer on line 18 uses that name, and its copies at later exits would refer to this declaration (spec 7.12)
+main.cove:27:14: error: 'i' cannot be declared here: the defer on line 25 uses that name, and its copies at later exits would refer to this declaration (spec 7.12)
+main.cove:34:9: error: 'puts' cannot be declared here: the defer on line 33 uses that name, and its copies at later exits would refer to this declaration (spec 7.12)

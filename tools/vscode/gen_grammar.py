@@ -20,7 +20,7 @@ from pathlib import Path
 # The scope of each class of keyword, and its words. The scope names are TextMate's conventional ones, which themes
 # colour.
 KEYWORD_CLASSES: dict[str, set[str]] = {
-    "keyword.control.cove": set("break case continue default do else for goto if return switch while".split()),
+    "keyword.control.cove": set("break case continue default defer do else for goto if return switch while".split()),
     "keyword.other.cove": {"import", "impl", "trait", "compose"},
     "storage.type.primitive.cove": set(
         "void bool char short int long float double signed unsigned _Bool _BitInt _Complex _Decimal128 _Decimal32 "

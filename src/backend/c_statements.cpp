@@ -61,31 +61,32 @@ std::string returned_results(const Decl &function) {
 }
 
 /**
- * `{ T0 v0 = a; …; return (struct f__ret){ v0, … }; }` for a `return` in a function with a return type list (spec 7.4).
+ * The two parts of a `return` in a function with a return type list (spec 7.4): the declarations of its temporaries,
+ * `T0 v0 = a; …` or `auto t = f(); `, and `return (struct f__ret){ v0, … };`.
  *
  * Each value initializes a temporary of its element type, which converts it as if by assignment (C23 6.7.10), as
  * `return` converts to a function's return type (C23 6.8.6.4); the declarations run in order, so the values are
  * evaluated left to right. A forwarded call has the callee's struct type, which `auto` keeps without conversion.
  */
-std::string results_return_text(const Stmt *stmt) {
-    std::string out = "{ ";
+std::pair<std::string, std::string> results_return_parts(const Stmt *stmt) {
+    std::string out;
     std::string fields;
     const std::vector<Type *> &types = stmt->results_function->group->base->results;
 
-    if (stmt->expr->kind == ExprKind::Comma) {
-        std::vector<Expr *> values = comma_operands(stmt->expr);
+    if (stmt->expr->kind != ExprKind::Comma) {
+        out = std::string("auto ") + RESULTS_TEMPORARY + " = " + expr_text(stmt->expr) + "; ";
 
-        for (size_t i = 0; i < values.size(); i++) {
-            out += type_text(types[i], value_temporary(i)) + " = " + expr_text(values[i]) + "; ";
-            fields += (i > 0 ? ", " : "") + value_temporary(i);
-        }
-    } else {
-        out += std::string("auto ") + RESULTS_TEMPORARY + " = " + expr_text(stmt->expr) + "; ";
-
-        return out + returned_results(*stmt->results_function) + " }";
+        return {out, returned_results(*stmt->results_function)};
     }
 
-    return out + "return (" + results_struct_type(*stmt->results_function) + "){ " + fields + " }; }";
+    std::vector<Expr *> values = comma_operands(stmt->expr);
+
+    for (size_t i = 0; i < values.size(); i++) {
+        out += type_text(types[i], value_temporary(i)) + " = " + expr_text(values[i]) + "; ";
+        fields += (i > 0 ? ", " : "") + value_temporary(i);
+    }
+
+    return {out, "return (" + results_struct_type(*stmt->results_function) + "){ " + fields + " };"};
 }
 
 /** `auto t = f(); int n = t._0; …` for a destructuring declaration, unbraced so its names stay in scope (spec 7.4). */
@@ -166,6 +167,60 @@ bool declares_first(const Stmt *stmt) {
 }
 
 /**
+ * The two parts of a lowered jump (spec 7.4, 7.12): what holds its value before deferred statements run, and the jump
+ * itself.
+ */
+std::pair<std::string, std::string> exit_parts(const Stmt *stmt) {
+    if (stmt->kind == StmtKind::Break || stmt->kind == StmtKind::Continue) {
+        return {"", stmt->kind == StmtKind::Break ? "break;" : "continue;"};
+    }
+
+    if (stmt->kind == StmtKind::Goto) {
+        return {"", "goto " + stmt->label.name + ";"};
+    }
+
+    if (stmt->results_function != nullptr) {
+        return results_return_parts(stmt);
+    }
+
+    if (stmt->expr == nullptr || stmt->defers.empty()) {
+        return {"", stmt->expr == nullptr ? "return;" : "return " + expr_text(stmt->expr) + ";"};
+    }
+
+    const Decl &function = *stmt->function;
+
+    if (function.returns_void) {
+        return {expr_text(stmt->expr) + ";", "return;"};
+    }
+
+    // Initialization converts as `return` does (C23 6.7.10, 6.8.6.4), before the deferred statements run.
+    std::string temporary = function_base_text(function) + " " + declarator_text(function.type->base, RESULTS_TEMPORARY);
+
+    return {temporary + " = " + expr_text(stmt->expr) + ";", std::string("return ") + RESULTS_TEMPORARY + ";"};
+}
+
+/** Emit a jump; with deferred statements to run, its value first, then a copy of each, then the jump (spec 7.12). */
+void emit_exit(CWriter &out, const Stmt *stmt, int indent) {
+    auto [value, jump] = exit_parts(stmt);
+
+    if (stmt->defers.empty()) {
+        // A multi-value return keeps its braces when nothing runs before it (spec 7.4).
+        out.write((stmt->results_function != nullptr ? "{ " + value + jump + " }" : value + jump) + "\n");
+
+        return;
+    }
+
+    out.write(value + "\n");
+
+    for (const Stmt *deferred : stmt->defers) {
+        emit_statement(out, deferred->body, indent + 1);
+    }
+
+    out.sync(stmt->loc);
+    out.write(pad(indent + 1) + jump + "\n");
+}
+
+/**
  * Emit a compound statement whose `{` continues the current line, followed on that line by `first`, and preceded on the
  * line of its `}` by `last`.
  */
@@ -175,6 +230,10 @@ void emit_compound(CWriter &out, const Stmt *stmt, int indent, const std::string
 
     for (const Stmt *item : stmt->items) {
         emit_statement(out, item, indent + 1, true);
+    }
+
+    for (const Stmt *deferred : stmt->defers) {
+        emit_statement(out, deferred->body, indent + 1);
     }
 
     out.sync(stmt->end_loc);
@@ -278,14 +337,19 @@ void emit_statement(CWriter &out, const Stmt *stmt, int indent, bool block_item)
         return;
     }
 
+    if (stmt->kind == StmtKind::Defer) {
+        return;  // a deferred statement prints at each exit of its scope (spec 7.12)
+    }
+
     std::string attrs = attributes_text(stmt->attrs);
     std::string temporaries = statement_temporaries(stmt);
 
     // A declaration's names stay in scope, and so does a compound literal in an expression statement, which lives to
     // the end of its block (C23 6.5.2.5), so a block item declares its temporaries and a destructuring assignment's
     // result unbraced. Other statements are wrapped in braces with them.
-    bool braced = declares_first(stmt) && stmt->kind != StmtKind::Decl && stmt->kind != StmtKind::Destructure &&
-                  !(block_item && stmt->kind == StmtKind::Expr);
+    bool braced = (declares_first(stmt) && stmt->kind != StmtKind::Decl && stmt->kind != StmtKind::Destructure &&
+                   !(block_item && stmt->kind == StmtKind::Expr)) ||
+                  (stmt->kind != StmtKind::Compound && !stmt->defers.empty());  // a jump runs deferred statements first
     out.sync(stmt->loc);
     out.write(pad(indent) + (braced ? "{ " : "") + temporaries + (attrs.empty() ? "" : attrs + " "));
 
@@ -324,21 +388,12 @@ void emit_statement(CWriter &out, const Stmt *stmt, int indent, bool block_item)
         out.write(destructuring_declaration_text(stmt) + "\n");
         break;
     case StmtKind::Break:
-        out.write("break;\n");
-        break;
     case StmtKind::Continue:
-        out.write("continue;\n");
-        break;
     case StmtKind::Goto:
-        out.write("goto " + stmt->label.name + ";\n");
-        break;
     case StmtKind::Return:
-        if (stmt->results_function != nullptr) {
-            out.write(results_return_text(stmt) + "\n");
-        } else {
-            out.write(stmt->expr != nullptr ? "return " + expr_text(stmt->expr) + ";\n" : "return;\n");
-        }
-
+        emit_exit(out, stmt, indent);
+        break;
+    case StmtKind::Defer:
         break;
     case StmtKind::Null:
         out.write(";\n");

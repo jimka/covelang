@@ -124,6 +124,12 @@ struct InlineCall {
     const Decl *caller = nullptr;  // the function whose body holds the call
 };
 
+/** A scope that jumps leave (spec 7.12): a block with the `defer`s passed so far, a loop, a switch or a deferred statement. */
+struct JumpScope {
+    const Stmt *stmt = nullptr;
+    std::vector<const Stmt *> defers;
+};
+
 /** Types every expression of the modules it is given. */
 class Checker {
 public:
@@ -148,6 +154,17 @@ private:
     void check_tag(TagDecl *tag);          // member groups and enumerator values
     void check_initializer(Initializer *init, const SemType *target);
     void check_stmt(Stmt *stmt);
+
+    // check_defer.cpp: deferred statements (spec 7.12)
+    bool enter_jump_scope(Stmt *stmt);
+    void leave_jump_scope(Stmt *stmt);
+    void note_jump(Stmt *stmt);
+    void note_loop_exit(Stmt *stmt);
+    void check_case_label(const Stmt *stmt);
+    void check_gotos();
+    void check_goto(Stmt *jump, const std::vector<JumpScope> &from, const std::vector<JumpScope> &to);
+    bool in_deferred_statement() const;
+    static std::vector<const Stmt *> defers_leaving(const std::vector<JumpScope> &scopes, size_t first);
 
     // check.cpp: must-use (spec 6)
     void warn_if_discarded(const Expr *expr);
@@ -298,6 +315,15 @@ private:
 
     /** The function whose body is being checked; it decides what `return` means (spec 6.2). */
     Decl *_function = nullptr;
+
+    /** The blocks, loops, switches and deferred statements around the statement being checked, outermost first. */
+    std::vector<JumpScope> _jump_scopes;
+
+    /** The scopes around each label of the function being checked, for its `goto`s (spec 7.12). */
+    std::unordered_map<std::string, std::vector<JumpScope>> _label_scopes;
+
+    /** Each `goto` of the function being checked, with the scopes around it; resolved after the body. */
+    std::vector<std::pair<Stmt *, std::vector<JumpScope>>> _goto_scopes;
 
     /** The one call the statement being checked may hold with several values (spec 6.4), or null. */
     const Expr *_multi_value_call = nullptr;

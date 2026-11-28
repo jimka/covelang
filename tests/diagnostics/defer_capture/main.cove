@@ -1,0 +1,62 @@
+// Names and pending defers (spec 7.12): declaring a name a pending defer uses is an error.
+import std::libc;
+import std::libc::io;
+
+static void report(int n) { printf("%d\n", n); }
+
+void inner_block(char *p) {
+    defer free(p);
+
+    {
+        char *p = nullptr;               // error: 'p'
+        report(p == nullptr);
+    }
+}
+
+void c_function(void) {
+    char *buffer = malloc(16);
+    defer free(buffer);
+    int free = 0;                        // error: 'free', the C function the copy calls
+    report(free);
+}
+
+void loop_variable(void) {
+    int i = 0;
+    defer report(i);
+
+    for (int i = 0; i < 2; i++) {        // error: 'i'
+        report(i);
+    }
+}
+
+void qualified(void) {
+    defer io::puts("done");
+    int puts = 1;                        // error: 'puts', which io::puts prints as
+    report(puts);
+}
+
+void allowed(void) {
+    defer {
+        int tmp = 1;
+        report(tmp);
+    }
+
+    int tmp = 2;                         // fine: the deferred statement declares its own tmp
+    report(tmp);
+
+    {
+        int k = 1;
+        defer report(k);
+    }
+
+    int k = 3;                           // fine: that defer's block has ended
+    report(k);
+
+    char *q = nullptr;
+    defer free(q);
+
+    defer {
+        char *q = nullptr;               // fine: inside a later deferred statement
+        free(q);
+    }
+}
