@@ -46,6 +46,7 @@ const assert = require('assert');
 const childProcess = require('child_process');
 const fs = require('fs');
 const os = require('os');
+const path = require('path');
 const Module = require('module');
 const load = Module._load;
 const warnings = [];
@@ -503,6 +504,24 @@ const returnAt = line => {
 };
 assert.strictEqual(returnAt(31).insertText, undefined); // after `q.x = 0;` in `Nothing reset`
 assert.strictEqual(returnAt(17).insertText, 'return ');
+// Every declaration of std has a doc comment, by the rule hover shows it with: each `top` record, field and method of
+// a std file, in the index of a project that imports every std module.
+const everything = `${process.cwd()}/everything`;
+fs.mkdirSync(`${everything}/source`, { recursive: true });
+fs.writeFileSync(`${everything}/cove.project`, '[project]\nname = "everything"\n');
+const stdModules = fs.readdirSync(path.resolve(process.env.EXT, '../../lib/std'), { recursive: true })
+    .filter(name => name.endsWith('.cove') && !/\.\w+\.cove$/.test(name))
+    .map(name => `std::${name.slice(0, -'.cove'.length).split(path.sep).join('::')}`);
+fs.writeFileSync(`${everything}/source/main.cove`, `${stdModules.map((m, n) => `import ${m} as m${n};\n`).join('')}\n` +
+    'int main() {\n    return 0;\n}\n');
+// The index of every std module and the C headers they expose is a few MB, past execFileSync's 1 MB default.
+const indexBytes = 64 << 20;
+const all = parseIndex(everything, childProcess.execFileSync(process.env.COVE, ['check', '--index'],
+    { cwd: everything, maxBuffer: indexBytes }).toString());
+const undocumented = [...all].filter(([file]) => !file.startsWith(everything)).flatMap(([file, entry]) => entry.records
+    .filter(r => r.role === 'top' || (r.role === 'decl' && (r.kind === 'property' || r.kind === 'method')))
+    .filter(r => !commentOf(entry.lines, r.line)).map(r => `${file}:${r.line + 1}`));
+assert.deepStrictEqual([...new Set(undocumented)], []);
 // Where nothing fits, VS Code's word list stays off in Cove files too.
 const manifest = JSON.parse(fs.readFileSync(`${process.env.EXT}/package.json`));
 assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.wordBasedSuggestions'], 'off');

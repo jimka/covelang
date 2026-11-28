@@ -17,24 +17,24 @@ enum : size_t {
     MIN_CAPACITY = 4,    // push's capacity for an empty vector, skipping capacities 1 and 2; Rust's Vec starts at 4 too
 };
 
-/**
- * Capacity types for SmallVec: a SmallVec<T, CapN> keeps N elements inline, since a capacity type's size is the count.
- * 4 and 8 suit short lists, 16 and 32 short lists of small elements. Any type works: struct Cap12 { char n[12]; }.
- */
-struct Cap4 { char n[4]; }
-struct Cap8 { char n[8]; }
-struct Cap16 { char n[16]; }
-struct Cap32 { char n[32]; }
+// Capacity types for SmallVec: a `SmallVec<T, CapN>` keeps N elements inline, since a capacity type's size is the
+// count. 4 and 8 suit short lists, 16 and 32 short lists of small elements. Any type works:
+// `struct Cap12 { char n[12]; }`.
+
+struct Cap4 { char n[4]; }      // `SmallVec` capacity: 4 elements inline, for short lists
+struct Cap8 { char n[8]; }      // `SmallVec` capacity: 8 elements inline, for short lists
+struct Cap16 { char n[16]; }    // `SmallVec` capacity: 16 elements inline, for short lists of small elements
+struct Cap32 { char n[32]; }    // `SmallVec` capacity: 32 elements inline, for short lists of small elements
 
 /**
- * A block of need elements of size bytes, aligned to align, from alloc, or mem::heap when alloc is null. With cap 0,
- * data is not the allocator's (null, or a SmallVec's inline elements): a new block gets a copy of its len elements.
- * Otherwise data is the allocator's block of cap elements, resized with realloc's meaning. On failure, null and the
- * allocator's Error, with data unchanged. It takes and returns values and is never inlined, so a Vec's address never
- * reaches it.
+ * A block of `need` elements of `size` bytes, aligned to `align`, from `alloc`, or `mem::heap` when `alloc` is null.
+ * With `cap` 0, `data` is not the allocator's (null, or a SmallVec's inline elements): a new block gets a copy of its
+ * `len` elements. Otherwise `data` is the allocator's block of `cap` elements, resized with `realloc`'s meaning. On
+ * failure, null and the allocator's `Error`, with `data` unchanged.
  */
 [[gnu::noinline]] (void *, Error) grow(const Allocator *alloc, void *data, size_t len, size_t cap, size_t need, size_t size,
                                        size_t align) {
+    // It takes and returns values and is never inlined, so a Vec's address never reaches it.
     if (need > PTRDIFF_MAX / size) {
         return nullptr, (Error){ error::OUT_OF_MEMORY, error::STD };
     }
@@ -78,7 +78,7 @@ impl<T> Vec<T> {
     /** The elements, null before the first growth; valid until the vector grows or is freed. */
     T *data() const { return self._data; }
 
-    /** The address of element i; only debug builds check that i < len(). */
+    /** The address of element `i`; only debug builds check that `i < len()`. */
     T *at(size_t i) const {
         assert(i < self._len);    // debug builds only
 
@@ -173,7 +173,7 @@ impl<T, C> SmallVec<T, C> {
     /** The elements, inline or in the block; valid until the vector grows, is freed or, while inline, is moved. */
     T *data() { return self._cap != 0 ? self._heap : self._small; }
 
-    /** The address of element i; only debug builds check that i < len(). */
+    /** The address of element `i`; only debug builds check that `i < len()`. */
     T *at(size_t i) {
         assert(i < self._len);    // debug builds only
 

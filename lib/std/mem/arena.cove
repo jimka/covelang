@@ -17,18 +17,25 @@ import std::libc::stdint;
 import std::libc::string;
 
 enum : size_t {
-    // 8: every allocation starts and ends on a multiple of 8, which keeps pointers and size_t aligned; 8-byte steps
-    // measured as fast as 16-byte ones and as dense as each type's own alignment.
+    /**
+     * The alignment of every allocation, and the step its size is rounded up to: 8 bytes, so every allocation starts
+     * and ends on a multiple of 8, which keeps pointers and `size_t` aligned; 8-byte steps measured as fast as 16-byte
+     * ones and as dense as each type's own alignment.
+     */
     ALIGNMENT = 8,
-    // 1 MiB: a multiple of every Linux page size (4, 16 and 64 KiB), so the guard starts on a page boundary as mprotect
-    // requires, and wider than most allocations. It catches only an overrun that touches it: one that skips it can
-    // write other memory, and allocator() is the way to allocate with a capacity check.
+
+    /**
+     * The size of the inaccessible guard after a reservation, and the unit a reservation's size is rounded up to:
+     * 1 MiB, a multiple of every Linux page size (4, 16 and 64 KiB), so the guard starts on a page boundary as
+     * `mprotect` requires, and wider than most allocations. It catches only an overrun that touches it: one that skips
+     * it can write other memory, and `allocator()` is the way to allocate with a capacity check.
+     */
     GUARD_SIZE = (size_t)1 << 20,
 };
 
 /**
  * A bump allocator: one reservation, allocated from by moving _top forward and freed by moving it back. An Arena has
- * one owner; pass an Arena *, since a copy would be a second top over the same memory. A zero-initialized Arena holds
+ * one owner; pass an `Arena *`, since a copy would be a second top over the same memory. A zero-initialized Arena holds
  * no reservation.
  */
 struct Arena {
@@ -168,6 +175,7 @@ static void arena_free(void *context, void *p, size_t size, [[maybe_unused]] siz
     }
 }
 
+/** The arena's functions, which `allocator()` points to. */
 static const mem::AllocatorFunctions arena_functions = { arena_allocate, arena_resize, arena_free };
 
 /**
