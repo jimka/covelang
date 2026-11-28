@@ -2,9 +2,9 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// Go to definition, hover, references, the outline and semantic colours, from the index that `cove check --index`
-// prints (docs/build.md, The editor index). check.js runs the checks, and each index a check prints replaces its
-// target's, which the providers read until the next.
+// Go to definition, hover with the declaration's doc comment, references, the outline and semantic colours, from the
+// index that `cove check --index` prints (docs/build.md, The editor index). check.js runs the checks, and each index a
+// check prints replaces its target's, which the providers read until the next.
 'use strict';
 
 const path = require('path');
@@ -149,7 +149,7 @@ function references(document, position, context) {
         .map(r => locationOf(found.index, file, r.line, r.start, r.end)));
 }
 
-/** The declaration's line, as its signature, and for a use of a value its type. */
+/** The declaration's line, as its signature, for a use of a value its type, and the declaration's doc comment. */
 function hover(document, position) {
     const found = recordAt(document, position);
 
@@ -160,14 +160,20 @@ function hover(document, position) {
     const { record, mapping } = found;
     const target = record.target;
     const text = new vscode.MarkdownString();
+    let doc = '';
 
     if (target && record.kind !== 'namespace') {
         const lines = found.index.get(target.file)?.lines ?? readLines(target.file);
         text.appendCodeblock(declarationOf(lines, target.line), target.file.endsWith('.cove') ? 'cove' : 'c');
+        doc = commentOf(lines, target.line);
     }
 
     if (record.detail && record.role === 'use' && record.kind !== 'function' && record.kind !== 'method') {
         text.appendMarkdown(`\n\nType: \`${record.detail}\``);
+    }
+
+    if (doc) {
+        text.appendMarkdown(`\n\n${doc}`);
     }
 
     const line = mapping.toCurrent(record.line);
@@ -305,9 +311,53 @@ function lineMapping(saved, current) {
     };
 }
 
-/** A declaration's line, without its indentation and a `{` that ends it. */
+/** A declaration's line, without its indentation, a comment that ends it and a `{` before that. */
 function declarationOf(lines, line) {
-    return (lines[line] ?? '').trim().replace(/\s*\{$/, '');
+    return splitComment(lines[line] ?? '')[0].trim().replace(/\s*\{$/, '');
 }
 
-module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, entryOf };
+/**
+ * The code at the start of a line, up to a comment that may end it: string and character literals, and block comments
+ * with code after them, are skipped, so the `//` in `"http://x"` starts no comment, nor does a comment between a
+ * function's parameters.
+ */
+const CODE = /^(?:[^"'/]|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\*(?:(?!\*\/).)*\*\/(?!\s*$)|\/(?![/*]))*/;
+
+/** A line's code and the text of the comment that ends it: `int n;  // count` gives `int n;` and `count`. */
+function splitComment(text) {
+    const code = text.match(CODE)[0];
+    const comment = text.slice(code.length).match(/^\/\/(.*)$|^\/\*+((?:(?!\*\/).)*)\*\/\s*$/);
+
+    return comment ? [code, (comment[1] ?? comment[2]).trim()] : [text, ''];
+}
+
+/**
+ * The doc comment of the declaration on line `line` (from 0), as Markdown: the comment that ends that line, else the
+ * block comment or run of `//` lines that ends on the line above it, each line without its markers and indentation;
+ * a block comment must close only at its end, so a line holding two blocks gives none.
+ *
+ * @returns the comment's text, '' when there is none.
+ */
+function commentOf(lines, line) {
+    const trailing = splitComment(lines[line] ?? '')[1];
+    const above = (lines[line - 1] ?? '').trim();
+    const marker = above.startsWith('//') ? '//' : above.endsWith('*/') ? '/*' : '';
+    const continues = n => (marker === '//' ? lines[n - 1].trim().startsWith('//') : !lines[n].includes('/*'));
+    let first = line - 1;
+
+    while (!trailing && marker && first > 0 && continues(first)) {
+        first--;
+    }
+
+    if (trailing || !marker || !lines[first].trim().startsWith(marker)) {
+        return trailing;
+    }
+
+    const doc = lines.slice(first, line).map(text => text.trim()
+        .replace(/^(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g, '').trim()).join('\n').trim();
+
+    // A `*/` left inside is a block that closed before the line's end, as in `/** a */ /** b */`: not one comment.
+    return marker === '/*' && doc.includes('*/') ? '' : doc;
+}
+
+module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, commentOf, entryOf };

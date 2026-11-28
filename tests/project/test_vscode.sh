@@ -53,6 +53,7 @@ let covePath = process.env.COVE; // the setting cove.path
 let saved = null; // the save handler check.js registers
 let checked = null; // a promise of the end of the last check started
 let completer = null; // the completion provider completion.js registers
+let hoverer = null; // the hover provider index.js registers
 const spawned = []; // the arguments of each check started
 const vscode = {
     DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2 },
@@ -66,12 +67,18 @@ const vscode = {
     Uri: { file: fsPath => ({ fsPath }) },
     CompletionItem: class { constructor(label, kind) { Object.assign(this, { label, kind }); } },
     SnippetString: class { constructor(value) { this.value = value; } },
+    MarkdownString: class {
+        constructor(value = '') { this.value = value; }
+        appendCodeblock(code, lang) { this.value += `\n\`\`\`${lang}\n${code}\n\`\`\`\n`; return this; }
+        appendMarkdown(text) { this.value += text; return this; }
+    },
+    Hover: class { constructor(contents, range) { Object.assign(this, { contents, range }); } },
     CompletionItemKind: new Proxy({}, { get: (_, kind) => kind }),
     languages: {
         registerCompletionItemProvider: (selector, provider) => { completer = provider; },
         createDiagnosticCollection: () => ({ set() {}, delete() {}, dispose() {} }),
         registerDefinitionProvider() {},
-        registerHoverProvider() {},
+        registerHoverProvider: (selector, provider) => { hoverer = provider; },
         registerReferenceProvider() {},
         registerDocumentSymbolProvider() {},
         registerDocumentSemanticTokensProvider() {},
@@ -178,7 +185,7 @@ const indexed = [];
     process.exit(1);
 });
 
-const { parseIndex, lineMapping, declarationOf } = require(`${process.env.EXT}/index.js`);
+const { parseIndex, lineMapping, declarationOf, commentOf } = require(`${process.env.EXT}/index.js`);
 const index = parseIndex(proj, 'decl\tsource/main.cove\t2\t9\t2\tvariable\tsource/main.cove\t2\t9\t\n' +
     'use\tsource/main.cove\t2\t14\t1\tvariable\t\t0\t0\t\nshorter\tline\n');
 const records = index.get(`${proj}/source/main.cove`).records;
@@ -189,6 +196,29 @@ const moved = lineMapping(['a', 'b', 'c', 'd'], ['a', 'x', 'y', 'c', 'd']);
 assert.deepStrictEqual([0, 1, 2, 3].map(moved.toCurrent), [0, -1, 3, 4]);
 assert.deepStrictEqual([0, 1, 2, 3, 4].map(moved.toSaved), [0, -1, -1, 2, 3]);
 assert.strictEqual(declarationOf(['    struct Point {'], 0), 'struct Point');
+// A declaration's doc comment: the comment that ends its line, else the block or `//` run that ends directly above it,
+// without markers and indentation; none across a blank line, after another declaration's code or inside a string.
+for (const [lines, doc] of [
+    [['/** The elements in use. */', 'size_t len() const;'], 'The elements in use.'],
+    [['/**', ' * A.', ' * B.', ' */', 'int f();'], 'A.\nB.'],
+    [['    T *_data;    // the elements'], 'the elements'],
+    [['// a', '// b', 'int f();'], 'a\nb'],
+    [['/** Above. */', 'int n;    // trailing'], 'trailing'],
+    [['    READ,    // "r": read'], '"r": read'],
+    [['/* Write formatted output to STREAM.', '', '   This function is a possible cancellation point.  */',
+        'extern int fprintf (FILE *s);'], 'Write formatted output to STREAM.\n\nThis function is a possible cancellation point.'],
+    [['#define EOF (-1) /* end of file */'], 'end of file'],
+    [['/** Doc. */', '', 'int f();'], ''],
+    [['int a; /* about a */', 'int b;'], ''],
+    [['const char *u = "http://x";'], ''],
+    [['/**/', 'int z;'], ''],
+    [['int f(/* x */ int a); /* doc */'], 'doc'],
+    [['/** a */ /** b */', 'int g;'], ''],
+]) {
+    assert.strictEqual(commentOf(lines, lines.length - 1), doc, lines.join(' | '));
+}
+assert.strictEqual(declarationOf(['    T *_data;    // the elements'], 0), 'T *_data;');
+assert.strictEqual(declarationOf(['int f(/* x */ int a); /* doc */'], 0), 'int f(/* x */ int a);');
 const { membersAt, moduleNames, scopeNames } = require(`${process.env.EXT}/completion.js`);
 fs.writeFileSync(`${proj}/source/shapes.cove`, 'struct Base {\n    int id;\n}\n\nstatic int hidden;\n');
 fs.writeFileSync(`${proj}/source/use.cove`, 'import shapes;\n\nvoid f(const Circle *c) {\n}\n');
@@ -410,6 +440,49 @@ assert.strictEqual(inLoop.get('kit').command.command, 'editor.action.triggerSugg
 assert.ok(!inLoop.get('sum').command && !inLoop.get('sum').commitCharacters);
 assert.deepStrictEqual(['get', 'v'].map(label => inserted(itemsAt('        return made;', '        made.').get(label))),
     ['get()', undefined]);
+// Hover and completion show a declaration's doc comment, against a real index: a Cove struct's comment above it, a
+// field's and an enumerator's at the end of their lines, which the code block and the detail leave out, a C header's
+// block comment with its paragraph break, and std's own docs.
+const docs = `${process.cwd()}/docs`;
+fs.mkdirSync(`${docs}/source`, { recursive: true });
+fs.writeFileSync(`${docs}/cove.project`, '[project]\nname = "docs"\n');
+fs.writeFileSync(`${docs}/source/kit.h`, '/* Doubles x.\n\n   Never fails. */\nint kit_twice(int x);\n');
+fs.writeFileSync(`${docs}/source/main.cove`, ['import c "kit.h";\nimport std::vec;\n',
+    '/** A point on the plane, in pixels. */\nstruct Point {\n    int x;    // the column, from the left\n    int y;\n}\n',
+    'enum Shade {\n    DARK,     // "d": no light\n    LIGHT,\n}\n',
+    'int main() {\n    vec::Vec<int> v = {};\n    Point p = { 1, 2 };\n\n    if (v.push(kit_twice(p.x)).failed()) {\n' +
+    '        return 1;\n    }\n\n    v.free();\n\n    return LIGHT - DARK - 1 + p.y;\n}\n',
+    'typedef void Nothing;\n', 'Nothing reset(Point *q) {\n    q.x = 0;\n}\n'].join('\n'));
+const docsFile = `${docs}/source/main.cove`;
+const docsText = childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: docs }).toString();
+require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(docsFile), docsText);
+const docsLines = fs.readFileSync(docsFile, 'utf8').split('\n');
+const docsDocument = current => ({ uri: { fsPath: docsFile }, getText: () => current.join('\n'),
+    lineAt: n => ({ text: current[n] }) });
+const hovered = (line, name, from = 0) => hoverer.provideHover(docsDocument(docsLines),
+    { line, character: docsLines[line].indexOf(name, from) + 1 }).contents.value;
+const order = (text, ...parts) => parts.map(part => text.indexOf(part)).every((at, i, all) => at >= 0 &&
+    (i === 0 || at > all[i - 1]));
+assert.ok(order(hovered(16, 'Point'), '```cove\nstruct Point\n```', 'A point on the plane, in pixels.'));
+assert.ok(order(hovered(18, 'x)'), '```cove\nint x;\n```', 'Type: `int`', 'the column, from the left'));
+assert.ok(hovered(24, 'y;').endsWith('Type: `int`'));
+assert.ok(hovered(24, 'DARK').endsWith('"d": no light'));
+assert.ok(order(hovered(18, 'kit_twice'), '```c\n', 'Doubles x.\n\nNever fails.'));
+assert.ok(hovered(18, 'push').includes('Appends'));
+const docItems = text => {
+    const current = [...docsLines.slice(0, 17), text, ...docsLines.slice(17)];
+    const items = completer.provideCompletionItems(docsDocument(current), { line: 17, character: text.length });
+    return new Map(items.map(i => [i.label, i]));
+};
+const fields = docItems('    p.');
+assert.deepStrictEqual([...fields.keys()].sort(), ['x', 'y']);
+assert.strictEqual(completer.resolveCompletionItem(fields.get('x')).documentation.value, 'the column, from the left');
+assert.strictEqual(completer.resolveCompletionItem(fields.get('y')).documentation, undefined);
+assert.ok(completer.resolveCompletionItem(docItems('    vec::').get('Vec')).documentation.value.includes('growable array'));
+const bare = docItems('    ki');
+assert.strictEqual(completer.resolveCompletionItem(bare.get('kit_twice')).documentation.value, 'Doubles x.\n\nNever fails.');
+assert.strictEqual(bare.get('Point').detail, 'struct Point');
+assert.strictEqual(bare.get('DARK').detail, 'DARK,');
 // Where nothing fits, VS Code's word list stays off in Cove files too.
 const manifest = JSON.parse(fs.readFileSync(`${process.env.EXT}/package.json`));
 assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.wordBasedSuggestions'], 'off');

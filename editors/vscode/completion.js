@@ -12,7 +12,7 @@
 
 const vscode = require('vscode');
 const { readLines } = require('./check');
-const { entryOf, declarationOf } = require('./index');
+const { entryOf, declarationOf, commentOf } = require('./index');
 
 /** VS Code's item kind for each kind a member or a module's declaration has. */
 const ITEM_KINDS = { property: 'Field', composed: 'Field', method: 'Method', struct: 'Struct', enum: 'Enum',
@@ -46,14 +46,18 @@ const INDEX = '\u0002';
 /** The qualifiers at the end of a type's spelling, which belong to the outermost pointer. */
 const TRAILING_QUALIFIERS = /(?:\s*\b(?:const|volatile|restrict|_Atomic))+$/;
 
+/** Each item's reader of its declaration's doc comment, which `resolve` calls when VS Code shows the item's details. */
+const docs = new WeakMap();
+
 /**
- * Register the completion provider, which `.` and `:` start.
+ * Register the completion provider, which `.` and `:` start, and which gives an item its doc comment when VS Code shows
+ * the item's details.
  *
  * @param context - the extension's context.
  */
 function registerCompletion(context) {
     const selector = { language: 'cove', scheme: 'file' };
-    const provider = { provideCompletionItems: complete };
+    const provider = { provideCompletionItems: complete, resolveCompletionItem: resolve };
     context.subscriptions.push(vscode.languages.registerCompletionItemProvider(selector, provider, '.', ':'));
 }
 
@@ -286,7 +290,8 @@ function exportsOf(index, module, done) {
  * Choosing it inserts a module name with `::` and opens completion again, a function or method with its brackets, the
  * cursor inside when it takes arguments, a type with `space`, a generic one or a generic function with `<>` and a stop
  * per type parameter first, a keyword always followed by more with `space` (`member.spaced`), and anything else as
- * named; `space` is a space where nothing follows on the line, else empty.
+ * named; `space` is a space where nothing follows on the line, else empty. An item whose declaration has a file gets
+ * that declaration's doc comment as its documentation when VS Code resolves it (`resolve`).
  */
 function item(member, linesOf, space) {
     const result = new vscode.CompletionItem(member.name, vscode.CompletionItemKind[ITEM_KINDS[member.kind]]);
@@ -294,6 +299,10 @@ function item(member, linesOf, space) {
     const isField = member.kind === 'property' || member.kind === 'composed';
     const line = member.file && !isField ? declarationOf(linesOf(member.file), member.line) : '';
     result.detail = line ? line.replace(/\s*\{.*$/, '') : member.type;
+
+    if (member.file) {
+        docs.set(result, () => commentOf(linesOf(member.file), member.line));
+    }
 
     if (member.kind === 'namespace') {
         result.insertText = `${member.name}::`;
@@ -323,6 +332,17 @@ function item(member, linesOf, space) {
     }
 
     return result;
+}
+
+/** An item with its declaration's doc comment as its documentation, when it has one. */
+function resolve(item) {
+    const doc = docs.get(item)?.() ?? '';
+
+    if (doc) {
+        item.documentation = new vscode.MarkdownString(doc);
+    }
+
+    return item;
 }
 
 module.exports = { registerCompletion, membersAt, moduleNames, scopeNames };
