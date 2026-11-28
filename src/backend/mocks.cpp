@@ -35,7 +35,8 @@ std::string adapter(const NamePath &target, const std::string &name, const std::
     Instances::Scope scope(instances, bind_function_type_args(sym, args), name);
     std::string out = "cove_fake" + std::to_string(instances.mocks.adapters++) + "__";
     std::string head = function_base_text(decl) + " " + declarator_text(decl.type, out);
-    instances.adapters += "[[maybe_unused]] static " + head + " { " + forwarded_return_text(decl, fake) + " }\n";
+    std::string text = "[[maybe_unused]] static " + head + " { " + forwarded_return_text(decl, fake) + " }\n";
+    instances.adapters += without_marks(text);
 
     return out;
 }

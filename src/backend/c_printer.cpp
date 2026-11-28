@@ -92,10 +92,10 @@ std::string designator_text(const Designator &designator) {
     if (designator.is_field) {
         const std::string &path = designator.composed_path;
 
-        return "." + (path.empty() ? "" : path + ".") + designator.field.name;
+        return line_mark(designator.field.loc) + "." + (path.empty() ? "" : path + ".") + designator.field.name;
     }
 
-    return "[" + expr_text(designator.index) + "]";
+    return line_mark(designator.index->loc) + "[" + expr_text(designator.index) + "]";
 }
 
 std::string chain_text(const Expr *chain, const std::string &prefix, const std::string &otherwise);
@@ -107,7 +107,8 @@ std::string unary_text(const Expr *expr) {
     }
 
     std::string operand = expr_text(expr->lhs);
-    bool would_fuse = !operand.empty() && expr->op.size() == 1 && operand[0] == expr->op[0] &&
+    std::string first = without_marks(operand);
+    bool would_fuse = !first.empty() && expr->op.size() == 1 && first[0] == expr->op[0] &&
                       (expr->op == "-" || expr->op == "+" || expr->op == "&");
 
     return expr->op + (would_fuse ? " " : "") + operand;
@@ -130,7 +131,7 @@ std::string level_value(const Expr *member, int level) {
 
 /** One temporary's declaration, `[[maybe_unused]] typeof_unqual(<value>) <name>; `, followed by a space (spec 7.4). */
 std::string temporary_declaration(const std::string &value, const std::string &name) {
-    return "[[maybe_unused]] typeof_unqual(" + value + ") " + name + "; ";
+    return "[[maybe_unused]] typeof_unqual(" + without_marks(value) + ") " + name + "; ";
 }
 
 /** The object `.m` applies to and the levels auto-deref removes; for `?.`, its last temporary and one level. */
@@ -264,10 +265,10 @@ std::string member_text(const Expr *expr) {
     std::string member = (path.empty() ? "" : path + ".") + expr->member.name;
 
     if (derefs == 0) {
-        return object + expr->op + member;
+        return object + line_mark(expr->loc) + expr->op + member;
     }
 
-    return arrow_object(object, derefs) + "->" + member;
+    return arrow_object(object, derefs) + line_mark(expr->loc) + "->" + member;
 }
 
 /** The `self` argument of a method call (spec 3.4 step 6, 4.1 rule 4), or empty if the call has none. */
@@ -372,7 +373,7 @@ std::string call_text(const Expr *expr) {
     // A generic callee's name above already is its copy's, so inline_copy_name is for one that is not generic.
     bool has_copy = expr->inline_callee != nullptr && inline_call == nullptr;
     std::string copy = has_copy ? inline_copy_name(*expr->inline_callee, expr->always_inline) : "";
-    std::string out = (copy.empty() ? callee : copy) + "(";
+    std::string out = (copy.empty() ? callee : copy) + line_mark(expr->loc) + "(";
     std::string receiver = receiver_text(expr);
     bool first = receiver.empty();
     out += receiver;
@@ -460,7 +461,7 @@ std::string binary_text(const Expr *expr) {
                                           : "";
 
     if (entry == nullptr || callee.empty()) {
-        return expr_text(expr->lhs) + " " + expr->op + " " + expr_text(expr->rhs);
+        return expr_text(expr->lhs) + " " + line_mark(expr->loc) + expr->op + " " + expr_text(expr->rhs);
     }
 
     return std::string(entry->before) + callee + "(" + operand_text(expr->lhs, expr->receiver, expr->receiver_type) +
@@ -862,52 +863,55 @@ std::string storage_text(const DeclGroup &group, bool with_inline) {
 }
 
 std::string expr_text(const Expr *expr) {
+    std::string mark = line_mark(expr->loc);  // before a leaf or prefix form, else before the operator
+
     switch (expr->kind) {
     case ExprKind::Name:
-        return use_text(expr->name);
+        return mark + use_text(expr->name);
     case ExprKind::IntLiteral:
     case ExprKind::FloatLiteral:
     case ExprKind::CharLiteral:
     case ExprKind::BoolLiteral:
     case ExprKind::NullptrLiteral:
-        return expr->text;
+        return mark + expr->text;
     case ExprKind::StringLiteral:
-        return expr->str_literal != nullptr ? str_literal_text(expr, false) : expr->text;
+        return mark + (expr->str_literal != nullptr ? str_literal_text(expr, false) : expr->text);
     case ExprKind::Paren:
-        return "(" + expr_text(expr->lhs) + ")";
+        return mark + "(" + expr_text(expr->lhs) + ")";
     case ExprKind::Unary:
-        return unary_text(expr);
+        return mark + unary_text(expr);
     case ExprKind::PostIncDec:
         return expr_text(expr->lhs) + expr->op;
     case ExprKind::Binary:
         return binary_text(expr);
     case ExprKind::Assign:
-        return !expr->temporary_types.empty() ? swizzle_write_text(expr)
-                                              : expr_text(expr->lhs) + " " + expr->op + " " + expr_text(expr->rhs);
+        return !expr->temporary_types.empty()
+                   ? swizzle_write_text(expr)
+                   : expr_text(expr->lhs) + " " + mark + expr->op + " " + expr_text(expr->rhs);
     case ExprKind::Conditional:
-        return expr_text(expr->cond) + " ? " + expr_text(expr->lhs) + " : " + expr_text(expr->rhs);
+        return expr_text(expr->cond) + " " + mark + "? " + expr_text(expr->lhs) + " : " + expr_text(expr->rhs);
     case ExprKind::Comma:
         return expr_text(expr->lhs) + ", " + expr_text(expr->rhs);
     case ExprKind::Call:
         return call_text(expr);
     case ExprKind::Index:
-        return expr_text(expr->lhs) + "[" + expr_text(expr->rhs) + "]";
+        return expr_text(expr->lhs) + mark + "[" + expr_text(expr->rhs) + "]";
     case ExprKind::Member:
         return member_text(expr);
     case ExprKind::Cast:
-        return "(" + type_text(expr->type, "") + ")" + expr_text(expr->lhs);
+        return mark + "(" + type_text(expr->type, "") + ")" + expr_text(expr->lhs);
     case ExprKind::CompoundLiteral:
-        return "(" + type_text(expr->type, "") + ")" + initializer_text(expr->init);
+        return mark + "(" + type_text(expr->type, "") + ")" + initializer_text(expr->init);
     case ExprKind::SizeofExpr:
-        return "sizeof " + expr_text(expr->lhs);
+        return mark + "sizeof " + expr_text(expr->lhs);
     case ExprKind::SizeofType:
-        return "sizeof(" + type_text(expr->type, "") + ")";
+        return mark + "sizeof(" + type_text(expr->type, "") + ")";
     case ExprKind::AlignofType:
-        return "alignof(" + type_text(expr->type, "") + ")";
+        return mark + "alignof(" + type_text(expr->type, "") + ")";
     case ExprKind::TypeArg:
-        return type_text(expr->type, "");
+        return mark + type_text(expr->type, "");
     case ExprKind::Generic:
-        return generic_text(expr);
+        return mark + generic_text(expr);
     case ExprKind::Coalesce:
         return coalesce_text(expr);
     case ExprKind::Chain:

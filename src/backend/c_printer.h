@@ -24,6 +24,9 @@ namespace cove {
  */
 std::string line_mark(const Loc &loc);
 
+/** `text` without its line marks, for text printed away from its source: its marks would pad the wrong place. */
+std::string without_marks(std::string_view text);
+
 /** Indentation for nesting depth `indent`. */
 std::string pad(int indent);
 
