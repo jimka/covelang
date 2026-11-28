@@ -19,7 +19,9 @@
   },
   "activationEvents": ["onLanguage:cove", "workspaceContains:**/cove.project"],
   "contributes": {
-    "configurationDefaults": { "[cove]": { "editor.semanticHighlighting.enabled": true } },
+    "configurationDefaults": {
+      "[cove]": { "editor.semanticHighlighting.enabled": true, "editor.wordBasedSuggestions": "off" }
+    },
     "languages": [
       { "id": "cove", "aliases": ["Cove", "cove"], "extensions": [".cove"], "configuration": "./language-configuration.json" },
       { "id": "toml", "filenames": ["cove.project"] }

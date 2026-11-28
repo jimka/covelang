@@ -242,6 +242,11 @@ const inApp = { index: libs, entry: libs.get(app), mapping: lineMapping(libs.get
 const reached = ['LIB_LIMIT', '__listed', 'deep_c', 'deeper_fn', 'kept', 'own', 'whole_fn'];
 assert.deepStrictEqual([...moduleNames(inApp, app, 'lib').keys()].sort(), reached);
 assert.deepStrictEqual([...moduleNames(inApp, app, 'aliased').keys()].sort(), reached); // a binding line, no record
+// m's own names first, then each module it passes on whole by its distance through `passes` lines, then a name
+// re-exported by a list, whose module is not among them, then the C names.
+const ranks = new Map([...moduleNames(inApp, app, 'lib').values()].map(e => [e.name, e.rank]));
+assert.deepStrictEqual(Object.fromEntries(ranks), { own: 0, whole_fn: 1, deeper_fn: 2, kept: 3, LIB_LIMIT: 4,
+    __listed: 4, deep_c: 4 });
 libs.tests.add(app);
 assert.deepStrictEqual([...moduleNames(inApp, app, 'lib').keys()].sort(), [...reached, 'helper'].sort());
 assert.strictEqual(moduleNames(inApp, app, 'other').size, 0);
@@ -272,6 +277,7 @@ assert.deepStrictEqual(names('    pt?.view().'), ['len']);
 assert.deepStrictEqual(names('    arr[t.n].'), ['weight']);
 assert.deepStrictEqual(names('    o.'), ['b', 'c', 'd', 'deep']);
 assert.strictEqual(at('    o.').get('deep').type, 'long');
+assert.deepStrictEqual(['c', 'd', 'b', 'deep'].map(n => at('    o.').get(n).rank), [0, 0, 1, 1]); // own, then promoted
 assert.deepStrictEqual(names('    t.n.'), ['doubled']);
 assert.strictEqual(at('    arr.'), null);
 // The names in scope, against a real index, at a line typed where a saved line was: the locals of the blocks that
@@ -339,8 +345,8 @@ const edited = (() => {
 assert.deepStrictEqual(named(edited), [...fileNames, 'i', 'total'].sort());
 assert.strictEqual(edited.get('total').type, 'long');
 // The provider picks its source by the text before the cursor: after a lone `:` (a label, `case`, `default`), `->`,
-// `::` after anything but a module name, or in a number, nothing, so VS Code's words remain; after `.` the members, of
-// which a `long` has none; after `m::` the module's names; elsewhere the names in scope.
+// `::` after anything but a module name, or in a number, nothing; after `.` the members, of which a `long` has none;
+// after `m::` the module's names; elsewhere the names in scope.
 require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(scopeFile),
     childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: scope }).toString());
 require(`${process.env.EXT}/completion.js`).registerCompletion({ subscriptions: [] });
@@ -356,6 +362,22 @@ for (const text of ['        default:', '        case 1:', '        out:', '    
 }
 assert.ok(offered('        kit::').includes('Item') && !offered('        kit::').includes('total'));
 assert.ok(offered('        t').includes('total') && offered('        case 1: t').includes('total'));
+// Sorted as VS Code sorts on sortText: the closest context first, the loop's body, the `for`, the function, then the
+// file, its imports, the C names, its modules and the keywords, each with its functions first, alphabetical.
+const ordered = text => {
+    const lines = inScope.get(scopeFile).lines;
+    const current = [...lines.slice(0, 25), text, ...lines.slice(25)];
+    const document = { uri: { fsPath: scopeFile }, getText: () => current.join('\n'), lineAt: n => ({ text: current[n] }) };
+    const items = completer.provideCompletionItems(document, { line: 25, character: text.length });
+    return items.sort((a, b) => a.sortText.toLowerCase().localeCompare(b.sortText.toLowerCase())).map(i => i.label);
+};
+const expected = ['total', 'i', 'handler', 'n', 'main', 'pick', 'sum', 'Box', 'counter', 'renamed', 'wa_only', 'Item',
+    'kit_c', 'MAIN_LIMIT', 'kit', 'wa', 'wb', 'return'];
+assert.deepStrictEqual(ordered('        t').filter(label => expected.includes(label)), expected);
+assert.deepStrictEqual(ordered('        kit::'), ['other_fn', 'Item', 'kit_c']);
+// Where nothing fits, VS Code's word list stays off in Cove files too.
+const manifest = JSON.parse(fs.readFileSync(`${process.env.EXT}/package.json`));
+assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.wordBasedSuggestions'], 'off');
 END
 fi
 

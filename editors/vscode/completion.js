@@ -23,6 +23,9 @@ const ITEM_KINDS = { property: 'Field', composed: 'Field', method: 'Method', str
 const LOCAL_KINDS = new Set(['variable', 'parameter', 'typeParameter', 'type', 'struct', 'enum', 'enumMember',
     'function']);
 
+/** The kinds that sort before the other names of their context. */
+const FUNCTION_KINDS = new Set(['function', 'method']);
+
 /** The kinds of record whose detail is the type of a value that a receiver can start with. */
 const VALUE_KINDS = new Set(['variable', 'parameter', 'function', 'macro']);
 
@@ -121,15 +124,18 @@ function typeOfName(found, name, line) {
  * The members of a value of `type`, by name: at each pointer level, outermost first, the members the index lists
  * under that level's spelling, then those of the structs its composed fields hold, one depth at a time (spec 5.2), each
  * struct once, as two spelled alike may compose each other. A method counts only when its impl is in a module of
- * `scope`, the files of the modules whose impls the file can call. The first member of a name wins.
+ * `scope`, the files of the modules whose impls the file can call. The first member of a name wins, ranked by the
+ * level and depth that gave it, so that own members sort before promoted ones.
  */
 function membersOf(index, scope, type, result = new Map()) {
     const own = t => (index.members.get(t) ?? []).filter(m => m.kind !== 'method' || scope.includes(m.file));
+    let rank = 0;
 
     for (let level = type && unqualified(type); level; level = pointee(level)) {
-        for (let depth = [level], seen = new Set(depth); depth.length;) {
+        for (let depth = [level], seen = new Set(depth); depth.length; rank++) {
             const members = depth.flatMap(own);
-            members.forEach(member => result.set(member.name, result.get(member.name) ?? member));
+            const add = member => result.has(member.name) || result.set(member.name, { ...member, rank });
+            members.forEach(add);
             depth = members.filter(m => m.kind === 'composed' && !seen.has(m.type)).map(m => seen.add(m.type) && m.type);
         }
     }
@@ -165,7 +171,8 @@ function returnType(type) {
  * What `m::name` reaches for a module the document binds as `name` (spec 2.5), by name: the module's export lines, then
  * what it inherits from each module it passes on whole, the first of a name winning, with the names it cannot reach
  * (`none`) taken out; statics only in a test file, and Cove names starting with `_` only in the file that declares
- * them, while C names, a listed `__foo` among them, stay as the compiler resolves them.
+ * them, while C names, a listed `__foo` among them, stay as the compiler resolves them. Each is ranked by how far its
+ * module is through the `passes` lines, the module's own first, a module reached otherwise after them, C names last.
  *
  * @param file - the document's file.
  */
@@ -173,8 +180,11 @@ function moduleNames(found, file, name) {
     const binding = (found.index.bindings.get(file) ?? []).find(b => b.name === name);
     const reached = binding ? [...exportsOf(found.index, binding.file, new Map()).values()] : [];
     const shown = e => (!e.isStatic || found.index.tests.has(file)) && !isPrivate(e, file);
+    const depth = new Map(binding ? [[binding.file, 0]] : []);
+    depth.forEach((d, m) => (found.index.passes.get(m) ?? []).forEach(p => depth.has(p) || depth.set(p, d + 1)));
+    const rank = e => (e.file.endsWith('.cove') ? depth.get(e.file) ?? depth.size : depth.size + 1);
 
-    return new Map(reached.filter(shown).map(e => [e.name, e]));
+    return new Map(reached.filter(shown).map(e => [e.name, { ...e, rank: rank(e) }]));
 }
 
 /** Whether a Cove name starting with `_`, private by convention, is declared in a file other than `file`. */
@@ -187,7 +197,8 @@ function isPrivate(entry, file) {
  * blocks that hold the cursor, declared before it, innermost and latest first, with `self` and `Self` in an impl's
  * function; the file's own declarations, the names its imports bind, the C names it sees (spec 2.2), from its own
  * export lines and those of the modules it imports; its module names; the keywords. Cove names starting with `_` count
- * only in their own file.
+ * only in their own file. Each is ranked by its context, the innermost block 0, each block outwards one more, then the
+ * file's own names, the imported ones, the C names, the module names and the keywords.
  *
  * @param position - the cursor, in the document as it is now; the index's places are mapped to it by `found.mapping`.
  */
@@ -207,22 +218,27 @@ function scopeNames(found, file, position) {
     const visible = (r, b = innermost(r)) => b && holdsCursor(b) && (r.kind !== 'parameter' || b.kind !== 'block') &&
         now(r.line).line >= 0 && before(now(r.line, r.start), position);
     const result = new Map();
-    const add = e => !result.has(e.name) && !isPrivate(e, file) && result.set(e.name, e);
+    const add = rank => e => !result.has(e.name) && !isPrivate(e, file) && result.set(e.name, { ...e, rank });
+    const chain = own.filter(holdsCursor); // the blocks that hold the cursor, outermost first
+    const depth = chain.length;
 
     entry.records.filter(local).filter(r => visible(r)).sort((a, b) => b.line - a.line || b.start - a.start)
-        .forEach(r => add({ name: entry.lines[r.line].slice(r.start, r.end), kind: r.kind, file: '', type: r.detail }));
+        .forEach(r => add(depth - 1 - chain.indexOf(innermost(r)))({ name: entry.lines[r.line].slice(r.start, r.end),
+            kind: r.kind, file: '', type: r.detail }));
 
     [outer?.kind === 'method' && 'self', ['method', 'impl'].includes(outer?.kind) && 'Self'].filter(Boolean)
-        .forEach(name => add({ name, kind: name === 'self' ? 'parameter' : 'struct', file: '' }));
+        .forEach(name => add(depth - 1)({ name, kind: name === 'self' ? 'parameter' : 'struct', file: '' }));
 
     const done = new Map();
     const isC = e => !e.file.endsWith('.cove');
     const bound = index.bindings.get(file) ?? [];
-    [...exportsOf(index, file, done).values()].filter(e => e.file === file || isC(e)).forEach(add);
-    (index.imports.get(file) ?? []).forEach(add);
-    bound.forEach(b => [...exportsOf(index, b.file, done).values()].filter(isC).forEach(add));
-    bound.forEach(b => add({ name: b.name, kind: 'namespace', file: '', type: b.file }));
-    index.keywords.filter(k => k !== 'self' && k !== 'Self').forEach(name => add({ name, kind: 'keyword', file: '' }));
+    [...exportsOf(index, file, done).values()].filter(e => e.file === file || isC(e))
+        .forEach(e => add(isC(e) ? depth + 2 : depth)(e));
+    (index.imports.get(file) ?? []).forEach(add(depth + 1));
+    bound.forEach(b => [...exportsOf(index, b.file, done).values()].filter(isC).forEach(add(depth + 2)));
+    bound.forEach(b => add(depth + 3)({ name: b.name, kind: 'namespace', file: '', type: b.file }));
+    index.keywords.filter(k => k !== 'self' && k !== 'Self')
+        .forEach(name => add(depth + 4)({ name, kind: 'keyword', file: '' }));
 
     return result;
 }
@@ -248,9 +264,13 @@ function exportsOf(index, module, done) {
     return done.get(module);
 }
 
-/** A completion item: a field shows its type, anything else its declaration's line, read through `linesOf`. */
+/**
+ * A completion item: a field shows its type, anything else its declaration's line, read through `linesOf`. It sorts by
+ * its rank, then functions before other names, then by name, as VS Code orders equally good matches by `sortText`.
+ */
 function item(member, linesOf) {
     const result = new vscode.CompletionItem(member.name, vscode.CompletionItemKind[ITEM_KINDS[member.kind]]);
+    result.sortText = `${String(member.rank).padStart(3, '0')}${FUNCTION_KINDS.has(member.kind) ? 0 : 1}${member.name}`;
     const isField = member.kind === 'property' || member.kind === 'composed';
     const line = member.file && !isField ? declarationOf(linesOf(member.file), member.line) : '';
     result.detail = line ? line.replace(/\s*\{.*$/, '') : member.type;
