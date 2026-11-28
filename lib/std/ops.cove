@@ -8,30 +8,39 @@
 
 /** `==`, as `equals(…)`, and `!=`, as `!equals(…)`: arithmetic types, enums and pointers satisfy it. */
 trait Eq {
+    /** Whether this value equals `other`; `==` calls it and `!=` negates it. */
     bool equals(const Self *other) const;
 }
 
 /** `<`, `<=`, `>` and `>=`, as `compare(…) < 0` and so on: arithmetic types, enums and object pointers satisfy it. */
 trait Ord {
+    /**
+     * Negative, 0 or positive as this value orders before, with or after `other`; `<`, `<=`, `>` and `>=` compare its
+     * result with 0.
+     */
     int compare(const Self *other) const;
 }
 
 /** `+`, as `add(…)`: arithmetic types satisfy it. */
 trait Add {
+    /** This value plus `other`; `+` calls it. */
     Self add(const Self *other) const;
 }
 
 /** `-`, as `sub(…)`: arithmetic types satisfy it. */
 trait Sub {
+    /** This value minus `other`; `-` calls it. */
     Self sub(const Self *other) const;
 }
 
 /** `*`, as `mul(…)`: arithmetic types satisfy it. */
 trait Mul {
+    /** This value times `other`; `*` calls it. */
     Self mul(const Self *other) const;
 }
 
 /** `/`, as `div(…)`: arithmetic types satisfy it. */
 trait Div {
+    /** This value divided by `other`; `/` calls it. */
     Self div(const Self *other) const;
 }

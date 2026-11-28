@@ -16,7 +16,7 @@ import std::vec;
 /** A view of bytes that it does not own: data points to len bytes and is never assumed null-terminated. */
 struct Str {
     const char *data;    // never null, even when len is 0, since the methods pass it to memcmp and memchr
-    size_t len;
+    size_t len;          // the number of bytes at `data`
 }
 
 enum : size_t {
@@ -25,11 +25,11 @@ enum : size_t {
 };
 
 /**
- * An owning byte string: see the standard library reference, docs/std/string.md in the Cove repository. A
- * zero-initialized String is the empty string and allocates from mem::heap.
+ * An owning byte string, always null-terminated, that keeps up to `INLINE_CAPACITY` bytes inside the struct and longer
+ * ones in a block from its allocator. A zero-initialized String is the empty string and allocates from `mem::heap`.
  */
 struct String {
-    uintptr_t _alloc;    // the const Allocator *, null for mem::heap; bit 0 is set while the bytes are on the heap
+    uintptr_t _alloc;    // the `const Allocator *`, null for `mem::heap`; bit 0 is set while the bytes are on the heap
     union {
         struct {
             char *_ptr;     // the block: _cap bytes, then the terminator
@@ -73,7 +73,7 @@ impl Str {
         return self.len < other.len ? -1 : 1;
     }
 
-    /** The bytes from start up to end. Needs start <= end <= len; nothing is checked. */
+    /** The bytes from `start` up to `end`. Needs `start <= end <= len`; nothing is checked. */
     inline Str slice(size_t start, size_t end) const { return (Str){ self.data + start, end - start }; }
 
     /** Whether the view begins with prefix. */
@@ -201,10 +201,10 @@ impl String {
     /**
      * Appends text. OUT_OF_MEMORY, with the string unchanged, when it must grow and cannot; it grows as
      * append_growing does. text may point into this string only within its bytes in use and when it needs no
-     * growth, which reserve can ensure. Its body is kept small, since inline is only a hint: growth is a call of
-     * append_growing.
+     * growth, which reserve can ensure.
      */
     inline Error append(Str text) {
+        // Its body is kept small, since inline is only a hint: growth is a call of append_growing.
         bool heap = (self._alloc & 1) != 0;
         size_t len = __builtin_expect(heap, 0) ? self._len : self._tag;
 
@@ -236,9 +236,10 @@ impl String {
     }
 
     /**
-     * append's growth path, public only because the inline append calls it (spec 7.5): grows to the larger of the
-     * needed length and twice the capacity, rounded up, then appends text. It always grows, so call append instead.
-     * OUT_OF_MEMORY, with the string unchanged, when it cannot grow. text must not point into this string.
+     * Grows the string, then appends `text`: the growth path of `append`, which calls it only when it must grow, so
+     * call `append` instead. It grows to the larger of the needed length and twice the capacity, rounded up.
+     * `OUT_OF_MEMORY`, with the string unchanged, when it cannot grow. `text` must not point into this string. It is
+     * exported only so that the inline `append` can call it (spec 7.5).
      */
     Error append_growing(Str text) {
         size_t len = self.len();

@@ -19,8 +19,13 @@ import std::libc::string;
  * the block's size, from its allocate or last resize. free of null does nothing.
  */
 struct AllocatorFunctions {
+    /** A block of `size` bytes aligned to `align`, or null. */
     void *(*allocate)(void *context, size_t size, size_t align);
+
+    /** `p`, of `old_size` bytes, resized to `new_size` with `realloc`'s meaning, or null with `p` still valid. */
     void *(*resize)(void *context, void *p, size_t old_size, size_t new_size, size_t align);
+
+    /** Gives back `p`, of `size` bytes and alignment `align`; null does nothing. */
     void (*free)(void *context, void *p, size_t size, size_t align);
 }
 
@@ -64,13 +69,17 @@ static void heap_free([[maybe_unused]] void *context, void *p, [[maybe_unused]] 
     free(p);
 }
 
+/** The heap's functions, which `mem::heap` points to. */
 static const AllocatorFunctions heap_functions = { heap_allocate, heap_resize, heap_free };
 
 /** The allocator over malloc, realloc and free: a container takes &mem::heap. */
 const Allocator heap = { nullptr, &heap_functions };
 
 impl Allocator {
-    /** A block of size bytes, size > 0, aligned to align, a power of two; null and OUT_OF_MEMORY when none is left. */
+    /**
+     * A block of `size` bytes, `size > 0`, aligned to `align`, a power of two; null and `OUT_OF_MEMORY` when none is
+     * left.
+     */
     inline (void *, Error) allocate(size_t size, size_t align) const {
         assert(align != 0 && (align & (align - 1)) == 0);    // a power of two; debug builds only
         void *p = self.functions.allocate(self.context, size, align);

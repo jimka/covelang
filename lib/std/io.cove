@@ -22,20 +22,20 @@ enum Mode {
     READ_UPDATE,             // "r+": read and write from the start, without truncating
     WRITE_UPDATE,            // "w+": create or truncate, then read and write
     APPEND_UPDATE,           // "a+": create or open, then read anywhere and write at the end
-    READ_BINARY,             // "rb"
-    WRITE_BINARY,            // "wb"
-    APPEND_BINARY,           // "ab"
-    READ_UPDATE_BINARY,      // "r+b"
-    WRITE_UPDATE_BINARY,     // "w+b"
-    APPEND_UPDATE_BINARY,    // "a+b"
+    READ_BINARY,             // "rb": READ in binary mode
+    WRITE_BINARY,            // "wb": WRITE in binary mode
+    APPEND_BINARY,           // "ab": APPEND in binary mode
+    READ_UPDATE_BINARY,      // "r+b": READ_UPDATE in binary mode
+    WRITE_UPDATE_BINARY,     // "w+b": WRITE_UPDATE in binary mode
+    APPEND_UPDATE_BINARY,    // "a+b": APPEND_UPDATE in binary mode
 }
 
 /** Where seek counts its offset from, with the values of C's SEEK_SET, SEEK_CUR and SEEK_END. */
 enum Origin { FROM_START = SEEK_SET, FROM_CURRENT = SEEK_CUR, FROM_END = SEEK_END }
 
 /**
- * fopen of the file at path in mode: the stream, or NULL and errno's Error. A constant mode costs nothing: once the
- * call is inlined, the C compiler folds the table read to fopen's mode string.
+ * Opens the file at `path` in `mode`, as `fopen` does: the stream, or null and errno's `Error`. A constant mode costs
+ * nothing: once the call is inlined, the C compiler folds the table read to `fopen`'s mode string.
  */
 inline (File *, Error) open_file(const char *path, Mode mode) {
     static const char *const modes[] = {
@@ -58,70 +58,83 @@ inline (File *, Error) open_file(const char *path, Mode mode) {
     return file, file == nullptr ? error::from_errno() : (Error){};
 }
 
-/** tmpfile: a new temporary file opened in "w+b", removed when closed, or NULL and errno's Error. */
+/**
+ * Opens a new temporary file in `"w+b"`, removed when it is closed, as `tmpfile` does: the stream, or null and errno's
+ * `Error`.
+ */
 inline (File *, Error) temp_file() {
     File *file = tmpfile();
 
     return file, file == nullptr ? error::from_errno() : (Error){};
 }
 
-/** remove of the file at path: errno's Error when it fails. */
+/** Removes the file at `path`, as `remove` does: errno's `Error` when it fails. */
 inline Error remove(const char *path) { return io::remove(path) != 0 ? error::from_errno() : (Error){}; }
 
-/** rename of the file at old_path to new_path: errno's Error when it fails. */
+/** Renames the file at `old_path` to `new_path`, as `rename` does: errno's `Error` when it fails. */
 inline Error rename(const char *old_path, const char *new_path) {
     return io::rename(old_path, new_path) != 0 ? error::from_errno() : (Error){};
 }
 
 /**
- * printf to the standard output of format and the arguments after it: errno's Error when it fails. A function with a
- * named variadic parameter forwards its own arguments with `io::printf(format, ...args)` (spec 7.6).
+ * Writes `format` and the arguments after it to the standard output, as `printf` does: errno's `Error` when it fails.
+ * A function with a named variadic parameter forwards its own arguments with `io::printf(format, ...args)` (spec 7.6).
  */
 [[discardable, gnu::format(printf, 1, 2)]] Error printf(const char *format, ...args) {
     return vprintf(format, args) < 0 ? error::from_errno() : (Error){};
 }
 
-/** fputs of the string text to the standard output, with no newline: errno's Error when it fails. */
+/**
+ * Writes the C string `text` to the standard output with no newline, as `fputs` does: errno's `Error` when it fails.
+ */
 [[discardable]] inline Error write(const char *text) {
     return fputs(text, stdout) == EOF ? error::from_errno() : (Error){};
 }
 
-/** puts of the string text, then a newline, to the standard output: errno's Error when it fails. */
+/** Writes the C string `text` and a newline to the standard output, as `puts` does: errno's `Error` when it fails. */
 [[discardable]] inline Error write_line(const char *text) {
     return puts(text) == EOF ? error::from_errno() : (Error){};
 }
 
 impl File {
     /**
-     * fprintf on this stream of format and the arguments after it: errno's Error when it fails. The indexes in
-     * gnu::format count the hidden self as parameter 1, so the format is 2 and its arguments start at 3. A function
-     * with a named variadic parameter forwards its own arguments with `stdout.printf(format, ...args)` (spec 7.6).
+     * Writes `format` and the arguments after it to this stream, as `fprintf` does: errno's `Error` when it fails.
+     * A function with a named variadic parameter forwards its own arguments with `stdout.printf(format, ...args)`
+     * (spec 7.6).
      */
     [[discardable, gnu::format(printf, 2, 3)]] Error printf(const char *format, ...args) {
+        // The indexes in gnu::format count the hidden self as parameter 1, so the format is 2 and its arguments start
+        // at 3.
         return vfprintf(self, format, args) < 0 ? error::from_errno() : (Error){};
     }
 
-    /** fputs of the string text, with no newline: errno's Error when it fails. */
+    /** Writes the C string `text` to this stream with no newline, as `fputs` does: errno's `Error` when it fails. */
     [[discardable]] inline Error write(const char *text) {
         return fputs(text, self) == EOF ? error::from_errno() : (Error){};
     }
 
-    /** fputs of the string text, then a newline: errno's Error when either write fails. */
+    /**
+     * Writes the C string `text` and a newline to this stream, with `fputs` and `fputc`: errno's `Error` when either
+     * write fails.
+     */
     [[discardable]] inline Error write_line(const char *text) {
         return fputs(text, self) == EOF || fputc('\n', self) == EOF ? error::from_errno() : (Error){};
     }
 
-    /** fputc of the character c: errno's Error when it fails. */
+    /** Writes the character `c` to this stream, as `fputc` does: errno's `Error` when it fails. */
     [[discardable]] inline Error putc(int c) { return fputc(c, self) == EOF ? error::from_errno() : (Error){}; }
 
-    /** fwrite of the size bytes at data, as items of 1 byte: errno's Error when not all of them are written. */
+    /**
+     * Writes the `size` bytes at `data` to this stream, as `fwrite` does with items of 1 byte: errno's `Error` when not
+     * all of them are written.
+     */
     [[discardable]] inline Error write_bytes(const void *data, size_t size) {
         return fwrite(data, 1, size, self) < size ? error::from_errno() : (Error){};
     }
 
     /**
-     * fgetc: the next character, or EOF at end of file or on a read error, with the Error set only for the read
-     * error.
+     * Reads the next character, as `fgetc` does: the character, or `EOF` at end of file or on a read error, with the
+     * `Error` set only for the read error.
      */
     inline (int, Error) getc() {
         int c = fgetc(self);
@@ -130,9 +143,9 @@ impl File {
     }
 
     /**
-     * fgets into buffer, an array of size characters: at most size - 1 of them, up to and including a newline, then
-     * a null character. Returns buffer, or NULL at end of file or on a read error, with the Error set only for the
-     * read error.
+     * Reads a line into `buffer`, an array of `size` characters, as `fgets` does: at most `size - 1` of them, up to and
+     * including a newline, then a null character. Returns `buffer`, or null at end of file or on a read error, with the
+     * `Error` set only for the read error.
      */
     inline (char *, Error) read_line(char *buffer, int size) {
         char *line = fgets(buffer, size, self);
@@ -141,8 +154,8 @@ impl File {
     }
 
     /**
-     * fread of up to size bytes into buffer, as items of 1 byte: the number read, less at end of file or on a read
-     * error, with the Error set only for the read error.
+     * Reads up to `size` bytes into `buffer`, as `fread` does with items of 1 byte: the number read, less at end of
+     * file or on a read error, with the `Error` set only for the read error.
      */
     inline (size_t, Error) read_bytes(void *buffer, size_t size) {
         size_t count = fread(buffer, 1, size, self);
@@ -151,8 +164,8 @@ impl File {
     }
 
     /**
-     * fread of exactly size bytes into buffer: error::END_OF_FILE in error::STD when the file ends first, errno's
-     * Error on a read error. Either way, buffer holds the bytes read so far.
+     * Reads exactly `size` bytes into `buffer`, with `fread`: `error::END_OF_FILE` in `error::STD` when the file ends
+     * first, errno's `Error` on a read error. Either way, `buffer` holds the bytes read so far.
      */
     inline Error read_exact(void *buffer, size_t size) {
         if (fread(buffer, 1, size, self) == size) {
@@ -162,27 +175,33 @@ impl File {
         return ferror(self) ? error::from_errno() : (Error){ error::END_OF_FILE, error::STD };
     }
 
-    /** fseek to offset bytes from origin: errno's Error when it fails. */
+    /** Moves to `offset` bytes from `origin`, as `fseek` does: errno's `Error` when it fails. */
     inline Error seek(long offset, Origin origin) {
         return fseek(self, offset, origin) != 0 ? error::from_errno() : (Error){};
     }
 
-    /** ftell: the position in bytes from the start, or -1 and errno's Error. */
+    /** The position in bytes from the start, as `ftell` gives it, or -1 and errno's `Error`. */
     inline (long, Error) tell() {
         long position = ftell(self);
 
         return position, position == -1 ? error::from_errno() : (Error){};
     }
 
-    /** rewind: seek to the start and clear the end-of-file and error indicators. */
+    /** Moves to the start and clears the end-of-file and error indicators, as `rewind` does. */
     inline void rewind() { rewind(self); }
 
-    /** fflush, writing buffered output: errno's Error when it fails. */
+    /** Writes buffered output, as `fflush` does: errno's `Error` when it fails. */
     inline Error flush() { return fflush(self) == EOF ? error::from_errno() : (Error){}; }
 
-    /** fclose, writing buffered output first: errno's Error when it fails. The stream is closed either way. */
+    /**
+     * Closes this stream, writing buffered output first, as `fclose` does: errno's `Error` when it fails. The stream is
+     * closed either way.
+     */
     inline Error close() { return fclose(self) == EOF ? error::from_errno() : (Error){}; }
 
-    /** clearerr: clear the end-of-file and error indicators, so a later end of file is not reported as an error. */
+    /**
+     * Clears the end-of-file and error indicators, as `clearerr` does, so a later end of file is not reported as an
+     * error.
+     */
     inline void clear_error() { clearerr(self); }
 }

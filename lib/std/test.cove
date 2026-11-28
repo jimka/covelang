@@ -27,19 +27,28 @@ enum {
 enum Outcome : int {
     FATAL = -1,     // a failed require or succeeded: the test stops
     FAILED = 0,     // a failed check: the test goes on
-    PASSED = 1,
+    PASSED = 1,     // a passed check
 };
 
 /** One test, as the generated main lists it. */
 struct Case {
-    const char *name;
-    void (*body)();
+    const char *name;    // the test's name, `module::function`, which selects it on the command line
+    void (*body)();      // the test's function
 }
 
+/** The failed checks of the running test, which make its exit status `EXIT_FAILURE`. */
 static _Atomic int failures;
+
+/** Set by `expect_abort`: from then on the test passes only if it aborts. */
 static volatile sig_atomic_t expecting;
+
+/** The exit status of a passing test: `PASSED_STATUS` under cove's runner (`--worker`), else `EXIT_SUCCESS`. */
 static volatile sig_atomic_t pass_status;
+
+/** The text a failed check prints after its place, from `equal` or `checkf`; empty when there is none. */
 static thread_local char details[DETAILS_MAX];
+
+/** The `Error` of a failed `succeeded`, printed with its message. */
 static thread_local Error stopped_by;
 
 /**
@@ -137,30 +146,67 @@ static bool same_bytes(Str a, Str b) {
     return FATAL;
 }
 
-/** A type whose values equal prints: the built-in types below, until std::fmt takes this over. */
+/**
+ * A type whose values equal prints: the built-in types below, until std::fmt takes this over. A typedef of a built-in
+ * type, such as `size_t`, has that type's impl.
+ */
 trait Show {
+    /** Writes this value as text into `out`, an array of `size` bytes, null-terminated. */
     void show_value(char *out, size_t size) const;
 }
 
-// One impl per built-in type, each its printf conversion. A typedef of one, such as size_t, is that type.
+/** Shows a `bool` as `true` or `false`. */
 impl Show for bool { void show_value(char *out, size_t size) const { snprintf(out, size, "%s", *self ? "true" : "false"); } }
+
+/** Shows a `char` as its number, with `%d`. */
 impl Show for char { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+
+/** Shows a `signed char` as its number, with `%d`. */
 impl Show for signed char { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+
+/** Shows an `unsigned char` as its number, with `%d`. */
 impl Show for unsigned char { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+
+/** Shows a `short` as its number, with `%d`. */
 impl Show for short { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+
+/** Shows an `unsigned short` as its number, with `%d`. */
 impl Show for unsigned short { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+
+/** Shows an `int` as its number, with `%d`. */
 impl Show for int { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+
+/** Shows an `unsigned int` as its number, with `%u`. */
 impl Show for unsigned int { void show_value(char *out, size_t size) const { snprintf(out, size, "%u", *self); } }
+
+/** Shows a `long` as its number, with `%ld`. */
 impl Show for long { void show_value(char *out, size_t size) const { snprintf(out, size, "%ld", *self); } }
+
+/** Shows an `unsigned long` as its number, with `%lu`. */
 impl Show for unsigned long { void show_value(char *out, size_t size) const { snprintf(out, size, "%lu", *self); } }
+
+/** Shows a `long long` as its number, with `%lld`. */
 impl Show for long long { void show_value(char *out, size_t size) const { snprintf(out, size, "%lld", *self); } }
+
+/** Shows an `unsigned long long` as its number, with `%llu`. */
 impl Show for unsigned long long { void show_value(char *out, size_t size) const { snprintf(out, size, "%llu", *self); } }
-// 9, 17 and 21 digits read back exactly as float, double and x87's long double (C23 FLT_, DBL_ and LDBL_DECIMAL_DIG).
+
+/** Shows a `float` with 9 significant digits, which read back exactly (`FLT_DECIMAL_DIG`). */
 impl Show for float { void show_value(char *out, size_t size) const { snprintf(out, size, "%.9g", (double)*self); } }
+
+/** Shows a `double` with 17 significant digits, which read back exactly (`DBL_DECIMAL_DIG`). */
 impl Show for double { void show_value(char *out, size_t size) const { snprintf(out, size, "%.17g", *self); } }
+
+/** Shows a `long double` with 21 significant digits, which read back exactly as x87's (`LDBL_DECIMAL_DIG`). */
 impl Show for long double { void show_value(char *out, size_t size) const { snprintf(out, size, "%.21Lg", *self); } }
-// No other pointer type: an object pointer converts to these, and a char * would look like a comparison of text.
+
+/**
+ * Shows a pointer with `%p`. Object pointers convert to `void *` and `const void *`, the only pointer types with an
+ * impl, since a `char *` would look like a comparison of text.
+ */
 impl Show for void * { void show_value(char *out, size_t size) const { snprintf(out, size, "%p", *self); } }
+
+/** Shows a pointer to `const` with `%p`. */
 impl Show for const void * { void show_value(char *out, size_t size) const { snprintf(out, size, "%p", *self); } }
 
 /** Keeps the two values of a failed equal, as text, for the report that follows, and counts the failure. */

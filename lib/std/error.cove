@@ -42,8 +42,8 @@ inline Error from_errno() {
 }
 
 /**
- * The text of e: "no error" for code 0, strerror's for ERRNO, std's own for STD, else "error <code> in domain
- * <domain>", which stays valid until the next such text on the same thread.
+ * The text of e: `"no error"` for code 0, `strerror`'s for `ERRNO`, std's own for `STD`, else
+ * `error <code> in domain <domain>`, which stays valid until the next such text on the same thread.
  */
 const char *message(Error e) {
     static const char *const std_messages[] = {

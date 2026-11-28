@@ -205,7 +205,7 @@ The only file `cove check` writes is the C header cache, the one `cove run` woul
 
 `cove check --index` also prints an index of the checked program on stdout, for editors: one line for each name written in a Cove file of the program, with what the name is and where it is declared. Every module the check loads is in it, std's included, and `cove check --tests --index` gives the test build's. The diagnostics stay on stderr, and the exit status is the check's. The index is printed once name resolution has finished without an error, so a type error, or a syntax error inside a function body, still gives one, without what that error left unresolved. An error that stops the check earlier prints none: a syntax error outside a function body, an import that cannot be found, or an error of name resolution, such as an unknown module in `m::name`. The VS Code extension reads the index ([editors](editors.md#navigation-hover-and-colours)).
 
-Each line holds ten fields, separated by tabs:
+Each line holds ten fields, separated by tabs, and the `top` line of an impl's function an eleventh, its impl:
 
 | Field | Meaning |
 |---|---|
@@ -214,17 +214,18 @@ Each line holds ten fields, separated by tabs:
 | length | the name's length in bytes |
 | kind | `namespace` (a module), `struct` (also a union), `enum`, `type` (a typedef), `typeParameter`, `interface` (a trait), `function`, `method`, `variable`, `parameter`, `property` (a field), `enumMember` or `macro` |
 | target file, line, column | where the name is declared, written the same way, and a declaration's own place for a declaration; an empty file and `0` and `0` when the place is not known |
-| detail | for a `use`, the type of what it names as cove's messages spell it, such as `struct Point` or `int (int)`, when it is known; for a `decl`, the type it declares, spelled the same way; for the `top` line of an impl's function, the impl, such as `Point` or `Point::Area`; otherwise empty |
+| detail | for a `use`, the type of what it names, also a method a call calls, as cove's messages spell it, such as `struct Point` or `int (int)`, when it is known; for a `decl`, the type it declares; for the `top` line of a function, its function type, spelled the same way, with a method's `self` as its first parameter; otherwise empty |
+| impl (eleventh field) | on the `top` line of an impl's function only, the impl, such as `Point` or `Point::Area` |
 
 For `p.sum() + twice(p.x)`, with `sum` a method of `Point` in `geo.cove` and `twice` declared in `calc.h`, three of the lines are, with `|` in place of each tab:
 
 ```text
 use|source/main.cove|6|17|1|variable|source/main.cove|5|11|struct Point
-use|source/main.cove|6|19|3|method|source/geo.cove|12|9|
+use|source/main.cove|6|19|3|method|source/geo.cove|12|9|int (const struct Point *)
 use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)
 ```
 
-The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used; the header cache keeps these places. A reader takes the lines with ten fields as names, and the block, binding, export, import, member, passes, test, scope and keyword lines below as what they are, and skips any other line, which a later version may add.
+The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used; the header cache keeps these places. A reader takes the lines with ten or eleven fields as names, and the block, binding, export, import, member, passes, test, scope and keyword lines below as what they are, and skips any other line, which a later version may add.
 
 Each file's names are followed by its `block` lines. After the names of every file come the `binding`, `export`, `import`, `member` and `test` lines below, sorted, then the `scope` lines, and last the `keyword` lines. An editor's completion reads them. A `member` line is written for each field and method of each type that a line's detail names, of what that type points to, holds as an array or returns as a function, at any depth, and of the types of those members in turn. Each holds eight fields, separated by tabs:
 

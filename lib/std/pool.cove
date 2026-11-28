@@ -15,7 +15,7 @@ import std::ops;
 import std::vec { Vec };
 
 /**
- * A 4-byte link to an item in a Pool<T>: its slot's index plus one, so a zero-initialized handle is the null handle.
+ * A 4-byte link to an item in a `Pool<T>`: its slot's index plus one, so a zero-initialized handle is the null handle.
  * T is never stored; it makes handles to different types different types.
  */
 struct Handle<T> {

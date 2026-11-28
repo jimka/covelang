@@ -12,7 +12,7 @@ import std::libc::time;
 
 enum {
     SAMPLES = 21,               // measured samples per variant: odd, so the median is one sample; quartiles at 5 and 15
-    VARIANTS_MAX = 2,           // compare takes two
+    VARIANTS_MAX = 2,           // the most variants one `Bench` measures: two, for `compare`
     SAMPLE_NS = 10000000,       // 10 ms: far above the clock's resolution, and a comparison still takes about 0.5 s
     ITERATION_BITS = 40,        // calibration stops at 2^40 iterations, which no real loop runs in 10 ms
     REMOVED_NS = 1000,          // a sample under 1 us, 10^4 times shorter than SAMPLE_NS, timed the clock, not work
@@ -20,11 +20,11 @@ enum {
 
 /** A measurement of one variant, or a comparison of two; made by start or compare. */
 struct Bench {
-    const char *_names[VARIANTS_MAX];
-    int _variants;              // 1 or 2
+    const char *_names[VARIANTS_MAX];       // each variant's name, as printed
+    int _variants;              // the variants measured: 1, or 2 for a comparison
     int _variant;               // the variant of the running sample; -1 before the first
-    bool _calibrating;
-    int _taken;                 // samples measured so far, of SAMPLES * _variants
+    bool _calibrating;          // true while `next` is still choosing `_n`, before the measured samples
+    int _taken;                 // samples measured so far, of `SAMPLES * _variants`
     size_t _n;                  // iterations per sample
     int64_t _start;             // when the running sample started, in ns
     double _times[VARIANTS_MAX][SAMPLES];   // ns per iteration of each measured sample
@@ -33,8 +33,9 @@ struct Bench {
 /** Where keep stores its pointer; exported only for keep's inline copy. */
 const void *volatile sink;
 
-/** The wall clock in ns, or 0 if it fails: C11's TIME_UTC, since -std=c2x hides clock_gettime and CLOCK_MONOTONIC. */
+/** The wall clock in ns, or 0 if it fails. */
 static int64_t now_ns() {
+    // C11's TIME_UTC, since -std=c2x hides clock_gettime and CLOCK_MONOTONIC.
     struct timespec t = {};
     (void)timespec_get(&t, TIME_UTC);
 
@@ -50,10 +51,8 @@ static int by_value(const void *a, const void *b) {
 }
 
 /**
- * Sort one variant's per-iteration times.
- *
- * @param times - SAMPLES times in ns, sorted in place.
- * @returns the median, then half the interquartile range as a percentage of the median.
+ * Sorts one variant's per-iteration times, the `SAMPLES` values at `times`, in place, and returns their median, then
+ * half their interquartile range as a percentage of the median.
  */
 static (double, double) median_and_spread(double *times) {
     qsort(times, SAMPLES, sizeof(double), by_value);
@@ -102,9 +101,8 @@ Bench compare(const char *first, const char *second) {
 
 impl Bench {
     /**
-     * End the running sample, if one is, and start the next; out of line, so it does not change the timed loop.
-     *
-     * @returns how many iterations the next sample runs, or 0 once the result is printed.
+     * Ends the running sample, if one is, and starts the next: the iterations the next sample runs, or 0 once the
+     * result is printed. It is never inlined, so it does not change the timed loop.
      */
     [[gnu::noinline]] size_t next() {
         int64_t end = now_ns();
@@ -139,7 +137,7 @@ impl Bench {
         return self._n;
     }
 
-    /** The variant the running sample is for: 0, or 1 for the second of a comparison; inline, as the loop reads it. */
+    /** The variant the running sample is for: 0, or 1 for the second of a comparison. */
     inline int variant() const { return self._variant; }
 }
 
