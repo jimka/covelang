@@ -604,6 +604,33 @@ bool merge_reexported(CDeclarations &into, const Import &import) {
 }
 
 /**
+ * Add to `module.c_listed` the C names `import` passes on through its list, or, when it re-exports its target whole,
+ * the names the target passes on so (warn_c_names); none for a plain import.
+ *
+ * @returns true if `module.c_listed` gained a name.
+ */
+bool add_listed(Module &module, const Import &import) {
+    if (!import.is_export || import.target == nullptr) {
+        return false;
+    }
+
+    size_t before = module.c_listed.size();
+
+    // An `export import` without a list, `{ * }` included, passes its target on whole (spec 2.2, 2.5).
+    if (import.names.empty()) {
+        module.c_listed.insert(import.target->c_listed.begin(), import.target->c_listed.end());
+    }
+
+    for (const ImportedName &name : import.names) {
+        if (import.target->c_exported.has(name.name)) {
+            module.c_listed.insert(name.name);
+        }
+    }
+
+    return module.c_listed.size() != before;
+}
+
+/**
  * Remove from `c` each name starting with `__` (C23 7.1.3) that `module`'s `import c` lines do not list, and add each
  * listed one from `file`, which also holds what the headers of the modules below brought first (spec 2.4); the C types
  * that use an unlisted name keep its meaning.
@@ -1068,12 +1095,14 @@ bool read_c_headers(Program &program, const std::vector<std::string> &cflags, co
 
     // A module also exports what its re-exports pass on: all of a module's exports, or the names a list gives (spec
     // 2.2). A re-exported module may still gain names from its own re-exports, so repeat until no module gains any.
+    // `c_listed` gathers, the same way, what each module passes on by a list.
     for (bool grew = true; grew;) {
         grew = false;
 
         for (const auto &module : program.modules) {
             for (const Import &import : module->imports.imports) {
                 grew = merge_reexported(module->c_exported, import) || grew;
+                grew = add_listed(*module, import) || grew;
             }
         }
     }

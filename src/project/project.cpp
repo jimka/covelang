@@ -177,7 +177,8 @@ std::string apply_key(const std::string &section, const std::string &key, const 
                                            {"profile.debug.debug_info", &project.debug.debug_info},
                                            {"profile.release.lto", &project.release.lto},
                                            {"profile.release.asserts", &project.release.asserts},
-                                           {"profile.release.debug_info", &project.release.debug_info}};
+                                           {"profile.release.debug_info", &project.release.debug_info},
+                                           {"build.warn_c_names", &project.warn_c_names}};
 
     std::string package = package_name(section);
 

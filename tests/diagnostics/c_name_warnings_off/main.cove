@@ -1,0 +1,6 @@
+import std::libc;
+
+int main() {
+    printf("hi\n");
+    return 0;
+}
