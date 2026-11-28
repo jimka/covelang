@@ -45,3 +45,13 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   a C function taking a pointer to non-const, as `std::io`'s do, is not.
 - Every module is one more header context to read when the header cache misses, and a module with nothing to
   compile adds no C file.
+- Doc comments: every declaration has one, module-level declarations, impl functions, trait functions, fields and
+  enumerators, statics and `_` fields included, which the VS Code extension shows on hover and in completion
+  ([editors](../editors.md#navigation-hover-and-colours)). It is a `/** … */` block directly above the declaration, or,
+  for a field, an enumerator or a one-line declaration in a group (a typedef, a one-line struct or impl), a `//`
+  comment at the end of its line. Its first sentence says what the symbol is or does, for its caller; the contract
+  follows: what it returns on failure, who owns what, how long a pointer stays valid, preconditions and which builds
+  check them. Code (names, types, expressions, literals) is written in backticks, always when it holds `<`, `>` or
+  `*`. Notes on how a declaration is built go in `//` comments inside its body, or above its doc comment for a
+  declaration with no body; a comment that heads a group of declarations is a `//` comment followed by a blank line,
+  so that it is not the first declaration's doc comment.
