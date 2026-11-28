@@ -1,6 +1,6 @@
 # Editors and Debugging
 
-Cove comes with a VS Code extension, in `editors/vscode/` of the repository. It colours `.cove` files and `cove` blocks in Markdown, checks each `.cove` file you save with `cove check` and shows its errors and warnings, takes you to definitions, finds references, shows types on hover, lists a file's declarations in the outline and colours names by what they are, lets you set breakpoints in `.cove` files, and makes gdb and LLDB show std's types readably and Cove names in the call stack. It has no dependencies and needs no network. Debugging uses the debuggers you already have: the generated C carries `#line` directives, and every build includes debug information ([building programs](build.md#coveproject)), so gdb and LLDB stop on Cove lines.
+Cove comes with a VS Code extension, in `editors/vscode/` of the repository. It colours `.cove` files and `cove` blocks in Markdown, checks each `.cove` file you save with `cove check` and shows its errors and warnings, takes you to definitions, finds references, shows types on hover, lists a file's declarations in the outline and colours names by what they are, completes members after `.` and a module's names after `::`, lets you set breakpoints in `.cove` files, and makes gdb and LLDB show std's types readably and Cove names in the call stack. It has no dependencies and needs no network. Debugging uses the debuggers you already have: the generated C carries `#line` directives, and every build includes debug information ([building programs](build.md#coveproject)), so gdb and LLDB stop on Cove lines.
 
 ## Installing the extension
 
@@ -20,7 +20,7 @@ Debugging also needs Microsoft's C/C++ extension (`ms-vscode.cpptools`) with gdb
 | Setting | Default | Meaning |
 |---|---|---|
 | `cove.path` | `cove` | The `cove` that checks saved files: a name on `PATH` or an absolute path |
-| `cove.checkOnSave` | `true` | Check each `.cove` file when it is saved, and a file of a project or single file with no index yet when it opens; when off, no check runs and navigation has no index |
+| `cove.checkOnSave` | `true` | Check each `.cove` file when it is saved, and a file of a project or single file with no index yet when it opens; when off, no check runs and navigation and completion have no index |
 
 Point `cove.path` at a release build (`make PROFILE=release`, then `build/release/cove`, or an installed `cove`): the default `build/debug_checked/cove` checks with sanitizers and is about twenty times slower.
 
@@ -54,6 +54,14 @@ The extension answers go to definition (F12, or Ctrl+click), hover, Find All Ref
 | Semantic colours | each name coloured by what it is, which corrects the grammar's guesses about lower-case typedefs, function pointers and macros |
 
 The index follows your files as saved. While a file has unsaved changes, the lines above and below those you changed since the last save keep their navigation and colours; the changed lines have none, and show the grammar's colours, until you save. A check that stops before name resolution, as after a syntax error outside a function body, keeps the last index. The program's index and the test build's are kept apart, and a test file uses the test build's. Install the extension and `cove` from the same checkout: an older `cove` rejects `--index`, and every save then shows its usage text.
+
+## Completion
+
+After `.`, the extension offers the fields and methods of the value before it, through pointers at any depth and through composed structs; a field shows its type and a method its declaration. After `m::`, it offers every name `m::name` reaches: m's declarations, what it passes on with `export import`, and the C names and macros it exposes, statics too in a test file. Both come from the last check's index ([the editor index](build.md#the-editor-index)).
+
+The line you are typing has no index yet, so the extension takes the value's type from the nearest line above, unchanged since the last save, that names a variable, parameter, function or macro of that name, and follows the fields, method calls and subscripts after it: `shape.base.`, `list.first().`, `points[i].`. Methods are offered only when the file can call them: their impl is in the file's own module, in a module it imports, or in one that an imported module passes on with `export import` ([spec 3.5](spec.md#35-impls-across-modules)); this holds for promoted methods too. Names that start with `_`, private by convention, are offered only in the file that declares them, as members and after `m::`; a C name after `m::` is offered as cove resolves it, so `__foo` appears when an `import c` lists it. When the type is not known, VS Code's own word suggestions remain.
+
+Completion misses a value declared since the last save, an expression that does not start with a name, such as a cast or `(p).`, members reached through `->`, a call of a function-like macro or a function pointer, a type parameter `T`, and what a generic struct's method returns, as in `v.at(0).`. A name declared in two functions takes the type of the nearest mention above the cursor.
 
 ## Building from VS Code
 

@@ -7,6 +7,7 @@
 'use strict';
 
 const { registerCheckOnSave } = require('./check');
+const { registerCompletion } = require('./completion');
 const { registerDebugSetup } = require('./debug');
 const { registerIndex } = require('./index');
 
@@ -17,6 +18,7 @@ const { registerIndex } = require('./index');
  */
 function activate(context) {
     registerCheckOnSave(context, registerIndex(context));
+    registerCompletion(context);
     registerDebugSetup(context);
 }
 

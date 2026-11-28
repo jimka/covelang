@@ -361,6 +361,7 @@ const SemType *Checker::param_type(Param &param) {
     // C's parameter adjustment: arrays and functions are passed as pointers.
     const SemType *adjusted = _types.decayed(lowered);
     _param_types[&param] = adjusted;
+    param.sem = adjusted;
 
     return adjusted;
 }

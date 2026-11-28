@@ -209,7 +209,7 @@ Each line holds ten fields, separated by tabs:
 | length | the name's length in bytes |
 | kind | `namespace` (a module), `struct` (also a union), `enum`, `type` (a typedef), `typeParameter`, `interface` (a trait), `function`, `method`, `variable`, `parameter`, `property` (a field), `enumMember` or `macro` |
 | target file, line, column | where the name is declared, written the same way, and a declaration's own place for a declaration; an empty file and `0` and `0` when the place is not known |
-| detail | for a `use`, the type of what it names as cove's messages spell it, such as `struct Point` or `int (int)`, when it is known; for the `top` line of an impl's function, the impl, such as `Point` or `Point::Area`; otherwise empty |
+| detail | for a `use`, the type of what it names as cove's messages spell it, such as `struct Point` or `int (int)`, when it is known; for a `decl`, the type it declares, spelled the same way; for the `top` line of an impl's function, the impl, such as `Point` or `Point::Area`; otherwise empty |
 
 For `p.sum() + twice(p.x)`, with `sum` a method of `Point` in `geo.cove` and `twice` declared in `calc.h`, three of the lines are, with `|` in place of each tab:
 
@@ -219,7 +219,47 @@ use|source/main.cove|6|19|3|method|source/geo.cove|12|9|
 use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)
 ```
 
-The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used; the header cache keeps these places. A reader takes the lines with ten fields and skips any other line, which a later version may add.
+The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used; the header cache keeps these places. A reader takes the lines with ten fields as names, and the member, export, passes, test and scope lines below as what they are, and skips any other line, which a later version may add.
+
+After the names come the `export`, `member` and `test` lines below, sorted, and last the `scope` lines. An editor's completion reads them. A `member` line is written for each field and method of each type that a line's detail names, of what that type points to, holds as an array or returns as a function, at any depth, and of the types of those members in turn. Each holds eight fields, separated by tabs:
+
+| Field | Meaning |
+|---|---|
+| `member` | the line's kind |
+| type | the type as cove's messages spell it, without its own qualifiers: `struct Point`, `struct Vec<int>`, `char *` |
+| name | the member's name |
+| kind | `property` (a field), `composed` (a field declared with `compose`, whose struct's members are promoted, [spec 5](spec.md#5-composition)) or `method` |
+| file, line, column | where the member is declared, as for a name; an empty file and `0` and `0` for a member of a C struct |
+| member type | a field's type, or a method's function type with `self` as its first parameter, as cove's messages spell it |
+
+For `struct Point` with a method `sum`, two of its lines are:
+
+```text
+member|struct Point|sum|method|source/geo.cove|12|9|int (const struct Point *)
+member|struct Point|x|property|source/geo.cove|3|9|int
+```
+
+The methods are those of every impl on the type, inherent or trait, in any module, and for an instance of a generic struct also those of the generic's impls, with its type parameters as written, as `T * (struct Pair<T> *)`; static functions are left out. A method's file is its impl's module. Two types that cove's messages spell alike, as structs of one name in two modules, share their member lines.
+
+Last come `scope` lines, three fields each: `scope`, a module's file, and the file of a module whose impls it can call ([spec 3.5](spec.md#35-impls-across-modules)): itself, a module it imports, or a module one of those passes on with `export import`. A module's lines come together:
+
+```text
+scope|source/main.cove|source/main.cove
+scope|source/main.cove|source/geo.cove
+```
+
+An editor offers a method of a member line only in a file whose scope lines name the method's file.
+
+Each module that another module imports also has lines for what `m::name` reaches when `m` names it ([spec 2.5](spec.md#25-qualified-names)): its declarations, what it passes on with `export import`, and the C names and macros it exposes. An `export` line holds eight fields: `export`, the module's file, the name, its kind (or `none`), where it is declared (for a C name, in its header), and `1` for a static declaration, which only a test file reaches, else `0`. A module that passes on another whole, with no list, writes a `passes` line (`passes`, its file, the other's file) right after its names, and export lines only for the names it resolves differently, with `none` for one it does not reach; its names are its export lines, then those of each module its passes lines name, in their order, the first of a name winning, without `none` names:
+
+```text
+passes|source/lib.cove|source/whole.cove
+export|source/lib.cove|kept|function|source/part.cove|1|5|0
+export|source/lib.cove|whole_helper|none||0|0|0
+export|source/whole.cove|whole_fn|function|source/whole.cove|3|5|0
+```
+
+Here `lib::` reaches `kept`, which `lib` lists from `part`, and `whole_fn`, from `whole`, but not `whole_helper`, which is static in `whole`. A `test` line (`test` and a file) names each test file of a test build.
 
 What the index leaves out: the segments of an import path before the module's name (`std` in `import std::string;`), the module before `::` of a C name (`io` in `io::printf`, with `std::libc::io` imported as `io`), C names in an import's list, attributes and their arguments, labels, macros and string pieces a `.cove` file defines, and compiler built-ins such as `__builtin_expect`. Names it knows but cannot place: members of a C struct, a C struct's tag, an enum's underlying type, and the type of an impl on a C struct, a built-in or pointer type or one instance of a generic struct. `self` points to its method's name. A method call through a trait points to the impl the call calls, not to the trait's declaration.
 

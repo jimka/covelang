@@ -20,7 +20,8 @@ for entry in extension.vsixmanifest '[Content_Types].xml' extension/LICENSE.txt 
 done
 
 # check.js, with a stub for VS Code: which command a save runs, where a diagnostic lands, its byte column read as
-# UTF-16, and how a failure with no located diagnostic, such as `cove check --tests` with no test file, is shown.
+# UTF-16, and how a failure with no located diagnostic, such as `cove check --tests` with no test file, is shown; then
+# what completion.js offers after `.` and `m::`, from hand-written indexes.
 if command -v node >/dev/null; then
     for file in "$ext"/*.js; do
         node --check "$file"
@@ -174,6 +175,89 @@ const moved = lineMapping(['a', 'b', 'c', 'd'], ['a', 'x', 'y', 'c', 'd']);
 assert.deepStrictEqual([0, 1, 2, 3].map(moved.toCurrent), [0, -1, 3, 4]);
 assert.deepStrictEqual([0, 1, 2, 3, 4].map(moved.toSaved), [0, -1, -1, 2, 3]);
 assert.strictEqual(declarationOf(['    struct Point {'], 0), 'struct Point');
+const { membersAt, moduleNames } = require(`${process.env.EXT}/completion.js`);
+fs.writeFileSync(`${proj}/source/shapes.cove`, 'struct Base {\n    int id;\n}\n\nstatic int hidden;\n');
+fs.writeFileSync(`${proj}/source/use.cove`, 'import shapes;\n\nvoid f(const Circle *c) {\n}\n');
+const shapes = parseIndex(proj, [
+    'use\tsource/use.cove\t1\t8\t6\tnamespace\tsource/shapes.cove\t1\t1\t',
+    'decl\tsource/use.cove\t3\t22\t1\tparameter\tsource/use.cove\t3\t22\tconst struct Circle *',
+    'top\tsource/shapes.cove\t1\t8\t4\tstruct\tsource/shapes.cove\t1\t8\t',
+    'top\tsource/shapes.cove\t5\t12\t6\tvariable\tsource/shapes.cove\t5\t12\t',
+    'member\tstruct Base\tid\tproperty\tsource/shapes.cove\t2\t9\tint',
+    'member\tstruct Base\tident\tmethod\tsource/shapes.cove\t9\t9\tint (const struct Base *)',
+    'member\tstruct Base\thidden\tmethod\tsource/hidden.cove\t4\t9\tint (const struct Base *)',
+    'member\tstruct Base\tpassed\tmethod\tsource/passed.cove\t4\t9\tint (const struct Base *)',
+    'member\tstruct Circle\tbase\tcomposed\tsource/shapes.cove\t12\t18\tstruct Base',
+    'member\tstruct Circle\tr\tproperty\tsource/shapes.cove\t13\t9\tint',
+    'scope\tsource/use.cove\tsource/use.cove',
+    'scope\tsource/use.cove\tsource/shapes.cove',
+    'scope\tsource/use.cove\tsource/passed.cove',
+].join('\n'));
+const file = `${proj}/source/use.cove`;
+const use = shapes.get(file);
+const typed = text => {
+    const current = [...use.lines.slice(0, 3), text, ...use.lines.slice(3)];
+    const members = membersAt({ index: shapes, entry: use, mapping: lineMapping(use.lines, current) }, file, 3, text);
+    return members && [...members.keys()].sort();
+};
+assert.deepStrictEqual(typed('    c.'), ['base', 'id', 'ident', 'passed', 'r']);
+assert.deepStrictEqual(typed('    f(c.base.i'), ['id', 'ident', 'passed']);
+assert.strictEqual(typed('    c.base.ident().'), null);
+assert.strictEqual(typed('    d.'), null);
+fs.writeFileSync(`${proj}/source/app.cove`, 'import lib;\n');
+const libs = parseIndex(proj, [
+    'use\tsource/app.cove\t1\t8\t3\tnamespace\tsource/lib.cove\t1\t1\t',
+    'passes\tsource/lib.cove\tsource/whole.cove',
+    'passes\tsource/whole.cove\tsource/deeper.cove',
+    'export\tsource/deeper.cove\tdeep_c\tfunction\tsource/deep.h\t1\t5\t0',
+    'export\tsource/deeper.cove\tdeeper_fn\tfunction\tsource/deeper.cove\t3\t5\t0',
+    'export\tsource/lib.cove\tLIB_LIMIT\tmacro\tsource/lib.h\t4\t9\t0',
+    'export\tsource/lib.cove\t__listed\tfunction\tsource/lib.h\t3\t5\t0',
+    'export\tsource/lib.cove\thelper\tfunction\tsource/lib.cove\t10\t12\t1',
+    'export\tsource/lib.cove\tkept\tfunction\tsource/part.cove\t1\t5\t0',
+    'export\tsource/lib.cove\town\tfunction\tsource/lib.cove\t6\t5\t0',
+    'export\tsource/lib.cove\t_helper\tfunction\tsource/lib.cove\t14\t5\t0',
+    'export\tsource/lib.cove\twhole_helper\tnone\t\t0\t0\t0',
+    'export\tsource/part.cove\tdropped\tfunction\tsource/part.cove\t5\t5\t0',
+    'export\tsource/whole.cove\twhole_fn\tfunction\tsource/whole.cove\t3\t5\t0',
+    'export\tsource/whole.cove\twhole_helper\tfunction\tsource/whole.cove\t7\t12\t1',
+].join('\n'));
+const app = `${proj}/source/app.cove`;
+const inApp = { index: libs, entry: libs.get(app), mapping: lineMapping(libs.get(app).lines, libs.get(app).lines) };
+const reached = ['LIB_LIMIT', '__listed', 'deep_c', 'deeper_fn', 'kept', 'own', 'whole_fn'];
+assert.deepStrictEqual([...moduleNames(inApp, app, 'lib').keys()].sort(), reached);
+libs.tests.add(app);
+assert.deepStrictEqual([...moduleNames(inApp, app, 'lib').keys()].sort(), [...reached, 'helper'].sort());
+assert.strictEqual(moduleNames(inApp, app, 'other').size, 0);
+// Against a real index: a call's struct result, an array's element, `?.`, promotion one depth at a time (Outer's
+// depth-1 `deep` is a long, not Base's depth-2 int), a `_` field of another file hidden, and an impl on `int` offered
+// for an `int` only, not for an array.
+const chain = `${process.cwd()}/chain`;
+fs.mkdirSync(`${chain}/source`, { recursive: true });
+fs.writeFileSync(`${chain}/cove.project`, '[project]\nname = "chain"\n');
+fs.writeFileSync(`${chain}/source/kit.cove`, ['struct View {\n    int len;\n}\n', 'struct Text {\n    int n;\n}\n',
+    'impl Text {\n    View view() const {\n        return (View){ self.n };\n    }\n}\n',
+    'struct Item {\n    int weight;\n    int _hidden;\n}\n', 'struct Base {\n    int deep;\n}\n',
+    'struct Mid {\n    compose Base b;\n}\n', 'struct D {\n    long deep;\n}\n',
+    'struct Outer {\n    compose Mid c;\n    compose D d;\n}\n',
+    'impl int {\n    int doubled() const {\n        return 2 * *self;\n    }\n}\n'].join('\n'));
+fs.writeFileSync(`${chain}/source/main.cove`, 'import kit { Text, Item, Outer };\n\nint main() {\n    Text t = {};\n' +
+    '    Item arr[4] = {};\n    Outer o = {};\n    Text *pt = &t;\n\n    return 0;\n}\n');
+const real = parseIndex(chain, childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: chain }).toString());
+const mainFile = `${chain}/source/main.cove`;
+const at = text => {
+    const entry = real.get(mainFile);
+    const current = [...entry.lines.slice(0, 7), text, ...entry.lines.slice(7)];
+    return membersAt({ index: real, entry, mapping: lineMapping(entry.lines, current) }, mainFile, 7, text);
+};
+const names = text => at(text) && [...at(text).keys()].sort();
+assert.deepStrictEqual(names('    t.view().'), ['len']);
+assert.deepStrictEqual(names('    pt?.view().'), ['len']);
+assert.deepStrictEqual(names('    arr[t.n].'), ['weight']);
+assert.deepStrictEqual(names('    o.'), ['b', 'c', 'd', 'deep']);
+assert.strictEqual(at('    o.').get('deep').type, 'long');
+assert.deepStrictEqual(names('    t.n.'), ['doubled']);
+assert.strictEqual(at('    arr.'), null);
 END
 fi
 

@@ -4,7 +4,9 @@
 
 #include "sema/index.h"
 
+#include <algorithm>
 #include <map>
+#include <set>
 #include <sstream>
 
 #include "sema/impls.h"
@@ -59,8 +61,36 @@ class Indexer {
 public:
     explicit Indexer(std::ostream &out) : _out(out) {}
 
-    /** Write the records of `module`'s file, in the order of their places. */
-    void module(const Module &module) {
+    /**
+     * Write the sorted lines: a `member` line for each field and method of each type a detail described, of what it
+     * points to, holds as an array or returns as a function, as completion follows them, and of the types of those
+     * members in turn; with them the `export` and `test` lines (docs/build.md, The editor index).
+     */
+    void members(Program &program) {
+        std::set<std::string> keys;
+
+        for (size_t i = 0; i < _typed.size(); i++) {
+            for (const SemType *level = _typed[i]; level != nullptr; level = level->base) {
+                SemType bare = *level;
+                bare.quals = 0;
+
+                std::string key = describe_type(&bare);
+
+                if (!keys.insert(key).second) {
+                    break;
+                }
+
+                type_members(program, *level, key);
+            }
+        }
+
+        for (const std::string &line : _sorted) {
+            _out << line;
+        }
+    }
+
+    /** Write the records of `module`'s file, in the order of their places, and, if `imported`, what `m::` reaches. */
+    void module(const Module &module, bool imported) {
         _module = &module;
         imports();
         declarations();
@@ -71,9 +101,91 @@ public:
         }
 
         _lines.clear();
+
+        // Only an imported module can be `m`; a test file reaches the statics of the modules it names (spec 7.9).
+        if (imported) {
+            exports(module);
+        } else if (module.is_test_file) {
+            _sorted.insert("test\t" + module.file->path + '\n');
+        }
     }
 
 private:
+    /**
+     * Keep the `export` lines of `module`, which an importer names as `m` (spec 2.5): for each name `m::name` reaches,
+     * how it resolves, where that differs from what the first module `module` passes on whole resolves it to, and a
+     * `passes` line for each such module, written now so that its order is the imports' order. A module that passes on
+     * `module` in turn, a cycle, is not inherited from.
+     */
+    void exports(const Module &module) {
+        std::set<std::string> names;
+        std::vector<const Module *> passed;
+        auto add_names = [&names](const auto &map) {
+            std::ranges::for_each(map, [&names](const auto &entry) { names.insert(entry.first); });
+        };
+
+        for (const Module *source : module.reexports) {
+            add_names(source->scope.symbols);
+        }
+
+        add_names(module.scope.symbols);
+        add_names(module.c_exported.typedefs);
+        add_names(module.c_exported.values);
+        add_names(module.c_exported.macros);
+
+        for (const Import &import : module.imports.imports) {
+            bool whole = import.is_export && import.names.empty() && import.target != nullptr;
+
+            if (whole && std::ranges::find(import.target->reexports, &module) == import.target->reexports.end()) {
+                passed.push_back(import.target);
+                _out << "passes\t" << module.file->path << '\t' << import.target->file->path << '\n';
+            }
+        }
+
+        for (const std::string &name : names) {
+            std::string own = resolved(module, name);
+            std::string inherited;
+
+            for (size_t i = 0; inherited.empty() && i < passed.size(); i++) {
+                inherited = resolved(*passed[i], name);
+            }
+
+            if (own != inherited) {
+                _sorted.insert("export\t" + module.file->path + '\t' + name + '\t' +
+                               (own.empty() ? "none\t\t0\t0\t0" : own) + '\n');
+            }
+        }
+    }
+
+    /**
+     * What `m::name` names when `m` names `module`, as an export line's last five fields: kind, place, and 1 if static
+     * (spec 2.5): the one declaration `exported_declarations` finds, else the C name or macro `module` exposes; empty
+     * if it names nothing or is ambiguous.
+     */
+    static std::string resolved(const Module &module, const std::string &name) {
+        std::vector<Symbol *> found = exported_declarations(module, name);
+
+        if (found.size() == 1) {
+            return std::string(symbol_kind(*found[0])) + '\t' + target_of(declared_at(*found[0])) + '\t' +
+                   (found[0]->is_static ? "1" : "0");
+        }
+
+        const CDeclarations &c = module.c_exported;
+        const auto *names = c.typedefs.contains(name) ? &c.typedefs : c.values.contains(name) ? &c.values : &c.macros;
+        auto decl = names->find(name);
+
+        if (!found.empty() || decl == names->end()) {
+            return "";
+        }
+
+        const CName &c_name = decl->second;
+        bool function = c_name.type != nullptr && c_name.type->kind == SemKind::Function;
+        const char *value = c_name.is_macro ? "macro" : function ? "function" : "variable";
+
+        return std::string(names == &c.typedefs ? "type" : value) + '\t' +
+               target_of(c_name.file, c_name.line, c_name.col) + "\t0";
+    }
+
     /** Each imported module's name, to the module's file, and each listed name, to what it names. */
     void imports() {
         for (const Import &import : _module->imports.imports) {
@@ -105,7 +217,7 @@ private:
 
             for (const DeclGroup *group : tag.members) {
                 for (const Decl *decl : group->decls) {
-                    declare(decl->name, "property", nullptr);
+                    declare(decl->name, "property", nullptr, decl->sem);
                 }
             }
 
@@ -124,7 +236,7 @@ private:
             bool is_typedef = decl.group != nullptr && (decl.group->storage & STORAGE_TYPEDEF) != 0;
             const char *kind =
                 is_typedef ? "type" : decl.has_self ? "method" : decl.is_function() ? "function" : "variable";
-            declare(decl.name, kind, decl.sym);
+            declare(decl.name, kind, decl.sym, decl.sem);
             type_params(decl.type_params);
         }
 
@@ -136,7 +248,7 @@ private:
 
         for (const Type &type : _module->ast.all<Type>()) {
             for (const Param &param : type.params) {
-                declare(param.name, "parameter", nullptr);
+                declare(param.name, "parameter", nullptr, param.sem);
             }
 
             declare(type.va_param.name, "parameter", nullptr);
@@ -156,11 +268,12 @@ private:
 
     /**
      * Declare `name`: with `sym`, a module-level symbol or impl function, which an outline shows, at the symbol's
-     * place (a function's first declaration) and with an impl function's impl as its detail; else at its own place.
+     * place (a function's first declaration) and with an impl function's impl as its detail; else at its own place,
+     * with `type`, its declared type, as its detail.
      */
-    void declare(const Ident &name, const char *kind, const Symbol *sym) {
+    void declare(const Ident &name, const char *kind, const Symbol *sym, const SemType *type = nullptr) {
         if (sym == nullptr) {
-            record("decl", name, kind, target_of(name.loc));
+            record("decl", name, kind, target_of(name.loc), described(type));
 
             return;
         }
@@ -168,6 +281,45 @@ private:
         std::string spelling = sym->impl != nullptr ? impl_function_spelling(*sym) : "";
         std::string container = spelling.empty() ? "" : spelling.substr(0, spelling.size() - sym->name.size() - 2);
         record("top", name, symbol_kind(*sym), target_of(declared_at(*sym)), container);
+    }
+
+    /**
+     * Keep the member lines of `type` under `key`: the fields of a struct, union or instance, whose fields are built
+     * here if no code named one, then the methods of the type's impls and of its generic's impls. Only a struct,
+     * built-in or pointer type has impls (spec 3.8), as `lookup_type_impls` asks for them.
+     */
+    void type_members(Program &program, const SemType &type, const std::string &key) {
+        TagInfo *tag = type.kind == SemKind::Tag ? type.tag : nullptr;
+        bool instance = tag != nullptr && !tag->type_args.empty();
+        bool built = tag != nullptr && tag->fields_state == FieldsState::Built;
+        const std::vector<Field> *fields =
+            instance ? program.types.instance_fields(*tag) : (built ? &tag->fields : nullptr);
+
+        for (size_t i = 0; fields != nullptr && i < fields->size(); i++) {
+            const Field &field = (*fields)[i];
+            member(key, field.name, field.is_composed ? "composed" : "property", field.loc, field.type);
+        }
+
+        bool has_impls = type.kind == SemKind::Tag || type.kind == SemKind::Builtin || type.kind == SemKind::Pointer;
+        const Symbol *own = has_impls ? impl_type_symbol(program.impls, &type) : nullptr;
+        const Symbol *generic = instance ? tag->sym : nullptr;
+
+        for (const ImplInfo &impl : program.impls.all) {
+            for (const auto &[name, function] : impl.functions) {
+                bool method = function->decl != nullptr && function->decl->has_self;
+
+                if (method && (impl.type == own || impl.type == generic)) {
+                    member(key, name, "method", function->loc, function->decl->sem);
+                }
+            }
+        }
+    }
+
+    /** Keep a member line: the type's key, the member's name, kind, place and type. */
+    void member(const std::string &key, const std::string &name, const char *kind, const Loc &at,
+                const SemType *type) {
+        _sorted.insert("member\t" + key + '\t' + name + '\t' + kind + '\t' + target_of(at) + '\t' +
+                       described(type) + '\n');
     }
 
     /** Names in types, calls, expressions and designators, and tags named without a body. */
@@ -284,8 +436,10 @@ private:
         }
     }
 
-    /** A value's type as a hover shows it; empty when the frontend does not know it. */
-    static std::string described(const SemType *type) {
+    /** A value's type as a hover shows it, kept for `members`; empty when the frontend does not know it. */
+    std::string described(const SemType *type) {
+        _typed.push_back(type);
+
         return type == nullptr || type->kind == SemKind::Unknown ? "" : describe_type(type);
     }
 
@@ -311,17 +465,39 @@ private:
     std::ostream &_out;
     const Module *_module = nullptr;
 
+    /** Every type a detail described, in order, and the types of their members, for `members`. */
+    std::vector<const SemType *> _typed;
+
     /** The current module's records by their offset: the first record for a place wins, and they print in order. */
     std::map<uint32_t, std::string> _lines;
+
+    /** The `member`, `export` and `test` lines, sorted, each once. */
+    std::set<std::string> _sorted;
 };
 
 } // namespace
 
-void write_index(const Program &program, std::ostream &out) {
+void write_index(Program &program, std::ostream &out) {
     Indexer indexer(out);
+    std::set<const Module *> imported;
 
     for (const auto &module : program.modules) {
-        indexer.module(*module);
+        std::ranges::for_each(module->imports.imports, [&](const Import &import) { imported.insert(import.target); });
+    }
+
+    for (const auto &module : program.modules) {
+        indexer.module(*module, imported.contains(module.get()));
+    }
+
+    indexer.members(program);
+
+    // Each module, then each module whose impls it can call (spec 3.5), so that completion offers only their methods.
+    for (const auto &from : program.modules) {
+        for (const auto &to : program.modules) {
+            if (impl_in_scope(*from, *to)) {
+                out << "scope\t" << from->file->path << '\t' << to->file->path << '\n';
+            }
+        }
     }
 }
 

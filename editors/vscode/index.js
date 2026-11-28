@@ -22,6 +22,18 @@ const OUTLINE = { struct: 'Struct', enum: 'Enum', type: 'Class', interface: 'Int
 /** The fields of an index line: role, file, line, column, length, kind, target file, line and column, detail. */
 const FIELDS = 10;
 
+/**
+ * The fields of a member line (`member`, the type, the member's name, kind, file, line and column, and its type) and of
+ * an export line (`export`, the module's file, the name, kind, file, line and column, and 1 if static).
+ */
+const MEMBER_FIELDS = 8;
+
+/** The fields of a scope or passes line: the line's kind and two modules' files. */
+const SCOPE_FIELDS = 3;
+
+/** The fields of a test line: `test` and a test file's path. */
+const TEST_FIELDS = 2;
+
 /** The index of each check target, by `keyOf`: each Cove file's lines as read and its records. */
 const indexes = new Map();
 
@@ -193,7 +205,11 @@ function semanticTokens(document, legend) {
  *
  * @param cwd - the directory relative paths start from.
  * @param text - the index cove printed.
- * @returns a Map from each Cove file to `{ lines, records }`.
+ * @returns a Map from each Cove file to `{ lines, records }`, with properties for completion: `members`, a Map from
+ * each type to its members, `{ name, kind, file, line, type }`; `scopes`, from each module's file to the files of the
+ * modules whose impls it can call; `exports`, from a module's file to its export lines, `{ name, kind, file, line,
+ * isStatic }`; `passes`, from a module's file to the files of the modules whose exports it inherits; `tests`, the Set
+ * of test files.
  */
 function parseIndex(cwd, text) {
     const texts = new Map();
@@ -203,8 +219,26 @@ function parseIndex(cwd, text) {
     const columnOf = (file, line, bytes) => Buffer.from(linesOf(file)[line] ?? '').subarray(0, bytes).toString()
         .length;
     const files = new Map();
+    const [members, scopes, exports, passes, tests] = [new Map(), new Map(), new Map(), new Map(), new Set()];
+    const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
 
-    for (const f of text.split('\n').map(row => row.split('\t')).filter(fields => fields.length === FIELDS)) {
+    for (const f of text.split('\n').map(row => row.split('\t'))) {
+        const declared = () => ({ name: f[2], kind: f[3], file: f[4] && fileOf(f[4]), line: f[5] - 1 });
+
+        if (f.length === MEMBER_FIELDS && f[0] === 'member') {
+            add(members, f[1], { ...declared(), type: f[7] });
+        } else if (f.length === MEMBER_FIELDS && f[0] === 'export') {
+            add(exports, fileOf(f[1]), { ...declared(), isStatic: f[7] === '1' });
+        } else if (f.length === SCOPE_FIELDS && (f[0] === 'scope' || f[0] === 'passes')) {
+            add(f[0] === 'scope' ? scopes : passes, fileOf(f[1]), fileOf(f[2]));
+        } else if (f.length === TEST_FIELDS && f[0] === 'test') {
+            tests.add(fileOf(f[1]));
+        }
+
+        if (f.length !== FIELDS) {
+            continue;
+        }
+
         const file = fileOf(f[1]);
         const [line, column, length, targetLine] = [f[2] - 1, f[3] - 1, Number(f[4]), f[7] - 1];
         const target = f[6] && { file: fileOf(f[6]), line: targetLine };
@@ -220,6 +254,8 @@ function parseIndex(cwd, text) {
         files.get(file).records.push({ role: f[0], line, start: columnOf(file, line, column),
             end: columnOf(file, line, column + length), kind: f[5], target: target || null, detail: f[9] });
     }
+
+    Object.assign(files, { members, scopes, exports, passes, tests });
 
     return files;
 }
@@ -256,4 +292,4 @@ function declarationOf(lines, line) {
     return (lines[line] ?? '').trim().replace(/\s*\{$/, '');
 }
 
-module.exports = { registerIndex, parseIndex, lineMapping, declarationOf };
+module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, entryOf };

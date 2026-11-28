@@ -5,7 +5,8 @@
 source "$(dirname "$0")/lib.sh"
 
 # cove check --index (docs/build.md, The editor index): a line per name, with what it is and where it is declared; the
-# same lines when the C names come from the header cache; an index after a type error or a broken body, none after an
+# type of each declaration, the members of each type the lines name, whose impls each module can call, and what m::name
+# reaches through each imported module; the same lines when the C names come from the header cache; an index after a type error or a broken body, none after an
 # error that stops name resolution; the test build's files with --tests.
 
 # index ARGS...: cove check --index ARGS, with `|` for each tab, as the expected lines below are written.
@@ -54,11 +55,11 @@ use|source/main.cove|1|8|3|namespace|source/geo.cove|1|1|
 use|source/main.cove|1|14|5|struct|source/geo.cove|2|8|
 top|source/main.cove|4|5|4|function|source/main.cove|4|5|
 use|source/main.cove|5|5|5|struct|source/geo.cove|2|8|
-decl|source/main.cove|5|11|1|variable|source/main.cove|5|11|
+decl|source/main.cove|5|11|1|variable|source/main.cove|5|11|struct Point
 use|source/main.cove|5|18|1|property|source/geo.cove|3|9|int
 use|source/main.cove|5|26|1|property|source/geo.cove|4|9|int
 use|source/main.cove|5|30|5|macro|source/calc.h|2|9|int
-decl|source/main.cove|6|9|5|variable|source/main.cove|6|9|
+decl|source/main.cove|6|9|5|variable|source/main.cove|6|9|int
 use|source/main.cove|6|17|1|variable|source/main.cove|5|11|struct Point
 use|source/main.cove|6|19|3|method|source/geo.cove|12|9|
 use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)
@@ -70,10 +71,10 @@ use|source/main.cove|6|51|4|method|source/geo.cove|18|9|
 use|source/main.cove|6|57|1|variable|source/main.cove|5|11|struct Point
 use|source/main.cove|8|12|5|variable|source/main.cove|6|9|int
 top|source/geo.cove|2|8|5|struct|source/geo.cove|2|8|
-decl|source/geo.cove|3|9|1|property|source/geo.cove|3|9|
-decl|source/geo.cove|4|9|1|property|source/geo.cove|4|9|
+decl|source/geo.cove|3|9|1|property|source/geo.cove|3|9|int
+decl|source/geo.cove|4|9|1|property|source/geo.cove|4|9|int
 top|source/geo.cove|7|7|4|interface|source/geo.cove|7|7|
-decl|source/geo.cove|8|9|4|method|source/geo.cove|8|9|
+decl|source/geo.cove|8|9|4|method|source/geo.cove|8|9|int (const Self *)
 use|source/geo.cove|11|6|5|struct|source/geo.cove|2|8|
 top|source/geo.cove|12|9|3|method|source/geo.cove|12|9|Point
 use|source/geo.cove|13|16|4|parameter|source/geo.cove|12|9|const struct Point *
@@ -87,6 +88,15 @@ use|source/geo.cove|19|16|4|parameter|source/geo.cove|18|9|const struct Point *
 use|source/geo.cove|19|21|1|property|source/geo.cove|3|9|int
 use|source/geo.cove|19|25|4|parameter|source/geo.cove|18|9|const struct Point *
 use|source/geo.cove|19|30|1|property|source/geo.cove|4|9|int
+export|source/geo.cove|Area|interface|source/geo.cove|7|7|0
+export|source/geo.cove|Point|struct|source/geo.cove|2|8|0
+member|struct Point|area|method|source/geo.cove|18|9|int (const struct Point *)
+member|struct Point|sum|method|source/geo.cove|12|9|int (const struct Point *)
+member|struct Point|x|property|source/geo.cove|3|9|int
+member|struct Point|y|property|source/geo.cove|4|9|int
+scope|source/main.cove|source/main.cove
+scope|source/main.cove|source/geo.cove
+scope|source/geo.cove|source/geo.cove
 INDEX
 )
 
@@ -138,3 +148,135 @@ printf 'int main() {\n    int n = 0;\n\n    return n;\n}\n' >loose/one.cove
 grep -qx 'use|one.cove|4|12|1|variable|one.cove|2|9|int' one.idx
 fails "'--index' belongs to 'cove check'" "$COVE" build --index
 [ "$status" -eq 2 ]
+
+# Member and scope lines: composed fields, a struct no code reads a field of, an instance's fields and its generic
+# impl's method, an impl on a pointer type, the declared types of parameters and a local, and two extension methods
+# behind a hub: `hidden`, whose module the hub imports, is out of main's scope; `passed`, re-exported, is in it.
+cat >source/shapes.cove <<'COVE'
+struct Base {
+    int id;
+}
+
+impl Base {
+    int ident() const {
+        return self.id;
+    }
+}
+
+struct Circle {
+    compose Base base;
+    int r;
+}
+
+struct Pair<T> {
+    T first;
+    T second;
+}
+
+impl<T> Pair<T> {
+    T *left() {
+        return &self.first;
+    }
+}
+
+impl char * {
+    char head() const {
+        return **self;
+    }
+}
+COVE
+printf 'import shapes { Base };\n\nimpl Base {\n    int hidden() const {\n        return 0;\n    }\n}\n' >source/hidden.cove
+printf 'import shapes { Base };\n\nimpl Base {\n    int passed() const {\n        return 1;\n    }\n}\n' >source/passed.cove
+printf 'import hidden;\nexport import passed;\n' >source/hub.cove
+cat >source/main.cove <<'COVE'
+import shapes { Circle, Pair };
+import hub;
+
+int area(const Circle *c, char *text) {
+    Pair<int> pair = {};
+
+    return 0;
+}
+
+int main() {
+    return 0;
+}
+COVE
+out=$(index)
+
+for line in 'decl|source/main.cove|4|24|1|parameter|source/main.cove|4|24|const struct Circle *' \
+    'decl|source/main.cove|4|33|4|parameter|source/main.cove|4|33|char *' \
+    'decl|source/main.cove|5|15|4|variable|source/main.cove|5|15|struct Pair<int>' \
+    'member|char *|head|method|source/shapes.cove|28|10|char (char *const *)' \
+    'member|struct Base|hidden|method|source/hidden.cove|4|9|int (const struct Base *)' \
+    'member|struct Base|id|property|source/shapes.cove|2|9|int' \
+    'member|struct Base|ident|method|source/shapes.cove|6|9|int (const struct Base *)' \
+    'member|struct Base|passed|method|source/passed.cove|4|9|int (const struct Base *)' \
+    'member|struct Circle|base|composed|source/shapes.cove|12|18|struct Base' \
+    'member|struct Circle|r|property|source/shapes.cove|13|9|int' \
+    'member|struct Pair<int>|first|property|source/shapes.cove|17|7|int' \
+    'member|struct Pair<int>|left|method|source/shapes.cove|22|8|T * (struct Pair<T> *)' \
+    'member|struct Pair<int>|second|property|source/shapes.cove|18|7|int' \
+    'scope|source/main.cove|source/main.cove' \
+    'scope|source/main.cove|source/shapes.cove' \
+    'scope|source/main.cove|source/hub.cove' \
+    'scope|source/main.cove|source/passed.cove' \
+    'scope|source/hub.cove|source/hidden.cove'; do
+    grep -qxF "$line" <<<"$out"
+done
+
+[[ $out != *"scope|source/main.cove|source/hidden.cove"* ]]
+
+# Export lines: what `lib::name` reaches. `lib` passes on `whole` whole, which passes on `deeper`, so `lib` writes a
+# passes line and only what differs: its own names, the listed `kept` of `part` (not `dropped`), its own header's C
+# names with the listed `__listed` (not `__secret`), its static `helper` marked, its `_helper`, which completion hides
+# outside lib.cove, and `none` for `whole`'s static.
+# `other`, which it imports without passing it on, gives it nothing.
+printf 'int lib_c(int x);\nint __secret(void);\nint __listed(void);\n#define LIB_LIMIT 3\n' >source/lib.h
+printf 'int deep_c(void);\n' >source/deep.h
+cat >source/lib.cove <<'COVE'
+export import whole;
+export import part { kept };
+import other;
+import c "lib.h" { __listed };
+
+int own(void) {
+    return other_fn();
+}
+
+static int helper(void) {
+    return 0;
+}
+
+int _helper(void) {
+    return 6;
+}
+COVE
+printf 'export import deeper;\n\nint whole_fn(void) {\n    return 1;\n}\n\nstatic int whole_helper(void) {\n    return 0;\n}\n' >source/whole.cove
+printf 'import c "deep.h";\n\nint deeper_fn(void) {\n    return 2;\n}\n' >source/deeper.cove
+printf 'int kept(void) {\n    return 3;\n}\n\nint dropped(void) {\n    return 4;\n}\n' >source/part.cove
+printf 'int other_fn(void) {\n    return 5;\n}\n' >source/other.cove
+printf 'import lib;\n\nint main() {\n    return lib::own() + lib::kept() + lib::LIB_LIMIT - 6;\n}\n' >source/main.cove
+out=$(index)
+
+for line in 'passes|source/lib.cove|source/whole.cove' \
+    'passes|source/whole.cove|source/deeper.cove' \
+    'export|source/lib.cove|LIB_LIMIT|macro|source/lib.h|4|9|0' \
+    'export|source/lib.cove|__listed|function|source/lib.h|3|5|0' \
+    'export|source/lib.cove|helper|function|source/lib.cove|10|12|1' \
+    'export|source/lib.cove|kept|function|source/part.cove|1|5|0' \
+    'export|source/lib.cove|lib_c|function|source/lib.h|1|5|0' \
+    'export|source/lib.cove|own|function|source/lib.cove|6|5|0' \
+    'export|source/lib.cove|_helper|function|source/lib.cove|14|5|0' \
+    'export|source/lib.cove|whole_helper|none||0|0|0' \
+    'export|source/whole.cove|whole_fn|function|source/whole.cove|3|5|0' \
+    'export|source/deeper.cove|deep_c|function|source/deep.h|1|5|0' \
+    'export|source/deeper.cove|deeper_fn|function|source/deeper.cove|3|5|0'; do
+    grep -qxF "$line" <<<"$out"
+done
+
+for name in dropped other_fn __secret whole_fn deeper_fn deep_c; do
+    [[ $out != *"export|source/lib.cove|$name|"* ]]
+done
+
+[[ $out != *"export|source/main.cove|"* ]]
