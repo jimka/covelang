@@ -93,8 +93,9 @@ function checkTarget(file) {
 
 /**
  * Run one check, replacing the target's running one, and show its diagnostics when it ends. A check that fails without
- * a located diagnostic, such as a cove without the check command, is reported in a message instead, once: the same
- * failure again stays quiet until a check succeeds or fails otherwise.
+ * a located diagnostic is reported in a message instead, once: the same failure again stays quiet until a check
+ * succeeds or fails otherwise. Status 2, a command line cove rejects, means a cove older than this extension, such as
+ * one without `check` or `--index`, and says so.
  *
  * @param target - what to check, from checkTarget.
  * @param collection - the extension's diagnostics.
@@ -132,7 +133,11 @@ function runCheck(target, collection, checks, index) {
 
         const text = Buffer.concat(stderr).toString();
         const found = parseDiagnostics(target.cwd, text);
-        const failure = status !== 0 && found.size === 0 ? text.split('\n')[0] || `status ${status}` : null;
+        // Status 2 is a command line cove rejects, which only a cove older than this extension does.
+        const failure = status === 2
+            ? `${cove} rejects this command line, so it is older than this extension; set cove.path to a cove built ` +
+              'from the same checkout'
+            : status !== 0 && found.size === 0 ? text.split('\n')[0] || `status ${status}` : null;
 
         if (failure && failure !== check.failure) {
             vscode.window.showWarningMessage(`cove ${target.args.join(' ')}: ${failure}`);

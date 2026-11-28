@@ -49,6 +49,7 @@ const os = require('os');
 const Module = require('module');
 const load = Module._load;
 const warnings = [];
+let covePath = process.env.COVE; // the setting cove.path
 let saved = null; // the save handler check.js registers
 let checked = null; // a promise of the end of the last check started
 let completer = null; // the completion provider completion.js registers
@@ -77,7 +78,7 @@ const vscode = {
     window: { showWarningMessage: message => warnings.push(message) },
     workspace: {
         isTrusted: true,
-        getConfiguration: () => ({ get: key => ({ checkOnSave: true, path: process.env.COVE })[key] }),
+        getConfiguration: () => ({ get: key => ({ checkOnSave: true, path: covePath })[key] }),
         onDidSaveTextDocument: handler => { saved = handler; },
         onDidOpenTextDocument() {},
         onDidGrantWorkspaceTrust() {},
@@ -132,6 +133,14 @@ const indexed = [];
     fs.rmSync(`${lib}/source/twice_test.cove`);
     await save(`${lib}/source/twice.cove`);
     assert.strictEqual(warnings.length, 2);
+
+    // A cove older than the extension rejects its command line, status 2 with its usage: the warning says so.
+    covePath = `${process.cwd()}/old-cove`;
+    fs.writeFileSync(covePath, '#!/bin/sh\necho "usage: cove [<command>]" >&2\nexit 2\n', { mode: 0o755 });
+    await save(`${lib}/source/twice.cove`);
+    assert.deepStrictEqual(warnings.slice(2), [`cove check --tests --index: ${covePath} rejects this command line, so ` +
+        'it is older than this extension; set cove.path to a cove built from the same checkout']);
+    covePath = process.env.COVE;
 
     // A project's program and its test build share the project's slot, so a check of one may hold it when a file of
     // the other opens, or a save of the other may replace it: each still gets its index without a save of its own.
