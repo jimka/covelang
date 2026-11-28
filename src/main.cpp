@@ -35,7 +35,7 @@ namespace {
 
 constexpr const char *USAGE = R"(usage: cove [<command> [options] [<file>] [-- program arguments]]
        cove run [options] <file> [program arguments]
-       cove test [--release] [--bench] [--filter TEXT] [--timeout N] [-j N] [--cc CMD] [--cflag FLAG] [--c-visibility V] [-Werror]
+       cove test [--release] [--bench] [--filter TEXT] [--timeout N] [-j N] [--cc CMD] [--cflag FLAG] [--c-visibility V] [--warn-c-names] [-Werror]
 
 Without a file, a command works on the project (cove.project, which `cove init` creates) in this
 directory or a parent, and bare `cove` builds it.
@@ -59,6 +59,7 @@ options:
   --cc CMD          C compiler (default: the project's cc, else $CC, else cc)
   --cflag FLAG      extra C compiler flag; repeatable; --target=<triple> also picks target files (spec 2.7)
   --c-visibility V  what a source module's C header makes visible: strict (default) or transitive (spec 2.4)
+  --warn-c-names    warn at each use of a C name in the source's modules, listed names excepted
   -j N              compile N C files at once in a project or for 'run' on a file (default: one per core)
   -Werror           make cove's warnings errors (for the C compiler's, use --cflag -Werror)
   --filter TEXT     test: only the tests whose module::name contains TEXT, or is exactly TEXT
@@ -138,6 +139,7 @@ struct Options {
     std::vector<std::string> cflags;
     std::string c_visibility;
     bool warnings_as_errors = false;
+    bool warn_c_names = false;
     bool release = false;
     bool debug_info = true;
     int jobs = 0;
@@ -248,6 +250,8 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
             opts.release = true;
         } else if (arg == "--no-debug-info") {
             opts.debug_info = false;
+        } else if (arg == "--warn-c-names") {
+            opts.warn_c_names = true;
         } else if (arg.size() > 1 && arg[0] == '-') {
             cove::error_general("unknown option '" + arg + "'");
 
@@ -705,6 +709,9 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
         !opts.c_visibility.empty() || project == nullptr ? opts.c_visibility : project->c_visibility;
 
     program.strict_c_visibility = visibility != "transitive";
+
+    // Either the command line or the project turns the warnings on; nothing turns the project's off.
+    program.warn_c_names = opts.warn_c_names || (project != nullptr && project->warn_c_names);
 
     program.target_arch =
         target_arch(project != nullptr ? user_cflags(opts, *project, selected_profile(opts, *project)) : opts.cflags);

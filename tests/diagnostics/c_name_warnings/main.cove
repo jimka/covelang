@@ -1,0 +1,21 @@
+import c "own.h";
+import std::io;
+import std::types;
+import std::libc;
+import wrap;
+
+int main() {
+    FILE *f = stdout;
+    int32_t n = own_count();
+    size_t s = 0;
+    printf("%d\n", n);
+    void *p = NULL;
+    libc::printf("x\n");
+    io::FILE *g = f;
+    types::int32_t m = 1;
+    assert(n > 0);
+    wrap_make();
+    wrap::wrap_make();
+    wrap::FILE *h = f;
+    return 0;
+}

@@ -55,6 +55,12 @@ struct Module {
      */
     CDeclarations c_exported;
 
+    /**
+     * The C names it passes on through an `export import` list, and those that each module it re-exports whole passes
+     * on so: names warn_c_names leaves quiet in its importers.
+     */
+    std::unordered_set<std::string> c_listed;
+
     /** Found in the source root, not in COVE_PATH or the system directory (spec 2.6): strict C visibility applies. */
     bool in_source_root = false;
 
@@ -132,6 +138,9 @@ struct Program {
 
     /** Read the source root's `import c` headers with strict visibility (spec 2.4): the default, set by the driver. */
     bool strict_c_visibility = false;
+
+    /** Warn at each use of a C name in the source root's modules but test files (warn_c_names); set by the driver. */
+    bool warn_c_names = false;
 
     /** The architecture whose target files the import pre-pass picks (spec 2.7), set by the driver; empty picks none. */
     std::string target_arch;

@@ -1,0 +1,11 @@
+import c "wrap.h";
+import std::libc;
+export import std::libc::io { FILE };
+
+void wrap_twice() {
+    wrap_make();
+    FILE *f = nullptr;
+    int32_t n = 2;
+    printf("%d\n", n);
+    (void)f;
+}

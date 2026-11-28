@@ -25,8 +25,8 @@ bool is_local_type(const LocalRef &ref) {
 /** Resolves the names of one module. */
 class Resolver {
 public:
-    Resolver(Module &module, const ImplTable &impls, TypeTable &types)
-        : _module(module), _scope(module.scope), _impls(impls), _types(types) {}
+    Resolver(Module &module, const ImplTable &impls, TypeTable &types, bool warn_c_names)
+        : _module(module), _scope(module.scope), _impls(impls), _types(types), _warn_c_names(warn_c_names) {}
 
     void run() {
         for (DeclGroup *group : _module.ast.items) {
@@ -527,6 +527,11 @@ private:
             return false;
         }
 
+        // What a warning needs from the name as written, before `m::` is dropped (warn_c_names).
+        Loc loc = path.loc();
+        std::string spelling = path.spelling();
+        const Module *through = path.is_qualified() ? _scope.module_bindings.at(path.segments[0].name) : nullptr;
+
         path.segments.erase(path.segments.begin(), path.segments.end() - 1);
 
         // A macro hides a declaration of its name, so a value name may name one; a type name never does (spec 2.4).
@@ -537,7 +542,29 @@ private:
         auto found = names.find(name);
         path.c_decl = found != names.end() ? &found->second : nullptr;
 
+        if (path.c_decl != nullptr && _warn_c_names && !is_quiet_c_name(through, name)) {
+            warning(loc, "'" + spelling + "' is a C name, not a Cove declaration (warn_c_names)");
+        }
+
         return true;
+    }
+
+    /**
+     * True for a use of the C name `name` that warn_c_names leaves quiet: through `m::`, one module m passes on by a
+     * list; unqualified, one that this module or a module it imports passes on by a list.
+     *
+     * @param through - the module of `m::name`, or null for an unqualified name.
+     */
+    bool is_quiet_c_name(const Module *through, const std::string &name) const {
+        if (through != nullptr) {
+            return through->c_listed.contains(name);
+        }
+
+        auto lists = [&](const Import &import) {
+            return import.target != nullptr && import.target->c_listed.contains(name);
+        };
+
+        return _module.c_listed.contains(name) || std::ranges::any_of(_module.imports.imports, lists);
     }
 
     void resolve_value_name(NamePath &path) {
@@ -987,6 +1014,9 @@ private:
     const ImplTable &_impls;
     TypeTable &_types;
 
+    /** Warn at each use of a C name that is not quiet (warn_c_names). */
+    bool _warn_c_names;
+
     /**
      * Inside an impl, its struct, the generic one for a generic impl or an impl on one instance; inside a trait, the
      * trait; what `Self` names (spec 3.1, 8.6). Null elsewhere.
@@ -1015,7 +1045,9 @@ bool resolve_names(Program &program) {
     int errors_before = error_count();
 
     for (const auto &module : program.modules) {
-        Resolver(*module, program.impls, program.types).run();
+        // Only the user's own modules are checked, test files excepted (warn_c_names).
+        bool warn = program.warn_c_names && module->in_source_root && !module->is_test_file;
+        Resolver(*module, program.impls, program.types, warn).run();
     }
 
     return error_count() == errors_before;
