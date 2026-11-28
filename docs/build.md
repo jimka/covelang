@@ -57,6 +57,7 @@ cflags = ["-Wall"]            # compile flags for every profile
 ldflags = []                  # link flags for every profile
 libs = ["pthread"]            # linked as -lpthread, after the `import c … link` libraries and `pkg` packages
 c_visibility = "transitive"   # what a C header makes visible (spec 2.4); default "strict"
+warn_c_names = true           # warn at each use of a C name (default false)
 
 [profile.release]
 cflags = ["-O2"]
@@ -78,6 +79,7 @@ The file is a small subset of TOML, read line by line. A line is blank, a `# com
 | `[build]` | `cflags`, `ldflags` | list | `[]` |
 | `[build]` | `libs` (linked after the libraries of `import c … link` and the link flags of its `pkg` packages) | list of library names | `[]` |
 | `[build]` | `c_visibility` (applies to the modules in `source/`) | `"strict"` or `"transitive"` | `"strict"` |
+| `[build]` | `warn_c_names` (applies to the modules in `source/`) | `true` or `false` | `false` |
 | `[profile.debug]` | `cflags`, `ldflags` | list | `["-O0"]`, `[]` |
 | `[profile.release]` | `cflags`, `ldflags` | list | `["-O2"]`, `[]` |
 | `[profile.debug]`, `[profile.release]` | `lto` (compile and link with `-flto=auto`) | `true` or `false` | `false`, `true` |
@@ -94,6 +96,8 @@ A profile key replaces that profile's default rather than adding to it.
 `debug_info` includes debug information, in both profiles and for a single file, so gdb, perf and addr2line name the `.cove` file and line of an address, in a release build too. Cove adds `-g -gdwarf-4 -gno-column-info` to the compile and link commands and `-Wl,--compress-debug-sections=zlib` to the link. DWARF 4 is used because binutils 2.42, Ubuntu 24.04's, misreads the file table of DWARF 5, so perf and addr2line would name the wrong files; columns are left out because they would be the generated C's. The program does not load its debug information, so it costs disk space, not speed: on the 5,600 lines of C that std's tests generate, gcc 13 at `-O2` writes an executable of 168 kB without it and 418 kB with it, compressed (1,082 kB uncompressed), and compiling takes about a quarter longer at `-O2` and 5% longer at `-O0`. `debug_info = false` in a profile, or `--no-debug-info` for one build, leaves all of these flags out; the option wins over the key. A flag of your own comes after Cove's and wins, so `--cflag -gdwarf-5` gives DWARF 5. To turn debug information off, use the key or the option, not `-g0` in `cflags`: with `lto` and gcc, the link writes the debug information, and `cflags` do not reach the link. A C compiler other than gcc and clang gets the same flags; one that rejects them needs `debug_info = false`. Changing `debug_info` compiles every object again but does not read the C headers again, since libclang gets no `-g…` flag.
 
 `c_visibility` decides what an `import c` header in a module of `source/` makes visible: with `"strict"`, its own declarations and those of its internal sub-headers, but not what other public headers it includes declare (`stdio.h` does not bring `size_t`); with `"transitive"`, everything, as in C. Modules from `COVE_PATH` and the system directory always use `"transitive"`.
+
+`warn_c_names = true` makes cove warn at each use of a C name in a module of `source/`, so you can find where a program still uses C rather than Cove and std. A C name is one that resolves to a declaration or macro of a C header, unqualified (`printf`, `NULL`, `size_t`) or through a module (`libc::printf`). This includes the names of the module's own `import c` headers. Only names a module passes on by a list in `export import` stay quiet, such as std::io's `FILE` and `stdout` or std::types' `int32_t` and `size_t`, when any of the file's imports reaches them that way. Test files, and modules from `COVE_PATH` and the system directory, are not checked. Names Cove leaves to the C compiler without a declaration, C struct tags and members, attributes and the names inside a macro's expansion never warn. `--warn-c-names` turns the warnings on for one command, and is the only way for a single file. `-Werror` makes them errors. The VS Code extension runs `cove check`, which reads `cove.project`, so it shows them when the project sets the key.
 
 ## Packages
 
@@ -137,6 +141,7 @@ Options:
 | `--cc CMD` | the C compiler, which may have several words, such as `"ccache cc"` |
 | `--cflag FLAG` | an extra compile flag; repeatable; `--target=<triple>` also picks target files (see Finding modules) |
 | `--c-visibility V` | `strict` (the default) or `transitive`, overriding the project's `c_visibility`; for a single file, the only way to set it (spec 2.4) |
+| `--warn-c-names` | warn at each use of a C name, as `warn_c_names = true` does; for a single file, the only way to turn the warnings on |
 | `-j N` | a project, or `cove run` on a file: compile `N` C files at once (default: one per core); ignored by `cove build` on a file |
 | `-Werror` | make cove's warnings errors (for the C compiler's, use `--cflag -Werror`) |
 | `--filter TEXT` | `cove test` only: the tests whose `module::name` contains `TEXT`, or just the one named exactly `TEXT` |
