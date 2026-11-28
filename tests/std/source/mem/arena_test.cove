@@ -4,12 +4,11 @@
 
 // std::mem::arena's API (docs/std/mem.md): Arena, its allocator, and Builder<T>.
 import std::libc::errno;
-import std::libc::stddef;
-import std::libc::stdint;
 import std::libc::string as cstring;
 import std::error { Error, ERRNO, STD, OUT_OF_MEMORY };
 import std::mem { Allocator };
 import std::mem::arena { Arena, Builder, GUARD_SIZE };
+import std::types;
 import std::test;
 import arena_only;
 

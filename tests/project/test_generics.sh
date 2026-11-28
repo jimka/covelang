@@ -8,7 +8,7 @@ source "$(dirname "$0")/lib.sh"
 rm -rf source/net
 printf 'T max<T>(T a, T b, bool (*less)(T, T)) { return less(a, b) ? b : a; }\nstruct Box<T> { T value; }\n' >source/util.cove
 printf 'import util;\n\nstatic bool less(int a, int b) { return a < b; }\n\nint other() {\n    util::Box<int> b = { 1 };\n    return util::max<int>(b.value, 2, less);\n}\n' >source/other.cove
-printf 'import util;\nimport other;\nimport c "stdio.h";\n#define SEVEN 7\n\nstatic bool less(int a, int b) { return a < b; }\n\nint main() {\n    util::Box<int> b = { 7 };\n    printf("%%d\\n", util::max<int>(b.value, other::other(), less));\n\n    return 0;\n}\n' >source/main.cove
+printf 'import std::io;\nimport util;\nimport other;\n#define SEVEN 7\n\nstatic bool less(int a, int b) { return a < b; }\n\nint main() {\n    util::Box<int> b = { 7 };\n    io::printf("%%d\\n", util::max<int>(b.value, other::other(), less));\n\n    return 0;\n}\n' >source/main.cove
 prints 7 "$COVE" run
 
 test "$(grep -c '^\[\[maybe_unused\]\] static int util__max__int(.*) {' build/debug/c/main.c)" = 1
@@ -34,7 +34,7 @@ test "$(rebuilt "$COVE" build)" = other.o
 # spelled by its tag, and an instance inside another form, which ends in `_end`, so `Box<Vec2> *` and `Box<Vec2 *>`
 # differ as arguments.
 printf 'import c "stddef.h";\nimport c "stdio.h";\nimport c "time.h";\n\nstruct Box<T> { T v; }\nstruct Pair<A, B> { A a; B b; }\nstruct Vec2 { float x; }\ntypedef struct tm Tm;\nimpl Tm { int year() { return self.tm_year; } }\n\nBox<int> b1;\nBox<size_t> b2;\nBox<const char *> b3;\nBox<char *const> b4;\nBox<Vec2> b5;\nPair<int, Pair<int, double>> b6;\nBox<FILE *> b7;\nBox<int (*)(int)> b8;\nBox<int *(*)(int)> b9;\nBox<int (**)(int)> b10;\nBox<struct tm> b11;\nBox<int (*)(long, long)> b12;\nBox<int (*)(long long)> b13;\nBox<void (*)(int *const, int)> b14;\nBox<void (*)(int *, const int)> b15;\nstruct Holder<T> { Box<void (*)(T)> b; }\nHolder<char *const> b16;\nBox<void (*)(char *)> b17;\nBox<const int (*)(void)> b18;\nBox<int (*)(void)> b19;\nBox<Box<Vec2> *> b20;\nBox<Box<Vec2 *>> b21;\n' >source/names.cove
-printf 'import names;\nimport c "stdio.h";\n\nint main() {\n    printf("%%d\\n", (int)sizeof(names::b11));\n\n    return 0;\n}\n' >source/main.cove
+printf 'import std::io;\nimport names;\n\nint main() {\n    io::printf("%%d\\n", (int)sizeof(names::b11));\n\n    return 0;\n}\n' >source/main.cove
 rm source/other.cove
 "$COVE" build
 types=build/debug/c/cove_types.h
@@ -53,7 +53,7 @@ test "$(grep -c 'fn_int_ptr_and_const_int\|fn_int_ptr_const_and_int\|fn_char_ptr
 
 # [[export]] on a generic sets the prefix of its copies' and instances' C names; the copies stay static (spec 3.6, 8.5).
 printf 'struct [[export("vec")]] Vec<T> { T x; }\n[[export("ident")]] T id<T>(T x) { return x; }\n' >source/names.cove
-printf 'import names;\nimport c "stdio.h";\n\nint main() {\n    names::Vec<int> v = { names::id<int>(3) };\n    printf("%%d\\n", v.x);\n\n    return 0;\n}\n' >source/main.cove
+printf 'import std::io;\nimport names;\n\nint main() {\n    names::Vec<int> v = { names::id<int>(3) };\n    io::printf("%%d\\n", v.x);\n\n    return 0;\n}\n' >source/main.cove
 prints 3 "$COVE" run
 test "$(grep -c '^struct vec__int {' build/debug/c/cove_types.h)" = 1
 grep -q '^\[\[maybe_unused\]\] static int ident__int(int x) {' build/debug/c/main.c
@@ -61,7 +61,7 @@ grep -q '^\[\[maybe_unused\]\] static int ident__int(int x) {' build/debug/c/mai
 # A generic function or method written `inline` keeps it on each copy, as a hint, also in a copy with a qualified type
 # argument as its result and in one a header holds (spec 8.5); one written without it stays `static` alone.
 printf 'inline T id<T>(T x) { return x; }\nT same<T>(T x) { return x; }\nstruct Vec<T> { T x; }\nimpl<T> Vec<T> { inline T first() { return self.x; } }\ninline int twice(int x) { return 2 * id<int>(x); }\n' >source/names.cove
-printf 'import names;\nimport c "stdio.h";\n\nint main() {\n    names::Vec<int> v = { 3 };\n    const int k = 4;\n    printf("%%d\\n", v.first() + names::same<int>(2) + names::id<const int>(k) + names::twice(1));\n\n    return 0;\n}\n' >source/main.cove
+printf 'import std::io;\nimport names;\n\nint main() {\n    names::Vec<int> v = { 3 };\n    const int k = 4;\n    io::printf("%%d\\n", v.first() + names::same<int>(2) + names::id<const int>(k) + names::twice(1));\n\n    return 0;\n}\n' >source/main.cove
 prints 11 "$COVE" run --cflag -pedantic-errors --cflag -Werror --cflag -Wall --cflag -Wextra
 grep -q '^\[\[maybe_unused\]\] static inline int names__Vec__first__int(.*) {' build/debug/c/main.c
 grep -q '^\[\[maybe_unused\]\] static inline typeof_unqual(.*) names__id__const_int(.*) {' build/debug/c/main.c

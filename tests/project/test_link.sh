@@ -16,12 +16,12 @@ ldflags = ["-Lclib"]
 libs = ["c"]
 END
 cat >source/main.cove <<'END'
+import std::io;
 import ab;
 import c "ab.h" link "a";
-import c "stdio.h";
 
 int main() {
-    printf("a is %d\n", a());
+    io::printf("a is %d\n", a());
 
     return 0;
 }

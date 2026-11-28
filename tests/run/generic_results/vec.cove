@@ -1,15 +1,19 @@
 // vec: a growable vector whose growth path takes and returns values (spec 8.1, 8.6).
-import c "stddef.h";
-import c "stdlib.h";
+import std::mem;
 
 struct Vec<T> { T *data; size_t len; size_t cap; }
 
-/** A larger buffer holding `data`'s items and its capacity; the old buffer is freed by realloc. */
+/** A larger buffer holding `data`'s items and its capacity, from mem::heap, whose resize frees the old buffer. */
 (T *, size_t) grow<T>(T *data, size_t cap) {
-    size_t next = cap == 0 ? 4 : cap * 2;
-    T *more = realloc(data, next * sizeof(T));
+    if (cap == 0) {
+        void *first, _ = mem::heap.allocate(4 * sizeof(T), alignof(T));
 
-    return more, next;
+        return first, 4;
+    }
+
+    void *more, _ = mem::heap.resize(data, cap * sizeof(T), 2 * cap * sizeof(T), alignof(T));
+
+    return more, 2 * cap;
 }
 
 /** The first of `n` items and true, or a zeroed value and false when there is none. */
@@ -58,7 +62,7 @@ impl<T> Vec<T> {
         return u, head;
     }
 
-    void release() { free(self.data); }
+    void release() { mem::heap.free(self.data, self.cap * sizeof(T), alignof(T)); }
 }
 
 /** An exported inline function whose header copy calls first<int>, so the header holds that copy too (spec 8.5). */

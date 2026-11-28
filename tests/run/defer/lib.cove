@@ -1,6 +1,6 @@
 // Defers in an exported inline function, whose copy is in the header (spec 7.5), and in a function with a named
 // variadic parameter, whose body is in its va_list variant, so the defer runs before va_end (spec 7.6).
-import c "stdio.h";
+import std::io;
 
 /** Returns *count, then adds 10 to it. */
 inline int tick(int *count) {
@@ -11,7 +11,7 @@ inline int tick(int *count) {
 
 /** vprintf, then " (logged)" and a newline. */
 [[gnu::format(printf, 1, 2)]] int log_line(const char *fmt, ...args) {
-    defer printf(" (logged)\n");
+    defer io::printf(" (logged)\n");
 
     return vprintf(fmt, args);
 }

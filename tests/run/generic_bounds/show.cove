@@ -1,9 +1,9 @@
 // show: a trait, and its impl for a struct of another module.
-import c "stdio.h";
+import std::io;
 import geo;
 
 trait Show { void show(); }
 
 impl Show for geo::Point {
-    void show() { printf("(%d, %d)", self.x, self.y); }
+    void show() { io::printf("(%d, %d)", self.x, self.y); }
 }

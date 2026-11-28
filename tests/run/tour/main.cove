@@ -1,7 +1,7 @@
 // main.cove
 import geo { Vec2, Circle, Rect };
 import util::mathx;                       // brings in Vec2::dot
-import c "stdio.h";
+import std::io;
 
 int main() {
     Circle c = { .pos = Vec2::new(0, 0), .vel = Vec2::new(1, 2), .r = 1 };
@@ -12,9 +12,9 @@ int main() {
         r.step(1.0f);
     }
 
-    printf("circle area %.2f\n", c.area());          // trait method
-    printf("rect area   %.2f\n", r.area());
-    printf("dot         %.1f\n", c.pos.dot(r.pos));   // extension method
+    io::printf("circle area %.2f\n", c.area());      // trait method
+    io::printf("rect area   %.2f\n", r.area());
+    io::printf("dot         %.1f\n", c.pos.dot(r.pos)); // extension method
     c.describe();                                    // Circle's own method
     return 0;
 }

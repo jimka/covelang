@@ -1,5 +1,5 @@
 // Spec 5.1: the composed type may be a typedef of an anonymous struct.
-import c "stdio.h";
+import std::io;
 
 typedef struct { int x; int y; } Point;
 
@@ -8,6 +8,6 @@ struct Pixel { compose Point at; int color; }
 int main() {
     Pixel p = { .x = 3, .y = 4, .color = 7 };
     p.x += 1;
-    printf("%d %d %d\n", p.x, p.at.y, p.color);
+    io::printf("%d %d %d\n", p.x, p.at.y, p.color);
     return 0;
 }

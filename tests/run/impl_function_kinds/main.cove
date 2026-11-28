@@ -1,5 +1,5 @@
 // Spec 3.4: 'x.m()' considers only methods and 'T::f' only static functions, inherent first, then one trait impl.
-import c "stdio.h";
+import std::io;
 
 struct P { int x; }
 
@@ -20,8 +20,8 @@ impl B for P { int m() { return 5; } }
 
 int main() {
     P p = { 6 };
-    printf("%d %d\n", p.describe(), P::describe());   // 2 1
-    printf("%d %d\n", p.k(), P::k());                 // 6 3
-    printf("%d %d\n", p.m(), P::m());                 // 5 4
+    io::printf("%d %d\n", p.describe(), P::describe()); // 2 1
+    io::printf("%d %d\n", p.k(), P::k());               // 6 3
+    io::printf("%d %d\n", p.m(), P::m());               // 5 4
     return 0;
 }

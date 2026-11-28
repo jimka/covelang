@@ -1,11 +1,11 @@
 // Named variadic parameters (spec 7.6) in an imported module: va_arg, va_copy, forwarding to a static function,
 // multiple return values, attributes the va_list variant adjusts, methods, a trait and a promoted method.
-import c "stdio.h";
+import std::io;
 import c "stdarg.h";
 
 /** "[tag] ", then vprintf of fmt and the arguments after it. */
 [[gnu::format(printf, 2, 3)]] int say(const char *tag, const char *fmt, ...args) {
-    printf("[%s] ", tag);
+    io::printf("[%s] ", tag);
 
     return vprintf(fmt, args);
 }
@@ -62,10 +62,10 @@ int doubled(int count, ...args) { return twice_sum(count, ...args); }
 /** Print the strings up to the null pointer that ends them, each followed by ';'. */
 [[gnu::sentinel]] void list(const char *head, ...args) {
     for (const char *s = head; s != nullptr; s = va_arg(args, const char *)) {
-        printf("%s;", s);
+        io::printf("%s;", s);
     }
 
-    printf("\n");
+    io::printf("\n");
 }
 
 struct Counter { int n; }

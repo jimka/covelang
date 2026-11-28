@@ -1,7 +1,7 @@
 // Impl heads on built-in and pointer types, and trait impls for types that belong to no module (spec 3.5, 3.7, 3.8).
 import show;
 import std::ops;
-import c "stddef.h";
+import std::types;
 import c "stdlib.h";
 
 impl const int { void f() { } }

@@ -42,15 +42,15 @@ impl ops::Add for Point {
 }
 COVE
 cat > source/main.cove <<'COVE'
+import std::io;
 import box;
 import geo;
-import c "stdio.h";
 
 int main(void) {
     geo::Point p = { 1, 2 };
     geo::Point q = { 3, 4 };
     geo::Point r = p + q;
-    printf("%d %d %d %d\n", box::max<int>(1, 2), box::max<geo::Point>(p, q).x, p < q, r.y);
+    io::printf("%d %d %d %d\n", box::max<int>(1, 2), box::max<geo::Point>(p, q).x, p < q, r.y);
 
     return 0;
 }

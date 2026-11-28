@@ -1,7 +1,7 @@
 // 128-bit integers (spec 7.10): the built-in names, C's __int128 spelling the same types, and a header's __int128.
 import std::ops;
-import c "stdint.h";
-import c "stdio.h";
+import std::io;
+import std::types;
 import c "wide.h";
 
 static_assert(sizeof(int128_t) == 16);
@@ -28,32 +28,32 @@ T larger<T: ops::Ord>(T a, T b) {
 
 int main() {
     uint64_t low, uint64_t high = multiply(UINT64_MAX, UINT64_MAX);
-    printf("%016llx %016llx\n", (unsigned long long)high, (unsigned long long)low);
+    io::printf("%016llx %016llx\n", (unsigned long long)high, (unsigned long long)low);
 
     signed __int128 negative = -((int128_t)1 << 100);
-    printf("%d\n", negative < 0);
+    io::printf("%d\n", negative < 0);
 
     unsigned __int128 c_style = (unsigned __int128)7 << 64;
-    printf("%llx\n", (unsigned long long)c_style.high());
+    io::printf("%llx\n", (unsigned long long)c_style.high());
 
     uint128_t big = larger<uint128_t>((uint128_t)1 << 64, 5);
-    printf("%llx\n", (unsigned long long)big.high());
+    io::printf("%llx\n", (unsigned long long)big.high());
 
     Acc acc = { wide_square(UINT64_MAX) };
-    printf("%llx\n", (unsigned long long)acc.sum.high());
-    printf("%llx\n", (unsigned long long)wide_square(1ULL << 32).high());
+    io::printf("%llx\n", (unsigned long long)acc.sum.high());
+    io::printf("%llx\n", (unsigned long long)wide_square(1ULL << 32).high());
 
     // The usual arithmetic conversions: each result's type is the only one with the method called on it.
     uint128_t u = (uint128_t)3 << 64;
     int128_t s = -2;
     uint64_t factor = 2;
     unsigned long one = 1;
-    printf("%llx %llx %d\n", (unsigned long long)(s + u).high(), (unsigned long long)(factor * u).high(),
+    io::printf("%llx %llx %d\n", (unsigned long long)(s + u).high(), (unsigned long long)(factor * u).high(),
            (s + one).is_negative());
 
     // Bare __int128, and a header's signed __int128 through a typedef.
     __int128 bare = wide_negate(1);
-    printf("%d %d\n", bare.is_negative(), wide_negate(2).is_negative());
+    io::printf("%d %d\n", bare.is_negative(), wide_negate(2).is_negative());
 
     return 0;
 }

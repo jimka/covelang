@@ -4,8 +4,8 @@
 
 // std::mem's API (docs/std/mem.md): the Allocator interface and mem::heap.
 import std::libc::string as cstring;
-import std::libc::stdint;
 import std::mem { Allocator };
+import std::types;
 import std::test;
 
 [[test]] void heap_allocates_and_resizes_with_a_copy() {

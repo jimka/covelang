@@ -1,10 +1,11 @@
 // Must-use results (spec 6): which ignored calls warn.
+import std::io;
 import lib;
 import c "stdio.h";
 
 int parse(const char *s) { return s[0] - '0'; }
 [[discardable]] int reset(int *counter) { *counter = 0; return 0; }
-void log_line(const char *s) { printf("%s\n", s); }
+void log_line(const char *s) { io::printf("%s\n", s); }
 static int step(int *i) { return ++*i; }
 
 int main() {

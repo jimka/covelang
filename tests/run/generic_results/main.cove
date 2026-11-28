@@ -1,8 +1,8 @@
 // Return type lists on generic functions and on functions of generic impls (spec 8.1, 8.5, 8.6, 8.7).
 import vec { Vec };
 import user;
-import c "stdio.h";
-import c "stdlib.h";
+import std::io;
+import std::mem;
 
 struct Vec2 { float x; float y; }
 
@@ -57,39 +57,39 @@ int main() {
     }
 
     int top, bool ok = v.pop();
-    printf("%d %d %d\n", top, ok, (int)v.cap);
+    io::printf("%d %d %d\n", top, ok, (int)v.cap);
 
     double d, int head = v.paired<double>(2.5);
-    printf("%.1f %d\n", d, head);
+    io::printf("%.1f %d\n", d, head);
 
     int f, bool found = vec::first_of<int>(&v);
-    printf("%d %d %d\n", f, found, vec::head_or(&v, -1));
-    printf("%d\n", user::last_plus_first(&v));
+    io::printf("%d %d %d\n", f, found, vec::head_or(&v, -1));
+    io::printf("%d\n", user::last_plus_first(&v));
 
     Vec<Vec2> points = {};
     points.push((Vec2){ 1, 2 });
     Vec2 p, _ = points.pop();
     Vec2 q, bool any = points.pop();
-    printf("%.0f %.0f %d %.0f\n", p.x, p.y, any, q.x);
+    io::printf("%.0f %.0f %d %.0f\n", p.x, p.y, any, q.x);
 
     int *raw, size_t cap = Vec<int>::grown(nullptr, 0);
-    printf("%d\n", (int)cap);
-    free(raw);
+    io::printf("%d\n", (int)cap);
+    mem::heap.free(raw, cap * sizeof(int), alignof(int));
 
     Vec<char> c = {};
     char ch, bool got = c.pop();
-    printf("%c %d\n", ch, got);
+    io::printf("%c %d\n", ch, got);
 
     Countdown down = { 4 };
-    printf("%d\n", drain<Countdown>(&down));
+    io::printf("%d\n", drain<Countdown>(&down));
 
     long l, long r = v.split<long>(7);
     double x, double y = Split::split<double>(&v, 0.5);
-    printf("%ld %ld %.1f %.1f\n", l, r, x, y);
+    io::printf("%ld %ld %.1f %.1f\n", l, r, x, y);
 
     const char *words[] = { "cove" };
     const char *word, bool has = vec::first<const char *>(words, 1);
-    printf("%s %d\n", word, has);
+    io::printf("%s %d\n", word, has);
 
     v.release();
     points.release();

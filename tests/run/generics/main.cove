@@ -2,9 +2,8 @@
 import box { Pair, Stack };
 import pick;
 import other;
-import c "stdio.h";
-import c "string.h";
-import c "stddef.h";
+import std::io;
+import std::string;
 
 struct Vec2 { float x; float y; }
 struct Bag { Stack<int> ints; compose Pair<int, int> p; }
@@ -17,59 +16,59 @@ struct Picked {                                                    // so are Cel
 }
 
 static bool less_int(int a, int b) { return a < b; }
-static bool less_str(const char *a, const char *b) { return strcmp(a, b) < 0; }
+static bool less_str(const char *a, const char *b) { return string::view(a).compare(string::view(b)) < 0; }
 static int twice(int x) { return 2 * x; }
 
 int main() {
     int a = 3;
     int b = 5;
     box::swap<int>(&a, &b);
-    printf("%d %d\n", a, b);
-    printf("%d\n", pick::larger<int>(a, b, less_int));
-    printf("%s\n", box::max<const char *>("pear", "apple", less_str));
+    io::printf("%d %d\n", a, b);
+    io::printf("%d\n", pick::larger<int>(a, b, less_int));
+    io::printf("%s\n", box::max<const char *>("pear", "apple", less_str));
 
     Path path = {};
     box::push<Vec2>(&path, (Vec2){ 1, 2 });
     box::push<Vec2>(&path, (Vec2){ 3, 4 });
-    printf("%d %d\n", (int)box::top<Vec2>(&path).y, (int)path.count);
+    io::printf("%d %d\n", (int)box::top<Vec2>(&path).y, (int)path.count);
 
     Stack<size_t> sizes = {};
     box::push<unsigned long>(&sizes, 7);
-    printf("%d\n", (int)sizes.items[0]);
+    io::printf("%d\n", (int)sizes.items[0]);
 
     Stack<int> inner = {};
     box::push<int>(&inner, 9);
     Stack<Stack<int>> nested = {};
     box::push<Stack<int>>(&nested, inner);
-    printf("%d\n", box::top<Stack<int>>(&nested).items[0]);
+    io::printf("%d\n", box::top<Stack<int>>(&nested).items[0]);
 
     Pair<int, Pair<int, double>> pp = box::pair_of<int, Pair<int, double>>(1, box::pair_of<int, double>(2, 2.5));
-    printf("%d %d %.1f\n", pp.first, pp.second.first, pp.second.second);
+    io::printf("%d %d %.1f\n", pp.first, pp.second.first, pp.second.second);
 
     Bag bag = { .first = 1, .second = 2 };
     box::push<int>(&bag.ints, bag.first + bag.second);
-    printf("%d\n", box::top<int>(&bag.ints));
+    io::printf("%d\n", box::top<int>(&bag.ints));
 
     Stack<int (*)(int)> fns = {};
     box::push<int (*)(int)>(&fns, twice);
-    printf("%d\n", box::top<int (*)(int)>(&fns)(21));
+    io::printf("%d\n", box::top<int (*)(int)>(&fns)(21));
 
     int (*fp)(int, int, bool (*)(int, int)) = &box::max<int>;
-    printf("%d\n", fp(1, 2, less_int));
-    printf("%.1f\n", other::best());
-    printf("%d\n", box::answer());
+    io::printf("%d\n", fp(1, 2, less_int));
+    io::printf("%.1f\n", other::best());
+    io::printf("%d\n", box::answer());
 
     Stack<int> filled = {};
     box::fill<int>(&filled, 7, 3);
-    printf("%d\n", (int)filled.count);
+    io::printf("%d\n", (int)filled.count);
 
-    Stack<FILE *> files = {};
-    box::push<FILE *>(&files, stdout);
-    fprintf(box::top<FILE *>(&files), "file\n");
-    printf("%d\n", box::compares);
-    printf("%d %d\n", (int)sizeof(box::Padded<char>), box::hidden(3));
-    printf("%d %d\n", alignof(box::Aligned<char>) == alignof(long), alignof(Raw) == alignof(double));
-    printf("%d\n", sizeof(Picked) == sizeof(long) + sizeof(size_t));
+    Stack<io::File *> files = {};
+    box::push<io::File *>(&files, stdout);
+    box::top<io::File *>(&files).write_line("file");
+    io::printf("%d\n", box::compares);
+    io::printf("%d %d\n", (int)sizeof(box::Padded<char>), box::hidden(3));
+    io::printf("%d %d\n", alignof(box::Aligned<char>) == alignof(long), alignof(Raw) == alignof(double));
+    io::printf("%d\n", sizeof(Picked) == sizeof(long) + sizeof(size_t));
 
     return 0;
 }

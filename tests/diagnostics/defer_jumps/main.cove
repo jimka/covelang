@@ -1,5 +1,5 @@
 // Jumps and deferred statements (spec 7.12): what a deferred statement may not hold, and jumps past a defer.
-import c "stdio.h";
+import std::io;
 
 static int value(void) { return 1; }
 
@@ -46,7 +46,7 @@ void past(int k) {
     switch (k) {
     case 0:
         ;
-        defer puts("zero");
+        defer io::write_line("zero");
         break;
     case 1:                              // error: this 'case' label jumps past the defer on line <zero> into its scope
         break;
@@ -65,13 +65,13 @@ void past(int k) {
     }
 
     goto skip;                           // error: 'goto skip' jumps past the defer on line <skipped> into its scope
-    defer puts("skipped");
+    defer io::write_line("skipped");
 skip:
     ;
 
     goto inner;                          // error: 'goto inner' jumps past the defer on line <inner> into its scope
     {
-        defer puts("inner");
+        defer io::write_line("inner");
     inner:
         ;
     }
@@ -80,14 +80,14 @@ skip:
 void allowed(int k) {
 again:
     ;
-    defer puts("each round");
+    defer io::write_line("each round");
 
     if (k-- > 0) {
         goto again;                      // fine: back to before the defer, which runs
     }
 
     {
-        defer puts("block");
+        defer io::write_line("block");
         goto done;                       // fine: out of the block
     }
 

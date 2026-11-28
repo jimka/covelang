@@ -2,8 +2,7 @@
 import box { Stack };
 import wrap;
 import user;
-import c "stdio.h";
-import c "stddef.h";
+import std::io;
 
 struct Bag { compose Stack<int> st; }
 struct Pair<A, B> { A a; B b; }
@@ -89,13 +88,13 @@ impl Stack<const char *> {
 
 impl Show for Stack<int> {
     void show() {
-        printf("[");
+        io::printf("[");
 
         for (size_t i = 0; i < self.count; i++) {
-            printf("%s%d", i == 0 ? "" : " ", self.items[i]);
+            io::printf("%s%d", i == 0 ? "" : " ", self.items[i]);
         }
 
-        printf("]\n");
+        io::printf("]\n");
     }
 }
 
@@ -113,34 +112,34 @@ int main() {
     s.push(9);
     s.push(2);
     int last = s.pop();
-    printf("%d %d\n", last, (int)s.count);
-    printf("%d\n", s.total());
+    io::printf("%d %d\n", last, (int)s.count);
+    io::printf("%d\n", s.total());
 
     Stack<double> h = s.map<double>(half);
-    printf("%.1f\n", h.items[1]);
+    io::printf("%.1f\n", h.items[1]);
 
     Stack<const char *> w = Stack<const char *>::of("hi");
-    printf("%s\n", w.pop());
+    io::printf("%s\n", w.pop());
 
     Stack<int> *ps = &s;
     ps.push(7);
-    printf("%d\n", (int)ps.count);
-    printf("%d %d\n", Stack<int>::of(5).total(), Stack<int>::of(6).pop());
+    io::printf("%d\n", (int)ps.count);
+    io::printf("%d %d\n", Stack<int>::of(5).total(), Stack<int>::of(6).pop());
 
     wrap::push_int(&s, 1);
-    printf("%d\n", (int)s.count);
+    io::printf("%d\n", (int)s.count);
 
     Bag bag = {};
     bag.push(3);
-    printf("%d\n", bag.total());
+    io::printf("%d\n", bag.total());
 
     Stack<char> c = Stack<char>::of('a');
     c.push('b');
-    printf("%d\n", (int)c.count);
+    io::printf("%d\n", (int)c.count);
 
     int ints[3] = { 1, 2, 3 };
     Stack<double> d = Stack<double>::from<int>(ints, 3, to_double);
-    printf("%.1f\n", d.items[2]);
+    io::printf("%.1f\n", d.items[2]);
 
     Stack<int>::of(8).show();
     Show::show(&s);
@@ -148,17 +147,17 @@ int main() {
     Vec2 v = Vec2::of<int>(2, to_float);
     Pair<int, int> p = { 1, 2 };
     Pair<int, int> q = v.id<Pair<int, int>>(p);
-    printf("%.1f %d\n", v.y, q.b);
+    io::printf("%.1f %d\n", v.y, q.b);
 
     Cell<int> cell = { 7 };
     cell.reset();
-    printf("%d %d\n", cell.get(), cell.same(p).b);
+    io::printf("%d %d\n", cell.get(), cell.same(p).b);
 
     Number a = { 1 };
     int size = 5;
     bool less = a.n < size;
-    printf("%d %d %s\n", less, Stack<int>::pair(1, 2).total(), Stack<Text>::word().pop());
-    printf("%d\n", user::chars());
+    io::printf("%d %d %s\n", less, Stack<int>::pair(1, 2).total(), Stack<Text>::word().pop());
+    io::printf("%d\n", user::chars());
 
     return 0;
 }

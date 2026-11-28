@@ -1,5 +1,5 @@
 // Multiple return values, from the tour (spec 6.2, 6.3).
-import c "stdio.h";
+import std::io;
 
 struct Error { int code; }
 
@@ -13,12 +13,12 @@ struct Error { int code; }
 
 int main() {
     int n, Error err = parse_digit('7');     // declares n and err
-    printf("%d %d\n", n, err.code);
+    io::printf("%d %d\n", n, err.code);
 
     n, err = parse_digit('x');               // assigns both
-    printf("%d %d\n", n, err.code);
+    io::printf("%d %d\n", n, err.code);
 
     _, Error last = parse_digit('3');        // _ skips a value
-    printf("%d\n", last.code);
+    io::printf("%d\n", last.code);
     return 0;
 }

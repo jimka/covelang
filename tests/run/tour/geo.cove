@@ -1,6 +1,6 @@
 // Tour sections 2 to 5: the finished geo module.
 import c "math.h";
-import c "stdio.h";
+import std::io;
 
 struct Vec2 { float x; float y; }
 
@@ -40,7 +40,7 @@ impl Body {
         self.pos.x += self.vel.x * dt;
         self.pos.y += self.vel.y * dt;
     }
-    void describe() { printf("body at %.1f, %.1f\n", self.pos.x, self.pos.y); }
+    void describe() { io::printf("body at %.1f, %.1f\n", self.pos.x, self.pos.y); }
     void report()   { self.describe(); }
 }
 
@@ -58,5 +58,5 @@ impl Measure for Rect {
 }
 
 impl Circle {
-    void describe() { printf("circle r=%.1f\n", self.r); }
+    void describe() { io::printf("circle r=%.1f\n", self.r); }
 }

@@ -1,5 +1,5 @@
 // box: generic structs and functions (spec 8), used by every other module of the test.
-import c "stddef.h";
+import std::types;
 
 struct Pair<A, B> { A first; B second; }
 struct Stack<T> { T items[4]; size_t count; }

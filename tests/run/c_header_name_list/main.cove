@@ -1,9 +1,9 @@
 // A listed function is typed, so `.` on the pointer it returns is auto-deref (spec 2.4, 4.1).
-import std::libc;
+import std::io;
 import lw;
 
 int main() {
-    printf("%d %d\n", lw::__lw_get().x, lw::__LW_MAX);
+    io::printf("%d %d\n", lw::__lw_get().x, lw::__LW_MAX);
 
     return 0;
 }

@@ -4,15 +4,14 @@
 
 // std::string's API (docs/std/string.md): Str views and String, the owning null-terminated byte string, on the heap,
 // from an arena and from a counting allocator that can be told to fail.
-import std::libc::stdint;
-import std::libc::io as cio;
-import std::libc::string as cstring;
-import std::libc::stdlib;
 import std::error { Error, OUT_OF_MEMORY, STD };
 import std::mem { Allocator };
 import std::mem::arena { Arena, GUARD_SIZE };
 import std::string { Str, String, view, NOT_FOUND, INLINE_CAPACITY };
+import std::types;
 import std::test;
+import std::libc::io as cio;
+import std::libc::string as cstring;
 
 struct Record {
     int id;
@@ -20,7 +19,7 @@ struct Record {
 }
 
 /**
- * The state of an allocator over malloc: its calls, the blocks it has out, the size last asked for, the size of the
+ * The state of an allocator over mem::heap: its calls, the blocks it has out, the size last asked for, the size of the
  * block it gave last, and whether it fails.
  */
 struct Counter {
@@ -44,7 +43,7 @@ static void *counted_allocate(void *context, size_t size, size_t align) {
         return nullptr;
     }
 
-    void *block = malloc(size);
+    void *block, _ = mem::heap.allocate(size, align);
 
     if (block == nullptr) {
         return nullptr;
@@ -56,7 +55,10 @@ static void *counted_allocate(void *context, size_t size, size_t align) {
     return memset(block, '#', size);
 }
 
-/** realloc of p, or null while failing or when old_size is not the block's size, so that the caller's growth fails. */
+/**
+ * mem::heap's resize of p, or null while failing or when old_size is not the block's size, so that the caller's growth
+ * fails.
+ */
 static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size, size_t align) {
     Counter *counter = context;
     counter.calls++;
@@ -68,17 +70,18 @@ static void *counted_resize(void *context, void *p, size_t old_size, size_t new_
     }
 
     counter.held = new_size;
+    void *resized, _ = mem::heap.resize(p, old_size, new_size, align);
 
-    return realloc(p, new_size);
+    return resized;
 }
 
-/** free of p, counted. */
-static void counted_free(void *context, void *p, size_t size, [[maybe_unused]] size_t align) {
+/** mem::heap's free of p, counted. */
+static void counted_free(void *context, void *p, size_t size, size_t align) {
     Counter *counter = context;
     counter.calls++;
     counter.freed = size;
     counter.blocks--;
-    free(p);
+    mem::heap.free(p, size, align);
 }
 
 static const mem::AllocatorFunctions counted_functions = { counted_allocate, counted_resize, counted_free };

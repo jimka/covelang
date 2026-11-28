@@ -6,7 +6,7 @@ source "$(dirname "$0")/lib.sh"
 
 # Copies of calc's bodies live in calc's header, so editing a copied body compiles main again.
 printf 'inline int twice(int x) { return 2 * x; }\nint add(int a, int b) { return a + b; }\nint other() { return 1; }\n' >source/calc.cove
-printf 'import calc;\nimport c "stdio.h";\n\nint main() {\n    int n = 0;\n    [[inline]] n = calc::add(calc::twice(2), 1);\n    printf("%%d\\n", n);\n\n    return 0;\n}\n' >source/main.cove
+printf 'import std::io;\nimport calc;\n\nint main() {\n    int n = 0;\n    [[inline]] n = calc::add(calc::twice(2), 1);\n    io::printf("%%d\\n", n);\n\n    return 0;\n}\n' >source/main.cove
 prints 5 "$COVE" run
 grep -q 'calc__add__always_inline__(calc__twice__always_inline__(2), 1)' build/debug/c/main.c
 grep -q '^\[\[maybe_unused\]\] static inline int calc__twice__inline__(int x) {' build/debug/c/calc.cove.h

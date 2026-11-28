@@ -1,6 +1,5 @@
 // Tour section 2: a module with a private helper.
 import c "math.h";
-import c "stdio.h";
 
 struct Vec2 { float x; float y; }
 

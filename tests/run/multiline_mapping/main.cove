@@ -1,12 +1,12 @@
 // Each value printed is a __LINE__ that the C compiler read inside a statement written over several lines, so it must
 // be the line that holds it here. Without newline padding, every value of a statement would be its first line.
-import c "stdio.h";
+import std::io;
 
 #define SAME(x) (x)
 
 /** Print `what` and two lines, and return false, so that a condition can report the lines it is on. */
 bool show(const char *what, int first, int second) {
-    printf("%s %d %d\n", what, first, second);
+    io::printf("%s %d %d\n", what, first, second);
 
     return false;
 }
@@ -58,7 +58,7 @@ int main() {
                __LINE__);
     (void)show("macro argument", __LINE__, SAME(
         __LINE__));
-    printf("%s %d"
+    io::printf("%s %d"
            " %d\n", "string pieces", __LINE__, __LINE__);
 
     if (show("if", __LINE__, 0) ||

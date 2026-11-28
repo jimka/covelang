@@ -1,7 +1,6 @@
 // String literals as std::string's Str (spec 7.7): every place a literal converts, and the places it stays C's.
 import std::io;
 import std::libc::stdint;
-import std::libc::string as cstring;
 import std::string { Str, view };
 import std::text::utf8;
 
@@ -83,7 +82,7 @@ void check_initializers() {
     io::printf("empty %zu %d\n", empty.len, empty.data != nullptr);
     io::printf("nul %zu %c\n", z.len, z.data[2]);
     io::printf("joined %zu esc %zu\n", joined.len, esc.len);
-    io::printf("fmt %d\n", fmt.len == cstring::strlen(fmt.data));
+    io::printf("fmt %d\n", fmt.len == view(fmt.data).len);
     io::printf("paren %zu const %zu typedef %zu\n", p.len, c.len, t.len);
 }
 

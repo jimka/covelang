@@ -1,7 +1,7 @@
 // box: a generic function bounded by hash::Hash, and the trait's impl for a pointer type, outside the trait's module
 // (spec 3.5, 3.8).
+import std::types;
 import hash;
-import c "stddef.h";
 
 /** The sum of the hashes of the `n` items at `items`. */
 size_t hash_sum<T: hash::Hash>(T *items, size_t n) {

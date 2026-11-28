@@ -1,7 +1,7 @@
 // Tour section 4: trait methods, qualified forms, inherent-over-trait preference and the orphan rule (spec 3.3-3.5).
 import geo { Vec2, Circle, Rect, Measure, Default };
 import util::mathx;                               // brings in Vec2::dot
-import c "stdio.h";
+import std::io;
 
 trait Describe { int describe(); }
 trait Label { int describe(); static int kind(); }
@@ -35,17 +35,17 @@ int main() {
     Rect r = { .pos = Vec2::new(5, 5), .w = 2, .h = 3 };
     Square s = { 3 };
 
-    printf("%.2f %.2f\n", c.area(), c.perimeter());          // Circle__Measure__area(&c)
-    printf("%.2f %.2f\n", r.area(), Measure::area(&r));
-    printf("%.1f\n", s.area());
+    io::printf("%.2f %.2f\n", c.area(), c.perimeter());      // Circle__Measure__area(&c)
+    io::printf("%.2f %.2f\n", r.area(), Measure::area(&r));
+    io::printf("%.1f\n", s.area());
 
     Vec2 z = Vec2::zero();                                    // or Vec2::Default::zero()
     Vec2 z2 = Vec2::Default::zero();
     Vec2 z3 = geo::Vec2::geo::Default::zero();
-    printf("%.1f %.1f %.1f\n", z.x, z2.y, z3.x);
+    io::printf("%.1f %.1f %.1f\n", z.x, z2.y, z3.x);
 
-    printf("%d %d\n", s.describe(), Describe::describe(&s));                          // inherent first
-    printf("%d %d %d\n", Describe::describe(&r), Label::describe(&r), Rect::kind());  // r.describe() is ambiguous
-    printf("%.1f\n", c.pos.dot(r.pos));                                               // extension method
+    io::printf("%d %d\n", s.describe(), Describe::describe(&s));                         // inherent first
+    io::printf("%d %d %d\n", Describe::describe(&r), Label::describe(&r), Rect::kind()); // r.describe() is ambiguous
+    io::printf("%.1f\n", c.pos.dot(r.pos));                                              // extension method
     return 0;
 }

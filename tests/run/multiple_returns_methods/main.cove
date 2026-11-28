@@ -1,5 +1,5 @@
 // Return type lists on methods, static impl functions and traits (spec 3.3, 3.4, 6.2).
-import c "stdio.h";
+import std::io;
 
 struct Range { int lo; int hi; }
 
@@ -26,21 +26,21 @@ Range make_range(void) { return (Range){ 10, 20 }; }
 
 int main() {
     Range r, bool ok = Range::make(0, 8);                  // T::f
-    printf("%d %d %d\n", r.lo, r.hi, ok);
+    io::printf("%d %d %d\n", r.lo, r.hi, ok);
 
     int lo, int hi = r.bounds();                           // x.m()
-    printf("%d %d\n", lo, hi);
+    io::printf("%d %d\n", lo, hi);
 
     Range left, Range right = r.halves();                  // a trait method through '.'
-    printf("%d-%d %d-%d\n", left.lo, left.hi, right.lo, right.hi);
+    io::printf("%d-%d %d-%d\n", left.lo, left.hi, right.lo, right.hi);
 
     left, right = Split::halves(&right);                   // Tr::m(p); the call runs before any assignment
-    printf("%d-%d %d-%d\n", left.lo, left.hi, right.lo, right.hi);
+    io::printf("%d-%d %d-%d\n", left.lo, left.hi, right.lo, right.hi);
 
     Range u, int width = Range::Split::unit(5);            // T::Tr::f
-    printf("%d-%d %d\n", u.lo, u.hi, width);
+    io::printf("%d-%d %d\n", u.lo, u.hi, width);
 
     lo, hi = make_range().bounds();                        // a receiver that is not an lvalue
-    printf("%d %d\n", lo, hi);
+    io::printf("%d %d\n", lo, hi);
     return 0;
 }

@@ -1,9 +1,9 @@
 // C macros whose arguments the parser reads as C does: type arguments and string macros (spec 2.4).
-import c "stdio.h";
+import std::io;
+import std::types;
 import c "stdarg.h";
 import c "stddef.h";
 import c "inttypes.h";
-import c "stdint.h";
 import c "time.h";
 import c "vec.h";
 import geo;
@@ -76,34 +76,34 @@ int sum_vecs(int n, ...) {
 }
 
 int main() {
-    printf("%d\n", sum(3, 1, 2, 3));                                           // 6
-    printf("%d\n", sum_pairs(2, (Pair){ 1, 2 }, (Pair){ 3, 4 }));               // 10
+    io::printf("%d\n", sum(3, 1, 2, 3));                                        // 6
+    io::printf("%d\n", sum_pairs(2, (Pair){ 1, 2 }, (Pair){ 3, 4 }));           // 10
     Vec a = { 1, 2 };
     Vec b = { 3, 4 };
-    printf("%d\n", sum_vecs(2, &a, &b));                                       // 10
+    io::printf("%d\n", sum_vecs(2, &a, &b));                                   // 10
 
     // A C struct's members, read from its header, are designators like a Cove struct's.
     struct tm t = { .tm_year = 70, .tm_mday = 2 };
-    printf("%d %d\n", t.tm_year, t.tm_mday);                                    // 70 2
+    io::printf("%d %d\n", t.tm_year, t.tm_mday);                                // 70 2
 
     // offsetof sees the C layout: a composed field's members are reached through its name (spec 5.1).
-    printf("%zu %zu\n", offsetof(struct Circle, r), offsetof(Circle, base.y)); // 8 4
-    printf("%zu\n", offsetof(Pair, b));                                        // 4
-    printf("%zu %zu\n", Shape::y_offset(), offsetof(geo::Point, y));            // 4 4
+    io::printf("%zu %zu\n", offsetof(struct Circle, r), offsetof(Circle, base.y)); // 8 4
+    io::printf("%zu\n", offsetof(Pair, b));                                    // 4
+    io::printf("%zu %zu\n", Shape::y_offset(), offsetof(geo::Point, y));        // 4 4
 
     // A local variable that shadows a type name is an expression argument.
     {
         int Pair = 5;
-        printf("%d\n", Pair);                                                  // 5
+        io::printf("%d\n", Pair);                                              // 5
     }
 
     // A macro next to a string literal joins the concatenation.
     int64_t big = 9000000000;
-    printf("%" PRId64 " %" PRIx64 "\n", big, big);                             // 9000000000 218711a00
-    puts(GREETING ", " WORLD);                                                 // hello, world
+    io::printf("%" PRId64 " %" PRIx64 "\n", big, big);                         // 9000000000 218711a00
+    io::write_line(GREETING ", " WORLD);                                       // hello, world
 
     // A macro that starts a line joins the literal after it.
-    printf("%" PRId64 " %"
+    io::printf("%" PRId64 " %"
            PRIx64 "\n", big, big);                                       // 9000000000 218711a00
 
     return 0;

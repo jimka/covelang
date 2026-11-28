@@ -1,5 +1,5 @@
 // The trait's module holds its impl for a C struct, which belongs to no module (orphan rule, spec 3.5, 3.7).
-import c "stdio.h";
+import std::io;
 import c "shapes.h";
 
 trait Show {
@@ -7,5 +7,5 @@ trait Show {
 }
 
 impl Show for struct cpair {
-    void show() { printf("cpair %d %d\n", self.a, self.b); }
+    void show() { io::printf("cpair %d %d\n", self.a, self.b); }
 }

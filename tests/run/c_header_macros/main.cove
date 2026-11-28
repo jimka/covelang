@@ -1,14 +1,14 @@
 // An object-like macro has the type of its expansion (spec 2.4), so '.' auto-derefs a macro that is a pointer.
-import c "stdio.h";
+import std::io;
 import c "stddef.h";
 import c "counter.h";
 
 int main() {
     COUNTER.hits = 4;                                         // COUNTER->hits = 4
-    printf("%d\n", COUNTER.hits);                             // 4
+    io::printf("%d\n", COUNTER.hits);                         // 4
 
     // NULL is void *; a conditional with a pointer of another type has that type, as in C.
-    printf("%d\n", (COUNTER != NULL ? COUNTER : NULL).hits);  // 4
-    printf("%d\n", (COUNTER == NULL ? NULL : COUNTER).hits);  // 4
+    io::printf("%d\n", (COUNTER != NULL ? COUNTER : NULL).hits); // 4
+    io::printf("%d\n", (COUNTER == NULL ? NULL : COUNTER).hits); // 4
     return 0;
 }

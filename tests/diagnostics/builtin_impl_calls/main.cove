@@ -1,8 +1,8 @@
 // Every way an impl may name a built-in or pointer type, and calls of their functions that are errors (spec 3.8).
-import c "stdio.h";
-import c "stddef.h";
-import c "time.h";
 import std::ops;
+import std::types;
+import c "stdio.h";
+import c "time.h";
 
 struct Point { int x; int y; }
 struct Box<T> { T value; }

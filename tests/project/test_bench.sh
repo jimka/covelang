@@ -7,8 +7,7 @@ source "$(dirname "$0")/lib.sh"
 # Benchmarks: [[bench]] in test files, run by cove test --bench with std::bench (spec 7.8, docs/build.md,
 # docs/std/bench.md). The numbers vary, so the lines are matched by their form, in the order the runner prints them.
 cat >source/sum.cove <<'COVE'
-import std::libc::stddef;
-import std::libc::stdint;
+import std::types;
 
 uint64_t sum(const uint8_t *p, size_t n) {
     uint64_t total = 0;
@@ -22,10 +21,10 @@ uint64_t sum(const uint8_t *p, size_t n) {
 COVE
 
 cat >source/sum_test.cove <<'COVE'
-import sum;
 import std::bench;
 import std::test;
-import std::libc::stdint;
+import std::types;
+import sum;
 
 static uint8_t data[64];
 

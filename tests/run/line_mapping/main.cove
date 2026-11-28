@@ -1,12 +1,12 @@
 // Each value printed is a __LINE__ that the C compiler read through cove's #line directives, so it must be the line
 // that holds it here. A blank line or comment between two items makes the generated C drift from this file.
-import c "stdio.h";
+import std::io;
 
 import lib;
 
 /** Print `line` after `what`, and return false, so that a condition can report the line it is on. */
 bool at(const char *what, int line) {
-    printf("%s %d\n", what, line);
+    io::printf("%s %d\n", what, line);
 
     return false;
 }
@@ -82,13 +82,13 @@ int main() {
 
     } closed = { __LINE__ };
     Counter counter = {};
-    printf("members %zu %zu\n", sizeof(members.first), sizeof(members.second));
-    printf("instance %zu\n", sizeof(spaced.line));
-    printf("closing brace %d\n", closed.line);
-    printf("enumerators %d %d\n", FIRST, SECOND);
-    printf("after a skipped impl item %d\n", counter.method());
-    printf("after a skipped function %d\n", function());
-    printf("generic copies %d %d\n", lib::first_line(), lib::second_line());
+    io::printf("members %zu %zu\n", sizeof(members.first), sizeof(members.second));
+    io::printf("instance %zu\n", sizeof(spaced.line));
+    io::printf("closing brace %d\n", closed.line);
+    io::printf("enumerators %d %d\n", FIRST, SECOND);
+    io::printf("after a skipped impl item %d\n", counter.method());
+    io::printf("after a skipped function %d\n", function());
+    io::printf("generic copies %d %d\n", lib::first_line(), lib::second_line());
 
     return 0;
 }
