@@ -488,3 +488,11 @@ Further cases:
 [^no-off]: `c_visibility` has an option with a value because it has two modes; `warn_c_names` is a boolean that only the project or the command line turns on, so the simplest form is one option that turns it on. The profile booleans' `--no-debug-info` is the precedent should an off switch be wanted.
 
 [^vscode]: `editors/vscode/check.js` runs `cove check --index` (and `--tests`) with fixed arguments in the project directory ([check.js:85](../editors/vscode/check.js#L85)), so `cove.project` is read and its key applies. Its diagnostic pattern already accepts `warning`. A single file opened outside a project gets no warnings, since the extension passes no option; CLAUDE.md's known gaps record it.
+
+---
+
+## Implementation Notes
+
+- **The manual VS Code step of `## Verification` was not performed.** The worker ran under the constraint not to install anything into the user's VS Code. What the extension reads is covered by `tests/project/test_c_names.sh` case 13: `cove check` in a project whose `cove.project` sets `warn_c_names = true` prints the warning at `source/main.cove:2:14`, in the `file:line:col: warning:` form `check.js`'s pattern accepts. Seeing it in the Problems view stays a manual check for the user.
+- No deviation from the plan otherwise. The lambda in `is_quiet_c_name` is written over three lines to stay within 120 columns, and line numbers were those of `b252e5f`, which differs from `fcb1040` only in `plans/`.
+- **Own headers no longer exempt (the user's change, 2026-11-28).** After trying the flag, the user expected `printf` to warn in a module that writes `import c "stdio.h"` itself, as in `tests/run/generics`, and dropped user decision 3: the compiler cannot tell a module that wraps C on purpose from one that calls C directly. `Module::c_own` and its copy in `read_c_headers` are gone, `is_quiet_c_name` asks only the `c_listed` sets, and a module's own `export import` list still leaves its own uses of the listed names quiet (plan choice 3, which is list-based). The diagnostics test now expects `own_count` in `main` and `wrap_make` in `wrap` to warn; the advisory about transitive visibility hiding an own header's name from `c_own` no longer applies, so its known-gap clause is removed.
