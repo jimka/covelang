@@ -389,6 +389,49 @@ This prints `7 0`, `0 1` and `0`. Each element of the declaration is a type and 
 
 The standard library's error type works this way, an `Error` of a code and a domain: `int port, Error e = parse_port(text);`, then `e.failed()`. [std::error](std/error.md) has the details.
 
+### Cleaning up with defer
+
+`defer` puts the cleanup next to what it cleans up, and it runs however the block is left. Several run in reverse order, and the value of a `return` is taken first, before they run.
+
+```cove
+// lines.cove
+import std::io;
+
+/** The number of lines in the file at path, or -1 when it cannot be opened or read. */
+int count_lines(const char *path) {
+    io::File *file, io::Error e = io::open_file(path, io::READ);
+
+    if (e.failed()) {
+        return -1;
+    }
+
+    defer (void)file.close();            // runs at each return below
+
+    char line[256];
+    int count = 0;
+
+    while (true) {
+        char *got, io::Error error = file.read_line(line, (int)sizeof line);
+
+        if (error.failed()) {
+            return -1;
+        }
+
+        if (got == nullptr) {
+            return count;
+        }
+
+        count++;
+    }
+}
+
+int main() {
+    return count_lines("lines.cove") < 0;
+}
+```
+
+The rules for jumps and names are in [spec 7.12](spec.md#712-deferred-statements).
+
 ## 7. Working with C
 
 - **Calling C from Cove:** `import c "header.h";`. In your own modules a header makes visible what it declares itself, not what the other headers it includes declare: `import c "stdio.h";` gives `printf` and `FILE` but not `size_t`, which comes with `import c "stddef.h";` or `import std::libc;`. Its functions, types and macros become available, unqualified and unchanged, in the module and in the modules that import it directly. A macro that stands for a value has that value's type, so `INT_MAX` is an `int` and `stdout` a `FILE *` to Cove, and `.` auto-derefs it like any pointer. [From C to Cove](from-c.md#calling-c-from-cove) covers qualified C names, names starting with `__`, linking libraries and pkg-config.

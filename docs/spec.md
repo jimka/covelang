@@ -593,7 +593,7 @@ Cove is close to a superset of C23; the differences below are the only places va
 
 | Change | Effect on C code |
 | --- | --- |
-| New keywords `import`, `impl`, `trait`, `compose`, `self`, `Self`, `int128_t`, `uint128_t` (7.10) | Identifiers with these names must be renamed |
+| New keywords `import`, `impl`, `trait`, `compose`, `defer` (7.12), `self`, `Self`, `int128_t`, `uint128_t` (7.10) | Identifiers with these names must be renamed |
 | A struct, union or enum tag declared in Cove, by a definition or by `struct Node;`, is a type name (`Node n;` means `struct Node n;`); naming a tag, as in `struct stat st;`, does not make it one | Code with a typedef and a struct tag of the same name but different types is rejected |
 | No declarators after a named struct, union or enum body (7.2) | `struct A { … } a;` must be split into a definition and a declaration |
 | One declarator per declaration (7.3) | `int a, b;`, `float x, y;` members and `for (int i = 0, j = n; …)` must be split into one declaration per name |
@@ -689,6 +689,8 @@ The examples here and in the other documents leave out the `[[maybe_unused]]` on
     Why each form is C23-equivalent to its Cove meaning: `typeof_unqual` does not evaluate an operand whose type is not variably modified, and a declaration without an initializer runs no code, so nothing moves before the statement. Each operand is evaluated once, where it was written, by the assignment to its temporary, whose type is the operand's own without qualifiers, as its value has after lvalue conversion, so no conversion happens. `&&` and `?:` evaluate their first operand first, with a sequence point after it, and their second only when needed, which is the rule that a failed test skips the rest. `t ? t : b` has the type of `a ? a : b` (4.4); `nullptr` beside a pointer gives that pointer's type, and two `void` branches are allowed. Braces end a scope, and with it the life of a compound literal, so an expression statement in a block gets none, while the body of a control statement is a block in C already (6.8.4, 6.8.5) and a label in a block takes its statement's temporaries unbraced too. Jumping past a declaration of a type that is not variably modified is allowed; a `goto` or `case` that jumps past a statement whose tested operand has a variably modified type is rejected by the C compiler. `[[maybe_unused]]` covers an operand of `sizeof`, `typeof` or `_Generic`, which is not evaluated. The generated C needs a compiler with C23 `typeof_unqual`, such as gcc 13 or clang 16.
 
     Vector operations store values read more than once in temporaries declared the same way, with the vector's spelled type in place of `typeof_unqual` (7.11).
+
+- A `defer` prints nothing where it stands; its deferred statement is copied to each place where control leaves its scope (7.12).
 
 - Struct layout and calling convention are those of the target's C ABI.
 
@@ -971,6 +973,52 @@ typedef float V8f [[gnu::vector_size(32)]];    // C's form: 32 bytes, 8 lanes
 
     Why each form is C23-equivalent to its Cove meaning: each value read more than once is evaluated once, by the assignment to its temporary, which has the value's own type, so no conversion happens; the comma operator sequences that assignment before the reads; a brace list's items are evaluated in an unspecified order (C23 6.7.10), so a temporary is assigned before the list, in a comma expression, never inside it; an operand that names a variable is read directly, since reading it again has no effect, unless it is `volatile`, whose every read counts. A write whose value is thrown away leaves out the final `, t0`. A vector operation that needs a temporary is allowed only in a function body. A cast of a vector to an integer of its size keeps its bytes, as GNU C defines it; a mask whose lanes are all -1 has every bit set and one whose lanes are all 0 has none, in any byte order, so `~(int128_t)t0 == 0` holds exactly when every lane is equal and `(int128_t)t0 != 0` when some lane differs. The generated C passes `-Wno-psabi`: gcc otherwise warns that a vector of 32 bytes or more passed by value without AVX changes the ABI, which matters only between objects built with different flags.
 
+### 7.12 Deferred statements
+
+`defer` before a statement postpones that statement, the deferred statement, until control leaves the block holding the `defer`: at the block's closing `}`, or by a `return`, `break`, `continue` or `goto` that leaves it. The rules follow ISO/IEC TS 25755, the defer technical specification that C2y is expected to adopt as `_Defer`, narrowed where the last bullets say.
+
+```cove
+int first_byte(const char *path) {
+    FILE *in = fopen(path, "rb");
+
+    if (in == nullptr) {
+        return -1;
+    }
+
+    defer fclose(in);
+
+    char *buffer = malloc(4096);
+
+    if (buffer == nullptr) {
+        return -1;          // runs fclose(in)
+    }
+
+    defer free(buffer);
+
+    return fread(buffer, 1, 4096, in) > 0 ? buffer[0] : -1;    // runs free(buffer), then fclose(in)
+}
+```
+
+- **Placement.** A `defer` is an item of a block, `{ ... }`. It cannot follow a label or an attribute, or be the body of `if`, `else`, a loop or a `case`. The deferred statement is any statement but a declaration, a block included, and may hold `defer`s of its own, which run when its own blocks end.
+- **When it runs.** Reaching `defer` runs nothing. The deferred statement runs when control leaves the defer's scope, from the `defer` to the end of its block: by reaching the `}`, by a `return`, by a `break` or `continue` that leaves the block, or by a `goto` to a label outside the scope, also one earlier in the same block. Inner blocks run theirs first, and each block runs its deferred statements latest first. In a loop body a `defer` runs on each iteration that reaches it; a `break` out of a `switch` runs those of the blocks inside the switch.
+- **Returned values.** `return e;` evaluates `e` and converts it to the return type before the deferred statements run, so `defer free(p); return p->len;` reads `p->len` first. So do `return a, b;` and `return g();` (6.2). In a function with a named variadic parameter, deferred statements run before `va_end` (7.6).
+- **What skips them.** A call that does not return, such as `exit`, `abort`, `longjmp` or a `[[noreturn]]` function, leaves without running deferred statements, as does a signal.
+- **Jumps.** A `goto`, `case` or `default` may not jump into a defer's scope from outside it: forward past a `defer` in the same block, or into a block past its `defer`. Jumping out of the scope, also backward to before the `defer`, is allowed and runs it.
+- **Inside a deferred statement.** No `return`, and no `break` or `continue` that leaves it. No labels, and so no `goto`; no `case` or `default` of a switch outside it; no `static` or `thread_local` declaration. The TS allows labels and `goto` inside a deferred block, and does not mention statics; Cove forbids them because each exit runs a copy (lowering, below).
+- **Names.** While a `defer` is pending, from the `defer` to the end of its block and in the blocks inside it, declaring a name the deferred statement uses is an error: a variable, typedef, function, tag or enumerator. Names declared inside the deferred statement do not count, and declarations inside a later deferred statement are not checked against an earlier one. A C name used as `m::name` counts as `name`.
+- **Elsewhere.** Must-use (6.1) applies inside a deferred statement, and `[[inline]]` may mark it (`defer [[inline]] buf.release();`, 7.5).
+- **Lowering.** The deferred statement is printed as written before the `}` of its block, unless the block's last statement is a jump, and in braces before each jump that leaves its scope, so it runs where the TS runs it. In a function `f` of module `num` returning `int` with `defer free(p);` pending, and, for `break`, `defer f(); defer g();` in a loop body:
+
+    ```text
+    { defer free(p); use(p); }      { use(p); free(p); }
+    return n + 1;                   { int cove_r__ = n + 1; free(p); return cove_r__; }
+    break;                          { g(); f(); break; }
+    ```
+
+    In a function `f` returning `(int, Error)`, `return n, err;` becomes `{ int cove_v0__ = n; struct num__Error cove_v1__ = err; free(p); return (struct num__f__ret){ cove_v0__, cove_v1__ }; }` and `return parse(s);` becomes `{ auto cove_r__ = num__parse(s); free(p); return (struct num__f__ret){ cove_r__._0, cove_r__._1 }; }`.
+
+    Every path to one of those places has passed the `defer`, because no jump may enter its scope past it, so the copies need no flag at run time. `return e;` initializes a temporary of the declared return type, and initialization converts as if by assignment (C23 6.7.10), which is the conversion `return` makes (C23 6.8.6.4), so the value is computed and converted before the copies; `return` of the temporary then converts nothing. A copy names what the deferred statement names: every copy lies inside the defer's block after the `defer`, where C's scopes (C23 6.2.1) give each name the declaration it had at the `defer` unless a declaration after the `defer` hides it, which the Names rule forbids. A label in a copy would repeat in the function (C23 6.8.1), and a `static` in a copy would be a second object, so both are forbidden. Each copy that declares temporaries of 7.4 is braced, so two copies in one block never declare one name twice. Each copy carries the deferred statement's own `#line`s, so a debugger shows the `defer` line at each exit and a breakpoint there stops at every copy.
+
 ## 8. Generics
 
 A generic function or struct takes type parameters, and each use names its type arguments. Each list of type arguments gets its own copy in the generated C (8.5), so a generic costs what the same code written by hand for each type costs, and nothing at run time.
@@ -1232,6 +1280,7 @@ These defaults were chosen for v0 and are the most likely to change.
 - [ ] **Inlining forwarding calls:** a forwarding call (7.6) calls a function that takes a `va_list`, which C compilers can inline. `inline` and `[[inline]]` could give such calls a copy of the va_list variant (7.5).
 - [ ] **Literals as Utf8:** a string literal where a `std::text::utf8::Utf8` is wanted does not convert (7.7), since that would skip `utf8::validate`. The compiler could check the literal's bytes at compile time and convert it.
 - [ ] **Null-coalescing assignment:** `p ??= q;`, assigning `q` only when `p` is null, as C# has.
+- [ ] **Error-only defer:** `errdefer`, a deferred statement that runs only when the function returns an error, as in Zig. It needs a rule for what counts as an error return, such as a failed `std::error` `Error` among the values.
 
 **Decided: const self.** A method is const when it says so, `int len() const`, as in C++ (3.1), rather than by default, which stays deferred below; calling a method that is not const on a `const` receiver is an error. No method can be declared for a `volatile` or `_Atomic` receiver: calling one on such a receiver, or calling a bound's method that is not const on a `T` in a copy whose type argument brings `const` (`x.show()` in the copy for `const geo::Point`, 8.7), passes a qualified pointer as `self`, which the C compiler reports.
 
