@@ -253,10 +253,11 @@ function scopeNames(found, file, position) {
     (index.imports.get(file) ?? []).forEach(add(depth + 1));
     bound.forEach(b => [...exportsOf(index, b.file, done).values()].filter(isC).forEach(add(depth + 2)));
     bound.forEach(b => add(depth + 3)({ name: b.name, kind: 'namespace', file: '', type: b.file }));
-    // `return` takes a value unless its function returns `void`, as its saved line spells before the name.
-    const inFunction = ['function', 'method', 'impl'].includes(outer?.kind);
-    const head = inFunction ? entry.lines[outer.line].slice(0, outer.start) : '';
-    const spaced = name => SPACED_KEYWORDS.has(name) || (name === 'return' && !/\bvoid\s*$/.test(head));
+    // `return` takes a value unless its function returns `void`, as its `top` record, at its block's start, says.
+    const starts = r => r.role === 'top' && r.line === outer.line && r.start === outer.start;
+    const enclosing = outer && entry.records.find(starts);
+    const returnsVoid = /^void \(/.test(enclosing?.detail ?? '');
+    const spaced = name => SPACED_KEYWORDS.has(name) || (name === 'return' && !returnsVoid);
     index.keywords.filter(k => k !== 'self' && k !== 'Self')
         .forEach(name => add(depth + 4)({ name, kind: 'keyword', file: '', spaced: spaced(name) }));
 

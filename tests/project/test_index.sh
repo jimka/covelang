@@ -55,7 +55,7 @@ COVE
 expected=$(cat <<'INDEX'
 use|source/main.cove|1|8|3|namespace|source/geo.cove|1|1|
 use|source/main.cove|1|14|5|struct|source/geo.cove|2|8|
-top|source/main.cove|4|5|4|function|source/main.cove|4|5|
+top|source/main.cove|4|5|4|function|source/main.cove|4|5|int (void)
 use|source/main.cove|5|5|5|struct|source/geo.cove|2|8|
 decl|source/main.cove|5|11|1|variable|source/main.cove|5|11|struct Point
 use|source/main.cove|5|18|1|property|source/geo.cove|3|9|int
@@ -63,13 +63,13 @@ use|source/main.cove|5|26|1|property|source/geo.cove|4|9|int
 use|source/main.cove|5|30|5|macro|source/calc.h|2|9|int
 decl|source/main.cove|6|9|5|variable|source/main.cove|6|9|int
 use|source/main.cove|6|17|1|variable|source/main.cove|5|11|struct Point
-use|source/main.cove|6|19|3|method|source/geo.cove|12|9|
+use|source/main.cove|6|19|3|method|source/geo.cove|12|9|int (const struct Point *)
 use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)
 use|source/main.cove|6|33|1|variable|source/main.cove|5|11|struct Point
 use|source/main.cove|6|35|1|property|source/geo.cove|3|9|int
 use|source/main.cove|6|40|3|namespace|source/geo.cove|1|1|
 use|source/main.cove|6|45|4|interface|source/geo.cove|7|7|
-use|source/main.cove|6|51|4|method|source/geo.cove|18|9|
+use|source/main.cove|6|51|4|method|source/geo.cove|18|9|int (const struct Point *)
 use|source/main.cove|6|57|1|variable|source/main.cove|5|11|struct Point
 use|source/main.cove|8|12|5|variable|source/main.cove|6|9|int
 block|source/main.cove|4|5|9|1|function
@@ -80,14 +80,14 @@ decl|source/geo.cove|4|9|1|property|source/geo.cove|4|9|int
 top|source/geo.cove|7|7|4|interface|source/geo.cove|7|7|
 decl|source/geo.cove|8|9|4|method|source/geo.cove|8|9|int (const Self *)
 use|source/geo.cove|11|6|5|struct|source/geo.cove|2|8|
-top|source/geo.cove|12|9|3|method|source/geo.cove|12|9|Point
+top|source/geo.cove|12|9|3|method|source/geo.cove|12|9|int (const struct Point *)|Point
 use|source/geo.cove|13|16|4|parameter|source/geo.cove|12|9|const struct Point *
 use|source/geo.cove|13|21|1|property|source/geo.cove|3|9|int
 use|source/geo.cove|13|25|4|parameter|source/geo.cove|12|9|const struct Point *
 use|source/geo.cove|13|30|1|property|source/geo.cove|4|9|int
 use|source/geo.cove|17|6|4|interface|source/geo.cove|7|7|
 use|source/geo.cove|17|15|5|struct|source/geo.cove|2|8|
-top|source/geo.cove|18|9|4|method|source/geo.cove|18|9|Point::Area
+top|source/geo.cove|18|9|4|method|source/geo.cove|18|9|int (const struct Point *)|Point::Area
 use|source/geo.cove|19|16|4|parameter|source/geo.cove|18|9|const struct Point *
 use|source/geo.cove|19|21|1|property|source/geo.cove|3|9|int
 use|source/geo.cove|19|25|4|parameter|source/geo.cove|18|9|const struct Point *

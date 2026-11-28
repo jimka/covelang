@@ -324,8 +324,8 @@ private:
 
     /**
      * Declare `name`: with `sym`, a module-level symbol or impl function, which an outline shows, at the symbol's
-     * place (a function's first declaration) and with an impl function's impl as its detail; else at its own place,
-     * with `type`, its declared type, as its detail.
+     * place (a function's first declaration), with a function's type, `type`, as its detail and an impl function's
+     * impl after it; else at its own place, with `type`, its declared type, as its detail.
      */
     void declare(const Ident &name, const char *kind, const Symbol *sym, const SemType *type = nullptr) {
         if (sym == nullptr) {
@@ -336,7 +336,8 @@ private:
 
         std::string spelling = sym->impl != nullptr ? impl_function_spelling(*sym) : "";
         std::string container = spelling.empty() ? "" : spelling.substr(0, spelling.size() - sym->name.size() - 2);
-        record("top", name, symbol_kind(*sym), target_of(declared_at(*sym)), container);
+        std::string signature = sym->kind == SymbolKind::Function ? described(type) : "";
+        record("top", name, symbol_kind(*sym), target_of(declared_at(*sym)), signature, container);
     }
 
     /**
@@ -420,18 +421,22 @@ private:
                found != nullptr ? described(found->type) : "");
     }
 
-    /** The function a call calls through `x.m()` or `Tr::m(p)`, or the trait function a bound's method call calls. */
+    /**
+     * The function a call calls through `x.m()` or `Tr::m(p)`, with its type as the call has it, or the trait function
+     * a bound's method call calls, whose type is not known.
+     */
     void callee(const Expr &call, const Expr &function) {
         const TraitDecl *bound = call.bound_trait != nullptr ? call.bound_trait->trait_def : nullptr;
 
         if (function.kind == ExprKind::Member && call.method != nullptr) {
-            record("use", function.member, "method", target_of(call.method->loc));
+            record("use", function.member, "method", target_of(call.method->loc), described(function.sem));
         } else if (function.kind == ExprKind::Member && bound != nullptr) {
             const Decl *declared = find_trait_function(*bound, function.member.name);
             record("use", function.member, "method", target_of(declared != nullptr ? declared->name.loc : Loc{}));
         } else if (function.kind == ExprKind::Name && call.method != nullptr) {
             qualifiers(function.name, call.method);
-            record("use", function.name.segments.back(), "method", target_of(call.method->loc));
+            const Ident &last = function.name.segments.back();
+            record("use", last, "method", target_of(call.method->loc), described(function.sem));
         }
     }
 
@@ -501,10 +506,11 @@ private:
 
     /**
      * Keep a record, unless its place has one already or the source there is not the name, as for `self` and its type
-     * `Self`, which the parser places at a method's name.
+     * `Self`, which the parser places at a method's name; `container`, an impl function's impl, is an eleventh field
+     * when not empty.
      */
     void record(const char *role, const Ident &name, const char *kind, const std::string &to,
-                const std::string &detail = "") {
+                const std::string &detail = "", const std::string &container = "") {
         const Loc &at = name.loc;
 
         if (at.file != _module->file.get() || name.name.empty() ||
@@ -514,7 +520,7 @@ private:
 
         std::ostringstream line;
         line << role << '\t' << at.file->path << '\t' << at.line << '\t' << at.col << '\t' << name.name.size() << '\t'
-             << kind << '\t' << to << '\t' << detail << '\n';
+             << kind << '\t' << to << '\t' << detail << (container.empty() ? "" : '\t' + container) << '\n';
         _lines.emplace(at.offset, line.str());
     }
 

@@ -192,6 +192,10 @@ const records = index.get(`${proj}/source/main.cove`).records;
 assert.deepStrictEqual(records.map(r => [r.role, r.line, r.start, r.end, r.kind]), [['decl', 1, 8, 9, 'variable'], ['use', 1, 12, 13, 'variable']]);
 assert.deepStrictEqual(records[0].target, { file: `${proj}/source/main.cove`, line: 1, character: 8 });
 assert.strictEqual(records[1].target, null);
+// A function's `top` line has its type as its detail, and an impl function's its impl as an eleventh field.
+const top = 'top\tsource/main.cove\t1\t5\t3\tmethod\tsource/main.cove\t1\t5\tint (const struct P *)';
+const [ten, eleven] = [top, `${top}\tP`].map(line => parseIndex(proj, line).get(`${proj}/source/main.cove`).records[0]);
+assert.deepStrictEqual([eleven.detail, eleven.container, ten.container], ['int (const struct P *)', 'P', '']);
 const moved = lineMapping(['a', 'b', 'c', 'd'], ['a', 'x', 'y', 'c', 'd']);
 assert.deepStrictEqual([0, 1, 2, 3].map(moved.toCurrent), [0, -1, 3, 4]);
 assert.deepStrictEqual([0, 1, 2, 3, 4].map(moved.toSaved), [0, -1, -1, 2, 3]);
@@ -452,7 +456,7 @@ fs.writeFileSync(`${docs}/source/main.cove`, ['import c "kit.h";\nimport std::ve
     'enum Shade {\n    DARK,     // "d": no light\n    LIGHT,\n}\n',
     'int main() {\n    vec::Vec<int> v = {};\n    Point p = { 1, 2 };\n\n    if (v.push(kit_twice(p.x)).failed()) {\n' +
     '        return 1;\n    }\n\n    v.free();\n\n    return LIGHT - DARK - 1 + p.y;\n}\n',
-    'typedef void Nothing;\n', 'Nothing reset(Point *q) {\n    q.x = 0;\n}\n'].join('\n'));
+    'typedef void Nothing;\n', 'Nothing reset(Point *q) {\n    q.x = 0;\n}\n', 'typedef int Twice(int);\n'].join('\n'));
 const docsFile = `${docs}/source/main.cove`;
 const docsText = childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: docs }).toString();
 require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(docsFile), docsText);
@@ -483,6 +487,22 @@ const bare = docItems('    ki');
 assert.strictEqual(completer.resolveCompletionItem(bare.get('kit_twice')).documentation.value, 'Doubles x.\n\nNever fails.');
 assert.strictEqual(bare.get('Point').detail, 'struct Point');
 assert.strictEqual(bare.get('DARK').detail, 'DARK,');
+// The index gives a function's type where it is declared, a typedef of `void` resolved, and a method's type as called,
+// substituted for `Vec<int>`, but none for a typedef of a function type; `return` is bare in a function returning
+// `void`, through the typedef too.
+const docsRecords = parseIndex(docs, docsText).get(docsFile).records;
+const recordOf = (role, line, name) => docsRecords.find(r => r.role === role && r.line === line &&
+    docsLines[line].slice(r.start, r.end) === name);
+assert.deepStrictEqual([recordOf('top', 14, 'main').detail, recordOf('top', 14, 'main').container], ['int (void)', '']);
+assert.strictEqual(recordOf('top', 29, 'reset').detail, 'void (struct Point *)');
+assert.strictEqual(recordOf('top', 33, 'Twice').detail, '');
+assert.match(recordOf('use', 18, 'push').detail, /^struct Error \(/);
+const returnAt = line => {
+    const current = [...docsLines.slice(0, line), '    ', ...docsLines.slice(line)];
+    return completer.provideCompletionItems(docsDocument(current), { line, character: 4 }).find(i => i.label === 'return');
+};
+assert.strictEqual(returnAt(31).insertText, undefined); // after `q.x = 0;` in `Nothing reset`
+assert.strictEqual(returnAt(17).insertText, 'return ');
 // Where nothing fits, VS Code's word list stays off in Cove files too.
 const manifest = JSON.parse(fs.readFileSync(`${process.env.EXT}/package.json`));
 assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.wordBasedSuggestions'], 'off');

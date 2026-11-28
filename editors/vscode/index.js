@@ -19,7 +19,10 @@ const KINDS = ['namespace', 'struct', 'enum', 'type', 'typeParameter', 'interfac
 const OUTLINE = { struct: 'Struct', enum: 'Enum', type: 'Class', interface: 'Interface', function: 'Function',
     method: 'Method', variable: 'Variable', enumMember: 'EnumMember' };
 
-/** The fields of an index line: role, file, line, column, length, kind, target file, line and column, detail. */
+/**
+ * The fields of an index line: role, file, line, column, length, kind, target file, line and column, detail; the `top`
+ * line of an impl's function has one more, its impl.
+ */
 const FIELDS = 10;
 
 /**
@@ -181,7 +184,7 @@ function hover(document, position) {
     return new vscode.Hover(text, new vscode.Range(line, record.start, line, record.end));
 }
 
-/** The document's `top` records, its module-level declarations and impl functions, each impl's as the detail. */
+/** The document's `top` records, its module-level declarations and impl functions, each with its impl as the detail. */
 function outline(document) {
     const found = entryOf(document);
     const shown = r => r.role === 'top' && OUTLINE[r.kind] && found.mapping.toCurrent(r.line) >= 0;
@@ -191,7 +194,7 @@ function outline(document) {
         const range = new vscode.Range(line, r.start, line, r.end);
         const name = found.entry.lines[r.line].slice(r.start, r.end);
 
-        return new vscode.DocumentSymbol(name, r.detail, vscode.SymbolKind[OUTLINE[r.kind]], range, range);
+        return new vscode.DocumentSymbol(name, r.container, vscode.SymbolKind[OUTLINE[r.kind]], range, range);
     });
 }
 
@@ -213,7 +216,8 @@ function semanticTokens(document, legend) {
 
 /**
  * Read an index: the records of each Cove file, with places in VS Code's UTF-16 units from 0, converted from cove's
- * byte columns from 1 through each file's lines as read now.
+ * byte columns from 1 through each file's lines as read now; a record's `container` is the impl of an impl's function,
+ * from its `top` line's eleventh field, else ''.
  *
  * @param cwd - the directory relative paths start from.
  * @param text - the index cove printed.
@@ -258,7 +262,7 @@ function parseIndex(cwd, text) {
                 end: columnOf(file, endLine, f[5] - 1), kind: f[6] });
         }
 
-        if (f.length !== FIELDS) {
+        if (f.length !== FIELDS && f.length !== FIELDS + 1) {
             continue;
         }
 
@@ -275,7 +279,8 @@ function parseIndex(cwd, text) {
         }
 
         files.get(file).records.push({ role: f[0], line, start: columnOf(file, line, column),
-            end: columnOf(file, line, column + length), kind: f[5], target: target || null, detail: f[9] });
+            end: columnOf(file, line, column + length), kind: f[5], target: target || null, detail: f[9],
+            container: f[10] ?? '' });
     }
 
     blocks.forEach(list => list.sort((a, b) => a.line - b.line || a.start - b.start));
