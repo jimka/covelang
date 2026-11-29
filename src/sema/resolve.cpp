@@ -292,6 +292,7 @@ private:
             error(tag->loc, "a generic struct must be defined at file scope (spec 8.2)");
         }
 
+        resolve_type(tag->enum_base);
         push_scope();
         declare_type_params(tag->type_params);
 

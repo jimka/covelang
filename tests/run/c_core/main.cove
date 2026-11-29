@@ -17,7 +17,9 @@ struct Outer { Inner in; int tail; }
 struct Inner { int a[COUNT]; }
 enum { COUNT = 3 };
 
-enum Color : uint8_t { RED, GREEN = 5, BLUE, }
+typedef uint8_t Shade;
+
+enum Color : Shade { RED, GREEN = 5, BLUE, }
 
 union Number {
     int i;
