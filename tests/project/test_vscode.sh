@@ -52,12 +52,14 @@ const load = Module._load;
 const warnings = [];
 let covePath = process.env.COVE; // the setting cove.path
 let saved = null; // the save handler check.js registers
+let changes = null; // the change handler check.js registers
 let checked = null; // a promise of the end of the last check started
 let completer = null; // the completion provider completion.js registers
 let hoverer = null; // the hover provider index.js registers
 let referencer = null; // the reference provider index.js registers
 const shown = new Map(); // the diagnostics shown, by file
 const spawned = []; // the arguments of each check started
+const written = []; // what each check started was given on stdin
 const vscode = {
     DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2 },
     Range: class { constructor(...at) { this.at = at; this.start = { line: at[0], character: at[1] }; } },
@@ -93,6 +95,7 @@ const vscode = {
         isTrusted: true,
         getConfiguration: () => ({ get: key => ({ checkOnSave: true, path: covePath })[key] }),
         onDidSaveTextDocument: handler => { saved = handler; },
+        onDidChangeTextDocument: handler => { changes = handler; },
         onDidOpenTextDocument() {},
         onDidGrantWorkspaceTrust() {},
         textDocuments: [],
@@ -101,12 +104,17 @@ const vscode = {
 const spawn = (...args) => {
     const child = childProcess.spawn(...args);
     spawned.push(args[1].join(' '));
+    const end = child.stdin.end.bind(child.stdin);
+    child.stdin.end = (data, ...rest) => {
+        written.push(String(data ?? ''));
+        return end(data, ...rest);
+    };
     checked = new Promise(resolve => child.on('close', () => setImmediate(resolve)));
     return child;
 };
 Module._load = (request, ...rest) =>
     request === 'vscode' ? vscode : request === 'child_process' ? { ...childProcess, spawn } : load(request, ...rest);
-const { registerCheckOnSave, checkTarget, parseDiagnostics } = require(`${process.env.EXT}/check.js`);
+const { registerCheckOnSave, checkTarget, parseDiagnostics, CHECK_DELAY_MS } = require(`${process.env.EXT}/check.js`);
 const proj = `${process.cwd()}/proj`;
 const lib = `${process.cwd()}/lib`;
 const loose = fs.mkdtempSync(`${os.tmpdir()}/cove-loose-`);
@@ -122,6 +130,10 @@ const [error, note] = found.get(`${proj}/source/main.cove`);
 assert.deepStrictEqual([error.range.at, error.message, error.severity], [[1, 12, 1, 13], 'no x', 0]);
 assert.deepStrictEqual([note.range.at, note.severity], [[0, 4, 0, 8], 2]);
 assert.strictEqual(parseDiagnostics(proj, 'cove: error: no *_test.cove files in source/\n').size, 0);
+// With the text the check read, a column is read from that text, not from the file on disk.
+const fromBuffer = parseDiagnostics(proj, 'source/main.cove:2:14: error: no x\n',
+    new Map([[`${proj}/source/main.cove`, 'int main() {\n    int \u00e9\u00e9 = x;\n}\n']]));
+assert.deepStrictEqual(fromBuffer.get(`${proj}/source/main.cove`)[0].range.at, [1, 11, 1, 12]);
 
 // A failure with no located diagnostic warns once, not at every save, until its text changes or a check succeeds: in
 // a library with neither source/main.cove nor a test file, cove has nothing to check. Each check hands its stdout, the
@@ -130,7 +142,9 @@ const indexed = [];
 (async () => {
     const store = { has: () => false, outdate() {}, update: (target, text) => indexed.push(text), onDidChange() {} };
     registerCheckOnSave({ subscriptions: [] }, store);
-    const document = file => ({ languageId: 'cove', uri: { scheme: 'file', fsPath: file } });
+    // An open document, unsaved when it has a text of its own.
+    const document = (file, text) => ({ languageId: 'cove', uri: { scheme: 'file', fsPath: file },
+        ...(text !== undefined && { isDirty: true, getText: () => text }) });
     const save = async file => {
         saved(document(file));
         await checked;
@@ -147,10 +161,13 @@ const indexed = [];
     await save(`${lib}/source/twice.cove`);
     assert.strictEqual(warnings.length, 2);
 
-    // A cove older than the extension rejects its command line, status 2 with its usage: the warning says so.
+    // A cove older than the extension rejects its command line, status 2 with its usage: the warning says so. It
+    // exits without reading the unsaved buffer, a MB, written on its stdin, which must not end the extension.
     covePath = `${process.cwd()}/old-cove`;
     fs.writeFileSync(covePath, '#!/bin/sh\necho "usage: cove [<command>]" >&2\nexit 2\n', { mode: 0o755 });
+    vscode.workspace.textDocuments = [document(`${lib}/source/twice.cove`, 'x'.repeat(1 << 20))];
     await save(`${lib}/source/twice.cove`);
+    vscode.workspace.textDocuments = [];
     assert.deepStrictEqual(warnings.slice(2), [`cove check --tests --index: ${covePath} rejects this command line, so ` +
         'it is older than this extension; set cove.path to a cove built from the same checkout']);
     covePath = process.env.COVE;
@@ -164,7 +181,7 @@ const indexed = [];
     registerCheckOnSave({ subscriptions: [] }, index);
     await checked;
     await checked;
-    assert.deepStrictEqual(spawned.slice(-2), ['check --index', 'check --tests --index']);
+    assert.deepStrictEqual(spawned.slice(-2), ['check --index --unsaved', 'check --tests --index --unsaved']);
     assert.ok(index.has(checkTarget(`${both[0]}/source/main.cove`)) && index.has(checkTarget(`${both[0]}/source/main_test.cove`)));
     vscode.workspace.textDocuments = [document(`${both[1]}/source/main.cove`)];
     index = registerIndex({ subscriptions: [] });
@@ -172,7 +189,8 @@ const indexed = [];
     saved(document(`${both[1]}/source/main_test.cove`));
     await checked;
     await checked;
-    assert.deepStrictEqual(spawned.slice(-3), ['check --index', 'check --tests --index', 'check --index']);
+    assert.deepStrictEqual(spawned.slice(-3), ['check --index --unsaved', 'check --tests --index --unsaved',
+        'check --index --unsaved']);
     assert.ok(index.has(checkTarget(`${both[1]}/source/main.cove`)));
 
     // A check that prints no index, as after a syntax error at file scope, still ends its target's checks on open.
@@ -200,14 +218,67 @@ const indexed = [];
     registerCheckOnSave({ subscriptions: [] }, index);
     await checked;
     await checked;
-    assert.deepStrictEqual(spawned.slice(-2), ['check --index', 'check --tests --index']);
+    assert.deepStrictEqual(spawned.slice(-2), ['check --index --unsaved', 'check --tests --index --unsaved']);
     assert.match(shown.get(`${diag}/source/main.cove`)?.[0]?.message ?? '', /nosuch/);
+
+    // An edit checks the buffers' text CHECK_DELAY_MS after the last change, not at once: the dirty buffer goes on
+    // stdin, and its error, on a line the file on disk does not have, is shown where the buffer has it. A change
+    // event with no content, as VS Code sends when only the dirty flag changes, checks nothing; a save checks at once
+    // and cancels the pending check.
+    const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const margin = 200; // past the timer, which Node fires a few ms late at most, without slowing the test much
+    const typing = `${process.cwd()}/typing`;
+    fs.mkdirSync(`${typing}/source`, { recursive: true });
+    fs.writeFileSync(`${typing}/cove.project`, '[project]\nname = "typing"\n');
+    fs.writeFileSync(`${typing}/source/main.cove`, 'int main() {\n    return 0;\n}\n');
+    const typed = `${typing}/source/main.cove`;
+    const buffer = 'int main() {\n    int \u00e9\u00e9 = 0;\n\n    return \u00e9\u00e9 +;\n}\n';
+    const dirty = document(typed, buffer);
+    const edit = { document: dirty, contentChanges: [{ text: '+' }] };
+    vscode.workspace.textDocuments = [dirty];
+    index = registerIndex({ subscriptions: [] });
+    const { checkNow } = registerCheckOnSave({ subscriptions: [] }, index);
+    await checked;
+    let count = spawned.length;
+    changes(edit);
+    assert.strictEqual(spawned.length, count);
+    await pause(CHECK_DELAY_MS + margin);
+    await checked;
+    assert.strictEqual(spawned.length, count + 1);
+    assert.strictEqual(spawned.at(-1), 'check --index --unsaved');
+    assert.strictEqual(written.at(-1), `${Buffer.byteLength(buffer)} ${typed}\n${buffer}`);
+    assert.deepStrictEqual(shown.get(typed).map(d => d.range.at), [[3, 15, 3, 16]]);
+    count = spawned.length;
+    changes(edit);
+    await pause(100);
+    changes(edit);
+    await pause(CHECK_DELAY_MS + margin);
+    await checked;
+    assert.strictEqual(spawned.length, count + 1);
+    changes({ document: dirty, contentChanges: [] });
+    await pause(CHECK_DELAY_MS + margin);
+    assert.strictEqual(spawned.length, count + 1);
+    changes(edit);
+    await pause(100);
+    saved(dirty);
+    assert.strictEqual(spawned.length, count + 2);
+    await checked;
+    await pause(CHECK_DELAY_MS);
+    assert.strictEqual(spawned.length, count + 2);
+
+    // checkNow's promise resolves once the check's index has reached the store.
+    index.outdate(typed);
+    const now = checkNow(checkTarget(typed));
+    assert.ok(now instanceof Promise && !index.has(checkTarget(typed)));
+    await now;
+    assert.ok(index.has(checkTarget(typed)));
+    vscode.workspace.textDocuments = [];
 })().catch(error => {
     console.error(error);
     process.exit(1);
 });
 
-const { parseIndex, lineMapping, declarationOf, commentOf } = require(`${process.env.EXT}/index.js`);
+const { parseIndex, lineMapping, declarationOf, commentOf, entryOf } = require(`${process.env.EXT}/index.js`);
 const index = parseIndex(proj, 'decl\tsource/main.cove\t2\t9\t2\tvariable\tsource/main.cove\t2\t9\t\n' +
     'use\tsource/main.cove\t2\t14\t1\tvariable\t\t0\t0\t\nshorter\tline\n');
 const records = index.get(`${proj}/source/main.cove`).records;
@@ -218,6 +289,27 @@ assert.strictEqual(records[1].target, null);
 const top = 'top\tsource/main.cove\t1\t5\t3\tmethod\tsource/main.cove\t1\t5\tint (const struct P *)';
 const [ten, eleven] = [top, `${top}\tP`].map(line => parseIndex(proj, line).get(`${proj}/source/main.cove`).records[0]);
 assert.deepStrictEqual([eleven.detail, eleven.container, ten.container], ['int (const struct P *)', 'P', '']);
+// With the text the check read, columns come from that text, which the entry keeps as its lines; a partial line names
+// a file with a body that did not parse.
+const checkedText = 'int main() {\n    int \u00e9\u00e9 = x;\n}\n';
+const fromText = parseIndex(proj, 'use\tsource/main.cove\t2\t14\t1\tvariable\t\t0\t0\t\npartial\tsource/main.cove\n',
+    new Map([[`${proj}/source/main.cove`, checkedText]]));
+const textEntry = fromText.get(`${proj}/source/main.cove`);
+assert.deepStrictEqual([textEntry.records[0].start, textEntry.lines], [11, checkedText.split('\n')]);
+assert.deepStrictEqual([...fromText.partial], [`${proj}/source/main.cove`]);
+assert.strictEqual(index.partial.size, 0);
+// An index with a partial line replaces none: a target without an index takes it, one with an index keeps that one;
+// either way the target's check has ended.
+const keptFile = `${proj}/other/kept.cove`;
+const keptStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+const keptKind = () => entryOf({ uri: { fsPath: keptFile }, getText: () => '' }).entry.records[0].kind;
+const keptLine = kind => `top\tkept.cove\t1\t1\t1\t${kind}\tkept.cove\t1\t1\t\n`;
+keptStore.update(checkTarget(keptFile), `${keptLine('struct')}partial\tkept.cove\n`);
+assert.ok(keptKind() === 'struct' && keptStore.has(checkTarget(keptFile)));
+keptStore.update(checkTarget(keptFile), keptLine('function'));
+keptStore.outdate(keptFile);
+keptStore.update(checkTarget(keptFile), `${keptLine('variable')}partial\tkept.cove\n`);
+assert.ok(keptKind() === 'function' && keptStore.has(checkTarget(keptFile)));
 const moved = lineMapping(['a', 'b', 'c', 'd'], ['a', 'x', 'y', 'c', 'd']);
 assert.deepStrictEqual([0, 1, 2, 3].map(moved.toCurrent), [0, -1, 3, 4]);
 assert.deepStrictEqual([0, 1, 2, 3, 4].map(moved.toSaved), [0, -1, -1, 2, 3]);

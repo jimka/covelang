@@ -2,8 +2,9 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// Diagnostics on save: `cove check --index` on the saved file's project, or on the file alone, with its errors and
-// warnings shown in the editor and the Problems view (docs/build.md, Checking), and its index given to index.js.
+// Diagnostics as you type and on save: `cove check --index` of the editor's text, unsaved files included, on an edited
+// file's project, or on the file alone, with its errors and warnings shown in the editor and the Problems view
+// (docs/build.md, Checking), and its index given to index.js.
 'use strict';
 
 const childProcess = require('child_process');
@@ -22,12 +23,21 @@ const SEVERITIES = {
 };
 
 /**
- * Check each .cove file when it is saved, in a trusted workspace, unless `cove.checkOnSave` is off, and each target of
- * an open file that has no current index, when it opens and after each check. A save makes stale every index holding
- * the file, replaces what the last check of the same build reported, and stops the check its project's slot runs.
+ * How long after a document's last change its check starts: a pause in typing rather than the gap between keys, about
+ * 300 ms at 40 words a minute, so that the next key's check rarely stops this one, while a check of a mid-size project
+ * (70-80 ms, and 40 ms to read its index) still shows within about half a second of the pause.
+ */
+const CHECK_DELAY_MS = 300;
+
+/**
+ * Check each .cove file, with the text of every unsaved one, CHECK_DELAY_MS after it changes and when it is saved, in
+ * a trusted workspace, unless `cove.checkOnSave` is off, and each target of an open file that has no current index,
+ * when it opens and after each check. A check makes stale every index holding the file, replaces what the last check
+ * of the same build reported, and stops the check its project's slot runs.
  *
  * @param context - the extension's context.
  * @param index - index.js's store, which takes each check's index.
+ * @returns `checkNow(target)`, which checks a target at once and gives a promise of the check's end.
  */
 function registerCheckOnSave(context, index) {
     const collection = vscode.languages.createDiagnosticCollection('cove');
@@ -36,10 +46,24 @@ function registerCheckOnSave(context, index) {
     const enabled = document => vscode.workspace.getConfiguration('cove').get('checkOnSave') &&
         vscode.workspace.isTrusted && document.languageId === 'cove' && document.uri.scheme === 'file';
 
-    const onSave = document => {
+    const timers = new Map(); // a document's file -> the timer of its check after a change
+
+    // A save, or a pause after a change: check the document's target now, its indexes stale until a check ends.
+    const checkDocument = document => {
+        const file = document.uri.fsPath;
+        clearTimeout(timers.get(file));
+        timers.delete(file);
+
         if (enabled(document)) {
-            index.outdate(document.uri.fsPath);
-            runCheck(checkTarget(document.uri.fsPath), collection, checks, reports, index);
+            index.outdate(file);
+            runCheck(checkTarget(file), collection, checks, reports, index);
+        }
+    };
+
+    const onChange = ({ document, contentChanges }) => {
+        if (contentChanges.length > 0 && enabled(document)) {
+            clearTimeout(timers.get(document.uri.fsPath));
+            timers.set(document.uri.fsPath, setTimeout(() => checkDocument(document), CHECK_DELAY_MS));
         }
     };
 
@@ -57,21 +81,25 @@ function registerCheckOnSave(context, index) {
         for (const check of checks.values()) {
             check.child?.kill();
         }
+
+        timers.forEach(clearTimeout);
     };
 
-    context.subscriptions.push(collection, vscode.workspace.onDidSaveTextDocument(onSave), { dispose: stopAll },
-        vscode.workspace.onDidOpenTextDocument(onOpen),
+    context.subscriptions.push(collection, vscode.workspace.onDidSaveTextDocument(checkDocument), { dispose: stopAll },
+        vscode.workspace.onDidChangeTextDocument(onChange), vscode.workspace.onDidOpenTextDocument(onOpen),
         index.onDidChange(() => vscode.workspace.textDocuments.forEach(onOpen)),
         vscode.workspace.onDidGrantWorkspaceTrust(() => vscode.workspace.textDocuments.forEach(onOpen)));
     vscode.workspace.textDocuments.forEach(onOpen);
+
+    return { checkNow: target => runCheck(target, collection, checks, reports, index) };
 }
 
 /**
- * What a check of a saved file runs. A file under a project's `source/` checks the project, in the project's
+ * What a check of an edited or saved file runs. A file under a project's `source/` checks the project, in the project's
  * directory, and a test file (`*_test.cove`), or any file of a library (a project without `source/main.cove`), checks
  * its test build; any other file is checked alone, in its directory.
  *
- * @param file - the saved file's absolute path.
+ * @param file - the file's absolute path.
  * @returns `key`, the same for every file of one target, `cwd` and cove's arguments, `args`.
  */
 function checkTarget(file) {
@@ -124,19 +152,25 @@ function keyOf(target) {
  * Run one check, replacing the one its slot runs, and show its diagnostics when it ends, in place of those its build's
  * last check showed. A check that fails without a located diagnostic is reported in a message instead, once: the same
  * failure again stays quiet until a check of that build succeeds or fails otherwise. Status 2, a command line cove
- * rejects, means a cove older than this extension, such as one without `check` or `--index`, and says so.
+ * rejects, means a cove older than this extension, such as one without `check`, `--index` or `--unsaved`, and says so.
+ * Every unsaved Cove document goes to cove on stdin, which checks its text in place of the saved file's.
  *
  * @param target - what to check, from checkTarget or targetsOf.
  * @param collection - the extension's diagnostics.
  * @param checks - the running check of each slot.
  * @param reports - what each build's last check showed.
  * @param index - index.js's store, which takes the check's index.
+ * @returns a promise of the check's end, once its index has reached the store, whatever the outcome.
  */
 function runCheck(target, collection, checks, reports, index) {
     const check = checks.get(target.key) ?? { child: null };
     const report = reports.get(keyOf(target)) ?? { files: [], failure: null };
     const cove = vscode.workspace.getConfiguration('cove').get('path');
-    const child = childProcess.spawn(cove, target.args, { cwd: target.cwd });
+    // Each unsaved file's text, which cove reads instead of the saved file.
+    const texts = new Map(vscode.workspace.textDocuments.filter(d => d.isDirty && d.languageId === 'cove' &&
+        d.uri.scheme === 'file').map(d => [d.uri.fsPath, d.getText()]));
+
+    const child = childProcess.spawn(cove, [...target.args, '--unsaved'], { cwd: target.cwd });
     const stderr = [];
     const stdout = [];
 
@@ -144,6 +178,8 @@ function runCheck(target, collection, checks, reports, index) {
     check.child = child;
     checks.set(target.key, check);
     reports.set(keyOf(target), report);
+    child.stdin.on('error', () => {}); // a cove that exits before reading, as one rejecting --unsaved, closes the pipe
+    child.stdin.end([...texts].map(([file, text]) => `${Buffer.byteLength(text)} ${file}\n${text}`).join(''));
     child.stderr.on('data', chunk => stderr.push(chunk));
     child.stdout.on('data', chunk => stdout.push(chunk));
 
@@ -161,10 +197,10 @@ function runCheck(target, collection, checks, reports, index) {
         }
 
         check.child = null;
-        index.update(target, Buffer.concat(stdout).toString());
+        index.update(target, Buffer.concat(stdout).toString(), texts);
 
         const text = Buffer.concat(stderr).toString();
-        const found = parseDiagnostics(target.cwd, text);
+        const found = parseDiagnostics(target.cwd, text, texts);
         // Status 2 is a command line cove rejects, which only a cove older than this extension does.
         const failure = status === 2
             ? `${cove} rejects this command line, so it is older than this extension; set cove.path to a cove built ` +
@@ -191,17 +227,22 @@ function runCheck(target, collection, checks, reports, index) {
 
         report.files = [...found.keys()];
     });
+
+    // Listeners run in the order they were added, so the index reached the store when this resolves.
+    return new Promise(resolve => child.on('close', resolve));
 }
 
 /**
  * The located diagnostics in cove's output, by absolute file. A range covers the word at the reported column, or one
- * character; cove counts bytes, VS Code UTF-16 units, so the column is converted with the line's text.
+ * character; cove counts bytes, VS Code UTF-16 units, so the column is converted with the line's text as the check
+ * read it.
  *
  * @param cwd - the directory the paths are relative to.
  * @param text - cove's stderr.
+ * @param texts - the unsaved text the check read of each file it was given, which the others have as saved.
  * @returns a Map from each file to its diagnostics, in cove's order.
  */
-function parseDiagnostics(cwd, text) {
+function parseDiagnostics(cwd, text, texts = new Map()) {
     const found = new Map();
     const lines = new Map(); // file -> its lines, read once
 
@@ -209,7 +250,7 @@ function parseDiagnostics(cwd, text) {
         const file = path.resolve(cwd, match[1]);
 
         if (!lines.has(file)) {
-            lines.set(file, readLines(file));
+            lines.set(file, texts.get(file)?.split('\n') ?? readLines(file));
         }
 
         const line = Number(match[2]) - 1;
@@ -244,4 +285,4 @@ function readLines(file) {
     }
 }
 
-module.exports = { registerCheckOnSave, checkTarget, targetsOf, keyOf, parseDiagnostics, readLines };
+module.exports = { registerCheckOnSave, checkTarget, targetsOf, keyOf, parseDiagnostics, readLines, CHECK_DELAY_MS };

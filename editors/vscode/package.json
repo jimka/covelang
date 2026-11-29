@@ -2,7 +2,7 @@
   "name": "cove",
   "publisher": "covelang",
   "displayName": "Cove",
-  "description": "Cove language support: highlighting, diagnostics on save, navigation, completion, breakpoints, and std's types and Cove names in gdb and LLDB",
+  "description": "Cove language support: highlighting, diagnostics as you type, navigation, completion, breakpoints, and std's types and Cove names in gdb and LLDB",
   "version": "0.1.0",
   "license": "SEE LICENSE IN LICENSE.txt",
   "private": true,
@@ -59,12 +59,12 @@
           "type": "string",
           "default": "cove",
           "scope": "machine-overridable",
-          "description": "The cove compiler that checks saved files: a name on PATH or an absolute path. A release build is about twenty times faster than build/debug_checked/cove."
+          "description": "The cove compiler that checks .cove files: a name on PATH or an absolute path. A release build is about twenty times faster than build/debug_checked/cove."
         },
         "cove.checkOnSave": {
           "type": "boolean",
           "default": true,
-          "description": "Run `cove check --index` when a .cove file is saved, or opened while its project has no index, and show its errors and warnings; navigation, completion and semantic colours use its index."
+          "description": "Run `cove check --index` on the text of the open .cove files 300 ms after an edit, when one is saved, and when one is opened while its project has no index, and show its errors and warnings; navigation, completion and semantic colours use its index."
         }
       }
     }
