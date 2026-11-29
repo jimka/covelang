@@ -63,6 +63,8 @@ let statusItem = null; // the status bar item imports.js creates
 let renamer = null; // the rename provider rename.js registers
 let willRename = null; // the file-rename handler module.js registers
 let refactorer = null; // the refactoring code action provider signature.js registers
+let extractor = null; // the extracting code action provider extract.js registers
+const executed = []; // each command executed, with its arguments
 const commands = {}; // the commands registered, by name
 const boxes = []; // the options of each input box shown
 let boxAnswer; // what the next input box returns, or a function giving it
@@ -78,10 +80,13 @@ const vscode = {
     DiagnosticTag: { Unnecessary: 1 },
     Range: class {
         constructor(...at) {
+            // from two positions, or from their lines and characters
+            at = typeof at[0] === 'object' ? [at[0].line, at[0].character, at[1].line, at[1].character] : at;
             this.at = at;
             this.start = { line: at[0], character: at[1] };
             this.end = { line: at[2] ?? at[0], character: at[3] ?? at[1] };
         }
+        get isEmpty() { return this.start.line === this.end.line && this.start.character === this.end.character; }
         intersection(other) {
             const key = p => p.line * 1e6 + p.character;
             return key(this.start) <= key(other.end) && key(other.start) <= key(this.end) ? this : undefined;
@@ -89,7 +94,9 @@ const vscode = {
     },
     CodeAction: class { constructor(title, kind) { Object.assign(this, { title, kind }); } },
     CodeActionKind: { QuickFix: 'quickfix', SourceOrganizeImports: 'source.organizeImports',
-        RefactorRewrite: 'refactor.rewrite' },
+        RefactorRewrite: 'refactor.rewrite',
+        RefactorExtract: { value: 'refactor.extract', append: part => `refactor.extract.${part}` } },
+    Selection: class { constructor(anchor, active) { Object.assign(this, { anchor, active }); } },
     WorkspaceEdit: class {
         constructor() { this.deleted = []; this.replaced = []; this.renamed = []; }
         delete(uri, range) { this.deleted.push(range); }
@@ -144,6 +151,8 @@ const vscode = {
         registerCodeActionsProvider: (selector, provider, meta) => {
             if (meta.providedCodeActionKinds.includes('refactor.rewrite')) {
                 refactorer = provider;
+            } else if (meta.providedCodeActionKinds[0].value === 'refactor.extract') {
+                extractor = provider;
             } else {
                 fixer = provider;
             }
@@ -151,7 +160,8 @@ const vscode = {
         registerRenameProvider: (selector, provider) => { renamer = provider; },
         getDiagnostics: uri => shown.get(uri.fsPath) ?? [],
     },
-    commands: { registerCommand: (name, handler) => { commands[name] = handler; } },
+    commands: { registerCommand: (name, handler) => { commands[name] = handler; },
+        executeCommand: (...args) => (executed.push(args), Promise.resolve()) },
     window: {
         showWarningMessage: (message, options) => (options?.modal
             ? (dialogs.push({ message, detail: options.detail }), Promise.resolve(dialogAnswer)) : warnings.push(message)),
@@ -1527,6 +1537,137 @@ early.then(async () => {
     assert.deepStrictEqual([action.title, action.kind, action.command.command, action.command.arguments],
         ["Change signature of 'mix'…", 'refactor.rewrite', 'cove.changeSignature', [{ line: 21, character: 4 }]]);
     assert.deepStrictEqual([actions('main', 16, 9), actions('main', 11, 11)], [[], []]);
+}).then(async () => {
+    // Extract variable (extract.js): the code action on a selection, the word rule of the fresh name; then, against
+    // the real cove and the project `ext` of test_extract.sh, the edit of a whole expression and the rename box after
+    // it, and the refusals of the check of the edited text, of the query and of a workspace not trusted.
+    const { registerExtract, freshName } = require(`${process.env.EXT}/extract.js`);
+    registerExtract({ subscriptions: [] });
+    assert.strictEqual(freshName(['int value; int value2;'], 'value'), 'value3');
+    assert.strictEqual(freshName(['x'], 'value'), 'value');
+    const ext = `${process.cwd()}/ext`;
+    fs.mkdirSync(`${ext}/source`, { recursive: true });
+    fs.writeFileSync(`${ext}/cove.project`, '[project]\nname = "ext"\n');
+    fs.writeFileSync(`${ext}/source/main.cove`, String.raw`import std::libc::io;
+import std::string { Str };
+
+struct Point {
+    int x;
+    int y;
+}
+
+impl Point {
+    int area() const {
+        int w = self.x;
+        int h = self.y;
+        return w * h;
+    }
+
+    void grow(int by) {
+        self.x += by;
+        self.y += by;
+    } // end grow
+}
+
+size_t width(Str s) {
+    return s.len;
+}
+
+T first<T>(T a, T b) {
+    return a;
+}
+
+int twice(int v) {
+    return 2 * v;
+}
+
+int main() {
+    Point p = { 2, 3 };
+    int total = 0;
+    char buf[16];
+    for (int i = 0; i < 3; i++) {
+        total += p.x * i;
+        if (total > 4) {
+            break;
+        }
+    }
+    if (total > 100)
+        total = p.y * 2;
+    p.grow(1);
+    io::snprintf(buf, sizeof buf, "%d", total);
+    [[inline]] int t = twice(2);
+    io::printf("%s %d\n", buf, p.area() + (int)width("ab") + first<int>(t, 0));
+    return total > 0 && p.y > 1 ? 0 : (int)sizeof(p.x * 2);
+} // end main
+`);
+    // An open document of main.cove, whose text the edits change as VS Code's would.
+    const extDoc = { languageId: 'cove', isDirty: false, version: 1,
+        uri: { scheme: 'file', fsPath: `${ext}/source/main.cove` } };
+    extDoc.text = fs.readFileSync(extDoc.uri.fsPath, 'utf8');
+    extDoc.getText = () => extDoc.text;
+    extDoc.positionAt = offset => {
+        const before = extDoc.text.slice(0, offset).split('\n');
+        return { line: before.length - 1, character: before.at(-1).length };
+    };
+    extDoc.offsetAt = position => extDoc.text.split('\n').slice(0, position.line)
+        .reduce((at, line) => at + line.length + 1, position.character);
+    const applyEdit = vscode.workspace.applyEdit;
+    vscode.workspace.applyEdit = edit => {
+        for (const e of [...edit.replaced].reverse()) {
+            const at = [extDoc.offsetAt({ line: e.at[0], character: e.at[1] }),
+                extDoc.offsetAt({ line: e.at[2], character: e.at[3] })];
+            extDoc.text = extDoc.text.slice(0, at[0]) + e.text + extDoc.text.slice(at[1]);
+        }
+        return applyEdit(edit);
+    };
+    vscode.workspace.textDocuments = [extDoc];
+    // Extract the selection of `selected`, from 1, as the code action's command runs it, with the editor showing the
+    // document: the edit applied, if any, the errors shown and the commands run since.
+    const extract = async selected => {
+        const before = [errors.length, appliedEdits.length, executed.length];
+        const start = extDoc.text.indexOf(selected);
+        const range = new vscode.Range(extDoc.positionAt(start), extDoc.positionAt(start + selected.length));
+        const [action] = extractor.provideCodeActions(extDoc, range);
+        vscode.window.activeTextEditor = { document: extDoc, selection: null };
+        await commands[action.command.command](...action.command.arguments);
+        return { edit: appliedEdits[before[1]], errors: errors.slice(before[0]), executed: executed.slice(before[2]) };
+    };
+    const original = extDoc.text;
+    const [action] = extractor.provideCodeActions(extDoc, new vscode.Range(2, 4, 2, 7));
+    assert.deepStrictEqual([action.title, action.kind, action.command.command],
+        ['Extract variable', 'refactor.extract.variable', 'cove.extractVariable']);
+    assert.deepStrictEqual(extractor.provideCodeActions(extDoc, new vscode.Range(2, 4, 2, 4)), []);
+    // One edit from the statement to the selection's end, then the rename box on the new name where the selection was.
+    const line = original.split('\n').findIndex(text => text.includes('total += p.x * i'));
+    const made = await extract('p.x * i');
+    assert.deepStrictEqual([made.errors, made.edit.replaced.map(e => [e.at, e.text])], [[],
+        [[[line, 8, line, 24], 'auto value = p.x * i;\n        total += value']]]);
+    assert.deepStrictEqual([made.executed, vscode.window.activeTextEditor.selection.active],
+        [[['editor.action.rename']], { line: line + 1, character: 17 }]);
+    // An `[[inline]]` statement: refused by the query, before the check of the edited text could find it left with
+    // no Cove call to inline.
+    extDoc.text = original;
+    const inlined = await extract('twice(2)');
+    assert.deepStrictEqual([inlined.edit, inlined.errors], [undefined, ["The statement is marked '[[inline]]': " +
+        'extracting from it could change which calls are inlined (spec 7.5).']]);
+    // The query's refusal, and a workspace not trusted, where no cove runs.
+    const literal = await extract('"ab"');
+    assert.deepStrictEqual([literal.edit, literal.errors],
+        [undefined, ['This string literal becomes a Str only where it is written (spec 7.7).']]);
+    // Text typed while the edited text is checked: the edit, from the text before, is refused.
+    const mark = spawned.length;
+    Object.defineProperty(extDoc, 'version', { configurable: true, get: () => (spawned.length > mark + 1 ? 2 : 1) });
+    const typed = await extract('p.x * i');
+    Object.defineProperty(extDoc, 'version', { configurable: true, writable: true, value: 1 });
+    assert.deepStrictEqual([typed.edit, typed.errors], [undefined, ['The text changed while cove read it: try again.']]);
+    vscode.workspace.isTrusted = false;
+    const spawns = spawned.length;
+    const untrusted = await extract('p.x * i');
+    vscode.workspace.isTrusted = true;
+    assert.deepStrictEqual([untrusted.edit, untrusted.errors.length, spawned.length], [undefined, 1, spawns]);
+    assert.match(untrusted.errors[0], /trusted/);
+    vscode.workspace.applyEdit = applyEdit;
+    vscode.workspace.textDocuments = [];
 }).catch(error => {
     console.error(error);
     process.exit(1);

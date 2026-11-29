@@ -23,6 +23,7 @@
 #include "sema/c_headers.h"
 #include "sema/check.h"
 #include "sema/collect.h"
+#include "sema/extract.h"
 #include "sema/index.h"
 #include "sema/resolve.h"
 #include "sema/tests.h"
@@ -69,6 +70,7 @@ options:
   --bench           test: run the [[bench]] functions instead, release profile, one at a time, no timeout
   --tests           check: the project's test build (its *_test.cove files) instead of its program
   --index           check: also print the editor index of the checked program on stdout (docs/build.md)
+  --extract K:B:E:FILE  check: print what extracting bytes B to E of FILE as K (variable) needs (docs/build.md)
   --unsaved         check: read unsaved files from stdin, '<bytes> <path>' then the text, and use them instead of the saved files
 
 environment:
@@ -160,6 +162,9 @@ struct Options {
     /** `cove check`'s --index: print the editor index on stdout after the checks. */
     bool index = false;
 
+    /** `cove check`'s --extract: the selection to answer the extract query for, instead of printing the index. */
+    std::string extract;
+
     /** `cove check`'s --unsaved: read the editor's unsaved files from stdin and check them, not the saved ones. */
     bool unsaved = false;
 
@@ -205,6 +210,8 @@ bool take_option_value(const std::vector<std::string> &args, size_t &i, Options 
         }
     } else if (option == "--filter") {
         opts.filter = value;
+    } else if (option == "--extract") {
+        opts.extract = value;
     } else if (option == "--c-visibility") {
         if (value != "strict" && value != "transitive") {
             cove::error_general("'--c-visibility' needs 'strict' or 'transitive', not '" + value + "'");
@@ -231,7 +238,8 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
         const std::string &arg = args[i];
 
         bool takes_value = arg == "--root" || arg == "-d" || arg == "-o" || arg == "--cc" || arg == "--cflag" ||
-                           arg == "-j" || arg == "--c-visibility" || arg == "--filter" || arg == "--timeout";
+                           arg == "-j" || arg == "--c-visibility" || arg == "--filter" || arg == "--timeout" ||
+                           arg == "--extract";
 
         if (arg == "--") {
             opts.program_args.assign(args.begin() + static_cast<long>(i) + 1, args.end());
@@ -304,6 +312,10 @@ bool check_mode_options(const Options &opts, bool project_mode) {
         message = "'--tests' needs a project; a single file has no test files";
     } else if (opts.index && opts.command != "check") {
         message = "'--index' belongs to 'cove check'";
+    } else if (!opts.extract.empty() && opts.command != "check") {
+        message = "'--extract' belongs to 'cove check'";
+    } else if (!opts.extract.empty() && opts.index) {
+        message = "'--extract' replaces '--index'";
     } else if (opts.unsaved && opts.command != "check") {
         message = "'--unsaved' belongs to 'cove check'";
     } else if (opts.command == "clean" && !opts.entry.empty()) {
@@ -450,9 +462,11 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
  * @param cflags - the C compiler's flags, which libclang uses to read the C headers.
  * @param check_only - for `cove check`: recover from syntax errors in function bodies, and write no C.
  * @param index - for `cove check --index`: print the editor index on stdout once name resolution succeeded.
+ * @param extract - for `cove check --extract`: the request to answer on stdout, in place of the index, once name
+ * resolution succeeded; empty for none.
  */
 bool generate_c(cove::Program &program, const std::vector<std::string> &cflags, const std::string &c_dir,
-                std::vector<std::string> &c_files, bool check_only, bool index) {
+                std::vector<std::string> &c_files, bool check_only, bool index, const std::string &extract) {
     if (!cove::read_c_headers(program, cflags, c_dir)) {
         return false;
     }
@@ -493,8 +507,10 @@ bool generate_c(cove::Program &program, const std::vector<std::string> &cflags, 
     // -Werror makes those warnings errors.
     ok = ok && cove::error_count() == 0;
 
-    // `cove check --index`: what resolution and type checking found, also when they reported errors.
-    if (index && resolved) {
+    // `cove check --index` or `--extract`: what resolution and type checking found, also when they reported errors.
+    if (resolved && !extract.empty()) {
+        ok = cove::write_extract(program, extract, std::cout) && ok;
+    } else if (index && resolved) {
         cove::write_index(program, std::cout, clean ? &unused : nullptr);
     }
 
@@ -507,7 +523,7 @@ bool build(const Options &opts, cove::Program &program, const std::string &out_d
     cove::CcCommand cmd;
 
     if (!make_cc_command(opts, cove::Project{}, cove::Profile{}, out_dir, program, cmd) ||
-        !generate_c(program, cmd.cflags, out_dir, c_files, opts.command == "check", opts.index)) {
+        !generate_c(program, cmd.cflags, out_dir, c_files, opts.command == "check", opts.index, opts.extract)) {
         return false;
     }
 
@@ -592,7 +608,7 @@ int build_and_run(const Options &opts, cove::Program &program) {
     // As in `cove build`'s single compiler call, the --cflags reach the link too, such as -L or -fsanitize=address.
     cmd.ldflags.insert(cmd.ldflags.begin(), opts.cflags.begin(), opts.cflags.end());
 
-    if (ok && generate_c(program, cmd.cflags, dir + "/c", c_files, false, false) &&
+    if (ok && generate_c(program, cmd.cflags, dir + "/c", c_files, false, false, {}) &&
         cove::compile_incrementally(cmd, c_files, dir + "/obj", exe, opts.jobs)) {
         std::vector<std::string> argv = {opts.entry};
         argv.insert(argv.end(), opts.program_args.begin(), opts.program_args.end());
@@ -617,7 +633,7 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
     cove::CcCommand cmd;
 
     if (!make_cc_command(opts, project, selected_profile(opts, project), out + "/c", program, cmd) ||
-        !generate_c(program, cmd.cflags, out + "/c", c_files, opts.command == "check", opts.index)) {
+        !generate_c(program, cmd.cflags, out + "/c", c_files, opts.command == "check", opts.index, opts.extract)) {
         return EXIT_COMPILE_ERROR;
     }
 
@@ -658,7 +674,7 @@ int test_project(const Options &opts, const cove::Project &project, cove::Progra
 
     if ((!check && !cove::lock_build(out)) ||
         !make_cc_command(opts, project, profile, out + "/c", program, cmd) ||
-        !generate_c(program, cmd.cflags, out + "/c", c_files, check, opts.index)) {
+        !generate_c(program, cmd.cflags, out + "/c", c_files, check, opts.index, opts.extract)) {
         return EXIT_COMPILE_ERROR;
     }
 
