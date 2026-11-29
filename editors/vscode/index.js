@@ -46,6 +46,12 @@ const BINDING_FIELDS = 4;
 /** The fields of an implements line: `implements`, an impl function's file, line and column, then its trait's. */
 const IMPLEMENTS_FIELDS = 7;
 
+/** The fields of an impl line: `impl`, its head's file, line and column, then its trait's, empty, 0 and 0 if none. */
+const IMPL_FIELDS = 7;
+
+/** The fields of a tag line: `tag`, a type as a member line spells it, and its declaration's file, line and column. */
+const TAG_FIELDS = 5;
+
 /**
  * The lines a hover shows of a declaration whose brackets stay open past its name's line: enough for a parameter list
  * wrapped over several lines, while a bracket that never closes, as in a string, shows no more than a short block.
@@ -159,32 +165,43 @@ function definition(document, position) {
     return target ? locationOf(found.index, target.file, target.line, target.character) : null;
 }
 
-/**
- * Every record of every index whose target is in the group of the target of the record at the position, each place
- * once: both builds of a project, and a library's uses in each project that imports it. Places compare and show as
- * they are in the files now (currentPlaces), since a stale index read a file before its last save. A target on a line
- * edited since its index read the file compares as that index has it, within that index alone, with no group.
- */
+/** The records whose target is in the group of the target of the record at the position (recordsOf). */
 function references(document, position, context) {
     const found = recordAt(document, position);
-    const now = currentPlaces();
-    const exact = found?.record.target;
-    const target = exact ? now(found.index, exact) : null;
-    const group = target ? related(placeKey(target), now) : new Set(exact ? [placeKey(exact)] : []);
-    const targetOf = (index, place) => (target ? now(index, place) : place);
-    const places = new Map(); // place key -> its Location, so that a file two indexes hold gives each record once
+    const shown = r => context.includeDeclaration || r.role === 'use';
 
-    for (const index of target ? indexes.values() : found ? [found.index] : []) {
-        for (const [file, entry] of index) {
-            for (const r of entry.records) {
-                const shown = r.target && (context.includeDeclaration || r.role === 'use');
-                const to = shown ? targetOf(index, r.target) : null;
-                const matched = to && group.has(placeKey(to));
-                const at = matched ? now(index, { file, line: r.line, character: r.start }) : null;
+    return found?.record.target ? recordsOf(found.index, found.record.target, currentPlaces())
+        .filter(m => shown(m.record)).map(m => m.location) : [];
+}
+
+/**
+ * Every record of every index whose target is in the group of `target`, a target of `index`, each place once: both
+ * builds of a project, and a library's uses in each project that imports it. Places compare and show as they are in
+ * the files now (currentPlaces), since a stale index read a file before its last save. A target on a line edited since
+ * its index read the file compares as that index has it, within that index alone, with no group.
+ *
+ * @param now - currentPlaces' function.
+ * @param options - `narrow`, whether to keep only the target and its trait's function, leaving out the trait's other
+ * impls, and `only`, a file whose records alone are wanted.
+ * @returns `{ index, file, record, location }` for each record, `location` where it is now.
+ */
+function recordsOf(index, target, now, { narrow = false, only = null } = {}) {
+    const place = now(index, target);
+    const key = placeKey(place ?? target);
+    const group = place ? [...related(key, now)] : [key];
+    const keys = new Set(narrow && group[0] !== key ? [key, group[0]] : group);
+    const places = new Map(); // place key -> its record, so that a file two indexes hold gives each record once
+
+    for (const each of place ? indexes.values() : [index]) {
+        for (const [file, entry] of only ? [[only, each.get(only)]].filter(([, held]) => held) : each) {
+            for (const record of entry.records) {
+                const to = record.target && (place ? now(each, record.target) : record.target);
+                const matched = to && keys.has(placeKey(to));
+                const at = matched ? now(each, { file, line: record.line, character: record.start }) : null;
 
                 if (at) {
-                    places.set(placeKey(at), new vscode.Location(vscode.Uri.file(file),
-                        new vscode.Range(at.line, r.start, at.line, r.end)));
+                    places.set(placeKey(at), { index: each, file, record, location: new vscode.Location(
+                        vscode.Uri.file(file), new vscode.Range(at.line, record.start, at.line, record.end)) });
                 }
             }
         }
@@ -321,8 +338,9 @@ function semanticTokens(document, legend) {
  * of test files; `imports`, from a file to the names its imports bind, read as export lines are; `bindings`, from a
  * file to its module names, `{ name, file }`; `blocks`, from a file to its blocks, sorted by their start, `{ line,
  * start, endLine, end, kind }` in UTF-16 units from 0; `keywords`, the keywords; `implements`, pairs of an impl
- * function's place and its trait function's, each `{ file, line, character }` as a record's target; `partial`, the Set
- * of files with a function body that did not parse.
+ * function's place and its trait function's, each `{ file, line, character }` as a record's target; `impls`, each
+ * impl's head as such a place, with its trait's place or null as `trait`; `tags`, from a type's spelling to its
+ * declaration's place; `partial`, the Set of files with a function body that did not parse.
  */
 function parseIndex(cwd, text, texts = new Map()) {
     const read = new Map(); // file -> its lines as the check read them
@@ -336,6 +354,7 @@ function parseIndex(cwd, text, texts = new Map()) {
     const files = new Map();
     const [members, scopes, exports, passes, tests] = [new Map(), new Map(), new Map(), new Map(), new Set()];
     const [imports, bindings, blocks, keywords, links, partial] = [new Map(), new Map(), new Map(), [], [], new Set()];
+    const [impls, tags] = [[], new Map()];
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
 
     for (const f of text.split('\n').map(row => row.split('\t'))) {
@@ -361,6 +380,10 @@ function parseIndex(cwd, text, texts = new Map()) {
                 end: columnOf(file, endLine, f[5] - 1), kind: f[6] });
         } else if (f.length === IMPLEMENTS_FIELDS && f[0] === 'implements') {
             links.push([placeOf(f[1], f[2], f[3]), placeOf(f[4], f[5], f[6])]);
+        } else if (f.length === IMPL_FIELDS && f[0] === 'impl') {
+            impls.push({ ...placeOf(f[1], f[2], f[3]), trait: f[4] ? placeOf(f[4], f[5], f[6]) : null });
+        } else if (f.length === TAG_FIELDS && f[0] === 'tag') {
+            tags.set(f[1], placeOf(f[2], f[3], f[4]));
         }
 
         if (f.length !== FIELDS && f.length !== FIELDS + 1) {
@@ -382,7 +405,7 @@ function parseIndex(cwd, text, texts = new Map()) {
 
     blocks.forEach(list => list.sort((a, b) => a.line - b.line || a.start - b.start));
     Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords,
-        implements: links, partial });
+        implements: links, impls, tags, partial });
 
     return files;
 }
@@ -478,4 +501,4 @@ function commentOf(lines, line) {
 }
 
 module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, commentOf, entryOf, related, currentPlaces,
-    placeKey };
+    placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf };

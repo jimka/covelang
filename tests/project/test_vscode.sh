@@ -57,6 +57,7 @@ let checked = null; // a promise of the end of the last check started
 let completer = null; // the completion provider completion.js registers
 let hoverer = null; // the hover provider index.js registers
 let referencer = null; // the reference provider index.js registers
+const navigators = {}; // the providers navigation.js registers, by what they provide
 const shown = new Map(); // the diagnostics shown, by file
 const spawned = []; // the arguments of each check started
 const written = []; // what each check started was given on stdin
@@ -79,7 +80,20 @@ const vscode = {
     },
     Hover: class { constructor(contents, range) { Object.assign(this, { contents, range }); } },
     Location: class { constructor(uri, range) { Object.assign(this, { uri, range }); } },
+    DocumentHighlight: class { constructor(range, kind) { Object.assign(this, { range, kind }); } },
+    DocumentHighlightKind: { Text: 0, Read: 1, Write: 2 },
+    SymbolInformation: class {
+        constructor(name, kind, containerName, location) { Object.assign(this, { name, kind, containerName, location }); }
+    },
+    CallHierarchyItem: class {
+        constructor(kind, name, detail, uri, range, selectionRange) {
+            Object.assign(this, { kind, name, detail, uri, range, selectionRange });
+        }
+    },
+    CallHierarchyIncomingCall: class { constructor(from, fromRanges) { Object.assign(this, { from, fromRanges }); } },
+    CallHierarchyOutgoingCall: class { constructor(to, fromRanges) { Object.assign(this, { to, fromRanges }); } },
     CompletionItemKind: new Proxy({}, { get: (_, kind) => kind }),
+    SymbolKind: new Proxy({}, { get: (_, kind) => kind }),
     languages: {
         registerCompletionItemProvider: (selector, provider) => { completer = provider; },
         createDiagnosticCollection: () => ({ set: (uri, list) => shown.set(uri.fsPath, list),
@@ -89,6 +103,11 @@ const vscode = {
         registerReferenceProvider: (selector, provider) => { referencer = provider; },
         registerDocumentSymbolProvider() {},
         registerDocumentSemanticTokensProvider() {},
+        registerDocumentHighlightProvider: (selector, provider) => { navigators.highlights = provider; },
+        registerImplementationProvider: (selector, provider) => { navigators.implementation = provider; },
+        registerTypeDefinitionProvider: (selector, provider) => { navigators.typeDefinition = provider; },
+        registerCallHierarchyProvider: (selector, provider) => { navigators.calls = provider; },
+        registerWorkspaceSymbolProvider: provider => { navigators.symbols = provider; },
     },
     window: { showWarningMessage: message => warnings.push(message) },
     workspace: {
@@ -694,6 +713,120 @@ const returnAt = line => {
 };
 assert.strictEqual(returnAt(31).insertText, undefined); // after `q.x = 0;` in `Nothing reset`
 assert.strictEqual(returnAt(17).insertText, 'return ');
+// Navigation, against a real index: highlights of a name's group in its file, declarations as writes, and of a
+// keyword's text; implementations of a trait, a struct, a trait's function, a call on a known type and a function;
+// type definitions through a pointer, of a struct and none for a built-in type or a type parameter; workspace symbols
+// by the query's characters in order, a file both builds hold listed once; callers and callees. Places are written
+// from 1, as the index writes them.
+const nav = `${process.cwd()}/nav`;
+fs.mkdirSync(`${nav}/source`, { recursive: true });
+fs.writeFileSync(`${nav}/cove.project`, '[project]\nname = "nav"\n');
+fs.writeFileSync(`${nav}/source/geo.cove`, ['struct Point {\n    int x;\n    int y;\n}\n', 'struct Square {\n    int side;\n}\n',
+    'trait Area {\n    int area() const;\n}\n', 'impl Point {\n    int sum() const {\n        return self.x + self.y;\n    }\n}\n',
+    'impl Area for Point {\n    int area() const {\n        return self.x * self.y;\n    }\n}\n',
+    'impl Area for Square {\n    int area() const {\n        return self.side * self.side;\n    }\n}\n',
+    'int twice<T: Area>(const T *shape) {\n    return 2 * shape.area();\n}\n'].join('\n'));
+fs.writeFileSync(`${nav}/source/main.cove`, ['import geo { Point, Square, twice };\n',
+    'int total(const Point *p) {\n    return p.sum() + p.area();\n}\n',
+    'int main() {\n    Point p = { .x = 2, .y = 3 };\n    Square s = { .side = 4 };\n' +
+    '    int all = total(&p) + twice<Square>(&s);\n\n    all = all - 43;\n\n    return all;\n}\n'].join('\n'));
+const navIndex = args => childProcess.execFileSync(process.env.COVE, args, { cwd: nav }).toString();
+const navText = navIndex(['check', '--index']).split('\n');
+for (const line of ['impl\tsource/geo.cove\t14\t6\t\t0\t0', 'impl\tsource/geo.cove\t20\t15\tsource/geo.cove\t10\t7',
+    'impl\tsource/geo.cove\t26\t15\tsource/geo.cove\t10\t7', 'tag\tstruct Point\tsource/geo.cove\t1\t8',
+    'tag\tstruct Square\tsource/geo.cove\t6\t8']) {
+    assert.ok(navText.includes(line), line);
+}
+assert.ok(!navText.some(line => /^tag\t(const T \*|int)\t/.test(line)));
+const navStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+navStore.update(checkTarget(`${nav}/source/main.cove`), navText.join('\n'));
+require(`${process.env.EXT}/navigation.js`).registerNavigation({ subscriptions: [] });
+const navAt = (name, line, column) => {
+    const fsPath = `${nav}/source/${name}.cove`;
+    const open = vscode.workspace.textDocuments.find(d => d.uri.fsPath === fsPath);
+    const text = open ? open.getText() : fs.readFileSync(fsPath, 'utf8');
+    return [{ uri: { fsPath }, getText: () => text }, { line: line - 1, character: column - 1 }];
+};
+const navPlace = (uri, range) => `${path.basename(uri.fsPath, '.cove')} ${range.start.line + 1}:${range.start.character + 1}`;
+const lit = (...at) => navigators.highlights.provideDocumentHighlights(...navAt(...at))
+    .map(h => `${h.range.start.line + 1}:${h.range.start.character + 1} ${['Text', 'Read', 'Write'][h.kind]}`).sort();
+assert.deepStrictEqual(lit('main', 8, 11), ['10:22 Read', '8:11 Write']);
+assert.deepStrictEqual(lit('geo', 16, 16), ['16:16 Read', '16:25 Read']);
+assert.deepStrictEqual(lit('geo', 21, 9), ['11:9 Write', '21:9 Write', '27:9 Write', '33:22 Read']);
+assert.deepStrictEqual(lit('main', 4, 5), ['14:5 Text', '4:5 Text']);
+assert.deepStrictEqual(lit('main', 12, 5), ['10:9 Write', '12:11 Read', '12:5 Read', '14:12 Read']);
+const implementations = (...at) => navigators.implementation.provideImplementation(...navAt(...at))
+    .map(l => navPlace(l.uri, l.range)).sort();
+for (const [at, expected] of [
+    [['geo', 10, 7], ['geo 20:15', 'geo 26:15']],
+    [['geo', 20, 6], ['geo 20:15', 'geo 26:15']],
+    [['geo', 1, 8], ['geo 14:6', 'geo 20:15']],
+    [['main', 8, 5], ['geo 14:6', 'geo 20:15']],
+    [['geo', 11, 9], ['geo 21:9', 'geo 27:9']],
+    [['geo', 33, 22], ['geo 21:9', 'geo 27:9']],
+    [['main', 4, 24], ['geo 21:9']],
+    [['main', 4, 14], ['geo 15:9']],
+]) {
+    assert.deepStrictEqual(implementations(...at), expected, at.join(':'));
+}
+const typeOf = (...at) => {
+    const location = navigators.typeDefinition.provideTypeDefinition(...navAt(...at));
+    return location && navPlace(location.uri, location.range);
+};
+assert.deepStrictEqual([typeOf('main', 4, 12), typeOf('main', 10, 42), typeOf('main', 12, 5), typeOf('geo', 33, 16)],
+    ['geo 1:8', 'geo 6:8', null, null]);
+const symbols = query => navigators.symbols.provideWorkspaceSymbols(query).filter(s => s.location.uri.fsPath.startsWith(nav))
+    .map(s => `${s.name} ${s.kind} ${navPlace(s.location.uri, s.location.range)} ${s.containerName}`.trim()).sort();
+assert.deepStrictEqual(symbols('area'), ['Area Interface geo 10:7', 'area Method geo 11:9', 'area Method geo 21:9 Point::Area',
+    'area Method geo 27:9 Square::Area']);
+assert.deepStrictEqual(symbols('TW'), ['twice Function geo 32:5']);
+assert.deepStrictEqual(symbols('').map(s => s.split(' ')[0]), ['Area', 'Point', 'Square', 'area', 'area', 'area', 'main',
+    'sum', 'total', 'twice']);
+assert.deepStrictEqual(symbols('zzz'), []);
+fs.writeFileSync(`${nav}/source/geo_test.cove`, 'import std::test;\nimport geo { Point };\n\n[[test]] void sums() {\n' +
+    '    Point p = { 1, 2 };\n    test::check(p.sum() == 3);\n}\n');
+navStore.update(checkTarget(`${nav}/source/geo_test.cove`), navIndex(['check', '--tests', '--index']));
+assert.deepStrictEqual(symbols('sum').filter(s => s.startsWith('sum ')), ['sum Method geo 15:9 Point']);
+// The call hierarchy: each item by its name and declaration's place, each call by its range's start.
+const calls = item => `${item.name} ${navPlace(item.uri, item.selectionRange)}`;
+const prepared = (...at) => navigators.calls.prepareCallHierarchy(...navAt(...at));
+const callers = (...at) => navigators.calls.provideCallHierarchyIncomingCalls(prepared(...at))
+    .map(c => `${calls(c.from)} [${c.fromRanges.map(r => navPlace(c.from.uri, r)).join(', ')}]`).sort();
+const callees = (...at) => navigators.calls.provideCallHierarchyOutgoingCalls(prepared(...at))
+    .map(c => `${calls(c.to)} [${c.fromRanges.map(r => `${r.start.line + 1}:${r.start.character + 1}`).join(', ')}]`).sort();
+assert.deepStrictEqual(callers('geo', 21, 9), ['total main 3:5 [main 4:24]', 'twice geo 32:5 [geo 33:22]']);
+assert.deepStrictEqual(callers('geo', 11, 9), ['total main 3:5 [main 4:24]', 'twice geo 32:5 [geo 33:22]']);
+assert.deepStrictEqual(callers('geo', 32, 5), ['main main 7:5 [main 10:27]']);
+assert.deepStrictEqual(callers('main', 7, 5), []);
+assert.deepStrictEqual(callers('main', 3, 5), ['main main 7:5 [main 10:15]']);
+assert.deepStrictEqual(callees('geo', 21, 9), []);
+assert.deepStrictEqual(callees('geo', 11, 9), []);
+assert.deepStrictEqual(callees('geo', 32, 5), ['area geo 11:9 [33:22]']);
+assert.deepStrictEqual(callees('main', 7, 5), ['total main 3:5 [10:15]', 'twice geo 32:5 [10:27]']);
+assert.deepStrictEqual(callees('main', 3, 5), ['area geo 21:9 [4:24]', 'sum geo 15:9 [4:14]']);
+assert.deepStrictEqual([prepared('main', 12, 5), prepared('main', 8, 5)], [null, null]);
+const total = prepared('main', 10, 15);
+assert.deepStrictEqual([total.name, total.detail, calls(total)], ['total', 'int (const struct Point *)', 'total main 3:5']);
+// In a buffer edited since the check, with `total`'s return line changed and a line inserted after it, a record on a
+// changed line is not shown and the records below follow the edit: highlights, calls and symbols alike.
+const navMain = `${nav}/source/main.cove`;
+const editedMain = fs.readFileSync(navMain, 'utf8').split('\n');
+editedMain.splice(3, 1, '    return p.area() + p.sum();', '    // inserted');
+vscode.workspace.textDocuments = [{ uri: { fsPath: navMain }, getText: () => editedMain.join('\n') }];
+assert.deepStrictEqual(lit('main', 13, 5), ['11:9 Write', '13:11 Read', '13:5 Read', '15:12 Read']);
+assert.deepStrictEqual(lit('main', 3, 24), ['3:24 Write']);
+assert.deepStrictEqual(callees('main', 3, 5), []);
+assert.deepStrictEqual(callees('main', 8, 5), ['total main 3:5 [11:15]', 'twice geo 32:5 [11:27]']);
+assert.deepStrictEqual(symbols('').filter(s => s.includes(' main ')), ['main Function main 8:5', 'total Function main 3:5']);
+// A target on a line edited since the check: Go to Implementation gives the declaration, as go to definition does,
+// highlights compare within the cursor's index, and workspace symbols leave the edited declaration out.
+const navGeo = `${nav}/source/geo.cove`;
+const editedGeo = fs.readFileSync(navGeo, 'utf8').split('\n').map((text, n) => (n === 14 ? `${text}    // edited` : text));
+vscode.workspace.textDocuments = [{ uri: { fsPath: navGeo }, getText: () => editedGeo.join('\n') }];
+assert.deepStrictEqual(implementations('main', 4, 14), ['geo 15:9']);
+assert.deepStrictEqual(lit('main', 4, 14), ['4:14 Read']);
+assert.deepStrictEqual(symbols('sum').filter(s => s.startsWith('sum ')), []);
+vscode.workspace.textDocuments = [];
 // Every declaration of std has a doc comment, by the rule hover shows it with: each `top` record, field and method of
 // a std file, in the index of a project that imports every std module.
 const everything = `${process.cwd()}/everything`;

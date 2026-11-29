@@ -104,8 +104,9 @@ public:
     /**
      * Write the sorted lines: a `member` line for each field and method of each type a detail described, of what it
      * points to, holds as an array or returns as a function, as completion follows them, and of the types of those
-     * members in turn; an `implements` line for each function of a trait impl, to the trait's declaration of it; with
-     * them the `binding`, `export`, `import` and `test` lines (docs/build.md, The editor index).
+     * members in turn, and a `tag` line for each of those types that is a struct, union or enum with a place; an
+     * `implements` line for each function of a trait impl, to the trait's declaration of it; with them the `binding`,
+     * `export`, `impl`, `import` and `test` lines (docs/build.md, The editor index).
      */
     void members() {
         std::set<std::string> keys;
@@ -374,6 +375,11 @@ private:
             type_params(impl.type_params);
             impl_head(impl);
             path(impl.trait, nullptr, true);
+
+            // Where the head is, its last name segment, else its `impl` keyword (`impl int`), and where its trait is.
+            const Loc &head = impl.target.segments.empty() ? impl.loc : impl.target.segments.back().loc;
+            const Loc trait = impl.trait.sym != nullptr ? declared_at(*impl.trait.sym) : Loc{};
+            _sorted.insert("impl\t" + target_of(head) + '\t' + target_of(trait) + '\n');
         }
 
         for (const Type &type : _module->ast.all<Type>()) {
@@ -451,6 +457,7 @@ private:
      */
     void type_members(const SemType &type, const std::string &key) {
         TagInfo *tag = type.kind == SemKind::Tag ? type.tag : nullptr;
+        tag_line(tag, key);
         bool instance = tag != nullptr && !tag->type_args.empty();
         bool built = tag != nullptr && tag->fields_state == FieldsState::Built;
         const std::vector<Field> *fields =
@@ -473,6 +480,19 @@ private:
                     member(key, name, "method", target_of(function->loc), function->decl->sem);
                 }
             }
+        }
+    }
+
+    /**
+     * Keep a `tag` line for `key` when `tag` is a struct, union or enum whose declaration has a place: a Cove tag's,
+     * the generic's for an instance, else the header's for a C tag.
+     */
+    void tag_line(const TagInfo *tag, const std::string &key) {
+        Loc at = tag != nullptr && tag->sym != nullptr ? declared_at(*tag->sym) : Loc{};
+        bool in_c = at.file == nullptr && tag != nullptr && !tag->c_place.file.empty();
+
+        if (at.file != nullptr || in_c) {
+            _sorted.insert("tag\t" + key + '\t' + (in_c ? target_of(tag->c_place) : target_of(at)) + '\n');
         }
     }
 
@@ -693,7 +713,7 @@ private:
     /** The current module's records by their offset: the first record for a place wins, and they print in order. */
     std::map<uint32_t, std::string> _lines;
 
-    /** The `member`, `export` and `test` lines, sorted, each once. */
+    /** The sorted lines of `members`, each once: `member`, `export`, `impl`, `implements`, `tag` and the others. */
     std::set<std::string> _sorted;
 };
 

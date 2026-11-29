@@ -346,4 +346,4 @@ function resolve(item) {
     return item;
 }
 
-module.exports = { registerCompletion, membersAt, moduleNames, scopeNames };
+module.exports = { registerCompletion, membersAt, moduleNames, scopeNames, unqualified, elementType, returnType };
