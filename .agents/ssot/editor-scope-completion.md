@@ -1,0 +1,15 @@
+# Editor scope completion
+
+Ctrl+Space offers the names in scope, with no fallback to word suggestions; sorted closest context first; choosing inserts brackets, `::`, spaces or type-parameter stops.
+
+## Decisions
+
+Editor scope completion (user decision, 2026-11-28): Ctrl+Space with no anchor offers the names in scope instead of VS Code's word list, through the same command line and extension, only what the file can reach, with editor completion's `_` rule; the user approved the plan as written ("Implement it as written", 2026-11-28). Also the user's (2026-11-28): no fallback to VS Code's word suggestions where nothing fits; items sorted closest context first, functions then other names, each alphabetical, within each context, after `m::` the module's own names first and after `p.` p's own members first. What choosing an item inserts, as proposed (the user approved adding it, 2026-11-28; the details are proposals, open to change): a module name with `::` and completion opened again, a function or method with its brackets, the cursor inside when it takes arguments, a keyword always followed by more with a space, everything else bare, and no commit characters; and the user's (2026-11-28): types and typedefs with a space, a generic one with `<>` and a stop per type parameter, Tab moving from one to the next and after the last past `> `, and `return` with a space unless its function returns `void`.
+
+## Plan choices
+
+Plan choices, not the user's and open to change (`plans/implemented/editor-scope-completion.md`): keywords offered, from the lexer's table, at any position, `self` and `Self` only in impl functions; ambiguous `*` names not offered; a Cove `_` name hidden outside its file even when an import lists it; locals from `block` lines (function definitions, compound statements, `for`s) and the `decl` records whose innermost block holds the cursor; a file's own declarations and C names from its export lines, now written for every module; `import` lines for the names its imports bind and `binding` lines for its module names, the C names of imported modules read from their export lines so that no file repeats a header's names; `moduleNames` reading the binding lines.
+
+## Known gaps
+
+- Scope completion: locals come from the saved records and block lines, so a local declared since the save, and the locals of a block whose first or last line changed, are missing, while module-level, imported and C names follow the last save; a C name that a directly imported module also declares in Cove, or reaches through a re-export, is missing, as its export line names the Cove declaration; the type parameters of a generic struct or impl are not offered inside it, and the parameters of a function pointer in a function's own parameter list are offered in its body; a body with a syntax error has no block line for its function or for a block the error falls inside, so its parameters and the locals of those blocks are missing, while the blocks finished before the error keep theirs; keywords are offered at any position, and the contextual `export` is not among them.
