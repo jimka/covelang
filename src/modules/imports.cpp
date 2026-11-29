@@ -95,11 +95,13 @@ private:
 
     void parse_module_import(Import &import) {
         import.binding_loc = _tok.loc;
+        import.path_locs.push_back(_tok.loc);
         import.path.push_back(expect_identifier("module name", true));
 
         while (_tok.is("::")) {
             advance();
             import.binding_loc = _tok.loc;
+            import.path_locs.push_back(_tok.loc);
             import.path.push_back(expect_identifier("module name", true));
         }
 

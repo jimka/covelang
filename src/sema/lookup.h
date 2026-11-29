@@ -67,10 +67,13 @@ Symbol *lookup_trait_path(const Module &module, const NamePath &path);
 Symbol *struct_behind(Symbol &sym);
 
 /**
- * The type a one- or two-segment reference names through a C typedef when no Cove declaration takes the name (spec
- * 2.4, 2.5): unqualified, a typedef the module sees; `m::name`, one module m's headers export, when m declares no
- * `name`. Null if there is none.
+ * The C typedef a one- or two-segment reference names when no Cove declaration takes the name (spec 2.4, 2.5):
+ * unqualified, a typedef the module sees; `m::name`, one module m's headers export, when m declares no `name`. Null if
+ * there is none.
  */
+const CName *c_typedef_name(const Module &module, std::span<const Ident> reference);
+
+/** The type of the C typedef c_typedef_name finds, or null. */
 const SemType *c_typedef_type(const Module &module, std::span<const Ident> reference);
 
 /** The C struct c_typedef_type names (spec 3.7), or null unless the typedef denotes an unqualified struct. */

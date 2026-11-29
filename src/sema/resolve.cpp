@@ -540,6 +540,10 @@ private:
         std::string spelling = path.spelling();
         const Module *through = path.is_qualified() ? _scope.module_bindings.at(path.segments[0].name) : nullptr;
 
+        if (path.is_qualified()) {
+            path.c_module = path.segments[0];
+        }
+
         path.segments.erase(path.segments.begin(), path.segments.end() - 1);
 
         if (through != nullptr) {
