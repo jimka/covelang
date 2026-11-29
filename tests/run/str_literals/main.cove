@@ -27,11 +27,11 @@ trait Adder {
 
 impl Counter {
     static size_t measure(Str s) { return s.len; }
-    void add(Str s) { self->total += s.len; }
+    void add(Str s) { self.total += s.len; }
 }
 
 impl Adder for Counter {
-    void add_twice(Str s) { self->total += 2 * s.len; }
+    void add_twice(Str s) { self.total += 2 * s.len; }
 }
 
 /** A function pointer in a struct field. */

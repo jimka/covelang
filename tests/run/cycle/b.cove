@@ -4,4 +4,4 @@ struct Point { int x; int y; }
 
 int is_odd(int n) { return n == 0 ? 0 : main::is_even(n - 1); }
 
-int sum(main::Pair *p) { return p->first.x + p->first.y + p->second.x + p->second.y; }
+int sum(main::Pair *p) { return p.first.x + p.first.y + p.second.x + p.second.y; }
