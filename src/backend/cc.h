@@ -22,6 +22,9 @@ inline constexpr int EXEC_FAILED_STATUS = 127;
  */
 int run_process(const std::vector<std::string> &argv, const std::string &output = "");
 
+/** Convert a status from waitpid into an exit status as `run_process` returns it. */
+int exit_status(int wait_status);
+
 /**
  * Replace cove's process with the executable `exe`, without a shell. `exe` is opened first, then `remove_dir`, if not
  * empty, is removed, so a program may run from a directory that is gone by the time it starts.

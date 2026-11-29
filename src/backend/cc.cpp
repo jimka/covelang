@@ -47,15 +47,6 @@ void redirect_output(const std::string &path) {
     close(fd);
 }
 
-/** Convert a status from waitpid into an exit status as `run_process` returns it. */
-int exit_status(int wait_status) {
-    if (WIFSIGNALED(wait_status)) {
-        return SIGNAL_EXIT_BASE + WTERMSIG(wait_status);
-    }
-
-    return WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : -1;
-}
-
 /** Report that a compile or link ended with nonzero `status`, below 0 if the compiler could not start; returns false. */
 bool report_cc_failure(const CcCommand &cmd, int status) {
     error_general("C compiler '" + join_path(cmd.cc, " ") + "' failed" + (status < 0 ? " to start" : ""));
@@ -228,6 +219,14 @@ std::vector<char *> c_argv(const std::vector<std::string> &argv) {
 }
 
 } // namespace
+
+int exit_status(int wait_status) {
+    if (WIFSIGNALED(wait_status)) {
+        return SIGNAL_EXIT_BASE + WTERMSIG(wait_status);
+    }
+
+    return WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : -1;
+}
 
 pid_t start_process(const std::vector<std::string> &argv, const std::string &output, unsigned time_limit) {
     std::vector<char *> args = c_argv(argv);
