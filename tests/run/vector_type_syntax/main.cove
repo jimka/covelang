@@ -69,7 +69,7 @@ int main(void) {
     Reals reals = (Real<2>){ 0.5f, 1.5f };
     float<4> bits = (float<4>)ints;              // a cast keeps C's meaning: the bits
     float<4> half = a.halved();
-    struct Particle p = { ORIGIN, nullptr };
+    Particle p = { ORIGIN, nullptr };
     Pair<float<2>> halves = { { 1, 2 }, { 3, 4 } };
     float<4> doubled = twice<float<4>>(a);
     float<4> s, int lanes = scaled(a, 3);

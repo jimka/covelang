@@ -18,7 +18,7 @@ impl P {
 
 struct Labelled { compose P base; int id; }
 
-int add(P p, T *t) { return p.x + t->y; }
+int add(P p, T *t) { return p.x + t.y; }
 
 int main() {
     P p = P::new(3, 4);

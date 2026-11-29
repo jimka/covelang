@@ -24,7 +24,7 @@ struct Labelled { compose Point base; int id; }
 int main() {
     Point p = Point::new(3, 4);
     Pt *t = &p;
-    printf("%d %d %d\n", p.sum(), p.product(), t->y);                     // 7 12 4: a struct, impls, a typedef
+    printf("%d %d %d\n", p.sum(), p.product(), t.y);                      // 7 12 4: a struct, impls, a typedef
     struct Labelled l = { .x = 7, .y = 8, .id = 1 };
     enum Color c = GREEN;
     printf("%d %d %d %d\n", l.x, RED, c, twice(c));                        // 7 0 1 2: enumerators, a function

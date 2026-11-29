@@ -27,11 +27,11 @@ void swap<T>(T *a, T *b) {
 }
 
 void push<T>(Stack<T> *s, T value) {
-    s->items[s->count] = value;
-    s->count++;
+    s.items[s.count] = value;
+    s.count++;
 }
 
-T top<T>(const Stack<T> *s) { return s->items[s->count - 1]; }
+T top<T>(const Stack<T> *s) { return s.items[s.count - 1]; }
 
 void fill<T>(Stack<T> *s, T value, size_t n) {
     if (n > 0) {

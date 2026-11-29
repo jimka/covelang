@@ -6,7 +6,7 @@ struct Counter { int n; }
 
 impl Counter {
     static Counter new() { return (Counter){ 0 }; }
-    int get() { return self->n; }
+    int get() { return self.n; }
     void add(int by) { self.n += by; }
 }
 

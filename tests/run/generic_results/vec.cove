@@ -29,7 +29,7 @@ struct Vec<T> { T *data; size_t len; size_t cap; }
 
 /** first<T>, forwarded: `return g<T>(…)` in a generic body. */
 (T, bool) first_of<T>(const Vec<T> *v) {
-    return first<T>(v->data, v->len);
+    return first<T>(v.data, v.len);
 }
 
 impl<T> Vec<T> {
@@ -67,7 +67,7 @@ impl<T> Vec<T> {
 
 /** An exported inline function whose header copy calls first<int>, so the header holds that copy too (spec 8.5). */
 inline int head_or(const Vec<int> *v, int fallback) {
-    int head, bool found = first<int>(v->data, v->len);
+    int head, bool found = first<int>(v.data, v.len);
 
     return found ? head : fallback;
 }
