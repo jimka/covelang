@@ -22,33 +22,34 @@ const SEVERITIES = {
 };
 
 /**
- * Check each .cove file when it is saved, in a trusted workspace, unless `cove.checkOnSave` is off, and each open file
- * of a target no check has ended for, when it opens and after each check. A save replaces what the last check of the
- * same target reported, and stops that check if it is still running.
+ * Check each .cove file when it is saved, in a trusted workspace, unless `cove.checkOnSave` is off, and each target of
+ * an open file that has no current index, when it opens and after each check. A save makes stale every index holding
+ * the file, replaces what the last check of the same build reported, and stops the check its project's slot runs.
  *
  * @param context - the extension's context.
  * @param index - index.js's store, which takes each check's index.
  */
 function registerCheckOnSave(context, index) {
     const collection = vscode.languages.createDiagnosticCollection('cove');
-    // target key -> { child, files, failure }: its running check, and the files and the failure its last check showed
-    const checks = new Map();
+    const checks = new Map(); // target key -> { child }: the check a project's builds, or a file alone, run in turn
+    const reports = new Map(); // keyOf(target) -> { files, failure }: what the build's last check showed
     const enabled = document => vscode.workspace.getConfiguration('cove').get('checkOnSave') &&
         vscode.workspace.isTrusted && document.languageId === 'cove' && document.uri.scheme === 'file';
 
     const onSave = document => {
         if (enabled(document)) {
-            runCheck(checkTarget(document.uri.fsPath), collection, checks, index);
+            index.outdate(document.uri.fsPath);
+            runCheck(checkTarget(document.uri.fsPath), collection, checks, reports, index);
         }
     };
 
-    // A file of a target no check has ended for, with none running, is checked when it opens, so that navigation works,
-    // and after each check ends, since that check may have held the project's slot or replaced the target's check.
+    // Each target of a file with no current index, with no check running in its slot, is checked when the file opens,
+    // so that navigation works, and after each check ends, since that check may have held the slot or replaced it.
     const onOpen = document => {
-        const target = enabled(document) ? checkTarget(document.uri.fsPath) : null;
-
-        if (target && !index.has(target) && !checks.get(target.key)?.child) {
-            runCheck(target, collection, checks, index);
+        for (const target of enabled(document) ? targetsOf(document.uri.fsPath) : []) {
+            if (!index.has(target) && !checks.get(target.key)?.child) {
+                runCheck(target, collection, checks, reports, index);
+            }
         }
     };
 
@@ -92,18 +93,48 @@ function checkTarget(file) {
 }
 
 /**
- * Run one check, replacing the target's running one, and show its diagnostics when it ends. A check that fails without
- * a located diagnostic is reported in a message instead, once: the same failure again stays quiet until a check
- * succeeds or fails otherwise. Status 2, a command line cove rejects, means a cove older than this extension, such as
- * one without `check` or `--index`, and says so.
+ * The checks whose index holds a file: its own target, then, for a file under a project's `source/`, the project's
+ * other build when it has one: the test build when a `*_test.cove` file is under `source/`, the program when
+ * `source/main.cove` exists.
  *
- * @param target - what to check, from checkTarget.
+ * @param file - an absolute path.
+ * @returns one or two targets, as checkTarget makes them.
+ */
+function targetsOf(file) {
+    const own = checkTarget(file);
+
+    if (own.key === file) {
+        return [own]; // a file checked alone
+    }
+
+    const source = path.join(own.cwd, 'source');
+    const tests = own.args.includes('--tests');
+    const other = tests ? fs.existsSync(path.join(source, 'main.cove'))
+        : fs.readdirSync(source, { recursive: true }).some(name => name.endsWith('_test.cove'));
+
+    return other ? [own, { ...own, args: tests ? ['check', '--index'] : ['check', '--tests', '--index'] }] : [own];
+}
+
+/** One index per check: a project's program and its test build each have one. */
+function keyOf(target) {
+    return `${target.cwd}\n${target.args.join(' ')}`;
+}
+
+/**
+ * Run one check, replacing the one its slot runs, and show its diagnostics when it ends, in place of those its build's
+ * last check showed. A check that fails without a located diagnostic is reported in a message instead, once: the same
+ * failure again stays quiet until a check of that build succeeds or fails otherwise. Status 2, a command line cove
+ * rejects, means a cove older than this extension, such as one without `check` or `--index`, and says so.
+ *
+ * @param target - what to check, from checkTarget or targetsOf.
  * @param collection - the extension's diagnostics.
- * @param checks - the state of each target.
+ * @param checks - the running check of each slot.
+ * @param reports - what each build's last check showed.
  * @param index - index.js's store, which takes the check's index.
  */
-function runCheck(target, collection, checks, index) {
-    const check = checks.get(target.key) ?? { child: null, files: [], failure: null };
+function runCheck(target, collection, checks, reports, index) {
+    const check = checks.get(target.key) ?? { child: null };
+    const report = reports.get(keyOf(target)) ?? { files: [], failure: null };
     const cove = vscode.workspace.getConfiguration('cove').get('path');
     const child = childProcess.spawn(cove, target.args, { cwd: target.cwd });
     const stderr = [];
@@ -112,6 +143,7 @@ function runCheck(target, collection, checks, index) {
     check.child?.kill();
     check.child = child;
     checks.set(target.key, check);
+    reports.set(keyOf(target), report);
     child.stderr.on('data', chunk => stderr.push(chunk));
     child.stdout.on('data', chunk => stdout.push(chunk));
 
@@ -139,17 +171,17 @@ function runCheck(target, collection, checks, index) {
               'from the same checkout'
             : status !== 0 && found.size === 0 ? text.split('\n')[0] || `status ${status}` : null;
 
-        if (failure && failure !== check.failure) {
+        if (failure && failure !== report.failure) {
             vscode.window.showWarningMessage(`cove ${target.args.join(' ')}: ${failure}`);
         }
 
-        check.failure = failure;
+        report.failure = failure;
 
         if (failure) {
             return;
         }
 
-        for (const file of check.files) {
+        for (const file of report.files) {
             collection.delete(vscode.Uri.file(file));
         }
 
@@ -157,7 +189,7 @@ function runCheck(target, collection, checks, index) {
             collection.set(vscode.Uri.file(file), diagnostics);
         }
 
-        check.files = [...found.keys()];
+        report.files = [...found.keys()];
     });
 }
 
@@ -212,4 +244,4 @@ function readLines(file) {
     }
 }
 
-module.exports = { registerCheckOnSave, checkTarget, parseDiagnostics, readLines };
+module.exports = { registerCheckOnSave, checkTarget, targetsOf, keyOf, parseDiagnostics, readLines };

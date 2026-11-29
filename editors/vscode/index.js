@@ -9,11 +9,11 @@
 
 const path = require('path');
 const vscode = require('vscode');
-const { checkTarget, readLines } = require('./check');
+const { checkTarget, keyOf, readLines } = require('./check');
 
 /** The index's kinds, which are VS Code's semantic token types, in the order of the legend. */
 const KINDS = ['namespace', 'struct', 'enum', 'type', 'typeParameter', 'interface', 'function', 'method', 'variable',
-    'parameter', 'property', 'enumMember', 'macro'];
+    'parameter', 'property', 'enumMember', 'macro', 'label'];
 
 /** The outline's symbol kind for each kind a `top` record has. */
 const OUTLINE = { struct: 'Struct', enum: 'Enum', type: 'Class', interface: 'Interface', function: 'Function',
@@ -43,8 +43,20 @@ const BLOCK_FIELDS = 7;
 /** The fields of a binding line: `binding`, the file, a module name it binds and that module's file. */
 const BINDING_FIELDS = 4;
 
+/** The fields of an implements line: `implements`, an impl function's file, line and column, then its trait's. */
+const IMPLEMENTS_FIELDS = 7;
+
+/**
+ * The lines a hover shows of a declaration whose brackets stay open past its name's line: enough for a parameter list
+ * wrapped over several lines, while a bracket that never closes, as in a string, shows no more than a short block.
+ */
+const MAX_DECLARATION_LINES = 8;
+
 /** The index of each check target, by `keyOf`: each Cove file's lines as read and its records. */
 const indexes = new Map();
+
+/** The keys of the indexes a save made stale: they still answer, but their target is checked again. */
+const stale = new Set();
 
 /**
  * Fired when a check ends, so that VS Code asks for the semantic colours again and check.js checks the open files whose
@@ -56,9 +68,10 @@ let changed = null;
  * Register the five providers.
  *
  * @param context - the extension's context.
- * @returns what check.js calls: `has(target)`, whether a check of a target has ended, `update(target, text)`, which
- * replaces the target's index with what a check printed, unless it printed nothing and the target has an index, and
- * `onDidChange`, the event `update` fires.
+ * @returns what check.js calls: `has(target)`, whether a target has an index that is not stale, `outdate(file)`, which
+ * makes every index holding the file stale, `update(target, text)`, which replaces the target's index with what a
+ * check printed, unless it printed nothing and the target has an index, and makes it current, and `onDidChange`, the
+ * event `update` fires.
  */
 function registerIndex(context) {
     const selector = { language: 'cove', scheme: 'file' };
@@ -77,21 +90,24 @@ function registerIndex(context) {
         vscode.languages.registerDocumentSemanticTokensProvider(selector, tokens, legend));
 
     return {
-        has: target => indexes.has(keyOf(target)),
+        has: target => indexes.has(keyOf(target)) && !stale.has(keyOf(target)),
+        outdate(file) {
+            for (const [key, index] of indexes) {
+                if (index.has(file)) {
+                    stale.add(key);
+                }
+            }
+        },
         onDidChange: changed.event,
         update(target, text) {
             if (text || !indexes.has(keyOf(target))) {
                 indexes.set(keyOf(target), parseIndex(target.cwd, text));
             }
 
+            stale.delete(keyOf(target));
             changed.fire();
         },
     };
-}
-
-/** One index per check: a project's program and its test build each have one. */
-function keyOf(target) {
-    return `${target.cwd}\n${target.args.join(' ')}`;
 }
 
 /**
@@ -121,13 +137,12 @@ function recordAt(document, position) {
 }
 
 /**
- * A place of an index as a Location in the file as it is now: in a document with unsaved edits, a line outside the
- * edited lines follows the edits.
+ * A place of an index as a Location in the file as it is now (currentLines): a line outside those edited since the
+ * index read the file, in an unsaved document or by a later save, follows the edits.
  */
 function locationOf(index, file, line, start, end = start) {
-    const document = vscode.workspace.textDocuments.find(d => d.uri.fsPath === file);
     const entry = index.get(file);
-    const moved = document && entry ? lineMapping(entry.lines, document.getText().split('\n')).toCurrent(line) : line;
+    const moved = entry ? lineMapping(entry.lines, currentLines(file)).toCurrent(line) : line;
     const now = moved < 0 ? line : moved;
 
     return new vscode.Location(vscode.Uri.file(file), new vscode.Range(now, start, now, end));
@@ -141,15 +156,89 @@ function definition(document, position) {
     return target ? locationOf(found.index, target.file, target.line, target.character) : null;
 }
 
-/** Every record of the same index whose target is the target of the record at the position. */
+/**
+ * Every record of every index whose target is in the group of the target of the record at the position, each place
+ * once: both builds of a project, and a library's uses in each project that imports it. Places compare and show as
+ * they are in the files now (currentPlaces), since a stale index read a file before its last save. A target on a line
+ * edited since its index read the file compares as that index has it, within that index alone, with no group.
+ */
 function references(document, position, context) {
     const found = recordAt(document, position);
-    const target = found?.record.target;
-    const same = r => r.target?.file === target.file && r.target.line === target.line &&
-        r.target.character === target.character && (context.includeDeclaration || r.role === 'use');
+    const now = currentPlaces();
+    const exact = found?.record.target;
+    const target = exact ? now(found.index, exact) : null;
+    const group = target ? related(placeKey(target), now) : new Set(exact ? [placeKey(exact)] : []);
+    const targetOf = (index, place) => (target ? now(index, place) : place);
+    const places = new Map(); // place key -> its Location, so that a file two indexes hold gives each record once
 
-    return [...(target ? found.index : [])].flatMap(([file, entry]) => entry.records.filter(same)
-        .map(r => locationOf(found.index, file, r.line, r.start, r.end)));
+    for (const index of target ? indexes.values() : found ? [found.index] : []) {
+        for (const [file, entry] of index) {
+            for (const r of entry.records) {
+                const shown = r.target && (context.includeDeclaration || r.role === 'use');
+                const to = shown ? targetOf(index, r.target) : null;
+                const matched = to && group.has(placeKey(to));
+                const at = matched ? now(index, { file, line: r.line, character: r.start }) : null;
+
+                if (at) {
+                    places.set(placeKey(at), new vscode.Location(vscode.Uri.file(file),
+                        new vscode.Range(at.line, r.start, at.line, r.end)));
+                }
+            }
+        }
+    }
+
+    return [...places.values()];
+}
+
+/** A place as a key, from a target or anything with its `file`, `line` and `character`. */
+function placeKey(place) {
+    return `${place.file}\n${place.line}\n${place.character}`;
+}
+
+/**
+ * A function giving a place an index holds as it is in the file now: its line follows the edits made since that index
+ * read the file, as lineMapping relates them, so that indexes read before and after a save compare; null for a line
+ * edited since. Each file an index read is mapped once.
+ *
+ * @returns `(index, place) => place now`, or null.
+ */
+function currentPlaces() {
+    const mappings = new Map(); // an index's lines of a file -> their mapping to the file now
+
+    return (index, place) => {
+        const lines = index.get(place.file)?.lines;
+
+        if (lines && !mappings.has(lines)) {
+            mappings.set(lines, lineMapping(lines, currentLines(place.file)));
+        }
+
+        const line = lines ? mappings.get(lines).toCurrent(place.line) : place.line;
+
+        return line < 0 ? null : { ...place, line };
+    };
+}
+
+/** A file's lines as they are now: an open document's text, else the file as saved. */
+function currentLines(file) {
+    const document = vscode.workspace.textDocuments.find(d => d.uri.fsPath === file);
+
+    return document ? document.getText().split('\n') : readLines(file);
+}
+
+/**
+ * The keys of a target's group: a trait's function and every impl function that defines it, by the implements lines
+ * of every index, from either end, a link with an end on a line edited since its index was read left out; else the
+ * target alone.
+ *
+ * @param key - the target's key, of its place now.
+ * @param now - currentPlaces' function, which the links' places go through too.
+ */
+function related(key, now) {
+    const links = [...indexes.values()].flatMap(index => index.implements.map(pair => pair.map(p => now(index, p))))
+        .filter(([impl, trait]) => impl && trait).map(pair => pair.map(placeKey));
+    const trait = links.find(([impl]) => impl === key)?.[1] ?? key;
+
+    return new Set([trait, ...links.filter(([, to]) => to === trait).map(([impl]) => impl)]);
 }
 
 /** The declaration's line, as its signature, for a use of a value its type, and the declaration's doc comment. */
@@ -227,7 +316,8 @@ function semanticTokens(document, legend) {
  * isStatic }`; `passes`, from a module's file to the files of the modules whose exports it inherits; `tests`, the Set
  * of test files; `imports`, from a file to the names its imports bind, read as export lines are; `bindings`, from a
  * file to its module names, `{ name, file }`; `blocks`, from a file to its blocks, sorted by their start, `{ line,
- * start, endLine, end, kind }` in UTF-16 units from 0; `keywords`, the keywords.
+ * start, endLine, end, kind }` in UTF-16 units from 0; `keywords`, the keywords; `implements`, pairs of an impl
+ * function's place and its trait function's, each `{ file, line, character }` as a record's target.
  */
 function parseIndex(cwd, text) {
     const texts = new Map();
@@ -236,9 +326,11 @@ function parseIndex(cwd, text) {
     const linesOf = file => texts.get(file) ?? texts.set(file, readLines(file)).get(file);
     const columnOf = (file, line, bytes) => Buffer.from(linesOf(file)[line] ?? '').subarray(0, bytes).toString()
         .length;
+    const placeOf = (name, line, column) => ({ file: fileOf(name), line: line - 1,
+        character: columnOf(fileOf(name), line - 1, column - 1) });
     const files = new Map();
     const [members, scopes, exports, passes, tests] = [new Map(), new Map(), new Map(), new Map(), new Set()];
-    const [imports, bindings, blocks, keywords] = [new Map(), new Map(), new Map(), []];
+    const [imports, bindings, blocks, keywords, links] = [new Map(), new Map(), new Map(), [], []];
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
 
     for (const f of text.split('\n').map(row => row.split('\t'))) {
@@ -260,6 +352,8 @@ function parseIndex(cwd, text) {
             const [file, line, endLine] = [fileOf(f[1]), f[2] - 1, f[4] - 1];
             add(blocks, file, { line, start: columnOf(file, line, f[3] - 1), endLine,
                 end: columnOf(file, endLine, f[5] - 1), kind: f[6] });
+        } else if (f.length === IMPLEMENTS_FIELDS && f[0] === 'implements') {
+            links.push([placeOf(f[1], f[2], f[3]), placeOf(f[4], f[5], f[6])]);
         }
 
         if (f.length !== FIELDS && f.length !== FIELDS + 1) {
@@ -267,12 +361,8 @@ function parseIndex(cwd, text) {
         }
 
         const file = fileOf(f[1]);
-        const [line, column, length, targetLine] = [f[2] - 1, f[3] - 1, Number(f[4]), f[7] - 1];
-        const target = f[6] && { file: fileOf(f[6]), line: targetLine };
-
-        if (target) {
-            target.character = columnOf(target.file, targetLine, f[8] - 1);
-        }
+        const [line, column, length] = [f[2] - 1, f[3] - 1, Number(f[4])];
+        const target = f[6] && placeOf(f[6], f[7], f[8]);
 
         if (!files.has(file)) {
             files.set(file, { lines: linesOf(file), records: [] });
@@ -284,7 +374,8 @@ function parseIndex(cwd, text) {
     }
 
     blocks.forEach(list => list.sort((a, b) => a.line - b.line || a.start - b.start));
-    Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords });
+    Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords,
+        implements: links });
 
     return files;
 }
@@ -316,9 +407,23 @@ function lineMapping(saved, current) {
     };
 }
 
-/** A declaration's line, without its indentation, a comment that ends it and a `{` before that. */
+/**
+ * A declaration as hover shows it: its name's line, and the lines after it while a `(` or `[` opened since is open, up
+ * to MAX_DECLARATION_LINES; each without the first line's indentation and a comment that ends it, and the last without
+ * a `{` at its end.
+ */
 function declarationOf(lines, line) {
-    return splitComment(lines[line] ?? '')[0].trim().replace(/\s*\{$/, '');
+    const indent = /^\s*/.exec(lines[line] ?? '')[0].length;
+    const shown = [];
+    let open = 0;
+
+    for (let n = line; n < lines.length && shown.length < MAX_DECLARATION_LINES && (n === line || open > 0); n++) {
+        const code = splitComment(lines[n])[0];
+        open += (code.match(/[([]/g) ?? []).length - (code.match(/[)\]]/g) ?? []).length;
+        shown.push(code.slice(Math.min(indent, /^\s*/.exec(code)[0].length)).trimEnd());
+    }
+
+    return shown.join('\n').replace(/\s*\{$/, '');
 }
 
 /**
@@ -365,4 +470,5 @@ function commentOf(lines, line) {
     return marker === '/*' && doc.includes('*/') ? '' : doc;
 }
 
-module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, commentOf, entryOf };
+module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, commentOf, entryOf, related, currentPlaces,
+    placeKey };
