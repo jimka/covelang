@@ -164,6 +164,7 @@ Options:
 | `--index` | `cove check` only: also print the editor index on stdout ([The editor index](#the-editor-index)) |
 | `--extract K:B:E:FILE` | `cove check` only: print what extracting bytes B to E of FILE as K, `variable` or `function`, needs, instead of the index ([The extract query](#the-extract-query)) |
 | `--unsaved` | `cove check` only: read unsaved files from stdin and check them instead of the saved ones ([Checking](#checking)) |
+| `--watch` | `build`, `run`, `test` and `check` in a project: run again whenever a watched file changes, until Ctrl+C ([Watching](#watching)) |
 | `--root DIR` | single file only: the source root (default: the file's directory) |
 | `-d DIR` | single file only: the directory for generated C |
 | `-o FILE` | single file only: the executable to write (default: the file's name without `.cove`, in the current directory; a directory of that name, or the source file itself, is an error) |
@@ -205,6 +206,33 @@ It is built as a project is ([Incremental builds](#incremental-builds)), so a se
 A script is compiled without optimization unless its first line adds `--cflag -O2`: a single file has no profiles. Nothing removes a script's directory; deleting `cove/run` is always safe.
 
 Limits: running one script by two spellings of its path (`./tool`, `~/bin/tool`) shares its directory, but the `-I` flag and the `#line` paths follow the spelling, so a change of spelling compiles everything again; a script reached through a symbolic link has the link's directory as its source root.
+
+## Watching
+
+`--watch` keeps `cove build`, `cove run`, `cove test` or `cove check` running on a project: the command runs once, then again each time a watched file changes, until Ctrl+C.
+
+```console
+$ cove run --watch -- input.txt
+```
+
+| Command line | Each run |
+|---|---|
+| `cove build --watch --release` | `cove build --release` |
+| `cove run --watch -- input.txt` | `cove build`, then the program with `input.txt` |
+| `cove test --watch --filter vec` | `cove test --filter vec` |
+| `cove check --watch --tests` | `cove check --tests` |
+
+Only the `--watch` that `cove` reads as the option is left out: one that is an option's value, as in `--cflag --watch`, or a program argument after `--` reaches each run. Any other command with `--watch` is an error, and so are a single file, since `--watch` needs a project, and `--unsaved`, since each run reads the saved files.
+
+The watched files are `cove.project` and every `.cove` and `.h` file under `source/` and under each library directory, the `COVE_PATH` entries and the system directory, at any depth; a file or directory whose name starts with `.` is skipped, with what such a directory holds. So `source/ffi/glue.h` and the std modules are watched, while `source/notes.txt`, an editor's `source/main.cove~` or `source/.#main.cove`, and system headers such as `stdio.h` are not.
+
+A change is a change of a file's contents, a new file or a removed one: `cove` reads the watched files every 250 ms and starts a run once they differ from what the last run started with and two looks in a row agree, so a run starts 250 to 500 ms after the last save, and a save-all of several files gives one run. Touching a file without changing it starts nothing. Each run is the command alone, in a new `cove` with the same options minus `--watch`, started in the same directory, so the incremental build ([Incremental builds](#incremental-builds)) and the C header cache keep a run after one edit to the Cove frontend and one C compile. Runs never overlap: a change made during a build or a test run starts the next run once that one has ended.
+
+`cove run --watch` builds, then runs the program in the directory `cove` was started from, with the arguments after `--`. On a change it stops the program before building again, with `SIGTERM`, then `SIGKILL` if it has not exited 1 s later, and starts the new build of it once that succeeds. The program shares the terminal with `cove`, so it reads standard input as under `cove run`.
+
+After each run, or in `cove run --watch` after a failed build or once the program has exited, `cove` prints `waiting for changes (exit status N)` on stderr, `N` being the run's exit status or the program's (128 plus the signal number for a program a signal ended). On a terminal it clears the screen before each run but the first, keeping the scrollback. Ctrl+C ends `cove`, a run in progress and the program together.
+
+Limits: C headers outside `source/` and the library directories, such as a project's own `-I` directory, are not watched, and neither are directories reached through a symbolic link under a watched one. A process the program starts is not stopped with it; a program that catches `SIGINT` outlives Ctrl+C; and a `SIGTERM` sent to `cove` alone, rather than to the terminal's process group, leaves the program running. A `COVE_PATH` entry that holds the project's `build/` directory sees the generated headers change, which gives one extra run after each change. Every watched file is read every 250 ms, so a large `COVE_PATH` tree costs that much reading. Watching needs Linux, as `cove` starts each run through `/proc/self/exe`.
 
 ## Checking
 
