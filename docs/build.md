@@ -149,6 +149,7 @@ Options:
 | `--bench` | `cove test` only: run the `[[bench]]` functions instead of the tests, with the release profile, one at a time, with no timeout unless `--timeout` gives one, and print what each prints |
 | `--tests` | `cove check` only, in a project: check the test build instead of the program ([Checking](#checking)) |
 | `--index` | `cove check` only: also print the editor index on stdout ([The editor index](#the-editor-index)) |
+| `--unsaved` | `cove check` only: read unsaved files from stdin and check them instead of the saved ones ([Checking](#checking)) |
 | `--root DIR` | single file only: the source root (default: the file's directory) |
 | `-d DIR` | single file only: the directory for generated C |
 | `-o FILE` | single file only: the executable to write (default: the file's name without `.cove`, in the current directory; a directory of that name, or the source file itself, is an error) |
@@ -193,13 +194,26 @@ Limits: running one script by two spellings of its path (`./tool`, `~/bin/tool`)
 
 ## Checking
 
-`cove check` reports what `cove emit` would, without writing any C or running the C compiler, so an editor can run it on every save. It runs the whole frontend: the import pre-pass, the C headers, both parse passes, declaration collection, name resolution, type checking and, when those find no error, the printing of the C, which finds a few errors of its own, such as two structs that contain each other by value. Its diagnostics are those of the other commands, on stderr in the same format, `path:line:col: severity: message` followed by the source line and a caret; in a project, paths are relative to the project directory. It exits with 0 when there was no error (warnings do not count, unless `-Werror` makes them errors), with 1 when there was one, and with 2 for a command line it rejects.
+`cove check` reports what `cove emit` would, without writing any C or running the C compiler, so an editor can run it as you type and on every save. It runs the whole frontend: the import pre-pass, the C headers, both parse passes, declaration collection, name resolution, type checking and, when those find no error, the printing of the C, which finds a few errors of its own, such as two structs that contain each other by value. Its diagnostics are those of the other commands, on stderr in the same format, `path:line:col: severity: message` followed by the source line and a caret; in a project, paths are relative to the project directory. It exits with 0 when there was no error (warnings do not count, unless `-Werror` makes them errors), with 1 when there was one, and with 2 for a command line it rejects.
 
 Where a build stops a module at its first syntax error inside a function body, `cove check` parses every function body, then resolves and type-checks the program without the bodies that failed, so a mistake in one function does not hide the errors of the others. A syntax error outside a function body, such as in a declaration or a struct, a brace without its partner, or a lexical error such as a string without its closing quote, still ends the check once every module's declarations are parsed, as it ends a build. A function whose body failed counts as having none, so an `[[inline]]` call of it also reports that Cove sees no body for it.
 
 `cove check` works on a project or on a single file, like the other commands. In a project it checks the program that `source/main.cove` starts. `cove check --tests` checks the test build instead, as `cove test` would compile it: every `*_test.cove` file and what they import, with the rules of a test build ([spec 7.8](spec.md#78-tests)). A test build does not read `source/main.cove`, so run both to check every file of a project.
 
-The only file `cove check` writes is the C header cache, the one `cove run` would use: in a project the build's own, so that a check and a build each reuse what the other read, and for a single file the one in `$XDG_CACHE_HOME/cove/run/` ([The C header cache](#the-c-header-cache)). It writes no generated C, no list of generated files, no object and no lock, so it can run while `cove build` or `cove test` runs in the same project. It reads the files as saved: an editor's unsaved text is not seen.
+The only file `cove check` writes is the C header cache, the one `cove run` would use: in a project the build's own, so that a check and a build each reuse what the other read, and for a single file the one in `$XDG_CACHE_HOME/cove/run/` ([The C header cache](#the-c-header-cache)). It writes no generated C, no list of generated files, no object and no lock, so it can run while `cove build` or `cove test` runs in the same project. It reads the files as saved, unless `--unsaved` gives their text.
+
+`cove check --unsaved` reads stdin before it loads anything, for an editor that checks the text it shows. Stdin holds any number of files, each a line `<bytes> <path>` followed by exactly that many bytes of text, at most 64 MiB, with nothing between files; the byte count lets a text hold any byte without escaping, and the path, last on its line, may hold spaces. A module whose file has the same path, symbolic links resolved, is read from that text instead of the disk, and the file on disk is left as it is:
+
+```text
+28 /home/u/geo/source/extra.cove
+int f() {
+    return g();
+}
+41 /home/u/geo/source/main.cove
+...
+```
+
+A path is absolute, or relative to the project directory in a project and to the current directory for a single file. A file the check does not load is ignored, and empty stdin checks the saved files. Input that does not follow the format, such as a count larger than the text that follows or than 64 MiB, is an error, and the check stops before it loads anything. C headers are still read from disk, and so are the files that module search and test discovery look for: a module or test file that exists only in the editor is not found.
 
 ## The editor index
 
@@ -225,9 +239,9 @@ use|source/main.cove|6|19|3|method|source/geo.cove|12|9|int (const struct Point 
 use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)
 ```
 
-The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used. A C struct's members and a C tag have the places their header declares them at, a tag's definition when the headers define it. The header cache keeps these places. A reader takes the lines with ten or eleven fields as names, and the block, binding, export, implements, import, member, passes, test, scope and keyword lines below as what they are, and skips any other line, which a later version may add.
+The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used. A C struct's members and a C tag have the places their header declares them at, a tag's definition when the headers define it. The header cache keeps these places. A reader takes the lines with ten or eleven fields as names, and the block, partial, binding, export, implements, import, member, passes, test, scope and keyword lines below as what they are, and skips any other line, which a later version may add.
 
-Each file's names are followed by its `block` lines. After the names of every file come the `binding`, `export`, `implements`, `import`, `member` and `test` lines below, sorted, then the `scope` lines, and last the `keyword` lines. An editor's completion reads them. A `member` line is written for each field and method of each type that a line's detail names, of what that type points to, holds as an array or returns as a function, at any depth, and of the types of those members in turn. Each holds eight fields, separated by tabs:
+Each file's names are followed by its `block` lines, and a `partial` line when one of its function bodies has a syntax error. After the names of every file come the `binding`, `export`, `implements`, `import`, `member` and `test` lines below, sorted, then the `scope` lines, and last the `keyword` lines. An editor's completion reads them. A `member` line is written for each field and method of each type that a line's detail names, of what that type points to, holds as an array or returns as a function, at any depth, and of the types of those members in turn. Each holds eight fields, separated by tabs:
 
 | Field | Meaning |
 |---|---|
@@ -281,6 +295,8 @@ For completion at a name with nothing before it, three more kinds of line say wh
 block|source/main.cove|4|5|9|1|function
 block|source/main.cove|4|12|9|1|block
 ```
+
+A function body with a syntax error, which `cove check` goes on past, gives no block line for its function and no line for a name in it. After its file's block lines, a `partial` line, two fields, says so: `partial` and the file, as in `partial|source/geo.cove`. An editor that checks as the user types can keep its earlier index while one is printed, since the function being typed has lost its records in the new one.
 
 A `binding` line, four fields, gives each module name a file binds, which it can put before `::`: `binding`, the file, the name and the module's file. An `import` line, with the fields of an export line, gives each name a file's imports bind unqualified, listed, renamed with `as` or brought by `*` ([spec 2.5](spec.md#25-qualified-names)); a name that two `*` imports give has none, since using it is an error. So a file sees unqualified its locals, the names of its own export lines that it declares or that are C names, the names of its import lines, and the C names of the export lines of each module its binding lines name ([spec 2.2](spec.md#22-visibility)):
 
