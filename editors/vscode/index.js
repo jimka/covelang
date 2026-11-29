@@ -81,7 +81,8 @@ let changed = null;
  * makes every index holding the file stale, `update(target, text, texts)`, which replaces the target's index with
  * what a check of the unsaved `texts` printed, unless the target has an index and the check printed none or one with a
  * `partial` line (a body that did not parse, as while a statement is typed), whose records that index keeps through
- * lineMapping, and makes it current, then marks it `paused`, and `onDidChange`, the event `update` fires.
+ * lineMapping, and makes it current, then marks it `paused`, `onDidChange`, the event `update` fires, and
+ * `indexOf(target)`, the target's index, or undefined.
  */
 function registerIndex(context) {
     const selector = { language: 'cove', scheme: 'file' };
@@ -109,6 +110,7 @@ function registerIndex(context) {
             }
         },
         onDidChange: changed.event,
+        indexOf: target => indexes.get(keyOf(target)),
         update(target, text, texts = new Map()) {
             const parsed = parseIndex(target.cwd, text, texts);
 
@@ -514,4 +516,4 @@ function commentOf(lines, line) {
 }
 
 module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, commentOf, entryOf, related, currentPlaces,
-    placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf };
+    placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf, currentLines };

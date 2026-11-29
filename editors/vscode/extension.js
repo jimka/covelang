@@ -12,6 +12,7 @@ const { registerDebugSetup } = require('./debug');
 const { registerUnusedImports } = require('./imports');
 const { registerIndex } = require('./index');
 const { registerNavigation } = require('./navigation');
+const { registerRename } = require('./rename');
 
 /**
  * Start every feature. VS Code disposes what they register, through `context`, when the extension stops.
@@ -20,7 +21,8 @@ const { registerNavigation } = require('./navigation');
  */
 function activate(context) {
     const index = registerIndex(context);
-    registerCheckOnSave(context, index);
+    const { checkNow } = registerCheckOnSave(context, index);
+    registerRename(context, index, checkNow);
     registerUnusedImports(context, index);
     registerCompletion(context);
     registerNavigation(context);
