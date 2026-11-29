@@ -102,13 +102,43 @@ prints 'refuse|Put the statement in braces first.' extract 'p.y * 2'
 prints 'refuse|The expression has no value.' extract 'p.grow(1)'
 prints 'refuse|Select code inside a function body that parses.' extract 'int x;'
 
+# Extract function: the statements, the enclosing function and the locals that become parameters, by value or by
+# pointer, with the uses of the pointer ones; `p` goes by pointer although the loop only reads it, since `main` calls
+# methods that receive its address. Then the refusals the fixture holds.
+# lift TEXT: the answer for extracting TEXT as a function.
+lift() {
+    ask function "$(at "$1")" "$(($(at "$1") + ${#1}))"
+}
+
+fn="function|$(at 'int main')|$(at '} // end main')"
+prints "$fn|$(at 'for (int i')|$(at 'if (total > 100)')
+param|p|pointer|Point *p
+param|total|pointer|int *total
+use|$(at 'total += p.x')|total
+use|$(at 'p.x * i')|p
+use|$(at 'total > 4')|total" ask function "$(at 'for (int i')" "$(at 'if (total > 100)')"
+prints "$fn|$(at 'io::snprintf')|$(at '[[inline]]')
+param|total|value|int total
+param|buf|pointer|char (*buf)[16]
+use|$(at 'buf, sizeof')|buf
+use|$(($(at 'buf, sizeof') + 12))|buf" ask function "$(at 'io::snprintf')" "$(at '[[inline]]')"
+prints "refuse|'p' is declared in the selection and used after it; declare it before the selection." \
+    lift 'Point p = { 2, 3 };'
+prints 'refuse|The selection holds a return.' lift 'return 2 * v;'
+prints 'refuse|The selection holds a break, continue, case or default of a statement around it.' lift 'break;'
+prints 'refuse|Extracting from a generic body is not supported yet (spec 8).' lift 'return a;'
+impl='refuse|Extracting a function from an impl is not supported yet: Cove has no private impl members (spec 9).'
+prints "$impl" ask function "$(at 'self.x += by')" "$(at '} // end grow')"
+prints "$impl" lift 'int h = self.y;'
+prints 'refuse|Select whole statements of one block.' lift 'p.x * i'
+
 # A relative path is relative to the project directory, wherever cove runs in the project.
 begin=$(at 'p.x * i')
 prints "variable|$(at 'total += p.x')" \
     bash -c "cd source && '$COVE' check --extract variable:$begin:$((begin + 7)):source/main.cove | tr '\t' '|'"
 
 prints $'refuse\tcove does not load /tmp/none.cove in this build.' "$COVE" check --extract variable:1:2:/tmp/none.cove
-fails "'--extract' needs 'variable:<begin>:<end>:<file>'" "$COVE" check --extract function:1:2:x
+fails "'--extract' needs '<variable or function>:<begin>:<end>:<file>'" "$COVE" check --extract other:1:2:x
 fails "'--extract' belongs to 'cove check'" "$COVE" emit --extract variable:1:2:x
 fails "'--extract' replaces '--index'" "$COVE" check --index --extract variable:1:2:x
 
@@ -202,3 +232,213 @@ prints "$changed" more 'v[0]' 0 1
 prints "$macro" more 'twice(n) > 1' 0 8
 prints "$macro" more 'n - 1'
 prints "$inlined" more 'a + 7'
+
+# Extract function's other refusals and parameters, in a file checked alone: declarations kept as written without
+# storage classes, a local whose address the function takes, stores through a destructuring, a member and a vector's
+# subscript, a defer around the selection; a selection naming an enum constant, an auto local or the named variadic
+# parameter, a continue, a case, a goto, a preprocessor line, a defer of its own, a macro the file defines and one a
+# header of its own directory defines, while a system header's macro is allowed.
+mkdir -p ../fns/ffi
+echo '#define GUARD(x) if (!(x)) return -2' >../fns/ffi/guard.h
+cat >../fns/fns.cove <<'COVE'
+import std::libc::assert;
+import c "ffi/guard.h";
+
+#define CHECK(x) if (!(x)) return -1
+
+typedef unsigned long Count;
+
+typedef int Arr[4];
+
+struct Person {
+    char name[8];
+}
+
+int shared = 0;
+
+void fill(char *s) {
+    s[0] = 'B';
+}
+
+struct Inner {
+    int x;
+}
+
+[[discardable]] (int, int) pair(int v) {
+    return v, v + 1;
+}
+
+int add(int a, int b) {
+    return a + b;
+}
+
+int run(const Count limit, register int step, ...args) {
+    enum Color { RED, GREEN };
+    static int calls = 0;
+    int n = 0;
+    int a = 0;
+    int b = 0;
+    int got = 0;
+    struct Inner o = { 1 };
+    float<4> v = { 1.0f, 2.0f, 3.0f, 4.0f };
+    int (*cmp)(int, int) = add;
+    auto it = 4;
+    int *q = &n;
+    calls += n + step + (int)limit + cmp(1, 2);
+    a, b = pair(n);
+    o.x = 5;
+    v[0] = 5.0f;
+    int color = RED;
+    int seen = it;
+    (void)args;
+    for (int i = 0; i < 2; i++) {
+        if (i == 1) {
+            continue;
+        }
+        defer calls--;
+    }
+    switch (n) {
+    case 0:
+        n = 1;
+        break;
+    default:
+        break;
+    }
+again:
+    if (n < 2) {
+        n++;
+        goto again;
+    }
+#ifdef NEVER
+    n = 9;
+#endif
+    {
+        defer n++;
+        got += 1;
+    }
+    CHECK(a > 0);
+    n = a * 2;
+    GUARD(b > 0);
+    b = a;
+    return got + color + seen + *q + a + b + o.x + (int)v[1];
+} // end run
+
+int more() {
+    static int hits = 0;
+    extern int shared;
+    struct Person person = { "Al" };
+    Arr arr = { 0 };
+    volatile int flag = 0;
+    int count = 0;
+    int	wide = 2;
+    const
+        int tall = 3;
+    char note[] = "hi";
+    enum { LIMIT = 5 };
+    (void)sizeof note;
+    fill(person.name);
+    assert(count);
+    (void)(hits + shared + flag + (int)sizeof arr + wide + tall);
+    return person.name[0] + count + LIMIT;
+} // end more
+COVE
+
+# fns BEGIN END: the answer for bytes BEGIN to END of fns.cove; within TEXT: TEXT's offset there.
+fns() {
+    "$COVE" check --extract "function:$1:$2:../fns/fns.cove" ../fns/fns.cove | tr '\t' '|'
+}
+within() {
+    grep -bo -F -- "$1" ../fns/fns.cove | head -1 | cut -d: -f1
+}
+# alone TEXT: the answer for extracting TEXT of fns.cove.
+alone() {
+    fns "$(within "$1")" "$(($(within "$1") + ${#1}))"
+}
+
+run="function|$(within 'int run')|$(within '} // end run')"
+prints "$run|$(within 'calls +=')|$(within 'a, b = pair')
+param|limit|value|const Count limit
+param|step|value|int step
+param|calls|pointer|int *calls
+param|n|pointer|int *n
+param|cmp|value|int (*cmp)(int, int)
+use|$(within 'calls +=')|calls
+use|$(within 'n + step')|n" fns "$(within 'calls +=')" "$(within 'a, b = pair')"
+prints "$run|$(within 'a, b = pair')|$(within 'int color')
+param|n|pointer|int *n
+param|a|pointer|int *a
+param|b|pointer|int *b
+param|o|pointer|struct Inner *o
+param|v|pointer|float<4> *v
+use|$(within 'a, b = pair')|a
+use|$(($(within 'a, b = pair') + 3))|b
+use|$(($(within 'pair(n)') + 5))|n
+use|$(within 'o.x = 5')|o
+use|$(within 'v[0] = 5')|v" fns "$(within 'a, b = pair')" "$(within 'int color')"
+prints "$run|$(within 'got += 1')|$(($(within 'got += 1') + 14))
+param|got|pointer|int *got
+use|$(within 'got += 1')|got" alone 'got += 1;'
+prints "refuse|The selection names 'RED', an enum constant declared in the function." alone 'int color = RED;'
+# By pointer whatever the selection does: static storage, a struct, an array type, a volatile; by pointer too, an
+# argument of a header's macro; declarations with a tab and a line break, written with single spaces.
+prints "function|$(within 'int more')|$(within '} // end more')|$(within 'fill(person')|$(within 'return person')
+param|hits|pointer|int *hits
+param|shared|pointer|int *shared
+param|person|pointer|struct Person *person
+param|arr|pointer|Arr *arr
+param|flag|pointer|volatile int *flag
+param|count|pointer|int *count
+param|wide|value|int wide
+param|tall|value|const int tall
+use|$(($(within 'fill(person') + 5))|person
+use|$(($(within 'assert(count') + 7))|count
+use|$(($(within '(void)(hits') + 7))|hits
+use|$(($(within '+ shared') + 2))|shared
+use|$(($(within '+ flag') + 2))|flag
+use|$(($(within 'sizeof arr') + 7))|arr" fns "$(within 'fill(person')" "$(within 'return person')"
+prints "refuse|'it' is declared with auto; write its type first." alone 'int seen = it;'
+prints "refuse|'note' is an array sized by its initializer; write its size first." alone '(void)sizeof note;'
+prints "refuse|'LIMIT' is declared in the selection and used after it; declare it before the selection." \
+    alone 'enum { LIMIT = 5 };'
+prints "refuse|'args' cannot be passed to another function." alone '(void)args;'
+prints 'refuse|The selection holds a break, continue, case or default of a statement around it.' alone 'continue;'
+prints 'refuse|The selection holds a break, continue, case or default of a statement around it.' \
+    fns "$(within 'case 0:')" "$(within 'default:')"
+prints 'refuse|The selection holds a goto or a label.' alone 'goto again;'
+prints 'refuse|The selection holds a preprocessor line.' fns "$(within '#ifdef')" "$(($(within '#endif') + 6))"
+prints 'refuse|A defer at the selection'"'"'s own level would run at the end of the new function (spec 7.12).' \
+    alone 'defer calls--;'
+prints "refuse|'CHECK' is a macro of this project; its body is not looked into." \
+    fns "$(within 'CHECK(a')" "$(($(within 'n = a * 2') + 10))"
+prints "refuse|'GUARD' is a macro of this project; its body is not looked into." \
+    fns "$(within 'GUARD(b')" "$(($(within 'b = a;') + 6))"
+
+# Parameters declared as arrays are pointers, to the element or to the array of the other dimensions, so by pointer
+# each is a pointer to that pointer, whatever its number of dimensions.
+mkdir ../arrays
+cat >../arrays/arrays.cove <<'COVE'
+void shift(int m[][2], int r[], int c[2][3][4]) {
+    m = m + 1;
+    r = r + 1;
+    c = c + 1;
+    (void)(m[0][0] + r[0] + c[0][0][0]);
+}
+COVE
+# placed TEXT [SKIP]: the offset SKIP bytes (default 0) into the first TEXT of arrays.cove; shifted BEGIN END: the
+# answer for bytes BEGIN to END there.
+placed() {
+    echo $(($(grep -bo -F -- "$1" ../arrays/arrays.cove | head -1 | cut -d: -f1) + ${2:-0}))
+}
+shifted() {
+    "$COVE" check --extract "function:$1:$2:../arrays/arrays.cove" ../arrays/arrays.cove | tr '\t' '|'
+}
+prints "function|0|$(placed '}')|$(placed 'm = m')|$(placed '(void)')
+param|m|pointer|int (**m)[2]
+param|r|pointer|int (**r)
+param|c|pointer|int (**c)[3][4]
+use|$(placed 'm = m')|m
+use|$(placed 'm = m' 4)|m
+use|$(placed 'r = r')|r
+use|$(placed 'r = r' 4)|r
+use|$(placed 'c = c')|c
+use|$(placed 'c = c' 4)|c" shifted "$(placed 'm = m')" "$(placed '(void)')"

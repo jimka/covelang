@@ -1252,6 +1252,7 @@ void Parser::parse_parameter_list(Type *function) {
         parse_decl_specifiers(spec, DeclContext::Param, true);
         DeclaratorName name;
         Param param;
+        param.loc = spec.loc;
         param.type = parse_declarator(spec.base, DeclaratorMode::Either, name);
         param.name = name.name;
         param.attrs = spec.attrs;

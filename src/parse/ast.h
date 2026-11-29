@@ -208,6 +208,13 @@ T *innermost(T *type) {
 
 struct Param {
     Ident name;
+
+    /**
+     * Parser: the first token of the parameter's declaration, for cove check --extract; none for `self` and a named
+     * variadic parameter.
+     */
+    Loc loc;
+
     Type *type = nullptr;
     Attributes attrs;
     bool is_register = false;

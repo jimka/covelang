@@ -70,7 +70,7 @@ options:
   --bench           test: run the [[bench]] functions instead, release profile, one at a time, no timeout
   --tests           check: the project's test build (its *_test.cove files) instead of its program
   --index           check: also print the editor index of the checked program on stdout (docs/build.md)
-  --extract K:B:E:FILE  check: print what extracting bytes B to E of FILE as K (variable) needs (docs/build.md)
+  --extract K:B:E:FILE  check: print what extracting bytes B to E of FILE as K, variable or function, needs (docs/build.md)
   --unsaved         check: read unsaved files from stdin, '<bytes> <path>' then the text, and use them instead of the saved files
 
 environment:

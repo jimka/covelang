@@ -1541,7 +1541,7 @@ early.then(async () => {
     // Extract variable (extract.js): the code action on a selection, the word rule of the fresh name; then, against
     // the real cove and the project `ext` of test_extract.sh, the edit of a whole expression and the rename box after
     // it, and the refusals of the check of the edited text, of the query and of a workspace not trusted.
-    const { registerExtract, freshName } = require(`${process.env.EXT}/extract.js`);
+    const { registerExtract, freshName, reindent } = require(`${process.env.EXT}/extract.js`);
     registerExtract({ subscriptions: [] });
     assert.strictEqual(freshName(['int value; int value2;'], 'value'), 'value3');
     assert.strictEqual(freshName(['x'], 'value'), 'value');
@@ -1633,9 +1633,10 @@ int main() {
         return { edit: appliedEdits[before[1]], errors: errors.slice(before[0]), executed: executed.slice(before[2]) };
     };
     const original = extDoc.text;
-    const [action] = extractor.provideCodeActions(extDoc, new vscode.Range(2, 4, 2, 7));
-    assert.deepStrictEqual([action.title, action.kind, action.command.command],
-        ['Extract variable', 'refactor.extract.variable', 'cove.extractVariable']);
+    const offered = extractor.provideCodeActions(extDoc, new vscode.Range(2, 4, 2, 7));
+    assert.deepStrictEqual(offered.map(action => [action.title, action.kind, action.command.command]), [
+        ['Extract variable', 'refactor.extract.variable', 'cove.extractVariable'],
+        ['Extract function', 'refactor.extract.function', 'cove.extractFunction']]);
     assert.deepStrictEqual(extractor.provideCodeActions(extDoc, new vscode.Range(2, 4, 2, 4)), []);
     // One edit from the statement to the selection's end, then the rename box on the new name where the selection was.
     const line = original.split('\n').findIndex(text => text.includes('total += p.x * i'));
@@ -1666,6 +1667,63 @@ int main() {
     vscode.workspace.isTrusted = true;
     assert.deepStrictEqual([untrusted.edit, untrusted.errors.length, spawned.length], [undefined, 1, spawns]);
     assert.match(untrusted.errors[0], /trusted/);
+    // Extract function (extract.js): the loop selected from the start of its line to the end of the line of its `}`
+    // becomes a call, and a `static void` function after main's `}` holds it, its locals by pointer; then the rename
+    // box on the call's name. The query's refusal, and a selection that ends inside a statement.
+    assert.strictEqual(freshName(['x'], 'helper'), 'helper');
+    assert.strictEqual(reindent('for (…) {\n        x++;\n    }', '    ', '    '), '    for (…) {\n        x++;\n    }');
+    assert.strictEqual(reindent('b();\n    c();', '    a(); ', '        '), '        b();\n        c();');
+    // Run Extract function on the text from `from` to `to`, each found from 1, as the code action's command does.
+    const outline = async (from, to) => {
+        const before = [errors.length, appliedEdits.length, executed.length];
+        const start = extDoc.text.indexOf(from);
+        const range = new vscode.Range(extDoc.positionAt(start), extDoc.positionAt(extDoc.text.indexOf(to) + to.length));
+        const action = extractor.provideCodeActions(extDoc, range)[1];
+        vscode.window.activeTextEditor = { document: extDoc, selection: null };
+        await commands[action.command.command](...action.command.arguments);
+        return { edit: appliedEdits[before[1]], errors: errors.slice(before[0]), executed: executed.slice(before[2]) };
+    };
+    extDoc.text = original;
+    const loop = original.split('\n').findIndex(text => text.includes('for (int i = 0'));
+    const lifted = await outline('    for (int i', '            break;\n        }\n    }');
+    assert.deepStrictEqual([lifted.errors, lifted.executed], [[], [['editor.action.rename']]]);
+    assert.ok(extDoc.text.includes('    char buf[16];\n    helper(&p, &total);\n    if (total > 100)'), extDoc.text);
+    assert.ok(extDoc.text.endsWith(`} // end main
+
+static void helper(Point *p, int *total) {
+    for (int i = 0; i < 3; i++) {
+        (*total) += (*p).x * i;
+        if ((*total) > 4) {
+            break;
+        }
+    }
+}
+`), extDoc.text);
+    assert.deepStrictEqual(vscode.window.activeTextEditor.selection.active, { line: loop, character: 4 });
+    extDoc.text = original;
+    const method = await outline('self.x += by;', 'self.y += by;');
+    assert.deepStrictEqual([method.edit, method.errors], [undefined, ['Extracting a function from an impl is not '
+        + 'supported yet: Cove has no private impl members (spec 9).']]);
+    const partial = await outline('p.grow(1);', 'io::snprintf(buf');
+    assert.deepStrictEqual([partial.edit, partial.errors], [undefined, ['Select whole statements of one block.']]);
+    // A parameter declared as an array of arrays is a pointer to an array, so by pointer it is `int (**m)[2]`; the
+    // extracted program builds with tests/run.sh's strict C flags and runs as before.
+    const fill = 'void fill(int m[][2], int n) {\n    for (int i = 0; i < n; i++) {\n        m[i][0] = i;\n' +
+        '        m = m + 0;\n    }\n}\n\nint main() {\n    int a[3][2] = {};\n    fill(a, 3);\n    return a[2][0] - 2;\n}\n';
+    fs.writeFileSync(extDoc.uri.fsPath, fill);
+    extDoc.text = fill;
+    const pointed = await outline('m[i][0] = i;', 'm = m + 0;');
+    fs.writeFileSync(extDoc.uri.fsPath, original);
+    assert.deepStrictEqual(pointed.errors, []);
+    assert.ok(extDoc.text.includes('        helper(&m, i);\n') && extDoc.text.includes('}\n\nstatic void helper(int ' +
+        '(**m)[2], int i) {\n    (*m)[i][0] = i;\n    (*m) = (*m) + 0;\n}\n\nint main'), extDoc.text);
+    fs.mkdirSync('extracted');
+    fs.writeFileSync('extracted/fill.cove', extDoc.text);
+    const strict = ['-pedantic-errors', '-Werror', '-Wall', '-Wextra', '-Wstrict-prototypes', '-Wmissing-prototypes',
+        '-Wmissing-declarations', '-Wold-style-definition', '-Wredundant-decls', '-Wcast-qual', '-Wwrite-strings',
+        '-Wundef', '-Wformat=2'].flatMap(flag => ['--cflag', flag]);
+    const built = childProcess.spawnSync(process.env.COVE, ['run', ...strict, 'extracted/fill.cove'], { cwd: '.' });
+    assert.strictEqual(built.status, 0, built.stderr.toString());
     vscode.workspace.applyEdit = applyEdit;
     vscode.workspace.textDocuments = [];
 }).catch(error => {
