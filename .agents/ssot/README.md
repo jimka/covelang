@@ -56,7 +56,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Null-safe access](null-safe-access.md): `??` and `?.` on pointers only, chains as in C#, no implicit address.
 - [Scripts](scripts.md): through `cove run`, a first `#!` line skipped, no second executable name.
 - [Editor support](editor-support.md): one VS Code extension with no dependencies, packaged as a local `.vsix`; debugging through `#line`, no debug adapter.
-- [Editor index](editor-index.md): editor features from `cove check --index`, no language server; unsaved buffers the goal, saved files for now; refactorings only on project symbols, editing project files.
+- [Editor index](editor-index.md): editor features from `cove check --index`, no language server; the editor's unsaved text through `--unsaved`, checked as you type; refactorings only on project symbols, editing project files.
 - [Editor completion](editor-completion.md): from the index, only what the file can reach (`impl_in_scope`, what `m::name` resolves to); Cove `_` names only in their own file.
 - [Editor scope completion](editor-scope-completion.md): Ctrl+Space offers the names in scope, with no fallback to word suggestions; sorted closest context first; choosing inserts brackets, `::`, spaces or type-parameter stops.
 - [C name warnings](c-name-warnings.md): `warn_c_names`, off by default; a C name passed on by an `export import` list is quiet.
