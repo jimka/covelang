@@ -61,6 +61,7 @@ const navigators = {}; // the providers navigation.js registers, by what they pr
 let fixer = null; // the code action provider imports.js registers
 let statusItem = null; // the status bar item imports.js creates
 let renamer = null; // the rename provider rename.js registers
+let willRename = null; // the file-rename handler module.js registers
 const shown = new Map(); // the diagnostics shown, by file
 const spawned = []; // the arguments of each check started
 const written = []; // what each check started was given on stdin
@@ -81,8 +82,9 @@ const vscode = {
     CodeAction: class { constructor(title, kind) { Object.assign(this, { title, kind }); } },
     CodeActionKind: { QuickFix: 'quickfix', SourceOrganizeImports: 'source.organizeImports' },
     WorkspaceEdit: class {
-        constructor() { this.deleted = []; this.replaced = []; }
+        constructor() { this.deleted = []; this.replaced = []; this.renamed = []; }
         delete(uri, range) { this.deleted.push(range); }
+        renameFile(from, to) { this.renamed.push([from.fsPath, to.fsPath]); }
         replace(uri, range, text, meta) { this.replaced.push({ file: uri.fsPath, at: range.at, text, meta }); }
     },
     StatusBarAlignment: { Left: 1 },
@@ -149,6 +151,7 @@ const vscode = {
         onDidOpenTextDocument() {},
         onDidCloseTextDocument() {},
         onDidGrantWorkspaceTrust() {},
+        onWillRenameFiles: handler => { willRename = handler; },
         textDocuments: [],
     },
 };
@@ -1030,7 +1033,7 @@ early.then(async () => {
         texts.forEach(text => assert.ok(message.includes(text), `${at.join(':')} to ${newName}: ${message}`));
     }
     for (const [at, text] of [
-        [['main', 13, 5], 'Renaming a module is not supported'],
+        [['main', 13, 5], 'declared outside this project'],
         [['main', 13, 9], 'declared outside this project'],
         [['geo_test', 5, 11], 'declared outside this project'],
         [['geo', 12, 16], "'self' cannot be renamed"],
@@ -1099,6 +1102,167 @@ early.then(async () => {
     const inA = await renamer.provideRenameEdits({ uri: { fsPath: `${pair}/a.cove` },
         getText: () => fs.readFileSync(`${pair}/a.cove`, 'utf8') }, { line: 0, character: 4 }, 'double_it');
     assert.deepStrictEqual(placed(inA.replaced), ['a 1:5']);
+}).then(async () => {
+    // Module moves (module.js), against real indexes of the project `mv`: F2 on a module's name gives the renames of
+    // its files, and the handler of VS Code's file-rename event, called with those renames or with an Explorer's, the
+    // import edits, as `file line:column-column text` from 1; then the refusals of F2 and the Explorer's warnings.
+    const { moduleOf, importsOf, registerModuleMoves } = require(`${process.env.EXT}/module.js`);
+    assert.deepStrictEqual(importsOf(['import util::text as words;', '    export import geo { twice };',
+        'import c "stdio.h";', '// import geo;', 'int x;']), [
+        { line: 0, start: 7, end: 17, path: 'util::text', aliased: true },
+        { line: 1, start: 18, end: 21, path: 'geo', aliased: false }]);
+    assert.deepStrictEqual(['util/text.cove', 'geo.x86_64.cove', '../x.cove', 'notes.txt']
+        .map(name => moduleOf(`/r/source/${name}`, '/r/source')), ['util::text', 'geo', null, null]);
+    const mv = `${process.cwd()}/mv`;
+    const put = (file, lines) => {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, `${lines.join('\n')}\n`);
+    };
+    fs.mkdirSync(mv, { recursive: true });
+    fs.writeFileSync(`${mv}/cove.project`, '[project]\nname = "mv"\n');
+    for (const name of ['geo', 'geo.x86_64', 'geo.aarch64']) {
+        put(`${mv}/source/${name}.cove`, ['int twice(int v) {', '    return 2 * v;', '}']);
+    }
+    put(`${mv}/source/util.cove`, ['int one(void) {', '    return 1;', '}']);
+    put(`${mv}/source/util/text.cove`, ['import geo;', '', 'int size(void) {', '    return geo::twice(2);', '}']);
+    put(`${mv}/source/main.cove`, ['import geo;', 'import util;', 'import util::text as words;',
+        'import std::libc::io;', '', 'struct calc {', '    int n;', '}', '', 'impl calc {', '    static int base() {',
+        '        return 1;', '    }', '}', '', 'int main() {',
+        '    io::printf("%d\\n", geo::twice(1) + util::one() + words::size() + calc::base());', '    return 0;', '}']);
+    put(`${mv}/source/geo_test.cove`, ['import geo;', 'import main;', 'import std::test;', '',
+        '[[test]] void doubles() {', '    test::check(geo::twice(2) == 4);', '}']);
+    const covepath = `${process.cwd()}/covepath`;
+    const shadow = `${process.cwd()}/shadow`;
+    const loose2 = `${process.cwd()}/loose2`;
+    put(`${covepath}/extra.cove`, ['int seven(void) {', '    return 7;', '}']);
+    put(`${shadow}/cove.project`, ['[project]', 'name = "shadow"']);
+    put(`${shadow}/source/a.cove`, ['import extra;', '', 'int a(void) {', '    return extra::seven();', '}']);
+    put(`${shadow}/source/geo2.cove`, ['int f(void) {', '    return 1;', '}']);
+    put(`${shadow}/source/main.cove`, ['import a;', 'import geo2;', '', 'int main() {',
+        '    return a::a() + geo2::f() - 8;', '}']);
+    put(`${loose2}/b.cove`, ['int f(void) {', '    return 1;', '}']);
+    put(`${loose2}/a.cove`, ['import b;', '', 'int main() {', '    return b::f();', '}']);
+    process.env.COVE_PATH = covepath; // the extension's checks inherit it
+    vscode.workspace.textDocuments = [];
+    const mvStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+    const { checkNow: mvCheck } = registerCheckOnSave({ subscriptions: [] }, mvStore);
+    for (const [cwd, file, args] of [[mv, `${mv}/source/main.cove`, ['check', '--index']],
+        [mv, `${mv}/source/geo_test.cove`, ['check', '--tests', '--index']],
+        [shadow, `${shadow}/source/main.cove`, ['check', '--index']],
+        [loose2, `${loose2}/a.cove`, ['check', '--index', 'a.cove']]]) {
+        mvStore.update(checkTarget(file), childProcess.execFileSync(process.env.COVE, args, { cwd }).toString());
+    }
+    require(`${process.env.EXT}/rename.js`).registerRename({ subscriptions: [] }, mvStore, mvCheck);
+    registerModuleMoves({ subscriptions: [] }, mvStore, mvCheck);
+    const src = `${mv}/source`;
+    const mvAt = (file, line, column) => [{ uri: { fsPath: file }, getText: () => fs.readFileSync(file, 'utf8') },
+        { line: line - 1, character: column - 1 }];
+    const shownEdit = e => `${path.basename(e.file, '.cove')} ${e.at[0] + 1}:${e.at[1] + 1}-${e.at[3] + 1} ${e.text}`;
+    const explore = async pairs => {
+        let waited;
+        willRename({ files: pairs.map(([from, to]) => ({ oldUri: { fsPath: from }, newUri: { fsPath: to } })),
+            waitUntil: promise => { waited = promise; } });
+        const edit = await waited;
+        return edit ? edit.replaced.map(shownEdit).sort() : edit;
+    };
+    const f2 = async (file, line, column, name) => {
+        const edit = await renamer.provideRenameEdits(...mvAt(file, line, column), name);
+        const renamed = edit.renamed.map(pair => pair.map(each => path.relative(src, each)).join(' ')).sort();
+        return [renamed, edit.renamed.length ? await explore(edit.renamed) : edit.replaced.map(shownEdit).sort()];
+    };
+    const refusal = async run => {
+        try {
+            await run();
+            return 'not refused';
+        } catch (error) {
+            return error.message;
+        }
+    };
+    const geoFiles = ['geo.cove', 'geo.aarch64.cove', 'geo.x86_64.cove', 'geo_test.cove'];
+    for (const [at, name, files, edits] of [
+        [[`${src}/main.cove`, 17, 24], 'geometry', geoFiles.map(f => `${f} ${f.replace('geo', 'geometry')}`),
+            ['main 1:8-11 geometry', 'main 17:24-27 geometry', 'text 1:8-11 geometry', 'text 4:12-15 geometry',
+                'geo_test 1:8-11 geometry', 'geo_test 6:17-20 geometry']],
+        [[`${src}/main.cove`, 2, 8], 'tools', ['util.cove tools.cove'], ['main 2:8-12 tools', 'main 17:40-44 tools']],
+        [[`${src}/main.cove`, 3, 14], 'fmt::text', ['util/text.cove fmt/text.cove'], ['main 3:8-18 fmt::text']],
+        // imported with `as`, so neither `words::` nor main's `calc::` changes or clashes
+        [[`${src}/main.cove`, 3, 14], 'calc', ['util/text.cove util/calc.cove'], ['main 3:8-18 util::calc']],
+        [[`${src}/geo_test.cove`, 1, 8], 'shapes::geo', geoFiles.map(f => `${f} shapes/${f}`),
+            ['main 1:8-11 shapes::geo', 'text 1:8-11 shapes::geo', 'geo_test 1:8-11 shapes::geo']],
+        [[`${src}/main.cove`, 17, 54], 'w', [], ['main 3:22-27 w', 'main 17:54-59 w']],
+        [[`${src}/main.cove`, 17, 24], 'geo', [], []],
+    ]) {
+        assert.deepStrictEqual(await f2(...at, name), [[...files].sort(), [...edits].sort()], `${at[1]}:${at[2]} ${name}`);
+    }
+    const prepared = await renamer.prepareRename(...mvAt(`${src}/main.cove`, 17, 24));
+    assert.deepStrictEqual([prepared.range.at, prepared.placeholder], [[16, 23, 16, 26], 'geo']);
+    for (const [at, name, ...texts] of [
+        [[`${src}/main.cove`, 17, 24], 'calc', 'main.cove:17:70', 'would name the module'],
+        [[`${src}/main.cove`, 17, 24], 'io', "'io' names another module"],
+        [[`${src}/main.cove`, 17, 24], 'util', 'source/util.cove exists already'],
+        [[`${src}/main.cove`, 17, 24], 'std::geo', 'reserved'],
+        [[`${src}/main.cove`, 17, 24], 'main', 'entry'],
+        [[`${src}/main.cove`, 17, 24], 'tools_test', '_test'],
+        [[`${src}/main.cove`, 17, 24], '2x', 'is not an identifier'],
+        [[`${src}/main.cove`, 17, 24], 'int', 'is a keyword'],
+        [[`${src}/main.cove`, 17, 24], 'a__b', "'__'"],
+        [[`${src}/main.cove`, 17, 24], 'a::2x', "'2x' is not an identifier"],
+        [[`${shadow}/source/main.cove`, 5, 21], 'extra', 'a.cove:1', 'already names a module'],
+    ]) {
+        const message = await refusal(() => renamer.provideRenameEdits(...mvAt(...at), name));
+        texts.forEach(text => assert.ok(message.includes(text), `${at[1]}:${at[2]} to ${name}: ${message}`));
+    }
+    for (const [at, text] of [
+        [[`${src}/geo_test.cove`, 2, 8], 'entry'],
+        [[`${src}/main.cove`, 4, 19], 'declared outside this project'],
+        [[`${src}/main.cove`, 4, 8], "does not know what 'std' names"],
+        [[`${loose2}/a.cove`, 4, 12], 'needs a project'],
+    ]) {
+        const message = await refusal(() => renamer.prepareRename(...mvAt(...at)));
+        assert.ok(message.includes(text), `${at[0]} ${at[1]}:${at[2]}: ${message}`);
+    }
+    for (const [from, to, edits, warning] of [
+        [`${src}/util`, `${src}/tools`, ['main 3:8-18 tools::text'], ''],
+        [`${src}/util.cove`, `${src}/lib.cove`, ['main 2:8-12 lib', 'main 17:40-44 lib'], ''],
+        [`${src}/geo.cove`, `${src}/g.cove`, undefined, "still holds module 'geo'"],
+        [`${src}/util.cove`, `${src}/io.cove`, undefined, "'io' names another module"],
+        [`${src}/util.cove`, `${src}/my-util.cove`, undefined, "'my-util' is not an identifier"],
+        [`${src}/util.cove`, `${mv}/util.cove`, undefined, ''],
+        [`${mv}/notes.txt`, `${mv}/todo.txt`, undefined, ''],
+        [`${src}/geo.x86_64.cove`, `${src}/geo.riscv64.cove`, undefined, ''],
+    ]) {
+        const before = warnings.length;
+        assert.deepStrictEqual(await explore([[from, to]]), edits && [...edits].sort(), `${from} to ${to}`);
+        const added = warnings.slice(before);
+        assert.ok(warning ? added.length === 1 && added[0].includes(warning) : added.length === 0,
+            `${from} to ${to}: ${added}`);
+    }
+    // A module whose files move to two new modules, or a file renamed within its module while another moves, updates
+    // nothing; in a workspace not trusted the handler runs no cove, though an unsaved main.cove the indexes lack would
+    // otherwise be checked first, and says why.
+    for (const [pairs, warning] of [
+        [[[`${src}/geo.cove`, `${src}/a/geo.cove`], [`${src}/geo.x86_64.cove`, `${src}/b/geo.x86_64.cove`],
+            [`${src}/geo.aarch64.cove`, `${src}/a/geo.aarch64.cove`]], "Module 'geo' would move to a::geo and b::geo"],
+        [[[`${src}/geo.cove`, `${src}/g.cove`], [`${src}/geo.x86_64.cove`, `${src}/geo.riscv64.cove`],
+            [`${src}/geo.aarch64.cove`, `${src}/g.aarch64.cove`]], "source/geo.x86_64.cove still holds module 'geo'"],
+    ]) {
+        const before = warnings.length;
+        assert.strictEqual(await explore(pairs), undefined, warning);
+        assert.ok(warnings.length === before + 1 && warnings.at(-1).includes(warning), warnings.at(-1));
+    }
+    vscode.workspace.textDocuments = [{ languageId: 'cove', isDirty: true,
+        uri: { scheme: 'file', fsPath: `${src}/main.cove` }, getText: () => `// moved\n${fs.readFileSync(`${src}/main.cove`)}` }];
+    vscode.workspace.isTrusted = false;
+    const [spawnedBefore, warnedBefore] = [spawned.length, warnings.length];
+    assert.strictEqual(await explore([[`${src}/util.cove`, `${src}/lib.cove`]]), undefined);
+    assert.strictEqual(warnings.length, warnedBefore + 1);
+    assert.match(warnings.at(-1), /^Imports were not updated: .*trusted/);
+    assert.strictEqual(spawned.length, spawnedBefore);
+    vscode.workspace.isTrusted = true;
+    assert.deepStrictEqual(await explore([[`${src}/util.cove`, `${src}/lib.cove`]]), ['main 18:40-44 lib', 'main 3:8-12 lib']);
+    assert.deepStrictEqual(spawned.slice(spawnedBefore), ['check --index --unsaved', 'check --tests --index --unsaved']);
+    vscode.workspace.textDocuments = [];
+    delete process.env.COVE_PATH;
 }).catch(error => {
     console.error(error);
     process.exit(1);

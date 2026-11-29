@@ -12,8 +12,9 @@ const path = require('path');
 const vscode = require('vscode');
 const { targetsOf } = require('./check');
 const { recordAt, related, currentPlaces, placeKey, currentLines, recordsOf } = require('./index');
-const { NOT_CURRENT, isLocal, nameError, currentIndexes, proposedTexts, checkProposed, newErrors,
+const { NOT_CURRENT, localRoot, isLocal, nameError, currentIndexes, proposedTexts, checkProposed, newErrors,
     workspaceEdit } = require('./refactor');
+const { moduleOf, modulePlan, moduleRename } = require('./module');
 
 /** The label of an edit in a preprocessor line, in VS Code's refactor preview. */
 const PREPROCESSOR_LABEL = 'In a preprocessor line, which cove does not read';
@@ -44,9 +45,10 @@ function registerRename(context, store, checkNow) {
 /**
  * What renaming the name at the position renames, from indexes that read the files as they are now.
  *
- * @returns `{ targets, indexes, target, range, old, found, group, declared, only }`: the document's targets and their
- * indexes, the first target, the name's range and text, recordAt's result, the group's place keys, the declaration's
- * file, and the document's file when the name is an import alias, else null.
+ * @returns `{ targets, indexes, target, range, old, found, group, declared, only, isModule }`: the document's
+ * targets and their indexes, the first target, the name's range and text, recordAt's result, the group's place keys,
+ * the declaration's file, the document's file when the name is an import alias, else null, and whether it is a
+ * module's name, the last segment of its path, which module.js renames.
  * @throws Error - the refusal, when the name cannot be renamed.
  */
 async function plan(store, checkNow, document, position) {
@@ -68,22 +70,27 @@ async function plan(store, checkNow, document, position) {
         .find(r => r.line === record.target.line && r.start === record.target.character);
     const refusal = [
         [index.keywords.includes(old), `'${old}' cannot be renamed.`],
-        [record.kind === 'namespace', 'Renaming a module is not supported.'],
         [!record.target, `cove does not know what '${old}' names.`],
         [!place, NOT_CURRENT],
         [outside, `'${old}' is declared outside this project, in ${outside?.file}.`],
         [old === 'main' && record.kind === 'function', "'main' is the program's entry point."],
-        [!at, `cove gives '${old}' no declaration to rename.`],
+        [!at && record.kind !== 'namespace', `cove gives '${old}' no declaration to rename.`],
     ].find(([refused]) => refused);
 
     if (refusal) {
         throw new Error(refusal[1]);
     }
 
-    const declaration = index.get(record.target.file).lines[at.line].slice(at.start, at.end);
+    // A module's declaration is its file, named by its path's last segment; a namespace record spelled otherwise is an
+    // alias.
+    const declaration = record.kind === 'namespace' ? moduleOf(record.target.file, localRoot(targets[0])).split('::')
+        .pop() : index.get(record.target.file).lines[at.line].slice(at.start, at.end);
 
-    return { targets, indexes, target: targets[0], range: new vscode.Range(record.line, record.start, record.line,
-        record.end), old, found, group, declared: place.file, only: old === declaration ? null : document.uri.fsPath };
+    const isModule = record.kind === 'namespace' && old === declaration && Boolean(modulePlan(record, targets[0]));
+    const range = new vscode.Range(record.line, record.start, record.line, record.end);
+
+    return { isModule, targets, indexes, target: targets[0], range, old, found, group, declared: place.file,
+        only: old === declaration ? null : document.uri.fsPath };
 }
 
 /** A place key as a place, `{ file, line, character }`. */
@@ -101,6 +108,11 @@ function placeOf(key) {
  */
 async function renameTo(store, checkNow, document, position, name) {
     const p = await plan(store, checkNow, document, position);
+
+    if (p.isModule) {
+        return moduleRename(p.found.record, p.target, p.indexes, name);
+    }
+
     const error = nameError(name, p.indexes[0].keywords);
 
     if (error) {
