@@ -239,9 +239,9 @@ use|source/main.cove|6|19|3|method|source/geo.cove|12|9|int (const struct Point 
 use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)
 ```
 
-The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used. A C struct's members and a C tag have the places their header declares them at, a tag's definition when the headers define it. The header cache keeps these places. A reader takes the lines with ten or eleven fields as names, and the block, partial, binding, export, implements, import, member, passes, test, scope and keyword lines below as what they are, and skips any other line, which a later version may add.
+The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used. A C struct's members and a C tag have the places their header declares them at, a tag's definition when the headers define it. The header cache keeps these places. A reader takes the lines with ten or eleven fields as names, and the block, partial, binding, export, impl, implements, import, member, passes, tag, test, scope and keyword lines below as what they are, and skips any other line, which a later version may add.
 
-Each file's names are followed by its `block` lines, and a `partial` line when one of its function bodies has a syntax error. After the names of every file come the `binding`, `export`, `implements`, `import`, `member` and `test` lines below, sorted, then the `scope` lines, and last the `keyword` lines. An editor's completion reads them. A `member` line is written for each field and method of each type that a line's detail names, of what that type points to, holds as an array or returns as a function, at any depth, and of the types of those members in turn. Each holds eight fields, separated by tabs:
+Each file's names are followed by its `block` lines, and a `partial` line when one of its function bodies has a syntax error. After the names of every file come the `binding`, `export`, `impl`, `implements`, `import`, `member`, `tag` and `test` lines below, sorted, then the `scope` lines, and last the `keyword` lines. An editor's completion reads them. A `member` line is written for each field and method of each type that a line's detail names, of what that type points to, holds as an array or returns as a function, at any depth, and of the types of those members in turn. Each holds eight fields, separated by tabs:
 
 | Field | Meaning |
 |---|---|
@@ -265,6 +265,20 @@ An `implements` line, seven fields, links each function of a trait impl to the t
 
 ```text
 implements|source/geo.cove|18|9|source/geo.cove|8|9
+```
+
+An `impl` line, seven fields, gives each impl block: `impl`, the place of its head, then the place of its trait's declaration, an empty file and `0` and `0` for an inherent impl. The head's place is that of its last name segment, `Pair` in `impl<T> Pair<T>` and `box` in `impl struct box`, or of the `impl` keyword for an impl on a type written as a type name, such as `impl char *`; the line of the name there says which type the impl is on. An editor finds a trait's impls, or a type's, through these lines. For `impl Point` and `impl Area for Point` of the first example:
+
+```text
+impl|source/geo.cove|11|6||0|0
+impl|source/geo.cove|17|15|source/geo.cove|7|7
+```
+
+A `tag` line, five fields, gives where a struct, union or enum is declared: `tag`, the type as a member line spells it, and the place of its declaration, the generic's for an instance and the header's for a C tag. One is written for each type the member lines are keyed by, whether or not it has members, that is such a tag with a known place, so an editor can go from a value's type to its declaration:
+
+```text
+tag|struct Point|source/geo.cove|2|8
+tag|struct Pair<int>|source/shapes.cove|16|8
 ```
 
 Last come `scope` lines, three fields each: `scope`, a module's file, and the file of a module whose impls it can call ([spec 3.5](spec.md#35-impls-across-modules)): itself, a module it imports, or a module one of those passes on with `export import`. A module's lines come together:
