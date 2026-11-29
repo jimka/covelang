@@ -188,6 +188,7 @@ private:
             error(loc, "'*' must be the only name in an import list (spec 2.5)");
         } else {
             import.is_wildcard = true;
+            import.wildcard_loc = loc;
         }
     }
 

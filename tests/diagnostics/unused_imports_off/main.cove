@@ -1,0 +1,7 @@
+import util { one, two };
+import std::libc::math;
+import text { * };
+
+int main() {
+    return one() + text::size() - 3;
+}

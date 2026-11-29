@@ -13,6 +13,7 @@
 #include "lex/lexer.h"
 #include "sema/impls.h"
 #include "sema/lookup.h"
+#include "support/diag.h"
 
 // The editor index of `cove check --index` (docs/build.md, The editor index): one line per name in a module's file,
 // with what the name is and where it is declared. Each module's nodes are read from its arenas, one node kind at a
@@ -105,10 +106,11 @@ public:
      * Write the sorted lines: a `member` line for each field and method of each type a detail described, of what it
      * points to, holds as an array or returns as a function, as completion follows them, and of the types of those
      * members in turn, and a `tag` line for each of those types that is a struct, union or enum with a place; an
-     * `implements` line for each function of a trait impl, to the trait's declaration of it; with them the `binding`,
-     * `export`, `impl`, `import` and `test` lines (docs/build.md, The editor index).
+     * `implements` line for each function of a trait impl, to the trait's declaration of it; an `unused` line for each
+     * unused import; with them the `binding`, `export`, `impl`, `import` and `test` lines (docs/build.md, The editor
+     * index).
      */
-    void members() {
+    void members(const std::vector<UnusedImport> &unused) {
         std::set<std::string> keys;
 
         for (size_t i = 0; i < _typed.size(); i++) {
@@ -137,6 +139,12 @@ public:
                                    '\n');
                 }
             }
+        }
+
+        for (const UnusedImport &finding : unused) {
+            const Loc &at = finding.import->loc;
+            _sorted.insert("unused\t" + at.file->path + '\t' + std::to_string(at.line) + '\t' + std::to_string(at.col) +
+                           '\t' + finding.entry + '\n');
         }
 
         for (const std::string &line : _sorted) {
@@ -719,14 +727,15 @@ private:
 
 } // namespace
 
-void write_index(Program &program, std::ostream &out) {
+void write_index(Program &program, std::ostream &out, const std::vector<UnusedImport> *unused) {
     Indexer indexer(program, out);
 
     for (const auto &module : program.modules) {
         indexer.module(*module);
     }
 
-    indexer.members();
+    static const std::vector<UnusedImport> none;
+    indexer.members(unused != nullptr ? *unused : none);
 
     // Each module, then each module whose impls it can call (spec 3.5), so that completion offers only their methods.
     for (const auto &from : program.modules) {
@@ -735,6 +744,10 @@ void write_index(Program &program, std::ostream &out) {
                 out << "scope\t" << from->file->path << '\t' << to->file->path << '\n';
             }
         }
+    }
+
+    if (unused == nullptr) {
+        out << "unused\t" << error_count() << '\n';
     }
 
     for (std::string_view word : keywords()) {

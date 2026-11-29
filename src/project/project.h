@@ -46,6 +46,7 @@ struct Project {
     std::string cc;
     std::string c_visibility;
     bool warn_c_names = false;
+    bool warn_unused_imports = false;
     std::vector<std::string> cflags;
     std::vector<std::string> ldflags;
     std::vector<std::string> libs;

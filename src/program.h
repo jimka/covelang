@@ -142,6 +142,9 @@ struct Program {
     /** Warn at each use of a C name in the source root's modules but test files (warn_c_names); set by the driver. */
     bool warn_c_names = false;
 
+    /** Warn at each unused import, entry or `*` of source-root modules (warn_unused_imports); set by the driver. */
+    bool warn_unused_imports = false;
+
     /** The architecture whose target files the import pre-pass picks (spec 2.7), set by the driver; empty picks none. */
     std::string target_arch;
 

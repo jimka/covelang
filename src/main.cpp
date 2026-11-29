@@ -26,6 +26,7 @@
 #include "sema/index.h"
 #include "sema/resolve.h"
 #include "sema/tests.h"
+#include "sema/unused_imports.h"
 #include "support/diag.h"
 #include "support/source.h"
 
@@ -35,7 +36,7 @@ namespace {
 
 constexpr const char *USAGE = R"(usage: cove [<command> [options] [<file>] [-- program arguments]]
        cove run [options] <file> [program arguments]
-       cove test [--release] [--bench] [--filter TEXT] [--timeout N] [-j N] [--cc CMD] [--cflag FLAG] [--c-visibility V] [--warn-c-names] [-Werror]
+       cove test [--release] [--bench] [--filter TEXT] [--timeout N] [-j N] [--cc CMD] [--cflag FLAG] [--c-visibility V] [--warn-c-names] [--warn-unused-imports] [-Werror]
 
 Without a file, a command works on the project (cove.project, which `cove init` creates) in this
 directory or a parent, and bare `cove` builds it.
@@ -60,6 +61,7 @@ options:
   --cflag FLAG      extra C compiler flag; repeatable; --target=<triple> also picks target files (spec 2.7)
   --c-visibility V  what a source module's C header makes visible: strict (default) or transitive (spec 2.4)
   --warn-c-names    warn at each use of a C name in the source's modules, listed names excepted
+  --warn-unused-imports  warn at each import, list entry or { * } the source's modules do not use
   -j N              compile N C files at once in a project or for 'run' on a file (default: one per core)
   -Werror           make cove's warnings errors (for the C compiler's, use --cflag -Werror)
   --filter TEXT     test: only the tests whose module::name contains TEXT, or is exactly TEXT
@@ -141,6 +143,7 @@ struct Options {
     std::string c_visibility;
     bool warnings_as_errors = false;
     bool warn_c_names = false;
+    bool warn_unused_imports = false;
     bool release = false;
     bool debug_info = true;
     int jobs = 0;
@@ -258,6 +261,8 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
             opts.debug_info = false;
         } else if (arg == "--warn-c-names") {
             opts.warn_c_names = true;
+        } else if (arg == "--warn-unused-imports") {
+            opts.warn_unused_imports = true;
         } else if (arg.size() > 1 && arg[0] == '-') {
             cove::error_general("unknown option '" + arg + "'");
 
@@ -438,9 +443,9 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
 }
 
 /**
- * Read the C headers, then parse, collect, resolve and type-check every module, then print the C and write it into
- * `c_dir`. Each stage runs only if the previous one succeeded, except that `check_only` goes on past function bodies
- * with a syntax error.
+ * Read the C headers, then parse, collect, resolve and type-check every module, then find the unused imports for the
+ * warning or the index that asks, then print the C and write it into `c_dir`. Each stage runs only if the previous one
+ * succeeded, except that `check_only` goes on past function bodies with a syntax error.
  *
  * @param cflags - the C compiler's flags, which libclang uses to read the C headers.
  * @param check_only - for `cove check`: recover from syntax errors in function bodies, and write no C.
@@ -473,9 +478,24 @@ bool generate_c(cove::Program &program, const std::vector<std::string> &cflags, 
     bool resolved = (ok || check_only) && cove::resolve_names(program);
     ok = resolved && cove::check_types(program) && cove::error_count() == 0;
 
+    // Imports are judged only after a check without errors, when the warning or the index asks (warn_unused_imports).
+    bool clean = ok;
+    std::vector<cove::UnusedImport> unused;
+
+    if (clean && (index || program.warn_unused_imports)) {
+        unused = cove::find_unused_imports(program);
+    }
+
+    for (size_t i = 0; program.warn_unused_imports && i < unused.size(); i++) {
+        cove::warning(unused[i].loc, cove::unused_import_message(unused[i]) + " (warn_unused_imports)");
+    }
+
+    // -Werror makes those warnings errors.
+    ok = ok && cove::error_count() == 0;
+
     // `cove check --index`: what resolution and type checking found, also when they reported errors.
     if (index && resolved) {
-        cove::write_index(program, std::cout);
+        cove::write_index(program, std::cout, clean ? &unused : nullptr);
     }
 
     return ok && cove::emit_program(program, check_only ? "" : c_dir, c_files);
@@ -720,6 +740,7 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
 
     // Either the command line or the project turns the warnings on; nothing turns the project's off.
     program.warn_c_names = opts.warn_c_names || (project != nullptr && project->warn_c_names);
+    program.warn_unused_imports = opts.warn_unused_imports || (project != nullptr && project->warn_unused_imports);
 
     program.target_arch =
         target_arch(project != nullptr ? user_cflags(opts, *project, selected_profile(opts, *project)) : opts.cflags);
