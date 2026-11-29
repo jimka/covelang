@@ -33,7 +33,7 @@ DOCS_STAMP    := $(DOCS_VENV)/installed
 # NO_MKDOCS_2_WARNING silences the theme's notice about its successor, which it prints on every run.
 MKDOCS        := NO_MKDOCS_2_WARNING=1 $(DOCS_VENV)/bin/mkdocs
 
-# libclang reads the headers that `import c` names (CLAUDE.md, architecture step 6). Set LLVM_CONFIG for another version.
+# libclang reads the headers that `import c` names (ARCHITECTURE.md, step 6). Set LLVM_CONFIG for another version.
 LLVM_CONFIG   ?= llvm-config-18
 
 ifeq ($(shell command -v $(LLVM_CONFIG)),)

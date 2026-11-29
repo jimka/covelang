@@ -1,0 +1,11 @@
+# Type names
+
+`std::types` re-exports `integer`, `floating` and `vector`; SIMD typedefs named `Vec16u8`, `Vec4f32`; no short aliases such as `i32`.
+
+## Decisions
+
+Type names (user decisions, 2026-11-27): `std::types` (`lib/std/types.cove`) holds the basic type names and their limits, in std rather than `std::simd` or `std::vector`; it re-exports `std::types::integer`, `std::types::floating` and `std::types::vector` whole, so `import std::types;` brings every name; `integer` passes on the integer types of `stdint.h` and `stddef.h` (with `max_align_t` and `nullptr_t`) and the limits of `stdint.h` and `limits.h` by list from `std::libc::stdint`, `stddef` and `limits`, `floating` passes on `float.h`'s limits, and `vector` declares vector typedefs, the SIMD ones named `Vec<lanes><u|i|f><bits>` (`Vec16u8`, `Vec4f32`), in the scheme of the game names `Vec3f`, rather than `U8x16` or Neon's `Uint8x16`; no short aliases such as `i32` (NOTES.md's "Fixed-width type names and a warning on C's integer types" stays deferred).
+
+## Plan choices
+
+Plan choices, not the user's and open to change (`plans/implemented/std-types.md`): the module layout; no least or fast types, `*_WIDTH` or `INT64_C` macros; `LDBL_` limits included, `INFINITY` and `NAN` left to `math.h`; the 32 vector names, `Vec2f`…`Vec4u` (`float`, `double`, `int32_t`, `uint32_t`, 2 to 4 lanes) and the 16- and 32-byte SIMD sets `Vec16u8`…`Vec2f64` and `Vec32u8`…`Vec4f64`, with `stdint.h` lane types through a plain import of `std::libc::stdint`; existing std modules keep their libc topic imports.

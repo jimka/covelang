@@ -1,0 +1,65 @@
+# Decisions and known gaps
+
+The single source of truth for what has been decided about Cove and its standard library, and for the known gaps of the implementation: one file per area, each with its decisions (dates and reasons), the plan choices that are not the user's and stay open to change, earlier details, and the gaps the implementation accepts that the spec does not decide. Language rules themselves are in [docs/spec.md](../../docs/spec.md); these files link to it rather than restate it.
+
+Read an area's file before working in that area or proposing anything that touches it. A new decision or gap goes into its area's file, and a new area gets a file and a line here, in the same change.
+
+- [Mangling](mangling.md): `__` separators; no `__` in a Cove or `[[export]]` name, a C name may have one; `main` unmangled except in a test build (`<prefix>__main`).
+- [Diagnostics](diagnostics.md): an error with the same file, offset and message is reported once, its notes with it.
+- [Methods](methods.md): implicit `self` of type `T *`, `const T *` in a const method; `static` in an impl means no `self`, not private.
+- [Impls and traits](impls-and-traits.md): orphan rule for trait impls, inherent impls in any module; impls and `compose` take C structs; trait impls for C structs, built-in and pointer types in any module, one per trait and type; `std::ops` only for C structs.
+- [Compose](compose.md): Go's embedding rules (shallowest wins, a same-depth clash is an error on use); no overriding or implicit upcasting; a promoted method's `self` is the field's address, or a copy of the field.
+- [Definitions](definitions.md): struct, union, enum, impl and trait definitions end at `}`; no declarators after a named struct body; statements still need `;`.
+- [Preprocessor](preprocessor.md): preprocessor lines pass through uninterpreted; known gaps only.
+- [Parsing](parsing.md): what the two-pass parser and name resolution cannot tell apart; known gaps only.
+- [Declarators](declarators.md): one declarator per declaration (`int a, b;` is rejected); at block scope a `,` before a type and name starts a destructuring.
+- [Multiple return values](multiple-return-values.md): a struct `<C name>__ret` per function, no tuples; return type lists at file scope and in impls and traits only; destructuring elements are a type and name or `_`; a multi-value call only as a destructuring source, `return g();` or a statement.
+- [Lowering](lowering.md): a lowering has the C23 meaning of the construct (spec 7.4); conversions go to the declared type as written; `auto` only where no conversion is needed.
+- [Generated C](generated-c.md): the C files Cove writes and removes; known gaps only.
+- [Auto-deref](auto-deref.md): at any pointer depth; arrays do not decay for `.`; object-like macros are typed, function-like macros are C.
+- [Temporary receivers](temporary-receivers.md): a method call on a receiver that is not an lvalue copies it into `(struct T[1]){ x }`.
+- [Module search](module-search.md): source root, then `COVE_PATH`, then the system directory; `std` only from the system directory; `link` libraries and `pkg` packages once each, importers first.
+- [pkg-config packages](pkg-config-packages.md): `import c "h" pkg "p";`; flags from `[pkg.<name>]`, else from pkg-config.
+- [Target files](target-files.md): Go-style `<path>.<arch>.cove` by the target triple's first part; 64-bit platforms only; no C code in std.
+- [SIMD in std](simd-in-std.md): chosen at compile time only, no run-time detection; SSE2 and Neon in target files, portable code in 16-byte vectors, AVX2 under `#ifdef`; small leaf modules with a `portable` submodule; tests compare each implementation with the portable one.
+- [Module names](module-names.md): a namespace of their own, looked up only before `::`, where a module wins; a bare name never names a module.
+- [Import lists](import-lists.md): `import a::b { n as z };` renames, no `from … import`; a list may name C names, never renamed; a `__` C name only through `import c "h" { __foo };`.
+- [Wildcard imports](wildcard-imports.md): `{ * }` binds every name of the module and its re-exports, statics excluded; the module's own and listed names hide a `*` name silently; two `*` names clash only where used.
+- [C headers](c-headers.md): what a module uses is separate from what it exposes; its own headers read after its imports'; strict private-file visibility in the source root, `c_visibility = "transitive"` restores C's; library modules always use C's.
+- [C standard library](c-standard-library.md): `std::libc` imports the fourteen common headers, `std::libc::<topic>` one topic each; neither imports the other.
+- [Type names](type-names.md): `std::types` re-exports `integer`, `floating` and `vector`; SIMD typedefs named `Vec16u8`, `Vec4f32`; no short aliases such as `i32`.
+- [std::io](std-io.md): a readable API of its own over `stdio.h`, passing on six of its names and `Error`; values then an `Error`; end of file is not an error except for `read_exact`; writes are discardable.
+- [Strings](strings.md): `Str` is a view, `String` a 32-byte owning string, always null-terminated, null allocator meaning the heap; growth returns `Error`; `as_` costs O(1), `to_` scans, no implicit `char *` to `Str`, `string::view` stays; `AsStr` and `ToStr` wait for a generic.
+- [Errors](errors.md): `struct Error { int32_t code; uint32_t domain; }`, code 0 success, tested by `failed()`; std owns domains 0 to 255; every std module returns its values, then an `Error`, and passes on `Error`.
+- [Memory](memory.md): `Allocator` (allocate, resize, free, with alignment, free with the size), `mem::heap`, `Arena` (one `mmap`, guard page, asserts); a std module passes on the types its API returns.
+- [Containers](containers.md): `Vec<T>` and `SmallVec<T, C>` with capacity types (`Cap8`); private fields; null allocator means the heap; `OUT_OF_MEMORY` leaves the container unchanged; `pop` returns `(T, bool)`.
+- [Pools](pools.md): `Handle<T>` (32 bits) and `Pool<T>`; no generation counters; access checked by a debug `assert` only.
+- [String literals as Str](string-literals-as-str.md): only a literal, only std's `Str`, where the checker knows the target; never a `char *` value, a user's `Str` or `Utf8`.
+- [Re-exports](re-exports.md): `export import` passes on a module whole or a list; `m::name` searches by depth like `compose`; `as` and empty lists are errors.
+- [Line endings](line-endings.md): LF only; a file containing a carriage return is rejected.
+- [Inlining](inlining.md): `inline` is a hint (a copy in the header), `[[inline]]` forces at the call site; Cove emits copies and the C compiler inlines.
+- [Named variadic parameters](named-variadic-parameters.md): `...args` is a `va_list` Cove starts and ends, with a variant `<C name>__va__`; `g(x, ...e)` forwards one.
+- [Generics](generics.md): monomorphization, explicit type arguments, bodies checked once, a static copy per module, instances in `cove_types.h`; inference, integer parameters, specialisation and defaults deferred.
+- [Generic C names](generic-c-names.md): `[[export("c_name")]]` prefixes copies and instances; a nested instance ends in `_end`.
+- [Generic impls](generic-impls.md): `impl<T> S<T>`, impls on one instance that win with the same signature, type parameters on impl functions.
+- [128-bit integers](128-bit-integers.md): built-in keywords `int128_t` and `uint128_t`, C's `__int128` accepted.
+- [Vector types](vector-types.md): `float<4>`, and `[[gnu::vector_size(n)]]` on a typedef; 3 lanes stored as 4; `==` and `!=` give `bool`; `xyzw` swizzles; impls but no `std::ops`; `[[vector(n)]]` is an error.
+- [Bounds and operator traits](bounds-and-operator-traits.md): bodies checked once against bounds; six operator traits in `std::ops`; built-in types satisfy them as C does; a struct operator calls the impl, operands by address.
+- [Const methods](const-methods.md): `const` after the parameter list; a method that is not const on a `const` receiver is an error; an impl has the trait's constness exactly.
+- [Impls on built-in and pointer types](impls-on-built-in-and-pointer-types.md): allowed; an impl on a pointer level wins over auto-deref; static functions only as `Self::f()`; no `std::ops` impls.
+- [Asserts](asserts.md): a profile key `asserts`, off in release (`NDEBUG`), removing the user's `assert`s too.
+- [Debug information](debug-information.md): on by default, DWARF 4, no columns, compressed with zlib; off by `--no-debug-info` or `debug_info = false`.
+- [Line mapping](line-mapping.md): `#line` directives map the generated C back to Cove lines, forwards only; known gaps only.
+- [Profiling](profiling.md): no compiler work; perf, then `tools/perf2cpuprofile.py` for VS Code's viewer.
+- [Tests](tests.md): `cove test` runs `[[test]]` functions of `*_test.cove` files; mocks off under `--release`; every static reachable from test files; `main` renamed in a test build.
+- [Benchmarks](benchmarks.md): `[[bench]]` in test files, run by `cove test --bench` in the release profile through `std::bench`.
+- [Null-safe access](null-safe-access.md): `??` and `?.` on pointers only, chains as in C#, no implicit address.
+- [Scripts](scripts.md): through `cove run`, a first `#!` line skipped, no second executable name.
+- [Editor support](editor-support.md): one VS Code extension with no dependencies, packaged as a local `.vsix`; debugging through `#line`, no debug adapter.
+- [Editor index](editor-index.md): editor features from `cove check --index`, no language server; saved files only.
+- [Editor completion](editor-completion.md): from the index, only what the file can reach (`impl_in_scope`, what `m::name` resolves to); Cove `_` names only in their own file.
+- [Editor scope completion](editor-scope-completion.md): Ctrl+Space offers the names in scope, with no fallback to word suggestions; sorted closest context first; choosing inserts brackets, `::`, spaces or type-parameter stops.
+- [C name warnings](c-name-warnings.md): `warn_c_names`, off by default; a C name passed on by an `export import` list is quiet.
+- [Std doc comments](std-doc-comments.md): every declaration in `lib/std` has a doc comment, shown on hover and in completion; the index carries function types.
+- [Deferred statements](deferred-statements.md): the keyword `defer`, block scope as in ISO/IEC TS 25755, no `errdefer`; a later declaration of a name a pending defer uses is an error.
+- [Const by default](const-by-default.md): considered and deferred (spec section 9).

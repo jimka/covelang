@@ -1,6 +1,6 @@
 # Notes
 
-Working notes on where the Cove compiler stands, what was decided along the way, and what is left. The authoritative documents are [docs/spec.md](docs/spec.md) (the language) and [CLAUDE.md](CLAUDE.md) (architecture and conventions); the full reasoning for each feature is in its plan under [plans/implemented/](plans/implemented/). This file collects the decisions and lessons that are otherwise spread across them.
+Working notes on where the Cove compiler stands and what is left. The authoritative documents are [docs/spec.md](docs/spec.md) (the language), [CLAUDE.md](CLAUDE.md) (conventions), [ARCHITECTURE.md](ARCHITECTURE.md) (the compiler's stages) and [.agents/ssot/](.agents/ssot/README.md) (decisions and known gaps, one file per area); the full reasoning for each feature is in its plan under [plans/implemented/](plans/implemented/). This file collects the status, what is left, and the lessons and bugs found along the way.
 
 ## Status
 
@@ -69,90 +69,11 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
     - `char` (the text type), `main`'s signature and std's per-type impls need exemptions from the warning;
     - diagnostics print the interned C type (`int`) where `i32` was written, unless the written spelling is kept;
     - C has no `float32_t`: C23's `_Float32` and `_Float64` are types distinct from `float` and `double` (gcc 13 warns on `_Float32 *` to `float *`) and clang 18 rejects them, so `f32` must be `float`, checked as IEEE with a `static_assert`; floats vary little in practice, so a warning on them is weaker.
+12. **Type inference of type arguments** (deferred, user decision 2026-11-12). Every use writes its type arguments today (spec 8). When inference comes, add `std::string`'s `AsStr` and `ToStr` traits if no generic has brought them yet: inference is where they pay off, letting `greet(argv[1])` call a generic bounded by `ToStr` while one bounded by `AsStr` still refuses a C string. [ROADMAP.md](ROADMAP.md), Strings, has the design and why there are two.
 
 ## Decisions
 
-### Settled
-
-These are recorded in CLAUDE.md under "Decisions already made".
-
-- Symbols are mangled with `__` separators (`net__http__Request__new`), and a name declared in Cove may not contain `__`, while a name from C may (`__builtin_expect`). `main` is never mangled.
-- Methods take an implicit `self` of type `T *`, or `const T *` in a const method (`int len() const`); `static` inside impls means "no self", not private.
-- Trait impls follow an orphan rule; inherent impls may live in any module (extension methods).
-- `compose` follows Go's embedding rules: the shallowest depth wins and same-depth clashes are errors on use. There is no overriding and no implicit upcasting in v0.
-- Struct, union, enum, impl and trait definitions end at `}`, and declarators after a named struct body are rejected.
-- Auto-deref on `.` applies at any pointer depth. This closed what used to be a spec open question (now section 9).
-- Arrays do not decay for `.`: `arr.x` is an error, because a future `arr.m()` should mean a method on the array, not on its first element.
-- Object-like macros are typed (spec 2.4, user decision 2026-11-17): one whose expansion is an expression has the C type of that expansion (`stdout` is `FILE *`, `NULL` is `void *`), so `.` auto-derefs it (`stdout.x` → `stdout->x`); function-like macros are C, not Cove: `.` on their result is plain C.
-- A method call on a receiver that is not an lvalue copies it into a one-element array compound literal, `(struct T[1]){ x }`. A compound literal lives until the end of its block, which covers the full expression. Chains like `v.scale(2).scale(0.25f)` need nothing extra because the inner call returns a pointer.
-- Source files use LF line endings; a file containing a carriage return is rejected when loaded (spec 7.1), and the lexer has no `\r` handling.
-- Module names have a namespace of their own and are looked up only before `::`, where a module wins over a type or trait of the same name; a bare name never refers to a module, and one that only a module has is left to the C compiler (spec 2.5). A module name and a selectively imported name may match (`import a::b { b };`), but selectively imported names still clash with the module's own declarations.
-- Renaming an imported name uses the brace list: `import a::b { n as z };` binds `b::n` unqualified as `z` only, and `z` stands for it wherever the listed name could (spec 2.5). There is no `from … import` form.
-- Wildcard imports (user decisions, 2026-11-27): `import a::b { * };` binds unqualified what `b::name` names for every name of `a::b` and its re-exports, statics excluded, as if each were listed (spec 2.5); a declaration of the module or a name another import lists, Cove or C, hides a `*` name silently, and two `*` names clash only where used (the soft rule, over one where every clash is an error at the import). The plan's other choices, which the user approved as written (`plans/implemented/wildcard-imports.md`): `*` alone in its list and not after `import c`; `export import a::b { * };` a whole re-export that also binds `*`.
-- C header visibility (spec 2.2, 2.4, 2.5): what a module can use is separate from what it exposes. Its own `import c` headers are read after the headers of every module it imports, directly or not, so they may rely on them (`jpeglib.h` on `stdio.h`); it exposes only what its own headers bring beyond those, and sees its own and its direct imports' exposed names. `m::name` reaches a C name or macro m exposes, when m declares no `name`; names starting with `__` are not made visible, and pass through to C when used; `import c "h" { __foo };` makes a listed `__` name visible like the header's others, and only `__` names may be listed, with no `as`. In a module of the source root, a header makes visible only its own declarations and those of the private files it reaches through private files (a `bits` directory, a leading `_`, the header's own name), so `stdio.h` does not bring `size_t`; `[build] c_visibility = "transitive"` or `--c-visibility transitive` (the command line wins) restores C's meaning. Modules from `COVE_PATH` and the system directory always use C's meaning, so `std::libc` still exports everything its headers bring (user decision, 2026-11-14).
-- pkg-config packages (spec 2.4, [pkg-config.md](plans/implemented/pkg-config.md)): `import c "png.h" pkg "libpng";` is its own clause after `link`, and a package takes the place a `link` library would have in the link order. Its flags come from a `[pkg.<name>]` table in `cove.project` (keys `cflags` and `ldflags`), which replaces pkg-config for that package, else from pkg-config, run once with `--cflags` and once with `--libs` per package per run; `$PKG_CONFIG` picks the tool.
-- Const methods (spec 3.1, user decisions 2026-11-22): `const` after a method's parameter list, as in C++, makes `self` a `const Self *`, in impls and traits; a method that is not const called on a `const` receiver is a Cove error with a hint, while a copy of a receiver that is not an lvalue takes any method; an impl's method has the trait's constness exactly; `const` on a static function is an error; the `std::ops` traits' functions are const, so an operator passes each operand by address when it is an lvalue qualified at most `const`. `volatile` and `_Atomic` receivers, and a bound's method that is not const on a `T` whose type argument brings `const`, stay with the C compiler (spec 9, Decided: const self).
-- Deferred statements (spec 7.12, user decisions, 2026-11-28): the keyword is `defer`, not `_Defer` plus a macro; block scope as in ISO/IEC TS 25755, not Go's function scope; no error-only `errdefer` for now (spec section 9); and a declaration of a name a pending defer's statement uses is a Cove error, since the copies at later exits would refer to it instead.
-- Const by default was considered and deferred (spec section 9).
-
-### Generics (decided 2026-11-12 and 2026-11-21)
-
-1. **The user's decisions:** monomorphization, one C copy per list of type arguments, never type erasure (2026-11-12); generic functions and structs with explicit type arguments, bounds in part 2, and type inference, integer parameters, specialisation and default type arguments deferred (2026-11-12); the call syntax `f<int>(x)`, so the parser knows which names are generic functions (2026-11-21); bodies checked once, as in Rust, so a part 1 body only copies, assigns, addresses and sizes a `T` (2026-11-21); impls on built-in types allowed, in part 2 (2026-11-21); a `static` copy in each module that uses it, so the C compiler can inline without LTO (2026-11-21).
-2. **Defaults the user accepted (2026-11-21):** generic impls move to part 2; typedefs are transparent in type arguments and qualifiers count; any conversion between a `T` and another type is an error in a generic body; generics are spec section 8 and open questions section 9; a new instance struct changes `cove_types.h`; an inline copy that calls a generic stayed an error until part 2A (item 6).
-3. **Copies are found while the C is printed** (spec 8.5): the backend's `Instances` registry substitutes the type arguments of the copy being printed, so there is no separate instantiation pass. A type argument may nest at most 32 levels, which ends a generic that instantiates itself with ever deeper arguments.
-4. **An array is never a type argument**, nor part of one, since semantic types do not keep array sizes; a pointer to the element is.
-5. **The `src/` budget** was set by the user to the size reached after simplifying and the audit fixes (2026-11-21): 1,428 inserted and 1,307 net lines. The macro gap (a using module's `#define`s apply to copies) stays a documented known gap, also by the user's decision.
-6. **Generic impls (2026-11-21):** impls on one instance are included, and the instance's function hides the generic impl's of its name, program-wide and inside copies, with the generic one's signature; type parameters on impl functions are included; an inline copy may call a generic, its header holding guarded copies. The `src/` budget became the size after behaviour-preserving cuts, by the user's decision (cut, then raise); the final numbers are in the plan's Implementation Notes.
-7. **Bounds and operator traits (2026-11-21):** bodies are checked once against bounds, as in Rust; the six operator traits live in `std::ops` and are recognised by module and name; built-in types satisfy them as C defines its operators and keep C's operator in their copies; a struct satisfies one by an impl found anywhere in the program, and its operators lower to direct calls of the impl's function in generic and ordinary code alike; the left operand is passed by address when it is a modifiable lvalue, else copied (since const methods, 2026-11-22, both operands go by address when they are lvalues qualified at most `const`); a bound on a struct is repeated by whatever names it with a type parameter; trait impls for every instance, with an instance's own impl winning; type parameters on trait functions, matched by number and bounds. The `src/` budget was again raised to the size after behaviour-preserving cuts (user decision); the numbers are in the plan's Implementation Notes.
-8. **Impls on built-in and pointer types (2026-11-21):** an impl may attach to an unqualified built-in arithmetic type or an unqualified pointer type (spec 3.8), named as a type name or by a typedef, and gets plan A's type symbol, so impl lookup, trait conformance and bounds work unchanged; an impl on a pointer level wins over auto-deref, outermost first, for calls only; any module may implement a trait for such a type or a C struct, once per trait and type program-wide, and `std::ops` traits only for C structs. The `src/` budget was raised to the measured size, keeping the static-function hint and the strict check of allowed pointees (user decision); the numbers are in the plan's Implementation Notes.
-
-### Impl blocks and traits (decided 2026-11-07)
-
-1. **Impl targets:** structs declared in a Cove module, named by tag or by a typedef that denotes exactly that struct (`typedef struct Vec2 V; impl V`, `V::new()`). Unions and typedefs of other types are rejected. C structs became impl targets in phase 4 (spec 3.7), and built-in and pointer types, named directly or by a typedef, in part 2C (spec 3.8).
-2. **`p->m()`** is an error that suggests `.`, because `->` keeps its C meaning.
-3. **`[[discardable]]` on a trait's function declaration** has no effect and draws a warning; the impl's own function decides must-use.
-4. **`Tr::m(p, args)`** requires `p` of type `T *` exactly, with no auto-deref and no implicit `&`. This is strict on purpose and easy to relax later.
-5. **Scope:** an impl's functions can be called only where its module is the current module, directly imported, or re-exported by a directly imported module. Spec 3.5 was reworded so it no longer claims they are "available wherever the type is".
-6. **Qualified paths** may be module-qualified on both sides (`geo::Vec2::geo::Default::zero()`). `T::f` and `x.m()` need only the impl's module imported, not the trait's.
-7. **`_Generic` receivers:** a method call on a struct-typed `_Generic` selection is an error, because silently mutating a copy is a trap. It can be relaxed later.
-8. **Lookup by kind:** `x.m()` considers only methods and `T::f` only static functions, as spec 3.4 says. A function of the other kind neither hides one of the right kind nor counts toward ambiguity.
-
-### Composition (accepted 2026-11-10, provisional)
-
-These defaults were accepted as they stand, to be revisited once there is more experience with how Cove behaves. CLAUDE.md lists them as scaffold choices, not settled design.
-
-1. `p->x` on a promoted field is an error that suggests `.` or the full path, consistent with `p->m()`.
-2. Each designator is looked up like `.` in the type the previous one reached, so `.pos.x = 1` and promoted fields at any depth work in initializers.
-3. A union cannot compose, and a union cannot be composed.
-4. The fields of C11 anonymous members count as depth 0, as in C, and a `compose` inside an anonymous member promotes into the enclosing struct.
-5. `compose V base;` is accepted when `V` denotes an unqualified Cove struct, including a typedef of an anonymous struct. That is looser than impl targets, which need a named struct.
-6. A field and a method with the same name at different depths: the shallower one hides the deeper, with no error. Spec 3.4's same-name error applies only to a struct's own fields.
-7. `offsetof` and other macros see the C layout: `offsetof(Circle, base.x)` works and `offsetof(Circle, x)` does not.
-8. A C struct with a definition can be composed (phase 4); an opaque one cannot.
-9. `compose` is allowed in a block-scope struct, but that struct cannot have impls.
-10. A promoted method from a module that isn't imported is not a candidate, so the search continues. This means adding an import can change what `c.m()` calls, as with extension methods. The alternative is to let an out-of-scope method block the name at its depth.
-11. A positional value after a promoted designator (`{ .x = 1, 2 }`) is an error, because C would silently put `2` into `base.y`.
-12. A designator that names a method, or a member a Cove struct doesn't have, is a Cove error.
-13. A temporary receiver copies only the composed field: `(struct Shape[1]){ make().base }`.
-14. The syntax is strictly `compose <type> <name>;`, with no qualifiers, attributes, several fields, bit-fields, arrays or initializers.
-15. Mixing rule: whole-initializing any composed field on a promoted name's path conflicts with that promoted name. An explicit path (`.base = {…}, .base.x = 1`) keeps C's override meaning.
-
-### C structs in impls and compose (decided 2026-11-13 and 2026-11-17)
-
-1. **The user's decisions:** an impl block may attach to a C struct, and `compose` may take one (2026-11-13); the orphan rule, the symbol names and Cove typedefs of C structs as targets (2026-11-17); any module may implement a trait for a C struct (2026-11-21). Spec 3.7 describes them.
-2. **Orphan rule:** a C struct belongs to no module. The rule of 2026-11-17 put `impl Tr for T` with a C struct `T` in `Tr`'s module, which kept a C struct from implementing `std::ops`'s traits. Since 2026-11-21 any module may hold it, `std::ops` traits included, and a whole-program check allows one impl per trait and struct, so two libraries that implement one trait for `struct tm` are reported when linked into one program.
-3. **Symbol names:** `<impl module>__<T>__m`, `T` as the impl writes it without `struct` or a module (`io__ext__FILE__line`). The impl's module is the only namespace Cove owns for a C struct, so the names never clash with the C library's symbols or start with a reserved identifier.
-4. **Targets:** a C typedef the module sees, possibly `m::name`, that denotes an unqualified struct; `struct X` for a tag a header declares; or a Cove typedef whose chain of plain typedefs ends at either. The struct may be opaque, since methods take a pointer.
-5. **`Self`** prints as the first impl collected spells the struct, in every impl of it: all impls of one struct share one symbol, and every header is in `cove_types.h`, so the spelling is valid C everywhere.
-6. **Calls** need only the impl's module in scope (spec 3.5); there is no rule that the C struct be visible where the call is.
-7. **Macro members** (POSIX `sa_handler`) are not promoted through a composed C struct; the lookup reports no member, and the full path works.
-8. **Brace lists of C structs** are not followed: a C struct holds only C types, so no promoted designator can appear in its list.
-
-### Scaffold choices outside the spec
-
-- Importing the same module twice in one file is an error.
-- Preprocessor lines inside impl and trait bodies pass through in place.
-- The rule against mixing promoted and whole-field designators stops at an array index that is not an integer literal, such as a macro.
+Decisions, with their plan choices and the known gaps of each area, are in [.agents/ssot/](.agents/ssot/README.md), one file per area.
 
 ## Lessons and fixes worth remembering
 
