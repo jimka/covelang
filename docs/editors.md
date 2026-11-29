@@ -1,6 +1,6 @@
 # Editors and Debugging
 
-Cove comes with a VS Code extension, in `editors/vscode/` of the repository. It colours `.cove` files and `cove` blocks in Markdown, checks `.cove` files with `cove check` as you type and when you save, unsaved text included, and shows their errors and warnings, takes you to definitions, implementations and type definitions, finds references, highlights a name's occurrences, shows types and doc comments on hover, lists a file's declarations in the outline and the program's in Go to Symbol in Workspace, shows callers and callees, renames a declaration and its uses across the project, renames and moves modules with their imports, colours names by what they are, shows the imports a file does not use and removes them, completes members after `.` and a module's names after `::`, lets you set breakpoints in `.cove` files, and makes gdb and LLDB show std's types readably and Cove names in the call stack. It has no dependencies and needs no network. Debugging uses the debuggers you already have: the generated C carries `#line` directives, and every build includes debug information ([building programs](build.md#coveproject)), so gdb and LLDB stop on Cove lines.
+Cove comes with a VS Code extension, in `editors/vscode/` of the repository. It colours `.cove` files and `cove` blocks in Markdown, checks `.cove` files with `cove check` as you type and when you save, unsaved text included, and shows their errors and warnings, takes you to definitions, implementations and type definitions, finds references, highlights a name's occurrences, shows types and doc comments on hover, lists a file's declarations in the outline and the program's in Go to Symbol in Workspace, shows callers and callees, renames a declaration and its uses across the project, changes a function's parameters with its calls, renames and moves modules with their imports, colours names by what they are, shows the imports a file does not use and removes them, completes members after `.` and a module's names after `::`, lets you set breakpoints in `.cove` files, and makes gdb and LLDB show std's types readably and Cove names in the call stack. It has no dependencies and needs no network. Debugging uses the debuggers you already have: the generated C carries `#line` directives, and every build includes debug information ([building programs](build.md#coveproject)), so gdb and LLDB stop on Cove lines.
 
 ## Installing the extension
 
@@ -82,6 +82,50 @@ F2 also refuses what it cannot rename, saying why: `self` and `Self`, a declarat
 Cove does not read preprocessor lines, so it cannot tell whether `area` in `#define AREA(p) (p).area()` is the method you rename. Each whole word of the old name in a preprocessor line of a file the rename edits, or of the declaration's file, is an edit you confirm: VS Code opens its refactor preview, with those edits ticked under `In a preprocessor line, which cove does not read`, and you untick the ones that are not the declaration, such as the macro's parameter `p` when you rename a local `p`. When no such line has the word, the rename applies at once. When `cove` cannot check the text, as one older than the extension, every edit opens in the preview, labelled `Not checked by cove`, for you to decide.
 
 The rename works on unsaved text and leaves the files it edits unsaved; Ctrl+Z undoes it. It needs indexes that have read the project's files as they are: when you have typed since the last check, F2 first checks both builds, which takes a moment. While a function body has a syntax error, the index stays behind the text, and F2 says `The index does not match the text yet: fix the syntax errors, or try again.` Like the checks, renaming runs `cove` only in a workspace you trust, and refuses in any other.
+
+## Changing a signature
+
+Change Signature reorders, removes, adds or retypes a function's or method's parameters and updates its calls. Start it with Ctrl+. on the function's name, at its declaration or at a call, and choose **Change signature of 'mix'…**, from Refactor… (Ctrl+Shift+R), or with **Cove: Change Signature…** in the command palette, which takes the name at the cursor. An input box shows the parameter list as the declaration writes it, without `self`: edit it and press Enter, or Escape to change nothing.
+
+| Box shows | You type | Result |
+|---|---|---|
+| `int a, int b, int c` | `int c, int a, int b` | each call's arguments are reordered: `mix(1, 2, 3)` becomes `mix(3, 1, 2)` |
+| `int a, int b, int c` | `int a, int c` | `b` and each call's second argument are removed |
+| `int a, int b, int c` | `int a, int b, int c, int d = 0` | `int d` is added, and each call passes `0` |
+| `int a, int b, int c` | `long a, int b, int c` | `a` becomes a `long`; the calls stay |
+
+The box matches parameters by name, so a parameter you keep keeps its arguments wherever you move it, and one whose text you change gets a new type. A new parameter needs `= value`, the expression every call passes for it, inserted as you write it. A renamed parameter would look like a removed one and a new one, so the box refuses it and points you to Rename Symbol (F2). Variable arguments (`...args`, `...`) stay last: you can add parameters before them, not add, remove or move them. The box says what is wrong as you type, such as `'a' appears twice.` or `'int x' is not a parameter of 'mix': a new one needs the value calls pass, as 'int x = 0'; to rename one, use Rename Symbol (F2).`
+
+What changes:
+
+- every declaration of the function, its prototype too; for a trait's function, the trait's and every impl's in the project, each keeping its own parameter names, so `int area(int factor) const` of an impl becomes `int area(long factor) const` when you retype the trait's `scale` as `long scale`;
+- every call that the checks of the program and the test build record, in each form: `mix(1, 2, 3)`, `geo::mix(…)`, through an alias as `dbl(1)`, `p.area(2)`, `Point::unit(5)`, `Area::area(&p, 3)`, whose first argument is `self`, `pick<int>(1, 2)` and a call on a type parameter in a generic body;
+- a call inside another's arguments, as in `mix(1, mix(2, 3, 4), next(&n))`, which becomes `mix(next(&n), 1, mix(4, 2, 3))`.
+
+A changed list is written on one line, its arguments joined by `, `, so a list you wrapped over several lines becomes one line. A list holding a `//` comment would comment out the rest of the line when joined, so the change is refused with the list's place for you to change by hand.
+
+Some places cannot be updated, and some deserve a look. When there is any, a dialog lists them, one per line, before anything changes, and the change goes ahead only with its **Change Signature** button:
+
+| Place | Line in the dialog |
+|---|---|
+| the function's name in a preprocessor line, which cove does not read | `source/main.cove:4:17: a preprocessor line, which cove does not read` |
+| a use that is not a call, such as `int (*fp)(int) = dbl;` or a mock | `source/main.cove:13:22: a use that is not a call, such as a function pointer or a mock` |
+| a removed argument that may have side effects: a call, `++`, `--` or an assignment | `source/main.cove:14:74: removes the argument 'next(&n)', which may have side effects` |
+| a declaration with `[[export]]`, whose C callers keep the old parameters | `source/geo.cove:22:5: exported to C with [[export]], so C callers keep the old parameters` |
+
+Before it edits anything, the extension checks the changed text with `cove check --unsaved` in each build, as for renaming, and refuses the change with cove's first new error, such as a syntax error in a new parameter's value at the calls it was inserted in, or an impl that no longer matches its trait. When `cove` cannot check the text, every edit opens in the refactor preview, labelled `Not checked by cove`. It also refuses, saying why:
+
+| Refused | Message |
+|---|---|
+| a removed parameter its body still uses | `'b' is still used at source/geo.cove:23:22; remove that use first.` |
+| a call with fewer arguments than the parameters, or more without variable arguments | `The call at source/main.cove:14:13 passes 2 arguments, where 'twice' takes 1.` |
+| a name that is not a function or method | `'p' is not a function or method.` |
+| a function outside the project, as std's or a C header's | `'printf' is declared outside this project, in /usr/include/stdio.h.` |
+| the program's `main` | `'main' is the program's entry point.` |
+| a parameter without a name, as in a prototype `int f(int);` | `Parameter 1 of 'f' has no name; name it first.` |
+| a declaration whose name a parameter list does not follow, as `int (wrapped)(int v)` | `No parameter list follows 'wrapped' at source/geo.cove:61:6.` |
+
+Cove leaves the number of arguments of a call to the C compiler, so a call that the checks do not record, in a macro, in a file no build loads or in C code, fails only at the next build. Like renaming, the change works on unsaved text, leaves the files it edits unsaved, runs `cove` only in a workspace you trust, and one Ctrl+Z undoes it.
 
 ## Renaming and moving modules
 
@@ -237,6 +281,7 @@ A `source` line with the script's absolute path in `~/.gdbinit` loads it in ever
 - Navigation misses what the index leaves out ([the editor index](build.md#the-editor-index)): attributes, names inside a `.cove` file's macros and the type of an impl on a built-in type. A file under `source/` that neither the program nor a test file imports has no index.
 - Highlights show an assignment as a read: only declarations are writes. Go to Implementation does not find, from the struct, an impl on a pointer type written as a type name (`impl box_t *`), and on a name whose declaration's line you changed since the last check it gives the declaration. Go to Type Definition reaches structs, unions and enums only, not a typedef, a type parameter or a function pointer's type. Go to Symbol in Workspace lists only files of the projects whose files you opened, and no C declarations, fields or locals. The call hierarchy counts any use of a function as a call, taking its address too, misses calls through function pointers and function-like macros and those in a function body with a syntax error, and has no caller for a use outside every function. There is no type hierarchy.
 - Renaming edits only the files that the checks of the file's build hold, both builds for a project, so a file under `source/` that nothing imports keeps the old name, as does, for a single file, another file beside it that imports it, and it does not edit comments, doc comments, strings or attribute arguments. A clash that `cove check` leaves to the C compiler and that changes what no name means, such as a second local of one name in one block, is reported by the C compiler at the next build, not refused.
+- Changing a signature updates only the calls the checks record, not those in macros, files no build loads or C code, nor function pointer types, mocks' fakes or doc comments that name a parameter. It finds argument lists by scanning the text, joins a changed list on one line, guesses a removed argument's side effects from its text, and does not change return types, type parameters or parameter names. A new parameter's value is inserted as written at every call, where its names may mean something else, and an unknown name in it passes the check, which takes it for C, and fails at the next build.
 - Moving a module does not recognize an import whose path does not start on the line of its `import`, edits no file that neither build loads, and leaves comments, strings and documents that name the module as they are; a folder the move empties stays. A clash of generated C names after a move is reported by the next check.
 
 ## Other editors
