@@ -58,12 +58,29 @@ let completer = null; // the completion provider completion.js registers
 let hoverer = null; // the hover provider index.js registers
 let referencer = null; // the reference provider index.js registers
 const navigators = {}; // the providers navigation.js registers, by what they provide
+let fixer = null; // the code action provider imports.js registers
+let statusItem = null; // the status bar item imports.js creates
 const shown = new Map(); // the diagnostics shown, by file
 const spawned = []; // the arguments of each check started
 const written = []; // what each check started was given on stdin
 const vscode = {
-    DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2 },
-    Range: class { constructor(...at) { this.at = at; this.start = { line: at[0], character: at[1] }; } },
+    DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
+    DiagnosticTag: { Unnecessary: 1 },
+    Range: class {
+        constructor(...at) {
+            this.at = at;
+            this.start = { line: at[0], character: at[1] };
+            this.end = { line: at[2] ?? at[0], character: at[3] ?? at[1] };
+        }
+        intersection(other) {
+            const key = p => p.line * 1e6 + p.character;
+            return key(this.start) <= key(other.end) && key(other.start) <= key(this.end) ? this : undefined;
+        }
+    },
+    CodeAction: class { constructor(title, kind) { Object.assign(this, { title, kind }); } },
+    CodeActionKind: { QuickFix: 'quickfix', SourceOrganizeImports: 'source.organizeImports' },
+    WorkspaceEdit: class { constructor() { this.deleted = []; } delete(uri, range) { this.deleted.push(range); } },
+    StatusBarAlignment: { Left: 1 },
     Diagnostic: class { constructor(range, message, severity) { Object.assign(this, { range, message, severity }); } },
     SemanticTokensLegend: class {},
     EventEmitter: class {
@@ -108,14 +125,22 @@ const vscode = {
         registerTypeDefinitionProvider: (selector, provider) => { navigators.typeDefinition = provider; },
         registerCallHierarchyProvider: (selector, provider) => { navigators.calls = provider; },
         registerWorkspaceSymbolProvider: provider => { navigators.symbols = provider; },
+        registerCodeActionsProvider: (selector, provider) => { fixer = provider; },
     },
-    window: { showWarningMessage: message => warnings.push(message) },
+    window: {
+        showWarningMessage: message => warnings.push(message),
+        createStatusBarItem: () => (statusItem = { shown: false, show() { this.shown = true; },
+            hide() { this.shown = false; }, dispose() {} }),
+        onDidChangeActiveTextEditor() {},
+        activeTextEditor: undefined,
+    },
     workspace: {
         isTrusted: true,
         getConfiguration: () => ({ get: key => ({ checkOnSave: true, path: covePath })[key] }),
         onDidSaveTextDocument: handler => { saved = handler; },
         onDidChangeTextDocument: handler => { changes = handler; },
         onDidOpenTextDocument() {},
+        onDidCloseTextDocument() {},
         onDidGrantWorkspaceTrust() {},
         textDocuments: [],
     },
@@ -848,6 +873,79 @@ assert.deepStrictEqual([...new Set(undocumented)], []);
 // Where nothing fits, VS Code's word list stays off in Cove files too.
 const manifest = JSON.parse(fs.readFileSync(`${process.env.EXT}/package.json`));
 assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.wordBasedSuggestions'], 'off');
+// Unused imports (imports.js): each row of the removal table gives its text; a statement with a comment inside gives
+// none.
+const { statementAt, removal, findingsIn, registerUnusedImports } = require(`${process.env.EXT}/imports.js`);
+const applied = (text, spans) => {
+    const lines = text.split('\n');
+    const offset = ({ line, character }) => lines.slice(0, line).reduce((n, l) => n + l.length + 1, 0) + character;
+    return spans.map(({ from, to }) => [offset(from), offset(to)]).sort((a, b) => b[0] - a[0])
+        .reduce((result, [from, to]) => result.slice(0, from) + result.slice(to), text);
+};
+const removed = (text, names) => applied(text, removal(text.split('\n'), statementAt(text.split('\n'), 0, 0), names));
+for (const [before, names, after] of [
+    ['import geo;          // shapes\nint x;', null, 'int x;'],
+    ['import a; import b;', null, 'import b;'],
+    ['import util { one, two, three };', ['one'], 'import util { two, three };'],
+    ['import util { one, two, three };', ['two', 'three'], 'import util { one };'],
+    ['import util { one, two };', ['one', 'two'], 'import util;'],
+    ['import text { * };', ['*'], 'import text;'],
+    ['import geo { Point as P, Size };', ['Point'], 'import geo { Size };'],
+    ['import geo {\n    Point,\n    Size,\n};', ['Size'], 'import geo {\n    Point,\n};'],
+]) {
+    assert.strictEqual(removed(before, names), after, before);
+}
+assert.strictEqual(statementAt(['import geo { /* kept */ Point };'], 0, 0), null);
+// The findings of the project fixture's main.cove at the places of its three unused lines, by range and message; the
+// same places in a text whose line 6 is no longer an import give two.
+const unusedMain = ['import shapes;', 'import util { one, two };', 'import ext;', 'import std::libc::io;',
+    'import std::libc::stdlib as cstd;', 'import std::libc::math;', 'import text { * };', 'import c "calc.h";', '',
+    'int main() {', '    return one();', '}', ''];
+const unusedPlaces = [{ line: 1, character: 0, name: 'two' }, { line: 5, character: 0, name: '' },
+    { line: 6, character: 0, name: '*' }];
+const findingText = f => `${f.from.line}:${f.from.character}-${f.to.line}:${f.to.character} ${f.message}`;
+assert.deepStrictEqual(findingsIn(unusedMain, unusedPlaces).map(findingText), ["1:19-1:22 'two' is listed but never used",
+    "5:0-5:23 'math' is imported but never used", "6:14-6:15 no name that '*' brings from 'text' is used"]);
+assert.strictEqual(findingsIn(unusedMain.map((text, n) => (n === 5 ? 'int x;' : text)), unusedPlaces).length, 2);
+// The unused lines of an index: places per file, and the error count of a check that judged none as `paused`.
+const unusedIndex = parseIndex(proj, 'unused\tsource/main.cove\t2\t1\ttwo\nunused\t2\n');
+assert.deepStrictEqual(unusedIndex.unused.get(`${proj}/source/main.cove`), [{ line: 1, character: 0, name: 'two' }]);
+assert.deepStrictEqual([unusedIndex.paused, parseIndex(proj, 'unused\tsource/main.cove\t2\t1\ttwo\n').paused], [2, 0]);
+// After a check, the open file's findings are faded hints with a quick fix each, and "Remove all unused imports"
+// removes the three; after a check with an error none show and the status bar says so, with the count; after a check
+// that printed no index, which keeps the earlier one, it says "errors"; a file without imports hides it.
+const unusedStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+registerUnusedImports({ subscriptions: [] }, unusedStore);
+const unusedFile = `${proj}/source/unused.cove`;
+const unusedDoc = { uri: { fsPath: unusedFile, scheme: 'file' }, languageId: 'cove', getText: () => unusedMain.join('\n') };
+vscode.workspace.textDocuments = [unusedDoc];
+vscode.window.activeTextEditor = { document: unusedDoc };
+const unusedCheck = lines => unusedStore.update(checkTarget(unusedFile),
+    `use\tsource/unused.cove\t1\t8\t6\tnamespace\t\t0\t0\t\n${lines}`, new Map([[unusedFile, unusedMain.join('\n')]]));
+unusedCheck('unused\tsource/unused.cove\t2\t1\ttwo\nunused\tsource/unused.cove\t6\t1\t\nunused\tsource/unused.cove\t7\t1\t*\n');
+const hints = shown.get(unusedFile);
+assert.deepStrictEqual(hints.map(d => [d.severity, d.tags, d.source]), Array(3).fill([3, [1], 'cove']));
+assert.ok(!statusItem.shown);
+const fixes = fixer.provideCodeActions(unusedDoc, new vscode.Range(1, 20, 1, 20), { diagnostics: hints });
+assert.deepStrictEqual(fixes.map(a => [a.title, a.kind, a.diagnostics?.length]), [["Remove 'two' from the import",
+    'quickfix', 1], ['Remove all unused imports', 'source.organizeImports', undefined]]);
+const spansOf = edit => edit.deleted.map(r => ({ from: r.start, to: r.end }));
+assert.strictEqual(applied(unusedMain.join('\n'), spansOf(fixes[0].edit)).split('\n')[1], 'import util { one };');
+assert.deepStrictEqual(applied(unusedMain.join('\n'), spansOf(fixes[1].edit)).split('\n').slice(0, 7), ['import shapes;',
+    'import util { one };', 'import ext;', 'import std::libc::io;', 'import std::libc::stdlib as cstd;', 'import text;',
+    'import c "calc.h";']);
+unusedCheck('unused\t1\n');
+assert.deepStrictEqual([shown.get(unusedFile), statusItem.shown, statusItem.text], [[], true,
+    '$(eye-closed) Unused imports paused: 1 error']);
+unusedCheck('unused\tsource/unused.cove\t6\t1\t\n');
+assert.deepStrictEqual([shown.get(unusedFile).length, statusItem.shown], [1, false]);
+unusedStore.update(checkTarget(unusedFile), '');
+assert.deepStrictEqual([shown.get(unusedFile), statusItem.shown, statusItem.text], [[], true,
+    '$(eye-closed) Unused imports paused: errors']);
+vscode.window.activeTextEditor = { document: { uri: { fsPath: `${proj}/source/main.cove` }, getText: () => 'int x;' } };
+unusedStore.update(checkTarget(unusedFile), '');
+assert.ok(!statusItem.shown);
+vscode.workspace.textDocuments = [];
 END
 fi
 
