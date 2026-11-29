@@ -14,6 +14,7 @@ const { registerIndex } = require('./index');
 const { registerModuleMoves } = require('./module');
 const { registerNavigation } = require('./navigation');
 const { registerRename } = require('./rename');
+const { registerChangeSignature } = require('./signature');
 
 /**
  * Start every feature. VS Code disposes what they register, through `context`, when the extension stops.
@@ -24,6 +25,7 @@ function activate(context) {
     const index = registerIndex(context);
     const { checkNow } = registerCheckOnSave(context, index);
     registerRename(context, index, checkNow);
+    registerChangeSignature(context, index, checkNow);
     registerModuleMoves(context, index, checkNow);
     registerUnusedImports(context, index);
     registerCompletion(context);

@@ -255,4 +255,4 @@ function holds(b, r) {
     return after && (r.line < b.endLine || (r.line === b.endLine && r.start <= b.end));
 }
 
-module.exports = { registerNavigation };
+module.exports = { registerNavigation, CALLABLE };
