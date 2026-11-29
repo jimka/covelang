@@ -71,6 +71,44 @@ emitted=$("$COVE" emit 2>&1) || true
 [ "$checked" == "$emitted" ]
 [ "$(outputs)" == "$before" ]
 
+# --unsaved: stdin's texts, each after a line of its size and path, replace the files cove loads, named relative to the
+# project or absolute; a file cove does not load, or no text at all, changes nothing; a text shorter than its size is
+# an error, and the option belongs to check.
+printf 'int f() {\n    return 1;\n}\n' >source/extra.cove
+cp source/extra.cove saved.cove
+printf 'int f() {\n    int unused = 0;\n    return 1 +;\n}\n' >buffer.txt
+size=$(wc -c <buffer.txt)
+fails "source/extra.cove:3:15: error:" "$COVE" check --unsaved < <(printf '%s source/extra.cove\n' "$size"; cat buffer.txt)
+[ "$status" -eq 1 ]
+cmp source/extra.cove saved.cove
+fails "source/extra.cove:3:15: error:" "$COVE" check --unsaved < <(printf '%s %s\n' "$size" "$PWD/source/extra.cove"; cat buffer.txt)
+# A path through a symbolic link to the project names the same file.
+ln -s "$PWD" ../linked
+fails "source/extra.cove:3:15: error:" "$COVE" check --unsaved \
+    < <(printf '%s ../linked/source/extra.cove\n' "$size"; cat buffer.txt)
+rm ../linked
+out=$( (printf '%s /tmp/x.cove\n' "$size"; cat buffer.txt) | "$COVE" check --unsaved 2>&1)
+[ -z "$out" ]
+out=$("$COVE" check --unsaved </dev/null 2>&1)
+[ -z "$out" ]
+# Two files, the first not ending in a newline: the second's header follows the first's last byte.
+fails "source/extra.cove:3:15: error:" "$COVE" check --unsaved \
+    < <(printf '3 /tmp/x.cove\nabc%s source/extra.cove\n' "$size"; cat buffer.txt)
+fails "cove: error: '--unsaved' needs '<bytes> <path>' lines on stdin, each followed by that many bytes" \
+    "$COVE" check --unsaved < <(printf '99 source/extra.cove\n0123456789')
+[ "$status" -eq 1 ]
+fails "cove: error: '--unsaved' needs" "$COVE" check --unsaved < <(printf 'x source/extra.cove\n')
+[ "$status" -eq 1 ]
+fails "cove: error: '--unsaved' needs" "$COVE" check --unsaved < <(printf '3 \nabc')
+[ "$status" -eq 1 ]
+# A count that is negative, or far larger than any source file, is the same error, not an allocation that fails.
+for count in -1 99999999999999 18446744073709551615; do
+    fails "cove: error: '--unsaved' needs" "$COVE" check --unsaved < <(printf '%s source/extra.cove\nabc' "$count")
+    [ "$status" -eq 1 ]
+done
+fails "'--unsaved' belongs to 'cove check'" "$COVE" emit --unsaved </dev/null
+[ "$status" -eq 2 ]
+
 # A syntax error at file scope still ends the check after pass 1, as it ends emit: the bodies before it, one with a
 # type error and one with a syntax error, are not checked.
 cat >source/extra.cove <<'COVE'

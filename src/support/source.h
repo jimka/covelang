@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <istream>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -48,6 +49,14 @@ std::unique_ptr<SourceFile> load_source(const std::string &path);
 
 /** Read the whole file at `path` into `text`; false if it cannot be opened. */
 bool read_file(const std::string &path, std::string &text);
+
+/**
+ * Read files that replace saved ones from `in`: each a line `<bytes> <path>`, then that many bytes of text, at most
+ * 64 MiB, until the end. load_source then gives a file of the same canonical path that text instead of reading it.
+ *
+ * @returns false after reporting the input malformed.
+ */
+bool read_unsaved(std::istream &in);
 
 /**
  * Write `text` to a file, replacing its contents. A file that already holds `text` is left untouched.
