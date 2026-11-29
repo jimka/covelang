@@ -69,6 +69,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
     - `char` (the text type), `main`'s signature and std's per-type impls need exemptions from the warning;
     - diagnostics print the interned C type (`int`) where `i32` was written, unless the written spelling is kept;
     - C has no `float32_t`: C23's `_Float32` and `_Float64` are types distinct from `float` and `double` (gcc 13 warns on `_Float32 *` to `float *`) and clang 18 rejects them, so `f32` must be `float`, checked as IEEE with a `static_assert`; floats vary little in practice, so a warning on them is weaker.
+12. **Type inference of type arguments** (deferred, user decision 2026-11-12). Every use writes its type arguments today (spec 8). When inference comes, add `std::string`'s `AsStr` and `ToStr` traits if no generic has brought them yet: inference is where they pay off, letting `greet(argv[1])` call a generic bounded by `ToStr` while one bounded by `AsStr` still refuses a C string. [ROADMAP.md](ROADMAP.md), Strings, has the design and why there are two.
 
 ## Decisions
 
