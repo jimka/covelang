@@ -3,8 +3,7 @@
 import std::ops;
 import geo;
 import show;
-import c "stdio.h";
-import c "stddef.h";
+import std::io;
 
 T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
 
@@ -124,18 +123,18 @@ impl<T: ops::Eq> ops::Eq for Stack<T> {
 
 impl<T: show::Show> show::Show for Stack<T> {
     void show() {
-        printf("[");
+        io::printf("[");
 
         for (size_t i = 0; i < self.count; i++) {
             self.items[i].show();
         }
 
-        printf("]");
+        io::printf("]");
     }
 }
 
 impl show::Show for Stack<int> {
-    void show() { printf("<%zu ints>", self.count); }
+    void show() { io::printf("<%zu ints>", self.count); }
 }
 
 /** An element of a const instance's array member is const, so it is copied as the left operand. */

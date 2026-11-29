@@ -35,34 +35,34 @@ int sum_two(int count, ...args) {
 int main() {
     (void)tagged("main", "%d %s\n", 1, "x");
     (void)lib::say("lib", "%d\n", 2);
-    printf("%d\n", lib::sum(3, 1, 2, 3));
-    printf("%d\n", lib::doubled(2, 5, 6));
-    printf("%d\n", lib::first(7));
+    io::printf("%d\n", lib::sum(3, 1, 2, 3));
+    io::printf("%d\n", lib::doubled(2, 5, 6));
+    io::printf("%d\n", lib::first(7));
 
     int a, int b = lib::first_two(2, 8, 9);
     int c, int d = lib::pair(2, 10, 11);
-    printf("%d %d %d %d\n", a, b, c, d);
+    io::printf("%d %d %d %d\n", a, b, c, d);
 
     lib::list("x", "y", nullptr);
 
     int (*sum_of)(int, ...) = lib::sum;    // the function itself, an ordinary C variadic function
-    printf("%d\n", sum_of(2, 20, 22));
+    io::printf("%d\n", sum_of(2, 20, 22));
 
     lib::Counter counter = { 0 };
     (void)counter.tell("%s\n", "tell");
     counter.tell_twice("%s|", "twice");
-    printf("\n%d\n", counter.n);
+    io::printf("\n%d\n", counter.n);
 
     show("%s\n", "show");
 
-    printf("%d %d %d %d %d\n", forward_sum(2, 1, 2), total_of(2, 3, 4), nth_of(1, 30, 31), sum_two(2, 5, 6),
+    io::printf("%d %d %d %d %d\n", forward_sum(2, 1, 2), total_of(2, 3, 4), nth_of(1, 30, 31), sum_two(2, 5, 6),
            lib::ignore(8, 9));
     counter.add(2, 10, 20);
-    printf("%d\n", counter.n);
+    io::printf("%d\n", counter.n);
 
     lib::Loud loud = { { 0 } };
     loud.shout("%s|", "shout");
-    printf("\n%d\n", loud.base.n);
+    io::printf("\n%d\n", loud.base.n);
 
     return 0;
 }

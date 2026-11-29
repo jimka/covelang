@@ -1,5 +1,5 @@
 // Outside multiple return values the comma keeps its C meaning (spec 6.2, 6.3).
-import c "stdio.h";
+import std::io;
 
 int one(void) { return 1; }
 
@@ -9,6 +9,6 @@ int main() {
     volatile int a = 0;                      // reading a volatile has an effect, so C does not warn
     int b = 0;
     a, b = one();                            // one() returns one value: a C comma expression
-    printf("%d %d %d\n", last(3, 4), a, b);
+    io::printf("%d %d %d\n", last(3, 4), a, b);
     return 0;
 }

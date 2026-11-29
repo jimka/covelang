@@ -1,6 +1,6 @@
 // Tour section 5: promoted fields and methods, the explicit path, and shadowing without overriding.
 import geo { Vec2, Circle, Rect };
-import c "stdio.h";
+import std::io;
 
 int main() {
     Circle c = { .pos = Vec2::new(0, 0), .vel = Vec2::new(1, 2), .r = 1 };
@@ -8,7 +8,7 @@ int main() {
     c.step(0.5f);           // Body__step(&c.body, 0.5f)
     float x = c.pos.x;      // c.body.pos.x
     c.body.step(0.5f);      // the explicit path still works
-    printf("%.1f %.1f\n", x, c.pos.y);
+    io::printf("%.1f %.1f\n", x, c.pos.y);
 
     c.describe();   // Circle__describe(&c)        "circle r=1.0"
     c.report();     // Body__report(&c.body)       "body at 1.0, 2.0"

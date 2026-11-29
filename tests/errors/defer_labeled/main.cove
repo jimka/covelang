@@ -1,7 +1,7 @@
-import c "stdio.h";
+import std::io;
 
 int main() {
-start: defer puts("x");
+start: defer io::write_line("x");
 
     return 0;
 }

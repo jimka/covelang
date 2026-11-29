@@ -1,11 +1,11 @@
 // Spec 5.5: index designators before promoted names. Different elements do not conflict.
-import c "stdio.h";
+import std::io;
 
 struct Shape { float x; float y; }
 struct Circle { compose Shape base; float r; }
 
 int main() {
     Circle cs[2] = { [0].base = { 5, 6 }, [1].x = 1, [1].r = 2 };
-    printf("%.1f %.1f %.1f %.1f\n", cs[0].x, cs[0].y, cs[1].x, cs[1].r);
+    io::printf("%.1f %.1f %.1f %.1f\n", cs[0].x, cs[0].y, cs[1].x, cs[1].r);
     return 0;
 }

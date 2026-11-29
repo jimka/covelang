@@ -1,5 +1,5 @@
 // Spec 5: a struct composed from another module, with an inherent impl and a trait impl.
-import c "stdio.h";
+import std::io;
 
 struct Shape { float x; float y; }
 
@@ -8,7 +8,7 @@ impl Shape {
     void move(float dx, float dy) { self.x += dx; self.y += dy; }
     float area() { return 0; }
     float sum() { return self.x + self.y; }
-    void describe() { printf("area %.1f\n", self.area()); }
+    void describe() { io::printf("area %.1f\n", self.area()); }
 }
 
 trait Named { int id(); }

@@ -1,5 +1,5 @@
 // defer (spec 7.12): when deferred statements run, in which order, what a return gives, and copies at every exit.
-import c "stdio.h";
+import std::io;
 import lib;
 
 struct Error { int code; }
@@ -16,7 +16,7 @@ impl Counter {
 }
 
 /** Prints one step of the trace. */
-static void say(const char *what) { printf("%s\n", what); }
+static void say(const char *what) { io::printf("%s\n", what); }
 
 /** Two defers run after the body, the later one first. */
 static void block_end() {
@@ -45,7 +45,7 @@ static void nested_return(int stop) {
 /** A defer in a loop body runs on each iteration: at the body's end, at continue and at break. */
 static void loop() {
     for (int i = 0; i < 4; i++) {
-        defer printf("loop: end of %d\n", i);
+        defer io::printf("loop: end of %d\n", i);
 
         if (i == 1) {
             continue;
@@ -55,7 +55,7 @@ static void loop() {
             break;
         }
 
-        printf("loop: body %d\n", i);
+        io::printf("loop: body %d\n", i);
     }
 }
 
@@ -90,7 +90,7 @@ static void goto_back() {
 
 again:
     round++;
-    defer printf("back: defer of round %d\n", round);
+    defer io::printf("back: defer of round %d\n", round);
 
     if (round < 3) {
         goto again;
@@ -126,7 +126,7 @@ static (int, int) swap_later(int a, int b) {
 
 /** `??` in the returned value and `?.` with `??` in the deferred statement, each with temporaries of its own. */
 static const char *first_name(Node *n) {
-    defer printf("names: second is %s\n", n?.next?.name ?? "missing");
+    defer io::printf("names: second is %s\n", n?.next?.name ?? "missing");
 
     return n?.name ?? "none";
 }
@@ -159,31 +159,31 @@ int main() {
     goto_back();
 
     int n, Error e = forward(3);
-    printf("forward: %d %d\n", n, e.code);
+    io::printf("forward: %d %d\n", n, e.code);
     n, e = parse(-1);
-    printf("parse: %d %d\n", n, e.code);
+    io::printf("parse: %d %d\n", n, e.code);
     int a, int b = swap_later(1, 2);
-    printf("swap_later: %d %d\n", a, b);
+    io::printf("swap_later: %d %d\n", a, b);
 
     Node second = { "bee", nullptr };
     Node first = { "ay", &second };
-    printf("first: %s\n", first_name(&first));
-    printf("first: %s\n", first_name(nullptr));
+    io::printf("first: %s\n", first_name(&first));
+    io::printf("first: %s\n", first_name(nullptr));
 
     nested_defer();
 
     int count = 0;
     double d = keep<double>(2.5, &count);
     int k = keep<int>(7, &count);
-    printf("keep: %g %d %d\n", d, k, count);
+    io::printf("keep: %g %d %d\n", d, k, count);
 
     Counter c = {};
     int old = c.bump();
-    printf("bump: %d %d\n", old, c.n);
+    io::printf("bump: %d %d\n", old, c.n);
 
     int ticks = 1;
     int before = lib::tick(&ticks);
-    printf("tick: %d %d\n", before, ticks);
+    io::printf("tick: %d %d\n", before, ticks);
     (void)lib::log_line("log: %d", 5);
 
     defer say("main: end");

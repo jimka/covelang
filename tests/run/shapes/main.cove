@@ -1,12 +1,12 @@
 // Tour section 2: qualified names, selective imports and aliases.
 import geo;
 import util::mathx as mx;
-import c "stdio.h";
+import std::io;
 
 int main() {
     geo::Vec2 a = { 0, 0 };
     geo::Vec2 b = { 3, 4 };
-    printf("%.1f\n", geo::distance(a, b));    // 5.0
-    printf("%.1f\n", mx::dot(b, b));          // 25.0
+    io::printf("%.1f\n", geo::distance(a, b)); // 5.0
+    io::printf("%.1f\n", mx::dot(b, b));      // 25.0
     return 0;
 }

@@ -833,7 +833,7 @@ fi
 mkdir -p withmain/source
 printf '[project]\nname = "m"\n' >withmain/cove.project
 cat >withmain/source/main.cove <<'COVE'
-import c "stdio.h";
+import std::io;
 
 static int parse(const char *s) { return s[0] - '0'; }
 static int last;
@@ -841,7 +841,7 @@ static int last;
 int main(int argc, char **argv) {
     if (argc > 1) {
         last = parse(argv[1]) + 7;
-        printf("%d\n", last);
+        io::printf("%d\n", last);
     }
 }
 COVE

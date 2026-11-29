@@ -1,7 +1,7 @@
 // Tour section 1.
-import c "stdio.h";
+import std::io;
 
 int main() {
-    printf("Hello, Cove\n");
+    io::printf("Hello, Cove\n");
     return 0;
 }

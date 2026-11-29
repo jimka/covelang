@@ -4,10 +4,10 @@
 
 // std::error's API (docs/std/error.md): Error, a code and a domain, its methods, from_errno and message.
 import std::libc::errno;
-import std::libc::stdint;
 import std::libc::stdlib;
 import std::libc::string;
 import std::error { Error, ERRNO, STD, END_OF_FILE, OUT_OF_MEMORY, UNKNOWN };
+import std::types;
 import std::test;
 
 enum : uint32_t { NUMBERS = 0x5f3a91c2 };    // this test's own domain, a library's value above std's 0 to 255

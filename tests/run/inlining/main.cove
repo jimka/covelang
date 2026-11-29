@@ -19,11 +19,11 @@ int last() {
 
 int main() {
     int n = 0;
-    [[inline]] n = calc::add(1, calc::twice(2));            // nested calls: both copied
-    printf("%d %d\n", n, calc::twice(3));                    // twice is inline: its inline copy
-    [[inline]] int q, int r = calc::divide(7, 2);           // a destructuring declaration
+    [[inline]] n = calc::add(1, calc::twice(2));             // nested calls: both copied
+    io::printf("%d %d\n", n, calc::twice(3));                // twice is inline: its inline copy
+    [[inline]] int q, int r = calc::divide(7, 2);            // a destructuring declaration
     [[inline]] int s = square(3);                            // a static function of this module
-    printf("%d %d %d\n", q, r, s);
+    io::printf("%d %d %d\n", q, r, s);
 
     calc::Counter c = calc::Counter::make();
     [[inline]] c.bump(2);                                    // a method
@@ -33,9 +33,9 @@ int main() {
     [[inline]] printf("%d %d %d %d\n", c.get(), w.get(), z.get(), Doubled::doubled(&c));  // printf stays a call
     [[inline]] stdout.write("write\n");                      // std::io's method
     stdout.write_line("line");                               // std::io's inline method: its inline copy
-    printf("%d\n", calc::counted());
+    io::printf("%d\n", calc::counted());
     [[inline]] printf("%c\n", calc::digit(7));
-    printf("%d %d %d\n", calc::around(1), last(), calc::is_twice(calc::twice));
+    io::printf("%d %d %d\n", calc::around(1), last(), calc::is_twice(calc::twice));
 
     [[inline]] int big = calc::picked<int>(8, 9, true);      // a generic function, forced
     int small = calc::picked<int>(6, 7, false);              // the ordinary copy
@@ -43,16 +43,16 @@ int main() {
     [[inline]] cell.put(small);                              // a generic impl's method
     cell.put_twice(1, 2);
     [[inline]] int value, int puts = calc::read<int>(&cell);    // a generic with a return type list
-    printf("%d %d %d %d %d\n", big, small, value, puts, calc::magnitude(-4));
+    io::printf("%d %d %d %d %d\n", big, small, value, puts, calc::magnitude(-4));
     calc::Cell<char> chars = calc::Cell<char>::make('c');
     chars.count_twice<short>(1);                             // a replacing function with type parameters, forced
     [[inline]] int first = (calc::picked<int>)(5, 6, true);  // a generic named in parentheses
-    printf("%d %d\n", chars.puts, first);
+    io::printf("%d %d\n", chars.puts, first);
     calc::Cell<int> other = calc::Cell<int>::made(4);
     other.put(5);
     [[inline]] int through_dot = other.puts_of();               // a trait impl for every instance
     [[inline]] int through_trait = calc::Puts::puts_of(&other);
-    printf("%d %d %d\n", other.value, through_dot, through_trait);
+    io::printf("%d %d %d\n", other.value, through_dot, through_trait);
 
     return 0;
 }

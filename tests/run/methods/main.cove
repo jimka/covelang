@@ -1,6 +1,6 @@
 // Tour section 3: static functions, methods, chains, temporaries and pointer receivers (spec 3.4, 4.1 rule 4).
 import geo { Vec2 };
-import c "stdio.h";
+import std::io;
 
 struct Counter { int n; }
 
@@ -15,29 +15,29 @@ static Counter make_counter(int n) { Counter c = Counter::new(); c.add(n); retur
 int main() {
     Vec2 v = Vec2::new(3, 4);                 // geo__Vec2__new(3, 4)
     float len = v.length();                   // vec2_length(&v)
-    printf("%.1f\n", len);                    // 5.0
+    io::printf("%.1f\n", len);                // 5.0
     v.scale(2);
-    printf("%.1f %.1f\n", v.x, v.y);          // 6.0 8.0
+    io::printf("%.1f %.1f\n", v.x, v.y);      // 6.0 8.0
     v.scale(2).scale(0.25f);                  // chains: scale returns Vec2 *
-    printf("%.1f %.1f\n", v.x, v.y);          // 3.0 4.0
+    io::printf("%.1f %.1f\n", v.x, v.y);      // 3.0 4.0
     float l2 = Vec2::new(1, 1).length();      // a temporary is made
-    printf("%.3f\n", l2);                     // 1.414
-    printf("%.1f\n", Vec2::new(3, 4).scale(3).length());   // temporary, then pointer: 15.0
+    io::printf("%.3f\n", l2);                 // 1.414
+    io::printf("%.1f\n", Vec2::new(3, 4).scale(3).length()); // temporary, then pointer: 15.0
 
     Vec2 *p = &v;
     Vec2 **pp = &p;
-    printf("%.1f %.1f\n", p.length(), pp.length());          // 5.0 5.0
+    io::printf("%.1f %.1f\n", p.length(), pp.length());      // 5.0 5.0
     pp.scale(2);
-    printf("%.1f\n", v.x);                    // 6.0
+    io::printf("%.1f\n", v.x);                // 6.0
 
     Vec2 sum = Vec2::unit_x().plus(v);        // Self in static functions and parameters
-    printf("%.1f %.1f\n", sum.x, sum.y);      // 7.0 8.0
-    printf("%.1f\n", (Vec2){ 0, 2 }.length());   // compound literal receiver: 2.0
-    printf("%.1f\n", vec2_length(&v));        // the [[export]] name, called as C: 10.0
+    io::printf("%.1f %.1f\n", sum.x, sum.y);  // 7.0 8.0
+    io::printf("%.1f\n", (Vec2){ 0, 2 }.length()); // compound literal receiver: 2.0
+    io::printf("%.1f\n", vec2_length(&v));    // the [[export]] name, called as C: 10.0
 
     Counter c = Counter::new();
     c.add(2);
     c.add(3);
-    printf("%d %d\n", c.get(), make_counter(4).get());   // 5 4
+    io::printf("%d %d\n", c.get(), make_counter(4).get()); // 5 4
     return 0;
 }

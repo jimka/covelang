@@ -1,5 +1,3 @@
-import c "stdio.h";
-
 int main() {
     defer int x = 1;
 

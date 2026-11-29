@@ -1,5 +1,5 @@
 // Null-safe access (spec 4.4): `??`, `?.` chains, the levels they test, and where their temporaries go (spec 7.4).
-import c "stdio.h";
+import std::io;
 
 #define SAME(n) (n)
 
@@ -11,7 +11,7 @@ struct Node { int value; struct Node *next; compose Base base; }
 impl Node {
     Node *following() { return self.next; }
     int doubled() { return self.value * 2; }
-    void show() { printf("node %d\n", self.value); }
+    void show() { io::printf("node %d\n", self.value); }
     void add(int k) { self.value += k; }
 }
 
@@ -25,7 +25,7 @@ static Node *counted(Node *n) {
 
 /** Prints when it runs, to show a broken chain skips its arguments. */
 static int noisy(int k) {
-    printf("noisy %d\n", k);
+    io::printf("noisy %d\n", k);
     return k;
 }
 
@@ -37,7 +37,7 @@ int main() {
     Limits lim = { 10 };
     Config full = { &lim, "full" };
     Config empty = { nullptr, "empty" };
-    printf("%d %d %d\n", max_of(&full), max_of(&empty), max_of(nullptr));
+    io::printf("%d %d %d\n", max_of(&full), max_of(&empty), max_of(nullptr));
 
     Node c = { 3, nullptr, { 30 } };
     Node b = { 2, &c, { 20 } };
@@ -48,56 +48,56 @@ int main() {
 
     // `??`: the left operand once, the right one only when needed, grouped to the right.
     Node *got = counted(pa) ?? counted(pc);
-    printf("%d %d\n", got.value, calls);
+    io::printf("%d %d\n", got.value, calls);
     got = counted(none) ?? none ?? pc;
-    printf("%d %d\n", got.value, calls);
+    io::printf("%d %d\n", got.value, calls);
 
     // Chains: `.` after `?.` does not test; promoted members work.
-    printf("%d %d\n", pa?.next?.next?.value ?? -1, pc?.next?.value ?? -1);
-    printf("%d\n", none?.base.id ?? -1);
-    printf("%d %d\n", pa?.id ?? -1, pa?.base.id ?? -1);
+    io::printf("%d %d\n", pa?.next?.next?.value ?? -1, pc?.next?.value ?? -1);
+    io::printf("%d\n", none?.base.id ?? -1);
+    io::printf("%d %d\n", pa?.id ?? -1, pa?.base.id ?? -1);
 
     // Every level auto-deref passes is tested.
     Node **pp = &none;
-    printf("%d\n", pp?.value ?? -1);
+    io::printf("%d\n", pp?.value ?? -1);
     pp = &pa;
-    printf("%d\n", pp?.value ?? -1);
+    io::printf("%d\n", pp?.value ?? -1);
 
     // Methods: a pointer result, a value with `??`, void as a statement; arguments run only when the chain holds.
-    printf("%d\n", pa?.following()?.doubled() ?? 0);
+    io::printf("%d\n", pa?.following()?.doubled() ?? 0);
     pa?.show();
     none?.show();
     pa?.add(noisy(5));
     none?.add(noisy(6));
-    printf("%d\n", pa.value);
+    io::printf("%d\n", pa.value);
 
     // An operand whose type Cove cannot see counts as one pointer level.
-    printf("%d\n", SAME(pa)?.value ?? -1);
+    io::printf("%d\n", SAME(pa)?.value ?? -1);
 
     // `&` gives the address of the value, or null.
     int *pv = &pa?.value;
     int *nv = &none?.value;
-    printf("%d %d\n", *pv, nv == nullptr);
+    io::printf("%d %d\n", *pv, nv == nullptr);
 
     // An array member decays to a pointer and is never null, so `??` covers only the chain's tests.
     Config *pf = &full;
     Config *pn = nullptr;
     const char *s = pf?.name;
-    printf("%s %s %s\n", s, pf?.name ?? "none", pn?.name ?? "none");
+    io::printf("%s %s %s\n", s, pf?.name ?? "none", pn?.name ?? "none");
 
     // Conditions and loops; parentheses end a chain.
     if (none?.next) {
-        printf("unreachable\n");
+        io::printf("unreachable\n");
     } else if (pa?.next) {
-        printf("else if\n");
+        io::printf("else if\n");
     }
     int steps = 0;
     for (Node *n = pa; n?.next; n = n.next) {
         steps++;
     }
-    printf("%d\n", steps);
+    io::printf("%d\n", steps);
     for (Node *n = none ?? pc; n; n = n.next) {
-        printf("from %d\n", n.value);
+        io::printf("from %d\n", n.value);
     }
     int hops = 0;
     Node *walk = pa;
@@ -105,17 +105,17 @@ int main() {
         walk = walk.next;
         hops++;
     }
-    printf("%d\n", hops);
-    printf("%d\n", (none ?? pc)?.value ?? -1);
+    io::printf("%d\n", hops);
+    io::printf("%d\n", (none ?? pc)?.value ?? -1);
 
     // `->` stays C; `?.` may follow it.
-    printf("%d\n", pf->limits?.max ?? 0);
+    io::printf("%d\n", pf->limits?.max ?? 0);
 
     // A declaration after a case label gets its temporaries there.
     switch (steps) {
     case 2:
         int v = pc?.value ?? 0;
-        printf("case %d\n", v);
+        io::printf("case %d\n", v);
         break;
     default:
         break;
@@ -124,27 +124,27 @@ int main() {
     // `??` binds below `||` and above `?:`, so `?:` takes it as a branch or as its condition (spec 4.4).
     int on = 1;
     int off = 0;
-    printf("%d %d %d\n", (off ? pc : none ?? pa).value, (on ? none ?? pc : pa).value, none ?? pa ? 7 : 8);
+    io::printf("%d %d %d\n", (off ? pc : none ?? pa).value, (on ? none ?? pc : pa).value, none ?? pa ? 7 : 8);
 
     // An expression statement's temporaries are not braced, so a compound literal in it lives on (C23 6.5.2.5).
     Limits *absent = nullptr;
     Limits *chosen;
     chosen = absent ?? &(Limits){ 77 };
-    printf("%d\n", chosen.max);
+    io::printf("%d\n", chosen.max);
 
     // A label before such a statement, alone or after another, in a block and as the body of a loop's `switch`.
     switch (steps) {
     case 1:
     case 2:
         chosen = absent ?? &(Limits){ 5 };
-        printf("%d\n", chosen.max);
+        io::printf("%d\n", chosen.max);
         break;
     default:
         break;
     }
     int hits = 0;
     for (int i = 0; i < 3; i++) switch (steps) case 2: hits += (none ?? pc).value;
-    printf("%d\n", hits);
+    io::printf("%d\n", hits);
 
     // Parentheses, a comma's left operand and a `for`'s third clause throw a chain's value away too (spec 4.4, 6.1).
     Node *gone = nullptr;
@@ -152,11 +152,11 @@ int main() {
     (void)(gone?.show());
     int seen = (gone?.show(), 3);
     for (int i = 0; i < 1; i++, pa?.add(1)) {}
-    printf("%d %d\n", seen, pa.value);
+    io::printf("%d %d\n", seen, pa.value);
 
     // `?.` before a digit is `?` and a number: C's conditional.
     int one = 1;
     double half = one?.5:2.0;
-    printf("%.1f\n", half);
+    io::printf("%.1f\n", half);
     return 0;
 }

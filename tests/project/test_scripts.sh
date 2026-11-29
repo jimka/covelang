@@ -14,15 +14,15 @@ printf '#!/usr/bin/env -S cove run\nint twice(int n) { return 2 * n; }\n' >tools
 
 cat >tools/my-tool <<'END'
 #!/usr/bin/env -S cove run
-import std::libc::io;
+import std::io;
 import helper;
 
 int main(int argc, char **argv) {
     for (int i = 0; i < argc; i++) {
-        printf("%s\n", argv[i]);
+        io::write_line(argv[i]);
     }
 
-    printf("%d\n", helper::twice(argc));
+    io::printf("%d\n", helper::twice(argc));
 
     return 0;
 }
@@ -54,11 +54,11 @@ test "$status" = 7
 # `env` and cove each replace themselves, so the program has the process the shell started.
 cat >pid <<'END'
 #!/usr/bin/env -S cove run
-import c "stdio.h";
+import std::io;
 import c "unistd.h";
 
 int main() {
-    printf("%d\n", (int)getpid());
+    io::printf("%d\n", (int)getpid());
 
     return 0;
 }
@@ -110,13 +110,21 @@ cmp one.out two.out
 # cove gives up the lock when it becomes the program, so a run whose program is still running holds up no other.
 cat >waiter <<'END'
 #!/usr/bin/env -S cove run
-import c "stdio.h";
+import std::io;
 
 int main(int argc, char **argv) {
     if (argc > 1) {
-        printf("waiting\n");
-        fflush(stdout);
-        fclose(fopen(argv[1], "r"));
+        io::write_line("waiting");
+
+        if (io::stdout.flush().failed()) {
+            return 1;
+        }
+
+        io::File *hold, io::Error e = io::open_file(argv[1], io::READ);
+
+        if (e.failed() || hold.close().failed()) {
+            return 1;
+        }
     }
 
     return 0;

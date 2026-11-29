@@ -2,10 +2,9 @@
 import box;
 import hash;
 import std::ops;
-import c "stdio.h";
-import c "stddef.h";
+import std::io;
+import std::string;
 import c "stdlib.h";
-import c "string.h";
 
 impl int {
     int squared() { return *self * *self; }
@@ -18,7 +17,7 @@ impl size_t {
 }
 
 impl char * {
-    size_t len() { return strlen(*self); }
+    size_t len() { return string::view(*self).len; }
 }
 
 impl hash::size_t {
@@ -79,37 +78,37 @@ impl ops::Eq for div_t {
 
 int main(void) {
     int n = 6;
-    printf("%d %d\n", n.squared(), (2 + 3).squared());
+    io::printf("%d %d\n", n.squared(), (2 + 3).squared());
 
     size_t z = 21;
-    printf("%zu %zu %zu\n", z.doubled(), z.tripled(), z.quadrupled());
+    io::printf("%zu %zu %zu\n", z.doubled(), z.tripled(), z.quadrupled());
 
     char text[] = "a1b";
     char *s = text;
-    printf("%zu\n", s.len());
-    printf("%d %d\n", s.is_digit(), (s + 1).is_digit());
+    io::printf("%zu\n", s.len());
+    io::printf("%d %d\n", s.is_digit(), (s + 1).is_digit());
 
     char **pp = &s;
-    printf("%zu\n", pp.len());
+    io::printf("%zu\n", pp.len());
 
     int ints[] = { 1, 2, 3 };
     const char *names[] = { "a", "b" };
-    printf("%zu %zu\n", box::hash_sum<int>(ints, 3), box::hash_sum<const char *>(names, 2));
+    io::printf("%zu %zu\n", box::hash_sum<int>(ints, 3), box::hash_sum<const char *>(names, 2));
 
     div_t a = div(7, 2);
     div_t b = div(9, 2);
-    printf("%d %d\n", a == b, a == div(7, 2));
+    io::printf("%d %d\n", a == b, a == div(7, 2));
 
     Point pt = { 4, 5 };
     Point *p = &pt;
-    printf("%d %d %d %d %d\n", p.which(), pt.which(), p.doubled_y(), p.x, p.x());
-    printf("%zu %d\n", (s + 1).len(), n.plus_zero());
+    io::printf("%d %d %d %d %d\n", p.which(), pt.which(), p.doubled_y(), p.x, p.x());
+    io::printf("%zu %d\n", (s + 1).len(), n.plus_zero());
 
     Two<Point> two = { pt, pt };
     Two<Point> *tp = &two;
     Two<Point *> twos = { p, p };
     int pointer_size = size_of<Two<Point> *>(nullptr);
-    printf("%d %d %d %d\n", tp.kind(), twos.kind(), pointer_size == (int)sizeof(tp),
+    io::printf("%d %d %d %d\n", tp.kind(), twos.kind(), pointer_size == (int)sizeof(tp),
            size_of<Two<Point *>>(nullptr) == (int)sizeof(twos));
 
     return 0;

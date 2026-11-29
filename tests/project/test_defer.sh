@@ -27,10 +27,10 @@ COVE
 
 # Each copy of a deferred statement keeps its own line: two copies here, none at the `}` after a `return`.
 cat >lines.cove <<'COVE'
-import c "stdio.h";
+import std::io;
 
 int f(int x) {
-    defer puts("left");
+    defer io::write_line("left");
 
     if (x) {
         return 1;

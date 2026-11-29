@@ -1,5 +1,5 @@
 // Impl blocks through typedef names (decision 1): 'impl Q', 'R::make' and 'impl Named for R' all mean struct P.
-import c "stdio.h";
+import std::io;
 
 struct P { int x; }
 typedef struct P Q;
@@ -18,6 +18,6 @@ impl Named for R {
 
 int main() {
     R r = R::make(4);
-    printf("%d %d %d %d\n", r.get(), P::make(2).get(), Named::id(&r), r.id());
+    io::printf("%d %d %d %d\n", r.get(), P::make(2).get(), Named::id(&r), r.id());
     return 0;
 }

@@ -1,9 +1,9 @@
 // A __ name listed on a header that a module below included first is still found.
-import c "stdio.h";
+import std::io;
 import mid;
 
 int main() {
-    printf("%d\n", mid::mid_value());
+    io::printf("%d\n", mid::mid_value());
 
     return 0;
 }

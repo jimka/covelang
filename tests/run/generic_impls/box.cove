@@ -1,5 +1,5 @@
 // box: a generic struct with a generic impl (spec 8.6), used by main and wrap.
-import c "stddef.h";
+import std::types;
 
 struct Stack<T> { T items[8]; size_t count; }
 

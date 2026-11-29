@@ -25,11 +25,11 @@ int clamp(int score) { return score > 100 ? 100 : score; }
 COVE
 
 cat >source/limits_test.cove <<'COVE'
-import limits;
 import std::test;
 import std::error;
+import std::types;
 import std::libc::stdlib;
-import std::libc::stddef;
+import limits;
 
 struct Fixed { int value; }
 
@@ -72,7 +72,8 @@ mkdir -p source/runner
 cat >source/runner/bad_test.cove <<'COVE'
 import std::test;
 import std::error;
-import std::libc;
+import std::io;
+import std::libc::stdlib;
 import std::posix::signal;
 import c "unistd.h";
 
@@ -92,16 +93,16 @@ import c "unistd.h";
 
 [[test]] void stops_at_require() {
     test::require(test::opaque<int>(1) == 2);
-    printf("after require\n");
+    io::write_line("after require");
 }
 
 [[test]] void stops_at_error() {
     test::succeeded((error::Error){ error::OUT_OF_MEMORY, error::STD });
-    printf("after succeeded\n");
+    io::write_line("after succeeded");
 }
 
 [[test]] void crashes() {
-    printf("before the crash\n");
+    io::write_line("before the crash");
     raise(SIGSEGV);
 }
 
@@ -140,11 +141,15 @@ import c "unistd.h";
 
 [[test]] void prints_forever() {
     while (true) {
-        printf("%04000d\n", 1);
+        io::printf("%04000d\n", 1);
     }
 }
 
-[[test]] void reads_empty_stdin() { test::equal<int>(getchar(), EOF); }
+[[test]] void reads_empty_stdin() {
+    int c, io::Error e = io::stdin.getc();
+    test::equal<int>(c, io::EOF);
+    test::succeeded(e);
+}
 
 [[test]] void skips() { test::skip("not here"); }
 COVE
@@ -166,7 +171,7 @@ for cc in gcc clang; do
         # $profile is unquoted on purpose: it is one option or none.
         out=$(timeout 60 "$COVE" test $profile --timeout 1 --cc "$cc" "${STRICT[@]}" </dev/null | cut -c1-300 | uniq)
         expect "4 passed, 14 failed, 1 skipped"
-        expect "source/runner/bad_test.cove:8: check failed: test::check(test::opaque<int>(1) == 2);"
+        expect "source/runner/bad_test.cove:9: check failed: test::check(test::opaque<int>(1) == 2);"
         expect "case 7"
         expect "       got: 250"
         expect "  expected: 100"

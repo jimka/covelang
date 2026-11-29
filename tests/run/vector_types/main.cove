@@ -1,7 +1,7 @@
 // Vector types (spec 7.11): both typedef forms, swizzles, writes, spreads, operators, a header's vector type, impls
 // and generics.
 import std::ops;
-import c "stdio.h";
+import std::io;
 import c "simd.h";
 
 typedef float<2> Vec2;
@@ -63,68 +63,68 @@ int main() {
     Vec4 v = { 1, 2, 3, 4 };
     Vec3 p = v.xyz;
     Vec2 yx = v.yx;
-    printf("%g %g %g %g\n", p.x, p.z, yx.x, v.wwzz.y);
+    io::printf("%g %g %g %g\n", p.x, p.z, yx.x, v.wwzz.y);
 
     v.zx = (Vec2){ 9, 8 };
-    printf("%g %g\n", v.x, v.z);
+    io::printf("%g %g\n", v.x, v.z);
     v.xy += (Vec2){ 1, 1 };
-    printf("%g %g\n", v.x, v.y);
+    io::printf("%g %g\n", v.x, v.y);
 
     int calls = 0;
     Vec2 ww = next(&calls).ww;
-    printf("%g %d\n", ww.y, calls);
+    io::printf("%g %d\n", ww.y, calls);
 
     Vec4 h = { p, 1 };
     Vec4 q = (Vec4){ next(&calls).zy, 7, 8 };
-    printf("%g %g %g %d\n", h.w, q.x, q.z, calls);
+    io::printf("%g %g %g %d\n", h.w, q.x, q.z, calls);
 
     Vec3 a = { 1, 2, 3 };
     Vec3 c = a / a * a;
-    printf("%d %d %d\n", a == c, a != c, v == 9);
+    io::printf("%d %d %d\n", a == c, a != c, v == 9);
 
     IVec4 m = v < (Vec4){ 5, 5, 10, 5 };
-    printf("%d %d %d %d\n", m.x, m.y, m.z, m.w);
+    io::printf("%d %d %d %d\n", m.x, m.y, m.z, m.w);
 
     Vec4 s = v * 2 - 1;
-    printf("%g %g\n", s.x, twice<Vec4>(s).w);
-    printf("%g\n", p.dot(p));
+    io::printf("%g %g\n", s.x, twice<Vec4>(s).w);
+    io::printf("%g\n", p.dot(p));
 
     f4 k = f4_scale((f4){ 1, 2, 3, 4 }, 0.5f);
-    printf("%g %g\n", k.y, twice<f4>(k).zw.x);
+    io::printf("%g %g\n", k.y, twice<f4>(k).zw.x);
 
     Vec8 e = { 1, 2, 3, 4, 5, 6, 7, 8 };
-    printf("%g\n", add8(e, e)[7]);
+    io::printf("%g\n", add8(e, e)[7]);
 
     IVec4 bits = (IVec4)(Vec4){ 1, 0, 0, 0 };
-    printf("%x %g\n", (unsigned)bits.x, v[2]);
+    io::printf("%x %g\n", (unsigned)bits.x, v[2]);
 
     calls = 0;
     same(&v, &calls).xy = (Vec2){ 5, 6 };
     same(&v, &calls).zw += (Vec2){ 1, 1 };
     Vec2 u = v.wz = (Vec2){ 7, 8 };
     Vec4 t = (Vec4){ three(&calls), 1 };
-    printf("%g %g %g %g %g %g %g %d\n", v.x, v.y, v.z, v.w, u.y, t.z, t.w, calls);
+    io::printf("%g %g %g %g %g %g %g %d\n", v.x, v.y, v.z, v.w, u.y, t.z, t.w, calls);
 
     volatile Vec4 vv = { 1, 2, 3, 4 };
     Vec2 z = vv.wx;
     Vec4 zz = { vv };
-    printf("%g %g %g\n", v.y.doubled(), z.x, zz.z);
+    io::printf("%g %g %g\n", v.y.doubled(), z.x, zz.z);
 
     Bytes16 b = { 1, 2, 3 };
     Bytes16 same = b;
     Bytes16 last = b;
     last[15] = 9;
-    printf("%d %d %d %d\n", b == same, b == last, b != same, b != last);
+    io::printf("%d %d %d %d\n", b == same, b == last, b != same, b != last);
 
     Bytes8 c8 = { 1 };
     Bytes4 c4 = { 1, 2, 3, 4 };
     Shorts8 s8 = { -1, 0, 0, 0, 0, 0, 0, 5 };
-    printf("%d %d %d %d %d %d\n", c8 == 0, c8 != 0, c4 == (Bytes4){ 1, 2, 3, 4 }, (c4 & 0x80) == 0,
+    io::printf("%d %d %d %d %d %d\n", c8 == 0, c8 != 0, c4 == (Bytes4){ 1, 2, 3, 4 }, (c4 & 0x80) == 0,
            s8 == (Shorts8){ -1, 0, 0, 0, 0, 0, 0, 5 }, s8 != (Shorts8){ -1 });
 
     float zero = 0;
     Vec4 n = { zero / zero, 1, 2, 3 };
-    printf("%d %d %d %d %d\n", n == n, n != n, (Vec4){ -0.0f } == (Vec4){}, e == e + 0, e != e + 1);
+    io::printf("%d %d %d %d %d\n", n == n, n != n, (Vec4){ -0.0f } == (Vec4){}, e == e + 0, e != e + 1);
 
     return 0;
 }

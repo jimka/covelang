@@ -1,6 +1,6 @@
 // `return a, b;`, destructuring declarations and destructuring assignments convert each value as if by assignment
 // (spec 6.2, 6.3), so each case C23 6.5.16.1 allows for simple assignment works in each position.
-import c "stdio.h";
+import std::io;
 
 struct Flags { unsigned bits : 3; unsigned more : 5; }
 struct Pair { int a; int b; }
@@ -25,37 +25,37 @@ enum Color { RED, GREEN }
 
 int main() {
     double d, int i = arithmetic(2.9);
-    printf("%.1f %d\n", d, i);
+    io::printf("%.1f %d\n", d, i);
 
     int g, enum Color c = enums();
-    printf("%d %d\n", g, c);
+    io::printf("%d %d\n", g, c);
 
     int one, int *np = null_int();
     void *vp, int two = null_ptr();
-    printf("%d %d %d %d\n", one, np == nullptr, vp == nullptr, two);
+    io::printf("%d %d %d %d\n", one, np == nullptr, vp == nullptr, two);
 
     int x = 5;
     int *ip, void *v = voids(&x);
     const int *cp, int three = qualified(&x);
-    printf("%d %d %d %d\n", *ip, v == &x, *cp, three);
+    io::printf("%d %d %d %d\n", *ip, v == &x, *cp, three);
 
     bool yes, bool no = truth(&x);
-    printf("%d %d\n", yes, no);
+    io::printf("%d %d\n", yes, no);
 
     Flags f = { 5, 17 };
     unsigned bits, int more = bitfield(f);
-    printf("%u %d\n", bits, more);
+    io::printf("%u %d\n", bits, more);
 
     Pair p, int sum = record((Pair){ 3, 4 });
-    printf("%d %d %d\n", p.a, p.b, sum);
+    io::printf("%d %d %d\n", p.a, p.b, sum);
 
     // Destructuring converts again, into the declared type or the target's type.
     long wide, double real = arithmetic(2.9);
-    printf("%ld %.1f\n", wide, real);
+    io::printf("%ld %.1f\n", wide, real);
 
     float fl = 0;
     _, fl = arithmetic(2.9);
-    printf("%.1f\n", fl);
+    io::printf("%.1f\n", fl);
 
     return 0;
 }
