@@ -55,6 +55,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Benchmarks](benchmarks.md): `[[bench]]` in test files, run by `cove test --bench` in the release profile through `std::bench`.
 - [Null-safe access](null-safe-access.md): `??` and `?.` on pointers only, chains as in C#, no implicit address.
 - [Scripts](scripts.md): through `cove run`, a first `#!` line skipped, no second executable name.
+- [Watch mode](watch.md): `--watch` on a project's build, run, test and check; contents polled every 250 ms; each run a new cove, one at a time; `run` restarts the program.
 - [Editor support](editor-support.md): one VS Code extension with no dependencies, packaged as a local `.vsix`; debugging through `#line`, no debug adapter.
 - [Editor index](editor-index.md): editor features from `cove check --index`, no language server; the editor's unsaved text through `--unsaved`, checked as you type.
 - [Editor completion](editor-completion.md): from the index, only what the file can reach (`impl_in_scope`, what `m::name` resolves to); Cove `_` names only in their own file.
