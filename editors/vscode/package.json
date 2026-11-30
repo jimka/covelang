@@ -2,7 +2,7 @@
   "name": "cove",
   "publisher": "covelang",
   "displayName": "Cove",
-  "description": "Cove language support: highlighting, diagnostics as you type, navigation, rename, module moves, completion, unused imports, breakpoints, and std's types and Cove names in gdb and LLDB",
+  "description": "Cove language support: highlighting, diagnostics as you type, navigation, rename, change signature, module moves, completion, unused imports, breakpoints, and std's types and Cove names in gdb and LLDB",
   "version": "0.1.0",
   "license": "SEE LICENSE IN LICENSE.txt",
   "private": true,
@@ -36,6 +36,8 @@
       }
     ],
     "breakpoints": [{ "language": "cove" }],
+    "commands": [{ "command": "cove.changeSignature", "title": "Change Signature…", "category": "Cove" }],
+    "menus": { "commandPalette": [{ "command": "cove.changeSignature", "when": "editorLangId == cove" }] },
     "problemMatchers": [
       {
         "name": "cove",

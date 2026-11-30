@@ -15,6 +15,9 @@ const { parseIndex, currentLines } = require('./index');
 /** The refusal while an index has not read the text as it is now. */
 const NOT_CURRENT = 'The index does not match the text yet: fix the syntax errors, or try again.';
 
+/** The start of the label of every edit of a refactoring cove could not check, before the reason. */
+const NOT_CHECKED = 'Not checked by cove: ';
+
 /**
  * The refusal in a workspace not trusted, where no check runs (check.js), since cove runs pkg-config and passes the
  * project's C flags to libclang.
@@ -155,12 +158,12 @@ function newErrors(errors, rewrite) {
 }
 
 /**
- * The WorkspaceEdit of one-line edits, `{ file, line, start, end, text }` each: `edits` applied at once, `confirm`
- * needing confirmation in VS Code's refactor preview, under `label`.
+ * The WorkspaceEdit of edits, `{ file, line, start, end, text }` each, with `endLine`, the line of `end`, when that is
+ * not `line`: `edits` applied at once, `confirm` needing confirmation in VS Code's refactor preview, under `label`.
  */
 function workspaceEdit(edits, confirm, label) {
     const edit = new vscode.WorkspaceEdit();
-    const range = e => new vscode.Range(e.line, e.start, e.line, e.end);
+    const range = e => new vscode.Range(e.line, e.start, e.endLine ?? e.line, e.end);
 
     edits.forEach(e => edit.replace(vscode.Uri.file(e.file), range(e), e.text));
     confirm.forEach(e => edit.replace(vscode.Uri.file(e.file), range(e), e.text, { needsConfirmation: true, label }));
@@ -168,5 +171,5 @@ function workspaceEdit(edits, confirm, label) {
     return edit;
 }
 
-module.exports = { NOT_CURRENT, localRoot, isLocal, nameError, isExact, currentIndexes, proposedTexts, checkProposed,
-    newErrors, workspaceEdit };
+module.exports = { NOT_CURRENT, NOT_CHECKED, localRoot, isLocal, nameError, isExact, currentIndexes, proposedTexts,
+    checkProposed, newErrors, workspaceEdit };

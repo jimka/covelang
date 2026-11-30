@@ -62,6 +62,14 @@ let fixer = null; // the code action provider imports.js registers
 let statusItem = null; // the status bar item imports.js creates
 let renamer = null; // the rename provider rename.js registers
 let willRename = null; // the file-rename handler module.js registers
+let refactorer = null; // the refactoring code action provider signature.js registers
+const commands = {}; // the commands registered, by name
+const boxes = []; // the options of each input box shown
+let boxAnswer; // what the next input box returns, or a function giving it
+const dialogs = []; // each modal warning's question and detail
+let dialogAnswer; // what the next modal warning returns
+const errors = []; // each error message shown
+const appliedEdits = []; // each WorkspaceEdit applied
 const shown = new Map(); // the diagnostics shown, by file
 const spawned = []; // the arguments of each check started
 const written = []; // what each check started was given on stdin
@@ -80,7 +88,8 @@ const vscode = {
         }
     },
     CodeAction: class { constructor(title, kind) { Object.assign(this, { title, kind }); } },
-    CodeActionKind: { QuickFix: 'quickfix', SourceOrganizeImports: 'source.organizeImports' },
+    CodeActionKind: { QuickFix: 'quickfix', SourceOrganizeImports: 'source.organizeImports',
+        RefactorRewrite: 'refactor.rewrite' },
     WorkspaceEdit: class {
         constructor() { this.deleted = []; this.replaced = []; this.renamed = []; }
         delete(uri, range) { this.deleted.push(range); }
@@ -132,12 +141,23 @@ const vscode = {
         registerTypeDefinitionProvider: (selector, provider) => { navigators.typeDefinition = provider; },
         registerCallHierarchyProvider: (selector, provider) => { navigators.calls = provider; },
         registerWorkspaceSymbolProvider: provider => { navigators.symbols = provider; },
-        registerCodeActionsProvider: (selector, provider) => { fixer = provider; },
+        registerCodeActionsProvider: (selector, provider, meta) => {
+            if (meta.providedCodeActionKinds.includes('refactor.rewrite')) {
+                refactorer = provider;
+            } else {
+                fixer = provider;
+            }
+        },
         registerRenameProvider: (selector, provider) => { renamer = provider; },
         getDiagnostics: uri => shown.get(uri.fsPath) ?? [],
     },
+    commands: { registerCommand: (name, handler) => { commands[name] = handler; } },
     window: {
-        showWarningMessage: message => warnings.push(message),
+        showWarningMessage: (message, options) => (options?.modal
+            ? (dialogs.push({ message, detail: options.detail }), Promise.resolve(dialogAnswer)) : warnings.push(message)),
+        showErrorMessage: message => errors.push(message),
+        showInputBox: options => (boxes.push(options),
+            Promise.resolve(typeof boxAnswer === 'function' ? boxAnswer() : boxAnswer)),
         createStatusBarItem: () => (statusItem = { shown: false, show() { this.shown = true; },
             hide() { this.shown = false; }, dispose() {} }),
         onDidChangeActiveTextEditor() {},
@@ -152,6 +172,7 @@ const vscode = {
         onDidCloseTextDocument() {},
         onDidGrantWorkspaceTrust() {},
         onWillRenameFiles: handler => { willRename = handler; },
+        applyEdit: edit => (appliedEdits.push(edit), Promise.resolve(true)),
         textDocuments: [],
     },
 };
@@ -1263,6 +1284,249 @@ early.then(async () => {
     assert.deepStrictEqual(spawned.slice(spawnedBefore), ['check --index --unsaved', 'check --tests --index --unsaved']);
     vscode.workspace.textDocuments = [];
     delete process.env.COVE_PATH;
+}).then(async () => {
+    // Change signature (signature.js): the scanner, the parameter rule and the box's parser on their own; then,
+    // against real indexes of both builds of the project `sig`, the lines each change leaves, as `file line text` from
+    // 1, and the dialog's lines, then the refusals by their messages, and the code action.
+    const { listAt, paramName, parseParameters, registerChangeSignature } = require(`${process.env.EXT}/signature.js`);
+    const itemsAt = (text, offset) => listAt(text, offset)?.items.map(item => item.text) ?? null;
+    assert.deepStrictEqual(itemsAt('f(a, g(b, c), "x,)")', 1), ['a', 'g(b, c)', '"x,)"']);
+    assert.deepStrictEqual(itemsAt('pick<int>(1, 2)', 4), ['1', '2']);
+    assert.deepStrictEqual(itemsAt('scaled<T: Area>(const T *shape, int by)', 6), ['const T *shape', 'int by']);
+    const wrapped = 'f /* note */ (\n    a,\n    b)';
+    assert.deepStrictEqual(itemsAt(wrapped, 1), ['a', 'b']);
+    assert.strictEqual(listAt(wrapped, 1).close, wrapped.length - 1);
+    assert.deepStrictEqual(listAt(wrapped, 1).items.map(item => item.offset), [19, 26]);
+    assert.deepStrictEqual(itemsAt('f()', 1), []);
+    assert.strictEqual(listAt('fp;', 2), null);
+    assert.strictEqual(listAt('f, fake)', 1), null);
+    // A C23 digit separator starts no character literal; a `//` comment is flagged, one in a string not.
+    assert.deepStrictEqual(itemsAt("sum(1'000, 'a', 7) + g(')')", 3), ["1'000", "'a'", '7']);
+    assert.deepStrictEqual([listAt('f(a, // c\n b)', 1).unsafe, listAt('f("//", b)', 1).unsafe], [true, false]);
+    const sigKeywords = ['int', 'unsigned', 'const', 'char', 'struct', 'static', 'void', 'long'];
+    for (const [text, name, offset] of [['int v', 'v', 4], ['const char *s', 's', 12], ['struct Point *p', 'p', 14],
+        ['int (*cb)(int x)', 'cb', 6], ['int (*rows)[4]', 'rows', 6], ['int a[n]', 'a', 4], ['int a[static 4]', 'a', 4]]) {
+        assert.deepStrictEqual(paramName(text, sigKeywords), { name, offset }, text);
+    }
+    assert.strictEqual(paramName('unsigned', sigKeywords), null);
+    assert.strictEqual(paramName('int', sigKeywords), null);
+    const abc = ['int a', 'int b', 'int c'];
+    const kept = (old, text, changed = false) => ({ old, text, changed });
+    for (const [value, change] of [
+        ['int c, int a, int b', [kept(2, 'int c'), kept(0, 'int a'), kept(1, 'int b')]],
+        ['int a, int c', [kept(0, 'int a'), kept(2, 'int c')]],
+        ['int a, int b, int c, int d = 0', [kept(0, 'int a'), kept(1, 'int b'), kept(2, 'int c'),
+            { text: 'int d', value: '0' }]],
+        ['long a, int b, int c', [kept(0, 'long a', true), kept(1, 'int b'), kept(2, 'int c')]],
+        ['int  a,int b, int c', [kept(0, 'int  a'), kept(1, 'int b'), kept(2, 'int c')]],
+    ]) {
+        assert.deepStrictEqual(parseParameters(value, abc, 'mix', sigKeywords), { change, error: '' }, value);
+    }
+    for (const [value, error] of [
+        ['int x, int b, int c', "'int x' is not a parameter of 'mix': a new one needs the value calls pass, as " +
+            "'int x = 0'; to rename one, use Rename Symbol (F2)."],
+        ['int a, int a, int b', "'a' appears twice."],
+        ['int a = 1, int b, int c', "'a' is a parameter already: only a new one takes '= value'."],
+        ['int a, int b, int c, int d =', "'int d' needs a value after '='."],
+        ['int, int b', "'int' has no name."],
+        ['int a[, int b', 'The brackets do not match.'],
+        ['int a), (int b', 'The brackets do not match.'],
+        ['int a, int b, int c, int a__b = 0', "A Cove name may not contain '__' (spec 3.6)."],
+    ]) {
+        assert.strictEqual(parseParameters(value, abc, 'mix', sigKeywords).error, error, value);
+    }
+    assert.deepStrictEqual(parseParameters('int a, int b, int c, int d = x == y', abc, 'mix', sigKeywords).change[3],
+        { text: 'int d', value: 'x == y' });
+    const counted = ['int count', '...args'];
+    assert.deepStrictEqual(parseParameters('int count, int base = 10, ...args', counted, 'sum', sigKeywords),
+        { change: [kept(0, 'int count'), { text: 'int base', value: '10' }], error: '' });
+    for (const value of ['...args, int count', 'int count', 'int count, ...args, ...more']) {
+        assert.strictEqual(parseParameters(value, counted, 'sum', sigKeywords).error,
+            'Variable arguments cannot be added, removed or moved.', value);
+    }
+
+    const sig = `${process.cwd()}/sig`;
+    fs.mkdirSync(`${sig}/source`, { recursive: true });
+    fs.writeFileSync(`${sig}/cove.project`, '[project]\nname = "sig"\n');
+    const sigGeo = ['trait Area {', '    int area(int scale) const;', '}', '', 'struct Point {', '    int x;', '    int y;',
+        '}', '', 'impl Area for Point {', '    int area(int factor) const {', '        return self.x * self.y * factor;',
+        '    }', '}', '', 'int twice(int v);', '', 'int twice(int v) {', '    return 2 * v;', '}', '',
+        'int mix(int a, int b, int c) {', '    return a * 100 + b * 10 + c;', '}', '', 'int first(int a, int b) {',
+        '    return a;', '}', '', 'int sum(int count, ...args) {', '    return count;', '}', '',
+        'int scaled<T: Area>(const T *shape, int by) {', '    return shape.area(by);', '}', '', 'int nameless(int);', '',
+        'int nameless(int v) {', '    return v;', '}', '', '[[export("geo_exported")]]', 'int exported(int v) {',
+        '    return v;', '}', '', 'int none(void) {', '    return 1;', '}', '', 'int third(int a) {', '    return a;', '}',
+        '', 'int uses() {', '    return none() + exported(1) + third(1, 2);', '}', '', 'int (wrapped)(int v) {',
+        '    return v;', '}', '', 'int retyped(int v) {', '    return v;', '}', '', 'int noted() {',
+        '    return retyped(1 // one', '    );', '}', ''];
+    const sigMain = ['import geo { Point, Area, twice as dbl, mix, first, sum, scaled };', 'import std::libc::io;', '',
+        '#define MIX1(x) mix(x, 0, 0)', '', 'int next(int *n) {', '    return ++*n;', '}', '', 'int main() {',
+        '    Point p = { .x = 2, .y = 3 };', '    int n = 0;', '    int (*fp)(int) = dbl;',
+        '    int t = dbl(1) + mix(1, mix(2, 3, 4), next(&n)) + MIX1(5) + first(n, next(&n));',
+        '    t = t + p.area(2) + Area::area(&p, 3) + sum(2, 7, 8) + scaled<Point>(&p, 4);',
+        '    io::printf("%d\\n", t + fp(1));', '    return 0;', '}', ''];
+    fs.writeFileSync(`${sig}/source/geo.cove`, sigGeo.join('\n'));
+    fs.writeFileSync(`${sig}/source/main.cove`, sigMain.join('\n'));
+    fs.writeFileSync(`${sig}/source/geo_test.cove`, 'import geo;\nimport std::test;\n\n[[test]] void mixes() {\n' +
+        '    test::check(geo::mix(1, 2, 3) == 123);\n}\n');
+    vscode.workspace.textDocuments = [];
+    const sigStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+    const { checkNow: sigCheck } = registerCheckOnSave({ subscriptions: [] }, sigStore);
+    const sigIndex = args => childProcess.execFileSync(process.env.COVE, args, { cwd: sig }).toString();
+    sigStore.update(checkTarget(`${sig}/source/main.cove`), sigIndex(['check', '--index']));
+    sigStore.update(checkTarget(`${sig}/source/geo_test.cove`), sigIndex(['check', '--tests', '--index']));
+    registerChangeSignature({ subscriptions: [] }, sigStore, sigCheck);
+    const sigDoc = name => {
+        const fsPath = `${sig}/source/${name}.cove`;
+        const open = vscode.workspace.textDocuments.find(d => d.uri.fsPath === fsPath);
+        const text = open ? open.getText() : fs.readFileSync(fsPath, 'utf8');
+        return { uri: { fsPath }, getText: () => text };
+    };
+    // The command at a place, from 1, as the palette runs it, the box answered with `box` and a dialog with `answer`,
+    // the button when not given: the box's value, the dialogs, the errors and the lines the edit changes, as `file
+    // line text`, with the edit.
+    const changed = async (name, line, column, box, ...answer) => {
+        const before = [boxes.length, dialogs.length, errors.length, appliedEdits.length];
+        [boxAnswer, dialogAnswer] = [box, answer.length ? answer[0] : 'Change Signature'];
+        vscode.window.activeTextEditor = { document: sigDoc(name),
+            selection: { active: { line: line - 1, character: column - 1 } } };
+        await commands['cove.changeSignature']();
+        const edit = appliedEdits[before[3]];
+        const texts = new Map();
+        for (const e of edit ? [...edit.replaced].sort((a, b) => b.at[0] - a.at[0] || b.at[1] - a.at[1]) : []) {
+            const lines = texts.get(e.file) ?? texts.set(e.file, fs.readFileSync(e.file, 'utf8').split('\n')).get(e.file);
+            lines.splice(e.at[0], e.at[2] - e.at[0] + 1, ...(lines[e.at[0]].slice(0, e.at[1]) + e.text +
+                lines[e.at[2]].slice(e.at[3])).split('\n'));
+        }
+        const lines = [...texts].flatMap(([file, now]) => {
+            const was = fs.readFileSync(file, 'utf8').split('\n');
+            return now.map((text, n) => (text === was[n] ? '' : `${path.basename(file, '.cove')} ${n + 1} ${text}`))
+                .filter(Boolean);
+        });
+        return { shown: boxes[before[0]]?.value, dialogs: dialogs.slice(before[1]).map(d => d.detail),
+            errors: errors.slice(before[2]), lines: lines.sort(), edit };
+    };
+    const tLine = '    int t = dbl(1) + mix(1, mix(2, 3, 4), next(&n)) + MIX1(5) + first(n, next(&n));';
+    const t2Line = '    t = t + p.area(2) + Area::area(&p, 3) + sum(2, 7, 8) + scaled<Point>(&p, 4);';
+    const areaLines = ['geo 11     int area(int factor, int bias) const {', 'geo 2     int area(int scale, int bias) const;',
+        'geo 35     return shape.area(by, 0);',
+        `main 15 ${t2Line.replace('p.area(2)', 'p.area(2, 0)').replace('Area::area(&p, 3)', 'Area::area(&p, 3, 0)')}`];
+    for (const [at, shown, box, lines, notes] of [
+        [['geo', 22, 5], 'int a, int b, int c', 'int c, int a, int b', ['geo 22 int mix(int c, int a, int b) {',
+            'geo_test 5     test::check(geo::mix(3, 1, 2) == 123);',
+            `main 14 ${tLine.replace('mix(1, mix(2, 3, 4), next(&n))', 'mix(next(&n), 1, mix(4, 2, 3))')}`],
+            ['source/main.cove:4:17: a preprocessor line, which cove does not read']],
+        [['main', 14, 13], 'int v', 'int v, int k = 1', ['geo 16 int twice(int v, int k);',
+            'geo 18 int twice(int v, int k) {', `main 14 ${tLine.replace('dbl(1)', 'dbl(1, 1)')}`],
+            ['source/main.cove:13:22: a use that is not a call, such as a function pointer or a mock']],
+        [['geo', 2, 9], 'int scale', 'int scale, int bias = 0', areaLines, []],
+        [['geo', 11, 9], 'int scale', 'int scale, int bias = 0', areaLines, []],
+        [['main', 15, 15], 'int scale', 'int scale, int bias = 0', areaLines, []],
+        [['geo', 2, 9], 'int scale', 'long scale', ['geo 11     int area(long factor) const {',
+            'geo 2     int area(long scale) const;'], []],
+        [['main', 15, 45], 'int count, ...args', 'int count, int base = 10, ...args',
+            ['geo 30 int sum(int count, int base, ...args) {', `main 15 ${t2Line.replace('sum(2, 7, 8)', 'sum(2, 10, 7, 8)')}`],
+            []],
+        [['geo', 26, 5], 'int a, int b', 'int a', ['geo 26 int first(int a) {',
+            `main 14 ${tLine.replace('first(n, next(&n))', 'first(n)')}`],
+            ["source/main.cove:14:74: removes the argument 'next(&n)', which may have side effects"]],
+        // `(void)` is no parameters; a declaration with `[[export]]` on the line above is listed.
+        [['geo', 49, 5], '', 'int k = 2', ['geo 49 int none(int k) {',
+            'geo 58     return none(2) + exported(1) + third(1, 2);'], []],
+        [['geo', 45, 5], 'int v', 'int v, int w = 0', ['geo 45 int exported(int v, int w) {',
+            'geo 58     return none() + exported(1, 0) + third(1, 2);'],
+            ['source/geo.cove:45:5: exported to C with [[export]], so C callers keep the old parameters']],
+        // A call holding a `//` comment that the change leaves as it is stays as it is in the checked text too.
+        [['geo', 65, 5], 'int v', 'long v', ['geo 65 int retyped(long v) {'], []],
+        [['geo', 34, 5], 'const T *shape, int by', 'const T *shape, int by, int off = 0',
+            ['geo 34 int scaled<T: Area>(const T *shape, int by, int off) {',
+                `main 15 ${t2Line.replace('scaled<Point>(&p, 4)', 'scaled<Point>(&p, 4, 0)')}`], []],
+    ]) {
+        const result = await changed(...at, box);
+        assert.deepStrictEqual([result.shown, result.lines, result.dialogs, result.errors],
+            [shown, [...lines].sort(), notes.length ? [notes.join('\n')] : [], []], `${at.join(' ')}: ${box}`);
+    }
+    assert.strictEqual(boxes.at(-1).title, "Change Signature of 'scaled'");
+    assert.strictEqual(boxes.at(-1).validateInput('const T *shape, int by, int off'),
+        "'int off' is not a parameter of 'scaled': a new one needs the value calls pass, as 'int off = 0'; to rename " +
+        'one, use Rename Symbol (F2).');
+    assert.ok(!boxes.at(-1).validateInput('int by, const T *shape'));
+    const reordered = await changed('geo', 22, 5, 'int c, int a, int b');
+    assert.strictEqual(reordered.edit.replaced.length, 3);
+    assert.strictEqual(dialogs.at(-1).message, "Change the parameters of 'mix'? Check these places:");
+    // Escape at the dialog or the box, or a box left as it was, applies nothing, and the last shows no dialog.
+    for (const [box, answer, dialogCount] of [['int c, int a, int b', undefined, 1], [undefined, 'Change Signature', 0],
+        ['int a, int b, int c', 'Change Signature', 0], ['int a,  int b, int c', 'Change Signature', 0]]) {
+        const result = await changed('geo', 22, 5, box, answer);
+        assert.deepStrictEqual([result.edit, result.dialogs.length, result.errors], [undefined, dialogCount, []],
+            `${box} ${answer}`);
+    }
+    // A position the code action passes wins over the cursor.
+    const [boxBefore, appliedBefore] = [boxes.length, appliedEdits.length];
+    [boxAnswer, dialogAnswer] = ['int a', 'Change Signature'];
+    await commands['cove.changeSignature']({ line: 25, character: 4 });
+    assert.deepStrictEqual([boxes.length - boxBefore, appliedEdits.length - appliedBefore, boxes.at(-1).value],
+        [1, 1, 'int a, int b']);
+    for (const [at, box, text] of [
+        [['geo', 22, 5], 'int a, int c', "'b' is still used at source/geo.cove:23:22"],
+        [['main', 11, 11], 'int a', "'p' is not a function or method"],
+        [['main', 16, 9], 'int a', 'declared outside this project'],
+        [['geo_test', 5, 11], 'int a', 'declared outside this project'],
+        [['main', 10, 5], '', 'entry point'],
+        [['main', 4, 2], 'int a', 'Nothing cove indexed is here'],
+        [['geo', 38, 5], 'int a', "Parameter 1 of 'nameless' has no name; name it first."],
+        [['geo', 61, 6], 'int a', "No parameter list follows 'wrapped' at source/geo.cove:61:6."],
+        [['geo', 53, 5], 'int a, int b = 0', "The call at source/geo.cove:58:35 passes 2 arguments, where 'third' takes 1."],
+        [['geo', 22, 5], 'int a, int b, int c, int d = 1 +', /source\/(main\.cove:14|geo_test\.cove:5):/],
+    ]) {
+        const result = await changed(...at, box);
+        assert.strictEqual(result.edit, undefined, `${at.join(' ')}`);
+        assert.strictEqual(result.errors.length, 1, `${at.join(' ')}: ${result.errors}`);
+        if (typeof text === 'string') {
+            assert.ok(result.errors[0].includes(text), `${at.join(' ')}: ${result.errors[0]}`);
+        } else {
+            assert.match(result.errors[0], text);
+        }
+    }
+    // A list holding a `//` comment would comment out what follows once joined on one line: refused, in an unsaved
+    // main.cove the indexes are checked against first.
+    const commented = [...sigMain.slice(0, 13), '    int t = dbl(1) + mix(1, // one', '        2, 3) + first(n, next(&n));',
+        ...sigMain.slice(14)].join('\n');
+    vscode.workspace.textDocuments = [{ languageId: 'cove', isDirty: true,
+        uri: { scheme: 'file', fsPath: `${sig}/source/main.cove` }, getText: () => commented }];
+    const refusedComment = await changed('geo', 22, 5, 'int c, int a, int b');
+    assert.deepStrictEqual([refusedComment.edit, refusedComment.errors.length], [undefined, 1]);
+    assert.match(refusedComment.errors[0], /^The list at source\/main\.cove:14:22 holds a \/\/ comment/);
+    vscode.workspace.textDocuments = [];
+    await sigCheck(checkTarget(`${sig}/source/main.cove`));
+    // Text typed in geo.cove while the box is open: the edits, from the text before, are refused before cove checks
+    // them, which a cove that leaves a mark would show, and before the dialog.
+    const marking = `${process.cwd()}/marking-cove`;
+    fs.writeFileSync(marking, `#!/bin/sh\ntouch "${process.cwd()}/cove-ran"\nexec "$COVE" "$@"\n`, { mode: 0o755 });
+    const typed = await changed('geo', 22, 5, () => {
+        vscode.workspace.textDocuments = [{ languageId: 'cove', isDirty: true,
+            uri: { scheme: 'file', fsPath: `${sig}/source/geo.cove` }, getText: () => `// typed\n${sigGeo.join('\n')}` }];
+        covePath = marking;
+        return 'int c, int a, int b';
+    });
+    covePath = process.env.COVE;
+    vscode.workspace.textDocuments = [];
+    assert.deepStrictEqual([typed.edit, typed.errors, typed.dialogs, fs.existsSync('cove-ran')], [undefined,
+        ['The index does not match the text yet: fix the syntax errors, or try again.'], [], false]);
+    // A cove that cannot check the changed text: the same edits, each to confirm.
+    covePath = `${process.cwd()}/old-cove`;
+    const unchecked = await changed('main', 14, 13, 'int v, int k = 1');
+    covePath = process.env.COVE;
+    assert.deepStrictEqual(unchecked.lines, ['geo 16 int twice(int v, int k);', 'geo 18 int twice(int v, int k) {',
+        `main 14 ${tLine.replace('dbl(1)', 'dbl(1, 1)')}`]);
+    assert.ok(unchecked.edit.replaced.every(e => e.meta?.needsConfirmation && e.meta.label.startsWith('Not checked by cove')));
+    // The code action, on a function or method of the project only.
+    const actions = (name, line, column) => refactorer.provideCodeActions(sigDoc(name),
+        new vscode.Range(line - 1, column - 1, line - 1, column - 1));
+    const [action] = actions('geo', 22, 5);
+    assert.deepStrictEqual([action.title, action.kind, action.command.command, action.command.arguments],
+        ["Change signature of 'mix'…", 'refactor.rewrite', 'cove.changeSignature', [{ line: 21, character: 4 }]]);
+    assert.deepStrictEqual([actions('main', 16, 9), actions('main', 11, 11)], [[], []]);
 }).catch(error => {
     console.error(error);
     process.exit(1);

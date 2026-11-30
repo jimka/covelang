@@ -12,15 +12,12 @@ const path = require('path');
 const vscode = require('vscode');
 const { targetsOf } = require('./check');
 const { recordAt, related, currentPlaces, placeKey, currentLines, recordsOf } = require('./index');
-const { NOT_CURRENT, localRoot, isLocal, nameError, currentIndexes, proposedTexts, checkProposed, newErrors,
-    workspaceEdit } = require('./refactor');
+const { NOT_CURRENT, NOT_CHECKED, localRoot, isLocal, nameError, currentIndexes, proposedTexts, checkProposed,
+    newErrors, workspaceEdit } = require('./refactor');
 const { moduleOf, modulePlan, moduleRename } = require('./module');
 
 /** The label of an edit in a preprocessor line, in VS Code's refactor preview. */
 const PREPROCESSOR_LABEL = 'In a preprocessor line, which cove does not read';
-
-/** The start of the label of every edit of a rename cove could not check, before the reason. */
-const NOT_CHECKED_LABEL = 'Not checked by cove: ';
 
 /** A quoted span of a cove message, such as `'struct Point'`, where cove writes names. */
 const QUOTED = /'[^']*'/g;
@@ -136,7 +133,7 @@ async function renameTo(store, checkNow, document, position, name) {
             throw failure;
         }
 
-        return workspaceEdit([], [...edits, ...words], NOT_CHECKED_LABEL + failure.message);
+        return workspaceEdit([], [...edits, ...words], NOT_CHECKED + failure.message);
     }
 
     const problem = results.map(result => problemOf(result, p, edits, proposed.moved, name)).find(Boolean);
@@ -244,4 +241,4 @@ function rebound(index, p, edits, moved, name, where) {
     return '';
 }
 
-module.exports = { registerRename, renameEdits };
+module.exports = { registerRename, renameEdits, preprocessorWords };
