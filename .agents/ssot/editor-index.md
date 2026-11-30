@@ -1,12 +1,12 @@
 # Editor index
 
-Editor features from `cove check --index`, no language server; the editor's unsaved text through `--unsaved`, checked as you type; refactorings only on project symbols, editing project files.
+Editor features from `cove check --index`, no language server; the editor's unsaved text through `--unsaved`, checked as you type.
 
 ## Decisions
 
 Editor index (user decisions, 2026-11-26): editor features come from `cove check --index`, which the VS Code extension reads through VS Code's provider APIs, with no language server: go to definition, hover (type and signature), references, outline and semantic tokens over the TextMate grammar; other editors later through a thin LSP wrapper of the same command line.
 
-Editor refactorings and buffers (user decisions, 2026-11-29): refactorings (rename and the rest of the editor plan series) are refused on symbols declared outside the local project (std, `COVE_PATH` and system-directory modules, C headers) and edit only project files, while navigation (definition, references, hover) keeps working on library symbols; editor features should work on unsaved buffers too, where possible, for faster feedback, which replaces "saved files only" as the goal (the later plan `editor-unsaved-buffers`, implemented 2026-11-29: the buffers' text reaches `cove check` on stdin).
+Editor buffers (user decision, 2026-11-29): editor features should work on unsaved buffers too, where possible, for faster feedback, which replaces "saved files only" as the goal (the later plan `editor-unsaved-buffers`, implemented 2026-11-29: the buffers' text reaches `cove check` on stdin). The decision of the same day that refactorings act only on project symbols and edit only project files is in [editor-refactoring.md](editor-refactoring.md).
 
 Editor series (user decision, 2026-11-29): the series covers the navigation gaps, document highlights, go to implementation, workspace symbols, call hierarchy, rename, extract function or variable, change signature, remove unused imports and rename or move a module.
 

@@ -60,6 +60,7 @@ let referencer = null; // the reference provider index.js registers
 const navigators = {}; // the providers navigation.js registers, by what they provide
 let fixer = null; // the code action provider imports.js registers
 let statusItem = null; // the status bar item imports.js creates
+let renamer = null; // the rename provider rename.js registers
 const shown = new Map(); // the diagnostics shown, by file
 const spawned = []; // the arguments of each check started
 const written = []; // what each check started was given on stdin
@@ -79,7 +80,11 @@ const vscode = {
     },
     CodeAction: class { constructor(title, kind) { Object.assign(this, { title, kind }); } },
     CodeActionKind: { QuickFix: 'quickfix', SourceOrganizeImports: 'source.organizeImports' },
-    WorkspaceEdit: class { constructor() { this.deleted = []; } delete(uri, range) { this.deleted.push(range); } },
+    WorkspaceEdit: class {
+        constructor() { this.deleted = []; this.replaced = []; }
+        delete(uri, range) { this.deleted.push(range); }
+        replace(uri, range, text, meta) { this.replaced.push({ file: uri.fsPath, at: range.at, text, meta }); }
+    },
     StatusBarAlignment: { Left: 1 },
     Diagnostic: class { constructor(range, message, severity) { Object.assign(this, { range, message, severity }); } },
     SemanticTokensLegend: class {},
@@ -126,6 +131,8 @@ const vscode = {
         registerCallHierarchyProvider: (selector, provider) => { navigators.calls = provider; },
         registerWorkspaceSymbolProvider: provider => { navigators.symbols = provider; },
         registerCodeActionsProvider: (selector, provider) => { fixer = provider; },
+        registerRenameProvider: (selector, provider) => { renamer = provider; },
+        getDiagnostics: uri => shown.get(uri.fsPath) ?? [],
     },
     window: {
         showWarningMessage: message => warnings.push(message),
@@ -183,7 +190,7 @@ assert.deepStrictEqual(fromBuffer.get(`${proj}/source/main.cove`)[0].range.at, [
 // a library with neither source/main.cove nor a test file, cove has nothing to check. Each check hands its stdout, the
 // index, to index.js's store.
 const indexed = [];
-(async () => {
+const early = (async () => {
     const store = { has: () => false, outdate() {}, update: (target, text) => indexed.push(text), onDidChange() {} };
     registerCheckOnSave({ subscriptions: [] }, store);
     // An open document, unsaved when it has a text of its own.
@@ -946,6 +953,156 @@ vscode.window.activeTextEditor = { document: { uri: { fsPath: `${proj}/source/ma
 unusedStore.update(checkTarget(unusedFile), '');
 assert.ok(!statusItem.shown);
 vscode.workspace.textDocuments = [];
+// Rename (rename.js), against real indexes of both builds of the project `ren`, once the checks above have ended,
+// since rename runs checks of its own: the plain edits of each rename and those needing confirmation, as `file
+// line:column` from 1, and the refusals of prepareRename and of the edits, by their messages.
+early.then(async () => {
+    const ren = `${process.cwd()}/ren`;
+    fs.mkdirSync(`${ren}/source`, { recursive: true });
+    fs.writeFileSync(`${ren}/cove.project`, '[project]\nname = "ren"\n');
+    fs.writeFileSync(`${ren}/source/geo.cove`, ['trait Area {\n    int area() const;\n}\n',
+        'struct Point {\n    int x;\n    int y;\n}\n',
+        'impl Area for Point {\n    int area() const {\n        return self.x * self.y;\n    }\n}\n',
+        'int twice(int v) {\n    return 2 * v;\n}\n', 'int thrice(int v) {\n    return 3 * v;\n}\n'].join('\n'));
+    const renMain = ['import geo { Point as P, twice };', 'import std::libc::io;', '', '#define AREA(p) (p).area()', '',
+        'int main() {', '    P p = { .x = 2, .y = 3 };', '    int total = twice(p.x) + AREA(p);', '    {',
+        '        int inner = total;', '        total = inner + geo::twice(1);', '    }', '    io::printf("%d\\n", total);',
+        '    return p.area() - total;', '}', ''];
+    fs.writeFileSync(`${ren}/source/main.cove`, renMain.join('\n'));
+    fs.writeFileSync(`${ren}/source/geo_test.cove`, 'import geo;\nimport std::test;\n\n[[test]] void doubles() {\n' +
+        '    test::check(geo::twice(2) == 4);\n}\n');
+    vscode.workspace.textDocuments = [];
+    const renStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+    const { checkNow: renCheck } = registerCheckOnSave({ subscriptions: [] }, renStore);
+    const renIndex = args => childProcess.execFileSync(process.env.COVE, args, { cwd: ren }).toString();
+    renStore.update(checkTarget(`${ren}/source/main.cove`), renIndex(['check', '--index']));
+    renStore.update(checkTarget(`${ren}/source/geo_test.cove`), renIndex(['check', '--tests', '--index']));
+    require(`${process.env.EXT}/rename.js`).registerRename({ subscriptions: [] }, renStore, renCheck);
+    const renAt = (name, line, column) => {
+        const fsPath = `${ren}/source/${name}.cove`;
+        const open = vscode.workspace.textDocuments.find(d => d.uri.fsPath === fsPath);
+        const text = open ? open.getText() : fs.readFileSync(fsPath, 'utf8');
+        return [{ uri: { fsPath }, getText: () => text }, { line: line - 1, character: column - 1 }];
+    };
+    const placed = list => list.map(e => `${path.basename(e.file, '.cove')} ${e.at[0] + 1}:${e.at[1] + 1}`).sort();
+    const renamed = async (at, newName) => {
+        const edit = await renamer.provideRenameEdits(...renAt(...at), newName);
+        assert.ok(edit.replaced.every(e => e.text === newName));
+        return [placed(edit.replaced.filter(e => !e.meta)), placed(edit.replaced.filter(e => e.meta?.needsConfirmation))];
+    };
+    const refusal = async run => {
+        try {
+            await run();
+            return 'not refused';
+        } catch (error) {
+            return error.message;
+        }
+    };
+    const areas = [['geo 2:9', 'geo 11:9', 'main 14:14'], ['main 4:21']];
+    for (const [at, newName, plain, confirmed] of [
+        [['main', 8, 17], 'double_it', ['geo 16:5', 'main 1:26', 'main 8:17', 'main 11:30', 'geo_test 5:22'], []],
+        [['geo', 2, 9], 'size', ...areas],
+        [['geo', 11, 9], 'size', ...areas],
+        [['main', 14, 14], 'size', ...areas],
+        [['main', 7, 5], 'Pt', ['main 1:23', 'main 7:5'], []],
+        [['geo', 5, 8], 'Spot', ['geo 5:8', 'geo 10:15', 'main 1:14'], []],
+        [['main', 7, 7], 'pt', ['main 7:7', 'main 8:23', 'main 8:35', 'main 14:12'], ['main 4:14', 'main 4:18']],
+        [['main', 10, 13], 'rest', ['main 10:13', 'main 11:17'], []],
+    ]) {
+        assert.deepStrictEqual(await renamed(at, newName), [[...plain].sort(), [...confirmed].sort()],
+            `${at.join(':')} to ${newName}`);
+    }
+    const words = await renamer.provideRenameEdits(...renAt('geo', 2, 9), 'size');
+    assert.strictEqual(words.replaced.find(e => e.meta).meta.label, 'In a preprocessor line, which cove does not read');
+    const prepared = await renamer.prepareRename(...renAt('main', 8, 17));
+    assert.deepStrictEqual([prepared.range.at, prepared.placeholder], [[7, 16, 7, 21], 'twice']);
+    assert.strictEqual((await renamer.provideRenameEdits(...renAt('main', 8, 17), 'twice')).replaced.length, 0);
+    for (const [at, newName, ...texts] of [
+        [['main', 10, 13], 'total', 'main.cove', 'would name'],
+        [['main', 8, 9], 'inner', 'main.cove', 'would name'],
+        [['geo', 16, 5], 'thrice', "redefinition of 'thrice'"],
+        [['geo', 6, 9], 'area', 'has the same name as a field'],
+        [['main', 8, 17], '2x', 'is not an identifier'],
+        [['main', 8, 17], 'int', 'is a keyword'],
+        [['main', 8, 17], 'a__b', "'__'"],
+    ]) {
+        const message = await refusal(() => renamer.provideRenameEdits(...renAt(...at), newName));
+        texts.forEach(text => assert.ok(message.includes(text), `${at.join(':')} to ${newName}: ${message}`));
+    }
+    for (const [at, text] of [
+        [['main', 13, 5], 'Renaming a module is not supported'],
+        [['main', 13, 9], 'declared outside this project'],
+        [['geo_test', 5, 11], 'declared outside this project'],
+        [['geo', 12, 16], "'self' cannot be renamed"],
+        [['main', 6, 5], 'entry point'],
+        [['main', 4, 2], 'Nothing cove indexed is here'],
+    ]) {
+        const message = await refusal(() => renamer.prepareRename(...renAt(...at)));
+        assert.ok(message.includes(text), `${at.join(':')}: ${message}`);
+    }
+    assert.strictEqual(require(`${process.env.EXT}/refactor.js`).nameError('größe', ['int']), '');
+    // A cove that rejects the command line cannot check the proposed text: every edit then needs confirmation.
+    covePath = `${process.cwd()}/old-cove`;
+    const unchecked = await renamer.provideRenameEdits(...renAt('main', 8, 17), 'double_it');
+    covePath = process.env.COVE;
+    assert.strictEqual(unchecked.replaced.length, 5);
+    assert.ok(unchecked.replaced.every(e => e.meta?.needsConfirmation && e.meta.label.startsWith('Not checked by cove')));
+    // An unsaved main.cove with a line the stored indexes lack: both builds are checked first, through checkNow, and
+    // the range is where the buffer has it; with a syntax error in main's body, the indexes stay behind the text.
+    const renDirty = text => ({ languageId: 'cove', isDirty: true, uri: { scheme: 'file', fsPath: `${ren}/source/main.cove` },
+        getText: () => text });
+    const insert = line => [...renMain.slice(0, 6), line, ...renMain.slice(6)].join('\n');
+    vscode.workspace.textDocuments = [renDirty(insert('    int extra = 1;'))];
+    // In a workspace not trusted, a refactoring runs no cove, as no check does.
+    vscode.workspace.isTrusted = false;
+    let before = spawned.length;
+    assert.match(await refusal(() => renamer.prepareRename(...renAt('main', 9, 17))), /trusted/);
+    assert.strictEqual(spawned.length, before);
+    vscode.workspace.isTrusted = true;
+    before = spawned.length;
+    const moved = await renamer.prepareRename(...renAt('main', 9, 17));
+    assert.deepStrictEqual(spawned.slice(before), ['check --index --unsaved', 'check --tests --index --unsaved']);
+    assert.deepStrictEqual(moved.range.at, [8, 16, 8, 21]);
+    vscode.workspace.textDocuments = [renDirty(insert('    int x = ;'))];
+    assert.match(await refusal(() => renamer.prepareRename(...renAt('main', 9, 17))), /does not match the text yet/);
+    vscode.workspace.textDocuments = [];
+    // An error the program has now is not new: the new name is written back as the old one only where the message
+    // quotes a name, so `p` renamed to `n` keeps the letters of 'nosuch', and renamed to `member` the message's word;
+    // and an error as cove reports it now is not new, so `p` renamed to `nosuch` does not make 'nosuch' new.
+    fs.appendFileSync(`${ren}/source/geo.cove`, '\nint broken(Point q) {\n    return q.nosuch;\n}\n');
+    await renCheck(checkTarget(`${ren}/source/main.cove`));
+    await renCheck(checkTarget(`${ren}/source/geo_test.cove`));
+    assert.match(shown.get(`${ren}/source/geo.cove`)?.[0]?.message ?? '', /nosuch/);
+    for (const name of ['n', 'member', 'nosuch']) {
+        assert.deepStrictEqual(await renamed(['main', 7, 7], name), [['main 14:12', 'main 7:7', 'main 8:23',
+            'main 8:35'], ['main 4:14', 'main 4:18']], name);
+    }
+    // An index of another target that holds the project's files and read them before a line was inserted at the top of
+    // geo.cove (status 1, for `broken`): the edits are where the files have the names now, from the targets' indexes,
+    // which are checked first.
+    const staleTarget = { key: 'stale', cwd: ren, args: ['check', '--index', 'stale'] };
+    const staleText = childProcess.spawnSync(process.env.COVE, ['check', '--index'], { cwd: ren }).stdout.toString();
+    renStore.update(staleTarget, staleText);
+    fs.writeFileSync(`${ren}/source/geo.cove`, `// moved\n${fs.readFileSync(`${ren}/source/geo.cove`, 'utf8')}`);
+    assert.deepStrictEqual(await renamed(['geo', 17, 5], 'double_it'), [['geo 17:5', 'geo_test 5:22', 'main 11:30',
+        'main 1:26', 'main 8:17'], []]);
+    // A single file's sibling that imports it is held only by its own index, not by the file's target's: renaming in
+    // a.cove edits a.cove alone, though b.cove's index is in the store.
+    const pair = `${process.cwd()}/pair`;
+    fs.mkdirSync(pair, { recursive: true });
+    fs.writeFileSync(`${pair}/a.cove`, 'int twice(int v) {\n    return 2 * v;\n}\n');
+    fs.writeFileSync(`${pair}/b.cove`, 'import a;\n\nint main() {\n    return a::twice(1) - 2;\n}\n');
+    for (const name of ['a', 'b']) {
+        renStore.update(checkTarget(`${pair}/${name}.cove`),
+            childProcess.execFileSync(process.env.COVE, ['check', '--index', `${name}.cove`], { cwd: pair }).toString());
+    }
+    const inA = await renamer.provideRenameEdits({ uri: { fsPath: `${pair}/a.cove` },
+        getText: () => fs.readFileSync(`${pair}/a.cove`, 'utf8') }, { line: 0, character: 4 }, 'double_it');
+    assert.deepStrictEqual(placed(inA.replaced), ['a 1:5']);
+}).catch(error => {
+    console.error(error);
+    process.exit(1);
+});
 END
 fi
 

@@ -166,40 +166,22 @@ function runCheck(target, collection, checks, reports, index) {
     const check = checks.get(target.key) ?? { child: null };
     const report = reports.get(keyOf(target)) ?? { files: [], failure: null };
     const cove = vscode.workspace.getConfiguration('cove').get('path');
-    // Each unsaved file's text, which cove reads instead of the saved file.
-    const texts = new Map(vscode.workspace.textDocuments.filter(d => d.isDirty && d.languageId === 'cove' &&
-        d.uri.scheme === 'file').map(d => [d.uri.fsPath, d.getText()]));
-
-    const child = childProcess.spawn(cove, [...target.args, '--unsaved'], { cwd: target.cwd });
-    const stderr = [];
-    const stdout = [];
+    const run = checkWith(target, new Map());
 
     check.child?.kill();
-    check.child = child;
+    check.child = run.child;
     checks.set(target.key, check);
     reports.set(keyOf(target), report);
-    child.stdin.on('error', () => {}); // a cove that exits before reading, as one rejecting --unsaved, closes the pipe
-    child.stdin.end([...texts].map(([file, text]) => `${Buffer.byteLength(text)} ${file}\n${text}`).join(''));
-    child.stderr.on('data', chunk => stderr.push(chunk));
-    child.stdout.on('data', chunk => stdout.push(chunk));
 
-    // A cove that cannot start reports here, and its close event then finds the check no longer current.
-    child.on('error', error => {
-        if (check.child === child) {
-            check.child = null;
-            vscode.window.showWarningMessage(`cove check: ${error.message} (setting cove.path)`);
-        }
-    });
-
-    child.on('close', status => {
-        if (check.child !== child) {
+    // The second function reports a cove that cannot start.
+    return run.then(({ status, stdout, stderr: text, texts }) => {
+        if (check.child !== run.child) {
             return; // a later save replaced this check
         }
 
         check.child = null;
-        index.update(target, Buffer.concat(stdout).toString(), texts);
+        index.update(target, stdout, texts);
 
-        const text = Buffer.concat(stderr).toString();
         const found = parseDiagnostics(target.cwd, text, texts);
         // Status 2 is a command line cove rejects, which only a cove older than this extension does.
         const failure = status === 2
@@ -226,10 +208,44 @@ function runCheck(target, collection, checks, reports, index) {
         }
 
         report.files = [...found.keys()];
+    }, error => {
+        if (check.child === run.child) {
+            check.child = null;
+            vscode.window.showWarningMessage(`cove check: ${error.message} (setting cove.path)`);
+        }
+    });
+}
+
+/**
+ * Run `cove <target.args> --unsaved`, with the text of every unsaved Cove document on stdin, and the given texts in
+ * place of theirs, so that cove checks those texts instead of the saved files'. It changes no check slot, diagnostic
+ * or stored index: runCheck does, with no texts of its own, and a refactoring checks its proposed text through it.
+ *
+ * @param target - what to check, from checkTarget or targetsOf.
+ * @param texts - a Map from an absolute path to the text to check in place of the file's.
+ * @returns a promise of `{ status, stdout, stderr, texts }`, `texts` all that cove read in place of the files, which
+ * rejects when cove cannot start; its `child` is the process, which the caller may kill.
+ */
+function checkWith(target, texts) {
+    const cove = vscode.workspace.getConfiguration('cove').get('path');
+    const child = childProcess.spawn(cove, [...target.args, '--unsaved'], { cwd: target.cwd });
+    const dirty = vscode.workspace.textDocuments.filter(d => d.isDirty && d.languageId === 'cove' &&
+        d.uri.scheme === 'file');
+    const sent = new Map([...dirty.map(d => [d.uri.fsPath, d.getText()]), ...texts]);
+    const [stdout, stderr] = [[], []];
+
+    child.stdin.on('error', () => {}); // a cove that exits before reading, as one rejecting --unsaved, closes the pipe
+    child.stdin.end([...sent].map(([file, text]) => `${Buffer.byteLength(text)} ${file}\n${text}`).join(''));
+    child.stdout.on('data', chunk => stdout.push(chunk));
+    child.stderr.on('data', chunk => stderr.push(chunk));
+
+    const done = new Promise((resolve, reject) => {
+        child.on('error', reject);
+        child.on('close', status => resolve({ status, stdout: Buffer.concat(stdout).toString(),
+            stderr: Buffer.concat(stderr).toString(), texts: sent }));
     });
 
-    // Listeners run in the order they were added, so the index reached the store when this resolves.
-    return new Promise(resolve => child.on('close', resolve));
+    return Object.assign(done, { child });
 }
 
 /**
@@ -285,4 +301,5 @@ function readLines(file) {
     }
 }
 
-module.exports = { registerCheckOnSave, checkTarget, targetsOf, keyOf, parseDiagnostics, readLines, CHECK_DELAY_MS };
+module.exports = { registerCheckOnSave, checkTarget, targetsOf, keyOf, parseDiagnostics, readLines, checkWith,
+    CHECK_DELAY_MS };
