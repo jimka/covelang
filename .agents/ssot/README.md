@@ -60,6 +60,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Editor completion](editor-completion.md): from the index, only what the file can reach (`impl_in_scope`, what `m::name` resolves to); Cove `_` names only in their own file.
 - [Editor scope completion](editor-scope-completion.md): Ctrl+Space offers the names in scope, with no fallback to word suggestions; sorted closest context first; choosing inserts brackets, `::`, spaces or type-parameter stops.
 - [C name warnings](c-name-warnings.md): `warn_c_names`, off by default; a C name passed on by an `export import` list is quiet.
+- [Unused imports](unused-imports.md): `warn_unused_imports`, off by default; editor hints and fixes from the same detection, paused and flagged while the program has errors.
 - [Std doc comments](std-doc-comments.md): every declaration in `lib/std` has a doc comment, shown on hover and in completion; the index carries function types.
 - [Deferred statements](deferred-statements.md): the keyword `defer`, block scope as in ISO/IEC TS 25755, no `errdefer`; a later declaration of a name a pending defer uses is an error.
 - [Const by default](const-by-default.md): considered and deferred (spec section 9).

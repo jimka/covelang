@@ -7,6 +7,7 @@
 #include <ostream>
 
 #include "program.h"
+#include "sema/unused_imports.h"
 
 namespace cove {
 
@@ -17,7 +18,10 @@ namespace cove {
  * module names and names each file's imports bind (spec 2.5); then a line per pair of modules where the first can call
  * the second's impls (spec 3.5); last a line per keyword. The program is not const because an instance's fields are
  * built on first use.
+ *
+ * @param unused - the unused imports, an `unused` line each among the sorted lines; null when the check had errors, so
+ * that no import was judged, which one `unused` line with the error count says before the keyword lines.
  */
-void write_index(Program &program, std::ostream &out);
+void write_index(Program &program, std::ostream &out, const std::vector<UnusedImport> *unused);
 
 } // namespace cove

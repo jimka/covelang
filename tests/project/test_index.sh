@@ -403,6 +403,163 @@ done
 
 [[ $out != *"import|source/main.cove|dup|"* ]]
 [[ $out != *"import|source/main.cove|other_fn|"* ]]
+
+# Unused imports: an `unused` line for an unused entry of a used import's list and for an unused `{ * }`, none for an
+# import used through `m::`, an impl in its module or one it re-exports, a C name in a `#define` line, or a C name
+# through `m::`, nor for `std::libc::math`, which nothing names but whose header `calc.h` may rely on, as the file's own
+# `import c` header; never for `import c`, nor for `export import` (in shapes.cove). With warn_unused_imports the same
+# findings as warnings; after a type error one `unused` line with the error count, and no warning. (The diagnostics
+# test unused_imports, with no `import c`, reports an unused `std::libc::math`.)
+mkdir -p unused/source/shapes
+printf '[project]\nname = "unused"\n' >unused/cove.project
+printf 'int twice(int x);\n' >unused/source/calc.h
+printf 'export import shapes::circle;\n\nstruct Rect {\n    int w;\n}\n' >unused/source/shapes.cove
+printf 'struct Circle {\n    int r;\n}\n\nimpl Circle {\n    int area() const {\n        return self.r;\n    }\n}\n' \
+    >unused/source/shapes/circle.cove
+printf 'import shapes::circle;\n\nimpl circle::Circle {\n    int twice() const {\n        return 2 * self.r;\n    }\n}\n' \
+    >unused/source/ext.cove
+printf 'int one(void) {\n    return 1;\n}\n\nint two(void) {\n    return 2;\n}\n' >unused/source/util.cove
+printf 'int size(void) {\n    return 2;\n}\n\nint width(void) {\n    return 3;\n}\n' >unused/source/text.cove
+cat >unused/source/main.cove <<'COVE'
+import shapes;
+import util { one, two };
+import ext;
+import std::libc::io;
+import std::libc::stdlib as cstd;
+import std::libc::math;
+import text { * };
+import c "calc.h";
+
+#define SAY(s) puts(s)
+
+int main() {
+    shapes::Circle c = { 2 };
+    int a = cstd::abs(-1);
+
+    SAY("hi");
+
+    return c.area() + c.twice() + one() + text::size() + a - 20;
+}
+COVE
+out=$(cd unused && index)
+
+for line in 'unused|source/main.cove|2|1|two' 'unused|source/main.cove|7|1|*'; do
+    grep -qxF "$line" <<<"$out"
+done
+
+[[ $(grep -c '^unused' <<<"$out") == 2 ]]
+printf '\n[build]\nwarn_unused_imports = true\n' >>unused/cove.project
+(cd unused && "$COVE" check) 2>unused/warnings.txt
+grep -qxF "source/main.cove:2:20: warning: 'two' is listed but never used (warn_unused_imports)" unused/warnings.txt
+grep -qxF "source/main.cove:7:15: warning: no name that '*' brings from 'text' is used (warn_unused_imports)" \
+    unused/warnings.txt
+[[ $(grep -c 'warn_unused_imports' unused/warnings.txt) == 2 ]]
+fails "'two' is listed but never used (warn_unused_imports) [-Werror]" bash -c 'cd unused && "$COVE" check -Werror'
+out=$( (cd unused && index -Werror) 2>/dev/null) || true
+[[ $(grep -c '^unused|source/main.cove|' <<<"$out") == 2 ]]
+printf '\nint bad(shapes::Circle c) {\n    return c.nothing();\n}\n' >>unused/source/main.cove
+out=$( (cd unused && index) 2>unused/warnings.txt) || true
+grep -qxF 'unused|1' <<<"$out"
+[[ $(grep -c '^unused' <<<"$out") == 1 ]]
+[[ $(<unused/warnings.txt) != *warn_unused_imports* ]]
+
+# A type a list names, used only before `::` to call its static function, keeps its entry.
+mkdir -p unused2/source
+printf '[project]\nname = "unused2"\n' >unused2/cove.project
+printf 'struct Box {\n    int v;\n}\n\nimpl Box {\n    static int make() {\n        return 1;\n    }\n}\n' \
+    >unused2/source/boxes.cove
+printf 'import boxes { Box };\n\nint main() {\n    return Box::make() - 1;\n}\n' >unused2/source/main.cove
+out=$(cd unused2 && index)
+[[ $out == *scope\|* && $out != *unused\|* ]]
+
+# What keeps an import, and what does not, each main.cove of the project unused3 by its exact unused lines, from an
+# index that was printed: a trait impl on a built-in type that a bound needs, from a module only main imports, directly
+# or through another module; a module import whose header the file's own
+# `import c` header may rely on; a C struct tag and a name nothing declares, which keep every import but not an unused
+# list entry; an entry renamed by `as`, used by its alias; a name the file `#define`s, which keeps nothing, and a name
+# in an attribute's arguments, which counts; a test file's `import std::test;` whose only mention is `[[test]]`; a
+# listed trait named in the middle of `T::Tr::f`, and a listed generic and typedef named only as an impl's head.
+mkdir -p unused3/source
+printf '[project]\nname = "unused3"\n' >unused3/cove.project
+printf 'trait Show {\n    int show() const;\n}\n' >unused3/source/show.cove
+printf 'import show;\n\nint show_it<T: show::Show>(T x) {\n    return x.show();\n}\n' >unused3/source/gen.cove
+printf 'import show;\n\nimpl show::Show for int {\n    int show() const {\n        return *self;\n    }\n}\n' \
+    >unused3/source/intshow.cove
+printf 'struct Point {\n    int x;\n}\n\nstruct Size {\n    int w;\n}\n' >unused3/source/geo.cove
+printf 'int other(void) {\n    return 0;\n}\n' >unused3/source/more.cove
+printf 'void one(int *p) {\n    (void)p;\n}\n' >unused3/source/util.cove
+printf 'int needs_file(FILE *f);\n#define NEEDS_OK 0\n' >unused3/source/needs.h
+printf 'import intshow;\n\nint wrapped(void) {\n    return 0;\n}\n' >unused3/source/wrap.cove
+unused_lines() {
+    local out
+    out=$(cd unused3 && index "$@")
+    grep -q '^scope|' <<<"$out" || echo 'no index'
+    grep '^unused' <<<"$out" || true
+}
+printf 'import gen;\nimport intshow;\n\nint main() {\n    return gen::show_it<int>(0);\n}\n' >unused3/source/main.cove
+[[ $(unused_lines) == '' ]]
+printf 'import gen;\nimport wrap;\n\nint main() {\n    return gen::show_it<int>(0);\n}\n' >unused3/source/main.cove
+[[ $(unused_lines) == '' ]]
+printf 'import std::libc::io;\nimport c "needs.h";\n\nint main() {\n    return NEEDS_OK;\n}\n' >unused3/source/main.cove
+[[ $(unused_lines) == '' ]]
+cat >unused3/source/main.cove <<'COVE'
+import std::libc::time;
+import geo { Point, Size };
+import more;
+
+int main() {
+    struct tm t = {};
+    Point p = { 1 };
+
+    return p.x + t.tm_sec - 1;
+}
+COVE
+[[ $(unused_lines) == 'unused|source/main.cove|2|1|Size' ]]
+cat >unused3/source/main.cove <<'COVE'
+import more;
+import std::libc::io;
+
+int main() {
+    puts(__func__);
+
+    return 0;
+}
+COVE
+[[ $(unused_lines) == '' ]]
+printf 'import geo { Point as P, Size as S };\n\nint main() {\n    P p = { 1 };\n\n    return p.x - 1;\n}\n' \
+    >unused3/source/main.cove
+[[ $(unused_lines) == 'unused|source/main.cove|1|1|Size' ]]
+cat >unused3/source/main.cove <<'COVE'
+import more;
+import util { one };
+
+#define TWICE(x) (2 * (x))
+
+int main() {
+    [[gnu::cleanup(one)]] int x = 0;
+
+    return TWICE(x);
+}
+COVE
+[[ $(unused_lines) == 'unused|source/main.cove|1|1|' ]]
+printf 'trait Make {\n    static int make();\n}\n' >unused3/source/traits.cove
+printf 'import traits;\n\nstruct Spot {\n    int x;\n}\n\nimpl traits::Make for Spot {\n    static int make() {\n        return 7;\n    }\n}\n' \
+    >unused3/source/spot.cove
+printf 'struct Stack<T> {\n    T v;\n}\n\nstruct Cell {\n    int x;\n}\n\ntypedef struct Cell Pt;\n' >unused3/source/stack.cove
+printf 'import spot { Spot };\nimport traits { Make };\n\nint main() {\n    return Spot::Make::make() - 7;\n}\n' \
+    >unused3/source/main.cove
+[[ $(unused_lines) == '' ]]
+printf 'import stack { Stack };\n\nimpl Stack<int> {\n    int get() const {\n        return self.v;\n    }\n}\n' \
+    >unused3/source/main.cove
+printf '\nint main() {\n    return 0;\n}\n' >>unused3/source/main.cove
+[[ $(unused_lines) == '' ]]
+printf 'import stack { Pt };\n\nimpl Pt {\n    int get() const {\n        return self.x;\n    }\n}\n' >unused3/source/main.cove
+printf '\nint main() {\n    return 0;\n}\n' >>unused3/source/main.cove
+[[ $(unused_lines) == '' ]]
+printf 'int main() {\n    return 0;\n}\n' >unused3/source/main.cove
+printf 'import std::test;\n\n[[test]] void passes() {\n}\n' >unused3/source/main_test.cove
+[[ $(unused_lines --tests) == 'unused|source/main_test.cove|1|1|' ]]
+
 keywords=$("$COVE" check --index | grep '^keyword' | tr '\t' '|')
 grep -qx 'keyword|return' <<<"$keywords"
 grep -qx 'keyword|int128_t' <<<"$keywords"

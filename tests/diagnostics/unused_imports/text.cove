@@ -1,0 +1,7 @@
+int size(void) {
+    return 2;
+}
+
+int width(void) {
+    return 3;
+}

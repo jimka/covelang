@@ -1,0 +1,3 @@
+main.cove:1:20: error: 'two' is listed but never used (warn_unused_imports) [-Werror]
+main.cove:2:1: error: 'math' is imported but never used (warn_unused_imports) [-Werror]
+main.cove:3:15: error: no name that '*' brings from 'text' is used (warn_unused_imports) [-Werror]

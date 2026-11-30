@@ -63,6 +63,9 @@ struct Import {
     /** `import a::b { * };`: every name `b::name` names a Cove declaration by is usable unqualified (spec 2.5). */
     bool is_wildcard = false;
 
+    /** The place of the `*` of `{ * }`, set with is_wildcard; where an unused `*` is reported (warn_unused_imports). */
+    Loc wildcard_loc;
+
     /** For `import c "h";`, the header name without quotes. */
     std::string header;
 

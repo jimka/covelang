@@ -58,6 +58,7 @@ ldflags = []                  # link flags for every profile
 libs = ["pthread"]            # linked as -lpthread, after the `import c … link` libraries and `pkg` packages
 c_visibility = "transitive"   # what a C header makes visible (spec 2.4); default "strict"
 warn_c_names = true           # warn at each use of a C name (default false)
+warn_unused_imports = true    # warn about unused imports (default false)
 
 [profile.release]
 cflags = ["-O2"]
@@ -80,6 +81,7 @@ The file is a small subset of TOML, read line by line. A line is blank, a `# com
 | `[build]` | `libs` (linked after the libraries of `import c … link` and the link flags of its `pkg` packages) | list of library names | `[]` |
 | `[build]` | `c_visibility` (applies to the modules in `source/`) | `"strict"` or `"transitive"` | `"strict"` |
 | `[build]` | `warn_c_names` (applies to the modules in `source/`) | `true` or `false` | `false` |
+| `[build]` | `warn_unused_imports` (applies to the modules in `source/`) | `true` or `false` | `false` |
 | `[profile.debug]` | `cflags`, `ldflags` | list | `["-O0"]`, `[]` |
 | `[profile.release]` | `cflags`, `ldflags` | list | `["-O2"]`, `[]` |
 | `[profile.debug]`, `[profile.release]` | `lto` (compile and link with `-flto=auto`) | `true` or `false` | `false`, `true` |
@@ -98,6 +100,16 @@ A profile key replaces that profile's default rather than adding to it.
 `c_visibility` decides what an `import c` header in a module of `source/` makes visible: with `"strict"`, its own declarations and those of its internal sub-headers, but not what other public headers it includes declare (`stdio.h` does not bring `size_t`); with `"transitive"`, everything, as in C. Modules from `COVE_PATH` and the system directory always use `"transitive"`.
 
 `warn_c_names = true` makes cove warn at each use of a C name in a module of `source/`, so you can find where a program still uses C rather than Cove and std. A C name is one that resolves to a declaration or macro of a C header, unqualified (`printf`, `NULL`, `size_t`) or through a module (`libc::printf`). This includes the names of the module's own `import c` headers. Only names a module passes on by a list in `export import` stay quiet, such as std::io's `FILE` and `stdout` or std::types' `int32_t` and `size_t`, when any of the file's imports reaches them that way. Test files, and modules from `COVE_PATH` and the system directory, are not checked. Names Cove leaves to the C compiler without a declaration, C struct tags and members, attributes and the names inside a macro's expansion never warn. `--warn-c-names` turns the warnings on for one command, and is the only way for a single file. `-Werror` makes them errors. The VS Code extension runs `cove check`, which reads `cove.project`, so it shows them when the project sets the key.
+
+`warn_unused_imports = true` makes cove warn about the imports a module of `source/` does not use: an import nothing in the file uses, else each entry of its list that is never used, and its `{ * }` when no name it brings is used.
+
+```text
+source/main.cove:2:20: warning: 'two' is listed but never used (warn_unused_imports)
+source/main.cove:6:1: warning: 'math' is imported but never used (warn_unused_imports)
+source/main.cove:7:15: warning: no name that '*' brings from 'text' is used (warn_unused_imports)
+```
+
+An import is used by its module name, or a name it brings, before `::`, by a name its list or `*` brings, by a C name its module exposes, by a call of an impl's function, or an operator on two structs, whose impl is in its module or in one the module passes on with `export import`, and by a word of the file's preprocessor lines or of an attribute's arguments, which nothing resolves and so count by their spelling. A name Cove leaves to the C compiler, a C struct tag such as `struct tm`, or an impl on a C struct, keeps every import of its file whole, since any header in the program may declare it, though an unused entry of a list is still reported. Two more cases keep an import whole, because removing it may drop from the program a module that something relies on without naming it: a module, among those it brings in, that implements a trait for a built-in, pointer or C struct type outside the trait's module, which a bound finds anywhere in the program ([spec 8.7](spec.md#87-bounds)), and, in a file with an `import c` line, a module that brings in any C header, since the file's own headers are read after its imports' and may rely on them ([spec 2.4](spec.md#24-c-headers-and-the-preprocessor)). Only module imports are judged, never `export import`, which the module's importers use, nor `import c`. Test files are included; modules from `COVE_PATH` and the system directory are not. The imports are judged only when the check found no error, since a function body that did not check gives no uses. `--warn-unused-imports` turns the warnings on for one command, and is the only way for a single file. `-Werror` makes them errors. The VS Code extension shows the same findings as faded hints whatever the key says ([editors](editors.md#unused-imports)), and with the key also these warnings.
 
 ## Packages
 
@@ -142,6 +154,7 @@ Options:
 | `--cflag FLAG` | an extra compile flag; repeatable; `--target=<triple>` also picks target files (see Finding modules) |
 | `--c-visibility V` | `strict` (the default) or `transitive`, overriding the project's `c_visibility`; for a single file, the only way to set it (spec 2.4) |
 | `--warn-c-names` | warn at each use of a C name, as `warn_c_names = true` does; for a single file, the only way to turn the warnings on |
+| `--warn-unused-imports` | warn about each unused import, list entry or `{ * }`, as `warn_unused_imports = true` does; for a single file, the only way to turn the warnings on |
 | `-j N` | a project, or `cove run` on a file: compile `N` C files at once (default: one per core); ignored by `cove build` on a file |
 | `-Werror` | make cove's warnings errors (for the C compiler's, use `--cflag -Werror`) |
 | `--filter TEXT` | `cove test` only: the tests whose `module::name` contains `TEXT`, or just the one named exactly `TEXT` |
@@ -239,9 +252,9 @@ use|source/main.cove|6|19|3|method|source/geo.cove|12|9|int (const struct Point 
 use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)
 ```
 
-The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used. A C struct's members and a C tag have the places their header declares them at, a tag's definition when the headers define it. The header cache keeps these places. A reader takes the lines with ten or eleven fields as names, and the block, partial, binding, export, impl, implements, import, member, passes, tag, test, scope and keyword lines below as what they are, and skips any other line, which a later version may add.
+The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used. A C struct's members and a C tag have the places their header declares them at, a tag's definition when the headers define it. The header cache keeps these places. A reader takes the lines with ten or eleven fields as names, and the block, partial, binding, export, impl, implements, import, member, passes, tag, test, unused, scope and keyword lines below as what they are, and skips any other line, which a later version may add.
 
-Each file's names are followed by its `block` lines, and a `partial` line when one of its function bodies has a syntax error. After the names of every file come the `binding`, `export`, `impl`, `implements`, `import`, `member`, `tag` and `test` lines below, sorted, then the `scope` lines, and last the `keyword` lines. An editor's completion reads them. A `member` line is written for each field and method of each type that a line's detail names, of what that type points to, holds as an array or returns as a function, at any depth, and of the types of those members in turn. Each holds eight fields, separated by tabs:
+Each file's names are followed by its `block` lines, and a `partial` line when one of its function bodies has a syntax error. After the names of every file come the `binding`, `export`, `impl`, `implements`, `import`, `member`, `tag`, `test` and `unused` lines below, sorted, then the `scope` lines, and last the `keyword` lines. An editor's completion reads them. A `member` line is written for each field and method of each type that a line's detail names, of what that type points to, holds as an array or returns as a function, at any depth, and of the types of those members in turn. Each holds eight fields, separated by tabs:
 
 | Field | Meaning |
 |---|---|
@@ -318,6 +331,16 @@ A `binding` line, four fields, gives each module name a file binds, which it can
 binding|source/main.cove|geo|source/geo.cove
 import|source/main.cove|Point|struct|source/geo.cove|2|8|0
 ```
+
+An `unused` line, five fields, gives each unused import of a module of the source root, as `warn_unused_imports` finds them, whether or not the key is on: `unused`, the file, the line and column of the import's `import` keyword, and what is unused, empty for the whole import, `*` for its `{ * }`, else a listed name as written before `as`. For the imports of the warning example under [cove.project](#coveproject):
+
+```text
+unused|source/main.cove|2|1|two
+unused|source/main.cove|6|1|
+unused|source/main.cove|7|1|*
+```
+
+When the check found an error, no import is judged, and one `unused` line of two fields, `unused` and the number of errors, as in `unused|1`, comes before the `keyword` lines instead, so an editor knows that its unused imports are not known.
 
 Last comes a `keyword` line, two fields, for each keyword of the language, such as `keyword|return`.
 

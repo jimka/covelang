@@ -9,6 +9,7 @@
 const { registerCheckOnSave } = require('./check');
 const { registerCompletion } = require('./completion');
 const { registerDebugSetup } = require('./debug');
+const { registerUnusedImports } = require('./imports');
 const { registerIndex } = require('./index');
 const { registerNavigation } = require('./navigation');
 
@@ -18,7 +19,9 @@ const { registerNavigation } = require('./navigation');
  * @param context - the extension's context.
  */
 function activate(context) {
-    registerCheckOnSave(context, registerIndex(context));
+    const index = registerIndex(context);
+    registerCheckOnSave(context, index);
+    registerUnusedImports(context, index);
     registerCompletion(context);
     registerNavigation(context);
     registerDebugSetup(context);
