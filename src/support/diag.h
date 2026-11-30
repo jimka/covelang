@@ -25,6 +25,15 @@ void warning(const Loc &loc, const std::string &message);
  */
 void set_warnings_as_errors(bool enabled);
 
+/** Hold every diagnostic back while `quiet` is true, to be taken by take_held_diagnostics; errors are still counted. */
+void set_diagnostics_quiet(bool quiet);
+
+/** The text of the diagnostics held back while quiet since the last call, which it forgets (cove query). */
+std::string take_held_diagnostics();
+
+/** Forget which errors were reported, so that a later check in this process counts its own (cove query). */
+void forget_reported_errors();
+
 /** Report a note that adds context to the previous diagnostic. */
 void note(const Loc &loc, const std::string &message);
 
