@@ -11,6 +11,7 @@ const { registerCompletion } = require('./completion');
 const { registerDebugSetup } = require('./debug');
 const { registerUnusedImports } = require('./imports');
 const { registerIndex } = require('./index');
+const { registerModuleMoves } = require('./module');
 const { registerNavigation } = require('./navigation');
 const { registerRename } = require('./rename');
 
@@ -23,6 +24,7 @@ function activate(context) {
     const index = registerIndex(context);
     const { checkNow } = registerCheckOnSave(context, index);
     registerRename(context, index, checkNow);
+    registerModuleMoves(context, index, checkNow);
     registerUnusedImports(context, index);
     registerCompletion(context);
     registerNavigation(context);

@@ -1,6 +1,6 @@
 # Editors and Debugging
 
-Cove comes with a VS Code extension, in `editors/vscode/` of the repository. It colours `.cove` files and `cove` blocks in Markdown, checks `.cove` files with `cove check` as you type and when you save, unsaved text included, and shows their errors and warnings, takes you to definitions, implementations and type definitions, finds references, highlights a name's occurrences, shows types and doc comments on hover, lists a file's declarations in the outline and the program's in Go to Symbol in Workspace, shows callers and callees, renames a declaration and its uses across the project, colours names by what they are, shows the imports a file does not use and removes them, completes members after `.` and a module's names after `::`, lets you set breakpoints in `.cove` files, and makes gdb and LLDB show std's types readably and Cove names in the call stack. It has no dependencies and needs no network. Debugging uses the debuggers you already have: the generated C carries `#line` directives, and every build includes debug information ([building programs](build.md#coveproject)), so gdb and LLDB stop on Cove lines.
+Cove comes with a VS Code extension, in `editors/vscode/` of the repository. It colours `.cove` files and `cove` blocks in Markdown, checks `.cove` files with `cove check` as you type and when you save, unsaved text included, and shows their errors and warnings, takes you to definitions, implementations and type definitions, finds references, highlights a name's occurrences, shows types and doc comments on hover, lists a file's declarations in the outline and the program's in Go to Symbol in Workspace, shows callers and callees, renames a declaration and its uses across the project, renames and moves modules with their imports, colours names by what they are, shows the imports a file does not use and removes them, completes members after `.` and a module's names after `::`, lets you set breakpoints in `.cove` files, and makes gdb and LLDB show std's types readably and Cove names in the call stack. It has no dependencies and needs no network. Debugging uses the debuggers you already have: the generated C carries `#line` directives, and every build includes debug information ([building programs](build.md#coveproject)), so gdb and LLDB stop on Cove lines.
 
 ## Installing the extension
 
@@ -77,11 +77,43 @@ Before it edits anything, the extension checks the text the rename would give, i
 | `twice` to `thrice`, a function of the same module | `source/geo.cove:20: redefinition of 'thrice'` |
 | a field `x` to `area`, a method of its struct | `source/geo.cove:11: method 'area' has the same name as a field of 'struct Point' (spec 3.4)` |
 
-F2 also refuses what it cannot rename, saying why: a module name (`Renaming a module is not supported.`), `self` and `Self`, a declaration outside the project, as std's, a module's from `COVE_PATH` or a C header's (`'printf' is declared outside this project, in /usr/include/stdio.h.`), and the program's `main`; and a new name that is not an identifier, is a keyword or holds `__` ([spec 3.6](spec.md#36-symbol-names)). Only files of the project are edited: under `source/` for a project, under the file's directory for a single file. A renamed function or type gets a new generated C name, so C code that calls `geo__twice` needs changing; a declaration with `[[export("c_name")]]` keeps its C name.
+F2 also refuses what it cannot rename, saying why: `self` and `Self`, a declaration outside the project, as std's, a module's from `COVE_PATH` or a C header's (`'printf' is declared outside this project, in /usr/include/stdio.h.`), and the program's `main`; and a new name that is not an identifier, is a keyword or holds `__` ([spec 3.6](spec.md#36-symbol-names)). Only files of the project are edited: under `source/` for a project, under the file's directory for a single file. A renamed function or type gets a new generated C name, so C code that calls `geo__twice` needs changing; a declaration with `[[export("c_name")]]` keeps its C name.
 
 Cove does not read preprocessor lines, so it cannot tell whether `area` in `#define AREA(p) (p).area()` is the method you rename. Each whole word of the old name in a preprocessor line of a file the rename edits, or of the declaration's file, is an edit you confirm: VS Code opens its refactor preview, with those edits ticked under `In a preprocessor line, which cove does not read`, and you untick the ones that are not the declaration, such as the macro's parameter `p` when you rename a local `p`. When no such line has the word, the rename applies at once. When `cove` cannot check the text, as one older than the extension, every edit opens in the preview, labelled `Not checked by cove`, for you to decide.
 
 The rename works on unsaved text and leaves the files it edits unsaved; Ctrl+Z undoes it. It needs indexes that have read the project's files as they are: when you have typed since the last check, F2 first checks both builds, which takes a moment. While a function body has a syntax error, the index stays behind the text, and F2 says `The index does not match the text yet: fix the syntax errors, or try again.` Like the checks, renaming runs `cove` only in a workspace you trust, and refuses in any other.
+
+## Renaming and moving modules
+
+A module is a file ([spec 2](spec.md#2-modules)), so renaming one moves its files. F2 on a module's name, in an import path or before `::`, renames or moves the module in a project: a plain name renames it, a path with `::` moves it.
+
+| F2 on | New name | Files renamed | Imports and uses |
+|---|---|---|---|
+| `geo` in `geo::twice(1)` | `geometry` | `geo.cove`, its target files such as `geo.x86_64.cove` and its test file `geo_test.cove` become `geometry.cove`, `geometry.x86_64.cove` and `geometry_test.cove` | `import geo;` becomes `import geometry;`, and `geo::twice(1)` becomes `geometry::twice(1)` |
+| `text` in `import util::text as words;` | `fmt::text` | `util/text.cove` becomes `fmt/text.cove` | `import fmt::text as words;`; `words::size()` stays, since the alias does |
+| `geo` in `import geo;` | `shapes::geo` | the files go to `shapes/` | `import shapes::geo;`; `geo::` stays, since the name it binds does not change |
+
+Renaming or moving `.cove` files, or a folder, under `source/` in the Explorer does the same for the modules they hold: renaming the folder `source/util` to `source/tools` changes `import util::text;` to `import tools::text;`. The Explorer moves what you chose, so a module's target files and test file move only when you move them too. Its imports are updated only when every file of the module moves to the same new module; moving `geo.cove` alone while `geo.x86_64.cove` stays moves the file, leaves the imports and warns `Imports were not updated: source/geo.x86_64.cove still holds module 'geo'.`
+
+F2 on an import alias, `words` of `import util::text as words;`, renames the alias in its file, as for any alias ([Renaming](#renaming)), and moves no file.
+
+A move is refused, with a message, when it would change what a name means:
+
+| Refused | Message |
+|---|---|
+| a segment of the new path that is not an identifier, is a keyword or holds `__` | `'my-util' is not an identifier.` |
+| a new path in `std` | `'std' is reserved for the standard library (spec 2.6).` |
+| a new file, or a file of the new module, that exists already (F2 only: the Explorer asks before it replaces a file) | `source/util.cove exists already.` |
+| a new path that a file imports while it names another module, as one from `COVE_PATH` | `source/a.cove:1: 'extra' already names a module, which the move would replace.` |
+| a new name that a file importing the module binds to another module already | `source/main.cove: 'io' names another module there already.` |
+| a new name that such a file uses for a type before `::`, where the module name would win ([spec 2.5](spec.md#25-qualified-names)) | `source/main.cove:17:70: 'calc' would name the module there.` |
+| the module `main`, or a move to it | `'main' is the program's entry, source/main.cove.` |
+| a change of whether the name ends in `_test` | `A test file's name ends in '_test', and no other module's does (spec 7.8).` |
+| a module of a single file outside a project | `Renaming a module needs a project: a directory with cove.project and source/.` |
+
+F2's own refusals apply first, such as a module outside the project (`'io' is declared outside this project, in …`). The Explorer cannot refuse: when a check fails, it moves the files, leaves the imports and shows the reason in a warning, and the next check reports the imports that broke.
+
+The edited files are left unsaved, and one Ctrl+Z undoes the move and the edits together. A moved module's generated C names change, `geo__twice` becoming `geometry__twice`, so C code that calls them needs changing, unless `[[export("c_name")]]` names them; the next build removes the old C files ([incremental builds](build.md#incremental-builds)). The import updates run in VS Code's file-rename participants, which wait up to the setting `files.participants.timeout`; setting it to `0` turns them off, and then F2 and the Explorer move files without updating imports.
 
 ## Unused imports
 
@@ -205,6 +237,7 @@ A `source` line with the script's absolute path in `~/.gdbinit` loads it in ever
 - Navigation misses what the index leaves out ([the editor index](build.md#the-editor-index)): attributes, names inside a `.cove` file's macros and the type of an impl on a built-in type. A file under `source/` that neither the program nor a test file imports has no index.
 - Highlights show an assignment as a read: only declarations are writes. Go to Implementation does not find, from the struct, an impl on a pointer type written as a type name (`impl box_t *`), and on a name whose declaration's line you changed since the last check it gives the declaration. Go to Type Definition reaches structs, unions and enums only, not a typedef, a type parameter or a function pointer's type. Go to Symbol in Workspace lists only files of the projects whose files you opened, and no C declarations, fields or locals. The call hierarchy counts any use of a function as a call, taking its address too, misses calls through function pointers and function-like macros and those in a function body with a syntax error, and has no caller for a use outside every function. There is no type hierarchy.
 - Renaming edits only the files that the checks of the file's build hold, both builds for a project, so a file under `source/` that nothing imports keeps the old name, as does, for a single file, another file beside it that imports it, and it does not edit comments, doc comments, strings or attribute arguments. A clash that `cove check` leaves to the C compiler and that changes what no name means, such as a second local of one name in one block, is reported by the C compiler at the next build, not refused.
+- Moving a module does not recognize an import whose path does not start on the line of its `import`, edits no file that neither build loads, and leaves comments, strings and documents that name the module as they are; a folder the move empties stays. A clash of generated C names after a move is reported by the next check.
 
 ## Other editors
 
