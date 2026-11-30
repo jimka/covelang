@@ -5,6 +5,7 @@
 #pragma once
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -23,16 +24,49 @@ namespace cove {
 
 /** What name resolution leaves for report_names to report (spec 2.4). */
 enum class NameProblem : uint8_t {
-    Unknown,    // nothing the frontend sees declares it: the C compiler decides
-    TooEarly,   // used before the module's own preprocessor line that brings it
-    WrongKind,  // a C type used as a value, or a C value used as a type
+    Unknown,          // nothing the frontend sees declares it: the C compiler decides
+    TooEarly,         // used before the module's own preprocessor line that brings it
+    WrongKind,        // a C type used as a value, or a C value used as a type
+    NotVisible,       // a warning: the module's C file declares it, but it is not visible there
+    NotInCFile,       // a tag that only other modules' C files declare
+    OwnLineInHeader,  // a name of an own preprocessor line, printed into C other modules read
+    OwnLineInPlace,   // a name of an own line kept in place, printed before the module's code
+    MacroReplacesName,  // a local or parameter spelled like a macro of the module's own `#define`
+};
+
+/** Where the generated C prints what name resolution is resolving, which decides the C it sees (spec 2.4). */
+enum class Printed : uint8_t {
+    InPlace,        // a function body, a file-scope initializer, a `static_assert`: in the module's `.c`, in place
+    Nowhere,        // a trait's declarations, which print no C (spec 3.3)
+    Ahead,          // the types of a `static` declaration: at the top of the module's `.c`
+    ModuleHeader,   // the types of an exported declaration, in the module's header
+    ImplSignature,  // an impl's head and its functions' signatures, in the module's header too
+    TypesHeader,    // a type definition, in the types header of the module's import cycle
 };
 
 /** One name resolution could not place, in source order within its module. */
 struct NameFinding {
-    const NamePath *path = nullptr;
+    const NamePath *path = nullptr;  // null for MacroReplacesName, whose name is `local`
     bool as_type = false;
     NameProblem problem = NameProblem::Unknown;
+
+    /** The finding is about `struct X`, `union X` or `enum X` (NotVisible, NotInCFile). */
+    bool is_tag = false;
+    TagKind tag_kind = TagKind::Struct;
+
+    /** OwnLineInHeader: where Cove prints the name. */
+    Printed printed = Printed::InPlace;
+
+    /** MacroReplacesName: the local or parameter. */
+    Ident local{};
+};
+
+struct Module;
+
+/** One `import c` line of a module's C file, and the module whose line it is (spec 2.4). */
+struct CHeaderLine {
+    const Import *import = nullptr;
+    const Module *module = nullptr;
 };
 
 /** One `.cove` file and everything the pipeline derives from it. Modules are owned by Program and never move. */
@@ -57,6 +91,23 @@ struct Module {
 
     /** Tokens after the import section. */
     std::vector<Token> tokens;
+
+    /** Its index in Program::build_order: the import cycle it belongs to, or itself; set by finish_graph. */
+    size_t component = 0;
+
+    /** The `import c` lines of its C file in the order its generated C includes them (Program::c_headers). */
+    std::vector<CHeaderLine> c_file_lines;
+
+    /** The parse of its C file, in Program::c_contexts; null when that file is empty. Set by read_c_headers. */
+    const Context *c_context = nullptr;
+
+    /**
+     * Its file-scope preprocessor lines that its `.c` prints at the top, in source order, and the preprocessor line
+     * that stops them, null if none: a conditional block holding Cove code, or a line inside a body (spec 2.4). Set
+     * by find_hoisted_directives.
+     */
+    std::vector<const DeclGroup *> hoisted;
+    const Token *kept_in_place = nullptr;
 
     /** Each preprocessor line of the file, in order: the first and last line it spans; set by lex_module. */
     std::vector<std::pair<uint32_t, uint32_t>> directive_lines;
@@ -86,6 +137,13 @@ struct Module {
         };
 
         return std::ranges::any_of(runs, inside);
+    }
+
+    /** True if the preprocessor line `directive`, an index into directive_lines, is one of `hoisted`. */
+    bool is_hoisted(uint32_t directive) const {
+        uint32_t line = directive_lines[directive].first;
+
+        return std::ranges::any_of(hoisted, [&](const DeclGroup *group) { return group->loc.line == line; });
     }
 
     /** The names name resolution could not place; report_names reports them. */
@@ -184,14 +242,8 @@ struct Program {
     /** Every name a header defines as a macro: a C struct member by such a name is C, as `sa_handler` is in POSIX. */
     std::unordered_set<std::string> c_macros;
 
-    /**
-     * Every name a C file of the program declares or defines: what the generated C may use, since cove_types.h includes
-     * every header in every module's C (spec 2.4). A module's own `#define`s and built-in macros are left out.
-     */
-    std::unordered_set<std::string> c_names;
-
-    /** The names in c_names that a typedef declares or a macro naming a type defines, which parse as type names. */
-    std::unordered_set<std::string> c_type_names;
+    /** Every parse of a module's C file, by its key (HeaderReader::context); filled by read_c_headers. */
+    std::map<std::string, Context> c_contexts;
 
     /**
      * The first line of `cove-c-headers.cache` as this run read or wrote it, which the C names probe's cache depends
@@ -211,8 +263,17 @@ struct Program {
     /** The architecture whose target files the import pre-pass picks (spec 2.7), set by the driver; empty picks none. */
     std::string target_arch;
 
-    /** The first `import c` of each header, across all modules in build order, imported modules first. */
-    std::vector<const Import *> c_headers() const;
+    /**
+     * The components the modules of `component` import, other than itself, each once, in the order the modules and
+     * their imports come: whose types headers its own includes (spec 2.4).
+     */
+    std::vector<size_t> dependencies(size_t component) const;
+
+    /**
+     * The `import c` lines of the C file of each module of `component`: depth first through `dependencies`, a
+     * component's dependencies before its own lines, each header once, at its first line (spec 2.4).
+     */
+    std::vector<CHeaderLine> c_headers(size_t component) const;
 
     /**
      * The libraries of `import c … link` and the packages of `pkg` (spec 2.4), each once, importers' before their

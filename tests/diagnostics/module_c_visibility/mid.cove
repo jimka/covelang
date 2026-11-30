@@ -1,0 +1,10 @@
+// Imports low directly: low.h's names are visible here (spec 2.2).
+import low;
+
+int in_mid() {
+    struct low_pt *p = nullptr;
+    int v = low_value();
+    (void)p;
+
+    return v;
+}

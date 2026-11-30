@@ -530,7 +530,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     }
 
     for (const auto &module : program.modules) {
-        cove::ModuleTypeOracle oracle(*module, program.c_type_names);
+        cove::ModuleTypeOracle oracle(*module);
         ok = cove::parse_module_declarations(*module, oracle) && ok;
     }
 
@@ -539,7 +539,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     }
 
     for (const auto &module : program.modules) {
-        cove::ModuleTypeOracle oracle(*module, program.c_type_names);
+        cove::ModuleTypeOracle oracle(*module);
         ok = cove::parse_module_bodies(*module, oracle, check_only) && ok;
     }
 

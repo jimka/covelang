@@ -1,0 +1,6 @@
+// A local named like a.h's macro: a.h is not in this module's C, so the macro does not replace it (spec 2.4).
+int value() {
+    int VALUE = 2;
+
+    return VALUE;
+}

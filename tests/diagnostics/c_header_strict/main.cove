@@ -9,8 +9,8 @@ int main() {
     inner_value().nope;     // its own line reaches inner.h through a guarded #include
     outer_value().nope;     // mid exports outer.h's names
     fopen("x", "r").nope;   // stdio.h's own
-    size_t n = 0;
-    n.nope;                 // size_t comes from stddef.h, which is not private: no diagnostic
+    deep_value().nope;      // deep.h, which mid's outer.h includes, is not private: a warning naming the file
+                            // and its type
     int32_t i = 0;
     i.nope;                 // glibc's bits/stdint-intn.h, through clang's stdint.h wrapper of the same name
     INNER_LIMIT.nope;       // its own line makes inner.h's macro visible

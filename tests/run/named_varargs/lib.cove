@@ -1,6 +1,7 @@
 // Named variadic parameters (spec 7.6) in an imported module: va_arg, va_copy, forwarding to a static function,
 // multiple return values, attributes the va_list variant adjusts, methods, a trait and a promoted method.
 import std::io;
+import std::libc::io as stdio;
 import c "stdarg.h";
 
 /** "[tag] ", then vprintf of fmt and the arguments after it. */

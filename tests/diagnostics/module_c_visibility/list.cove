@@ -1,0 +1,2 @@
+// Passes on one typedef of low.h by a list, which names no tag (spec 2.2).
+export import low { low_pt_t };

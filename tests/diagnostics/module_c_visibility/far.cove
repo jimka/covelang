@@ -1,0 +1,18 @@
+// Imports mid, which imports low: low.h is in this module's C, but its names are not visible here (spec 2.4).
+import mid;
+
+void in_far() {
+    low_value().nope;
+    struct low_pt *p = nullptr;
+    (void)p;
+}
+
+impl struct low_pt {
+    int get() const { return self.x; }
+}
+
+struct Holder { compose struct low_pt base; }
+
+impl low_pt_t {
+    int twice() const { return 2 * self.x; }
+}

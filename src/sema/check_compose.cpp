@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "sema/check_internal.h"
+#include "sema/names.h"
 #include "support/diag.h"
 
 // Composed fields (spec 5.1) and designated initializers, which resolve promoted names and are checked against the type
@@ -351,8 +352,16 @@ const SemType *Checker::designated_type(InitItem &item, const SemType *target, D
     bool recording = true;
 
     for (Designator &designator : item.designators) {
+        // With nothing to look into, the rest prints as written, which a macro of the file reaches; a designator names
+        // a field, whatever an earlier error left unknown.
         if (is_unknown(current)) {
-            return nullptr;
+            if (designator.is_field) {
+                report_replaced_name(*_module, designator.field);
+            }
+
+            current = nullptr;
+
+            continue;
         }
 
         if (designator.is_field) {
@@ -377,6 +386,10 @@ const SemType *Checker::designated_field(Designator &designator, const SemType *
                                          bool recording) {
     const std::string &name = designator.field.name;
     MemberLookup found = lookup_member(*record->tag, name);
+
+    if (found.prints_as_written()) {
+        report_replaced_name(*_module, designator.field);
+    }
 
     if (found.outcome == MemberLookup::Outcome::Method || found.outcome == MemberLookup::Outcome::Ambiguous) {
         const Symbol *function =

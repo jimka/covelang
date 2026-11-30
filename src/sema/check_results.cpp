@@ -216,7 +216,7 @@ bool Checker::check_destructuring_assignment(Stmt *stmt) {
 
     for (size_t i = 0; i < targets.size(); i++) {
         const NamePath *discarded = is_discard(targets[i]) ? &targets[i]->name : nullptr;
-        std::erase_if(findings, [&](const NameFinding &found) { return found.path == discarded; });
+        std::erase_if(findings, [&](const NameFinding &found) { return discarded != nullptr && found.path == discarded; });
 
         if (discarded == nullptr) {
             const SemType *target = check_expr(targets[i]);

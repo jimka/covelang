@@ -1,7 +1,8 @@
-// Imports mid only: low's macros are not visible two imports away, so they have no Cove type (spec 2.2).
+// Imports mid only: low's macros are not visible two imports away, but this module's C defines them, so a use warns and
+// is typed (spec 2.2, 2.4).
 import mid;
 
 int main() {
-    C_INT.nope;          // no diagnostic
+    C_INT.nope;          // the warning, then the member error
     return 0;
 }

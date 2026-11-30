@@ -1,0 +1,19 @@
+// Imports every module of the module_c_visibility test; through pass, low.h's names and tags are visible (spec 2.2).
+import low;
+import mid;
+import far;
+import pass;
+import list;
+import lister;
+import own;
+import alone;
+import accept;
+
+int main() {
+    struct low_pt *p = nullptr;
+    struct low_inner i;
+    (void)p;
+    (void)i;
+
+    return 0;
+}

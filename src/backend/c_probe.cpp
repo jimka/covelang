@@ -297,7 +297,6 @@ std::vector<std::unordered_map<std::string, CAnswer>> probe_c_names(const Progra
     std::string cache = c_dir + "/" + CACHE_FILE;
     std::string key = cache_key(program, cmd);
     std::map<std::string, bool> cached = read_answers(cache, key);
-    std::string prefix = c_file_prefix(program);
     std::vector<std::unordered_map<std::string, CAnswer>> answers(names.size());
     std::vector<std::string> digests(names.size());
     std::vector<ProbeFile> files;
@@ -308,6 +307,7 @@ std::vector<std::unordered_map<std::string, CAnswer>> probe_c_names(const Progra
         std::vector<std::string> chunks = names[m].empty() ? std::vector<std::string>{}
                                                            : directive_chunks(*program.modules[m]);
         std::string own;
+        std::string prefix = c_file_prefix(*program.modules[m]);
 
         for (const std::string &chunk : chunks) {
             own += chunk;

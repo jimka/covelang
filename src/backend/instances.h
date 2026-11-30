@@ -8,6 +8,7 @@
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -49,6 +50,12 @@ public:
 
     /** Forget the previous module's function copies: each module that uses a copy has a `static` copy of its own. */
     void start_module();
+
+    /** Start a new generated file: forget the instances the previous one spelled. start_module calls it. */
+    void start_file();
+
+    /** The instances spelled since start_file, each once, in the order first spelled (spec 8.5). */
+    const std::vector<TagInfo *> &file_structs() const;
 
     /**
      * The C name for `path`, a name written with type arguments: `struct <name>` for a generic struct (the bare name
@@ -154,6 +161,10 @@ private:
     std::vector<const Module *> _impl_modules;
     /** Each instance met, and whether it was registered: one nesting too deeply is reported once and left out. */
     std::unordered_map<const TagInfo *, bool> _registered;
+
+    /** The registered instances spelled since start_file, in the order first spelled, and as a set. */
+    std::vector<TagInfo *> _file_structs;
+    std::unordered_set<const TagInfo *> _file_seen;
 };
 
 /** The registry the printer reaches: it is a set of free functions with no context parameter. Null outside emission. */

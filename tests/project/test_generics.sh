@@ -13,8 +13,10 @@ prints 7 "$COVE" run
 
 test "$(grep -c '^\[\[maybe_unused\]\] static int util__max__int(.*) {' build/debug/c/main.c)" = 1
 test "$(grep -c '^\[\[maybe_unused\]\] static int util__max__int(.*) {' build/debug/c/other.c)" = 1
-test "$(grep -c '^struct util__Box__int {' build/debug/c/cove_types.h)" = 1
-test "$(cat build/debug/c/*.c | grep -c 'struct util__Box__int {')" = 0
+# An instance is defined, guarded, in each file that spells it (spec 8.5).
+test "$(grep -c '^struct util__Box__int {' build/debug/c/main.c)" = 1
+test "$(grep -c '^struct util__Box__int {' build/debug/c/other.c)" = 1
+test "$(grep -c 'struct util__Box__int {' build/debug/c/cove_types.h build/debug/c/util.cove.h | grep -vc ':0$')" = 0
 test ! -e build/debug/c/util.c
 # A copy's prototype maps to its generic's line, as its definition does, and a directive after it to its own line.
 grep -B1 '^\[\[maybe_unused\]\] static int util__max__int(.*);$' build/debug/c/main.c | grep -q '^#line 1 ".*util.cove"$'
@@ -37,7 +39,7 @@ printf 'import c "stddef.h";\nimport c "stdio.h";\nimport c "time.h";\n\nstruct 
 printf 'import std::io;\nimport names;\n\nint main() {\n    io::printf("%%d\\n", (int)sizeof(names::b11));\n\n    return 0;\n}\n' >source/main.cove
 rm source/other.cove
 "$COVE" build
-types=build/debug/c/cove_types.h
+types=build/debug/c/names.cove.h
 for name in names__Box__int names__Box__unsigned_long names__Box__const_char_ptr names__Box__char_ptr_const \
     names__Box__names__Vec2 names__Pair__int__names__Pair__int__double_end names__Box___IO_FILE_ptr \
     names__Box__fn_int_to_int_end_ptr names__Box__fn_int_to_int_ptr_end_ptr names__Box__fn_int_to_int_end_ptr_ptr \
@@ -55,7 +57,7 @@ test "$(grep -c 'fn_int_ptr_and_const_int\|fn_int_ptr_const_and_int\|fn_char_ptr
 printf 'struct [[export("vec")]] Vec<T> { T x; }\n[[export("ident")]] T id<T>(T x) { return x; }\n' >source/names.cove
 printf 'import std::io;\nimport names;\n\nint main() {\n    names::Vec<int> v = { names::id<int>(3) };\n    io::printf("%%d\\n", v.x);\n\n    return 0;\n}\n' >source/main.cove
 prints 3 "$COVE" run
-test "$(grep -c '^struct vec__int {' build/debug/c/cove_types.h)" = 1
+test "$(grep -c '^struct vec__int {' build/debug/c/main.c)" = 1
 grep -q '^\[\[maybe_unused\]\] static int ident__int(int x) {' build/debug/c/main.c
 
 # A generic function or method written `inline` keeps it on each copy, as a hint, also in a copy with a qualified type

@@ -20,8 +20,11 @@ namespace cove {
 
 namespace {
 
-/** Name of the generated header that holds every module's type definitions. */
+/** Name of the generated header every generated file reaches first: the prelude and the mocks' hooks. */
 constexpr const char *TYPES_HEADER = "cove_types.h";
+
+/** Suffix of the types header of an import cycle, after its first module's prefix: `geo.types.cove.h`. */
+constexpr const char *CYCLE_TYPES_SUFFIX = ".types.cove.h";
 
 /**
  * Suffix of each module's generated header. No C header ends in it, so a module may share its name with a C header
@@ -97,10 +100,11 @@ bool is_type_group(const DeclGroup *group) {
     return group->decls.empty() && group->defined_tag() != nullptr && group->defined_tag()->type_params.empty();
 }
 
-/** What the types header defines: a type group, or an instance of a generic struct (spec 8.5). */
+/** What a types header defines: a type group of `module`, or an instance of a generic struct (spec 8.5). */
 struct TypeDefinition {
     const DeclGroup *group = nullptr;
     TagInfo *instance = nullptr;
+    const Module *module = nullptr;  // null for an instance
 };
 
 std::string generated_banner(const std::string &source) {
@@ -149,6 +153,12 @@ public:
      * instances of generic structs, which visiting registers more of.
      */
     std::vector<TypeDefinition> compute(const Program &program) {
+        for (const auto &module : program.modules) {
+            for (const DeclGroup *group : module->ast.items) {
+                _module_of.emplace(group, module.get());
+            }
+        }
+
         for (const std::vector<Module *> &component : program.build_order) {
             for (const Module *module : component) {
                 for (const DeclGroup *group : module->ast.items) {
@@ -184,7 +194,7 @@ private:
         visit_deps(group, deps);
 
         _state[group] = State::Done;
-        _order.push_back({group, nullptr});
+        _order.push_back({group, nullptr, _module_of.at(group)});
     }
 
     /** Start visiting a group or an instance at `loc`; false if it is done, or being visited, a by-value cycle. */
@@ -438,61 +448,20 @@ private:
 
     std::unordered_map<const void *, State> _state;
     std::vector<TypeDefinition> _order;
+
+    /** The module of each top-level group. */
+    std::unordered_map<const DeclGroup *, const Module *> _module_of;
 };
 
-/** The word after `#` in a directive, such as "include" or "ifdef". */
-std::string directive_name(const std::string &directive) {
-    size_t begin = directive.find_first_not_of(" \t", 1);
-    size_t end = begin;
+/** The `#include` lines of `lines`, `import c` lines of a C file. */
+std::string c_includes(const std::vector<CHeaderLine> &lines) {
+    std::string text;
 
-    while (end < directive.size() && std::isalpha(static_cast<unsigned char>(directive[end])) != 0) {
-        end++;
+    for (const CHeaderLine &line : lines) {
+        text += "#include \"" + line.import->header + "\"\n";
     }
 
-    return begin == std::string::npos ? "" : directive.substr(begin, end - begin);
-}
-
-/**
- * `#include` lines at file scope outside any `#if`, from every module. C headers are global anyway, and type
- * definitions in the types header may need them.
- */
-std::vector<std::string> hoisted_includes(const Program &program) {
-    std::vector<std::string> includes;
-
-    for (const auto &module : program.modules) {
-        int depth = 0;
-
-        for (const DeclGroup *group : module->ast.items) {
-            if (group->kind != GroupKind::Directive) {
-                continue;
-            }
-
-            std::string name = directive_name(group->directive);
-            depth += name == "if" || name == "ifdef" || name == "ifndef" ? 1 : name == "endif" ? -1 : 0;
-            bool is_new = std::find(includes.begin(), includes.end(), group->directive) == includes.end();
-
-            if (name == "include" && depth == 0 && is_new) {
-                includes.push_back(group->directive);
-            }
-        }
-    }
-
-    return includes;
-}
-
-/** The `#include` lines of cove_types.h: every `import c` header, then the hoisted ones. */
-std::string c_includes(const Program &program) {
-    std::string lines;
-
-    for (const Import *import : program.c_headers()) {
-        lines += "#include \"" + import->header + "\"\n";
-    }
-
-    for (const std::string &include : hoisted_includes(program)) {
-        lines += include + "\n";
-    }
-
-    return lines;
+    return text;
 }
 
 /** The definition of an instance of a generic struct: the generic's members with its type arguments (spec 8.5). */
@@ -506,45 +475,143 @@ void emit_instance_definition(CWriter &out, Instances &instances, const TagInfo 
               members_text(&def, 1) + "};\n");
 }
 
-std::string emit_types_header(const Program &program, const std::vector<TypeDefinition> &order, Instances &instances) {
-    CWriter out;
-    out.write(generated_banner(program.entry->file->path));
-    out.write("#ifndef COVE_TYPES_H\n#define COVE_TYPES_H\n\n");
-    out.write(PRELUDE);
-    out.write("\n");
-    out.write(c_includes(program));
-    out.write("\n");
+/** A generated file whose instance definitions are known only once every module is printed (spec 8.5). */
+struct PendingFile {
+    std::string head;               // up to where the instance block goes
+    std::vector<TagInfo *> spelled;  // Instances::file_structs() after printing the file
+    std::string body;               // the rest
+};
 
-    for (const auto &module : program.modules) {
-        for (const Symbol *sym : sorted_symbols(*module)) {
-            if (sym->kind == SymbolKind::Tag && sym->tag_kind != TagKind::Enum && !sym->is_generic()) {
-                out.write(std::string(tag_keyword(sym->tag_kind)) + " " + sym->c_name + ";\n");
+/** Every instance's definition, printed once, guarded, and the instances each spells. */
+struct InstanceDefinitions {
+    std::vector<TagInfo *> order;  // TypeOrder's instances, in its order
+    std::unordered_map<const TagInfo *, std::string> text;
+    std::unordered_map<const TagInfo *, std::vector<TagInfo *>> spells;
+
+    /** Print each instance of `order`, a TypeOrder result, once. */
+    InstanceDefinitions(const std::vector<TypeDefinition> &definitions, Instances &instances) {
+        for (const TypeDefinition &definition : definitions) {
+            if (definition.instance != nullptr) {
+                CWriter out;
+                instances.start_file();
+                emit_instance_definition(out, instances, *definition.instance);
+                std::string guard = Instances::struct_name(*definition.instance) + "__instance__";
+                order.push_back(definition.instance);
+                text[definition.instance] = "#ifndef " + guard + "\n#define " + guard + "\n" + out.text() + "#endif\n";
+                spells[definition.instance] = instances.file_structs();
             }
         }
     }
 
-    for (const TagInfo *instance : instances.structs()) {
-        out.write("struct " + Instances::struct_name(*instance) + ";\n");
-    }
+    /** The instances `spelled` names and those their definitions spell, at any depth. */
+    std::unordered_set<const TagInfo *> reached(const std::vector<TagInfo *> &spelled) const {
+        std::unordered_set<const TagInfo *> seen;
+        std::vector<const TagInfo *> pending(spelled.begin(), spelled.end());
 
-    for (const TypeDefinition &definition : order) {
-        if (definition.instance != nullptr) {
-            emit_instance_definition(out, instances, *definition.instance);
+        while (!pending.empty()) {
+            const TagInfo *instance = pending.back();
+            pending.pop_back();
 
-            continue;
+            if (seen.insert(instance).second && spells.contains(instance)) {
+                pending.insert(pending.end(), spells.at(instance).begin(), spells.at(instance).end());
+            }
         }
 
-        out.sync(definition.group->loc);
-        out.write(group_text(*definition.group, 0) + "\n");
+        return seen;
     }
+
+    /** `struct <name>;` for each instance `needed` holds, in order. */
+    std::string forward_declarations(const std::unordered_set<const TagInfo *> &needed) const {
+        std::string out;
+
+        for (const TagInfo *instance : order) {
+            out += needed.contains(instance) ? "struct " + Instances::struct_name(*instance) + ";\n" : "";
+        }
+
+        return out;
+    }
+
+    /** The forward declarations, then the definitions in order, of the instances `spelled` reaches. */
+    std::string block(const std::vector<TagInfo *> &spelled) const {
+        std::unordered_set<const TagInfo *> needed = reached(spelled);
+        std::string definitions;
+
+        for (const TagInfo *instance : order) {
+            definitions += needed.contains(instance) ? text.at(instance) : "";
+        }
+
+        return forward_declarations(needed) + definitions;
+    }
+};
+
+/** The file name of the types header of import cycle `component`, named after its first module. */
+std::string cycle_types_header(const Program &program, size_t component) {
+    return program.build_order[component].front()->mangle_prefix + CYCLE_TYPES_SUFFIX;
+}
+
+/**
+ * The types header of import cycle `component`: cove_types.h, the types headers of the cycles it imports, its own
+ * modules' `import c` headers, its Cove tags declared, then its type groups and the instances they spell, in the order
+ * `order` gives (spec 7.4, 8.5).
+ */
+std::string emit_cycle_types_header(const Program &program, size_t component, const std::vector<TypeDefinition> &order,
+                                    const InstanceDefinitions &definitions, Instances &instances) {
+    const std::vector<Module *> &modules = program.build_order[component];
+    std::string guard = modules.front()->mangle_prefix + "__types__";
+    std::unordered_map<const DeclGroup *, std::string> groups;
+    instances.start_file();
+
+    for (const TypeDefinition &definition : order) {
+        if (definition.group != nullptr && definition.module->component == component) {
+            CWriter out;
+            out.sync(definition.group->loc);
+            out.write(group_text(*definition.group, 0) + "\n");
+            groups[definition.group] = out.text();
+        }
+    }
+
+    std::string text = generated_banner(modules.front()->file->path) + "#ifndef " + guard + "\n#define " + guard +
+                       "\n\n#include \"" + TYPES_HEADER + "\"\n";
+
+    for (size_t dependency : program.dependencies(component)) {
+        text += "#include \"" + cycle_types_header(program, dependency) + "\"\n";
+    }
+
+    std::vector<CHeaderLine> own = program.c_headers(component);
+    std::erase_if(own, [&](const CHeaderLine &line) { return line.module->component != component; });
+    text += c_includes(own) + "\n";
+
+    for (const Module *module : modules) {
+        for (const Symbol *sym : sorted_symbols(*module)) {
+            if (sym->kind == SymbolKind::Tag && sym->tag_kind != TagKind::Enum && !sym->is_generic()) {
+                text += std::string(tag_keyword(sym->tag_kind)) + " " + sym->c_name + ";\n";
+            }
+        }
+    }
+
+    std::unordered_set<const TagInfo *> needed = definitions.reached(instances.file_structs());
+    text += definitions.forward_declarations(needed);
+
+    for (const TypeDefinition &definition : order) {
+        bool instance = definition.instance != nullptr && needed.contains(definition.instance);
+        text += instance ? definitions.text.at(definition.instance)
+                : definition.group != nullptr && groups.contains(definition.group) ? groups.at(definition.group)
+                                                                                   : "";
+    }
+
+    return text + "\n#endif\n";
+}
+
+/** cove_types.h, which every generated file reaches first: the prelude, then the mocks' hooks (spec 7.4, 7.9). */
+std::string emit_prelude_header(const Program &program) {
+    std::string text = generated_banner(program.entry->file->path) + "#ifndef COVE_TYPES_H\n#define COVE_TYPES_H\n\n" +
+                       std::string(PRELUDE) + "\n";
 
     for (const std::string &hook : program.mocks.used_hooks) {
-        out.write("extern void (*" + hook + ")(void);\n");
+        text += "extern void (*" + hook + ")(void);\n";
     }
 
-    out.write("\n#endif\n");
-
-    return out.text();
+    return text + "\n#endif\n";
 }
 
 const Decl *primary_decl(const Symbol &sym) {
@@ -751,16 +818,18 @@ GenericCopies emit_generic_copies(const Module &module, Instances &instances) {
 }
 
 /**
- * The module's header: its declarations, then the copies of its exported functions (spec 7.5) after the headers of its
- * imports, which their bodies may call, and the generic copies those call, prototypes before them (spec 8.5). They
- * come after every prototype, so a cycle of modules including each other's headers still works.
+ * The module's header: its import cycle's types header, the instances it spells, its declarations, then the copies of
+ * its exported functions (spec 7.5) after the headers of its imports, which their bodies may call, and the generic
+ * copies those call, prototypes before them (spec 8.5). They come after every prototype, so a cycle of modules
+ * including each other's headers still works.
  */
-std::string emit_module_header(const Module &module, Instances &instances) {
+PendingFile emit_module_header(const Program &program, const Module &module, Instances &instances) {
     instances.start_module();
     std::string guard = header_guard(module.mangle_prefix);
+    std::string head = generated_banner(module.file->path) + "#ifndef " + guard + "\n#define " + guard +
+                       "\n\n#include \"" + cycle_types_header(program, module.component) + "\"\n";
     CWriter out;
-    out.write(generated_banner(module.file->path));
-    out.write("#ifndef " + guard + "\n#define " + guard + "\n\n#include \"" + TYPES_HEADER + "\"\n\n");
+    out.write("\n");
     emit_declarations(out, module, false);
     CWriter copies;
     emit_header_copies(copies, module);
@@ -768,7 +837,7 @@ std::string emit_module_header(const Module &module, Instances &instances) {
     out.write(copies.text().empty() ? "" : "\n" + generic.includes + generic.prototypes);
     out.write(copies.text() + generic.definitions + "\n#endif\n");
 
-    return out.text();
+    return {head, instances.file_structs(), out.text()};
 }
 
 /**
@@ -893,20 +962,33 @@ constexpr std::string_view TEST_CODE_END = "#pragma GCC diagnostic pop\n";
 constexpr const char *TEST_MAIN_FILE = "cove-test-main.c";
 
 /**
- * The module's .c file, or "" if it holds no code: no definition, `static_assert`, preprocessor line or copy of a
- * generic function (spec 8.5). The copies it uses come after its own code, so printing that finds them; their
- * prototypes come before it, and the includes at the top come last, since copies decide them.
+ * The module's .c file, empty if it holds no code: no definition, `static_assert`, preprocessor line or copy of a
+ * generic function (spec 8.5). Its hoisted preprocessor lines come first, after the includes and the instances it
+ * spells, so its static declarations may use them (spec 2.4). The copies it uses come after its own code, so printing
+ * that finds them; their prototypes come before it, and the includes at the top come last, since copies decide them.
  *
  * @param is_test_code - a test file of a test build: its own code makes a narrowing conversion an error (spec 7.8).
  */
-std::string emit_module_source(const Module &module, Instances &instances, bool is_test_code) {
+PendingFile emit_module_source(const Module &module, Instances &instances, bool is_test_code) {
     instances.start_module();
+    CWriter hoisted;
+
+    for (const DeclGroup *group : module.hoisted) {
+        hoisted.sync(group->loc);
+        hoisted.write(group->directive + "\n");
+        hoisted.forget();
+    }
+
     CWriter declarations;
     emit_declarations(declarations, module, true);
     CWriter code;
     code.write(is_test_code ? TEST_CODE_START : "");
 
     for (const DeclGroup *group : module.ast.items) {
+        if (std::ranges::count(module.hoisted, group) > 0) {
+            continue;
+        }
+
         if (group->kind == GroupKind::StaticAssert) {
             code.sync(group->loc);
             code.write(group_text(*group, 0) + "\n");
@@ -919,16 +1001,15 @@ std::string emit_module_source(const Module &module, Instances &instances, bool 
     code.write(is_test_code ? TEST_CODE_END : "");
     GenericCopies copies = emit_generic_copies(module, instances);
 
-    if (code.text().empty() && copies.definitions.empty()) {
-        return "";
+    if (hoisted.text().empty() && code.text().empty() && copies.definitions.empty()) {
+        return {};
     }
 
-    CWriter head;
-    head.write(generated_banner(module.file->path));
-    head.write("#include \"" + module.mangle_prefix + MODULE_HEADER_SUFFIX + "\"\n");
-    head.write(copies.includes + "\n");
+    std::string head = generated_banner(module.file->path) + "#include \"" + module.mangle_prefix +
+                       MODULE_HEADER_SUFFIX + "\"\n" + copies.includes + "\n";
 
-    return head.text() + declarations.text() + copies.prototypes + code.text() + copies.definitions;
+    return {head, instances.file_structs(),
+            hoisted.text() + declarations.text() + copies.prototypes + code.text() + copies.definitions};
 }
 
 /**
@@ -980,8 +1061,8 @@ std::string emit_test_main(const Program &program) {
 
 } // namespace
 
-std::string c_file_prefix(const Program &program) {
-    return std::string(PRELUDE) + c_includes(program);
+std::string c_file_prefix(const Module &module) {
+    return std::string(PRELUDE) + c_includes(module.c_file_lines);
 }
 
 bool emit_program(Program &program, const std::string &out_dir, std::vector<std::string> &c_files) {
@@ -989,18 +1070,25 @@ bool emit_program(Program &program, const std::string &out_dir, std::vector<std:
     Instances instances(program.types, program.impls, program.mocks);
     set_active_instances(&instances);
 
-    // Printing finds the generic copies and instances, so every module is printed before the types header, which
-    // defines the instances found (spec 8.5). Nothing is written until the last error check.
-    std::vector<std::pair<std::string, std::string>> texts;
+    // Printing finds the generic copies and instances, so every module is printed before the types headers, and each
+    // file's instance definitions are added once the order of every definition is known (spec 8.5). Nothing is written
+    // until the last error check.
+    std::vector<std::pair<PendingFile, PendingFile>> modules;  // per module, its header and its .c
 
     for (const auto &module : program.modules) {
-        std::string source = emit_module_source(*module, instances, program.is_test_build() && is_test_module(*module));
-        texts.emplace_back(emit_module_header(*module, instances), std::move(source));
+        PendingFile source = emit_module_source(*module, instances, program.is_test_build() && is_test_module(*module));
+        modules.emplace_back(emit_module_header(program, *module, instances), std::move(source));
     }
 
     std::vector<TypeDefinition> order = TypeOrder(instances, program.types).compute(program);
     program.mocks.c_functions.clear();  // the hooks are declared after the type definitions, which need only types
-    std::string types = emit_types_header(program, order, instances);
+    InstanceDefinitions definitions(order, instances);
+    std::vector<std::string> cycles;
+
+    for (size_t k = 0; k < program.build_order.size(); k++) {
+        cycles.push_back(emit_cycle_types_header(program, k, order, definitions, instances));
+    }
+
     set_active_instances(nullptr);
 
     if (error_count() != errors_before) {
@@ -1023,21 +1111,27 @@ bool emit_program(Program &program, const std::string &out_dir, std::vector<std:
 
     fs::path dir(out_dir);
     std::vector<std::string> written = {TYPES_HEADER};
-    bool ok = write_file((dir / TYPES_HEADER).string(), types);
+    bool ok = write_file((dir / TYPES_HEADER).string(), emit_prelude_header(program));
+    auto complete = [&](const PendingFile &file) { return file.head + definitions.block(file.spelled) + file.body; };
+
+    for (size_t k = 0; k < cycles.size(); k++) {
+        written.push_back(cycle_types_header(program, k));
+        ok = write_file((dir / written.back()).string(), cycles[k]) && ok;
+    }
 
     for (size_t i = 0; i < program.modules.size(); i++) {
         const auto &module = program.modules[i];
         fs::path c_file = dir / (module->mangle_prefix + ".c");
         fs::path header = dir / (module->mangle_prefix + MODULE_HEADER_SUFFIX);
-        ok = write_file(header.string(), texts[i].first) && ok;
+        ok = write_file(header.string(), complete(modules[i].first)) && ok;
         written.push_back(header.filename().string());
 
         // A module with nothing to compile gets no .c (spec 7.4); remove_stale_files removes one an earlier run wrote.
-        if (texts[i].second.empty()) {
+        if (modules[i].second.head.empty()) {
             continue;
         }
 
-        ok = write_file(c_file.string(), texts[i].second) && ok;
+        ok = write_file(c_file.string(), complete(modules[i].second)) && ok;
         written.push_back(c_file.filename().string());
         c_files.push_back(c_file.string());
     }

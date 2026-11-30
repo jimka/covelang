@@ -5,10 +5,10 @@ void in_mid() {
     outer_value().nope;     // outer.h's own
     part_value().nope;      // a private file: bits directory
     detail_value().nope;    // a private file: leading _
-    inner_value().nope;     // inner.h is not private: no Cove type, no diagnostic
-    deep_value().nope;      // reached through a private file, but deep.h is not private: no diagnostic
+    inner_value().nope;     // inner.h is not private: not visible, a warning naming a module that exposes it
+    deep_value().nope;      // reached through a private file, but deep.h is not private: a warning naming the file
     deep_get().deep_alias;  // a macro of deep.h, which no line reaches through private files: left to C
     OUTER_LIMIT.nope;       // a macro of outer.h: typed int (spec 2.4)
     PART_RATE.nope;         // a macro of a private file: typed double
-    INNER_LIMIT.nope;       // inner.h is not private: not visible here, no diagnostic
+    INNER_LIMIT.nope;       // inner.h is not private: not visible here, a warning
 }

@@ -758,7 +758,10 @@ expect "cannot mock 'lib::count': it takes a variable number of arguments"
 expect "cannot mock 'SENSOR_READ': it is a macro"
 expect "cannot mock '__builtin_abs': Cove sees no C function of that name"
 expect "cannot mock 'local': Cove sees no C function of that name"
-expect "cannot mock 'strlen': Cove sees no C function of that name (is its header imported here?)"
+# strlen is in the test file's C, through std::test's imports, though no header of its own makes it visible: it is
+# typed, so it can be mocked, with the warning that names the module to import (spec 2.4).
+expect "'strlen' is not visible here; module"
+[[ $out != *"cannot mock 'strlen'"* ]]
 expect "'lib::Tr::m' must be called"
 [[ $out != *"cannot mock 'lib::Tr::m'"* ]]
 

@@ -6,6 +6,7 @@
 #include <cctype>
 
 #include "sema/check_internal.h"
+#include "sema/names.h"
 #include "sema/tests.h"
 #include "support/diag.h"
 
@@ -712,6 +713,11 @@ const SemType *Checker::call_type(Expr *expr) {
 
     const SemType *callee_type = check_expr(expr->lhs);
 
+    // A local or parameter prints as written, so a function-like macro of the file's own replaces its call.
+    if (callee->kind == ExprKind::Name && callee->name.local != LocalRef{}) {
+        report_replaced_name(*_module, callee->name.segments[0], true);
+    }
+
     for (Expr *arg : expr->args) {
         check_expr(arg);
     }
@@ -890,8 +896,17 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
         return bound_member(member->member, target);
     }
 
-    if (is_unknown(target) ||
-        reject_type_parameter(target, nullptr, member->member.loc, "'" + member->op + member->member.name + "'")) {
+    // With nothing to look into, the member prints as written, which a macro of the file reaches. Not one called: an
+    // unknown an earlier error left may be a type whose method prints mangled (until unknowns carry their reason).
+    if (is_unknown(target)) {
+        if (!called) {
+            report_replaced_name(*_module, member->member);
+        }
+
+        return incomplete;
+    }
+
+    if (reject_type_parameter(target, nullptr, member->member.loc, "'" + member->op + member->member.name + "'")) {
         return incomplete;
     }
 
@@ -935,6 +950,11 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
 
     MemberLookup found = lookup_member(*target->tag, member->member.name);
     report_member_lookup(member->member, target, found, member);
+
+    if (found.prints_as_written()) {
+        report_replaced_name(*_module, member->member, called);
+    }
+
     member->composed_path = dotted_path(found.path);
     member->field = found.field;
     report_arrow_promotion(*member, found);

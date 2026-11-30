@@ -22,21 +22,18 @@ bool collect_declarations(Program &program);
 
 /**
  * Type-name knowledge for parsing, answered from a module's collected scope, then from the C names it sees, typedefs
- * and macros naming a type, then from those of every C file of the program, which the generated C sees (spec 2.4).
- * Before declaration collection (pass 1) the module's scope is empty, so it answers from the C names.
+ * and macros naming a type, then from the rest of its C file, which its generated C includes (spec 2.4). Before
+ * declaration collection (pass 1) the module's scope is empty, so it answers from the C names.
  */
 class ModuleTypeOracle : public TypeOracle {
 public:
-    /** @param c_type_names - Program::c_type_names. */
-    ModuleTypeOracle(const Module &module, const std::unordered_set<std::string> &c_type_names)
-        : _module(module), _c_type_names(c_type_names) {}
+    explicit ModuleTypeOracle(const Module &module) : _module(module) {}
 
     bool names_type(std::string_view module, std::string_view name) const override;
     bool names_generic_function(std::string_view module, std::string_view name) const override;
 
 private:
     const Module &_module;
-    const std::unordered_set<std::string> &_c_type_names;
 };
 
 } // namespace cove

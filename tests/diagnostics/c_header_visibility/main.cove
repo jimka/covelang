@@ -1,7 +1,7 @@
-// Imports mid only: low.h is two imports away, so its names are left to the C compiler (spec 2.2).
+// Imports mid only: low.h is two imports away, in this module's C but not visible, so its names warn (spec 2.2, 2.4).
 import mid;
 
 int main() {
-    low_pt().nope;              // not visible here: unknown type, no diagnostic
+    low_pt().nope;              // not visible here: a warning, and typed as low.h declares it
     return 0;
 }

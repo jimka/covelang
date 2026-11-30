@@ -566,9 +566,11 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
             return std::ranges::any_of(ambiguous->second, [](const Symbol *sym) { return sym->is_type(); });
         }
 
-        // A visible C name is a type as it names one; another is one when some C file of the program declares it so.
-        return _module.c_visible.has(name_text) ? _module.c_visible.names_type(name_text)
-                                                : _c_type_names.contains(name_text);
+        // A visible C name is a type as it names one; another is one when the module's C file declares it so.
+        const CDeclarations *c = _module.c_visible.has(name_text) ? &_module.c_visible
+                                                                   : find_in_c_file(_module, name_text).entry;
+
+        return c != nullptr && c->names_type(name_text);
     }
 
     auto binding = scope.module_bindings.find(std::string(module));

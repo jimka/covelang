@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <string>
 
 #include "support/diag.h"
@@ -321,6 +322,17 @@ bool is_include_directive(std::string_view directive) {
     size_t name_begin = directive.find_first_not_of(" \t", 1);
 
     return name_begin != std::string_view::npos && directive.substr(name_begin, 7) == "include";
+}
+
+std::string directive_name(std::string_view directive) {
+    size_t begin = directive.find_first_not_of(" \t", 1);
+    size_t end = begin;
+
+    while (end < directive.size() && std::isalpha(static_cast<unsigned char>(directive[end])) != 0) {
+        end++;
+    }
+
+    return begin == std::string_view::npos ? "" : std::string(directive.substr(begin, end - begin));
 }
 
 bool includes_cove_file(std::string_view directive) {

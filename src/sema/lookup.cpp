@@ -366,10 +366,18 @@ const CName *c_typedef_name(const Module &module, std::span<const Ident> referen
                               : find_unqualified(module.scope, name) != nullptr ||
                                     module.scope.ambiguous_imports.contains(name);
 
-    const CDeclarations &c = qualified ? binding->second->c_exported : module.c_visible;
-    auto found = c.typedefs.find(name);
+    // Unqualified, a typedef the module's C file declares but does not make visible binds too, with a warning (spec 2.4).
+    const CDeclarations *c = qualified                       ? &binding->second->c_exported
+                             : module.c_visible.has(name) ? &module.c_visible
+                                                           : find_in_c_file(module, name).entry;
 
-    return !has_cove && found != c.typedefs.end() ? &found->second : nullptr;
+    if (has_cove || c == nullptr) {
+        return nullptr;
+    }
+
+    auto found = c->typedefs.find(name);
+
+    return found != c->typedefs.end() ? &found->second : nullptr;
 }
 
 const SemType *c_typedef_type(const Module &module, std::span<const Ident> reference) {
