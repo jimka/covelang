@@ -12,4 +12,4 @@ Plan choices, not the user's and open to change (`plans/implemented/c-name-warni
 
 ## Known gaps
 
-- C name warnings: `warn_c_names` follows `NamePath::c_decl`, so a C name no visible header declares, C tags and members, an impl head or `T::f` on a C typedef, attributes and names in macro expansions do not warn; a single file in VS Code gets no such warnings, as the extension passes no option.
+- C name warnings: `warn_c_names` follows `NamePath::c_decl`, so a name Cove leaves to the C compiler unbound (one a header the module cannot see declares, a whole macro argument, one an untyped declaration may declare or that follows an `#include` in its block, and the names the C compiler confirms, builtins and those on lines it skips, spec 2.4), C tags and members, an impl head or `T::f` on a C typedef, attributes and names in macro expansions do not warn; a single file in VS Code gets no such warnings, as the extension passes no option.

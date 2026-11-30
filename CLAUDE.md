@@ -30,10 +30,10 @@ The compiler runs in stages; [ARCHITECTURE.md](ARCHITECTURE.md) describes each i
 
 1. **Import pre-pass** (`src/modules/`): reads only the import sections, to build the module graph and build order (Tarjan SCCs, so cycles are allowed); module search and target files (`<path>.<arch>.cove`).
 2. **Parser** (`src/lex/`, `src/parse/`): hand-written recursive descent for C23 plus Cove, in two passes, since C cannot be parsed without knowing which names are types: top-level declarations first, function bodies once every module's type names are known.
-3. **Declaration collection and name resolution** (`src/sema/collect*.cpp`, `src/sema/resolve.cpp`, `src/sema/lookup.cpp`): every module's declarations, impls and mangled names first, so cycles and use before declaration work, then each name bound to a module-level symbol, a local or a C declaration.
+3. **Declaration collection and name resolution** (`src/sema/collect*.cpp`, `src/sema/resolve.cpp`, `src/sema/lookup.cpp`): every module's declarations, impls and mangled names first, so cycles and use before declaration work, then each name bound to a module-level symbol, a local or a C declaration, or reported after the C compiler is asked.
 4. **Type checker** (`src/sema/check*.cpp`, `src/sema/types.h`): semantic types, auto-deref, method lookup, must-use, multiple return values, generics and bounds, `defer` scopes, null-safe access, vectors.
 5. **Backend** (`src/backend/`): one `.c` and one `<prefix>.cove.h` per module, plus the shared `cove_types.h`, with `#line` directives; generic copies and instances; then the C compiler, incrementally in a project (`src/backend/cc.cpp`).
-6. **C headers** (`src/sema/c_headers.cpp`): `import c` headers read through libclang, with visibility, typed macros and a cache.
+6. **C headers** (`src/sema/c_headers.cpp`): `import c` headers read through libclang, with visibility, typed macros, each module's own preprocessor lines and a cache.
 7. **Driver** (`src/main.cpp`, `src/project/`): the command line, `cove.project` and its profiles, `cove run` on files and scripts, `cove check`, its `--index` and `--extract`, `cove query`, and `--watch`.
 8. **Tests** (`src/sema/tests.cpp`, `src/project/test_runner.cpp`, `src/backend/mocks.cpp`): `cove test`, mocks and benchmarks.
 9. **Editor support** (`editors/vscode/`, `tools/vscode/`): the VS Code extension, fed by `cove check --index` and `--extract`.
