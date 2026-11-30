@@ -2,10 +2,10 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// Extract variable (docs/editors.md, Extracting a variable): a code action on any selection in a Cove file, whose
-// command asks cove where the selected expression's statement starts (docs/build.md, The extract query), checks the
-// edited text in both builds, applies it and opens the rename box on the new variable. A refusal is an Error whose
-// message VS Code shows.
+// Extract variable and Extract function (docs/editors.md, Extracting a variable, Extracting a function): code actions
+// on any selection in a Cove file, whose commands ask cove what the selection needs (docs/build.md, The extract
+// query), check the edited text in both builds, apply it and open the rename box on the new name. A refusal is an
+// Error whose message VS Code shows.
 'use strict';
 
 const path = require('path');
@@ -23,28 +23,40 @@ const byteOf = (text, at) => Buffer.byteLength(text.slice(0, at));
 /** A byte offset in a text's UTF-8 encoding as the UTF-16 offset. */
 const charOf = (text, byte) => Buffer.from(text).subarray(0, byte).toString().length;
 
+/** The indentation step in spaces when no editor gives one: VS Code's default `editor.tabSize`, which it mirrors. */
+const DEFAULT_TAB_SIZE = 4;
+
+/** Text made only of blanks and comments. */
+const BLANK = /^(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*$/;
+
+/** The start and end of the selection in the document's text, in UTF-16 units, without the blanks around it. */
+const trimmed = (document, range) => {
+    const selected = document.getText().slice(document.offsetAt(range.start), document.offsetAt(range.end));
+    const start = document.offsetAt(range.start) + selected.length - selected.trimStart().length;
+
+    return [start, start + selected.trim().length];
+};
+
 /**
- * Offer Extract variable for every non-empty selection, without running anything, and register its command, which
- * shows a refusal as an error.
+ * Offer Extract variable and Extract function for every non-empty selection, without running anything, and register
+ * their commands, which show a refusal as an error.
  *
  * @param context - the extension's context.
  */
 function registerExtract(context) {
-    const provideCodeActions = (document, range) => {
-        if (range.isEmpty) {
-            return [];
-        }
+    const provideCodeActions = (document, range) => (range.isEmpty ? [] : ['variable', 'function'].map(kind => {
+        const action = new vscode.CodeAction(`Extract ${kind}`, vscode.CodeActionKind.RefactorExtract.append(kind));
+        const command = `cove.extract${kind[0].toUpperCase()}${kind.slice(1)}`;
+        action.command = { command, title: action.title, arguments: [document.uri, range] };
 
-        const action = new vscode.CodeAction('Extract variable', vscode.CodeActionKind.RefactorExtract.append('variable'));
-        action.command = { command: 'cove.extractVariable', title: action.title, arguments: [document.uri, range] };
-
-        return [action];
-    };
-    const command = (uri, range) => extractVariable(vscode.workspace.textDocuments
+        return action;
+    }));
+    const command = extract => (uri, range) => extract(vscode.workspace.textDocuments
         .find(document => document.uri.fsPath === uri.fsPath), range)
         .catch(failure => vscode.window.showErrorMessage(failure.message));
 
-    context.subscriptions.push(vscode.commands.registerCommand('cove.extractVariable', command),
+    context.subscriptions.push(vscode.commands.registerCommand('cove.extractVariable', command(extractVariable)),
+        vscode.commands.registerCommand('cove.extractFunction', command(extractFunction)),
         vscode.languages.registerCodeActionsProvider({ language: 'cove', scheme: 'file' }, { provideCodeActions },
             { providedCodeActionKinds: [vscode.CodeActionKind.RefactorExtract] }));
 }
@@ -56,9 +68,7 @@ function registerExtract(context) {
  * @throws Error - with the reason, when cove refuses the selection or finds an error in the edited text.
  */
 async function extractVariable(document, range) {
-    const selected = document.getText().slice(document.offsetAt(range.start), document.offsetAt(range.end));
-    const start = document.offsetAt(range.start) + selected.length - selected.trimStart().length;
-    const end = start + selected.trim().length;
+    const [start, end] = trimmed(document, range);
     const { text, lines } = await query(document, 'variable', start, end);
     const insert = charOf(text, Number(lines[0][1]));
     const name = freshName([text], 'value');
@@ -70,10 +80,58 @@ async function extractVariable(document, range) {
 }
 
 /**
+ * Turn the selected statements, without the blanks around them, into a call of a new `static void` function after the
+ * enclosing one, which they become the body of, then open the rename box on the call's name.
+ *
+ * @throws Error - with the reason, when cove refuses the selection or finds an error in the edited text.
+ */
+async function extractFunction(document, range) {
+    const [start, end] = trimmed(document, range);
+    const { text, lines } = await query(document, 'function', start, end);
+    const [head, close, first, next] = lines[0].slice(1).map(byte => charOf(text, Number(byte)));
+
+    if (!BLANK.test(text.slice(start, first)) || !BLANK.test(text.slice(end, next))) {
+        throw new Error('Select whole statements of one block.');
+    }
+
+    const name = freshName([text], 'helper');
+    const params = lines.filter(([kind]) => kind === 'param');
+    const body = lines.filter(([kind]) => kind === 'use').reverse().reduce((code, [, byte, local]) => {
+        const at = charOf(text, Number(byte)) - start;
+
+        return `${code.slice(0, at)}(*${local})${code.slice(at + local.length)}`;
+    }, text.slice(start, end));
+    const outer = /^[ \t]*/.exec(text.slice(text.lastIndexOf('\n', head - 1) + 1))[0];
+    const options = vscode.window.activeTextEditor?.options;
+    const step = options?.insertSpaces === false ? '\t' : ' '.repeat(Number(options?.tabSize) || DEFAULT_TAB_SIZE);
+    const prefix = text.slice(text.lastIndexOf('\n', start - 1) + 1, start);
+    const after = text.includes('\n', close) ? text.indexOf('\n', close) : text.length;
+    const call = `${name}(${params.map(([, local, how]) => (how === 'pointer' ? `&${local}` : local)).join(', ')});`;
+    const helper = `\n\n${outer}static void ${name}(${params.map(param => param[3]).join(', ')}) {\n`
+        + `${reindent(body, prefix, outer + step)}\n${outer}}`;
+
+    await apply(document, [{ start, end, text: call }, { start: after, end: after, text: helper }], start);
+}
+
+/**
+ * The lines of `body` re-indented: the first gets `indent`, every other one that is not blank loses the indentation
+ * common to them and to `prefix` when that is blank, and gets `indent`; blank lines become empty.
+ *
+ * @param prefix - the text before `body` on its first line.
+ */
+function reindent(body, prefix, indent) {
+    const lines = body.split('\n');
+    const common = Math.min(...lines.slice(1).filter(line => line.trim()).concat(prefix.trim() ? [] : [prefix])
+        .map(line => /^[ \t]*/.exec(line)[0].length));
+
+    return lines.map((line, i) => (i === 0 ? indent + line : line.trim() && indent + line.slice(common))).join('\n');
+}
+
+/**
  * Ask cove's extract query about bytes `start` to `end` of the document's text, in a file of the project and a trusted
  * workspace.
  *
- * @param kind - the query's kind, `variable`.
+ * @param kind - the query's kind, `variable` or `function`.
  * @param start - the selection's start, in UTF-16 units from 0.
  * @param end - its end.
  * @returns the text cove read and the answer's lines, each split into its fields, the first of kind `kind`.
@@ -165,4 +223,4 @@ function freshName(texts, base) {
     return name;
 }
 
-module.exports = { registerExtract, extractVariable, freshName };
+module.exports = { registerExtract, extractVariable, extractFunction, freshName, reindent };

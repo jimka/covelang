@@ -162,7 +162,7 @@ Options:
 | `--bench` | `cove test` only: run the `[[bench]]` functions instead of the tests, with the release profile, one at a time, with no timeout unless `--timeout` gives one, and print what each prints |
 | `--tests` | `cove check` only, in a project: check the test build instead of the program ([Checking](#checking)) |
 | `--index` | `cove check` only: also print the editor index on stdout ([The editor index](#the-editor-index)) |
-| `--extract K:B:E:FILE` | `cove check` only: print what extracting bytes B to E of FILE as K (`variable`) needs, instead of the index ([The extract query](#the-extract-query)) |
+| `--extract K:B:E:FILE` | `cove check` only: print what extracting bytes B to E of FILE as K, `variable` or `function`, needs, instead of the index ([The extract query](#the-extract-query)) |
 | `--unsaved` | `cove check` only: read unsaved files from stdin and check them instead of the saved ones ([Checking](#checking)) |
 | `--root DIR` | single file only: the source root (default: the file's directory) |
 | `-d DIR` | single file only: the directory for generated C |
@@ -351,16 +351,30 @@ What the index leaves out: attributes and their arguments, which name no Cove de
 
 ## The extract query
 
-`cove check --extract <kind>:<begin>:<end>:<file>` answers one question for an editor's Extract variable ([editors](editors.md#extracting-a-variable)): can bytes `<begin>` to `<end>` of `<file>` become a variable, and where does its declaration go? `<kind>` is `variable`; the offsets count bytes from 0 in the text the check reads, the `--unsaved` text included; `<file>` is absolute, or relative to the project directory in a project and to the current directory for a single file, as for `--unsaved`, and comes last, so that it may hold `:`. The check runs as usual, its diagnostics on stderr and its exit status the check's, and once name resolution has finished without an error it prints the answer on stdout instead of anything else; `--extract` with `--index` is an error, and so is a request of another form.
+`cove check --extract <kind>:<begin>:<end>:<file>` answers one question for an editor's Extract variable and Extract function ([editors](editors.md#extracting-a-variable)): can bytes `<begin>` to `<end>` of `<file>` become a variable, and where does its declaration go, or become a function, and what does it need? `<kind>` is `variable` or `function`; the offsets count bytes from 0 in the text the check reads, the `--unsaved` text included; `<file>` is absolute, or relative to the project directory in a project and to the current directory for a single file, as for `--unsaved`, and comes last, so that it may hold `:`. The check runs as usual, its diagnostics on stderr and its exit status the check's, and once name resolution has finished without an error it prints the answer on stdout instead of anything else; `--extract` with `--index` is an error, and so is a request of another form.
 
-The answer is one line of tab-separated fields:
+The answer is lines of tab-separated fields: a `refuse` line alone, a `variable` line alone, or a `function` line, then a `param` line per parameter in the order of their declarations, then a `use` line per use of a `pointer` parameter, in the order of the text:
 
 | Line | Fields |
 |---|---|
 | `variable` | the byte offset of the statement the declaration goes before |
+| `function` | the byte offsets of the enclosing function's first token; of its `}`; of the first statement selected; of the item after the last one, or of the block's `}` |
+| `param` | the name of a variable or parameter the statements name and do not declare; `value` or `pointer`; its declaration as a parameter |
+| `use` | the byte offset of a name of a `pointer` parameter in the selection; the name |
 | `refuse` | why the selection cannot be extracted, as a message for a person |
 
-The refusals are messages meant to be shown, not a list to match: [editors](editors.md#extracting-a-variable) says what each covers. A file the build does not load gets `refuse` with `cove does not load <file> in this build.`
+For a function, the statements are the items of the innermost block around the selection that start in it; the editor checks that only blanks and comments lie between the selection's start and the first, and between its end and the next item. For the loop of [editors](editors.md#extracting-a-function), with `|` for each tab and made-up offsets:
+
+```text
+function|560|1032|612|741
+param|p|pointer|Point *p
+param|total|pointer|int *total
+use|656|total
+use|665|p
+use|690|total
+```
+
+The refusals are messages meant to be shown, not a list to match: [editors](editors.md#extracting-a-variable) and [Extracting a function](editors.md#extracting-a-function) say what each covers. A file the build does not load gets `refuse` with `cove does not load <file> in this build.`
 
 ## Testing
 
