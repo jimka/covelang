@@ -2,6 +2,7 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <climits>
@@ -20,6 +21,7 @@
 #include "project/init.h"
 #include "project/project.h"
 #include "project/test_runner.h"
+#include "project/watch.h"
 #include "sema/c_headers.h"
 #include "sema/check.h"
 #include "sema/collect.h"
@@ -37,7 +39,7 @@ namespace {
 
 constexpr const char *USAGE = R"(usage: cove [<command> [options] [<file>] [-- program arguments]]
        cove run [options] <file> [program arguments]
-       cove test [--release] [--bench] [--filter TEXT] [--timeout N] [-j N] [--cc CMD] [--cflag FLAG] [--c-visibility V] [--warn-c-names] [--warn-unused-imports] [-Werror]
+       cove test [--release] [--bench] [--filter TEXT] [--timeout N] [-j N] [--cc CMD] [--cflag FLAG] [--c-visibility V] [--warn-c-names] [--warn-unused-imports] [-Werror] [--watch]
 
 Without a file, a command works on the project (cove.project, which `cove init` creates) in this
 directory or a parent, and bare `cove` builds it.
@@ -72,6 +74,7 @@ options:
   --index           check: also print the editor index of the checked program on stdout (docs/build.md)
   --extract K:B:E:FILE  check: print what extracting bytes B to E of FILE as K, variable or function, needs (docs/build.md)
   --unsaved         check: read unsaved files from stdin, '<bytes> <path>' then the text, and use them instead of the saved files
+  --watch           build, run, test, check in a project: run again whenever a source, std or cove.project file changes
 
 environment:
   COVE_PATH       directories searched for modules after the source root, separated by ':'
@@ -170,6 +173,18 @@ struct Options {
 
     /** From cove::library_dirs(), read before a project command changes directory. */
     std::vector<std::string> library_dirs;
+
+    /** `--watch`: run the command again whenever a watched file changes (docs/build.md, Watching). */
+    bool watch = false;
+
+    /** The arguments after `cove`, which `--watch` runs again without itself. */
+    std::vector<std::string> command_line;
+
+    /** The indexes in command_line of the arguments parse_options took as the `--watch` flag. */
+    std::vector<size_t> watch_flags;
+
+    /** The index in command_line where the program arguments start, past a `--` that ends the options. */
+    size_t program_at = 0;
 };
 
 /** Store the value of an option that takes one, advancing `i`. Returns false if the value is missing or invalid. */
@@ -233,6 +248,8 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
     }
 
     opts.command = args[0];
+    opts.command_line = args;
+    opts.program_at = args.size();
 
     for (size_t i = 1; i < args.size(); i++) {
         const std::string &arg = args[i];
@@ -243,6 +260,7 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
 
         if (arg == "--") {
             opts.program_args.assign(args.begin() + static_cast<long>(i) + 1, args.end());
+            opts.program_at = i;
 
             break;
         }
@@ -259,6 +277,9 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
             opts.index = true;
         } else if (arg == "--unsaved") {
             opts.unsaved = true;
+        } else if (arg == "--watch") {
+            opts.watch = true;
+            opts.watch_flags.push_back(i);
         } else if (arg == "--release") {
             opts.release = true;
         } else if (arg == "--bench") {
@@ -281,6 +302,7 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
             // `cove run FILE`: the rest is the program's, `--` included, as an interpreter passes a script's arguments.
             if (opts.command == "run") {
                 opts.program_args.assign(args.begin() + static_cast<long>(i) + 1, args.end());
+                opts.program_at = i + 1;
 
                 break;
             }
@@ -318,6 +340,13 @@ bool check_mode_options(const Options &opts, bool project_mode) {
         message = "'--extract' replaces '--index'";
     } else if (opts.unsaved && opts.command != "check") {
         message = "'--unsaved' belongs to 'cove check'";
+    } else if (opts.watch && opts.command != "build" && opts.command != "run" && opts.command != "test" &&
+               opts.command != "check") {
+        message = "'--watch' belongs to 'build', 'run', 'test' and 'check'";
+    } else if (opts.watch && opts.unsaved) {
+        message = "'--watch' checks the saved files on each change; it takes no '--unsaved'";
+    } else if (opts.watch && !project_mode) {
+        message = "'--watch' needs a project; a single file is not watched";
     } else if (opts.command == "clean" && !opts.entry.empty()) {
         message = "'clean' takes no file; it removes the project's build directory";
     } else if (!project_mode && opts.release) {
@@ -624,10 +653,15 @@ int build_and_run(const Options &opts, cove::Program &program) {
     return EXIT_COMPILE_ERROR;
 }
 
+/** The directory of the selected profile's executable and generated C, relative to the project directory. */
+std::string profile_dir(const Options &opts) {
+    return opts.release ? "build/release" : "build/debug";
+}
+
 /** Run a project's build output as far as the command asks; the program runs in `start_dir`. */
 int build_project(const Options &opts, const cove::Project &project, cove::Program &program,
                   const fs::path &start_dir) {
-    std::string out = opts.release ? "build/release" : "build/debug";
+    std::string out = profile_dir(opts);
     std::string exe = out + "/" + project.name;
     std::vector<std::string> c_files;
     cove::CcCommand cmd;
@@ -815,6 +849,34 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
     return build(opts, program, out_dir, exe) ? 0 : EXIT_COMPILE_ERROR;
 }
 
+/**
+ * What `--watch` runs on each change: the command line without the arguments taken as the `--watch` flag, so that one
+ * that is an option's value or a program argument stays; for `run`, `build` without the program arguments, as the
+ * watcher starts the program itself.
+ *
+ * @param start_dir - where cove was started, where `cove run`'s program runs.
+ */
+cove::WatchCommand watch_command(const Options &opts, const fs::path &start_dir) {
+    bool run = opts.command == "run";
+    std::vector<std::string> args;
+
+    for (size_t i = 0; i < (run ? opts.program_at : opts.command_line.size()); i++) {
+        if (std::ranges::find(opts.watch_flags, i) == opts.watch_flags.end()) {
+            args.push_back(opts.command_line[i]);
+        }
+    }
+
+    if (run) {
+        args[0] = "build";
+    }
+
+    std::vector<std::string> roots = {"source"};
+    roots.insert(roots.end(), opts.library_dirs.begin(), opts.library_dirs.end());
+
+    return {.args = args, .roots = roots, .program_dir = run ? profile_dir(opts) : "",
+            .program_args = opts.program_args, .start_dir = start_dir.string()};
+}
+
 /** Run a project command from the directory of the project found at or above the current one. */
 int run_project(const Options &opts) {
     std::string dir = cove::find_project_dir();
@@ -846,6 +908,11 @@ int run_project(const Options &opts) {
         }
 
         return ec ? EXIT_COMPILE_ERROR : 0;
+    }
+
+    // The watcher reads no cove.project before the first run: each run reports a broken one, fixed while watching.
+    if (opts.watch) {
+        return cove::watch_project(watch_command(opts, start_dir)) ? 0 : EXIT_COMPILE_ERROR;
     }
 
     return cove::load_project(project) ? run_program(opts, &project, start_dir) : EXIT_COMPILE_ERROR;
