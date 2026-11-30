@@ -483,6 +483,18 @@ A kind with nothing to answer prints `(none)`. The exit status is 0 for an answe
 
 Limits: a qualifier matches the end of the scope path, so `source::geo::twice` names `twice` too; a trait's function is named without its trait, `area` and not `Area::area`; a field is qualified by its type when the index has member lines for that type. `callers` counts any use of a function, its address taken too, and none through a function pointer or a function-like macro, and a function body with a syntax error, which the index leaves out, has none. A file neither build loads is not queried.
 
+### For AI agents
+
+`cove-mcp`, which `make install` installs beside `cove`, offers the seven kinds to an AI agent as tools of the Model Context Protocol (MCP): `cove_def`, `cove_show`, `cove_refs`, `cove_callers`, `cove_callees`, `cove_impls` and `cove_outline`. Each takes `subject`, as `cove query` does, and an optional `path`, the project directory or a `.cove` file, by default the directory the server runs in; a file in the subject is relative to the project directory, or to the `.cove` file's directory, as the answers spell files, or absolute. Each returns the answer's lines, or cove's error with the result marked as an error. A line that is not one JSON-RPC request object, a batch included, gets the error Invalid Request, and a call whose `params`, tool name or `arguments` are not of the shapes above gets Invalid params; cove runs with no standard input, so it never reads the requests. It is a Python script that needs Python 3.9 or later and only its standard library, and it runs `cove query` for each call: the cove that `COVE` names, else the `cove` beside it, else `cove` on `PATH`.
+
+A `.mcp.json` at a project's root registers it for Claude Code, which asks once before it starts a project's server:
+
+```json
+{"mcpServers": {"cove": {"command": "cove-mcp"}}}
+```
+
+Two sentences in an agent's instructions make it use the tools: "For `.cove` files use the `cove_*` tools instead of grep and reading files: `cove_def` and `cove_show` for a declaration, `cove_refs` and `cove_callers` before changing one."
+
 ## Testing
 
 A test is a `[[test]]` function in a `*_test.cove` file under `source/`, at any depth, beside the code it tests

@@ -101,7 +101,7 @@ Early: the first release is 0.1.0, and the language is still changing. Developed
 ```sh
 make                          # builds build/debug_checked/cove
 make test                     # runs tests/run.sh
-make PROFILE=release install  # installs /usr/local/bin/cove, cove-perf2cpuprofile and the standard library; set PREFIX to change
+make PROFILE=release install  # installs /usr/local/bin/cove, cove-perf2cpuprofile, cove-mcp and the standard library; set PREFIX to change
 make docs                     # builds the website into build/site; the first run downloads MkDocs
 make vscode                   # writes build/cove.vsix, the VS Code extension (docs/editors.md)
 build/debug_checked/cove run tests/run/shapes/main.cove
