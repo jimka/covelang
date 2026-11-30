@@ -75,6 +75,7 @@ $ cove run counter.cove
 - Tests: `[[test]]` functions beside the code, run by `cove test` ([why](docs/rationale.md#tests)), and benchmarks beside them, run by `cove test --bench` ([why](docs/rationale.md#benchmarks)), with no framework and no cost to a normal build, mocks of any function, C ones included, and access to statics ([why](docs/rationale.md#mocks)).
 - Scripts: a file whose first line is `#!/usr/bin/env -S cove run` runs as `./tool`, and runs again without the C compiler until it changes ([why](docs/rationale.md#scripts)).
 - Watching: `cove run --watch` builds and restarts the program, and `cove test --watch` runs the tests, each time a source file changes ([how](docs/build.md#watching)).
+- Queries: `cove query callers Point::sum` answers where a name is declared, who uses or calls it, what it calls and what implements it in a few lines, for AI agents that would otherwise grep and read files ([how](docs/build.md#queries)).
 - A standard library that costs what its C calls cost: `std::libc`, `std::types`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::vec`, `std::pool`, `std::bench` and `std::test` ([why](docs/rationale.md#the-standard-library)).
 
 ## Documentation
@@ -87,6 +88,7 @@ $ cove run counter.cove
 | Look up a language rule | [Language specification](docs/spec.md) |
 | Look up a standard library module | [The standard library](docs/std/README.md) |
 | Look up a command or a `cove.project` key | [Building Cove programs](docs/build.md) |
+| Let an AI agent ask about a program's names | [Queries](docs/build.md#queries) |
 | Set up VS Code, or debug a program | [Editors and debugging](docs/editors.md) |
 | Find where a program spends its time | [Profiling Cove programs](docs/profiling.md) |
 
