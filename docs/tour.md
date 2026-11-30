@@ -29,7 +29,7 @@ A program with several files is easier to build as a project: `cove init hello` 
 
 Three things already differ from C:
 
-- **`import c` instead of `#include`.** It reads the header's declarations through Clang. `#include` still works for C headers, but `import c` is the Cove way.
+- **`import c` instead of `#include`.** It reads the header's declarations through Clang. `#include` still works for C headers, and its names are checked like an `import c` header's, in its file only, but `import c` is the Cove way.
 - **`main()` takes `()`, not `(void)`.** In C23 an empty parameter list means no parameters, so the old idiom is unnecessary.
 - **`printf`'s ignored return value is fine.** Functions from C headers keep C rules. Cove's own functions are stricter, as section 6 shows.
 
