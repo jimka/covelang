@@ -404,13 +404,14 @@ int main(void) {
 }
 ```
 
-**Why.** The point of Cove is that C libraries keep working, so a header has to be usable as it is. Cove reads it with libclang and the C compiler's flags, instead of guessing from the text, which gives the types that `.` and must-use need. A macro that stands for a value has that value's type, so `stdout.x` is `stdout->x`. In your own modules a header makes visible only what it declares, not what it includes (`stdio.h` does not bring `size_t`), so the imports of a file say what it uses. `c_visibility = "transitive"` gives C's meaning back.
+**Why.** The point of Cove is that C libraries keep working, so a header has to be usable as it is. Cove reads it with libclang and the C compiler's flags, instead of guessing from the text, which gives the types that `.` and must-use need. A macro that stands for a value has that value's type, so `stdout.x` is `stdout->x`. In your own modules a header makes visible only what it declares, not what it includes (`stdio.h` does not bring `size_t`), so the imports of a file say what it uses. `c_visibility = "transitive"` gives C's meaning back. Each module's generated C holds its own C file only, the headers of its imports at any depth and its own, so a header's macros reach only the modules that import it, and what Cove reads for a module is exactly what the C compiler sees for it. A name or tag in that C that the module cannot see still works, typed, with a warning that says which module to import. A file's own `#define`s and `#include`s go to the top of its `.c`, so `static int buf[N];` works as in C.
 
-**Cost.** Reading headers is compile time: about 37 ms for `std::libc`, kept in a cache that the next build reads instead. A module with preprocessor lines of its own is read with them, as one more C file when the cache cannot be used. The generated C still includes every header, and the C compiler sees what it always saw.
+**Cost.** Reading headers is compile time: about 37 ms for `std::libc`, kept in a cache that the next build reads instead. Each distinct module C file is one more parse when the cache cannot be used, about 10 to 40 ms; most modules share one. A type definition is in the types header of its import cycle, so changing it compiles again only the modules whose C includes that header.
 
 **Not chosen.**
 
 - Reading every header of the program as one C file: C libraries declare shared typedefs in several headers under guards, so only the first header read would declare them, and the others' modules would not see them.
+- One types header shared by every module: every module's C would see every header and every header's macros, so a name a module cannot see would still compile, and a macro of one module's header would replace a name in another's code.
 
 ## Checked names and calls
 
@@ -622,7 +623,7 @@ uint64_t multiply_high(uint64_t a, uint64_t b) {
 ```
 ```c
 // generated C, abridged
-__extension__ typedef unsigned __int128 uint128_t;    // in the shared types header
+__extension__ typedef unsigned __int128 uint128_t;    // in cove_types.h
 uint64_t mulhi__multiply_high(uint64_t a, uint64_t b) {
     uint128_t product = (uint128_t)a * b;
     return (uint64_t)(product >> 64);
@@ -631,7 +632,7 @@ uint64_t mulhi__multiply_high(uint64_t a, uint64_t b) {
 
 **Why.** Fast hashing (rapidhash, foldhash) and number formatting (Dragonbox, Schubfach, fast_float) are built on the full 128-bit product of two 64-bit values. C reaches it only through `__int128`, an extension, and gcc and clang compile `(uint128_t)a * b` to one multiply instruction. The names follow `<stdint.h>`'s pattern, which C23 reserves for such types; as keywords they need no import and no header. `__int128` is accepted so pasted C and C headers keep their types.
 
-**Cost.** None at run time: the type is the C compiler's own. Every types header carries two `__extension__` typedefs.
+**Cost.** None at run time: the type is the C compiler's own. `cove_types.h` carries two `__extension__` typedefs.
 
 **Not chosen.**
 
@@ -672,7 +673,7 @@ bool same(Vec4 a, Vec4 b) {
 ```
 ```c
 // generated C, abridged; V2 is typeof(float __attribute__((vector_size(2 * sizeof(float)))))
-typedef typeof(float __attribute__((vector_size(4 * sizeof(float))))) vectors__Vec3;    // in the shared types header
+typedef typeof(float __attribute__((vector_size(4 * sizeof(float))))) vectors__Vec3;    // in vectors.types.cove.h
 typedef typeof(float __attribute__((vector_size(4 * sizeof(float))))) vectors__Vec4;
 float vectors__float_x3__dot(const typeof(float __attribute__((vector_size(4 * sizeof(float))))) *self, vectors__Vec3 other) {
     vectors__Vec3 m = *self * other;
@@ -730,7 +731,7 @@ int first(int x) {
 ```
 ```c
 // generated C, abridged
-struct stack__Stack__int {        // in cove_types.h
+struct stack__Stack__int {        // in each file that spells Stack<int>
     int items[4];
     size_t count;
 };
@@ -782,7 +783,7 @@ struct order__Point order__later(struct order__Point p, struct order__Point q) {
 
 The comparison that C's `qsort` reaches through a function pointer is here a direct call the C compiler can inline, and the copy for `int` is `a < b` itself. A bound is satisfied by an impl anywhere in the program, and an impl may cover every instance of a generic struct whose arguments satisfy its bounds, `impl<T: ops::Eq> ops::Eq for Stack<T>`, with an instance's own impl winning. Impls may also attach to built-in and pointer types, `impl Hash for int` or `impl Hash for const char *`, so those types meet user bounds too ([spec 3.8](spec.md#38-impls-on-built-in-and-pointer-types)); their operators stay C's.
 
-**Cost.** None at run time beyond the copies themselves: each list of type arguments is one more function or struct in the C, as if written by hand, and a function's copy is compiled once in each module that uses it. A new instance struct changes the shared types header, so every module compiles again, as for any new type. The address of a copy can differ between modules.
+**Cost.** None at run time beyond the copies themselves: each list of type arguments is one more function or struct in the C, as if written by hand, and a function's copy is compiled once in each module that uses it. A new instance struct is defined in the files that spell it, so only the modules that use it compile again. The address of a copy can differ between modules.
 
 **Not chosen.**
 
