@@ -241,4 +241,4 @@ function rebound(index, p, edits, moved, name, where) {
     return '';
 }
 
-module.exports = { registerRename, renameEdits, preprocessorWords };
+module.exports = { registerRename, renameEdits, preprocessorWords, wordOf };

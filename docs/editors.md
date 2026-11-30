@@ -1,6 +1,6 @@
 # Editors and Debugging
 
-Cove comes with a VS Code extension, in `editors/vscode/` of the repository. It colours `.cove` files and `cove` blocks in Markdown, checks `.cove` files with `cove check` as you type and when you save, unsaved text included, and shows their errors and warnings, takes you to definitions, implementations and type definitions, finds references, highlights a name's occurrences, shows types and doc comments on hover, lists a file's declarations in the outline and the program's in Go to Symbol in Workspace, shows callers and callees, renames a declaration and its uses across the project, changes a function's parameters with its calls, renames and moves modules with their imports, colours names by what they are, shows the imports a file does not use and removes them, completes members after `.` and a module's names after `::`, lets you set breakpoints in `.cove` files, and makes gdb and LLDB show std's types readably and Cove names in the call stack. It has no dependencies and needs no network. Debugging uses the debuggers you already have: the generated C carries `#line` directives, and every build includes debug information ([building programs](build.md#coveproject)), so gdb and LLDB stop on Cove lines.
+Cove comes with a VS Code extension, in `editors/vscode/` of the repository. It colours `.cove` files and `cove` blocks in Markdown, checks `.cove` files with `cove check` as you type and when you save, unsaved text included, and shows their errors and warnings, takes you to definitions, implementations and type definitions, finds references, highlights a name's occurrences, shows types and doc comments on hover, lists a file's declarations in the outline and the program's in Go to Symbol in Workspace, shows callers and callees, renames a declaration and its uses across the project, turns a selected expression into a variable, changes a function's parameters with its calls, renames and moves modules with their imports, colours names by what they are, shows the imports a file does not use and removes them, completes members after `.` and a module's names after `::`, lets you set breakpoints in `.cove` files, and makes gdb and LLDB show std's types readably and Cove names in the call stack. It has no dependencies and needs no network. Debugging uses the debuggers you already have: the generated C carries `#line` directives, and every build includes debug information ([building programs](build.md#coveproject)), so gdb and LLDB stop on Cove lines.
 
 ## Installing the extension
 
@@ -82,6 +82,40 @@ F2 also refuses what it cannot rename, saying why: `self` and `Self`, a declarat
 Cove does not read preprocessor lines, so it cannot tell whether `area` in `#define AREA(p) (p).area()` is the method you rename. Each whole word of the old name in a preprocessor line of a file the rename edits, or of the declaration's file, is an edit you confirm: VS Code opens its refactor preview, with those edits ticked under `In a preprocessor line, which cove does not read`, and you untick the ones that are not the declaration, such as the macro's parameter `p` when you rename a local `p`. When no such line has the word, the rename applies at once. When `cove` cannot check the text, as one older than the extension, every edit opens in the preview, labelled `Not checked by cove`, for you to decide.
 
 The rename works on unsaved text and leaves the files it edits unsaved; Ctrl+Z undoes it. It needs indexes that have read the project's files as they are: when you have typed since the last check, F2 first checks both builds, which takes a moment. While a function body has a syntax error, the index stays behind the text, and F2 says `The index does not match the text yet: fix the syntax errors, or try again.` Like the checks, renaming runs `cove` only in a workspace you trust, and refuses in any other.
+
+## Extracting a variable
+
+Select an expression in a function body and choose **Extract variable** from the light bulb, Ctrl+. or Refactor… (Ctrl+Shift+R). The extension declares a variable holding the expression just before its statement, puts the variable where the expression was, then opens the rename box on it: type the name you want and press Enter. Until then it is named `value`, or `value2`, `value3` and so on when the file already holds that word, so that it names nothing the file names.
+
+```cove
+for (int i = 0; i < 3; i++) {
+    total += p.x * i;
+}
+```
+
+With `p.x * i` selected, this becomes:
+
+```cove
+for (int i = 0; i < 3; i++) {
+    auto value = p.x * i;
+    total += value;
+}
+```
+
+The variable is declared with `auto`, C23's inference, so it has the expression's own type, a typedef such as `size_t` included, and the value goes through no conversion. Only the selection is replaced, not other occurrences of the same text. Blanks around the selection do not count, but it must be one whole expression: `b * c` of `a + b * c` is one, `a + b` is not. An expression of a `for`'s first clause goes before the `for`, and one after a label, `case` or `default` stays after it, on a line of its own after the declaration.
+
+The extension refuses, with a message saying why:
+
+- part of an expression, or an expression inside a type or a designator: `Select a whole expression of a statement.`;
+- an expression with no value, a call that returns several values, an array, a function that is not called, and a string literal that becomes a `Str` where it is written ([spec 7.7](spec.md#77-string-literals-as-str)), each of which would change in a variable;
+- an expression that runs only in some cases or after another part of its statement, the right of `&&`, `||`, `??` or `,`, a branch of `?:` or a part of a `?.` chain, and one in `sizeof`, `alignof` or `_Generic`, which does not run at all;
+- an argument of a C macro, as in `assert(f(n) > 1)`, which the macro may evaluate once, several times or not at all, and of any other name Cove leaves to the C compiler undeclared;
+- an expression assigned to, incremented, whose address is taken or whose struct a `.` reads in place, also through parentheses, a subscript of an array or vector, and as a target of a destructuring (`a, b = f();`), since the variable would hold a copy;
+- a loop's condition or a `for`'s third clause, which run on every iteration, a `case` value and the initializer of a `static`, `thread_local` or `constexpr` object, which must stay constant, and an expression in a `defer` statement, which runs later;
+- an expression of a statement marked `[[inline]]` ([spec 7.5](spec.md#75-inlining)), where extracting could change which calls are inlined;
+- a statement that is the body of an `if`, `else`, loop or `switch` without braces: `Put the statement in braces first.`
+
+The extension asks `cove check --extract` ([the extract query](build.md#the-extract-query)) where the statement starts and whether the selection may move, then checks the edited text in each build, as for renaming, and refuses with cove's first new error, as a rename does. Extracting works on unsaved text and leaves the file unsaved; Ctrl+Z undoes the rename, then the extraction. It edits only files of the project, and runs `cove` only in a workspace you trust.
 
 ## Changing a signature
 
@@ -282,6 +316,7 @@ A `source` line with the script's absolute path in `~/.gdbinit` loads it in ever
 - Highlights show an assignment as a read: only declarations are writes. Go to Implementation does not find, from the struct, an impl on a pointer type written as a type name (`impl box_t *`), and on a name whose declaration's line you changed since the last check it gives the declaration. Go to Type Definition reaches structs, unions and enums only, not a typedef, a type parameter or a function pointer's type. Go to Symbol in Workspace lists only files of the projects whose files you opened, and no C declarations, fields or locals. The call hierarchy counts any use of a function as a call, taking its address too, misses calls through function pointers and function-like macros and those in a function body with a syntax error, and has no caller for a use outside every function. There is no type hierarchy.
 - Renaming edits only the files that the checks of the file's build hold, both builds for a project, so a file under `source/` that nothing imports keeps the old name, as does, for a single file, another file beside it that imports it, and it does not edit comments, doc comments, strings or attribute arguments. A clash that `cove check` leaves to the C compiler and that changes what no name means, such as a second local of one name in one block, is reported by the C compiler at the next build, not refused.
 - Changing a signature updates only the calls the checks record, not those in macros, files no build loads or C code, nor function pointer types, mocks' fakes or doc comments that name a parameter. It finds argument lists by scanning the text, joins a changed list on one line, guesses a removed argument's side effects from its text, and does not change return types, type parameters or parameter names. A new parameter's value is inserted as written at every call, where its names may mean something else, and an unknown name in it passes the check, which takes it for C, and fails at the next build.
+- Extracting a variable refuses some whole expressions it cannot match to the selection: `sizeof(T)`, `alignof(T)`, a string literal of several pieces, a generic function's name with type arguments and no call, and an expression in a type or a designator. An expression naming the variable its own declaration declares, as `f(n)` in `int n = f(n);`, moves before that declaration and names an outer `n`, or none. A bit-field read into `auto` gets the type the C compiler gives it. The extract query checks one build, the edit both.
 - Moving a module does not recognize an import whose path does not start on the line of its `import`, edits no file that neither build loads, and leaves comments, strings and documents that name the module as they are; a folder the move empties stays. A clash of generated C names after a move is reported by the next check.
 
 ## Other editors

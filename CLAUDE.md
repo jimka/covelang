@@ -30,9 +30,9 @@ The compiler runs in stages; [ARCHITECTURE.md](ARCHITECTURE.md) describes each i
 4. **Type checker** (`src/sema/check*.cpp`, `src/sema/types.h`): semantic types, auto-deref, method lookup, must-use, multiple return values, generics and bounds, `defer` scopes, null-safe access, vectors.
 5. **Backend** (`src/backend/`): one `.c` and one `<prefix>.cove.h` per module, plus the shared `cove_types.h`, with `#line` directives; generic copies and instances; then the C compiler, incrementally in a project (`src/backend/cc.cpp`).
 6. **C headers** (`src/sema/c_headers.cpp`): `import c` headers read through libclang, with visibility, typed macros and a cache.
-7. **Driver** (`src/main.cpp`, `src/project/`): the command line, `cove.project` and its profiles, `cove run` on files and scripts, `cove check` and its `--index`.
+7. **Driver** (`src/main.cpp`, `src/project/`): the command line, `cove.project` and its profiles, `cove run` on files and scripts, `cove check`, its `--index` and `--extract`.
 8. **Tests** (`src/sema/tests.cpp`, `src/project/test_runner.cpp`, `src/backend/mocks.cpp`): `cove test`, mocks and benchmarks.
-9. **Editor support** (`editors/vscode/`, `tools/vscode/`): the VS Code extension, fed by `cove check --index`.
+9. **Editor support** (`editors/vscode/`, `tools/vscode/`): the VS Code extension, fed by `cove check --index` and `--extract`.
 
 The scaffold's known gaps, limits the implementation accepts that the spec does not decide, are in the area files of [.agents/ssot/](.agents/ssot/README.md), beside the decisions; read the ones of the area you change, and record a new one there in the same change.
 

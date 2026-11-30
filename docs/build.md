@@ -162,6 +162,7 @@ Options:
 | `--bench` | `cove test` only: run the `[[bench]]` functions instead of the tests, with the release profile, one at a time, with no timeout unless `--timeout` gives one, and print what each prints |
 | `--tests` | `cove check` only, in a project: check the test build instead of the program ([Checking](#checking)) |
 | `--index` | `cove check` only: also print the editor index on stdout ([The editor index](#the-editor-index)) |
+| `--extract K:B:E:FILE` | `cove check` only: print what extracting bytes B to E of FILE as K (`variable`) needs, instead of the index ([The extract query](#the-extract-query)) |
 | `--unsaved` | `cove check` only: read unsaved files from stdin and check them instead of the saved ones ([Checking](#checking)) |
 | `--root DIR` | single file only: the source root (default: the file's directory) |
 | `-d DIR` | single file only: the directory for generated C |
@@ -347,6 +348,19 @@ Last comes a `keyword` line, two fields, for each keyword of the language, such 
 Each segment of an import path is a `namespace` name, pointing to the module the path up to it names when the program loads one: `std` in `import std::string;` points nowhere, as `std` is no module. So is the module before `::` of a C name (`io` in `io::printf`, with `std::libc::io` imported as `io`), and a C name in an import's list points to its header, as `m::name` would. A label has a `decl` line and each `goto` a `use` line pointing to the label of that name in the same function.
 
 What the index leaves out: attributes and their arguments, which name no Cove declaration, macros and string pieces a `.cove` file defines, and compiler built-ins such as `__builtin_expect`. The type of an impl on a built-in type or a pointer to one, such as `int` in `impl int`, has a keyword, not a declaration, and so no target.
+
+## The extract query
+
+`cove check --extract <kind>:<begin>:<end>:<file>` answers one question for an editor's Extract variable ([editors](editors.md#extracting-a-variable)): can bytes `<begin>` to `<end>` of `<file>` become a variable, and where does its declaration go? `<kind>` is `variable`; the offsets count bytes from 0 in the text the check reads, the `--unsaved` text included; `<file>` is absolute, or relative to the project directory in a project and to the current directory for a single file, as for `--unsaved`, and comes last, so that it may hold `:`. The check runs as usual, its diagnostics on stderr and its exit status the check's, and once name resolution has finished without an error it prints the answer on stdout instead of anything else; `--extract` with `--index` is an error, and so is a request of another form.
+
+The answer is one line of tab-separated fields:
+
+| Line | Fields |
+|---|---|
+| `variable` | the byte offset of the statement the declaration goes before |
+| `refuse` | why the selection cannot be extracted, as a message for a person |
+
+The refusals are messages meant to be shown, not a list to match: [editors](editors.md#extracting-a-variable) says what each covers. A file the build does not load gets `refuse` with `cove does not load <file> in this build.`
 
 ## Testing
 
