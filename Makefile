@@ -98,12 +98,14 @@ clean:
 test: $(TARGET)
 	$(Q)MKDOCS=$(if $(wildcard $(DOCS_STAMP)),$(abspath $(DOCS_VENV)/bin/mkdocs)) ./tests/run.sh $(TARGET)
 
-# Installs cove as $(PREFIX)/bin/cove, the profile converter as $(PREFIX)/bin/cove-perf2cpuprofile (docs/profiling.md)
-# and the standard library as $(PREFIX)/lib/cove, replacing an earlier one.
+# Installs cove as $(PREFIX)/bin/cove, the profile converter as $(PREFIX)/bin/cove-perf2cpuprofile (docs/profiling.md),
+# the MCP server as $(PREFIX)/bin/cove-mcp (docs/build.md) and the standard library as $(PREFIX)/lib/cove, replacing an
+# earlier one.
 install: $(TARGET)
 	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/lib
 	install -m 755 $(TARGET) $(DESTDIR)$(PREFIX)/bin/cove
 	install -m 755 tools/perf2cpuprofile.py $(DESTDIR)$(PREFIX)/bin/cove-perf2cpuprofile
+	install -m 755 tools/cove_mcp.py $(DESTDIR)$(PREFIX)/bin/cove-mcp
 	rm -rf $(DESTDIR)$(PREFIX)/lib/cove
 	cp -R $(LIBDIR) $(DESTDIR)$(PREFIX)/lib/cove
 

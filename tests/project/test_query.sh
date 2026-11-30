@@ -6,9 +6,10 @@ source "$(dirname "$0")/lib.sh"
 
 # cove query (docs/build.md, Queries): the seven kinds about a name or a place, answered from the indexes of the program
 # and of the test build; a file taken from the start directory; a single file; unsaved text; a library with tests only;
-# the errors, the note after a check with errors, a check that stops before name resolution, which shows why, and a
-# project with no file to check.
+# the errors, the note after a check with errors, and a check that stops before name resolution, which shows why;
+# then cove-mcp, the MCP server over cove query, when python3 is installed; last, a project with no file to check.
 
+repo=$(realpath "$(dirname "$0")/../..")
 printf '[project]\nname = "query"\n' >cove.project
 cat >source/geo.cove <<'COVE'
 struct Point {
@@ -211,6 +212,69 @@ cp geo.saved source/geo.cove
 fails "cove: error: '--unsaved' needs '<bytes> <path>' lines on stdin" q --unsaved def twice <<<'garbage'
 [ "$stderr" = "$("$COVE" check --unsaved 2>&1 >/dev/null <<<'garbage')" ]
 [[ $stderr != *'stopped before name resolution'* ]]
+
+# cove-mcp: the MCP stdio transport, a tool per kind over cove query.
+if command -v python3 >/dev/null; then
+    cat >requests.txt <<'JSON'
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"cove_callers","arguments":{"subject":"twice"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"cove_def","arguments":{"subject":"twise"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"cove_nothing","arguments":{}}}
+{"jsonrpc":"2.0","id":6,"method":"resources/list"}
+not json
+[{"jsonrpc":"2.0","id":8,"method":"ping"}]
+5
+{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"cove_def","arguments":[1]}}
+{"jsonrpc":"2.0","id":10,"method":"tools/call","params":[1]}
+{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":["cove_def"],"arguments":{"subject":"twice"}}}
+{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"cove_def","arguments":{"subject":7}}}
+{"jsonrpc":"2.0","id":13,"method":"ping"}
+JSON
+    COVE="$COVE" timeout 120 python3 "$repo/tools/cove_mcp.py" <requests.txt >answers.txt
+    q callers twice >callers.txt
+    python3 - answers.txt callers.txt <<'PY'
+import json, sys
+
+answers = [json.loads(line) for line in open(sys.argv[1])]
+callers = open(sys.argv[2]).read()
+assert [a["id"] for a in answers] == [1, 2, 3, 4, 5, 6, None, None, None, 9, 10, 11, 12, 13], answers
+assert answers[0]["result"] == {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
+                                "serverInfo": {"name": "cove", "version": "1"}}, answers[0]
+names = [tool["name"] for tool in answers[1]["result"]["tools"]]
+assert names == ["cove_def", "cove_show", "cove_refs", "cove_callers", "cove_callees", "cove_impls", "cove_outline"]
+assert answers[2]["result"] == {"content": [{"type": "text", "text": callers}], "isError": False}, answers[2]
+assert answers[3]["result"]["isError"] and "no declaration named 'twise'" in answers[3]["result"]["content"][0]["text"]
+assert answers[4]["error"]["code"] == -32602 and answers[4]["error"]["message"] == "unknown tool 'cove_nothing'"
+assert answers[5]["error"]["code"] == -32601 and answers[6]["error"]["code"] == -32700
+# A batch and a value that is no object are invalid requests; malformed params of a call are invalid params.
+assert [a["error"]["code"] for a in answers[7:13]] == [-32600, -32600, -32602, -32602, -32602, -32602], answers
+assert answers[13]["result"] == {}, answers[13]
+PY
+
+    # cove runs with no stdin of its own, so a cove that reads stdin cannot take the requests after its call.
+    printf '#!/bin/sh\ncat\n' >reads-stdin
+    chmod +x reads-stdin
+    { echo '{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"cove_def","arguments":{"subject":"x"}}}'
+      echo '{"jsonrpc":"2.0","id":15,"method":"ping"}'; } |
+        COVE=$PWD/reads-stdin timeout 120 python3 "$repo/tools/cove_mcp.py" >answers.txt
+    prints '{"jsonrpc": "2.0", "id": 14, "result": {"content": [{"type": "text", "text": ""}], "isError": false}}
+{"jsonrpc": "2.0", "id": 15, "result": {}}' cat answers.txt
+
+    # A file as the path, with COVE relative to the directory the server starts in, here source/, and a file in the
+    # subject relative to the path's directory, as the answers spell it.
+    call() {
+        echo "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}"
+    }
+    { call cove_callers "{\"subject\":\"twice\",\"path\":\"$PWD/one.cove\"}"
+      call cove_def "{\"subject\":\"one.cove:6:12\",\"path\":\"$PWD/one.cove\"}"; } |
+        (cd source && COVE=$(realpath --relative-to=. "$COVE") timeout 120 python3 "$repo/tools/cove_mcp.py") >answer.txt
+    python3 -c 'import json, sys; [print(json.loads(a)["result"]["content"][0]["text"], end="") for a in open(sys.argv[1])]' \
+        answer.txt >text.txt
+    prints 'one.cove:5:5: function main: calls on line 6
+one.cove:1:5: function twice: int twice(int x)' cat text.txt
+fi
 
 # A library with tests: only the test build is checked.
 rm source/main.cove
