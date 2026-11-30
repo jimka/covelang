@@ -5,11 +5,11 @@
 source "$(dirname "$0")/lib.sh"
 
 # cove check --index (docs/build.md, The editor index): a line per name, with what it is and where it is declared; the
-# type of each declaration, the members of each type the lines name, whose impls each module can call, and what m::name
-# reaches through each module; each file's blocks, module names and imported names, and the keywords; the same lines
-# when the C names come from the header cache; an index after a type error or a broken body, which a partial line
-# marks, none after an error that stops name resolution; unsaved text with --unsaved; the test build's files with
-# --tests.
+# type of each declaration, the members of each type the lines name and where each struct is declared, where each impl's
+# head is and its trait, whose impls each module can call, and what m::name reaches through each module; each file's
+# blocks, module names and imported names, and the keywords; the same lines when the C names come from the header
+# cache; an index after a type error or a broken body, which a partial line marks, none after an error that stops name
+# resolution; unsaved text with --unsaved; the test build's files with --tests.
 
 # index ARGS...: cove check --index ARGS, with `|` for each tab, as the expected lines below are written, without the
 # keyword lines, which the last part checks.
@@ -103,12 +103,15 @@ export|source/geo.cove|Point|struct|source/geo.cove|2|8|0
 export|source/main.cove|LIMIT|macro|source/calc.h|2|9|0
 export|source/main.cove|main|function|source/main.cove|4|5|0
 export|source/main.cove|twice|function|source/calc.h|1|5|0
+impl|source/geo.cove|11|6||0|0
+impl|source/geo.cove|17|15|source/geo.cove|7|7
 implements|source/geo.cove|18|9|source/geo.cove|8|9
 import|source/main.cove|Point|struct|source/geo.cove|2|8|0
 member|struct Point|area|method|source/geo.cove|18|9|int (const struct Point *)
 member|struct Point|sum|method|source/geo.cove|12|9|int (const struct Point *)
 member|struct Point|x|property|source/geo.cove|3|9|int
 member|struct Point|y|property|source/geo.cove|4|9|int
+tag|struct Point|source/geo.cove|2|8
 scope|source/main.cove|source/main.cove
 scope|source/main.cove|source/geo.cove
 scope|source/geo.cove|source/geo.cove
@@ -174,7 +177,9 @@ fails "'--index' belongs to 'cove check'" "$COVE" build --index
 
 # Member and scope lines: composed fields, a struct no code reads a field of, an instance's fields and its generic
 # impl's method, an impl on a pointer type, the declared types of parameters and a local, and two extension methods
-# behind a hub: `hidden`, whose module the hub imports, is out of main's scope; `passed`, re-exported, is in it.
+# behind a hub: `hidden`, whose module the hub imports, is out of main's scope; `passed`, re-exported, is in it. Tag
+# lines for a struct and an instance, at the generic; impl lines for the generic impl, the impl on a pointer type, at
+# its `impl` keyword, and an extension impl.
 cat >source/shapes.cove <<'COVE'
 struct Base {
     int id;
@@ -244,7 +249,12 @@ for line in 'decl|source/main.cove|4|24|1|parameter|source/main.cove|4|24|const 
     'scope|source/main.cove|source/shapes.cove' \
     'scope|source/main.cove|source/hub.cove' \
     'scope|source/main.cove|source/passed.cove' \
-    'scope|source/hub.cove|source/hidden.cove'; do
+    'scope|source/hub.cove|source/hidden.cove' \
+    'tag|struct Circle|source/shapes.cove|11|8' \
+    'tag|struct Pair<int>|source/shapes.cove|16|8' \
+    'impl|source/shapes.cove|21|9||0|0' \
+    'impl|source/shapes.cove|27|1||0|0' \
+    'impl|source/hidden.cove|3|6||0|0'; do
     grep -qxF "$line" <<<"$out"
 done
 
@@ -403,7 +413,7 @@ grep -qx 'keyword|defer' <<<"$keywords"
 # loaded too, and a module renamed by `as`; a C name in a module import's list and in a C header's; an enum's underlying
 # Cove typedef; the heads of impls on a C struct tag, a C typedef's pointer, an instance and a C typedef through `m::`;
 # `self`, at its method's `(`; a C struct's member and tag and a C enum's tag, at their places in the header; `io` before
-# a C name; a label and its `goto`; the same lines again from the header cache.
+# a C name; a label and its `goto`; a C struct's tag line; the same lines again from the header cache.
 mkdir -p g/source g/source/util
 printf '[project]\nname = "g"\n' >g/cove.project
 printf 'struct box {\n    int w;\n};\n\ntypedef struct box box_t;\n\nint util_c(void);\nint __box_secret(void);\nenum shade { LIGHT };\n' >g/source/box.h
@@ -481,7 +491,8 @@ for run in libclang cache; do
         'use|source/main.cove|43|6|4|namespace|source/util.cove|1|1|' \
         'use|source/main.cove|43|12|5|type|source/box.h|5|20|' \
         'use|source/main.cove|49|6|5|enum|source/box.h|9|6|' \
-        'member|struct box|w|property|source/box.h|2|9|int'; do
+        'member|struct box|w|property|source/box.h|2|9|int' \
+        'tag|struct box|source/box.h|1|8'; do
         grep -qxF "$line" <<<"$out" || { echo "$run: missing $line" >&2; false; }
     done
 
