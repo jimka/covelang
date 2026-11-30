@@ -72,12 +72,68 @@ bool parse_group_bodies(Module &module, const TypeOracle &oracle, const DeclGrou
     return ok;
 }
 
+/**
+ * Each `#include` of a C file in `tokens` that does not stand between declarations, at file scope or among an impl's
+ * or trait's items, which the generated C puts at file scope (spec 2.4): one inside a function, struct, union or enum
+ * body, an initializer or any other declaration. A `.cove` file's `#include` is left to the parser, which reports it.
+ */
+std::vector<Loc> misplaced_includes(const std::vector<Token> &tokens) {
+    std::vector<Loc> misplaced;
+    std::vector<bool> scopes;  // per open brace, whether it opens a C scope: an impl's or trait's body, always the
+                               // first, does not
+    bool items_next = false;   // the next brace opens an impl's or trait's body
+    bool begun = false;        // a declaration among the items has begun and not ended
+    bool to_semicolon = false; // it is a typedef or has an `=`, so it ends at its `;`, not at a `}`
+
+    for (const Token &token : tokens) {
+        bool in_scope = !scopes.empty() && scopes.back();
+
+        if (token.kind == TokenKind::Directive) {
+            if ((in_scope || begun) && is_include_directive(token.text) && !includes_cove_file(token.text)) {
+                misplaced.push_back(token.loc);
+            }
+        } else if (token.is("{")) {
+            scopes.push_back(in_scope || !items_next);
+            begun = in_scope || !items_next;
+            items_next = false;
+        } else if (token.is("}") && !scopes.empty()) {
+            bool closed_scope = scopes.back();
+            scopes.pop_back();
+            begun = (!scopes.empty() && scopes.back()) || (closed_scope && to_semicolon);
+            to_semicolon = to_semicolon && begun;
+        } else if (!in_scope) {
+            items_next = items_next || token.is("impl") || token.is("trait");
+            begun = !token.is(";");
+            to_semicolon = begun && (to_semicolon || token.is("=") || token.is("typedef"));
+        }
+    }
+
+    return misplaced;
+}
+
 } // namespace
+
+bool lex_module(Module &module) {
+    try {
+        module.tokens = tokenize(*module.file, module.imports.body_offset);
+    } catch (const FatalError &) {
+        return false;
+    }
+
+    for (const Token &token : module.tokens) {
+        if (token.kind == TokenKind::Directive) {
+            auto continued = static_cast<uint32_t>(std::ranges::count(token.text, '\n'));
+            module.directive_lines.emplace_back(token.loc.line, token.loc.line + continued);
+        }
+    }
+
+    module.misplaced_includes = misplaced_includes(module.tokens);
+
+    return true;
+}
 
 bool parse_module_declarations(Module &module, const TypeOracle &oracle) {
     try {
-        module.tokens = tokenize(*module.file, module.imports.body_offset);
-
         Parser parser(module, oracle);
         parser.parse_translation_unit();
 

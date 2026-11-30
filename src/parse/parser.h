@@ -33,7 +33,14 @@ public:
 };
 
 /**
- * Pass 1: lex the module and parse its top-level declarations, recording function bodies as token ranges.
+ * Lex the module's file after its import section into Module::tokens and record its preprocessor lines in
+ * Module::directive_lines; false after a lexing error, already reported.
+ */
+bool lex_module(Module &module);
+
+/**
+ * Pass 1: parse the tokens lex_module gave into the module's top-level declarations, recording function bodies as
+ * token ranges.
  *
  * At this point only the module's own earlier declarations and, through `oracle`, the C headers' typedef names are
  * known, so an unknown identifier is taken as a type name wherever the grammar requires a type (the start of a
@@ -41,7 +48,7 @@ public:
  * unambiguous.
  *
  * @param oracle - type-name knowledge; before collection it knows only the C headers.
- * @returns false on a lexical or syntax error, already reported.
+ * @returns false on a syntax error, already reported.
  */
 bool parse_module_declarations(Module &module, const TypeOracle &oracle);
 

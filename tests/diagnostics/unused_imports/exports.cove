@@ -1,0 +1,4 @@
+[[export("exported_three")]]
+int three(void) {
+    return 3;
+}

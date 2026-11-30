@@ -1,0 +1,118 @@
+import geo;
+import c "stdio.h";
+import c "stddef.h";
+import c "assert.h";
+#include "local.h"
+#define u8 unsigned char
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
+#define VEC(T) struct vec_##T
+
+struct Pair {
+    int a;
+    int b;
+}
+
+struct Point {
+    int x;
+    int y;
+}
+
+typedef struct {
+    struct Point base;
+    int r;
+} Circle;
+
+my_t global;
+
+int too_early(void) {
+    return LIMIT;
+}
+
+#define LIMIT 3
+
+int names(int length) {
+    int n = twise(3);
+    int t = twice(3);
+    int e = __builtin_expct(n, 1);
+    int k = size_t;
+    int c = u8;
+
+    return n + t + e + k + c;
+}
+
+int known(int n) {
+    const char *f = __func__;
+    (void)f;
+
+    return __builtin_expect(n, 1) + __LINE__ + LIMIT;
+}
+
+int typed(void) {
+    unsigned char buf[2] = { 0 };
+    u8 *p = buf;
+    p.x;
+    local_t l = { 1 };
+    local_get(&l).x;
+
+    return 0;
+}
+
+int unchecked(int length) {
+#if 0
+    nope(1, 2, 3);
+    (void)geo::twice(1, 2, 3);
+#endif
+    size_t a = offsetof(struct Pair, b);
+    size_t b = offsetof(Circle, base.x);
+    VEC(int) *v = 0;
+    (void)v;
+
+    return (int)(a + b) + MAX(lenght, 0);
+}
+
+int checked_argument(int length) {
+    assert(lenght > 0);
+
+    return length;
+}
+
+int calls(void) {
+    geo::Rect r = { 1, 2 };
+    local_t l = { 1 };
+    int sum = geo::twice(1, 2) + geo::area(1) + printf() + r.len(1) + local_get(&l, 2);
+
+    return sum + geo::twice(int);
+}
+
+int forwards(const char *fmt, ...args) {
+    return geo::say(fmt, ...args);
+}
+
+void wrong_kind(printf p);
+
+[[export("own_exported")]]
+int exported(int x) {
+    return x;
+}
+
+int positions(int x) {
+    int (*fp)(int) = exported;
+#ifdef CHECKED_NAMES_UNDEFINED
+    only_if_defined(x);
+#else
+    no_else(x);
+#endif
+
+    return (*fp)(1, 2) + own_exported(x) + after_endif();
+}
+
+impl Pair {
+#include "helpers.h"
+    int helped() const {
+        return helper() + self.a;
+    }
+}
+
+int main(void) {
+    return 0;
+}

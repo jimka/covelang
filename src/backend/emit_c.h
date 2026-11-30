@@ -37,4 +37,10 @@ namespace cove {
  */
 bool emit_program(Program &program, const std::string &out_dir, std::vector<std::string> &c_files);
 
+/**
+ * The C every module's generated file sees before its own, for the C names probe: cove_types.h's prelude, every
+ * `import c` header in its order and the hoisted `#include`s.
+ */
+std::string c_file_prefix(const Program &program);
+
 } // namespace cove

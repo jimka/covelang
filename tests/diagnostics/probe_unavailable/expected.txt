@@ -1,0 +1,1 @@
+main.cove:3:12: warning: Cove cannot tell whether 'twise' is declared: the C compiler 'cove-no-such-compiler' could not be started (spec 2.4)

@@ -241,10 +241,8 @@ DeclGroup *Parser::parse_declaration(DeclContext ctx, bool force_type_name) {
 DeclGroup *Parser::parse_directive() {
     const Token &tok = advance();
     std::string_view text = tok.text;
-    size_t name_begin = text.find_first_not_of(" \t", 1);
-    bool is_include = name_begin != std::string_view::npos && text.substr(name_begin, 7) == "include";
 
-    if (is_include && (text.find(".cove\"") != std::string_view::npos || text.find(".cove>") != std::string_view::npos)) {
+    if (includes_cove_file(text)) {
         fatal(tok.loc, "#include of a .cove file is not allowed; use import (spec 2.4)");
     }
 

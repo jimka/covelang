@@ -1,0 +1,7 @@
+main.cove:4:1: error: an #include inside a declaration or a body cannot be read where it stands; define the list as a macro in a header, as in '#define OPS(X) X(1) X(2)', and expand it here, as in 'OPS(CASE)' (spec 2.4)
+main.cove:11:1: error: an #include inside a declaration or a body cannot be read where it stands; define the list as a macro in a header, as in '#define OPS(X) X(1) X(2)', and expand it here, as in 'OPS(CASE)' (spec 2.4)
+main.cove:19:1: error: an #include inside a declaration or a body cannot be read where it stands; define the list as a macro in a header, as in '#define OPS(X) X(1) X(2)', and expand it here, as in 'OPS(CASE)' (spec 2.4)
+main.cove:23:1: error: an #include inside a declaration or a body cannot be read where it stands; define the list as a macro in a header, as in '#define OPS(X) X(1) X(2)', and expand it here, as in 'OPS(CASE)' (spec 2.4)
+main.cove:27:1: error: an #include inside a declaration or a body cannot be read where it stands; define the list as a macro in a header, as in '#define OPS(X) X(1) X(2)', and expand it here, as in 'OPS(CASE)' (spec 2.4)
+main.cove:31:1: error: an #include inside a declaration or a body cannot be read where it stands; define the list as a macro in a header, as in '#define OPS(X) X(1) X(2)', and expand it here, as in 'OPS(CASE)' (spec 2.4)
+main.cove:37:1: error: an #include inside a declaration or a body cannot be read where it stands; define the list as a macro in a header, as in '#define OPS(X) X(1) X(2)', and expand it here, as in 'OPS(CASE)' (spec 2.4)

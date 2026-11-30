@@ -1,0 +1,12 @@
+import c "stddef.h";
+import util;
+
+struct Pair {
+    int a;
+    int b;
+}
+
+// `b` names a member, which no C file declares, so it marks no import: util is unused.
+size_t offset(void) {
+    return offsetof(struct Pair, b);
+}

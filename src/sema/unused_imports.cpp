@@ -78,8 +78,11 @@ public:
      * program relies on without a name, then the words of the file's preprocessor lines and attributes.
      *
      * @param free_impls - free_impl_modules' result.
+     * @param c_names - Program::c_names, what some C file of the program declares.
      */
-    ImportUses(const Module &module, const std::unordered_set<const Module *> &free_impls) : _module(module) {
+    ImportUses(const Module &module, const std::unordered_set<const Module *> &free_impls,
+               const std::unordered_set<std::string> &c_names)
+        : _module(module), _c_names(c_names) {
         for (const Import &import : module.imports.imports) {
             if (import.kind == ImportKind::Module && !import.is_export && import.target != nullptr) {
                 _uses.push_back({&import, false, false, std::vector<bool>(import.names.size())});
@@ -127,11 +130,15 @@ public:
 
     /**
      * Mark what a name as resolved uses: each name before a `::`, a module, type or trait (`T::Tr::f`), by its
-     * spelling, the import or entry that bound it or the C name it names, an impl's module; a name left to C, a C
-     * struct or an unresolved name the file does not `#define`, marks every import, since any header in the program
-     * may declare it. `m::cname` needs no word for `m`: the C name marks m's import, whose module exposes it.
+     * spelling, the import or entry that bound it or the C name it names, an impl's module; a C struct, a C tag, or a
+     * name left to C that some C file of the program declares, marks every import, since any header in the program may
+     * be the one that declares it; an `[[export]]` name the imports whose module's header declares it; a name no C file
+     * declares, as `__func__` or a member in `offsetof`, marks none.
+     * `m::cname` needs no word for `m`: the C name marks m's import, whose module exposes it.
+     *
+     * @param tag - `path` is the tag of `struct`, `union` or `enum`, which C keeps apart from other names.
      */
-    void name(const NamePath &path) {
+    void name(const NamePath &path, bool tag = false) {
         if (path.segments.empty()) {
             return;
         }
@@ -152,8 +159,10 @@ public:
         if (bare && (path.c_decl != nullptr ||
                      (imported != _module.scope.imported.end() && imported->second == path.sym))) {
             word(last);
+        } else if (bare && unresolved && export_name(last)) {
+            return;
         } else if ((path.sym != nullptr && path.sym->is_c_struct()) ||
-                   (bare && unresolved && !_defines.contains(last))) {
+                   (bare && unresolved && (tag || _c_names.contains(last)))) {
             all();
         }
     }
@@ -211,6 +220,24 @@ private:
         }
     }
 
+    /**
+     * Mark each import whose module's header declares `name` as an `[[export]]` name, for a name left to C (spec 3.6).
+     *
+     * @returns true if the module's own or an import's header declares it.
+     */
+    bool export_name(const std::string &name) {
+        bool declared = declares_export_name(_module, _module, name);
+
+        for (Use &use : _uses) {
+            if (declares_export_name(_module, *use.import->target, name)) {
+                use.whole = true;
+                declared = true;
+            }
+        }
+
+        return declared;
+    }
+
     /** Mark every judged import used. */
     void all() {
         for (Use &use : _uses) {
@@ -218,13 +245,11 @@ private:
         }
     }
 
-    /** Each identifier of each preprocessor line as a word, and the name each `#define` defines kept in _defines. */
+    /** Each identifier of each preprocessor line as a word. */
     void directive_words() {
         auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
 
         for (const Token &token : _module.tokens) {
-            std::vector<std::string> words;
-
             for (size_t i = 0; token.kind == TokenKind::Directive && i < token.text.size(); i++) {
                 size_t start = i;
 
@@ -233,13 +258,8 @@ private:
                 }
 
                 if (i > start && std::isdigit(static_cast<unsigned char>(token.text[start])) == 0) {
-                    words.emplace_back(token.text.substr(start, i - start));
-                    word(words.back());
+                    word(std::string(token.text.substr(start, i - start)));
                 }
-            }
-
-            if (words.size() >= 2 && words[0] == "define") {
-                _defines.insert(words[1]);
             }
         }
     }
@@ -273,8 +293,8 @@ private:
     /** One per judged import, in the order of the imports. */
     std::vector<Use> _uses;
 
-    /** The names the file's `#define` lines define, which an unresolved name may be. */
-    std::unordered_set<std::string> _defines;
+    /** Program::c_names: an unresolved name some C file declares may be any import's. */
+    const std::unordered_set<std::string> &_c_names;
 };
 
 /** Mark the uses of the names, impl functions and struct operators of `module`'s arenas. */
@@ -294,7 +314,7 @@ void walk(ImportUses &uses, const Module &module, const ImplTable &impls) {
     }
 
     for (const TagDecl &tag : module.ast.all<TagDecl>()) {
-        uses.name(tag.name);
+        uses.name(tag.name, true);
         bounds(tag.type_params);
     }
 
@@ -343,7 +363,7 @@ std::vector<UnusedImport> find_unused_imports(Program &program) {
 
     for (const auto &module : program.modules) {
         if (module->in_source_root) {
-            ImportUses uses(*module, free_impls);
+            ImportUses uses(*module, free_impls, program.c_names);
             walk(uses, *module, program.impls);
             uses.unused(result);
         }

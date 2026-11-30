@@ -13,6 +13,6 @@ void in_low() {
     C_VAR.nope;          // struct Point, which has no member nope
     C_ADDR.nope;         // a pointer: '.' auto-derefs it
     C_NULL.nope;         // void *
-    C_TYPE.nope;         // not an expression: no diagnostic
+    ((C_TYPE)0).nope;    // a macro naming a type is a type
     C_CALL(1).nope;      // function-like: no diagnostic
 }

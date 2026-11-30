@@ -15,6 +15,7 @@
 #include <sys/statvfs.h>
 #include <vector>
 
+#include "backend/c_probe.h"
 #include "backend/cc.h"
 #include "backend/emit_c.h"
 #include "modules/module_graph.h"
@@ -28,6 +29,7 @@
 #include "sema/collect.h"
 #include "sema/extract.h"
 #include "sema/index.h"
+#include "sema/names.h"
 #include "sema/query.h"
 #include "sema/resolve.h"
 #include "sema/tests.h"
@@ -500,27 +502,35 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
 }
 
 /**
- * Read the C headers, then parse, collect, resolve and type-check every module, then find the unused imports for the
- * warning or the index that asks, then print the C and write it into `c_dir`. Each stage runs only if the previous one
- * succeeded, except that `check_only` goes on past function bodies with a syntax error.
+ * Lex every module, read the C headers with each module's preprocessor lines, then parse, collect, resolve and
+ * type-check every module, then report the names resolution could not place, asking the C compiler about those no
+ * header declares, then find the unused imports for the warning or the index that asks, then print the C and write it
+ * into `c_dir`. Each stage runs only if the previous one succeeded, except that `check_only` goes on past function
+ * bodies with a syntax error, and that a name's finding stops only the printing.
  *
- * @param cflags - the C compiler's flags, which libclang uses to read the C headers.
+ * @param cmd - the C compiler's command: libclang reads the C headers with its flags, and the compiler answers for the
+ * names no header declares.
  * @param check_only - for `cove check`: recover from syntax errors in function bodies, and write no C.
  * @param index - for `cove check --index`: where to write the editor index once name resolution succeeded; null for
  * none.
  * @param extract - for `cove check --extract`: the request to answer on stdout, in place of the index, once name
  * resolution succeeded; empty for none.
  */
-bool generate_c(cove::Program &program, const std::vector<std::string> &cflags, const std::string &c_dir,
+bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::string &c_dir,
                 std::vector<std::string> &c_files, bool check_only, std::ostream *index, const std::string &extract) {
-    if (!cove::read_c_headers(program, cflags, c_dir)) {
+    bool ok = true;
+
+    // Before the headers, which are read with each module's own preprocessor lines.
+    for (const auto &module : program.modules) {
+        ok = cove::lex_module(*module) && ok;
+    }
+
+    if (!ok || !cove::read_c_headers(program, cmd.cflags, c_dir)) {
         return false;
     }
 
-    bool ok = true;
-
     for (const auto &module : program.modules) {
-        cove::ModuleTypeOracle oracle(*module);
+        cove::ModuleTypeOracle oracle(*module, program.c_type_names);
         ok = cove::parse_module_declarations(*module, oracle) && ok;
     }
 
@@ -529,14 +539,30 @@ bool generate_c(cove::Program &program, const std::vector<std::string> &cflags, 
     }
 
     for (const auto &module : program.modules) {
-        cove::ModuleTypeOracle oracle(*module);
+        cove::ModuleTypeOracle oracle(*module, program.c_type_names);
         ok = cove::parse_module_bodies(*module, oracle, check_only) && ok;
     }
 
     // Some errors, such as identifiers containing `__`, are reported without stopping their stage. `cove check` goes
     // on past a function body with a syntax error, to report the other bodies' errors too.
     bool resolved = (ok || check_only) && cove::resolve_names(program);
-    ok = resolved && cove::check_types(program) && cove::error_count() == 0;
+    ok = resolved && cove::check_types(program);
+
+    // The names nothing the frontend reads declares go to the C compiler, once type checking has dropped those a
+    // destructuring discards (spec 2.4, 6.3).
+    if (resolved) {
+        std::vector<std::vector<std::string>> names = cove::unknown_names(program);
+        std::vector<std::unordered_map<std::string, cove::CAnswer>> answers;
+        std::string problem;
+
+        if (!names.empty()) {
+            answers = cove::probe_c_names(program, cmd, c_dir, names, problem);
+        }
+
+        cove::report_names(program, answers, problem);
+    }
+
+    ok = ok && cove::error_count() == 0;
 
     // Imports are judged only after a check without errors, when the warning or the index asks (warn_unused_imports).
     bool clean = ok;
@@ -569,7 +595,7 @@ bool build(const Options &opts, cove::Program &program, const std::string &out_d
     cove::CcCommand cmd;
 
     if (!make_cc_command(opts, cove::Project{}, cove::Profile{}, out_dir, program, cmd) ||
-        !generate_c(program, cmd.cflags, out_dir, c_files, opts.command == "check", opts.index, opts.extract)) {
+        !generate_c(program, cmd, out_dir, c_files, opts.command == "check", opts.index, opts.extract)) {
         return false;
     }
 
@@ -654,7 +680,7 @@ int build_and_run(const Options &opts, cove::Program &program) {
     // As in `cove build`'s single compiler call, the --cflags reach the link too, such as -L or -fsanitize=address.
     cmd.ldflags.insert(cmd.ldflags.begin(), opts.cflags.begin(), opts.cflags.end());
 
-    if (ok && generate_c(program, cmd.cflags, dir + "/c", c_files, false, nullptr, {}) &&
+    if (ok && generate_c(program, cmd, dir + "/c", c_files, false, nullptr, {}) &&
         cove::compile_incrementally(cmd, c_files, dir + "/obj", exe, opts.jobs)) {
         std::vector<std::string> argv = {opts.entry};
         argv.insert(argv.end(), opts.program_args.begin(), opts.program_args.end());
@@ -684,7 +710,7 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
     cove::CcCommand cmd;
 
     if (!make_cc_command(opts, project, selected_profile(opts, project), out + "/c", program, cmd) ||
-        !generate_c(program, cmd.cflags, out + "/c", c_files, opts.command == "check", opts.index, opts.extract)) {
+        !generate_c(program, cmd, out + "/c", c_files, opts.command == "check", opts.index, opts.extract)) {
         return EXIT_COMPILE_ERROR;
     }
 
@@ -710,7 +736,7 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
 
 /**
  * `cove test`: build the test files into one program in `build/<profile>-test`, then run the selected tests (spec 7.8).
- * `cove check --tests`: only the checks, which take no lock and write nothing but the C header cache.
+ * `cove check --tests`: only the checks, which take no lock and write nothing but the C header and C names caches.
  *
  * @returns 0 if a test was selected and none failed.
  */
@@ -725,7 +751,7 @@ int test_project(const Options &opts, const cove::Project &project, cove::Progra
 
     if ((!check && !cove::lock_build(out)) ||
         !make_cc_command(opts, project, profile, out + "/c", program, cmd) ||
-        !generate_c(program, cmd.cflags, out + "/c", c_files, check, opts.index, opts.extract)) {
+        !generate_c(program, cmd, out + "/c", c_files, check, opts.index, opts.extract)) {
         return EXIT_COMPILE_ERROR;
     }
 

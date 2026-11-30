@@ -211,8 +211,14 @@ bool Checker::check_destructuring_assignment(Stmt *stmt) {
 
     const std::vector<const SemType *> &results = assign->rhs->sem->results;
 
+    // A `_` target names nothing, so name resolution's finding for it goes (spec 2.4, 6.3).
+    std::vector<NameFinding> &findings = _program.modules[static_cast<size_t>(_module->index)]->name_findings;
+
     for (size_t i = 0; i < targets.size(); i++) {
-        if (!is_discard(targets[i])) {
+        const NamePath *discarded = is_discard(targets[i]) ? &targets[i]->name : nullptr;
+        std::erase_if(findings, [&](const NameFinding &found) { return found.path == discarded; });
+
+        if (discarded == nullptr) {
             const SemType *target = check_expr(targets[i]);
             reject_lane_group_operation(targets[i], "=");    // lanes read into a new vector are no target (7.11)
 

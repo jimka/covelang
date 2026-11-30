@@ -26,7 +26,7 @@ void bodies<T>(T a, T b, T *p, int n) {
     T c = a;
     c = b;
     T *q = &c;
-    size_t size = sizeof(T);
+    unsigned long size = sizeof(T);
     T d = (T){0};
     T e = *p;
     T f = p[1];

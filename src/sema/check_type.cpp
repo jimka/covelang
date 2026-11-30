@@ -129,7 +129,10 @@ const SemType *Checker::lower_named(NamePath &path) {
         return _types.tag_type(_types.tag_for_definition(*path.local.tag));
     }
 
-    return path.c_decl != nullptr ? path.c_decl->type : _types.unknown();
+    // A macro whose expansion is not a type, `VEC` or `ALIGNED`, names one Cove cannot see (spec 2.4).
+    bool typed = path.c_decl != nullptr && (!path.c_decl->is_macro || path.c_decl->names_type);
+
+    return typed ? path.c_decl->type : _types.unknown();
 }
 
 /** The type arguments written after `path`, lowered (lower_type_args); empty unless they fit `path.sym`'s. */

@@ -274,7 +274,7 @@ import other;
 import c "lib.h" { __listed };
 
 int own(void) {
-    return other_fn();
+    return other::other_fn();
 }
 
 static int helper(void) {
@@ -475,8 +475,8 @@ out=$(cd unused2 && index)
 # What keeps an import, and what does not, each main.cove of the project unused3 by its exact unused lines, from an
 # index that was printed: a trait impl on a built-in type that a bound needs, from a module only main imports, directly
 # or through another module; a module import whose header the file's own
-# `import c` header may rely on; a C struct tag and a name nothing declares, which keep every import but not an unused
-# list entry; an entry renamed by `as`, used by its alias; a name the file `#define`s, which keeps nothing, and a name
+# `import c` header may rely on; a C struct tag, which keeps every import but not an unused list entry, and a name no
+# C file declares, `__func__`, which keeps none; an entry renamed by `as`, used by its alias; a name the file `#define`s, which keeps nothing, and a name
 # in an attribute's arguments, which counts; a test file's `import std::test;` whose only mention is `[[test]]`; a
 # listed trait named in the middle of `T::Tr::f`, and a listed generic and typedef named only as an impl's head.
 mkdir -p unused3/source
@@ -525,7 +525,7 @@ int main() {
     return 0;
 }
 COVE
-[[ $(unused_lines) == '' ]]
+[[ $(unused_lines) == 'unused|source/main.cove|1|1|' ]]
 printf 'import geo { Point as P, Size as S };\n\nint main() {\n    P p = { 1 };\n\n    return p.x - 1;\n}\n' \
     >unused3/source/main.cove
 [[ $(unused_lines) == 'unused|source/main.cove|1|1|Size' ]]

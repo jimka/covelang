@@ -566,7 +566,9 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
             return std::ranges::any_of(ambiguous->second, [](const Symbol *sym) { return sym->is_type(); });
         }
 
-        return _module.c_visible.typedefs.contains(name_text);
+        // A visible C name is a type as it names one; another is one when some C file of the program declares it so.
+        return _module.c_visible.has(name_text) ? _module.c_visible.names_type(name_text)
+                                                : _c_type_names.contains(name_text);
     }
 
     auto binding = scope.module_bindings.find(std::string(module));
@@ -578,9 +580,9 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
     std::vector<Symbol *> found = exported_declarations(*binding->second, name_text);
     auto is_type = [](const Symbol *sym) { return !sym->is_static && sym->is_type(); };
 
-    // Without a Cove declaration, a C typedef the module exports (spec 2.5). An ambiguous name that may be a type
+    // Without a Cove declaration, a C type name the module exports (spec 2.5). An ambiguous name that may be a type
     // parses as one, so name resolution reports the ambiguity.
-    return found.empty() ? binding->second->c_exported.typedefs.contains(name_text)
+    return found.empty() ? binding->second->c_exported.names_type(name_text)
                          : std::ranges::any_of(found, is_type);
 }
 

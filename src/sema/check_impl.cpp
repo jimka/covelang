@@ -358,12 +358,13 @@ const SemType *Checker::member_call_type(Expr *call) {
 
     if (found.outcome == MemberLookup::Outcome::Method) {
         const SemType *result = method_call_type(call, *found.function, found.owner);
-        check_argument_conversions(call->lhs->sem, call->args, 1);
+        check_call_arguments(call, call->lhs->sem, 1);
 
         return result;
     }
 
     member->sem = found.outcome == MemberLookup::Outcome::Field ? found.field->type : _types.unknown();
+    check_call_arguments(call, member->sem, 0);
 
     return function_result(member->sem);
 }
@@ -503,7 +504,7 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     call->receiver_type = _types.without_quals(found.bound_type);
     call->receiver = receiver_kind(member);
     check_const_receiver(receiver_quals(member), *found.declared, member->member.loc);
-    check_argument_conversions(member->sem, call->args, 1);
+    check_call_arguments(call, member->sem, 1);
 
     return function_result(member->sem);
 }
@@ -565,7 +566,7 @@ const SemType *Checker::trait_call_type(Expr *call) {
     callee->sem = type;
     call->method = &function;
     check_const_receiver(addressed ? object_quals(address->lhs) : receiver->base->quals, *function.decl, first->loc);
-    check_argument_conversions(type, call->args, 0);
+    check_call_arguments(call, type, 0);
 
     return function_result(type);
 }

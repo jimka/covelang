@@ -5,18 +5,18 @@
 source "$(dirname "$0")/lib.sh"
 
 # cove check (docs/build.md, Checking): what cove emit reports, every function body's errors, the test build with
-# --tests, and nothing written but the C header cache.
+# --tests, and nothing written but the C header cache and the C names cache.
 
-# outputs: each file under build/ with its time, but the header cache, which a check may rewrite.
+# outputs: each file under build/ with its time, but the caches, which a check may rewrite.
 outputs() {
-    stamps build | grep -v '^debug/c/cove-c-headers.cache '
+    stamps build | grep -v '^debug/c/cove-c-headers.cache ' | grep -v '^debug/c/cove-c-probe.cache '
 }
 
-# No error: no output, status 0, and the build's header cache is the only file written.
+# No error: no output, status 0, and the build's caches are the only files written.
 out=$("$COVE" check 2>&1)
 [ -z "$out" ]
 [ -f build/debug/c/cove-c-headers.cache ]
-[ -z "$(find build -type f ! -name cove-c-headers.cache)" ]
+[ -z "$(find build -type f ! -name cove-c-headers.cache ! -name cove-c-probe.cache)" ]
 
 # After a build, a check leaves the build's files as they were, whatever it reports, and reuses its header cache.
 "$COVE" build >/dev/null
@@ -142,7 +142,7 @@ out=$("$COVE" check 2>/dev/null) || status=$?
 fails "source/extra.cove:1:1: error: type definitions contain each other by value" "$COVE" check
 [ "$(outputs)" == "$before" ]
 
-# Test files: only --tests reads them, and it takes no lock and writes nothing but the header cache.
+# Test files: only --tests reads them, and it takes no lock and writes nothing but the caches.
 printf 'int f() {\n    return 1;\n}\n' >source/extra.cove
 cat >source/extra_test.cove <<'COVE'
 import std::test;
@@ -155,7 +155,7 @@ fails "source/extra_test.cove:3:32: error: expected an expression, found ';'" "$
 [ "$status" -eq 1 ]
 [ ! -e build/debug-test.lock ]
 [ -f build/debug-test/c/cove-c-headers.cache ]
-[ -z "$(find build/debug-test -type f ! -name cove-c-headers.cache)" ]
+[ -z "$(find build/debug-test -type f ! -name cove-c-headers.cache ! -name cove-c-probe.cache)" ]
 fails "source/extra_test.cove:3:32" timeout 20 flock build/debug-test.lock "$COVE" check --tests
 [ "$status" -eq 1 ]
 

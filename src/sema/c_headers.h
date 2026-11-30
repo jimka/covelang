@@ -33,6 +33,18 @@ struct CName {
     std::string file{};
     unsigned line = 0;
     unsigned col = 0;
+
+    /** A function-like macro, whose arguments need not be expressions (spec 2.4). */
+    bool function_like = false;
+
+    /** An object-like macro whose expansion is a type, `#define u8 unsigned char`; `type` is that type (spec 2.4). */
+    bool names_type = false;
+
+    /**
+     * For a name the module's own preprocessor lines bring: 1 + the index into Module::directive_lines of the `#define`
+     * or `#include` that brings it, which a use must follow (spec 2.4); 0 for a name of an `import c` header.
+     */
+    uint32_t directive = 0;
 };
 
 /**
@@ -57,15 +69,37 @@ struct CDeclarations {
     bool has(const std::string &name) const {
         return typedefs.contains(name) || values.contains(name) || macros.contains(name);
     }
+
+    /** True if `name` is a type name here: a typedef, or a macro naming a type; a macro hides a typedef. */
+    bool names_type(const std::string &name) const {
+        auto macro = macros.find(name);
+
+        return macro != macros.end() ? macro->second.names_type : typedefs.contains(name);
+    }
 };
 
+struct Module;
+
 /**
- * Read the `import c` headers through libclang into `Module::c_exported` and `Module::c_visible` (spec 2.2, 2.5),
- * `program.c_macros` and the tags of `program.types`. A module's `c_exported` also holds what the modules it
- * re-exports pass on. What was read is kept in `cove-c-headers.cache` in `c_dir`, which the next run reads instead of
- * the headers when nothing it depends on changed. A program that imports no header never calls libclang. With
- * `program.strict_c_visibility`, a source-root module's headers make visible only their own declarations and those of
- * their private files (spec 2.4).
+ * The module's own preprocessor lines as C, one chunk per line (spec 2.4): a `#line` naming its place, then its text,
+ * or an empty line for an `#include` of a `.cove` file, which the parser reports.
+ */
+std::vector<std::string> directive_chunks(const Module &module);
+
+/**
+ * The module's own preprocessor lines as C, for libclang: directive_chunks joined. `starts`, when not null, gets the
+ * line of the output where each preprocessor line's text starts, counted from `first_line`.
+ */
+std::string directives_source(const Module &module, unsigned first_line, std::vector<unsigned> *starts);
+
+/**
+ * Read each module's C file through libclang, its `import c` headers and those of the modules it imports, then its own
+ * preprocessor lines, into `Module::c_exported`, `Module::c_visible` and `Module::skipped` (spec 2.2, 2.4, 2.5),
+ * `program.c_macros`, `c_names`, `c_type_names` and `c_headers_digest`, and the tags of `program.types`. A module's
+ * `c_exported` also holds what the modules it re-exports pass on. What was read is kept in `cove-c-headers.cache` in
+ * `c_dir`, which the next run reads instead of the headers when nothing it depends on changed. A program with no
+ * `import c` and no preprocessor line never calls libclang. With `program.strict_c_visibility`, a source-root module's
+ * headers make visible only their own declarations and those of their private files (spec 2.4).
  *
  * @param cflags - the C compiler's flags, so libclang sees the same include directories and macros; flags starting with
  * `-g`, which change only the debug information, are left out, also of the cache key.

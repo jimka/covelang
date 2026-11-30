@@ -37,6 +37,23 @@ constexpr size_t LINES_PER_HEADER = 2;
 /** Prefix of the probe variable type_macros declares for each macro: `__cove_macro_EOF`. */
 constexpr std::string_view PROBE_PREFIX = "__cove_macro_";
 
+/** Prefix of the probe typedef type_macros declares for each macro: `__cove_type_u8`. */
+constexpr std::string_view TYPE_PROBE_PREFIX = "__cove_type_";
+
+/** The entries a context has after its header lines, as offsets from the number of header lines. */
+enum ExtraEntry : uint8_t {
+    OWN_DEFINES,   // the macros the module's own `#define` lines define, visible in the module only
+    OWN_INCLUDES,  // the names of the files the module's own `#include` lines bring in first, in the module only
+    HIDDEN,        // the names of the files no header line makes visible (strict visibility), for Program::c_names
+    EXTRA_ENTRIES,
+};
+
+/** What one parse gave (HeaderReader::parse): names per header line, then the extra entries, and the skipped runs. */
+struct Context {
+    std::vector<CDeclarations> names;                 // one per header line, then OWN_DEFINES, OWN_INCLUDES, HIDDEN
+    std::vector<std::pair<size_t, size_t>> skipped;  // directive indexes, as Module::skipped
+};
+
 /** C's builtin types as libclang names them after typedefs are resolved; any kind missing here is unknown. */
 constexpr auto BUILTIN_KINDS = std::to_array<std::pair<CXTypeKind, BuiltinKind>>({
     {CXType_Void, BuiltinKind::Void}, {CXType_Bool, BuiltinKind::Bool}, {CXType_Char_S, BuiltinKind::Char},
@@ -104,8 +121,14 @@ public:
     bool load_cache();
     bool save_cache();
 
-    /** Record one top-level cursor: a typedef, function, variable, tag, enumeration (its constants) or macro. */
+    /** Record one top-level cursor: a typedef, function, variable, tag (its nested names) or macro. */
     void read_declaration(CXCursor cursor);
+
+    /** Note the in-memory file's `#include` on `line` that first brought in `file`: a header line, or the module's. */
+    void note_inclusion(CXFile file, unsigned line);
+
+    /** Add every name of every context but a module's own `#define`s to Program::c_names and c_type_names. */
+    void add_program_names();
 
 private:
     std::vector<const Import *> context(const Module &module, std::string &key) const;
@@ -116,11 +139,13 @@ private:
     const SemType *read_type(std::istream &in, const std::vector<TagInfo *> &tags,
                              const std::vector<const SemType *> &types);
     size_t write_type(const SemType *type, std::ostream &out);
-    bool parse(const std::vector<const Import *> &imports, bool strict, std::vector<CDeclarations> &out);
+    bool parse(const Module &module, const std::vector<const Import *> &imports, bool strict, Context &out);
+    void read_skipped_runs(CXTranslationUnit unit, Context &out) const;
+    uint32_t directive_at(unsigned line) const;
     void type_macros(CXIndex index, CXTranslationUnit unit, const std::string &headers);
     const SemType *expansion_type(CXCursor probe);
     void attribute_files_strictly(CXTranslationUnit unit, const std::vector<const Import *> &imports);
-    void record(CXCursor cursor, CXCursorKind kind, const std::string &name, CDeclarations &out);
+    void record(CXCursor cursor, CXCursorKind kind, const std::string &name, CDeclarations &out, uint32_t directive);
     const SemType *convert(CXType type);
     const SemType *convert_unqualified(CXType type);
     const SemType *convert_function(CXType type);
@@ -138,12 +163,17 @@ private:
     std::map<std::string, std::string> _files;  // every file a parse of this run read: the digest of what it read
     std::unordered_map<const TagInfo *, size_t> _tag_ids{{nullptr, 0}};   // save_cache: each tag's index
     std::unordered_map<const SemType *, size_t> _type_ids{{nullptr, 0}};  // save_cache: each type's index
-    std::unordered_map<std::string, std::vector<CDeclarations>> _parsed;  // by the headers, joined with newlines
-    std::vector<CDeclarations> *_out = nullptr;                           // one per header of the file being read
-    FileLines _lines_of;          // each file of the unit: the line whose header first brought it
-    FileLines _private_lines_of;  // each file: the lines whose header reaches it through private files
-    bool _strict = false;         // the unit is read with strict visibility
-    std::unordered_map<std::string, const SemType *> _macro_types;  // each typed macro of the file being read
+    std::unordered_map<std::string, Context> _parsed;  // by the context's key (context)
+    std::vector<CDeclarations> *_out = nullptr;        // the entries of the file being read: Context::names
+    size_t _headers = 0;                               // its number of header lines
+    std::vector<unsigned> _starts;  // the line where each of its own preprocessor lines starts (directives_source)
+    CXFile _own_file = nullptr;     // the in-memory file, which holds its own `#define`s
+    FileLines _lines_of;            // each file of the unit: the entry of the line whose `#include` first brought it
+    FileLines _private_lines_of;    // each file: the lines whose header reaches it through private files
+    std::unordered_map<CXFile, uint32_t> _own_directive_of;  // each file an own `#include` first brought: its index
+    bool _strict = false;                                    // the unit is read with strict visibility
+    std::unordered_map<std::string, const SemType *> _macro_types;       // each typed macro of the file being read
+    std::unordered_map<std::string, const SemType *> _macro_type_names;  // each of its macros naming a type
     std::unordered_map<std::string, TagInfo *> _tags;               // by USR, which is the same in every unit
 };
 
@@ -186,10 +216,16 @@ CXChildVisitResult visit_macro_name(CXCursor cursor, CXCursor /*parent*/, CXClie
     return CXChildVisit_Continue;
 }
 
-/** `clang_visitChildren`'s callback: append each probe variable to the `std::vector<CXCursor>` in `probes`. */
+/**
+ * `clang_visitChildren`'s callback: append each probe variable and probe typedef to the `std::vector<CXCursor>` in
+ * `probes`.
+ */
 CXChildVisitResult visit_probe(CXCursor cursor, CXCursor /*parent*/, CXClientData probes) {
-    if (clang_getCursorKind(cursor) == CXCursor_VarDecl &&
-        take(clang_getCursorSpelling(cursor)).starts_with(PROBE_PREFIX)) {
+    CXCursorKind kind = clang_getCursorKind(cursor);
+    std::string name = take(clang_getCursorSpelling(cursor));
+
+    if ((kind == CXCursor_VarDecl && name.starts_with(PROBE_PREFIX)) ||
+        (kind == CXCursor_TypedefDecl && name.starts_with(TYPE_PROBE_PREFIX))) {
         static_cast<std::vector<CXCursor> *>(probes)->push_back(cursor);
     }
 
@@ -231,14 +267,8 @@ bool is_noreturn(CXCursor function) {
            head.find("[[noreturn]]") != std::string::npos;
 }
 
-/** `clang_getInclusions`' callback: map a file to the header whose `#include` in the in-memory file brought it. */
-void visit_inclusion(CXFile file, CXSourceLocation *stack, unsigned depth, CXClientData lines_of) {
-    if (depth > 0) {  // depth 0 is the in-memory file; the bottom of the stack is one of its `#include` lines
-        unsigned line = 0;
-        clang_getFileLocation(stack[depth - 1], nullptr, &line, nullptr, nullptr);
-        static_cast<FileLines *>(lines_of)->try_emplace(file, std::vector<size_t>{line / LINES_PER_HEADER - 1});
-    }
-}
+/** `clang_getInclusions`' callback: hand each file and the in-memory file's line that included it to `reader`. */
+void visit_inclusion(CXFile file, CXSourceLocation *stack, unsigned depth, CXClientData reader);
 
 /** Each file of a parse: the files its `#include` directives name, also those an include guard skips. */
 using IncludeGraph = std::unordered_map<CXFile, std::vector<CXFile>>;
@@ -266,37 +296,75 @@ bool is_private(CXFile file, const std::string &header) {
            path.ends_with("/" + header);
 }
 
+void visit_inclusion(CXFile file, CXSourceLocation *stack, unsigned depth, CXClientData reader) {
+    if (depth > 0) {  // depth 0 is the in-memory file; the bottom of the stack is one of its `#include` lines
+        unsigned line = 0;
+        clang_getFileLocation(stack[depth - 1], nullptr, &line, nullptr, nullptr);
+        static_cast<HeaderReader *>(reader)->note_inclusion(file, line);
+    }
+}
+
+void HeaderReader::note_inclusion(CXFile file, unsigned line) {
+    if (line <= _headers * LINES_PER_HEADER) {
+        _lines_of.try_emplace(file, std::vector<size_t>{line / LINES_PER_HEADER - 1});
+    } else if (_lines_of.try_emplace(file, std::vector<size_t>{_headers + OWN_INCLUDES}).second) {
+        _own_directive_of.emplace(file, directive_at(line));
+    }
+}
+
+/** The index of the module's own preprocessor line that `line` of the in-memory file belongs to (directives_source). */
+uint32_t HeaderReader::directive_at(unsigned line) const {
+    auto after = std::ranges::upper_bound(_starts, line);
+
+    return after == _starts.begin() ? 0 : static_cast<uint32_t>(after - _starts.begin() - 1);
+}
+
 void HeaderReader::read_declaration(CXCursor cursor) {
     CXCursorKind kind = clang_getCursorKind(cursor);
     std::string name = take(clang_getCursorSpelling(cursor));
     CXFile file = nullptr;
-    clang_getExpansionLocation(clang_getCursorLocation(cursor), &file, nullptr, nullptr, nullptr);
+    unsigned line = 0;
+    clang_getExpansionLocation(clang_getCursorLocation(cursor), &file, &line, nullptr, nullptr);
 
     // A name reserved for the implementation (C23 7.1.3), such as `__off_t`, is recorded for the line that first
     // brought its file, also with strict visibility: drop_unlisted leaves it out unless the module lists it, and a
     // listed name may come from any header its own headers include (spec 2.4).
     const FileLines &lines_of = _strict && !name.starts_with("__") ? _private_lines_of : _lines_of;
     auto lines = lines_of.find(file);
+    auto own = _own_directive_of.find(file);
 
-    if (kind == CXCursor_StructDecl || kind == CXCursor_UnionDecl) {
+    if (kind == CXCursor_StructDecl || kind == CXCursor_UnionDecl || kind == CXCursor_EnumDecl) {
         // A struct that nothing else names, such as `struct tm` before any function uses it, still gets its members.
-        tag_of(cursor);
-    } else if (kind == CXCursor_EnumDecl) {
+        // C gives the constants of an enum and the tags nested in a struct file scope.
         tag_of(cursor);
         clang_visitChildren(cursor, visit_declaration, this);
+    } else if (file != nullptr && file == _own_file) {
+        record(cursor, kind, name, _out->at(_headers + OWN_DEFINES), directive_at(line) + 1);
+    } else if (own != _own_directive_of.end()) {
+        record(cursor, kind, name, _out->at(_headers + OWN_INCLUDES), own->second + 1);
     } else if (lines != lines_of.end()) {
-        for (size_t line : lines->second) {
-            record(cursor, kind, name, _out->at(line));
+        for (size_t entry : lines->second) {
+            record(cursor, kind, name, _out->at(entry), 0);
         }
-    } else if (kind == CXCursor_MacroDefinition) {
-        // A built-in or command-line macro, or with strict visibility one in a file no line reaches: every module's C
-        // sees it.
+    } else if (file != nullptr) {
+        record(cursor, kind, name, _out->at(_headers + HIDDEN), 0);
+    }
+
+    // A built-in or command-line macro, or with strict visibility one in a file no line reaches: every module's C
+    // sees it.
+    if (kind == CXCursor_MacroDefinition && file != _own_file && own == _own_directive_of.end() &&
+        lines == lines_of.end()) {
         _program.c_macros.insert(name);
     }
 }
 
-/** Add the typedef, function, variable, enumeration constant or macro `cursor` declares as `name` to `out`. */
-void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string &name, CDeclarations &out) {
+/**
+ * Add the typedef, function, variable, enumeration constant or macro `cursor` declares as `name` to `out`.
+ *
+ * @param directive - 1 + the index of the module's own preprocessor line that brings it, or 0 (CName::directive).
+ */
+void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string &name, CDeclarations &out,
+                          uint32_t directive) {
     CName *c = nullptr;
 
     if (kind == CXCursor_TypedefDecl) {
@@ -307,12 +375,24 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
                                        function && is_noreturn(cursor)});
     } else if (kind == CXCursor_MacroDefinition) {
         auto typed = _macro_types.find(name);
-        const SemType *type = typed != _macro_types.end() ? typed->second : _types.unknown();
+        auto named = _macro_type_names.find(name);
+        const SemType *type = named != _macro_type_names.end() ? named->second
+                              : typed != _macro_types.end()    ? typed->second
+                                                               : _types.unknown();
         c = &(out.macros[name] = CName{type, false, false, true});
+        c->function_like = clang_Cursor_isMacroFunctionLike(cursor) != 0;
+        c->names_type = named != _macro_type_names.end();
     }
 
-    if (c != nullptr) {
-        CPlace place = place_of(cursor);
+    if (c == nullptr) {
+        return;
+    }
+
+    c->directive = directive;
+    CPlace place = place_of(cursor);
+
+    // A macro of the module's own has no place a declaration can point to.
+    if (place.file != _path) {
         c->file = std::move(place.file);
         c->line = place.line;
         c->col = place.col;
@@ -327,10 +407,11 @@ void HeaderReader::attribute_files_strictly(CXTranslationUnit unit, const std::v
     IncludeGraph includes;
     clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_include_directive, &includes);
 
-    // The in-memory file includes one header per line of `imports`, in order; a copy, as the walk inserts into the map.
+    // The in-memory file includes one header per line of `imports`, in order, then those of the module's own lines; a
+    // copy, as the walk inserts into the map.
     std::vector<CXFile> headers = includes[clang_getFile(unit, _path.c_str())];
 
-    for (size_t line = 0; line < headers.size(); ++line) {
+    for (size_t line = 0; line < imports.size() && line < headers.size(); ++line) {
         std::vector<CXFile> pending{headers[line]};
 
         while (!pending.empty()) {
@@ -355,9 +436,10 @@ void HeaderReader::attribute_files_strictly(CXTranslationUnit unit, const std::v
 }
 
 /**
- * Fill `_macro_types` with the type of each object-like macro of `unit` whose expansion is an expression (spec 2.4).
- * The expansions are read by parsing `headers`, the file `unit` was parsed from, again with a probe per macro a file
- * defines after it: `static __auto_type __cove_macro_EOF = (EOF);`.
+ * Fill `_macro_types` with the type of each object-like macro of `unit` whose expansion is an expression, and
+ * `_macro_type_names` with that of each whose expansion is a type (spec 2.4). The expansions are read by parsing
+ * `headers`, the file `unit` was parsed from, again with two probes per macro a file defines after it:
+ * `static __auto_type __cove_macro_EOF = (EOF);` and `typedef EOF __cove_type_EOF;`, of which at most one is valid.
  */
 void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std::string &headers) {
     std::vector<std::string> macros;  // in definition order; a redefined macro's second probe is a redefinition error
@@ -366,6 +448,7 @@ void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std:
 
     for (const std::string &name : macros) {
         source += "static __auto_type " + std::string(PROBE_PREFIX) + name + " = (" + name + ");\n";
+        source += "typedef " + name + " " + std::string(TYPE_PROBE_PREFIX) + name + ";\n";
     }
 
     // Many probes are errors, such as each macro that is not a constant. None is reported, and none stops the parse:
@@ -373,6 +456,7 @@ void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std:
     CXUnsavedFile file{_path.c_str(), source.data(), source.size()};
     CXTranslationUnit probes_unit = nullptr;
     _macro_types.clear();
+    _macro_type_names.clear();
 
     if (clang_parseTranslationUnit2(index, _path.c_str(), _args.data(), static_cast<int>(_args.size()), &file, 1,
                                     CXTranslationUnit_SkipFunctionBodies, &probes_unit) != CXError_Success) {
@@ -383,8 +467,13 @@ void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std:
     clang_visitChildren(clang_getTranslationUnitCursor(probes_unit), visit_probe, &probes);
 
     for (CXCursor probe : probes) {
-        if (const SemType *type = expansion_type(probe)) {
-            _macro_types[take(clang_getCursorSpelling(probe)).substr(PROBE_PREFIX.size())] = type;
+        std::string name = take(clang_getCursorSpelling(probe));
+
+        if (clang_getCursorKind(probe) == CXCursor_TypedefDecl && clang_isInvalidDeclaration(probe) == 0) {
+            const SemType *type = convert(clang_getTypedefDeclUnderlyingType(probe));
+            _macro_type_names[name.substr(TYPE_PROBE_PREFIX.size())] = type;
+        } else if (const SemType *type = expansion_type(probe)) {
+            _macro_types[name.substr(PROBE_PREFIX.size())] = type;
         }
     }
 
@@ -469,8 +558,9 @@ const SemType *HeaderReader::convert_function(CXType type) {
         params.push_back(convert(clang_getArgType(type, static_cast<unsigned>(i))));
     }
 
+    // A function without a prototype, only under a `-std` before C23, takes any number of arguments (spec 3.4).
     return _types.function(convert(clang_getResultType(type)), std::move(params),
-                           clang_isFunctionTypeVariadic(type) != 0);
+                           clang_isFunctionTypeVariadic(type) != 0 || count < 0);
 }
 
 /**
@@ -539,6 +629,42 @@ std::string headers_source(const std::vector<const Import *> &imports) {
 
     return source;
 }
+
+} // namespace
+
+std::vector<std::string> directive_chunks(const Module &module) {
+    std::vector<std::string> chunks;
+
+    for (const Token &token : module.tokens) {
+        if (token.kind != TokenKind::Directive) {
+            continue;
+        }
+
+        // The parser reports a `.cove` file's `#include` (spec 2.4).
+        std::string text = includes_cove_file(token.text) ? "" : std::string(token.text);
+        chunks.push_back("#line " + std::to_string(token.loc.line) + " \"" + module.file->path + "\"\n" + text + "\n");
+    }
+
+    return chunks;
+}
+
+std::string directives_source(const Module &module, unsigned first_line, std::vector<unsigned> *starts) {
+    std::string source;
+    unsigned line = first_line;  // where the next chunk's `#line` goes
+
+    for (const std::string &chunk : directive_chunks(module)) {
+        if (starts != nullptr) {
+            starts->push_back(line + 1);
+        }
+
+        source += chunk;
+        line += static_cast<unsigned>(std::ranges::count(chunk, '\n'));
+    }
+
+    return source;
+}
+
+namespace {
 
 /**
  * Report each error libclang found at a source location, at the location `#line` gives it. Errors without a
@@ -713,6 +839,27 @@ std::vector<const Import *> file_headers(const Program &program, const Module &m
 }
 
 /**
+ * Report each misplaced `#include` of `module` (Module::misplaced_includes) that the preprocessor does not skip by
+ * `skipped`, its parse's runs: Cove reads preprocessor lines at file scope, so cannot read one at its place (spec 2.4).
+ *
+ * @returns true if there was none.
+ */
+bool report_misplaced_includes(const Module &module, const std::vector<std::pair<size_t, size_t>> &skipped) {
+    bool ok = true;
+
+    for (const Loc &loc : module.misplaced_includes) {
+        if (!module.is_skipped(loc.line, skipped)) {
+            error(loc, "an #include inside a declaration or a body cannot be read where it stands; define the list as a "
+                       "macro in a header, as in '#define OPS(X) X(1) X(2)', and expand it here, as in 'OPS(CASE)' "
+                       "(spec 2.4)");
+            ok = false;
+        }
+    }
+
+    return ok;
+}
+
+/**
  * Fill `module.c_exported` with what its own headers bring (spec 2.5), read after the headers of every module it
  * imports, directly or not, which keep what they bring; a name starting with `__` only when its lines list it (spec
  * 2.4). False after reporting libclang's errors or a listed name that none of its own headers brings.
@@ -721,15 +868,34 @@ bool HeaderReader::read_exports(Module &module) {
     std::string key;
     std::vector<const Import *> imports = context(module, key);
 
-    // With no header of its own, the module exports nothing, so nothing needs reading.
-    if (imports.empty()) {
+    // With no header and no preprocessor line of its own, the module sees only what its imports export.
+    if (key.empty()) {
         return true;
     }
 
-    auto [entry, is_new] = _parsed.try_emplace(key, imports.size());
+    auto [entry, is_new] = _parsed.try_emplace(key);
 
-    if (is_new && !parse(imports, key.starts_with("\n"), entry->second)) {
+    if (is_new) {
+        entry->second.names.resize(imports.size() + EXTRA_ENTRIES);
+
+        if (!parse(module, imports, key.starts_with("\n"), entry->second)) {
+            return false;
+        }
+    } else if (!report_misplaced_includes(module, entry->second.skipped)) {
         return false;
+    }
+
+    const std::vector<CDeclarations> &names = entry->second.names;
+    module.skipped = entry->second.skipped;
+
+    // What its own lines bring is visible in the module alone, before what anything else brings (spec 2.4).
+    for (size_t own : {OWN_DEFINES, OWN_INCLUDES}) {
+        CDeclarations visible = names[imports.size() + own];
+        auto reserved = [](const auto &named) { return named.first.starts_with("__"); };
+        std::erase_if(visible.typedefs, reserved);
+        std::erase_if(visible.values, reserved);
+        std::erase_if(visible.macros, reserved);
+        merge(module.c_visible, visible);
     }
 
     // An own header that a module below includes too is still the module's own.
@@ -737,41 +903,56 @@ bool HeaderReader::read_exports(Module &module) {
         auto is_own = [&](const Import &import) { return import.header == imports[i]->header; };
 
         if (std::ranges::any_of(module.imports.imports, is_own)) {
-            merge(module.c_exported, entry->second[i]);
+            merge(module.c_exported, names[i]);
         }
     }
 
     CDeclarations file;
 
-    for (const CDeclarations &header : entry->second) {
-        merge(file, header);
+    for (size_t i = 0; i < imports.size(); ++i) {
+        merge(file, names[i]);
     }
 
     return drop_unlisted(module, module.c_exported, std::move(file));
 }
 
 /**
- * The `import c` lines of `module`'s C file (file_headers), with in `key` the text that tells that file from others;
- * none when the module has no header of its own.
+ * The `import c` lines of `module`'s C file (file_headers), with in `key` the text that tells that file from others:
+ * its headers, then the text of its own preprocessor lines, which are named by index, never by line (spec 2.4); an
+ * empty key when the module has neither a header nor a preprocessor line of its own.
  */
 std::vector<const Import *> HeaderReader::context(const Module &module, std::string &key) const {
-    if (std::ranges::none_of(module.imports.imports, [](const Import &import) { return !import.header.empty(); })) {
+    bool own_header = std::ranges::any_of(module.imports.imports, [](const Import &i) { return !i.header.empty(); });
+
+    if (!own_header && module.directive_lines.empty()) {
         return {};
     }
 
     // Strict visibility applies to the source root's modules only, so a library reads its headers the same way in
     // every program (spec 2.4). No header name is empty, so a key starting with an empty line is a strict parse's.
     key = _program.strict_c_visibility && module.in_source_root ? "\n" : "";
+    std::vector<const Import *> imports = file_headers(_program, module, key);
 
-    return file_headers(_program, module, key);
+    for (const Token &token : module.tokens) {
+        if (token.kind == TokenKind::Directive) {
+            key += std::string(token.text) + "\n";
+        }
+    }
+
+    return imports;
 }
 
 /**
- * Parse `imports` as one C file, each declaration into the entries of `out` for the header lines its file belongs to,
- * with strict visibility if `strict`; false after reporting libclang's errors. Its object-like macros are typed first.
+ * Parse `module`'s C file, `imports` then its own preprocessor lines, each declaration into the entries of `out` its
+ * file belongs to, with strict visibility if `strict`, and its skipped runs; false after reporting the module's
+ * misplaced `#include`s, or else libclang's errors, which reading one at file scope may cause. Its object-like macros
+ * are typed first.
  */
-bool HeaderReader::parse(const std::vector<const Import *> &imports, bool strict, std::vector<CDeclarations> &out) {
-    std::string source = headers_source(imports);
+bool HeaderReader::parse(const Module &module, const std::vector<const Import *> &imports, bool strict, Context &out) {
+    _headers = imports.size();
+    _starts.clear();
+    std::string source = headers_source(imports) +
+                         directives_source(module, static_cast<unsigned>(_headers * LINES_PER_HEADER) + 1, &_starts);
     CXUnsavedFile file{_path.c_str(), source.data(), source.size()};
     CXIndex index = clang_createIndex(0, 0);
     CXTranslationUnit unit = nullptr;
@@ -783,14 +964,21 @@ bool HeaderReader::parse(const std::vector<const Import *> &imports, bool strict
         error_general("libclang cannot read the C headers");
     }
 
-    bool ok = status == CXError_Success && report_header_errors(unit);
+    bool ok = status == CXError_Success;
 
     if (ok) {
-        _out = &out;
+        _own_file = clang_getFile(unit, _path.c_str());
+        read_skipped_runs(unit, out);
+        ok = report_misplaced_includes(module, out.skipped) && report_header_errors(unit);
+    }
+
+    if (ok) {
+        _out = &out.names;
         _strict = strict;
         _lines_of.clear();
         _private_lines_of.clear();
-        clang_getInclusions(unit, visit_inclusion, &_lines_of);
+        _own_directive_of.clear();
+        clang_getInclusions(unit, visit_inclusion, this);
 
         // The text libclang read, not the file as it is now, which may have been edited since.
         for (const auto &[included, lines] : _lines_of) {
@@ -818,17 +1006,34 @@ bool HeaderReader::parse(const std::vector<const Import *> &imports, bool strict
     return ok;
 }
 
+/** Record in `out` each run of the module's own lines that the preprocessor skips, by its first and last line. */
+void HeaderReader::read_skipped_runs(CXTranslationUnit unit, Context &out) const {
+    CXSourceRangeList *ranges = clang_getSkippedRanges(unit, _own_file);
+
+    for (unsigned i = 0; i < ranges->count; ++i) {
+        unsigned first = 0;
+        unsigned last = 0;
+        clang_getFileLocation(clang_getRangeStart(ranges->ranges[i]), nullptr, &first, nullptr, nullptr);
+        clang_getFileLocation(clang_getRangeEnd(ranges->ranges[i]), nullptr, &last, nullptr, nullptr);
+        out.skipped.emplace_back(directive_at(first), directive_at(last));
+    }
+
+    clang_disposeSourceRangeList(ranges);
+}
+
 /**
  * The cache's key: libclang's version, the cove executable, libclang's flags without the generated C's directory and
- * each distinct header context, in the order the modules read them, which `_contexts` receives; each part after its
- * length, so that different lists never give the same text. Empty, which turns the cache off, when no module has a
- * header or the executable cannot be read.
+ * each distinct context, in the order the modules read them, which `_contexts` receives; each part after its length, so
+ * that different lists never give the same text. Empty, which turns the cache off, when no module has a C file to
+ * read or the executable cannot be read.
  */
 std::string HeaderReader::cache_key() {
     for (const auto &module : _program.modules) {
         std::string key;
 
-        if (!context(*module, key).empty() && std::ranges::find(_contexts, key) == _contexts.end()) {
+        context(*module, key);
+
+        if (!key.empty() && std::ranges::find(_contexts, key) == _contexts.end()) {
             _contexts.push_back(key);
         }
     }
@@ -869,10 +1074,11 @@ bool HeaderReader::load_cache() {
     // The first line is the digest of the rest, so a file that was edited or cut short is not read.
     size_t end = std::min(text.find('\n'), text.size());
     std::istringstream in(text.substr(end));
+    std::string first_line = text.substr(0, end);
     std::string word;
     size_t count = 0;
 
-    if (text.substr(0, end) != text_digest(in.str()) || !(in >> word >> count) || word != _key) {
+    if (first_line != text_digest(in.str()) || !(in >> word >> count) || word != _key) {
         return false;
     }
 
@@ -889,6 +1095,7 @@ bool HeaderReader::load_cache() {
     }
 
     read_entries(in);
+    _program.c_headers_digest = first_line;
 
     return true;
 }
@@ -897,7 +1104,7 @@ bool HeaderReader::load_cache() {
 void HeaderReader::read_entries(std::istream &in) {
     std::vector<TagInfo *> tags{nullptr};  // by the index save_cache gave them; 0 is none
     std::vector<const SemType *> types{nullptr};
-    std::vector<CDeclarations> *lines = nullptr;  // the context whose names follow
+    Context *context = nullptr;  // the context whose names follow
     std::string word;
 
     while (in >> word) {
@@ -906,6 +1113,8 @@ void HeaderReader::read_entries(std::istream &in) {
         size_t type = 0;
         int must_use = 0;
         int noreturn = 0;
+        int function_like = 0;
+        int names_type = 0;
         std::string name;
 
         if (word == "tag") {
@@ -934,16 +1143,23 @@ void HeaderReader::read_entries(std::istream &in) {
         } else if (word == "context") {
             in >> count;
             // Contexts come in `_contexts` order, so the next one is the first `_parsed` does not have yet.
-            lines = &_parsed[_contexts.at(_parsed.size())];
-            lines->resize(count);
+            context = &_parsed[_contexts.at(_parsed.size())];
+            context->names.resize(count);
+        } else if (word == "skip") {
+            in >> index >> count;
+            context->skipped.emplace_back(index, count);
         } else if (word == "cmacro") {
             in >> name;
             _program.c_macros.insert(name);
         } else {
-            in >> index >> type >> must_use >> noreturn >> name;
-            CDeclarations &c = lines->at(index);
+            in >> index >> type >> must_use >> noreturn >> function_like >> names_type;
+            CDeclarations &c = context->names.at(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
-            CName &read = names[name] = CName{types.at(type), must_use != 0, noreturn != 0, word == "macro"};
+            CName entry{types.at(type), must_use != 0, noreturn != 0, word == "macro"};
+            in >> entry.directive >> name;
+            CName &read = names[name] = std::move(entry);
+            read.function_like = function_like != 0;
+            read.names_type = names_type != 0;
             in >> read.line >> read.col;
             in.get();  // the space before the file, which may contain spaces
             std::getline(in, read.file);
@@ -1039,6 +1255,8 @@ size_t HeaderReader::write_type(const SemType *type, std::ostream &out) {
  */
 bool HeaderReader::save_cache() {
     if (_key.empty()) {
+        _program.c_headers_digest = _contexts.empty() ? "none" : "";
+
         return true;
     }
 
@@ -1056,7 +1274,13 @@ bool HeaderReader::save_cache() {
     std::filesystem::create_directories(std::filesystem::path(_cache_path).parent_path(), ec);
 
     // The cache only saves time, so a directory that cannot be made, as under a HOME of /, turns it off.
-    return ec || write_file(_cache_path, text_digest(text) + text);
+    if (ec) {
+        return true;
+    }
+
+    _program.c_headers_digest = text_digest(text);
+
+    return write_file(_cache_path, _program.c_headers_digest + text);
 }
 
 /**
@@ -1092,7 +1316,8 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
     }
 
     for (const std::string &key : _contexts) {
-        const std::vector<CDeclarations> &lines = _parsed.at(key);
+        const Context &context = _parsed.at(key);
+        const std::vector<CDeclarations> &lines = context.names;
         body << "context " << lines.size() << '\n';
 
         for (size_t line = 0; line < lines.size(); ++line) {
@@ -1100,15 +1325,51 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                                               {"value", &lines[line].values}, {"macro", &lines[line].macros}}) {
                 for (const auto &[name, c] : *names) {
                     body << word << ' ' << line << ' ' << write_type(c.type, head) << ' '
-                         << static_cast<int>(c.must_use) << ' ' << static_cast<int>(c.noreturn) << ' ' << name << ' '
-                         << c.line << ' ' << c.col << ' ' << c.file << '\n';
+                         << static_cast<int>(c.must_use) << ' ' << static_cast<int>(c.noreturn) << ' '
+                         << static_cast<int>(c.function_like) << ' ' << static_cast<int>(c.names_type) << ' '
+                         << c.directive << ' ' << name << ' ' << c.line << ' ' << c.col << ' ' << c.file << '\n';
                 }
             }
+        }
+
+        for (const auto &[start, end] : context.skipped) {
+            body << "skip " << start << ' ' << end << '\n';
         }
     }
 
     for (const std::string &macro : _program.c_macros) {
         body << "cmacro " << macro << '\n';
+    }
+}
+
+void HeaderReader::add_program_names() {
+    for (const auto &[key, context] : _parsed) {
+        size_t defined_here = context.names.size() - EXTRA_ENTRIES + OWN_DEFINES;
+
+        for (size_t i = 0; i < context.names.size(); ++i) {
+            if (i == defined_here) {
+                continue;
+            }
+
+            const CDeclarations &c = context.names[i];
+
+            for (const auto &[name, entry] : c.typedefs) {
+                _program.c_names.insert(name);
+                _program.c_type_names.insert(name);
+            }
+
+            for (const auto &[name, entry] : c.values) {
+                _program.c_names.insert(name);
+            }
+
+            for (const auto &[name, entry] : c.macros) {
+                _program.c_names.insert(name);
+
+                if (entry.names_type) {
+                    _program.c_type_names.insert(name);
+                }
+            }
+        }
     }
 }
 
@@ -1147,6 +1408,8 @@ bool read_c_headers(Program &program, const std::vector<std::string> &cflags, co
     for (const auto &module : program.modules) {
         drop_macros(module->c_exported);
     }
+
+    reader.add_program_names();
 
     for (const auto &module : program.modules) {
         merge(module->c_visible, module->c_exported);

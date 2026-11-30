@@ -12,3 +12,4 @@ low.cove:12:17: error: '.nope' needs a struct or union, but the operand has type
 low.cove:13:11: error: 'struct Point' has no member named 'nope'
 low.cove:14:12: error: 'struct Point' has no member named 'nope'
 low.cove:15:12: error: '.nope' needs a struct or union, but the operand has type 'void *' (spec 4.1)
+low.cove:16:17: error: '.nope' needs a struct or union, but the operand has type 'unsigned long' (spec 4.1)

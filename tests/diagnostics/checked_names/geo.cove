@@ -1,0 +1,33 @@
+import c "stdio.h";
+
+int twice(int x) {
+    return 2 * x;
+}
+
+int area(int w, int h) {
+    return w * h;
+}
+
+struct Rect {
+    int w;
+    int h;
+}
+
+impl Rect {
+    int len() const {
+        return self.w;
+    }
+}
+
+int say(const char *tag, const char *fmt, ...args) {
+    printf("%s: ", tag);
+
+    return vprintf(fmt, args);
+}
+
+// stdio.h alone does not make size_t visible here, yet the generated C has it: a type, left untyped.
+int count(void) {
+    size_t *sizes = 0;
+
+    return sizes == 0;
+}

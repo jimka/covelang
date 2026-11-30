@@ -1,0 +1,27 @@
+// A file's own preprocessor lines are C its names may use: the headers its #include brings, its macros, the
+// compiler's builtins, and only the lines its #if keeps.
+import c "stdio.h";
+#include "local.h"
+#define LIMIT 3
+#define u8 unsigned char
+
+int pick(void) {
+#ifdef COVE_UNDEFINED_MACRO
+    return missing();
+#else
+    return 2;
+#endif
+}
+
+int main(void) {
+    local_t l = { 4 };
+    u8 bytes[2] = { 5, 6 };
+    u8 *p = bytes;
+    int sum = local_get(&l) + LIMIT + p[1];
+
+    if (__builtin_expect(sum > 0, 1)) {
+        printf("%d %d\n", sum, pick());
+    }
+
+    return 0;
+}

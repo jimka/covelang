@@ -1,0 +1,10 @@
+#ifndef LOCAL_H
+#define LOCAL_H
+
+typedef struct {
+    int n;
+} local_t;
+
+int local_get(const local_t *l);
+
+#endif
