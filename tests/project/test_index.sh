@@ -7,8 +7,9 @@ source "$(dirname "$0")/lib.sh"
 # cove check --index (docs/build.md, The editor index): a line per name, with what it is and where it is declared; the
 # type of each declaration, the members of each type the lines name, whose impls each module can call, and what m::name
 # reaches through each module; each file's blocks, module names and imported names, and the keywords; the same lines
-# when the C names come from the header cache; an index after a type error or a broken body, none after an error that
-# stops name resolution; the test build's files with --tests.
+# when the C names come from the header cache; an index after a type error or a broken body, which a partial line
+# marks, none after an error that stops name resolution; unsaved text with --unsaved; the test build's files with
+# --tests.
 
 # index ARGS...: cove check --index ARGS, with `|` for each tab, as the expected lines below are written, without the
 # keyword lines, which the last part checks.
@@ -131,8 +132,16 @@ printf '\nint broken() { return 1 +; }\n' >>source/geo.cove
 out=$(index 2>/dev/null)
 [[ $out == *"top|source/geo.cove|23|5|6|function|source/geo.cove|23|5|"* ]]
 [[ $out == *"use|source/main.cove|6|19|3|method|source/geo.cove|12|9|"* ]]
+[[ $out == *"partial|source/geo.cove"* ]]
 sed -i '$d' source/geo.cove
 sed -i '$d' source/geo.cove
+
+# --unsaved: the index describes stdin's text of geo.cove, a line lower than the saved file, which stays as it was.
+cp source/geo.cove geo.saved
+(echo; cat source/geo.cove) >geo.buffer
+(printf '%s source/geo.cove\n' "$(wc -c <geo.buffer)"; cat geo.buffer) | index --unsaved >unsaved.idx
+grep -qF 'top|source/geo.cove|3|8|5|struct|source/geo.cove|3|8|' unsaved.idx
+cmp source/geo.cove geo.saved
 
 # An error that stops name resolution: status 1 and no index at all.
 sed -i 's/    return total - 36;/    return total - zz::f();/' source/main.cove

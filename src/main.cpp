@@ -67,6 +67,7 @@ options:
   --bench           test: run the [[bench]] functions instead, release profile, one at a time, no timeout
   --tests           check: the project's test build (its *_test.cove files) instead of its program
   --index           check: also print the editor index of the checked program on stdout (docs/build.md)
+  --unsaved         check: read unsaved files from stdin, '<bytes> <path>' then the text, and use them instead of the saved files
 
 environment:
   COVE_PATH       directories searched for modules after the source root, separated by ':'
@@ -156,6 +157,9 @@ struct Options {
     /** `cove check`'s --index: print the editor index on stdout after the checks. */
     bool index = false;
 
+    /** `cove check`'s --unsaved: read the editor's unsaved files from stdin and check them, not the saved ones. */
+    bool unsaved = false;
+
     /** From cove::library_dirs(), read before a project command changes directory. */
     std::vector<std::string> library_dirs;
 };
@@ -242,6 +246,8 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
             opts.tests = true;
         } else if (arg == "--index") {
             opts.index = true;
+        } else if (arg == "--unsaved") {
+            opts.unsaved = true;
         } else if (arg == "--release") {
             opts.release = true;
         } else if (arg == "--bench") {
@@ -293,6 +299,8 @@ bool check_mode_options(const Options &opts, bool project_mode) {
         message = "'--tests' needs a project; a single file has no test files";
     } else if (opts.index && opts.command != "check") {
         message = "'--index' belongs to 'cove check'";
+    } else if (opts.unsaved && opts.command != "check") {
+        message = "'--unsaved' belongs to 'cove check'";
     } else if (opts.command == "clean" && !opts.entry.empty()) {
         message = "'clean' takes no file; it removes the project's build directory";
     } else if (!project_mode && opts.release) {
@@ -716,7 +724,8 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
     program.target_arch =
         target_arch(project != nullptr ? user_cflags(opts, *project, selected_profile(opts, *project)) : opts.cflags);
 
-    if (!load(opts, project, program) || cove::error_count() > 0) {
+    // `cove check --unsaved` reads the editor's texts before anything is loaded, so that the modules take them.
+    if ((opts.unsaved && !cove::read_unsaved(std::cin)) || !load(opts, project, program) || cove::error_count() > 0) {
         return EXIT_COMPILE_ERROR;
     }
 

@@ -5,15 +5,38 @@
 #include "support/source.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <limits>
 #include <sstream>
+#include <unordered_map>
 #include <utility>
 
 #include "support/diag.h"
 
 namespace cove {
+
+namespace {
+
+/**
+ * The largest text read_unsaved takes, 64 MiB: thousands of times std's largest file, so no editor buffer of Cove
+ * source comes near it, while a count past it, as a negative one read as unsigned, is rejected before memory is set
+ * aside for it, and one below it costs no more than 64 MiB before a short stdin ends the read.
+ */
+constexpr size_t MAX_UNSAVED_BYTES = size_t{64} << 20;
+
+/** The texts read_unsaved read, by canonical path, which load_source gives instead of the saved files. */
+std::unordered_map<std::string, std::string> g_unsaved;
+
+/** `path` made absolute, with its symbolic links resolved as far as it exists, so that two names of a file agree. */
+std::string canonical_path(const std::string &path) {
+    std::error_code ec;
+
+    return std::filesystem::weakly_canonical(path, ec).string();
+}
+
+} // namespace
 
 bool read_file(const std::string &path, std::string &text) {
     std::ifstream in(path, std::ios::binary);
@@ -25,6 +48,32 @@ bool read_file(const std::string &path, std::string &text) {
     std::ostringstream buffer;
     buffer << in.rdbuf();
     text = std::move(buffer).str();
+
+    return true;
+}
+
+bool read_unsaved(std::istream &in) {
+    bool ok = true;
+    size_t size = 0;
+
+    while (ok && in >> size) {
+        std::string path;
+        in.get();  // the space before the path
+        std::getline(in, path);
+        std::string text(std::min(size, MAX_UNSAVED_BYTES), '\0');
+        ok = !path.empty() && size <= MAX_UNSAVED_BYTES && in.read(text.data(), static_cast<std::streamsize>(size));
+
+        if (ok) {
+            g_unsaved[canonical_path(path)] = std::move(text);
+        }
+    }
+
+    // A short text, a count past MAX_UNSAVED_BYTES, or something other than a count where a header should start.
+    if (!ok || !in.eof()) {
+        error_general("'--unsaved' needs '<bytes> <path>' lines on stdin, each followed by that many bytes");
+
+        return false;
+    }
 
     return true;
 }
@@ -48,7 +97,12 @@ std::unique_ptr<SourceFile> load_source(const std::string &path) {
     auto file = std::make_unique<SourceFile>();
     file->path = path;
 
-    if (!read_file(path, file->text)) {
+    // The map is empty unless `cove check --unsaved` filled it, and then no path needs to be made canonical.
+    auto unsaved = g_unsaved.empty() ? g_unsaved.end() : g_unsaved.find(canonical_path(path));
+
+    if (unsaved != g_unsaved.end()) {
+        file->text = unsaved->second;
+    } else if (!read_file(path, file->text)) {
         return nullptr;
     }
 

@@ -69,9 +69,10 @@ let changed = null;
  *
  * @param context - the extension's context.
  * @returns what check.js calls: `has(target)`, whether a target has an index that is not stale, `outdate(file)`, which
- * makes every index holding the file stale, `update(target, text)`, which replaces the target's index with what a
- * check printed, unless it printed nothing and the target has an index, and makes it current, and `onDidChange`, the
- * event `update` fires.
+ * makes every index holding the file stale, `update(target, text, texts)`, which replaces the target's index with
+ * what a check of the unsaved `texts` printed, unless the target has an index and the check printed none or one with a
+ * `partial` line (a body that did not parse, as while a statement is typed), whose records that index keeps through
+ * lineMapping, and makes it current, and `onDidChange`, the event `update` fires.
  */
 function registerIndex(context) {
     const selector = { language: 'cove', scheme: 'file' };
@@ -99,9 +100,11 @@ function registerIndex(context) {
             }
         },
         onDidChange: changed.event,
-        update(target, text) {
-            if (text || !indexes.has(keyOf(target))) {
-                indexes.set(keyOf(target), parseIndex(target.cwd, text));
+        update(target, text, texts = new Map()) {
+            const parsed = parseIndex(target.cwd, text, texts);
+
+            if (!indexes.has(keyOf(target)) || (text && parsed.partial.size === 0)) {
+                indexes.set(keyOf(target), parsed);
             }
 
             stale.delete(keyOf(target));
@@ -305,11 +308,12 @@ function semanticTokens(document, legend) {
 
 /**
  * Read an index: the records of each Cove file, with places in VS Code's UTF-16 units from 0, converted from cove's
- * byte columns from 1 through each file's lines as read now; a record's `container` is the impl of an impl's function,
- * from its `top` line's eleventh field, else ''.
+ * byte columns from 1 through each file's lines as the check read them; a record's `container` is the impl of an impl's
+ * function, from its `top` line's eleventh field, else ''.
  *
  * @param cwd - the directory relative paths start from.
  * @param text - the index cove printed.
+ * @param texts - the unsaved text the check read of each file it was given, which the others have as saved now.
  * @returns a Map from each Cove file to `{ lines, records }`, with properties for completion: `members`, a Map from
  * each type to its members, `{ name, kind, file, line, type }`; `scopes`, from each module's file to the files of the
  * modules whose impls it can call; `exports`, from a module's file to its export lines, `{ name, kind, file, line,
@@ -317,20 +321,21 @@ function semanticTokens(document, legend) {
  * of test files; `imports`, from a file to the names its imports bind, read as export lines are; `bindings`, from a
  * file to its module names, `{ name, file }`; `blocks`, from a file to its blocks, sorted by their start, `{ line,
  * start, endLine, end, kind }` in UTF-16 units from 0; `keywords`, the keywords; `implements`, pairs of an impl
- * function's place and its trait function's, each `{ file, line, character }` as a record's target.
+ * function's place and its trait function's, each `{ file, line, character }` as a record's target; `partial`, the Set
+ * of files with a function body that did not parse.
  */
-function parseIndex(cwd, text) {
-    const texts = new Map();
+function parseIndex(cwd, text, texts = new Map()) {
+    const read = new Map(); // file -> its lines as the check read them
     const paths = new Map();
     const fileOf = name => paths.get(name) ?? paths.set(name, path.resolve(cwd, name)).get(name);
-    const linesOf = file => texts.get(file) ?? texts.set(file, readLines(file)).get(file);
+    const linesOf = file => read.get(file) ?? read.set(file, texts.get(file)?.split('\n') ?? readLines(file)).get(file);
     const columnOf = (file, line, bytes) => Buffer.from(linesOf(file)[line] ?? '').subarray(0, bytes).toString()
         .length;
     const placeOf = (name, line, column) => ({ file: fileOf(name), line: line - 1,
         character: columnOf(fileOf(name), line - 1, column - 1) });
     const files = new Map();
     const [members, scopes, exports, passes, tests] = [new Map(), new Map(), new Map(), new Map(), new Set()];
-    const [imports, bindings, blocks, keywords, links] = [new Map(), new Map(), new Map(), [], []];
+    const [imports, bindings, blocks, keywords, links, partial] = [new Map(), new Map(), new Map(), [], [], new Set()];
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
 
     for (const f of text.split('\n').map(row => row.split('\t'))) {
@@ -346,6 +351,8 @@ function parseIndex(cwd, text) {
             tests.add(fileOf(f[1]));
         } else if (f.length === TEST_FIELDS && f[0] === 'keyword') {
             keywords.push(f[1]);
+        } else if (f.length === TEST_FIELDS && f[0] === 'partial') {
+            partial.add(fileOf(f[1]));
         } else if (f.length === BINDING_FIELDS && f[0] === 'binding') {
             add(bindings, fileOf(f[1]), { name: f[2], file: fileOf(f[3]) });
         } else if (f.length === BLOCK_FIELDS && f[0] === 'block') {
@@ -375,14 +382,14 @@ function parseIndex(cwd, text) {
 
     blocks.forEach(list => list.sort((a, b) => a.line - b.line || a.start - b.start));
     Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords,
-        implements: links });
+        implements: links, partial });
 
     return files;
 }
 
 /**
- * Relate the lines an index was read from to a document's lines now: the lines before the first changed line and
- * after the last one keep their records, and the lines between have none until the next index.
+ * Relate the text a check read to a document's lines now: the lines before the first changed line and after the last
+ * one keep their records, and the lines between have none until the next index.
  *
  * @returns `toCurrent` and `toSaved`, which give -1 for a line between.
  */
