@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <sys/statvfs.h>
@@ -27,6 +28,7 @@
 #include "sema/collect.h"
 #include "sema/extract.h"
 #include "sema/index.h"
+#include "sema/query.h"
 #include "sema/resolve.h"
 #include "sema/tests.h"
 #include "sema/unused_imports.h"
@@ -39,6 +41,7 @@ namespace {
 
 constexpr const char *USAGE = R"(usage: cove [<command> [options] [<file>] [-- program arguments]]
        cove run [options] <file> [program arguments]
+       cove query <kind> <name | file:line[:col]> [<file>]
        cove test [--release] [--bench] [--filter TEXT] [--timeout N] [-j N] [--cc CMD] [--cflag FLAG] [--c-visibility V] [--warn-c-names] [--warn-unused-imports] [-Werror] [--watch]
 
 Without a file, a command works on the project (cove.project, which `cove init` creates) in this
@@ -53,6 +56,7 @@ commands:
   run         build and run; with a file, every argument after it goes to the program (a script's #! line)
   clean       remove the project's build directory
   test        build the project's *_test.cove files and run each [[test]] in a process of its own
+  query       answer def, show, refs, callers, callees, impls or outline about a name or place (docs/build.md)
 
 options:
   --release         build the project's release profile instead of debug
@@ -73,7 +77,7 @@ options:
   --tests           check: the project's test build (its *_test.cove files) instead of its program
   --index           check: also print the editor index of the checked program on stdout (docs/build.md)
   --extract K:B:E:FILE  check: print what extracting bytes B to E of FILE as K, variable or function, needs (docs/build.md)
-  --unsaved         check: read unsaved files from stdin, '<bytes> <path>' then the text, and use them instead of the saved files
+  --unsaved         check, query: read unsaved files from stdin, '<bytes> <path>' then the text, and use them instead of the saved files
   --watch           build, run, test, check in a project: run again whenever a source, std or cove.project file changes
 
 environment:
@@ -162,8 +166,12 @@ struct Options {
     /** `cove check`'s --tests: check the test build instead of the program. */
     bool tests = false;
 
-    /** `cove check`'s --index: print the editor index on stdout after the checks. */
-    bool index = false;
+    /** `cove check`'s --index: where the editor index goes after the checks, stdout or `cove query`'s string. */
+    std::ostream *index = nullptr;
+
+    /** `cove query`'s kind, one of cove::QUERY_KINDS, and its subject, a name or a place. */
+    std::string query_kind;
+    std::string query_subject;
 
     /** `cove check`'s --extract: the selection to answer the extract query for, instead of printing the index. */
     std::string extract;
@@ -274,7 +282,7 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
         } else if (arg == "--tests") {
             opts.tests = true;
         } else if (arg == "--index") {
-            opts.index = true;
+            opts.index = &std::cout;
         } else if (arg == "--unsaved") {
             opts.unsaved = true;
         } else if (arg == "--watch") {
@@ -296,6 +304,8 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
             cove::error_general("unknown option '" + arg + "'");
 
             return false;
+        } else if (opts.command == "query" && opts.query_subject.empty()) {
+            (opts.query_kind.empty() ? opts.query_kind : opts.query_subject) = arg;
         } else if (opts.entry.empty()) {
             opts.entry = arg;
 
@@ -321,8 +331,14 @@ bool check_mode_options(const Options &opts, bool project_mode) {
     std::string message;
 
     bool is_test = opts.command == "test";
+    bool query = opts.command == "query";
 
-    if (is_test && !opts.entry.empty()) {
+    if (query && opts.query_subject.empty()) {
+        message = "'query' needs a kind and a subject: cove query <kind> <name or file:line[:col]> [<file>]";
+    } else if (query && std::ranges::find(cove::QUERY_KINDS, opts.query_kind) == cove::QUERY_KINDS.end()) {
+        message = "unknown query kind '" + opts.query_kind +
+                  "'; the kinds are def, show, refs, callers, callees, impls and outline";
+    } else if (is_test && !opts.entry.empty()) {
         message = "'test' takes no file; it tests the project's *_test.cove files, and --filter selects among them";
     } else if (is_test && !opts.program_args.empty()) {
         message = "'test' passes no arguments to tests; nothing may follow --";
@@ -332,14 +348,14 @@ bool check_mode_options(const Options &opts, bool project_mode) {
         message = "'--tests' belongs to 'cove check'";
     } else if (opts.tests && !project_mode) {
         message = "'--tests' needs a project; a single file has no test files";
-    } else if (opts.index && opts.command != "check") {
+    } else if (opts.index != nullptr && opts.command != "check") {
         message = "'--index' belongs to 'cove check'";
     } else if (!opts.extract.empty() && opts.command != "check") {
         message = "'--extract' belongs to 'cove check'";
-    } else if (!opts.extract.empty() && opts.index) {
+    } else if (!opts.extract.empty() && opts.index != nullptr) {
         message = "'--extract' replaces '--index'";
-    } else if (opts.unsaved && opts.command != "check") {
-        message = "'--unsaved' belongs to 'cove check'";
+    } else if (opts.unsaved && opts.command != "check" && !query) {
+        message = "'--unsaved' belongs to 'cove check' and 'cove query'";
     } else if (opts.watch && opts.command != "build" && opts.command != "run" && opts.command != "test" &&
                opts.command != "check") {
         message = "'--watch' belongs to 'build', 'run', 'test' and 'check'";
@@ -490,12 +506,13 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
  *
  * @param cflags - the C compiler's flags, which libclang uses to read the C headers.
  * @param check_only - for `cove check`: recover from syntax errors in function bodies, and write no C.
- * @param index - for `cove check --index`: print the editor index on stdout once name resolution succeeded.
+ * @param index - for `cove check --index`: where to write the editor index once name resolution succeeded; null for
+ * none.
  * @param extract - for `cove check --extract`: the request to answer on stdout, in place of the index, once name
  * resolution succeeded; empty for none.
  */
 bool generate_c(cove::Program &program, const std::vector<std::string> &cflags, const std::string &c_dir,
-                std::vector<std::string> &c_files, bool check_only, bool index, const std::string &extract) {
+                std::vector<std::string> &c_files, bool check_only, std::ostream *index, const std::string &extract) {
     if (!cove::read_c_headers(program, cflags, c_dir)) {
         return false;
     }
@@ -525,7 +542,7 @@ bool generate_c(cove::Program &program, const std::vector<std::string> &cflags, 
     bool clean = ok;
     std::vector<cove::UnusedImport> unused;
 
-    if (clean && (index || program.warn_unused_imports)) {
+    if (clean && (index != nullptr || program.warn_unused_imports)) {
         unused = cove::find_unused_imports(program);
     }
 
@@ -539,8 +556,8 @@ bool generate_c(cove::Program &program, const std::vector<std::string> &cflags, 
     // `cove check --index` or `--extract`: what resolution and type checking found, also when they reported errors.
     if (resolved && !extract.empty()) {
         ok = cove::write_extract(program, extract, std::cout) && ok;
-    } else if (index && resolved) {
-        cove::write_index(program, std::cout, clean ? &unused : nullptr);
+    } else if (index != nullptr && resolved) {
+        cove::write_index(program, *index, clean ? &unused : nullptr);
     }
 
     return ok && cove::emit_program(program, check_only ? "" : c_dir, c_files);
@@ -637,7 +654,7 @@ int build_and_run(const Options &opts, cove::Program &program) {
     // As in `cove build`'s single compiler call, the --cflags reach the link too, such as -L or -fsanitize=address.
     cmd.ldflags.insert(cmd.ldflags.begin(), opts.cflags.begin(), opts.cflags.end());
 
-    if (ok && generate_c(program, cmd.cflags, dir + "/c", c_files, false, false, {}) &&
+    if (ok && generate_c(program, cmd.cflags, dir + "/c", c_files, false, nullptr, {}) &&
         cove::compile_incrementally(cmd, c_files, dir + "/obj", exe, opts.jobs)) {
         std::vector<std::string> argv = {opts.entry};
         argv.insert(argv.end(), opts.program_args.begin(), opts.program_args.end());
@@ -781,6 +798,7 @@ bool load(const Options &opts, const cove::Project *project, cove::Program &prog
 int run_program(const Options &opts, const cove::Project *project, const fs::path &start_dir) {
     cove::set_warnings_as_errors(opts.warnings_as_errors);
     cove::Program program;
+    int errors_before = cove::error_count();  // a query's first check may have counted some
 
     // The command line wins over the project; a single file has only the command line.
     const std::string &visibility =
@@ -796,7 +814,8 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
         target_arch(project != nullptr ? user_cflags(opts, *project, selected_profile(opts, *project)) : opts.cflags);
 
     // `cove check --unsaved` reads the editor's texts before anything is loaded, so that the modules take them.
-    if ((opts.unsaved && !cove::read_unsaved(std::cin)) || !load(opts, project, program) || cove::error_count() > 0) {
+    if ((opts.unsaved && !cove::read_unsaved(std::cin)) || !load(opts, project, program) ||
+        cove::error_count() > errors_before) {
         return EXIT_COMPILE_ERROR;
     }
 
@@ -847,6 +866,90 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
     std::string out_dir = !run_dir.empty() ? run_dir + "/c" : opts.out_dir.empty() ? SINGLE_FILE_C_DIR : opts.out_dir;
 
     return build(opts, program, out_dir, exe) ? 0 : EXIT_COMPILE_ERROR;
+}
+
+/**
+ * The checks `cove query` runs, each whether it is the test build: the program's, for a project when
+ * `source/main.cove` exists or it has no test files, and the project's test build when it has some. Run while quiet.
+ *
+ * @param project - the project in the current directory, or null for a single file.
+ */
+std::vector<bool> query_builds(const cove::Project *project) {
+    std::vector<std::string> test_files;
+    std::vector<bool> builds;
+    bool has_tests = project != nullptr && cove::find_test_files("source", test_files);
+
+    // The program's check also with no test build, which then says what is missing.
+    if (project == nullptr || fs::exists("source/main.cove") || !has_tests) {
+        builds.push_back(false);
+    }
+
+    if (has_tests) {
+        builds.push_back(true);
+    }
+
+    return builds;
+}
+
+/**
+ * `cove query` (docs/build.md, Queries): run `query_builds`' checks quietly, each writing its index into one string,
+ * then answer from it; when none gives an index, show the diagnostics of the first that reported any.
+ *
+ * @param project - the project in the current directory, or null for the single file `opts.entry`.
+ * @param start_dir - where cove was started, which a relative file in the subject is taken from.
+ */
+int run_query(Options opts, const cove::Project *project, const fs::path &start_dir) {
+    std::ostringstream index;
+    std::string stopped;  // the diagnostics of the first check that reported any
+
+    // Once for both checks, as load_source keeps the texts; unreadable text ends the query, as it ends a check.
+    if (opts.unsaved && !cove::read_unsaved(std::cin)) {
+        return EXIT_COMPILE_ERROR;
+    }
+
+    opts.unsaved = false;
+    cove::set_diagnostics_quiet(true);
+    std::vector<bool> builds = query_builds(project);
+
+    // After find_test_files, whose "no test files" is no error of the check.
+    int errors_before = cove::error_count();
+    cove::take_held_diagnostics();
+    opts.command = "check";
+    opts.index = &index;
+
+    // An error is reported once per file address, which the first check's freed files may pass on to the second's.
+    for (bool tests : builds) {
+        opts.tests = tests;
+        cove::forget_reported_errors();
+        run_program(opts, project, start_dir);
+        std::string held = cove::take_held_diagnostics();
+        stopped = stopped.empty() ? held : stopped;
+    }
+
+    cove::set_diagnostics_quiet(false);
+
+    if (index.str().empty() && !stopped.empty()) {
+        std::cerr << stopped;
+
+        return EXIT_COMPILE_ERROR;
+    }
+
+    if (index.str().empty()) {
+        cove::error_general("the check stopped before name resolution, so there is nothing to query; run 'cove check' "
+                            "to see why");
+
+        return EXIT_COMPILE_ERROR;
+    }
+
+    if (!cove::answer_query({opts.query_kind, opts.query_subject, start_dir.string()}, index.str(), std::cout)) {
+        return EXIT_COMPILE_ERROR;
+    }
+
+    if (cove::error_count() > errors_before) {
+        std::cout << "note: the check found errors, so answers may be incomplete; run 'cove check' to see them\n";
+    }
+
+    return 0;
 }
 
 /**
@@ -915,7 +1018,11 @@ int run_project(const Options &opts) {
         return cove::watch_project(watch_command(opts, start_dir)) ? 0 : EXIT_COMPILE_ERROR;
     }
 
-    return cove::load_project(project) ? run_program(opts, &project, start_dir) : EXIT_COMPILE_ERROR;
+    if (!cove::load_project(project)) {
+        return EXIT_COMPILE_ERROR;
+    }
+
+    return opts.command == "query" ? run_query(opts, &project, start_dir) : run_program(opts, &project, start_dir);
 }
 
 } // namespace
@@ -937,7 +1044,7 @@ int main(int argc, char **argv) {
 
     bool known_command = !args.empty() && (args[0] == "deps" || args[0] == "emit" || args[0] == "build" ||
                                            args[0] == "run" || args[0] == "init" || args[0] == "clean" ||
-                                           args[0] == "test" || args[0] == "check");
+                                           args[0] == "test" || args[0] == "check" || args[0] == "query");
 
     if (!known_command || !parse_options(args, opts)) {
         std::cerr << USAGE;
@@ -957,5 +1064,9 @@ int main(int argc, char **argv) {
 
     opts.library_dirs = cove::library_dirs();
 
-    return project_mode ? run_project(opts) : run_program(opts, nullptr, {});
+    if (project_mode) {
+        return run_project(opts);
+    }
+
+    return opts.command == "query" ? run_query(opts, nullptr, fs::current_path()) : run_program(opts, nullptr, {});
 }

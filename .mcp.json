@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "cove": {
+      "command": "python3",
+      "args": ["tools/cove_mcp.py"],
+      "env": {"COVE": "build/debug_checked/cove"}
+    }
+  }
+}

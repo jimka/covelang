@@ -141,6 +141,7 @@ A table replaces pkg-config for its package; a missing key is `[]`, and a table 
 | `cove clean` | remove `build/` | |
 | `cove test` | build and run the tests of `source/` | error |
 | `cove test --bench` | build the tests of `source/` in release and run their benchmarks | error |
+| `cove query KIND SUBJECT` | answer a question about the program's names from its index ([Queries](#queries)) | same, the file after the subject |
 
 Without a file argument, a command works on the project found in the current directory or the nearest parent that has a `cove.project`, so it can run from any subdirectory. Naming a file always selects single-file mode, even inside a project. `cove run` runs the program in the directory `cove` was started from.
 
@@ -163,7 +164,7 @@ Options:
 | `--tests` | `cove check` only, in a project: check the test build instead of the program ([Checking](#checking)) |
 | `--index` | `cove check` only: also print the editor index on stdout ([The editor index](#the-editor-index)) |
 | `--extract K:B:E:FILE` | `cove check` only: print what extracting bytes B to E of FILE as K, `variable` or `function`, needs, instead of the index ([The extract query](#the-extract-query)) |
-| `--unsaved` | `cove check` only: read unsaved files from stdin and check them instead of the saved ones ([Checking](#checking)) |
+| `--unsaved` | `cove check` and `cove query` only: read unsaved files from stdin and check them instead of the saved ones ([Checking](#checking)) |
 | `--watch` | `build`, `run`, `test` and `check` in a project: run again whenever a watched file changes, until Ctrl+C ([Watching](#watching)) |
 | `--root DIR` | single file only: the source root (default: the file's directory) |
 | `-d DIR` | single file only: the directory for generated C |
@@ -403,6 +404,96 @@ use|690|total
 ```
 
 The refusals are messages meant to be shown, not a list to match: [editors](editors.md#extracting-a-variable) and [Extracting a function](editors.md#extracting-a-function) say what each covers. A file the build does not load gets `refuse` with `cove does not load <file> in this build.`
+
+## Queries
+
+`cove query KIND SUBJECT` answers one question about a program's names in a few lines, for AI agents and other tools that would otherwise grep and read whole files: where a name is declared, what it is, who uses or calls it, what it calls and what implements it. In a project it checks the program, when `source/main.cove` exists, and the test build, when a `*_test.cove` file exists, as `cove check --index` and `cove check --tests --index` would, and answers from both indexes ([The editor index](#the-editor-index)); with a file after the subject it checks that file's program. Nothing is stored: each query checks again, so an answer is never older than the files, and `--unsaved` gives the editor's text as for `cove check`. The checks print no diagnostics; when they found an error, the answer ends with `note: the check found errors, so answers may be incomplete; run 'cove check' to see them`.
+
+The subject is a name or a place:
+
+| Subject | Names |
+|---|---|
+| `twice` | every declaration called `twice` at file scope, every impl function, trait function and field of that name |
+| `geo::twice`, `Point::sum` | those whose scope path ends in `geo` or `Point`: the module's path, `source::geo` for `source/geo.cove`, then the impl or the type a field belongs to, `Point::Area` for `impl Area for Point` |
+| `source/main.cove:10:27` | what the name at line 10, column 27 (in bytes) of that file is declared as |
+| `source/main.cove:10` | the first declaration on line 10, else its first name |
+
+A local, or a C declaration, is found by its place only. A relative file is taken from the directory `cove` was started in.
+
+| Kind | Answer |
+|---|---|
+| `def` | a declaration line for each declaration the subject names: its place, its kind as the index gives it, its name after its impl or type, and its source line |
+| `show` | for each, its declaration line, then its doc comment and its source lines, at most 50: a function's body, else the lines while a bracket of its first line is open |
+| `refs` | each use of it, with the function it is in: what a change of it can break |
+| `callers` | each function that calls it, with the lines of the calls |
+| `callees` | for each, the functions and methods its body calls |
+| `impls` | the impls of a trait or on a type, or the impl functions that define a trait's function |
+| `outline` | the declarations of the file the subject names |
+
+A trait's function stands for the functions of its impls: `refs` and `callers` of it include theirs, and `callers` of an impl's function include the calls through the trait, which may reach it. For a project whose `source/geo.cove` declares `struct Point` and `struct Square`, a trait `Area` with a function `area`, `impl Point` with a method `sum`, `impl Area for Point`, `impl Area for Square` and, at its end, `twice`, and whose `source/main.cove` imports `Point`, `Square` and `twice` from it:
+
+```cove
+// source/geo.cove, lines 32 to 35
+/** Twice the area of `shape`. */
+int twice<T: Area>(const T *shape) {
+    return 2 * shape.area();
+}
+```
+
+```cove
+// source/main.cove, lines 3 to 10
+int total(const Point *p) {
+    return p.sum() + p.area();
+}
+
+int main() {
+    Point p = { .x = 2, .y = 3 };
+    Square s = { .side = 4 };
+    int all = total(&p) + twice<Square>(&s);
+```
+
+```console
+$ cove query def twice
+source/geo.cove:33:5: function twice: int twice<T: Area>(const T *shape)
+$ cove query refs twice
+source/main.cove:1:29: import geo { Point, Square, twice };
+source/main.cove:10:27: in main: int all = total(&p) + twice<Square>(&s);
+$ cove query callers Point::Area::area
+source/main.cove:3:5: function total: calls on line 4
+source/geo.cove:33:5: function twice: calls on line 34
+$ cove query callees total
+source/main.cove:3:5: function total: int total(const Point *p)
+  source/geo.cove:15:9: method Point::sum: int sum() const
+  source/geo.cove:21:9: method Point::Area::area: int area() const
+$ cove query impls Area
+source/geo.cove:20:15: impl Area for Point
+source/geo.cove:26:15: impl Area for Square
+$ cove query show twice
+source/geo.cove:33:5: function twice: int twice<T: Area>(const T *shape)
+   32 | /** Twice the area of `shape`. */
+   33 | int twice<T: Area>(const T *shape) {
+   34 |     return 2 * shape.area();
+   35 | }
+$ cove query outline source/main.cove
+source/main.cove:3:5: function total: int total(const Point *p)
+source/main.cove:7:5: function main: int main()
+```
+
+A kind with nothing to answer prints `(none)`. The exit status is 0 for an answer, 1 for a subject that names nothing (`cove: error: no declaration named 'twise' (a local is found by its place, FILE:LINE:COL)`) or for checks that stopped before name resolution, which print no index and show the errors that stopped them as `cove check` does, a missing entry file or malformed `--unsaved` text among them, and 2 for a command line it rejects.
+
+Limits: a qualifier matches the end of the scope path, so `source::geo::twice` names `twice` too; a trait's function is named without its trait, `area` and not `Area::area`; a field is qualified by its type when the index has member lines for that type. `callers` counts any use of a function, its address taken too, and none through a function pointer or a function-like macro, and a function body with a syntax error, which the index leaves out, has none. A file neither build loads is not queried.
+
+### For AI agents
+
+`cove-mcp`, which `make install` installs beside `cove`, offers the seven kinds to an AI agent as tools of the Model Context Protocol (MCP): `cove_def`, `cove_show`, `cove_refs`, `cove_callers`, `cove_callees`, `cove_impls` and `cove_outline`. Each takes `subject`, as `cove query` does, and an optional `path`, the project directory or a `.cove` file, by default the directory the server runs in; a file in the subject is relative to the project directory, or to the `.cove` file's directory, as the answers spell files, or absolute. Each returns the answer's lines, or cove's error with the result marked as an error. A line that is not one JSON-RPC request object, a batch included, gets the error Invalid Request, and a call whose `params`, tool name or `arguments` are not of the shapes above gets Invalid params; cove runs with no standard input, so it never reads the requests. It is a Python script that needs Python 3.9 or later and only its standard library, and it runs `cove query` for each call: the cove that `COVE` names, else the `cove` beside it, else `cove` on `PATH`.
+
+A `.mcp.json` at a project's root registers it for Claude Code, which asks once before it starts a project's server:
+
+```json
+{"mcpServers": {"cove": {"command": "cove-mcp"}}}
+```
+
+Two sentences in an agent's instructions make it use the tools: "For `.cove` files use the `cove_*` tools instead of grep and reading files: `cove_def` and `cove_show` for a declaration, `cove_refs` and `cove_callers` before changing one."
 
 ## Testing
 

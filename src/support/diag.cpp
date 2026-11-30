@@ -4,10 +4,13 @@
 
 #include "support/diag.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <set>
+#include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 
 namespace cove {
 
@@ -16,39 +19,56 @@ namespace {
 int g_error_count = 0;
 bool g_warnings_as_errors = false;
 
+/** Whether diagnostics are held back instead of printed, while `cove query` runs its checks. */
+bool g_quiet = false;
+
+/** The text of the diagnostics held back while quiet, until take_held_diagnostics. */
+std::string g_held;
+
 /** Each error reported, by place and message: one that several lookups reach, such as a name a typedef lacks, once. */
 std::set<std::tuple<const SourceFile *, uint32_t, std::string>> g_reported;
 
 /** Whether the last diagnostic other than a note was a repeated error, whose notes are left out with it. */
 bool g_repeated = false;
 
+/** Print `text` on stderr, or hold it back while quiet. */
+void emit(const std::string &text) {
+    if (g_quiet) {
+        g_held += text;
+    } else {
+        std::fputs(text.c_str(), stderr);
+    }
+}
+
 /**
- * Print the source line of `loc` followed by a caret under its column, gcc style.
+ * The source line of `loc` followed by a caret under its column, gcc style.
  *
  * Tabs before the column are copied into the caret line so the caret lines up however tabs are rendered.
  */
-void print_source_excerpt(const Loc &loc) {
+std::string source_excerpt(const Loc &loc) {
+    constexpr size_t LINE_NUMBER_WIDTH = 5;  // as gcc pads it, so the bars line up up to line 99999
     std::string_view text = loc.file->line_text(loc.line);
+    std::string number = std::to_string(loc.line);
     std::string caret;
 
     for (uint32_t i = 0; i + 1 < loc.col && i < text.size(); i++) {
         caret += text[i] == '\t' ? '\t' : ' ';
     }
 
-    std::fprintf(stderr, "%5u | %.*s\n", loc.line, static_cast<int>(text.size()), text.data());
-    std::fprintf(stderr, "      | %s^\n", caret.c_str());
+    return std::string(LINE_NUMBER_WIDTH - std::min(number.size(), LINE_NUMBER_WIDTH), ' ') + number + " | " +
+           std::string(text) + "\n      | " + caret + "^\n";
 }
 
 /** Print one diagnostic with an optional location and source excerpt. */
 void report(const char *severity, const Loc &loc, const std::string &message) {
     if (loc.file == nullptr) {
-        std::fprintf(stderr, "cove: %s: %s\n", severity, message.c_str());
+        emit(std::string("cove: ") + severity + ": " + message + "\n");
 
         return;
     }
 
-    std::fprintf(stderr, "%s:%u:%u: %s: %s\n", loc.file->path.c_str(), loc.line, loc.col, severity, message.c_str());
-    print_source_excerpt(loc);
+    emit(loc.file->path + ":" + std::to_string(loc.line) + ":" + std::to_string(loc.col) + ": " + severity + ": " +
+         message + "\n" + source_excerpt(loc));
 }
 
 } // namespace
@@ -67,11 +87,23 @@ void error(const Loc &loc, const std::string &message) {
 void error(const std::string &path, uint32_t line, uint32_t col, const std::string &message) {
     g_repeated = false;
     g_error_count++;
-    std::fprintf(stderr, "%s:%u:%u: error: %s\n", path.c_str(), line, col, message.c_str());
+    emit(path + ":" + std::to_string(line) + ":" + std::to_string(col) + ": error: " + message + "\n");
 }
 
 void set_warnings_as_errors(bool enabled) {
     g_warnings_as_errors = enabled;
+}
+
+void set_diagnostics_quiet(bool quiet) {
+    g_quiet = quiet;
+}
+
+void forget_reported_errors() {
+    g_reported.clear();
+}
+
+std::string take_held_diagnostics() {
+    return std::exchange(g_held, {});
 }
 
 void warning(const Loc &loc, const std::string &message) {
