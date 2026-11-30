@@ -79,6 +79,9 @@ struct NamePath {
     /** Resolution: the C header declaration or macro this names, if no module or local declares it (spec 2.4, 2.5). */
     const CName *c_decl = nullptr;
 
+    /** Resolution: the `m` of `m::name` that bind_c_name dropped, for cove check --index; empty otherwise. */
+    Ident c_module;
+
     /** Parser: the type arguments written after the name, `<int, Vec2>` (spec 8.3); empty if none. */
     std::vector<Type *> type_args;
 

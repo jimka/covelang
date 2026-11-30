@@ -683,7 +683,7 @@ void Parser::add_self_parameter(Decl *method) {
     pointer->base = self_type;
 
     Param self;
-    self.name = Ident{"self", loc};
+    self.name = Ident{"self", method->type->loc};  // at the `(`, where Cove declares it (spec 3.1)
     self.type = pointer;
     self.attrs.emplace_back().name = "maybe_unused";    // a method need not read the receiver it never declared
 

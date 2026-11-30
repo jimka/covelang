@@ -47,6 +47,9 @@ struct Import {
     /** Module path segments, `net::http` -> {"net", "http"}. Empty for C headers. */
     std::vector<std::string> path;
 
+    /** The place of each `path` segment, for cove check --index. */
+    std::vector<Loc> path_locs;
+
     /** The name this import binds in the importing file: the last path segment, or the `as` alias (spec 2.5). */
     std::string binding;
     Loc binding_loc;

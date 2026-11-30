@@ -81,16 +81,16 @@ top|source/geo.cove|7|7|4|interface|source/geo.cove|7|7|
 decl|source/geo.cove|8|9|4|method|source/geo.cove|8|9|int (const Self *)
 use|source/geo.cove|11|6|5|struct|source/geo.cove|2|8|
 top|source/geo.cove|12|9|3|method|source/geo.cove|12|9|int (const struct Point *)|Point
-use|source/geo.cove|13|16|4|parameter|source/geo.cove|12|9|const struct Point *
+use|source/geo.cove|13|16|4|parameter|source/geo.cove|12|12|const struct Point *
 use|source/geo.cove|13|21|1|property|source/geo.cove|3|9|int
-use|source/geo.cove|13|25|4|parameter|source/geo.cove|12|9|const struct Point *
+use|source/geo.cove|13|25|4|parameter|source/geo.cove|12|12|const struct Point *
 use|source/geo.cove|13|30|1|property|source/geo.cove|4|9|int
 use|source/geo.cove|17|6|4|interface|source/geo.cove|7|7|
 use|source/geo.cove|17|15|5|struct|source/geo.cove|2|8|
 top|source/geo.cove|18|9|4|method|source/geo.cove|18|9|int (const struct Point *)|Point::Area
-use|source/geo.cove|19|16|4|parameter|source/geo.cove|18|9|const struct Point *
+use|source/geo.cove|19|16|4|parameter|source/geo.cove|18|13|const struct Point *
 use|source/geo.cove|19|21|1|property|source/geo.cove|3|9|int
-use|source/geo.cove|19|25|4|parameter|source/geo.cove|18|9|const struct Point *
+use|source/geo.cove|19|25|4|parameter|source/geo.cove|18|13|const struct Point *
 use|source/geo.cove|19|30|1|property|source/geo.cove|4|9|int
 block|source/geo.cove|12|9|14|5|method
 block|source/geo.cove|18|9|20|5|method
@@ -102,6 +102,7 @@ export|source/geo.cove|Point|struct|source/geo.cove|2|8|0
 export|source/main.cove|LIMIT|macro|source/calc.h|2|9|0
 export|source/main.cove|main|function|source/main.cove|4|5|0
 export|source/main.cove|twice|function|source/calc.h|1|5|0
+implements|source/geo.cove|18|9|source/geo.cove|8|9
 import|source/main.cove|Point|struct|source/geo.cove|2|8|0
 member|struct Point|area|method|source/geo.cove|18|9|int (const struct Point *)
 member|struct Point|sum|method|source/geo.cove|12|9|int (const struct Point *)
@@ -388,3 +389,93 @@ grep -qx 'keyword|return' <<<"$keywords"
 grep -qx 'keyword|int128_t' <<<"$keywords"
 grep -qx 'keyword|self' <<<"$keywords"
 grep -qx 'keyword|defer' <<<"$keywords"
+
+# The names the first index left without a record or a target: import path segments, before a module that was not
+# loaded too, and a module renamed by `as`; a C name in a module import's list and in a C header's; an enum's underlying
+# Cove typedef; the heads of impls on a C struct tag, a C typedef's pointer, an instance and a C typedef through `m::`;
+# `self`, at its method's `(`; a C struct's member and tag and a C enum's tag, at their places in the header; `io` before
+# a C name; a label and its `goto`; the same lines again from the header cache.
+mkdir -p g/source g/source/util
+printf '[project]\nname = "g"\n' >g/cove.project
+printf 'struct box {\n    int w;\n};\n\ntypedef struct box box_t;\n\nint util_c(void);\nint __box_secret(void);\nenum shade { LIGHT };\n' >g/source/box.h
+printf 'import c "box.h";\n\nint one(void) {\n    return 1;\n}\n' >g/source/util.cove
+printf 'int size(void) {\n    return 2;\n}\n' >g/source/util/text.cove
+cat >g/source/main.cove <<'COVE'
+import std::libc::io;
+import util::text as words;
+import util { util_c };
+import c "box.h" { __box_secret };
+import std::types;
+
+typedef uint8_t Byte;
+
+enum Tone : Byte {
+    DARK,
+}
+
+impl struct box {
+    int width() const {
+        return self.w;
+    }
+}
+
+impl box_t * {
+    int twice() const {
+        return 2 * (*self).w;
+    }
+}
+
+struct Pair<T> {
+    T a;
+}
+
+impl Pair<int> {
+    int first() const {
+        return self.a;
+    }
+}
+
+int main() {
+    struct box b = { .w = 2 };
+    io::printf("%d\n", b.w);
+    goto done;
+done:
+    return words::size() + util_c() - 2;
+}
+
+impl util::box_t {
+    int height() const {
+        return self.w;
+    }
+}
+
+enum shade fallback = LIGHT;
+COVE
+
+for run in libclang cache; do
+    out=$(cd g && index)
+
+    for line in 'use|source/main.cove|1|8|3|namespace||0|0|' \
+        'use|source/main.cove|2|8|4|namespace|source/util.cove|1|1|' \
+        'use|source/main.cove|2|14|4|namespace|source/util/text.cove|1|1|' \
+        'use|source/main.cove|3|15|6|function|source/box.h|7|5|' \
+        'use|source/main.cove|4|20|12|function|source/box.h|8|5|' \
+        'use|source/main.cove|9|13|4|type|source/main.cove|7|17|' \
+        'use|source/main.cove|13|13|3|struct|source/box.h|1|8|' \
+        'use|source/main.cove|15|16|4|parameter|source/main.cove|14|14|const struct box *' \
+        'use|source/main.cove|15|21|1|property|source/box.h|2|9|int' \
+        'use|source/main.cove|19|6|5|type|source/box.h|5|20|' \
+        'use|source/main.cove|29|6|4|struct|source/main.cove|25|8|' \
+        'use|source/main.cove|36|12|3|struct|source/box.h|1|8|' \
+        'use|source/main.cove|38|10|4|label|source/main.cove|39|1|' \
+        'decl|source/main.cove|39|1|4|label|source/main.cove|39|1|' \
+        'use|source/main.cove|43|6|4|namespace|source/util.cove|1|1|' \
+        'use|source/main.cove|43|12|5|type|source/box.h|5|20|' \
+        'use|source/main.cove|49|6|5|enum|source/box.h|9|6|' \
+        'member|struct box|w|property|source/box.h|2|9|int'; do
+        grep -qxF "$line" <<<"$out" || { echo "$run: missing $line" >&2; false; }
+    done
+
+    grep -q '^use|source/main.cove|37|5|2|namespace|.*std/libc/io.cove|1|1|$' <<<"$out"
+    test -s g/build/debug/c/cove-c-headers.cache
+done

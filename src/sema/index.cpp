@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 
@@ -58,6 +59,39 @@ std::string target_of(const Loc &loc) {
     return loc.file == nullptr ? target_of("", 0, 0) : target_of(loc.file->path, loc.line, loc.col);
 }
 
+std::string target_of(const CPlace &place) {
+    return target_of(place.file, place.line, place.col);
+}
+
+/** Where a field is declared: in a Cove struct, else in a C header. */
+std::string field_target(const Field &field) {
+    return field.loc.file != nullptr ? target_of(field.loc) : target_of(field.c_place);
+}
+
+/** The index kind of a C name: `type` where a type is named, else `macro`, `function` or `variable`. */
+const char *c_kind(const CName &c, bool as_type) {
+    bool function = c.type != nullptr && c.type->kind == SemKind::Function;
+
+    return as_type ? "type" : c.is_macro ? "macro" : function ? "function" : "variable";
+}
+
+/**
+ * The C name or macro `c` declares as `name`, a typedef first, then a value, then a macro: its kind and its place as a
+ * record's target; nothing if it declares none.
+ */
+std::optional<std::pair<const char *, std::string>> c_declared(const CDeclarations &c, const std::string &name) {
+    const auto *names = c.typedefs.contains(name) ? &c.typedefs : c.values.contains(name) ? &c.values : &c.macros;
+    auto decl = names->find(name);
+
+    if (decl == names->end()) {
+        return std::nullopt;
+    }
+
+    const CName &c_name = decl->second;
+
+    return std::pair{c_kind(c_name, names == &c.typedefs), target_of(c_name.file, c_name.line, c_name.col)};
+}
+
 /** How an export or import line ends for a symbol: its kind, where it is declared, and 1 if static, else 0. */
 std::string declared(const Symbol &sym) {
     return std::string(symbol_kind(sym)) + '\t' + target_of(declared_at(sym)) + '\t' + (sym.is_static ? "1" : "0");
@@ -65,14 +99,15 @@ std::string declared(const Symbol &sym) {
 
 class Indexer {
 public:
-    explicit Indexer(std::ostream &out) : _out(out) {}
+    Indexer(Program &program, std::ostream &out) : _program(program), _out(out) {}
 
     /**
      * Write the sorted lines: a `member` line for each field and method of each type a detail described, of what it
      * points to, holds as an array or returns as a function, as completion follows them, and of the types of those
-     * members in turn; with them the `export` and `test` lines (docs/build.md, The editor index).
+     * members in turn; an `implements` line for each function of a trait impl, to the trait's declaration of it; with
+     * them the `binding`, `export`, `import` and `test` lines (docs/build.md, The editor index).
      */
-    void members(Program &program) {
+    void members() {
         std::set<std::string> keys;
 
         for (size_t i = 0; i < _typed.size(); i++) {
@@ -86,7 +121,20 @@ public:
                     break;
                 }
 
-                type_members(program, *level, key);
+                type_members(*level, key);
+            }
+        }
+
+        for (const ImplInfo &impl : _program.impls.all) {
+            const TraitDecl *trait = impl.trait != nullptr ? impl.trait->trait_def : nullptr;
+
+            for (const auto &[name, function] : impl.functions) {
+                const Decl *declared = trait != nullptr ? find_trait_function(*trait, name) : nullptr;
+
+                if (declared != nullptr) {
+                    _sorted.insert("implements\t" + target_of(function->loc) + '\t' + target_of(declared->name.loc) +
+                                   '\n');
+                }
             }
         }
 
@@ -104,6 +152,7 @@ public:
         imports();
         declarations();
         uses();
+        labels();
 
         for (const auto &[offset, line] : _lines) {
             _out << line;
@@ -180,20 +229,9 @@ private:
             return declared(*found[0]);
         }
 
-        const CDeclarations &c = module.c_exported;
-        const auto *names = c.typedefs.contains(name) ? &c.typedefs : c.values.contains(name) ? &c.values : &c.macros;
-        auto decl = names->find(name);
+        auto c = found.empty() ? c_declared(module.c_exported, name) : std::nullopt;
 
-        if (!found.empty() || decl == names->end()) {
-            return "";
-        }
-
-        const CName &c_name = decl->second;
-        bool function = c_name.type != nullptr && c_name.type->kind == SemKind::Function;
-        const char *value = c_name.is_macro ? "macro" : function ? "function" : "variable";
-
-        return std::string(names == &c.typedefs ? "type" : value) + '\t' +
-               target_of(c_name.file, c_name.line, c_name.col) + "\t0";
+        return c ? std::string(c->first) + '\t' + c->second + "\t0" : "";
     }
 
     /**
@@ -242,26 +280,54 @@ private:
         }
     }
 
-    /** Each imported module's name, to the module's file, and each listed name, to what it names. */
+    /**
+     * Each imported module's name, to the module's file, and each segment of its path; each listed name, to what it
+     * names, a C name as `m::name` resolves it, or as the module sees it for a C header's list.
+     */
     void imports() {
         for (const Import &import : _module->imports.imports) {
-            if (import.target == nullptr) {
-                continue;
-            }
-
-            std::string file = target_of(import.target->file->path, 1, 1);
-            record("use", Ident{import.binding, import.binding_loc}, "namespace", file);
+            const CDeclarations &c = import.target != nullptr ? import.target->c_exported : _module->c_visible;
+            import_path(import);
 
             for (const ImportedName &listed : import.names) {
                 auto bound = _module->scope.imported.find(listed.binding);
+                auto c_name = c_declared(c, listed.name);
 
                 if (bound != _module->scope.imported.end()) {
                     std::string to = target_of(declared_at(*bound->second));
                     record("use", Ident{listed.name, listed.loc}, symbol_kind(*bound->second), to);
                     record("use", Ident{listed.binding, listed.binding_loc}, symbol_kind(*bound->second), to);
+                } else if (c_name) {
+                    record("use", Ident{listed.name, listed.loc}, c_name->first, c_name->second);
                 }
             }
         }
+    }
+
+    /**
+     * Each segment of a module import's path, as a module name: to the module the path up to it names when the program
+     * loaded one, else to none; then the name it binds, which `as` may give, to the imported module.
+     */
+    void import_path(const Import &import) {
+        std::string name;
+        std::string to;
+
+        for (size_t i = 0; i < import.path_locs.size(); i++) {
+            name += (i == 0 ? "" : "::") + import.path[i];
+            const Module *module = loaded(name);
+            to = module != nullptr ? target_of(module->file->path, 1, 1) : target_of(Loc{});
+            record("use", Ident{import.path[i], import.path_locs[i]}, "namespace", to);
+        }
+
+        record("use", Ident{import.binding, import.binding_loc}, "namespace", to);
+    }
+
+    /** The module the program loaded as `name` (`util::text`), or null. */
+    const Module *loaded(const std::string &name) const {
+        auto found =
+            std::ranges::find_if(_program.modules, [&name](const auto &module) { return module->name == name; });
+
+        return found != _program.modules.end() ? found->get() : nullptr;
     }
 
     /** Every declaration: of tags, fields, enumerators, traits, functions, variables, typedefs and parameters. */
@@ -298,7 +364,7 @@ private:
 
         for (const ImplDecl &impl : _module->ast.all<ImplDecl>()) {
             type_params(impl.type_params);
-            path(impl.target, nullptr, true);
+            impl_head(impl);
             path(impl.trait, nullptr, true);
         }
 
@@ -308,6 +374,36 @@ private:
             }
 
             declare(type.va_param.name, "parameter", nullptr);
+        }
+    }
+
+    /**
+     * An impl's head, as `path` records it; or, when its symbol is the one collection made for a C struct, a C typedef
+     * or an instance, which has no module and no place, its last segment by what its name names, as collection looks
+     * it up (collect_impls.cpp): the C tag of `impl struct tag`, the C typedef no Cove declaration hides, else the
+     * Cove declaration, an instance's generic or a Cove typedef of a C struct.
+     */
+    void impl_head(const ImplDecl &impl) {
+        const NamePath &head = impl.target;
+
+        if (head.segments.empty() || head.sym == nullptr || head.sym->module != nullptr) {
+            path(head, nullptr, true);
+
+            return;
+        }
+
+        qualifiers(head, nullptr);
+        const Ident &last = head.segments.back();
+        const CName *c = impl.target_is_tag ? nullptr : c_typedef_name(*_module, head.segments);
+        TagInfo *tag = impl.target_is_tag ? _program.types.find_c_tag(TagKind::Struct, last.name) : nullptr;
+        const Symbol *sym = c == nullptr && tag == nullptr ? lookup_module_level(*_module, head.segments) : nullptr;
+
+        if (c != nullptr) {
+            record("use", last, "type", target_of(c->file, c->line, c->col));
+        } else if (tag != nullptr) {
+            record("use", last, "struct", target_of(tag->c_place));
+        } else if (sym != nullptr && sym->module != nullptr) {
+            record("use", last, symbol_kind(*sym), target_of(sym->loc));
         }
     }
 
@@ -345,38 +441,37 @@ private:
      * here if no code named one, then the methods of the type's impls and of its generic's impls. Only a struct,
      * built-in or pointer type has impls (spec 3.8), as `lookup_type_impls` asks for them.
      */
-    void type_members(Program &program, const SemType &type, const std::string &key) {
+    void type_members(const SemType &type, const std::string &key) {
         TagInfo *tag = type.kind == SemKind::Tag ? type.tag : nullptr;
         bool instance = tag != nullptr && !tag->type_args.empty();
         bool built = tag != nullptr && tag->fields_state == FieldsState::Built;
         const std::vector<Field> *fields =
-            instance ? program.types.instance_fields(*tag) : (built ? &tag->fields : nullptr);
+            instance ? _program.types.instance_fields(*tag) : (built ? &tag->fields : nullptr);
 
         for (size_t i = 0; fields != nullptr && i < fields->size(); i++) {
             const Field &field = (*fields)[i];
-            member(key, field.name, field.is_composed ? "composed" : "property", field.loc, field.type);
+            member(key, field.name, field.is_composed ? "composed" : "property", field_target(field), field.type);
         }
 
         bool has_impls = type.kind == SemKind::Tag || type.kind == SemKind::Builtin || type.kind == SemKind::Pointer;
-        const Symbol *own = has_impls ? impl_type_symbol(program.impls, &type) : nullptr;
+        const Symbol *own = has_impls ? impl_type_symbol(_program.impls, &type) : nullptr;
         const Symbol *generic = instance ? tag->sym : nullptr;
 
-        for (const ImplInfo &impl : program.impls.all) {
+        for (const ImplInfo &impl : _program.impls.all) {
             for (const auto &[name, function] : impl.functions) {
                 bool method = function->decl != nullptr && function->decl->has_self;
 
                 if (method && (impl.type == own || impl.type == generic)) {
-                    member(key, name, "method", function->loc, function->decl->sem);
+                    member(key, name, "method", target_of(function->loc), function->decl->sem);
                 }
             }
         }
     }
 
-    /** Keep a member line: the type's key, the member's name, kind, place and type. */
-    void member(const std::string &key, const std::string &name, const char *kind, const Loc &at,
+    /** Keep a member line: the type's key, the member's name, kind, place as a target and type. */
+    void member(const std::string &key, const std::string &name, const char *kind, const std::string &at,
                 const SemType *type) {
-        _sorted.insert("member\t" + key + '\t' + name + '\t' + kind + '\t' + target_of(at) + '\t' +
-                       described(type) + '\n');
+        _sorted.insert("member\t" + key + '\t' + name + '\t' + kind + '\t' + at + '\t' + described(type) + '\n');
     }
 
     /** Names in types, calls, expressions and designators, and tags named without a body. */
@@ -394,8 +489,18 @@ private:
             }
         }
 
+        // A C tag named without a body, `struct tm`, to where its header declares it, before `path` finds no target.
         for (const TagDecl &tag : _module->ast.all<TagDecl>()) {
-            path(tag.name, nullptr, true);
+            const NamePath &name = tag.name;
+            bool bare = !tag.has_body && tag.has_name() && name.sym == nullptr && name.local == LocalRef{};
+            const TagInfo *c_tag = bare ? _program.types.find_c_tag(tag.kind, name.segments[0].name) : nullptr;
+
+            if (c_tag != nullptr) {
+                const char *kind = tag.kind == TagKind::Enum ? "enum" : "struct";
+                record("use", name.segments[0], kind, target_of(c_tag->c_place));
+            }
+
+            path(name, nullptr, true);
         }
 
         for (const Expr &expr : _module->ast.all<Expr>()) {
@@ -417,8 +522,43 @@ private:
 
     /** A member or designator, to the field the checker found, if it found one. */
     void field(const Ident &name, const Field *found) {
-        record("use", name, "property", target_of(found != nullptr ? found->loc : Loc{}),
+        record("use", name, "property", found != nullptr ? field_target(*found) : target_of(Loc{}),
                found != nullptr ? described(found->type) : "");
+    }
+
+    /**
+     * A record for each label, which declares it, and for each `goto`, to the label of its name in the same function,
+     * or to none; a function is found by the start of its body, as bodies do not nest.
+     */
+    void labels() {
+        std::set<uint32_t> bodies;  // the offset of each function body's `{`
+
+        for (const Decl &decl : _module->ast.all<Decl>()) {
+            if (decl.body != nullptr) {
+                bodies.insert(decl.body->loc.offset);
+            }
+        }
+
+        auto function_of = [&bodies](const Loc &at) {
+            auto next = bodies.upper_bound(at.offset);
+
+            return next == bodies.begin() ? UINT32_MAX : *std::prev(next);
+        };
+        std::map<std::pair<uint32_t, std::string>, Loc> declared;  // (function, name) -> the label's place
+
+        for (const Stmt &stmt : _module->ast.all<Stmt>()) {
+            if (stmt.kind == StmtKind::Label) {
+                declared.emplace(std::pair{function_of(stmt.loc), stmt.label.name}, stmt.label.loc);
+                record("decl", stmt.label, "label", target_of(stmt.label.loc));
+            }
+        }
+
+        for (const Stmt &stmt : _module->ast.all<Stmt>()) {
+            if (stmt.kind == StmtKind::Goto) {
+                auto found = declared.find({function_of(stmt.loc), stmt.label.name});
+                record("use", stmt.label, "label", target_of(found != declared.end() ? found->second : Loc{}));
+            }
+        }
     }
 
     /**
@@ -446,6 +586,7 @@ private:
             return;
         }
 
+        module_use(name.c_module);  // `m` of `m::cname`, which resolution dropped
         qualifiers(name, name.sym);
         const Ident &last = name.segments.back();
         const LocalRef &local = name.local;
@@ -465,9 +606,7 @@ private:
             record("use", last, "typeParameter", target_of(local.type_param->name.loc));
         } else if (name.c_decl != nullptr) {
             const CName &c = *name.c_decl;
-            bool function = c.type != nullptr && c.type->kind == SemKind::Function;
-            const char *kind = as_type ? "type" : c.is_macro ? "macro" : function ? "function" : "variable";
-            record("use", last, kind, target_of(c.file, c.line, c.col), described(type));
+            record("use", last, c_kind(c, as_type), target_of(c.file, c.line, c.col), described(type));
         } else if (as_type) {
             record("use", last, "type", target_of(Loc{}));
         }
@@ -482,12 +621,13 @@ private:
 
         for (size_t i = 0; i + 1 < name.segments.size(); i++) {
             const Ident &ident = name.segments[i];
-            auto bound = _module->scope.module_bindings.find(ident.name);
             const Symbol *seen = i == 0 ? find_unqualified(_module->scope, ident.name) : nullptr;
 
-            if (bound != _module->scope.module_bindings.end()) {
-                record("use", ident, "namespace", target_of(bound->second->file->path, 1, 1));
-            } else if (seen != nullptr && seen->module != nullptr) {
+            if (module_use(ident)) {
+                continue;
+            }
+
+            if (seen != nullptr && seen->module != nullptr) {
                 record("use", ident, symbol_kind(*seen), target_of(seen->loc));
             } else if (impl != nullptr && impl->trait != nullptr && impl->trait->name == ident.name) {
                 record("use", ident, "interface", target_of(declared_at(*impl->trait)));
@@ -495,6 +635,17 @@ private:
                 record("use", ident, "struct", target_of(declared_at(*impl->type)));
             }
         }
+    }
+
+    /** A module name the file binds, before `::`, to the module's file; false, with no record, for another name. */
+    bool module_use(const Ident &ident) {
+        auto bound = _module->scope.module_bindings.find(ident.name);
+
+        if (bound != _module->scope.module_bindings.end()) {
+            record("use", ident, "namespace", target_of(bound->second->file->path, 1, 1));
+        }
+
+        return bound != _module->scope.module_bindings.end();
     }
 
     /** A value's type as a hover shows it, kept for `members`; empty when the frontend does not know it. */
@@ -505,9 +656,9 @@ private:
     }
 
     /**
-     * Keep a record, unless its place has one already or the source there is not the name, as for `self` and its type
-     * `Self`, which the parser places at a method's name; `container`, an impl function's impl, is an eleventh field
-     * when not empty.
+     * Keep a record, unless its place has one already or the source there is not the name, as for `self`, which the
+     * parser places at its method's `(`, and its type `Self`, at the method's name; `container`, an impl function's
+     * impl, is an eleventh field when not empty.
      */
     void record(const char *role, const Ident &name, const char *kind, const std::string &to,
                 const std::string &detail = "", const std::string &container = "") {
@@ -524,6 +675,7 @@ private:
         _lines.emplace(at.offset, line.str());
     }
 
+    Program &_program;
     std::ostream &_out;
     const Module *_module = nullptr;
 
@@ -540,13 +692,13 @@ private:
 } // namespace
 
 void write_index(Program &program, std::ostream &out) {
-    Indexer indexer(out);
+    Indexer indexer(program, out);
 
     for (const auto &module : program.modules) {
         indexer.module(*module);
     }
 
-    indexer.members(program);
+    indexer.members();
 
     // Each module, then each module whose impls it can call (spec 3.5), so that completion offers only their methods.
     for (const auto &from : program.modules) {

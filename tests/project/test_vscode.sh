@@ -55,10 +55,12 @@ let saved = null; // the save handler check.js registers
 let checked = null; // a promise of the end of the last check started
 let completer = null; // the completion provider completion.js registers
 let hoverer = null; // the hover provider index.js registers
+let referencer = null; // the reference provider index.js registers
+const shown = new Map(); // the diagnostics shown, by file
 const spawned = []; // the arguments of each check started
 const vscode = {
     DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2 },
-    Range: class { constructor(...at) { this.at = at; } },
+    Range: class { constructor(...at) { this.at = at; this.start = { line: at[0], character: at[1] }; } },
     Diagnostic: class { constructor(range, message, severity) { Object.assign(this, { range, message, severity }); } },
     SemanticTokensLegend: class {},
     EventEmitter: class {
@@ -74,13 +76,15 @@ const vscode = {
         appendMarkdown(text) { this.value += text; return this; }
     },
     Hover: class { constructor(contents, range) { Object.assign(this, { contents, range }); } },
+    Location: class { constructor(uri, range) { Object.assign(this, { uri, range }); } },
     CompletionItemKind: new Proxy({}, { get: (_, kind) => kind }),
     languages: {
         registerCompletionItemProvider: (selector, provider) => { completer = provider; },
-        createDiagnosticCollection: () => ({ set() {}, delete() {}, dispose() {} }),
+        createDiagnosticCollection: () => ({ set: (uri, list) => shown.set(uri.fsPath, list),
+            delete: uri => shown.delete(uri.fsPath), dispose() {} }),
         registerDefinitionProvider() {},
         registerHoverProvider: (selector, provider) => { hoverer = provider; },
-        registerReferenceProvider() {},
+        registerReferenceProvider: (selector, provider) => { referencer = provider; },
         registerDocumentSymbolProvider() {},
         registerDocumentSemanticTokensProvider() {},
     },
@@ -124,7 +128,7 @@ assert.strictEqual(parseDiagnostics(proj, 'cove: error: no *_test.cove files in 
 // index, to index.js's store.
 const indexed = [];
 (async () => {
-    const store = { has: () => false, update: (target, text) => indexed.push(text), onDidChange() {} };
+    const store = { has: () => false, outdate() {}, update: (target, text) => indexed.push(text), onDidChange() {} };
     registerCheckOnSave({ subscriptions: [] }, store);
     const document = file => ({ languageId: 'cove', uri: { scheme: 'file', fsPath: file } });
     const save = async file => {
@@ -181,6 +185,23 @@ const indexed = [];
     await new Promise(setImmediate);
     assert.strictEqual(spawned.length, before + 1);
     assert.ok(index.has(checkTarget(broken)));
+
+    // Diagnostics are kept per build: the program's error in main.cove stays after the test build, which does not
+    // hold main.cove, is checked with none.
+    const diag = `${process.cwd()}/diag`;
+    fs.mkdirSync(`${diag}/source`, { recursive: true });
+    fs.writeFileSync(`${diag}/cove.project`, '[project]\nname = "diag"\n');
+    fs.writeFileSync(`${diag}/source/main.cove`, 'struct S {\n    int a;\n}\n\nint main() {\n    S s = {};\n\n' +
+        '    return s.nosuch;\n}\n');
+    fs.writeFileSync(`${diag}/source/diag_test.cove`, 'import std::test;\n\n[[test]] void passes() {\n' +
+        '    test::check(true);\n}\n');
+    vscode.workspace.textDocuments = [document(`${diag}/source/main.cove`)];
+    index = registerIndex({ subscriptions: [] });
+    registerCheckOnSave({ subscriptions: [] }, index);
+    await checked;
+    await checked;
+    assert.deepStrictEqual(spawned.slice(-2), ['check --index', 'check --tests --index']);
+    assert.match(shown.get(`${diag}/source/main.cove`)?.[0]?.message ?? '', /nosuch/);
 })().catch(error => {
     console.error(error);
     process.exit(1);
@@ -224,6 +245,83 @@ for (const [lines, doc] of [
 }
 assert.strictEqual(declarationOf(['    T *_data;    // the elements'], 0), 'T *_data;');
 assert.strictEqual(declarationOf(['int f(/* x */ int a); /* doc */'], 0), 'int f(/* x */ int a);');
+// A declaration over several lines, while a bracket opened on the name's line is open, up to eight lines, each without
+// the first line's indentation.
+assert.strictEqual(declarationOf(['int add(int a,', '        int b) {'], 0), 'int add(int a,\n        int b)');
+assert.strictEqual(declarationOf(['    int f(int a,', '          int b) const {'], 0), 'int f(int a,\n      int b) const');
+assert.strictEqual(declarationOf(['int g(', ...Array(8).fill('    int x,')], 0).split('\n').length, 8);
+// The targets of a file: its own, then the project's other build when there is one; a test build only when a test
+// file exists, a program only with source/main.cove.
+const geo = `${process.cwd()}/geo`;
+fs.mkdirSync(`${geo}/source`, { recursive: true });
+fs.writeFileSync(`${geo}/cove.project`, '[project]\nname = "geo"\n');
+fs.writeFileSync(`${geo}/source/geo.cove`, ['struct Point {\n    int x;\n    int y;\n}\n',
+    'trait Area {\n    int area() const;\n}\n', 'impl Point {\n    int sum() const {\n        return self.x + self.y;\n    }\n}\n',
+    'impl Area for Point {\n    int area() const {\n        return self.x * self.y;\n    }\n}\n'].join('\n'));
+fs.writeFileSync(`${geo}/source/main.cove`, 'import geo { Point };\n\nint main() {\n    Point p = { .x = 2, .y = 3 };\n\n' +
+    '    return p.sum() + geo::Area::area(&p) - 11;\n}\n');
+fs.writeFileSync(`${geo}/source/geo_test.cove`, 'import std::test;\nimport geo { Point };\n\n[[test]] void sums() {\n' +
+    '    Point p = { 1, 2 };\n    test::check(p.sum() == 3);\n}\n');
+const { targetsOf } = require(`${process.env.EXT}/check.js`);
+const program = cwd => ({ key: cwd, cwd, args: ['check', '--index'] });
+const tests = cwd => ({ key: cwd, cwd, args: ['check', '--tests', '--index'] });
+assert.deepStrictEqual(targetsOf(`${geo}/source/geo.cove`), [program(geo), tests(geo)]);
+assert.deepStrictEqual(targetsOf(`${geo}/source/geo_test.cove`), [tests(geo), program(geo)]);
+assert.deepStrictEqual(targetsOf(`${lib}/source/twice.cove`), [tests(lib)]);
+assert.deepStrictEqual(targetsOf(`${proj}/source/main.cove`), [program(proj)]);
+assert.deepStrictEqual(targetsOf(`${proj}/other/c.cove`), [checkTarget(`${proj}/other/c.cove`)]);
+// An index is current after its update, stale once a file it holds is saved, until the next update; a file it does not
+// hold leaves it current.
+const geoStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+const geoIndex = args => childProcess.execFileSync(process.env.COVE, args, { cwd: geo }).toString();
+geoStore.update(program(geo), geoIndex(['check', '--index']));
+assert.ok(geoStore.has(program(geo)));
+geoStore.outdate(`${geo}/source/geo.cove`);
+assert.ok(!geoStore.has(program(geo)));
+geoStore.update(program(geo), geoIndex(['check', '--index']));
+geoStore.outdate(`${geo}/source/geo_test.cove`);
+assert.ok(geoStore.has(program(geo)));
+// References over both builds' indexes, each place once: `sum`'s uses in main.cove and in the test file; a trait's
+// function and the impl's that defines it as one group, from either; `self` only within its method.
+geoStore.update(tests(geo), geoIndex(['check', '--tests', '--index']));
+const geoLines = fs.readFileSync(`${geo}/source/geo.cove`, 'utf8').split('\n');
+const referred = (line, character, includeDeclaration = false) => referencer.provideReferences(
+    { uri: { fsPath: `${geo}/source/geo.cove` }, getText: () => geoLines.join('\n') }, { line, character },
+    { includeDeclaration }).map(l => `${path.basename(l.uri.fsPath)}:${l.range.start.line}:${l.range.start.character}`)
+    .sort();
+assert.deepStrictEqual(referred(10, 8), ['geo_test.cove:5:18', 'main.cove:5:13']);
+assert.deepStrictEqual(referred(6, 8), ['main.cove:5:32']);
+assert.deepStrictEqual(referred(16, 8), ['main.cove:5:32']);
+assert.deepStrictEqual(referred(6, 8, true), ['geo.cove:16:8', 'geo.cove:6:8', 'main.cove:5:32']);
+assert.deepStrictEqual(referred(16, 8, true), ['geo.cove:16:8', 'geo.cove:6:8', 'main.cove:5:32']);
+assert.deepStrictEqual(referred(11, 15, true), ['geo.cove:11:15', 'geo.cove:11:24']);
+// After a save that moves geo.cove's lines, the test build's index, read before it and not checked again, still matches
+// by the lines the save left alone: `sum`, a line lower now, keeps its use in the test file, its declaration once.
+fs.writeFileSync(`${geo}/source/geo.cove`, `// moved\n${geoLines.join('\n')}`);
+geoStore.update(program(geo), geoIndex(['check', '--index']));
+geoLines.unshift('// moved');
+assert.deepStrictEqual(referred(11, 8), ['geo_test.cove:5:18', 'main.cove:5:13']);
+assert.deepStrictEqual(referred(11, 8, true), ['geo.cove:11:8', 'geo_test.cove:5:18', 'main.cove:5:13']);
+// A save that edits lines in place: the stale index's places on them match nothing, so `x` keeps only the current
+// uses, the trait's `area` gains no `self` of the edited impl line, and the impl's `area` still reaches the trait.
+geoStore.update(tests(geo), geoIndex(['check', '--tests', '--index']));
+geoLines[12] = '        return self.y + self.x;';
+geoLines[17] = '    int area() const {    // edited';
+fs.writeFileSync(`${geo}/source/geo.cove`, geoLines.join('\n'));
+geoStore.update(program(geo), geoIndex(['check', '--index']));
+assert.deepStrictEqual(referred(2, 8), ['geo.cove:12:29', 'geo.cove:18:20', 'main.cove:3:17']);
+assert.deepStrictEqual(referred(7, 8), ['main.cove:5:32']);
+assert.deepStrictEqual(referred(17, 8, true), ['geo.cove:17:8', 'geo.cove:7:8', 'main.cove:5:32']);
+// With an unsaved edit on the line of `x`'s declaration, references from main.cove still list its uses, within the
+// index main.cove's target has, each where it is in the buffer now.
+const mainLines = fs.readFileSync(`${geo}/source/main.cove`, 'utf8').split('\n');
+const unsaved = geoLines.map((text, n) => (n === 2 ? '    int x;    // horizontal' : text));
+vscode.workspace.textDocuments = [{ uri: { fsPath: `${geo}/source/geo.cove` }, getText: () => unsaved.join('\n') }];
+const fromMain = referencer.provideReferences({ uri: { fsPath: `${geo}/source/main.cove` },
+    getText: () => mainLines.join('\n') }, { line: 3, character: 17 }, { includeDeclaration: false });
+assert.deepStrictEqual(fromMain.map(l => `${path.basename(l.uri.fsPath)}:${l.range.start.line}:${l.range.start.character}`)
+    .sort(), ['geo.cove:12:29', 'geo.cove:18:20', 'main.cove:3:17']);
+vscode.workspace.textDocuments = [];
 const { membersAt, moduleNames, scopeNames } = require(`${process.env.EXT}/completion.js`);
 fs.writeFileSync(`${proj}/source/shapes.cove`, 'struct Base {\n    int id;\n}\n\nstatic int hidden;\n');
 fs.writeFileSync(`${proj}/source/use.cove`, 'import shapes;\n\nvoid f(const Circle *c) {\n}\n');

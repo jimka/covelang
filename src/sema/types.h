@@ -40,12 +40,20 @@ struct SemType {
     uint8_t lanes = 0;                       // Vector: the lane count as written, 3 included; `base` is the lane type
 };
 
+/** Where a C header declares something, as libclang's expansion location gives it; no file for none. */
+struct CPlace {
+    std::string file;
+    unsigned line = 0;
+    unsigned col = 0;
+};
+
 /** A named member of a struct or union. */
 struct Field {
     std::string name;
     const SemType *type = nullptr;
     bool is_composed = false;  // declared with `compose` (spec 5.1)
     Loc loc{};                 // where a Cove struct declares it, for cove check --index; no file for a C member
+    CPlace c_place{};          // where a header declares a C member, for cove check --index; empty for a Cove one
 };
 
 enum class FieldsState : uint8_t { NotBuilt, Building, Built };
@@ -61,6 +69,7 @@ struct TagInfo {
                                        // once an impl names it; else null
     const SemType *type = nullptr;     // the tag's type, made on first use
     std::vector<const SemType *> type_args;  // an instance of a generic struct: its arguments; `sym` is the generic's
+    CPlace c_place;                    // where a header defines a C tag, else declares it; empty otherwise
 };
 
 /** Type arguments in place of type parameters (spec 8.5). */

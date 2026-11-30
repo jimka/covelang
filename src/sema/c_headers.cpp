@@ -59,6 +59,16 @@ std::string take(CXString text) {
     return copy;
 }
 
+/** Where `cursor` is, by libclang's expansion location, for cove check --index; no file when it has none. */
+CPlace place_of(CXCursor cursor) {
+    CPlace place;
+    CXFile file = nullptr;
+    clang_getExpansionLocation(clang_getCursorLocation(cursor), &file, &place.line, &place.col, nullptr);
+    place.file = file != nullptr ? take(clang_getFileName(file)) : "";
+
+    return place;
+}
+
 /** Each file of a parse: the indexes of the header lines its declarations belong to. */
 using FileLines = std::unordered_map<CXFile, std::vector<size_t>>;
 
@@ -101,6 +111,7 @@ private:
     std::vector<const Import *> context(const Module &module, std::string &key) const;
     std::string cache_key();
     void read_entries(std::istream &in);
+    void read_tag_fields(std::istream &in, TagInfo &tag, const std::vector<const SemType *> &types);
     void write_entries(std::ostream &head, std::ostream &body);
     const SemType *read_type(std::istream &in, const std::vector<TagInfo *> &tags,
                              const std::vector<const SemType *> &types);
@@ -301,9 +312,10 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
     }
 
     if (c != nullptr) {
-        CXFile file = nullptr;
-        clang_getExpansionLocation(clang_getCursorLocation(cursor), &file, &c->line, &c->col, nullptr);
-        c->file = file != nullptr ? take(clang_getFileName(file)) : "";
+        CPlace place = place_of(cursor);
+        c->file = std::move(place.file);
+        c->line = place.line;
+        c->col = place.col;
     }
 }
 
@@ -482,6 +494,7 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
         bool own_name = spelled == std::string(tag_keyword(kind)) + " " + name;
         std::string typedef_name = spelled.find(' ') == std::string::npos ? spelled : "";
         entry->second = own_name ? &_types.c_tag(kind, name) : &_types.anonymous_c_tag(kind, typedef_name);
+        entry->second->c_place = place_of(declaration);
     }
 
     TagInfo &tag = *entry->second;
@@ -489,6 +502,7 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
 
     if (tag.kind != TagKind::Enum && tag.fields_state != FieldsState::Built && clang_Cursor_isNull(definition) == 0) {
         tag.fields_state = FieldsState::Built;  // before the fields, so a struct that points to itself stops here
+        tag.c_place = place_of(definition);
         collect_fields(clang_getCursorType(definition), tag.fields);
     }
 
@@ -509,7 +523,7 @@ void HeaderReader::collect_fields(CXType record, std::vector<Field> &out) {
         if (clang_Cursor_isAnonymousRecordDecl(clang_getTypeDeclaration(type)) != 0) {
             collect_fields(type, out);
         } else if (std::string name = take(clang_getCursorSpelling(field)); !name.empty()) {
-            out.push_back(Field{std::move(name), convert(type), false});
+            out.push_back(Field{std::move(name), convert(type), false, Loc{}, place_of(field)});
         }
     }
 }
@@ -908,13 +922,15 @@ void HeaderReader::read_entries(std::istream &in) {
                                : &_types.c_tag(kind, own));
         } else if (word == "type") {
             types.push_back(read_type(in, tags, types));
+        } else if (word == "place") {
+            in >> index;
+            CPlace &place = tags.at(index)->c_place;
+            in >> place.line >> place.col;
+            in.get();  // the space before the file, which may contain spaces
+            std::getline(in, place.file);
         } else if (word == "fields") {
-            in >> index >> count;
-            tags.at(index)->fields_state = FieldsState::Built;
-
-            for (size_t i = 0; i < count && in >> type >> name; ++i) {
-                tags.at(index)->fields.push_back(Field{name, types.at(type), false});
-            }
+            in >> index;
+            read_tag_fields(in, *tags.at(index), types);
         } else if (word == "context") {
             in >> count;
             // Contexts come in `_contexts` order, so the next one is the first `_parsed` does not have yet.
@@ -932,6 +948,22 @@ void HeaderReader::read_entries(std::istream &in) {
             in.get();  // the space before the file, which may contain spaces
             std::getline(in, read.file);
         }
+    }
+}
+
+/** Read the rest of a `fields` line, its member count, and a line per member after it (write_entries) into `tag`. */
+void HeaderReader::read_tag_fields(std::istream &in, TagInfo &tag, const std::vector<const SemType *> &types) {
+    size_t count = 0;
+    in >> count;
+    tag.fields_state = FieldsState::Built;
+    tag.fields.resize(count);
+
+    for (Field &field : tag.fields) {
+        size_t type = 0;
+        in >> type >> field.c_place.line >> field.c_place.col >> field.name;
+        in.get();  // the space before the file, which may contain spaces
+        std::getline(in, field.c_place.file);
+        field.type = types.at(type);
     }
 }
 
@@ -1042,15 +1074,20 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
         }
     }
 
+    // A member's line ends in its file, which may contain spaces, so each member has a line of its own.
     for (const TagInfo *tag : tags) {
+        if (!tag->c_place.file.empty()) {
+            body << "place " << _tag_ids.at(tag) << ' ' << tag->c_place.line << ' ' << tag->c_place.col << ' '
+                 << tag->c_place.file << '\n';
+        }
+
         if (tag->fields_state == FieldsState::Built) {
-            body << "fields " << _tag_ids.at(tag) << ' ' << tag->fields.size();
+            body << "fields " << _tag_ids.at(tag) << ' ' << tag->fields.size() << '\n';
 
             for (const Field &field : tag->fields) {
-                body << ' ' << write_type(field.type, head) << ' ' << field.name;
+                body << write_type(field.type, head) << ' ' << field.c_place.line << ' ' << field.c_place.col << ' '
+                     << field.name << ' ' << field.c_place.file << '\n';
             }
-
-            body << '\n';
         }
     }
 

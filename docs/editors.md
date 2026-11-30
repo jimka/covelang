@@ -37,7 +37,7 @@ When you save a `.cove` file, the extension runs [`cove check`](build.md#checkin
 
 The extension adds `--index`, and keeps the index the check prints for navigation (see below).
 
-Each check replaces what the last check of the same project, or of the same single file, reported. So after you save a test file you see the errors of the test build, and after you save another file those of the program. `cove check` reads files as saved, so unsaved changes in other files are not seen. A check that cannot run shows a message instead, once: later saves that fail the same way stay quiet. When `cove` rejects the command line, as one older than the extension does, the message says so and asks you to point `cove.path` at a `cove` built from the same checkout. So a library with neither `source/main.cove` nor a test file, where cove has nothing to check, shows cove's message at the first save and no diagnostics until it has one of them.
+Each check replaces what the last check of the same build reported: a project's program and its test build each keep their own diagnostics, so checking one does not clear the other's. A project with both checks both: when you open one of its files, the build that does not have an index yet, and after a save, the other build too when it holds the saved file, one check after the other. Saving `main.cove` or a test file, which only one build holds, runs one check. `cove check` reads files as saved, so unsaved changes in other files are not seen. A check that cannot run shows a message instead, once: later saves that fail the same way stay quiet. When `cove` rejects the command line, as one older than the extension does, the message says so and asks you to point `cove.path` at a `cove` built from the same checkout. So a library with neither `source/main.cove` nor a test file, where cove has nothing to check, shows cove's message at the first save and no diagnostics until it has one of them.
 
 Checks run only in a workspace you trust, since `cove check` runs pkg-config and passes your project's C flags to libclang.
 
@@ -48,14 +48,14 @@ The extension answers go to definition (F12, or Ctrl+click), hover, Find All Ref
 | Feature | What it gives |
 |---|---|
 | Go to definition | the declaration of a variable, parameter, field, function, method, type, trait or module, also one in std, and for a C name its declaration in the header |
-| Hover | the declaration's line, for a variable, parameter, field, enum constant or macro its type, as cove's messages spell it, and its doc comment: the comment at the end of its line, else the comment directly above it, also a C header's |
-| Find All References | every use of the same declaration in the program, or in the test build for a test file |
+| Hover | the declaration's line, with the lines after it while a bracket opened on it is open, as for a parameter list over several lines, for a variable, parameter, field, enum constant or macro its type, as cove's messages spell it, and its doc comment: the comment at the end of its line, else the comment directly above it, also a C header's |
+| Find All References | every use of the same declaration in the program and in the test build, and in other projects open beside it for a library module they share; for a trait's function also the functions of its impls and their uses, and the reverse |
 | Outline | the file's declarations at file scope and the functions of its impls, each with its impl |
 | Semantic colours | each name coloured by what it is, which corrects the grammar's guesses about lower-case typedefs, function pointers and macros |
 
 A doc comment is any comment form, `/** … */`, `/* … */` or a run of `//` lines, and is shown as Markdown, so text in backticks shows as code. A comment separated from the declaration by a blank line or an attribute line is not its doc comment, nor is a comment above a declaration whose name is not on its first line, as in a C header that writes `extern int` on a line of its own. A comment above a group of C declarations shows only for the first, any `//` comment directly above a declaration shows, a note to maintainers included, and in a C header's comment `<…>` or a pair of `*` outside backticks may be lost or shown as emphasis, and doc tags such as `@param` show as written.
 
-The index follows your files as saved. While a file has unsaved changes, the lines above and below those you changed since the last save keep their navigation and colours; the changed lines have none, and show the grammar's colours, until you save. A check that stops before name resolution, as after a syntax error outside a function body, keeps the last index. The program's index and the test build's are kept apart, and a test file uses the test build's. Install the extension and `cove` from the same checkout: an older `cove` rejects `--index` or `check`, which the message after the first save reports.
+The index follows your files as saved. While a file has unsaved changes, the lines above and below those you changed since the last save keep their navigation and colours; the changed lines have none, and show the grammar's colours, until you save. A check that stops before name resolution, as after a syntax error outside a function body, keeps the last index. The program's index and the test build's are kept apart; a test file uses the test build's, and references search both. Between a save and the end of the other build's check, that build's index is the one before the save, and it matches the saved file's names only on the lines the save left alone. Install the extension and `cove` from the same checkout: an older `cove` rejects `--index` or `check`, which the message after the first save reports.
 
 ## Completion
 
@@ -162,7 +162,7 @@ A `source` line with the script's absolute path in `~/.gdbinit` loads it in ever
 - C macros cannot be evaluated.
 - Only the types in the table above have printers; others show their fields.
 - The colours come from a grammar, which guesses where it would need to resolve names: a CamelCase name is coloured as a type and a name before `(` as a function, so a lower-case typedef, a function-like macro or a function pointer can get the wrong colour. Semantic colours correct this once a check has indexed the file.
-- Navigation misses what the index leaves out ([the editor index](build.md#the-editor-index)), such as the module in `io::printf` for a C function, and references of a trait's method declaration find none, since each call points to the impl it calls.
+- Navigation misses what the index leaves out ([the editor index](build.md#the-editor-index)): attributes, names inside a `.cove` file's macros and the type of an impl on a built-in type. A file under `source/` that neither the program nor a test file imports has no index.
 
 ## Other editors
 

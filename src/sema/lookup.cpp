@@ -332,7 +332,7 @@ Symbol *struct_behind(Symbol &sym) {
     return end->kind == SymbolKind::Tag && end->tag_kind == TagKind::Struct ? end : nullptr;
 }
 
-const SemType *c_typedef_type(const Module &module, std::span<const Ident> reference) {
+const CName *c_typedef_name(const Module &module, std::span<const Ident> reference) {
     const std::string &name = reference.back().name;
     auto binding = module.scope.module_bindings.find(reference[0].name);
     bool qualified = reference.size() > 1;
@@ -349,7 +349,13 @@ const SemType *c_typedef_type(const Module &module, std::span<const Ident> refer
     const CDeclarations &c = qualified ? binding->second->c_exported : module.c_visible;
     auto found = c.typedefs.find(name);
 
-    return !has_cove && found != c.typedefs.end() ? found->second.type : nullptr;
+    return !has_cove && found != c.typedefs.end() ? &found->second : nullptr;
+}
+
+const SemType *c_typedef_type(const Module &module, std::span<const Ident> reference) {
+    const CName *c = c_typedef_name(module, reference);
+
+    return c != nullptr ? c->type : nullptr;
 }
 
 TagInfo *c_typedef_struct(const Module &module, std::span<const Ident> reference) {

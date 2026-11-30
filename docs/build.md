@@ -209,11 +209,11 @@ Each line holds ten fields, separated by tabs, and the `top` line of an impl's f
 
 | Field | Meaning |
 |---|---|
-| role | `top`: a declaration at file scope or a function of an impl, which an outline lists; `decl`: any other declaration, of a field, a parameter, a type parameter, a local, a local enum's constant or a trait's function; `use`: any other name |
+| role | `top`: a declaration at file scope or a function of an impl, which an outline lists; `decl`: any other declaration, of a field, a parameter, a type parameter, a local, a local enum's constant, a trait's function or a label; `use`: any other name |
 | file, line, column | where the name is: the file as diagnostics name it, the line from 1 and the column in bytes from 1 |
 | length | the name's length in bytes |
-| kind | `namespace` (a module), `struct` (also a union), `enum`, `type` (a typedef), `typeParameter`, `interface` (a trait), `function`, `method`, `variable`, `parameter`, `property` (a field), `enumMember` or `macro` |
-| target file, line, column | where the name is declared, written the same way, and a declaration's own place for a declaration; an empty file and `0` and `0` when the place is not known |
+| kind | `namespace` (a module), `struct` (also a union), `enum`, `type` (a typedef), `typeParameter`, `interface` (a trait), `function`, `method`, `variable`, `parameter`, `property` (a field), `enumMember`, `macro` or `label` |
+| target file, line, column | where the name is declared, written the same way, and a declaration's own place for a declaration; for `self`, which Cove declares ([spec 3.1](spec.md#31-methods-and-static-functions)), the `(` of its method's parameter list; an empty file and `0` and `0` when the place is not known |
 | detail | for a `use`, the type of what it names, also a method a call calls, as cove's messages spell it, such as `struct Point` or `int (int)`, when it is known; for a `decl`, the type it declares; for the `top` line of a function, its function type, spelled the same way, with a method's `self` as its first parameter; otherwise empty |
 | impl (eleventh field) | on the `top` line of an impl's function only, the impl, such as `Point` or `Point::Area` |
 
@@ -225,9 +225,9 @@ use|source/main.cove|6|19|3|method|source/geo.cove|12|9|int (const struct Point 
 use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)
 ```
 
-The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used; the header cache keeps these places. A reader takes the lines with ten or eleven fields as names, and the block, binding, export, import, member, passes, test, scope and keyword lines below as what they are, and skips any other line, which a later version may add.
+The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used. A C struct's members and a C tag have the places their header declares them at, a tag's definition when the headers define it. The header cache keeps these places. A reader takes the lines with ten or eleven fields as names, and the block, binding, export, implements, import, member, passes, test, scope and keyword lines below as what they are, and skips any other line, which a later version may add.
 
-Each file's names are followed by its `block` lines. After the names of every file come the `binding`, `export`, `import`, `member` and `test` lines below, sorted, then the `scope` lines, and last the `keyword` lines. An editor's completion reads them. A `member` line is written for each field and method of each type that a line's detail names, of what that type points to, holds as an array or returns as a function, at any depth, and of the types of those members in turn. Each holds eight fields, separated by tabs:
+Each file's names are followed by its `block` lines. After the names of every file come the `binding`, `export`, `implements`, `import`, `member` and `test` lines below, sorted, then the `scope` lines, and last the `keyword` lines. An editor's completion reads them. A `member` line is written for each field and method of each type that a line's detail names, of what that type points to, holds as an array or returns as a function, at any depth, and of the types of those members in turn. Each holds eight fields, separated by tabs:
 
 | Field | Meaning |
 |---|---|
@@ -235,7 +235,7 @@ Each file's names are followed by its `block` lines. After the names of every fi
 | type | the type as cove's messages spell it, without its own qualifiers: `struct Point`, `struct Vec<int>`, `char *` |
 | name | the member's name |
 | kind | `property` (a field), `composed` (a field declared with `compose`, whose struct's members are promoted, [spec 5](spec.md#5-composition)) or `method` |
-| file, line, column | where the member is declared, as for a name; an empty file and `0` and `0` for a member of a C struct |
+| file, line, column | where the member is declared, as for a name, in its header for a member of a C struct |
 | member type | a field's type, or a method's function type with `self` as its first parameter, as cove's messages spell it |
 
 For `struct Point` with a method `sum`, two of its lines are:
@@ -246,6 +246,12 @@ member|struct Point|x|property|source/geo.cove|3|9|int
 ```
 
 The methods are those of every impl on the type, inherent or trait, in any module, and for an instance of a generic struct also those of the generic's impls, with its type parameters as written, as `T * (struct Pair<T> *)`; static functions are left out. A method's file is its impl's module. Two types that cove's messages spell alike, as structs of one name in two modules, share their member lines.
+
+An `implements` line, seven fields, links each function of a trait impl to the trait's declaration of it, static functions included: `implements`, the place of the impl's function (file, line and column), then the place of the trait's function. A use of a trait's method through a call points to the impl the call calls, so an editor that looks for the references of the trait's function follows these lines to its impls' functions and their uses. For `area` of `impl Area for Point`, declared by `trait Area` at line 8:
+
+```text
+implements|source/geo.cove|18|9|source/geo.cove|8|9
+```
 
 Last come `scope` lines, three fields each: `scope`, a module's file, and the file of a module whose impls it can call ([spec 3.5](spec.md#35-impls-across-modules)): itself, a module it imports, or a module one of those passes on with `export import`. A module's lines come together:
 
@@ -285,7 +291,9 @@ import|source/main.cove|Point|struct|source/geo.cove|2|8|0
 
 Last comes a `keyword` line, two fields, for each keyword of the language, such as `keyword|return`.
 
-What the index leaves out: the segments of an import path before the module's name (`std` in `import std::string;`), the module before `::` of a C name (`io` in `io::printf`, with `std::libc::io` imported as `io`), C names in an import's list, attributes and their arguments, labels, macros and string pieces a `.cove` file defines, and compiler built-ins such as `__builtin_expect`. Names it knows but cannot place: members of a C struct, a C struct's tag, an enum's underlying type, and the type of an impl on a C struct, a built-in or pointer type or one instance of a generic struct. `self` points to its method's name. A method call through a trait points to the impl the call calls, not to the trait's declaration.
+Each segment of an import path is a `namespace` name, pointing to the module the path up to it names when the program loads one: `std` in `import std::string;` points nowhere, as `std` is no module. So is the module before `::` of a C name (`io` in `io::printf`, with `std::libc::io` imported as `io`), and a C name in an import's list points to its header, as `m::name` would. A label has a `decl` line and each `goto` a `use` line pointing to the label of that name in the same function.
+
+What the index leaves out: attributes and their arguments, which name no Cove declaration, macros and string pieces a `.cove` file defines, and compiler built-ins such as `__builtin_expect`. The type of an impl on a built-in type or a pointer to one, such as `int` in `impl int`, has a keyword, not a declaration, and so no target.
 
 ## Testing
 
@@ -424,7 +432,7 @@ Reading the headers named by `import c` is the slowest part of `cove` itself: li
 - each module's list of headers, in order, and whether it reads them with strict or transitive visibility;
 - the content of every file the headers include, directly or not, as libclang read it.
 
-A change to any of these makes `cove` read every module's headers again and rewrite the cache; a run that fails while reading them leaves it as it was, and a cache file that was edited or cut short is ignored and written again. As for objects, only contents count, not modification times. `cove clean` removes the cache with the rest of `build/`; for a single file, delete it or its directory. `cove run file.cove` keeps its C, and so the cache, in the file's cache directory (see [Scripts](#scripts)). When neither `XDG_CACHE_HOME` nor `HOME` is an absolute path, or that directory cannot be created, as with a `HOME` of `/dev/null`, `cove run` builds in a temporary directory and reads the headers every time. When the directory exists but the file cannot be written, as on a full disk, `cove run` fails with `cannot write`, as a build does. Two files that share `cove-out/` replace each other's cache. `cove check` keeps the cache that `cove run` would: the build's in a project, `build/<profile>-test/c/`'s with `--tests`, and the one in `$XDG_CACHE_HOME/cove/run/` for a single file, or in `cove-out/` or `-d DIR` when neither variable is absolute. A build that reads the cache while a check rewrites it finds it cut short, and reads the headers again. The cache also keeps where each header declares each name, for the editor index.
+A change to any of these makes `cove` read every module's headers again and rewrite the cache; a run that fails while reading them leaves it as it was, and a cache file that was edited or cut short is ignored and written again. As for objects, only contents count, not modification times. `cove clean` removes the cache with the rest of `build/`; for a single file, delete it or its directory. `cove run file.cove` keeps its C, and so the cache, in the file's cache directory (see [Scripts](#scripts)). When neither `XDG_CACHE_HOME` nor `HOME` is an absolute path, or that directory cannot be created, as with a `HOME` of `/dev/null`, `cove run` builds in a temporary directory and reads the headers every time. When the directory exists but the file cannot be written, as on a full disk, `cove run` fails with `cannot write`, as a build does. Two files that share `cove-out/` replace each other's cache. `cove check` keeps the cache that `cove run` would: the build's in a project, `build/<profile>-test/c/`'s with `--tests`, and the one in `$XDG_CACHE_HOME/cove/run/` for a single file, or in `cove-out/` or `-d DIR` when neither variable is absolute. A build that reads the cache while a check rewrites it finds it cut short, and reads the headers again. The cache also keeps where each header declares each name, struct member and tag, for the editor index.
 
 Limits: a header that would now be found where none was before is not noticed, such as one added to a directory searched before the one that supplied it, or one that a `__has_include` tests; neither is a change of variables such as `CPATH` that change the include search. Delete the cache or run `cove clean` after such a change. `cove run` names its cache directory by the source file's absolute path, but the key holds the source root as the command line spells it, so running one file by two spellings, such as `cove run p/main.cove` and `cove run main.cove` inside `p/`, reads the headers again whenever the spelling changes. The cache is off where `/proc/self/exe` cannot be read (outside Linux).
 
