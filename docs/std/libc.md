@@ -13,7 +13,9 @@ module hides, such as `libc::remove` (spec 2.5).
 - `assert` follows `NDEBUG` on the C compiler's command line: a project's release build defines it there by default
   (`asserts`, [building programs](../build.md#coveproject)), and `--cflag -DNDEBUG` does for any build. A `#define` in
   a `.cove` file has no effect on it, because the header is included through the module's types header before the module's
-  own lines.
+  own lines. A failed `assert` in Cove code prints its place, the Cove function and the condition as written, then
+  aborts: `v.at(0)` on an empty `Vec` prints `.../std/vec.cove:83: at: assertion failed: i < self._len`
+  ([spec 7.4](../spec.md#74-lowering)).
 
 ## Topics
 

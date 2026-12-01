@@ -931,6 +931,49 @@ struct syntax__Point syntax__origin;
 
 - Making every tag a type name: after `struct stat st;`, the name `stat` would be a type name and the call `stat(…)` would no longer parse.
 
+## Asserts
+
+A failed `assert` in Cove code prints the place, the function as Cove declares it, and the condition as written in Cove; `__func__` gives the same name. Rules: [spec 7.4](spec.md#74-lowering).
+
+```cove
+// score.cove
+import c "assert.h";
+
+int tens(int score) {
+    assert(score >= 0);
+
+    return score / 10;
+}
+```
+```c
+// generated C, abridged
+int score__tens(int score) {
+    assert((score >= 0) || (cove_assert__("score >= 0", "source/score.cove", 5, "tens"), false));
+    return score / 10;
+}
+// cove-assert.c
+void cove_assert__(const char *text, const char *file, int line, const char *function) {
+    fprintf(stderr, "%s:%d: %s: assertion failed: %s\n", file, line, function, text);
+    abort();
+}
+```
+
+`tens(-1)` prints `source/score.cove:5: tens: assertion failed: score >= 0`.
+
+**Why.** The developer reads Cove, so C's message, `Assertion 'i < self->_len' failed` in `std__vec__Vec__at__int`, names code they did not write: the `->` that auto-deref added and the mangled name of a generic copy. A test's `expect_abort` can then match the line as the developer wrote it. Keeping C's `assert` around the condition leaves `NDEBUG` to the C preprocessor, which alone knows whether a flag, a profile or a header defines it.
+
+**Cost.** None while the condition holds: `||` calls the helper only when it fails, as C's `assert` calls its own failure function, and the helper is `_Noreturn`, so the C compiler still knows after the assert that the condition holds; with `NDEBUG` nothing is evaluated. A program that prints an assert gets one more small file, `cove-assert.c`, and a prototype in `cove_types.h`; the condition's text is a string in the program, as C's `#expr` already is. A build that reads the C headers parses `#include <assert.h>` once more when a system header defines an `assert`, to learn which file is C's; the header cache keeps the answer.
+
+**Not chosen.**
+
+- A condition of Cove's own, `cond ? (void)0 : fail(...)`, without C's `assert`: Cove would need to know whether `NDEBUG` is set at each place, which only the C preprocessor knows.
+- Calling glibc's `__assert_fail` with Cove's text: it is a libc internal, which musl declares differently and macOS replaces with `__assert_rtn`.
+- The Cove text as a string inside the condition, `assert(("i < self._len", cond))`: C's message would still print C's text beside it.
+- `assert` as a Cove keyword: `assert.h` stays the user's header, and `std::libc::assert` a plain import.
+- Recognizing `assert` by its header's name, `assert.h`, or as any system header's: a project's own `assert.h`, or a system directory's header whose `assert` logs and goes on, would be taken for C's; Cove asks libclang in which file `#include <assert.h>` defines `assert` with the build's flags, and takes only that file's.
+- `__func__` in macro expansions as the Cove name, by a `#define __func__` around each function: it defines a reserved identifier; `__func__` written in Cove code is rewritten, a macro's stays C.
+- The helper `static inline` in `cove_types.h`: that header comes before every C header of the program, so the `<stdio.h>` it needs would come first too, and a header that defines `_GNU_SOURCE` before its own includes would lose it.
+
 ## Tests
 
 A `[[test]]` function in a `*_test.cove` file beside the code is a test, and `cove test` runs each in a process of its own. Rules: [spec 7.8](spec.md#78-tests).
