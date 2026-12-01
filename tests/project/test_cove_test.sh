@@ -451,6 +451,11 @@ case_fails "conversion" a_test.cove \
 case_fails "does not" a_test.cove \
     'import std::test;\n[[test]] void t() { char *p = nullptr; test::equal<char *>(p, p); }\n'
 
+# An attribute without a prefix is C23's or Cove's.
+case_fails "unknown attribute 'tset'" a_test.cove '[[tset]] void u() {}\n[[test]] void t() {}\n'
+printf '[[__maybe_unused__]] static int x;\n[[test]] void t() {}\n' >case/source/a_test.cove
+(cd case && "$COVE" test --cc "${CC:-cc}" | grep -q '^1 passed, 0 failed, 0 skipped$')
+
 # UBSan's first report ends the test, unless the user's own UBSAN_OPTIONS say otherwise.
 if echo 'int main(void) { return 0; }' | "${CC:-cc}" -fsanitize=undefined -x c - -o ubsan-probe 2>/dev/null; then
     rm -rf case
@@ -470,3 +475,7 @@ fi
 # [[test]] in a file that is no test file is an error in a normal build too.
 printf '[[test]] void never() {}\n' >stray.cove
 fails "[[test]] marks" "$COVE" emit stray.cove -d c
+
+# So is an attribute without a prefix that is neither C23's nor Cove's.
+printf '[[tset]] void never() {}\n' >stray.cove
+fails "unknown attribute" "$COVE" emit stray.cove -d c

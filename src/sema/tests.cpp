@@ -122,13 +122,7 @@ constexpr auto BLOCKING_ATTRIBUTES = std::to_array<std::string_view>({"const", "
 
 /** True if `attrs` hold one of BLOCKING_ATTRIBUTES, with any prefix and also spelled `__name__` (C23 6.7.12.1). */
 bool has_blocking(const Attributes &attrs) {
-    auto blocking = [](const Attribute &attr) {
-        std::string_view name = attr.name;
-        // `__name__` has two underscores on each side
-        bool wrapped = name.size() > 4 && name.starts_with("__") && name.ends_with("__");
-
-        return std::ranges::count(BLOCKING_ATTRIBUTES, wrapped ? name.substr(2, name.size() - 4) : name) > 0;
-    };
+    auto blocking = [](const Attribute &attr) { return std::ranges::count(BLOCKING_ATTRIBUTES, standard_name(attr)) > 0; };
 
     return std::ranges::any_of(attrs, blocking);
 }
