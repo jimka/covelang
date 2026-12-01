@@ -637,6 +637,7 @@ Cove is close to a superset of C23; the differences below are the only places va
 | A file's `#if` lines are decided before Cove reads the file (2.4) | Code on a line the build skips is not checked |
 | A function-like macro call where only a type may come must name one (2.4) | A file-scope call that expands to declarations or a definition goes into a header read with `import c` |
 | A local, parameter, label or field may not have the name of a macro of the module's C file (2.4) | Rename it, or `#undef` the macro |
+| An attribute without a prefix is one of C23's, also spelled `__name__`, or one of Cove's (`export`, `discardable`, `inline`, `test`, `bench`) | C code with a compiler's attribute written without its prefix, such as `[[noinline]]`, must write the prefix (`[[gnu::noinline]]`); C compilers ignore it without one anyway |
 
 ### 7.2 Definitions end at the closing brace
 
