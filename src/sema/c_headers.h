@@ -68,6 +68,9 @@ struct CName {
 
     /** An object-like macro's or enumeration constant's integer value, as libclang evaluates it (spec 7.13). */
     std::optional<WideInt> constant{};
+
+    /** An enumeration constant: the type of its enum, whose [[exact]] parameters take it as it is (spec 7.13). */
+    const SemType *enum_type = nullptr;
 };
 
 /**

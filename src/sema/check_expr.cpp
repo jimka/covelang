@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <optional>
 
 #include "sema/check_internal.h"
 #include "sema/names.h"
@@ -114,7 +115,6 @@ const SemType *Checker::check_expr(Expr *expr) {
         note_call(expr);
         check_mock(_program, *expr, _function);
         check_forwarding(expr);
-        convert_literal_arguments(expr);
     }
 
     return expr->sem;
@@ -244,10 +244,12 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
 
 /**
  * Check the arguments of `call` against `function`, the callee's type, after its first `skipped` parameters, `self`
- * (spec 3.4, 7.6): that none is a type, their number, and each one's conversion to its parameter. A callee of unknown
- * type, such as a function-like macro, takes any.
+ * (spec 3.4, 7.6): that none is a type, their number, and where each meets its parameter, its conversion: a string
+ * literal becomes a `Str` (spec 7.7), then an [[exact]] parameter of `declarations` takes no conversion (spec 7.13) and
+ * any other converts as spec 8.4 and 7.11 allow. A callee of unknown type, such as a function-like macro, takes any.
  */
-void Checker::check_call_arguments(const Expr *call, const SemType *function, size_t skipped) {
+void Checker::check_call_arguments(const Expr *call, const SemType *function, size_t skipped,
+                                   const ExactDeclarations &declarations) {
     const SemType *pointer = _types.decayed(function);
 
     if (!is_pointer(pointer) || pointer->base->kind != SemKind::Function) {
@@ -275,8 +277,16 @@ void Checker::check_call_arguments(const Expr *call, const SemType *function, si
         report_argument_count(call, needed, given, at_least);
     }
 
+    const Decl *named = declarations[0] != nullptr ? declarations[0] : declarations[1];
+
     for (size_t i = 0; i < args.size() && i + skipped < params.size(); i++) {
-        check_type_parameter_conversion(params[i + skipped], args[i]->sem, args[i]->loc);
+        convert_literal_to_str(args[i], params[i + skipped]);
+
+        if (exact_parameter(declarations, i + skipped)) {
+            check_exact_argument(args[i], params[i + skipped], i + 1, named->name.name);
+        } else {
+            check_type_parameter_conversion(params[i + skipped], args[i]->sem, args[i]->loc);
+        }
     }
 }
 
@@ -806,7 +816,7 @@ const SemType *Checker::call_type(Expr *expr) {
         return _types.unknown();
     }
 
-    check_call_arguments(expr, callee_type, 0);
+    check_call_arguments(expr, callee_type, 0, declarations_of(called_function(expr)));
 
     return function_result(callee_type);
 }
@@ -864,23 +874,6 @@ void Checker::convert_literal_to_str(Expr *expr, const SemType *target) {
     } else if (expr->kind == ExprKind::StringLiteral && expr->text.starts_with('"')) {
         expr->str_literal = target->tag->sym;
         expr->sem = _types.without_quals(target);
-    }
-}
-
-/** Convert each string literal argument of `call` whose parameter in the callee's prototype is `Str` (spec 7.7). */
-void Checker::convert_literal_arguments(Expr *call) {
-    const SemType *callee = is_unknown(call->lhs->sem) ? nullptr : _types.decayed(call->lhs->sem);
-
-    if (callee == nullptr || !is_pointer(callee) || callee->base->kind != SemKind::Function) {
-        return;
-    }
-
-    // `x.m(a)` passes x as the generated first parameter `self` (spec 3.1); `Tr::m(p, a)` passes p as written.
-    size_t first = call->method != nullptr && call->lhs->kind == ExprKind::Member ? 1 : 0;
-    const std::vector<const SemType *> &params = callee->base->params;
-
-    for (size_t i = 0; i < call->args.size() && first + i < params.size(); i++) {
-        convert_literal_to_str(call->args[i], params[first + i]);
     }
 }
 

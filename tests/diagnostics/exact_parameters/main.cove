@@ -1,0 +1,230 @@
+// [[exact]] parameters (spec 7.13): an argument that would convert is an error, a constant is judged by its value, and
+// the attribute marks only the parameters of a function declared at file scope, in an impl or in a trait.
+import std::ops;
+import c "stdint.h";
+import c "limits.h";
+import c "stddef.h";
+import c "colors.h";
+
+#define SIXTEEN (1 << 4)
+#define TWICE(x) ((x) * 2)
+#define HALF(x) ((_Float16)(x))
+
+enum Color { RED, GREEN }
+enum Small : unsigned char { ONE = 1 }
+enum Big { SMALL = 1, HUGE = 3000000000 }
+enum Implicit { P = 5, Q, R }
+enum Chain { FIRST = 250, SECOND = FIRST + 10 }
+enum Sized { WORD = sizeof(int) }
+enum Wide : unsigned long { BIGV = 1ul << 40 }
+
+constexpr int LIMIT = 300;
+constexpr int TEN = 10;
+
+typedef int Index;
+
+struct Point { int x; }
+struct Other { int x; }
+
+impl ops::Eq for Point {
+    bool equals(const Point *other) const { return self.x == other.x; }
+}
+
+trait Pick {
+    int pick([[exact]] int v);
+}
+
+impl Point {
+    void move_by([[exact]] int dx) { self.x += dx; }
+}
+
+impl Pick for Point {
+    int pick([[exact]] int v) { return v + self.x; }
+}
+
+impl Pick for Other {
+    int pick(int v) { return v; }
+}
+
+static bool same<T: ops::Eq>([[exact]] T got, [[exact]] T expected) {
+    return got == expected;
+}
+
+static void take_int([[exact]] int v) {
+    (void)v;
+}
+
+static void put([[exact]] float<4> v) {
+    (void)v;
+}
+
+static void paint([[exact]] enum Color c) {
+    (void)c;
+}
+
+static void shrink([[exact]] enum Small s) {
+    (void)s;
+}
+
+static void c_paint([[exact]] enum c_color c) {
+    (void)c;
+}
+
+static int via<T: Pick>(T t, long l) {
+    return t.pick(l);
+}
+
+static bool generic<T: ops::Eq>(T a) {
+    return same<T>(a, 5);
+}
+
+typedef void Handler([[exact]] int v);
+static void (*hook)([[exact]] int v);
+
+int main(void) {
+    int i = 0;
+    long l = 0;
+    unsigned u = 0;
+    uint8_t b = 0;
+    size_t n = 0;
+    bool f = false;
+    char c = 'a';
+    float x = 0;
+    double d = 0;
+    int *p = &i;
+    char *s = nullptr;
+    enum Color k = RED;
+    const int ci = 0;
+    long long ll = 0;
+    uint128_t w = 0;
+    enum Small sm = ONE;
+    Point pt = { 1 };
+    Point *pp = &pt;
+    Other o = { 1 };
+    float<4> f4 = {};
+    int<4> i4 = {};
+
+    // The worked table.
+    (void)same<int>(i, 5);
+    (void)same<size_t>(n, 5);
+    (void)same<size_t>(n, sizeof(int));
+    (void)same<ptrdiff_t>(p - p, 0);
+    (void)same<int>(n, 5);
+    (void)same<long>(l, i);
+    (void)same<uint8_t>(b, b + 1);
+    (void)same<uint8_t>(b, 255);
+    (void)same<uint8_t>(b, 256);
+    (void)same<uint8_t>(b, UINT8_MAX);
+    (void)same<uint8_t>(b, UINT8_MAX + 1);
+    (void)same<uint8_t>(b, SIXTEEN);
+    (void)same<uint8_t>(b, ONE);
+    (void)same<uint8_t>(b, LIMIT);
+    (void)same<int>(i, HUGE);
+    (void)same<long>(l, HUGE);
+    (void)same<int>(i, SMALL);
+    (void)same<unsigned>(u, -1);
+    (void)same<int>(i, -1u);
+    (void)same<long>(l, 4294967296);
+    (void)same<long>(l, 2 * 4294967296);
+    (void)same<int>(i, INT_MAX + 1);
+    (void)same<bool>(f, 1);
+    (void)same<bool>(f, 2);
+    (void)same<bool>(f, i != 0);
+    (void)same<char>(c, 'a');
+    (void)same<char>(c, 65);
+    (void)same<uint8_t>(b, 'A');
+    (void)same<char>(c, 200);
+    (void)same<double>(d, 2);
+    (void)same<float>(x, 0.5);
+    (void)same<float>(x, 0.1);
+    (void)same<float>(x, 16777217);
+    (void)same<double>(d, x);
+    (void)same<int>(i, 3.0);
+    (void)same<int>(i, k);
+    (void)same<const void *>(p, s);
+    (void)same<const void *>(p, nullptr);
+    (void)same<int>(i, f ? 1 : 2);
+    (void)same<uint8_t>(b, f ? b : 0);
+    (void)same<int>(i, offsetof(Point, x));
+
+    // Constants by value.
+    (void)same<uint8_t>(b, R);
+    (void)same<uint8_t>(b, SECOND);
+    (void)same<uint8_t>(b, TEN);
+    (void)same<uint8_t>(b, (uint8_t)300);
+    (void)same<int>(i, (int)3000000000u);
+    (void)same<int>(i, (int)(INT_MAX + 1));
+    (void)same<int>(i, -5 >> 1);
+    (void)same<unsigned long>(n, UINT64_MAX * UINT64_MAX);
+    (void)same<long>(l, f ? 1u : -1);
+    (void)same<long long>(ll, f ? 0ul : -1);
+    (void)same<long>(l, f ? l : i);
+    (void)same<long>(l, f ? SMALL : HUGE);
+    (void)same<unsigned>(u, f ? i : 1u);
+    (void)same<int>(i, INT_MIN % -1);
+    (void)same<uint128_t>(w, (uint128_t)-1);
+    (void)same<unsigned long>(n, f ? BIGV : 0);
+    (void)same<long>(l, f ? HUGE : 1);
+    (void)same<int>(i, 0 && 1 / 0);
+    (void)same<int>(i, 1 || INT_MAX + 1);
+    (void)same<int>(i, 0 && i);
+    take_int(-2 + (uint128_t)1);
+    (void)same<uint8_t>(b, ((uint128_t)5 % -1) * 100);
+    (void)same<uint8_t>(b, (-1 < (uint128_t)0) * 300);
+    (void)same<uint8_t>(b, (-1 > (uint128_t)0) * 300);
+    (void)same<uint8_t>(b, (-1 && (uint128_t)1) * 300);
+    (void)same<int>(i, HUGE || 1 / 0);
+    (void)same<int>(i, !HUGE);
+    (void)same<uint8_t>(b, (SMALL || 0) * 300);
+    (void)same<int>(i, (_BitInt(200))1 || 0);
+    take_int(C_ONE + 0);
+    (void)same<int>(i, !C_ONE);
+    take_int(((unsigned _BitInt(200))1 << 126) * 4);
+    take_int((int)(((unsigned _BitInt(200))1 << 126) * 4));
+    (void)same<float>(x, -0.25f);
+    (void)same<double>(d, 0.1L);
+    (void)same<double>(d, 0.5L);
+
+    // An enum above INT_MAX.
+    take_int(HUGE);
+    take_int(SMALL);
+    take_int(WORD);
+    take_int((int)WORD);
+
+    // Calls; `(*take_int)(l)` calls through a pointer.
+    take_int(l);
+    pt.move_by(l);
+    (void)Pick::pick(&pt, l);
+    (void)via<Point>(pt, l);
+    (*take_int)(l);
+    auto fp = take_int;
+    fp(l);
+    void local([[exact]] int v);
+
+    // Structs and vectors.
+    (void)same<Point>(pt, pt);
+    (void)same<Point>(pt, pp);
+    put(i4);
+    put(f4);
+
+    // Enums.
+    paint(RED);
+    paint(0);
+    shrink(ONE);
+    shrink(f ? ONE : ONE);
+    shrink(f ? sm : ONE);
+    take_int(ONE);
+    take_int(k);
+    c_paint(C_RED);
+    c_paint(0);
+
+    // Typedefs and qualifiers.
+    (void)same<Index>(i, ci);
+
+    // Cannot see a type.
+    take_int(TWICE(i));
+    take_int(HALF(i));
+
+    (void)o;
+    return 0;
+}

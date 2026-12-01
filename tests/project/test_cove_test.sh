@@ -444,10 +444,23 @@ case_fails "cannot replace 'tag'" a_test.cove \
 case_fails "orphan rule" a_test.cove \
     'import limits;\nimpl limits::Source for limits::Box<int> { int next() { return 2; } }\n[[test]] void t() {}\n'
 case_fails "this test file has no [[test]] function" a_test.cove 'int x;\n'
-case_fails "conversion" a_test.cove \
+# The checks' arguments take no conversion, judged by type, or by value for a constant (spec 7.13).
+case_fails "takes no conversion" a_test.cove \
     'import std::test;\n[[test]] void t() { test::equal<int>(test::opaque<unsigned long>(4294967296UL), 0); }\n'
-case_fails "conversion" a_test.cove \
+case_fails "takes no conversion" a_test.cove \
     'import std::test;\n[[test]] void t() { test::equal<int>(test::opaque<double>(3.9), 3); }\n'
+case_fails "does not hold exactly" a_test.cove \
+    'import std::test;\nimport std::libc::stdint;\n[[test]] void t() { test::equal<uint8_t>(test::opaque<uint8_t>(1), UINT8_MAX + 1); }\n'
+case_fails "takes no conversion" a_test.cove \
+    'import std::test;\n[[test]] void t() { test::equal<bool>(test::opaque<int>(2) != 0, true); }\n'
+
+# Test code otherwise converts as C does, and a constant passes when the type holds it.
+printf '%s\n' 'import std::test;' 'import std::libc::stdint;' 'import std::vec { Vec };' '[[test]] void t() {' \
+    '    int narrow = test::opaque<long>(5);' '    test::check(narrow == 5);' \
+    '    test::equal<uint8_t>(test::opaque<uint8_t>(255), UINT8_MAX);' '    Vec<int> v = {};' \
+    '    test::succeeded(v.push(narrow));' '    test::equal<size_t>(v.len(), 1);' \
+    '    test::equal<const void *>(&narrow, &narrow);' '    v.free();' '}' >case/source/a_test.cove
+(cd case && "$COVE" test --cc "${CC:-cc}" | grep -q '^1 passed, 0 failed, 0 skipped$')
 case_fails "does not" a_test.cove \
     'import std::test;\n[[test]] void t() { char *p = nullptr; test::equal<char *>(p, p); }\n'
 
@@ -520,8 +533,8 @@ if echo 'int main(void) { return 0; }' | "${CC:-cc}" -fsanitize=undefined -x c -
     grep -q 'FAIL a_test::t (.*): a check failed' case/run
 fi
 
-# A test file's #include is no test code: a header's narrowing conversion compiles as in any build, here an include
-# kept in place below a function body's preprocessor line, while the test's own still fails.
+# A header a test file includes compiles as in any build, its narrowing conversion included, here an include kept in
+# place below a function body's preprocessor line, while a check's argument that would convert still fails.
 rm -rf case
 mkdir -p case/source
 printf '[project]\nname = "case"\n' >case/cove.project
@@ -530,7 +543,7 @@ printf 'import std::test;\nstatic int one() {\n#define ONE 1\n    return ONE;\n}
     >case/source/a_test.cove
 (cd case && "$COVE" test --cc "${CC:-cc}" | grep -q '^1 passed, 0 failed, 0 skipped$')
 printf '[[test]] void u() { test::equal<int>(test::opaque<unsigned long>(4294967296UL), 0); }\n' >>case/source/a_test.cove
-(cd case && fails "conversion" "$COVE" test --cc "${CC:-cc}")
+(cd case && fails "takes no conversion" "$COVE" test --cc "${CC:-cc}")
 
 # A constructor that points descriptor 2 at another file before main: the runner, which made the log, sees that the
 # file of expect_abort's offset is not the log, so an "x" printed before the call cannot pass.

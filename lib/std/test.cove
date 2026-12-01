@@ -262,8 +262,11 @@ impl Show for const void * { void show_value(char *out, size_t size) const { snp
     unequal(shown_got, shown_expected);
 }
 
-/** Counts a failure and prints both values if got == expected is false; the test goes on. */
-[[discardable]] Outcome equal<T: ops::Eq + Show>(T got, T expected) {
+/**
+ * Counts a failure and prints both values if got == expected is false; the test goes on. Its arguments take no
+ * conversion (spec 7.13).
+ */
+[[discardable]] Outcome equal<T: ops::Eq + Show>([[exact]] T got, [[exact]] T expected) {
     if (got == expected) {
         return PASSED;
     }
@@ -279,8 +282,11 @@ static void quote(char *out, Str text) {
     snprintf(out, SHOWN_MAX, "\"%.*s\" (%zu bytes)", shown, text.data, text.len);
 }
 
-/** Counts a failure and prints both texts if their bytes differ; a literal converts to Str. */
-[[discardable]] Outcome equal_text(Str got, Str expected) {
+/**
+ * Counts a failure and prints both texts if their bytes differ; a literal converts to Str. Its arguments take no
+ * conversion (spec 7.13).
+ */
+[[discardable]] Outcome equal_text([[exact]] Str got, [[exact]] Str expected) {
     if (same_bytes(got, expected)) {
         return PASSED;
     }
@@ -294,8 +300,8 @@ static void quote(char *out, Str text) {
     return FAILED;
 }
 
-/** equal_text of two C strings; null equals only null. */
-[[discardable]] Outcome equal_c_text(const char *got, const char *expected) {
+/** equal_text of two C strings; null equals only null. Its arguments take no conversion (spec 7.13). */
+[[discardable]] Outcome equal_c_text([[exact]] const char *got, [[exact]] const char *expected) {
     if (got != nullptr && expected != nullptr) {
         return equal_text((Str){ got, strlen(got) }, (Str){ expected, strlen(expected) });
     }

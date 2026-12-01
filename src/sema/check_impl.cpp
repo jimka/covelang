@@ -290,6 +290,19 @@ void Checker::check_trait_function(const ImplInfo &impl, const Decl &declared, c
         return;
     }
 
+    for (size_t i = 0; i < std::max(declared.type->params.size(), defined.type->params.size()); i++) {
+        if (exact_parameter({&declared, nullptr}, i) != exact_parameter({&defined, nullptr}, i)) {
+            const std::vector<Param> &params = (i < defined.type->params.size() ? defined : declared).type->params;
+            const std::string &param = params[i].name.name;
+            std::string written = std::to_string(declared.has_self ? i : i + 1);  // `self` is parameter 0
+            error(defined.name.loc, "'" + name + "' does not match trait '" + trait + "': its parameter " +
+                                        (param.empty() ? written : "'" + param + "'") +
+                                        " is [[exact]] in one and not in the other (spec 7.13)");
+
+            return;
+        }
+    }
+
     if (!same_bounds(declared.type_params, defined.type_params)) {
         error(defined.name.loc, "'" + name + "' does not match trait '" + trait + "': its type parameters or their " +
                                     "bounds differ (spec 3.3, 8.7)");
@@ -358,13 +371,13 @@ const SemType *Checker::member_call_type(Expr *call) {
 
     if (found.outcome == MemberLookup::Outcome::Method) {
         const SemType *result = method_call_type(call, *found.function, found.owner);
-        check_call_arguments(call, call->lhs->sem, 1);
+        check_call_arguments(call, call->lhs->sem, 1, declarations_of(found.function));
 
         return result;
     }
 
     member->sem = found.outcome == MemberLookup::Outcome::Field ? found.field->type : _types.unknown();
-    check_call_arguments(call, member->sem, 0);
+    check_call_arguments(call, member->sem, 0, {});
 
     return function_result(member->sem);
 }
@@ -504,7 +517,7 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     call->receiver_type = _types.without_quals(found.bound_type);
     call->receiver = receiver_kind(member);
     check_const_receiver(receiver_quals(member), *found.declared, member->member.loc);
-    check_call_arguments(call, member->sem, 1);
+    check_call_arguments(call, member->sem, 1, {found.declared, nullptr});
 
     return function_result(member->sem);
 }
@@ -566,7 +579,7 @@ const SemType *Checker::trait_call_type(Expr *call) {
     callee->sem = type;
     call->method = &function;
     check_const_receiver(addressed ? object_quals(address->lhs) : receiver->base->quals, *function.decl, first->loc);
-    check_call_arguments(call, type, 0);
+    check_call_arguments(call, type, 0, declarations_of(&function));
 
     return function_result(type);
 }

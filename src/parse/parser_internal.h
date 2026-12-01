@@ -142,8 +142,8 @@ private:
     // parser.cpp: attributes
     bool at_attribute_start(size_t ahead = 0) const;
     size_t skip_attribute_tokens(size_t ahead) const;
-    Attributes parse_attributes();
-    Attribute parse_attribute();
+    Attributes parse_attributes(bool on_parameter = false);
+    Attribute parse_attribute(bool on_parameter);
 
     // parse_decl.cpp: declarations
     DeclGroup *parse_top_level_item();

@@ -752,7 +752,11 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         bool function = kind == CXCursor_FunctionDecl;
         c = &(out.values[name] = CName{convert(clang_getCursorType(cursor)), function && is_must_use(cursor),
                                        function && is_noreturn(cursor)});
-        c->constant = kind == CXCursor_EnumConstantDecl ? enum_constant_value(cursor) : std::nullopt;
+
+        if (kind == CXCursor_EnumConstantDecl) {
+            c->constant = enum_constant_value(cursor);
+            c->enum_type = convert(clang_getCursorType(clang_getCursorSemanticParent(cursor)));
+        }
     } else if (kind == CXCursor_MacroDefinition) {
         auto typed = _macro_types.find(name);
         auto named = _macro_type_names.find(name);
@@ -1600,7 +1604,8 @@ void HeaderReader::read_entries(std::istream &in) {
             CName entry{types.at(type), must_use != 0, noreturn != 0, word == "macro"};
             in >> entry.directive;
             entry.constant = read_constant(in);
-            in >> name;
+            in >> type >> name;
+            entry.enum_type = types.at(type);
             CName &read = names[name] = std::move(entry);
             read.function_like = function_like != 0;
             read.names_type = names_type != 0;
@@ -1793,8 +1798,8 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                          << static_cast<int>(c.parenthesized) << ' ' << static_cast<int>(c.params) << ' '
                          << static_cast<int>(c.variadic) << ' ' << static_cast<int>(c.system) << ' '
                          << role_word(c.roles) << ' ' << uses_word(c.uses) << ' ' << c.directive << ' '
-                         << constant_text(c.constant) << ' ' << name << ' ' << c.line << ' ' << c.col << ' ' << c.file
-                         << '\n';
+                         << constant_text(c.constant) << ' ' << write_type(c.enum_type, head, _type_ids, tag_index)
+                         << ' ' << name << ' ' << c.line << ' ' << c.col << ' ' << c.file << '\n';
                 }
             }
 

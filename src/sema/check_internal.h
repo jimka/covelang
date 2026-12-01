@@ -42,6 +42,15 @@ struct ConstantValue {
  */
 std::optional<unsigned char> single_character(const std::string &text);
 
+/** The declarations of a called function that may mark its parameters [[exact]]: its first one and its definition. */
+using ExactDeclarations = std::array<const Decl *, 2>;
+
+/** `function`'s first declaration and its definition, or two nulls for a callee that is no Cove function (spec 7.13). */
+ExactDeclarations declarations_of(const Symbol *function);
+
+/** Whether parameter `index` of the called function, a method's `self` being 0, is [[exact]] in either declaration. */
+bool exact_parameter(const ExactDeclarations &declarations, size_t index);
+
 /** The first type parameter `type` is or holds, through pointers, function types and instances; else null. */
 const SemType *type_param_in(const SemType *type);
 
@@ -190,7 +199,7 @@ private:
     void check_definitions(DeclGroup *group);
     void check_group(DeclGroup *group);
     void check_type_exprs(Type *type);     // mirrors Resolver::resolve_type
-    void check_derived_exprs(Type *type);  // mirrors Resolver::resolve_derived (array sizes, parameter types)
+    void check_derived_exprs(Type *type, bool declares_function = false);  // mirrors Resolver::resolve_derived
     void check_base_exprs(Type *type);     // mirrors Resolver::resolve_base
     void check_tag(TagDecl *tag);          // member groups and enumerator values
     void check_initializer(Initializer *init, const SemType *target);
@@ -262,13 +271,18 @@ private:
     static bool reject_type_parameter(const SemType *operand, const SemType *other, const Loc &loc,
                                       const std::string &what);
     static void check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc);
-    void check_call_arguments(const Expr *call, const SemType *function, size_t skipped);
+    void check_call_arguments(const Expr *call, const SemType *function, size_t skipped,
+                              const ExactDeclarations &declarations);
     static void report_argument_count(const Expr *call, size_t needed, size_t given, bool at_least);
     const SemType *generic_type(Expr *expr);
     const SemType *integer_literal_type(const std::string &text);
     const SemType *float_literal_type(const std::string &text);
     void convert_literal_to_str(Expr *expr, const SemType *target);
-    void convert_literal_arguments(Expr *call);
+
+    // check_exact.cpp: [[exact]] parameters (spec 7.13)
+    void check_exact_argument(const Expr *arg, const SemType *param, size_t position, const std::string &callee);
+    void check_exact_branches(const Expr *leaf, const SemType *param, size_t position, const std::string &callee);
+    bool fits_as_constant(const Expr *leaf, const SemType *to, const std::string &argument);
 
     // check_constant.cpp: the values of integer constants (spec 7.13)
     ConstantValue constant_value(const Expr *expr);

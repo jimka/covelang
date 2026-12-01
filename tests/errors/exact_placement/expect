@@ -1,0 +1,1 @@
+'[[exact]]' goes before a parameter's type and its other specifiers, as in 'bool same([[exact]] int a, [[exact]] int b)' (spec 7.13)

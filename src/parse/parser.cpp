@@ -731,8 +731,8 @@ size_t Parser::skip_attribute_tokens(size_t ahead) const {
     return ahead;
 }
 
-/** Parse zero or more attribute specifiers, `[[a, b(1)]] [[c]]`. */
-Attributes Parser::parse_attributes() {
+/** Parse zero or more attribute specifiers, `[[a, b(1)]] [[c]]`; `on_parameter` before a parameter's type. */
+Attributes Parser::parse_attributes(bool on_parameter) {
     Attributes attrs;
 
     while (at_attribute_start()) {
@@ -744,7 +744,7 @@ Attributes Parser::parse_attributes() {
                 continue;
             }
 
-            attrs.push_back(parse_attribute());
+            attrs.push_back(parse_attribute(on_parameter));
 
             if (!at(",") && !at("]")) {
                 fail_here("expected ',' or ']]' in attribute list, found " + describe(peek()));
@@ -758,7 +758,8 @@ Attributes Parser::parse_attributes() {
     return attrs;
 }
 
-Attribute Parser::parse_attribute() {
+/** Parse one attribute, `nodiscard` or `gnu::cold` with its arguments; `[[exact]]` only when `on_parameter`. */
+Attribute Parser::parse_attribute(bool on_parameter) {
     auto take_name = [&]() {
         if (!at_identifier() && peek().kind != TokenKind::Keyword) {
             fail_here("expected an attribute name, found " + describe(peek()));
@@ -781,10 +782,15 @@ Attribute Parser::parse_attribute() {
                         "Vec4;' or 'float<4> v;', not with [[vector(n)]] (spec 7.11)");
     }
 
+    if (attr.prefix.empty() && attr.name == "exact" && !on_parameter) {
+        fatal(attr.loc, "'[[exact]]' goes before a parameter's type and its other specifiers, as in 'bool same([[exact]] "
+                        "int a, [[exact]] int b)' (spec 7.13)");
+    }
+
     // A C compiler ignores an unknown attribute with a warning, so a misspelled [[tset]] would be silent.
     if (attr.prefix.empty() && !is_cove_attribute(attr) && !contains(C23_ATTRIBUTES, standard_name(attr))) {
-        error(attr.loc, "unknown attribute '" + attr.name + "': Cove's are export, discardable, inline, test and "
-                        "bench, C23's deprecated, fallthrough, maybe_unused, nodiscard, noreturn, unsequenced and "
+        error(attr.loc, "unknown attribute '" + attr.name + "': Cove's are export, discardable, inline, test, bench "
+                        "and exact, C23's deprecated, fallthrough, maybe_unused, nodiscard, noreturn, unsequenced and "
                         "reproducible; a compiler's own takes its prefix, as gnu::cold does (spec 7.1)");
     }
 
