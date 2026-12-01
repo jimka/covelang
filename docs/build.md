@@ -522,7 +522,7 @@ A run with `clamp` of the [std::test](std/test.md) example broken:
 
 ```console
 $ cove test -j 1
-FAIL score_test::clamps_high_scores (1 ms): exit status 1
+FAIL score_test::clamps_high_scores (1 ms): a check failed
 source/score_test.cove:6: check failed: test::equal<int>(score::clamp(250), 100);
        got: 250
   expected: 100
@@ -530,17 +530,29 @@ ok   score_test::tens_checks_its_argument (1 ms)
 1 passed, 1 failed, 0 skipped
 ```
 
-A passing test's output is hidden; any other's follows its line. How the test's process ends decides:
+A passing test's output is hidden; any other's follows its line. Each test runs as
+`<exe> <module::name> --results <file>`, and `std::test` appends a line to that file for each fact the runner needs: a
+check failed, the test skipped, an abort is expected with a text from a point of the output on, the test's function
+returned. Every process of the test writes to it, a forked child's too. The runner judges the test from that file, how
+its process ended and what it printed, by the first row that applies, where `<ending>` is the signal's description as
+`strsignal` gives it, such as `Segmentation fault`, or `exit status <n>`:
 
-| How the test ends | Printed | Counts as |
+| What happened | Printed | Counts as |
 |---|---|---|
-| it returns with no failed check | `ok   <name> (<ms> ms)` | passed |
-| it calls `test::skip` with no failed check | `skip <name> (<ms> ms)`, then its output | skipped |
-| `exit(0)` before the test returned | `FAIL …: exited before the test finished` | failed |
-| a failed check (status 1), or another exit | `FAIL …: exit status <n>` | failed |
-| a signal, such as a crash or an abort it did not expect | `FAIL …: <the signal's description>`, as `strsignal` gives it, such as `Segmentation fault` | failed |
-| still running after `--timeout` seconds (default 10) | killed; `FAIL …: timed out after <s> s` | failed |
-| more than 1 MiB of output | killed; `FAIL …: printed more than 1 MiB` | failed |
+| still running after `--timeout` seconds (default 10), or more than 1 MiB of output | killed; `FAIL …: timed out after <s> s` or `FAIL …: printed more than 1 MiB` | failed |
+| `std::test` or the runner found the test written so that it cannot be judged, as an `expect_abort` text over 256 bytes or, at `expect_abort`, a descriptor 2 that is not the log | `FAIL …: <why>` | failed |
+| a check failed, in any process of the test | `FAIL …: a check failed` | failed |
+| `test::skip` ran, in any process of the test | `skip <name> (<ms> ms)`, then its output | skipped |
+| `expect_abort(text)` ran, and the test returned and exited 0 | `FAIL …: expected an abort, but the test returned` | failed |
+| `expect_abort(text)` ran, and the process ended otherwise than by `SIGABRT` | `FAIL …: expected an abort, got <ending>` | failed |
+| `expect_abort(text)` ran, and the process ended by `SIGABRT` | `ok   <name> (<ms> ms)` if it printed `text` after the call, else `FAIL …: aborted, but printed no "<text>" after expect_abort` | passed or failed |
+| the test returned, and the process exited 0 | `ok   <name> (<ms> ms)` | passed |
+| the test returned, and the process ended otherwise, as LeakSanitizer's exit 23 or an `atexit` handler's | `FAIL …: <ending> after the test returned` | failed |
+| a signal before the test returned, such as a crash or an abort it did not expect | `FAIL …: <ending>`, such as `FAIL …: Segmentation fault` | failed |
+| an exit before the test returned, `exit(0)` and `_Exit(96)` included | `FAIL …: exit status <n> before the test returned` | failed |
+
+An exit status alone passes no test, so neither `exit(0)` nor a status of its choosing can fake a pass, and no forked child
+can hide a failed check. The results file is removed when the test has been judged.
 
 The last line gives the totals, and the status is 0 only if a test ran and none failed. `--filter TEXT` runs the tests
 whose `module::name` contains `TEXT`, or, when one is named exactly `TEXT`, that test alone: with `v_test::push` and
@@ -551,8 +563,12 @@ whose `module::name` contains `TEXT`, or, when one is named exactly `TEXT`, that
 defined and a test of an `assert` skips. `--cflag -UNDEBUG` keeps them for one run, optimized, as the `asserts`
 paragraph above says. `cove test` adds no flag of its own to the profile's.
 
-The executable runs one test without the runner, for a debugger: it exits 0 for a pass, 1 for a failure and 97 for a
-skip, and run without a name or with an unknown one, it lists the tests and exits 2.
+The executable runs one test without the runner, for a debugger: it exits 0 for a pass, 1 for a failure, also one that
+`std::test` finds it cannot judge, and 97 for a skip, and run without a name or with an unknown one, it lists the tests
+and exits 2. A test that expects an abort ends by `SIGABRT` when it aborts, whatever it printed and a failed check
+before included, as only the runner checks those, and fails with "expected an abort, but the test returned" when it
+returns. The process may write a core file there, as the user's limit allows; a test that `cove test` runs writes none,
+as it runs with a soft `RLIMIT_CORE` of 0.
 
 ```console
 $ gdb --args build/debug-test/score score_test::clamps_high_scores
@@ -562,14 +578,18 @@ $ gdb --args build/debug-test/score score_test::clamps_high_scores
   own, or run with `-j 1`.
 - A second `cove test` in the same profile waits until the first ends, through `build/debug-test.lock` or
   `build/release-test.lock`.
-- A sanitizer goes in both `cflags` and `ldflags` with `-fno-sanitize-recover=all`, such as
-  `cflags = ["-fsanitize=undefined", "-fno-sanitize-recover=all"]`; without it UBSan only prints, and the test passes.
+- A sanitizer goes in both `cflags` and `ldflags`, such as `cflags = ["-fsanitize=undefined"]`. `cove test` runs each
+  test with `UBSAN_OPTIONS` set to `halt_on_error=1`, followed by `:` and the user's own `UBSAN_OPTIONS` when set, so
+  UBSan's first report ends the test with exit status 1, which fails it, and no `-fno-sanitize-recover` is needed. A
+  later option wins, so the user's own `halt_on_error=0` lets the test go on. UBSan's minimal runtime
+  (`-fsanitize-minimal-runtime`) reads no options and only prints.
 - Under `--release` there are no mocks: a test that calls `test::mock` or `test::unmock` is reported as `skip`, and the
   rest test the code that ships ([std::test](std/test.md#mocks)).
 - A file whose name, or the name of a directory it is in under `source/`, starts with `.` is not a test file, so an
   editor's lock file such as `.#score_test.cove` is left alone.
 - Limits: test files in symlinked directories are not found, and a test file that is not found is not reported. A
-  process that a test starts is not killed with it.
+  process that a test starts and does not wait for keeps running after it, and what it records after the test's
+  process ended does not count.
 
 ## Benchmarks
 
