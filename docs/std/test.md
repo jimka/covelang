@@ -189,7 +189,8 @@ included. A mocked C function is replaced where Cove code names it, which is why
 | `dep::Box<int>::get`, `dep::Box<char>::get` | the generic impl's copy for `int`; the instance's own function for `char` |
 | `CText::width` with `typedef const char *CText;` | the method `width` of `impl const char *` (spec 3.8) |
 | `dep::B<long>::conv<int>`, `S::m::Pick::pick<int>` | a method's copy with type arguments of its own |
-| `dep::twice<int>`, `dep::hidden`, `dep::version`, `atoi` | a generic's copy, a static, a binding, a C function |
+| `dep::twice<int>`, `dep::hidden`, `dep::version`, `atoi` | a generic's copy, a static, a binding, a C function, also where a body declares it, `int atoi(const char *);` |
+| `dep_now`, the C name of `[[export("dep_now")]] long now()` | the Cove function `now`, in every call |
 
 What cannot be mocked is an error, `cannot mock '<name>': ` and a reason, ending `; put a Cove function in between and
 mock that (spec 7.9)`:
@@ -205,8 +206,10 @@ mock that (spec 7.9)`:
 | a generic with type arguments, inside a generic function | `a generic's copy is mocked only outside generic functions` |
 
 Under `--release`, where nothing is replaced, a macro is not an error. A mocked C function in a file-scope, `static` or
-`constexpr` initializer is an error, since C requires that value to be constant, and the fake of a function with
-several results must be the name of a function of exactly its type.
+`constexpr` initializer is an error, since C requires that value to be constant, and so is one as a `cleanup`
+attribute's argument, `[[gnu::cleanup(free)]]`, which the C compiler calls where no hook is: call it in a `defer`
+statement instead, `defer free(p);` (spec 7.12), whose call is mocked. The fake of a function with several results
+must be the name of a function of exactly its type.
 
 A static that a test file names, as `m::name` or through `import m { name };`, stays static in Cove, so the rules for
 `inline` and generic functions see it as before, but has external linkage in the test build's C: it is declared in its
