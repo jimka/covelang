@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -215,6 +216,38 @@ int stored_lanes(int lanes);
 
 /** The bytes of one lane of builtin `kind` (LP64), or 0 if it is no lane type (spec 7.11). */
 size_t lane_size(BuiltinKind kind);
+
+/** True for unsigned integer builtins and `bool`. */
+bool is_unsigned_builtin(BuiltinKind kind);
+
+/** The width of an integer type in bits, its sign bit included (C23 6.2.6.2), on LP64 for the standard ones. */
+uint32_t integer_width(const SemType *type);
+
+/** An integer constant's value: every value of a 64-bit C type, exactly (spec 7.13). */
+__extension__ typedef __int128 WideInt;
+
+/**
+ * True if `type`, an unqualified builtin, holds `value` exactly on every 64-bit target (spec 7.13): an integer type by
+ * its LP64 width, `_BitInt(N)` by N, `char` as 0 to 127, `bool` as 0 and 1, a real floating type when the value's
+ * significant bits fit its significand (24 bits for float, 53 for double and long double). No other type holds one.
+ */
+bool holds_integer(const SemType *type, WideInt value);
+
+/**
+ * True if `to` holds every value of `from`, on every 64-bit target (spec 7.13): the same type, a real floating type of
+ * no lower rank, or a built-in type that holds the least and the greatest value of the integer type `from`, of which
+ * `char` has those of `signed char` and `unsigned char` both.
+ */
+bool holds_every_value(const SemType *to, const SemType *from);
+
+/** `value` in decimal, which streams cannot print for a 128-bit integer. */
+std::string decimal_text(WideInt value);
+
+/**
+ * The value of an integer literal's text, its digit separators and suffix ignored, or nullopt if it does not fit 64
+ * bits or is no integer.
+ */
+std::optional<uint64_t> integer_literal_value(const std::string &text);
 
 /**
  * A vector type as C spells it without a typedef, from its lane type's C text and lane count (spec 7.11):

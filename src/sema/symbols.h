@@ -64,6 +64,9 @@ struct Symbol {
     /** Trait: its declaration. */
     TraitDecl *trait_def = nullptr;
 
+    /** EnumConstant: its enumerator. */
+    const Enumerator *enumerator = nullptr;
+
     /** Tag: the type of a symbol in ImplTable::type_symbols, such as the instance of `impl Stack<int>` (spec 8.6). */
     const SemType *type = nullptr;
 

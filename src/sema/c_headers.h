@@ -65,6 +65,9 @@ struct CName {
      * or `#include` that brings it, which a use must follow (spec 2.4); 0 for a name of an `import c` header.
      */
     uint32_t directive = 0;
+
+    /** An object-like macro's or enumeration constant's integer value, as libclang evaluates it (spec 7.13). */
+    std::optional<WideInt> constant{};
 };
 
 /**

@@ -308,6 +308,9 @@ struct Enumerator {
 
     /** Collection: the symbol of a file-scope enum's constant; null at block scope. */
     Symbol *sym = nullptr;
+
+    /** Parser: the enum that declares it. */
+    const TagDecl *owner = nullptr;
 };
 
 /** A `struct`/`union`/`enum` specifier: a reference (`struct X`) or a definition with a body. */

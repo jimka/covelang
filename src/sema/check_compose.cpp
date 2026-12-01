@@ -3,9 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 #include <algorithm>
-#include <charconv>
 #include <optional>
-#include <string_view>
 
 #include "sema/check_internal.h"
 #include "sema/names.h"
@@ -114,50 +112,8 @@ bool promotes_through(const DesignatedFields &part, const DesignatedFields &whol
            part.steps[length - 1].inserted;
 }
 
-/**
- * The value of an index designator written as an integer literal, which is all the frontend can evaluate; empty for
- * any other expression (a macro, an arithmetic expression), so the mixing check skips that designator.
- */
-std::optional<uint64_t> index_value(const Expr *index) {
-    if (index == nullptr || index->kind != ExprKind::IntLiteral) {
-        return std::nullopt;
-    }
-
-    std::string_view text = index->text;
-
-    while (!text.empty() && std::string_view("uUlL").find(text.back()) != std::string_view::npos) {
-        text.remove_suffix(1);
-    }
-
-    // C's integer literal prefixes (C23 6.4.4.1): `0x` hexadecimal, `0b` binary, a leading `0` octal.
-    constexpr size_t PREFIX_LENGTH = 2;  // `0x` and `0b` are two characters
-    constexpr int DECIMAL = 10;
-    constexpr int HEXADECIMAL = 16;
-    constexpr int BINARY = 2;
-    constexpr int OCTAL = 8;
-
-    int base = DECIMAL;
-    bool has_letter_prefix = text.size() > PREFIX_LENGTH && text[0] == '0' &&
-                             std::string_view("xXbB").find(text[1]) != std::string_view::npos;
-
-    if (has_letter_prefix) {
-        base = text[1] == 'x' || text[1] == 'X' ? HEXADECIMAL : BINARY;
-        text.remove_prefix(PREFIX_LENGTH);
-    } else if (text.size() > 1 && text[0] == '0') {
-        base = OCTAL;
-    }
-
-    uint64_t value = 0;
-    auto [end, status] = std::from_chars(text.data(), text.data() + text.size(), value, base);
-    bool parsed = status == std::errc{} && end == text.data() + text.size() && !text.empty();
-
-    return parsed ? std::optional<uint64_t>(value) : std::nullopt;
-}
-
 /** Append an index designator's element to `out.steps`; false if its index is not known, which ends the path. */
-bool record_index(const Designator &designator, DesignatedFields &out) {
-    std::optional<uint64_t> index = index_value(designator.index);
-
+bool record_index(std::optional<uint64_t> index, DesignatedFields &out) {
     if (index.has_value()) {
         out.steps.push_back(DesignatedStep{.index = *index});
     }
@@ -368,7 +324,10 @@ const SemType *Checker::designated_type(InitItem &item, const SemType *target, D
             current = is_record(current) ? designated_field(designator, current, out, recording) : nullptr;
         } else {
             current = current->kind == SemKind::Array ? current->base : nullptr;
-            recording = recording && record_index(designator, out);
+            ConstantValue index = constant_value(designator.index);
+            bool known = index.state == ConstantValue::State::Known && index.value >= 0 && index.value <= UINT64_MAX;
+            std::optional<uint64_t> value = known ? std::optional(static_cast<uint64_t>(index.value)) : std::nullopt;
+            recording = recording && record_index(value, out);
         }
     }
 

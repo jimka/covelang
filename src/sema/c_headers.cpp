@@ -209,6 +209,7 @@ private:
     bool _strict = false;                                    // the unit is read with strict visibility
     bool _assert_read = false;  // Program::c_assert_file is set (record)
     std::unordered_map<std::string, const SemType *> _macro_types;       // each typed macro of the file being read
+    std::unordered_map<std::string, WideInt> _macro_constants;           // each of its integer constant macros' value
     std::unordered_map<std::string, const SemType *> _macro_type_names;  // each of its macros naming a type
     std::unordered_map<std::string, std::vector<MacroRole>> _macro_roles;  // each function-like macro's CName::roles
     std::unordered_map<std::string, TagInfo *> _tags;               // by USR, which is the same in every unit
@@ -369,6 +370,71 @@ CXChildVisitResult visit_paren(CXCursor cursor, CXCursor /*parent*/, CXClientDat
     *static_cast<CXType *>(type) = clang_getCursorType(cursor);
 
     return CXChildVisit_Break;
+}
+
+/**
+ * The value clang's constant evaluator gives `probe`, a valid probe variable of integer type: its macro's value (spec
+ * 7.13). Nullopt when the expansion is no integer constant, or wider than libclang's results, which hold 64 bits.
+ */
+std::optional<WideInt> probe_value(CXCursor probe) {
+    constexpr long long EVALUATED_BYTES = 8;  // the `long long` clang_EvalResult_getAsLongLong returns
+
+    if (clang_Type_getSizeOf(clang_getCursorType(probe)) > EVALUATED_BYTES) {
+        return std::nullopt;
+    }
+
+    CXEvalResult result = clang_Cursor_Evaluate(probe);
+    std::optional<WideInt> value;
+
+    if (result != nullptr && clang_EvalResult_getKind(result) == CXEval_Int) {
+        value = clang_EvalResult_isUnsignedInt(result) != 0 ? WideInt{clang_EvalResult_getAsUnsigned(result)}
+                                                             : WideInt{clang_EvalResult_getAsLongLong(result)};
+    }
+
+    if (result != nullptr) {
+        clang_EvalResult_dispose(result);
+    }
+
+    return value;
+}
+
+/**
+ * The value of the enumeration constant `constant`, read as its enum's integer type is signed or not (spec 7.13);
+ * nullopt for a 128-bit type, as libclang's values hold 64 bits.
+ */
+std::optional<WideInt> enum_constant_value(CXCursor constant) {
+    CXTypeKind integer = clang_getCanonicalType(clang_getEnumDeclIntegerType(clang_getCursorSemanticParent(constant))).kind;
+
+    if (integer == CXType_Int128 || integer == CXType_UInt128) {
+        return std::nullopt;
+    }
+
+    // CXTypeKind lists `bool` and the unsigned integer kinds together, from CXType_Bool to CXType_UInt128.
+    bool is_unsigned = integer >= CXType_Bool && integer <= CXType_UInt128;
+
+    return is_unsigned ? WideInt{clang_getEnumConstantDeclUnsignedValue(constant)}
+                       : WideInt{clang_getEnumConstantDeclValue(constant)};
+}
+
+/** A CName::constant as the header cache writes it: its value in decimal, or `-` for none (read_constant). */
+std::string constant_text(std::optional<WideInt> constant) {
+    return constant.has_value() ? decimal_text(*constant) : "-";
+}
+
+/** Read a CName::constant that constant_text wrote. */
+std::optional<WideInt> read_constant(std::istream &in) {
+    std::string word;
+    in >> word;
+
+    if (word == "-") {
+        return std::nullopt;
+    }
+
+    // constant_text wrote a `long long` or an `unsigned long long`.
+    bool negative = word.starts_with('-');
+    unsigned long long magnitude = std::stoull(negative ? word.substr(1) : word);
+
+    return negative ? -WideInt{magnitude} : WideInt{magnitude};
 }
 
 /** Marker `i` of a role probe, `__cove_arg_0__`. */
@@ -686,6 +752,7 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         bool function = kind == CXCursor_FunctionDecl;
         c = &(out.values[name] = CName{convert(clang_getCursorType(cursor)), function && is_must_use(cursor),
                                        function && is_noreturn(cursor)});
+        c->constant = kind == CXCursor_EnumConstantDecl ? enum_constant_value(cursor) : std::nullopt;
     } else if (kind == CXCursor_MacroDefinition) {
         auto typed = _macro_types.find(name);
         auto named = _macro_type_names.find(name);
@@ -700,6 +767,8 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         c->parenthesized = shape.parenthesized;
         c->names_type = named != _macro_type_names.end();
         c->uses = std::move(shape.uses);
+        auto constant = _macro_constants.find(name);
+        c->constant = constant != _macro_constants.end() ? std::optional(constant->second) : std::nullopt;
         auto roles = _macro_roles.find(name);
         c->roles = roles != _macro_roles.end() ? roles->second : std::vector<MacroRole>{};
     }
@@ -774,12 +843,13 @@ void HeaderReader::attribute_files_strictly(CXTranslationUnit unit, const std::v
 
 /**
  * Fill `_macro_types` with the type of each object-like macro of `unit` whose expansion is an expression,
- * `_macro_type_names` with that of each whose expansion is a type (spec 2.4), and `_macro_roles` with the roles of the
- * arguments of a call of each function-like macro's canonical shape, one piece per parameter (read_roles). The
- * expansions are read by parsing `headers`, the file `unit` was parsed from, again with probes after it for each macro
- * a file defines: `static __auto_type __cove_macro_EOF = (EOF);` and `typedef EOF __cove_type_EOF;`, of which at most
- * one is valid, and for a function-like one with parameters, unless its name starts with `__` or its replacement list
- * does not balance its brackets, which would swallow the probes after it, a role probe (role_probes).
+ * `_macro_constants` with the value of each that is an integer constant (spec 7.13), `_macro_type_names` with the type
+ * of each whose expansion is a type (spec 2.4), and `_macro_roles` with the roles of the arguments of a call of each
+ * function-like macro's canonical shape, one piece per parameter (read_roles). The expansions are read by parsing
+ * `headers`, the file `unit` was parsed from, again with probes after it for each macro a file defines: `static
+ * __auto_type __cove_macro_EOF = (EOF);` and `typedef EOF __cove_type_EOF;`, of which at most one is valid, and for a
+ * function-like one with parameters, unless its name starts with `__` or its replacement list does not balance its
+ * brackets, which would swallow the probes after it, a role probe (role_probes).
  */
 void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std::string &headers) {
     std::vector<CXCursor> macros;  // in definition order; a redefined macro's second probe is a redefinition error
@@ -814,6 +884,7 @@ void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std:
     std::vector<const char *> args = _args;
     args.insert(args.end(), ROLE_FLAGS.begin(), ROLE_FLAGS.end());
     _macro_types.clear();
+    _macro_constants.clear();
     _macro_type_names.clear();
     _macro_roles.clear();
 
@@ -832,7 +903,13 @@ void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std:
             const SemType *type = convert(clang_getTypedefDeclUnderlyingType(probe));
             _macro_type_names[name.substr(TYPE_PROBE_PREFIX.size())] = type;
         } else if (const SemType *type = expansion_type(probe)) {
-            _macro_types[name.substr(PROBE_PREFIX.size())] = type;
+            std::string macro = name.substr(PROBE_PREFIX.size());
+            _macro_types[macro] = type;
+            std::optional<WideInt> value = is_integer(type) ? probe_value(probe) : std::nullopt;
+
+            if (value.has_value()) {
+                _macro_constants[macro] = *value;
+            }
         }
     }
 
@@ -1521,7 +1598,9 @@ void HeaderReader::read_entries(std::istream &in) {
             CDeclarations &c = context->entry(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
             CName entry{types.at(type), must_use != 0, noreturn != 0, word == "macro"};
-            in >> entry.directive >> name;
+            in >> entry.directive;
+            entry.constant = read_constant(in);
+            in >> name;
             CName &read = names[name] = std::move(entry);
             read.function_like = function_like != 0;
             read.names_type = names_type != 0;
@@ -1713,8 +1792,9 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                          << static_cast<int>(c.function_like) << ' ' << static_cast<int>(c.names_type) << ' '
                          << static_cast<int>(c.parenthesized) << ' ' << static_cast<int>(c.params) << ' '
                          << static_cast<int>(c.variadic) << ' ' << static_cast<int>(c.system) << ' '
-                         << role_word(c.roles) << ' ' << uses_word(c.uses)
-                         << ' ' << c.directive << ' ' << name << ' ' << c.line << ' ' << c.col << ' ' << c.file << '\n';
+                         << role_word(c.roles) << ' ' << uses_word(c.uses) << ' ' << c.directive << ' '
+                         << constant_text(c.constant) << ' ' << name << ' ' << c.line << ' ' << c.col << ' ' << c.file
+                         << '\n';
                 }
             }
 

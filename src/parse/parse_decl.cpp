@@ -1082,6 +1082,7 @@ void Parser::parse_enum_body(TagDecl *tag) {
 
     while (!at("}")) {
         Enumerator enumerator;
+        enumerator.owner = tag;
         enumerator.name = expect_declared_name("an enumerator name");
         enumerator.attrs = parse_attributes();
 

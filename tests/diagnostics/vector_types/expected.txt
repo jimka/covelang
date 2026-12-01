@@ -39,3 +39,4 @@ main.cove:85:25: error: a vector's lanes are an integer type other than 'bool', 
 main.cove:86:15: error: a vector has 3 lanes or a power of two lanes, at most 64 bytes in all, so 'float<99999999999999999999>' does not fit (spec 7.11)
 main.cove:90:47: error: a vector's lanes are an integer type other than 'bool', 'float' or 'double', not 'bool' (spec 7.11)
 main.cove:91:47: error: a vector has 3 lanes or a power of two lanes, at most 64 bytes in all, so 'float<5>' does not fit (spec 7.11)
+main.cove:98:14: error: lane 4 is past the last lane of 'float<4>', which has 4 (spec 7.11)
