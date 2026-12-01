@@ -265,13 +265,15 @@ struct MacroShape {
     bool variadic = false;       // CName::variadic
     bool parenthesized = false;  // CName::parenthesized
     bool balanced = true;        // each `(`, `[` and `{` of its replacement list closes, in order, and none first
+    std::vector<std::string> uses;  // CName::uses
 };
 
 /**
  * The shape of the macro `cursor`, from its tokens: function-like when a `(` follows its name directly, then the
- * parameters to the first `)`, each an identifier or `...` between commas, then its replacement list. Its tokens say
- * so where libclang's clang_Cursor_isMacroFunctionLike answers for the end of the file, after an `#undef` of the
- * module; a macro without a file, a built-in or command-line one, has no tokens, and that answer.
+ * parameters to the first `)`, each an identifier or `...` between commas, then its replacement list, whose
+ * identifiers other than the parameters are its uses. Its tokens say so where libclang's
+ * clang_Cursor_isMacroFunctionLike answers for the end of the file, after an `#undef` of the module; a macro without a
+ * file, a built-in or command-line one, has no tokens, and that answer.
  */
 MacroShape macro_shape(CXCursor cursor) {
     CXTranslationUnit unit = clang_Cursor_getTranslationUnit(cursor);
@@ -291,13 +293,23 @@ MacroShape macro_shape(CXCursor cursor) {
     MacroShape shape;
     shape.function_like = count == 0 ? clang_Cursor_isMacroFunctionLike(cursor) != 0
                                      : count > 1 && text[1] == "(" && offsets[1] == offsets[0] + text[0].size();
+    auto close_at = shape.function_like ? std::ranges::find(text, ")") : text.begin();
+    auto close = static_cast<size_t>(close_at - text.begin());  // the token before the replacement list
+    std::vector<std::string> parameters(text.begin() + std::min<ptrdiff_t>(2, close_at - text.begin()), close_at);
+    auto identifier = [](const std::string &token) {
+        return std::isalpha(static_cast<unsigned char>(token[0])) != 0 || token[0] == '_';
+    };
+
+    for (size_t i = close + 1; i < text.size(); i++) {
+        if (identifier(text[i]) && std::ranges::find(parameters, text[i]) == parameters.end()) {
+            shape.uses.push_back(text[i]);
+        }
+    }
 
     if (!shape.function_like) {
         return shape;
     }
 
-    auto close_at = std::ranges::find(text, ")");
-    auto close = static_cast<size_t>(close_at - text.begin());
     bool listed = close > 2 && close < text.size();  // after the name and `(`
     shape.parameters = listed ? static_cast<size_t>(std::count(text.begin(), close_at, ",")) + 1 : 0;
     shape.variadic = listed && text[close - 1] == "...";  // `...` or GNU's `args...`
@@ -398,6 +410,29 @@ std::vector<MacroRole> read_role_word(const std::string &word) {
     }
 
     return roles;
+}
+
+/** `uses`, CName::uses, as the header cache writes it: comma-separated, `-` for none. */
+std::string uses_word(const std::vector<std::string> &uses) {
+    std::string word;
+
+    for (const std::string &name : uses) {
+        word += (word.empty() ? "" : ",") + name;
+    }
+
+    return word.empty() ? "-" : word;
+}
+
+/** The uses uses_word wrote as `word`. */
+std::vector<std::string> read_uses_word(const std::string &word) {
+    std::vector<std::string> uses;
+    std::istringstream in(word == "-" ? "" : word);
+
+    for (std::string name; std::getline(in, name, ',');) {
+        uses.push_back(name);
+    }
+
+    return uses;
 }
 
 /**
@@ -660,6 +695,7 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         c->variadic = shape.variadic;
         c->parenthesized = shape.parenthesized;
         c->names_type = named != _macro_type_names.end();
+        c->uses = std::move(shape.uses);
         auto roles = _macro_roles.find(name);
         c->roles = roles != _macro_roles.end() ? roles->second : std::vector<MacroRole>{};
     }
@@ -1407,6 +1443,7 @@ void HeaderReader::read_entries(std::istream &in) {
         int params = 0;
         int variadic = 0;
         std::string roles;
+        std::string uses;
         std::string name;
 
         if (word == "tag") {
@@ -1459,7 +1496,7 @@ void HeaderReader::read_entries(std::istream &in) {
             macro.function_like = function_like != 0;
         } else {
             in >> index >> type >> must_use >> noreturn >> function_like >> names_type >> parenthesized >> params >>
-                variadic >> roles;
+                variadic >> roles >> uses;
             CDeclarations &c = context->entry(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
             CName entry{types.at(type), must_use != 0, noreturn != 0, word == "macro"};
@@ -1471,6 +1508,7 @@ void HeaderReader::read_entries(std::istream &in) {
             read.params = static_cast<uint8_t>(params);
             read.variadic = variadic != 0;
             read.roles = read_role_word(roles);
+            read.uses = read_uses_word(uses);
             in >> read.line >> read.col;
             in.get();  // the space before the file, which may contain spaces
             std::getline(in, read.file);
@@ -1652,7 +1690,7 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                          << static_cast<int>(c.must_use) << ' ' << static_cast<int>(c.noreturn) << ' '
                          << static_cast<int>(c.function_like) << ' ' << static_cast<int>(c.names_type) << ' '
                          << static_cast<int>(c.parenthesized) << ' ' << static_cast<int>(c.params) << ' '
-                         << static_cast<int>(c.variadic) << ' ' << role_word(c.roles)
+                         << static_cast<int>(c.variadic) << ' ' << role_word(c.roles) << ' ' << uses_word(c.uses)
                          << ' ' << c.directive << ' ' << name << ' ' << c.line << ' ' << c.col << ' ' << c.file << '\n';
                 }
             }
@@ -2008,6 +2046,45 @@ const CName *replacing_macro(const Program &program, const Module &module, const
     search(program.predefined_macros);
 
     return macro != nullptr && (!macro->function_like || called) ? macro : nullptr;
+}
+
+std::vector<std::string> foreign_macros(const Program &program, const Module &module, MacroScope scope, uint32_t line) {
+    std::vector<std::string> names;
+
+    for (const std::string &name : module.written_names) {
+        Ident at{name, {}};
+        at.loc.line = line;
+
+        if (program.c_macros.contains(name) && replacing_macro(program, module, at, scope, true) == nullptr) {
+            names.push_back(name);
+        }
+    }
+
+    return names;
+}
+
+void close_written_names(Program &program) {
+    for (const auto &module : program.modules) {
+        const Context *context = module->c_context;
+        std::vector<std::string> pending(module->written_names.begin(), module->written_names.end());
+
+        while (context != nullptr && !pending.empty()) {
+            std::string name = std::move(pending.back());
+            pending.pop_back();
+
+            // Every definition of the name the module's C file has, its own lines' and the hidden ones' included.
+            for (size_t index = 0; index < context->names.size() + context->hidden.size(); ++index) {
+                auto macro = context->entry(index).macros.find(name);
+
+                for (const std::string &use : macro != context->entry(index).macros.end() ? macro->second.uses
+                                                                                           : std::vector<std::string>{}) {
+                    if (module->written_names.insert(use).second) {
+                        pending.push_back(use);
+                    }
+                }
+            }
+        }
+    }
 }
 
 bool is_reserved_c_name(const std::string &key) {

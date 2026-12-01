@@ -381,6 +381,7 @@ bool check_types(Program &program) {
     }
 
     checker.check_inline_calls();
+    close_written_names(program);
 
     return error_count() == errors_before;
 }

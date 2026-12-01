@@ -167,6 +167,13 @@ struct Module {
         return undefined;
     }
 
+    /**
+     * Every name its generated C spells as written: its locals, parameters, labels, fields, the member names it uses
+     * and the C names it uses (spec 2.4), filled by name resolution and type checking, and the names the macros of its
+     * C file among them use (close_written_names).
+     */
+    std::set<std::string> written_names;
+
     /** The names name resolution could not place; report_names reports them. */
     std::vector<NameFinding> name_findings;
 

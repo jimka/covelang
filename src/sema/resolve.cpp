@@ -356,6 +356,7 @@ private:
             break;
         case TypeKind::Macro:
             resolve_value_name(type->name);  // a C name; its arguments are C tokens (spec 2.4)
+            note_written_text(type->macro_text.substr(type->macro_text.find('(')));
             break;
         case TypeKind::AtomicSpecifier:
             resolve_type(type->base);
@@ -702,6 +703,7 @@ private:
         }
 
         path.segments.erase(path.segments.begin(), path.segments.end() - 1);
+        _module.written_names.insert(path.segments[0].name);  // a C name prints as C spells it
 
         if (through != nullptr) {
             note_deferred_use(path.segments[0].name);  // `m::name` prints bare, as C spells it
@@ -758,6 +760,8 @@ private:
         if (c != nullptr && c->directive != 0) {
             note_own_c_name(path, name);
         }
+
+        _module.written_names.insert(name);  // bound to C or left to it, it prints as written
 
         bool visible = _module.c_visible.has(name);
         std::optional<NameProblem> own = c != nullptr ? own_line_problem(path, c->directive) : std::nullopt;
@@ -1251,6 +1255,7 @@ private:
         bool header = _printed == Printed::ModuleHeader || _printed == Printed::ImplSignature ||
                       _printed == Printed::TypesHeader;
         MacroScope scope = header ? MacroScope::Types : MacroScope::Code;
+        _module.written_names.insert(name.name);
 
         if (const CName *macro = _printed != Printed::Nowhere ? replacing_macro(_program, _module, name, scope, called)
                                                               : nullptr) {
@@ -1384,6 +1389,26 @@ private:
         }
     }
 
+    /**
+     * Note each identifier of `text`, tokens of a macro call that the generated C prints as written, in written_names,
+     * as a macro its expansion reaches may replace it there too (spec 2.4).
+     */
+    void note_written_text(std::string_view text) {
+        auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+
+        for (size_t i = 0; i < text.size(); i++) {
+            size_t start = i;
+
+            while (i < text.size() && word_char(text[i])) {
+                i++;
+            }
+
+            if (i > start && std::isdigit(static_cast<unsigned char>(text[start])) == 0) {
+                _module.written_names.insert(std::string(text.substr(start, i - start)));
+            }
+        }
+    }
+
     /** True for a bare name that nothing the frontend reads declares, which the C compiler is asked about. */
     bool is_unknown_name(const NamePath &path) const {
         return std::ranges::any_of(_module.name_findings, [&](const NameFinding &finding) {
@@ -1434,8 +1459,11 @@ private:
             }
             break;
         case MacroRole::Other:
+            note_written_text(arg->macro_arg_text);
             break;
         case MacroRole::Unknown:
+            note_written_text(arg->macro_arg_text);
+
             if (const Expr *head = designator_head(arg); head->kind == ExprKind::Name) {
                 _module.name_findings.push_back({.path = &head->name,
                                                  .as_type = false,

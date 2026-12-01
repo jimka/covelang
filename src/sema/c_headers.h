@@ -52,6 +52,12 @@ struct CName {
     bool parenthesized = false;
 
     /**
+     * A macro: the identifiers of its replacement list other than its parameters, which its expansion may look up or
+     * expand in turn, so a name that spells the macro reaches them too (close_written_names).
+     */
+    std::vector<std::string> uses{};
+
+    /**
      * For a name the module's own preprocessor lines bring: 1 + the index into Module::directive_lines of the `#define`
      * or `#include` that brings it, which a use must follow (spec 2.4); 0 for a name of an `import c` header.
      */
@@ -146,6 +152,20 @@ enum class MacroScope : uint8_t {
  */
 const CName *replacing_macro(const Program &program, const Module &module, const Ident &name, MacroScope scope,
                              bool called);
+
+/**
+ * The names of `module`'s written_names that a macro of some C file of the program defines and no macro of the
+ * module's own C file does on `line`, where `scope` says the module's text is printed (replacing_macro), in order: the
+ * backend undefines them around that text (spec 2.4).
+ */
+std::vector<std::string> foreign_macros(const Program &program, const Module &module, MacroScope scope, uint32_t line);
+
+/**
+ * Add to each module's written_names the names a macro of its C file among them uses (CName::uses), and theirs in
+ * turn, as the C preprocessor rescans an expansion: the names the generated C reaches through a macro it spells, which
+ * the backend's guards then cover too (spec 2.4).
+ */
+void close_written_names(Program &program);
 
 /** The key of a C tag in CDeclarations::tags and find_in_c_file, as TagInfo::name spells it: `struct tm`. */
 inline std::string c_tag_key(TagKind kind, const std::string &name) {

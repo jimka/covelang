@@ -6,6 +6,7 @@ import late;
 import above;
 import c "names.h";
 import c "sys/stat.h";
+import c "paste.h";
 
 struct Local {
     int limit;
@@ -34,6 +35,8 @@ int main(void) {
     (void)bx.open;
     struct stat st;
     (void)st.st_mtime;
+    box::Box ref_box = {};
+    (void)REF(box).slot;  // 'names.h' defines `slot`, and Cove cannot tell the type REF gives
     int COVE_FLAG = 1;
 
 limit:

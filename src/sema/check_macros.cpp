@@ -263,12 +263,14 @@ void Checker::check_designator(Expr *arg, const Expr *base) {
 }
 
 /**
- * Report `member`, a member name the module prints as written, when a macro of its C file replaces it (spec 2.4): for a
- * Cove struct `owner`, unless the field's definition, in its module's types header, was already reported, and for a
- * member of a type Cove cannot tell, `owner` null; not for a C struct's, as a member macro is how C libraries rename
- * members.
+ * Note `member`, a member name the module prints as written, and report it when a macro of its C file replaces it
+ * (spec 2.4): for a Cove struct `owner`, unless the field's definition, in its module's types header, was already
+ * reported; not for a C struct's, as a member macro is how C libraries rename members. For a member of a type Cove
+ * cannot tell, `owner` null, an own `#define` of the file is an error, any other macro a warning that Cove cannot tell
+ * whether the member is the macro's.
  */
 void Checker::check_written_member(const Ident &member, const TagInfo *owner, bool called) {
+    _program.modules.at(static_cast<size_t>(_module->index))->written_names.insert(member.name);
     const Module *defining = owner != nullptr && owner->def != nullptr && owner->sym != nullptr ? owner->sym->module
                                                                                                 : nullptr;
 
@@ -287,9 +289,22 @@ void Checker::check_written_member(const Ident &member, const TagInfo *owner, bo
     bool call = called && macro->function_like;
     std::string named = call ? "" : " cannot be named in this module";
 
-    if (owner == nullptr) {
+    // The file wrote both the member and its own `#define`; a header's macro may be a C struct's member macro, which C
+    // means, and the type that would tell is unknown (until unknowns carry their reason).
+    if (owner == nullptr && macro->file.empty() && macro->directive != 0) {
         std::string subject = "'" + member.name + "', a member of a type Cove cannot tell," + named;
         error(member.loc, macro_collision_message(*_module, subject, *macro, call));
+
+        return;
+    }
+
+    if (owner == nullptr) {
+        std::string file = macro->file.substr(macro->file.rfind('/') + 1);
+        std::string defines = file.empty() ? "the C compiler predefines, or a '-D' flag defines,"
+                                           : "'" + file + "' defines";
+        warning(member.loc, "Cove cannot tell whether '" + member.name + "' is the member that " + defines +
+                                " as a macro, as for a C struct, or one the macro replaces in the generated C: the " +
+                                "type it is a member of is unknown (spec 2.4)");
 
         return;
     }
