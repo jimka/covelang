@@ -34,8 +34,11 @@ const GAP = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*/;
 const SKIPPED = new RegExp(String.raw`(?<![\w\u{80}-\u{10FFFF}])\d(?:[\w.]|'(?=\w))*|"(?:[^"\\\n]|\\[\s\S])*"|` +
     String.raw`'(?:[^'\\\n]|\\[\s\S])*'|//.*|/\*[\s\S]*?\*/`, 'yu');
 
-/** An argument that may have side effects: a call, `++`, `--` or an assignment, not a comparison. */
-const SIDE_EFFECT = /\(|\+\+|--|(^|[^=!<>])=(?!=)/;
+/**
+ * An argument that may have side effects: a call, `++`, `--` or an assignment, a compound one such as `<<=` included,
+ * not a comparison. A read of a volatile object, which is one too, comes from the index (callItems).
+ */
+const SIDE_EFFECT = /\(|\+\+|--|(^|<<|>>|[^=!<>])=(?!=)/;
 
 /** What the input box says under its value. */
 const PROMPT = "Reorder or remove parameters, change a type, or add one as 'type name = value', the value every call " +
@@ -494,7 +497,14 @@ function callItems(plan, change, u, removed, notes) {
             `argument${passed === 1 ? '' : 's'}, where '${plan.name}' takes ${plan.fixed}.`);
     }
 
-    for (const item of removed.map(k => u.list.items[self + k]).filter(each => SIDE_EFFECT.test(each.text))) {
+    const records = plan.indexes.flatMap(index => index.get(u.file)?.records ?? []);
+    const key = at => at.line * 1e6 + at.character; // a place's order: lines are far shorter than a million units
+    const reads = item => records.some(r => /\bvolatile\b/.test(r.detail) &&
+        key(placeAt(file, item.offset)) <= key({ line: r.line, character: r.start }) &&
+        key({ line: r.line, character: r.end }) <= key(placeAt(file, item.offset + item.text.length)));
+
+    for (const item of removed.map(k => u.list.items[self + k]).filter(each => SIDE_EFFECT.test(each.text) ||
+        reads(each))) {
         const at = placeAt(file, item.offset);
         notes.push(`${plan.at(u.file, at.line, at.character)}: removes the argument '${item.text}', ` +
             'which may have side effects');

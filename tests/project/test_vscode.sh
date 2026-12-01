@@ -1855,6 +1855,28 @@ early.then(async () => {
     assert.deepStrictEqual([action.title, action.kind, action.command.command, action.command.arguments],
         ["Change signature of 'mix'…", 'refactor.rewrite', 'cove.changeSignature', [{ line: 21, character: 4 }]]);
     assert.deepStrictEqual([actions('main', 16, 9), actions('main', 11, 11)], [[], []]);
+    // A project whose check fails, by a call of `third` with an argument too many: the extension refuses a change of
+    // `third`, naming the call; removing an argument that stores, as `n <<= 1`, or reads a volatile object is noted.
+    const sigx = `${process.cwd()}/sigx`;
+    const sigxFile = `${sigx}/source/main.cove`;
+    fs.mkdirSync(`${sigx}/source`, { recursive: true });
+    fs.writeFileSync(`${sigx}/cove.project`, '[project]\nname = "sigx"\n');
+    fs.writeFileSync(sigxFile, ['int third(int a) {', '    return a;', '}', '', 'int first(int a, int b) {',
+        '    return a;', '}', '', 'int main() {', '    volatile int v = 1;', '    int n = 1;',
+        '    int t = first(1, v) + first(2, n <<= 1);', '', '    return t + third(1, 2);', '}', ''].join('\n'));
+    await sigCheck(checkTarget(sigxFile));
+    const sigxChange = async (line, column, box) => {
+        const before = [dialogs.length, errors.length];
+        [boxAnswer, dialogAnswer] = [box, undefined];
+        vscode.window.activeTextEditor = { document: { uri: { fsPath: sigxFile }, getText: () => fs.readFileSync(sigxFile,
+            'utf8') }, selection: { active: { line: line - 1, character: column - 1 } } };
+        await commands['cove.changeSignature']();
+        return [dialogs.slice(before[0]).map(d => d.detail), errors.slice(before[1])];
+    };
+    assert.deepStrictEqual(await sigxChange(1, 5, 'int a, int b = 0'), [[],
+        ["The call at source/main.cove:14:16 passes 2 arguments, where 'third' takes 1."]]);
+    assert.deepStrictEqual(await sigxChange(5, 5, 'int a'), [["source/main.cove:12:22: removes the argument 'v', which " +
+        "may have side effects\nsource/main.cove:12:36: removes the argument 'n <<= 1', which may have side effects"], []]);
 }).then(async () => {
     // Extract variable (extract.js): the code action on a selection, the word rule of the fresh name; then, against
     // the real cove and the project `ext` of test_extract.sh, the edit of a whole expression and the rename box after
