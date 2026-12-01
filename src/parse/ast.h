@@ -630,6 +630,16 @@ struct Expr {
     /** Parser: for a call, its last argument was written `...e`, forwarding the va_list e (spec 7.6). */
     bool forwards_va = false;
 
+    /**
+     * Parser: an argument of a function-like macro call that the macro's expansion in this build drops (CName::uses),
+     * so it is neither resolved nor checked, and is printed as macro_arg_text (spec 2.4). Its kind is IntLiteral,
+     * which no stage looks into.
+     */
+    bool dropped = false;
+
+    /** Parser: an argument of a function-like macro call, its tokens joined by single spaces. */
+    std::string macro_arg_text;
+
     /** Type checking: for a forwarding call, the function whose va_list variant it calls (spec 7.6). */
     const Symbol *va_callee = nullptr;
 

@@ -67,6 +67,19 @@ int skipped(void) {
     return FILE_LIMIT;
 }
 
+// The build's lines decide what is inside a body: its one '{', not the two that the file holds.
+int opened(int x)
+#ifdef MISPLACED_NEVER_DEFINED
+{
+    return x + 1;
+#else
+{
+#endif
+    return x;
+}
+
+#include <stddef.h>
+
 int main(void) {
     return 0;
 }

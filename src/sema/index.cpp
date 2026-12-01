@@ -746,6 +746,13 @@ void write_index(Program &program, std::ostream &out, const std::vector<UnusedIm
         }
     }
 
+    // Each run of lines the build skips (spec 2.4), whose words rename offers as edits to confirm.
+    for (const auto &module : program.modules) {
+        for (const auto &[first, last] : module->skipped) {
+            out << "skip\t" << module->file->path << '\t' << first << '\t' << last << '\n';
+        }
+    }
+
     if (unused == nullptr) {
         out << "unused\t" << error_count() << '\n';
     }

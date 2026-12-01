@@ -294,10 +294,20 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
             Expr *call = _ast.make<Expr>(ExprKind::Call, loc);
             call->lhs = expr;
 
+            bool bare = expr->kind == ExprKind::Name && !expr->name.is_qualified();
+            const CName *macro = bare ? _oracle.function_macro(expr->name.segments[0].name) : nullptr;
+
             while (!at(")")) {
-                // `...e` forwards the va_list e, and ends the list (spec 7.6).
-                call->forwards_va = accept("...");
-                call->args.push_back(call->forwards_va ? parse_assignment() : parse_call_argument());
+                // `...e` forwards the va_list e, and ends the list (spec 7.6). An argument past a macro's parameters
+                // goes to its variadic part, the last.
+                const std::vector<bool> *uses = macro != nullptr && !macro->uses.empty() ? &macro->uses : nullptr;
+                bool dropped = uses != nullptr && !(*uses)[std::min(call->args.size(), uses->size() - 1)];
+                size_t start = _pos;
+                call->forwards_va = !dropped && accept("...");
+                call->args.push_back(dropped               ? parse_dropped_argument()
+                                     : call->forwards_va ? parse_assignment()
+                                                         : parse_call_argument());
+                call->args.back()->macro_arg_text = macro != nullptr ? tokens_text(start, _pos) : "";
 
                 if (call->forwards_va || !accept(",")) {
                     break;
@@ -374,6 +384,24 @@ Expr *Parser::parse_call_argument() {
 
     Expr *arg = _ast.make<Expr>(ExprKind::TypeArg, peek().loc);
     arg->type = parse_type_name(false);
+
+    return arg;
+}
+
+/**
+ * An argument of a function-like macro call that the macro's expansion drops in this build (CName::uses): its tokens
+ * up to the `,` or `)` that ends it, where only parentheses nest, as C reads a macro's arguments, kept as text alone,
+ * since C never compiles them (spec 2.4).
+ */
+Expr *Parser::parse_dropped_argument() {
+    Expr *arg = _ast.make<Expr>(ExprKind::IntLiteral, peek().loc);
+    int depth = 0;
+    arg->dropped = true;
+
+    while (peek().kind != TokenKind::Eof && (depth > 0 || (!at(",") && !at(")")))) {
+        depth += static_cast<int>(at("(")) - static_cast<int>(at(")"));
+        advance();
+    }
 
     return arg;
 }

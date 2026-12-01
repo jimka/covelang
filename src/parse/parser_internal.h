@@ -101,6 +101,8 @@ private:
     [[noreturn]] void fail_here(const std::string &message) const;
     void skip_balanced();
     void reject_unsupported_keyword() const;
+    std::string tokens_text(size_t begin, size_t end) const;
+    Expr *parse_dropped_argument();
 
     // parser.cpp: scopes and type-name decisions
     void push_scope();

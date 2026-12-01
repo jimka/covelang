@@ -1,0 +1,8 @@
+// Conditionals (spec 2.4): without the C compiler, Cove cannot tell which lines '#if' keeps, so it stops.
+#ifdef NEVER
+int helper() { return 1; }
+#endif
+
+int main(void) {
+    return 0;
+}

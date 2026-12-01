@@ -127,9 +127,78 @@ bool lex_module(Module &module) {
         }
     }
 
-    module.misplaced_includes = misplaced_includes(module.tokens);
-
     return true;
+}
+
+void drop_skipped_lines(Module &module, const std::vector<bool> &kept) {
+    const std::vector<std::pair<uint32_t, uint32_t>> &lines = module.directive_lines;
+
+    // A run starts after a line that is read and turns the lines after it off, and ends before the next line that
+    // turns them on again.
+    for (size_t k = 0; k < kept.size(); k++) {
+        size_t end = k + 1;
+
+        while (end < kept.size() && !kept[end]) {
+            end++;
+        }
+
+        uint32_t last = end < kept.size() ? lines[end].first - 1 : module.tokens.back().loc.line;
+
+        if (!kept[k] && (k == 0 || kept[k - 1]) && lines[k].second < last) {
+            module.skipped.emplace_back(lines[k].second + 1, last);
+        }
+    }
+
+    std::vector<Token> tokens;
+    std::vector<std::pair<uint32_t, uint32_t>> kept_lines;
+    bool active = true;  // the lines after the last preprocessor line met are kept
+    size_t index = 0;
+
+    for (const Token &token : module.tokens) {
+        bool directive = token.kind == TokenKind::Directive;
+        bool keep = token.kind == TokenKind::Eof || (active && !(directive && is_conditional_directive(token.text)));
+
+        if (directive && keep) {
+            kept_lines.push_back(lines[index]);
+        }
+
+        if (directive) {
+            active = kept[index++];
+        }
+
+        (keep ? tokens : module.skipped_tokens).push_back(token);
+    }
+
+    module.tokens = std::move(tokens);
+    module.directive_lines = std::move(kept_lines);
+}
+
+bool report_misplaced_includes(const Module &module) {
+    std::vector<Loc> misplaced = misplaced_includes(module.tokens);
+
+    for (const Loc &loc : misplaced) {
+        error(loc, "an #include inside a declaration or a body cannot be read where it stands; define the list as a "
+                   "macro in a header, as in '#define OPS(X) X(1) X(2)', and expand it here, as in 'OPS(CASE)' "
+                   "(spec 2.4)");
+    }
+
+    return misplaced.empty();
+}
+
+/**
+ * The tokens from `begin` up to `end`, indexes into the module's tokens, with one space where the source has
+ * whitespace or a comment between two, as C's preprocessor keeps them for `#` (C23 6.10.4.2).
+ */
+std::string Parser::tokens_text(size_t begin, size_t end) const {
+    std::string text;
+
+    for (size_t i = begin; i < end; i++) {
+        const Token &before = _tokens[i > begin ? i - 1 : i];
+        bool apart = i > begin && _tokens[i].loc.offset > before.loc.offset + before.text.size();
+        text += (apart ? " " : "") + std::string(_tokens[i].text);
+    }
+
+    return text;
 }
 
 bool parse_module_declarations(Module &module, const TypeOracle &oracle) {

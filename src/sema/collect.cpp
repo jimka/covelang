@@ -588,6 +588,19 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
                          : std::ranges::any_of(found, is_type);
 }
 
+const CName *ModuleTypeOracle::function_macro(std::string_view name) const {
+    std::string text(name);
+    const CDeclarations *c = find_in_c_file(_module, text).entry;
+
+    if (c == nullptr || !c->macros.contains(text) || find_unqualified(_module.scope, text) != nullptr) {
+        return nullptr;
+    }
+
+    const CName &macro = c->macros.at(text);
+
+    return macro.function_like ? &macro : nullptr;
+}
+
 bool ModuleTypeOracle::names_generic_function(std::string_view module, std::string_view name) const {
     auto is_generic_function = [](const Symbol *sym) { return sym->kind == SymbolKind::Function && sym->is_generic(); };
     std::string name_text(name);

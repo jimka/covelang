@@ -214,12 +214,12 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
 /**
  * Check the arguments of `call` against `function`, the callee's type, after its first `skipped` parameters, `self`
  * (spec 3.4, 7.6): that none is a type, their number, and each one's conversion to its parameter. A callee of unknown
- * type, such as a function-like macro, takes any, and nothing is checked on a line the preprocessor skips (spec 2.4).
+ * type, such as a function-like macro, takes any.
  */
 void Checker::check_call_arguments(const Expr *call, const SemType *function, size_t skipped) {
     const SemType *pointer = _types.decayed(function);
 
-    if (!is_pointer(pointer) || pointer->base->kind != SemKind::Function || _module->is_skipped(call->loc.line)) {
+    if (!is_pointer(pointer) || pointer->base->kind != SemKind::Function) {
         return;
     }
 
@@ -718,8 +718,11 @@ const SemType *Checker::call_type(Expr *expr) {
         report_replaced_name(*_module, callee->name.segments[0], true);
     }
 
+    // An argument the macro's expansion drops is not compiled, so it has no type (spec 2.4).
     for (Expr *arg : expr->args) {
-        check_expr(arg);
+        if (!arg->dropped) {
+            check_expr(arg);
+        }
     }
 
     if (reject_type_parameter(callee_type, nullptr, expr->lhs->loc, "a call")) {

@@ -43,8 +43,7 @@ std::string macro_name(const std::string &directive) {
 
 /**
  * Hoist `group`, a file-scope preprocessor line, to the top of the module's `.c`, and report a `#define` or `#undef` of
- * a name an earlier hoisted `#define` defines, on a line the preprocessor does not skip: there a macro of the file has
- * one meaning (spec 2.4).
+ * a name an earlier hoisted `#define` defines: there a macro of the file has one meaning (spec 2.4).
  *
  * @param defined - the names the module's hoisted `#define`s define so far.
  */
@@ -52,7 +51,7 @@ void hoist(Module &module, const DeclGroup *group, std::unordered_set<std::strin
     module.hoisted.push_back(group);
     std::string word = directive_name(group->directive);
 
-    if ((word != "define" && word != "undef") || module.is_skipped(group->loc.line)) {
+    if (word != "define" && word != "undef") {
         return;
     }
 
@@ -70,17 +69,13 @@ void hoist(Module &module, const DeclGroup *group, std::unordered_set<std::strin
 
 /**
  * Fill `module.hoisted` with the file-scope preprocessor lines its `.c` prints at the top, in source order: each
- * `#define`, `#undef`, `#include`, `#error` and `#warning` outside a conditional, and each conditional block of
- * preprocessor lines only, until the first line that stays in place, `module.kept_in_place`: a conditional block that
- * holds Cove code, or a line inside a body. So every preprocessor line keeps its order; `#pragma` and `#line` stay in
- * place without stopping it (spec 2.4).
+ * `#define`, `#undef`, `#include`, `#error` and `#warning`, the C compiler having decided the conditionals
+ * (decide_conditionals), until the first line inside a body, `module.kept_in_place`, so that every preprocessor line
+ * keeps its order; `#pragma` and `#line` stay in place without stopping it (spec 2.4).
  */
 void find_hoisted_directives(Module &module) {
     std::unordered_set<uint32_t> file_scope;  // the lines of the file-scope preprocessor lines
-    const Token *in_body = nullptr;           // the first preprocessor line inside a body that is not a `#pragma`
     std::unordered_set<std::string> defined;
-    std::vector<const DeclGroup *> block;  // the conditional block being walked, its Cove code too
-    int depth = 0;
 
     for (const DeclGroup *group : module.ast.items) {
         if (group->kind == GroupKind::Directive) {
@@ -91,52 +86,23 @@ void find_hoisted_directives(Module &module) {
     auto stays = [](const std::string &word) { return word == "pragma" || word == "line"; };
 
     for (const Token &token : module.tokens) {
-        if (in_body == nullptr && token.kind == TokenKind::Directive && !file_scope.contains(token.loc.line) &&
-            !stays(directive_name(token.text))) {
-            in_body = &token;
+        if (module.kept_in_place == nullptr && token.kind == TokenKind::Directive &&
+            !file_scope.contains(token.loc.line) && !stays(directive_name(token.text))) {
+            module.kept_in_place = &token;
         }
     }
 
     for (const DeclGroup *group : module.ast.items) {
         std::string word = group->kind == GroupKind::Directive ? directive_name(group->directive) : "";
-        bool opens = word == "if" || word == "ifdef" || word == "ifndef";
+        bool moves = word == "define" || word == "undef" || word == "include" || word == "error" || word == "warning";
 
-        if (in_body != nullptr && group->loc.offset > in_body->loc.offset) {
-            module.kept_in_place = in_body;
-
+        if (module.kept_in_place != nullptr && group->loc.offset > module.kept_in_place->loc.offset) {
             break;
         }
 
-        if (block.empty() && !opens) {
-            bool moves = word == "define" || word == "undef" || word == "include" || word == "error" ||
-                         word == "warning";
-
-            if (moves) {
-                hoist(module, group, defined);
-            }
-
-            continue;
+        if (moves) {
+            hoist(module, group, defined);
         }
-
-        block.push_back(group);
-        depth += opens ? 1 : word == "endif" ? -1 : 0;
-
-        if (depth > 0) {
-            continue;
-        }
-
-        if (std::ranges::any_of(block, [](const DeclGroup *g) { return g->kind != GroupKind::Directive; })) {
-            auto at = [&](const Token &token) { return token.loc.offset == block.front()->loc.offset; };
-            module.kept_in_place = &*std::ranges::find_if(module.tokens, at);
-
-            break;
-        }
-
-        for (const DeclGroup *line : block) {
-            hoist(module, line, defined);
-        }
-
-        block.clear();
     }
 }
 
@@ -262,7 +228,7 @@ private:
 
         if (impl.target_is_tag && impl.target.sym->is_c_struct()) {
             check_c_tag(impl.target, TagKind::Struct);
-        } else if (c_head && impl.target.sym != nullptr) {
+        } else if (c_head) {
             bind_c_name(impl.target, true);
             check_bound(impl.target, true);
         }
@@ -731,8 +697,7 @@ private:
      * argument (until checked-macro-calls) or a name an earlier statement may declare (until unseen-c-types),
      * unchecked; one the module's C file declares but does not make visible, bound to that declaration with a warning,
      * or left to C when it starts with `__`; an `[[export]]` name of a module's header, left to C; else a finding,
-     * which the C compiler settles where the name is, so that its preprocessor decides the lines it skips
-     * (report_names).
+     * which the C compiler settles where the name is (report_names).
      */
     void check_bound(NamePath &path, bool as_type) {
         const std::string &name = path.segments[0].name;
@@ -1361,7 +1326,12 @@ private:
                           (callee->c_decl == nullptr || callee->c_decl->function_like);
         const NamePath *outer = _macro_argument;
 
+        // An argument the macro's expansion drops in this build is not compiled, so it is not resolved (spec 2.4).
         for (Expr *arg : expr->args) {
+            if (arg->dropped) {
+                continue;
+            }
+
             _names_target = arg == expr->args.front() && mock_function(*expr) != nullptr;
             _macro_argument = macro_call ? designator_head(arg) : outer;
             resolve_expr(arg);

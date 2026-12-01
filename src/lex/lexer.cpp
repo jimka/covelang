@@ -335,6 +335,13 @@ std::string directive_name(std::string_view directive) {
     return begin == std::string_view::npos ? "" : std::string(directive.substr(begin, end - begin));
 }
 
+bool is_conditional_directive(std::string_view directive) {
+    constexpr std::array<std::string_view, 8> CONDITIONALS = {"if",      "ifdef",   "ifndef", "elif",
+                                                              "elifdef", "elifndef", "else",  "endif"};
+
+    return std::ranges::find(CONDITIONALS, directive_name(directive)) != CONDITIONALS.end();
+}
+
 bool includes_cove_file(std::string_view directive) {
     return is_include_directive(directive) &&
            (directive.find(".cove\"") != std::string_view::npos || directive.find(".cove>") != std::string_view::npos);

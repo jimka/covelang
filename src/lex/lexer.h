@@ -114,6 +114,9 @@ bool is_include_directive(std::string_view directive);
 /** The word after `#` in a directive, such as "include" or "ifdef". */
 std::string directive_name(std::string_view directive);
 
+/** True for a conditional line: `#if`, `#ifdef`, `#ifndef`, `#elif`, `#elifdef`, `#elifndef`, `#else`, `#endif`. */
+bool is_conditional_directive(std::string_view directive);
+
 /** True for a preprocessor line that `#include`s a `.cove` file, which is an error (spec 2.4). */
 bool includes_cove_file(std::string_view directive);
 

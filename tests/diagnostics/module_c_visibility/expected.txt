@@ -24,7 +24,7 @@ own.cove:37:24: error: 'OWN_SIZE' comes from this file's preprocessor line on li
 own.cove:38:27: error: 'OWN_SIZE' comes from this file's preprocessor line on line 3, which the modules that import this one do not see, but Cove prints this type into the header they include; take 'OWN_SIZE' from an 'import c' header (spec 2.4)
 own.cove:39:17: error: 'OWN_SIZE' comes from this file's preprocessor line on line 3, which the modules that import this one do not see, but Cove prints this declaration into the header they include; make it 'static', or take 'OWN_SIZE' from an 'import c' header (spec 2.4)
 own.cove:43:9: error: 'OWN_SIZE' cannot be a local, a parameter or a member name in this file: its '#define' on line 3 replaces it in the generated C (spec 2.4)
-own.cove:53:17: error: 'OWN_LATE' comes from this file's preprocessor line on line 52, which stays in place below the '#if' on line 49 that holds Cove code, but Cove prints this declaration before the module's code; move the line above that '#if' (spec 2.4)
+own.cove:53:17: error: 'OWN_LATE' comes from this file's preprocessor line on line 52, which stays in place below the '#define' on line 50 inside Cove code, but Cove prints this declaration before the module's code; move the line above that '#define' (spec 2.4)
 own.cove:84:18: error: 'OWN_LEN' comes from this file's preprocessor line on line 27, which the modules that import this one do not see, but Cove prints this declaration into the header they include; take 'OWN_LEN' from an 'import c' header (spec 2.4)
 alone.cove:3:12: error: 'struct low_pt' is not declared in this module's C; module 'low' exposes it: import it (spec 2.4)
 alone.cove:5:13: error: 'low_value' is not declared (spec 2.4)

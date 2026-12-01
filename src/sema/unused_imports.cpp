@@ -249,21 +249,46 @@ private:
         return declared;
     }
 
-    /** Each identifier of each preprocessor line as a word. */
-    void directive_words() {
+    /** Each identifier of the C text `text` as a word. */
+    void text_words(std::string_view text) {
         auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
 
-        for (const Token &token : _module.tokens) {
-            for (size_t i = 0; token.kind == TokenKind::Directive && i < token.text.size(); i++) {
-                size_t start = i;
+        for (size_t i = 0; i < text.size(); i++) {
+            size_t start = i;
 
-                while (i < token.text.size() && word_char(token.text[i])) {
-                    i++;
-                }
+            while (i < text.size() && word_char(text[i])) {
+                i++;
+            }
 
-                if (i > start && std::isdigit(static_cast<unsigned char>(token.text[start])) == 0) {
-                    word(std::string(token.text.substr(start, i - start)));
+            if (i > start && std::isdigit(static_cast<unsigned char>(text[start])) == 0) {
+                word(std::string(text.substr(start, i - start)));
+            }
+        }
+    }
+
+    /**
+     * Each identifier of each preprocessor line as a word, of each line the build skips (Module::skipped_tokens),
+     * which another build may compile, and of each macro argument the expansion drops (Expr::dropped), which nothing
+     * resolves (spec 2.4).
+     */
+    void directive_words() {
+        for (const Token &token : _module.skipped_tokens) {
+            if (token.kind == TokenKind::Identifier) {
+                word(std::string(token.text));
+            }
+        }
+
+        for (const std::vector<Token> *tokens : {&_module.tokens, &_module.skipped_tokens}) {
+            for (const Token &token : *tokens) {
+                if (token.kind == TokenKind::Directive) {
+                    text_words(token.text);
                 }
+            }
+        }
+
+        for (const Expr &expr : _module.ast.all<Expr>()) {
+            if (expr.dropped) {
+                text_words(expr.macro_arg_text);
             }
         }
     }

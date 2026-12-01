@@ -46,9 +46,9 @@ void clash() {
 
 #undef OWN_SIZE
 
-#if 1
-int extra() { return 1; }
-#endif
+int extra() {
+#define OWN_INNER 1
+    return OWN_INNER; }
 #define OWN_LATE 2
 static int late[OWN_LATE];
 

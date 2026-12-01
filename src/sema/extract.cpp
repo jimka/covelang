@@ -376,8 +376,8 @@ void select_statements(Moved &moved, uint32_t begin, uint32_t end) {
 }
 
 /**
- * Why the statements cannot run in another function: a jump out of them, a defer of their own or a preprocessor line,
- * the first statement that has one deciding; empty when they can.
+ * Why the statements cannot run in another function: a jump out of them or a defer of their own, the first statement
+ * that has one deciding; empty when they can.
  */
 std::string_view jump_refusal(const std::vector<const Stmt *> &statements) {
     std::string_view refusal;
@@ -399,8 +399,6 @@ std::string_view jump_refusal(const std::vector<const Stmt *> &statements) {
             : outer ? "The selection holds a break, continue, case or default of a statement around it."
             : stmt->kind == StmtKind::Defer && around.empty()
                 ? "A defer at the selection's own level would run at the end of the new function (spec 7.12)."
-            : stmt->decl != nullptr && stmt->decl->kind == GroupKind::Directive
-                ? "The selection holds a preprocessor line."
                 : "";
         refusal = refusal.empty() ? message : refusal;
     };
@@ -551,8 +549,15 @@ std::string function_refusal(const Module &module, const std::string &root, uint
 
     moved.function = function;
     select_statements(moved, begin, end);
-    std::string refusal = moved.statements.empty() ? "Select whole statements of one block."
-                                                   : std::string(jump_refusal(moved.statements));
+    // A preprocessor line, the conditionals the C compiler decided and those on lines it skips included (spec 2.4).
+    auto directive = [&](const Token &token) {
+        return token.kind == TokenKind::Directive && begin <= token.loc.offset && token.loc.offset < end;
+    };
+    bool directives =
+        std::ranges::any_of(module.tokens, directive) || std::ranges::any_of(module.skipped_tokens, directive);
+    std::string refusal = directives                ? "The selection holds a preprocessor line."
+                          : moved.statements.empty() ? "Select whole statements of one block."
+                                                     : std::string(jump_refusal(moved.statements));
     std::string_view macro = refusal.empty() ? project_macro(module, root, begin, end) : "";
 
     if (!macro.empty()) {

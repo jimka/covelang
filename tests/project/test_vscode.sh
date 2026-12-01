@@ -383,6 +383,14 @@ const textEntry = fromText.get(`${proj}/source/main.cove`);
 assert.deepStrictEqual([textEntry.records[0].start, textEntry.lines], [11, checkedText.split('\n')]);
 assert.deepStrictEqual([...fromText.partial], [`${proj}/source/main.cove`]);
 assert.strictEqual(index.partial.size, 0);
+// A skip line gives its file a run of lines the build skips, counted from 0, and rename offers each whole word on such
+// a line as an edit to confirm, as on a preprocessor line.
+const skipIndex = parseIndex(proj, 'skip\tsource/main.cove\t3\t4\n');
+assert.deepStrictEqual(skipIndex.skips.get(`${proj}/source/main.cove`), [{ first: 2, last: 3 }]);
+const skipLines = ['int old = 1;', '#ifdef NEVER', 'old(1);', '#endif', 'old(2);'];
+const { preprocessorWords } = require(`${process.env.EXT}/rename.js`);
+const skipWords = preprocessorWords('f', skipLines, 'old', 'new', [{ first: 2, last: 2 }]);
+assert.deepStrictEqual(skipWords.map(w => [w.line, w.start, w.text]), [[2, 0, 'new']]);
 // An index with a partial line replaces none: a target without an index takes it, one with an index keeps that one;
 // either way the target's check has ended.
 const keptFile = `${proj}/other/kept.cove`;

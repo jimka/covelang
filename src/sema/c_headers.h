@@ -41,6 +41,12 @@ struct CName {
     bool names_type = false;
 
     /**
+     * A function-like macro: per parameter, its variadic part last, whether its expansion in this C file uses that
+     * argument, which it otherwise drops, as `assert` under NDEBUG, or only stringizes or pastes; empty when not known.
+     */
+    std::vector<bool> uses{};
+
+    /**
      * For a name the module's own preprocessor lines bring: 1 + the index into Module::directive_lines of the `#define`
      * or `#include` that brings it, which a use must follow (spec 2.4); 0 for a name of an `import c` header.
      */
@@ -96,7 +102,6 @@ struct Context {
     std::vector<CDeclarations> names;                 // one per header line, then OWN_DEFINES and OWN_INCLUDES
     std::vector<CDeclarations> hidden;                // one per header line: what the files it brought first declare,
                                                       // which no line makes visible (strict visibility only)
-    std::vector<std::pair<size_t, size_t>> skipped;  // directive indexes, as Module::skipped
 
     /** The entry the cache's index names: `names`, then `hidden` from names.size() on. */
     CDeclarations &entry(size_t index) {
@@ -131,6 +136,9 @@ inline std::string c_tag_key(TagKind kind, const std::string &name) {
 /** True for a name C reserves (C23 7.1.3): one starting with `__`, or a tag whose name does, `struct __locale_struct`. */
 bool is_reserved_c_name(const std::string &key);
 
+/** The headers of a module's C file as C: per line of `lines`, a `#line` naming its `import c`, then the `#include`. */
+std::string headers_source(const std::vector<CHeaderLine> &lines);
+
 /**
  * The module's own preprocessor lines as C, one chunk per line (spec 2.4): a `#line` naming its place, then its text,
  * or an empty line for an `#include` of a `.cove` file, which the parser reports.
@@ -145,8 +153,8 @@ std::string directives_source(const Module &module, unsigned first_line, std::ve
 
 /**
  * Read each module's C file through libclang, its `import c` headers and those of the modules it imports, then its own
- * preprocessor lines, into `program.c_contexts`, `Module::c_context`, `c_file_lines`, `c_exported`, `c_visible` and
- * `skipped` (spec 2.2, 2.4, 2.5), `program.c_macros` and `c_headers_digest`, and the tags of `program.types`. A module's
+ * preprocessor lines, into `program.c_contexts`, `Module::c_context`, `c_file_lines`, `c_exported` and `c_visible`
+ * (spec 2.2, 2.4, 2.5), `program.c_macros` and `c_headers_digest`, and the tags of `program.types`. A module's
  * `c_exported` also holds what the modules it re-exports pass on. What was read is kept in `cove-c-headers.cache` in
  * `c_dir`, which the next run reads instead of the headers when nothing it depends on changed. A program with no
  * `import c` and no preprocessor line never calls libclang. With `program.strict_c_visibility`, a source-root module's

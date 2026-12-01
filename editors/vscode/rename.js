@@ -122,7 +122,8 @@ async function renameTo(store, checkNow, document, position, name) {
 
     const edits = renameEdits(p.indexes, p.found, p.old, p.target, p.only).map(e => ({ ...e, text: name }));
     const files = new Set([p.only ?? p.declared, ...edits.map(e => e.file)]);
-    const words = [...files].flatMap(file => preprocessorWords(file, currentLines(file), p.old, name));
+    const skips = file => p.indexes.flatMap(index => index.skips?.get(file) ?? []);
+    const words = [...files].flatMap(file => preprocessorWords(file, currentLines(file), p.old, name, skips(file)));
     const proposed = proposedTexts(edits, currentLines);
     let results;
 
@@ -166,15 +167,17 @@ function renameEdits(indexes, found, old, target, only) {
 
 /**
  * Each whole word `old` in a file's preprocessor lines, as an edit to `text`: a line starting with `#` after blanks,
- * and the lines after one that ends with `\`.
+ * the lines after one that ends with `\`, and the lines of `skips`, the runs `{ first, last }` the build skips, which
+ * no record covers.
  */
-function preprocessorWords(file, lines, old, text) {
+function preprocessorWords(file, lines, old, text, skips = []) {
     const word = wordOf(old);
     const words = [];
     let continued = false;
 
     lines.forEach((line, n) => {
-        const directive = continued || /^\s*#/.test(line);
+        const skipped = skips.some(run => run.first <= n && n <= run.last);
+        const directive = continued || skipped || /^\s*#/.test(line);
 
         for (const m of directive ? line.matchAll(word) : []) {
             words.push({ file, line: n, start: m.index, end: m.index + old.length, text });

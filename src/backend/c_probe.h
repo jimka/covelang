@@ -26,4 +26,15 @@ std::vector<std::unordered_map<std::string, CAnswer>> probe_c_names(const Progra
                                                                    const std::vector<std::vector<std::string>> &names,
                                                                    std::string &problem);
 
+/**
+ * Preprocess each module whose own preprocessor lines hold a conditional with the C compiler of `cmd` and the build's
+ * flags, in one `-E` run over probe files in `c_dir`, through the answers `cove-c-kept.cache` keeps, and drop the lines
+ * it skips (drop_skipped_lines), so that every later stage, libclang's reading included, sees the lines the build
+ * compiles (spec 2.4); then report each `#include` those lines hold inside a body (report_misplaced_includes).
+ *
+ * @returns false after reporting the compiler's errors at their places, why the compiler could not tell, or a
+ * misplaced `#include`.
+ */
+bool decide_conditionals(Program &program, const CcCommand &cmd, const std::string &c_dir);
+
 } // namespace cove

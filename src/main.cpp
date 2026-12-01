@@ -502,7 +502,8 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
 }
 
 /**
- * Lex every module, read the C headers with each module's preprocessor lines, then parse, collect, resolve and
+ * Lex every module, drop the lines the C compiler's `#if`s skip, read the C headers with each module's preprocessor
+ * lines, then parse, collect, resolve and
  * type-check every module, then report the names resolution could not place, asking the C compiler about those no
  * header declares, then find the unused imports for the warning or the index that asks, then print the C and write it
  * into `c_dir`. Each stage runs only if the previous one succeeded, except that `check_only` goes on past function
@@ -525,7 +526,8 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
         ok = cove::lex_module(*module) && ok;
     }
 
-    if (!ok || !cove::read_c_headers(program, cmd.cflags, c_dir)) {
+    // The C compiler decides the lines `#if` keeps before anything reads them, libclang included (spec 2.4).
+    if (!ok || !cove::decide_conditionals(program, cmd, c_dir) || !cove::read_c_headers(program, cmd.cflags, c_dir)) {
         return false;
     }
 

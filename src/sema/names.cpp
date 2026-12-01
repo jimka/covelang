@@ -116,13 +116,10 @@ std::string own_line_message(const Module &module, const NameFinding &finding) {
 
     const Token &kept = *module.kept_in_place;
     std::string word = "'#" + directive_name(kept.text) + "'";
-    auto at_kept = [&](const DeclGroup *group) { return group->loc.offset == kept.loc.offset; };
-    bool file_scope = std::ranges::any_of(module.ast.items, at_kept);
 
     return head + "stays in place below the " + word + " on line " + std::to_string(kept.loc.line) +
-           (file_scope ? " that holds Cove code" : " inside Cove code") +
-           ", but Cove prints this declaration before the module's code; move the line above that " + word +
-           " (spec 2.4)";
+           " inside Cove code, but Cove prints this declaration before the module's code; move the line above that " +
+           word + " (spec 2.4)";
 }
 
 /** After `name` was reported as not declared, a note naming the first import whose module declares it (spec 2.5). */

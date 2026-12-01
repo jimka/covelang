@@ -180,6 +180,9 @@ private:
     std::map<std::pair<TagKind, std::string>, TagInfo *> _c_tags;
 };
 
+/** The C every generated translation unit starts with, through `cove_types.h` (spec 7.4). */
+extern const std::string_view C_PRELUDE;
+
 /** How a type is shown in diagnostics: `int`, `const char *`, `char[]`, `int (void)`, `struct Node`, `<unknown>`. */
 std::string describe_type(const SemType *type);
 

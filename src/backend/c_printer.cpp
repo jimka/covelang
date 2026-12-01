@@ -864,6 +864,11 @@ std::string storage_text(const DeclGroup &group, bool with_inline) {
 }
 
 std::string expr_text(const Expr *expr) {
+    // A macro's argument its expansion drops is never compiled, so it goes as written (spec 2.4).
+    if (expr->dropped) {
+        return expr->macro_arg_text;
+    }
+
     std::string mark = line_mark(expr->loc);  // before a leaf or prefix form, else before the operator
 
     switch (expr->kind) {
