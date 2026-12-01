@@ -36,7 +36,6 @@ main.cove:88:13: error: 'int (int)' cannot be a type argument: it is a function 
 main.cove:89:9: error: 'struct Fwd' cannot be a type argument: it is an incomplete struct; use a pointer to it (spec 8.3)
 main.cove:91:9: error: 'struct Local' cannot be a type argument: it is a struct declared without a tag or at block scope (spec 8.3)
 main.cove:92:9: error: 'struct <anonymous>' cannot be a type argument: it is a struct declared without a tag or at block scope (spec 8.3)
-main.cove:93:9: error: '_BitInt' cannot be a type argument: Cove cannot see its type (spec 8.3)
 main.cove:94:14: error: 'int[] *' cannot be a type argument: Cove does not keep array sizes in type arguments (spec 8.3)
 main.cove:95:9: error: 'nullptr_t' cannot be a type argument: it is the type of nullptr (spec 8.3)
 main.cove:97:5: warning: result of 'id()' is unused; cast it to (void) to discard it (spec 6)

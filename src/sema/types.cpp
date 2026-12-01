@@ -73,7 +73,43 @@ FloatRank float_rank(BuiltinKind kind) {
 bool is_unsigned_builtin(BuiltinKind kind) {
     return kind == BuiltinKind::Bool || kind == BuiltinKind::UnsignedChar || kind == BuiltinKind::UnsignedShort ||
            kind == BuiltinKind::UnsignedInt || kind == BuiltinKind::UnsignedLong ||
-           kind == BuiltinKind::UnsignedLongLong || kind == BuiltinKind::UnsignedInt128;
+           kind == BuiltinKind::UnsignedLongLong || kind == BuiltinKind::UnsignedInt128 ||
+           kind == BuiltinKind::UnsignedBitInt;
+}
+
+/** The width of an integer type in bits, its sign bit included (C23 6.2.6.2), on LP64 for the standard ones. */
+uint32_t integer_width(const SemType *type) {
+    // By IntegerRank: LP64's sizes, the C ABI of every 64-bit platform Cove targets (spec 2.7), as lane_size's.
+    constexpr std::array<uint32_t, 7> WIDTHS = {1, 8, 16, 32, 64, 64, 128};
+
+    return is_bit_int(type) ? type->bits : WIDTHS.at(static_cast<size_t>(integer_rank(type->builtin)));
+}
+
+/**
+ * An integer type's conversion rank as a key that compares as C23 6.3.1.1 orders ranks: by width first, and at one
+ * width a standard type above a bit-precise one, and `long long` above `long`.
+ */
+std::tuple<uint32_t, bool, IntegerRank> integer_order(const SemType *type) {
+    bool bit_int = is_bit_int(type);
+
+    return {integer_width(type), !bit_int, bit_int ? IntegerRank::Bool : integer_rank(type->builtin)};
+}
+
+/** The real floating kinds, then the complex ones, each by FloatRank, for the usual arithmetic conversions. */
+constexpr std::array<std::array<BuiltinKind, 3>, 2> FLOATING_KINDS = {{
+    {BuiltinKind::Float, BuiltinKind::Double, BuiltinKind::LongDouble},
+    {BuiltinKind::FloatComplex, BuiltinKind::DoubleComplex, BuiltinKind::LongDoubleComplex},
+}};
+
+/** The rank of the real type of a real or complex floating type, as an index into FLOATING_KINDS' rows; else -1. */
+int real_floating_rank(const SemType *type) {
+    for (const auto &row : FLOATING_KINDS) {
+        if (auto found = std::ranges::find(row, type->builtin); type->kind == SemKind::Builtin && found != row.end()) {
+            return static_cast<int>(found - row.begin());
+        }
+    }
+
+    return -1;
 }
 
 /** True for enum types. */
@@ -84,6 +120,13 @@ bool is_enum(const SemType *type) {
 /** True for real floating builtins. */
 bool is_floating(const SemType *type) {
     return type->kind == SemKind::Builtin && float_rank(type->builtin) != FloatRank::NotFloating;
+}
+
+/** A builtin type as C spells it, `_BitInt(24)` with its width. */
+std::string builtin_text(const SemType *type) {
+    std::string width = is_bit_int(type) ? "(" + std::to_string(type->bits) + ")" : "";
+
+    return std::string(builtin_spelling(type->builtin)) + width;
 }
 
 /** Describe a return type list as `(int, struct Error)`. */
@@ -132,7 +175,7 @@ bool trait_types_match(const SemType *a, const SemType *b, bool top_level) {
     case SemKind::Nullptr:
         return true;
     case SemKind::Builtin:
-        return a->builtin == b->builtin;
+        return a->builtin == b->builtin && a->bits == b->bits;
     case SemKind::Pointer:
     case SemKind::Array:
         return trait_types_match(a->base, b->base, false);
@@ -207,7 +250,7 @@ size_t lane_size(BuiltinKind kind) {
 /** Store a type in the arena, once per structure, so equal types are the same pointer (instances are keyed by it). */
 const SemType *TypeTable::make(SemType type) {
     auto key = std::make_tuple(type.kind, type.quals, type.builtin, type.base, type.params, type.variadic, type.tag,
-                               type.results, type.param, type.lanes);
+                               type.results, type.param, type.lanes, type.bits);
     const SemType *&made = _interned[key];
 
     if (made == nullptr) {
@@ -254,6 +297,15 @@ const SemType *TypeTable::builtin(BuiltinKind kind) {
 }
 
 /** The type of `nullptr`, made on first use. */
+const SemType *TypeTable::bit_int(bool is_unsigned, uint32_t bits) {
+    SemType type;
+    type.kind = SemKind::Builtin;
+    type.builtin = is_unsigned ? BuiltinKind::UnsignedBitInt : BuiltinKind::BitInt;
+    type.bits = bits;
+
+    return make(std::move(type));
+}
+
 const SemType *TypeTable::nullptr_type() {
     if (_nullptr == nullptr) {
         SemType type;
@@ -532,7 +584,8 @@ const SemType *TypeTable::promoted(const SemType *type) {
         return unknown();
     }
 
-    if (is_floating(type)) {
+    // Bit-precise types are not promoted (C23 6.3.1.1).
+    if (is_floating(type) || is_complex(type) || is_bit_int(type)) {
         return without_quals(type);
     }
 
@@ -551,48 +604,36 @@ const SemType *TypeTable::common_arithmetic(const SemType *a, const SemType *b) 
         return unknown();
     }
 
-    if (is_floating(a) || is_floating(b)) {
-        if (!is_floating(a)) {
-            return builtin(b->builtin);
-        }
+    // A floating operand: the higher real rank of the two, complex when either is (C23 6.3.1.8).
+    if (!is_integer(a) || !is_integer(b)) {
+        int rank = std::max(real_floating_rank(a), real_floating_rank(b));
 
-        if (!is_floating(b)) {
-            return builtin(a->builtin);
-        }
-
-        return builtin(float_rank(a->builtin) >= float_rank(b->builtin) ? a->builtin : b->builtin);
+        return builtin(FLOATING_KINDS.at(is_complex(a) || is_complex(b) ? 1 : 0).at(static_cast<size_t>(rank)));
     }
 
     const SemType *left = promoted(a);
     const SemType *right = promoted(b);
+    const SemType *higher = integer_order(left) > integer_order(right) ? left : right;
+    const SemType *lower = higher == left ? right : left;
 
-    if (left->builtin == right->builtin) {
-        return left;
+    if (left == right || is_unsigned_builtin(left->builtin) == is_unsigned_builtin(right->builtin) ||
+        is_unsigned_builtin(higher->builtin)) {
+        return higher;
     }
 
-    IntegerRank left_rank = integer_rank(left->builtin);
-    IntegerRank right_rank = integer_rank(right->builtin);
-    bool left_unsigned = is_unsigned_builtin(left->builtin);
-    bool right_unsigned = is_unsigned_builtin(right->builtin);
-
-    if (left_unsigned == right_unsigned) {
-        return left_rank >= right_rank ? left : right;
+    // The signed type ranks higher: it holds every value of the other when it is wider, else both convert to its
+    // unsigned counterpart.
+    if (integer_width(higher) > integer_width(lower)) {
+        return higher;
     }
 
-    const SemType *unsigned_type = left_unsigned ? left : right;
-    const SemType *signed_type = left_unsigned ? right : left;
-    IntegerRank unsigned_rank = left_unsigned ? left_rank : right_rank;
-    IntegerRank signed_rank = left_unsigned ? right_rank : left_rank;
+    constexpr auto UNSIGNED_OF = std::to_array<std::pair<BuiltinKind, BuiltinKind>>({
+        {BuiltinKind::Int, BuiltinKind::UnsignedInt}, {BuiltinKind::Long, BuiltinKind::UnsignedLong},
+        {BuiltinKind::LongLong, BuiltinKind::UnsignedLongLong}, {BuiltinKind::Int128, BuiltinKind::UnsignedInt128},
+    });
+    const auto *row = std::ranges::find(UNSIGNED_OF, higher->builtin, &std::pair<BuiltinKind, BuiltinKind>::first);
 
-    if (unsigned_rank >= signed_rank) {
-        return unsigned_type;
-    }
-
-    // On LP64 a signed type of higher rank is wider, so it holds every value of the unsigned one, except long long
-    // beside unsigned long, both of 64 bits: both then convert to unsigned long long (C23 6.3.1.8).
-    bool same_width = signed_rank == IntegerRank::LongLong && unsigned_rank == IntegerRank::Long;
-
-    return same_width ? builtin(BuiltinKind::UnsignedLongLong) : signed_type;
+    return is_bit_int(higher) ? bit_int(true, higher->bits) : builtin(row->second);
 }
 
 /** How a type is shown in diagnostics. */
@@ -601,7 +642,7 @@ std::string describe_type(const SemType *type) {
     case SemKind::Unknown:
         return "<unknown>";
     case SemKind::Builtin:
-        return qualifiers_text(type->quals) + std::string(builtin_spelling(type->builtin));
+        return qualifiers_text(type->quals) + builtin_text(type);
     case SemKind::Nullptr:
         return "nullptr_t";
     case SemKind::Pointer: {
@@ -641,12 +682,23 @@ bool is_integer(const SemType *type) {
         return true;
     }
 
-    return type->kind == SemKind::Builtin && integer_rank(type->builtin) != IntegerRank::NotInteger;
+    bool standard = type->kind == SemKind::Builtin && integer_rank(type->builtin) != IntegerRank::NotInteger;
+
+    return standard || is_bit_int(type);
 }
 
-/** True for integer and real floating types. */
+/** True for integer, real floating and complex types. */
 bool is_arithmetic(const SemType *type) {
-    return is_integer(type) || is_floating(type);
+    return is_integer(type) || is_floating(type) || is_complex(type);
+}
+
+bool is_complex(const SemType *type) {
+    return real_floating_rank(type) >= 0 && !is_floating(type);
+}
+
+bool is_bit_int(const SemType *type) {
+    return type->kind == SemKind::Builtin &&
+           (type->builtin == BuiltinKind::BitInt || type->builtin == BuiltinKind::UnsignedBitInt);
 }
 
 /** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */
@@ -694,7 +746,7 @@ bool same_type(const SemType *a, const SemType *b) {
     }
 
     if (a->kind == SemKind::Builtin) {
-        return a->builtin == b->builtin;
+        return a->builtin == b->builtin && a->bits == b->bits;
     }
 
     if (a->kind == SemKind::Tag) {
@@ -854,7 +906,7 @@ std::string spelled(const SemType *type, const std::string &inner) {
     std::string lane = type->kind == SemKind::Vector ? std::string(builtin_spelling(type->base->builtin)) : "";
     std::string base = type->kind == SemKind::Tag      ? tag_spelling(*type->tag)
                        : type->kind == SemKind::Vector ? vector_spelling(lane, type->lanes)
-                                                       : std::string(builtin_spelling(type->builtin));
+                                                       : builtin_text(type);
 
     return quals + base + (inner.empty() ? "" : " " + inner);
 }
@@ -883,8 +935,17 @@ std::string mangled_type(const SemType *type) {
         return part_form(type->base) + "_ptr" + (words.empty() ? "" : "_" + words);
     }
 
+    // `bitint24`, `double_complex`: a space replaced would give the `__` that separates mangled parts (spec 3.6).
+    std::string bits = (type->builtin == BuiltinKind::UnsignedBitInt ? "unsigned bitint" : "bitint") +
+                       std::to_string(type->bits);
     std::string form = type->kind == SemKind::Tag ? without_keyword(tag_spelling(*type->tag))
+                       : is_bit_int(type)         ? bits
                                                   : std::string(builtin_spelling(type->builtin));
+
+    if (is_complex(type)) {
+        form.replace(form.find("_Complex"), std::string_view("_Complex").size(), "complex");
+    }
+
     std::ranges::replace(form, ' ', '_');
 
     if (type->kind == SemKind::Vector) {

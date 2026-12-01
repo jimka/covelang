@@ -1,0 +1,38 @@
+// Bit-precise and complex types (spec 7.1, 7.10): C23's usual arithmetic conversions, their types from a header, as
+// type arguments, without impls, and the operator traits they meet.
+import c "bits.h";
+import c "complex.h";
+import std::ops;
+
+struct Box<T> {
+    T value;
+}
+
+bool less<T: ops::Ord>(T a, T b) {
+    return a < b;
+}
+
+int main(void) {
+    _BitInt(24) a = 1;
+    (a + 1).x;
+    unsigned _BitInt(64) u = 1;
+    long l = 1;
+    (u + l).x;
+    _BitInt(128) w = 1;
+    (w * 2ul).x;
+    _BitInt(8) s = 1;
+    (s + s).x;
+    bits_get().x;
+    (bits_limit + 1).x;
+    bits_limit.x;
+    double _Complex z = z_get();
+    (z * 2.0f).x;
+    I.x;
+    cabs(z).x;
+    Box<_BitInt(24)> box;
+    int n = 3;
+    _BitInt(n) bad;
+    _BitInt(1) one;
+    (void)less<double _Complex>(z, z);
+    return 0;
+}

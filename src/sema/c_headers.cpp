@@ -536,6 +536,31 @@ const SemType *HeaderReader::convert_unqualified(CXType type) {
         return _types.tag_type(tag_of(clang_getTypeDeclaration(type)));
     }
 
+    // `double _Complex` by its element type; GNU's complex integers stay unknown.
+    if (type.kind == CXType_Complex) {
+        constexpr auto COMPLEX_KINDS = std::to_array<std::pair<CXTypeKind, BuiltinKind>>({
+            {CXType_Float, BuiltinKind::FloatComplex}, {CXType_Double, BuiltinKind::DoubleComplex},
+            {CXType_LongDouble, BuiltinKind::LongDoubleComplex},
+        });
+        CXTypeKind element = clang_getElementType(type).kind;
+        const auto *row = std::ranges::find(COMPLEX_KINDS, element, &std::pair<CXTypeKind, BuiltinKind>::first);
+
+        return row != COMPLEX_KINDS.end() ? _types.builtin(row->second) : _types.unknown();
+    }
+
+    // libclang 18 has no kind for a bit-precise type, which it spells `_BitInt(24)` or `unsigned _BitInt(24)`.
+    constexpr std::string_view UNSIGNED = "unsigned ";
+    constexpr std::string_view BIT_INT = "_BitInt(";
+    std::string spelling = take(clang_getTypeSpelling(clang_getUnqualifiedType(type)));  // convert adds them
+    bool is_unsigned = spelling.starts_with(UNSIGNED);
+    std::string bits = spelling.substr(is_unsigned ? UNSIGNED.size() : 0);
+
+    if (type.kind == CXType_Unexposed && bits.starts_with(BIT_INT) && bits.ends_with(")")) {
+        long long width = decimal_count(bits.substr(BIT_INT.size(), bits.size() - BIT_INT.size() - 1));
+
+        return width > 0 ? _types.bit_int(is_unsigned, static_cast<uint32_t>(width)) : _types.unknown();
+    }
+
     // gcc's `vector_size` and clang's `ext_vector_type` (spec 7.11).
     if (type.kind == CXType_Vector || type.kind == CXType_ExtVector) {
         const SemType *lane = _types.without_quals(convert(clang_getElementType(type)));
@@ -1172,6 +1197,7 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::vector<TagIn
     size_t base = 0;
     size_t count = 0;
     int lanes = 0;
+    uint32_t bits = 0;
     in >> kind >> quals >> builtin >> variadic >> tag >> base >> count;
     std::vector<const SemType *> params(count);
 
@@ -1181,10 +1207,14 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::vector<TagIn
         param = types.at(index);
     }
 
-    in >> lanes;
+    in >> lanes >> bits;
 
     auto sem = static_cast<SemKind>(kind);
-    const SemType *type = sem == SemKind::Builtin    ? _types.builtin(static_cast<BuiltinKind>(builtin))
+    auto builtin_kind = static_cast<BuiltinKind>(builtin);
+    bool bit_int = builtin_kind == BuiltinKind::BitInt || builtin_kind == BuiltinKind::UnsignedBitInt;
+    const SemType *type = sem == SemKind::Builtin && bit_int
+                              ? _types.bit_int(builtin_kind == BuiltinKind::UnsignedBitInt, bits)
+                          : sem == SemKind::Builtin  ? _types.builtin(builtin_kind)
                           : sem == SemKind::Pointer  ? _types.pointer_to(types.at(base))
                           : sem == SemKind::Array    ? _types.array_of(types.at(base))
                           : sem == SemKind::Function ? _types.function(types.at(base), std::move(params), variadic != 0)
@@ -1198,7 +1228,8 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::vector<TagIn
 
 /**
  * The index of `type` in the cache file. On its first use, append to `out` the `type` lines of its parts, then its own:
- * kind, qualifiers, builtin, variadic flag, tag, base, the number and indexes of its parameters, and its lanes.
+ * kind, qualifiers, builtin, variadic flag, tag, base, the number and indexes of its parameters, its lanes and its
+ * `_BitInt` width.
  */
 size_t HeaderReader::write_type(const SemType *type, std::ostream &out) {
     if (auto found = _type_ids.find(type); found != _type_ids.end()) {
@@ -1220,7 +1251,7 @@ size_t HeaderReader::write_type(const SemType *type, std::ostream &out) {
         out << ' ' << param;
     }
 
-    out << ' ' << static_cast<int>(type->lanes) << '\n';
+    out << ' ' << static_cast<int>(type->lanes) << ' ' << type->bits << '\n';
     size_t index = _type_ids.size();
     _type_ids.emplace(type, index);
 

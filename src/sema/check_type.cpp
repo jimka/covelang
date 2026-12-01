@@ -50,6 +50,10 @@ const SemType *Checker::lower_vector(Type *type) {
 
 /** Lower a base type (builtin, typedef name, tag, `typeof`, `_Atomic(T)`), applying its qualifiers. */
 const SemType *Checker::lower_base(Type *base) {
+    if (base->kind == TypeKind::Builtin && base->bitint_width != nullptr) {
+        return _types.with_quals(lower_bit_int(*base), base->quals);
+    }
+
     if (base->kind == TypeKind::Builtin) {
         return _types.with_quals(_types.builtin(base->builtin), base->quals);
     }
@@ -84,6 +88,26 @@ const SemType *Checker::lower_base(Type *base) {
     }
 
     return _types.unknown();
+}
+
+/**
+ * Lower `_BitInt(N)` or `unsigned _BitInt(N)`, whose width is a decimal literal, as a vector's lane count is (spec 7.1,
+ * 7.11); unknown after reporting another width.
+ */
+const SemType *Checker::lower_bit_int(const Type &base) {
+    const Expr *width = base.bitint_width;
+    bool is_unsigned = base.builtin == BuiltinKind::UnsignedBitInt;
+    long long bits = width->kind == ExprKind::IntLiteral ? decimal_count(width->text) : -1;
+
+    // C23 6.2.5: a signed bit-precise type needs a sign bit and a value bit, an unsigned one a value bit.
+    if (bits < 0) {
+        error(width->loc, "the width of '_BitInt' must be a decimal literal, as in '_BitInt(24)' (spec 7.1)");
+    } else if (bits < (is_unsigned ? 1 : 2)) {
+        error(width->loc, is_unsigned ? "an unsigned '_BitInt' needs at least 1 bit (spec 7.1)"
+                                      : "a signed '_BitInt' needs at least 2 bits (spec 7.1)");
+    }
+
+    return bits >= (is_unsigned ? 1 : 2) ? _types.bit_int(is_unsigned, static_cast<uint32_t>(bits)) : _types.unknown();
 }
 
 /** Lower a typedef or tag used as a type name; unknown if it names nothing the frontend can see, Cove or C header. */
@@ -267,12 +291,10 @@ bool Checker::lower_type_args(const std::vector<Type *> &written, std::vector<co
  */
 std::string Checker::unusable_type_argument(const SemType *type, bool top_level) {
     const TagInfo *tag = type->kind == SemKind::Tag ? type->tag : nullptr;
-    bool bit_int = type->kind == SemKind::Builtin &&
-                   (type->builtin == BuiltinKind::BitInt || type->builtin == BuiltinKind::UnsignedBitInt);
     bool incomplete = tag != nullptr && tag->kind != TagKind::Enum && tag->def == nullptr &&
                       tag->fields_state != FieldsState::Built;
 
-    if (type->kind == SemKind::Unknown || bit_int) {
+    if (type->kind == SemKind::Unknown) {
         return "Cove cannot see its type";
     }
 

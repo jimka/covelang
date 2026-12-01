@@ -38,6 +38,7 @@ struct SemType {
     std::vector<const SemType *> results;    // Results: the element types (spec 6.2)
     const TypeParam *param = nullptr;        // Param
     uint8_t lanes = 0;                       // Vector: the lane count as written, 3 included; `base` is the lane type
+    uint32_t bits = 0;                       // Builtin BitInt and UnsignedBitInt: the N of `_BitInt(N)` (C23 6.2.5)
 };
 
 /** Where a C header declares something, as libclang's expansion location gives it; no file for none. */
@@ -92,6 +93,9 @@ public:
 
     /** The type of `nullptr`. */
     const SemType *nullptr_type();
+
+    /** `_BitInt(bits)`, or `unsigned _BitInt(bits)` when `is_unsigned` (C23 6.2.5). */
+    const SemType *bit_int(bool is_unsigned, uint32_t bits);
 
     /** `type` with `quals` added; `type` itself if there is nothing to add. */
     const SemType *with_quals(const SemType *type, uint8_t quals);
@@ -167,7 +171,7 @@ private:
     const SemType *_nullptr = nullptr;
     std::unordered_map<BuiltinKind, const SemType *> _builtins;
     std::map<std::tuple<SemKind, uint8_t, BuiltinKind, const SemType *, std::vector<const SemType *>, bool, TagInfo *,
-                        std::vector<const SemType *>, const TypeParam *, uint8_t>,
+                        std::vector<const SemType *>, const TypeParam *, uint8_t, uint32_t>,
              const SemType *>
         _interned;
     std::map<std::pair<const Symbol *, std::vector<const SemType *>>, TagInfo *> _instances;
@@ -183,8 +187,10 @@ std::string describe_type(const SemType *type);
 std::vector<const SemType *> type_parts(const SemType *type);
 
 bool is_void(const SemType *type);
-bool is_integer(const SemType *type);     // integer builtins including bool and char, and enums
-bool is_arithmetic(const SemType *type);  // is_integer, plus float, double and long double
+bool is_integer(const SemType *type);     // integer builtins including bool, char and `_BitInt(N)`, and enums
+bool is_arithmetic(const SemType *type);  // is_integer, plus the real and complex floating types
+bool is_complex(const SemType *type);     // `float _Complex`, `double _Complex`, `long double _Complex`
+bool is_bit_int(const SemType *type);     // `_BitInt(N)` and `unsigned _BitInt(N)`
 bool is_record(const SemType *type);      // struct or union
 
 /**

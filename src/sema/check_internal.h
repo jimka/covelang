@@ -231,6 +231,7 @@ private:
     const SemType *lower_type(Type *type);
     const SemType *lower_base(Type *base);
     const SemType *lower_vector(Type *type);
+    const SemType *lower_bit_int(const Type &base);
     const SemType *lower_named(NamePath &path);
     const SemType *lower_tag(const TagDecl *tag);
     std::vector<const SemType *> type_arguments(NamePath &path);
