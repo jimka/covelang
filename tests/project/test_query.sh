@@ -274,6 +274,24 @@ PY
         answer.txt >text.txt
     prints 'one.cove:5:5: function main: calls on line 6
 one.cove:1:5: function twice: int twice(int x)' cat text.txt
+
+    # A relative COVE is the one of the checkout holding the path, the nearest directory with a `.git` entry, when it
+    # has one built; else the server's, with a note naming it.
+    here=$(pwd -P)
+    mkdir -p server/bin checkout/bin
+    ln -s "$COVE" server/bin/cove
+    touch checkout/.git
+    cp one.cove checkout/
+    text() {
+        (cd server && COVE=bin/cove timeout 120 python3 "$repo/tools/cove_mcp.py") |
+            python3 -c 'import json, sys; print(json.loads(sys.stdin.readline())["result"]["content"][0]["text"], end="")'
+    }
+    call cove_callers "{\"subject\":\"twice\",\"path\":\"$here/checkout/one.cove\"}" | text >text.txt
+    prints "one.cove:5:5: function main: calls on line 6
+note: answered by $here/server/bin/cove and its std, as $here/checkout has none built" cat text.txt
+    ln -s "$COVE" checkout/bin/cove
+    call cove_callers "{\"subject\":\"twice\",\"path\":\"$here/checkout/one.cove\"}" | text >text.txt
+    prints 'one.cove:5:5: function main: calls on line 6' cat text.txt
 fi
 
 # A library with tests: only the test build is checked.
