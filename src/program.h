@@ -280,6 +280,14 @@ struct Program {
     /** In `macros`, the built-in and command-line macros, which every translation unit sees; set by CReader::read. */
     CDeclarations predefined_macros;
 
+    /**
+     * The file that defines the macro `assert` in effect after `#include <assert.h>` with the build's flags, as
+     * `CName::file` names it, which, with `CName::system`, tells the C implementation's `assert` (spec 7.4). Found only
+     * once a header read defines an `assert` in a system header, so empty before, and when `<assert.h>` defines none.
+     * Set by CReader::read.
+     */
+    std::string c_assert_file;
+
     /** libclang's view of the C files for the check being run, which the checker asks; set by generate_c. */
     CReader *c_reader = nullptr;
 

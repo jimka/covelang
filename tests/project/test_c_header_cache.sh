@@ -70,13 +70,15 @@ test "$(warns more_get "$COVE" emit)" = yes
 test "$(stamp)" = "$before"
 
 # A run that reads the cache writes the same C as the run that read the headers: the macro CP has the type of its
-# expansion (spec 2.4) and a member that points to a struct is auto-derefed (spec 4.1), and a member named like a
-# command-line macro is left to C.
+# expansion (spec 2.4) and a member that points to a struct is auto-derefed (spec 4.1), a member named like a
+# command-line macro is left to C, and `<assert.h>`'s assert prints its Cove text (spec 7.4).
 printf 'struct cnode { int v; };\nstruct cpair { int a; struct cnode *next; };\n' >source/pair.h
 printf 'extern struct cpair cp;\n#define CP (&cp)\n' >>source/pair.h
-printf 'import c "pair.h";\nint main() { return CP.a + cp.next.v + cp.memb; }\n' >source/main.cove
+printf 'import c "assert.h";\nimport c "pair.h";\n' >source/main.cove
+printf 'int main() { assert(cp.a == 0);\nreturn CP.a + cp.next.v + cp.memb; }\n' >>source/main.cove
 "$COVE" emit --cflag -Dmemb=a
 grep -q 'CP->a + cp.next->v + cp.memb' build/debug/c/main.c
+grep -q 'cove_assert__("cp.a == 0"' build/debug/c/main.c
 cp -r build/debug/c fresh
 before=$(stamp)
 "$COVE" emit --cflag -Dmemb=a
@@ -92,6 +94,18 @@ head -c 100 saved >"$cache"
 "$COVE" emit --cflag -Dmemb=a
 cmp saved "$cache"
 diff -r -x cove-c-headers.cache fresh build/debug/c
+
+# The files that tell `<assert.h>`'s assert are listed too, also those no module's header reaches: sys/assert.h first
+# takes its assert from vendor/assert.h, which the module imports, then defines one of its own (spec 7.4).
+mkdir -p sys/vendor
+printf '#define assert(e) ((void)(e))\n' >sys/vendor/assert.h
+printf '#include "vendor/assert.h"\n' >sys/assert.h
+printf 'import c "vendor/assert.h";\nint main() { assert(1 == 1);\nreturn 0; }\n' >source/main.cove
+"$COVE" emit --cflag "-isystem$PWD/sys"
+grep -q cove_assert__ build/debug/c/main.c
+printf '#define assert(e) ((void)(e))\n' >sys/assert.h
+"$COVE" emit --cflag "-isystem$PWD/sys"
+test "$(grep -c cove_assert__ build/debug/c/main.c)" = 0
 
 # Runs that read the same headers write the same cache, wherever its tags are in memory: with sixteen structs, a
 # writer that followed their addresses would write another order in most runs, so five runs nearly always catch it.

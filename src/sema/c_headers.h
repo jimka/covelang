@@ -30,6 +30,9 @@ struct CName {
     /** A macro, which an editor colours as one (cove check --index). */
     bool is_macro = false;
 
+    /** Declared in a system header, as libclang tells: the C implementation's own, as `<assert.h>`'s `assert`. */
+    bool system = false;
+
     /** Where a header declares it, for cove check --index: the file as libclang names it, line and byte column. */
     std::string file{};
     unsigned line = 0;

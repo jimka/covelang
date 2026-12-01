@@ -185,6 +185,8 @@ private:
     const SemType *convert_function(CXType type);
     TagInfo &tag_of(CXCursor declaration);
     void collect_fields(CXType record, std::vector<Field> &out);
+    std::string assert_file();
+    void note_contents(CXTranslationUnit unit, CXFile file);
 
     Program &_program;
     TypeTable &_types;
@@ -205,6 +207,7 @@ private:
     FileLines _private_lines_of;    // each file: the lines whose header reaches it through private files
     std::unordered_map<CXFile, uint32_t> _own_directive_of;  // each file an own `#include` first brought: its index
     bool _strict = false;                                    // the unit is read with strict visibility
+    bool _assert_read = false;  // Program::c_assert_file is set (record)
     std::unordered_map<std::string, const SemType *> _macro_types;       // each typed macro of the file being read
     std::unordered_map<std::string, const SemType *> _macro_type_names;  // each of its macros naming a type
     std::unordered_map<std::string, std::vector<MacroRole>> _macro_roles;  // each function-like macro's CName::roles
@@ -668,7 +671,8 @@ void HeaderReader::read_declaration(CXCursor cursor) {
 }
 
 /**
- * Add the typedef, function, variable, enumeration constant or macro `cursor` declares as `name` to `out`.
+ * Add the typedef, function, variable, enumeration constant or macro `cursor` declares as `name` to `out`. At the first
+ * macro `assert` of a system header, set `Program::c_assert_file` too, which parses `#include <assert.h>` (assert_file).
  *
  * @param directive - 1 + the index of the module's own preprocessor line that brings it, or 0 (CName::directive).
  */
@@ -705,7 +709,14 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
     }
 
     c->directive = directive;
+    c->system = clang_Location_isInSystemHeader(clang_getCursorLocation(cursor)) != 0;
     CPlace place = place_of(cursor);
+
+    // Whether a system header's `assert` is the C implementation's needs the file of `<assert.h>`'s (spec 7.4).
+    if (c->is_macro && c->system && name == "assert" && !_assert_read) {
+        _assert_read = true;
+        _program.c_assert_file = assert_file();
+    }
 
     // A macro of the module's own has no place a declaration can point to.
     if (place.file != _path) {
@@ -713,6 +724,16 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         c->line = place.line;
         c->col = place.col;
     }
+}
+
+/**
+ * Add `file`, which `unit` read, to the files the cache lists, with the digest of the text libclang read, not of the
+ * file as it is now, which may have been edited since.
+ */
+void HeaderReader::note_contents(CXTranslationUnit unit, CXFile file) {
+    size_t size = 0;
+    const char *text = clang_getFileContents(unit, file, &size);
+    _files.emplace(take(clang_getFileName(file)), text == nullptr ? "" : text_digest(std::string_view(text, size)));
 }
 
 /**
@@ -1318,12 +1339,8 @@ bool HeaderReader::parse(const Module &module, const std::vector<CHeaderLine> &l
         _own_directive_of.clear();
         clang_getInclusions(unit, visit_inclusion, this);
 
-        // The text libclang read, not the file as it is now, which may have been edited since.
         for (const auto &[included, first] : _lines_of) {
-            size_t size = 0;
-            const char *text = clang_getFileContents(unit, included, &size);
-            std::string digest = text == nullptr ? "" : text_digest(std::string_view(text, size));
-            _files.emplace(take(clang_getFileName(included)), digest);
+            note_contents(unit, included);
         }
 
         if (strict) {
@@ -1442,6 +1459,7 @@ void HeaderReader::read_entries(std::istream &in) {
         int parenthesized = 0;
         int params = 0;
         int variadic = 0;
+        int system = 0;
         std::string roles;
         std::string uses;
         std::string name;
@@ -1490,13 +1508,16 @@ void HeaderReader::read_entries(std::istream &in) {
         } else if (word == "cmacro") {
             in >> name;
             _program.c_macros.insert(name);
+        } else if (word == "assert_file") {
+            in.get();  // the space before the file, which may contain spaces
+            std::getline(in, _program.c_assert_file);
         } else if (word == "pmacro") {
             in >> function_like >> name;
             CName &macro = _program.predefined_macros.macros[name] = CName{_types.unknown(), false, false, true};
             macro.function_like = function_like != 0;
         } else {
             in >> index >> type >> must_use >> noreturn >> function_like >> names_type >> parenthesized >> params >>
-                variadic >> roles >> uses;
+                variadic >> system >> roles >> uses;
             CDeclarations &c = context->entry(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
             CName entry{types.at(type), must_use != 0, noreturn != 0, word == "macro"};
@@ -1507,6 +1528,7 @@ void HeaderReader::read_entries(std::istream &in) {
             read.parenthesized = parenthesized != 0;
             read.params = static_cast<uint8_t>(params);
             read.variadic = variadic != 0;
+            read.system = system != 0;
             read.roles = read_role_word(roles);
             read.uses = read_uses_word(uses);
             in >> read.line >> read.col;
@@ -1690,7 +1712,8 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                          << static_cast<int>(c.must_use) << ' ' << static_cast<int>(c.noreturn) << ' '
                          << static_cast<int>(c.function_like) << ' ' << static_cast<int>(c.names_type) << ' '
                          << static_cast<int>(c.parenthesized) << ' ' << static_cast<int>(c.params) << ' '
-                         << static_cast<int>(c.variadic) << ' ' << role_word(c.roles) << ' ' << uses_word(c.uses)
+                         << static_cast<int>(c.variadic) << ' ' << static_cast<int>(c.system) << ' '
+                         << role_word(c.roles) << ' ' << uses_word(c.uses)
                          << ' ' << c.directive << ' ' << name << ' ' << c.line << ' ' << c.col << ' ' << c.file << '\n';
                 }
             }
@@ -1703,6 +1726,10 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
 
     for (const std::string &macro : _program.c_macros) {
         body << "cmacro " << macro << '\n';
+    }
+
+    if (!_program.c_assert_file.empty()) {
+        body << "assert_file " << _program.c_assert_file << '\n';
     }
 
     for (const auto &[name, macro] : _program.predefined_macros.macros) {
@@ -1724,6 +1751,47 @@ std::vector<CXCursor> children_of(CXCursor cursor, CXCursorKind kind) {
     std::erase_if(children, [kind](CXCursor child) { return clang_getCursorKind(child) != kind; });
 
     return children;
+}
+
+/** `clang_getInclusions`'s callback: append each included file to the `std::vector<CXFile>` in `files`. */
+void visit_included_file(CXFile file, CXSourceLocation * /*stack*/, unsigned depth, CXClientData files) {
+    if (depth > 0) {  // depth 0 is the in-memory file
+        static_cast<std::vector<CXFile> *>(files)->push_back(file);
+    }
+}
+
+/**
+ * The file that defines the macro `assert` in effect after `#include <assert.h>` with this reader's flags, as place_of
+ * names it, which, when it is a system header, is the C implementation's (spec 7.4); empty when there is none. The
+ * files that parse reads join the cache's, so that an edit of them reads the headers again.
+ */
+std::string HeaderReader::assert_file() {
+    std::string source = "#include <assert.h>\n";
+    CXUnsavedFile file{_path.c_str(), source.data(), source.size()};
+    CXIndex index = clang_createIndex(0, 0);
+    CXTranslationUnit unit = nullptr;
+    std::string found;
+
+    if (clang_parseTranslationUnit2(index, _path.c_str(), _args.data(), static_cast<int>(_args.size()), &file, 1,
+                                    CXTranslationUnit_DetailedPreprocessingRecord, &unit) == CXError_Success) {
+        // The last definition, as a header may define it again.
+        for (CXCursor macro : children_of(clang_getTranslationUnitCursor(unit), CXCursor_MacroDefinition)) {
+            found = take(clang_getCursorSpelling(macro)) == "assert" ? place_of(macro).file : found;
+        }
+
+        std::vector<CXFile> files;
+        clang_getInclusions(unit, visit_included_file, &files);
+
+        for (CXFile included : files) {
+            note_contents(unit, included);
+        }
+
+        clang_disposeTranslationUnit(unit);
+    }
+
+    clang_disposeIndex(index);
+
+    return found;
 }
 
 /**

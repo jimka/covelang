@@ -676,6 +676,13 @@ struct Expr {
     /** Type checking: for a string literal converted to std::string's `Str` (spec 7.7), `Str`'s tag symbol. */
     const Symbol *str_literal = nullptr;
 
+    /**
+     * Type checking: for a call of `<assert.h>`'s `assert` whose condition C evaluates, or a use of `__func__`,
+     * `__FUNCTION__` or `__PRETTY_FUNCTION__`, the function the code is in, whose Cove name the printer writes (spec
+     * 7.4); else null.
+     */
+    const Decl *in_function = nullptr;
+
     /** Type checking: for `.m` found in a composed struct, the composed fields leading to it, dotted (5.2). */
     std::string composed_path;
 

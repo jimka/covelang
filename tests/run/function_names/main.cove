@@ -1,0 +1,31 @@
+// `__func__`, `__FUNCTION__` and `__PRETTY_FUNCTION__` give the Cove function's name as declared, not its C symbol
+// (spec 3.6, 7.4): in a free function, a method, a copy of a generic function and `main`.
+import std::io;
+
+struct Box {
+    int value;
+}
+
+impl Box {
+    const char *at() const { return __func__; }
+}
+
+const char *f() {
+    return __FUNCTION__;
+}
+
+T id<T>(T x) {
+    io::printf("%s %zu\n", __PRETTY_FUNCTION__, sizeof(__func__));
+
+    return x;
+}
+
+int main() {
+    Box box = { 1 };
+    io::printf("%s\n", f());
+    io::printf("%s\n", box.at());
+    (void)id<int>(box.value);
+    io::printf("%s\n", __func__);
+
+    return 0;
+}
