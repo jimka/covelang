@@ -10,13 +10,13 @@ Read an area's file before working in that area or proposing anything that touch
 - [Impls and traits](impls-and-traits.md): orphan rule for trait impls, inherent impls in any module; impls and `compose` take C structs; trait impls for C structs, built-in and pointer types in any module, one per trait and type; `std::ops` only for C structs.
 - [Compose](compose.md): Go's embedding rules (shallowest wins, a same-depth clash is an error on use); no overriding or implicit upcasting; a promoted method's `self` is the field's address, or a copy of the field.
 - [Definitions](definitions.md): struct, union, enum, impl and trait definitions end at `}`; no declarators after a named struct body; statements still need `;`.
-- [Preprocessor](preprocessor.md): preprocessor lines pass through uninterpreted; a file's file-scope lines move to the top of its `.c`, up to the first that must stay in place.
+- [Preprocessor](preprocessor.md): the C compiler decides a file's `#if` lines, and Cove reads only the lines it keeps; a file's file-scope lines move to the top of its `.c`, up to the first in a body.
 - [Parsing](parsing.md): what the two-pass parser and name resolution cannot tell apart; known gaps only.
 - [Declarators](declarators.md): one declarator per declaration (`int a, b;` is rejected); at block scope a `,` before a type and name starts a destructuring.
 - [Multiple return values](multiple-return-values.md): a struct `<C name>__ret` per function, no tuples; return type lists at file scope and in impls and traits only; destructuring elements are a type and name or `_`; a multi-value call only as a destructuring source, `return g();` or a statement.
 - [Lowering](lowering.md): a lowering has the C23 meaning of the construct (spec 7.4); conversions go to the declared type as written; `auto` only where no conversion is needed.
 - [Generated C](generated-c.md): the C files Cove writes and removes; known gaps only.
-- [Auto-deref](auto-deref.md): at any pointer depth; arrays do not decay for `.`; object-like macros are typed, function-like macros are C.
+- [Auto-deref](auto-deref.md): at any pointer depth; arrays do not decay for `.`; object-like macros and function-like macro calls are typed.
 - [Temporary receivers](temporary-receivers.md): a method call on a receiver that is not an lvalue copies it into `(struct T[1]){ x }`.
 - [Module search](module-search.md): source root, then `COVE_PATH`, then the system directory; `std` only from the system directory; `link` libraries and `pkg` packages once each, importers first.
 - [pkg-config packages](pkg-config-packages.md): `import c "h" pkg "p";`; flags from `[pkg.<name>]`, else from pkg-config.
@@ -62,6 +62,8 @@ Read an area's file before working in that area or proposing anything that touch
 - [Editor scope completion](editor-scope-completion.md): Ctrl+Space offers the names in scope, with no fallback to word suggestions; sorted closest context first; choosing inserts brackets, `::`, spaces or type-parameter stops.
 - [Editor refactoring](editor-refactoring.md): refactorings only on project declarations, editing project files; rename from index records by group and spelling, refused when a check of the proposed text finds a new error or a moved binding; modules renamed and moved with their files through VS Code's file-rename event, import paths read from the text; change signature from one input box, by parameter name, every indexed call's argument list rewritten, refused like rename by a check of the proposed text; extract variable (`auto`, named `value`) from a `cove check --extract` query, checked in both builds, then renamed; extract function (a `static void` function, parameters by value or pointer, refused in impls).
 - [Agent queries](agent-queries.md): `cove query` (def, show, refs, callers, callees, impls, outline) from both builds' indexes, checked again for each query; `cove-mcp` offers them to agents over MCP.
+- [Macro calls](macro-calls.md): a function-like macro's call is a type, a declaring statement or a value, as libclang reads the module's C file; dropped arguments unchecked; a warning where a needed type cannot be told.
+- [Bit-precise and complex types](bit-precise-and-complex-types.md): `_BitInt(N)` keeps its width; both kinds arithmetic with C23's conversions; type arguments, operator traits (complex without `Ord`), no impls.
 - [Checked names and calls](checked-names.md): every unqualified name placed by one rule list; a name no header declares asked of the configured C compiler in one cached `-fsyntax-only` run; argument counts checked for every call; an `#include` inside a body is an error.
 - [C name warnings](c-name-warnings.md): `warn_c_names`, off by default; a C name passed on by an `export import` list is quiet.
 - [Unused imports](unused-imports.md): `warn_unused_imports`, off by default; editor hints and fixes from the same detection, paused and flagged while the program has errors.
