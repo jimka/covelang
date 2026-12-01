@@ -119,8 +119,8 @@ type it has: `equal<int>(4294967296UL, 0)` would otherwise pass, the argument co
 | `test::equal<bool>(2, true)` | passes: any scalar converts to `bool` (a known gap) |
 | `test::equal<unsigned>(-1, 4294967295U)` | passes: signedness is not checked (a known gap) |
 
-The rule covers the test file's own functions, not the copies of generic and `inline` functions it uses, which compile
-as in any build, nor helper modules.
+The rule covers the test file's own functions, not the copies of generic and `inline` functions it uses or the headers
+it `#include`s, which compile as in any build, nor modules that are not test files.
 
 ## Mocks
 
