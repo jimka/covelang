@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <string>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "lex/lexer.h"
@@ -81,8 +83,11 @@ public:
      * program relies on without a name, then the words of the file's preprocessor lines and attributes.
      *
      * @param free_impls - free_impl_modules' result.
+     * @param linked - linked_c_names' result.
      */
-    ImportUses(const Module &module, const std::unordered_set<const Module *> &free_impls) : _module(module) {
+    ImportUses(const Module &module, const std::unordered_set<const Module *> &free_impls,
+               const std::unordered_map<std::string, const Module *> &linked)
+        : _module(module), _linked(linked) {
         for (const Import &import : module.imports.imports) {
             if (import.kind == ImportKind::Module && !import.is_export && import.target != nullptr) {
                 _uses.push_back({&import, false, false, std::vector<bool>(import.names.size())});
@@ -149,6 +154,16 @@ public:
 
         if (path.sym != nullptr && path.sym->impl != nullptr) {
             impl(*path.sym->impl->module);
+        }
+
+        // A C declaration of a Cove function's or variable's C name, as an `[[export]]` name: the definition links in
+        // through each import that brings in its module.
+        if (auto defined = _linked.find(last); bare && path.c_decl != nullptr && defined != _linked.end()) {
+            auto defines = [&](const Module &module) { return &module == defined->second; };
+
+            for (Use &use : _uses) {
+                use.whole = use.whole || reaches(*use.import->target, defines);
+            }
         }
 
         if (bare && imported != _module.scope.imported.end() && imported->second == path.sym) {
@@ -328,6 +343,9 @@ private:
 
     const Module &_module;
 
+    /** The module that defines each C name a Cove function or variable links by (linked_c_names). */
+    const std::unordered_map<std::string, const Module *> &_linked;
+
     /** One per judged import, in the order of the imports. */
     std::vector<Use> _uses;
 };
@@ -445,15 +463,44 @@ void walk(ImportUses &uses, const Module &module, const ImplTable &impls) {
     }
 }
 
+/**
+ * The module that defines each C name another translation unit can link to: of each function and variable that is
+ * neither `static` nor generic, whose copies are each module's own (spec 8.5), and of each impl function that is not
+ * generic, an impl's `static` meaning no `self` (spec 3.6).
+ */
+std::unordered_map<std::string, const Module *> linked_c_names(const Program &program) {
+    std::unordered_map<std::string, const Module *> linked;
+    auto generic = [](const Symbol &sym) { return sym.type_params() != nullptr || sym.impl_type_params() != nullptr; };
+
+    for (const auto &module : program.modules) {
+        for (const auto &[name, sym] : module->scope.symbols) {
+            bool defined = sym->kind == SymbolKind::Function || sym->kind == SymbolKind::Variable;
+
+            if (defined && !sym->is_static && !generic(*sym)) {
+                linked.emplace(sym->c_name, module.get());
+            }
+        }
+
+        for (const auto &sym : module->scope.impl_functions) {
+            if (!generic(*sym)) {
+                linked.emplace(sym->c_name, module.get());
+            }
+        }
+    }
+
+    return linked;
+}
+
 } // namespace
 
 std::vector<UnusedImport> find_unused_imports(Program &program) {
     std::vector<UnusedImport> result;
     std::unordered_set<const Module *> free_impls = free_impl_modules(program.impls);
+    std::unordered_map<std::string, const Module *> linked = linked_c_names(program);
 
     for (const auto &module : program.modules) {
         if (module->in_source_root) {
-            ImportUses uses(*module, free_impls);
+            ImportUses uses(*module, free_impls, linked);
             walk(uses, *module, program.impls);
             uses.unused(result);
         }

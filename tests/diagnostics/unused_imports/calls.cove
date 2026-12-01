@@ -1,0 +1,9 @@
+// It reaches deep.cove, which defines deep_fn, only through mid: removing the import would leave deep_fn undefined.
+import mid;
+import midvar;
+import c "own.h";
+import c "mangled.h";
+
+int call_deep(void) {
+    return deep_fn() + linked__count;
+}

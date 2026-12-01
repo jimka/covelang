@@ -1,0 +1,6 @@
+// A module that imports deep, whose [[export]] function calls.cove calls through own.h only.
+import deep;
+
+int mid_value(void) {
+    return deep::depth();
+}
