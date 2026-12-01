@@ -588,7 +588,8 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
                          : std::ranges::any_of(found, is_type);
 }
 
-const CName *ModuleTypeOracle::function_macro(std::string_view module, std::string_view name) const {
+const CName *ModuleTypeOracle::function_macro(std::string_view module, std::string_view name,
+                                              std::optional<uint32_t> line) const {
     std::string text(name);
     const ModuleScope &scope = _module.scope;
     auto binding = scope.module_bindings.find(std::string(module));
@@ -600,7 +601,7 @@ const CName *ModuleTypeOracle::function_macro(std::string_view module, std::stri
         c = &binding->second->c_exported;
     }
 
-    if (c == nullptr || !c->macros.contains(text)) {
+    if (c == nullptr || !c->macros.contains(text) || (line && _module.undefining_line(text, *line) != 0)) {
         return nullptr;
     }
 
@@ -609,13 +610,20 @@ const CName *ModuleTypeOracle::function_macro(std::string_view module, std::stri
     return macro.function_like ? &macro : nullptr;
 }
 
-std::vector<MacroRole> ModuleTypeOracle::macro_roles(std::string_view module, std::string_view name,
+std::vector<MacroRole> ModuleTypeOracle::macro_roles(const CName &macro, std::string_view name,
                                                      const std::string &shape) const {
-    const CName *macro = function_macro(module, name);
-    std::string canonical(macro->params + (macro->variadic ? 1 : 0), 'a');
+    std::string canonical(macro.params + (macro.variadic ? 1 : 0), 'a');
+    auto lines = _module.macro_lines.find(std::string(name));
+    auto undoes = [](const auto &line) { return std::get<2>(line); };
 
-    if (shape == canonical && (!macro->roles.empty() || canonical.empty())) {
-        return macro->roles;
+    // libclang reads the module's C file to its end, past an `#undef` of the file that removes the macro, so what it
+    // reads there is not this macro's call: Cove cannot tell how the call uses its arguments.
+    if (lines != _module.macro_lines.end() && std::ranges::any_of(lines->second, undoes)) {
+        return std::vector<MacroRole>(shape.size(), MacroRole{MacroRole::Unknown});
+    }
+
+    if (shape == canonical && (!macro.roles.empty() || canonical.empty())) {
+        return macro.roles;
     }
 
     // A question libclang could not parse gives no roles: Cove cannot tell how the call uses its arguments.
@@ -624,9 +632,10 @@ std::vector<MacroRole> ModuleTypeOracle::macro_roles(std::string_view module, st
     return roles.size() == shape.size() ? roles : std::vector<MacroRole>(shape.size(), MacroRole{MacroRole::Unknown});
 }
 
-const MacroAnswer *ModuleTypeOracle::macro_call(std::string_view name, const std::string &text) const {
+const MacroAnswer *ModuleTypeOracle::macro_call(std::string_view name, std::optional<uint32_t> line,
+                                                const std::string &text) const {
     static const MacroAnswer EXPRESSION;  // no type and no declaration
-    const CName *macro = function_macro("", name);
+    const CName *macro = function_macro("", name, line);
 
     if (macro == nullptr) {
         return nullptr;
@@ -635,8 +644,9 @@ const MacroAnswer *ModuleTypeOracle::macro_call(std::string_view name, const std
     return macro->parenthesized ? &EXPRESSION : &_reader.macro_call(_module, text);
 }
 
-bool ModuleTypeOracle::macro_declares_at_file_scope(std::string_view name, const std::string &text) const {
-    return function_macro("", name) != nullptr && _reader.ask(_module, text + ";\n", {}).declares_at_file_scope;
+bool ModuleTypeOracle::macro_declares_at_file_scope(std::string_view name, std::optional<uint32_t> line,
+                                                    const std::string &text) const {
+    return function_macro("", name, line) != nullptr && _reader.ask(_module, text + ";\n", {}).declares_at_file_scope;
 }
 
 bool ModuleTypeOracle::names_generic_function(std::string_view module, std::string_view name) const {

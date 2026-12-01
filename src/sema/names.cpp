@@ -187,6 +187,11 @@ void report_finding(const Program &program, const Module &module, const NameFind
     case NameProblem::OwnLineInPlace:
         error(path.loc(), own_line_message(module, finding));
         break;
+    case NameProblem::UndefinedMacro:
+        error(path.loc(), "'" + key + "' is a macro that the '#undef' on line " +
+                              std::to_string(module.undefining_line(key, path.loc().line)) + " removes, and no " +
+                              "declaration of it is visible here (spec 2.4)");
+        break;
     case NameProblem::Unknown:
     case NameProblem::MacroReplacesName:
     case NameProblem::UntoldArgument:
@@ -253,7 +258,12 @@ void report_names(const Program &program, const std::vector<std::unordered_map<s
             auto index = static_cast<size_t>(module->index);
 
             if (finding.problem == NameProblem::MacroReplacesName) {
-                report_replaced_name(*module, finding.local);
+                const std::string &name = finding.local.name;
+                std::string subject = finding.called ? "'" + name + "'"
+                                      : finding.field ? "'" + name + "' cannot be a field name in this module"
+                                                      : "'" + name + "' cannot be a local, a parameter or a label " +
+                                                            "in this module";
+                error(finding.local.loc, macro_collision_message(*module, subject, *finding.macro, finding.called));
             } else if (finding.problem == NameProblem::UntoldArgument) {
                 report_untold(*module, finding, index < answers.size() ? &answers[index] : nullptr);
             } else if (finding.problem == NameProblem::Unknown) {
@@ -273,35 +283,19 @@ void report_redefined_macro(const DeclGroup &line, const std::string &name, bool
                         "name (spec 2.4)");
 }
 
-uint32_t replacing_define(const Module &module, const Ident &name, bool called) {
-    if (module.c_context == nullptr) {
-        return 0;
-    }
+std::string macro_collision_message(const Module &module, const std::string &subject, const CName &macro, bool called,
+                                    const std::string &fix) {
+    std::string kind = macro.function_like ? "function-like macro" : "macro";
+    std::string file = macro.file.substr(macro.file.rfind('/') + 1);
+    std::string line = macro.directive != 0 ? std::to_string(module.directive_lines[macro.directive - 1].first) : "";
+    std::string predefined = "the C compiler predefines it, or a '-D' flag defines it, as a ";
+    std::string defines = !file.empty()            ? "'" + file + "' defines it as a " + kind
+                          : macro.directive != 0 ? "its '#define' on line " + line + " defines it as a " + kind
+                                                 : predefined + kind;
 
-    const auto &defines = module.c_context->names[module.c_file_lines.size() + OWN_DEFINES].macros;
-    auto found = defines.find(name.name);
-
-    // A function-like macro replaces only a name followed by `(`.
-    if (found == defines.end() || found->second.directive == 0 || (found->second.function_like && !called)) {
-        return 0;
-    }
-
-    uint32_t directive = found->second.directive - 1;
-    uint32_t line = module.directive_lines[directive].first;
-
-    // A hoisted `#define` replaces the name in the whole `.c`, one in place only after its line, as in C.
-    return module.is_hoisted(directive) || name.loc.line > line ? line : 0;
-}
-
-void report_replaced_name(const Module &module, const Ident &name, bool called) {
-    uint32_t line = replacing_define(module, name, called);
-    std::string what = called ? "a local, a parameter or a field named '" + name.name + "' cannot be called"
-                              : "'" + name.name + "' cannot be a local, a parameter or a member name";
-
-    if (line != 0) {
-        error(name.loc, what + " in this file: its '#define' on line " + std::to_string(line) +
-                            " replaces it in the generated C (spec 2.4)");
-    }
+    return called ? subject + " is called here, but " + defines + ", which the C preprocessor expands at this call" +
+                        fix + " (spec 2.4)"
+                  : subject + ": " + defines + ", which replaces it in the generated C" + fix + " (spec 2.4)";
 }
 
 } // namespace cove

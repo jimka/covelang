@@ -356,7 +356,7 @@ const SemType *Checker::designated_type(InitItem &item, const SemType *target, D
         // a field, whatever an earlier error left unknown.
         if (is_unknown(current)) {
             if (designator.is_field) {
-                report_replaced_name(*_module, designator.field);
+                check_written_member(designator.field, nullptr, false);
             }
 
             current = nullptr;
@@ -388,7 +388,7 @@ const SemType *Checker::designated_field(Designator &designator, const SemType *
     MemberLookup found = lookup_member(*record->tag, name);
 
     if (found.prints_as_written()) {
-        report_replaced_name(*_module, designator.field);
+        check_written_member(designator.field, record->tag, false);
     }
 
     if (found.outcome == MemberLookup::Outcome::Method || found.outcome == MemberLookup::Outcome::Ambiguous) {

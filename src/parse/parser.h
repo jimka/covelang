@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -34,27 +35,34 @@ public:
     /**
      * The function-like macro `name` of the module's C file, which C then expands at its call (spec 2.4): unqualified
      * when `module` is empty and no module-level Cove declaration names it, else one that the import `module` exports
-     * and no Cove declaration of it names; else null.
+     * and no Cove declaration of it names; null for any other, and where an `#undef` of the file removes it from
+     * `line` of the `.c` (Module::undefining_line), none for a header, which the `#undef` never reaches.
      */
-    virtual const CName *function_macro(std::string_view module, std::string_view name) const = 0;
+    virtual const CName *function_macro(std::string_view module, std::string_view name,
+                                        std::optional<uint32_t> line) const = 0;
 
     /**
-     * The role of each piece of a call of the function_macro `name` whose pieces `shape` gives, `a` for one with tokens
-     * and `e` for an empty one (spec 2.4): CName::roles for the canonical shape, one piece per parameter, else
-     * libclang's answer.
+     * The role of each piece of a call of `macro`, a function_macro named `name`, whose pieces `shape` gives, `a` for
+     * one with tokens and `e` for an empty one (spec 2.4): CName::roles for the canonical shape, one piece per
+     * parameter, else libclang's answer.
      */
-    virtual std::vector<MacroRole> macro_roles(std::string_view module, std::string_view name,
+    virtual std::vector<MacroRole> macro_roles(const CName &macro, std::string_view name,
                                                const std::string &shape) const = 0;
 
     /**
-     * libclang's answer for a call of `name` written as `text` (Parser::macro_call_text), when `name` is a
-     * function_macro: an empty one when its expansion is parenthesized, which is never a type or a declaration; null
-     * for any other name.
+     * libclang's answer for a call of `name` on `line` of the `.c` written as `text` (Parser::macro_call_text), when
+     * `name` is a function_macro there: an empty one when its expansion is parenthesized, which is never a type or a
+     * declaration; null for any other name.
      */
-    virtual const MacroAnswer *macro_call(std::string_view name, const std::string &text) const = 0;
+    virtual const MacroAnswer *macro_call(std::string_view name, std::optional<uint32_t> line,
+                                          const std::string &text) const = 0;
 
-    /** Whether the call `text` of the function_macro `name`, alone at file scope, declares a variable or function. */
-    virtual bool macro_declares_at_file_scope(std::string_view name, const std::string &text) const = 0;
+    /**
+     * Whether the call `text` of the function_macro `name` on `line` of the `.c`, alone at file scope, declares a
+     * variable or function.
+     */
+    virtual bool macro_declares_at_file_scope(std::string_view name, std::optional<uint32_t> line,
+                                              const std::string &text) const = 0;
 };
 
 /**
@@ -69,6 +77,16 @@ bool lex_module(Module &module);
  * Module::directive_lines then holds the kept preprocessor lines, and Module::skipped each run of skipped lines.
  */
 void drop_skipped_lines(Module &module, const std::vector<bool> &kept);
+
+/** Where a preprocessor line of a module stands, by the braces and declarations around it (spec 2.4). */
+enum class DirectivePlace : uint8_t {
+    FileScope,  // between file-scope declarations
+    Items,      // among an impl's or trait's items, which the generated C puts at file scope
+    Inside,     // inside a function, struct, union or enum body, an initializer or any other declaration
+};
+
+/** The place of each preprocessor line of `tokens`, in order, decided from the tokens alone. */
+std::vector<DirectivePlace> directive_places(const std::vector<Token> &tokens);
 
 /**
  * Report each `#include` of a C file among the module's tokens, the lines the build keeps, that stands inside a

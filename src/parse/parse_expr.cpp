@@ -298,8 +298,9 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
             // A function-like macro's arguments are the C preprocessor's (spec 2.4).
             const std::vector<Ident> &path = expr->name.segments;
             bool named = expr->kind == ExprKind::Name && path.size() <= 2;
-            const CName *macro =
-                named ? _oracle.function_macro(path.size() == 2 ? path[0].name : "", path.back().name) : nullptr;
+            const CName *macro = named ? _oracle.function_macro(path.size() == 2 ? path[0].name : "",
+                                                                path.back().name, c_line(path.back().loc.line))
+                                       : nullptr;
             std::optional<std::vector<MacroPiece>> pieces = macro != nullptr ? macro_pieces(*macro) : std::nullopt;
 
             if (pieces) {
@@ -436,8 +437,7 @@ void Parser::parse_macro_arguments(Expr *call, const CName &macro, const std::ve
     }
 
     bool counted = macro.variadic ? pieces.size() >= macro.params : pieces.size() == macro.params;
-    std::vector<MacroRole> roles = counted ? _oracle.macro_roles(path.size() == 2 ? path[0].name : "",
-                                                                 path.back().name, shape)
+    std::vector<MacroRole> roles = counted ? _oracle.macro_roles(macro, path.back().name, shape)
                                            : std::vector<MacroRole>(pieces.size(), MacroRole{MacroRole::Other});
     call->preprocessor_split = true;
 

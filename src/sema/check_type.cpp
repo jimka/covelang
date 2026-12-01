@@ -596,7 +596,7 @@ std::vector<ComposedStruct> Checker::next_depth(const std::vector<ComposedStruct
 /**
  * The fallback once no depth provides `name`: a static function of the struct itself, so the caller can say it must
  * be called as `T::m()` (spec 5.3). Otherwise Incomplete or NotFound, carrying `hidden` for the scope hint (spec 3.5).
- * A C struct's member that a header defines as a macro is Incomplete: the macro is C (spec 2.4).
+ * A C struct's member that a macro of the module's C file replaces is Incomplete: the macro is C (spec 2.4).
  */
 MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const std::string &name, const Symbol *hidden) {
     if (tag.sym != nullptr) {
@@ -609,7 +609,8 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const std::string &name, c
         hidden = hidden != nullptr ? hidden : statics.out_of_scope;
     }
 
-    bool is_macro_member = tag.def == nullptr && _c_macros.contains(name);
+    bool is_macro_member =
+        tag.def == nullptr && replacing_macro(_program, *_module, Ident{name, {}}, MacroScope::Code, true) != nullptr;
 
     if (fields_of(tag) == nullptr || is_macro_member) {
         return MemberLookup{.outcome = MemberLookup::Outcome::Incomplete};

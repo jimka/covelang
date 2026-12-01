@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "sema/check_internal.h"
+#include "sema/names.h"
 #include "support/diag.h"
 
 namespace cove {
@@ -256,8 +257,46 @@ void Checker::check_designator(Expr *arg, const Expr *base) {
             return;
         }
 
+        check_written_member(member, type->tag, false);
         type = found.field->type;
     }
+}
+
+/**
+ * Report `member`, a member name the module prints as written, when a macro of its C file replaces it (spec 2.4): for a
+ * Cove struct `owner`, unless the field's definition, in its module's types header, was already reported, and for a
+ * member of a type Cove cannot tell, `owner` null; not for a C struct's, as a member macro is how C libraries rename
+ * members.
+ */
+void Checker::check_written_member(const Ident &member, const TagInfo *owner, bool called) {
+    const Module *defining = owner != nullptr && owner->def != nullptr && owner->sym != nullptr ? owner->sym->module
+                                                                                                : nullptr;
+
+    if (owner != nullptr && defining == nullptr) {
+        return;
+    }
+
+    const CName *macro = replacing_macro(_program, *_module, member, MacroScope::Code, called);
+    bool reported =
+        defining != nullptr && replacing_macro(_program, *defining, member, MacroScope::Types, false) != nullptr;
+
+    if (macro == nullptr || (reported && !called)) {
+        return;
+    }
+
+    bool call = called && macro->function_like;
+    std::string named = call ? "" : " cannot be named in this module";
+
+    if (owner == nullptr) {
+        std::string subject = "'" + member.name + "', a member of a type Cove cannot tell," + named;
+        error(member.loc, macro_collision_message(*_module, subject, *macro, call));
+
+        return;
+    }
+
+    std::string name = (defining != _module ? defining->name + "::" : "") + owner->sym->name;
+    std::string subject = "'" + member.name + "', a field of '" + name + "'," + named;
+    error(member.loc, macro_collision_message(*_module, subject, *macro, call, "; rename the field"));
 }
 
 void Checker::note_untyped_call(const Expr *operand, const std::string &use, const Loc &loc) {

@@ -187,6 +187,8 @@ DeclGroup *Parser::parse_top_level_item() {
         return nullptr;
     }
 
+    _printed = !at("impl") && !at("trait") && declares_static() ? Printed::Ahead : Printed::ModuleHeader;
+
     if (at("impl")) {
         return parse_impl();
     }
@@ -254,6 +256,7 @@ DeclGroup *Parser::parse_directive() {
 
 DeclGroup *Parser::parse_static_assert() {
     DeclGroup *group = _ast.make<DeclGroup>(GroupKind::StaticAssert, advance().loc);
+    _printed = Printed::InPlace;  // the `.c` prints it in place, as a body, where it stands at file scope
     expect("(", "after static_assert");
     group->assert_cond = parse_conditional();
 
@@ -385,7 +388,9 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
     if (decl->is_function() && at("{")) {
         record_function_body(decl, ctx);
     } else if (accept("=")) {
+        Printed outer = std::exchange(_printed, Printed::InPlace);
         decl->init = parse_initializer();
+        _printed = outer;
     }
 
     check_generic_declaration(*decl, ctx);
@@ -933,7 +938,7 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name) {
     // Where only a type may come, the reason the call names none: libclang's, or that it declares (spec 2.4).
     if (macro != nullptr && force_type_name) {
         std::string text = macro_call_text(0);
-        bool declares = !macro->declares.empty() || _oracle.macro_declares_at_file_scope(peek().text, text);
+        bool declares = !macro->declares.empty() || _oracle.macro_declares_at_file_scope(peek().text, c_line(peek().loc.line), text);
         std::string why = declares ? "it expands to declarations, which Cove reads only in a function body; put the "
                                      "call in a header and import it with 'import c'"
                           : macro->problem.empty() ? "its expansion is an expression"

@@ -133,6 +133,20 @@ struct CFileDeclaration {
  */
 CFileDeclaration find_in_c_file(const Module &module, const std::string &key);
 
+/** Where Cove prints a name, which decides the C entries it meets there (replacing_macro). */
+enum class MacroScope : uint8_t {
+    Code,   // the module's `.c`: its own preprocessor lines, its headers, the predefined macros, less its `#undef`s
+    Types,  // a header the `.c` includes before its own lines: its headers and the predefined macros only
+};
+
+/**
+ * The macro of `module`'s C file that replaces `name`, a name Cove prints as written, where `module` prints it in
+ * `scope` (spec 2.4), or null: an object-like one anywhere, a function-like one only where the name is `called`. An own
+ * `#define` replaces it in the whole `.c` when hoisted, else below its line.
+ */
+const CName *replacing_macro(const Program &program, const Module &module, const Ident &name, MacroScope scope,
+                             bool called);
+
 /** The key of a C tag in CDeclarations::tags and find_in_c_file, as TagInfo::name spells it: `struct tm`. */
 inline std::string c_tag_key(TagKind kind, const std::string &name) {
     return std::string(tag_keyword(kind)) + " " + name;

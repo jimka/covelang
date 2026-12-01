@@ -626,6 +626,10 @@ void HeaderReader::read_declaration(CXCursor cursor) {
     if (kind == CXCursor_MacroDefinition && entries.empty()) {
         _program.c_macros.insert(name);
     }
+
+    if (kind == CXCursor_MacroDefinition && file == nullptr) {
+        record(cursor, kind, name, _program.predefined_macros, 0);
+    }
 }
 
 /**
@@ -1049,11 +1053,17 @@ template <typename Drop> void erase_names(CDeclarations &c, const Drop &drop) {
     std::erase_if(c.tags, named);
 }
 
-/** Remove the typedefs and values `c`'s headers also define as macros: such a name is used as the macro (spec 2.4). */
-void drop_macros(CDeclarations &c) {
+/**
+ * Move the typedefs and values `c`'s headers also define as macros into `hidden`: such a name is used as the macro,
+ * unless an `#undef` of the module removes it (spec 2.4).
+ */
+void drop_macros(CDeclarations &c, CDeclarations &hidden) {
     for (const auto &entry : c.macros) {
-        c.typedefs.erase(entry.first);
-        c.values.erase(entry.first);
+        for (auto [from, to] : {std::pair{&c.typedefs, &hidden.typedefs}, {&c.values, &hidden.values}}) {
+            if (auto found = from->extract(entry.first)) {
+                to->insert(std::move(found));
+            }
+        }
     }
 }
 
@@ -1443,6 +1453,10 @@ void HeaderReader::read_entries(std::istream &in) {
         } else if (word == "cmacro") {
             in >> name;
             _program.c_macros.insert(name);
+        } else if (word == "pmacro") {
+            in >> function_like >> name;
+            CName &macro = _program.predefined_macros.macros[name] = CName{_types.unknown(), false, false, true};
+            macro.function_like = function_like != 0;
         } else {
             in >> index >> type >> must_use >> noreturn >> function_like >> names_type >> parenthesized >> params >>
                 variadic >> roles;
@@ -1651,6 +1665,10 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
 
     for (const std::string &macro : _program.c_macros) {
         body << "cmacro " << macro << '\n';
+    }
+
+    for (const auto &[name, macro] : _program.predefined_macros.macros) {
+        body << "pmacro " << static_cast<int>(macro.function_like) << ' ' << name << '\n';
     }
 }
 
@@ -1957,6 +1975,41 @@ CFileDeclaration find_in_c_file(const Module &module, const std::string &key) {
     return {};
 }
 
+const CName *replacing_macro(const Program &program, const Module &module, const Ident &name, MacroScope scope,
+                             bool called) {
+    const Context *context = module.c_context;
+    size_t headers = module.c_file_lines.size();
+    const CName *macro = nullptr;
+
+    // An own line in place reaches only the lines below it; above it, a header's macro of the name still applies.
+    auto search = [&](const CDeclarations &entry) {
+        auto found = entry.macros.find(name.name);
+        uint32_t directive = found != entry.macros.end() ? found->second.directive : 0;
+        bool reaches = directive == 0 || module.is_hoisted(directive - 1) ||
+                       name.loc.line > module.directive_lines[directive - 1].first;
+        macro = macro == nullptr && found != entry.macros.end() && reaches ? &found->second : macro;
+    };
+
+    // The `.c` prints the module's own lines, `#undef`s included, before its code; the types header only its headers.
+    if (scope == MacroScope::Code && module.undefining_line(name.name, name.loc.line) != 0) {
+        return nullptr;
+    }
+
+    if (context != nullptr && scope == MacroScope::Code) {
+        search(context->names[headers + OWN_DEFINES]);
+        search(context->names[headers + OWN_INCLUDES]);
+    }
+
+    for (size_t i = 0; context != nullptr && i < headers; ++i) {
+        search(context->names[i]);
+        search(context->hidden[i]);
+    }
+
+    search(program.predefined_macros);
+
+    return macro != nullptr && (!macro->function_like || called) ? macro : nullptr;
+}
+
 bool is_reserved_c_name(const std::string &key) {
     return key.substr(key.find(' ') + 1).starts_with("__");  // `struct __x` holds one space, a plain name none
 }
@@ -2001,7 +2054,7 @@ bool CReader::read() {
             return false;
         }
 
-        drop_macros(module->c_exported);
+        drop_macros(module->c_exported, module->c_exported_hidden);
     }
 
     // Every macro of every module's C file, its own lines' too (mock_refusal, the checker's member rule).
@@ -2028,19 +2081,21 @@ bool CReader::read() {
     }
 
     for (const auto &module : program.modules) {
-        drop_macros(module->c_exported);
+        drop_macros(module->c_exported, module->c_exported_hidden);
     }
 
     for (const auto &module : program.modules) {
         merge(module->c_visible, module->c_exported);
+        merge(module->c_visible_hidden, module->c_exported_hidden);
 
         for (const Import &import : module->imports.imports) {
             if (import.target != nullptr) {
                 merge(module->c_visible, import.target->c_exported);
+                merge(module->c_visible_hidden, import.target->c_exported_hidden);
             }
         }
 
-        drop_macros(module->c_visible);
+        drop_macros(module->c_visible, module->c_visible_hidden);
     }
 
     bool saved = cached || reader.save_cache();

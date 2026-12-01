@@ -31,11 +31,14 @@ public:
 
     bool names_type(std::string_view module, std::string_view name) const override;
     bool names_generic_function(std::string_view module, std::string_view name) const override;
-    const CName *function_macro(std::string_view module, std::string_view name) const override;
-    std::vector<MacroRole> macro_roles(std::string_view module, std::string_view name,
+    const CName *function_macro(std::string_view module, std::string_view name,
+                                std::optional<uint32_t> line) const override;
+    std::vector<MacroRole> macro_roles(const CName &macro, std::string_view name,
                                        const std::string &shape) const override;
-    const MacroAnswer *macro_call(std::string_view name, const std::string &text) const override;
-    bool macro_declares_at_file_scope(std::string_view name, const std::string &text) const override;
+    const MacroAnswer *macro_call(std::string_view name, std::optional<uint32_t> line,
+                                  const std::string &text) const override;
+    bool macro_declares_at_file_scope(std::string_view name, std::optional<uint32_t> line,
+                                      const std::string &text) const override;
 
 private:
     const Module &_module;

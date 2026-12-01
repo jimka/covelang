@@ -718,9 +718,14 @@ const SemType *Checker::call_type(Expr *expr) {
 
     const SemType *callee_type = check_expr(expr->lhs);
 
-    // A local or parameter prints as written, so a function-like macro of the file's own replaces its call.
-    if (callee->kind == ExprKind::Name && callee->name.local != LocalRef{}) {
-        report_replaced_name(*_module, callee->name.segments[0], true);
+    // A local or parameter prints as written, so a function-like macro of the module's C file replaces its call.
+    const Ident *local = callee->kind == ExprKind::Name && callee->name.local != LocalRef{} ? &callee->name.segments[0]
+                                                                                           : nullptr;
+    const CName *replacing = local != nullptr ? replacing_macro(_program, *_module, *local, MacroScope::Code, true)
+                                              : nullptr;
+
+    if (replacing != nullptr && replacing->function_like) {
+        error(local->loc, macro_collision_message(*_module, "'" + local->name + "'", *replacing, true));
     }
 
     // A macro's argument C looks nothing up in, a member name and an unknown type name have no type (spec 2.4).
@@ -932,7 +937,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     // unknown an earlier error left may be a type whose method prints mangled (until unknowns carry their reason).
     if (is_unknown(target)) {
         if (!called) {
-            report_replaced_name(*_module, member->member);
+            check_written_member(member->member, nullptr, false);
         }
 
         return incomplete;
@@ -983,8 +988,15 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     MemberLookup found = lookup_member(*target->tag, member->member.name);
     report_member_lookup(member->member, target, found, member);
 
+    // A field prints as written, as does its composed path.
+    bool field = found.outcome == MemberLookup::Outcome::Field;
+
+    for (const Field *composed : field ? found.path : std::vector<const Field *>{}) {
+        check_written_member(Ident{composed->name, member->member.loc}, target->tag, false);
+    }
+
     if (found.prints_as_written()) {
-        report_replaced_name(*_module, member->member, called);
+        check_written_member(member->member, target->tag, called);
     }
 
     member->composed_path = dotted_path(found.path);

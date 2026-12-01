@@ -1,0 +1,10 @@
+// A file-scope `#undef` removes a header's macro from the whole `.c`, a `static` declaration's types included, so a call
+// there is the function's, its arguments checked as the function's (spec 2.4).
+import c "hidden.h";
+#undef hidden_len
+
+static int sizes[hidden_len(1, 2)];
+
+int main(void) {
+    return (int)sizeof sizes;
+}
