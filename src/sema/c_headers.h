@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -45,6 +46,9 @@ struct CName {
      * argument, which it otherwise drops, as `assert` under NDEBUG, or only stringizes or pastes; empty when not known.
      */
     std::vector<bool> uses{};
+
+    /** A function-like macro whose replacement is empty or one parenthesized group: never a type or a declaration. */
+    bool parenthesized = false;
 
     /**
      * For a name the module's own preprocessor lines bring: 1 + the index into Module::directive_lines of the `#define`
@@ -152,20 +156,86 @@ std::vector<std::string> directive_chunks(const Module &module);
 std::string directives_source(const Module &module, unsigned first_line, std::vector<unsigned> *starts);
 
 /**
- * Read each module's C file through libclang, its `import c` headers and those of the modules it imports, then its own
- * preprocessor lines, into `program.c_contexts`, `Module::c_context`, `c_file_lines`, `c_exported` and `c_visible`
- * (spec 2.2, 2.4, 2.5), `program.c_macros` and `c_headers_digest`, and the tags of `program.types`. A module's
- * `c_exported` also holds what the modules it re-exports pass on. What was read is kept in `cove-c-headers.cache` in
- * `c_dir`, which the next run reads instead of the headers when nothing it depends on changed. A program with no
- * `import c` and no preprocessor line never calls libclang. With `program.strict_c_visibility`, a source-root module's
- * headers make visible only their own declarations and those of their private files (spec 2.4).
- *
- * @param cflags - the C compiler's flags, so libclang sees the same include directories and macros; flags starting with
- * `-g`, which change only the debug information, are left out, also of the cache key.
- * @param c_dir - the directory of `cove_types.h`, where a quoted header is searched first, as the C compiler does.
- * @returns false after reporting the libclang errors of the first file that has any, or that the cache cannot be
- * written.
+ * What libclang says of C written after a module's C file (CReader::ask), from the probes the C holds; each null or
+ * empty when the C has no such probe or libclang finds it invalid.
  */
-bool read_c_headers(Program &program, const std::vector<std::string> &cflags, const std::string &c_dir);
+struct MacroAnswer {
+    /** `typedef <call> __cove_type__;`: the type a macro call names. */
+    const SemType *type = nullptr;
+
+    /** A variable or function a call declares, typed, and where an argument spells its name. */
+    struct Declared {
+        std::string name;
+        const SemType *type = nullptr;
+
+        /** The offset in the call's text of the argument token that spells the name; npos when the expansion does. */
+        size_t at = std::string::npos;
+    };
+
+    /** `void __cove_stmt__(void) { <call>; }`: each variable or function the call declares in that block. */
+    std::vector<Declared> declares;
+
+    /** A question that is `<call>;` alone: whether the call declares a variable or function at file scope. */
+    bool declares_at_file_scope = false;
+
+    /** `void __cove_value__(void) { __typeof__((<call>)) *__cove_result__; }`: the type of the call's value. */
+    const SemType *value = nullptr;
+
+    /** When `value` is null: libclang's first error in the C written after the C file. */
+    std::string problem;
+};
+
+/**
+ * libclang's view of every module's C file for one check: the headers (read), then the questions the parser and the
+ * checker ask about macro calls (ask), whose answers `cove-c-macros.cache` keeps (spec 2.4).
+ */
+class CReader {
+public:
+    /**
+     * @param cflags - the C compiler's flags, so libclang sees the same include directories and macros; flags
+     * starting with `-g`, which change only the debug information, are left out, also of the cache keys.
+     * @param c_dir - the directory of `cove_types.h`, where a quoted header is searched first, as the C compiler does,
+     * and the caches are kept.
+     */
+    CReader(Program &program, const std::vector<std::string> &cflags, const std::string &c_dir);
+    ~CReader();
+    CReader(const CReader &) = delete;
+    CReader &operator=(const CReader &) = delete;
+
+    /**
+     * Read each module's C file through libclang, its `import c` headers and those of the modules it imports, then its
+     * own preprocessor lines, into `program.c_contexts`, `Module::c_context`, `c_file_lines`, `c_exported` and
+     * `c_visible` (spec 2.2, 2.4, 2.5), `program.c_macros` and `c_headers_digest`, and the tags of `program.types`. A
+     * module's `c_exported` also holds what the modules it re-exports pass on. What was read is kept in
+     * `cove-c-headers.cache`, which the next run reads instead of the headers when nothing it depends on changed. A
+     * program with no `import c` and no preprocessor line never calls libclang. With `program.strict_c_visibility`, a
+     * source-root module's headers make visible only their own declarations and those of their private files (spec
+     * 2.4).
+     *
+     * @returns false after reporting the libclang errors of the first file that has any, or that the cache cannot be
+     * written.
+     */
+    bool read();
+
+    /**
+     * Parse `module`'s C file with the prelude and `snippet` after it, once per distinct C file and snippet in this run
+     * and in the cache, and read its probes.
+     *
+     * @param cove_tags - the Cove structs, unions and enums the snippet defines or declares, in its order, which the
+     * answer's types use in place of a C tag of their C name.
+     */
+    const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags);
+
+    /** The type and the declarations of the macro call written as `text`, `VEC(int)` (spec 2.4). */
+    const MacroAnswer &macro_call(const Module &module, const std::string &text);
+
+    /** Write `cove-c-macros.cache` when this run asked a question it did not answer; false after reporting. */
+    bool save();
+
+private:
+    struct State;
+    std::unique_ptr<State> _state;
+    Program &_program;
+};
 
 } // namespace cove

@@ -262,6 +262,12 @@ std::string copy_c_name(const Symbol &generic, const std::vector<const SemType *
 std::string c_type_spelling(const SemType *type);
 
 /**
+ * A declaration of `name` with semantic type `type` as C spells it, for a question's definitions (CReader::ask): an
+ * array has one element, since semantic types keep no size.
+ */
+std::string c_declaration(const SemType *type, const std::string &name);
+
+/**
  * Type equality for trait signatures (spec 3.3), with the trait's `Self` already substituted: structural, with
  * qualifiers compared below the top level of each parameter and the return type, parameter lists and variadic-ness
  * compared, and unknown equal to anything.

@@ -1,0 +1,50 @@
+// Macro calls (spec 2.4): the types of macro calls, declared names and values, and the warning where a decision needs
+// the type of a call Cove cannot type.
+import c "shapes.h";
+import c "ctype.h";
+import c "stddef.h";
+
+struct Pair {
+    int a;
+    long b;
+}
+
+struct Wrap<T> {
+    T v;
+}
+
+T bigger<T>(T x, T y) {
+    return MAX(x, y);
+}
+
+T first<T>(T x, T y) {
+    (void)MAX(x, y).v;
+
+    return x;
+}
+
+int main(void) {
+    VEC(int) v = { 1, nullptr };
+    VEC(int) *p = &v;
+    p.nope;
+    DECLARE_COUNTER(hits);
+    hits.x;
+    DECLARE_INIT(started, strat() + hits);
+    started.x;
+    STATEMENT(1);
+    MAX(1, 2.5).x;
+    isdigit('1').x;
+    offsetof(struct Pair, b).x;
+    MAX(lenght, 0);
+    int ab = 1;
+    CAT(a, b).x;
+    (void)CAT(a, b);
+    (void)CAT(a, b)?.x;
+    int *q = CAT(a, b) ?? &ab;
+    CAT(a, b).m();
+    (void)FIRST(CAT(a, b)).v;
+    (void)HALF(1).v;
+    Wrap<int> w = { bigger<int>(ab, 2) };
+
+    return first<int>(w.v, hits) + (q != nullptr);
+}

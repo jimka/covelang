@@ -520,8 +520,8 @@ private:
         }
 
         for (const Type &type : _module->ast.all<Type>()) {
-            if (type.kind == TypeKind::Named) {
-                path(type.name, nullptr, true);
+            if (type.kind == TypeKind::Named || type.kind == TypeKind::Macro) {
+                path(type.name, nullptr, type.kind == TypeKind::Named);
             }
         }
 

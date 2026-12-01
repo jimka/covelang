@@ -287,6 +287,8 @@ private:
         case TypeKind::AtomicSpecifier:
             collect_type_deps(type->base, through_pointer, deps);
             break;
+        case TypeKind::Macro:  // a C type, which the module's headers define (spec 2.4)
+            break;
         case TypeKind::Pointer:
             collect_type_deps(type->base, true, deps);
             break;

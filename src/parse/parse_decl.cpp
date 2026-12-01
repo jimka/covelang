@@ -917,6 +917,30 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name) {
         reject_unsupported_keyword();
     }
 
+    const MacroAnswer *macro = macro_answer(0);
+
+    // A macro call that names a type is printed as written, its arguments being C tokens (spec 2.4).
+    if (macro != nullptr && macro->type != nullptr) {
+        Type *type = _ast.make<Type>(TypeKind::Macro, peek().loc);
+        type->macro_text = macro_call_text(0);
+        type->macro_type = macro->type;
+        type->name = parse_name_path();
+        skip_balanced();
+
+        return type;
+    }
+
+    // Where only a type may come, the reason the call names none: libclang's, or that it declares (spec 2.4).
+    if (macro != nullptr && force_type_name) {
+        std::string text = macro_call_text(0);
+        bool declares = !macro->declares.empty() || _oracle.macro_declares_at_file_scope(peek().text, text);
+        std::string why = declares ? "it expands to declarations, which Cove reads only in a function body; put the "
+                                     "call in a header and import it with 'import c'"
+                          : macro->problem.empty() ? "its expansion is an expression"
+                                                   : "C reports \"" + macro->problem + "\"";
+        fail_here("'" + text + "' does not name a type: " + why + " (spec 2.4)");
+    }
+
     if (at_self_type(0) || (at_identifier() && (force_type_name || path_names_type(0)))) {
         Type *type = _ast.make<Type>(TypeKind::Named, peek().loc);
         type->name = parse_name_path();

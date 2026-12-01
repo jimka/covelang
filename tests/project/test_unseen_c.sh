@@ -88,3 +88,27 @@ void hello() {
 }
 COVE
 "$COVE" check --index | grep -qx $'skip\tsource/net/greet.cove\t4\t5'
+
+# libclang's answers about macro calls are kept: a second check gives the same diagnostics and rewrites no cache.
+printf 'struct vec_int { int n; };\n#define VEC(T) struct vec_##T\n#define DECLARE_INIT(name, v) int name = (v)\n' \
+    >source/shapes.h
+cat >source/main.cove <<'COVE'
+import c "shapes.h";
+
+int main() {
+    VEC(int) v = { 1 };
+    VEC(int) *p = &v;
+    p.nope;
+    DECLARE_INIT(started, strat());
+    return started;
+}
+COVE
+out=$("$COVE" check 2>&1 || true)
+[[ $out == *"'struct vec_int' has no member named 'nope'"* ]]
+[[ $out == *"'strat' is not declared"* ]]
+touch -d '2001-01-01' build/debug/c/cove-c-macros.cache
+[ "$("$COVE" check 2>&1 || true)" == "$out" ]
+[ "$(stat -c %Y build/debug/c/cove-c-macros.cache)" = "$(date -d '2001-01-01' +%s)" ]
+
+# A macro that names a type is a name the index records, to its definition.
+"$COVE" check --index 2>/dev/null | grep -q $'^use\tsource/main.cove\t4\t5\t3\t'

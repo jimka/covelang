@@ -461,7 +461,71 @@ bool Parser::at_type_name_start(size_t ahead) const {
         return contains(TYPE_START_KEYWORDS, tok.text) || at_self_type(ahead);
     }
 
-    return path_names_type(ahead) && !at_generic_head(ahead);
+    return (path_names_type(ahead) && !at_generic_head(ahead)) || at_macro_type(ahead);
+}
+
+/**
+ * The macro call `ahead` tokens on, a name and `(`, as a question writes it: the name, `(`, the tokens up to the
+ * matching `)` (tokens_text), `)`; empty when the parentheses do not close.
+ */
+std::string Parser::macro_call_text(size_t ahead) const {
+    size_t open = _pos + ahead + 1;
+    int depth = 0;
+
+    for (size_t i = open; i < _tokens.size() && _tokens[i].kind != TokenKind::Eof; i++) {
+        depth += static_cast<int>(_tokens[i].is("(")) - static_cast<int>(_tokens[i].is(")"));
+
+        if (depth == 0) {
+            return std::string(peek(ahead).text) + "(" + tokens_text(open + 1, i) + ")";
+        }
+    }
+
+    return "";
+}
+
+/**
+ * Per argument of the macro call whose name is the token at index `name`, the offset in the call's text
+ * (macro_call_text) of the `,` or `)` that ends it.
+ */
+std::vector<size_t> Parser::macro_argument_ends(size_t name) const {
+    std::vector<size_t> ends;
+    size_t offset = _tokens[name].text.size() + 1;  // after the name and `(`
+    int depth = 0;
+
+    for (size_t i = name + 2; i < _tokens.size() && _tokens[i].kind != TokenKind::Eof; i++) {
+        const Token &before = _tokens[i - 1];
+        depth += static_cast<int>(_tokens[i].is("(")) - static_cast<int>(_tokens[i].is(")"));
+
+        // The `)` follows the last argument's text without a space.
+        if (depth < 0) {
+            ends.push_back(offset);
+            break;
+        }
+
+        offset += i > name + 2 && _tokens[i].loc.offset > before.loc.offset + before.text.size() ? 1 : 0;
+
+        if (depth == 0 && _tokens[i].is(",")) {
+            ends.push_back(offset);
+        }
+
+        offset += _tokens[i].text.size();
+    }
+
+    return ends;
+}
+
+/** libclang's answer for the call of an unqualified function-like macro `ahead` tokens on (spec 2.4); else null. */
+const MacroAnswer *Parser::macro_answer(size_t ahead) const {
+    std::string text = path_length(ahead) == 1 && at("(", ahead + 1) ? macro_call_text(ahead) : "";
+
+    return text.empty() ? nullptr : _oracle.macro_call(peek(ahead).text, text);
+}
+
+/** True at a call of a function-like macro that names a type, `VEC(int)` (spec 2.4). */
+bool Parser::at_macro_type(size_t ahead) const {
+    const MacroAnswer *answer = macro_answer(ahead);
+
+    return answer != nullptr && answer->type != nullptr;
 }
 
 /**
@@ -509,6 +573,10 @@ bool Parser::at_declaration_start(bool &force_type_name, size_t ahead) const {
 
     if (path_names_type(i)) {
         return !at_generic_head(i);
+    }
+
+    if (at_macro_type(i)) {
+        return true;
     }
 
     force_type_name = at_identifier(i + path_length(i));

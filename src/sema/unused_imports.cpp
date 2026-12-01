@@ -9,14 +9,16 @@
 #include <unordered_set>
 
 #include "lex/lexer.h"
+#include "sema/c_headers.h"
 #include "sema/impls.h"
 #include "sema/lookup.h"
 
 // What marks an import used: a module the program relies on without a name among those it brings in, its binding or a
 // name it brings before a `::` or as an impl's head, a list entry or a name its `*` brings, a visible C name or tag its
-// module exposes, a C name or tag of the file's C that is not visible whose header line its module reaches, an impl's
-// function in its module or one it re-exports, and a word of a preprocessor line or of an attribute's arguments by its
-// spelling (docs/build.md, warn_unused_imports).
+// module exposes, a C name or tag of the file's C that is not visible whose header line its module reaches, either of
+// them also as a C tag the type of a function-like macro's call holds, an impl's function in its module or one it
+// re-exports, and a word of a preprocessor line or of an attribute's arguments by its spelling (docs/build.md,
+// warn_unused_imports).
 
 namespace cove {
 
@@ -268,8 +270,8 @@ private:
 
     /**
      * Each identifier of each preprocessor line as a word, of each line the build skips (Module::skipped_tokens),
-     * which another build may compile, and of each macro argument the expansion drops (Expr::dropped), which nothing
-     * resolves (spec 2.4).
+     * which another build may compile, and of each macro argument the expansion drops (Expr::dropped) or a macro type
+     * takes, which nothing resolves (spec 2.4).
      */
     void directive_words() {
         for (const Token &token : _module.skipped_tokens) {
@@ -289,6 +291,13 @@ private:
         for (const Expr &expr : _module.ast.all<Expr>()) {
             if (expr.dropped) {
                 text_words(expr.macro_arg_text);
+            }
+        }
+
+        // A macro type's arguments are C tokens, which nothing resolves either.
+        for (const Type &type : _module.ast.all<Type>()) {
+            if (type.kind == TypeKind::Macro) {
+                text_words(type.macro_text.substr(type.macro_text.find('(')));
             }
         }
     }
@@ -323,7 +332,21 @@ private:
     std::vector<Use> _uses;
 };
 
-/** Mark the uses of the names, impl functions and struct operators of `module`'s arenas. */
+/**
+ * Mark the C tags of `type`, also through pointers, arrays and functions: the type of a macro call, whose expansion
+ * the module's C holds, so it may name a tag only another import's header declares (spec 2.4).
+ */
+void macro_tags(ImportUses &uses, const SemType *type) {
+    if (type->kind == SemKind::Tag && type->tag->def == nullptr) {
+        uses.c_name_use(type->tag->name);
+    }
+
+    for (const SemType *part : type->kind == SemKind::Tag ? std::vector<const SemType *>{} : type_parts(type)) {
+        macro_tags(uses, part);
+    }
+}
+
+/** Mark the uses of the names, impl functions, struct operators and macro calls' tags of `module`'s arenas. */
 void walk(ImportUses &uses, const Module &module, const ImplTable &impls) {
     auto bounds = [&uses](const std::vector<TypeParam> &params) {
         for (const TypeParam &param : params) {
@@ -334,8 +357,22 @@ void walk(ImportUses &uses, const Module &module, const ImplTable &impls) {
     };
 
     for (const Type &type : module.ast.all<Type>()) {
-        if (type.kind == TypeKind::Named) {
+        if (type.kind == TypeKind::Named || type.kind == TypeKind::Macro) {
             uses.name(type.name);
+        }
+
+        if (type.kind == TypeKind::Macro) {
+            macro_tags(uses, type.macro_type);
+        }
+    }
+
+    for (const Stmt &stmt : module.ast.all<Stmt>()) {
+        if (stmt.macro_answer == nullptr) {
+            continue;
+        }
+
+        for (const MacroAnswer::Declared &declared : stmt.macro_answer->declares) {
+            macro_tags(uses, declared.type);
         }
     }
 
@@ -374,6 +411,13 @@ void walk(ImportUses &uses, const Module &module, const ImplTable &impls) {
     for (const Expr &expr : module.ast.all<Expr>()) {
         if (expr.kind == ExprKind::Name) {
             uses.name(expr.name);
+        }
+
+        const CName *macro = expr.kind == ExprKind::Call && expr.lhs->kind == ExprKind::Name ? expr.lhs->name.c_decl
+                                                                                               : nullptr;
+
+        if (macro != nullptr && macro->function_like && expr.sem != nullptr) {
+            macro_tags(uses, expr.sem);
         }
 
         if (expr.method != nullptr && expr.method->impl != nullptr) {

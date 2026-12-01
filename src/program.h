@@ -5,6 +5,7 @@
 #pragma once
 
 #include <algorithm>
+#include <deque>
 #include <map>
 #include <memory>
 #include <set>
@@ -98,7 +99,7 @@ struct Module {
     /** The `import c` lines of its C file in the order its generated C includes them (Program::c_headers). */
     std::vector<CHeaderLine> c_file_lines;
 
-    /** The parse of its C file, in Program::c_contexts; null when that file is empty. Set by read_c_headers. */
+    /** The parse of its C file, in Program::c_contexts; null when that file is empty. Set by CReader::read. */
     const Context *c_context = nullptr;
 
     /**
@@ -129,6 +130,9 @@ struct Module {
 
     /** The names name resolution could not place; report_names reports them. */
     std::vector<NameFinding> name_findings;
+
+    /** The variables and functions macro call statements declare (spec 2.4), which LocalRef::c_name points into. */
+    std::deque<CName> c_locals;
 
     Ast ast;
     ModuleScope scope;
@@ -223,7 +227,10 @@ struct Program {
     /** Every name a header defines as a macro: a C struct member by such a name is C, as `sa_handler` is in POSIX. */
     std::unordered_set<std::string> c_macros;
 
-    /** Every parse of a module's C file, by its key (HeaderReader::context); filled by read_c_headers. */
+    /** libclang's view of the C files for the check being run, which the checker asks; set by generate_c. */
+    CReader *c_reader = nullptr;
+
+    /** Every parse of a module's C file, by its key (HeaderReader::context); filled by CReader::read. */
     std::map<std::string, Context> c_contexts;
 
     /**

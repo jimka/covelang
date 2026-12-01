@@ -1,0 +1,1 @@
+'hits' cannot be declared here: the defer on line 7 uses that name, and its copies at later exits would refer to this declaration (spec 7.12)

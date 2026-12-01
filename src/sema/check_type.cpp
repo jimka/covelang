@@ -77,6 +77,10 @@ const SemType *Checker::lower_base(Type *base) {
         return _types.with_quals(lower_type(base->base), static_cast<uint8_t>(base->quals | QUAL_ATOMIC));
     }
 
+    if (base->kind == TypeKind::Macro) {
+        return _types.with_quals(base->macro_type, base->quals);
+    }
+
     if (base->kind == TypeKind::Results) {
         std::vector<const SemType *> elements;
 

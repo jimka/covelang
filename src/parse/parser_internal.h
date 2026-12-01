@@ -112,6 +112,10 @@ private:
     size_t path_length(size_t ahead) const;
     bool path_names_type(size_t ahead) const;
     bool at_type_name_start(size_t ahead) const;
+    std::string macro_call_text(size_t ahead) const;
+    std::vector<size_t> macro_argument_ends(size_t name) const;
+    const MacroAnswer *macro_answer(size_t ahead) const;
+    bool at_macro_type(size_t ahead) const;
     bool at_parenthesized_type() const;
     bool at_declaration_start(bool &force_type_name, size_t ahead = 0) const;
     bool at_self_type(size_t ahead) const;

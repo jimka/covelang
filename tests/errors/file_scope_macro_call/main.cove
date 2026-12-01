@@ -1,0 +1,8 @@
+// A file-scope macro call that expands to declarations (spec 2.4) is an error that says so: Cove reads only types there.
+import c "shapes.h";
+
+DECLARE_FN(one);
+
+int main(void) {
+    return one();
+}

@@ -64,7 +64,7 @@ int unchecked(int length) {
 #endif
     size_t a = offsetof(struct Pair, b);
     size_t b = offsetof(Circle, base.x);
-    VEC(int) *v = 0;
+    VEC(int) *v = 0;  // declares v: the macro names a type
     (void)v;
 
     return (int)(a + b) + MAX(lenght, 0);

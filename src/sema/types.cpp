@@ -885,10 +885,14 @@ std::string qualifier_words(uint8_t quals) {
 
 /**
  * A declaration of `inner` (empty for a type name) with semantic type `type`, as C spells it, built inside-out like
- * declarator_text. Type checking lets no array be an argument, so only pointers and functions wrap the name.
+ * declarator_text. Semantic types keep no array size, so an array has one element, as a question's stand-in needs.
  */
 std::string spelled(const SemType *type, const std::string &inner) {
     std::string quals = qualifiers_text(type->quals);
+
+    if (type->kind == SemKind::Array) {
+        return spelled(type->base, (inner.starts_with("*") ? "(" + inner + ")" : inner) + "[1]");
+    }
 
     if (type->kind == SemKind::Pointer) {
         std::string text = "*" + quals + inner;
@@ -963,6 +967,10 @@ std::string mangled_type(const SemType *type) {
 
 std::string copy_c_name(const Symbol &generic, const std::vector<const SemType *> &args) {
     return generic.c_name + "__" + joined(args, "__", part_form);
+}
+
+std::string c_declaration(const SemType *type, const std::string &name) {
+    return spelled(type, name);
 }
 
 std::string c_type_spelling(const SemType *type) {

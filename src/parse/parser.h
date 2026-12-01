@@ -36,6 +36,16 @@ public:
      * names, as C then expands its calls (spec 2.4); else null.
      */
     virtual const CName *function_macro(std::string_view name) const = 0;
+
+    /**
+     * libclang's answer for a call of `name` written as `text` (Parser::macro_call_text), when `name` is a
+     * function_macro: an empty one when its expansion is parenthesized, which is never a type or a declaration; null
+     * for any other name.
+     */
+    virtual const MacroAnswer *macro_call(std::string_view name, const std::string &text) const = 0;
+
+    /** Whether the call `text` of the function_macro `name`, alone at file scope, declares a variable or function. */
+    virtual bool macro_declares_at_file_scope(std::string_view name, const std::string &text) const = 0;
 };
 
 /**

@@ -7,11 +7,11 @@ own.cove:72:14: error: 'OWN_LEN' cannot be a local, a parameter or a member name
 own.cove:77:51: error: 'inline' function 'own_size' is copied into the modules that call it, but it uses 'struct own_s', which this file's own preprocessor line brings (spec 7.5)
 own.cove:89:50: error: a local, a parameter or a field named 'own_twice' cannot be called in this file: its '#define' on line 87 replaces it in the generated C (spec 2.4)
 own.cove:93:43: error: a local, a parameter or a field named 'own_twice' cannot be called in this file: its '#define' on line 87 replaces it in the generated C (spec 2.4)
-own.cove:117:19: error: 'struct Picker' has no member named 'OWN_LEN'
-own.cove:118:32: error: 'OWN_LEN' cannot be a local, a parameter or a member name in this file: its '#define' on line 27 replaces it in the generated C (spec 2.4)
-own.cove:121:14: error: 'own_pick' is defined by more than one trait implemented by 'struct Picker' (PickA, PickB); call it as 'PickA::own_pick(p)' or 'PickB::own_pick(p)' (spec 3.4)
-own.cove:121:30: error: 'struct Picker' has no member named 'own_twice'
-own.cove:121:62: error: 'OWN_LEN' cannot be a local, a parameter or a member name in this file: its '#define' on line 27 replaces it in the generated C (spec 2.4)
+own.cove:118:23: error: 'struct Picker' has no member named 'OWN_LEN'
+own.cove:119:33: error: 'OWN_LEN' cannot be a local, a parameter or a member name in this file: its '#define' on line 27 replaces it in the generated C (spec 2.4)
+own.cove:122:14: error: 'own_pick' is defined by more than one trait implemented by 'struct Picker' (PickA, PickB); call it as 'PickA::own_pick(p)' or 'PickB::own_pick(p)' (spec 3.4)
+own.cove:122:30: error: 'struct Picker' has no member named 'own_twice'
+own.cove:122:67: error: 'OWN_LEN' cannot be a local, a parameter or a member name in this file: its '#define' on line 27 replaces it in the generated C (spec 2.4)
 far.cove:5:5: warning: 'low_value' is not visible here; module 'low' exposes it: import it (spec 2.2)
 far.cove:6:12: warning: 'struct low_pt' is not visible here; module 'low' exposes it: import it (spec 2.2)
 far.cove:10:13: warning: 'struct low_pt' is not visible here; module 'low' exposes it: import it (spec 2.2)

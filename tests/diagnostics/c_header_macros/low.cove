@@ -14,5 +14,5 @@ void in_low() {
     C_ADDR.nope;         // a pointer: '.' auto-derefs it
     C_NULL.nope;         // void *
     ((C_TYPE)0).nope;    // a macro naming a type is a type
-    C_CALL(1).nope;      // function-like: no diagnostic
+    C_CALL(1).nope;      // int: a function-like macro is typed by its expansion
 }

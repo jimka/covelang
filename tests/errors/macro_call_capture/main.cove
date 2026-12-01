@@ -1,0 +1,14 @@
+// A name a macro call statement declares is a local of its block (spec 2.4), so it may not be declared where a pending
+// defer uses an outer one of that name (spec 7.12).
+import c "counter.h";
+
+int main(void) {
+    int hits = 0;
+    defer (void)hits;
+
+    {
+        DECLARE_COUNTER(hits);
+
+        return hits;
+    }
+}

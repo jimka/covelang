@@ -22,6 +22,6 @@ int shadowed(void);
 #define C_ADDR (&origin)      // a pointer
 #define C_NULL ((void *)0)    // NULL's expansion
 #define C_TYPE unsigned long  // not an expression: no Cove type
-#define C_CALL(x) (x)         // function-like: no Cove type
+#define C_CALL(x) (x)         // function-like: typed by its expansion of each call
 
 #endif

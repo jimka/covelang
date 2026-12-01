@@ -520,6 +520,15 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
 bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::string &c_dir,
                 std::vector<std::string> &c_files, bool check_only, std::ostream *index, const std::string &extract) {
     bool ok = true;
+    cove::CReader reader(program, cmd.cflags, c_dir);
+    program.c_reader = &reader;
+
+    // libclang's answers are kept whatever the result, as the checks of an edited program ask them again.
+    auto done = [&](bool result) {
+        program.c_reader = nullptr;
+
+        return reader.save() && result;
+    };
 
     // Before the headers, which are read with each module's own preprocessor lines.
     for (const auto &module : program.modules) {
@@ -527,21 +536,21 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     }
 
     // The C compiler decides the lines `#if` keeps before anything reads them, libclang included (spec 2.4).
-    if (!ok || !cove::decide_conditionals(program, cmd, c_dir) || !cove::read_c_headers(program, cmd.cflags, c_dir)) {
-        return false;
+    if (!ok || !cove::decide_conditionals(program, cmd, c_dir) || !reader.read()) {
+        return done(false);
     }
 
     for (const auto &module : program.modules) {
-        cove::ModuleTypeOracle oracle(*module);
+        cove::ModuleTypeOracle oracle(*module, reader);
         ok = cove::parse_module_declarations(*module, oracle) && ok;
     }
 
     if (!ok || !cove::collect_declarations(program) || !cove::collect_tests(program)) {
-        return false;
+        return done(false);
     }
 
     for (const auto &module : program.modules) {
-        cove::ModuleTypeOracle oracle(*module);
+        cove::ModuleTypeOracle oracle(*module, reader);
         ok = cove::parse_module_bodies(*module, oracle, check_only) && ok;
     }
 
@@ -588,7 +597,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
         cove::write_index(program, *index, clean ? &unused : nullptr);
     }
 
-    return ok && cove::emit_program(program, check_only ? "" : c_dir, c_files);
+    return done(ok && cove::emit_program(program, check_only ? "" : c_dir, c_files));
 }
 
 /** Generate C into `out_dir` and, if `exe` is not empty, compile it. */

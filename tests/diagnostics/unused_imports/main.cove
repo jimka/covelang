@@ -5,6 +5,11 @@ import std::libc::time;
 import layout;
 import exports;
 import std::libc::ctype;
+import vecs;
+// Each brings a struct that only a macro of vecs names (spec 2.4).
+import points;
+import marks;
+import cells;
 
 int main() {
     struct tm *t = nullptr;
@@ -12,6 +17,12 @@ int main() {
 #ifdef NEVER
     (void)isdigit('1');
 #endif
+    VECS(int) *v = nullptr;
+    (void)v;
+    VECS(point) point = { 1 };
+    VECS_DECLARE(mark, mark);
+    int cell = VECS_EMPTY(cell).n + point.n + mark.n;
+    (void)cell;
 
     return one() + text::size() - 3 + (int)layout::offset() + exported_three() - 3;
 }
