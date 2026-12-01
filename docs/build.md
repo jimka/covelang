@@ -256,7 +256,13 @@ int f() {
 ...
 ```
 
-A path is absolute, or relative to the project directory in a project and to the current directory for a single file. A file the check does not load is ignored, and empty stdin checks the saved files. Input that does not follow the format, such as a count larger than the text that follows or than 64 MiB, is an error, and the check stops before it loads anything. C headers are still read from disk, and so are the files that module search and test discovery look for: a module or test file that exists only in the editor is not found.
+A path is absolute, or relative to the project directory in a project and to the current directory for a single file. A file the check does not load is ignored, and empty stdin checks the saved files. Input that does not follow the format, such as a count larger than the text that follows or than 64 MiB, is an error, and the check stops before it loads anything.
+
+A text may be a C header's too, which libclang then reads in place of the saved header, and the C header cache is read only while each header has the text it recorded. Module search and test discovery find a file that has a text but is not on disk, so a module or test file the editor has not saved yet is checked. The configured C compiler, which Cove asks which lines an `#if` keeps and about names no header that Cove reads declares, reads only files on disk. So where Cove takes those answers for a module whose C reads an unsaved header, a warning at the header's line 1 says the answers come from the saved text:
+
+```text
+source/calc.h:1:1: warning: Cove reads this header's unsaved text, but the C compiler, which Cove asks about '#if' lines and names it cannot find, reads it as saved; save it to have those answers follow (spec 2.4)
+```
 
 ## The editor index
 
@@ -282,7 +288,7 @@ use|source/main.cove|6|19|3|method|source/geo.cove|12|9|int (const struct Point 
 use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)
 ```
 
-The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used. A C struct's members and a C tag have the places their header declares them at, a tag's definition when the headers define it. The header cache keeps these places. A reader takes the lines with ten or eleven fields as names, and the block, partial, binding, export, impl, implements, import, member, passes, tag, test, unused, scope, skip and keyword lines below as what they are, and skips any other line, which a later version may add.
+The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used. A C struct's members and a C tag have the places their header declares them at, a tag's definition when the headers define it. The header cache keeps these places. A reader takes the lines with ten or eleven fields as names, and the block, partial, binding, export, impl, implements, import, member, passes, tag, test, unused, scope, header, skip and keyword lines below as what they are, and skips any other line, which a later version may add.
 
 Each file's names are followed by its `block` lines, and a `partial` line when one of its function bodies has a syntax error. After the names of every file come the `binding`, `export`, `impl`, `implements`, `import`, `member`, `tag`, `test` and `unused` lines below, sorted, then the `scope` lines, the `skip` lines, and last the `keyword` lines. An editor's completion reads them. A `member` line is written for each field and method of each type that a line's detail names, of what that type points to, holds as an array or returns as a function, at any depth, and of the types of those members in turn. Each holds eight fields, separated by tabs:
 
@@ -360,6 +366,8 @@ block|source/main.cove|4|12|9|1|block
 ```
 
 A function body with a syntax error, which `cove check` goes on past, gives no block line for its function and no line for a name in it. After its file's block lines, a `partial` line, two fields, says so: `partial` and the file, as in `partial|source/geo.cove`. An editor that checks as the user types can keep its earlier index while one is printed, since the function being typed has lost its records in the new one.
+
+A `header` line, two fields, names each file the reading of the C headers read, sorted, as libclang named it: `header` and the file, as in `header|source/calc.h`. An editor checks again each build whose index lists a header when that header's text changes.
 
 A `binding` line, four fields, gives each module name a file binds, which it can put before `::`: `binding`, the file, the name and the module's file. An `import` line, with the fields of an export line, gives each name a file's imports bind unqualified, listed, renamed with `as` or brought by `*` ([spec 2.5](spec.md#25-qualified-names)); a name that two `*` imports give has none, since using it is an error. So a file sees unqualified its locals, the names of its own export lines that it declares or that are C names, the names of its import lines, and the C names of the export lines of each module its binding lines name ([spec 2.2](spec.md#22-visibility)):
 
