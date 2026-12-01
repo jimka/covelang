@@ -183,4 +183,11 @@ const Expr *lane_group_of(const Expr *expr) {
     return expr->swizzle || expr->kind == ExprKind::Index ? lane_group_of(expr->lhs) : nullptr;
 }
 
+const Expr *written_operand(const Expr &e) {
+    bool stores = e.kind == ExprKind::Assign || e.kind == ExprKind::PostIncDec ||
+                  (e.kind == ExprKind::Unary && (e.op == "++" || e.op == "--"));
+
+    return stores ? e.lhs : nullptr;
+}
+
 } // namespace cove

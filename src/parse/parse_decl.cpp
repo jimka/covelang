@@ -178,6 +178,8 @@ bool allows_return_list(DeclContext ctx) {
 } // namespace
 
 DeclGroup *Parser::parse_top_level_item() {
+    StatementStart start(_statement_start, _pos);
+
     if (peek().kind == TokenKind::Directive) {
         return parse_directive();
     }
@@ -327,7 +329,7 @@ void Parser::parse_one_declarator(DeclGroup *group, DeclContext ctx) {
         reject_declarator_list(ctx);
     }
 
-    expect(";", "after declaration");
+    expect_semicolon("after declaration");
 }
 
 /**
@@ -589,6 +591,7 @@ void Parser::parse_impl_type(ImplDecl &impl) {
  * @param ctx - DeclContext::Impl or DeclContext::Trait, which also picks the error messages.
  */
 DeclGroup *Parser::parse_impl_or_trait_function(DeclContext ctx) {
+    StatementStart start(_statement_start, _pos);
     bool in_impl = ctx == DeclContext::Impl;
     DeclGroup *group = parse_declaration(ctx, true);
     bool one_function = group->kind == GroupKind::Declarations && group->decls.size() == 1 &&

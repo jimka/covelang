@@ -139,6 +139,31 @@ out=$(index 2>/dev/null)
 sed -i '$d' source/geo.cove
 sed -i '$d' source/geo.cove
 
+# The syntax errors of a statement being typed are reported, and the body parses on, with no partial line: a member
+# name missing after `.`, a `;` missing at a line's end, and a name missing after `::`.
+cp source/main.cove main.saved
+cat >source/main.cove <<'COVE'
+import geo { Point };
+import c "calc.h";
+
+int main() {
+    Point p = { .x = 2, .y = LIMIT };
+    p.
+    int total = twice(p.x)
+    total = total + 1;
+    Point::
+}
+COVE
+fails "expected a member name, found 'int'" "$COVE" check --index
+[[ $stderr == *"expected ';' after declaration, found 'total'"* && $stderr == *"expected a name after '::', found '}'"* ]]
+[ "$(grep -c ': error: ' <<<"$stderr")" -eq 3 ]
+out=$(index 2>/dev/null)
+[[ $out != *"partial|"* ]]
+[[ $out == *"use|source/main.cove|6|5|1|variable|source/main.cove|5|11|struct Point"* ]]
+[[ $out == *"use|source/main.cove|8|13|5|variable|source/main.cove|7|9|int"* ]]
+[[ $out == *"use|source/main.cove|9|5|5|struct|source/geo.cove|2|8|"* ]]
+mv main.saved source/main.cove
+
 # --unsaved: the index describes stdin's text of geo.cove, a line lower than the saved file, which stays as it was.
 cp source/geo.cove geo.saved
 (echo; cat source/geo.cove) >geo.buffer

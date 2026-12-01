@@ -585,11 +585,11 @@ void mark_pointers(const Module &module, uint32_t begin, uint32_t end, Moved &mo
     const Stmt *body = moved.function->body;
 
     for (const Expr &e : module.ast.all<Expr>()) {
-        bool stored = e.kind == ExprKind::Assign || e.kind == ExprKind::PostIncDec ||
-                      (e.kind == ExprKind::Unary && (e.op == "++" || e.op == "--"));
         bool in_body = body->loc.offset < e.loc.offset && e.loc.offset < body->end_loc.offset;
 
-        if ((selected(e.loc) && stored) || (in_body && e.kind == ExprKind::Unary && e.op == "&")) {
+        if (selected(e.loc) && written_operand(e) != nullptr) {
+            mark(written_operand(e));
+        } else if (in_body && e.kind == ExprKind::Unary && e.op == "&") {
             mark(e.lhs);
         } else if (in_body && e.kind == ExprKind::Call && e.receiver == ReceiverKind::Address) {
             mark(e.lhs->lhs);

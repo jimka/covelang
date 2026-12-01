@@ -4,11 +4,13 @@
 
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "parse/parser.h"
@@ -52,6 +54,24 @@ enum class SelfScope : uint8_t {
     StaticBody,
     /** The body of a method: both. */
     MethodBody,
+};
+
+/**
+ * Sets `Parser::_statement_start` to the first token of a statement or declaration while it is parsed, and gives the
+ * enclosing one's back after it, so that the brackets end_line_at_missing counts are always the innermost one's.
+ */
+class StatementStart {
+public:
+    StatementStart(size_t &start, size_t pos) : _start(&start), _enclosing(std::exchange(start, pos)) {}
+    ~StatementStart() { *_start = _enclosing; }
+    StatementStart(const StatementStart &) = delete;
+    StatementStart(StatementStart &&) = delete;
+    StatementStart &operator=(const StatementStart &) = delete;
+    StatementStart &operator=(StatementStart &&) = delete;
+
+private:
+    size_t *_start;
+    size_t _enclosing;
 };
 
 /** Whether a declarator must, must not, or may declare a name. */
@@ -106,6 +126,10 @@ private:
     bool at_identifier(size_t ahead = 0) const;
     bool accept(std::string_view spelling);
     const Token &expect(std::string_view spelling, std::string_view context);
+    void expect_semicolon(std::string_view context);
+    const Loc &previous_loc() const;
+    void report_missing(const std::string &what);
+    void end_line_at_missing();
     Ident expect_identifier(std::string_view what);
     Ident expect_declared_name(std::string_view what);
     [[noreturn]] void fail_here(const std::string &message) const;
@@ -270,6 +294,18 @@ private:
      * declaration's types, in a header for any other file-scope text (spec 2.4).
      */
     Printed _printed = Printed::InPlace;
+
+    /** The cursor at the last error the parser reported and went on past (report_missing); none before the first. */
+    size_t _missing_at = SIZE_MAX;
+
+    /** The first token of the statement or declaration being parsed, innermost (StatementStart). */
+    size_t _statement_start = 0;
+
+    /** Where a line ends a statement whose name is not typed yet (end_line_at_missing); none when SIZE_MAX. */
+    size_t _line_end = SIZE_MAX;
+
+    /** The `;` peek gives at `_line_end`, placed at the token there, which the parser reads after it. */
+    Token _line_end_token;
 
     /** Innermost last. Maps each declared name to whether it is a type name. */
     std::vector<std::unordered_map<std::string, bool>> _scopes;

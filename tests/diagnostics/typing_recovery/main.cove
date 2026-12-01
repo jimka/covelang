@@ -1,0 +1,81 @@
+// The three syntax errors that typing makes most are reported, and parsing goes on past them.
+struct Point {
+    int x;
+    int y;
+}
+
+impl Point {
+    static Point origin() {
+        return (Point){ 0, 0 };
+    }
+}
+
+int twice(int x) {
+    return 2 * x;
+}
+
+int member(Point p) {
+    p.
+    return 0;
+}
+
+int semicolon(int x) {
+    int total = 0;
+    total = twice(x)
+    return total;
+}
+
+int continued(int a, int b) {
+    int x = a
+        + b;
+
+    return x;
+}
+
+int path(void) {
+    Point::
+}
+
+int next_lines(Point p, int *out) {
+    int i = 0;
+    p.
+    (void)i;
+    p.
+    ++i;
+    p.
+    *out = i;
+    Point::
+    (void)0;
+
+    (void)twice(p.
+        -1);
+    int inside[] = { p.
+        -1 };
+    p. }
+
+int unused_line(Point p) {
+    return twice(p.
+        x);
+}
+
+int do_while(Point p) {
+    int i = 3;
+    do {
+        i--;
+    } while (p.
+        - i > 0);
+
+    return i;
+}
+
+int same_line(void) {
+    int x = 0;
+    int y = 0;
+    x = 1 y = 2;
+
+    return x + y;
+}
+
+int main(void) {
+    return member(Point::origin()) + semicolon(1) + continued(1, 2) + path() + next_lines(Point::origin(), nullptr) + unused_line(Point::origin()) + same_line() + do_while(Point::origin());
+}

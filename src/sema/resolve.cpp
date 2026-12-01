@@ -377,6 +377,10 @@ private:
 
     /** Resolve a type name used without a keyword: a typedef, or a struct tag used as a type name (spec 7.1). */
     void resolve_type_name(NamePath &path) {
+        if (path.segments.back().name.empty()) {
+            return;  // as in resolve_value_name
+        }
+
         // `Self` is the impl's struct, or in a trait the trait itself, which has no C spelling (spec 3.1).
         // In a generic impl or an impl on one instance, `Self` takes the head's type arguments, and none written; in a
         // trait none either, which resolve_type_args, skipping a trait's names, would not report (spec 8.3).
@@ -906,6 +910,11 @@ private:
     }
 
     void resolve_value_name(NamePath &path) {
+        // A name not yet typed after `::`, which the parser reported (parse_name_path): left unbound, with no finding.
+        if (path.segments.back().name.empty()) {
+            return;
+        }
+
         if (!path.is_qualified()) {
             note_deferred_use(path.segments[0].name);
 
