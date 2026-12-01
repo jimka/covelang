@@ -1252,7 +1252,35 @@ private:
             check_written_name(name, type != nullptr && type->kind == TypeKind::Function, false);
         }
 
-        _locals.back().names[name.name] = ref;
+        auto [earlier, added] = _locals.back().names.try_emplace(name.name, ref);
+
+        // On a clash the first binding stays; any other later declaration binds the name, as in C.
+        if (!added && redeclares(earlier->second, ref)) {
+            uint32_t line = earlier->second.decl != nullptr ? earlier->second.decl->name.loc.line
+                                                            : earlier->second.enumerator->name.loc.line;
+            error(name.loc, "'" + name.name + "' is already declared in this block, on line " + std::to_string(line) +
+                                " (C23 6.7)");
+        } else if (!added) {
+            earlier->second = ref;
+        }
+    }
+
+    /**
+     * Whether two declarations of one name in one block break C23 6.7's constraint: both are ordinary identifiers, a
+     * variable, function, typedef or enumeration constant, and not both declarations with linkage, an `extern` or a
+     * function's, nor both typedefs, which C allows when they name the same type and the C compiler judges.
+     */
+    static bool redeclares(const LocalRef &earlier, const LocalRef &later) {
+        auto ordinary = [](const LocalRef &ref) { return ref.decl != nullptr || ref.enumerator != nullptr; };
+        auto storage = [](const LocalRef &ref) { return ref.decl != nullptr ? ref.decl->group->storage : 0; };
+        auto linked = [&](const LocalRef &ref) {
+            bool function = ref.decl != nullptr && ref.decl->type->kind == TypeKind::Function;
+
+            return (storage(ref) & STORAGE_EXTERN) != 0 || (function && (storage(ref) & STORAGE_TYPEDEF) == 0);
+        };
+        bool typedefs = (storage(earlier) & storage(later) & STORAGE_TYPEDEF) != 0;
+
+        return ordinary(earlier) && ordinary(later) && !(linked(earlier) && linked(later)) && !typedefs;
     }
 
     /**

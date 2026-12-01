@@ -1,0 +1,2 @@
+main.cove:4:9: error: 'b' is already declared in this block, on line 3 (C23 6.7)
+main.cove:30:9: error: 'GREEN' is already declared in this block, on line 29 (C23 6.7)
