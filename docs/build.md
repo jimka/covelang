@@ -290,7 +290,7 @@ use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)
 
 The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used. A C struct's members and a C tag have the places their header declares them at, a tag's definition when the headers define it. The header cache keeps these places. A reader takes the lines with ten or eleven fields as names, and the block, partial, binding, export, impl, implements, import, member, passes, tag, test, unused, scope, header, skip and keyword lines below as what they are, and skips any other line, which a later version may add.
 
-Each file's names are followed by its `block` lines, and a `partial` line when one of its function bodies has a syntax error. After the names of every file come the `binding`, `export`, `impl`, `implements`, `import`, `member`, `tag`, `test` and `unused` lines below, sorted, then the `scope` lines, the `skip` lines, and last the `keyword` lines. An editor's completion reads them. A `member` line is written for each field and method of each type that a line's detail names, of what that type points to, holds as an array or returns as a function, at any depth, and of the types of those members in turn. Each holds eight fields, separated by tabs:
+Each file's names are followed by its `block` lines, and a `partial` line for each of its function bodies with a syntax error. After the names of every file come the `binding`, `export`, `impl`, `implements`, `import`, `member`, `tag`, `test` and `unused` lines below, sorted, then the `scope` lines, the `header` lines, the `skip` lines, and last the `keyword` lines. An editor's completion reads them. A `member` line is written for each field and method of each type that a line's detail names, of what that type points to, holds as an array or returns as a function, at any depth, and of the types of those members in turn. Each holds eight fields, separated by tabs:
 
 | Field | Meaning |
 |---|---|
@@ -365,7 +365,7 @@ block|source/main.cove|4|5|9|1|function
 block|source/main.cove|4|12|9|1|block
 ```
 
-A function body with a syntax error, which `cove check` goes on past, gives no block line for its function and no line for a name in it. After its file's block lines, a `partial` line, two fields, says so: `partial` and the file, as in `partial|source/geo.cove`. An editor that checks as the user types can keep its earlier index while one is printed, since the function being typed has lost its records in the new one.
+A function body with a syntax error, which `cove check` goes on past, gives no block line for its function and no line for a name in it. A `partial` line, four fields, says so: `partial`, the file, and the line and column of the function's name, as in `partial|source/geo.cove|12|5`. An editor that checks as the user types can keep its earlier index while one is printed, since the function being typed has lost its records in the new one, and say which body does not parse.
 
 A `header` line, two fields, names each file the reading of the C headers read, sorted, as libclang named it: `header` and the file, as in `header|source/calc.h`. An editor checks again each build whose index lists a header when that header's text changes.
 
@@ -421,7 +421,7 @@ The refusals are messages meant to be shown, not a list to match: [editors](edit
 
 ## Queries
 
-`cove query KIND SUBJECT` answers one question about a program's names in a few lines, for AI agents and other tools that would otherwise grep and read whole files: where a name is declared, what it is, who uses or calls it, what it calls and what implements it. In a project it checks the program, when `source/main.cove` exists, and the test build, when a `*_test.cove` file exists, as `cove check --index` and `cove check --tests --index` would, and answers from both indexes ([The editor index](#the-editor-index)); with a file after the subject it checks that file's program. Nothing is stored: each query checks again, so an answer is never older than the files, and `--unsaved` gives the editor's text as for `cove check`. The checks print no diagnostics; when they found an error, the answer ends with `note: the check found errors, so answers may be incomplete; run 'cove check' to see them`.
+`cove query KIND SUBJECT` answers one question about a program's names in a few lines, for AI agents and other tools that would otherwise grep and read whole files: where a name is declared, what it is, who uses or calls it, what it calls and what implements it. In a project it checks the program, when `source/main.cove` exists, and the test build, when a `*_test.cove` file exists, as `cove check --index` and `cove check --tests --index` would, and answers from both indexes ([The editor index](#the-editor-index)); with a file after the subject it checks that file's program. Nothing is stored: each query checks again, so an answer is never older than the files, and `--unsaved` gives the editor's text as for `cove check`. The checks print no diagnostics. After the answer comes a note for each function body with a syntax error, whose calls and uses the index leaves out, as in `note: source/geo.cove:37:5: the body of 'broken' does not parse, so its calls and uses are left out`; and when the checks found any error, the answer ends with `note: the check found errors, so answers may be incomplete; run 'cove check' to see them`.
 
 The subject is a name or a place:
 
@@ -432,7 +432,7 @@ The subject is a name or a place:
 | `source/main.cove:10:27` | what the name at line 10, column 27 (in bytes) of that file is declared as |
 | `source/main.cove:10` | the first declaration on line 10, else its first name |
 
-A local, or a C declaration, is found by its place only. A relative file is taken from the directory `cove` was started in.
+A local, or a C declaration, is found by its place only. A relative file is taken from the directory `cove` was started in. A Cove file that no index holds, as a subject's file or the file of `outline`, is an error that says why, naming the checks that ran: `cove: error: 'source/old.cove' is in no build: neither 'cove check' nor 'cove check --tests' loads it`, as no import reaches it or a target file of another architecture stands for it ([spec 2.7](spec.md#27-target-files)); while a build's check stops before name resolution, which might have loaded it, `cove: error: no index holds 'source/old.cove': 'cove check --tests' stopped before name resolution; run it to see why`; and for a file that cannot be read, `cove: error: cannot read 'source/none.cove'`.
 
 | Kind | Answer |
 |---|---|
@@ -495,7 +495,7 @@ source/main.cove:7:5: function main: int main()
 
 A kind with nothing to answer prints `(none)`. The exit status is 0 for an answer, 1 for a subject that names nothing (`cove: error: no declaration named 'twise' (a local is found by its place, FILE:LINE:COL)`) or for checks that stopped before name resolution, which print no index and show the errors that stopped them as `cove check` does, a missing entry file or malformed `--unsaved` text among them, and 2 for a command line it rejects.
 
-Limits: a qualifier matches the end of the scope path, so `source::geo::twice` names `twice` too; a trait's function is named without its trait, `area` and not `Area::area`; a field is qualified by its type when the index has member lines for that type. `callers` counts any use of a function, its address taken too, and none through a function pointer or a function-like macro, and a function body with a syntax error, which the index leaves out, has none. A file neither build loads is not queried.
+Limits: a qualifier matches the end of the scope path, so `source::geo::twice` names `twice` too; a trait's function is named without its trait, `area` and not `Area::area`; a field is qualified by its type when the index has member lines for that type. `callers` counts any use of a function, its address taken too, and none through a function pointer or a function-like macro, and a function body with a syntax error, which the index leaves out, has none, which the note after the answer says.
 
 ### For AI agents
 
