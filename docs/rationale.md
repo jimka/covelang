@@ -480,6 +480,37 @@ int pick__pick(void) {
 - Evaluating `#if` in Cove: it repeats the preprocessor and still needs every header's macros.
 - Keeping the conditionals in the generated C: an exported `inline` body could then be checked one way and compiled another in a module that reads the condition otherwise.
 
+## Macro calls
+
+A call of a function-like macro is what the module's C file makes of it: a type, a statement that declares names, or a value of the type C gives it. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor).
+
+```cove
+// with vec.h: struct vec_int { int n; };, #define VEC(T) struct vec_##T and #define FIRST(list) ((list)[0])
+import c "vec.h";
+
+int first_size(VEC(int) **lists) {
+    VEC(int) *p = FIRST(lists);
+    return p.n + FIRST(lists).n;
+}
+```
+```c
+// generated C, abridged, in module vec
+int vec__first_size(VEC(int) **lists) {
+    VEC(int) *p = FIRST(lists);
+    return p->n + FIRST(lists)->n;
+}
+```
+
+**Why.** libclang already preprocesses and types the module's C file, so it is asked what a call is, rather than guessing from the macro's tokens: `VEC(int) *p` was read as a product, `DECLARE_COUNTER(hits);` left `hits` undeclared, and `.` on a macro's result could not auto-deref. A call that names a type is printed as written, since its arguments are C tokens that C pastes, as in `struct vec_##T`. In a statement that declares, only the argument that spells a declared name is C tokens, found where libclang puts that name in the call; the others are values, so `helper()` in `DECLARE_INIT(y, helper())` is the Cove function, lowered, and a typo there is an error. A value's type depends on the arguments, so each argument stands for a value of its Cove type, a Cove struct defined as Cove prints it. Where C cannot type a call that way, a warning says so where a decision needs the type, rather than printing a guess.
+
+**Cost.** One parse of a module's C file per new question, about 40 ms, with a precompiled preamble so that the next question of that file costs a few milliseconds; the answers are kept in `cove-c-macros.cache` until a header or a file's preprocessor lines change. A macro whose replacement is one parenthesized group, as `MAX` and `assert`, is never asked about as a type, and a statement's value is not asked for.
+
+**Not chosen.**
+
+- Expanding macros in Cove from their tokens: it repeats the preprocessor and meets the C library's reserved internals.
+- Reading the types from the generated C after it is printed: printing needs them, for `.` and `->`.
+- Lowering a type call's arguments as Cove: `VEC(Point)` would print `VEC(struct main__Point)`, which pastes to `struct vec_struct main__Point`.
+
 ## Target files
 
 A module can have a version per architecture: `group.x86_64.cove` replaces `group.cove` when the build targets x86-64. Rules: [spec 2.7](spec.md#27-target-files).
