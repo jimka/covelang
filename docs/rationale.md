@@ -447,9 +447,38 @@ An `#include` inside a body is an error for the same reason: Cove reads a file's
 
 - A list of the compilers' builtins and predefined names: gcc publishes none, gcc and clang differ, and each release adds some.
 - Scanning a file's text for its `#define`s and `#include`s: it would repeat the lexer's rules for comments, strings and continued lines, and could not tell which lines an `#if` skips.
-- Taking the lines libclang skips as those the C compiler skips, for names: they differ wherever an `#if` tests the compiler, as `#ifdef __clang__` does. Argument counts and an `#include` inside a body still go by libclang's, for now.
+- Taking the lines libclang skips as those the C compiler skips: they differ wherever an `#if` tests the compiler, as `#ifdef __clang__` does. Since the build's compiler decides every `#if` before anything reads the file, names, argument counts and an `#include` inside a body all follow it.
 - A run of the C compiler per name: a check of a program that uses std would start a process for each builtin std uses.
 - Accepting an `#include` inside a body and leaving the names after it to the C compiler: the rest of the file would go unchecked without a word. Accepting it later stays compatible, should Cove learn to read it at its place.
+
+## Conditional code
+
+The C compiler decides which lines a file's `#if`s keep, before Cove reads the file, and Cove reads, checks and prints only those. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor).
+
+```cove
+// pick.cove
+#ifdef FAST
+int pick() { return 1; }
+#else
+int pick() { return 2; }
+#endif
+```
+```c
+// generated C, abridged, without -DFAST
+int pick__pick(void) {
+    return 2;
+}
+```
+
+**Why.** Cove used to read every line, also the branch the build skips, so the two `pick`s were defined twice, and code only one build compiles was checked in every build. Which lines a build keeps depends on its compiler and flags (`#ifdef __clang__`, `-DFAST`) and on its headers' macros, which only that compiler's preprocessor knows exactly, so it is asked. Every stage after it, libclang's reading of the file's own lines included, sees one file, the one the build compiles. An argument a macro drops in this build, as `assert`'s under `NDEBUG`, is not compiled either, so a release build does not check `assert(p == self._last)` for a field it no longer declares; the macro's expansion says which arguments it keeps, read once per macro with the other macro probes.
+
+**Cost.** One run of the compiler with `-E` for every module with a conditional, kept in `cove-c-kept.cache` until the file's preprocessor lines, a file they include, the compiler or the flags change; a program with no conditional of its own never runs it. A build cannot go on without that compiler.
+
+**Not chosen.**
+
+- libclang's own decisions: libclang is clang, so `#ifdef __clang__` and `#if __GNUC__ >= 13` read differently from gcc, and code gcc compiles would silently go.
+- Evaluating `#if` in Cove: it repeats the preprocessor and still needs every header's macros.
+- Keeping the conditionals in the generated C: an exported `inline` body could then be checked one way and compiled another in a module that reads the condition otherwise.
 
 ## Target files
 
