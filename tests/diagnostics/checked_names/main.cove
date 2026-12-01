@@ -57,7 +57,7 @@ int typed(void) {
     return 0;
 }
 
-int unchecked(int length) {
+int by_role(int length) {
 #if 0
     nope(1, 2, 3);
     (void)geo::twice(1, 2, 3);
@@ -67,7 +67,7 @@ int unchecked(int length) {
     VEC(int) *v = 0;  // declares v: the macro names a type
     (void)v;
 
-    return (int)(a + b) + MAX(lenght, 0);
+    return (int)(a + b) + MAX(lenght, 0);  // MAX uses it as a value, so it is checked
 }
 
 int checked_argument(int length) {

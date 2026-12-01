@@ -12,3 +12,4 @@ main.cove:44:15: warning: Cove cannot tell the type of this call of 'CAT', so '.
 main.cove:45:28: warning: Cove cannot tell the type of this call of 'FIRST', so '.v' is printed as written: the type of its argument 'CAT(a, b)' is unknown (spec 2.4)
 main.cove:46:19: warning: Cove cannot tell the type of this call of 'HALF', so '.v' is printed as written: C gives it a type that Cove does not model (spec 2.4)
 main.cove:32:27: error: 'strat' is not declared (spec 2.4)
+main.cove:38:9: error: 'lenght' is not declared (spec 2.4)

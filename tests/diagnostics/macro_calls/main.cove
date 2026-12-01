@@ -35,7 +35,7 @@ int main(void) {
     MAX(1, 2.5).x;
     isdigit('1').x;
     offsetof(struct Pair, b).x;
-    MAX(lenght, 0);
+    MAX(lenght, 0);  // MAX uses it as a value, so it is checked
     int ab = 1;
     CAT(a, b).x;
     (void)CAT(a, b);

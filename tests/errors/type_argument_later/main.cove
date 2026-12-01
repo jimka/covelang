@@ -1,7 +1,7 @@
-// At file scope a type declared later is not yet known, so it is read as a value.
+// At file scope a type declared later is not yet known, so where a value may stand, as in sizeof, it is read as one.
 import c "stddef.h";
 
-static_assert(offsetof(Later, x) == 0);
+static_assert(sizeof(Later) == 4);
 
 struct Later { int x; }
 

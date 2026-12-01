@@ -50,26 +50,11 @@ Stmt *Parser::parse_block_item() {
 
     // A statement that is a macro call and nothing more declares what its expansion declares (spec 2.4).
     const MacroAnswer *macro = macro_answer(0);
-    size_t name = _pos;
     Stmt *stmt = parse_statement();
     const Expr *call = stmt->kind == StmtKind::Expr ? stmt->expr : nullptr;
     bool whole = call != nullptr && call->kind == ExprKind::Call && call->lhs->kind == ExprKind::Name &&
                  call->lhs->loc.offset == loc.offset;
     stmt->macro_answer = macro != nullptr && whole && !macro->declares.empty() ? macro : nullptr;
-
-    // An argument that spells a declared name is C tokens, as the question read them, and printed so; the others are
-    // values, resolved, checked and lowered.
-    std::vector<size_t> ends = stmt->macro_answer != nullptr ? macro_argument_ends(name) : std::vector<size_t>{};
-
-    for (const MacroAnswer::Declared &declared : stmt->macro_answer != nullptr ? macro->declares
-                                                                               : decltype(MacroAnswer::declares){}) {
-        auto end = std::ranges::upper_bound(ends, declared.at);
-        auto index = static_cast<size_t>(end - ends.begin());
-
-        if (declared.at != std::string::npos && index < call->args.size()) {
-            call->args[index]->dropped = true;
-        }
-    }
 
     return stmt;
 }

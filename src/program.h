@@ -33,6 +33,7 @@ enum class NameProblem : uint8_t {
     OwnLineInHeader,  // a name of an own preprocessor line, printed into C other modules read
     OwnLineInPlace,   // a name of an own line kept in place, printed before the module's code
     MacroReplacesName,  // a local or parameter spelled like a macro of the module's own `#define`
+    UntoldArgument,     // a warning: libclang cannot tell how a call uses a name argument, left to the C compiler
 };
 
 /** Where the generated C prints what name resolution is resolving, which decides the C it sees (spec 2.4). */
@@ -60,6 +61,9 @@ struct NameFinding {
 
     /** MacroReplacesName: the local or parameter. */
     Ident local{};
+
+    /** UntoldArgument: the call's callee. */
+    const NamePath *callee = nullptr;
 };
 
 struct Module;

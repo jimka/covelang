@@ -215,6 +215,9 @@ private:
     const SemType *comma_type(Expr *expr);
     const SemType *call_type(Expr *expr);
     const SemType *macro_call_type(Expr *call);
+    bool check_macro_call(Expr *call);
+    void check_designator(Expr *arg, const Expr *base);
+    static const Expr *macro_argument_at(const Expr *call, size_t piece);
     std::string question_argument(Expr *arg, MacroQuestion &question, std::string &why);
     void add_cove_tags(const SemType *type, bool by_value, MacroQuestion &question);
 

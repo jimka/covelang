@@ -270,8 +270,8 @@ private:
 
     /**
      * Each identifier of each preprocessor line as a word, of each line the build skips (Module::skipped_tokens),
-     * which another build may compile, and of each macro argument the expansion drops (Expr::dropped) or a macro type
-     * takes, which nothing resolves (spec 2.4).
+     * which another build may compile, and of each macro argument kept as written (ExprKind::MacroTokens) or that a
+     * macro type takes, which nothing resolves (spec 2.4).
      */
     void directive_words() {
         for (const Token &token : _module.skipped_tokens) {
@@ -289,7 +289,7 @@ private:
         }
 
         for (const Expr &expr : _module.ast.all<Expr>()) {
-            if (expr.dropped) {
+            if (expr.kind == ExprKind::MacroTokens) {
                 text_words(expr.macro_arg_text);
             }
         }
@@ -408,8 +408,17 @@ void walk(ImportUses &uses, const Module &module, const ImplTable &impls) {
         }
     }
 
+    // A member name in a macro's argument is a field's, which no import brings (spec 2.4).
+    std::unordered_set<const Expr *> members;
+
+    for (const Expr &call : module.ast.all<Expr>()) {
+        for (const Expr *arg : call.kind == ExprKind::Call ? call.args : std::vector<Expr *>{}) {
+            members.insert(arg->macro_role.kind == MacroRole::Member ? designator_head(arg) : nullptr);
+        }
+    }
+
     for (const Expr &expr : module.ast.all<Expr>()) {
-        if (expr.kind == ExprKind::Name) {
+        if (expr.kind == ExprKind::Name && !members.contains(&expr)) {
             uses.name(expr.name);
         }
 

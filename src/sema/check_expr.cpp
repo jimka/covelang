@@ -134,6 +134,8 @@ const SemType *Checker::compute_type(Expr *expr) {
     case ExprKind::AlignofType:
     case ExprKind::TypeArg:
         return sizeof_type(expr);
+    case ExprKind::MacroTokens:
+        return _types.unknown();
     case ExprKind::Generic:
         return generic_type(expr);
     case ExprKind::Coalesce:
@@ -721,15 +723,23 @@ const SemType *Checker::call_type(Expr *expr) {
         report_replaced_name(*_module, callee->name.segments[0], true);
     }
 
-    // An argument the macro's expansion drops is not compiled, so it has no type (spec 2.4).
+    // A macro's argument C looks nothing up in, a member name and an unknown type name have no type (spec 2.4).
     for (Expr *arg : expr->args) {
-        if (!arg->dropped) {
+        MacroRole::Kind role = arg->macro_role.kind;
+
+        if (role == MacroRole::Value || (role == MacroRole::Type && arg->kind != ExprKind::Name)) {
             check_expr(arg);
         }
     }
 
     // A function-like macro's call has the type C gives it, unless it is a statement, whose value nothing uses.
     const CName *macro = callee->kind == ExprKind::Name ? callee->name.c_decl : nullptr;
+    auto by_role = [](const Expr *arg) { return arg->macro_role.kind != MacroRole::Value; };
+    bool roles = std::ranges::any_of(expr->args, by_role);
+
+    if (((macro != nullptr && macro->function_like && expr->preprocessor_split) || roles) && !check_macro_call(expr)) {
+        return _types.unknown();
+    }
 
     if (macro != nullptr && macro->function_like) {
         return _statement != nullptr && _statement->kind == StmtKind::Expr && _statement->expr == expr

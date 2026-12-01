@@ -41,11 +41,12 @@ struct CName {
     /** An object-like macro whose expansion is a type, `#define u8 unsigned char`; `type` is that type (spec 2.4). */
     bool names_type = false;
 
-    /**
-     * A function-like macro: per parameter, its variadic part last, whether its expansion in this C file uses that
-     * argument, which it otherwise drops, as `assert` under NDEBUG, or only stringizes or pastes; empty when not known.
-     */
-    std::vector<bool> uses{};
+    /** A function-like macro: its named parameters, and whether it ends in `...` (C23 6.10.5). */
+    uint8_t params = 0;
+    bool variadic = false;
+
+    /** A function-like macro: the role of each argument of a call of the canonical shape; empty when not probed. */
+    std::vector<MacroRole> roles{};
 
     /** A function-like macro whose replacement is empty or one parenthesized group: never a type or a declaration. */
     bool parenthesized = false;
@@ -163,13 +164,10 @@ struct MacroAnswer {
     /** `typedef <call> __cove_type__;`: the type a macro call names. */
     const SemType *type = nullptr;
 
-    /** A variable or function a call declares, typed, and where an argument spells its name. */
+    /** A variable or function a call declares, typed. */
     struct Declared {
         std::string name;
         const SemType *type = nullptr;
-
-        /** The offset in the call's text of the argument token that spells the name; npos when the expansion does. */
-        size_t at = std::string::npos;
     };
 
     /** `void __cove_stmt__(void) { <call>; }`: each variable or function the call declares in that block. */
@@ -183,6 +181,15 @@ struct MacroAnswer {
 
     /** When `value` is null: libclang's first error in the C written after the C file. */
     std::string problem;
+
+    /** A role probe's answer (CReader::macro_roles): one role per argument. */
+    std::vector<MacroRole> roles;
+};
+
+/** A call of `callee` with marker arguments whose pieces `shape` gives, `a` for one with tokens, `e` an empty one. */
+struct RoleProbe {
+    std::string callee;
+    std::string shape;
 };
 
 /**
@@ -224,10 +231,14 @@ public:
      * @param cove_tags - the Cove structs, unions and enums the snippet defines or declares, in its order, which the
      * answer's types use in place of a C tag of their C name.
      */
-    const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags);
+    const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags,
+                           const RoleProbe *probe = nullptr);
 
     /** The type and the declarations of the macro call written as `text`, `VEC(int)` (spec 2.4). */
     const MacroAnswer &macro_call(const Module &module, const std::string &text);
+
+    /** The role of each argument of a call of `probe.callee`, written as is, in `module`'s C file (spec 2.4). */
+    const std::vector<MacroRole> &macro_roles(const Module &module, const RoleProbe &probe);
 
     /** Write `cove-c-macros.cache` when this run asked a question it did not answer; false after reporting. */
     bool save();

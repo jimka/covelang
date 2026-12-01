@@ -483,37 +483,6 @@ std::string Parser::macro_call_text(size_t ahead) const {
     return "";
 }
 
-/**
- * Per argument of the macro call whose name is the token at index `name`, the offset in the call's text
- * (macro_call_text) of the `,` or `)` that ends it.
- */
-std::vector<size_t> Parser::macro_argument_ends(size_t name) const {
-    std::vector<size_t> ends;
-    size_t offset = _tokens[name].text.size() + 1;  // after the name and `(`
-    int depth = 0;
-
-    for (size_t i = name + 2; i < _tokens.size() && _tokens[i].kind != TokenKind::Eof; i++) {
-        const Token &before = _tokens[i - 1];
-        depth += static_cast<int>(_tokens[i].is("(")) - static_cast<int>(_tokens[i].is(")"));
-
-        // The `)` follows the last argument's text without a space.
-        if (depth < 0) {
-            ends.push_back(offset);
-            break;
-        }
-
-        offset += i > name + 2 && _tokens[i].loc.offset > before.loc.offset + before.text.size() ? 1 : 0;
-
-        if (depth == 0 && _tokens[i].is(",")) {
-            ends.push_back(offset);
-        }
-
-        offset += _tokens[i].text.size();
-    }
-
-    return ends;
-}
-
 /** libclang's answer for the call of an unqualified function-like macro `ahead` tokens on (spec 2.4); else null. */
 const MacroAnswer *Parser::macro_answer(size_t ahead) const {
     std::string text = path_length(ahead) == 1 && at("(", ahead + 1) ? macro_call_text(ahead) : "";

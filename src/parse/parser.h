@@ -32,10 +32,19 @@ public:
     virtual bool names_generic_function(std::string_view module, std::string_view name) const = 0;
 
     /**
-     * The function-like macro `name`, unqualified, is in the module's C file and no module-level Cove declaration
-     * names, as C then expands its calls (spec 2.4); else null.
+     * The function-like macro `name` of the module's C file, which C then expands at its call (spec 2.4): unqualified
+     * when `module` is empty and no module-level Cove declaration names it, else one that the import `module` exports
+     * and no Cove declaration of it names; else null.
      */
-    virtual const CName *function_macro(std::string_view name) const = 0;
+    virtual const CName *function_macro(std::string_view module, std::string_view name) const = 0;
+
+    /**
+     * The role of each piece of a call of the function_macro `name` whose pieces `shape` gives, `a` for one with tokens
+     * and `e` for an empty one (spec 2.4): CName::roles for the canonical shape, one piece per parameter, else
+     * libclang's answer.
+     */
+    virtual std::vector<MacroRole> macro_roles(std::string_view module, std::string_view name,
+                                               const std::string &shape) const = 0;
 
     /**
      * libclang's answer for a call of `name` written as `text` (Parser::macro_call_text), when `name` is a

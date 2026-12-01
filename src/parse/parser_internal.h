@@ -5,6 +5,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -70,6 +71,15 @@ struct DeclaratorName {
 };
 
 /**
+ * One argument of a macro call as the C preprocessor splits it (C23 6.10.5): the tokens from `begin` up to `end`, its
+ * `,` or `)`, indexes into the module's tokens.
+ */
+struct MacroPiece {
+    size_t begin = 0;
+    size_t end = 0;
+};
+
+/**
  * Recursive-descent parser for the C23 core plus Cove's module syntax, chibicc style.
  *
  * Errors are fatal for the module: they are reported and FatalError is thrown.
@@ -102,7 +112,9 @@ private:
     void skip_balanced();
     void reject_unsupported_keyword() const;
     std::string tokens_text(size_t begin, size_t end) const;
-    Expr *parse_dropped_argument();
+    std::optional<std::vector<MacroPiece>> macro_pieces(const CName &macro) const;
+    void parse_macro_arguments(Expr *call, const CName &macro, const std::vector<MacroPiece> &pieces);
+    Expr *parse_macro_argument(const MacroPiece &piece, MacroRole role);
 
     // parser.cpp: scopes and type-name decisions
     void push_scope();
@@ -113,7 +125,6 @@ private:
     bool path_names_type(size_t ahead) const;
     bool at_type_name_start(size_t ahead) const;
     std::string macro_call_text(size_t ahead) const;
-    std::vector<size_t> macro_argument_ends(size_t name) const;
     const MacroAnswer *macro_answer(size_t ahead) const;
     bool at_macro_type(size_t ahead) const;
     bool at_parenthesized_type() const;

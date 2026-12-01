@@ -189,7 +189,31 @@ void report_finding(const Program &program, const Module &module, const NameFind
         break;
     case NameProblem::Unknown:
     case NameProblem::MacroReplacesName:
+    case NameProblem::UntoldArgument:
         break;
+    }
+}
+
+/**
+ * Report an UntoldArgument finding, a name argument whose use libclang cannot tell (spec 2.4), as a warning: when its
+ * callee is a C macro that libclang does not expand after the module's C file, or a name that nothing the frontend
+ * reads declares and that the C compiler knows (`answers`, null when none was asked); nothing when the compiler does
+ * not know the callee, whose own error says more.
+ */
+void report_untold(const Module &module, const NameFinding &finding,
+                   const std::unordered_map<std::string, CAnswer> *answers) {
+    const NamePath &callee = *finding.callee;
+    const std::string &name = callee.segments.back().name;
+    bool known = answers != nullptr && answers->contains(c_query(module, callee)) &&
+                 answers->at(c_query(module, callee)) == CAnswer::Known;
+    std::string why = callee.c_decl != nullptr ? "does not expand '" + name + "' after this module's C file"
+                                               : "does not know '" + name + "', which only the C compiler declares";
+
+    if (callee.c_decl != nullptr || known) {
+        const std::string &argument = finding.path->segments[0].name;
+        warning(finding.path->loc(), "Cove cannot tell how '" + name + "' uses '" + argument + "': libclang, through " +
+                                         "which Cove reads C, " + why + ", so '" + argument + "' is left to the C " +
+                                         "compiler (spec 2.4)");
     }
 }
 
@@ -226,8 +250,12 @@ void report_names(const Program &program, const std::vector<std::unordered_map<s
                   const std::string &problem) {
     for (const auto &module : program.modules) {
         for (const NameFinding &finding : module->name_findings) {
+            auto index = static_cast<size_t>(module->index);
+
             if (finding.problem == NameProblem::MacroReplacesName) {
                 report_replaced_name(*module, finding.local);
+            } else if (finding.problem == NameProblem::UntoldArgument) {
+                report_untold(*module, finding, index < answers.size() ? &answers[index] : nullptr);
             } else if (finding.problem == NameProblem::Unknown) {
                 const auto &own = answers.at(static_cast<size_t>(module->index));
                 report_unknown(program, *module, finding, own.at(c_query(*module, *finding.path)), problem);
