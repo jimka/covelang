@@ -51,6 +51,7 @@ const Module = require('module');
 const load = Module._load;
 const warnings = [];
 let covePath = process.env.COVE; // the setting cove.path
+let participantsTimeout = 60000; // the setting files.participants.timeout
 let saved = null; // the save handler check.js registers
 let changes = null; // the change handler check.js registers
 let checked = null; // a promise of the end of the last check started
@@ -74,6 +75,7 @@ let dialogAnswer; // what the next modal warning returns
 const errors = []; // each error message shown
 const infos = []; // each information message shown
 let closed = null; // the close handler check.js registers
+let didRename = null; // the after-rename handler module.js registers
 let projectFiles = []; // what findFiles answers, as the workspace's cove.project files
 const appliedEdits = []; // each WorkspaceEdit applied
 const shown = new Map(); // the diagnostics shown, by file
@@ -180,13 +182,15 @@ const vscode = {
     },
     workspace: {
         isTrusted: true,
-        getConfiguration: () => ({ get: key => ({ checkOnSave: true, path: covePath })[key] }),
+        getConfiguration: () => ({ get: key => ({ checkOnSave: true, path: covePath,
+            'participants.timeout': participantsTimeout })[key] }),
         onDidSaveTextDocument: handler => { saved = handler; },
         onDidChangeTextDocument: handler => { changes = handler; },
         onDidOpenTextDocument() {},
         onDidCloseTextDocument: handler => { closed = handler; },
         onDidGrantWorkspaceTrust() {},
         onWillRenameFiles: handler => { willRename = handler; },
+        onDidRenameFiles: handler => { didRename = handler; },
         findFiles: () => Promise.resolve(projectFiles.map(fsPath => ({ fsPath }))),
         applyEdit: edit => (appliedEdits.push(edit), Promise.resolve(true)),
         textDocuments: [],
@@ -1613,6 +1617,16 @@ early.then(async () => {
     assert.deepStrictEqual(spawned.slice(spawnedBefore), ['check --index --unsaved', 'check --tests --index --unsaved']);
     vscode.workspace.textDocuments = [];
     delete process.env.COVE_PATH;
+    // With files.participants.timeout at 0 VS Code asks no extension before a move, which a warning after a move of a
+    // Cove file or a folder says; a move of any other file, or with the setting left, warns nothing.
+    const moved = to => ({ files: [{ oldUri: { fsPath: `${src}/x` }, newUri: { fsPath: to } }] });
+    const warned = warnings.length;
+    participantsTimeout = 0;
+    [moved(`${src}/lib.cove`), moved(src), moved(`${mv}/cove.project`)].forEach(didRename);
+    participantsTimeout = 60000;
+    didRename(moved(`${src}/lib.cove`));
+    assert.deepStrictEqual(warnings.slice(warned), Array(2).fill('Imports were not updated: files.participants.timeout ' +
+        'is 0, so VS Code did not ask the Cove extension'));
 }).then(async () => {
     // Change signature (signature.js): the scanner, the parameter rule and the box's parser on their own; then,
     // against real indexes of both builds of the project `sig`, the lines each change leaves, as `file line text` from
