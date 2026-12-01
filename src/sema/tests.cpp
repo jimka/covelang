@@ -245,10 +245,35 @@ bool blocks_mocks(const Decl *decl) {
     return decl != nullptr && (decl->group->is_noreturn || has_blocking(decl->group->attrs) || has_blocking(decl->attrs));
 }
 
-/** Why `target`, what mock names in `caller`'s body, cannot be mocked, or empty (spec 7.9). */
-std::string mock_refusal(const Program &program, const NamePath &target, const Decl *caller) {
-    const Symbol *sym = target.sym;
+/** The Cove function with a body that `[[export]]` gives the C name `name`, or null (spec 3.6, 7.9). */
+const Symbol *exported_function(const Program &program, const std::string &name) {
+    auto exports = [&](const Symbol *sym) {
+        return sym->kind == SymbolKind::Function && sym->definition != nullptr && sym->c_name == name &&
+               name.find("__") == std::string::npos;  // a mangled name holds `__`, an [[export]] name none
+    };
 
+    for (const auto &module : program.modules) {
+        for (const auto &[spelling, sym] : module->scope.symbols) {
+            if (exports(sym.get())) {
+                return sym.get();
+            }
+        }
+
+        for (const auto &sym : module->scope.impl_functions) {
+            if (exports(sym.get())) {
+                return sym.get();
+            }
+        }
+    }
+
+    return nullptr;
+}
+
+/**
+ * Why `target`, what mock names in `caller`'s body, cannot be mocked, or empty (spec 7.9); `sym` is the Cove function
+ * it names, also through an `[[export]]` C name, or null for a C function.
+ */
+std::string mock_refusal(const Program &program, const NamePath &target, const Symbol *sym, const Decl *caller) {
     if (sym == nullptr) {
         const CName *c = target.c_decl;
 
@@ -316,7 +341,9 @@ void check_mock(Program &program, const Expr &call, const Decl *caller) {
         return;  // name_type reported `Tr::m` when it typed the argument (spec 3.4)
     }
 
-    if (std::string why = mock_refusal(program, target, caller); !why.empty()) {
+    const Symbol *sym = target.sym != nullptr ? target.sym : exported_function(program, target.spelling());
+
+    if (std::string why = mock_refusal(program, target, sym, caller); !why.empty()) {
         error(target.loc(), "cannot mock '" + target.spelling() + "': " + why +
                                 "; put a Cove function in between and mock that (spec 7.9)");
 
@@ -340,7 +367,6 @@ void check_mock(Program &program, const Expr &call, const Decl *caller) {
     }
 
     program.mocks.unmocked = function->module->file.get();
-    const Symbol *sym = target.sym;
 
     if (sym != nullptr && sym->definition != nullptr) {
         program.mocks.functions.insert(sym);

@@ -8,6 +8,7 @@
 #include "program.h"
 #include "sema/impls.h"
 #include "sema/tests.h"
+#include "support/diag.h"
 
 namespace cove {
 
@@ -645,10 +646,17 @@ std::string pad(int indent) {
 
 std::string attributes_text(const Attributes &attrs) {
     std::string out;
+    const Mocks &mocks = active_instances().mocks;
 
     for (const Attribute &attr : attrs) {
         if (is_cove_attribute(attr)) {
             continue;
+        }
+
+        // cleanup takes a function's name, not an expression, and the C compiler calls it where no hook is (spec 7.9).
+        if (standard_name(attr) == "cleanup" && mocks.hooks && mocks.c_functions.contains(attr.args)) {
+            error(attr.loc, "'" + attr.args + "' is mocked by a test, and the cleanup attribute calls it where no mock "
+                            "reaches; call it in a defer statement instead (spec 7.9, 7.12)");
         }
 
         out += out.empty() ? "" : ", ";
