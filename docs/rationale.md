@@ -1101,6 +1101,42 @@ void find_test__find_4_kib(void) {
 - A body passed as a function pointer and called per iteration: an indirect call of 1 to 2 ns that blocks inlining, so a body of a few nanoseconds would mostly measure the call.
 - An `asm` barrier in `keep`: Cove does not parse `asm`, and a signal fence measured within 1.5% of it.
 
+## Exact parameters
+
+`[[exact]]` on a parameter makes an argument that C would convert a Cove error at that argument, while a constant passes when the parameter's type holds its value. `std::test`'s `equal`, `equal_text` and `equal_c_text` use it. Rules: [spec 7.13](spec.md#713-exact-parameters).
+
+```cove
+static bool same([[exact]] long a, [[exact]] long b) {
+    return a == b;
+}
+
+bool five(long l) {
+    return same(l, 5);    // 5 is an int that a long holds; same(l, i) for an int i is an error
+}
+```
+```c
+// generated C, abridged
+static bool lengths__same(long a, long b) {
+    return a == b;
+}
+bool lengths__five(long l) {
+    return lengths__same(l, 5);
+}
+```
+
+**Why.** A compare after a silent conversion can pass by accident: `equal<int>(n, 0)` for a `size_t n` of 4294967296 compares 0 with 0. The checker already sees every argument meet its parameter, so it can refuse the conversion there, for every call, in every module and copy, where the C compiler's warnings see only the code they are asked to warn about. The attribute records the information where it exists, at the parameter, so a test's own helper can opt in as std's checks do. A constant says its value, and its type is an accident of spelling (C has no literal of type `uint8_t`) or of a header (`UINT8_MAX` is an `int`), so a constant is judged by its value.
+
+**Cost.** None at run time: the attribute changes no C. At compile time, one comparison per marked argument, and one libclang evaluation per object-like macro of integer type, kept in the header cache.
+
+**Not chosen.**
+
+- `-Wconversion` pragmas around test code, as before: they missed `bool`, signedness, copies and helper modules, and made every narrowing conversion in test code an error.
+- A rule for `std::test`'s checks only: the compiler would need a list of which parameters of which check are compared values.
+- A rule on every parameter of type `T` in a generic: it would change every generic call, `v.push(i)` on a `Vec<long>` included.
+- Allowing conversions that keep every value, as `int` to `long`: the check would then depend on which values can reach it, and `equal<long>(l, i)` reads as a compare of two `long`s.
+- Judging named constants by type: `equal<uint8_t>(b, UINT8_MAX)` would be an error.
+- Asking the C compiler for constant values through `constexpr` compound literals: clang 18 lacks C23's `constexpr` objects, and the answer would be a C error rather than a Cove one at the argument.
+
 ## Scripts
 
 A file whose first line is `#!/usr/bin/env -S cove run` runs as `./tool`, and `cove` keeps its build, so a second run starts no C compiler. Rules: [spec 2.1](spec.md#21-placement-rule) and [Scripts](build.md#scripts).
