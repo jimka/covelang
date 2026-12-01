@@ -174,7 +174,7 @@ static bool points_into(const void *p, const void *object, size_t size) {
     test::succeeded(v.reserve(8));
 
     if (test::debug_checks()) {
-        test::expect_abort();
+        test::expect_abort("i < self._len");
     }
 
     (void)v.at(v.len());

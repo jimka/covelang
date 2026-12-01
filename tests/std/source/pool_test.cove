@@ -222,7 +222,7 @@ static int in_order_text(char *out, int used, const Pool<TreeNode> *t, Handle<Tr
     Handle<int> added, pool::Error e = q.add(1);
     (void)added;
     test::succeeded(e);
-    test::expect_abort();
+    test::expect_abort("i < self._len");
     (void)q.at((Handle<int>){});
 }
 
@@ -235,7 +235,7 @@ static int in_order_text(char *out, int used, const Pool<TreeNode> *t, Handle<Tr
     Handle<int> added, pool::Error e = q.add(1);
     (void)added;
     test::succeeded(e);
-    test::expect_abort();
+    test::expect_abort("i < self._len");
     q.remove((Handle<int>){});
 }
 

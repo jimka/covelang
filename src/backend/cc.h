@@ -40,7 +40,8 @@ void exec_program(const std::string &exe, const std::vector<std::string> &argv, 
  *
  * @param argv - program name (looked up in PATH) followed by its arguments.
  * @param output - if not empty, the file that receives the program's stdout and stderr.
- * @param time_limit - if not 0, the child reads /dev/null and gets SIGALRM after this many seconds.
+ * @param time_limit - if not 0, the child reads /dev/null, gets SIGALRM after this many seconds and writes no core
+ * file (a soft RLIMIT_CORE of 0), as a test's process does.
  * @returns the child's pid, or -1 if it could not be started.
  */
 pid_t start_process(const std::vector<std::string> &argv, const std::string &output, unsigned time_limit = 0);

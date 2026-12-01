@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <map>
 #include <sstream>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -238,13 +239,18 @@ pid_t start_process(const std::vector<std::string> &argv, const std::string &out
             redirect_output(output);
         }
 
-        // A pending alarm survives exec, so it ends the child even if cove dies.
+        // A pending alarm survives exec, so it ends the child even if cove dies. The child writes no core file, so
+        // an expected abort costs no dump.
         if (time_limit != 0) {
             int empty = open("/dev/null", O_RDONLY);
+            rlimit core{};
 
             dup2(empty, STDIN_FILENO);
             close(empty);
             alarm(time_limit);
+            getrlimit(RLIMIT_CORE, &core);
+            core.rlim_cur = 0;
+            setrlimit(RLIMIT_CORE, &core);
         }
 
         execvp(args[0], args.data());

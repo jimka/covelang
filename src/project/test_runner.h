@@ -42,9 +42,10 @@ bool lock_build(const std::string &out, bool report = true);
 std::vector<const Symbol *> select_tests(const Program &program, const std::string &filter, bool benches);
 
 /**
- * Run each test as `<exe> <module::name> --worker`, at most `jobs` at once (0: one per core), print each as it ends
- * with what it printed if it did not pass, or always with `show_output`, then the totals. A test that runs longer than
- * `timeout` seconds or prints more than 1 MiB is killed and fails.
+ * Run each test as `<exe> <module::name> --results <file>`, at most `jobs` at once (0: one per core), print each as it
+ * ends with what it printed if it did not pass, or always with `show_output`, then the totals. Each is judged from the
+ * records its processes appended to its results file, its end and its output (docs/build.md, Testing). A test that
+ * runs longer than `timeout` seconds or prints more than 1 MiB is killed and fails. UBSan's first report ends a test.
  *
  * @returns true if none failed; false also after reporting that a test could not be started or waited for.
  */

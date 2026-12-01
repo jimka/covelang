@@ -27,6 +27,7 @@ COVE
 cat >source/limits_test.cove <<'COVE'
 import std::test;
 import std::error;
+import std::io;
 import std::types;
 import std::libc::stdlib;
 import limits;
@@ -63,7 +64,20 @@ impl Own<int> { int tag() { return 2; } }                               // the t
 }
 
 [[test]] void aborts_as_expected() {
-    test::expect_abort();
+    test::expect_abort("stopping here");
+    io::write_line("stopping here");
+    abort();
+}
+
+[[test]] void aborts_anyhow() {
+    test::expect_abort("");
+    abort();
+}
+
+[[test]] void aborts_over_lines() {
+    test::expect_abort("first\nsecond");
+    io::write_line("first");
+    io::write_line("second");
     abort();
 }
 COVE
@@ -75,7 +89,9 @@ import std::error;
 import std::io;
 import std::libc::stdlib;
 import std::posix::signal;
+import c "stdio.h";
 import c "unistd.h";
+import c "sys/wait.h";
 
 [[test]] void fails_check() {
     test::check(test::opaque<int>(1) == 2);
@@ -110,13 +126,58 @@ import c "unistd.h";
 
 [[test]] void exits_early() { exit(0); }
 
-[[test]] void no_abort() { test::expect_abort(); }
+[[test]] void fakes_a_pass() { _Exit(96); }
+
+[[test]] void no_abort() { test::expect_abort(""); }
+
+[[test]] void aborts_otherwise() {
+    test::expect_abort("the expected abort");
+    io::write_line("another abort");
+    abort();
+}
+
+[[test]] void prints_before_expecting() {
+    io::write_line("the expected abort");
+    test::expect_abort("the expected abort");
+    abort();
+}
+
+[[test]] void crashes_instead() {
+    test::expect_abort("x");
+    raise(SIGSEGV);
+}
 
 [[test]] void fails_then_aborts() {
     test::check(test::opaque<int>(1) == 2);
-    test::expect_abort();
+    test::expect_abort("");
     abort();
 }
+
+[[test]] void checks_in_a_child() {
+    pid_t child = fork();
+
+    if (child == 0) {
+        test::check(test::opaque<int>(1) == 2);
+        _exit(0);
+    }
+
+    int status = 0;
+    (void)waitpid(child, &status, 0);
+}
+
+[[test]] void checks_through_a_pointer() {
+    test::Outcome (*f)(bool) = test::check;
+    (void)f(test::opaque<int>(1) == 2);
+}
+
+[[test]] void requires_in_parentheses() {
+    (test::require)(test::opaque<int>(1) == 2);
+    io::write_line("after a require in parentheses");
+}
+
+static test::Outcome positive(int n) { return test::check(n > 0); }
+
+[[test]] void checks_in_a_helper() { (void)positive(test::opaque<int>(-1)); }
 
 [[test]] void skips_after_a_failure() {
     test::check(test::opaque<int>(1) == 2);
@@ -152,6 +213,59 @@ import c "unistd.h";
 }
 
 [[test]] void skips() { test::skip("not here"); }
+
+static void leave() { _exit(3); }
+
+[[test]] void exits_after_returning() { (void)atexit(leave); }
+
+[[test]] void exits_instead() {
+    test::expect_abort("x");
+    exit(3);
+}
+
+[[test]] void expects_too_much() {
+    char big[300];
+
+    for (size_t i = 0; i < sizeof(big); i++) {
+        big[i] = 'x';
+    }
+
+    test::expect_abort((test::Str){ big, sizeof(big) });
+    abort();
+}
+
+[[test]] void points_stderr_elsewhere() {
+    int ends[2] = {};
+
+    if (pipe(ends) != 0) {
+        exit(2);
+    }
+
+    (void)dup2(ends[1], STDERR_FILENO);
+    test::expect_abort("x");
+    abort();
+}
+
+[[test]] void reopens_stderr() {
+    if (freopen("elsewhere.txt", "w", stderr) == nullptr) {
+        exit(2);
+    }
+
+    test::expect_abort("x");
+    abort();
+}
+
+[[test]] void reassigns_stderr() {
+    fputs("x\n", stderr);
+    stderr = fopen("elsewhere.txt", "w");
+
+    if (stderr == nullptr) {
+        exit(2);
+    }
+
+    test::expect_abort("x");
+    abort();
+}
 COVE
 
 STRICT=(--cflag -pedantic-errors --cflag -Werror --cflag -Wall --cflag -Wextra --cflag -Wstrict-prototypes
@@ -164,14 +278,20 @@ expect() {
     [[ $out == *"$1"* ]] || { printf 'no "%s" in:\n%.4000s\n' "$1" "$out" >&2; return 1; }
 }
 
+# verdict NAME REASON: the last run failed the test runner::bad_test::NAME with REASON.
+verdict() {
+    sed -E 's/ \([0-9]+ ms\)//' <<<"$out" | grep -Fqx "FAIL runner::bad_test::$1: $2" ||
+        { printf 'no "FAIL %s: %s" in:\n%.4000s\n' "$1" "$2" "$out" >&2; return 1; }
+}
+
 for cc in gcc clang; do
     echo "$probe" | "$cc" -std=c2x -pedantic-errors -Werror -fsyntax-only -x c - 2>/dev/null || continue
 
     for profile in "" --release; do
         # $profile is unquoted on purpose: it is one option or none.
         out=$(timeout 60 "$COVE" test $profile --timeout 1 --cc "$cc" "${STRICT[@]}" </dev/null | cut -c1-300 | uniq)
-        expect "4 passed, 14 failed, 1 skipped"
-        expect "source/runner/bad_test.cove:9: check failed: test::check(test::opaque<int>(1) == 2);"
+        expect "6 passed, 28 failed, 1 skipped"
+        expect "source/runner/bad_test.cove:11: check failed: test::check(test::opaque<int>(1) == 2);"
         expect "case 7"
         expect "       got: 250"
         expect "  expected: 100"
@@ -180,13 +300,38 @@ for cc in gcc clang; do
         expect "got: (null)"
         expect "  error: out of memory"
         expect "before the crash"
-        expect "runner::bad_test::exits_early ("
-        expect "exited before the test finished"
-        expect "no_abort: expected an abort, but the test returned"
-        expect "runner::bad_test::cancels_alarm ("
-        expect "timed out after 1 s"
-        expect "printed more than 1 MiB"
+        verdict crashes "Segmentation fault"
+        verdict aborts "Aborted"
+        verdict exits_early "exit status 0 before the test returned"
+        verdict fakes_a_pass "exit status 96 before the test returned"
+        verdict no_abort "expected an abort, but the test returned"
+        verdict aborts_otherwise 'aborted, but printed no "the expected abort" after expect_abort'
+        verdict prints_before_expecting 'aborted, but printed no "the expected abort" after expect_abort'
+        verdict crashes_instead "expected an abort, got Segmentation fault"
+        verdict fails_then_aborts "a check failed"
+        verdict skips_after_a_failure "a check failed"
+        verdict checks_in_a_child "a check failed"
+        expect "source/runner/bad_test.cove:74: check failed: test::check(test::opaque<int>(1) == 2);"
+        verdict checks_through_a_pointer "a check failed"
+        expect "source/runner/bad_test.cove:84: check failed: (void)f(test::opaque<int>(1) == 2);"
+        verdict requires_in_parentheses "a check failed"
+        expect "source/runner/bad_test.cove:88: check failed: (test::require)(test::opaque<int>(1) == 2);"
+        verdict exits_after_returning "exit status 3 after the test returned"
+        verdict exits_instead "expected an abort, got exit status 3"
+        verdict expects_too_much "expect_abort's text is longer than 256 bytes"
+        verdict points_stderr_elsewhere \
+            "expect_abort cannot tell where the test's output stands: stderr is not the log cove's runner opened"
+        verdict reopens_stderr \
+            "expect_abort cannot tell where the test's output stands: stderr is not the log cove's runner opened"
+        verdict reassigns_stderr 'aborted, but printed no "x" after expect_abort'
+        verdict checks_in_a_helper "a check failed"
+        test "$(grep -c 'bad_test.cove:92: check failed: static test::Outcome positive' <<<"$out")" = 1
+        test "$(grep -c 'bad_test.cove:94: check failed' <<<"$out")" = 0
+        verdict cancels_alarm "timed out after 1 s"
+        verdict ignores_alarm "timed out after 1 s"
+        verdict prints_forever "printed more than 1 MiB"
         expect "skipped: not here"
+        [[ $out != *"after a require in parentheses"* ]]
         [[ $out != *"after require"* ]]
         [[ $out != *"after succeeded"* ]]
     done
@@ -199,16 +344,25 @@ ln -s nobody@host.1 source/.#limits_test.cove
 mkdir source/.hidden
 echo 'this is not Cove (' >source/.hidden/broken_test.cove
 "$COVE" test --filter limits_test >passing
-grep -q '^3 passed, 0 failed, 0 skipped$' passing
+grep -q '^5 passed, 0 failed, 0 skipped$' passing
 rm -r source/.#limits_test.cove source/.hidden
 "$COVE" test --filter runner::bad_test::skips | grep -q '^0 passed, 0 failed, 1 skipped$'
 
-# Directly, as under gdb: 0 for a pass, 1 for a failure, 2 with the list for no such test.
+# Directly, as under gdb: 0 for a pass, 1 for a failure, 2 with the list for no such test, and an expected abort
+# ends by SIGABRT. No results file is left behind by a run of cove test.
 build/debug-test/app limits_test::clamps
 fails "got: 250" build/debug-test/app runner::bad_test::fails_equal
 test "$status" = 1
+fails "expected an abort, but the test returned" build/debug-test/app runner::bad_test::no_abort
+test "$status" = 1
+fails "" build/debug-test/app limits_test::aborts_anyhow
+test "$status" = 134
+fails "expect_abort's text is longer than 256 bytes" build/debug-test/app runner::bad_test::expects_too_much
+test "$status" = 1
 fails "limits_test::fakes" build/debug-test/app nothing
 test "$status" = 2
+"$COVE" test --filter runner::bad_test::fakes_a_pass >/dev/null || true
+test -z "$(find build/debug-test -name '*.results')"
 
 # Nothing selected, and what cove test does not take.
 fails "no test matches 'nothing'" "$COVE" test --filter nothing
@@ -224,7 +378,7 @@ first=$!
 wait "$first" || true
 
 for run in first second; do
-    test "$(grep -c 'check failed' "$run")" = 6
+    test "$(grep -c 'check failed: ' "$run")" = 6
 done
 
 # A process a test leaves behind holds neither the run nor the lock.
@@ -296,6 +450,22 @@ case_fails "conversion" a_test.cove \
     'import std::test;\n[[test]] void t() { test::equal<int>(test::opaque<double>(3.9), 3); }\n'
 case_fails "does not" a_test.cove \
     'import std::test;\n[[test]] void t() { char *p = nullptr; test::equal<char *>(p, p); }\n'
+
+# UBSan's first report ends the test, unless the user's own UBSAN_OPTIONS say otherwise.
+if echo 'int main(void) { return 0; }' | "${CC:-cc}" -fsanitize=undefined -x c - -o ubsan-probe 2>/dev/null; then
+    rm -rf case
+    mkdir -p case/source
+    printf '[project]\nname = "case"\n[profile.debug]\ncflags = ["-fsanitize=undefined"]\nldflags = ["-fsanitize=undefined"]\n' \
+        >case/cove.project
+    printf 'import std::test;\nimport c "limits.h";\n[[test]] void t() {\n    int x = test::opaque<int>(INT_MAX);\n    test::equal<int>(x + 1, 0);\n}\n' \
+        >case/source/a_test.cove
+    (cd case && fails "" "$COVE" test --cc "${CC:-cc}")
+    (cd case && "$COVE" test --cc "${CC:-cc}" >run) || true
+    grep -q 'FAIL a_test::t (.*): exit status 1 before the test returned' case/run
+    grep -q 'runtime error' case/run
+    (cd case && UBSAN_OPTIONS=halt_on_error=0 "$COVE" test --cc "${CC:-cc}" >run) || true
+    grep -q 'FAIL a_test::t (.*): a check failed' case/run
+fi
 
 # [[test]] in a file that is no test file is an error in a normal build too.
 printf '[[test]] void never() {}\n' >stray.cove

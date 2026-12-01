@@ -6,8 +6,10 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
 #include <chrono>
 #include <csignal>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <filesystem>
@@ -31,11 +33,22 @@ namespace {
 /** The name every test file ends with (spec 7.8). */
 constexpr std::string_view TEST_FILE_SUFFIX = "_test.cove";
 
-/** A test's exit status for a pass, so that a plain exit(0) is no pass; lib/std/test.cove's PASSED_STATUS is the same. */
-constexpr int PASSED_STATUS = 96;
+/**
+ * Put before the user's own UBSAN_OPTIONS for every test: UBSan's first report then ends the test, which fails,
+ * rather than only printing. A later option wins in the sanitizers' parser, so the user's own halt_on_error=0 still does.
+ */
+constexpr std::string_view UBSAN_HALT = "halt_on_error=1";
 
-/** A test's exit status after skip(); lib/std/test.cove's SKIPPED_STATUS is the same. */
-constexpr int SKIPPED_STATUS = 97;
+/** What an `expect` record starts with: `expect <offset> <length> <text>`, the text exactly `<length>` bytes. */
+constexpr std::string_view EXPECT_RECORD = "expect ";
+
+/** What a `misused` record starts with: `misused <why>`, when std::test found the test cannot be judged as written. */
+constexpr std::string_view MISUSED_RECORD = "misused ";
+
+/** The words a test's line starts with. */
+constexpr std::string_view PASS_WORD = "ok   ";
+constexpr std::string_view SKIP_WORD = "skip ";
+constexpr std::string_view FAIL_WORD = "FAIL ";
 
 /** How often the runner checks its tests: often enough that 1,000 short tests take well under a second of waiting. */
 constexpr std::chrono::milliseconds POLL_INTERVAL{2};
@@ -67,17 +80,149 @@ struct RunningTest {
 
     /** Why the runner killed it, or empty. */
     std::string killed;
+
+    /** The results file its processes append their records to. */
+    std::string results;
 };
 
-/** Why a test that ended with `status` failed. */
-std::string failure_reason(const RunningTest &test, int status) {
-    if (WIFSIGNALED(status)) {
-        return test.killed.empty() ? strsignal(WTERMSIG(status)) : test.killed;
+/** What a test's processes wrote to its results file; lib/std/test.cove writes the same records. */
+struct Results {
+    bool failed = false;
+    bool skipped = false;
+    bool returned = false;
+    bool expects_abort = false;
+
+    /** Why std::test found the test cannot be judged as written, or empty. */
+    std::string misused;
+
+    /** Where the output after expect_abort starts. */
+    size_t offset = 0;
+
+    /** What the abort must print. */
+    std::string text;
+};
+
+/** Whether all of `text` is a number, read into `value`. */
+template <typename T> bool whole_number(std::string_view text, T &value) {
+    auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+
+    return error == std::errc{} && end == text.data() + text.size();
+}
+
+/**
+ * Read the `<offset> <length> <text>` of an `expect` record that starts at `pos` of `text`, after its word, into
+ * `results`.
+ *
+ * @returns the position of the newline that ends the record, or of the line's end if the record is malformed.
+ */
+size_t read_expect(std::string_view text, size_t pos, Results &results) {
+    size_t line_end = std::min(text.find('\n', pos), text.size());
+    size_t first = text.find(' ', pos);
+    size_t second = first < line_end ? text.find(' ', first + 1) : std::string_view::npos;
+    size_t offset = 0;
+    size_t length = 0;
+    bool numbers = second < line_end && whole_number(text.substr(pos, first - pos), offset) &&
+                   whole_number(text.substr(first + 1, second - first - 1), length);
+    size_t start = second + 1;
+
+    if (!numbers || text.size() - start <= length || text[start + length] != '\n') {
+        return line_end;
     }
 
-    int code = WEXITSTATUS(status);
+    results.expects_abort = true;
+    results.offset = offset;
+    results.text = std::string(text.substr(start, length));
 
-    return code == 0 ? "exited before the test finished" : "exit status " + std::to_string(code);
+    return start + length;
+}
+
+/** Parse the records of `text`, the results file; a line it does not know, such as a cut-off one, is skipped. */
+Results read_results(std::string_view text) {
+    Results results;
+
+    for (size_t pos = 0; pos < text.size();) {
+        size_t end = std::min(text.find('\n', pos), text.size());
+        std::string_view line = text.substr(pos, end - pos);
+        results.failed = results.failed || line == "failed";
+        results.skipped = results.skipped || line == "skipped";
+        results.returned = results.returned || line == "returned";
+
+        if (line.starts_with(EXPECT_RECORD)) {
+            end = read_expect(text, pos + EXPECT_RECORD.size(), results);
+        }
+
+        if (line.starts_with(MISUSED_RECORD)) {
+            results.misused = line.substr(MISUSED_RECORD.size());
+        }
+
+        pos = end + 1;
+    }
+
+    return results;
+}
+
+/** The word a test's line starts with, and for a failure why it failed. */
+struct Verdict {
+    std::string_view word;
+    std::string reason;
+};
+
+/** How a process that ended with `status` ended: `strsignal`'s text for a signal, else `exit status <n>`. */
+std::string ending_text(int status) {
+    return WIFSIGNALED(status) ? strsignal(WTERMSIG(status)) : "exit status " + std::to_string(WEXITSTATUS(status));
+}
+
+/** Judge a test that called expect_abort, whose process ended with `status`, from its records and its `output`. */
+Verdict judge_abort(int status, const Results &results, const std::string &output) {
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 0 && results.returned) {
+        return {FAIL_WORD, "expected an abort, but the test returned"};
+    }
+
+    if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGABRT) {
+        return {FAIL_WORD, "expected an abort, got " + ending_text(status)};
+    }
+
+    // The offset is the log's (expect_abort checks), so it passes the end only if the test cut its own log.
+    if (std::string_view(output).substr(std::min(results.offset, output.size())).find(results.text) ==
+        std::string_view::npos) {
+        return {FAIL_WORD, "aborted, but printed no \"" + results.text + "\" after expect_abort"};
+    }
+
+    return {PASS_WORD, ""};
+}
+
+/**
+ * Judge a test whose process ended with `status`, from its records and its `output`, by the first rule that applies
+ * (docs/build.md, Testing): a kill by the runner, a misuse, a failed check, a skip, an expected abort, the return.
+ */
+Verdict judge(const RunningTest &test, int status, const Results &results, const std::string &output) {
+    bool exited_0 = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+
+    if (!test.killed.empty() && WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL) {
+        return {FAIL_WORD, test.killed};
+    }
+
+    if (!results.misused.empty()) {
+        return {FAIL_WORD, results.misused};
+    }
+
+    if (results.failed) {
+        return {FAIL_WORD, "a check failed"};
+    }
+
+    if (results.skipped) {
+        return {SKIP_WORD, ""};
+    }
+
+    if (results.expects_abort) {
+        return judge_abort(status, results, output);
+    }
+
+    if (results.returned) {
+        return exited_0 ? Verdict{PASS_WORD, ""} : Verdict{FAIL_WORD, ending_text(status) + " after the test returned"};
+    }
+
+    return {FAIL_WORD, ending_text(status) + (WIFSIGNALED(status) ? "" : " before the test returned")};
 }
 
 /** Count and print a test that ended with `status`, and what it wrote if it did not pass or `show_output` is set. */
@@ -85,20 +230,14 @@ void report_test(const RunningTest &test, int status, Totals &totals, bool show_
     auto elapsed = std::chrono::steady_clock::now() - test.start;
     auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
     std::string output = take_log(test.log);
-    bool passed = WIFEXITED(status) && WEXITSTATUS(status) == PASSED_STATUS;
-    bool skipped = WIFEXITED(status) && WEXITSTATUS(status) == SKIPPED_STATUS;
+    Verdict verdict = judge(test, status, read_results(take_log(test.results)), output);
+    bool passed = verdict.word == PASS_WORD;
 
     totals.passed += static_cast<int>(passed);
-    totals.skipped += static_cast<int>(skipped);
-    totals.failed += static_cast<int>(!passed && !skipped);
-
-    std::cout << (passed ? "ok   " : skipped ? "skip " : "FAIL ") << test.name << " (" << ms << " ms)";
-
-    if (!passed && !skipped) {
-        std::cout << ": " << failure_reason(test, status);
-    }
-
-    std::cout << "\n";
+    totals.skipped += static_cast<int>(verdict.word == SKIP_WORD);
+    totals.failed += static_cast<int>(verdict.word == FAIL_WORD);
+    std::cout << verdict.word << test.name << " (" << ms << " ms)" << (verdict.reason.empty() ? "" : ": ");
+    std::cout << verdict.reason << "\n";
 
     if ((!passed || show_output) && !output.empty()) {
         std::cout << output << (output.ends_with('\n') ? "" : "\n");
@@ -197,14 +336,21 @@ bool run_tests(const std::string &exe, const std::vector<const Symbol *> &tests,
     std::map<pid_t, RunningTest> running;
     Totals totals;
     size_t next = 0;
+    const char *ubsan = std::getenv("UBSAN_OPTIONS");
+    std::string options = std::string(UBSAN_HALT) + (ubsan != nullptr && *ubsan != '\0' ? ":" + std::string(ubsan) : "");
+    setenv("UBSAN_OPTIONS", options.c_str(), 1);
 
     while (next < tests.size() || !running.empty()) {
         if (next < tests.size() && running.size() < limit) {
-            RunningTest test{.name = test_name(*tests[next]), .log = exe + "." + std::to_string(next) + ".log",
-                             .start = std::chrono::steady_clock::now(), .killed = {}};
+            std::string stem = exe + "." + std::to_string(next);
+            RunningTest test{.name = test_name(*tests[next]), .log = stem + ".log",
+                             .start = std::chrono::steady_clock::now(), .killed = {}, .results = stem + ".results"};
+            std::error_code ignored;
+            fs::remove(test.results, ignored);  // one a killed run left behind would add its records
 
             // The larger of the two, so that a timeout near UINT_MAX does not wrap the child's alarm to a few seconds.
-            pid_t pid = start_process({exe, test.name, "--worker"}, test.log, std::max(timeout, timeout + ALARM_GRACE));
+            pid_t pid = start_process({exe, test.name, "--results", test.results}, test.log,
+                                      std::max(timeout, timeout + ALARM_GRACE));
             next++;
 
             if (pid < 0) {

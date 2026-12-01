@@ -322,19 +322,22 @@ std::string c_string(std::string_view text) {
 }
 
 /**
- * A call of a std::test function that returns an Outcome, wrapped in std::test::report with the call's file, line and
- * source line (spec 7.8). std::test's own calls are left alone, so only the place in the caller is reported. It is a
- * language item, recognized by module and name as std's Str is (spec 7.7).
+ * A call whose result is std::test's Outcome, wrapped in std::test::report with the call's file, line and source line
+ * (spec 7.8), whatever the callee: a check named directly or in parentheses, a pointer to one, or a helper that
+ * returns one, whose own check has printed its failure already. Calls in std::test's own file and of report are left
+ * alone. Outcome is a language item, recognized by module and name as std's Str is (spec 7.7).
  */
 std::string check_site_text(const Expr *expr, std::string call) {
     const SemType *type = expr->sem;
     const Symbol *result = type != nullptr && type->kind == SemKind::Tag ? type->tag->sym : nullptr;
-    const Symbol *callee = expr->lhs->name.sym;
-    const Module *lib = callee != nullptr ? callee->module : nullptr;
+    const Module *lib = result != nullptr ? result->module : nullptr;
+    const Expr *callee = strip_parens(expr->lhs);
+    const Symbol *function = callee->kind == ExprKind::Name ? callee->name.sym : nullptr;
     const Loc &loc = expr->lhs->loc;
+    bool is_report = function != nullptr && function->module == lib && function->name == "report";
 
-    if (lib == nullptr || lib->name != "std::test" || result == nullptr || result->module != lib ||
-        result->name != "Outcome" || callee->name == "report" || loc.file == lib->file.get()) {
+    if (lib == nullptr || lib->name != "std::test" || result->name != "Outcome" || is_report ||
+        loc.file == lib->file.get()) {
         return call;
     }
 
@@ -364,8 +367,8 @@ std::string assert_condition_text(const Expr &call) {
  * A call; a call of an impl function prints its C name, or a generic one its copy's (spec 8.6), a bound's method the
  * function of the impl for the copy's type (spec 8.7), and the receiver the type checker recorded, a call of a copy
  * prints the copy's name (spec 7.5), an `[[inline]]` call of a generic its always-inline copy's, and a forwarding call
- * the va_list variant's (spec 7.6). A check is wrapped in its report (spec 7.8), and an assert's condition prints its Cove
- * text on failure (spec 7.4).
+ * the va_list variant's (spec 7.6). A call whose result is std::test's Outcome is wrapped in its report (spec 7.8), and
+ * an assert's condition prints its Cove text on failure (spec 7.4).
  */
 std::string call_text(const Expr *expr) {
     if (const Symbol *mock = mock_function(*expr)) {

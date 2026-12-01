@@ -76,7 +76,7 @@ static Arena fresh() {
     Arena a = fresh();
     char *first = a.alloc(8);
     (void)a.alloc(8);
-    test::expect_abort();
+    test::expect_abort("(char *)p == self._last");
     a.grow_top(first, 16);
 }
 
