@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -602,6 +603,33 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     return done(ok && cove::emit_program(program, check_only ? "" : c_dir, c_files));
 }
 
+/**
+ * Write `exe`'s names file, `<exe>.cove-names`, the Cove name of each function and instance the debugger scripts show
+ * (docs/editors.md), from `program.debug_names` when `debug_info`; else remove one an earlier build left, so that the
+ * file never describes another binary.
+ *
+ * @returns false after reporting that the file cannot be written.
+ */
+bool write_debug_names(const cove::Program &program, const std::string &exe, bool debug_info) {
+    std::string path = exe + ".cove-names";
+    std::error_code ignored;
+
+    if (!debug_info) {
+        fs::remove(path, ignored);
+
+        return true;
+    }
+
+    std::set<std::array<std::string, 3>> lines(program.debug_names.begin(), program.debug_names.end());
+    std::string text;
+
+    for (const auto &[kind, c_name, cove_name] : lines) {
+        text += kind + "\t" + c_name + "\t" + cove_name + "\n";
+    }
+
+    return cove::write_file(path, text);
+}
+
 /** Generate C into `out_dir` and, if `exe` is not empty, compile it. */
 bool build(const Options &opts, cove::Program &program, const std::string &out_dir, const std::string &exe) {
     std::vector<std::string> c_files;
@@ -612,7 +640,8 @@ bool build(const Options &opts, cove::Program &program, const std::string &out_d
         return false;
     }
 
-    return exe.empty() || cove::compile_and_link(cmd, c_files, exe);
+    return exe.empty() ||
+           (cove::compile_and_link(cmd, c_files, exe) && write_debug_names(program, exe, opts.debug_info));
 }
 
 /** Run an executable with the program arguments and return its exit status. */
@@ -694,7 +723,8 @@ int build_and_run(const Options &opts, cove::Program &program) {
     cmd.ldflags.insert(cmd.ldflags.begin(), opts.cflags.begin(), opts.cflags.end());
 
     if (ok && generate_c(program, cmd, dir + "/c", c_files, false, nullptr, {}) &&
-        cove::compile_incrementally(cmd, c_files, dir + "/obj", exe, opts.jobs)) {
+        cove::compile_incrementally(cmd, c_files, dir + "/obj", exe, opts.jobs) &&
+        write_debug_names(program, exe, opts.debug_info)) {
         std::vector<std::string> argv = {opts.entry};
         argv.insert(argv.end(), opts.program_args.begin(), opts.program_args.end());
         cove::exec_program(exe, argv, temp_dir);
@@ -719,10 +749,11 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
                   const fs::path &start_dir) {
     std::string out = profile_dir(opts);
     std::string exe = out + "/" + project.name;
+    const cove::Profile &profile = selected_profile(opts, project);
     std::vector<std::string> c_files;
     cove::CcCommand cmd;
 
-    if (!make_cc_command(opts, project, selected_profile(opts, project), out + "/c", program, cmd) ||
+    if (!make_cc_command(opts, project, profile, out + "/c", program, cmd) ||
         !generate_c(program, cmd, out + "/c", c_files, opts.command == "check", opts.index, opts.extract)) {
         return EXIT_COMPILE_ERROR;
     }
@@ -731,7 +762,8 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
         return 0;
     }
 
-    if (!cove::compile_incrementally(cmd, c_files, out + "/obj", exe, opts.jobs)) {
+    if (!cove::compile_incrementally(cmd, c_files, out + "/obj", exe, opts.jobs) ||
+        !write_debug_names(program, exe, opts.debug_info && profile.debug_info)) {
         return EXIT_COMPILE_ERROR;
     }
 
@@ -785,7 +817,8 @@ int test_project(const Options &opts, const cove::Project &project, cove::Progra
 
     // UINT_MAX means no limit: run_tests keeps the child's alarm from wrapping around.
     unsigned timeout = opts.timeout != 0 ? opts.timeout : opts.bench ? UINT_MAX : cove::DEFAULT_TEST_TIMEOUT;
-    bool built = cove::compile_incrementally(cmd, c_files, out + "/obj", exe, opts.jobs);
+    bool built = cove::compile_incrementally(cmd, c_files, out + "/obj", exe, opts.jobs) &&
+                 write_debug_names(program, exe, opts.debug_info && profile.debug_info);
     int jobs = opts.bench ? 1 : opts.jobs;
 
     return built && cove::run_tests(exe, tests, jobs, timeout, opts.bench) ? 0 : EXIT_COMPILE_ERROR;

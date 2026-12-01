@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <array>
 #include <set>
 #include <string>
 #include <tuple>
@@ -50,6 +51,9 @@ public:
 
     /** Set when an assert prints, so that the program gets cove_assert__ (spec 7.4). */
     bool printed_assert = false;
+
+    /** The names file's lines printing finds (Program::debug_names), each as often as it is printed. */
+    std::vector<std::array<std::string, 3>> debug_names;
 
     /** Forget the previous module's function copies: each module that uses a copy has a `static` copy of its own. */
     void start_module();

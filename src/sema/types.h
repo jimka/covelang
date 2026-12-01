@@ -188,6 +188,9 @@ extern const std::string_view C_PRELUDE;
 /** How a type is shown in diagnostics: `int`, `const char *`, `char[]`, `int (void)`, `struct Node`, `<unknown>`. */
 std::string describe_type(const SemType *type);
 
+/** `text` without its leading `struct `, `union ` or `enum `. */
+std::string without_keyword(const std::string &text);
+
 /** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */
 std::vector<const SemType *> type_parts(const SemType *type);
 
