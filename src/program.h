@@ -256,6 +256,12 @@ struct Program {
     /** The `[[test]]` functions of a test build, by test module, then in source order; filled by collect_tests. */
     std::vector<const Symbol *> tests;
 
+    /** Every `.cove` file under the source root, which cove test scans for misplaced [[test]] marks; set by the driver. */
+    std::vector<std::string> source_files;
+
+    /** The files that scan read, kept for the places of its errors. */
+    std::vector<std::unique_ptr<SourceFile>> scanned_files;
+
     /** Whether this is the program `cove test` builds. */
     bool is_test_build() const { return !test_modules.empty(); }
 

@@ -22,10 +22,12 @@ std::string test_name(const Symbol &test);
 bool is_bench(const Symbol &sym);
 
 /**
- * Check every `[[test]]` and `[[bench]]` in the program, and in a test build what it cannot hold: in a test file a
- * `main`, an `[[export]]` or a function that hides one of a module under test (spec 7.8). In a test build, rename a
- * `main` outside the test files `<prefix>__main` (spec 7.9), fill `program.tests` with the tests and the benchmarks and
- * warn about a test file without either. Runs after declaration collection.
+ * Check every `[[test]]` and `[[bench]]` mark in the program, each an error unless it marks a valid test, and in a test
+ * build what it cannot hold: in a test file a `main`, an `[[export]]` or a function that hides one of a module under
+ * test (spec 7.8). In a test build, rename a `main` outside the test files `<prefix>__main` (spec 7.9), fill
+ * `program.tests` with the tests and the benchmarks, warn about a test file without either that no other test file
+ * imports, and scan the files of `program.source_files` that the build does not load for marks. Runs after
+ * declaration collection, before function bodies are parsed: the marks are found in the tokens.
  *
  * @returns false if any error was reported.
  */

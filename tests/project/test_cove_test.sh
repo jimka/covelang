@@ -456,6 +456,54 @@ case_fails "unknown attribute 'tset'" a_test.cove '[[tset]] void u() {}\n[[test]
 printf '[[__maybe_unused__]] static int x;\n[[test]] void t() {}\n' >case/source/a_test.cove
 (cd case && "$COVE" test --cc "${CC:-cc}" | grep -q '^1 passed, 0 failed, 0 skipped$')
 
+# Every [[test]] and [[bench]] mark that no valid test takes is an error at the mark.
+valid='\n[[test]] void t() {}\n'
+case_fails "[[test]] marks" a_test.cove "void f() { [[test]] int x = 0; (void)x; }$valid"
+case_fails "[[test]] marks" a_test.cove "struct [[test]] S { int x; }$valid"
+case_fails "[[bench]] marks" a_test.cove "trait T { [[bench]] void m(); }$valid"
+
+# cove test reads every .cove file of the source root that it does not load: a mark there is an error, and a file
+# that does not lex fails the run.
+printf '[[test]] void t() {}\n' >case/source/a_test.cove
+printf '[[test]] void t() {}\n' >case/source/a_tests.cove
+(cd case && fails "source/a_tests.cove:1:3: error: [[test]] marks" "$COVE" test --cc "${CC:-cc}")
+rm case/source/a_tests.cove
+printf '"unterminated\n' >case/source/draft.cove
+(cd case && fails "unterminated string literal" "$COVE" test --cc "${CC:-cc}")
+rm case/source/draft.cove
+
+# A helper module for tests is a test file without tests: no warning while a test file imports it, and the rules of
+# a test file apply to it.
+printf 'int seven() { return 7; }\n' >case/source/fixtures_test.cove
+printf 'import std::test;\nimport fixtures_test;\n[[test]] void t() { test::equal<int>(fixtures_test::seven(), 7); }\n' \
+    >case/source/a_test.cove
+(cd case && "$COVE" test --cc "${CC:-cc}" >run 2>&1 && grep -q '^1 passed, 0 failed, 0 skipped$' run)
+test "$(grep -c 'has no \[\[test\]\] function' case/run)" = 0
+printf '[[export("seven")]] int seven() { return 7; }\n' >case/source/fixtures_test.cove
+(cd case && fails "takes no [[export]]" "$COVE" test --cc "${CC:-cc}")
+printf '[[test]] void t() {}\n' >case/source/a_test.cove
+printf 'int seven() { return 7; }\n' >case/source/fixtures_test.cove
+(cd case && "$COVE" test --cc "${CC:-cc}" 2>&1 | grep -q "fixtures_test.cove:1:1: warning: this test file has no \[\[test\]\] function")
+
+# Test files in a linked directory are found; a link to a directory inside the source root is not followed, and one
+# directory reached through two links is an error.
+rm -rf case
+mkdir -p case/source/runner case/ext
+printf '[project]\nname = "case"\n' >case/cove.project
+printf 'import std::test;\n[[test]] void t() { test::check(true); }\n' >case/source/runner/a_test.cove
+cp case/source/runner/a_test.cove case/ext/linked_test.cove
+ln -s ../ext case/source/ext
+ln -s runner case/source/again
+(cd case && "$COVE" test --cc "${CC:-cc}" >run)
+grep -q '^ok   ext::linked_test::t ' case/run
+grep -q '^2 passed, 0 failed, 0 skipped$' case/run
+ln -s ../ext case/source/ext2
+(cd case && fails "/case/ext' a second time; link a directory once" "$COVE" test --cc "${CC:-cc}")
+rm case/source/ext2
+mkdir case/ext/sub
+ln -s ../ext/sub case/source/sub
+(cd case && fails "/case/ext/sub' a second time; link a directory once" "$COVE" test --cc "${CC:-cc}")
+
 # UBSan's first report ends the test, unless the user's own UBSAN_OPTIONS say otherwise.
 if echo 'int main(void) { return 0; }' | "${CC:-cc}" -fsanitize=undefined -x c - -o ubsan-probe 2>/dev/null; then
     rm -rf case

@@ -6,10 +6,15 @@
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
+#include <set>
 #include <span>
 
+#include "lex/lexer.h"
 #include "sema/impls.h"
 #include "support/diag.h"
+
+namespace fs = std::filesystem;
 
 namespace cove {
 
@@ -87,27 +92,135 @@ bool check_test_build(const Program &program, const Symbol &sym) {
     return true;
 }
 
-/** Check one symbol and, in a test build, record it if it is a test or a benchmark. Returns false after an error. */
-bool check_symbol(Program &program, const Symbol &sym) {
+/** The places of the `[[test]]` and `[[bench]]` marks that mark a valid test, by file and offset. */
+using Marks = std::set<std::pair<const SourceFile *, uint32_t>>;
+
+/**
+ * The name tokens of the `[[test]]` and `[[bench]]` marks among `tokens`: a name directly after `[[`, or after a `,`
+ * at the top level of an attribute list, and not followed by `::` (C23 6.7.13.2). `[[` opens nothing else in C.
+ */
+std::vector<const Token *> test_marks(const std::vector<Token> &tokens) {
+    std::vector<const Token *> marks;
+    bool inside = false;
+    int depth = 0;  // of the parentheses inside the attribute list
+
+    for (size_t i = 0; i + 2 < tokens.size(); i++) {
+        bool opens = !inside && tokens[i].is("[") && tokens[i + 1].is("[");
+
+        if (opens || (inside && depth == 0 && tokens[i].is(","))) {
+            inside = true;
+            i += opens ? 1 : 0;
+            const Token &name = tokens[i + 1];
+            bool marks_test = name.text == "test" || name.text == "bench";
+
+            if (name.kind == TokenKind::Identifier && marks_test && !tokens[i + 2].is("::")) {
+                marks.push_back(&name);
+            }
+        } else if (inside && depth == 0 && tokens[i].is("]") && tokens[i + 1].is("]")) {
+            inside = false;
+            i++;
+        } else if (inside) {
+            depth += static_cast<int>(tokens[i].is("(")) - static_cast<int>(tokens[i].is(")"));
+        }
+    }
+
+    return marks;
+}
+
+/** Report each mark among `tokens` that is not in `accepted`. Returns false if it reported one. */
+bool report_marks(const std::vector<Token> &tokens, const Marks &accepted) {
+    bool ok = true;
+
+    for (const Token *mark : test_marks(tokens)) {
+        if (!accepted.contains({mark->loc.file, mark->loc.offset})) {
+            error(mark->loc, "[[" + std::string(mark->text) + "]] marks an exported function 'void name()' with a "
+                             "body, at the file scope of a *_test.cove file in the source root (spec 7.8)");
+            ok = false;
+        }
+    }
+
+    return ok;
+}
+
+/** Add to `accepted` the place of each `[[test]]` and `[[bench]]` without arguments on `sym`; true if it has one. */
+bool accept_marks(const Symbol &sym, Marks &accepted) {
+    bool found = false;
+
+    for (const Decl *decl : {sym.definition, sym.decl}) {
+        if (decl == nullptr || decl->group == nullptr) {
+            continue;
+        }
+
+        for (const Attributes *attrs : std::array<const Attributes *, 2>{&decl->attrs, &decl->group->attrs}) {
+            for (const Attribute &attr : *attrs) {
+                if (attr.prefix.empty() && !attr.has_args && (attr.name == "test" || attr.name == "bench")) {
+                    accepted.emplace(attr.loc.file, attr.loc.offset);
+                    found = true;
+                }
+            }
+        }
+    }
+
+    return found;
+}
+
+/**
+ * Check one symbol, accept the marks of a valid test and, in a test build, record it if it is a test or a benchmark.
+ * Returns false after an error.
+ */
+bool check_symbol(Program &program, const Symbol &sym, Marks &accepted) {
     bool ok = !program.is_test_build() || check_test_build(program, sym);
-    const Attribute *test = test_attribute(sym, "test");
-    const Attribute *bench = test_attribute(sym, "bench");
-    // A function may carry both, so the one checked is a [[test]] with arguments, else the [[bench]] if there is one.
-    const Attribute *attr = bench != nullptr && (test == nullptr || !test->has_args) ? bench : test;
 
-    if (attr == nullptr) {
-        return ok;
-    }
-
-    if (!is_test_module(*sym.module) || attr->has_args || !is_test_shaped(sym)) {
-        error(attr->loc, "[[" + attr->name + "]] marks an exported function 'void name()' with a body, at the file "
-                         "scope of a *_test.cove file in the source root (spec 7.8)");
-
-        return false;
-    }
-
-    if (program.is_test_build()) {
+    if (is_test_module(*sym.module) && is_test_shaped(sym) && accept_marks(sym, accepted) && program.is_test_build()) {
         program.tests.push_back(&sym);
+    }
+
+    return ok;
+}
+
+/** Whether another test file imports `module`, which is then a helper for tests (spec 7.8). */
+bool imported_by_tests(const Program &program, const Module &module) {
+    auto imports_module = [&](const Module *test) {
+        return test != &module && std::ranges::any_of(test->imports.imports,
+                                                      [&](const Import &import) { return import.target == &module; });
+    };
+
+    return std::ranges::any_of(program.test_modules, imports_module);
+}
+
+/**
+ * Report each mark in the files of `program.source_files` that the build does not load, which no valid test can
+ * hold; a file that does not lex fails too, as Cove cannot tell whether it holds a test. Returns false after an error.
+ */
+bool report_unloaded_marks(Program &program) {
+    std::set<fs::path> loaded;
+    bool ok = true;
+
+    for (const auto &module : program.modules) {
+        loaded.insert(fs::weakly_canonical(module->file->path));
+    }
+
+    for (const std::string &path : program.source_files) {
+        if (loaded.contains(fs::weakly_canonical(path))) {
+            continue;
+        }
+
+        std::unique_ptr<SourceFile> file = load_source(path);
+
+        if (file == nullptr) {
+            error_general("cannot read '" + path + "'");
+            ok = false;
+
+            continue;
+        }
+
+        const SourceFile &scanned = *program.scanned_files.emplace_back(std::move(file));
+
+        try {
+            ok = report_marks(tokenize(scanned, 0), {}) && ok;
+        } catch (const FatalError &) {
+            ok = false;
+        }
     }
 
     return ok;
@@ -249,6 +362,7 @@ void check_mock(Program &program, const Expr &call, const Decl *caller) {
 
 bool collect_tests(Program &program) {
     bool ok = true;
+    Marks accepted;
 
     for (const auto &module : program.modules) {
         size_t first = program.tests.size();
@@ -259,14 +373,17 @@ bool collect_tests(Program &program) {
                 sym->was_main = true;
             }
 
-            ok = check_symbol(program, *sym) && ok;
+            ok = check_symbol(program, *sym, accepted) && ok;
         }
 
         for (const auto &sym : module->scope.impl_functions) {
-            ok = check_symbol(program, *sym) && ok;
+            ok = check_symbol(program, *sym, accepted) && ok;
         }
 
-        if (ok && program.is_test_build() && is_test_module(*module) && program.tests.size() == first) {
+        ok = report_marks(module->tokens, accepted) && ok;
+        bool helper = imported_by_tests(program, *module);
+
+        if (ok && program.is_test_build() && is_test_module(*module) && program.tests.size() == first && !helper) {
             warning(Loc{.file = module->file.get(), .line = 1, .col = 1}, "this test file has no [[test]] function");
         }
 
@@ -274,7 +391,7 @@ bool collect_tests(Program &program) {
         std::ranges::sort(std::span(program.tests).subspan(first), {}, [](const Symbol *sym) { return sym->loc.offset; });
     }
 
-    return ok;
+    return (!program.is_test_build() || report_unloaded_marks(program)) && ok;
 }
 
 } // namespace cove

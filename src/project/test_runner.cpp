@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <set>
 #include <sys/file.h>
 #include <sys/wait.h>
 #include <thread>
@@ -267,23 +268,54 @@ void kill_overdue(std::map<pid_t, RunningTest> &running, unsigned timeout) {
 
 } // namespace
 
-bool find_test_files(const std::string &root, std::vector<std::string> &files) {
+bool find_test_files(const std::string &root, std::vector<std::string> &tests, std::vector<std::string> &all) {
     std::error_code ec;
+    std::error_code ignored;  // a broken link is neither a directory nor a file
+    fs::path inside = fs::canonical(root, ec);
+    std::set<fs::path> entered = {inside};  // the canonical path of every directory the walk entered
+    auto options = fs::directory_options::follow_directory_symlink;
 
-    for (fs::recursive_directory_iterator entry(root, ec), end; !ec && entry != end; entry.increment(ec)) {
-        // A dot-file, such as an editor's lock link `.#a_test.cove`, or a file in a dot-directory is no test file.
-        if (entry->path().string().ends_with(TEST_FILE_SUFFIX) && entry->path().string().find("/.") == std::string::npos) {
-            files.push_back(entry->path().string());
+    for (fs::recursive_directory_iterator entry(root, options, ec), end; !ec && entry != end; entry.increment(ec)) {
+        std::string path = entry->path().string();
+
+        // A dot-name, such as an editor's lock link `.#a_test.cove`, and what a dot-directory holds are no source.
+        if (entry->path().filename().string().starts_with('.')) {
+            entry.disable_recursion_pending();
+
+            continue;
+        }
+
+        if (entry->is_directory(ignored)) {
+            fs::path target = fs::canonical(entry->path(), ignored);
+            fs::path relative = target.lexically_relative(inside);
+
+            // A link inside the root is not followed, as its files are found under their own path.
+            if (entry->is_symlink(ignored) && !relative.empty() && *relative.begin() != "..") {
+                entry.disable_recursion_pending();
+            } else if (!entered.insert(target).second) {
+                error_general("'" + path + "' leads to '" + target.string() + "' a second time; link a directory once");
+
+                return false;
+            }
+        }
+
+        if (entry->is_regular_file(ignored) && path.ends_with(".cove")) {
+            all.push_back(path);
+        }
+
+        if (entry->is_regular_file(ignored) && path.ends_with(TEST_FILE_SUFFIX)) {
+            tests.push_back(path);
         }
     }
 
-    if (ec || files.empty()) {
+    if (ec || tests.empty()) {
         error_general(ec ? "cannot read '" + root + "': " + ec.message() : "no *_test.cove files in " + root + "/");
 
         return false;
     }
 
-    std::ranges::sort(files);
+    std::ranges::sort(tests);
+    std::ranges::sort(all);
 
     return true;
 }

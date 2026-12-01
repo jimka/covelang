@@ -821,7 +821,8 @@ bool load(const Options &opts, const cove::Project *project, cove::Program &prog
     if (opts.command == "test" || opts.tests) {
         std::vector<std::string> files;
 
-        return cove::find_test_files("source", files) && cove::load_tests(files, "source", opts.library_dirs, program);
+        return cove::find_test_files("source", files, program.source_files) &&
+               cove::load_tests(files, "source", opts.library_dirs, program);
     }
 
     return project != nullptr ? cove::load_program("source/main.cove", "source", opts.library_dirs, program)
@@ -915,8 +916,9 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
  */
 std::vector<bool> query_builds(const cove::Project *project) {
     std::vector<std::string> test_files;
+    std::vector<std::string> source_files;
     std::vector<bool> builds;
-    bool has_tests = project != nullptr && cove::find_test_files("source", test_files);
+    bool has_tests = project != nullptr && cove::find_test_files("source", test_files, source_files);
 
     // The program's check also with no test build, which then says what is missing.
     if (project == nullptr || fs::exists("source/main.cove") || !has_tests) {

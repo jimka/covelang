@@ -18,12 +18,14 @@ namespace cove {
 inline constexpr unsigned DEFAULT_TEST_TIMEOUT = 10;
 
 /**
- * Find every `*_test.cove` file under `root`, at any depth, sorted, skipping dot-files and what dot-directories hold.
+ * Find every `.cove` file under `root`, at any depth, sorted, following links to directories outside `root` and
+ * skipping dot-names and what dot-directories hold.
  *
- * @param files - receives the paths, each starting with `root`.
- * @returns false after reporting that `root` cannot be read or holds no test file.
+ * @param tests - receives the test files, those ending in `_test.cove`, each path starting with `root`.
+ * @param all - receives every `.cove` file found, the test files included.
+ * @returns false after reporting that `root` cannot be read, holds no test file, or reaches a directory twice.
  */
-bool find_test_files(const std::string &root, std::vector<std::string> &files);
+bool find_test_files(const std::string &root, std::vector<std::string> &tests, std::vector<std::string> &all);
 
 /**
  * Take an exclusive lock on `<out>.lock`, waiting for another run that holds it, and keep it until cove exits or
