@@ -8,6 +8,7 @@
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace cove {
 
@@ -20,6 +21,12 @@ struct Query {
     std::string kind;
     std::string subject;
     std::string base_dir;
+
+    /** The commands of the checks that ran, the program's first, as `cove check a.cove` or `cove check --tests`. */
+    std::vector<std::string> checks;
+
+    /** Those of them that stopped before name resolution, so gave no index. */
+    std::vector<std::string> stopped;
 };
 
 /**

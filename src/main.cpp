@@ -958,13 +958,22 @@ int run_query(Options opts, const cove::Project *project, const fs::path &start_
     opts.command = "check";
     opts.index = &index;
 
+    std::vector<std::string> checks;     // each build's command, as the user would run it
+    std::vector<std::string> unindexed;  // the builds whose check printed no index
+
     // An error is reported once per file address, which the first check's freed files may pass on to the second's.
     for (bool tests : builds) {
+        checks.push_back(tests ? "cove check --tests" : project != nullptr ? "cove check" : "cove check " + opts.entry);
         opts.tests = tests;
         cove::forget_reported_errors();
+        std::streampos before = index.tellp();
         run_program(opts, project, start_dir);
         std::string held = cove::take_held_diagnostics();
         stopped = stopped.empty() ? held : stopped;
+
+        if (index.tellp() == before) {
+            unindexed.push_back(checks.back());
+        }
     }
 
     cove::set_diagnostics_quiet(false);
@@ -982,7 +991,8 @@ int run_query(Options opts, const cove::Project *project, const fs::path &start_
         return EXIT_COMPILE_ERROR;
     }
 
-    if (!cove::answer_query({opts.query_kind, opts.query_subject, start_dir.string()}, index.str(), std::cout)) {
+    if (!cove::answer_query({opts.query_kind, opts.query_subject, start_dir.string(), checks, unindexed}, index.str(),
+                            std::cout)) {
         return EXIT_COMPILE_ERROR;
     }
 

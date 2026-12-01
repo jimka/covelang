@@ -131,14 +131,15 @@ fails "has no member named 'nosuch'" "$COVE" check --index
 [[ $(index 2>/dev/null) == *"use|source/main.cove|6|19|3|method|source/geo.cove|12|9|"* ]]
 sed -i 's/ + p.nosuch;/;/' source/main.cove
 
-# A syntax error in another function's body (cove check's recovery): the other bodies keep their records.
-printf '\nint broken() { return 1 +; }\n' >>source/geo.cove
+# Syntax errors in two other functions' bodies (cove check's recovery): the other bodies keep their records, and a
+# partial line names each broken body at its function's name.
+printf '\nint broken() { return 1 +; }\nint broken_too() {\n    int x = 1 y = 2;\n}\n' >>source/geo.cove
 out=$(index 2>/dev/null)
 [[ $out == *"top|source/geo.cove|23|5|6|function|source/geo.cove|23|5|"* ]]
 [[ $out == *"use|source/main.cove|6|19|3|method|source/geo.cove|12|9|"* ]]
-[[ $out == *"partial|source/geo.cove"* ]]
-sed -i '$d' source/geo.cove
-sed -i '$d' source/geo.cove
+[ "$(grep -c '^partial|' <<<"$out")" -eq 2 ]
+[[ $out == *"partial|source/geo.cove|23|5"* && $out == *"partial|source/geo.cove|24|5"* ]]
+sed -i '22,$d' source/geo.cove
 
 # The syntax errors of a statement being typed are reported, and the body parses on, with no partial line: a member
 # name missing after `.`, a `;` missing at a line's end, and a name missing after `::`.

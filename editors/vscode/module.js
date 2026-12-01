@@ -13,7 +13,7 @@ const path = require('path');
 const vscode = require('vscode');
 const { checkTarget, targetsOf } = require('./check');
 const { placeKey } = require('./index');
-const { localRoot, isLocal, nameError, currentIndexes, workspaceEdit } = require('./refactor');
+const { localRoot, isLocal, nameError, currentIndexes, workspaceEdit, reportUnsearched } = require('./refactor');
 
 /** An identifier as cove's lexer reads one, as refactor.js's IDENTIFIER. */
 const NAME = '[A-Za-z_\\u{80}-\\u{10FFFF}][\\w\\u{80}-\\u{10FFFF}]*';
@@ -319,8 +319,10 @@ async function moveEdit(store, checkNow, files) {
 
     try {
         const indexes = await currentIndexes(store, checkNow, targetsOf(first[0]));
+        const edit = workspaceEdit(moveEdits(indexes, movesOf(pairs, root, indexes[0].keywords), target), [], '');
+        reportUnsearched(indexes, target);
 
-        return workspaceEdit(moveEdits(indexes, movesOf(pairs, root, indexes[0].keywords), target), [], '');
+        return edit;
     } catch (error) {
         vscode.window.showWarningMessage(`Imports were not updated: ${error.message}`);
 

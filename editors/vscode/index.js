@@ -9,7 +9,7 @@
 
 const path = require('path');
 const vscode = require('vscode');
-const { checkTarget, keyOf, readLines } = require('./check');
+const { checkTarget, keyOf, readLines, targetsOf } = require('./check');
 
 /** The index's kinds, which are VS Code's semantic token types, in the order of the legend. */
 const KINDS = ['namespace', 'struct', 'enum', 'type', 'typeParameter', 'interface', 'function', 'method', 'variable',
@@ -58,6 +58,9 @@ const IMPL_FIELDS = 7;
 /** The fields of a tag line: `tag`, a type as a member line spells it, and its declaration's file, line and column. */
 const TAG_FIELDS = 5;
 
+/** The fields of a partial line: `partial`, the file, and the line and column of a function whose body did not parse. */
+const PARTIAL_FIELDS = 4;
+
 /**
  * The lines a hover shows of a declaration whose brackets stay open past its name's line: enough for a parameter list
  * wrapped over several lines, while a bracket that never closes, as in a string, shows no more than a short block.
@@ -70,6 +73,12 @@ const indexes = new Map();
 /** The keys of the indexes a save made stale: they still answer, but their target is checked again. */
 const stale = new Set();
 
+/** The target of each index, by its key. */
+const targets = new Map();
+
+/** check.js's `settle`, which ready awaits; none until extension.js gives it (useSettle). */
+let settler = null;
+
 /**
  * Fired when a check ends, so that VS Code asks for the semantic colours again and check.js checks the open files whose
  * target has no index yet, which that check may have kept waiting.
@@ -77,15 +86,19 @@ const stale = new Set();
 let changed = null;
 
 /**
- * Register the five providers.
+ * Register the five providers and the status bar item of the active document's index.
  *
  * @param context - the extension's context.
- * @returns what check.js calls: `has(target)`, whether a target has an index that is not stale, `outdate(file)`, which
- * makes every index holding the file stale, `update(target, text, texts)`, which replaces the target's index with
- * what a check of the unsaved `texts` printed, unless the target has an index and the check printed none or one with a
- * `partial` line (a body that did not parse, as while a statement is typed), whose records that index keeps through
- * lineMapping, and makes it current, then marks it `paused`, `onDidChange`, the event `update` fires, and
- * `indexOf(target)`, the target's index, or undefined.
+ * @returns what check.js calls: `has(target)`, whether a target has an index that is not stale, `isCurrent(target,
+ * file)`, whether that index also does not hold the file or read it as it is now, `outdate(file)`, which makes every
+ * index holding the file stale, `staleTargets()`, the targets of the stale indexes, `readersOf(file)`, the targets
+ * whose index lists the file in its `header` lines, `update(target, text, texts)`, which marks what a check of the
+ * unsaved `texts` printed `own`, `{ bodies, stopped }`, the places of the bodies its `partial` lines name, which did
+ * not parse, and whether it printed none, and makes it the target's current index, unless the check left something out
+ * and the target's index, whose records it keeps through lineMapping, did not stop and left out none of those bodies;
+ * while the check left something out, it marks the index it keeps `kept`, the check's `own` with `earlier`, whether
+ * that index is an earlier check's; `onDidChange`, the event `update` fires, `indexOf(target)`, the target's index, or
+ * undefined, and `useSettle(settle)`, which gives ready check.js's `settle`.
  */
 function registerIndex(context) {
     const selector = { language: 'cove', scheme: 'file' };
@@ -95,16 +108,22 @@ function registerIndex(context) {
         onDidChangeSemanticTokens: changed.event,
         provideDocumentSemanticTokens: document => semanticTokens(document, legend),
     };
+    const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left);
+    item.command = 'workbench.actions.view.problems';
+    const has = target => indexes.has(keyOf(target)) && !stale.has(keyOf(target));
 
-    context.subscriptions.push(changed,
+    context.subscriptions.push(changed, item,
         vscode.languages.registerDefinitionProvider(selector, { provideDefinition: definition }),
         vscode.languages.registerHoverProvider(selector, { provideHover: hover }),
         vscode.languages.registerReferenceProvider(selector, { provideReferences: references }),
         vscode.languages.registerDocumentSymbolProvider(selector, { provideDocumentSymbols: outline }),
-        vscode.languages.registerDocumentSemanticTokensProvider(selector, tokens, legend));
+        vscode.languages.registerDocumentSemanticTokensProvider(selector, tokens, legend),
+        changed.event(() => showIndexState(item, has)),
+        vscode.window.onDidChangeActiveTextEditor(() => showIndexState(item, has)));
 
     return {
-        has: target => indexes.has(keyOf(target)) && !stale.has(keyOf(target)),
+        has,
+        isCurrent: (target, file) => has(target) && isExact(indexes.get(keyOf(target)), file),
         outdate(file) {
             for (const [key, index] of indexes) {
                 if (index.has(file)) {
@@ -112,21 +131,91 @@ function registerIndex(context) {
                 }
             }
         },
+        staleTargets: () => [...stale].map(key => targets.get(key)).filter(Boolean),
+        readersOf: file => [...indexes].filter(([, index]) => index.headers.has(file)).map(([key]) => targets.get(key)),
         onDidChange: changed.event,
         indexOf: target => indexes.get(keyOf(target)),
         update(target, text, texts = new Map()) {
             const parsed = parseIndex(target.cwd, text, texts);
+            parsed.own = { bodies: [...parsed.partial.values()].flat(), stopped: !text };
+            targets.set(keyOf(target), target);
 
-            if (!indexes.has(keyOf(target)) || (text && parsed.partial.size === 0)) {
-                indexes.set(keyOf(target), parsed);
-            } else {
-                indexes.get(keyOf(target)).paused ||= true;
-            }
+            // An incomplete check keeps the index that has every body it left out, by its file, impl and name, if any.
+            const held = indexes.get(keyOf(target));
+            const same = body => b => b.file === body.file && b.container === body.container && b.name === body.name;
+            const reads = body => !held.own.bodies.some(same(body));
+            const incomplete = parsed.own.stopped || parsed.own.bodies.length > 0;
+            const earlier = incomplete && Boolean(held) && !held.own.stopped && parsed.own.bodies.every(reads);
+            const stored = earlier ? held : parsed;
+            stored.kept = incomplete ? { ...parsed.own, earlier } : undefined;
+            indexes.set(keyOf(target), stored);
 
             stale.delete(keyOf(target));
             changed.fire();
         },
+        useSettle(settle) {
+            settler = settle;
+        },
     };
+}
+
+/**
+ * Show the active Cove document's state in `item`: its index kept, as while a body does not parse, naming that body,
+ * or after a check that printed none; or its file in no build, under a project's `source/` with every index of its
+ * targets current, printed by its last check, and none holding it; else nothing.
+ *
+ * @param has - the store's `has`.
+ */
+function showIndexState(item, has) {
+    const document = vscode.window.activeTextEditor?.document;
+    const file = document?.languageId === 'cove' ? document.uri.fsPath : null;
+    // A file no index holds shows its own target's kept state, which may be why.
+    const index = file ? entryOf(document)?.index ?? indexes.get(keyOf(checkTarget(file))) : undefined;
+    const kept = index?.kept;
+    const body = kept?.bodies[0];
+    // Only indexes of checks that printed one tell: a kept index may be of a check before the file was loaded.
+    const leaves = target => has(target) && !indexes.get(keyOf(target)).kept && !indexes.get(keyOf(target)).has(file);
+    const unbuilt = file && !kept && checkTarget(file).key !== file && targetsOf(file).every(leaves);
+
+    const cause = body ? `${path.basename(body.file)}:${body.line + 1}: the body of '${body.name}' does not parse`
+        : 'The last check stopped before name resolution, as after a syntax error outside a function body';
+    const answers = kept?.earlier ? `the editor answers from an earlier check${leftOut(index)}`
+        : body ? 'the editor knows none of its names yet' : 'the editor has no index';
+    item.text = kept?.earlier ? '$(history) Cove: earlier index' : kept ? '$(warning) Cove: incomplete index'
+        : '$(circle-slash) Cove: not in any build';
+    item.tooltip = kept ? `${cause}, so ${answers}` : 'No build of this project loads this file, so no check reads it';
+
+    if (kept || unbuilt) {
+        item.show();
+    } else {
+        item.hide();
+    }
+}
+
+/** The first body the check of `index` left out, as `, which left out …` after that check is named; '' for none. */
+function leftOut(index) {
+    const body = index.own.bodies[0];
+
+    return body ? `, which left out the body of '${body.name}' in ${path.basename(body.file)}` : '';
+}
+
+/** Whether an index read a file as it is now, open or saved; true when the index does not hold it. */
+function isExact(index, file) {
+    const entry = index.get(file);
+
+    return !entry || entry.lines.join('\n') === currentLines(file).join('\n');
+}
+
+/**
+ * Run `answer` once the indexes it reads have read the document as it is now: after check.js's settle, of its own
+ * target or with `all` of all its targets and every stale index; at once when no settle was given.
+ *
+ * @returns `answer`'s result, or a promise of it.
+ */
+function ready(document, all, answer) {
+    const settled = settler?.(document, all);
+
+    return settled ? settled.then(answer) : answer();
 }
 
 /**
@@ -169,19 +258,23 @@ function locationOf(index, file, line, start, end = start) {
 
 /** The target of the record at the position. */
 function definition(document, position) {
-    const found = recordAt(document, position);
-    const target = found?.record.target;
+    return ready(document, false, () => {
+        const found = recordAt(document, position);
+        const target = found?.record.target;
 
-    return target ? locationOf(found.index, target.file, target.line, target.character) : null;
+        return target ? locationOf(found.index, target.file, target.line, target.character) : null;
+    });
 }
 
 /** The records whose target is in the group of the target of the record at the position (recordsOf). */
 function references(document, position, context) {
-    const found = recordAt(document, position);
-    const shown = r => context.includeDeclaration || r.role === 'use';
+    return ready(document, true, () => {
+        const found = recordAt(document, position);
+        const shown = r => context.includeDeclaration || r.role === 'use';
 
-    return found?.record.target ? recordsOf(found.index, found.record.target, currentPlaces())
-        .filter(m => shown(m.record)).map(m => m.location) : [];
+        return found?.record.target ? recordsOf(found.index, found.record.target, currentPlaces())
+            .filter(m => shown(m.record)).map(m => m.location) : [];
+    });
 }
 
 /**
@@ -271,8 +364,16 @@ function related(key, now) {
     return new Set([trait, ...links.filter(([, to]) => to === trait).map(([impl]) => impl)]);
 }
 
-/** The declaration's line, as its signature, for a use of a value its type, and the declaration's doc comment. */
+/**
+ * The declaration's line, as its signature, for a use of a value its type, and the declaration's doc comment; from a
+ * kept index, a last line saying why it is kept.
+ */
 function hover(document, position) {
+    return ready(document, false, () => hoverAt(document, position));
+}
+
+/** hover's answer, from the index as it is. */
+function hoverAt(document, position) {
     const found = recordAt(document, position);
 
     if (!found) {
@@ -296,6 +397,15 @@ function hover(document, position) {
 
     if (doc) {
         text.appendMarkdown(`\n\n${doc}`);
+    }
+
+    const { kept } = found.index;
+    const body = kept?.bodies[0];
+
+    if (kept?.earlier) {
+        const cause = body ? `${path.basename(body.file)}:${body.line + 1} does not parse`
+            : 'the last check stopped before name resolution';
+        text.appendMarkdown(`\n\n*From an earlier check${leftOut(found.index)}: ${cause}.*`);
     }
 
     const line = mapping.toCurrent(record.line);
@@ -350,8 +460,9 @@ function semanticTokens(document, legend) {
  * start, endLine, end, kind }` in UTF-16 units from 0; `keywords`, the keywords; `implements`, pairs of an impl
  * function's place and its trait function's, each `{ file, line, character }` as a record's target; `impls`, each
  * impl's head as such a place, with its trait's place or null as `trait`; `tags`, from a type's spelling to its
- * declaration's place; `partial`, the Set of files with a function body that did not parse; `unused`, from a file to
- * the places of its unused imports, `{ line, character, name }`, name '' for a whole import and '*' for its `{ * }`;
+ * declaration's place; `partial`, from a file to the place, `name` and `container` (its impl, else '') of each function
+ * whose body did not parse; `headers`, the Set of files the checks' header reading read; `unused`, from a file to the
+ * places of its unused imports, `{ line, character, name }`, name '' for a whole import and '*' for its `{ * }`;
  * `paused`, the error count of a check that judged no import, else 0; `skips`, from a file to the runs of lines the
  * build skips, `{ first, last }` from 0.
  */
@@ -366,8 +477,8 @@ function parseIndex(cwd, text, texts = new Map()) {
         character: columnOf(fileOf(name), line - 1, column - 1) });
     const files = new Map();
     const [members, scopes, exports, passes, tests] = [new Map(), new Map(), new Map(), new Map(), new Set()];
-    const [imports, bindings, blocks, keywords, links, partial] = [new Map(), new Map(), new Map(), [], [], new Set()];
-    const [impls, tags, unused, skips] = [[], new Map(), new Map(), new Map()];
+    const [imports, bindings, blocks, keywords, links, partial] = [new Map(), new Map(), new Map(), [], [], new Map()];
+    const [impls, tags, unused, skips, headers] = [[], new Map(), new Map(), new Map(), new Set()];
     let paused = 0;
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
 
@@ -384,8 +495,12 @@ function parseIndex(cwd, text, texts = new Map()) {
             tests.add(fileOf(f[1]));
         } else if (f.length === TEST_FIELDS && f[0] === 'keyword') {
             keywords.push(f[1]);
-        } else if (f.length === TEST_FIELDS && f[0] === 'partial') {
-            partial.add(fileOf(f[1]));
+        } else if (f.length === PARTIAL_FIELDS && f[0] === 'partial') {
+            const place = placeOf(f[1], f[2], f[3]);
+            add(partial, place.file, { ...place, name: /^\w*/.exec(linesOf(place.file)[place.line]?.slice(
+                place.character) ?? '')[0] });
+        } else if (f.length === TEST_FIELDS && f[0] === 'header') {
+            headers.add(fileOf(f[1]));
         } else if (f.length === TEST_FIELDS && f[0] === 'unused') {
             paused = Number(f[1]);
         } else if (f.length === UNUSED_FIELDS && f[0] === 'unused') {
@@ -425,8 +540,14 @@ function parseIndex(cwd, text, texts = new Map()) {
     }
 
     blocks.forEach(list => list.sort((a, b) => a.line - b.line || a.start - b.start));
+
+    // A body's impl, which tells two impls' functions of one name apart: the container of the `top` record at its name.
+    for (const body of [...partial.values()].flat()) {
+        body.container = files.get(body.file)?.records.find(r => r.role === 'top' && r.line === body.line &&
+            r.start === body.character)?.container ?? '';
+    }
     Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords,
-        implements: links, impls, tags, partial, unused, paused, skips });
+        implements: links, impls, tags, partial, unused, paused, skips, headers });
 
     return files;
 }
@@ -522,4 +643,4 @@ function commentOf(lines, line) {
 }
 
 module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, commentOf, entryOf, related, currentPlaces,
-    placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf, currentLines };
+    placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf, currentLines, ready, isExact };

@@ -13,14 +13,11 @@ const vscode = require('vscode');
 const { targetsOf } = require('./check');
 const { recordAt, related, currentPlaces, placeKey, currentLines, recordsOf } = require('./index');
 const { NOT_CURRENT, NOT_CHECKED, localRoot, isLocal, nameError, currentIndexes, proposedTexts, checkProposed,
-    newErrors, workspaceEdit } = require('./refactor');
+    newErrors, workspaceEdit, reportUnsearched } = require('./refactor');
 const { moduleOf, modulePlan, moduleRename } = require('./module');
 
 /** The label of an edit in a preprocessor line, in VS Code's refactor preview. */
 const PREPROCESSOR_LABEL = 'In a preprocessor line, which cove does not read';
-
-/** A quoted span of a cove message, such as `'struct Point'`, where cove writes names. */
-const QUOTED = /'[^']*'/g;
 
 /**
  * Register the rename provider.
@@ -143,6 +140,8 @@ async function renameTo(store, checkNow, document, position, name) {
         throw new Error(problem);
     }
 
+    reportUnsearched(p.indexes, p.target);
+
     return workspaceEdit(edits, words, PREPROCESSOR_LABEL);
 }
 
@@ -189,6 +188,11 @@ function preprocessorWords(file, lines, old, text, skips = []) {
     return words;
 }
 
+/** A message with each whole word that is `old` or `name` written alike, so that the messages of a rename compare. */
+function namesAlike(old, name) {
+    return message => message.replace(wordOf(old), '\u0000').replace(wordOf(name), '\u0000');
+}
+
 /** A pattern of each whole word `name`, an identifier, not part of a longer one. */
 function wordOf(name) {
     return new RegExp(`(?<![\\w\\u{80}-\\u{10FFFF}])${name}(?![\\w\\u{80}-\\u{10FFFF}])`, 'gu');
@@ -196,15 +200,14 @@ function wordOf(name) {
 
 /**
  * Why one build's check of the proposed text refuses the rename: it printed no index, it reports an error cove does
- * not report now, the new name written back as the old where the message quotes a name, as cove's messages quote every
- * name, so that a word of their text spelled like the new name stays, or a name binds otherwise (rebound).
+ * not report now, compared with each whole word that is the old or the new name written alike on both sides, or a
+ * name binds otherwise (rebound).
  *
  * @returns the message, with the place, '' when nothing does.
  */
 function problemOf({ target, index, errors }, p, edits, moved, name) {
     const where = (file, line) => `${path.relative(target.cwd, file)}:${line + 1}`;
-    const now = message => message.replace(QUOTED, quoted => quoted.replace(wordOf(name), p.old));
-    const first = index ? newErrors(errors, now)[0] : errors[0];
+    const first = index ? newErrors(errors, namesAlike(p.old, name))[0] : errors[0];
 
     if (first) {
         return `${where(first.file, first.line)}: ${first.message}`;
@@ -244,4 +247,4 @@ function rebound(index, p, edits, moved, name, where) {
     return '';
 }
 
-module.exports = { registerRename, renameEdits, preprocessorWords, wordOf };
+module.exports = { registerRename, renameEdits, preprocessorWords, wordOf, namesAlike };

@@ -11,9 +11,9 @@
 const path = require('path');
 const vscode = require('vscode');
 const { targetsOf, checkTarget } = require('./check');
-const { recordAt, related, currentPlaces, placeKey, currentLines, recordsOf } = require('./index');
+const { recordAt, related, currentPlaces, placeKey, currentLines, recordsOf, isExact } = require('./index');
 const { CALLABLE } = require('./navigation');
-const { NOT_CURRENT, NOT_CHECKED, isLocal, nameError, isExact, currentIndexes, checkProposed, newErrors,
+const { NOT_CURRENT, NOT_CHECKED, isLocal, nameError, currentIndexes, reportUnsearched, checkProposed, newErrors,
     workspaceEdit } = require('./refactor');
 const { preprocessorWords } = require('./rename');
 
@@ -118,6 +118,7 @@ async function changeSignature(store, checkNow, position) {
 
         refuseTyped(texts, indexes);
         await vscode.workspace.applyEdit(label ? workspaceEdit([], edits, label) : workspaceEdit(edits, [], ''));
+        reportUnsearched(indexes, targets[0]);
     } catch (failure) {
         vscode.window.showErrorMessage(failure.message);
     }

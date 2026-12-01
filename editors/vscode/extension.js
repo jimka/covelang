@@ -24,14 +24,15 @@ const { registerChangeSignature } = require('./signature');
  */
 function activate(context) {
     const index = registerIndex(context);
-    const { checkNow } = registerCheckOnSave(context, index);
+    const { checkNow, settle } = registerCheckOnSave(context, index);
+    index.useSettle(settle);
     registerRename(context, index, checkNow);
     registerExtract(context);
     registerChangeSignature(context, index, checkNow);
     registerModuleMoves(context, index, checkNow);
     registerUnusedImports(context, index);
     registerCompletion(context);
-    registerNavigation(context);
+    registerNavigation(context, index, checkNow);
     registerDebugSetup(context);
 }
 

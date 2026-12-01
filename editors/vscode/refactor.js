@@ -7,10 +7,11 @@
 // `cove check --unsaved` before VS Code applies it. A refusal is an Error whose message VS Code shows.
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 const { checkWith, parseDiagnostics } = require('./check');
-const { parseIndex, currentLines } = require('./index');
+const { parseIndex } = require('./index');
 
 /** The refusal while an index has not read the text as it is now. */
 const NOT_CURRENT = 'The index does not match the text yet: fix the syntax errors, or try again.';
@@ -53,17 +54,10 @@ function nameError(name, keywords) {
     return error ? error[1] : '';
 }
 
-/** Whether an index read a file as it is now, open or saved; true when the index does not hold it. */
-function isExact(index, file) {
-    const entry = index.get(file);
-
-    return !entry || entry.lines.join('\n') === currentLines(file).join('\n');
-}
-
 /**
- * The indexes of the targets, each having read every local file it holds as the file is now (isExact), so that their
- * records are in the coordinates of the open documents: when one is missing or has not, each target is checked first,
- * one after the other.
+ * The indexes of the targets, each current for every local file it holds (the store's isCurrent), so that their
+ * records are in the coordinates of the open documents: when one is not, each target is checked first, one after the
+ * other.
  *
  * @param store - index.js's store.
  * @param checkNow - check.js's, which checks a target at once.
@@ -77,20 +71,83 @@ async function currentIndexes(store, checkNow, targets) {
         throw new Error(UNTRUSTED);
     }
 
-    const behind = index => !index ||
-        [...index.keys()].some(file => isLocal(file, targets[0]) && !isExact(index, file));
+    const behind = target => !store.has(target) ||
+        [...store.indexOf(target).keys()].some(file => isLocal(file, targets[0]) && !store.isCurrent(target, file));
 
-    if (targets.some(target => behind(store.indexOf(target)))) {
+    if (targets.some(behind)) {
         for (const target of targets) {
             await checkNow(target);
         }
     }
 
-    if (targets.some(target => behind(store.indexOf(target)))) {
+    if (targets.some(behind)) {
         throw new Error(NOT_CURRENT);
     }
 
     return targets.map(target => store.indexOf(target));
+}
+
+/**
+ * What a refactoring did not search under the target's local root: `files`, the Cove files none of `indexes` holds, as
+ * no build loads them, and `unread`, each directory that cannot be read, with a `/`, and each link that leads nowhere.
+ *
+ * @returns both lists, each path relative to the root's parent, sorted.
+ */
+function unsearched(indexes, target) {
+    const root = localRoot(target);
+    const real = file => { try { return fs.realpathSync(file); } catch { return file; } };
+    const statOf = file => { try { return fs.statSync(file); } catch { return null; } }; // null for a link to none
+    // An index may name a file through a link or not, so each counts by its real path.
+    const held = new Set(indexes.flatMap(index => [...index.keys()].map(real)));
+    const entered = new Set([real(root)]); // each directory walked, by its real path
+    const inside = where => path.relative(real(root), where).split(path.sep)[0] !== '..';
+    const [files, unread] = [[], []];
+
+    // A name starting with `.`, as an editor's lock file `.#a.cove`, and what a dot-directory holds are no source. A
+    // link to a directory outside the root is followed, one inside it is not, as its files are found under their own
+    // path (as in find_test_files), and one to a directory walked already is not walked again.
+    const walk = dir => {
+        let entries = [];
+
+        try {
+            entries = fs.readdirSync(dir, { withFileTypes: true }).filter(entry => !entry.name.startsWith('.'));
+        } catch {
+            unread.push([dir, path.sep]);
+        }
+
+        for (const entry of entries) {
+            const file = path.join(dir, entry.name);
+            const stat = statOf(file);
+            const where = real(file);
+
+            if (!stat) {
+                unread.push([file, '']);
+            } else if (stat.isDirectory() && !(entry.isSymbolicLink() && inside(where)) && !entered.has(where)) {
+                entered.add(where);
+                walk(file);
+            } else if (stat.isFile() && file.endsWith('.cove') && !held.has(where)) {
+                files.push([file, '']);
+            }
+        }
+    };
+
+    walk(root);
+    const relative = list => list.map(([file, end]) => path.relative(path.dirname(root), file) + end).sort();
+
+    return { files: relative(files), unread: relative(unread) };
+}
+
+/** Tell, after a refactoring's edit, what it did not search under the target's root, and why, if any (unsearched). */
+function reportUnsearched(indexes, target) {
+    const { files, unread } = unsearched(indexes, target);
+
+    if (files.length > 0) {
+        vscode.window.showInformationMessage(`Not searched, as no build loads them: ${files.join(', ')}`);
+    }
+
+    if (unread.length > 0) {
+        vscode.window.showInformationMessage(`Not searched, as they cannot be read: ${unread.join(', ')}`);
+    }
 }
 
 /**
@@ -147,14 +204,15 @@ async function checkProposed(targets, texts) {
 }
 
 /**
- * The errors that cove does not report now: those whose message no current cove diagnostic of their file has, either
- * as it is or rewritten.
+ * The errors that cove does not report now: those whose message no current cove diagnostic of their file has, the
+ * two compared after `normalize`, which applies to both sides.
  *
- * @param rewrite - turns a message of the proposed text into its form now, as a new name back into the old.
+ * @param normalize - writes a message in a form that does not tell apart what the change may change, as a rename's
+ * old and new name.
  */
-function newErrors(errors, rewrite) {
+function newErrors(errors, normalize = message => message) {
     return errors.filter(e => !vscode.languages.getDiagnostics(vscode.Uri.file(e.file))
-        .some(d => d.source === 'cove' && (d.message === e.message || d.message === rewrite(e.message))));
+        .some(d => d.source === 'cove' && normalize(d.message) === normalize(e.message)));
 }
 
 /**
@@ -171,5 +229,5 @@ function workspaceEdit(edits, confirm, label) {
     return edit;
 }
 
-module.exports = { NOT_CURRENT, NOT_CHECKED, localRoot, isLocal, nameError, isExact, currentIndexes, proposedTexts,
-    checkProposed, newErrors, workspaceEdit };
+module.exports = { NOT_CURRENT, NOT_CHECKED, localRoot, isLocal, nameError, currentIndexes, unsearched,
+    reportUnsearched, proposedTexts, checkProposed, newErrors, workspaceEdit };
