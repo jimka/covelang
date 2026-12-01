@@ -9,6 +9,7 @@
 #include <charconv>
 #include <chrono>
 #include <csignal>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
@@ -17,6 +18,7 @@
 #include <map>
 #include <set>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -40,7 +42,10 @@ constexpr std::string_view TEST_FILE_SUFFIX = "_test.cove";
  */
 constexpr std::string_view UBSAN_HALT = "halt_on_error=1";
 
-/** What an `expect` record starts with: `expect <offset> <length> <text>`, the text exactly `<length>` bytes. */
+/**
+ * What an `expect` record starts with: `expect <device> <inode> <offset> <length> <text>`, the file and offset of the
+ * test's descriptor 2, and the text, exactly `<length>` bytes.
+ */
 constexpr std::string_view EXPECT_RECORD = "expect ";
 
 /** What a `misused` record starts with: `misused <why>`, when std::test found the test cannot be judged as written. */
@@ -96,6 +101,12 @@ struct Results {
     /** Why std::test found the test cannot be judged as written, or empty. */
     std::string misused;
 
+    /** The device of the file that descriptor 2 was at expect_abort, which must be the log. */
+    std::uint64_t device = 0;
+
+    /** The inode of that file. */
+    std::uint64_t inode = 0;
+
     /** Where the output after expect_abort starts. */
     size_t offset = 0;
 
@@ -111,30 +122,39 @@ template <typename T> bool whole_number(std::string_view text, T &value) {
 }
 
 /**
- * Read the `<offset> <length> <text>` of an `expect` record that starts at `pos` of `text`, after its word, into
- * `results`.
+ * Read the `<device> <inode> <offset> <length> <text>` of an `expect` record that starts at `pos` of `text`, after its
+ * word, into `results`.
  *
  * @returns the position of the newline that ends the record, or of the line's end if the record is malformed.
  */
 size_t read_expect(std::string_view text, size_t pos, Results &results) {
     size_t line_end = std::min(text.find('\n', pos), text.size());
-    size_t first = text.find(' ', pos);
-    size_t second = first < line_end ? text.find(' ', first + 1) : std::string_view::npos;
-    size_t offset = 0;
-    size_t length = 0;
-    bool numbers = second < line_end && whole_number(text.substr(pos, first - pos), offset) &&
-                   whole_number(text.substr(first + 1, second - first - 1), length);
-    size_t start = second + 1;
+    std::uint64_t device = 0;
+    std::uint64_t inode = 0;
+    std::uint64_t offset = 0;
+    std::uint64_t length = 0;
 
-    if (!numbers || text.size() - start <= length || text[start + length] != '\n') {
+    for (std::uint64_t *number : {&device, &inode, &offset, &length}) {
+        size_t space = text.find(' ', pos);
+
+        if (space >= line_end || !whole_number(text.substr(pos, space - pos), *number)) {
+            return line_end;
+        }
+
+        pos = space + 1;
+    }
+
+    if (text.size() - pos <= length || text[pos + length] != '\n') {
         return line_end;
     }
 
     results.expects_abort = true;
+    results.device = device;
+    results.inode = inode;
     results.offset = offset;
-    results.text = std::string(text.substr(start, length));
+    results.text = std::string(text.substr(pos, length));
 
-    return start + length;
+    return pos + length;
 }
 
 /** Parse the records of `text`, the results file; a line it does not know, such as a cut-off one, is skipped. */
@@ -183,7 +203,7 @@ Verdict judge_abort(int status, const Results &results, const std::string &outpu
         return {FAIL_WORD, "expected an abort, got " + ending_text(status)};
     }
 
-    // The offset is the log's (expect_abort checks), so it passes the end only if the test cut its own log.
+    // The offset is the log's (report_test checks), so it passes the end only if the test cut its own log.
     if (std::string_view(output).substr(std::min(results.offset, output.size())).find(results.text) ==
         std::string_view::npos) {
         return {FAIL_WORD, "aborted, but printed no \"" + results.text + "\" after expect_abort"};
@@ -226,12 +246,38 @@ Verdict judge(const RunningTest &test, int status, const Results &results, const
     return {FAIL_WORD, ending_text(status) + (WIFSIGNALED(status) ? "" : " before the test returned")};
 }
 
+/**
+ * Why the offset of the `expect` record in `results` says nothing of the output: the runner cannot read `test.log`, the
+ * file it made the test's stdout and stderr, or the record's file is not that log; empty when it is.
+ */
+std::string log_mismatch(const RunningTest &test, const Results &results) {
+    struct stat log {};
+
+    if (stat(test.log.c_str(), &log) != 0) {
+        return "cannot read the test's log '" + test.log + "': " + std::strerror(errno);
+    }
+
+    if (log.st_dev != results.device || log.st_ino != results.inode) {
+        return "expect_abort cannot tell where the test's output stands: "
+               "descriptor 2 is not the log cove's runner opened";
+    }
+
+    return "";
+}
+
 /** Count and print a test that ended with `status`, and what it wrote if it did not pass or `show_output` is set. */
 void report_test(const RunningTest &test, int status, Totals &totals, bool show_output) {
     auto elapsed = std::chrono::steady_clock::now() - test.start;
     auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+    Results results = read_results(take_log(test.results));
+
+    // Before take_log removes the log; a misuse that std::test recorded comes first.
+    if (results.expects_abort && results.misused.empty()) {
+        results.misused = log_mismatch(test, results);
+    }
+
     std::string output = take_log(test.log);
-    Verdict verdict = judge(test, status, read_results(take_log(test.results)), output);
+    Verdict verdict = judge(test, status, results, output);
     bool passed = verdict.word == PASS_WORD;
 
     totals.passed += static_cast<int>(passed);

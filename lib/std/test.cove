@@ -23,7 +23,7 @@ enum {
     QUOTED_MAX = 128,       // the bytes of a text it quotes, which leaves room for the quotes and the length
     DETAILS_MAX = 640,      // the bytes of a failure's details: got and expected with their labels, or checkf's text
     MESSAGE_MAX = 256,      // the bytes of expect_abort's text: an assert's condition or a message, with room to spare
-    RECORD_MAX = MESSAGE_MAX + 64,    // a record's buffer: the text, its word, an offset, a length and the newline
+    RECORD_MAX = MESSAGE_MAX + 96,    // a record: its word, the text, four numbers of up to 20 digits, spaces, newline
 };
 
 /** The result of a check. Cove adds the call's file, line and text to every call that returns one. */
@@ -62,9 +62,6 @@ static FILE *results;
  * getpid's type, as unistd.h declares `pid_t` only beyond `-std=c2x`.
  */
 static typeof(getpid()) main_process;
-
-/** The device and inode of stderr when `run` started under cove's runner: the log, the file of expect_abort's offset. */
-static struct stat log_file;
 
 /**
  * mock(f, fake): from here to the test's end or unmock(f), each call of f calls fake, which has f's type. f is a
@@ -360,19 +357,20 @@ void expect_abort(Str text) {
         return;
     }
 
-    // Where descriptor 2 stands once every stream is flushed: stdout and stderr share the one open file cove's runner
-    // gave them, whichever streams now write to it.
+    // Where descriptor 2 stands once every stream is flushed, and which file it is: cove's runner checks that it is the
+    // log, the one open file it gave stdout and stderr. A descriptor that cannot be sought is not that regular file.
     fflush(nullptr);
-    struct stat now = {};
-    long offset = lseek(STDERR_FILENO, 0, SEEK_CUR);
-    bool same = fstat(STDERR_FILENO, &now) == 0 && now.st_dev == log_file.st_dev && now.st_ino == log_file.st_ino;
+    struct stat file = {};
+    long offset = fstat(STDERR_FILENO, &file) == 0 ? lseek(STDERR_FILENO, 0, SEEK_CUR) : -1;
 
-    if (!same || offset < 0) {
-        misused("expect_abort cannot tell where the test's output stands: stderr is not the log cove's runner opened");
+    if (offset < 0) {
+        misused("expect_abort cannot tell where the test's output stands: "
+                "descriptor 2 is not the log cove's runner opened");
     }
 
     char line[RECORD_MAX];
-    size_t head = (size_t)snprintf(line, sizeof(line), "expect %ld %zu ", offset, text.len);
+    size_t head = (size_t)snprintf(line, sizeof(line), "expect %llu %llu %ld %zu ", (unsigned long long)file.st_dev,
+                                   (unsigned long long)file.st_ino, offset, text.len);
     memcpy(line + head, text.data, text.len);
     line[head + text.len] = '\n';
     record((Str){ line, head + text.len + 1 });
@@ -401,13 +399,6 @@ int run(int argc, char **argv, const Case *cases, size_t count) {
 
             if (results == nullptr) {
                 fprintf(stderr, "cannot write '%s'\n", argv[3]);
-
-                return USAGE_STATUS;
-            }
-
-            // Here stderr is the log cove's runner opened.
-            if (fstat(STDERR_FILENO, &log_file) != 0) {
-                fprintf(stderr, "cannot read what stderr is\n");
 
                 return USAGE_STATUS;
             }

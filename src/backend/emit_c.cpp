@@ -16,6 +16,7 @@
 
 #include "backend/c_printer.h"
 #include "backend/instances.h"
+#include "lex/lexer.h"
 #include "sema/tests.h"
 #include "support/diag.h"
 
@@ -1007,7 +1008,7 @@ MacroSave saved_macros(const Program &program, const std::set<std::string> &name
 /**
  * Around a test file's own code in a test build (spec 7.8): a narrowing conversion is an error, so that equal<int> of a
  * long cannot pass by converting it. gcc and clang both read these; -Wsign-conversion is left off, as `5` for a size_t
- * would need a cast.
+ * would need a cast. An `#include` of the test file is printed outside them, as a header is no test code.
  */
 constexpr std::string_view TEST_CODE_START = "#pragma GCC diagnostic push\n"
                                              "#pragma GCC diagnostic error \"-Wconversion\"\n"
@@ -1073,12 +1074,17 @@ PendingFile emit_module_source(const Program &program, const Module &module, Ins
             continue;
         }
 
+        bool header = is_test_code && group->kind == GroupKind::Directive && is_include_directive(group->directive);
+        code.write(header ? TEST_CODE_END : "");
+
         if (group->kind == GroupKind::StaticAssert) {
             code.sync(group->loc);
             code.write(group_text(*group, 0) + "\n");
         } else {
             emit_top_level_group(code, *group, place);
         }
+
+        code.write(header ? TEST_CODE_START : "");
     }
 
     // The copies stay outside: production generics must compile as they do in a normal build.

@@ -320,9 +320,9 @@ for cc in gcc clang; do
         verdict exits_instead "expected an abort, got exit status 3"
         verdict expects_too_much "expect_abort's text is longer than 256 bytes"
         verdict points_stderr_elsewhere \
-            "expect_abort cannot tell where the test's output stands: stderr is not the log cove's runner opened"
+            "expect_abort cannot tell where the test's output stands: descriptor 2 is not the log cove's runner opened"
         verdict reopens_stderr \
-            "expect_abort cannot tell where the test's output stands: stderr is not the log cove's runner opened"
+            "expect_abort cannot tell where the test's output stands: descriptor 2 is not the log cove's runner opened"
         verdict reassigns_stderr 'aborted, but printed no "x" after expect_abort'
         verdict checks_in_a_helper "a check failed"
         test "$(grep -c 'bad_test.cove:92: check failed: static test::Outcome positive' <<<"$out")" = 1
@@ -519,6 +519,61 @@ if echo 'int main(void) { return 0; }' | "${CC:-cc}" -fsanitize=undefined -x c -
     (cd case && UBSAN_OPTIONS=halt_on_error=0 "$COVE" test --cc "${CC:-cc}" >run) || true
     grep -q 'FAIL a_test::t (.*): a check failed' case/run
 fi
+
+# A test file's #include is no test code: a header's narrowing conversion compiles as in any build, here an include
+# kept in place below a function body's preprocessor line, while the test's own still fails.
+rm -rf case
+mkdir -p case/source
+printf '[project]\nname = "case"\n' >case/cove.project
+printf 'static inline int narrow(long x) { return x; }\n' >case/source/narrow.h
+printf 'import std::test;\nstatic int one() {\n#define ONE 1\n    return ONE;\n}\n#include "narrow.h"\n[[test]] void t() { test::equal<int>(narrow(1), one()); }\n' \
+    >case/source/a_test.cove
+(cd case && "$COVE" test --cc "${CC:-cc}" | grep -q '^1 passed, 0 failed, 0 skipped$')
+printf '[[test]] void u() { test::equal<int>(test::opaque<unsigned long>(4294967296UL), 0); }\n' >>case/source/a_test.cove
+(cd case && fails "conversion" "$COVE" test --cc "${CC:-cc}")
+
+# A constructor that points descriptor 2 at another file before main: the runner, which made the log, sees that the
+# file of expect_abort's offset is not the log, so an "x" printed before the call cannot pass.
+rm -rf case
+mkdir -p case/source
+printf '[project]\nname = "case"\n' >case/cove.project
+cat >case/source/a_test.cove <<'COVE'
+import std::test;
+import c "stdio.h";
+import c "stdlib.h";
+
+[[gnu::constructor]] static void early() {
+    if (freopen("early.txt", "w", stderr) == nullptr) {
+        exit(2);
+    }
+}
+
+[[test]] void t() {
+    printf("x\n");
+    test::expect_abort("x");
+    abort();
+}
+COVE
+(cd case && "$COVE" test --cc "${CC:-cc}" >run) || true
+grep -q "^FAIL a_test::t (.*): expect_abort cannot tell where the test's output stands: descriptor 2 is not the log" case/run
+
+# A test that removes its log before it aborts: the runner says it cannot read the log, not that nothing was printed.
+cat >case/source/a_test.cove <<'COVE'
+import std::test;
+import c "stdio.h";
+import c "stdlib.h";
+
+[[test]] void t() {
+    if (remove("build/debug-test/case.0.log") != 0) {
+        exit(2);
+    }
+
+    test::expect_abort("x");
+    abort();
+}
+COVE
+(cd case && "$COVE" test --cc "${CC:-cc}" >run) || true
+grep -q "^FAIL a_test::t (.*): cannot read the test's log '.*case.0.log': No such file or directory$" case/run
 
 # [[test]] in a file that is no test file is an error in a normal build too.
 printf '[[test]] void never() {}\n' >stray.cove
