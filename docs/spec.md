@@ -621,6 +621,7 @@ Cove is close to a superset of C23; the differences below are the only places va
 | A first line starting with `#!` is ignored (2.1) | None: `#!` is no C directive, and C compilers reject it |
 | `import` only at the top of a file | Not applicable to C code |
 | `==` and `!=` on two vectors give one `bool` (7.11) | GNU C that uses a vector `==` as a lane mask must write `(a <= b) & (a >= b)` |
+| `_BitInt(N)` takes a decimal literal width (7.10) | `_BitInt(BITS)` must be `_BitInt(24)` |
 
 ### 7.2 Definitions end at the closing brace
 
@@ -902,6 +903,7 @@ uint64_t high = (uint64_t)(product >> 64);
 - **Literals.** No literal has a 128-bit type. A literal keeps its C type, at most `unsigned long long`; a wider constant is a cast and a shift, `(uint128_t)1 << 100`.
 - **C headers.** A header's `__int128` and `unsigned __int128`, also through a typedef or GCC's `__int128_t` and `__uint128_t`, have these types (2.4).
 - **Elsewhere.** They are arithmetic built-in types like the others: an impl may attach to them (3.8, `impl uint128_t` with symbols `<module>__uint128_t__m`), they may be type arguments (8.3, copies `…__uint128_t`), and they satisfy the operator traits as C defines their operators (8.8).
+- **Bit-precise and complex types.** `_BitInt(N)` and `unsigned _BitInt(N)`, whose width `N` is a decimal literal of at least 2 bits signed and 1 unsigned, and `float _Complex`, `double _Complex` and `long double _Complex`, written in Cove or read from a header, are arithmetic built-in types with C23's usual arithmetic conversions. A bit-precise type ranks above every standard type of less width and below the standard types of its width, and is not promoted, so `_BitInt(24) + int` is `int`, `_BitInt(8) + _BitInt(8)` is `_BitInt(8)` and `unsigned _BitInt(64) + long` is `unsigned long`. A complex operand makes the result complex, of the higher real type: `float _Complex * double` is `double _Complex`. They may be type arguments (8.3, copies `…__bitint24`, `…__unsigned_bitint24`, `…__double_complex`), and they satisfy the operator traits as C defines their operators, a complex type all but `Ord`, since C has no `<` on complex numbers (8.8). No impl attaches to them (3.8). The C compiler checks a width against its limit; gcc 13 has no `_BitInt`.
 - **Lowering.** `cove_types.h` declares both names before any `import c` header:
 
     ```c
@@ -1086,7 +1088,7 @@ A generic is always named with its type arguments, as many as it has parameters:
     | an array type, or a type containing one | an error |
     | an incomplete struct, such as a declared but never defined `struct Fwd` or an opaque C struct | an error; a pointer to one is accepted |
     | a struct declared at block scope or without a tag (`typedef struct { … } P;`), even behind a pointer | an error |
-    | `_BitInt(N)`, `typeof(nullptr)`, or a C type the frontend cannot see | an error |
+    | `typeof(nullptr)`, or a C type the frontend cannot see | an error |
 
 ### 8.4 Checking generic bodies
 
@@ -1268,7 +1270,7 @@ trait Add { Self add(const Self *other) const; }    // Sub, Mul and Div alike: s
 
 The compiler knows these traits by their module and name; no user module can be called `std::ops` (2.6).
 
-**Built-in types** satisfy them as C defines the operators, with no impl: `Eq` arithmetic types, enums and pointers; `Ord` arithmetic types, enums and pointers to objects; `Add`, `Sub`, `Mul` and `Div` arithmetic built-in types. Vector types satisfy `Add`, `Sub`, `Mul` and `Div` as C defines their operators, lane by lane, and neither `Eq` nor `Ord`, since their `==` gives one `bool` (7.11). A copy for a built-in or vector type keeps C's operator.
+**Built-in types** satisfy them as C defines the operators, with no impl: `Eq` arithmetic types, enums and pointers; `Ord` arithmetic types but complex ones (7.10), enums and pointers to objects; `Add`, `Sub`, `Mul` and `Div` arithmetic built-in types. Vector types satisfy `Add`, `Sub`, `Mul` and `Div` as C defines their operators, lane by lane, and neither `Eq` nor `Ord`, since their `==` gives one `bool` (7.11). A copy for a built-in or vector type keeps C's operator.
 
 **Operands.** In a generic body, an operator in the table with an operand of type `T` needs both operands of type `T`, qualifiers aside, and a bound of `T` that is the operator's trait; with `T: ops::Ord`, `a < b` and `*p < a` are allowed, `a == b` needs `ops::Eq`, and `a < 1` is an error. Other operators (`%`, compound assignment, unary `-`, the bitwise operators) keep the rules of 8.4. In any code, generic or not, the operator on two values of one struct type calls the function of the impl of its trait that applies to that type (8.7), found anywhere in the program; with none, it is an error. Any other mix, such as `p < 3`, is left to the C compiler.
 

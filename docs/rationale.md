@@ -632,6 +632,8 @@ uint64_t mulhi__multiply_high(uint64_t a, uint64_t b) {
 
 **Why.** Fast hashing (rapidhash, foldhash) and number formatting (Dragonbox, Schubfach, fast_float) are built on the full 128-bit product of two 64-bit values. C reaches it only through `__int128`, an extension, and gcc and clang compile `(uint128_t)a * b` to one multiply instruction. The names follow `<stdint.h>`'s pattern, which C23 reserves for such types; as keywords they need no import and no header. `__int128` is accepted so pasted C and C headers keep their types.
 
+C23's bit-precise and complex types are arithmetic types the same way, written in Cove or read from a header: `_BitInt(N)` keeps its width in its type, since `_BitInt(8)` and `_BitInt(64)` differ in every operation, and the usual arithmetic conversions follow C23's ranks, so `(a + 1).x` with `_BitInt(24) a` reports an `int`, and `Box<_BitInt(24)>` is a type ([spec 7.10](spec.md#710-128-bit-integers)).
+
 **Cost.** None at run time: the type is the C compiler's own. `cove_types.h` carries two `__extension__` typedefs.
 
 **Not chosen.**
