@@ -52,6 +52,9 @@ source/score_test.cove:6: check failed: test::equal<int>(score::clamp(250), 100)
   expected: 100
 ```
 
+A module of helpers that several test files share is itself a test file, such as `source/fixtures_test.cove`, without
+tests: the test files import it, and it follows their rules (spec 7.8).
+
 `import std::test;` gives these names as `test::name`, and passes on `size_t` unqualified and as `test::size_t`, and
 `Error` and `Str` as `test::Error` and `test::Str`, with their methods (spec 2.2).
 

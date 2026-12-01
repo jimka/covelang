@@ -587,9 +587,16 @@ $ gdb --args build/debug-test/score score_test::clamps_high_scores
   rest test the code that ships ([std::test](std/test.md#mocks)).
 - A file whose name, or the name of a directory it is in under `source/`, starts with `.` is not a test file, so an
   editor's lock file such as `.#score_test.cove` is left alone.
-- Limits: test files in symlinked directories are not found, and a test file that is not found is not reported. A
-  process that a test starts and does not wait for keeps running after it, and what it records after the test's
-  process ended does not count.
+- A link under `source/` to a directory outside it is followed, so `source/ext -> ../ext` makes `ext/net_test.cove`
+  the test file `ext::net_test`. A link to a directory inside `source/` is not followed, as its files are found under
+  their own path, and a directory reached a second time through a link, the source root included, is an error, since its
+  modules would get two names.
+- `cove test` reads every other `.cove` file under `source/` too, the ones no test file imports, for a misplaced
+  `[[test]]` or `[[bench]]`, which is an error; such a file that does not lex fails the run with the lexer's error.
+- Code that several test files share goes into a helper for tests, a `*_test.cove` file without tests, which gets
+  the warning that a test file has no test only when no test file imports it.
+- Limits: a process that a test starts and does not wait for keeps running after it, and what it records after the
+  test's process ended does not count.
 
 ## Benchmarks
 
