@@ -86,7 +86,7 @@ std::string where_to_find(const Program &program, const Module &module, const Na
                           const std::string &brought) {
     std::string key = finding_key(finding);
 
-    if (const Module *exposing = exposing_module(program, module, key)) {
+    if (const Module *exposing = finding_exposer(program, module, finding)) {
         return "; module '" + exposing->name + "' exposes it: import it";
     }
 
@@ -223,6 +223,10 @@ void report_untold(const Module &module, const NameFinding &finding,
 }
 
 } // namespace
+
+const Module *finding_exposer(const Program &program, const Module &module, const NameFinding &finding) {
+    return exposing_module(program, module, finding_key(finding));
+}
 
 std::string c_query(const Module &module, const NamePath &path) {
     uint32_t line = path.loc().line;

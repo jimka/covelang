@@ -330,6 +330,7 @@ void Parser::parse_one_declarator(DeclGroup *group, DeclContext ctx) {
     }
 
     expect_semicolon("after declaration");
+    decl->end_loc = previous_loc();
 }
 
 /**
@@ -369,6 +370,7 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
 
     // `const` after a method's parameter list makes `self` a `const Self *` (spec 3.1, Parser::add_self_parameter).
     decl->const_self = (ctx == DeclContext::Impl || ctx == DeclContext::Trait) && decl->is_function() && accept("const");
+    decl->signature_end = previous_loc();
 
     if (ctx == DeclContext::Member) {
         check_generic_declaration(*decl, ctx);
@@ -389,6 +391,7 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
 
     if (decl->is_function() && at("{")) {
         record_function_body(decl, ctx);
+        decl->end_loc = previous_loc();
     } else if (accept("=")) {
         Printed outer = std::exchange(_printed, Printed::InPlace);
         decl->init = parse_initializer();
@@ -548,7 +551,7 @@ DeclGroup *Parser::parse_impl() {
 
     parse_items_until_brace(loc, "impl block", impl->items,
                             [this] { return parse_impl_or_trait_function(DeclContext::Impl); });
-    advance();
+    impl->end_loc = advance().loc;
     accept(";");
     _self_scope = SelfScope::None;
     _impl = nullptr;
@@ -647,7 +650,7 @@ DeclGroup *Parser::parse_trait() {
 
     parse_items_until_brace(loc, "trait", trait->items,
                             [this] { return parse_impl_or_trait_function(DeclContext::Trait); });
-    advance();
+    trait->end_loc = advance().loc;
     accept(";");
     _self_scope = SelfScope::None;
 
@@ -1263,7 +1266,7 @@ Type *Parser::parse_function_suffix(Type *base) {
         parse_parameter_list(function);
     }
 
-    expect(")", "to close the parameter list");
+    function->end_loc = expect(")", "to close the parameter list").loc;
     pop_scope();
 
     return function;

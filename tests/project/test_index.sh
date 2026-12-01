@@ -4,9 +4,10 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# cove check --index (docs/build.md, The editor index): a line per name, with what it is and where it is declared; the
-# type of each declaration, the members of each type the lines name and where each struct is declared, where each impl's
-# head is and its trait, whose impls each module can call, and what m::name reaches through each module; each file's
+# cove check --index (docs/build.md, The editor index): a line per name, with what it is, where it is declared and how
+# it is used; the type of each declaration, its lines and its type's declaration, the receiver of each `.` and the
+# members of each receiver, where each impl's head is, its trait and its type, whose impls each module can call, and
+# what m::name reaches through each module; each file's
 # blocks, module names and imported names, and the keywords; the same lines when the C names come from the header
 # cache; an index after a type error or a broken body, which a partial line marks, none after an error that stops name
 # resolution; unsaved text with --unsaved; the test build's files with --tests.
@@ -54,64 +55,92 @@ int main() {
 COVE
 
 expected=$(cat <<'INDEX'
-use|source/main.cove|1|8|3|namespace|source/geo.cove|1|1|
-use|source/main.cove|1|14|5|struct|source/geo.cove|2|8|
-top|source/main.cove|4|5|4|function|source/main.cove|4|5|int (void)
-use|source/main.cove|5|5|5|struct|source/geo.cove|2|8|
-decl|source/main.cove|5|11|1|variable|source/main.cove|5|11|struct Point
-use|source/main.cove|5|18|1|property|source/geo.cove|3|9|int
-use|source/main.cove|5|26|1|property|source/geo.cove|4|9|int
-use|source/main.cove|5|30|5|macro|source/calc.h|2|9|int
-decl|source/main.cove|6|9|5|variable|source/main.cove|6|9|int
-use|source/main.cove|6|17|1|variable|source/main.cove|5|11|struct Point
-use|source/main.cove|6|19|3|method|source/geo.cove|12|9|int (const struct Point *)
-use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)
-use|source/main.cove|6|33|1|variable|source/main.cove|5|11|struct Point
-use|source/main.cove|6|35|1|property|source/geo.cove|3|9|int
-use|source/main.cove|6|40|3|namespace|source/geo.cove|1|1|
-use|source/main.cove|6|45|4|interface|source/geo.cove|7|7|
-use|source/main.cove|6|51|4|method|source/geo.cove|18|9|int (const struct Point *)
-use|source/main.cove|6|57|1|variable|source/main.cove|5|11|struct Point
-use|source/main.cove|8|12|5|variable|source/main.cove|6|9|int
+use|source/main.cove|1|8|3|namespace|source/geo.cove|1|1|||
+use|source/main.cove|1|14|5|struct|source/geo.cove|2|8|||
+top|source/main.cove|4|5|4|function|source/main.cove|4|5|int (void)||
+use|source/main.cove|5|5|5|struct|source/geo.cove|2|8|||
+decl|source/main.cove|5|11|1|variable|source/main.cove|5|11|struct Point||
+use|source/main.cove|5|18|1|property|source/geo.cove|3|9|int|write|
+use|source/main.cove|5|26|1|property|source/geo.cove|4|9|int|write|
+use|source/main.cove|5|30|5|macro|source/calc.h|2|9|int|read|
+decl|source/main.cove|6|9|5|variable|source/main.cove|6|9|int||
+use|source/main.cove|6|17|1|variable|source/main.cove|5|11|struct Point|read|
+use|source/main.cove|6|19|3|method|source/geo.cove|12|9|int (const struct Point *)|call|
+use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)|call|
+use|source/main.cove|6|33|1|variable|source/main.cove|5|11|struct Point|read|
+use|source/main.cove|6|35|1|property|source/geo.cove|3|9|int|read|
+use|source/main.cove|6|40|3|namespace|source/geo.cove|1|1|||
+use|source/main.cove|6|45|4|interface|source/geo.cove|7|7|||
+use|source/main.cove|6|51|4|method|source/geo.cove|18|9|int (const struct Point *)|call|
+use|source/main.cove|6|57|1|variable|source/main.cove|5|11|struct Point|address|
+use|source/main.cove|8|12|5|variable|source/main.cove|6|9|int|read|
 block|source/main.cove|4|5|9|1|function
 block|source/main.cove|4|12|9|1|block
-top|source/geo.cove|2|8|5|struct|source/geo.cove|2|8|
-decl|source/geo.cove|3|9|1|property|source/geo.cove|3|9|int
-decl|source/geo.cove|4|9|1|property|source/geo.cove|4|9|int
-top|source/geo.cove|7|7|4|interface|source/geo.cove|7|7|
-decl|source/geo.cove|8|9|4|method|source/geo.cove|8|9|int (const Self *)
-use|source/geo.cove|11|6|5|struct|source/geo.cove|2|8|
-top|source/geo.cove|12|9|3|method|source/geo.cove|12|9|int (const struct Point *)|Point
-use|source/geo.cove|13|16|4|parameter|source/geo.cove|12|12|const struct Point *
-use|source/geo.cove|13|21|1|property|source/geo.cove|3|9|int
-use|source/geo.cove|13|25|4|parameter|source/geo.cove|12|12|const struct Point *
-use|source/geo.cove|13|30|1|property|source/geo.cove|4|9|int
-use|source/geo.cove|17|6|4|interface|source/geo.cove|7|7|
-use|source/geo.cove|17|15|5|struct|source/geo.cove|2|8|
-top|source/geo.cove|18|9|4|method|source/geo.cove|18|9|int (const struct Point *)|Point::Area
-use|source/geo.cove|19|16|4|parameter|source/geo.cove|18|13|const struct Point *
-use|source/geo.cove|19|21|1|property|source/geo.cove|3|9|int
-use|source/geo.cove|19|25|4|parameter|source/geo.cove|18|13|const struct Point *
-use|source/geo.cove|19|30|1|property|source/geo.cove|4|9|int
+dot|source/main.cove|6|18|0
+dot|source/main.cove|6|34|0
+top|source/geo.cove|2|8|5|struct|source/geo.cove|2|8|||
+decl|source/geo.cove|3|9|1|property|source/geo.cove|3|9|int||Point
+decl|source/geo.cove|4|9|1|property|source/geo.cove|4|9|int||Point
+top|source/geo.cove|7|7|4|interface|source/geo.cove|7|7|||
+decl|source/geo.cove|8|9|4|method|source/geo.cove|8|9|int (const Self *)||Area
+use|source/geo.cove|11|6|5|struct|source/geo.cove|2|8|||
+top|source/geo.cove|12|9|3|method|source/geo.cove|12|9|int (const struct Point *)||Point
+use|source/geo.cove|13|16|4|parameter|source/geo.cove|12|12|const struct Point *|read|
+use|source/geo.cove|13|21|1|property|source/geo.cove|3|9|int|read|
+use|source/geo.cove|13|25|4|parameter|source/geo.cove|12|12|const struct Point *|read|
+use|source/geo.cove|13|30|1|property|source/geo.cove|4|9|int|read|
+use|source/geo.cove|17|6|4|interface|source/geo.cove|7|7|||
+use|source/geo.cove|17|15|5|struct|source/geo.cove|2|8|||
+top|source/geo.cove|18|9|4|method|source/geo.cove|18|9|int (const struct Point *)||Point::Area
+use|source/geo.cove|19|16|4|parameter|source/geo.cove|18|13|const struct Point *|read|
+use|source/geo.cove|19|21|1|property|source/geo.cove|3|9|int|read|
+use|source/geo.cove|19|25|4|parameter|source/geo.cove|18|13|const struct Point *|read|
+use|source/geo.cove|19|30|1|property|source/geo.cove|4|9|int|read|
 block|source/geo.cove|12|9|14|5|method
 block|source/geo.cove|18|9|20|5|method
 block|source/geo.cove|12|21|14|5|block
 block|source/geo.cove|18|22|20|5|block
+block|source/geo.cove|8|13|8|14|prototype
+dot|source/geo.cove|13|20|1
+dot|source/geo.cove|13|29|1
+dot|source/geo.cove|19|20|1
+dot|source/geo.cove|19|29|1
 binding|source/main.cove|geo|source/geo.cove
 export|source/geo.cove|Area|interface|source/geo.cove|7|7|0
 export|source/geo.cove|Point|struct|source/geo.cove|2|8|0
 export|source/main.cove|LIMIT|macro|source/calc.h|2|9|0
 export|source/main.cove|main|function|source/main.cove|4|5|0
 export|source/main.cove|twice|function|source/calc.h|1|5|0
-impl|source/geo.cove|11|6||0|0
-impl|source/geo.cove|17|15|source/geo.cove|7|7
+impl|source/geo.cove|11|6||0|0|source/geo.cove|2|8
+impl|source/geo.cove|17|15|source/geo.cove|7|7|source/geo.cove|2|8
 implements|source/geo.cove|18|9|source/geo.cove|8|9
 import|source/main.cove|Point|struct|source/geo.cove|2|8|0
-member|struct Point|area|method|source/geo.cove|18|9|int (const struct Point *)
-member|struct Point|sum|method|source/geo.cove|12|9|int (const struct Point *)
-member|struct Point|x|property|source/geo.cove|3|9|int
-member|struct Point|y|property|source/geo.cove|4|9|int
-tag|struct Point|source/geo.cove|2|8
+span|source/calc.h|1|5|1|1|1
+span|source/calc.h|2|9|2|2|2
+span|source/geo.cove|12|9|12|12|14
+span|source/geo.cove|18|9|18|18|20
+span|source/geo.cove|2|8|2|2|5
+span|source/geo.cove|3|9|3|3|3
+span|source/geo.cove|4|9|4|4|4
+span|source/geo.cove|7|7|7|7|9
+span|source/geo.cove|8|9|8|8|8
+span|source/main.cove|4|5|4|4|9
+span|source/main.cove|5|11|5|5|5
+span|source/main.cove|6|9|6|6|6
+tag|source/geo.cove|struct|Point|source/geo.cove|2|8
+tag|source/main.cove|struct|Point|source/geo.cove|2|8
+type|source/geo.cove|12|12|source/geo.cove|2|8
+type|source/geo.cove|18|13|source/geo.cove|2|8
+type|source/geo.cove|8|13|source/geo.cove|7|7
+type|source/main.cove|5|11|source/geo.cove|2|8
+member|0|area|method|source/geo.cove|18|9|int (const struct Point *)|0|1
+member|0|sum|method|source/geo.cove|12|9|int (const struct Point *)|0|1
+member|0|x|property|source/geo.cove|3|9|int|0|0
+member|0|y|property|source/geo.cove|4|9|int|0|0
+member|1|area|method|source/geo.cove|18|9|int (const struct Point *)|1|1
+member|1|sum|method|source/geo.cove|12|9|int (const struct Point *)|1|1
+member|1|x|property|source/geo.cove|3|9|int|1|0
+member|1|y|property|source/geo.cove|4|9|int|1|0
 scope|source/main.cove|source/main.cove
 scope|source/main.cove|source/geo.cove
 scope|source/geo.cove|source/geo.cove
@@ -198,15 +227,16 @@ out=$(index --tests)
 mkdir loose
 printf 'int main() {\n    int n = 0;\n\n    return n;\n}\n' >loose/one.cove
 (cd loose && XDG_CACHE_HOME="$PWD/../cache" "$COVE" check --index one.cove | tr '\t' '|' >../one.idx)
-grep -qx 'use|one.cove|4|12|1|variable|one.cove|2|9|int' one.idx
+grep -qx 'use|one.cove|4|12|1|variable|one.cove|2|9|int|read|' one.idx
 fails "'--index' belongs to 'cove check'" "$COVE" build --index
 [ "$status" -eq 2 ]
 
-# Member and scope lines: composed fields, a struct no code reads a field of, an instance's fields and its generic
-# impl's method, an impl on a pointer type, the declared types of parameters and a local, and two extension methods
-# behind a hub: `hidden`, whose module the hub imports, is out of main's scope; `passed`, re-exported, is in it. Tag
-# lines for a struct and an instance, at the generic; impl lines for the generic impl, the impl on a pointer type, at
-# its `impl` keyword, and an extension impl.
+# Member and scope lines: the members of each `.`'s receiver, by rank: a pointer's level, then a struct's fields and
+# methods, then those its composed fields hold; an instance's fields and its generic impl's method with the
+# instance's types, an impl on a pointer type, and two extension methods behind a hub: `hidden`, whose module the hub
+# imports, is out of main's scope; `passed`, re-exported, is in it. Tag lines for the structs main names; impl lines for
+# the generic impl, at the generic, the impl on a pointer type, at its `impl` keyword, with no type's declaration, and
+# an extension impl.
 cat >source/shapes.cove <<'COVE'
 struct Base {
     int id;
@@ -249,8 +279,9 @@ import hub;
 
 int area(const Circle *c, char *text) {
     Pair<int> pair = {};
+    int n = c.r + pair.first + text.head();
 
-    return 0;
+    return n;
 }
 
 int main() {
@@ -259,29 +290,35 @@ int main() {
 COVE
 out=$(index)
 
-for line in 'decl|source/main.cove|4|24|1|parameter|source/main.cove|4|24|const struct Circle *' \
-    'decl|source/main.cove|4|33|4|parameter|source/main.cove|4|33|char *' \
-    'decl|source/main.cove|5|15|4|variable|source/main.cove|5|15|struct Pair<int>' \
-    'member|char *|head|method|source/shapes.cove|28|10|char (char *const *)' \
-    'member|struct Base|hidden|method|source/hidden.cove|4|9|int (const struct Base *)' \
-    'member|struct Base|id|property|source/shapes.cove|2|9|int' \
-    'member|struct Base|ident|method|source/shapes.cove|6|9|int (const struct Base *)' \
-    'member|struct Base|passed|method|source/passed.cove|4|9|int (const struct Base *)' \
-    'member|struct Circle|base|composed|source/shapes.cove|12|18|struct Base' \
-    'member|struct Circle|r|property|source/shapes.cove|13|9|int' \
-    'member|struct Pair<int>|first|property|source/shapes.cove|17|7|int' \
-    'member|struct Pair<int>|left|method|source/shapes.cove|22|8|T * (struct Pair<T> *)' \
-    'member|struct Pair<int>|second|property|source/shapes.cove|18|7|int' \
+# members LINE COL: the member lines, without their number, of the type of the dot line at LINE:COL of main.cove.
+members() {
+    grep "^member|$(grep -oP "^dot\|source/main.cove\|$1\|$2\|\K\d+$" <<<"$out")|" <<<"$out" | cut -d'|' -f3-
+}
+
+[ "$(members 6 14)" = 'base|composed|source/shapes.cove|12|18|struct Base|1|0
+r|property|source/shapes.cove|13|9|int|1|0
+hidden|method|source/hidden.cove|4|9|int (const struct Base *)|2|1
+id|property|source/shapes.cove|2|9|int|2|0
+ident|method|source/shapes.cove|6|9|int (const struct Base *)|2|1
+passed|method|source/passed.cove|4|9|int (const struct Base *)|2|1' ]
+[ "$(members 6 23)" = 'first|property|source/shapes.cove|17|7|int|0|0
+left|method|source/shapes.cove|22|8|int * (struct Pair<int> *)|0|1
+second|property|source/shapes.cove|18|7|int|0|0' ]
+[ "$(members 6 36)" = 'head|method|source/shapes.cove|28|10|char (char *const *)|0|1' ]
+
+for line in 'decl|source/main.cove|4|24|1|parameter|source/main.cove|4|24|const struct Circle *||' \
+    'decl|source/main.cove|4|33|4|parameter|source/main.cove|4|33|char *||' \
+    'decl|source/main.cove|5|15|4|variable|source/main.cove|5|15|struct Pair<int>||' \
     'scope|source/main.cove|source/main.cove' \
     'scope|source/main.cove|source/shapes.cove' \
     'scope|source/main.cove|source/hub.cove' \
     'scope|source/main.cove|source/passed.cove' \
     'scope|source/hub.cove|source/hidden.cove' \
-    'tag|struct Circle|source/shapes.cove|11|8' \
-    'tag|struct Pair<int>|source/shapes.cove|16|8' \
-    'impl|source/shapes.cove|21|9||0|0' \
-    'impl|source/shapes.cove|27|1||0|0' \
-    'impl|source/hidden.cove|3|6||0|0'; do
+    'tag|source/main.cove|struct|Circle|source/shapes.cove|11|8' \
+    'tag|source/main.cove|struct|Pair|source/shapes.cove|16|8' \
+    'impl|source/shapes.cove|21|9||0|0|source/shapes.cove|16|8' \
+    'impl|source/shapes.cove|27|1||0|0||0|0' \
+    'impl|source/hidden.cove|3|6||0|0|source/shapes.cove|1|8'; do
     grep -qxF "$line" <<<"$out"
 done
 
@@ -597,7 +634,9 @@ grep -qx 'keyword|defer' <<<"$keywords"
 # loaded too, and a module renamed by `as`; a C name in a module import's list and in a C header's; an enum's underlying
 # Cove typedef; the heads of impls on a C struct tag, a C typedef's pointer, an instance and a C typedef through `m::`;
 # `self`, at its method's `(`; a C struct's member and tag and a C enum's tag, at their places in the header; `io` before
-# a C name; a label and its `goto`; a C struct's tag line; the same lines again from the header cache.
+# a C name; a label and its `goto`; a C struct's tag line; a C typedef's lines and its type's declaration; `Self`,
+# `Self::`, `self`'s type and a written `box_t::` to what the impl's head names, the typedef or the tag; the same lines
+# again from the header cache.
 mkdir -p g/source g/source/util
 printf '[project]\nname = "g"\n' >g/cove.project
 printf 'struct box {\n    int w;\n};\n\ntypedef struct box box_t;\n\nint util_c(void);\nint __box_secret(void);\nenum shade { LIGHT };\n' >g/source/box.h
@@ -653,33 +692,265 @@ impl util::box_t {
 }
 
 enum shade fallback = LIGHT;
+
+impl box_t {
+    static int unit() {
+        return 1;
+    }
+
+    int scaled() const {
+        Self copy = *self;
+
+        return Self::unit() * copy.w;
+    }
+}
+
+int use_unit(void) {
+    return box_t::unit();
+}
+
+impl struct box {
+    static int zero() {
+        return 0;
+    }
+
+    int plain() const {
+        Self same = *self;
+
+        return Self::zero() + same.w;
+    }
+}
+
+impl struct box * {
+    static int none() {
+        return 0;
+    }
+
+    int deep() const {
+        Self same = *self;
+
+        return Self::none() + same->w;
+    }
+}
 COVE
 
 for run in libclang cache; do
     out=$(cd g && index)
 
-    for line in 'use|source/main.cove|1|8|3|namespace||0|0|' \
-        'use|source/main.cove|2|8|4|namespace|source/util.cove|1|1|' \
-        'use|source/main.cove|2|14|4|namespace|source/util/text.cove|1|1|' \
-        'use|source/main.cove|3|15|6|function|source/box.h|7|5|' \
-        'use|source/main.cove|4|20|12|function|source/box.h|8|5|' \
-        'use|source/main.cove|9|13|4|type|source/main.cove|7|17|' \
-        'use|source/main.cove|13|13|3|struct|source/box.h|1|8|' \
-        'use|source/main.cove|15|16|4|parameter|source/main.cove|14|14|const struct box *' \
-        'use|source/main.cove|15|21|1|property|source/box.h|2|9|int' \
-        'use|source/main.cove|19|6|5|type|source/box.h|5|20|' \
-        'use|source/main.cove|29|6|4|struct|source/main.cove|25|8|' \
-        'use|source/main.cove|36|12|3|struct|source/box.h|1|8|' \
-        'use|source/main.cove|38|10|4|label|source/main.cove|39|1|' \
-        'decl|source/main.cove|39|1|4|label|source/main.cove|39|1|' \
-        'use|source/main.cove|43|6|4|namespace|source/util.cove|1|1|' \
-        'use|source/main.cove|43|12|5|type|source/box.h|5|20|' \
-        'use|source/main.cove|49|6|5|enum|source/box.h|9|6|' \
-        'member|struct box|w|property|source/box.h|2|9|int' \
-        'tag|struct box|source/box.h|1|8'; do
+    for line in 'use|source/main.cove|1|8|3|namespace||0|0|||' \
+        'use|source/main.cove|2|8|4|namespace|source/util.cove|1|1|||' \
+        'use|source/main.cove|2|14|4|namespace|source/util/text.cove|1|1|||' \
+        'use|source/main.cove|3|15|6|function|source/box.h|7|5|||' \
+        'use|source/main.cove|4|20|12|function|source/box.h|8|5|||' \
+        'use|source/main.cove|9|13|4|type|source/main.cove|7|17|||' \
+        'use|source/main.cove|13|13|3|struct|source/box.h|1|8|||' \
+        'use|source/main.cove|15|16|4|parameter|source/main.cove|14|14|const struct box *|read|' \
+        'use|source/main.cove|15|21|1|property|source/box.h|2|9|int|read|' \
+        'use|source/main.cove|19|6|5|type|source/box.h|5|20|||' \
+        'use|source/main.cove|29|6|4|struct|source/main.cove|25|8|||' \
+        'use|source/main.cove|36|12|3|struct|source/box.h|1|8|||' \
+        'use|source/main.cove|38|10|4|label|source/main.cove|39|1|||' \
+        'decl|source/main.cove|39|1|4|label|source/main.cove|39|1|||' \
+        'use|source/main.cove|43|6|4|namespace|source/util.cove|1|1|||' \
+        'use|source/main.cove|43|12|5|type|source/box.h|5|20|||' \
+        'use|source/main.cove|49|6|5|enum|source/box.h|9|6|||' \
+        'type|source/main.cove|14|14|source/box.h|1|8' \
+        'type|source/main.cove|20|14|source/box.h|5|20' \
+        'use|source/main.cove|57|9|4|type|source/box.h|5|20|||' \
+        'type|source/main.cove|56|15|source/box.h|5|20' \
+        'use|source/main.cove|59|16|4|type|source/box.h|5|20|||' \
+        'use|source/main.cove|64|12|5|type|source/box.h|5|20|||' \
+        'use|source/main.cove|73|9|4|struct|source/box.h|1|8|||' \
+        'use|source/main.cove|75|16|4|struct|source/box.h|1|8|||' \
+        'use|source/main.cove|85|9|4|type|source/box.h|1|8|||' \
+        'use|source/main.cove|87|16|4|type|source/box.h|1|8|||' \
+        'type|source/main.cove|84|13|source/box.h|1|8' \
+        'tag|source/main.cove|struct|box|source/box.h|1|8' \
+        'span|source/box.h|5|20|5|5|5' \
+        'type|source/box.h|5|20|source/box.h|1|8'; do
         grep -qxF "$line" <<<"$out" || { echo "$run: missing $line" >&2; false; }
     done
 
-    grep -q '^use|source/main.cove|37|5|2|namespace|.*std/libc/io.cove|1|1|$' <<<"$out"
+    grep -q '^use|source/main.cove|37|5|2|namespace|.*std/libc/io.cove|1|1|||$' <<<"$out"
+    grep -qxF "member|$(grep -oP '^dot\|source/main.cove\|37\|25\|\K\d+$' <<<"$out")|w|property|source/box.h|2|9|int|0|0" \
+        <<<"$out"
     test -s g/build/debug/c/cove-c-headers.cache
 done
+
+# What the compiler knows, for the editor: how each use is used; members by type number, each `.`'s receiver, the
+# instance's types of a generic impl's methods, a bound's methods and composed members by rank; a declaration's lines
+# and its type's declaration; the type an impl is on, its static functions; a file's own `#define`; a macro call Cove
+# cannot type; the tags after `struct`; the module whose import makes a hidden C name visible; a generic's and a
+# parameter list's blocks.
+mkdir -p acc/source
+printf '[project]\nname = "acc"\n' >acc/cove.project
+printf 'struct Point {\n    int x;\n}\n' >acc/source/a.cove
+printf 'struct Point {\n    int y;\n}\n' >acc/source/b.cove
+printf 'int low_value(void);\n' >acc/source/low.h
+printf 'import c "low.h";\n' >acc/source/low.cove
+printf 'import low;\n' >acc/source/mid.cove
+printf 'import mid;\n\nint far_value(void) {\n    return low_value();\n}\n' >acc/source/far.cove
+cat >acc/source/shapes.cove <<'COVE'
+import std::types { size_t };
+
+struct Vec<T> {
+    T *data;
+}
+
+impl<T> Vec<T> {
+    T at(size_t i) const {
+        return self.data[i];
+    }
+}
+
+trait Area {
+    double area() const;
+}
+
+struct Shape {
+    int id;
+}
+
+impl Shape {
+    int ident() const {
+        return self.id;
+    }
+
+    static Shape make(int id) {
+        return (Shape){ id };
+    }
+}
+
+struct Circle {
+    compose Shape base;
+    int r;
+}
+
+typedef struct box box_t;
+
+struct box {
+    int w;
+}
+
+impl box_t * {
+    int width() const {
+        return (*self)->w;
+    }
+}
+
+double total<T: Area>(T x) {
+    return x.area();
+}
+
+struct Pair<K, V> {
+    K k;
+}
+
+int apply(int (*cb)(int n), int v) {
+    return cb(v);
+}
+COVE
+cat >acc/source/main.cove <<'COVE'
+import a;
+import b;
+import far;
+import shapes { Vec, Circle, Shape };
+import std::libc::time;
+
+#define LIMIT 3
+#define CAT(x, y) x##y
+
+static int
+twice(int x) {
+    return 2 * x;
+}
+
+int main() {
+    a::Point p = {};
+    b::Point q = {};
+    Vec<int> v = {};
+    Circle c = {};
+    struct tm *t = nullptr;
+    int x = 0;
+    int (*fp)(int) = twice;
+    int (*g)(int) = &twice;
+    x = 1;
+    x++;
+    c.r += 2;
+    x = p.x + q.y + v.at(0) + c.id + twice(3) + fp(1) + g(0) + LIMIT + CAT(a, b).x;
+
+    return x + (t ? 1 : 0);
+}
+
+#define NO_TIME ((struct tm *)0)
+
+struct tm *no_time(void) {
+    return NO_TIME;
+}
+
+impl struct tm {
+    int sec() const {
+        return self.tm_sec;
+    }
+}
+COVE
+out=$(cd acc && index 2>warnings.txt)
+[[ $(<acc/warnings.txt) == *"'low_value' is not visible here; module 'low' exposes it"* ]]
+[ "$(grep -c ': error: ' acc/warnings.txt)" -eq 0 ]
+
+# number FILE LINE COL: the type number of the dot line at LINE:COL of source/FILE; members FILE LINE COL: the member
+# lines of that type, each without its number.
+number() {
+    grep -oP "^dot\|source/$1\|$2\|$3\|\K\d+$" <<<"$out"
+}
+members() {
+    grep "^member|$(number "$@")|" <<<"$out" | cut -d'|' -f3-
+}
+
+for line in 'use|source/main.cove|24|5|1|variable|source/main.cove|21|9|int|write|' \
+    'use|source/main.cove|25|5|1|variable|source/main.cove|21|9|int|write|' \
+    'use|source/main.cove|26|5|1|variable|source/main.cove|19|12|struct Circle|read|' \
+    'use|source/main.cove|26|7|1|property|source/shapes.cove|33|9|int|write|' \
+    'use|source/main.cove|27|38|5|function|source/main.cove|11|1|int (int)|call|' \
+    'use|source/main.cove|22|22|5|function|source/main.cove|11|1|int (int)|address|' \
+    'use|source/main.cove|23|22|5|function|source/main.cove|11|1|int (int)|address|' \
+    'use|source/main.cove|27|49|2|variable|source/main.cove|22|11|int (int) *|call|' \
+    'callable|source/main.cove|22|11' \
+    'callable|source/main.cove|23|11' \
+    'use|source/main.cove|29|12|1|variable|source/main.cove|21|9|int|read|' \
+    'use|source/main.cove|16|5|1|namespace|source/a.cove|1|1|||' \
+    'use|source/main.cove|27|64|5|macro|source/main.cove|7|9|int|read|' \
+    'use|source/main.cove|27|72|3|macro|source/main.cove|8|9||call|' \
+    'span|source/main.cove|11|1|10|11|13' \
+    'type|source/main.cove|19|12|source/shapes.cove|31|8' \
+    'impl|source/shapes.cove|42|1||0|0|source/shapes.cove|38|8' \
+    'impl|source/shapes.cove|7|9||0|0|source/shapes.cove|3|8' \
+    'static|source/shapes.cove|17|8|make|source/shapes.cove|26|18|struct Shape (int)' \
+    'hidden|source/far.cove|4|12|low' \
+    'block|source/shapes.cove|52|8|54|1|generic' \
+    'block|source/shapes.cove|7|1|11|1|generic' \
+    'block|source/shapes.cove|56|20|56|26|prototype'; do
+    grep -qxF "$line" <<<"$out" || { echo "missing $line" >&2; false; }
+done
+
+# The header's place, wherever the system keeps it.
+grep -qxP 'type\|source/main.cove\|20\|16\|/.+/bits/types/struct_tm\.h\|7\|8' <<<"$out"
+grep -qxP 'tag\|source/main.cove\|struct\|tm\|/.+/bits/types/struct_tm\.h\|7\|8' <<<"$out"
+# `self`, at its method's `(`, has its type's declaration, of an impl on a C struct too; a trait has its lines.
+grep -qxP 'type\|source/main.cove\|39\|12\|/.+/bits/types/struct_tm\.h\|7\|8' <<<"$out"
+grep -qxF 'type|source/shapes.cove|22|14|source/shapes.cove|17|8' <<<"$out"
+grep -qxF 'span|source/shapes.cove|13|7|13|13|15' <<<"$out"
+# An object-like macro's use has the type of its own, which its declaration cannot give.
+grep -qxP 'type\|source/main.cove\|35\|12\|/.+/bits/types/struct_tm\.h\|7\|8' <<<"$out"
+[ "$(number main.cove 27 10)" != "$(number main.cove 27 16)" ]
+[ "$(members main.cove 27 10)" = 'x|property|source/a.cove|2|9|int|0|0' ]
+[ "$(members main.cove 27 16)" = 'y|property|source/b.cove|2|9|int|0|0' ]
+[ "$(members main.cove 27 22)" = 'at|method|source/shapes.cove|8|7|int (const struct Vec<int> *, unsigned long)|0|1
+data|property|source/shapes.cove|4|8|int *|0|0' ]
+[ "$(members main.cove 27 32)" = 'base|composed|source/shapes.cove|32|19|struct Shape|0|0
+r|property|source/shapes.cove|33|9|int|0|0
+id|property|source/shapes.cove|18|9|int|1|0
+ident|method|source/shapes.cove|22|9|int (const struct Shape *)|1|1' ]
+[ "$(members shapes.cove 49 13)" = 'area|method|source/shapes.cove|14|12|double (const T *)|0|0' ]
+grep -qxF 'untyped|source/main.cove|27|72|with stand-ins for its arguments, C reports "use of undeclared identifier '\''ab'\''"' \
+    <<<"$out"

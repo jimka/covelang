@@ -300,6 +300,9 @@ struct Program {
     /** Every parse of a module's C file, by its key (HeaderReader::context); filled by CReader::read. */
     std::map<std::string, Context> c_contexts;
 
+    /** Why Cove cannot tell the type of a function-like macro call's value (spec 2.4), by call; set by the checker. */
+    std::unordered_map<const Expr *, std::string> untyped_calls;
+
     /**
      * The first line of `cove-c-headers.cache` as this run read or wrote it, which the C names probe's cache depends
      * on; `none` when no module has a C file to read, empty when the header cache is off.

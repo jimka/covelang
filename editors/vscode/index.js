@@ -20,50 +20,17 @@ const OUTLINE = { struct: 'Struct', enum: 'Enum', type: 'Class', interface: 'Int
     method: 'Method', variable: 'Variable', enumMember: 'EnumMember' };
 
 /**
- * The fields of an index line: role, file, line, column, length, kind, target file, line and column, detail; the `top`
- * line of an impl's function has one more, its impl.
+ * The fields of each kind of index line (docs/build.md, The editor index), by its first field: a record's twelve, role,
+ * file, line, column, length, kind, target file, line and column, detail, access and container; a line of another
+ * count is not read; `unused` has two, the error count of a check that judged no import, or five.
  */
-const FIELDS = 10;
+const FIELDS = { top: 12, decl: 12, use: 12, member: 10, export: 8, import: 8, scope: 3, passes: 3, test: 2,
+    keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 7,
+    type: 7, untyped: 5, tag: 7, hidden: 5, cname: 7, static: 9, unused: 5 };
 
 /**
- * The fields of a member line (`member`, the type, the member's name, kind, file, line and column, and its type) and of
- * an export line (`export`, the module's file, the name, kind, file, line and column, and 1 if static).
- */
-const MEMBER_FIELDS = 8;
-
-/** The fields of a scope or passes line: the line's kind and two modules' files. */
-const SCOPE_FIELDS = 3;
-
-/** The fields of a test or keyword line: `test` and a test file's path, or `keyword` and a keyword. */
-const TEST_FIELDS = 2;
-
-/** The fields of a block line: `block`, the file, the line and column of its start and of its end, and its kind. */
-const BLOCK_FIELDS = 7;
-
-/** The fields of a binding line: `binding`, the file, a module name it binds and that module's file. */
-const BINDING_FIELDS = 4;
-
-/** The fields of a skip line: `skip`, the file, and the first and last line of a run the build skips. */
-const SKIP_FIELDS = 4;
-
-/** The fields of an unused line: `unused`, the file, the import's line and column, and the unused entry or ''. */
-const UNUSED_FIELDS = 5;
-
-/** The fields of an implements line: `implements`, an impl function's file, line and column, then its trait's. */
-const IMPLEMENTS_FIELDS = 7;
-
-/** The fields of an impl line: `impl`, its head's file, line and column, then its trait's, empty, 0 and 0 if none. */
-const IMPL_FIELDS = 7;
-
-/** The fields of a tag line: `tag`, a type as a member line spells it, and its declaration's file, line and column. */
-const TAG_FIELDS = 5;
-
-/** The fields of a partial line: `partial`, the file, and the line and column of a function whose body did not parse. */
-const PARTIAL_FIELDS = 4;
-
-/**
- * The lines a hover shows of a declaration whose brackets stay open past its name's line: enough for a parameter list
- * wrapped over several lines, while a bracket that never closes, as in a string, shows no more than a short block.
+ * The lines a hover shows of a declaration's signature: enough for a parameter list wrapped over several lines, while
+ * a longer one, as a struct's initializer is, shows no more than a short block.
  */
 const MAX_DECLARATION_LINES = 8;
 
@@ -365,8 +332,9 @@ function related(key, now) {
 }
 
 /**
- * The declaration's line, as its signature, for a use of a value its type, and the declaration's doc comment; from a
- * kept index, a last line saying why it is kept.
+ * The declaration's signature, from its first line to its signature's last, for a use of a value its type, for a call
+ * of a function-like macro the call's type or why Cove cannot tell it, and the declaration's doc comment, a C header's
+ * as plain text; from a kept index, a last line saying why it is kept.
  */
 function hover(document, position) {
     return ready(document, false, () => hoverAt(document, position));
@@ -383,20 +351,30 @@ function hoverAt(document, position) {
     const { record, mapping } = found;
     const target = record.target;
     const text = new vscode.MarkdownString();
+    const inCove = target?.file.endsWith('.cove');
+    const why = found.index.untyped.get(placeKey({ file: document.uri.fsPath, line: record.line,
+        character: record.start }));
     let doc = '';
 
     if (target && record.kind !== 'namespace') {
         const lines = found.index.get(target.file)?.lines ?? readLines(target.file);
-        text.appendCodeblock(declarationOf(lines, target.line), target.file.endsWith('.cove') ? 'cove' : 'c');
-        doc = commentOf(lines, target.line);
+        const { first, signature } = spanOf(found.index, target);
+        text.appendCodeblock(declarationOf(lines, first, signature), inCove ? 'cove' : 'c');
+        doc = commentOf(lines, first, signature);
     }
 
-    if (record.detail && record.role === 'use' && record.kind !== 'function' && record.kind !== 'method') {
+    if (record.kind === 'macro' && record.access === 'call') {
+        text.appendMarkdown(why ? `\n\nCove cannot tell this call's type: ${why}`
+            : record.detail ? `\n\nType of this call: \`${record.detail}\`` : '');
+    } else if (record.detail && record.role === 'use' && record.kind !== 'function' && record.kind !== 'method') {
         text.appendMarkdown(`\n\nType: \`${record.detail}\``);
     }
 
-    if (doc) {
+    if (doc && inCove) {
         text.appendMarkdown(`\n\n${doc}`);
+    } else if (doc) {
+        text.appendMarkdown('\n\n');
+        text.appendText(doc);
     }
 
     const { kept } = found.index;
@@ -445,26 +423,32 @@ function semanticTokens(document, legend) {
 
 /**
  * Read an index: the records of each Cove file, with places in VS Code's UTF-16 units from 0, converted from cove's
- * byte columns from 1 through each file's lines as the check read them; a record's `container` is the impl of an impl's
- * function, from its `top` line's eleventh field, else ''.
+ * byte columns from 1 through each file's lines as the check read them; a record's `access` says how a use uses its
+ * value, its `container` is an impl function's impl, a field's struct or union or a trait function's trait.
  *
  * @param cwd - the directory relative paths start from.
  * @param text - the index cove printed.
  * @param texts - the unsaved text the check read of each file it was given, which the others have as saved now.
- * @returns a Map from each Cove file to `{ lines, records }`, with properties for completion: `members`, a Map from
- * each type to its members, `{ name, kind, file, line, type }`; `scopes`, from each module's file to the files of the
- * modules whose impls it can call; `exports`, from a module's file to its export lines, `{ name, kind, file, line,
- * isStatic }`; `passes`, from a module's file to the files of the modules whose exports it inherits; `tests`, the Set
- * of test files; `imports`, from a file to the names its imports bind, read as export lines are; `bindings`, from a
- * file to its module names, `{ name, file }`; `blocks`, from a file to its blocks, sorted by their start, `{ line,
- * start, endLine, end, kind }` in UTF-16 units from 0; `keywords`, the keywords; `implements`, pairs of an impl
- * function's place and its trait function's, each `{ file, line, character }` as a record's target; `impls`, each
- * impl's head as such a place, with its trait's place or null as `trait`; `tags`, from a type's spelling to its
- * declaration's place; `partial`, from a file to the place, `name` and `container` (its impl, else '') of each function
- * whose body did not parse; `headers`, the Set of files the checks' header reading read; `unused`, from a file to the
- * places of its unused imports, `{ line, character, name }`, name '' for a whole import and '*' for its `{ * }`;
- * `paused`, the error count of a check that judged no import, else 0; `skips`, from a file to the runs of lines the
- * build skips, `{ first, last }` from 0.
+ * @returns a Map from each Cove file to `{ lines, records }`, with properties: `members`, a Map from each type number
+ * to its members in rank order, `{ name, kind, file, line, character, type, rank, scoped }`; `dots`, from a file to its
+ * `.`, `->` and `?.` with the number of their receiver's type, `{ line, character, type }`; `spans`, from a
+ * declaration's placeKey to its lines, `{ first, signature, last }`; `types`, from a declaration's placeKey to its
+ * type's declaration's place; `untyped` and `hidden`, from a use's placeKey to why Cove cannot tell its macro call's
+ * type and to the module whose import makes its C name visible; `tags`, from a file to the tags it can name, `{
+ * keyword, name, file, line, character }`; `cnames`, from a module's file to the C names a Cove declaration's export
+ * line shadows, read as export lines are; `statics`, from the placeKey of a type's declaration to its impls' static
+ * functions, read as export lines are; `scopes`, from each module's file to the files of the modules whose impls it
+ * can call; `exports`, from a module's file to its export lines, `{ name, kind, file, line, character, isStatic }`;
+ * `passes`, from a module's file to the files of the modules whose exports it inherits; `tests`, the Set of test
+ * files; `imports`, from a file to the names its imports bind, read as export lines are; `bindings`, from a file to
+ * its module names, `{ name, file }`; `blocks`, from a file to its blocks, sorted by their start, `{ line, start,
+ * endLine, end, kind }`; `keywords`, the keywords; `implements`, pairs of an impl function's place and its trait
+ * function's, each `{ file, line, character }` as a record's target; `impls`, each impl's head as such a place, with
+ * its trait's and its type's declaration's places or null as `trait` and `type`; `partial`, from a file to the place,
+ * `name` and `container` (its impl, else '') of each function whose body did not parse; `headers`, the Set of files
+ * the checks' header reading read; `unused`, from a file to the places of its unused imports, `{ line, character, name
+ * }`, name '' for a whole import and '*' for its `{ * }`; `paused`, the error count of a check that judged no import,
+ * else 0; `skips`, from a file to the runs of lines the build skips, `{ first, last }` from 0.
  */
 function parseIndex(cwd, text, texts = new Map()) {
     const read = new Map(); // file -> its lines as the check read them
@@ -475,68 +459,75 @@ function parseIndex(cwd, text, texts = new Map()) {
         .length;
     const placeOf = (name, line, column) => ({ file: fileOf(name), line: line - 1,
         character: columnOf(fileOf(name), line - 1, column - 1) });
+    const placeAt = (f, i) => (f[i] ? placeOf(f[i], f[i + 1], f[i + 2]) : null);
     const files = new Map();
-    const [members, scopes, exports, passes, tests] = [new Map(), new Map(), new Map(), new Map(), new Set()];
-    const [imports, bindings, blocks, keywords, links, partial] = [new Map(), new Map(), new Map(), [], [], new Map()];
-    const [impls, tags, unused, skips, headers] = [[], new Map(), new Map(), new Map(), new Set()];
+    const [members, scopes, exports, passes, tests, imports, bindings] = [new Map(), new Map(), new Map(), new Map(),
+        new Set(), new Map(), new Map()];
+    const [blocks, keywords, links, partial, impls, unused, skips] = [new Map(), [], [], new Map(), [], new Map(),
+        new Map()];
+    const [headers, dots, spans, types, untyped, hidden, tags, cnames, statics] = [new Set(), new Map(), new Map(),
+        new Map(), new Map(), new Map(), new Map(), new Map(), new Map()];
     let paused = 0;
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
-
-    for (const f of text.split('\n').map(row => row.split('\t'))) {
-        const declared = () => ({ name: f[2], kind: f[3], file: f[4] && fileOf(f[4]), line: f[5] - 1 });
-
-        if (f.length === MEMBER_FIELDS && f[0] === 'member') {
-            add(members, f[1], { ...declared(), type: f[7] });
-        } else if (f.length === MEMBER_FIELDS && (f[0] === 'export' || f[0] === 'import')) {
-            add(f[0] === 'export' ? exports : imports, fileOf(f[1]), { ...declared(), isStatic: f[7] === '1' });
-        } else if (f.length === SCOPE_FIELDS && (f[0] === 'scope' || f[0] === 'passes')) {
-            add(f[0] === 'scope' ? scopes : passes, fileOf(f[1]), fileOf(f[2]));
-        } else if (f.length === TEST_FIELDS && f[0] === 'test') {
-            tests.add(fileOf(f[1]));
-        } else if (f.length === TEST_FIELDS && f[0] === 'keyword') {
-            keywords.push(f[1]);
-        } else if (f.length === PARTIAL_FIELDS && f[0] === 'partial') {
-            const place = placeOf(f[1], f[2], f[3]);
+    const declared = (f, i) => ({ name: f[i], kind: f[i + 1], ...(placeAt(f, i + 2) ?? { file: '', line: -1 }) });
+    const lines = {
+        member: f => add(members, f[1], { ...declared(f, 2), type: f[7], rank: Number(f[8]), scoped: f[9] === '1' }),
+        export: f => add(exports, fileOf(f[1]), { ...declared(f, 2), isStatic: f[7] === '1' }),
+        import: f => add(imports, fileOf(f[1]), { ...declared(f, 2), isStatic: f[7] === '1' }),
+        cname: f => add(cnames, fileOf(f[1]), declared(f, 2)),
+        static: f => add(statics, placeKey(placeAt(f, 1)), { name: f[4], kind: 'function', ...placeAt(f, 5),
+            type: f[8] }),
+        scope: f => add(scopes, fileOf(f[1]), fileOf(f[2])),
+        passes: f => add(passes, fileOf(f[1]), fileOf(f[2])),
+        test: f => tests.add(fileOf(f[1])),
+        keyword: f => keywords.push(f[1]),
+        header: f => headers.add(fileOf(f[1])),
+        partial: f => {
+            const place = placeAt(f, 1);
             add(partial, place.file, { ...place, name: /^\w*/.exec(linesOf(place.file)[place.line]?.slice(
                 place.character) ?? '')[0] });
-        } else if (f.length === TEST_FIELDS && f[0] === 'header') {
-            headers.add(fileOf(f[1]));
-        } else if (f.length === TEST_FIELDS && f[0] === 'unused') {
-            paused = Number(f[1]);
-        } else if (f.length === UNUSED_FIELDS && f[0] === 'unused') {
-            const { file, line, character } = placeOf(f[1], f[2], f[3]);
+        },
+        unused: f => {
+            const { file, line, character } = placeAt(f, 1);
             add(unused, file, { line, character, name: f[4] });
-        } else if (f.length === SKIP_FIELDS && f[0] === 'skip') {
-            add(skips, fileOf(f[1]), { first: f[2] - 1, last: f[3] - 1 });
-        } else if (f.length === BINDING_FIELDS && f[0] === 'binding') {
-            add(bindings, fileOf(f[1]), { name: f[2], file: fileOf(f[3]) });
-        } else if (f.length === BLOCK_FIELDS && f[0] === 'block') {
+        },
+        skip: f => add(skips, fileOf(f[1]), { first: f[2] - 1, last: f[3] - 1 }),
+        binding: f => add(bindings, fileOf(f[1]), { name: f[2], file: fileOf(f[3]) }),
+        block: f => {
             const [file, line, endLine] = [fileOf(f[1]), f[2] - 1, f[4] - 1];
             add(blocks, file, { line, start: columnOf(file, line, f[3] - 1), endLine,
                 end: columnOf(file, endLine, f[5] - 1), kind: f[6] });
-        } else if (f.length === IMPLEMENTS_FIELDS && f[0] === 'implements') {
-            links.push([placeOf(f[1], f[2], f[3]), placeOf(f[4], f[5], f[6])]);
-        } else if (f.length === IMPL_FIELDS && f[0] === 'impl') {
-            impls.push({ ...placeOf(f[1], f[2], f[3]), trait: f[4] ? placeOf(f[4], f[5], f[6]) : null });
-        } else if (f.length === TAG_FIELDS && f[0] === 'tag') {
-            tags.set(f[1], placeOf(f[2], f[3], f[4]));
+        },
+        implements: f => links.push([placeAt(f, 1), placeAt(f, 4)]),
+        impl: f => impls.push({ ...placeAt(f, 1), trait: placeAt(f, 4), type: placeAt(f, 7) }),
+        dot: f => {
+            const { file, ...at } = placeAt(f, 1);
+            add(dots, file, { ...at, type: f[4] });
+        },
+        span: f => spans.set(placeKey(placeAt(f, 1)), { first: f[4] - 1, signature: f[5] - 1, last: f[6] - 1 }),
+        type: f => types.set(placeKey(placeAt(f, 1)), placeAt(f, 4)),
+        untyped: f => untyped.set(placeKey(placeAt(f, 1)), f[4]),
+        hidden: f => hidden.set(placeKey(placeAt(f, 1)), f[4]),
+        tag: f => add(tags, fileOf(f[1]), { keyword: f[2], name: f[3], ...placeAt(f, 4) }),
+    };
+
+    for (const f of text.split('\n').map(row => row.split('\t'))) {
+        if (f.length === 2 && f[0] === 'unused') {
+            paused = Number(f[1]);
+        } else if (FIELDS[f[0]] === f.length && lines[f[0]]) {
+            lines[f[0]](f);
+        } else if (FIELDS[f[0]] === f.length) {
+            const file = fileOf(f[1]);
+            const [line, column, length] = [f[2] - 1, f[3] - 1, Number(f[4])];
+
+            if (!files.has(file)) {
+                files.set(file, { lines: linesOf(file), records: [] });
+            }
+
+            files.get(file).records.push({ role: f[0], line, start: columnOf(file, line, column),
+                end: columnOf(file, line, column + length), kind: f[5], target: placeAt(f, 6), detail: f[9],
+                access: f[10], container: f[11] });
         }
-
-        if (f.length !== FIELDS && f.length !== FIELDS + 1) {
-            continue;
-        }
-
-        const file = fileOf(f[1]);
-        const [line, column, length] = [f[2] - 1, f[3] - 1, Number(f[4])];
-        const target = f[6] && placeOf(f[6], f[7], f[8]);
-
-        if (!files.has(file)) {
-            files.set(file, { lines: linesOf(file), records: [] });
-        }
-
-        files.get(file).records.push({ role: f[0], line, start: columnOf(file, line, column),
-            end: columnOf(file, line, column + length), kind: f[5], target: target || null, detail: f[9],
-            container: f[10] ?? '' });
     }
 
     blocks.forEach(list => list.sort((a, b) => a.line - b.line || a.start - b.start));
@@ -547,7 +538,8 @@ function parseIndex(cwd, text, texts = new Map()) {
             r.start === body.character)?.container ?? '';
     }
     Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords,
-        implements: links, impls, tags, partial, unused, paused, skips, headers });
+        implements: links, impls, partial, unused, paused, skips, headers, dots, spans, types, untyped, hidden, tags,
+        cnames, statics });
 
     return files;
 }
@@ -580,22 +572,23 @@ function lineMapping(saved, current) {
 }
 
 /**
- * A declaration as hover shows it: its name's line, and the lines after it while a `(` or `[` opened since is open, up
- * to MAX_DECLARATION_LINES; each without the first line's indentation and a comment that ends it, and the last without
- * a `{` at its end.
+ * The lines of the declaration whose name is at `target`, `{ first, signature, last }` from 0, from its `span` line;
+ * its name's line alone when it has none, as a label or a type parameter.
  */
-function declarationOf(lines, line) {
-    const indent = /^\s*/.exec(lines[line] ?? '')[0].length;
-    const shown = [];
-    let open = 0;
+function spanOf(index, target) {
+    return index.spans.get(placeKey(target)) ?? { first: target.line, signature: target.line, last: target.line };
+}
 
-    for (let n = line; n < lines.length && shown.length < MAX_DECLARATION_LINES && (n === line || open > 0); n++) {
-        const code = splitComment(lines[n])[0];
-        open += (code.match(/[([]/g) ?? []).length - (code.match(/[)\]]/g) ?? []).length;
-        shown.push(code.slice(Math.min(indent, /^\s*/.exec(code)[0].length)).trimEnd());
-    }
+/**
+ * A declaration's lines as hover shows them, from line `first` to `last`, up to MAX_DECLARATION_LINES; each without
+ * the first line's indentation and a comment that ends it, and the last without a `{` at its end.
+ */
+function declarationOf(lines, first, last = first) {
+    const indent = /^\s*/.exec(lines[first] ?? '')[0].length;
+    const shown = lines.slice(first, Math.min(last, first + MAX_DECLARATION_LINES - 1) + 1)
+        .map(text => splitComment(text)[0]).map(code => code.slice(Math.min(indent, /^\s*/.exec(code)[0].length)));
 
-    return shown.join('\n').replace(/\s*\{$/, '');
+    return shown.map(code => code.trimEnd()).join('\n').replace(/\s*\{$/, '');
 }
 
 /**
@@ -614,33 +607,33 @@ function splitComment(text) {
 }
 
 /**
- * The doc comment of the declaration on line `line` (from 0), as Markdown: the comment that ends that line, else the
- * block comment or run of `//` lines that ends on the line above it, each line without its markers and indentation;
- * a block comment must close only at its end, so a line holding two blocks gives none.
+ * The doc comment of the declaration from line `first` to `last` (from 0), as written: the comment that ends line
+ * `last`, else the block comment or run of `//` lines that ends on the line above `first`, each line without its
+ * markers and indentation; a block comment must close only at its end, so a line holding two blocks gives none.
  *
  * @returns the comment's text, '' when there is none.
  */
-function commentOf(lines, line) {
-    const trailing = splitComment(lines[line] ?? '')[1];
-    const above = (lines[line - 1] ?? '').trim();
+function commentOf(lines, first, last = first) {
+    const trailing = splitComment(lines[last] ?? '')[1];
+    const above = (lines[first - 1] ?? '').trim();
     const marker = above.startsWith('//') ? '//' : above.endsWith('*/') ? '/*' : '';
     const continues = n => (marker === '//' ? lines[n - 1].trim().startsWith('//') : !lines[n].includes('/*'));
-    let first = line - 1;
+    let start = first - 1;
 
-    while (!trailing && marker && first > 0 && continues(first)) {
-        first--;
+    while (!trailing && marker && start > 0 && continues(start)) {
+        start--;
     }
 
-    if (trailing || !marker || !lines[first].trim().startsWith(marker)) {
+    if (trailing || !marker || !lines[start].trim().startsWith(marker)) {
         return trailing;
     }
 
-    const doc = lines.slice(first, line).map(text => text.trim()
+    const doc = lines.slice(start, first).map(text => text.trim()
         .replace(/^(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g, '').trim()).join('\n').trim();
 
     // A `*/` left inside is a block that closed before the line's end, as in `/** a */ /** b */`: not one comment.
     return marker === '/*' && doc.includes('*/') ? '' : doc;
 }
 
-module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, commentOf, entryOf, related, currentPlaces,
-    placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf, currentLines, ready, isExact };
+module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, commentOf, spanOf, entryOf, related,
+    currentPlaces, placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf, currentLines, ready, isExact };

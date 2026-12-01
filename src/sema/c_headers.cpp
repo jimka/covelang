@@ -100,6 +100,20 @@ CPlace place_of(CXCursor cursor) {
     return place;
 }
 
+/**
+ * Where the declaration of `type`'s struct, union, enum or typedef is, through pointers and arrays, for cove check
+ * --index's type lines; no file for a built-in or function type, which has none.
+ */
+CPlace type_place_of(CXType type) {
+    while (type.kind == CXType_Pointer || clang_getArrayElementType(type).kind != CXType_Invalid) {
+        type = type.kind == CXType_Pointer ? clang_getPointeeType(type) : clang_getArrayElementType(type);
+    }
+
+    CXCursor declaration = clang_getTypeDeclaration(type);
+
+    return clang_isDeclaration(clang_getCursorKind(declaration)) != 0 ? place_of(declaration) : CPlace{};
+}
+
 /** Each file of a parse: the indexes of the header lines its declarations belong to. */
 using FileLines = std::unordered_map<CXFile, std::vector<size_t>>;
 
@@ -752,10 +766,12 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
 
     if (kind == CXCursor_TypedefDecl) {
         c = &(out.typedefs[name] = CName{convert(clang_getTypedefDeclUnderlyingType(cursor))});
+        c->type_place = type_place_of(clang_getTypedefDeclUnderlyingType(cursor));
     } else if (kind == CXCursor_FunctionDecl || kind == CXCursor_VarDecl || kind == CXCursor_EnumConstantDecl) {
         bool function = kind == CXCursor_FunctionDecl;
-        c = &(out.values[name] = CName{convert(clang_getCursorType(cursor)), function && is_must_use(cursor),
-                                       function && is_noreturn(cursor)});
+        CXType type = clang_getCursorType(cursor);
+        c = &(out.values[name] = CName{convert(type), function && is_must_use(cursor), function && is_noreturn(cursor)});
+        c->type_place = type_place_of(function ? clang_getResultType(type) : type);
 
         if (kind == CXCursor_EnumConstantDecl) {
             c->constant = enum_constant_value(cursor);
@@ -795,8 +811,11 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         _program.c_assert_file = assert_file();
     }
 
-    // A macro of the module's own has no place a declaration can point to.
+    // A macro of the module's own has no place in a header; cove check --index places it in the module's file.
     if (place.file != _path) {
+        CXSourceRange extent = clang_getCursorExtent(cursor);
+        clang_getExpansionLocation(clang_getRangeStart(extent), nullptr, &c->first_line, nullptr, nullptr);
+        clang_getExpansionLocation(clang_getRangeEnd(extent), nullptr, &c->last_line, nullptr, nullptr);
         c->file = std::move(place.file);
         c->line = place.line;
         c->col = place.col;
@@ -1121,7 +1140,8 @@ void HeaderReader::collect_fields(CXType record, std::vector<Field> &out) {
         if (clang_Cursor_isAnonymousRecordDecl(clang_getTypeDeclaration(type)) != 0) {
             collect_fields(type, out);
         } else if (std::string name = take(clang_getCursorSpelling(field)); !name.empty()) {
-            out.push_back(Field{std::move(name), convert(type), false, Loc{}, place_of(field)});
+            out.push_back(Field{std::move(name), convert(type), false, Loc{}, place_of(field),
+                                type_place_of(clang_getCursorType(field))});
         }
     }
 }
@@ -1696,9 +1716,11 @@ void HeaderReader::read_entries(std::istream &in) {
             read.system = system != 0;
             read.roles = read_role_word(roles);
             read.uses = read_uses_word(uses);
-            in >> read.line >> read.col;
+            in >> read.first_line >> read.last_line >> read.type_place.line >> read.type_place.col >> read.line >>
+                read.col;
             in.get();  // the space before the file, which may contain spaces
             std::getline(in, read.file);
+            std::getline(in, read.type_place.file);  // a line of its own, as it may contain spaces too
         }
     }
 }
@@ -1712,9 +1734,11 @@ void HeaderReader::read_tag_fields(std::istream &in, TagInfo &tag, const std::ve
 
     for (Field &field : tag.fields) {
         size_t type = 0;
-        in >> type >> field.c_place.line >> field.c_place.col >> field.name;
+        in >> type >> field.c_place.line >> field.c_place.col >> field.c_type_place.line >> field.c_type_place.col >>
+            field.name;
         in.get();  // the space before the file, which may contain spaces
         std::getline(in, field.c_place.file);
+        std::getline(in, field.c_type_place.file);  // a line of its own, as it may contain spaces too
         field.type = types.at(type);
     }
 }
@@ -1857,8 +1881,10 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
             body << "fields " << _tag_ids.at(tag) << ' ' << tag->fields.size() << '\n';
 
             for (const Field &field : tag->fields) {
+                const CPlace &to = field.c_type_place;
                 body << write_type(field.type, head, _type_ids, tag_index) << ' ' << field.c_place.line << ' '
-                     << field.c_place.col << ' ' << field.name << ' ' << field.c_place.file << '\n';
+                     << field.c_place.col << ' ' << to.line << ' ' << to.col << ' ' << field.name << ' '
+                     << field.c_place.file << '\n' << to.file << '\n';
             }
         }
     }
@@ -1884,7 +1910,9 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                          << static_cast<int>(c.variadic) << ' ' << static_cast<int>(c.system) << ' '
                          << role_word(c.roles) << ' ' << uses_word(c.uses) << ' ' << c.directive << ' '
                          << constant_text(c.constant) << ' ' << write_type(c.enum_type, head, _type_ids, tag_index)
-                         << ' ' << name << ' ' << c.line << ' ' << c.col << ' ' << c.file << '\n';
+                         << ' ' << name << ' ' << c.first_line << ' ' << c.last_line << ' ' << c.type_place.line << ' '
+                         << c.type_place.col << ' ' << c.line << ' ' << c.col << ' ' << c.file << '\n'
+                         << c.type_place.file << '\n';
                 }
             }
 

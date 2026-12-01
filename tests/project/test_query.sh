@@ -81,7 +81,7 @@ q() {
 }
 
 def_twice='source/geo.cove:33:5: function twice: int twice<T: Area>(const T *shape)'
-def_area='source/geo.cove:11:9: method area: int area() const;
+def_area='source/geo.cove:11:9: method Area::area: int area() const;
 source/geo.cove:21:9: method Point::Area::area: int area() const
 source/geo.cove:27:9: method Square::Area::area: int area() const'
 main_outline='source/main.cove:3:5: function total: int total(const Point *p)
@@ -113,9 +113,14 @@ prints 'source/main.cove:10:22: in main: int all = total(&p) + twice<Square>(&s)
 prints 'source/main.cove:7:5: function main: calls on line 10' q callers twice
 prints 'source/main.cove:3:5: function total: calls on line 4
 source/geo_test.cove:5:6: function sums: calls on line 7' q callers Point::sum
+prints "source/main.cove:3:5: function total: calls on line 4
+source/geo.cove:33:5: function twice: calls through trait 'Area' on line 34, which may call another impl" \
+    q callers Point::Area::area
+prints "source/geo.cove:33:5: function twice: calls through trait 'Area' on line 34, which may call another impl" \
+    q callers Square::Area::area
+# A trait's function named alone: its calls, of any impl.
 prints 'source/main.cove:3:5: function total: calls on line 4
-source/geo.cove:33:5: function twice: calls on line 34' q callers Point::Area::area
-prints 'source/geo.cove:33:5: function twice: calls on line 34' q callers Square::Area::area
+source/geo.cove:33:5: function twice: calls on line 34' q callers geo::Area::area
 prints '(none)' q callers main
 
 # callees: what each declaration's body calls.
@@ -123,7 +128,7 @@ prints 'source/main.cove:3:5: function total: int total(const Point *p)
   source/geo.cove:15:9: method Point::sum: int sum() const
   source/geo.cove:21:9: method Point::Area::area: int area() const' q callees total
 prints "$def_twice
-  source/geo.cove:11:9: method area: int area() const;" q callees twice
+  source/geo.cove:11:9: method Area::area: int area() const;" q callees twice
 prints "$(echo "$def_area" | sed 's/$/\n  (none)/')" q callees area
 
 # impls: the impl heads of a trait or a type, else the impl functions of a trait's function.
@@ -140,7 +145,7 @@ prints "$main_outline" q outline source/main.cove
 prints 'source/geo.cove:1:8: struct Point: struct Point
 source/geo.cove:6:8: struct Square: struct Square
 source/geo.cove:10:7: interface Area: trait Area
-source/geo.cove:11:9: method area: int area() const;
+source/geo.cove:11:9: method Area::area: int area() const;
 source/geo.cove:15:9: method Point::sum: int sum() const
 source/geo.cove:21:9: method Point::Area::area: int area() const
 source/geo.cove:27:9: method Square::Area::area: int area() const
@@ -157,6 +162,10 @@ prints 'source/geo.cove:1:8: struct Point: struct Point
     2 |     int x;
     3 |     int y;
     4 | }' q show Point
+prints 'source/geo.cove:10:7: interface Area: trait Area
+   10 | trait Area {
+   11 |     int area() const;
+   12 | }' q show Area
 
 # A file is taken from the start directory, and the answer keeps the project's spelling.
 prints "$main_outline" bash -c 'cd source && "$COVE" query outline main.cove'
@@ -175,6 +184,117 @@ fails "cove: error: 'source/main.cove' is in no build: 'cove check one.cove' doe
 prints 'lines.cove:5:5: function main: calls on lines 6, 62' q callers twice lines.cove
 [ "$(q show main lines.cove | wc -l)" -eq 52 ]
 prints '      | … (to line 63)' bash -c '"$COVE" query show main lines.cove | tail -1'
+
+# How a function is used: a call, its address taken in a body and at file scope, a pointer and a macro called, and a
+# name passed to a macro; a declaration over two lines, one with a `//` in a string, the file's own macro by its name, a
+# function shown by its definition, a C declaration found by its name.
+cat >calls.cove <<'COVE'
+#define CALL(f) f(1)
+
+static int
+twice(int x) {
+    return 2 * x;
+}
+
+int (*g)(int) = twice;
+
+const char *url = "http://x"; // home
+
+int area(int side);
+
+int main() {
+    int (*fp)(int) = &twice;
+    int n = twice(1);
+
+    n = n + fp(1) + CALL(fp) + CALL(twice);
+
+    return n - area(2) + g(0);
+}
+
+/** The area of a square. */
+int area(int side) {
+    return side * side;
+}
+COVE
+prints 'calls.cove: file scope: takes its address on line 8 (calls through that pointer are not followed)
+calls.cove:14:5: function main: takes its address on line 15 (calls through that pointer are not followed)
+calls.cove:14:5: function main: calls on line 16
+calls.cove:14:5: function main: passes it to a macro on line 18 (what the expansion does with it is not followed)' \
+    q callers twice calls.cove
+prints 'calls.cove:14:5: function main: int main()
+  calls.cove:4:1: function twice: static int twice(int x)
+  calls.cove:15:11: variable fp: calls through it on line 18: the functions it points to are not followed
+  calls.cove:1:9: macro CALL: calls on line 18: the calls in its expansion are not followed
+  calls.cove:12:5: function area: int area(int side);
+  calls.cove:8:7: variable g: calls through it on line 20: the functions it points to are not followed' \
+    q callees main calls.cove
+prints 'calls.cove:4:1: function twice: static int twice(int x)' q def twice calls.cove
+prints 'calls.cove:10:13: variable url: const char *url = "http://x";' q def url calls.cove
+prints 'calls.cove:1:9: macro CALL: #define CALL(f) f(1)' q def CALL calls.cove
+# A module name or `self`, which no declaration of a name has, is no subject.
+fails "no declaration named 'geo'" q def geo
+fails "no declaration named 'self'" q def self
+prints 'calls.cove:12:5: function area: int area(int side);
+   23 | /** The area of a square. */
+   24 | int area(int side) {
+   25 |     return side * side;
+   26 | }' q show area calls.cove
+printf 'extern int\nkit_sum (int a,\n         int b);\n' >kit.h
+printf 'import c "kit.h";\n\nint main() {\n    return kit_sum(1, -1);\n}\n' >kit.cove
+[[ $(q def kit_sum kit.cove) == *'kit.h:2:1: function kit_sum: extern int kit_sum (int a, int b);' ]]
+# A variable whose address is taken, as no function is, has no callers.
+printf 'int counter;\n\nint main() {\n    int *p = &counter;\n\n    return *p;\n}\n' >vars.cove
+prints '(none)' q callers counter vars.cove
+# A pointer to a function can be called, a variable, a field or a parameter, so its address taken, its value read and a
+# macro argument naming it are listed as a function's are; a call through `*` calls it, while `(*to)(3)` calls what
+# `to` points to and reads `to`.
+cat >ptrs.cove <<'COVE'
+#define CALL(f) f(1)
+
+static int twice(int x) {
+    return 2 * x;
+}
+
+int (*cb)(int) = twice;
+
+int run(void) {
+    int (**to)(int) = &cb;
+    int (*copy)(int) = cb;
+
+    return cb(1) + (*cb)(2) + CALL(cb) + (*to)(3) + copy(4);
+}
+
+int main() {
+    cb = twice;
+
+    return run() + (cb == nullptr ? 1 : 0);
+}
+
+struct Ops {
+    int (*op)(int);
+}
+
+int apply(struct Ops o, int (*f)(int)) {
+    int (**at)(int) = &o.op;
+    int (*copy)(int) = o.op;
+
+    return o.op(1) + CALL(o.op) + (*at)(2) + copy(3) + f(4) + CALL(f);
+}
+COVE
+prints 'ptrs.cove:9:5: function run: takes its address on line 10 (calls through that pointer are not followed)
+ptrs.cove:9:5: function run: reads it on line 11 (calls through the value read are not followed)
+ptrs.cove:9:5: function run: calls on line 13
+ptrs.cove:9:5: function run: passes it to a macro on line 13 (what the expansion does with it is not followed)
+ptrs.cove:16:5: function main: reads it on line 19 (calls through the value read are not followed)' q callers cb ptrs.cove
+prints '(none)' q callers ptrs.cove:10:12 ptrs.cove
+prints 'ptrs.cove:26:5: function apply: takes its address on line 27 (calls through that pointer are not followed)
+ptrs.cove:26:5: function apply: reads it on line 28 (calls through the value read are not followed)
+ptrs.cove:26:5: function apply: calls on line 30
+ptrs.cove:26:5: function apply: passes it to a macro on line 30 (what the expansion does with it is not followed)' \
+    q callers Ops::op ptrs.cove
+prints 'ptrs.cove:26:5: function apply: calls on line 30
+ptrs.cove:26:5: function apply: passes it to a macro on line 30 (what the expansion does with it is not followed)' \
+    q callers ptrs.cove:26:31 ptrs.cove
 
 # Unsaved text: the editor's main.cove with a function at its end, while the file on disk is unchanged.
 cp source/main.cove main.saved

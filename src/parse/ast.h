@@ -84,6 +84,12 @@ struct NamePath {
     /** Resolution: the `m` of `m::name` that bind_c_name dropped, for cove check --index; empty otherwise. */
     Ident c_module;
 
+    /**
+     * Resolution: for `Self` and `Self::` in an impl, the impl, whose head names the declaration `Self` stands for, for
+     * cove check --index; null otherwise.
+     */
+    const ImplDecl *self_impl = nullptr;
+
     /** Parser: the type arguments written after the name, `<int, Vec2>` (spec 8.3); empty if none. */
     std::vector<Type *> type_args;
 
@@ -290,6 +296,9 @@ struct Type {
 
     // Results: the element types, in order (spec 6.2).
     std::vector<Type *> results;
+
+    /** Function: its `)`, where the scope of its parameters ends (C23 6.2.1). */
+    Loc end_loc;
 };
 
 enum class TagKind : uint8_t {
@@ -344,6 +353,12 @@ struct Decl {
     Initializer *init = nullptr;
     Expr *bit_width = nullptr;
     DeclGroup *group = nullptr;
+
+    /** Parser: the declarator's last token, before a body, `=`, `;` or `,`, for cove check --index's span lines. */
+    Loc signature_end;
+
+    /** Parser: the declaration's `;`, or its body's `}`. */
+    Loc end_loc;
 
     /** Function body. Null until pass 2 parses the token range starting at body_begin. */
     Stmt *body = nullptr;
@@ -468,6 +483,9 @@ struct ImplDecl {
     /** Function definitions (one per group) and preprocessor lines, in source order. */
     std::vector<DeclGroup *> items;
 
+    /** Its `}`. */
+    Loc end_loc;
+
     /** True for `impl Tr for T`, false for an inherent `impl T`. */
     bool is_trait_impl() const;
 };
@@ -482,6 +500,9 @@ struct TraitDecl {
 
     /** Function declarations and preprocessor lines, in source order. */
     std::vector<DeclGroup *> items;
+
+    /** Its `}`. */
+    Loc end_loc;
 
     /** Collection: the trait's symbol. */
     Symbol *sym = nullptr;

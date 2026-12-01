@@ -56,6 +56,7 @@ struct Field {
     bool is_composed = false;  // declared with `compose` (spec 5.1)
     Loc loc{};                 // where a Cove struct declares it, for cove check --index; no file for a C member
     CPlace c_place{};          // where a header declares a C member, for cove check --index; empty for a Cove one
+    CPlace c_type_place{};     // a C member's type's declaration, as CName::type_place
 };
 
 enum class FieldsState : uint8_t { NotBuilt, Building, Built };

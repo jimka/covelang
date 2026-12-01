@@ -261,6 +261,7 @@ private:
         bool instance = impl.target.sym->type != nullptr && impl.target.sym->type->kind == SemKind::Tag;
         _self_sym = instance ? struct_behind(*lookup_module_level(_module, impl.target.segments)) : impl.target.sym;
         _self_type_args = impl.target.type_args.empty() ? nullptr : &impl.target.type_args;
+        _self_impl = &impl;
 
         for (DeclGroup *item : impl.items) {
             resolve_definitions(item);
@@ -268,6 +269,7 @@ private:
 
         _self_sym = nullptr;
         _self_type_args = nullptr;
+        _self_impl = nullptr;
         pop_scope();
     }
 
@@ -386,6 +388,7 @@ private:
         // trait none either, which resolve_type_args, skipping a trait's names, would not report (spec 8.3).
         if (!path.is_qualified() && path.segments[0].name == "Self") {
             path.sym = _self_sym;
+            path.self_impl = _self_impl;
 
             if (_self_type_args != nullptr || (path.sym != nullptr && path.sym->kind == SymbolKind::Trait)) {
                 check_type_arg_count(path, "Self", nullptr, path.type_args.size());
@@ -984,6 +987,7 @@ private:
         Symbol *head = is_self ? _self_sym : lookup_module_level(_module, segments.first(head_length));
 
         if (is_self) {
+            path.self_impl = _self_impl;
             check_type_arg_count(path, "Self", nullptr, path.head_type_args.size());
             path.head_type_args = _self_type_args != nullptr ? *_self_type_args : std::vector<Type *>{};
         }
@@ -1610,6 +1614,9 @@ private:
 
     /** Inside a generic impl or an impl on one instance, the head's type arguments, which `Self` takes (spec 8.6). */
     const std::vector<Type *> *_self_type_args = nullptr;
+
+    /** Inside an impl, the impl, whose head names what `Self` names, for NamePath::self_impl; null elsewhere. */
+    const ImplDecl *_self_impl = nullptr;
 
     /** One block scope: its ordinary names, and its struct, union and enum tags, which C keeps apart (C23 6.2.3). */
     struct BlockScope {

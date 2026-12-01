@@ -4,8 +4,9 @@
 
 // Document highlights, Go to Implementation, Go to Type Definition, workspace symbols and the call hierarchy, from the
 // indexes index.js holds (docs/build.md, The editor index): each starts from the record at the cursor and its target,
-// as go to definition does, and compares places as they are in the files now. Implementations come from the index's
-// impl lines, type definitions from its tag lines, and a call's caller from the function block that holds it.
+// as go to definition does, and compares places as they are in the files now. Highlights and calls come from each
+// use's access, implementations from the index's impl lines, type definitions from its type lines, and a call's
+// caller from the function block that holds it.
 'use strict';
 
 const fs = require('fs');
@@ -13,13 +14,30 @@ const path = require('path');
 const vscode = require('vscode');
 const { targetsOf } = require('./check');
 const { indexes, OUTLINE, recordAt, locationOf, related, currentPlaces, placeKey, recordsOf, ready } = require('./index');
-const { unqualified, elementType, returnType } = require('./completion');
 
 /** The kinds of block that are a function's definition, from its name to its `}`. */
 const FUNCTION_BLOCKS = new Set(['function', 'method', 'impl']);
 
 /** The kinds of record that name a function, which the call hierarchy follows. */
 const CALLABLE = new Set(['function', 'method']);
+
+/** The kinds of record a call goes through without following it: a pointer, as a variable, parameter or field holds. */
+const POINTERS = new Set(['variable', 'parameter', 'property']);
+
+/**
+ * What the call hierarchy says of the calls it cannot follow: a use that takes a function's address, a macro call's
+ * argument that names it, a call through its trait's function from an impl function's hierarchy, a call through a
+ * pointer and a macro's call.
+ */
+const UNFOLLOWED = {
+    address: 'takes its address: calls through that pointer are not followed',
+    macro: 'passes it to a macro: what the expansion does with it is not followed',
+    pointer: 'calls through this pointer: the functions it points to are not followed',
+    expansion: 'a macro: the calls in its expansion are not followed',
+};
+
+/** How a highlight shows each access: a write as a write, a read and a call as reads, anything else as text. */
+const HIGHLIGHTS = { write: 'Write', read: 'Read', call: 'Read' };
 
 /**
  * Register the five providers, each answering once the indexes it reads have read the text as it is now (ready).
@@ -64,19 +82,19 @@ async function checkProjects(store, checkNow) {
 
 /**
  * The records of the document's file in the group of the target at the position, a declaration as a write and a use
- * as a read; where the position has no record with a target, the identifier's occurrences in the text, since VS Code
- * stops highlighting words in a language once it has a highlight provider.
+ * by its access (HIGHLIGHTS); where the position has no record with a target, the identifier's occurrences in the
+ * text, since VS Code stops highlighting words in a language once it has a highlight provider.
  */
 function highlights(document, position) {
     const found = recordAt(document, position);
-    const { Read, Write } = vscode.DocumentHighlightKind;
+    const kind = r => vscode.DocumentHighlightKind[r.role === 'use' ? HIGHLIGHTS[r.access] ?? 'Text' : 'Write'];
 
     if (!found?.record.target) {
         return occurrences(document, position);
     }
 
     return recordsOf(found.index, found.record.target, currentPlaces(), { only: document.uri.fsPath })
-        .map(m => new vscode.DocumentHighlight(m.location.range, m.record.role === 'use' ? Read : Write));
+        .map(m => new vscode.DocumentHighlight(m.location.range, kind(m.record)));
 }
 
 /** Each whole-word occurrence, in the document, of the identifier around the position, as a text highlight. */
@@ -92,9 +110,10 @@ function occurrences(document, position) {
 }
 
 /**
- * The implementations of the target at the position: for a trait, or a type with impls, the head of each impl of the
- * trait or on the type; else for a trait's function, the impl functions that define it; else the target itself, so
- * that a call on a known type stays at the one function it calls.
+ * The implementations of the target at the position: for a trait, or a struct, union or enum with impls, the head of
+ * each impl of the trait or on the type, through pointers and typedefs (an impl line's `type`); else for a trait's
+ * function, the impl functions that define it; else for a function declared before its definition, the definition;
+ * else the target itself, so that a call on a known type stays at the one function it calls.
  */
 function implementation(document, position) {
     const found = recordAt(document, position);
@@ -108,13 +127,18 @@ function implementation(document, position) {
 
     const key = placeKey(place);
     const keyOf = (index, at) => (at && now(index, at) ? placeKey(now(index, at)) : null);
-    const headOf = (index, impl) => index.get(impl.file)?.records
-        .find(r => r.line === impl.line && r.start === impl.character)?.target;
+    // A typedef's impls are those of the struct, union or enum it names, as an impl line's `type` gives it.
+    const named = found.record.kind === 'type' ? found.index.types.get(placeKey(target)) ?? target : target;
+    const type = keyOf(found.index, named);
     const heads = [...indexes.values()].flatMap(index => index.impls
-        .filter(impl => keyOf(index, impl.trait) === key || keyOf(index, headOf(index, impl)) === key)
+        .filter(impl => keyOf(index, impl.trait) === key || (type && keyOf(index, impl.type) === type))
         .map(impl => keyOf(index, impl)).filter(Boolean));
     const group = [...related(key, now)]; // the trait's function first
-    const keys = heads.length ? heads : group.length > 1 && group[0] === key ? group.slice(1) : [key];
+    const body = definitionOf(key, now);
+    const defined = body && placeKey(now(body.index, { file: body.file, line: body.block.line,
+        character: body.block.start }) ?? place);
+    const keys = heads.length ? heads : group.length > 1 && group[0] === key ? group.slice(1)
+        : defined && defined !== key ? [defined] : [key];
 
     return [...new Set(keys)].map(locationAt);
 }
@@ -127,31 +151,29 @@ function locationAt(key) {
 }
 
 /**
- * Where the struct, union or enum of the type at the position is declared: the type of a value, or a function's
- * result, through any pointers and arrays, by its spelling's tag line; none for any other type.
+ * Where the type of the declaration the record at the position names is declared, through pointers, arrays and a
+ * function's result, by the declaration's `type` line, or for a macro by the use's own: a struct, union, enum,
+ * typedef or type parameter; none for a built-in type.
  */
 function typeDefinition(document, position) {
     const found = recordAt(document, position);
-    const detail = found?.record.detail;
+    const target = found?.record.target;
+    const at = found && { file: document.uri.fsPath, line: found.record.line, character: found.record.start };
+    const type = target && (found.index.types.get(placeKey(at)) ?? found.index.types.get(placeKey(target)));
 
-    for (let type = detail && unqualified(returnType(detail) ?? detail); type; type = elementType(type)) {
-        const tag = found.index.tags.get(type);
-
-        if (tag) {
-            return locationOf(found.index, tag.file, tag.line, tag.character);
-        }
-    }
-
-    return null;
+    return type ? locationOf(found.index, type.file, type.line, type.character) : null;
 }
 
 /**
- * The module-level declarations an outline shows and the trait functions, of every index, each file from the first
- * index holding it, whose name holds the query's characters in order, ignoring case; VS Code ranks them.
+ * The module-level declarations an outline shows, the trait functions and the fields, each with its container, of
+ * every index, each file from the first index holding it, whose name holds the query's characters in order, ignoring
+ * case; VS Code ranks them.
  */
 function workspaceSymbols(query) {
     const wanted = new RegExp([...query.toLowerCase()].map(c => c.replace(/[^\w]/g, '\\$&')).join('.*'));
-    const listed = r => (r.role === 'top' && OUTLINE[r.kind]) || (r.role === 'decl' && r.kind === 'method');
+    const listed = r => (r.role === 'top' && OUTLINE[r.kind]) ||
+        (r.role === 'decl' && (r.kind === 'method' || r.kind === 'property'));
+    const symbolKind = r => vscode.SymbolKind[r.kind === 'property' ? 'Field' : OUTLINE[r.kind]];
     const now = currentPlaces();
     const seen = new Set();
     const result = [];
@@ -166,7 +188,7 @@ function workspaceSymbols(query) {
 
                 if (at) {
                     const range = new vscode.Range(at.line, r.start, at.line, r.end);
-                    result.push(new vscode.SymbolInformation(name, vscode.SymbolKind[OUTLINE[r.kind]], r.container,
+                    result.push(new vscode.SymbolInformation(name, symbolKind(r), r.container,
                         new vscode.Location(vscode.Uri.file(file), range)));
                 }
             }
@@ -177,15 +199,15 @@ function workspaceSymbols(query) {
 }
 
 /**
- * A call hierarchy item for a record of `index` in `file` that names a function: its name as written there, its type
- * and the place of its declaration. It keeps the target and its index, which VS Code hands back with the item.
+ * A call hierarchy item for a record of `index` in `file` that names a function, a pointer or a macro: its name as
+ * written there, `detail`, by default its type, and the place of its declaration, of the symbol kind `kind`. It keeps
+ * the target and its index, which VS Code hands back with the item.
  */
-function itemOf(index, file, record) {
+function itemOf(index, file, record, kind = record.kind === 'method' ? 'Method' : 'Function', detail = record.detail) {
     const name = index.get(file).lines[record.line].slice(record.start, record.end);
     const { file: to, line, character } = record.target;
     const at = locationOf(index, to, line, character, character + name.length);
-    const kind = record.kind === 'method' ? vscode.SymbolKind.Method : vscode.SymbolKind.Function;
-    const item = new vscode.CallHierarchyItem(kind, name, record.detail, at.uri, at.range, at.range);
+    const item = new vscode.CallHierarchyItem(vscode.SymbolKind[kind], name, detail, at.uri, at.range, at.range);
 
     return Object.assign(item, { target: record.target, index });
 }
@@ -199,49 +221,81 @@ function prepare(document, position) {
 }
 
 /**
- * The calls of the item's function, by the function that makes them: each use of the function or of its trait's
- * function, or of any of its group for a trait's function, inside a function's definition.
+ * The uses of the item's function, by the function that makes them and by how (UNFOLLOWED): each call, taken address
+ * and macro argument naming the function or its trait's function, or any of its group for a trait's function; a call
+ * of the trait's function from an impl function's hierarchy says it may call another impl; a use outside every
+ * function body under an item for its file, its detail prefixed by `file scope: `.
  */
 function incoming(item) {
-    const calls = new Map(); // caller's place -> its item and the calls' ranges
-    const records = recordsOf(item.index, item.target, currentPlaces(), { narrow: true });
+    const now = currentPlaces();
+    const here = now(item.index, item.target);
+    const trait = here && [...related(placeKey(here), now)][0]; // the trait's function, else the item's own
+    const calls = new Map(); // caller's place and how -> its item and the calls' ranges
 
-    for (const { index, file, record, location } of records) {
+    for (const { index, file, record, location } of recordsOf(item.index, item.target, now, { narrow: true })) {
         const holding = b => FUNCTION_BLOCKS.has(b.kind) && holds(b, record);
-        const block = record.role === 'use' && CALLABLE.has(record.kind) && index.blocks.get(file)?.find(holding);
+        const used = record.role === 'use' && ['call', 'address', 'macro'].includes(record.access);
+        const block = used && index.blocks.get(file)?.find(holding);
         const caller = block && index.get(file).records.find(t => t.role === 'top' && startsAt(block, t));
+        const to = now(index, record.target);
+        const viaTrait = record.access === 'call' && to && placeKey(to) !== placeKey(here) && placeKey(to) === trait;
+        const how = viaTrait ? `calls through trait '${traitOf(index, record.target)}', which may call another impl`
+            : UNFOLLOWED[record.access] ?? '';
 
-        if (caller?.target) {
-            grouped(calls, itemOf(index, file, caller), location.range);
+        if (used && caller?.target) {
+            grouped(calls, itemOf(index, file, caller, undefined, how || caller.detail), location.range, how);
+        } else if (used && !block) {
+            grouped(calls, fileItem(file, `file scope${how ? `: ${how}` : ''}`), location.range, how);
         }
     }
 
     return [...calls.values()].map(({ item: from, ranges }) => new vscode.CallHierarchyIncomingCall(from, ranges));
 }
 
-/** The functions the item's function calls, by callee: each use of a function inside its definition. */
+/** The trait whose function is at `target` in `index`, from its `decl` record's container. */
+function traitOf(index, target) {
+    const records = index.get(target.file)?.records ?? [];
+
+    return records.find(r => r.role === 'decl' && r.line === target.line && r.start === target.character)?.container;
+}
+
+/** A call hierarchy item for uses outside every function of `file`: the file, named by its base name. */
+function fileItem(file, detail) {
+    const start = new vscode.Range(0, 0, 0, 0);
+
+    return new vscode.CallHierarchyItem(vscode.SymbolKind.File, path.basename(file), detail, vscode.Uri.file(file),
+        start, start);
+}
+
+/**
+ * The calls the item's function makes, by callee: each call inside its definition, of a function or method, through a
+ * pointer a variable, parameter or field holds, or of a macro, the last two with what they cannot follow (UNFOLLOWED).
+ */
 function outgoing(item) {
     const now = currentPlaces();
     const target = now(item.index, item.target);
     const body = target ? definitionOf(placeKey(target), now) : null;
     const calls = new Map(); // callee's place -> its item and the calls' ranges
-    const inside = r => r.role === 'use' && r.target && CALLABLE.has(r.kind) && holds(body.block, r);
+    const inside = r => r.role === 'use' && r.target && r.access === 'call' && holds(body.block, r);
 
     for (const r of body ? body.index.get(body.file).records.filter(inside) : []) {
         const at = now(body.index, { file: body.file, line: r.line }); // none on a line edited since the check
+        const shown = CALLABLE.has(r.kind) ? [undefined, r.detail] : r.kind === 'macro'
+            ? ['Constant', UNFOLLOWED.expansion] : POINTERS.has(r.kind) ? ['Variable', UNFOLLOWED.pointer] : null;
 
-        if (at) {
-            grouped(calls, itemOf(body.index, body.file, r), new vscode.Range(at.line, r.start, at.line, r.end));
+        if (at && shown) {
+            const range = new vscode.Range(at.line, r.start, at.line, r.end);
+            grouped(calls, itemOf(body.index, body.file, r, ...shown), range);
         }
     }
 
     return [...calls.values()].map(({ item: to, ranges }) => new vscode.CallHierarchyOutgoingCall(to, ranges));
 }
 
-/** Add a call's range under its item, by the item's place, to a Map of calls. */
-function grouped(calls, item, range) {
+/** Add a call's range under its item, by the item's place and `how`, its detail when it says so, to a Map of calls. */
+function grouped(calls, item, range, how = '') {
     const { line, character } = item.selectionRange.start;
-    const key = placeKey({ file: item.uri.fsPath, line, character });
+    const key = `${placeKey({ file: item.uri.fsPath, line, character })}\n${how}`;
 
     (calls.get(key) ?? calls.set(key, { item, ranges: [] }).get(key)).ranges.push(range);
 }

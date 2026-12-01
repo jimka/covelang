@@ -36,6 +36,9 @@ std::vector<std::vector<std::string>> unknown_names(const Program &program);
 void report_names(const Program &program, const std::vector<std::unordered_map<std::string, CAnswer>> &answers,
                   const std::string &problem);
 
+/** The module that exposes the C name or tag of a NotVisible finding to `module`'s importers (spec 2.2), or null. */
+const Module *finding_exposer(const Program &program, const Module &module, const NameFinding &finding);
+
 /**
  * Report a `#define` or, if `undefined`, an `#undef` of `name` on the hoisted preprocessor `line`, which an earlier
  * hoisted `#define` defines: at the top of the `.c`, a macro of the file has one meaning (spec 2.4).
