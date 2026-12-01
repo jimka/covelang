@@ -115,6 +115,7 @@ tag|struct Point|source/geo.cove|2|8
 scope|source/main.cove|source/main.cove
 scope|source/main.cove|source/geo.cove
 scope|source/geo.cove|source/geo.cove
+header|source/calc.h
 INDEX
 )
 

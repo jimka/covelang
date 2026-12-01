@@ -129,6 +129,7 @@ public:
         // No warnings, even those the flags make errors (-Werror, -pedantic-errors): this file is not the generated
         // C, which uses the headers, so the C compiler gives the warnings that apply.
         _args.push_back("-w");
+        name_unsaved_headers(cflags);
     }
 
     ~HeaderReader() {
@@ -175,6 +176,8 @@ private:
     static size_t write_type(const SemType *type, std::ostream &out, std::unordered_map<const SemType *, size_t> &ids,
                              const std::function<std::string(const TagInfo *)> &tag);
     bool parse(const Module &module, const std::vector<CHeaderLine> &lines, bool strict, Context &out);
+    void name_unsaved_headers(const std::vector<std::string> &cflags);
+    std::vector<CXUnsavedFile> unsaved_c_files(const CXUnsavedFile &main) const;
     uint32_t directive_at(unsigned line) const;
     void type_macros(CXIndex index, CXTranslationUnit unit, const std::string &headers);
     const SemType *expansion_type(CXCursor probe);
@@ -197,6 +200,7 @@ private:
     std::string _key;                    // the cache's key; empty when the cache is off (cache_key)
     std::vector<std::string> _contexts;  // the keys of Program::c_contexts, in the order the modules read them
     std::map<std::string, std::string> _files;  // every file a parse of this run read: the digest of what it read
+    std::vector<std::pair<std::string, const std::string *>> _unsaved;  // name_unsaved_headers: names and texts
     std::unordered_map<const TagInfo *, size_t> _tag_ids{{nullptr, 0}};   // save_cache: each tag's index
     std::unordered_map<const SemType *, size_t> _type_ids{{nullptr, 0}};  // save_cache: each type's index
     Context *_out = nullptr;  // the entries of the file being read
@@ -817,6 +821,28 @@ void HeaderReader::attribute_files_strictly(CXTranslationUnit unit, const std::v
     IncludeGraph includes;
     clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_include_directive, &includes);
 
+    using FileId = std::array<unsigned long long, 3>;
+    std::map<FileId, CXFile> by_id;  // each file of the unit as its locations name it (_lines_of)
+    auto id_of = [](CXFile file) {
+        CXFileUniqueID id{};
+        clang_getFileUniqueID(file, &id);
+
+        return std::to_array(id.data);
+    };
+
+    for (const auto &[file, first] : _lines_of) {
+        by_id.emplace(id_of(file), file);
+    }
+
+    // An include directive names its file by the include's spelling, a file `--unsaved` gives by the path read in its
+    // place (unsaved_c_files): one file, which the unit's locations name as the latter.
+    for (std::vector<CXFile> &files : includes | std::views::values) {
+        for (CXFile &file : files) {
+            auto found = by_id.find(id_of(file));
+            file = found != by_id.end() ? found->second : file;
+        }
+    }
+
     // The in-memory file includes one header per line of `lines`, in order, then those of the module's own lines; a
     // copy, as the walk inserts into the map.
     std::vector<CXFile> headers = includes[clang_getFile(unit, _path.c_str())];
@@ -892,8 +918,11 @@ void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std:
     _macro_type_names.clear();
     _macro_roles.clear();
 
-    if (clang_parseTranslationUnit2(index, _path.c_str(), args.data(), static_cast<int>(args.size()), &file, 1,
-                                    CXTranslationUnit_None, &probes_unit) != CXError_Success) {
+    std::vector<CXUnsavedFile> files = unsaved_c_files(file);
+
+    if (clang_parseTranslationUnit2(index, _path.c_str(), args.data(), static_cast<int>(args.size()), files.data(),
+                                    static_cast<unsigned>(files.size()), CXTranslationUnit_None,
+                                    &probes_unit) != CXError_Success) {
         return;  // every macro keeps the unknown type
     }
 
@@ -1386,6 +1415,45 @@ std::string HeaderReader::context_source(const Module &module, const std::vector
 }
 
 /**
+ * Name each text `--unsaved` gave a file that is no Cove source, as a C header the editor holds unsaved, as each `-I`
+ * directory of `cflags` under which it lies spells it, which is the name libclang gives the saved file it finds there;
+ * by its own path when none does.
+ */
+void HeaderReader::name_unsaved_headers(const std::vector<std::string> &cflags) {
+    for (const std::string &path : unsaved_paths()) {
+        size_t named = _unsaved.size();
+
+        for (size_t i = 0; i < cflags.size() && !path.ends_with(".cove"); ++i) {
+            bool joined = cflags[i].starts_with("-I") && cflags[i].size() > 2;  // `-Idir` rather than `-I dir`
+            std::string dir = joined ? cflags[i].substr(2) : cflags[i] == "-I" && i + 1 < cflags.size() ? cflags[i + 1]
+                                                                                                        : "";
+            std::error_code ec;
+            std::filesystem::path relative =
+                std::filesystem::path(path).lexically_relative(std::filesystem::weakly_canonical(dir, ec));
+
+            if (!dir.empty() && !relative.empty() && *relative.begin() != "..") {
+                _unsaved.emplace_back((std::filesystem::path(dir) / relative).string(), unsaved_text(path));
+            }
+        }
+
+        if (_unsaved.size() == named && !path.ends_with(".cove")) {
+            _unsaved.emplace_back(path, unsaved_text(path));
+        }
+    }
+}
+
+/** What a parse gives libclang in place of files: `main`, the in-memory C file, then name_unsaved_headers' texts. */
+std::vector<CXUnsavedFile> HeaderReader::unsaved_c_files(const CXUnsavedFile &main) const {
+    std::vector<CXUnsavedFile> files = {main};
+
+    for (const auto &[name, text] : _unsaved) {
+        files.push_back({name.c_str(), text->data(), static_cast<unsigned long>(text->size())});
+    }
+
+    return files;
+}
+
+/**
  * Parse `module`'s C file, `lines` then its own preprocessor lines, each declaration into the entries of `out` its
  * file belongs to, with strict visibility if `strict`; false after reporting libclang's errors.
  * Its object-like macros are typed first.
@@ -1398,8 +1466,10 @@ bool HeaderReader::parse(const Module &module, const std::vector<CHeaderLine> &l
     CXIndex index = clang_createIndex(0, 0);
     CXTranslationUnit unit = nullptr;
     unsigned options = CXTranslationUnit_SkipFunctionBodies | CXTranslationUnit_DetailedPreprocessingRecord;
-    CXErrorCode status = clang_parseTranslationUnit2(index, _path.c_str(), _args.data(), static_cast<int>(_args.size()),
-                                                     &file, 1, options, &unit);
+    std::vector<CXUnsavedFile> files = unsaved_c_files(file);
+    CXErrorCode status =
+        clang_parseTranslationUnit2(index, _path.c_str(), _args.data(), static_cast<int>(_args.size()), files.data(),
+                                    static_cast<unsigned>(files.size()), options, &unit);
 
     if (status != CXError_Success) {
         error_general("libclang cannot read the C headers");
@@ -1422,6 +1492,7 @@ bool HeaderReader::parse(const Module &module, const std::vector<CHeaderLine> &l
 
         for (const auto &[included, first] : _lines_of) {
             note_contents(unit, included);
+            out.files.insert(take(clang_getFileName(included)));
         }
 
         if (strict) {
@@ -1510,7 +1581,13 @@ bool HeaderReader::load_cache() {
         in.get();  // the space before the path, which may contain spaces
         std::getline(in, path);
 
-        if (!read_file(path, text) || text_digest(text) != digest) {
+        // The text the parses read: the editor's when `--unsaved` gives one (unsaved_c_files).
+        const std::string *unsaved = unsaved_text(path);
+
+        bool changed = unsaved == nullptr ? !read_file(path, text) || text_digest(text) != digest
+                                          : text_digest(*unsaved) != digest;
+
+        if (changed) {
             return false;
         }
     }
@@ -1580,6 +1657,10 @@ void HeaderReader::read_entries(std::istream &in) {
             context = &_program.c_contexts[_contexts.at(_program.c_contexts.size())];
             context->names.resize(count);
             context->hidden.resize(count - EXTRA_ENTRIES);
+        } else if (word == "cfile") {
+            in.get();  // the space before the path, which may contain spaces
+            std::getline(in, name);
+            context->files.insert(name);
         } else if (word == "ctag") {
             uint32_t directive = 0;
             in >> index >> directive;
@@ -1786,6 +1867,10 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
         Context &context = _program.c_contexts.at(key);
         body << "context " << context.names.size() << '\n';
 
+        for (const std::string &file : context.files) {
+            body << "cfile " << file << '\n';
+        }
+
         for (size_t index = 0; index < context.names.size() + context.hidden.size(); ++index) {
             const CDeclarations &entry = context.entry(index);
 
@@ -1852,13 +1937,14 @@ void visit_included_file(CXFile file, CXSourceLocation * /*stack*/, unsigned dep
  */
 std::string HeaderReader::assert_file() {
     std::string source = "#include <assert.h>\n";
-    CXUnsavedFile file{_path.c_str(), source.data(), source.size()};
+    std::vector<CXUnsavedFile> unsaved = unsaved_c_files({_path.c_str(), source.data(), source.size()});
     CXIndex index = clang_createIndex(0, 0);
     CXTranslationUnit unit = nullptr;
     std::string found;
 
-    if (clang_parseTranslationUnit2(index, _path.c_str(), _args.data(), static_cast<int>(_args.size()), &file, 1,
-                                    CXTranslationUnit_DetailedPreprocessingRecord, &unit) == CXError_Success) {
+    if (clang_parseTranslationUnit2(index, _path.c_str(), _args.data(), static_cast<int>(_args.size()), unsaved.data(),
+                                    static_cast<unsigned>(unsaved.size()), CXTranslationUnit_DetailedPreprocessingRecord,
+                                    &unit) == CXError_Success) {
         // The last definition, as a header may define it again.
         for (CXCursor macro : children_of(clang_getTranslationUnitCursor(unit), CXCursor_MacroDefinition)) {
             found = take(clang_getCursorSpelling(macro)) == "assert" ? place_of(macro).file : found;
@@ -1884,13 +1970,14 @@ std::string HeaderReader::assert_file() {
  * whose headers its precompiled preamble keeps, else a new one; null when libclang cannot parse it.
  */
 CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std::string &source) {
-    CXUnsavedFile file{_path.c_str(), source.data(), source.size()};
+    std::vector<CXUnsavedFile> files = unsaved_c_files({_path.c_str(), source.data(), source.size()});
+    auto count = static_cast<unsigned>(files.size());
 
     std::vector<const char *> args = _args;
     args.insert(args.end(), ROLE_FLAGS.begin(), ROLE_FLAGS.end());
 
     if (_question != nullptr && key == _question_key &&
-        clang_reparseTranslationUnit(_question, 1, &file, clang_defaultReparseOptions(_question)) == 0) {
+        clang_reparseTranslationUnit(_question, count, files.data(), clang_defaultReparseOptions(_question)) == 0) {
         return _question;
     }
 
@@ -1905,8 +1992,8 @@ CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std:
     unsigned options = CXTranslationUnit_PrecompiledPreamble | CXTranslationUnit_SkipFunctionBodies |
                        CXTranslationUnit_LimitSkipFunctionBodiesToPreamble;
 
-    if (clang_parseTranslationUnit2(_question_index, _path.c_str(), args.data(), static_cast<int>(args.size()), &file,
-                                    1, options, &_question) != CXError_Success) {
+    if (clang_parseTranslationUnit2(_question_index, _path.c_str(), args.data(), static_cast<int>(args.size()),
+                                    files.data(), count, options, &_question) != CXError_Success) {
         _question = nullptr;
     }
 

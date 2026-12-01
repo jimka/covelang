@@ -96,6 +96,25 @@ out=$("$COVE" check --unsaved </dev/null 2>&1)
 # Two files, the first not ending in a newline: the second's header follows the first's last byte.
 fails "source/extra.cove:3:15: error:" "$COVE" check --unsaved \
     < <(printf '3 /tmp/x.cove\nabc%s source/extra.cove\n' "$size"; cat buffer.txt)
+# A module and a test file that are not on disk, as an editor's new files before their first save: module search and
+# test discovery find their texts.
+printf 'import fresh;\n\nint main() {\n    return fresh::zero();\n}\n' >main.buffer
+printf 'int zero(void) {\n    return 0;\n}\n' >fresh.buffer
+printf 'int zero(void) {\n    return nope;\n}\n' >broken.buffer
+unsaved_fresh() {
+    printf '%s source/main.cove\n' "$(wc -c <main.buffer)"
+    cat main.buffer
+    printf '%s source/fresh.cove\n' "$(wc -c <"$1")"
+    cat "$1"
+}
+out=$("$COVE" check --unsaved < <(unsaved_fresh fresh.buffer) 2>&1)
+[ -z "$out" ]
+fails "source/fresh.cove:2:12: error:" "$COVE" check --unsaved < <(unsaved_fresh broken.buffer)
+[ ! -e source/fresh.cove ]
+printf '[[test]]\nvoid fresh() {\n    int x = 1 +;\n}\n' >test.buffer
+fails "source/fresh_test.cove:3:16: error:" "$COVE" check --tests --unsaved \
+    < <(printf '%s source/fresh_test.cove\n' "$(wc -c <test.buffer)"; cat test.buffer)
+rm -r build/debug-test  # the test build's caches, which the checks below do not expect yet
 fails "cove: error: '--unsaved' needs '<bytes> <path>' lines on stdin, each followed by that many bytes" \
     "$COVE" check --unsaved < <(printf '99 source/extra.cove\n0123456789')
 [ "$status" -eq 1 ]

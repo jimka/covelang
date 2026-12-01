@@ -14,6 +14,7 @@
 #include <unordered_set>
 
 #include "support/diag.h"
+#include "support/source.h"
 
 namespace fs = std::filesystem;
 
@@ -225,7 +226,7 @@ private:
         if (!arch.empty()) {
             fs::path target_file = (dir / (stem + "." + arch + std::string(SOURCE_EXTENSION))).lexically_normal();
 
-            if (fs::is_regular_file(target_file)) {
+            if (source_exists(target_file.string())) {
                 return target_file;
             }
         }
@@ -257,7 +258,7 @@ private:
         for (size_t i = first; i < _dirs.size(); i++) {
             fs::path file = module_file(_dirs[i], stem);
 
-            if (fs::is_regular_file(file)) {
+            if (source_exists(file.string())) {
                 std::string dir = _dirs[i].string();
 
                 if (std::ranges::find(_program.module_dirs, dir) == _program.module_dirs.end()) {
@@ -506,7 +507,7 @@ bool load_program(const std::string &entry_path, const std::string &root, const 
     fs::path entry = fs::path(entry_path).lexically_normal();
     std::vector<fs::path> dirs = search_dirs(root.empty() ? entry.parent_path().string() : root, library_dirs, program);
 
-    if (!fs::is_regular_file(entry)) {
+    if (!source_exists(entry.string())) {
         error_general("cannot find entry file '" + entry_path + "'");
 
         return false;

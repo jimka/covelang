@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <sstream>
 
@@ -744,6 +745,17 @@ void write_index(Program &program, std::ostream &out, const std::vector<UnusedIm
                 out << "scope\t" << from->file->path << '\t' << to->file->path << '\n';
             }
         }
+    }
+
+    // Each file the headers' reading read, so that an editor checks again when one of them changes.
+    std::set<std::string> headers;
+
+    for (const Context &context : program.c_contexts | std::views::values) {
+        headers.insert(context.files.begin(), context.files.end());
+    }
+
+    for (const std::string &header : headers) {
+        out << "header\t" << header << '\n';
     }
 
     // Each run of lines the build skips (spec 2.4), whose words rename offers as edits to confirm.
