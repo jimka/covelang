@@ -470,7 +470,7 @@ int pick__pick(void) {
 }
 ```
 
-**Why.** Cove used to read every line, also the branch the build skips, so the two `pick`s were defined twice, and code only one build compiles was checked in every build. Which lines a build keeps depends on its compiler and flags (`#ifdef __clang__`, `-DFAST`) and on its headers' macros, which only that compiler's preprocessor knows exactly, so it is asked. Every stage after it, libclang's reading of the file's own lines included, sees one file, the one the build compiles. An argument a macro drops in this build, as `assert`'s under `NDEBUG`, is not compiled either, so a release build does not check `assert(p == self._last)` for a field it no longer declares; the macro's expansion says which arguments it keeps, read once per macro with the other macro probes.
+**Why.** Cove used to read every line, also the branch the build skips, so the two `pick`s were defined twice, and code only one build compiles was checked in every build. Which lines a build keeps depends on its compiler and flags (`#ifdef __clang__`, `-DFAST`) and on its headers' macros, which only that compiler's preprocessor knows exactly, so it is asked. Every stage after it, libclang's reading of the file's own lines included, sees one file, the one the build compiles. An argument a macro drops in this build, as `assert`'s under `NDEBUG`, is not compiled either, so a release build does not check `assert(p == self._last)` for a field it no longer declares; how the macro's expansion uses each argument is read once per macro with the other macro probes (Checked macro calls, below).
 
 **Cost.** One run of the compiler with `-E` for every module with a conditional, kept in `cove-c-kept.cache` until the file's preprocessor lines, a file they include, the compiler or the flags change; a program with no conditional of its own never runs it. A build cannot go on without that compiler.
 
@@ -501,7 +501,7 @@ int vec__first_size(VEC(int) **lists) {
 }
 ```
 
-**Why.** libclang already preprocesses and types the module's C file, so it is asked what a call is, rather than guessing from the macro's tokens: `VEC(int) *p` was read as a product, `DECLARE_COUNTER(hits);` left `hits` undeclared, and `.` on a macro's result could not auto-deref. A call that names a type is printed as written, since its arguments are C tokens that C pastes, as in `struct vec_##T`. In a statement that declares, only the argument that spells a declared name is C tokens, found where libclang puts that name in the call; the others are values, so `helper()` in `DECLARE_INIT(y, helper())` is the Cove function, lowered, and a typo there is an error. A value's type depends on the arguments, so each argument stands for a value of its Cove type, a Cove struct defined as Cove prints it. Where C cannot type a call that way, a warning says so where a decision needs the type, rather than printing a guess.
+**Why.** libclang already preprocesses and types the module's C file, so it is asked what a call is, rather than guessing from the macro's tokens: `VEC(int) *p` was read as a product, `DECLARE_COUNTER(hits);` left `hits` undeclared, and `.` on a macro's result could not auto-deref. A call that names a type is printed as written, since its arguments are C tokens that C pastes, as in `struct vec_##T`. In a statement that declares, only the argument that spells a declared name is C tokens, as the role probes read it, since C looks up nothing in a name it declares; the others are values, so `helper()` in `DECLARE_INIT(y, helper())` is the Cove function, lowered, and a typo there is an error. A value's type depends on the arguments, so each argument stands for a value of its Cove type, a Cove struct defined as Cove prints it. Where C cannot type a call that way, a warning says so where a decision needs the type, rather than printing a guess.
 
 **Cost.** One parse of a module's C file per new question, about 40 ms, with a precompiled preamble so that the next question of that file costs a few milliseconds; the answers are kept in `cove-c-macros.cache` until a header or a file's preprocessor lines change. A macro whose replacement is one parenthesized group, as `MAX` and `assert`, is never asked about as a type, and a statement's value is not asked for.
 
@@ -510,6 +510,54 @@ int vec__first_size(VEC(int) **lists) {
 - Expanding macros in Cove from their tokens: it repeats the preprocessor and meets the C library's reserved internals.
 - Reading the types from the generated C after it is printed: printing needs them, for `.` and `->`.
 - Lowering a type call's arguments as Cove: `VEC(Point)` would print `VEC(struct main__Point)`, which pastes to `struct vec_struct main__Point`.
+
+## Checked macro calls
+
+A function-like macro's call is checked as a function's is: its arguments are counted as the C preprocessor splits them, and each is read by how the macro's expansion uses it. A name that a macro of the module's C file would replace in the generated C is an error, and a module's text keeps its meaning in the other modules' C that includes it. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor).
+
+```cove
+// in module pair
+import c "stddef.h";
+
+struct Pair {
+    int a;
+    int b;
+}
+
+int b = 0;
+
+unsigned long where() {
+    return offsetof(struct Pair, b);
+}
+```
+```c
+// generated C, abridged, in module pair
+int pair__b = 0;
+
+unsigned long pair__where(void) {
+    return offsetof(struct pair__Pair, b);
+}
+```
+
+In a module whose C file has no `limit` macro, `inline int scaled(int limit)` is printed into its header with the macro undefined around it, for a module whose C file defines one:
+
+```c
+#pragma push_macro("limit")
+#undef limit
+int lib__scaled(int limit);
+#pragma pop_macro("limit")
+```
+
+**Why.** Only a macro's expansion says what its arguments are: a value in `MAX(a, b)`, a type in `va_arg(ap, T)`, a member name in `offsetof(T, m)`, or tokens it stringizes, pastes or drops. libclang already expands the module's C file with the build's flags, so it is asked, by calling the macro with one undeclared marker per argument: C reports a marker where it looks it up as a value or a type, and declaring the markers as values or types of structs of their own makes it report a member name looked up in another argument. So `lenght` in `MAX(lenght, 0)` is an error, `b` in `offsetof(struct Pair, b)` is checked against the struct's members and printed as written although the module has a variable `b`, and `NAME(any tokens at all)` is valid as in C. The preprocessor, not Cove's grammar, decides what an argument is, so the count follows C23, and `F()` passes one empty argument. A name a macro replaces was a C compiler error or a silent change of meaning; the module's C file says which macros it sees, so Cove reports it. Other modules' C files are not the module's to check, so the generated C undefines their macros around its text instead.
+
+**Cost.** Three probe lines per function-like macro, in the parse that already types object-like macros, kept in the header cache; a call of any other shape, or of a builtin with a name argument, is one question, kept in `cove-c-macros.cache`. The guards are a few pragma lines, only where a name of the module's text is a macro in some other C file of the program.
+
+**Not chosen.**
+
+- Reading roles from the expansion's text: it repeats C's grammar by guessing from neighbouring tokens.
+- libclang's cursors over declared markers: a reference is lost where the expansion is invalid with the marker's declaration, and libclang gives no record of how a name was looked up, so its diagnostics, whose texts are libclang 18's, are read.
+- Counting arguments from Cove's parse: it loses empty arguments and splits at no comma inside braces, as the preprocessor does.
+- Renaming colliding locals in the generated C: it silences what should be reported, and debuggers would show other names.
 
 ## Target files
 
