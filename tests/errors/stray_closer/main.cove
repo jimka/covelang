@@ -1,0 +1,7 @@
+// A closer of another kind than the bracket a file-scope expression has open is reported there, naming the one the
+// bracket needs (spec 2.3).
+int x = abs(1];
+
+int main(void) {
+    return x;
+}

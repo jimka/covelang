@@ -16,8 +16,9 @@ namespace cove {
  * Answers whether a file-scope name denotes a type, for the module being parsed.
  *
  * C cannot be parsed without knowing which identifiers are type names (`a * b;`, `(T)x`). Cove allows types to be
- * used before their declaration and across modules (spec 2.3), so function bodies are parsed only after every
- * module's declarations are collected; the oracle answers from that collection and from the C headers.
+ * used before their declaration and across modules (spec 2.3), so function bodies and file-scope expressions are
+ * parsed only after every module's declarations are collected; the oracle answers from that collection and from the C
+ * headers.
  */
 class TypeOracle {
 public:
@@ -100,21 +101,29 @@ std::vector<DirectivePlace> directive_places(const std::vector<Token> &tokens);
 bool report_misplaced_includes(const Module &module);
 
 /**
- * Pass 1: parse the tokens lex_module gave into the module's top-level declarations, recording function bodies as
- * token ranges.
+ * Pass 1: parse the tokens lex_module gave into the module's top-level declarations, recording function bodies and
+ * file-scope expressions as token ranges (parse_module_expressions).
  *
- * At this point only the module's own earlier declarations and, through `oracle`, the C headers' typedef names are
- * known, so an unknown identifier is taken as a type name wherever the grammar requires a type (the start of a
- * top-level, member or parameter declaration). C23 has no implicit int and no K&R parameter lists, so this is
- * unambiguous.
+ * At this point only the module's own earlier declarations and, through `oracle`, the C headers' names are known, so
+ * an unknown identifier is taken as a type name wherever the grammar requires a type (the start of a top-level, member
+ * or parameter declaration). C23 has no implicit int and no K&R parameter lists, so this is unambiguous.
  *
- * @param oracle - type-name knowledge; before collection it knows only the C headers.
+ * @param oracle - file-scope type-name knowledge: before collection the C headers' names.
  * @returns false on a syntax error, already reported.
  */
 bool parse_module_declarations(Module &module, const TypeOracle &oracle);
 
 /**
- * Pass 2: parse the bodies of the module's function definitions.
+ * Pass 2, first part: check the answers pass 1 had without the module's declarations and imports, then parse the
+ * file-scope expressions it recorded (spec 2.3).
+ *
+ * @returns false after reporting a changed answer or a syntax error that stops a parse; a missing `;` or member name
+ * is reported and parsing goes on, as in pass 1 (expect_semicolon).
+ */
+bool parse_module_expressions(Module &module, const TypeOracle &oracle);
+
+/**
+ * Pass 2, second part: parse the bodies of the module's function definitions.
  *
  * @param oracle - type-name knowledge from declaration collection.
  * @param recover - cove check: go on after a body with a syntax error, which then keeps no body (a null Decl::body), to

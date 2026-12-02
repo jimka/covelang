@@ -1,0 +1,7 @@
+// A file-scope initializer left empty at a line's end ends before a declaration on the next line, which is collected,
+// so the syntax error is reported, not the importer's list (spec 2.3).
+import lib { after };
+
+int main(void) {
+    return after;
+}

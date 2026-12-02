@@ -1,0 +1,7 @@
+// A declaration that follows a file-scope initializer's value on its line is where the declaration misses its ';',
+// reported before any declaration is collected (spec 2.3).
+int x = 1 int y;
+
+int main(void) {
+    return x + y;
+}

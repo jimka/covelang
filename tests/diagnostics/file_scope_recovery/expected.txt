@@ -1,0 +1,6 @@
+main.cove:20:1: error: expected ';' after declaration, found 'Point'
+main.cove:22:1: error: expected ';' after declaration, found 'Box'
+main.cove:24:1: error: expected ';' after declaration, found 'Later'
+main.cove:28:5: error: expected ';' after declaration, found 'Point'
+lib.cove:2:1: error: expected ';' after declaration, found 'Spot'
+main.cove:39:52: error: 'undeclared' is not declared (spec 2.4)

@@ -1,0 +1,8 @@
+// A ';' inside a file-scope initializer's parentheses is reported there, naming the ')' it misses, so that the
+// declaration before it is not read as part of the call (spec 2.3).
+int x = abs(1,
+int y;
+
+int main(void) {
+    return x + y;
+}

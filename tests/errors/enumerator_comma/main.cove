@@ -1,0 +1,10 @@
+// An enumerator after a value with no ',' between them is where the enum misses its '}', reported before any
+// declaration is collected (spec 2.3).
+enum Color {
+    RED = 1
+    GREEN = 2,
+}
+
+int main(void) {
+    return RED;
+}

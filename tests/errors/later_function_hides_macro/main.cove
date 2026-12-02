@@ -1,0 +1,18 @@
+// A Cove function declared later in the file hides the C macro of its name at file scope too, since Cove reads
+// file-scope expressions once the declarations are collected (spec 2.3, 2.4): a type is no argument of the function.
+import c "pick.h";
+
+struct Pair {
+    int a;
+    int b;
+}
+
+static_assert(PICK(struct Pair, b) == 4);
+
+int PICK(int x, int y) {
+    return x + y;
+}
+
+int main(void) {
+    return PICK(1, 2) - 3;
+}

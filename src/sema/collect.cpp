@@ -280,7 +280,7 @@ private:
             return;
         }
 
-        if (decl->has_body || decl->init != nullptr) {
+        if (decl->has_body || decl->has_init) {
             sym->definition = decl;
         }
 
@@ -312,7 +312,7 @@ private:
 
     /** Merge another declaration of an existing function or variable. Returns false after reporting an error. */
     bool merge_redeclaration(Symbol &sym, const DeclGroup *group, const Decl *decl) {
-        bool defines = decl->has_body || decl->init != nullptr;
+        bool defines = decl->has_body || decl->has_init;
 
         bool generic = sym.is_generic() || !decl->type_params.empty();
 

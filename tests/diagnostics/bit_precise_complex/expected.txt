@@ -11,3 +11,4 @@ main.cove:31:13: error: '.x' needs a struct or union, but the operand has type '
 main.cove:34:13: error: the width of '_BitInt' must be a decimal literal, as in '_BitInt(24)' (spec 7.1)
 main.cove:35:13: error: a signed '_BitInt' needs at least 2 bits (spec 7.1)
 main.cove:36:11: error: 'double _Complex' does not satisfy the bound 'Ord' of type parameter 'T' of 'less' (spec 8.7)
+main.cove:41:9: error: the width of '_BitInt' must be a decimal literal, as in '_BitInt(24)' (spec 7.1)

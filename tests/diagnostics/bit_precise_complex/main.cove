@@ -36,3 +36,8 @@ int main(void) {
     (void)less<double _Complex>(z, z);
     return 0;
 }
+
+// A type declared below, read once the declarations are collected, gets the width rule's error (spec 2.3).
+_BitInt(sizeof(Later)) sized;
+
+struct Later { int v; }

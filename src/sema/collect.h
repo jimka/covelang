@@ -23,7 +23,8 @@ bool collect_declarations(Program &program);
 /**
  * Type-name knowledge for parsing, answered from a module's collected scope, then from the C names it sees, typedefs
  * and macros naming a type, then from the rest of its C file, which its generated C includes (spec 2.4). Before
- * declaration collection (pass 1) the module's scope is empty, so it answers from the C names.
+ * declaration collection (pass 1) the module's scope is empty, so it answers from the C names; pass 1's answers
+ * are checked in pass 2 (parse_module_expressions).
  */
 class ModuleTypeOracle : public TypeOracle {
 public:

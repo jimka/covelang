@@ -1,0 +1,2 @@
+main.cove:6:16: error: Cove read 'Later' here as a name, as it reads this declaration before the module's declarations and imports, which make it a type (spec 2.3)
+main.cove:7:1: error: Cove read 'VEC' here as a call of the C macro, as it reads this declaration before the module's declarations and imports, which make it a Cove name (spec 2.3)

@@ -1,0 +1,40 @@
+// A file-scope expression may name a type declared below or in another module: Cove reads it once every module's
+// declarations are collected, so forward declarations are never needed (spec 2.3).
+import geo;
+import std::io;
+
+static_assert(sizeof(Later) == sizeof(int));
+int sizes[sizeof(geo::Point)];
+Later *none = (Later *)0;
+typeof(Later) copy;
+alignas(Later) char raw[sizeof(Later)];
+_Atomic(Count) shared;
+enum Sizes { POINT = sizeof(geo::Point), LATER = sizeof(Later) }
+enum Small : geo::Byte { ONE = 1 }
+enum Tiny : Count { TWO = 2 }
+struct Holder { unsigned bits : sizeof(Later); char pad[sizeof(Box<int>)]; }
+Later *first = &(Later){ 3 };
+int (*pick)(int) = id<int>;
+Box<int> *boxed = &(Box<int>){ 5 };
+
+impl const Later * {
+    int value() { return (*self).v; }
+}
+
+struct Later { int v; }
+struct Box<T> { T value; }
+typedef int Count;
+
+T id<T>(T v) {
+    return v;
+}
+
+int main(void) {
+    struct Holder holder = {};
+    const Later *reader = first;
+    io::printf("%d %d %d %d %d %d %d %d %d %d %d %d %d\n", (int)(sizeof(sizes) / sizeof(sizes[0])), POINT, LATER, first.v,
+               (int)sizeof(copy), (int)sizeof(raw), (int)sizeof(holder.pad), ONE + TWO, (int)shared,
+               none == nullptr, pick(6), boxed.value, reader.value());
+
+    return 0;
+}

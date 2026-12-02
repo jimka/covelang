@@ -1,0 +1,40 @@
+// A `;` missing at a line's end after a file-scope initializer or bit-field width is reported there, and the
+// declaration on the next line is read as one when no expression goes on with its first token after the value: the
+// module's declarations, an importer's list and the bodies are checked too (spec 2.3).
+import lib { origin };
+
+struct Point {
+    int x;
+    int y;
+}
+
+struct Box<T> {
+    T value;
+}
+
+int twice(int x) {
+    return 2 * x;
+}
+
+int count = twice(2)
+Point *first;
+int limit = 3
+Box<int> boxed;
+int seed = count
+Later *pointer;
+
+struct Flags {
+    unsigned a : 3
+    Point *at;
+}
+
+struct Later {
+    int v;
+}
+
+int main(void) {
+    Point *p = first;
+    Later *q = pointer;
+
+    return p->x + q->v + boxed.value + origin->x + undeclared;
+}

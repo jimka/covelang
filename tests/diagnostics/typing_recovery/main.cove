@@ -79,3 +79,12 @@ int same_line(void) {
 int main(void) {
     return member(Point::origin()) + semicolon(1) + continued(1, 2) + path() + next_lines(Point::origin(), nullptr) + unused_line(Point::origin()) + same_line() + do_while(Point::origin());
 }
+
+int recovered = 3
+int after_recovered = 4;
+
+struct Origin { int x; }
+
+struct Origin origin = { 1 };
+int typed = origin.
+int after_typed = 2;
