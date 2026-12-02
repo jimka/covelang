@@ -323,8 +323,8 @@ bool holds_every_value(const SemType *to, const SemType *from);
 std::string decimal_text(WideInt value);
 
 /**
- * The value of an integer literal's text, its digit separators and suffix ignored, or nullopt if it does not fit 64
- * bits or is no integer.
+ * The value of an integer literal's text, its digit separators and suffix ignored, `wb` included, or nullopt if it
+ * does not fit 64 bits or is no integer.
  */
 std::optional<uint64_t> integer_literal_value(const std::string &text);
 

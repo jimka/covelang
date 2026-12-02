@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cctype>
 #include <optional>
 
@@ -151,7 +152,7 @@ const SemType *Checker::compute_type(Expr *expr) {
     case ExprKind::FloatLiteral:
         return float_literal_type(expr->text);
     case ExprKind::CharLiteral:
-        return expr->text.starts_with('\'') ? _types.builtin(BuiltinKind::Int) : _types.unknown();
+        return expr->text.starts_with('\'') ? _types.builtin(BuiltinKind::Int) : prefixed_character_type(expr->text);
     case ExprKind::StringLiteral:
         return string_literal_type(expr);
     case ExprKind::BoolLiteral:
@@ -514,16 +515,22 @@ const SemType *Checker::generic_function_type(NamePath &path) {
 /**
  * The type of an integer literal (C23 6.4.4.1): the first of `int`, `unsigned int`, `long`, `unsigned long`, `long
  * long` and `unsigned long long` that holds its value, skipping those of lower rank than its `l` or `ll` suffix, the
- * signed ones for a `u` suffix, and the unsigned ones for a decimal literal without `u`. Unknown for a `_BitInt` literal
- * and, with the reason, for one no standard type holds, whose type the implementation chooses.
+ * signed ones for a `u` suffix, and the unsigned ones for a decimal literal without `u`; a `_BitInt` literal's least
+ * width. Unknown, with the reason, for one no standard type holds, whose type the implementation chooses, and a
+ * `_BitInt` literal beyond 64 bits.
  */
 const SemType *Checker::integer_literal_type(const std::string &text) {
     std::string lower = lowercase(text);
     std::optional<uint64_t> value = integer_literal_value(text);
 
-    // `5wb` and `5uwb` are _BitInt literals, which this checker does not model.
-    if (lower.ends_with("wb")) {
-        return _types.unknown();
+    // `5wb` is `_BitInt(N)` with the least N of at least 2 that holds the value, `5uwb` `unsigned _BitInt(N)` with N
+    // at least 1 (C23 6.4.4.1).
+    if (lower.find("wb") != std::string::npos) {
+        bool is_unsigned = lower.find('u') != std::string::npos;
+        auto width = static_cast<uint32_t>(std::bit_width(value.value_or(0)));
+
+        return value.has_value() ? _types.bit_int(is_unsigned, is_unsigned ? std::max(width, 1U) : std::max(width + 1, 2U))
+                                 : _types.untold("Cove does not evaluate '" + text + "', a _BitInt literal beyond 64 bits");
     }
 
     size_t end = lower.size();
@@ -554,6 +561,25 @@ const SemType *Checker::integer_literal_type(const std::string &text) {
 
     return _types.untold("the implementation chooses the type of '" + text + "', which no standard " +
                          (decimal && !is_unsigned ? "signed " : "") + "type holds (C23 6.4.4.1)");
+}
+
+/**
+ * The type of a character constant with a prefix, `u8'a'`, `u'a'`, `U'a'` or `L'a'` (C23 6.4.4.5): the one libclang
+ * gives `<prefix>'\0'` in the module's C file, `unsigned char`, `char16_t`, `char32_t` or `wchar_t` as the target has
+ * them, asked once per prefix and module.
+ */
+const SemType *Checker::prefixed_character_type(const std::string &text) {
+    std::string prefix = text.substr(0, text.find('\''));
+    const SemType *&type = _prefixed_types[{_module, prefix}];
+
+    if (type == nullptr && _program.c_reader != nullptr) {
+        const MacroAnswer &answer = _program.c_reader->ask(*_module, value_snippet(prefix + "'\\0'"), {}, 0);
+        type = answer.value != nullptr ? answer.value
+                                       : _types.untold("libclang reports \"" + answer.problem + "\" for the type of " + prefix +
+                                                       "'\\0'");
+    }
+
+    return type != nullptr ? type : _types.unknown();
 }
 
 /** The type of a floating literal from its suffix; unknown, with the reason, for decimal-float suffixes. */

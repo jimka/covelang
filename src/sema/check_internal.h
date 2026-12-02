@@ -44,6 +44,16 @@ struct ConstantValue {
  */
 std::optional<unsigned char> single_character(const std::string &text);
 
+/**
+ * The code point of the one character of a prefixed character constant, `u'é'`, `L'\x41'` (C23 6.4.4.5), and whether
+ * an escape sequence wrote it: a simple, octal, hexadecimal or universal escape, or one UTF-8 sequence; nullopt for
+ * no character or several.
+ */
+std::optional<std::pair<uint32_t, bool>> prefixed_character(const std::string &text);
+
+/** value_snippet's question (check_macros.cpp) about `text`, with the stand-in declarations `locals` first. */
+std::string value_snippet(const std::string &text, const std::string &locals = "");
+
 /** The declarations of a called function that may mark its parameters [[exact]]: its first one and its definition. */
 using ExactDeclarations = std::array<const Decl *, 2>;
 
@@ -356,6 +366,8 @@ private:
     const SemType *expansion_local_type(const NamePath &path, const std::string &name, const LocalRef &local,
                                         MacroQuestion &question, std::string &locals);
     const SemType *member_macro_call_type(Expr *call, TagInfo &record, const CName &macro);
+    const SemType *prefixed_character_type(const std::string &text);
+    ConstantValue prefixed_constant(const std::string &text);
     const SemType *function_result(const SemType *callee);
     static void check_forwarding(Expr *call);
     const SemType *index_type(Expr *expr);
@@ -543,6 +555,9 @@ private:
 
     /** The fields swizzle_member returns, one per swizzle checked; a deque keeps them in place (spec 7.11). */
     std::deque<Field> _swizzles;
+
+    /** The type of each prefix of a character constant in each module, as libclang gives it (prefixed_character_type). */
+    std::map<std::pair<const Module *, std::string>, const SemType *> _prefixed_types;
 
     /** The C members that macros replace, as macro_member types them, one per use; a deque keeps them in place. */
     std::deque<Field> _macro_members;

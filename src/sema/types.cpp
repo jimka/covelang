@@ -354,9 +354,18 @@ std::optional<uint64_t> integer_literal_value(const std::string &written) {
     std::string digits = written;
     std::erase(digits, '\'');  // C23's digit separators
     std::string_view text = digits;
+    auto strip_suffix = [&] {
+        while (!text.empty() && std::string_view("uUlL").find(text.back()) != std::string_view::npos) {
+            text.remove_suffix(1);
+        }
+    };
 
-    while (!text.empty() && std::string_view("uUlL").find(text.back()) != std::string_view::npos) {
-        text.remove_suffix(1);
+    // A suffix of `u`, `l` and `ll` letters, or `wb` with a `u` either side of it.
+    strip_suffix();
+
+    if (text.ends_with("wb") || text.ends_with("WB")) {
+        text.remove_suffix(2);
+        strip_suffix();
     }
 
     // C's integer literal prefixes (C23 6.4.4.1): `0x` hexadecimal, `0b` binary, a leading `0` octal.

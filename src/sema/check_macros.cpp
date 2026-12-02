@@ -10,19 +10,16 @@
 
 namespace cove {
 
-namespace {
-
 /**
  * The function a value question asks about `text` (spec 2.4): the type of its value, whether C takes its address, and
  * whether it is a null pointer constant (C23 6.3.2.3), each on a line of its own after the value's, so that where the
  * value has an error, that is the answer's problem. `locals` are stand-in declarations the function body starts with.
  */
-std::string value_snippet(const std::string &text, const std::string &locals = "") {
-    return "void __cove_value__(void) {\n" + locals + "    __typeof__((" + text + ")) *__cove_result__;\n    __typeof__(&(" + text +
-           ")) *__cove_address__;\n    __typeof__(nullptr) __cove_null__ = (" + text + ");\n}\n";
+std::string value_snippet(const std::string &text, const std::string &locals) {
+    return "void __cove_value__(void) {\n" + locals + "    __typeof__((" + text + ")) *__cove_result__;\n" +
+           "    __typeof__(&(" + text + ")) *__cove_address__;\n    __typeof__(nullptr) __cove_null__ = (" + text +
+           ");\n}\n";
 }
-
-} // namespace
 
 /**
  * Add to `question` the Cove structs, unions and enums `type` holds, by value when `by_value`, else through a pointer:

@@ -68,3 +68,62 @@ void expansions(struct mm m) {
 void expand<T>(T t) {
     (void)T_LOCAL.x;
 }
+
+// `_BitInt` literals and prefixed character constants have C's types (C23 6.4.4.1, 6.4.4.5).
+void literals(void) {
+    (void)(5wb).x;
+    (void)(5uwb).x;
+    (void)(0wb).x;
+    (void)(u'a' + 0).x;
+    (void)(U'a' + 0).x;
+}
+
+// Each further reason, where a use needs the type; a spelled unknown type is only itself; one cause, one warning.
+[[export("ext_count")]] int counted = 0;
+
+void coverage(enum Sized sz, unsigned int *up, struct T *p, half *hp, int *ip, bool c) {
+    (void)(1.0df).x;
+    (void)(0x1'0000'0000'0000'0000wb).x;
+    (void)_Generic(sz, unsigned int: 1, default: 2).x;
+    (void)(c ? &sz : up).x;
+    (void)(c ? hp : ip);
+    (void)_Generic(1, half: 1, int: 2.0).x;
+    (void)(half_get() ?? p).x;
+    (void)(c ? p : sizeof(int) - 4).x;
+    (void)(c ? p : WORD - 4).x;
+    struct Local loc = { 1 };
+    (void)LOC_TWICE.x;
+    (void)ext_count.x;
+}
+
+// A branch Cove knows is no null pointer constant is an error, one it cannot tell gives the reason; a macro is typed
+// with the local it names, also for its value; a use after a warning warns no more, but an [[exact]] argument errs.
+constexpr int ZERO = 0;
+
+static void take_u8([[exact]] unsigned char b) { (void)b; }
+static void take_int([[exact]] int v) { (void)v; }
+
+void checked(struct T *p, int n, bool c) {
+    (void)(c ? p : n);
+    (void)(c ? p : count_get());
+    (void)(c ? p : (void *)(sizeof(int) - 4)).x;
+    (void)(c ? p : ID(ZERO)).x;
+    int width = 300;
+    take_u8(WIDTH);
+    take_int(half_get() ?? 0);
+    struct hs s = {};
+    take_int(s.h.x);
+    (void)NOP.x;
+}
+
+// What a macro's question says of a null pointer constant: yes, no, or that Cove cannot tell, where a stand-in took
+// the place of an operand that may be a constant.
+void answers(struct T *p, int n, bool c) {
+    (void)(c ? p : ID(0)).x;
+    (void)(c ? p : ID(5));
+    (void)(c ? p : ID(n));
+    int lone_n = 0;
+    (void)(c ? p : LOCAL_N);
+    constexpr int lone_z = 0;
+    (void)(c ? p : LOCAL_Z).x;
+}

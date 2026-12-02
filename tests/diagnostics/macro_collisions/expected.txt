@@ -1,6 +1,6 @@
 main.cove:31:15: error: 'twice' is called here, but 'names.h' defines it as a function-like macro, which the C preprocessor expands at this call (spec 2.4)
 main.cove:35:14: error: 'slot', a field of 'box::Box', cannot be named in this module: 'names.h' defines it as a macro, which replaces it in the generated C; rename the field (spec 2.4)
-main.cove:40:20: warning: Cove cannot tell whether 'slot' is the member that 'names.h' defines as a macro, as for a C struct, or one the macro replaces in the generated C: C reports "use of undeclared identifier 'ref_box'" for this call of 'REF' with stand-ins for its arguments (spec 2.4)
+main.cove:40:20: warning: Cove cannot tell whether 'slot' is the member that 'names.h' defines as a macro, as for a C struct, or one the macro replaces in the generated C: libclang reports "use of undeclared identifier 'ref_box'" for this call of 'REF' with stand-ins for its arguments (spec 2.4)
 main.cove:41:20: error: 'own_twice', a member of a type Cove cannot tell, is called here, but its '#define' on line 48 defines it as a function-like macro, which the C preprocessor expands at this call (spec 2.4)
 above.cove:15:5: warning: result of 'hidden_len()' is unused; cast it to (void) to discard it (spec 6)
 above.cove:16:25: error: 'hidden_len' takes 1 argument, but 2 were given

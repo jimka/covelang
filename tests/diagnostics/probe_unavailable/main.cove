@@ -1,4 +1,10 @@
-// No C compiler can be asked whether twise is declared, so Cove says that it cannot tell.
+// No C compiler can be asked whether twise is declared, or an enum's underlying type, so Cove says that it cannot
+// tell, and why, where a use needs the type (spec 2.4, 7.4).
+enum Color { RED }
+
 int main(void) {
+    (void)twise(4).x;
+    enum Color color = RED;
+    (void)(color + 0).x;
     return twise(3);
 }

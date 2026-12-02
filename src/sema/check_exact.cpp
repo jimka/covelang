@@ -209,8 +209,8 @@ bool Checker::fits_as_constant(const Expr *leaf, const SemType *to, const std::s
                                     "count or by the width or more undefined (spec 7.13)");
     } else if (value.state == State::Implementation) {
         error(leaf->loc, argument + " has a value C leaves to the implementation: a conversion to a signed type that "
-                                    "does not hold the value and a right shift of a negative value are "
-                                    "implementation-defined (spec 7.13)");
+                                    "does not hold the value, a right shift of a negative value and a character "
+                                    "constant of several characters are implementation-defined (spec 7.13)");
     } else if (value.state == State::Known && !holds_integer(to, value.value)) {
         report_unheld_constant(leaf, to, argument, decimal_text(value.value));
     }
