@@ -9,6 +9,6 @@ void uses() {
     n.nope;                     // a C typedef through the module
     low_shadowed().nope;        // the C function: nothing in this module hides it
     low::low_shadowed().nope;   // low's own Cove function wins over its header's (spec 2.5)
-    __low_internal().nope;      // a reserved name: hidden, so unknown type and no diagnostic (spec 2.4)
+    __low_internal().nope;      // a reserved name: hidden, so Cove cannot tell its type, and says why (spec 2.4)
     (void)__builtin_expect(1, 1);  // a compiler built-in: using a '__' name is allowed (spec 3.6)
 }

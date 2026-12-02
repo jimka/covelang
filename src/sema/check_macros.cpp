@@ -44,7 +44,7 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
         // A Cove enum has its underlying type, and none where Cove cannot tell it, so that a question needing the type
         // cannot tell either (spec 7.4).
         const SemType *underlying = tag->kind == TagKind::Enum ? tag->underlying : nullptr;
-        std::string fixed = underlying != nullptr ? " : " + c_type_spelling(underlying) : "";
+        std::string fixed = underlying != nullptr && is_integer(underlying) ? " : " + c_type_spelling(underlying) : "";
         question.declarations += spelling + (tag->kind == TagKind::Enum ? fixed : "") + ";\n";
     }
 
@@ -79,10 +79,10 @@ bool holds_tag(const SemType *type) {
  * literal and a name nothing binds or that names a C declaration, as written; a type that holds no tag as C spells it,
  * which names no declaration and lets `unsigned T` read; any other type as the stand-in typedef `__cove_arg_<n>`, and a
  * value as a stand-in lvalue of its Cove type, `(*(__cove_arg_<n> *)0)`, whose typedef `question` gains with its Cove
- * tags, so that what the stand-in names is no reference of the expansion's. `0`, with `why` set, when its type is
- * unknown or depends on a type parameter: the answer's references still count.
+ * tags, so that what the stand-in names is no reference of the expansion's. `0`, with `blocking` set to the argument's
+ * type, when that is unknown or depends on a type parameter (blocked_call_type): the answer's references still count.
  */
-std::string Checker::question_argument(Expr *arg, MacroQuestion &question, std::string &why) {
+std::string Checker::question_argument(Expr *arg, MacroQuestion &question, const SemType *&blocking) {
     bool literal = arg->kind == ExprKind::IntLiteral || arg->kind == ExprKind::FloatLiteral ||
                    arg->kind == ExprKind::CharLiteral || arg->kind == ExprKind::StringLiteral ||
                    arg->kind == ExprKind::BoolLiteral || arg->kind == ExprKind::NullptrLiteral;
@@ -103,8 +103,7 @@ std::string Checker::question_argument(Expr *arg, MacroQuestion &question, std::
     const SemType *param = type_param_in(type);
 
     if (is_unknown(type) || param != nullptr) {
-        why = param != nullptr ? "an argument's type depends on '" + param->param->name.name + "'"
-                               : "the type of its argument '" + arg->macro_arg_text + "' is unknown";
+        blocking = type != nullptr ? type : _types.unknown();
 
         return "0";
     }
@@ -122,43 +121,57 @@ std::string Checker::question_argument(Expr *arg, MacroQuestion &question, std::
     return type_arg ? stand_in : "(*(" + stand_in + " *)0)";
 }
 
+/**
+ * The type of `what`, a macro call, whose argument has type `blocking` (question_argument): an unknown type passes on
+ * as it is, and one that depends on a type parameter gives the reason (spec 2.4, 8.4).
+ */
+const SemType *Checker::blocked_call_type(const SemType *blocking, const std::string &what) {
+    const SemType *param = type_param_in(blocking);
+
+    return param == nullptr ? blocking
+                            : _types.untold("an argument of " + what + " has a type that depends on '" +
+                                            param->param->name.name + "'");
+}
+
+/**
+ * The type C gives the call of a function-like macro `call` (spec 2.4), asked with a stand-in for each argument, as a
+ * statement when `statement`, whose value is not used: its value's type, or the unknown type an argument passes on, or
+ * why C cannot type it.
+ */
 const SemType *Checker::macro_call_type(Expr *call, bool statement) {
     MacroQuestion question;
-    std::string why;
+    const SemType *blocking = nullptr;
     std::string arguments;
+    std::string name = call->lhs->name.segments.back().name;
 
     for (Expr *arg : call->args) {
-        std::string reason;
-        arguments += (arguments.empty() ? "" : ", ") + question_argument(arg, question, reason);
-        why = why.empty() ? reason : why;
+        const SemType *argument = nullptr;
+        arguments += (arguments.empty() ? "" : ", ") + question_argument(arg, question, argument);
+        blocking = blocking == nullptr ? argument : blocking;
     }
 
-    const MacroAnswer *answer = nullptr;
-    std::string text = call->lhs->name.segments.back().name + "(" + arguments + ")";
+    if (_program.c_reader == nullptr) {
+        return blocking != nullptr ? blocked_call_type(blocking, "this call of '" + name + "'") : _types.unknown();
+    }
+
+    std::string text = name + "(" + arguments + ")";
     std::string probe = statement ? "void __cove_stmt__(void) {\n    " + text + ";\n}\n" : value_snippet(text);
-
-    if (_program.c_reader != nullptr) {
-        std::string snippet = question.declarations + question.definitions + question.stand_ins + probe;
-        answer = &_program.c_reader->ask(*_module, snippet, question.tags, call->loc.line);
-        call->macro_answer = answer;
-        call->addressable = why.empty() && answer->addressable;
-        why = !why.empty()                ? why
-              : answer->value == nullptr  ? "with stand-ins for its arguments, C reports \"" + answer->problem + "\""
-              : is_unknown(answer->value) ? "C gives it a type that Cove does not model"
-                                          : "";
-    }
+    std::string snippet = question.declarations + question.definitions + question.stand_ins + probe;
+    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags, call->loc.line);
+    call->macro_answer = &answer;
+    call->addressable = blocking == nullptr && answer.addressable;
 
     if (statement) {
         return _types.unknown();  // a statement's value is not used, so its question asks for none
     }
 
-    if (answer == nullptr || !why.empty() || is_unknown(answer->value)) {
-        _program.untyped_calls[call] = why;
-
-        return _types.unknown();
+    if (blocking != nullptr) {
+        return blocked_call_type(blocking, "this call of '" + name + "'");
     }
 
-    return answer->value;
+    return answer.value != nullptr ? answer.value
+                                   : _types.untold("libclang reports \"" + answer.problem + "\" for this call of '" + name +
+                                                   "' with stand-ins for its arguments");
 }
 
 /**
@@ -168,12 +181,12 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
  * nothing binds, which only the C compiler may know: one bound to a local, a Cove declaration, a predefined function
  * name, a C function, variable or constant or a function-like macro is an error; one that names a type, which
  * resolution reports, gives no type. Pieces that libclang cannot read as one literal are an error, unless a piece binds
- * nothing. Unknown where there is no type.
+ * nothing, whose unknown type, and its reason, the literal then has. The silent unknown after an error.
  */
 const SemType *Checker::string_literal_type(Expr *literal) {
     bool c23 = true;    // every piece so far is an unprefixed or a `u8` literal
     bool u8 = false;
-    bool unbound = false;
+    const SemType *unbound = nullptr;  // the type of the first piece that binds nothing, which only C may know
     auto read_prefix = [&](const std::string &text) {
         c23 = c23 && (text.starts_with('"') || text.starts_with("u8\""));
         u8 = u8 || text.starts_with("u8\"");
@@ -198,7 +211,7 @@ const SemType *Checker::string_literal_type(Expr *literal) {
             return _types.unknown();
         } else {
             c23 = false;
-            unbound = unbound || c == nullptr;
+            unbound = unbound == nullptr && c == nullptr ? piece->sem : unbound;
         }
     }
 
@@ -208,18 +221,18 @@ const SemType *Checker::string_literal_type(Expr *literal) {
     }
 
     if (_program.c_reader == nullptr) {
-        return _types.unknown();
+        return unbound != nullptr ? unbound : _types.unknown();
     }
 
     std::string snippet = value_snippet(literal_text(*literal));
     const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, {}, literal->loc.line);
 
-    if (answer.value == nullptr && !unbound) {
+    if (answer.value == nullptr && unbound == nullptr) {
         error(literal->loc, "C does not read these pieces as one string literal: libclang reports \"" +
                                 answer.problem + "\" (spec 2.4)");
     }
 
-    return answer.value != nullptr ? answer.value : _types.unknown();
+    return answer.value != nullptr ? answer.value : unbound != nullptr ? unbound : _types.unknown();
 }
 
 /**
@@ -369,17 +382,19 @@ void Checker::check_designator(Expr *arg, const Expr *base) {
 /**
  * Note `member`, a member name the module prints as written, and report it when a macro of its C file replaces it
  * (spec 2.4): for a Cove struct `owner`, unless the field's definition, in its module's types header, was already
- * reported; not for a C struct's, as a member macro is how C libraries rename members. For a member of a type Cove
- * cannot tell, `owner` null, an own `#define` of the file is an error, any other macro a warning that Cove cannot tell
- * whether the member is the macro's.
+ * reported; not for a C struct's, as a member macro is how C libraries rename members. For a member of `unknown`, a
+ * type Cove cannot tell, `owner` null, an own `#define` of the file is an error, any other macro a warning that Cove
+ * cannot tell whether the member is the macro's, which gives the reason; nothing for the silent unknown.
+ *
+ * @returns true if it reported.
  */
-void Checker::check_written_member(const Ident &member, const TagInfo *owner, bool called) {
+bool Checker::check_written_member(const Ident &member, const TagInfo *owner, bool called, const SemType *unknown) {
     _program.modules.at(static_cast<size_t>(_module->index))->written_names.insert(member.name);
     const Module *defining = owner != nullptr && owner->def != nullptr && owner->sym != nullptr ? owner->sym->module
                                                                                                 : nullptr;
 
-    if (owner != nullptr && defining == nullptr) {
-        return;
+    if ((owner != nullptr && defining == nullptr) || (owner == nullptr && (unknown == nullptr || unknown->reason.empty()))) {
+        return false;
     }
 
     const CName *macro = replacing_macro(_program, *_module, member, MacroScope::Code, called);
@@ -387,49 +402,49 @@ void Checker::check_written_member(const Ident &member, const TagInfo *owner, bo
         defining != nullptr && replacing_macro(_program, *defining, member, MacroScope::Types, false) != nullptr;
 
     if (macro == nullptr || (reported && !called)) {
-        return;
+        return false;
     }
 
     bool call = called && macro->function_like;
     std::string named = call ? "" : " cannot be named in this module";
 
     // The file wrote both the member and its own `#define`; a header's macro may be a C struct's member macro, which C
-    // means, and the type that would tell is unknown (until unknowns carry their reason).
+    // means, and the type that would tell is one Cove cannot tell.
     if (owner == nullptr && macro->file.empty() && macro->directive != 0) {
         std::string subject = "'" + member.name + "', a member of a type Cove cannot tell," + named;
         error(member.loc, macro_collision_message(*_module, subject, *macro, call));
-
-        return;
-    }
-
-    if (owner == nullptr) {
+    } else if (owner == nullptr) {
         std::string file = macro->file.substr(macro->file.rfind('/') + 1);
         std::string defines = macro->command_line ? "a '-D' flag defines"
                               : file.empty()        ? "the C compiler predefines"
                                                     : "'" + file + "' defines";
         warning(member.loc, "Cove cannot tell whether '" + member.name + "' is the member that " + defines +
-                                " as a macro, as for a C struct, or one the macro replaces in the generated C: the " +
-                                "type it is a member of is unknown (spec 2.4)");
-
-        return;
+                                " as a macro, as for a C struct, or one the macro replaces in the generated C: " +
+                                unknown->reason + " (spec 2.4)");
+    } else {
+        std::string name = (defining != _module ? defining->name + "::" : "") + owner->sym->name;
+        std::string subject = "'" + member.name + "', a field of '" + name + "'," + named;
+        error(member.loc, macro_collision_message(*_module, subject, *macro, call, "; rename the field"));
     }
 
-    std::string name = (defining != _module ? defining->name + "::" : "") + owner->sym->name;
-    std::string subject = "'" + member.name + "', a field of '" + name + "'," + named;
-    error(member.loc, macro_collision_message(*_module, subject, *macro, call, "; rename the field"));
+    return true;
 }
 
-void Checker::note_untyped_call(const Expr *operand, const std::string &use, const Loc &loc) {
-    while (operand->kind == ExprKind::Paren) {
-        operand = operand->lhs;
+void Checker::note_unknown(const SemType *type, const std::string &use, const Loc &loc) {
+    if (is_unknown(type) && type != nullptr && !type->reason.empty() && !type->reported) {
+        warning(loc, "Cove cannot tell the type of this operand, so " + use + ": " + type->reason + " (spec 2.4)");
     }
+}
 
-    auto why = _program.untyped_calls.find(operand);
+/**
+ * libclang's answer for the value of the object-like macro `path` where it is used (value_snippet): its type, whether it
+ * is a null pointer constant, and C's error; null without libclang.
+ */
+const MacroAnswer *Checker::macro_value(const NamePath &path) {
+    const std::string &name = path.segments.back().name;
 
-    if (why != _program.untyped_calls.end()) {
-        warning(loc, "Cove cannot tell the type of this call of '" + operand->lhs->name.segments.back().name +
-                         "', so " + use + ": " + why->second + " (spec 2.4)");
-    }
+    return _program.c_reader != nullptr ? &_program.c_reader->ask(*_module, value_snippet(name), {}, path.loc().line)
+                                        : nullptr;
 }
 
 } // namespace cove

@@ -40,6 +40,9 @@ enum class NameProblem : uint8_t {
     UndefinedMacro,     // a macro that an `#undef` of the file removes, with no declaration of its name behind it
 };
 
+/** What the C compiler says of a name the frontend could not find (probe_c_names). */
+enum class CAnswer : uint8_t { Known, Unknown, CannotTell };
+
 /** Where the generated C prints what name resolution is resolving, which decides the C it sees (spec 2.4). */
 enum class Printed : uint8_t {
     InPlace,        // a function body, a file-scope initializer, a `static_assert`: in the module's `.c`, in place
@@ -314,8 +317,15 @@ struct Program {
     /** Every parse of a module's C file, by its key (HeaderReader::context); filled by CReader::read. */
     std::map<std::string, Context> c_contexts;
 
-    /** Why Cove cannot tell the type of a function-like macro call's value (spec 2.4), by call; set by the checker. */
-    std::unordered_map<const Expr *, std::string> untyped_calls;
+    /**
+     * Per module, by Module::index, the C compiler's answer for each query unknown_names gave, asked before type
+     * checking, which gives a name only the compiler knows its reason where a type is needed (spec 2.4); empty when
+     * none was asked. Set by generate_c.
+     */
+    std::vector<std::unordered_map<std::string, CAnswer>> c_name_answers;
+
+    /** Why the C compiler could not answer those queries, or empty (probe_c_names). */
+    std::string c_names_problem;
 
     /** The trait impls the bounds of each module's code found (Checker::satisfies), which unused imports reads. */
     std::unordered_map<const Module *, std::unordered_set<const ImplInfo *>> bound_impls;

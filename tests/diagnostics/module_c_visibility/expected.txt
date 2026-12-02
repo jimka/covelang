@@ -12,6 +12,7 @@ own.cove:119:33: error: 'OWN_LEN', a member of a type Cove cannot tell, cannot b
 own.cove:122:14: error: 'own_pick' is defined by more than one trait implemented by 'struct Picker' (PickA, PickB); call it as 'PickA::own_pick(p)' or 'PickB::own_pick(p)' (spec 3.4)
 own.cove:122:30: error: 'struct Picker' has no member named 'own_twice'
 own.cove:122:67: error: 'OWN_LEN', a member of a type Cove cannot tell, cannot be named in this module: its '#define' on line 27 defines it as a macro, which replaces it in the generated C (spec 2.4)
+own.cove:122:89: error: 'own_twice', a member of a type Cove cannot tell, is called here, but its '#define' on line 87 defines it as a function-like macro, which the C preprocessor expands at this call (spec 2.4)
 far.cove:5:5: warning: 'low_value' is not visible here; module 'low' exposes it: import it (spec 2.2)
 far.cove:6:12: warning: 'struct low_pt' is not visible here; module 'low' exposes it: import it (spec 2.2)
 far.cove:10:13: warning: 'struct low_pt' is not visible here; module 'low' exposes it: import it (spec 2.2)

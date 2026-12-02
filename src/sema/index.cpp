@@ -1026,10 +1026,8 @@ private:
         const Ident &last = macro.segments.back();
         record("use", last, "macro", c_target(*macro.c_decl), described(call.sem));
         type_line(last, type_target(nullptr, call.sem));
-        auto why = _program.untyped_calls.find(&call);
-
-        if (why != _program.untyped_calls.end() && spells(last)) {
-            _sorted.insert("untyped\t" + target_of(last.loc) + '\t' + why->second + '\n');
+        if (call.sem->kind == SemKind::Unknown && !call.sem->reason.empty() && spells(last)) {
+            _sorted.insert("untyped\t" + target_of(last.loc) + '\t' + call.sem->reason + '\n');
         }
     }
 

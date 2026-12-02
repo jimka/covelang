@@ -387,7 +387,8 @@ std::optional<uint64_t> integer_literal_value(const std::string &written) {
 /** Store a type in the arena, once per structure, so equal types are the same pointer (instances are keyed by it). */
 const SemType *TypeTable::make(SemType type) {
     auto key = std::make_tuple(type.kind, type.quals, type.builtin, type.base, type.params, type.variadic, type.tag,
-                               type.results, type.param, type.lanes, type.bits, type.spelling, type.length);
+                               type.results, type.param, type.lanes, type.bits, type.spelling, type.scalar,
+                               type.reason, type.reported, type.length);
     const SemType *&made = _interned[key];
 
     if (made == nullptr) {
@@ -404,17 +405,39 @@ TagInfo &TypeTable::make_tag(TagKind kind, const std::string &name, const TagDec
     info.kind = kind;
     info.name = std::string(tag_keyword(kind)) + " " + (name.empty() ? "<anonymous>" : name);
     info.def = def;
+    info.underlying = kind == TagKind::Enum ? unknown() : nullptr;  // until decide_enum_types tells it
     _tags.push_back(std::move(info));
 
     return _tags.back();
 }
 
-/** The unknown type of `spelling`, made on first use. */
-const SemType *TypeTable::unknown(const std::string &spelling) {
+/** The unknown type of `spelling`, made on first use, whose reason names the C type. */
+const SemType *TypeTable::unknown(const std::string &spelling, bool scalar) {
     SemType type;
     type.spelling = spelling;
+    type.scalar = scalar && !spelling.empty();
+    type.reason = spelling.empty() ? "" : "the C type '" + spelling + "' is one Cove does not model";
 
     return make(std::move(type));
+}
+
+/** The unknown type of `reason`, made on first use. */
+const SemType *TypeTable::untold(const std::string &reason) {
+    SemType type;
+    type.reason = reason;
+
+    return make(std::move(type));
+}
+
+const SemType *TypeTable::reported(const SemType *type) {
+    if (type->kind != SemKind::Unknown || type->reason.empty() || type->reported) {
+        return type;
+    }
+
+    SemType copy = *type;
+    copy.reported = true;
+
+    return make(std::move(copy));
 }
 
 /** The unqualified type of a builtin, made on first use. */
@@ -725,10 +748,12 @@ const SemType *TypeTable::decayed(const SemType *type) {
 
 /** Integer promotion of an arithmetic type, an enum by its underlying type; unknown for anything else. */
 const SemType *TypeTable::promoted(const SemType *type) {
-    if (is_enum(type)) {
-        const SemType *underlying = integer_type_of(type);
+    if (type->kind == SemKind::Unknown) {
+        return type;
+    }
 
-        return underlying != nullptr ? promoted(underlying) : unknown();
+    if (is_enum(type)) {
+        return promoted(integer_type_of(type));
     }
 
     if (type->kind != SemKind::Builtin) {
@@ -751,6 +776,12 @@ const SemType *TypeTable::promoted(const SemType *type) {
 
 /** The usual arithmetic conversions; unknown if either side is not arithmetic. */
 const SemType *TypeTable::common_arithmetic(const SemType *a, const SemType *b) {
+    for (const SemType *side : {a, b}) {
+        if (side->kind == SemKind::Unknown) {
+            return side;
+        }
+    }
+
     if (!is_arithmetic(a) || !is_arithmetic(b)) {
         return unknown();
     }
@@ -767,7 +798,7 @@ const SemType *TypeTable::common_arithmetic(const SemType *a, const SemType *b) 
 
     // An enum whose underlying type Cove cannot tell (spec 7.4).
     if (left->kind == SemKind::Unknown || right->kind == SemKind::Unknown) {
-        return unknown();
+        return left->kind == SemKind::Unknown ? left : right;
     }
 
     const SemType *higher = integer_order(left) > integer_order(right) ? left : right;
@@ -797,7 +828,7 @@ const SemType *TypeTable::common_arithmetic(const SemType *a, const SemType *b) 
 std::string describe_type(const SemType *type) {
     switch (type->kind) {
     case SemKind::Unknown:
-        return "<unknown>";
+        return type->spelling.empty() ? "<unknown>" : qualifiers_text(type->quals) + type->spelling;
     case SemKind::Builtin:
         return qualifiers_text(type->quals) + builtin_text(type);
     case SemKind::Nullptr:
@@ -920,6 +951,59 @@ bool same_type(const SemType *a, const SemType *b) {
 
     // Only vectors have lanes; pointers and arrays have 0.
     return a->kind == SemKind::Nullptr || (a->lanes == b->lanes && same_type(a->base, b->base));
+}
+
+namespace {
+
+/** compatible, with the top-level qualifiers compared only when `quals`, as a function's parameters are not. */
+Compatibility compatible_as(const SemType *a, const SemType *b, bool quals) {
+    if (a == b) {
+        return Compatibility::Yes;
+    }
+
+    bool same_quals = !quals || a->quals == b->quals;
+
+    if (a->kind == SemKind::Unknown || b->kind == SemKind::Unknown) {
+        bool spelled = !a->spelling.empty() && !b->spelling.empty();
+        bool one = spelled && a->kind == b->kind && a->spelling == b->spelling && same_quals;
+
+        return !spelled ? Compatibility::Unknown : one ? Compatibility::Yes : Compatibility::No;
+    }
+
+    // An enum is compatible with its underlying type (C23 6.7.2.2), at any pointer level.
+    for (auto [one, other] : {std::pair{a, b}, std::pair{b, a}}) {
+        if (is_enum(one) && other->kind == SemKind::Builtin && same_quals) {
+            const SemType *underlying = one->tag->underlying;
+
+            return !is_integer(underlying)         ? Compatibility::Unknown
+                   : same_type(underlying, other) ? Compatibility::Yes
+                                                  : Compatibility::No;
+        }
+    }
+
+    if (a->kind != b->kind || !same_quals || a->variadic != b->variadic || a->lanes != b->lanes ||
+        a->params.size() != b->params.size() || (a->length && b->length && a->length != b->length)) {
+        return Compatibility::No;
+    }
+
+    if (a->kind != SemKind::Pointer && a->kind != SemKind::Array && a->kind != SemKind::Function &&
+        a->kind != SemKind::Vector) {
+        return same_type(a, b) ? Compatibility::Yes : Compatibility::No;
+    }
+
+    Compatibility result = compatible_as(a->base, b->base, true);
+
+    for (size_t i = 0; i < a->params.size(); i++) {
+        result = std::min(result, compatible_as(a->params[i], b->params[i], false));
+    }
+
+    return result;
+}
+
+} // namespace
+
+Compatibility compatible(const SemType *a, const SemType *b) {
+    return compatible_as(a, b, true);
 }
 
 int stored_lanes(int lanes) {

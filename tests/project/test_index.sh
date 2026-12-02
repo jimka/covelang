@@ -979,7 +979,7 @@ r|property|source/shapes.cove|33|9|int|0|0
 id|property|source/shapes.cove|18|9|int|1|0
 ident|method|source/shapes.cove|22|9|int (const struct Shape *)|1|1' ]
 [ "$(members shapes.cove 49 13)" = 'area|method|source/shapes.cove|14|12|double (const T *)|0|0' ]
-grep -qxF 'untyped|source/main.cove|27|72|with stand-ins for its arguments, C reports "use of undeclared identifier '\''ab'\''"' \
+grep -qxF 'untyped|source/main.cove|27|72|C reports "use of undeclared identifier '\''ab'\''" for this call of '\''CAT'\'' with stand-ins for its arguments' \
     <<<"$out"
 
 # What resolution records is what the index writes: an [[export]] name used in Cove is bound to its function, so its

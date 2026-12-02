@@ -269,8 +269,9 @@ std::vector<std::vector<std::string>> unknown_names(const Program &program) {
     return any ? names : std::vector<std::vector<std::string>>{};
 }
 
-void report_names(const Program &program, const std::vector<std::unordered_map<std::string, CAnswer>> &answers,
-                  const std::string &problem) {
+void report_names(const Program &program) {
+    const std::vector<std::unordered_map<std::string, CAnswer>> &answers = program.c_name_answers;
+
     for (const auto &module : program.modules) {
         for (const NameFinding &finding : module->name_findings) {
             auto index = static_cast<size_t>(module->index);
@@ -286,7 +287,8 @@ void report_names(const Program &program, const std::vector<std::unordered_map<s
                 report_untold(*module, finding, index < answers.size() ? &answers[index] : nullptr);
             } else if (finding.problem == NameProblem::Unknown) {
                 const auto &own = answers.at(static_cast<size_t>(module->index));
-                report_unknown(program, *module, finding, own.at(c_query(*module, *finding.path)), problem);
+                report_unknown(program, *module, finding, own.at(c_query(*module, *finding.path)),
+                               program.c_names_problem);
             } else {
                 report_finding(program, *module, finding);
             }

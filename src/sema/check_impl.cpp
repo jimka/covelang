@@ -387,7 +387,9 @@ const SemType *Checker::member_call_type(Expr *call) {
         return result;
     }
 
-    member->sem = found.outcome == MemberLookup::Outcome::Field ? view(found.field->type) : _types.unknown();
+    member->sem = found.outcome == MemberLookup::Outcome::Field ? view(found.field->type)
+                  : found.untold != nullptr                        ? found.untold
+                                                                   : _types.unknown();
     check_call_arguments(call, member->sem, 0, {});
 
     return function_result(member->sem);

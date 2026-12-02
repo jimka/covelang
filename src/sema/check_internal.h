@@ -101,6 +101,9 @@ struct MemberLookup {
     /** Method: the struct whose impls define it, an instance for a generic impl's method (spec 8.6). */
     TagInfo *owner = nullptr;
 
+    /** Incomplete: the type of a member of a type Cove cannot tell, with its reason, reported where it warned. */
+    const SemType *untold = nullptr;
+
     /** Ambiguous: the trait impls' functions. Default-initialized so designated initializers may omit it. */
     std::vector<const Symbol *> candidates{};
 
@@ -225,6 +228,7 @@ public:
      * enum's question needs its values, and a value may need another enum's type.
      */
     void decide_enum_types(const EnumTypeAnswers &answers);
+    std::string member_spelling(const TagInfo &tag);
 
     /** Check trait conformance and method/field clashes of every impl block (spec 3.3, 3.4). */
     void check_impls();
@@ -319,12 +323,19 @@ private:
     bool check_macro_call(Expr *call);
     void check_designator(Expr *arg, const Expr *base);
     static const Expr *macro_argument_at(const Expr *call, size_t piece);
-    void check_written_member(const Ident &member, const TagInfo *owner, bool called);
-    std::string question_argument(Expr *arg, MacroQuestion &question, std::string &why);
+    bool check_written_member(const Ident &member, const TagInfo *owner, bool called, const SemType *unknown = nullptr);
+    std::string question_argument(Expr *arg, MacroQuestion &question, const SemType *&blocking);
+    const SemType *blocked_call_type(const SemType *blocking, const std::string &what);
+    const MacroAnswer *macro_value(const NamePath &path);
     void add_cove_tags(const SemType *type, bool by_value, MacroQuestion &question);
 
-    /** Warn at `loc` that Cove cannot tell the type of `operand`, in Program::untyped_calls, and what `use` does. */
-    void note_untyped_call(const Expr *operand, const std::string &use, const Loc &loc);
+    /**
+     * Warn at `loc` that Cove cannot tell `type`, an unknown type with a reason, so `use`, and why (spec 2.4); nothing
+     * for one a warning already gave (SemType::reported), and for any other type, as an error was reported where the
+     * silent unknown came from.
+     */
+    void note_unknown(const SemType *type, const std::string &use, const Loc &loc);
+    const SemType *c_name_type(const NamePath &path);
     const SemType *function_result(const SemType *callee);
     static void check_forwarding(Expr *call);
     const SemType *index_type(Expr *expr);

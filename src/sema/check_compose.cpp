@@ -201,7 +201,7 @@ InitCursor Checker::start_cursor(const SemType *target) {
 
     if (target == nullptr) {
         cursor.lost = "";
-    } else if (is_unknown(target)) {
+    } else if (is_unknown(target) && !target->scalar) {
         cursor.lost = "its type is one Cove cannot see";
     } else if (target->kind == SemKind::Param) {
         cursor.lost = "its type is type parameter '" + target->param->name.name +
@@ -311,7 +311,7 @@ const SemType *Checker::place_value(InitCursor &cursor, Initializer &value) {
         const SemType *sub = subobject(cursor.frames.back());
         bool aggregate = is_record(sub) || sub->kind == SemKind::Array || sub->kind == SemKind::Vector;
 
-        if (!value.is_list && is_unknown(sub)) {
+        if (!value.is_list && is_unknown(sub) && !sub->scalar) {
             cursor.lost = item + " initializes a member or element whose type Cove cannot see";
 
             return nullptr;
@@ -328,7 +328,7 @@ const SemType *Checker::place_value(InitCursor &cursor, Initializer &value) {
             return sub;
         }
 
-        if (is_unknown(value.expr->sem)) {
+        if (is_unknown(value.expr->sem) && !value.expr->sem->scalar) {
             cursor.lost = item + " has a type Cove cannot see, so it may fill '" + describe_type(sub) +
                           "' or start brace elision into it";
 
@@ -516,6 +516,7 @@ const SemType *Checker::designated_type(InitItem &item, const SemType *target, D
     out.first = front.is_field ? front.field.loc : front.index->loc;
 
     const SemType *current = target;
+    const SemType *blind = nullptr;  // the type Cove cannot tell that the designators went into, for the names after it
     bool recording = true;
 
     for (Designator &designator : item.designators) {
@@ -525,8 +526,10 @@ const SemType *Checker::designated_type(InitItem &item, const SemType *target, D
         // With nothing to look into, the rest prints as written, which a macro of the file reaches; a designator names
         // a field, whatever an earlier error left unknown.
         if (is_unknown(current)) {
+            blind = current != nullptr ? current : blind;
+
             if (designator.is_field) {
-                check_written_member(designator.field, nullptr, false);
+                check_written_member(designator.field, nullptr, false, blind);
             }
 
             if (current != nullptr && !out.lost) {

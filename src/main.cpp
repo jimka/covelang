@@ -724,6 +724,16 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     // on past a function body with a syntax error, to report the other bodies' errors too.
     bool resolved = (ok || check_only) && cove::resolve_names(program);
 
+    // The names nothing the frontend reads declares go to the C compiler before type checking, which gives a name only
+    // the compiler knows its reason where a type is needed; those a destructuring discards are asked too, and type
+    // checking drops their findings, which are never reported (spec 2.4, 6.3).
+    std::vector<std::vector<std::string>> names = resolved ? cove::unknown_names(program)
+                                                           : std::vector<std::vector<std::string>>{};
+
+    if (!names.empty()) {
+        program.c_name_answers = cove::probe_c_names(program, cmd, c_dir, names, program.c_names_problem);
+    }
+
     // The C compiler decides the underlying type of each enum without a fixed one, which type checking reads (spec 7.4).
     std::set<std::string> enum_answers;
     auto enum_types = [&](const std::vector<cove::EnumQuestion> &questions) {
@@ -731,18 +741,8 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     };
     ok = resolved && cove::check_types(program, enum_types) && marked;
 
-    // The names nothing the frontend reads declares go to the C compiler, once type checking has dropped those a
-    // destructuring discards (spec 2.4, 6.3).
     if (resolved) {
-        std::vector<std::vector<std::string>> names = cove::unknown_names(program);
-        std::vector<std::unordered_map<std::string, cove::CAnswer>> answers;
-        std::string problem;
-
-        if (!names.empty()) {
-            answers = cove::probe_c_names(program, cmd, c_dir, names, problem);
-        }
-
-        cove::report_names(program, answers, problem);
+        cove::report_names(program);
     }
 
     ok = ok && cove::error_count() == 0;

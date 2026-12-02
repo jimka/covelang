@@ -239,7 +239,8 @@ void Checker::check_tag(TagDecl *tag) {
     }
 
     // A fixed underlying type holds every value of its enum (C23 6.7.2.2).
-    const SemType *fixed = tag->has_body && tag->enum_base != nullptr ? lower_tag(tag)->tag->underlying : nullptr;
+    const SemType *underlying = tag->has_body && tag->enum_base != nullptr ? lower_tag(tag)->tag->underlying : nullptr;
+    const SemType *fixed = underlying != nullptr && is_integer(underlying) ? underlying : nullptr;
     const std::vector<ConstantValue> *values = fixed != nullptr ? &enum_values(*tag) : nullptr;
 
     for (size_t i = 0; values != nullptr && i < values->size(); i++) {

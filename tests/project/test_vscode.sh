@@ -1319,8 +1319,8 @@ assert.deepStrictEqual(navigators.calls.provideCallHierarchyOutgoingCalls(naviga
 const hierHover = (line, column) => hoverer.provideHover(...hierAt(line, column)).contents.value;
 assert.ok(hierHover(12, 13).startsWith('\n```cove\nstatic int\ntwice(int x)\n```'), hierHover(12, 13));
 assert.ok(hierHover(14, 21).endsWith('Type of this call: `int`'), hierHover(14, 21));
-assert.ok(hierHover(22, 12).endsWith("Cove cannot tell this call's type: with stand-ins for its arguments, C reports " +
-    '"use of undeclared identifier \'ab\'"'), hierHover(22, 12));
+assert.ok(hierHover(22, 12).endsWith("Cove cannot tell this call's type: C reports " +
+    '"use of undeclared identifier \'ab\'" for this call of \'CAT\' with stand-ins for its arguments'), hierHover(22, 12));
 // Go to Type Definition by a declaration's type line, through a typedef's name, for a macro's call by its type and
 // from `self`, of an impl on a pointer to a typedef, to the typedef the impl's head names, as from `b`; Go to
 // Implementation on a struct finds the impl on a typedef of a pointer to it, and on a function declared before its

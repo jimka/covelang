@@ -682,23 +682,38 @@ void place_enum_question(std::vector<EnumFile> &files, std::map<std::string, siz
     } while (first < constants);
 }
 
+/** The answer to `question` that gives neither its type nor its constants', for `reason` (spec 7.4). */
+EnumAnswer untold_answer(TypeTable &types, const EnumQuestion &question, const std::string &reason) {
+    const SemType *untold = types.untold(reason);
+
+    return EnumAnswer{.underlying = untold, .constant_types = std::vector(question.constants.size(), untold)};
+}
+
+/** The verdict kind of a question whose typedef the C compiler rejects (asked_verdict). */
+constexpr int REJECTED = -2;
+
 /**
  * The answer to `question` from its verdict, as the enum cache keeps it, `<BuiltinKind> <letters>`: the kind of its
- * underlying type, -1 for none, and per asked constant `i` for `int`, `e` for the enum's type, `u` for unknown.
+ * underlying type, -1 for none, REJECTED, and per asked constant `i` for `int`, `e` for the enum's type, `u` for one
+ * it cannot tell; an unknown type with the reason for each type it does not give (spec 7.4).
  */
 EnumAnswer verdict_answer(TypeTable &types, const EnumQuestion &question, const std::string &verdict) {
     std::istringstream in(verdict);
     int kind = -1;
     std::string letters;
     in >> kind >> letters;
-    EnumAnswer answer{.underlying = kind >= 0 ? types.builtin(static_cast<BuiltinKind>(kind)) : nullptr,
+    const std::string &name = question.tag->name;
+    const SemType *untold = types.untold(kind == REJECTED ? "the C compiler rejects the question that asks the type of '" +
+                                                                name + "'"
+                                                          : "the C compiler gives '" + name + "' none of the integer types");
+    EnumAnswer answer{.underlying = kind >= 0 ? types.builtin(static_cast<BuiltinKind>(kind)) : untold,
                       .constant_types = {}};
 
     for (size_t j = 0; j < question.constants.size(); j++) {
         char letter = j < letters.size() ? letters[j] : 'u';
         answer.constant_types.push_back(letter == 'i'   ? types.builtin(BuiltinKind::Int)
                                         : letter == 'e' ? types.tag_type(*question.tag)
-                                                        : types.unknown());
+                                                        : untold);
     }
 
     return answer;
@@ -706,11 +721,11 @@ EnumAnswer verdict_answer(TypeTable &types, const EnumQuestion &question, const 
 
 /**
  * The verdict (verdict_answer) of the run on a question: the kind its one failed candidate line names, else none, and
- * per asked constant `i` when its line failed, else `e`; every constant `u` when its typedef failed.
+ * per asked constant `i` when its line failed, else `e`; REJECTED and every constant `u` when its typedef failed.
  */
 std::string asked_verdict(const std::set<unsigned> &type_lines, const std::set<size_t> &ints, size_t constants) {
     bool rejected = type_lines.contains(1);
-    int kind = type_lines.size() == 1 && !rejected ? static_cast<int>(*type_lines.begin()) - 1 : -1;
+    int kind = rejected ? REJECTED : type_lines.size() == 1 ? static_cast<int>(*type_lines.begin()) - 1 : -1;
     std::string letters;
 
     for (size_t j = 0; j < constants; j++) {
@@ -888,13 +903,18 @@ std::vector<EnumAnswer> probe_enum_types(Program &program, const CcCommand &cmd,
         cached.emplace(line.substr(0, line.find(' ')), line.substr(std::min(line.find(' ') + 1, line.size())));
     }
 
-    // A question no context can ask, or that the compiler does not answer, has no type, and its constants unknown ones.
+    // A question no context can ask has no type, and its constants none, for the reason.
     for (size_t q = 0; q < questions.size(); q++) {
         const EnumQuestion &question = questions[q];
         std::optional<std::string> context = enum_context(program, question);
-        answers[q].constant_types.assign(question.constants.size(), program.types.unknown());
 
         if (!context.has_value()) {
+            answers[q] = untold_answer(program.types, question,
+                                       question.spelling.empty()
+                                           ? "an enum without a name, which no C text can name to ask the C compiler "
+                                             "its underlying type"
+                                           : "no module's C file reads the header that declares '" +
+                                                 question.tag->name + "', after which the C compiler is asked");
             continue;
         }
 
@@ -935,6 +955,10 @@ std::vector<EnumAnswer> probe_enum_types(Program &program, const CcCommand &cmd,
     if (!problem.empty()) {
         warning(Loc{}, "Cove cannot tell the underlying types of enums or the types of their constants, since the C "
                        "compiler cannot be asked: " + problem + " (spec 7.4)");
+    }
+
+    for (size_t q : problem.empty() ? std::set<size_t>{} : asked) {
+        answers[q] = untold_answer(program.types, questions[q], "the C compiler cannot be asked: " + problem);
     }
 
     for (size_t q : problem.empty() ? asked : std::set<size_t>{}) {

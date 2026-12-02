@@ -112,10 +112,14 @@ void Checker::check_exact_argument(const Expr *arg, const SemType *param, size_t
         return;
     }
 
-    if (is_unknown(from) || is_unknown(to)) {
-        auto untyped = _program.untyped_calls.find(leaf);
-        std::string why = untyped != _program.untyped_calls.end() ? " (" + untyped->second + ")" : "";
-        report_cannot_tell(leaf, argument, is_unknown(from) ? "the argument's type" + why : "the parameter's type");
+    // A type Cove cannot tell, with its reason; nothing for the silent unknown, whose error was reported (spec 2.4).
+    const SemType *untold = is_unknown(from) ? from : is_unknown(to) ? to : nullptr;
+
+    if (untold != nullptr) {
+        if (!untold->reason.empty()) {
+            report_cannot_tell(leaf, argument, std::string(untold == from ? "the argument's type" : "the parameter's type") +
+                                                   " (" + untold->reason + ")");
+        }
 
         return;
     }
@@ -139,12 +143,12 @@ void Checker::check_exact_branches(const Expr *leaf, const SemType *param, size_
 
     for (const Expr *branch : {leaf->lhs, leaf->rhs}) {
         const SemType *type = _types.without_quals(_types.decayed(branch->sem));
-        const SemType *as = is_arithmetic(type) ? integer_type_of(type) : nullptr;  // an enum by its underlying type
+        const SemType *as = is_arithmetic(type) ? integer_type_of(type) : type;  // an enum by its underlying type
         ConstantValue value = constant_value(branch);
         bool known = value.state == ConstantValue::State::Known;
         bool kept = !is_arithmetic(common) || is_unknown(type) || same_type(type, common) ||
                     (value.state != ConstantValue::State::None && !known) ||
-                    (known ? holds_integer(common, value.value) : holds_every_value(common, as != nullptr ? as : type));
+                    (known ? holds_integer(common, value.value) : holds_every_value(common, is_unknown(as) ? type : as));
 
         if (kept) {
             check_exact_argument(branch, param, position, callee);

@@ -934,6 +934,8 @@ private:
             bind_export_name(path, *exported, as_type);
         } else if (in_file.entry == nullptr) {
             add_finding(path, as_type, NameProblem::Unknown);
+        } else {
+            path.left_to_c = true;
         }
     }
 
@@ -1737,6 +1739,17 @@ private:
         }
     }
 
+    /** The text of the macro call `call`, `DECLARE_LIKE(n, cursor)`, from its arguments as written. */
+    static std::string macro_call_text(const Expr &call) {
+        std::string text = call.lhs->name.spelling() + "(";
+
+        for (size_t i = 0; i < call.args.size(); i++) {
+            text += (i == 0 ? "" : ", ") + call.args[i]->macro_arg_text;
+        }
+
+        return text + ")";
+    }
+
     /** True for a bare name that nothing the frontend reads declares, which the C compiler is asked about. */
     bool is_unknown_name(const NamePath &path) const {
         return std::ranges::any_of(_module.name_findings, [&](const NameFinding &finding) {
@@ -1854,7 +1867,14 @@ private:
 
         for (const MacroAnswer::Declared &name : stmt->macro_answer != nullptr ? stmt->macro_answer->declares
                                                                                 : decltype(MacroAnswer::declares){}) {
-            CName &local = _module.c_locals.emplace_back(CName{.type = name.type, .kind = name.kind});
+            // libclang finds the declaration invalid where it gives no type, which a use that needs one says.
+            bool invalid = name.type->kind == SemKind::Unknown && name.type->reason.empty() && stmt->expr != nullptr &&
+                           stmt->macro_answer != nullptr;
+            const SemType *type = invalid ? _types.untold("libclang finds the declaration of '" + name.name + "' in '" +
+                                                          macro_call_text(*stmt->expr) + "' invalid: \"" +
+                                                          stmt->macro_answer->problem + "\"")
+                                          : name.type;
+            CName &local = _module.c_locals.emplace_back(CName{.type = type, .kind = name.kind});
             local.file = _module.file->path;
             local.line = stmt->loc.line;
             local.col = stmt->loc.col;

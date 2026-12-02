@@ -101,6 +101,12 @@ struct NamePath {
     Ident c_module;
 
     /**
+     * Resolution: a name no declaration it sees gives, which Cove leaves to the C compiler without asking it: a
+     * reserved name its C file declares but does not make visible (spec 2.4 rule 4).
+     */
+    bool left_to_c = false;
+
+    /**
      * Resolution: for `Self` and `Self::` in an impl, the impl, whose head names the declaration `Self` stands for, for
      * cove check --index; null otherwise.
      */
