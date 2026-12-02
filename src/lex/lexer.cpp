@@ -207,7 +207,10 @@ Token Lexer::lex_directive() {
                 advance(peek() == '\\' ? 2 : 1);
             }
 
-            advance();
+            // An unmatched quote ends at the line's end, as the directive does.
+            if (peek() == c) {
+                advance();
+            }
         } else if (!skip_comment_or_continuation()) {
             advance();
         }
