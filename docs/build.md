@@ -373,7 +373,7 @@ tag|source/main.cove|struct|tm|/usr/include/x86_64-linux-gnu/bits/types/struct_t
 An `untyped` line, five fields, gives each call of a function-like macro whose type Cove cannot tell ([spec 2.4](spec.md#24-c-headers-and-the-preprocessor)): `untyped`, the place of the macro's name, and why, as the warning says it. A `hidden` line, five fields, gives each C name or tag that a module's C file declares but does not make visible, or does not declare, for which a module exposes it: `hidden`, the name's place, and that module's name, whose import the warning suggests:
 
 ```text
-untyped|source/main.cove|9|5|with stand-ins for its arguments, C reports "use of undeclared identifier 'ab'"
+untyped|source/main.cove|9|5|libclang reports "use of undeclared identifier 'ab'" for this call of 'CAT' with stand-ins for its arguments
 hidden|source/far.cove|5|5|low
 ```
 
