@@ -158,7 +158,7 @@ const SemType *Checker::lower_named(NamePath &path) {
     }
 
     // A macro whose expansion is not a type, `VEC` or `ALIGNED`, names one Cove cannot see (spec 2.4).
-    bool typed = path.c_decl != nullptr && (!path.c_decl->is_macro || path.c_decl->names_type);
+    bool typed = path.c_decl != nullptr && (path.c_decl->kind != CKind::Macro || path.c_decl->names_type);
 
     return typed ? path.c_decl->type : _types.unknown();
 }

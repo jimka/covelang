@@ -64,7 +64,8 @@ bool names_cove_function(const Program &program, const Expr &expr) {
     if (expr.kind == ExprKind::Call) {
         const NamePath &callee = expr.lhs->name;
         const CName *macro = expr.lhs->kind == ExprKind::Name && callee.sym == nullptr ? callee.c_decl : nullptr;
-        bool standard = macro != nullptr && macro->is_macro && macro->system && macro->file == program.c_assert_file;
+        bool standard = macro != nullptr && macro->kind == CKind::Macro && macro->system &&
+                        macro->file == program.c_assert_file;
         bool evaluated = expr.args.size() == 1 && expr.args[0]->kind != ExprKind::MacroTokens;
 
         return standard && callee.segments.back().name == "assert" && evaluated;

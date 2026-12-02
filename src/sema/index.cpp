@@ -96,7 +96,7 @@ const std::set<std::string_view> VALUE_KINDS = {"variable", "parameter", "proper
 const char *c_kind(const CName &c, bool as_type) {
     bool function = c.type != nullptr && c.type->kind == SemKind::Function;
 
-    return as_type ? "type" : c.is_macro ? "macro" : function ? "function" : "variable";
+    return as_type ? "type" : c.kind == CKind::Macro ? "macro" : function ? "function" : "variable";
 }
 
 /**
@@ -1070,7 +1070,7 @@ private:
         }
 
         // A macro's type is its use's, which no declaration of it gives: a `type` line at the use.
-        if (name.c_decl != nullptr && name.c_decl->is_macro) {
+        if (name.c_decl != nullptr && name.c_decl->kind == CKind::Macro) {
             type_line(name.segments.back(), type_target(nullptr, type));
         }
     }
@@ -1124,7 +1124,7 @@ private:
      */
     std::string c_target(const CName &c) {
         if (c.file.empty()) {
-            return c.is_macro && c.directive != 0 ? own_macro_target(c.directive - 1) : NO_TARGET;
+            return c.kind == CKind::Macro && c.directive != 0 ? own_macro_target(c.directive - 1) : NO_TARGET;
         }
 
         std::string to = target_of(c.file, c.line, c.col);

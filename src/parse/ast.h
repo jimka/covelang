@@ -697,6 +697,9 @@ struct Expr {
     /** Parser: a call whose arguments the parser split as the C preprocessor does (parse_macro_arguments). */
     bool preprocessor_split = false;
 
+    /** Type checking: a macro call whose value C can take the address of, an lvalue receiver (spec 3.4 step 6). */
+    bool addressable = false;
+
     /** Type checking: for a forwarding call, the function whose va_list variant it calls (spec 7.6). */
     const Symbol *va_callee = nullptr;
 

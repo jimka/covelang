@@ -81,7 +81,8 @@ std::vector<std::pair<const Expr *, Edge>> operands(const Expr *e) {
     // A name Cove does not declare and no header gives as a function or variable, a macro of a `.cove` file included.
     const Expr *callee = e->kind == ExprKind::Call ? e->lhs : nullptr;
     bool macro = callee != nullptr && callee->kind == ExprKind::Name && callee->name.sym == nullptr &&
-                 callee->name.local == LocalRef{} && (callee->name.c_decl == nullptr || callee->name.c_decl->is_macro);
+                 callee->name.local == LocalRef{} &&
+                 (callee->name.c_decl == nullptr || callee->name.c_decl->kind == CKind::Macro);
     auto edge = [unevaluated](bool later) {
         return unevaluated ? Edge::Unevaluated : later ? Edge::Later : Edge::Plain;
     };
@@ -454,7 +455,7 @@ std::string_view project_macro(const Module &module, const std::string &root, ui
     for (const Expr &e : module.ast.all<Expr>()) {
         const CName *macro = e.kind == ExprKind::Name ? e.name.c_decl : nullptr;
 
-        if (macro != nullptr && macro->is_macro && under(macro->file, root)) {
+        if (macro != nullptr && macro->kind == CKind::Macro && under(macro->file, root)) {
             defined.insert(e.name.segments.back().name);
         }
     }

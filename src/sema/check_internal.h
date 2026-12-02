@@ -159,7 +159,7 @@ bool is_anonymous_member(const DeclGroup &group);
 /** `path`'s field names joined with `.`, as in `outer.base`. */
 std::string dotted_path(const std::vector<const Field *> &path);
 
-/** True if `expr` names a variable or parameter, so reading it again has no effect. */
+/** True if `expr` names a variable, a C one included, or a parameter, so reading it again has no effect. */
 bool names_variable(const Expr *expr);
 
 /** True for a type the frontend cannot see into: null or the unknown type. */

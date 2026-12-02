@@ -108,8 +108,10 @@ const SemType *Checker::macro_call_type(Expr *call) {
     if (why.empty() && _program.c_reader != nullptr) {
         std::string text = call->lhs->name.segments.back().name + "(" + arguments + ")";
         std::string snippet = question.declarations + question.definitions + "void __cove_value__(void) {\n" +
-                              "    __typeof__((" + text + ")) *__cove_result__;\n}\n";
+                              "    __typeof__((" + text + ")) *__cove_result__;\n" + "    __typeof__(&(" + text +
+                              ")) *__cove_address__;\n}\n";
         answer = &_program.c_reader->ask(*_module, snippet, question.tags);
+        call->addressable = answer->addressable;
         why = answer->value == nullptr ? "with stand-ins for its arguments, C reports \"" + answer->problem + "\""
               : is_unknown(answer->value) ? "C gives it a type that Cove does not model"
                                           : "";

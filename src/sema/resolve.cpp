@@ -1562,9 +1562,9 @@ private:
         resolve_expr(stmt->inc);
 
         // The names a macro call statement declares belong to its block, typed as libclang reads them (spec 2.4).
-        for (const auto &[name, type] : stmt->macro_answer != nullptr ? stmt->macro_answer->declares
-                                                                       : decltype(MacroAnswer::declares){}) {
-            CName &declared = _module.c_locals.emplace_back(CName{type});
+        for (const auto &[name, type, kind] : stmt->macro_answer != nullptr ? stmt->macro_answer->declares
+                                                                             : decltype(MacroAnswer::declares){}) {
+            CName &declared = _module.c_locals.emplace_back(CName{.type = type, .kind = kind});
             declared.file = _module.file->path;
             declared.line = stmt->loc.line;
             declared.col = stmt->loc.col;

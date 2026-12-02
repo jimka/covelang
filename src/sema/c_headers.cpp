@@ -47,6 +47,9 @@ constexpr size_t LINES_PER_HEADER = 2;
 /** Prefix of the probe variable type_macros declares for each macro: `__cove_macro_EOF`. */
 constexpr std::string_view PROBE_PREFIX = "__cove_macro_";
 
+/** Prefix of the probe variable type_macros declares for each macro to ask whether C takes its address. */
+constexpr std::string_view ADDRESS_PROBE_PREFIX = "__cove_addr_";
+
 /** Prefix of the probe typedef type_macros declares for each macro: `__cove_type_u8`. */
 constexpr std::string_view TYPE_PROBE_PREFIX = "__cove_type_";
 
@@ -228,6 +231,7 @@ private:
     bool _assert_read = false;  // Program::c_assert_file is set (record)
     std::unordered_map<std::string, const SemType *> _macro_types;       // each typed macro of the file being read
     std::unordered_map<std::string, WideInt> _macro_constants;           // each of its integer constant macros' value
+    std::unordered_set<std::string> _macro_addressable;                  // each of its macros C takes the address of
     std::unordered_map<std::string, const SemType *> _macro_type_names;  // each of its macros naming a type
     std::unordered_map<std::string, std::vector<MacroRole>> _macro_roles;  // each function-like macro's CName::roles
     std::unordered_map<std::string, TagInfo *> _tags;               // by USR, which is the same in every unit
@@ -364,14 +368,14 @@ MacroShape macro_shape(CXCursor cursor) {
 }
 
 /**
- * `clang_visitChildren`'s callback: append each probe variable and probe typedef to the `std::vector<CXCursor>` in
- * `probes`.
+ * `clang_visitChildren`'s callback: append each probe variable, address probe and probe typedef to the
+ * `std::vector<CXCursor>` in `probes`.
  */
 CXChildVisitResult visit_probe(CXCursor cursor, CXCursor /*parent*/, CXClientData probes) {
     CXCursorKind kind = clang_getCursorKind(cursor);
     std::string name = take(clang_getCursorSpelling(cursor));
 
-    if ((kind == CXCursor_VarDecl && name.starts_with(PROBE_PREFIX)) ||
+    if ((kind == CXCursor_VarDecl && (name.starts_with(PROBE_PREFIX) || name.starts_with(ADDRESS_PROBE_PREFIX))) ||
         (kind == CXCursor_TypedefDecl && name.starts_with(TYPE_PROBE_PREFIX))) {
         static_cast<std::vector<CXCursor> *>(probes)->push_back(cursor);
     }
@@ -765,12 +769,14 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
     CName *c = nullptr;
 
     if (kind == CXCursor_TypedefDecl) {
-        c = &(out.typedefs[name] = CName{convert(clang_getTypedefDeclUnderlyingType(cursor))});
+        c = &(out.typedefs[name] = CName{.type = convert(clang_getTypedefDeclUnderlyingType(cursor)),
+                                         .kind = CKind::Typedef});
         c->type_place = type_place_of(clang_getTypedefDeclUnderlyingType(cursor));
     } else if (kind == CXCursor_FunctionDecl || kind == CXCursor_VarDecl || kind == CXCursor_EnumConstantDecl) {
         bool function = kind == CXCursor_FunctionDecl;
         CXType type = clang_getCursorType(cursor);
-        c = &(out.values[name] = CName{convert(type), function && is_must_use(cursor), function && is_noreturn(cursor)});
+        CKind value = function ? CKind::Function : kind == CXCursor_VarDecl ? CKind::Variable : CKind::Constant;
+        c = &(out.values[name] = CName{convert(type), function && is_must_use(cursor), function && is_noreturn(cursor), value});
         c->type_place = type_place_of(function ? clang_getResultType(type) : type);
 
         if (kind == CXCursor_EnumConstantDecl) {
@@ -783,7 +789,8 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         const SemType *type = named != _macro_type_names.end() ? named->second
                               : typed != _macro_types.end()    ? typed->second
                                                                : _types.unknown();
-        c = &(out.macros[name] = CName{type, false, false, true});
+        bool addressable = _macro_addressable.contains(name);
+        c = &(out.macros[name] = CName{.type = type, .kind = CKind::Macro, .addressable = addressable});
         MacroShape shape = macro_shape(cursor);
         c->function_like = shape.function_like;
         c->params = static_cast<uint8_t>(shape.parameters - (shape.variadic ? 1 : 0));
@@ -806,7 +813,7 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
     CPlace place = place_of(cursor);
 
     // Whether a system header's `assert` is the C implementation's needs the file of `<assert.h>`'s (spec 7.4).
-    if (c->is_macro && c->system && name == "assert" && !_assert_read) {
+    if (c->kind == CKind::Macro && c->system && name == "assert" && !_assert_read) {
         _assert_read = true;
         _program.c_assert_file = assert_file();
     }
@@ -892,11 +899,13 @@ void HeaderReader::attribute_files_strictly(CXTranslationUnit unit, const std::v
 
 /**
  * Fill `_macro_types` with the type of each object-like macro of `unit` whose expansion is an expression,
- * `_macro_constants` with the value of each that is an integer constant (spec 7.13), `_macro_type_names` with the type
- * of each whose expansion is a type (spec 2.4), and `_macro_roles` with the roles of the arguments of a call of each
- * function-like macro's canonical shape, one piece per parameter (read_roles). The expansions are read by parsing
- * `headers`, the file `unit` was parsed from, again with probes after it for each macro a file defines: `static
- * __auto_type __cove_macro_EOF = (EOF);` and `typedef EOF __cove_type_EOF;`, of which at most one is valid, and for a
+ * `_macro_constants` with the value of each that is an integer constant (spec 7.13), `_macro_addressable` with each
+ * whose expansion C can take the address of (spec 3.4 step 6), `_macro_type_names` with the type of each whose
+ * expansion is a type (spec 2.4), and `_macro_roles` with the roles of the arguments of a call of each function-like
+ * macro's canonical shape, one piece per parameter (read_roles). The expansions are read by parsing `headers`, the file
+ * `unit` was parsed from, again with probes after it for each macro a file defines: `static __auto_type
+ * __cove_macro_EOF = (EOF);`, `static __typeof__(&(EOF)) __cove_addr_EOF;`, which C's `&` makes valid exactly for a
+ * function designator or an lvalue that is no bit-field (C23 6.5.3.2), and `typedef EOF __cove_type_EOF;`; and for a
  * function-like one with parameters, unless its name starts with `__` or its replacement list does not balance its
  * brackets, which would swallow the probes after it, a role probe (role_probes).
  */
@@ -913,6 +922,7 @@ void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std:
 
         if (!shape.function_like) {
             source += "static __auto_type " + std::string(PROBE_PREFIX) + name + " = (" + name + ");\n";
+            source += "static __typeof__(&(" + name + ")) " + std::string(ADDRESS_PROBE_PREFIX) + name + ";\n";
             source += "typedef " + name + " " + std::string(TYPE_PROBE_PREFIX) + name + ";\n";
         } else if (shape.parameters > 0 && shape.balanced && !name.starts_with("__")) {
             calls.push_back({name, std::string(shape.parameters, 'a')});
@@ -934,6 +944,7 @@ void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std:
     args.insert(args.end(), ROLE_FLAGS.begin(), ROLE_FLAGS.end());
     _macro_types.clear();
     _macro_constants.clear();
+    _macro_addressable.clear();
     _macro_type_names.clear();
     _macro_roles.clear();
 
@@ -954,6 +965,10 @@ void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std:
         if (clang_getCursorKind(probe) == CXCursor_TypedefDecl && clang_isInvalidDeclaration(probe) == 0) {
             const SemType *type = convert(clang_getTypedefDeclUnderlyingType(probe));
             _macro_type_names[name.substr(TYPE_PROBE_PREFIX.size())] = type;
+        } else if (name.starts_with(ADDRESS_PROBE_PREFIX)) {
+            if (clang_isInvalidDeclaration(probe) == 0) {
+                _macro_addressable.insert(name.substr(ADDRESS_PROBE_PREFIX.size()));
+            }
         } else if (const SemType *type = expansion_type(probe)) {
             std::string macro = name.substr(PROBE_PREFIX.size());
             _macro_types[macro] = type;
@@ -1638,6 +1653,8 @@ void HeaderReader::read_entries(std::istream &in) {
         int params = 0;
         int variadic = 0;
         int system = 0;
+        int c_kind = 0;
+        int addressable = 0;
         std::string roles;
         std::string uses;
         std::string name;
@@ -1695,14 +1712,15 @@ void HeaderReader::read_entries(std::istream &in) {
             std::getline(in, _program.c_assert_file);
         } else if (word == "pmacro") {
             in >> function_like >> name;
-            CName &macro = _program.predefined_macros.macros[name] = CName{_types.unknown(), false, false, true};
+            CName &macro = _program.predefined_macros.macros[name] =
+                CName{.type = _types.unknown(), .kind = CKind::Macro};
             macro.function_like = function_like != 0;
         } else {
             in >> index >> type >> must_use >> noreturn >> function_like >> names_type >> parenthesized >> params >>
-                variadic >> system >> roles >> uses;
+                variadic >> system >> c_kind >> addressable >> roles >> uses;
             CDeclarations &c = context->entry(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
-            CName entry{types.at(type), must_use != 0, noreturn != 0, word == "macro"};
+            CName entry{types.at(type), must_use != 0, noreturn != 0, static_cast<CKind>(c_kind), addressable != 0};
             in >> entry.directive;
             entry.constant = read_constant(in);
             in >> type >> name;
@@ -1908,6 +1926,7 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                          << static_cast<int>(c.function_like) << ' ' << static_cast<int>(c.names_type) << ' '
                          << static_cast<int>(c.parenthesized) << ' ' << static_cast<int>(c.params) << ' '
                          << static_cast<int>(c.variadic) << ' ' << static_cast<int>(c.system) << ' '
+                         << static_cast<int>(c.kind) << ' ' << static_cast<int>(c.addressable) << ' '
                          << role_word(c.roles) << ' ' << uses_word(c.uses) << ' ' << c.directive << ' '
                          << constant_text(c.constant) << ' ' << write_type(c.enum_type, head, _type_ids, tag_index)
                          << ' ' << name << ' ' << c.first_line << ' ' << c.last_line << ' ' << c.type_place.line << ' '
@@ -2056,10 +2075,16 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
                     bool valid = clang_isInvalidDeclaration(decl) == 0;
                     const SemType *type = valid ? convert(clang_getCursorType(decl)) : _types.unknown();
 
+                    std::string name = take(clang_getCursorSpelling(decl));
+
                     if (probe == "__cove_stmt__") {
-                        answer.declares.push_back({take(clang_getCursorSpelling(decl)), type});
-                    } else if (valid) {
+                        CKind kind = clang_getCursorKind(decl) == CXCursor_FunctionDecl ? CKind::Function
+                                                                                        : CKind::Variable;
+                        answer.declares.push_back({name, type, kind});
+                    } else if (valid && name == "__cove_result__") {
                         answer.value = convert(clang_getPointeeType(clang_getCursorType(decl)));
+                    } else if (valid && name == "__cove_address__") {
+                        answer.addressable = true;
                     }
                 }
             }
@@ -2135,9 +2160,9 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
 
 /**
  * An answer as save_answers writes it: its types (write_type), their tags by the header cache's index or as `c<k>` for
- * the `k`th of `cove_tags`, then `result <type> <value> <declares_at_file_scope>`, a `declared <type> <name>` line per
- * name, a `roles` line (role_word) and a `problem` line; "" for one whose types hold another tag, which only this run's
- * parses know.
+ * the `k`th of `cove_tags`, then `result <type> <value> <declares_at_file_scope> <addressable>`, a `declared <type>
+ * <kind> <name>` line per name, a `roles` line (role_word) and a `problem` line; "" for one whose types hold another tag, which only
+ * this run's parses know.
  */
 std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags) {
     std::ostringstream out;
@@ -2160,10 +2185,12 @@ std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<T
         declared.push_back(write_type(name.type, out, ids, tag_field));
     }
 
-    out << "result " << type << ' ' << value << ' ' << static_cast<int>(answer.declares_at_file_scope) << '\n';
+    out << "result " << type << ' ' << value << ' ' << static_cast<int>(answer.declares_at_file_scope) << ' '
+        << static_cast<int>(answer.addressable) << '\n';
 
     for (size_t i = 0; i < declared.size(); i++) {
-        out << "declared " << declared[i] << ' ' << answer.declares[i].name << '\n';
+        out << "declared " << declared[i] << ' ' << static_cast<int>(answer.declares[i].kind) << ' '
+            << answer.declares[i].name << '\n';
     }
 
     out << "roles " << role_word(answer.roles) << '\n';
@@ -2188,15 +2215,16 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
         if (word == "type") {
             types.push_back(read_type(in, tag_at, types));
         } else if (word == "result") {
-            in >> type >> value >> answer.declares_at_file_scope;
+            in >> type >> value >> answer.declares_at_file_scope >> answer.addressable;
             answer.type = types.at(type);
             answer.value = types.at(value);
         } else if (word == "declared") {
-            in >> type;
+            int kind = 0;
+            in >> type >> kind;
             in.get();  // the space before the name
             std::string name;
             std::getline(in, name);
-            answer.declares.push_back({name, types.at(type)});
+            answer.declares.push_back({name, types.at(type), static_cast<CKind>(kind)});
         } else if (word == "roles") {
             in >> word;
             answer.roles = read_role_word(word);

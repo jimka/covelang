@@ -17,6 +17,9 @@ namespace cove {
 
 struct Program;
 
+/** What a C name is, by the cursor libclang declares it with. */
+enum class CKind : uint8_t { Typedef, Function, Variable, Constant, Macro };
+
 /** A name a C header declares or defines as a macro, as name resolution binds it (NamePath::c_decl). */
 struct CName {
     /** The type a typedef denotes, or the type of a function, variable, enumeration constant or macro. */
@@ -28,8 +31,11 @@ struct CName {
     /** A function its header marks `noreturn`, `_Noreturn` or `[[noreturn]]`, which no test can mock (spec 7.9). */
     bool noreturn = false;
 
-    /** A macro, which an editor colours as one (cove check --index). */
-    bool is_macro = false;
+    /** What it is: a variable is an lvalue (spec 3.4 step 6), a macro an editor colours as one (cove check --index). */
+    CKind kind = CKind::Variable;
+
+    /** A macro whose expansion C can take the address of, an lvalue receiver (spec 3.4 step 6). */
+    bool addressable = false;
 
     /** Declared in a system header, as libclang tells: the C implementation's own, as `<assert.h>`'s `assert`. */
     bool system = false;
@@ -220,6 +226,7 @@ struct MacroAnswer {
     struct Declared {
         std::string name;
         const SemType *type = nullptr;
+        CKind kind = CKind::Variable;  // a variable or a function
     };
 
     /** `void __cove_stmt__(void) { <call>; }`: each variable or function the call declares in that block. */
@@ -231,7 +238,13 @@ struct MacroAnswer {
     /** `void __cove_value__(void) { __typeof__((<call>)) *__cove_result__; }`: the type of the call's value. */
     const SemType *value = nullptr;
 
-    /** When `value` is null: libclang's first error in the C written after the C file. */
+    /** `__typeof__(&(<call>)) *__cove_address__;` in `__cove_value__` is valid: C takes the call's address. */
+    bool addressable = false;
+
+    /**
+     * libclang's first error in the C written after the C file, the returns question's warning aside (falls_off); read
+     * where `value` is null, as a value question's address line has an error whenever the call is no lvalue.
+     */
     std::string problem;
 
     /** A role probe's answer (CReader::macro_roles): one role per argument. */
