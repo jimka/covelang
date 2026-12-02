@@ -18,8 +18,19 @@ namespace {
 /** The start of a line mark: a raw newline, which no C token holds, then a byte no C source holds. */
 constexpr std::string_view MARK_START = "\n\x01";
 
-/** The end of a line mark, after the mark's line number. */
+/**
+ * The start of a forward mark, a line mark inside a macro call (forward_marks): padded forwards like a line mark, but
+ * never written as a `#line`, which C leaves undefined in a macro's arguments (C23 6.10.5p11).
+ */
+constexpr std::string_view FORWARD_MARK_START = "\n\x02";
+
+/** The end of a line mark or forward mark, after the mark's line number. */
 constexpr char MARK_END = '\x01';
+
+/** Where the next line mark or forward mark of `text` starts, or npos; both kinds have the same length. */
+size_t next_mark(std::string_view text) {
+    return std::min(text.find(MARK_START), text.find(FORWARD_MARK_START));
+}
 
 /** Escape a path for use inside a `#line` string. */
 std::string escape_path(const std::string &path) {
@@ -414,10 +425,18 @@ std::string line_mark(const Loc &loc) {
     return loc.file == nullptr ? "" : std::string(MARK_START) + std::to_string(loc.line) + MARK_END;
 }
 
+std::string forward_marks(std::string text) {
+    for (size_t mark = text.find(MARK_START); mark != std::string::npos; mark = text.find(MARK_START, mark)) {
+        text.replace(mark, MARK_START.size(), FORWARD_MARK_START);
+    }
+
+    return text;
+}
+
 std::string without_marks(std::string_view text) {
     std::string out;
 
-    for (size_t mark = text.find(MARK_START); mark != std::string_view::npos; mark = text.find(MARK_START)) {
+    for (size_t mark = next_mark(text); mark != std::string_view::npos; mark = next_mark(text)) {
         out += text.substr(0, mark);
         text.remove_prefix(text.find(MARK_END, mark + MARK_START.size()) + 1);
     }
@@ -427,7 +446,7 @@ std::string without_marks(std::string_view text) {
 
 void CWriter::write(std::string_view text) {
     while (true) {
-        size_t mark = text.find(MARK_START);
+        size_t mark = next_mark(text);
         std::string_view plain = text.substr(0, mark);
         _line += static_cast<uint32_t>(std::ranges::count(plain, '\n'));
         _out += plain;
@@ -436,14 +455,20 @@ void CWriter::write(std::string_view text) {
             return;
         }
 
+        bool forward_only = text.substr(mark).starts_with(FORWARD_MARK_START);
         text.remove_prefix(mark + MARK_START.size());
         uint32_t line = 0;
         const char *digits_end = std::from_chars(text.data(), text.data() + text.size(), line).ptr;
         text.remove_prefix(static_cast<size_t>(digits_end - text.data()) + 1);  // the line number and MARK_END
 
-        // Forwards only, and by newlines, which may stand between any two tokens, even in a macro's arguments.
+        // Forwards by newlines, which may stand between any two tokens; backwards by a `#line`, except inside a macro
+        // call, where C leaves a directive undefined, so a forward mark only moves forwards.
         if (_file != nullptr && line > _line) {
             _out.append(line - _line, '\n');
+            _line = line;
+        } else if (_file != nullptr && line < _line && !forward_only) {
+            _out += (_out.ends_with('\n') ? "#line " : "\n#line ") + std::to_string(line) + " \"" +
+                    escape_path(_file->path) + "\"\n";
             _line = line;
         }
     }

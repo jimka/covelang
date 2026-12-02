@@ -20,9 +20,15 @@ namespace cove {
 
 /**
  * A line mark: printed before text that comes from `loc`, so that the CWriter writing the text pads it with newlines
- * to `loc`'s line, forwards only. Empty for a location with no file.
+ * to `loc`'s line, or writes a `#line` for it where it goes back. Empty for a location with no file.
  */
 std::string line_mark(const Loc &loc);
+
+/**
+ * `text`, a macro call from its name to its `)`, with each line mark a forward mark, which only pads forwards: C leaves
+ * a `#line` in a macro's arguments undefined, and none may stand between the name and its `(`.
+ */
+std::string forward_marks(std::string text);
 
 /** `text` without its line marks, for text printed away from its source: its marks would pad the wrong place. */
 std::string without_marks(std::string_view text);

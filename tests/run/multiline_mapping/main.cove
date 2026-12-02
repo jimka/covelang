@@ -1,8 +1,10 @@
 // Each value printed is a __LINE__ that the C compiler read inside a statement written over several lines, so it must
 // be the line that holds it here. Without newline padding, every value of a statement would be its first line.
 import std::io;
+import c "picker.h";
 
 #define SAME(x) (x)
+#define CALL SAME
 
 /** Print `what` and two lines, and return false, so that a condition can report the lines it is on. */
 bool show(const char *what, int first, int second) {
@@ -23,6 +25,13 @@ struct Pair {
 impl Holder {
     void report(int first, int second) const {
         (void)show("method", first, second);
+    }
+
+    /** Print the line a chain's call is on, and return the receiver, so that the chain can go on. */
+    [[discardable]] Holder *note(int line) {
+        io::printf("method chain %d\n", line);
+
+        return self;
     }
 }
 
@@ -96,6 +105,38 @@ int main() {
     in_copy<int>(0);
     (void)in_inline_copy();
     with_args("named variadic", 0);
+
+    // C prints a chain's calls outermost first, so going back to each call's line takes a #line. Checked by hand with
+    // `cove build` and gdb: `break` on the second call's line stops in the chain, and with `--cc clang` the line table
+    // gives each call its own line, the calls running in the order of their lines; gcc gives them all the outer one's.
+    holder.note(__LINE__)
+        .note(__LINE__)
+        .note(__LINE__);
+
+    // Inside a macro's arguments C leaves a #line undefined, so there the lines only move forwards.
+    (void)SAME(holder.note(__LINE__)
+        .note(__LINE__));
+
+    // C prints the struct body on more lines than written, so the line after it goes back.
+    (void)show("struct body", (int)sizeof(struct { int a; int b; }), __LINE__);
+
+    // A macro naming a function-like one starts a macro call too, and a #line in it would fail -pedantic-errors. gcc
+    // and clang give a __LINE__ there different lines, so the chain prints constants.
+    (void)CALL(holder.note(-1)
+        .note(-2));
+
+    // A name only the C compiler knows may be one of its macros, so its call's lines only move forwards too.
+    (void)__builtin_expect(holder.note(__LINE__)
+        .note(__LINE__)->line, 0);
+
+    // A call through a member that a function-like macro replaces is a macro call too.
+    struct Picker picker = { picker_same };
+    (void)picker.pick(holder.note(__LINE__)
+        .note(__LINE__)->line);
+
+    // C prints each enumerator on a line of its own, so each goes back to the line written.
+    enum Lines { FIRST = __LINE__, SECOND = __LINE__ }
+    (void)show("enum body", FIRST, SECOND);
 
     return 0;
 }
