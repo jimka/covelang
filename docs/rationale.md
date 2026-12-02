@@ -40,7 +40,7 @@ float shapes__area(struct shapes__Rect *r) {
 
 **Not chosen.**
 
-- Forbidding import cycles: the compiler collects every module's declarations before it checks any function body, so modules that use each other need no forward declarations ([spec 2.3](spec.md#23-namespace-and-cycles)).
+- Forbidding import cycles: the compiler collects every module's declarations before it reads any file-scope expression or function body, so modules that use each other, and declarations that use later ones, need no forward declarations ([spec 2.3](spec.md#23-namespace-and-cycles)).
 - A `from m import n` form: the brace list on `import` already selects and renames names, `import m { n as z };`.
 - Holding `*` to a list's rules, where every clash is an error at the import: a new export in a module would break every file that imports it with `*` and declares or imports that name, used or not.
 - The later import winning, as in Python: which declaration a name reaches would depend on the order of the imports.
