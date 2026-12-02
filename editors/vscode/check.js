@@ -48,7 +48,9 @@ function registerCheckOnSave(context, index) {
     const reports = new Map(); // keyOf(target) -> { found, failure, sent }: what the build's last check showed and read
     const allowed = () => vscode.workspace.getConfiguration('cove').get('checkOnSave') && vscode.workspace.isTrusted;
     const enabled = document => allowed() && document.languageId === 'cove' && document.uri.scheme === 'file';
-    const isHeader = document => allowed() && document.uri.scheme === 'file' && document.uri.fsPath.endsWith('.h');
+    // A header is any file an index lists among those its header reading read, whatever its name.
+    const isHeader = document => allowed() && document.uri.scheme === 'file' &&
+        index.readersOf(document.uri.fsPath).length > 0;
     const run = target => runCheck(target, collection, checks, reports, index);
 
     // Targets one after the other, as a project's two builds share its slot, where a check would stop the one before.
@@ -302,10 +304,10 @@ function showDiagnostics(collection, reports, files) {
 }
 
 /**
- * Run `cove <target.args> --unsaved`, with the text of every unsaved Cove document and C header, and of every open
- * Cove document whose file is not on disk, on stdin, and the given texts in place of theirs, so that cove checks those
- * texts instead of the saved files'. It changes no check slot, diagnostic or stored index: runCheck does, with no
- * texts of its own, and a refactoring checks its proposed text through it.
+ * Run `cove <target.args> --unsaved`, with the text of every unsaved document of a file, a C header of any name among
+ * them, and of every open Cove document whose file is not on disk, on stdin, and the given texts in place of theirs,
+ * so that cove checks those texts instead of the saved files'. It changes no check slot, diagnostic or stored index:
+ * runCheck does, with no texts of its own, and a refactoring checks its proposed text through it.
  *
  * @param target - what to check, from checkTarget or targetsOf.
  * @param texts - a Map from an absolute path to the text to check in place of the file's.
@@ -315,8 +317,7 @@ function showDiagnostics(collection, reports, files) {
 function checkWith(target, texts) {
     const cove = vscode.workspace.getConfiguration('cove').get('path');
     const child = childProcess.spawn(cove, [...target.args, '--unsaved'], { cwd: target.cwd });
-    const held = d => (d.languageId === 'cove' && (d.isDirty || !fs.existsSync(d.uri.fsPath))) ||
-        (d.isDirty && d.uri.fsPath.endsWith('.h'));
+    const held = d => d.isDirty || (d.languageId === 'cove' && !fs.existsSync(d.uri.fsPath));
     const dirty = vscode.workspace.textDocuments.filter(d => d.uri.scheme === 'file' && held(d));
     const sent = new Map([...dirty.map(d => [d.uri.fsPath, d.getText()]), ...texts]);
     const [stdout, stderr] = [[], []];

@@ -136,6 +136,12 @@ struct Module {
      */
     std::vector<std::pair<uint32_t, uint32_t>> directive_lines;
 
+    /** Beside directive_lines: the place of the word after each line's own name, `WIDE` of `#define WIDE 3`. */
+    std::vector<Loc> directive_names;
+
+    /** Every comment of its file after its import section's last `;`, in order; set by lex_module. */
+    std::vector<Comment> comments;
+
     /** The tokens drop_skipped_lines removed: the lines the build skips and the decided conditionals (spec 2.4). */
     std::vector<Token> skipped_tokens;
 

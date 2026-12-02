@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <istream>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -41,6 +42,32 @@ struct Loc {
 
 /** The place of byte `offset` of `file`: its 1-based line and column, counted in bytes as the lexer counts them. */
 Loc loc_at(const SourceFile &file, uint32_t offset);
+
+/** A range of a file: its first line and column and its last line and the column after its last byte; 0 for none. */
+struct TextRange {
+    uint32_t line = 0;
+    uint32_t col = 0;
+    uint32_t end_line = 0;
+    uint32_t end_col = 0;
+};
+
+/** A comment: its range, whether it starts with `//`, whether only blanks stand before it and after it on its lines. */
+struct Comment {
+    TextRange range;
+    bool line_comment = false;
+    bool alone_before = false;
+    bool alone_after = false;
+};
+
+/**
+ * The doc comment of the declaration from line `first` to line `signature`, its signature's last (docs/editors.md):
+ * a comment on that last line with code before it and nothing after it; else the comment alone on its lines that ends
+ * on the line above `first`, widened for a `//` comment up through the `//` comments alone on the lines directly
+ * above it. A 0 line for none.
+ *
+ * @param comments - the comments of the declaration's file, in order.
+ */
+TextRange doc_comment(std::span<const Comment> comments, uint32_t first, uint32_t signature);
 
 /**
  * Why load_source returned null for `path`: its size of 4 GiB or more, or "cannot read '<name>'".

@@ -312,12 +312,14 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
                 call->forwards_va = accept("...");
                 call->args.push_back(call->forwards_va ? parse_assignment() : parse_call_argument());
 
-                if (call->forwards_va || !accept(",")) {
+                if (call->forwards_va || !at(",")) {
                     break;
                 }
+
+                call->commas.push_back(advance().loc);
             }
 
-            expect(")", "to close the argument list");
+            call->close = expect(")", "to close the argument list").loc;
             expr = call;
         } else if (at(".") || at("->") || at("?.")) {
             // `?.` is a `.` member marked null_safe (spec 4.4).

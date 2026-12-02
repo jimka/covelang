@@ -344,6 +344,9 @@ struct Type {
 
     /** Function: its `)`, where the scope of its parameters ends (C23 6.2.1). */
     Loc end_loc;
+
+    /** Function: the `,` between each two of its parameters, for cove check --index's `item` lines. */
+    std::vector<Loc> commas;
 };
 
 enum class TagKind : uint8_t {
@@ -706,6 +709,10 @@ struct Expr {
 
     /** A call's arguments, or a string literal's pieces: one-token literals and one-segment names (spec 2.4). */
     std::vector<Expr *> args;
+
+    /** Parser: a call's `)`, and the `,` between each two arguments, unless a macro's are split as C splits them. */
+    Loc close;
+    std::vector<Loc> commas;
     Type *type = nullptr;
     Initializer *init = nullptr;
     Ident member;
@@ -765,7 +772,10 @@ struct Expr {
     /** Type checking: a macro call whose value C can take the address of, an lvalue receiver (spec 3.4 step 6). */
     bool addressable = false;
 
-    /** Type checking: for a function-like macro's call, libclang's answer to its question (macro_call_type). */
+    /**
+     * Type checking: for a function-like macro's call, libclang's answer to its question (macro_call_type); for an
+     * object-like macro asked about where it is used, the answer there (expansion_type, used_name_type).
+     */
     const MacroAnswer *macro_answer = nullptr;
 
     /**

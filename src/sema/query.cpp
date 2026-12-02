@@ -36,11 +36,12 @@ namespace fs = std::filesystem;
 /**
  * The fields of each kind of index line a query reads (docs/build.md, The editor index): a record's twelve, ending in
  * its access and container; a `block`'s, an `implements`' and a `span`'s seven; an `impl`'s ten, ending in its type's
- * declaration; a `partial`'s and a `callable`'s four; a `scope`'s three.
+ * declaration; a `doc`'s eight; a `partial`'s, a `callable`'s and a `cdecl`'s four; a `scope`'s and a `module`'s
+ * three; a `header`'s two.
  */
-const std::map<std::string, size_t> FIELDS = {{"top", 12},       {"decl", 12},   {"use", 12},  {"block", 7},
-                                              {"span", 7},       {"impl", 10},   {"implements", 7},
-                                              {"partial", 4},    {"callable", 4}, {"scope", 3}};
+const std::map<std::string, size_t> FIELDS = {
+    {"top", 12},     {"decl", 12},     {"use", 12},  {"block", 7}, {"span", 7},   {"impl", 10}, {"implements", 7},
+    {"partial", 4},  {"callable", 4},  {"scope", 3}, {"doc", 8},   {"cdecl", 4},  {"module", 3}, {"header", 2}};
 
 /**
  * The source lines `show` prints of one declaration: about one screen, which keeps an answer under about 1,000 tokens;
@@ -90,8 +91,12 @@ struct Index {
     std::set<std::pair<Place, Place>> impls;    // impl head, its trait (an empty file for an inherent impl)
     std::map<Place, Span> spans;                // a declaration's name -> its lines
     std::set<Place> partial;                    // the name of each function whose body did not parse
-    std::set<Place> callable;                   // each value a use names whose type is a pointer to a function
+    std::set<Place> callable;                   // each value a use names that can be called by its type
     std::set<std::string> modules;              // the file of each module a build loaded
+    std::map<std::string, std::string> module_names;  // a module's file -> its name, `geo`, `std::io`
+    std::set<std::string> headers;              // each file the reading of the C headers read
+    std::map<Place, TextRange> docs;            // a declaration's name -> its doc comment
+    std::set<Place> cdecls;                     // each place of a C declaration a record targets
 };
 
 /** Store `text` as a number in `value`; false, leaving it alone, unless `text` is all digits. */
@@ -183,6 +188,18 @@ Index parse_index(const std::string &text) {
             index.callable.insert(place_of(f, 1));
         } else if (head == "scope") {
             index.modules.insert(f[1]);
+        } else if (head == "module") {
+            index.module_names.emplace(f[1], f[2]);
+        } else if (head == "header") {
+            index.headers.insert(f[1]);
+        } else if (head == "cdecl") {
+            index.cdecls.insert(place_of(f, 1));
+        } else if (head == "doc") {
+            TextRange &doc = index.docs[place_of(f, 1)];
+            parse_number(f[4], doc.line);
+            parse_number(f[5], doc.col);
+            parse_number(f[6], doc.end_line);
+            parse_number(f[7], doc.end_col);
         }
     }
 
@@ -232,34 +249,23 @@ std::string line_list(const std::vector<uint32_t> &lines) {
 }
 
 /**
- * A line's code before a comment that starts outside string and character literals: a block comment that closes on
- * the line with code after it is skipped, so the `//` in `"http://x"` starts no comment, nor does a block comment
- * between a function's parameters.
+ * What a use of a callee does on `lines`, by its access (docs/build.md, The editor index), and what an answer cannot
+ * follow from there: a call, its address taken, a macro's argument or its value read.
  */
-std::string_view code_of(std::string_view line) {
-    char quote = 0;
-
-    for (size_t i = 0; i < line.size(); i++) {
-        if (quote != 0 && line[i] == '\\') {
-            i++;  // an escape: the next character ends no literal
-        } else if (quote != 0) {
-            quote = line[i] == quote ? 0 : quote;
-        } else if (line[i] == '"' || line[i] == '\'') {
-            quote = line[i];
-        } else if (line.substr(i, 2) == "//") {
-            return line.substr(0, i);
-        } else if (line.substr(i, 2) == "/*") {
-            size_t close = line.find("*/", i + 2);
-
-            if (close == std::string_view::npos || trimmed(line.substr(close + 2)).empty()) {
-                return line.substr(0, i);
-            }
-
-            i = close + 1;
-        }
+std::string use_text(const std::string &access, const std::vector<uint32_t> &lines) {
+    if (access == "address") {
+        return "takes its address on " + line_list(lines) + " (calls through that pointer are not followed)";
     }
 
-    return line;
+    if (access == "read") {
+        return "reads it on " + line_list(lines) + " (calls through the value read are not followed)";
+    }
+
+    if (access == "macro") {
+        return "passes it to a macro on " + line_list(lines) + " (what the expansion does with it is not followed)";
+    }
+
+    return "calls on " + line_list(lines);
 }
 
 /** Answers the kinds of query from one parsed index, reading source lines as the checks read them. */
@@ -363,11 +369,11 @@ private:
         }
     }
 
-    /** Whether a subject's Cove `file` is a module a build loaded; any other file is not judged here. */
+    /** Whether a subject's `file` is a module's or a header's that a build read. */
     bool loaded(const std::string &file) {
-        auto same = [&](const std::string &module) { return same_file(file, module); };
+        auto same = [&](const std::string &read) { return same_file(file, read); };
 
-        return !file.ends_with(".cove") || std::ranges::any_of(_index.modules, same);
+        return std::ranges::any_of(_index.modules, same) || std::ranges::any_of(_index.headers, same);
     }
 
     /** The record at `place`, else one standing for it, with `hint`'s kind and length, as for a C declaration. */
@@ -394,19 +400,14 @@ private:
     }
 
     /**
-     * Whether a subject, `name` or `Q::…::name`, ends the record's scope path: the segments of its file's path up to
-     * the first `.` of the file name, then those of its container, then its name.
+     * Whether a subject, `name` or `Q::…::name`, ends the record's scope path: its module's name (a `module` line),
+     * then its container, then its name.
      */
     bool named(const Record &r, const std::string &subject) {
-        fs::path file = r.at.file;
-        std::string base = file.filename().string();
-        std::string path;
+        auto module = _index.module_names.find(r.at.file);
+        std::string path = module != _index.module_names.end() ? "::" + module->second : "";
 
-        for (char c : (file.parent_path() / base.substr(0, base.find('.'))).string()) {
-            path += c == '/' ? std::string("::") : std::string(1, c);
-        }
-
-        return ("::" + path + "::" + qualified(r)).ends_with("::" + subject);
+        return (path + "::" + qualified(r)).ends_with("::" + subject);
     }
 
     /** A declaration's lines (span_of), its first to its signature's last. */
@@ -417,15 +418,19 @@ private:
     }
 
     /**
-     * A declaration as one line: its lines from its first to its signature's last, each trimmed and cut at a comment
-     * (code_of), joined by spaces, without a `{` at the end; a declaration without a `span` line, its name's line.
+     * A declaration as one line: its lines from its first to its signature's last, the last cut where a doc comment
+     * on it starts (a `doc` line), each trimmed, joined by spaces, without a `{` at the end; a declaration without a
+     * `span` line, its name's line.
      */
     std::string declaration(const Place &place) {
         Span span = span_of(place);
+        auto doc = _index.docs.find(place);
+        bool trailing = doc != _index.docs.end() && doc->second.line == span.signature;
+        uint32_t cut = trailing ? doc->second.col - 1 : UINT32_MAX;  // the byte where the doc comment starts
         std::string text;
 
         for (uint32_t n = span.first; n <= span.signature; n++) {
-            std::string_view code = trimmed(code_of(line(place.file, n)));
+            std::string_view code = trimmed(line(place.file, n).substr(0, n == span.signature ? cut : UINT32_MAX));
             text += std::string(!text.empty() && !code.empty() ? " " : "") + std::string(code);
         }
 
@@ -496,8 +501,7 @@ private:
         std::set<Place> c_declarations;
 
         for (const Record &r : _index.records) {
-            bool in_c = !r.target.file.ends_with(".cove") || r.kind == "macro";
-            bool bare = r.role == "use" && !r.target.file.empty() && in_c && subject.find("::") == std::string::npos;
+            bool bare = r.role == "use" && _index.cdecls.contains(r.target) && subject.find("::") == std::string::npos;
 
             if (bare && name(r) == subject && c_declarations.insert(r.target).second) {
                 found.push_back(record(r.target, r));
@@ -587,27 +591,6 @@ private:
     }
 
     /**
-     * The first line of a declaration's doc comment, the run of `//` lines or the block comment just above its first
-     * line, else that line.
-     */
-    uint32_t doc_start(const Place &place) {
-        uint32_t first = span_of(place).first;
-        std::string_view above = trimmed(line(place.file, first - 1));
-
-        if (above.starts_with("//")) {
-            while (first > 1 && trimmed(line(place.file, first - 1)).starts_with("//")) {
-                first--;
-            }
-        } else if (above.ends_with("*/")) {
-            do {
-                first--;
-            } while (first > 1 && line(place.file, first).find("/*") == std::string_view::npos);
-        }
-
-        return first;
-    }
-
-    /**
      * `show`: per subject its declaration line, then its doc comment and its lines, at most MAX_SHOW_LINES; for a
      * function, those of its definition.
      */
@@ -616,7 +599,8 @@ private:
             const Block *body = function_block(s.at);
             Place at = body != nullptr ? body->from : s.at;
             uint32_t last = body != nullptr ? body->to.line : span_of(at).last;
-            uint32_t first = doc_start(at);
+            auto doc = _index.docs.find(at);  // its doc comment's first line, when it stands above it
+            uint32_t first = std::min(span_of(at).first, doc != _index.docs.end() ? doc->second.line : UINT32_MAX);
             uint32_t shown = std::min(last, first + MAX_SHOW_LINES - 1);
             _out << declaration_line(s) << '\n';
 
@@ -719,61 +703,56 @@ private:
         std::string head =
             caller.line != 0 ? format(caller) + ": " + r.kind + ' ' + qualified(r) : caller.file + ": file scope";
 
-        if (access == "address") {
-            return head + ": takes its address on " + line_list(lines) + " (calls through that pointer are not followed)";
-        }
-
-        if (access == "read") {
-            return head + ": reads it on " + line_list(lines) + " (calls through the value read are not followed)";
-        }
-
-        if (access == "macro") {
-            return head + ": passes it to a macro on " + line_list(lines) + " (what the expansion does with it is not " +
-                   "followed)";
-        }
-
         if (!trait.empty()) {
             return head + ": calls through trait '" + trait + "' on " + line_list(lines) + ", which may call another impl";
         }
 
-        return head + ": calls on " + line_list(lines);
+        return head + ": " + use_text(access, lines);
     }
 
     /**
-     * `callees`: per subject its declaration line, then one for each function or method its body calls, each once,
-     * and for each pointer and function-like macro it calls, the lines of those calls and what the answer cannot follow.
+     * `callees`: per subject its declaration line, then a line per callee and use its body makes, in the order of their
+     * first use: a function or method it calls, each once; a pointer and a function-like macro it calls, with the lines
+     * of those calls and what the answer cannot follow; and what can be called, a function, a method or a value of a
+     * `callable` line, whose address it takes, that it passes to a macro or whose value it reads, as `callers` says.
      */
     void callees(const std::vector<Record> &subjects) {
         for (const Record &s : subjects) {
             const Block *body = function_block(s.at);
-            std::vector<Place> order;
-            std::map<Place, std::pair<Record, std::vector<uint32_t>>> calls;  // callee -> its record and the lines
+            using Use = std::pair<Place, std::string>;  // the callee, the access
+            std::vector<Use> order;
+            std::map<Use, std::pair<Record, std::vector<uint32_t>>> uses;  // its record and the lines
             _out << declaration_line(s) << '\n';
 
             for (const Record &r : _index.records) {
                 bool inside = body != nullptr && body->from <= r.at && r.at <= body->to;
+                bool callable = is_function(r) || _index.callable.contains(r.target);
+                bool passed = r.access == "address" || r.access == "macro" || r.access == "read";
 
-                if (!inside || r.access != "call" || r.target.file.empty()) {
+                if (!inside || r.target.file.empty() || (r.access != "call" && !(callable && passed))) {
                     continue;
                 }
 
-                auto [found, added] = calls.try_emplace(r.target, record(r.target, r), std::vector<uint32_t>{});
-                order.insert(order.end(), added ? 1 : 0, r.target);
+                Use use{r.target, r.access};
+                auto [found, added] = uses.try_emplace(use, record(r.target, r), std::vector<uint32_t>{});
+                order.insert(order.end(), added ? 1 : 0, use);
 
                 if (std::ranges::find(found->second.second, r.at.line) == found->second.second.end()) {
                     found->second.second.push_back(r.at.line);
                 }
             }
 
-            for (const Place &callee : order) {
-                const auto &[t, lines] = calls.at(callee);
-                bool macro = t.kind == "macro";
-                std::string through = macro ? "calls on " + line_list(lines) + ": the calls in its expansion are not "
-                                                                              "followed"
-                                            : "calls through it on " + line_list(lines) + ": the functions it points "
-                                                                                          "to are not followed";
-                _out << "  " << (is_function(t) ? declaration_line(t) : format(t.at) + ": " + t.kind + ' ' +
-                                                                            qualified(t) + ": " + through)
+            for (const Use &use : order) {
+                const auto &[t, lines] = uses.at(use);
+                std::string head = format(t.at) + ": " + t.kind + ' ' + qualified(t) + ": ";
+                std::string unfollowed = t.kind == "macro" ? "the calls in its expansion are not followed"
+                                                           : "the functions it points to are not followed";
+                std::string through = (t.kind == "macro" ? "calls on " : "calls through it on ") + line_list(lines) +
+                                      ": " + unfollowed;
+                _out << "  "
+                     << (use.second != "call" ? head + use_text(use.second, lines)
+                         : is_function(t)     ? declaration_line(t)
+                                              : head + through)
                      << '\n';
             }
 

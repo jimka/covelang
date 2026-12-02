@@ -34,8 +34,6 @@ public:
         while (_tok.is("import") || at_export_import()) {
             out.imports.push_back(parse_import());
         }
-
-        out.body_offset = _tok.loc.offset;
     }
 
 private:
@@ -64,6 +62,7 @@ private:
             parse_module_import(import);
         }
 
+        import.end = _tok.loc;
         expect(";", "after import");
 
         return import;
@@ -127,6 +126,7 @@ private:
     void parse_name_list(Import &import) {
         bool is_c_header = import.kind == ImportKind::CHeader;
         Loc open = _tok.loc;
+        import.list_open = open;
         advance();
 
         if (import.is_export && _tok.is("}")) {
@@ -171,6 +171,7 @@ private:
             advance();
         }
 
+        import.list_close = _tok.loc;
         expect("}", "to close the import list");
     }
 

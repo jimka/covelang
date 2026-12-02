@@ -9,10 +9,12 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <filesystem>
 #include <functional>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <ranges>
 #include <set>
 #include <sstream>
@@ -218,6 +220,7 @@ struct MacroProbes {
     const SemType *type_name = nullptr;  // the type its expansion names, when it is a type (spec 2.4)
     std::vector<MacroRole> roles;        // a function-like one's: the roles of its canonical call's arguments
     std::vector<std::string> references; // what its value or type probe references (CName::references)
+    bool effects = false;                // its value probe's expansion may do more than give its value (has_effects)
 };
 
 /** A macro definition of a C file, in the order its preprocessing record lists them (read_macros). */
@@ -365,6 +368,8 @@ private:
     void collect_fields(CXType record, std::vector<Field> &out);
     std::string assert_file();
     void note_contents(CXTranslationUnit unit, CXFile file);
+    const std::vector<Comment> &comments_of(CXCursor cursor);
+    TextRange documented(CXCursor cursor, unsigned signature);
 
     Program &_program;
     TypeTable &_types;
@@ -401,6 +406,7 @@ private:
     std::string _question_key;                     // its context's key
     bool _question_warnings = false;               // it was parsed with RETURNS_FLAGS
     std::vector<TagInfo *> _question_tags;         // the Cove tags of the question being read, which tag_of returns
+    std::unordered_map<std::string, std::vector<Comment>> _comments;  // each file's by name, once a run (comments_of)
 };
 
 /** `clang_visitChildren`'s callback: hand each child cursor to the HeaderReader in `reader`. */
@@ -715,6 +721,22 @@ std::vector<std::string> read_uses_word(const std::string &word) {
     }
 
     return uses;
+}
+
+/** A doc comment's range as the header cache writes it: `line:col:end_line:end_col`, `-` for none. */
+std::string range_word(const TextRange &range) {
+    return range.line == 0 ? "-"
+                           : std::to_string(range.line) + ':' + std::to_string(range.col) + ':' +
+                                 std::to_string(range.end_line) + ':' + std::to_string(range.end_col);
+}
+
+/** The range range_word wrote as `word`. */
+TextRange read_range_word(const std::string &word) {
+    TextRange range;
+    char colon = 0;
+    std::istringstream(word) >> range.line >> colon >> range.col >> colon >> range.end_line >> colon >> range.end_col;
+
+    return word == "-" ? TextRange{} : range;
 }
 
 /** A referenced declaration's key: `struct tm` for a named tag, else its spelling; empty for an anonymous tag. */
@@ -1061,6 +1083,7 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         c->constant = found.constant;
         c->roles = found.roles;
         c->references = found.references;
+        c->effects = found.effects;
         c->definition = std::move(shape.definition);
         c->pastes = std::move(shape.pastes);
     }
@@ -1088,7 +1111,66 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         c->file = std::move(place.file);
         c->line = place.line;
         c->col = place.col;
+        c->doc = documented(cursor, c->last_line);
     }
+}
+
+/**
+ * The comments of the file `cursor` is in, where its macro expansion puts it, from libclang's tokens, which hold them,
+ * once per file this run reads: each with whether only blanks stand before it and after it on its lines.
+ */
+const std::vector<Comment> &HeaderReader::comments_of(CXCursor cursor) {
+    CXFile file = nullptr;
+    clang_getExpansionLocation(clang_getCursorLocation(cursor), &file, nullptr, nullptr, nullptr);
+    auto [found, is_new] = _comments.try_emplace(file != nullptr ? take(clang_getFileName(file)) : "");
+    CXTranslationUnit unit = clang_Cursor_getTranslationUnit(cursor);
+    size_t size = 0;
+    const char *text = is_new && file != nullptr ? clang_getFileContents(unit, file, &size) : nullptr;
+
+    if (text == nullptr) {
+        return found->second;
+    }
+
+    std::string_view bytes(text, size);
+    auto blank = [&bytes](size_t from, size_t to) {
+        return bytes.substr(from, to - from).find_first_not_of(" \t\f\v") == std::string_view::npos;
+    };
+    CXSourceRange whole = clang_getRange(clang_getLocationForOffset(unit, file, 0),
+                                         clang_getLocationForOffset(unit, file, static_cast<unsigned>(size)));
+    CXToken *tokens = nullptr;
+    unsigned count = 0;
+    clang_tokenize(unit, whole, &tokens, &count);
+
+    for (unsigned i = 0; i < count; i++) {
+        if (clang_getTokenKind(tokens[i]) != CXToken_Comment) {
+            continue;
+        }
+
+        CXSourceRange extent = clang_getTokenExtent(unit, tokens[i]);
+        Comment comment;
+        unsigned start = 0;
+        unsigned end = 0;
+        TextRange &range = comment.range;
+        clang_getSpellingLocation(clang_getRangeStart(extent), nullptr, &range.line, &range.col, &start);
+        clang_getSpellingLocation(clang_getRangeEnd(extent), nullptr, &range.end_line, &range.end_col, &end);
+        size_t line_start = start == 0 ? 0 : bytes.rfind('\n', start - 1) + 1;  // npos + 1 is 0
+        comment.line_comment = bytes.substr(start, 2) == "//";
+        comment.alone_before = blank(line_start, start);
+        comment.alone_after = blank(end, std::min(bytes.find('\n', end), size));
+        found->second.push_back(comment);
+    }
+
+    clang_disposeTokens(unit, tokens, count);
+
+    return found->second;
+}
+
+/** The doc comment of the declaration `cursor`, whose signature ends on line `signature` (doc_comment). */
+TextRange HeaderReader::documented(CXCursor cursor, unsigned signature) {
+    unsigned first = 0;
+    clang_getExpansionLocation(clang_getRangeStart(clang_getCursorExtent(cursor)), nullptr, &first, nullptr, nullptr);
+
+    return doc_comment(comments_of(cursor), first, signature);
 }
 
 /**
@@ -1115,6 +1197,62 @@ std::vector<CXCursor> children_of(CXCursor cursor, CXCursorKind kind) {
     std::erase_if(children, [kind](CXCursor child) { return clang_getCursorKind(child) != kind; });
 
     return children;
+}
+
+/**
+ * True for a value question's address and null pointer probes, `__cove_address__` and `__cove_null__`, whose own `&`
+ * and initialization are no use the expansion makes, so read_accesses and has_effects leave them out.
+ */
+bool probe_only(CXCursor cursor) {
+    std::string name = take(clang_getCursorSpelling(cursor));
+
+    return clang_getCursorKind(cursor) == CXCursor_VarDecl && (name == "__cove_address__" || name == "__cove_null__");
+}
+
+/**
+ * True if evaluating the expression under `cursor` may do more than give its value, an `item` line's `effect`: a call,
+ * an assignment, `++`, `--` or a read of a volatile object, a name's, a member's, an element's or a dereference's, not
+ * `addressed`, past parentheses and `.`. C evaluates no operand of `alignof`, nor one of `sizeof` but a variable-length
+ * array's, which alone makes it no integer constant, nor a `_Generic`'s controlling expression (C23 6.5.1.1,
+ * 6.5.3.4), which are left out, as are a value question's own probes (probe_only); a `_Generic`'s associations all
+ * count, as libclang's cursors do not say which it selects.
+ */
+bool has_effects(CXCursor cursor, bool addressed = false) {
+    CXCursorKind kind = clang_getCursorKind(cursor);
+    CXUnaryOperatorKind unary = kind == CXCursor_UnaryOperator ? clang_getCursorUnaryOperatorKind(cursor)
+                                                               : CXUnaryOperator_Invalid;
+    bool stores = kind == CXCursor_CompoundAssignOperator || unary == CXUnaryOperator_PreInc ||
+                  unary == CXUnaryOperator_PostInc || unary == CXUnaryOperator_PreDec ||
+                  unary == CXUnaryOperator_PostDec ||
+                  (kind == CXCursor_BinaryOperator && clang_getCursorBinaryOperatorKind(cursor) == CXBinaryOperator_Assign);
+    bool lvalue = kind == CXCursor_DeclRefExpr || kind == CXCursor_MemberRefExpr || kind == CXCursor_ArraySubscriptExpr ||
+                  unary == CXUnaryOperator_Deref;
+
+    if (probe_only(cursor)) {
+        return false;
+    }
+
+    if (kind == CXCursor_CallExpr || stores ||
+        (lvalue && !addressed && clang_isVolatileQualifiedType(clang_getCursorType(cursor)) != 0)) {
+        return true;
+    }
+
+    std::vector<CXCursor> children;
+    clang_visitChildren(cursor, visit_child, &children);
+    size_t first = kind == CXCursor_GenericSelectionExpr ? 1 : 0;  // the controlling expression
+    bool dot = kind == CXCursor_MemberRefExpr && !children.empty() &&
+               clang_getCursorType(children.front()).kind != CXType_Pointer;  // `.`, not `->`, which reads the pointer
+    bool passes = unary == CXUnaryOperator_AddrOf || (kind == CXCursor_ParenExpr && addressed) || (dot && addressed);
+    CXEvalResult constant = kind == CXCursor_UnaryExpr ? clang_Cursor_Evaluate(cursor) : nullptr;  // sizeof, alignof
+
+    if (constant != nullptr) {
+        clang_EvalResult_dispose(constant);
+
+        return false;
+    }
+
+    return std::any_of(children.begin() + static_cast<std::ptrdiff_t>(std::min(first, children.size())), children.end(),
+                       [passes](CXCursor child) { return has_effects(child, passes); });
 }
 
 /**
@@ -1509,6 +1647,7 @@ void HeaderReader::read_probes(CXTranslationUnit unit, const ProbeText &text,
             found.type = type;
             found.constant = is_integer(type) ? probe_value(probe) : std::nullopt;
             found.references = references_of(probe);
+            found.effects = has_effects(probe);
         }
     }
 
@@ -1813,6 +1952,7 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
                         : definitions.empty() ? &_types.c_tag(kind, name)
                                               : &_types.distinct_c_tag(kind, name);
         entry->second->c_place = place;
+        entry->second->c_place.doc = documented(defined ? definition : declaration, place.line);
         entry->second->c_definitions = own_name && !defined ? definitions : std::vector<CPlace>{};
 
         // A definition goes to the tag of the parses that only declare its kind and name, whichever is read first.
@@ -1854,7 +1994,12 @@ void HeaderReader::collect_fields(CXType record, std::vector<Field> &out) {
                 out.push_back(std::move(member));
             }
         } else if (std::string name = take(clang_getCursorSpelling(field)); !name.empty()) {
-            out.push_back(Field{std::move(name), convert(type), false, Loc{}, place_of(field),
+            CPlace place = place_of(field);
+            unsigned last = 0;
+            CXSourceLocation end = clang_getRangeEnd(clang_getCursorExtent(field));
+            clang_getExpansionLocation(end, nullptr, &last, nullptr, nullptr);
+            place.doc = documented(field, last);
+            out.push_back(Field{std::move(name), convert(type), false, Loc{}, std::move(place),
                                 type_place_of(clang_getCursorType(field))});
         }
     }
@@ -2383,8 +2528,10 @@ void HeaderReader::read_entries(std::istream &in) {
         std::string references;
         std::string pastes;
         int internal = 0;
+        int effects = 0;
         std::string lookups;
         std::string name;
+        std::string doc;  // a doc comment's range (range_word)
 
         if (word == "tag") {
             int shared = 0;
@@ -2411,7 +2558,8 @@ void HeaderReader::read_entries(std::istream &in) {
         } else if (word == "place") {
             in >> index;
             CPlace &place = tags.at(index)->c_place;
-            in >> place.line >> place.col;
+            in >> place.line >> place.col >> doc;
+            place.doc = read_range_word(doc);
             in.get();  // the space before the file, which may contain spaces
             std::getline(in, place.file);
         } else if (word == "fields") {
@@ -2465,7 +2613,7 @@ void HeaderReader::read_entries(std::istream &in) {
         } else {
             in >> index >> type >> must_use >> function_like >> names_type >> parenthesized >> params >>
                 variadic >> system >> c_kind >> addressable >> command_line >> shape_unknown >> roles >> uses >>
-                references >> pastes >> internal >> lookups;
+                references >> pastes >> internal >> effects >> lookups;
             CDeclarations &c = context->entry(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
             CName entry{types.at(type), must_use != 0, static_cast<CKind>(c_kind), addressable != 0};
@@ -2487,9 +2635,11 @@ void HeaderReader::read_entries(std::istream &in) {
             read.references = read_uses_word(references);
             read.pastes = read_pastes_word(pastes);
             read.internal = internal != 0;
+            read.effects = effects != 0;
             read.lookups = read_uses_word(lookups);
             in >> read.first_line >> read.last_line >> read.type_place.line >> read.type_place.col >> read.line >>
-                read.col;
+                read.col >> doc;
+            read.doc = read_range_word(doc);
             in.get();  // the space before the file, which may contain spaces
             std::getline(in, read.file);
             std::getline(in, read.type_place.file);  // a line of its own, as it may contain spaces too
@@ -2508,8 +2658,10 @@ void HeaderReader::read_tag_fields(std::istream &in, TagInfo &tag, const std::ve
     for (Field &field : tag.fields) {
         size_t type = 0;
         size_t anonymous = 0;
+        std::string doc;
         in >> type >> field.c_place.line >> field.c_place.col >> field.c_type_place.line >> field.c_type_place.col >>
-            anonymous >> field.name;
+            anonymous >> field.name >> doc;
+        field.c_place.doc = read_range_word(doc);
         field.anonymous = _tag_list.at(anonymous);  // 0, none, is null
         in.get();  // the space before the file, which may contain spaces
         std::getline(in, field.c_place.file);
@@ -2661,7 +2813,7 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
     for (const TagInfo *tag : tags | std::views::drop(1)) {
         if (!tag->c_place.file.empty()) {
             body << "place " << _tag_ids.at(tag) << ' ' << tag->c_place.line << ' ' << tag->c_place.col << ' '
-                 << tag->c_place.file << '\n';
+                 << range_word(tag->c_place.doc) << ' ' << tag->c_place.file << '\n';
         }
 
         for (const CPlace &place : tag->c_definitions) {
@@ -2675,7 +2827,8 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                 const CPlace &to = field.c_type_place;
                 body << write_type(field.type, head, _type_ids, tag_index) << ' ' << field.c_place.line << ' '
                      << field.c_place.col << ' ' << to.line << ' ' << to.col << ' ' << _tag_ids.at(field.anonymous)
-                     << ' ' << field.name << ' ' << field.c_place.file << '\n' << to.file << '\n';
+                     << ' ' << field.name << ' ' << range_word(field.c_place.doc) << ' ' << field.c_place.file << '\n'
+                     << to.file << '\n';
             }
         }
     }
@@ -2714,10 +2867,12 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                          << static_cast<int>(c.addressable) << ' ' << static_cast<int>(c.command_line) << ' '
                          << static_cast<int>(c.shape_unknown) << ' ' << role_word(c.roles) << ' ' << uses_word(c.uses)
                          << ' ' << uses_word(c.references) << ' ' << pastes_word(c.pastes) << ' '
-                         << static_cast<int>(c.internal) << ' ' << uses_word(c.lookups) << ' ' << c.directive << ' '
+                         << static_cast<int>(c.internal) << ' ' << static_cast<int>(c.effects) << ' '
+                         << uses_word(c.lookups) << ' ' << c.directive << ' '
                          << constant_text(c.constant) << ' ' << write_type(c.enum_type, head, _type_ids, tag_index)
                          << ' ' << name << ' ' << c.first_line << ' ' << c.last_line << ' ' << c.type_place.line << ' '
-                         << c.type_place.col << ' ' << c.line << ' ' << c.col << ' ' << c.file << '\n'
+                         << c.type_place.col << ' ' << c.line << ' ' << c.col << ' ' << range_word(c.doc) << ' '
+                         << c.file << '\n'
                          << c.type_place.file << '\n' << c.definition << '\n';
                 }
             }
@@ -2922,6 +3077,100 @@ std::vector<std::string> question_references(CXTranslationUnit unit) {
     return {keys.begin(), keys.end()};
 }
 
+/** The stand-in number `n` of a cast to `__cove_arg_<n> *` (check_macros.cpp), or nullopt for another cursor. */
+std::optional<size_t> stand_in_cast(CXCursor cursor) {
+    std::string type = take(clang_getTypeSpelling(clang_getCursorType(cursor)));
+    constexpr std::string_view STAND_IN = "__cove_arg_";
+    size_t n = 0;
+    bool cast = clang_getCursorKind(cursor) == CXCursor_CStyleCastExpr && type.starts_with(STAND_IN) &&
+                type.ends_with(" *");
+    const char *digits = type.data() + STAND_IN.size();
+    auto [end, ec] = cast ? std::from_chars(digits, type.data() + type.size() - 2, n) : std::from_chars_result{};
+
+    return cast && ec == std::errc() && end == type.data() + type.size() - 2 ? std::optional(n) : std::nullopt;
+}
+
+/**
+ * How the expression above the stand-in at the end of `path`, the cursors from a probe down to the `*` over its cast,
+ * uses it (MacroAnswer::accesses): walking up through parentheses, implicit conversions, each `*` and each subscript
+ * of which it is the array, the callee of a call calls it; past a `*` or a subscript it is read; else the operand of
+ * `&` has its address taken, the operand of `++` or `--` and the left operand of an assignment are written, and
+ * anything else reads it.
+ */
+char stand_in_access(const std::vector<CXCursor> &path) {
+    size_t at = path.size() - 1;
+    bool passed = false;
+    auto first_child = [](CXCursor parent, CXCursor child) {
+        std::vector<CXCursor> children;
+        clang_visitChildren(parent, visit_child, &children);
+
+        return !children.empty() && clang_equalCursors(children.front(), child) != 0;
+    };
+    auto unary = [&](size_t i) {
+        return clang_getCursorKind(path[i]) == CXCursor_UnaryOperator ? clang_getCursorUnaryOperatorKind(path[i])
+                                                                        : CXUnaryOperator_Invalid;
+    };
+
+    for (; at > 0; at--) {
+        CXCursorKind parent = clang_getCursorKind(path[at - 1]);
+        bool subscript = parent == CXCursor_ArraySubscriptExpr && first_child(path[at - 1], path[at]);
+        bool through = parent == CXCursor_ParenExpr || parent == CXCursor_UnexposedExpr ||
+                       unary(at - 1) == CXUnaryOperator_Deref || subscript;
+
+        if (!through) {
+            break;
+        }
+
+        passed = passed || subscript || unary(at - 1) == CXUnaryOperator_Deref;
+    }
+
+    CXCursorKind parent = at > 0 ? clang_getCursorKind(path[at - 1]) : CXCursor_UnexposedExpr;
+    CXUnaryOperatorKind op = at > 0 ? unary(at - 1) : CXUnaryOperator_Invalid;
+    bool left = at > 0 && first_child(path[at - 1], path[at]);
+    bool assigned = parent == CXCursor_CompoundAssignOperator ||
+                    (parent == CXCursor_BinaryOperator &&
+                     clang_getCursorBinaryOperatorKind(path[at - 1]) == CXBinaryOperator_Assign);
+    bool stepped = op == CXUnaryOperator_PreInc || op == CXUnaryOperator_PostInc || op == CXUnaryOperator_PreDec ||
+                   op == CXUnaryOperator_PostDec;
+
+    return parent == CXCursor_CallExpr && left ? 'c'
+           : passed                          ? 'r'
+           : op == CXUnaryOperator_AddrOf    ? 'a'
+           : stepped || (assigned && left)   ? 'w'
+                                             : 'r';
+}
+
+/**
+ * Fill `accesses` with how the expansion in `probe`, a question's `__cove_value__` or `__cove_stmt__`, uses each
+ * stand-in (stand_in_access), the first of `w`, `c`, `a` and `r` for one it uses several times, the address and null
+ * pointer probes left out (probe_only).
+ */
+void read_accesses(CXCursor probe, std::string &accesses) {
+    std::vector<CXCursor> path{probe};
+    constexpr std::string_view ORDER = "wcar?";  // the strongest first; `?` for one not met
+    std::function<void()> visit = [&]() {
+        std::vector<CXCursor> children;
+        clang_visitChildren(path.back(), visit_child, &children);
+        std::erase_if(children, probe_only);
+        bool deref = clang_getCursorKind(path.back()) == CXCursor_UnaryOperator &&
+                     clang_getCursorUnaryOperatorKind(path.back()) == CXUnaryOperator_Deref;
+        std::optional<size_t> n = deref && !children.empty() ? stand_in_cast(children.front()) : std::nullopt;
+
+        if (n) {
+            accesses.resize(std::max(accesses.size(), *n + 1), '?');
+            char access = stand_in_access(path);
+            accesses[*n] = ORDER.find(access) < ORDER.find(accesses[*n]) ? access : accesses[*n];
+        }
+
+        for (CXCursor child : n ? std::vector<CXCursor>{} : children) {
+            path.push_back(child);
+            visit();
+            path.pop_back();
+        }
+    };
+    visit();
+}
+
 /**
  * Read the probes of a question's parse into an answer (MacroAnswer), with libclang's first error in the question, and
  * the roles of the pieces of `roles` when it is not null (read_roles). The warning FALLS_OFF, matched by its fixed text
@@ -3011,6 +3260,18 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
 
     answer.references = question_references(unit);
 
+    // Only from a probe C accepts: a value probe with a type, as its address and null pointer lines may be errors.
+    for (CXCursor top : children_of(root, CXCursor_FunctionDecl)) {
+        std::string probe = take(clang_getCursorSpelling(top));
+
+        bool accepted = probe == "__cove_stmt__" ? answer.problem.empty() : answer.value != nullptr;
+
+        if ((probe == "__cove_stmt__" || probe == "__cove_value__") && accepted) {
+            read_accesses(top, answer.accesses);
+            answer.effects = answer.effects.value_or(false) || has_effects(top);
+        }
+    }
+
     return answer;
 }
 
@@ -3056,9 +3317,9 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
 /**
  * An answer as save_answers writes it: its types (write_type), their tags by the header cache's index or as `c<k>` for
  * the `k`th of `cove_tags`, then `result <type> <value> <declares_at_file_scope> <addressable> <null_pointer>
- * <falls_off>`, a `declared <type> <kind> <uses> <name>` line per name (uses_word), a `roles` line (role_word), a
- * `references` line (uses_word) and a `problem` line; "" for one whose types hold another tag, which only this run's
- * parses know.
+ * <falls_off>`, a `declared <type> <kind> <uses> <name>` line per name (uses_word), a `roles` line (role_word), an
+ * `accesses` line, `-` for none, a `references` line (uses_word) and a `problem` line; "" for one whose types hold
+ * another tag, which only this run's parses know.
  */
 std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags) {
     std::ostringstream out;
@@ -3093,6 +3354,8 @@ std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<T
     }
 
     out << "roles " << role_word(answer.roles) << '\n';
+    out << "accesses " << (answer.accesses.empty() ? "-" : answer.accesses) << '\n';
+    out << "effects " << (answer.effects ? std::to_string(static_cast<int>(*answer.effects)) : "-") << '\n';
     out << "references " << uses_word(answer.references) << '\n';
     out << "problem " << answer.problem << '\n';
 
@@ -3134,6 +3397,12 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
         } else if (word == "roles") {
             in >> word;
             answer.roles = read_role_word(word);
+        } else if (word == "accesses") {
+            in >> word;
+            answer.accesses = word == "-" ? "" : word;
+        } else if (word == "effects") {
+            in >> word;
+            answer.effects = word == "-" ? std::nullopt : std::optional(word == "1");
         } else if (word == "references") {
             in >> word;
             answer.references = read_uses_word(word);

@@ -424,15 +424,15 @@ const early = (async () => {
     assert.match((await waiting)?.contents.value ?? '', /int twice\(int x\)/);
     index.useSettle(null);
 
-    // A check sends, besides the unsaved Cove documents, each unsaved C header and each open Cove document that is
-    // not on disk; a header's change, after the pause, and its save check each target whose index lists it; a Cove
-    // document closed unsaved checks its targets again.
+    // A check sends, besides the unsaved Cove documents, each unsaved document of a file, a C header whose name does
+    // not end in `.h` among them, and each open Cove document that is not on disk; a header's change, after the pause,
+    // and its save check each target whose index lists it; a Cove document closed unsaved checks its targets again.
     const held = `${process.cwd()}/held`;
     fs.mkdirSync(`${held}/source`, { recursive: true });
     fs.writeFileSync(`${held}/cove.project`, '[project]\nname = "held"\n');
-    fs.writeFileSync(`${held}/source/calc.h`, 'int twice(int);\n');
-    fs.writeFileSync(`${held}/source/main.cove`, 'import c "calc.h";\n\nint main() {\n    return twice(0);\n}\n');
-    const header = { languageId: 'c', uri: { scheme: 'file', fsPath: `${held}/source/calc.h` }, isDirty: true,
+    fs.writeFileSync(`${held}/source/cfg.inc`, 'int twice(int);\n');
+    fs.writeFileSync(`${held}/source/main.cove`, 'import c "cfg.inc";\n\nint main() {\n    return twice(0);\n}\n');
+    const header = { languageId: 'c', uri: { scheme: 'file', fsPath: `${held}/source/cfg.inc` }, isDirty: true,
         getText: () => 'int twice(int);\nint thrice(int);\n' };
     const fresh = { languageId: 'cove', uri: { scheme: 'file', fsPath: `${held}/source/fresh.cove` }, isDirty: false,
         getText: () => 'int zero(void) {\n    return 0;\n}\n' };
@@ -442,9 +442,9 @@ const early = (async () => {
     await checked;
     const heldTarget = checkTarget(`${held}/source/main.cove`);
     const sentText = written.at(-1);
-    assert.ok(sentText.includes(`${held}/source/calc.h\nint twice(int);\nint thrice(int);\n`), sentText);
+    assert.ok(sentText.includes(`${held}/source/cfg.inc\nint twice(int);\nint thrice(int);\n`), sentText);
     assert.ok(sentText.includes(`${held}/source/fresh.cove\nint zero(void)`) && !sentText.includes('import c'), sentText);
-    assert.deepStrictEqual(index.readersOf(`${held}/source/calc.h`), [heldTarget]);
+    assert.deepStrictEqual(index.readersOf(`${held}/source/cfg.inc`), [heldTarget]);
     count = spawned.length;
     changes({ document: header, contentChanges: [{ text: 'x' }] });
     assert.strictEqual(spawned.length, count);
@@ -464,11 +464,11 @@ const early = (async () => {
     await heldChecks.checkNow(heldTarget);
     // In a project with both builds, which share one slot, a header's save checks each build that read it, one after
     // the other, so that neither stops the other's check.
-    fs.writeFileSync(`${held}/source/held_test.cove`, 'import c "calc.h";\n\n[[test]] void zero() {\n' +
+    fs.writeFileSync(`${held}/source/held_test.cove`, 'import c "cfg.inc";\n\n[[test]] void zero() {\n' +
         '    (void)twice(0);\n}\n');
     const heldTests = checkTarget(`${held}/source/held_test.cove`);
     await heldChecks.checkNow(heldTests);
-    assert.deepStrictEqual(index.readersOf(`${held}/source/calc.h`), [heldTarget, heldTests]);
+    assert.deepStrictEqual(index.readersOf(`${held}/source/cfg.inc`), [heldTarget, heldTests]);
     count = spawned.length;
     const updated = [];
     const update = index.update;
@@ -538,7 +538,7 @@ const early = (async () => {
     process.exit(1);
 });
 
-const { parseIndex, lineMapping, declarationOf, commentOf, entryOf, spanOf } = require(`${process.env.EXT}/index.js`);
+const { parseIndex, lineMapping, declarationOf, docOf, entryOf, placeKey } = require(`${process.env.EXT}/index.js`);
 const index = parseIndex(proj, 'decl\tsource/main.cove\t2\t9\t2\tvariable\tsource/main.cove\t2\t9\t\t\t\n' +
     'use\tsource/main.cove\t2\t14\t1\tvariable\t\t0\t0\t\tread\t\nshorter\tline\n');
 const records = index.get(`${proj}/source/main.cove`).records;
@@ -662,33 +662,26 @@ const moved = lineMapping(['a', 'b', 'c', 'd'], ['a', 'x', 'y', 'c', 'd']);
 assert.deepStrictEqual([0, 1, 2, 3].map(moved.toCurrent), [0, -1, 3, 4]);
 assert.deepStrictEqual([0, 1, 2, 3, 4].map(moved.toSaved), [0, -1, -1, 2, 3]);
 assert.strictEqual(declarationOf(['    struct Point {'], 0), 'struct Point');
-// A declaration's doc comment: the comment that ends its line, else the block or `//` run that ends directly above it,
-// without markers and indentation; none across a blank line, after another declaration's code or inside a string.
-for (const [lines, doc] of [
-    [['/** The elements in use. */', 'size_t len() const;'], 'The elements in use.'],
-    [['/**', ' * A.', ' * B.', ' */', 'int f();'], 'A.\nB.'],
-    [['    T *_data;    // the elements'], 'the elements'],
-    [['// a', '// b', 'int f();'], 'a\nb'],
-    [['/** Above. */', 'int n;    // trailing'], 'trailing'],
-    [['    READ,    // "r": read'], '"r": read'],
+// A doc comment at the range a `doc` line gives (cove's rule, which test_index.sh pins), its lines without markers and
+// indentation; a declaration's last line is cut where its doc comment starts, and comments inside it stay as written.
+for (const [lines, range, doc] of [
+    [['/** The elements in use. */', 'size_t len() const;'], [0, 0, 0, 28], 'The elements in use.'],
+    [['/**', ' * A.', ' * B.', ' */', 'int f();'], [0, 0, 3, 3], 'A.\nB.'],
+    [['    T *_data;    // the elements'], [0, 17, 0, 32], 'the elements'],
+    [['// a', '// b', 'int f();'], [0, 0, 1, 4], 'a\nb'],
     [['/* Write formatted output to STREAM.', '', '   This function is a possible cancellation point.  */',
-        'extern int fprintf (FILE *s);'], 'Write formatted output to STREAM.\n\nThis function is a possible cancellation point.'],
-    [['#define EOF (-1) /* end of file */'], 'end of file'],
-    [['/** Doc. */', '', 'int f();'], ''],
-    [['int a; /* about a */', 'int b;'], ''],
-    [['const char *u = "http://x";'], ''],
-    [['/**/', 'int z;'], ''],
-    [['int f(/* x */ int a); /* doc */'], 'doc'],
-    [['/** a */ /** b */', 'int g;'], ''],
+        'extern int fprintf (FILE *s);'], [0, 0, 2, 56], 'Write formatted output to STREAM.\n\nThis function is a possible ' +
+        'cancellation point.'],
+    [['int n = 1\'000; // thousand'], [0, 15, 0, 26], 'thousand'],
 ]) {
-    assert.strictEqual(commentOf(lines, lines.length - 1), doc, lines.join(' | '));
+    const [line, character, endLine, end] = range;
+    assert.strictEqual(docOf(lines, { line, character, endLine, end }), doc, lines.join(' | '));
 }
-// Over a declaration's lines: the comment that ends its signature's last line, else the one above its first line,
-// above an attribute line and a type written on the line above the name.
-assert.strictEqual(commentOf(['/** Parses. */', '[[nodiscard]]', 'int parse(char *s);'], 1, 2), 'Parses.');
-assert.strictEqual(commentOf(['static int', 'twice(int x) {    // doubles'], 0, 1), 'doubles');
-assert.strictEqual(declarationOf(['    T *_data;    // the elements'], 0), 'T *_data;');
-assert.strictEqual(declarationOf(['int f(/* x */ int a); /* doc */'], 0), 'int f(/* x */ int a);');
+assert.strictEqual(docOf(['int y;'], undefined), '');
+assert.strictEqual(declarationOf(['    T *_data;    // the elements'], 0, 0, { line: 0, character: 17 }), 'T *_data;');
+assert.strictEqual(declarationOf(['int f(/* x */ int a); /* doc */'], 0, 0, { line: 0, character: 22 }),
+    'int f(/* x */ int a);');
+assert.strictEqual(declarationOf(['int n = 1\'000; // thousand'], 0, 0, { line: 0, character: 15 }), "int n = 1'000;");
 // A declaration over the lines its span gives, up to eight, each without the first line's indentation: a type on the
 // line above the name, a parameter list over two lines; a bracket in a string extends nothing.
 assert.strictEqual(declarationOf(['static int', 'twice(int x)', '{'], 0, 1), 'static int\ntwice(int x)');
@@ -852,6 +845,8 @@ const libs = parseIndex(proj, [
     'export\tsource/part.cove\tdropped\tfunction\tsource/part.cove\t5\t5\t0',
     'export\tsource/whole.cove\twhole_fn\tfunction\tsource/whole.cove\t3\t5\t0',
     'export\tsource/whole.cove\twhole_helper\tfunction\tsource/whole.cove\t7\t12\t1',
+    // C declarations, which cove marks so
+    'cdecl\tsource/deep.h\t1\t5', 'cdecl\tsource/lib.h\t4\t9', 'cdecl\tsource/lib.h\t3\t5',
 ].join('\n'));
 const app = `${proj}/source/app.cove`;
 const inApp = { index: libs, entry: libs.get(app), mapping: lineMapping(libs.get(app).lines, libs.get(app).lines) };
@@ -869,9 +864,23 @@ assert.strictEqual(moduleNames(inApp, app, 'other').size, 0);
 // A C name a module exposes stays in its importers' scope when its export line names a Cove declaration instead.
 const shadowed = parseIndex(proj, ['use\tsource/app.cove\t1\t8\t3\tnamespace\tsource/lib.cove\t1\t1\t\t\t',
     'binding\tsource/app.cove\tlib\tsource/lib.cove', 'export\tsource/lib.cove\tcount\tfunction\tsource/lib.cove\t3\t5\t0',
-    'cname\tsource/lib.cove\tcount\tfunction\tsource/lib.h\t1\t5'].join('\n'));
+    'cname\tsource/lib.cove\tcount\tfunction\tsource/lib.h\t1\t5', 'cdecl\tsource/lib.h\t1\t5'].join('\n'));
 const inShadowed = { index: shadowed, entry: shadowed.get(app), mapping: lineMapping(['import lib;'], ['import lib;']) };
 assert.strictEqual(scopeNames(inShadowed, app, { line: 1, character: 0 }).get('count')?.file, `${proj}/source/lib.h`);
+// The file's own `#define`s are offered on the lines they are in effect, as its `csee` lines say: a hoisted one from
+// the top, one in a body from its line to the `#undef` that ends it.
+const own = `${process.cwd()}/own`;
+fs.mkdirSync(`${own}/source`, { recursive: true });
+fs.writeFileSync(`${own}/cove.project`, '[project]\nname = "own"\n');
+const ownFile = `${own}/source/main.cove`;
+fs.writeFileSync(ownFile, ['import std::libc::io;', '#define EARLY 1', 'int f(void) {', '#define LATE 2',
+    '    return EARLY + LATE;', '}', '#undef LATE', 'int main(void) { return EARLY - f(); }', ''].join('\n'));
+const owned = parseIndex(own, childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: own }).toString());
+const ownLines = owned.get(ownFile).lines;
+const inOwn = { index: owned, entry: owned.get(ownFile), mapping: lineMapping(ownLines, ownLines) };
+const ownAt = line => ['EARLY', 'LATE'].filter(name => scopeNames(inOwn, ownFile, { line: line - 1, character: 4 })
+    .has(name));
+assert.deepStrictEqual([ownAt(5), ownAt(8), ownAt(3)], [['EARLY', 'LATE'], ['EARLY'], ['EARLY']]);
 // Against a real index of the text as typed, the receiver as the check gives it: a call's struct result, `?.`, an
 // array's element, `->` on a pointer and on a cast, promotion one depth at a time (Outer's depth-1 `deep` is a long,
 // not Base's depth-2 int), a `_` field of another file hidden, an impl on `int` offered for an `int` only, not for an
@@ -1102,11 +1111,12 @@ assert.deepStrictEqual([skippedIn(longDocument(longLines)).length,
 const docs = `${process.cwd()}/docs`;
 fs.mkdirSync(`${docs}/source`, { recursive: true });
 fs.writeFileSync(`${docs}/cove.project`, '[project]\nname = "docs"\n');
-fs.writeFileSync(`${docs}/source/kit.h`, '/* Doubles x.\n\n   Never fails. */\nint kit_twice(int x);\n');
+fs.writeFileSync(`${docs}/source/kit.h`, '/* Doubles x.\n\n   Never fails. */\nint kit_twice(int x);\n\n/* Halves x. */\n' +
+    'int kit_half(int x); // the half\n');
 fs.writeFileSync(`${docs}/source/main.cove`, ['import c "kit.h";\nimport std::vec;\n',
     '/** A point on the plane, in pixels. */\nstruct Point {\n    int x;    // the column, from the left\n    int y;\n}\n',
     'enum Shade {\n    DARK,     // "d": no light\n    LIGHT,\n}\n',
-    'int main() {\n    vec::Vec<int> v = {};\n    Point p = { 1, 2 };\n\n    if (v.push(kit_twice(p.x)).failed()) {\n' +
+    'int main() {\n    vec::Vec<int> v = {};\n    Point p = { 1, 2 };\n\n    if (v.push(kit_twice(kit_half(p.x))).failed()) {\n' +
     '        return 1;\n    }\n\n    v.free();\n\n    return LIGHT - DARK - 1 + p.y;\n}\n',
     'typedef void Nothing;\n', 'Nothing reset(Point *q) {\n    q.x = 0;\n}\n', 'typedef int Twice(int);\n'].join('\n'));
 const docsFile = `${docs}/source/main.cove`;
@@ -1125,6 +1135,8 @@ assert.ok(order(hovered(18, 'x)'), '```cove\nint x;\n```', 'Type: `int`', 'the c
 assert.ok(hovered(24, 'y;').endsWith('Type: `int`'));
 assert.ok(hovered(24, 'DARK').endsWith('"d": no light'));
 assert.ok(order(hovered(18, 'kit_twice'), '```c\n', 'Doubles x.\n\nNever fails.'));
+// A C declaration's comment at the end of its line wins over the one above it, by the same rule, and is cut off.
+assert.ok(order(hovered(18, 'kit_half'), '```c\nint kit_half(int x);\n```', 'the half'));
 // A C header's comment is plain text, not Markdown, as a `<stdio.h>` in it would be taken for HTML; a Cove one stays.
 const plainOf = (line, name) => hoverer.provideHover(docsDocument(docsLines),
     { line, character: docsLines[line].indexOf(name) + 1 }).contents.plain;
@@ -1286,13 +1298,15 @@ assert.deepStrictEqual(lit('main', 4, 14), ['4:14 Read']);
 assert.deepStrictEqual(symbols('sum').filter(s => s.startsWith('sum ')), []);
 vscode.workspace.textDocuments = [];
 // What the call hierarchy cannot follow, against a real index of one file: a function's address taken in a body and at
-// file scope, its name passed to a macro, each an item that says so, the file's for the one outside every function;
-// the calls through a pointer and of a macro, each an item that says why it is not followed.
+// file scope, its name passed to a macro whose expansion C rejects, each an item that says so, the file's for the one
+// outside every function; the calls through a pointer and of a macro, and in a macro's expansion as libclang reads it,
+// each an item that says why it is not followed; what a body passes on, an item for the function and how.
 const hier = `${process.cwd()}/hier`;
 fs.mkdirSync(hier, { recursive: true });
-fs.writeFileSync(`${hier}/calls.cove`, ['#define CALL(f) f(1)\n', 'static int\ntwice(int x) {\n    return 2 * x;\n}\n',
+fs.writeFileSync(`${hier}/calls.cove`, ['#define CALL(f) f(1)\n#define BAD(f) (f)->x',
+    'static int\ntwice(int x) {\n    return 2 * x;\n}\n',
     'int (*g)(int) = twice;\n', 'int main() {\n    int (*fp)(int) = &twice;\n    int n = twice(1);\n\n' +
-    '    n = n + fp(1) + CALL(fp) + CALL(twice);\n\n    return n + g(0);\n}\n',
+    '    n = n + fp(1) + CALL(fp) + CALL(twice) + BAD(twice);\n\n    return n + g(0);\n}\n',
     '#define CAT(x, y) x##y\n\nint odd(void) {\n    return CAT(a, b).x;\n}\n'].join('\n'));
 const hierFile = `${hier}/calls.cove`;
 const hierStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
@@ -1305,15 +1319,18 @@ const ranged = ranges => ranges.map(r => `${r.start.line + 1}:${r.start.characte
 assert.deepStrictEqual(navigators.calls.provideCallHierarchyIncomingCalls(hierItem)
     .map(c => `${c.from.name} ${c.from.detail} [${ranged(c.fromRanges)}]`).sort(), [
     'calls.cove file scope: takes its address: calls through that pointer are not followed [8:17]',
-    'main int (void) [12:13]',
-    'main passes it to a macro: what the expansion does with it is not followed [14:37]',
+    'main int (void) [12:13, 14:37]',
+    'main passes it to a macro: what the expansion does with it is not followed [14:50]',
     'main takes its address: calls through that pointer are not followed [11:23]']);
 assert.deepStrictEqual(navigators.calls.provideCallHierarchyOutgoingCalls(navigators.calls.prepareCallHierarchy(
     ...hierAt(10, 5))).map(c => `${c.to.name} ${c.to.detail} [${ranged(c.fromRanges)}]`).sort(), [
+    'BAD a macro: the calls in its expansion are not followed [14:46]',
     'CALL a macro: the calls in its expansion are not followed [14:21, 14:32]',
-    'fp calls through this pointer: the functions it points to are not followed [14:13]',
+    'fp calls through this pointer: the functions it points to are not followed [14:13, 14:26]',
     'g calls through this pointer: the functions it points to are not followed [16:16]',
-    'twice int (int) [12:13]']);
+    'twice int (int) [12:13, 14:37]',
+    'twice passes it to a macro: what the expansion does with it is not followed [14:50]',
+    'twice takes its address: calls through that pointer are not followed [11:23]']);
 // Hover shows a declaration's lines from its first to its signature's last, `static int` above the name included;
 // a function-like macro's call its type, or why Cove cannot tell it.
 const hierHover = (line, column) => hoverer.provideHover(...hierAt(line, column)).contents.value;
@@ -1343,8 +1360,8 @@ assert.deepStrictEqual([at1(navigators.typeDefinition.provideTypeDefinition(...b
     at1(navigators.typeDefinition.provideTypeDefinition(...boxAt(9, 18)))], ['1:20', '3:8', '3:8', '1:20']);
 assert.deepStrictEqual([boxAt(3, 8), boxAt(16, 5), boxAt(18, 12)].map(at => navigators.implementation
     .provideImplementation(...at).map(at1)), [['7:1'], ['7:1'], ['21:5']]);
-// Every declaration of std has a doc comment, by the rule hover shows it with: each `top` record, field and method of
-// a std file, in the index of a project that imports every std module.
+// Every declaration of std has a doc comment, a `doc` line of the index, which hover shows: each `top` record, field and
+// method of a std file, in the index of a project that imports every std module.
 const everything = `${process.cwd()}/everything`;
 fs.mkdirSync(`${everything}/source`, { recursive: true });
 fs.writeFileSync(`${everything}/cove.project`, '[project]\nname = "everything"\n');
@@ -1359,22 +1376,37 @@ const all = parseIndex(everything, childProcess.execFileSync(process.env.COVE, [
     { cwd: everything, maxBuffer: indexBytes }).toString());
 const undocumented = [...all].filter(([file]) => !file.startsWith(everything)).flatMap(([file, entry]) => entry.records
     .filter(r => r.role === 'top' || (r.role === 'decl' && (r.kind === 'property' || r.kind === 'method')))
-    .map(r => ({ r, span: spanOf(all, { file, line: r.line, character: r.start }) }))
-    .filter(({ span }) => !commentOf(entry.lines, span.first, span.signature)).map(({ r }) => `${file}:${r.line + 1}`));
+    .filter(r => !all.docs.has(placeKey({ file, line: r.line, character: r.start }))).map(r => `${file}:${r.line + 1}`));
 assert.deepStrictEqual([...new Set(undocumented)], []);
 // Where nothing fits, VS Code's word list stays off in Cove files too.
 const manifest = JSON.parse(fs.readFileSync(`${process.env.EXT}/package.json`));
 assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.wordBasedSuggestions'], 'off');
-// Unused imports (imports.js): each row of the removal table gives its text; a statement with a comment inside gives
-// none.
-const { statementAt, removal, findingsIn, registerUnusedImports } = require(`${process.env.EXT}/imports.js`);
+// Unused imports (imports.js), from the places of real indexes of the project `uimp`: each row of the removal table
+// gives its text, one with a comment inside, a name that is not ASCII or a second statement on the line too.
+const { removal, findingsIn, registerUnusedImports } = require(`${process.env.EXT}/imports.js`);
+const uimp = `${process.cwd()}/uimp`;
+fs.mkdirSync(`${uimp}/source`, { recursive: true });
+fs.writeFileSync(`${uimp}/cove.project`, '[project]\nname = "uimp"\n');
+for (const [name, text] of [['shapes', 'struct Box {\n    int w;\n}\n'], ['ext', 'int ext_value(void) {\n    return 0;\n}\n'],
+    ['util', 'int one(void) {\n    return 1;\n}\n\nint two(void) {\n    return 2;\n}\n\nint three(void) {\n    return 3;\n}\n'],
+    ['text', 'int text_size(void) {\n    return 0;\n}\n'], ['geo', 'struct Point {\n    int x;\n}\n\nstruct Size {\n    int w;\n}\n'],
+    ['geometrie', 'struct Fl\u00e4che {\n    int a;\n}\n\nstruct Punkt {\n    int x;\n}\n'], ['a', ''], ['b', '']]) {
+    fs.writeFileSync(`${uimp}/source/${name}.cove`, text);
+}
+fs.writeFileSync(`${uimp}/source/calc.h`, 'int calc(int x);\n');
+const unusedFile = `${uimp}/source/main.cove`;
+// The index of main.cove holding `head`, its import section, then a main.
+const uimpIndex = head => {
+    fs.writeFileSync(unusedFile, `${head}\n\nint main() {\n    return 0;\n}\n`);
+    return childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: uimp }).toString();
+};
+const statementsOf = head => parseIndex(uimp, uimpIndex(head)).statements.get(unusedFile);
 const applied = (text, spans) => {
     const lines = text.split('\n');
     const offset = ({ line, character }) => lines.slice(0, line).reduce((n, l) => n + l.length + 1, 0) + character;
     return spans.map(({ from, to }) => [offset(from), offset(to)]).sort((a, b) => b[0] - a[0])
         .reduce((result, [from, to]) => result.slice(0, from) + result.slice(to), text);
 };
-const removed = (text, names) => applied(text, removal(text.split('\n'), statementAt(text.split('\n'), 0, 0), names));
 for (const [before, names, after] of [
     ['import geo;          // shapes\nint x;', null, 'int x;'],
     ['import a; import b;', null, 'import b;'],
@@ -1384,21 +1416,33 @@ for (const [before, names, after] of [
     ['import text { * };', ['*'], 'import text;'],
     ['import geo { Point as P, Size };', ['Point'], 'import geo { Size };'],
     ['import geo {\n    Point,\n    Size,\n};', ['Size'], 'import geo {\n    Point,\n};'],
+    ['import geo {\n    Size, // the size\n    Point\n};', ['Size'], 'import geo {\n    Point\n};'],
+    ['import geo { /* kept */ Point, Size };', ['Size'], 'import geo { /* kept */ Point };'],
+    ['import geometrie { Fl\u00e4che as F, Punkt };', ['Fl\u00e4che'], 'import geometrie { Punkt };'],
 ]) {
-    assert.strictEqual(removed(before, names), after, before);
+    const text = `${before}\n\nint main() {\n    return 0;\n}\n`;
+    const [statement] = statementsOf(before);
+    assert.strictEqual(applied(text, removal(text.split('\n'), statement, names)), text.replace(before, after), before);
 }
-assert.strictEqual(statementAt(['import geo { /* kept */ Point };'], 0, 0), null);
-// The findings of the project fixture's main.cove at the places of its three unused lines, by range and message; the
-// same places in a text whose line 6 is no longer an import give two.
+// The findings of main.cove at the places of three unused lines, by range and message, the hint of a name that is not
+// ASCII over its UTF-16 units; the same places in a text whose line 6 is no longer an import give two, as a statement
+// shows only while its lines keep one shift.
 const unusedMain = ['import shapes;', 'import util { one, two };', 'import ext;', 'import std::libc::io;',
-    'import std::libc::stdlib as cstd;', 'import std::libc::math;', 'import text { * };', 'import c "calc.h";', '',
-    'int main() {', '    return one();', '}', ''];
+    'import std::libc::stdlib as cstd;', 'import std::libc::math;', 'import text { * };', 'import c "calc.h";'];
 const unusedPlaces = [{ line: 1, character: 0, name: 'two' }, { line: 5, character: 0, name: '' },
     { line: 6, character: 0, name: '*' }];
 const findingText = f => `${f.from.line}:${f.from.character}-${f.to.line}:${f.to.character} ${f.message}`;
-assert.deepStrictEqual(findingsIn(unusedMain, unusedPlaces).map(findingText), ["1:19-1:22 'two' is listed but never used",
-    "5:0-5:23 'math' is imported but never used", "6:14-6:15 no name that '*' brings from 'text' is used"]);
-assert.strictEqual(findingsIn(unusedMain.map((text, n) => (n === 5 ? 'int x;' : text)), unusedPlaces).length, 2);
+const umlaut = 'import geometrie { Fl\u00e4che as F, Punkt };';
+assert.deepStrictEqual(findingsIn(statementsOf(umlaut), [{ line: 0, character: 0, name: 'Fl\u00e4che' }],
+    lineMapping([umlaut], [umlaut])).map(findingText), ["0:19-0:30 'Fl\u00e4che' is listed but never used"]);
+const unusedBase = uimpIndex(unusedMain.join('\n')).split('\n').filter(line => !line.startsWith('unused\t')).join('\n');
+const unusedLines = fs.readFileSync(unusedFile, 'utf8').split('\n');
+const unusedStatements = parseIndex(uimp, unusedBase).statements.get(unusedFile);
+assert.deepStrictEqual(findingsIn(unusedStatements, unusedPlaces, lineMapping(unusedLines, unusedLines)).map(findingText),
+    ["1:19-1:22 'two' is listed but never used", "5:0-5:23 'math' is imported but never used",
+        "6:14-6:15 no name that '*' brings from 'text' is used"]);
+assert.strictEqual(findingsIn(unusedStatements, unusedPlaces, lineMapping(unusedLines, unusedLines.map((text, n) =>
+    (n === 5 ? 'int x;' : text)))).length, 2);
 // The unused lines of an index: places per file, and the error count of a check that judged none as `paused`.
 const unusedIndex = parseIndex(proj, 'unused\tsource/main.cove\t2\t1\ttwo\nunused\t2\n');
 assert.deepStrictEqual(unusedIndex.unused.get(`${proj}/source/main.cove`), [{ line: 1, character: 0, name: 'two' }]);
@@ -1410,13 +1454,11 @@ assert.deepStrictEqual([unusedIndex.paused, parseIndex(proj, 'unused\tsource/mai
 const unusedStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
 const unusedIndexItem = statusItem; // index.js's, which says why an index is kept
 registerUnusedImports({ subscriptions: [] }, unusedStore);
-const unusedFile = `${proj}/source/unused.cove`;
-const unusedDoc = { uri: { fsPath: unusedFile, scheme: 'file' }, languageId: 'cove', getText: () => unusedMain.join('\n') };
+const unusedDoc = { uri: { fsPath: unusedFile, scheme: 'file' }, languageId: 'cove', getText: () => unusedLines.join('\n') };
 vscode.workspace.textDocuments = [unusedDoc];
 vscode.window.activeTextEditor = { document: unusedDoc };
-const unusedCheck = lines => unusedStore.update(checkTarget(unusedFile),
-    `use\tsource/unused.cove\t1\t8\t6\tnamespace\t\t0\t0\t\t\t\n${lines}`, new Map([[unusedFile, unusedMain.join('\n')]]));
-unusedCheck('unused\tsource/unused.cove\t2\t1\ttwo\nunused\tsource/unused.cove\t6\t1\t\nunused\tsource/unused.cove\t7\t1\t*\n');
+const unusedCheck = lines => unusedStore.update(checkTarget(unusedFile), `${unusedBase}\n${lines}`);
+unusedCheck('unused\tsource/main.cove\t2\t1\ttwo\nunused\tsource/main.cove\t6\t1\t\nunused\tsource/main.cove\t7\t1\t*\n');
 const hints = shown.get(unusedFile);
 assert.deepStrictEqual(hints.map(d => [d.severity, d.tags, d.source]), Array(3).fill([3, [1], 'cove']));
 assert.ok(!statusItem.shown);
@@ -1424,14 +1466,14 @@ const fixes = fixer.provideCodeActions(unusedDoc, new vscode.Range(1, 20, 1, 20)
 assert.deepStrictEqual(fixes.map(a => [a.title, a.kind, a.diagnostics?.length]), [["Remove 'two' from the import",
     'quickfix', 1], ['Remove all unused imports', 'source.organizeImports', undefined]]);
 const spansOf = edit => edit.deleted.map(r => ({ from: r.start, to: r.end }));
-assert.strictEqual(applied(unusedMain.join('\n'), spansOf(fixes[0].edit)).split('\n')[1], 'import util { one };');
-assert.deepStrictEqual(applied(unusedMain.join('\n'), spansOf(fixes[1].edit)).split('\n').slice(0, 7), ['import shapes;',
+assert.strictEqual(applied(unusedLines.join('\n'), spansOf(fixes[0].edit)).split('\n')[1], 'import util { one };');
+assert.deepStrictEqual(applied(unusedLines.join('\n'), spansOf(fixes[1].edit)).split('\n').slice(0, 7), ['import shapes;',
     'import util { one };', 'import ext;', 'import std::libc::io;', 'import std::libc::stdlib as cstd;', 'import text;',
     'import c "calc.h";']);
 unusedCheck('unused\t1\n');
 assert.deepStrictEqual([shown.get(unusedFile), statusItem.shown, statusItem.text], [[], true,
     '$(eye-closed) Unused imports paused: 1 error']);
-unusedCheck('unused\tsource/unused.cove\t6\t1\t\n');
+unusedCheck('unused\tsource/main.cove\t6\t1\t\n');
 assert.deepStrictEqual([shown.get(unusedFile).length, statusItem.shown], [1, false]);
 unusedStore.update(checkTarget(unusedFile), '');
 assert.deepStrictEqual([shown.get(unusedFile), statusItem.shown, unusedIndexItem.shown], [[], false, true]);
@@ -1445,12 +1487,15 @@ const farLines = ['import mid;', 'import c "far.h" {', '    far_c', '};', '', 'i
     '    return low_value();', '}', ''];
 fs.writeFileSync(farFile, farLines.join('\n'));
 const farDoc = text => ({ uri: { fsPath: farFile, scheme: 'file' }, languageId: 'cove', getText: () => text });
-const farCheck = (text, line) => unusedStore.update(checkTarget(farFile), `top\tsource/far.cove\t${line - 1}\t5\t9\t` +
-    `function\tsource/far.cove\t${line - 1}\t5\tint (void)\t\t\nhidden\tsource/far.cove\t${line}\t12\tlow\n`,
-    new Map([[farFile, text]]));
+const farCheck = (text, line, statements = '') => unusedStore.update(checkTarget(farFile), `top\tsource/far.cove\t` +
+    `${line - 1}\t5\t9\tfunction\tsource/far.cove\t${line - 1}\t5\tint (void)\t\t\nhidden\tsource/far.cove\t${line}\t12\t` +
+    `low\n${statements}`, new Map([[farFile, text]]));
+// The places of far.cove's two import statements, as cove writes them.
+const farStatements = 'importstmt\tsource/far.cove\t1\t1\t1\t8\t1\t11\t1\t11\t0\t0\t0\t0\t1\t11\tmid\tmid\n' +
+    'importstmt\tsource/far.cove\t2\t1\t0\t0\t0\t0\t0\t0\t2\t18\t4\t1\t4\t2\t\t\n';
 const farDiagnostic = (line, character) => Object.assign(new vscode.Diagnostic(new vscode.Range(line, character, line,
     character + 9), "'low_value' is not visible here", 1), { source: 'cove' });
-farCheck(farLines.join('\n'), 7);
+farCheck(farLines.join('\n'), 7, farStatements);
 const farFixes = fixer.provideCodeActions(farDoc(farLines.join('\n')), new vscode.Range(6, 11, 6, 11),
     { diagnostics: [farDiagnostic(6, 11), farDiagnostic(5, 4)] });
 assert.deepStrictEqual(farFixes.map(a => [a.title, a.kind, a.edit.inserted]), [["Import 'low'", 'quickfix',
@@ -1459,6 +1504,14 @@ const bareLines = farLines.slice(4);
 farCheck(bareLines.join('\n'), 3);
 assert.deepStrictEqual(fixer.provideCodeActions(farDoc(bareLines.join('\n')), new vscode.Range(2, 11, 2, 11),
     { diagnostics: [farDiagnostic(2, 11)] }).map(a => a.edit.inserted[0].at), [new vscode.Position(0, 0)]);
+// A refactoring's check (refactor.js newErrors): each current cove diagnostic of a file answers one error of its
+// message, so three proposed errors where two stand now are one new error.
+const { newErrors } = require(`${process.env.EXT}/refactor.js`);
+const twiceFile = `${proj}/source/twice.cove`;
+shown.set(twiceFile, [2, 5].map(line => Object.assign(new vscode.Diagnostic(new vscode.Range(line, 0, line, 1), 'x', 0),
+    { source: 'cove' })));
+assert.strictEqual(newErrors([1, 2, 3].map(line => ({ file: twiceFile, line, message: 'x' }))).length, 1);
+shown.delete(twiceFile);
 vscode.workspace.textDocuments = [];
 // Rename (rename.js), against real indexes of both builds of the project `ren`, once the checks above have ended,
 // since rename runs checks of its own: the plain edits of each rename and those needing confirmation, as `file
@@ -1653,10 +1706,6 @@ early.then(async () => {
     // its files, and the handler of VS Code's file-rename event, called with those renames or with an Explorer's, the
     // import edits, as `file line:column-column text` from 1; then the refusals of F2 and the Explorer's warnings.
     const { moduleOf, importsOf, registerModuleMoves } = require(`${process.env.EXT}/module.js`);
-    assert.deepStrictEqual(importsOf(['import util::text as words;', '    export import geo { twice };',
-        'import c "stdio.h";', '// import geo;', 'int x;']), [
-        { line: 0, start: 7, end: 17, path: 'util::text', aliased: true },
-        { line: 1, start: 18, end: 21, path: 'geo', aliased: false }]);
     assert.deepStrictEqual(['util/text.cove', 'geo.x86_64.cove', '../x.cove', 'notes.txt']
         .map(name => moduleOf(`/r/source/${name}`, '/r/source')), ['util::text', 'geo', null, null]);
     const mv = `${process.cwd()}/mv`;
@@ -1671,7 +1720,7 @@ early.then(async () => {
     }
     put(`${mv}/source/util.cove`, ['int one(void) {', '    return 1;', '}']);
     put(`${mv}/source/util/text.cove`, ['import geo;', '', 'int size(void) {', '    return geo::twice(2);', '}']);
-    put(`${mv}/source/main.cove`, ['import geo;', 'import util;', 'import util::text as words;',
+    put(`${mv}/source/main.cove`, ['import geo; import util;', '', 'import util::text as words;',
         'import std::libc::io;', '', 'struct calc {', '    int n;', '}', '', 'impl calc {', '    static int base() {',
         '        return 1;', '    }', '}', '', 'int main() {',
         '    io::printf("%d\\n", geo::twice(1) + util::one() + words::size() + calc::base());', '    return 0;', '}']);
@@ -1698,6 +1747,13 @@ early.then(async () => {
         [loose2, `${loose2}/a.cove`, ['check', '--index', 'a.cove']]]) {
         mvStore.update(checkTarget(file), childProcess.execFileSync(process.env.COVE, args, { cwd }).toString());
     }
+    // The module imports of a file, from its index's `importstmt` lines: two on one line, one renamed with `as`.
+    const mvMain = `${mv}/source/main.cove`;
+    assert.deepStrictEqual(importsOf(mvStore.indexOf(checkTarget(mvMain)), mvMain), [
+        { line: 0, start: 7, endLine: 0, end: 10, path: 'geo', aliased: false },
+        { line: 0, start: 19, endLine: 0, end: 23, path: 'util', aliased: false },
+        { line: 2, start: 7, endLine: 2, end: 17, path: 'util::text', aliased: true },
+        { line: 3, start: 7, endLine: 3, end: 20, path: 'std::libc::io', aliased: false }]);
     require(`${process.env.EXT}/rename.js`).registerRename({ subscriptions: [] }, mvStore, mvCheck);
     registerModuleMoves({ subscriptions: [] }, mvStore, mvCheck);
     const src = `${mv}/source`;
@@ -1729,7 +1785,8 @@ early.then(async () => {
         [[`${src}/main.cove`, 17, 24], 'geometry', geoFiles.map(f => `${f} ${f.replace('geo', 'geometry')}`),
             ['main 1:8-11 geometry', 'main 17:24-27 geometry', 'text 1:8-11 geometry', 'text 4:12-15 geometry',
                 'geo_test 1:8-11 geometry', 'geo_test 6:17-20 geometry']],
-        [[`${src}/main.cove`, 2, 8], 'tools', ['util.cove tools.cove'], ['main 2:8-12 tools', 'main 17:40-44 tools']],
+        // the second import of a line
+        [[`${src}/main.cove`, 1, 20], 'tools', ['util.cove tools.cove'], ['main 1:20-24 tools', 'main 17:40-44 tools']],
         [[`${src}/main.cove`, 3, 14], 'fmt::text', ['util/text.cove fmt/text.cove'], ['main 3:8-18 fmt::text']],
         // imported with `as`, so neither `words::` nor main's `calc::` changes or clashes
         [[`${src}/main.cove`, 3, 14], 'calc', ['util/text.cove util/calc.cove'], ['main 3:8-18 util::calc']],
@@ -1769,7 +1826,7 @@ early.then(async () => {
     }
     for (const [from, to, edits, warning] of [
         [`${src}/util`, `${src}/tools`, ['main 3:8-18 tools::text'], ''],
-        [`${src}/util.cove`, `${src}/lib.cove`, ['main 2:8-12 lib', 'main 17:40-44 lib'], ''],
+        [`${src}/util.cove`, `${src}/lib.cove`, ['main 1:20-24 lib', 'main 17:40-44 lib'], ''],
         [`${src}/geo.cove`, `${src}/g.cove`, undefined, "still holds module 'geo'"],
         [`${src}/util.cove`, `${src}/io.cove`, undefined, "'io' names another module"],
         [`${src}/util.cove`, `${src}/my-util.cove`, undefined, "'my-util' is not an identifier"],
@@ -1805,7 +1862,7 @@ early.then(async () => {
     assert.match(warnings.at(-1), /^Imports were not updated: .*trusted/);
     assert.strictEqual(spawned.length, spawnedBefore);
     vscode.workspace.isTrusted = true;
-    assert.deepStrictEqual(await explore([[`${src}/util.cove`, `${src}/lib.cove`]]), ['main 18:40-44 lib', 'main 3:8-12 lib']);
+    assert.deepStrictEqual(await explore([[`${src}/util.cove`, `${src}/lib.cove`]]), ['main 18:40-44 lib', 'main 2:20-24 lib']);
     assert.deepStrictEqual(spawned.slice(spawnedBefore), ['check --index --unsaved', 'check --tests --index --unsaved']);
     vscode.workspace.textDocuments = [];
     delete process.env.COVE_PATH;
@@ -1975,6 +2032,8 @@ early.then(async () => {
             ['source/geo.cove:45:5: exported to C with [[export]], so C callers keep the old parameters']],
         // A call holding a `//` comment that the change leaves as it is stays as it is in the checked text too.
         [['geo', 65, 5], 'int v', 'long v', ['geo 65 int retyped(long v) {'], []],
+        // A name in brackets has its parameter list, as the index gives it.
+        [['geo', 61, 6], 'int v', 'long v', ['geo 61 int (wrapped)(long v) {'], []],
         [['geo', 34, 5], 'const T *shape, int by', 'const T *shape, int by, int off = 0',
             ['geo 34 int scaled<T: Area>(const T *shape, int by, int off) {',
                 `main 15 ${t2Line.replace('scaled<Point>(&p, 4)', 'scaled<Point>(&p, 4, 0)')}`], []],
@@ -2012,7 +2071,6 @@ early.then(async () => {
         [['main', 10, 5], '', 'entry point'],
         [['main', 4, 2], 'int a', 'Nothing cove indexed is here'],
         [['geo', 38, 5], 'int a', "Parameter 1 of 'nameless' has no name; name it first."],
-        [['geo', 61, 6], 'int a', "No parameter list follows 'wrapped' at source/geo.cove:61:6."],
         [['geo', 22, 23], 'int a, int b, int c, int d = 1 +', /source\/(main\.cove:14|geo_test\.cove:5):/],
     ]) {
         const result = await changed(...at, box);
@@ -2064,14 +2122,17 @@ early.then(async () => {
         ["Change signature of 'mix'…", 'refactor.rewrite', 'cove.changeSignature', [{ line: 21, character: 22 }]]);
     assert.deepStrictEqual([actions('main', 16, 9), actions('main', 11, 11)], [[], []]);
     // A project whose check fails, by a call of `third` with an argument too many: the extension refuses a change of
-    // `third`, naming the call; removing an argument that stores, as `n <<= 1`, or reads a volatile object is noted.
+    // `third`, naming the call; removing an argument that stores, as `n <<= 1`, reads a volatile object or holds a
+    // macro is noted, by the effects of the index's `item` lines.
     const sigx = `${process.cwd()}/sigx`;
     const sigxFile = `${sigx}/source/main.cove`;
     fs.mkdirSync(`${sigx}/source`, { recursive: true });
     fs.writeFileSync(`${sigx}/cove.project`, '[project]\nname = "sigx"\n');
-    fs.writeFileSync(sigxFile, ['int third(int a) {', '    return a;', '}', '', 'int first(int a, int b) {',
-        '    return a;', '}', '', 'int main() {', '    volatile int v = 1;', '    int n = 1;',
-        '    int t = first(1, v) + first(2, n <<= 1);', '', '    return t + third(1, 2);', '}', ''].join('\n'));
+    fs.writeFileSync(sigxFile, ['int third(int a) { return a; }', '#define BAD(x) (x)->nope', '#define VREAD (*(volatile int *)16)',
+        '#define SEVEN 7', 'int first(int a, int b) {', '    return a;', '}', '', 'int main() {', '    volatile int v = 1;', '    int n = 1;',
+        '    int t = first(1, v) + first(2, n <<= 1);',
+        '    t = t + first(3, VREAD) + first(4, sizeof(n)) + first(5, (int)n) + first(6, SEVEN) + first(7, BAD(n));', '    return t + third(1, 2);', '}',
+        ''].join('\n'));
     await sigCheck(checkTarget(sigxFile));
     const sigxChange = async (line, column, box) => {
         const before = [dialogs.length, errors.length];
@@ -2083,8 +2144,13 @@ early.then(async () => {
     };
     assert.deepStrictEqual(await sigxChange(1, 5, 'int a, int b = 0'), [[],
         ["The call at source/main.cove:14:16 passes 2 arguments, where 'third' takes 1."]]);
+    // A macro is noted by its expansion as libclang reads it, one C rejects as one whose effects cove cannot tell;
+    // `sizeof`, a cast and a constant macro change nothing.
     assert.deepStrictEqual(await sigxChange(5, 5, 'int a'), [["source/main.cove:12:22: removes the argument 'v', which " +
-        "may have side effects\nsource/main.cove:12:36: removes the argument 'n <<= 1', which may have side effects"], []]);
+        "may have side effects\nsource/main.cove:12:36: removes the argument 'n <<= 1', which may have side effects\n" +
+        "source/main.cove:13:22: removes the argument 'VREAD', which may have side effects\n" +
+        "source/main.cove:13:99: removes the argument 'BAD(n)', which holds a macro whose effects cove cannot tell, so " +
+        'it may have side effects'], []]);
 }).then(async () => {
     // Extract variable (extract.js): the code action on a selection, the word rule of the fresh name; then, against
     // the real cove and the project `ext` of test_extract.sh, the edit of a whole expression and the rename box after

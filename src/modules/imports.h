@@ -75,6 +75,11 @@ struct Import {
     /** For `import c "h" … pkg "p", "q";`, the pkg-config packages the program needs, {"p", "q"} (spec 2.4). */
     std::vector<std::string> packages;
 
+    /** Its list's `{` and `}`, no file without a list, and its `;`, for cove check --index. */
+    Loc list_open;
+    Loc list_close;
+    Loc end;
+
     /** The imported module, set by the import pre-pass; null for a C header and for an import that failed. */
     Module *target = nullptr;
 
@@ -88,9 +93,6 @@ struct Import {
 /** The parsed import section of one file. */
 struct ImportSection {
     std::vector<Import> imports;
-
-    /** Byte offset of the first token after the import section; the parser starts there. */
-    uint32_t body_offset = 0;
 };
 
 /**
@@ -100,7 +102,7 @@ struct ImportSection {
  * the parser, which sees it as an ordinary token.
  *
  * @param file - file to scan.
- * @param out - receives the imports and the offset where declarations begin.
+ * @param out - receives the imports.
  * @returns false if the section is malformed; the error is already reported.
  */
 bool scan_import_section(const SourceFile &file, ImportSection &out);

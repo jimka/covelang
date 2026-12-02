@@ -13,7 +13,7 @@
 
 const vscode = require('vscode');
 const { readLines } = require('./check');
-const { entryOf, declarationOf, commentOf, spanOf, placeKey, ready } = require('./index');
+const { entryOf, declarationOf, docOf, spanOf, placeKey, ready } = require('./index');
 
 /** VS Code's item kind for each kind a member or a module's declaration has. */
 const ITEM_KINDS = { property: 'Field', composed: 'Field', method: 'Method', struct: 'Struct', enum: 'Enum',
@@ -84,7 +84,9 @@ function complete(document, position) {
     const span = m => (m.file && m.character !== undefined ? spanOf(found.index, m) : { first: m.line,
         signature: m.line });
 
-    return names ? [...names.values()].map(m => item(m, linesOf, span(m), atEnd ? ' ' : '')) : undefined;
+    const doc = m => (m.file && m.character !== undefined ? found.index.docs.get(placeKey(m)) : undefined);
+
+    return names ? [...names.values()].map(m => item(m, linesOf, span(m), doc(m), atEnd ? ' ' : '')) : undefined;
 }
 
 /**
@@ -150,17 +152,22 @@ function staticNames(found, file, character, line) {
 function moduleNames(found, file, name) {
     const binding = (found.index.bindings.get(file) ?? []).find(b => b.name === name);
     const reached = binding ? [...exportsOf(found.index, binding.file, new Map()).values()] : [];
-    const shown = e => (!e.isStatic || found.index.tests.has(file)) && !isPrivate(e, file);
+    const shown = e => (!e.isStatic || found.index.tests.has(file)) && !isPrivate(found.index, e, file);
     const depth = new Map(binding ? [[binding.file, 0]] : []);
     depth.forEach((d, m) => (found.index.passes.get(m) ?? []).forEach(p => depth.has(p) || depth.set(p, d + 1)));
-    const rank = e => (e.file.endsWith('.cove') ? depth.get(e.file) ?? depth.size : depth.size + 1);
+    const rank = e => (isC(found.index, e) ? depth.size + 1 : depth.get(e.file) ?? depth.size);
 
     return new Map(reached.filter(shown).map(e => [e.name, { ...e, rank: rank(e) }]));
 }
 
+/** Whether an entry of the index, a place with a `name`, is a C declaration (a `cdecl` line). */
+function isC(index, entry) {
+    return index.cdecls.has(placeKey(entry));
+}
+
 /** Whether a Cove name starting with `_`, private by convention, is declared in a file other than `file`. */
-function isPrivate(entry, file) {
-    return entry.name.startsWith('_') && entry.file !== file && entry.file.endsWith('.cove');
+function isPrivate(index, entry, file) {
+    return entry.name.startsWith('_') && entry.file && entry.file !== file && !isC(index, entry);
 }
 
 /**
@@ -191,7 +198,7 @@ function scopeNames(found, file, position) {
         (r.kind !== 'parameter' || FUNCTION_BLOCKS.has(b.kind)) && now(r.line).line >= 0 &&
         before(now(r.line, r.start), position);
     const result = new Map();
-    const add = rank => e => !result.has(e.name) && !isPrivate(e, file) && result.set(e.name, { ...e, rank });
+    const add = rank => e => !result.has(e.name) && !isPrivate(index, e, file) && result.set(e.name, { ...e, rank });
     const chain = own.filter(holdsCursor); // the blocks that hold the cursor, outermost first
     const depth = chain.length;
 
@@ -205,12 +212,12 @@ function scopeNames(found, file, position) {
             file: '' }));
 
     const done = new Map();
-    const isC = e => !e.file.endsWith('.cove');
     const bound = index.bindings.get(file) ?? [];
     const cNames = module => [...exportsOf(index, module, done).values(), ...index.cnames.get(module) ?? []]
-        .filter(isC);
-    [...exportsOf(index, file, done).values()].filter(e => e.file === file).forEach(add(depth));
+        .filter(e => isC(index, e));
+    [...exportsOf(index, file, done).values()].filter(e => e.file === file && !isC(index, e)).forEach(add(depth));
     cNames(file).forEach(add(depth + 2));
+    ownCNames(found, file, position).forEach(add(depth + 2));
     (index.imports.get(file) ?? []).forEach(add(depth + 1));
     bound.forEach(b => cNames(b.file).forEach(add(depth + 2)));
     bound.forEach(b => add(depth + 3)({ name: b.name, kind: 'namespace', file: '', type: b.file }));
@@ -223,6 +230,21 @@ function scopeNames(found, file, position) {
         .forEach(name => add(depth + 4)({ name, kind: 'keyword', file: '', spaced: spaced(name) }));
 
     return result;
+}
+
+/**
+ * The C names the file's own preprocessor lines bring that are in effect on the cursor's line, as its `csee` lines say:
+ * on the lines after the one that brings each and before the one that ends it; none while either line was edited
+ * since the check, as found's mapping tells.
+ */
+function ownCNames(found, file, position) {
+    const { index, mapping } = found;
+    const fixed = line => line < 0 || line === Infinity; // the top, or no end
+    const now = line => (fixed(line) ? line : mapping.toCurrent(line));
+    const kept = line => fixed(line) || now(line) >= 0;
+    const inEffect = c => kept(c.from) && kept(c.until) && now(c.from) < position.line && position.line < now(c.until);
+
+    return (index.csees.get(file) ?? []).filter(inEffect);
 }
 
 /** Whether place `a`, `{ line, character }`, comes before place `b`. */
@@ -254,17 +276,18 @@ function exportsOf(index, module, done) {
  * cursor inside when it takes arguments, a type with `space`, a generic one or a generic function with `<>` and a stop
  * per type parameter first, a keyword always followed by more with `space` (`member.spaced`), and anything else as
  * named; `space` is a space where nothing follows on the line, else empty. An item whose declaration has a file gets
- * that declaration's doc comment as its documentation when VS Code resolves it (`resolve`).
+ * that declaration's doc comment, at `doc` (parseIndex's `docs`), as its documentation when VS Code resolves it
+ * (`resolve`).
  */
-function item(member, linesOf, span, space) {
+function item(member, linesOf, span, doc, space) {
     const result = new vscode.CompletionItem(member.name, vscode.CompletionItemKind[ITEM_KINDS[member.kind]]);
     result.sortText = `${String(member.rank).padStart(3, '0')}${FUNCTION_KINDS.has(member.kind) ? 0 : 1}${member.name}`;
     const typed = member.kind === 'property' || member.kind === 'composed' || member.local;
-    const line = member.file && !typed ? declarationOf(linesOf(member.file), span.first, span.signature) : '';
+    const line = member.file && !typed ? declarationOf(linesOf(member.file), span.first, span.signature, doc) : '';
     result.detail = line ? line.replace(/\s*\{.*$/, '') : member.type;
 
     if (member.file) {
-        docs.set(result, () => commentOf(linesOf(member.file), span.first, span.signature));
+        docs.set(result, () => docOf(linesOf(member.file), doc));
     }
 
     if (member.kind === 'namespace') {

@@ -26,7 +26,11 @@ const OUTLINE = { struct: 'Struct', enum: 'Enum', type: 'Class', interface: 'Int
  */
 const FIELDS = { top: 12, decl: 12, use: 12, member: 10, export: 8, import: 8, scope: 3, passes: 3, test: 2,
     keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 7,
-    type: 7, untyped: 5, tag: 7, hidden: 5, cname: 7, static: 9, unused: 5 };
+    type: 7, untyped: 5, tag: 7, hidden: 5, cname: 7, static: 9, unused: 5, importstmt: 18, importentry: 9,
+    exported: 5, doc: 8, cdecl: 4, module: 3, list: 10, item: 12, csee: 9, qualifier: 4, callable: 4 };
+
+/** The markers of a comment's lines, which docOf takes off: an opening `/*` or `//`, a leading `*`, the closing one. */
+const MARKERS = /^(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g;
 
 /**
  * The lines a hover shows of a declaration's signature: enough for a parameter list wrapped over several lines, while
@@ -351,7 +355,7 @@ function hoverAt(document, position) {
     const { record, mapping } = found;
     const target = record.target;
     const text = new vscode.MarkdownString();
-    const inCove = target?.file.endsWith('.cove');
+    const inCove = found.index.scopes.has(target?.file);
     const why = found.index.untyped.get(placeKey({ file: document.uri.fsPath, line: record.line,
         character: record.start }));
     let doc = '';
@@ -359,8 +363,9 @@ function hoverAt(document, position) {
     if (target && record.kind !== 'namespace') {
         const lines = found.index.get(target.file)?.lines ?? readLines(target.file);
         const { first, signature } = spanOf(found.index, target);
-        text.appendCodeblock(declarationOf(lines, first, signature), inCove ? 'cove' : 'c');
-        doc = commentOf(lines, first, signature);
+        const range = found.index.docs.get(placeKey(target));
+        text.appendCodeblock(declarationOf(lines, first, signature, range), inCove ? 'cove' : 'c');
+        doc = docOf(lines, range);
     }
 
     if (record.kind === 'macro' && record.access === 'call') {
@@ -448,7 +453,18 @@ function semanticTokens(document, legend) {
  * `name` and `container` (its impl, else '') of each function whose body did not parse; `headers`, the Set of files
  * the checks' header reading read; `unused`, from a file to the places of its unused imports, `{ line, character, name
  * }`, name '' for a whole import and '*' for its `{ * }`; `paused`, the error count of a check that judged no import,
- * else 0; `skips`, from a file to the runs of lines the build skips, `{ first, last }` from 0.
+ * else 0; `skips`, from a file to the runs of lines the build skips, `{ first, last }` from 0; `statements`, from a
+ * file to its import statements, `{ start, pathStart, pathEnd, headEnd, open, close, end, path, binding, entries }`,
+ * its places `{ line, character }` or null for none, `entries` its list's `{ start, end, name }`; `exporteds`, from a
+ * declaration's placeKey to its `[[export]]` C name; `docs`, from a declaration's placeKey to its doc comment's range,
+ * `{ line, character, endLine, end }`; `cdecls`, the placeKeys of the C declarations targets name; `modules`, from a
+ * module's file to its name; `lists`, from the placeKey of a callee's or a declared function's name to its list, `{
+ * open, close, receiver, comment, items }`, its brackets' places, whether its first item is a receiver and whether a
+ * `//` comment is inside, and its items in order, `{ start, end, effect, name }`, `name` a parameter's name's place
+ * or null; `csees`, from a file to the C names its own
+ * preprocessor lines bring, `{ name, kind, file, line, character, from, until }`, offered on the lines after `from` and
+ * before `until`, from 0, Infinity for none; `qualifiers`, the placeKeys of the segments before `::`; `callables`, the
+ * placeKeys of the values that can be called by their type.
  */
 function parseIndex(cwd, text, texts = new Map()) {
     const read = new Map(); // file -> its lines as the check read them
@@ -460,6 +476,8 @@ function parseIndex(cwd, text, texts = new Map()) {
     const placeOf = (name, line, column) => ({ file: fileOf(name), line: line - 1,
         character: columnOf(fileOf(name), line - 1, column - 1) });
     const placeAt = (f, i) => (f[i] ? placeOf(f[i], f[i + 1], f[i + 2]) : null);
+    // A place in a line's own file, `{ line, character }`.
+    const spot = (name, line, column) => ({ line: line - 1, character: columnOf(fileOf(name), line - 1, column - 1) });
     const files = new Map();
     const [members, scopes, exports, passes, tests, imports, bindings] = [new Map(), new Map(), new Map(), new Map(),
         new Set(), new Map(), new Map()];
@@ -467,6 +485,9 @@ function parseIndex(cwd, text, texts = new Map()) {
         new Map()];
     const [headers, dots, spans, types, untyped, hidden, tags, cnames, statics] = [new Set(), new Map(), new Map(),
         new Map(), new Map(), new Map(), new Map(), new Map(), new Map()];
+    const [statements, entries, exporteds, docs, cdecls, modules, lists, items, csees, qualifiers, callables] = [
+        new Map(), new Map(), new Map(), new Map(), new Set(), new Map(), new Map(), new Map(), new Map(), new Set(),
+        new Set()];
     let paused = 0;
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
     const declared = (f, i) => ({ name: f[i], kind: f[i + 1], ...(placeAt(f, i + 2) ?? { file: '', line: -1 }) });
@@ -509,6 +530,30 @@ function parseIndex(cwd, text, texts = new Map()) {
         untyped: f => untyped.set(placeKey(placeAt(f, 1)), f[4]),
         hidden: f => hidden.set(placeKey(placeAt(f, 1)), f[4]),
         tag: f => add(tags, fileOf(f[1]), { keyword: f[2], name: f[3], ...placeAt(f, 4) }),
+        importstmt: f => {
+            const at = i => (f[i] === '0' ? null : spot(f[1], f[i], f[i + 1]));
+            add(statements, fileOf(f[1]), { key: placeKey(placeAt(f, 1)), start: at(2), pathStart: at(4),
+                pathEnd: at(6), headEnd: at(8), open: at(10), close: at(12), end: at(14), path: f[16],
+                binding: f[17] });
+        },
+        importentry: f => add(entries, placeKey(placeAt(f, 1)), { start: spot(f[1], f[4], f[5]),
+            end: spot(f[1], f[6], f[7]), name: f[8] }),
+        exported: f => exporteds.set(placeKey(placeAt(f, 1)), f[4]),
+        doc: f => {
+            const [from, to] = [placeOf(f[1], f[4], f[5]), placeOf(f[1], f[6], f[7])];
+            docs.set(placeKey(placeAt(f, 1)), { line: from.line, character: from.character, endLine: to.line,
+                end: to.character });
+        },
+        cdecl: f => cdecls.add(placeKey(placeAt(f, 1))),
+        module: f => modules.set(fileOf(f[1]), f[2]),
+        list: f => lists.set(placeKey(placeAt(f, 1)), { open: spot(f[1], f[4], f[5]), close: spot(f[1], f[6], f[7]),
+            receiver: f[8] === '1', comment: f[9] === '1' }),
+        item: f => add(items, placeKey(placeAt(f, 1)), { number: Number(f[4]), start: spot(f[1], f[5], f[6]),
+            end: spot(f[1], f[7], f[8]), effect: f[9], name: f[10] === '0' ? null : spot(f[1], f[10], f[11]) }),
+        csee: f => add(csees, fileOf(f[1]), { name: f[2], kind: f[3], ...placeAt(f, 4), from: f[7] - 1,
+            until: f[8] === '0' ? Infinity : f[8] - 1 }),
+        qualifier: f => qualifiers.add(placeKey(placeAt(f, 1))),
+        callable: f => callables.add(placeKey(placeAt(f, 1))),
     };
 
     for (const f of text.split('\n').map(row => row.split('\t'))) {
@@ -531,6 +576,9 @@ function parseIndex(cwd, text, texts = new Map()) {
     }
 
     blocks.forEach(list => list.sort((a, b) => a.line - b.line || a.start - b.start));
+    lists.forEach((list, key) => (list.items = (items.get(key) ?? []).sort((a, b) => a.number - b.number)));
+    statements.forEach(list => list.sort((a, b) => a.start.line - b.start.line || a.start.character - b.start.character)
+        .forEach(statement => (statement.entries = entries.get(statement.key) ?? [])));
 
     // A body's impl, which tells two impls' functions of one name apart: the container of the `top` record at its name.
     for (const body of [...partial.values()].flat()) {
@@ -539,7 +587,7 @@ function parseIndex(cwd, text, texts = new Map()) {
     }
     Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords,
         implements: links, impls, partial, unused, paused, skips, headers, dots, spans, types, untyped, hidden, tags,
-        cnames, statics });
+        cnames, statics, statements, exporteds, docs, cdecls, modules, lists, csees, qualifiers, callables });
 
     return files;
 }
@@ -581,59 +629,33 @@ function spanOf(index, target) {
 
 /**
  * A declaration's lines as hover shows them, from line `first` to `last`, up to MAX_DECLARATION_LINES; each without
- * the first line's indentation and a comment that ends it, and the last without a `{` at its end.
+ * the first line's indentation, the last cut where `doc`, its doc comment's range (parseIndex's `docs`), starts on it
+ * and without a `{` at its end. Comments inside the lines are shown as written.
  */
-function declarationOf(lines, first, last = first) {
+function declarationOf(lines, first, last = first, doc = undefined) {
     const indent = /^\s*/.exec(lines[first] ?? '')[0].length;
     const shown = lines.slice(first, Math.min(last, first + MAX_DECLARATION_LINES - 1) + 1)
-        .map(text => splitComment(text)[0]).map(code => code.slice(Math.min(indent, /^\s*/.exec(code)[0].length)));
+        .map((code, n) => (doc?.line === first + n ? code.slice(0, doc.character) : code))
+        .map(code => code.slice(Math.min(indent, /^\s*/.exec(code)[0].length)));
 
     return shown.map(code => code.trimEnd()).join('\n').replace(/\s*\{$/, '');
 }
 
 /**
- * The code at the start of a line, up to a comment that may end it: string and character literals, and block comments
- * with code after them, are skipped, so the `//` in `"http://x"` starts no comment, nor does a comment between a
- * function's parameters.
+ * The text of a doc comment of `lines` at `doc`, its range (parseIndex's `docs`), each line without its markers and
+ * indentation; '' for none.
  */
-const CODE = /^(?:[^"'/]|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\*(?:(?!\*\/).)*\*\/(?!\s*$)|\/(?![/*]))*/;
-
-/** A line's code and the text of the comment that ends it: `int n;  // count` gives `int n;` and `count`. */
-function splitComment(text) {
-    const code = text.match(CODE)[0];
-    const comment = text.slice(code.length).match(/^\/\/(.*)$|^\/\*+((?:(?!\*\/).)*)\*\/\s*$/);
-
-    return comment ? [code, (comment[1] ?? comment[2]).trim()] : [text, ''];
-}
-
-/**
- * The doc comment of the declaration from line `first` to `last` (from 0), as written: the comment that ends line
- * `last`, else the block comment or run of `//` lines that ends on the line above `first`, each line without its
- * markers and indentation; a block comment must close only at its end, so a line holding two blocks gives none.
- *
- * @returns the comment's text, '' when there is none.
- */
-function commentOf(lines, first, last = first) {
-    const trailing = splitComment(lines[last] ?? '')[1];
-    const above = (lines[first - 1] ?? '').trim();
-    const marker = above.startsWith('//') ? '//' : above.endsWith('*/') ? '/*' : '';
-    const continues = n => (marker === '//' ? lines[n - 1].trim().startsWith('//') : !lines[n].includes('/*'));
-    let start = first - 1;
-
-    while (!trailing && marker && start > 0 && continues(start)) {
-        start--;
+function docOf(lines, doc) {
+    if (!doc) {
+        return '';
     }
 
-    if (trailing || !marker || !lines[start].trim().startsWith(marker)) {
-        return trailing;
-    }
+    const text = lines.slice(doc.line, doc.endLine + 1);
+    text[text.length - 1] = text.at(-1).slice(0, doc.end);
+    text[0] = text[0].slice(doc.character);
 
-    const doc = lines.slice(start, first).map(text => text.trim()
-        .replace(/^(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g, '').trim()).join('\n').trim();
-
-    // A `*/` left inside is a block that closed before the line's end, as in `/** a */ /** b */`: not one comment.
-    return marker === '/*' && doc.includes('*/') ? '' : doc;
+    return text.map(line => line.trim().replace(MARKERS, '').trim()).join('\n').trim();
 }
 
-module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, commentOf, spanOf, entryOf, related,
+module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, docOf, spanOf, entryOf, related,
     currentPlaces, placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf, currentLines, ready, isExact };

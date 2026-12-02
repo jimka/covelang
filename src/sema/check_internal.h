@@ -76,7 +76,6 @@ struct MacroQuestion {
     std::string declarations;        // `struct main__Node;` per tag
     std::string definitions;         // `struct main__Node { … };` per defined tag, inner ones first
     std::string stand_ins;           // `typedef struct vec_point __cove_arg_0;` per stand-in, after the definitions
-    size_t arguments = 0;            // the stand-ins so far
     bool for_constant = false;       // a stand-in took the place of an operand that may be a constant
 
     /** What its answer says of a null pointer constant: a stand-in is never a constant, so a no then cannot tell. */
@@ -350,9 +349,10 @@ private:
     void check_designator(Expr *arg, const Expr *base);
     static const Expr *macro_argument_at(const Expr *call, size_t piece);
     bool check_written_member(const Ident &member, const TagInfo *owner, bool called, const SemType *unknown = nullptr);
-    std::string question_argument(Expr *arg, MacroQuestion &question, const SemType *&blocking);
+    std::string question_argument(Expr *arg, size_t index, MacroQuestion &question, const SemType *&blocking);
     const SemType *blocked_call_type(const SemType *blocking, const std::string &what);
     const MacroAnswer *macro_value(const NamePath &path);
+    const SemType *used_name_type(Expr *expr);
     void add_cove_tags(const SemType *type, bool by_value, MacroQuestion &question);
 
     /**

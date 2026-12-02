@@ -4,8 +4,9 @@
 
 // Change Signature (docs/editors.md, Changing a signature): one input box holds a function's parameter list, matched
 // by name to the old one; the parameter lists of the declarations of its group and the argument lists of every call
-// the indexes record, read from the text by a scanner, are rewritten, inner calls first, once a check of the changed
-// text finds no new error; places it cannot update are listed in one dialog first.
+// the indexes record, with their items, receivers and effects from the index's `list` and `item` lines, are rewritten,
+// inner calls first, once a check of the changed text finds no new error; places it cannot update are listed in one
+// dialog first.
 'use strict';
 
 const path = require('path');
@@ -34,12 +35,6 @@ const GAP = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*/;
 const SKIPPED = new RegExp(String.raw`(?<![\w\u{80}-\u{10FFFF}])\d(?:[\w.]|'(?=\w))*|"(?:[^"\\\n]|\\[\s\S])*"|` +
     String.raw`'(?:[^'\\\n]|\\[\s\S])*'|//.*|/\*[\s\S]*?\*/`, 'yu');
 
-/**
- * An argument that may have side effects: a call, `++`, `--` or an assignment, a compound one such as `<<=` included,
- * not a comparison. A read of a volatile object, which is one too, comes from the index (callItems).
- */
-const SIDE_EFFECT = /\(|\+\+|--|(^|<<|>>|[^=!<>])=(?!=)/;
-
 /** What the input box says under its value. */
 const PROMPT = "Reorder or remove parameters, change a type, or add one as 'type name = value', the value every call " +
     'passes. self is not listed; rename a parameter with F2.';
@@ -48,6 +43,10 @@ const PROMPT = "Reorder or remove parameters, change a type, or add one as 'type
 const NOTES = { preprocessor: 'a preprocessor line, which cove does not read',
     pointer: 'a use that is not a call, such as a function pointer or a mock',
     exported: 'exported to C with [[export]], so C callers keep the old parameters' };
+
+/** What the dialog says of a removed argument, by its effect (the index's `item` lines). */
+const EFFECT_NOTES = { effect: 'which may have side effects',
+    macro: 'which holds a macro whose effects cove cannot tell, so it may have side effects' };
 
 /** The dialog's button. */
 const CONFIRM = 'Change Signature';
@@ -289,7 +288,7 @@ function parseParameters(value, old, name, keywords) {
  * @param indexes - their indexes, current (currentIndexes).
  * @returns `{ targets, indexes, name, old, fixed, keywords, declarations, uses, fileOf, at }`: the declaration's
  * name, the parameters of the group's first declaration, how many are not variable arguments, the index's keywords,
- * the records of the group in project files the indexes hold, each with its `file`, `line` now and `list` (listAt), a
+ * the records of the group in project files the indexes hold, each with its `file`, `line` now and `list` (listOf), a
  * file's `{ text, starts }`, its text now and the offset of each line, and a place as messages write it: the file
  * relative to the first target's directory, line and column from 1.
  * @throws Error - the refusal, when the function's signature cannot change.
@@ -300,19 +299,15 @@ function planChange(document, position, targets, indexes) {
     const files = new Map(); // file -> { text, starts }
     const fileOf = file => files.get(file) ?? files.set(file, textOf(file)).get(file);
     const held = file => isLocal(file, targets[0]) && indexes.some(each => each.has(file));
-    const records = recordsOf(index, record.target, now).filter(m => held(m.file)).map(m => {
-        const [line, file] = [m.location.range.start.line, fileOf(m.file)];
-
-        return { ...m, line, list: listAt(file.text, file.starts[line] + m.record.end) };
-    });
+    const records = recordsOf(index, record.target, now).filter(m => held(m.file)).map(m => ({ ...m,
+        line: m.location.range.start.line, list: listOf(m, fileOf(m.file)) }));
     const declarations = records.filter(m => m.record.role !== 'use');
     const first = declarations.find(m => placeKey({ ...m, character: m.record.start }) === group[0]);
     const name = currentLines(first.file)[first.line].slice(first.record.start, first.record.end);
-    const items = first.list?.items.map(item => item.text) ?? [];
-    const old = items.length === 1 && items[0] === 'void' ? [] : items;
+    const old = first.list?.items.map(item => item.text) ?? [];
     const keywords = indexes[0].keywords;
     const missing = declarations.find(m => !m.list);
-    const unnamed = old.findIndex(text => !text.startsWith('...') && !paramName(text, keywords));
+    const unnamed = (first.list?.items ?? []).findIndex(item => !item.text.startsWith('...') && !item.param);
     const refusal = [
         [name === 'main' && first.record.kind === 'function' && !first.record.container,
             "'main' is the program's entry point."],
@@ -362,6 +357,35 @@ function functionAt(document, position, targets) {
     return { index, record, now, group };
 }
 
+/**
+ * The list of a record of planChange's, from its index's `list` and `item` lines, with offsets into `file`'s text now:
+ * `{ open, close, receiver, unsafe, items }`, the offsets of its `(` and `)`, whether its first item is a receiver
+ * (`Tr::m(p)`) and whether a `//` comment is inside, and per item its `start` and `end`, after the `(` or `,` before
+ * it and at the `,` or `)` after it, its trimmed `text` and its `offset`, its `effect` and, for a named parameter, its
+ * name and the name's place, `param`, as the item line gives it; null when the index has none, as for a name that is
+ * not called.
+ *
+ * @param m - a record of recordsOf's, of an index that read its file as it is now.
+ */
+function listOf(m, file) {
+    const list = m.index.lists.get(placeKey({ file: m.file, line: m.record.line, character: m.record.start }));
+    const offset = place => file.starts[place.line] + place.character;
+    const records = m.index.get(m.file)?.records ?? [];
+    const named = place => records.find(r => r.role === 'decl' && r.line === place.line && r.start === place.character);
+
+    return list && { open: offset(list.open), close: offset(list.close), receiver: list.receiver, unsafe: list.comment,
+        items: list.items.map(item => {
+            const [start, end] = [offset(item.start), offset(item.end)];
+            const slice = file.text.slice(start, end);
+            const param = item.name && named(item.name);
+
+            return { start, end, text: slice.trim(), offset: start + slice.length - slice.trimStart().length,
+                effect: item.effect, param: param && { line: param.line, character: param.start,
+                    name: file.text.slice(offset({ line: param.line, character: param.start }),
+                        offset({ line: param.line, character: param.end })) } };
+        }) };
+}
+
 /** A file's text now and the offset where each of its lines starts. */
 function textOf(file) {
     const lines = currentLines(file);
@@ -398,9 +422,9 @@ function signatureEdits(plan, change) {
 
     for (const d of plan.declarations) {
         refuseUsed(plan, d, removed);
-        add(d, declarationItems(plan, change));
+        add(d, declarationItems(plan, change, d));
 
-        if (/\[\[export/.test(currentLines(d.file).slice(Math.max(d.line - 1, 0), d.line + 1).join('\n'))) {
+        if (d.index.exporteds.has(placeKey({ file: d.file, line: d.record.line, character: d.record.start }))) {
             notes.push(`${plan.at(d.file, d.line, d.record.start)}: ${NOTES.exported}`);
         }
     }
@@ -424,12 +448,13 @@ function signatureEdits(plan, change) {
         texts: new Map(files.filter(each => each.edits.length > 0).map(each => [each.file, each.text])) };
 }
 
-/** Whether a use is in its file's import section: before the file's first `top` record (spec 2.1). */
+/** Whether a use is in an import statement of its file, as the index's `importstmt` lines place them. */
 function importing(plan, m) {
-    const records = plan.indexes.find(index => index.has(m.file)).get(m.file).records;
-    const top = records.find(r => r.role === 'top');
+    const at = { line: m.record.line, character: m.record.start };
+    const before = (a, b) => a.line < b.line || (a.line === b.line && a.character <= b.character);
 
-    return !top || m.line < top.line || (m.line === top.line && m.record.start < top.start);
+    return (m.index.statements.get(m.file) ?? []).some(statement => before(statement.start, at) &&
+        before(at, statement.end));
 }
 
 /**
@@ -440,46 +465,45 @@ function importing(plan, m) {
  * @throws Error - naming the parameter and a use of it.
  */
 function refuseUsed(plan, d, removed) {
-    const file = plan.fileOf(d.file);
-
-    for (const item of removed.map(k => d.list.items[k])) {
-        const p = paramName(item.text, plan.keywords);
-        const key = p && placeKey({ file: d.file, ...placeAt(file, item.offset + p.offset) });
+    for (const { param } of removed.map(k => d.list.items[k])) {
+        const key = param && placeKey({ file: d.file, line: param.line, character: param.character });
         const use = plan.indexes.flatMap(index => index.get(d.file)?.records ?? [])
             .find(r => r.role === 'use' && r.target && placeKey(r.target) === key);
 
         if (use) {
-            throw new Error(`'${p.name}' is still used at ${plan.at(d.file, use.line, use.start)}; remove that use ` +
-                'first.');
+            throw new Error(`'${param.name}' is still used at ${plan.at(d.file, use.line, use.start)}; remove that ` +
+                'use first.');
         }
     }
 }
 
 /**
  * A declaration's new parameters from its own: a kept one keeps its text unless the box changed it, when it takes the
- * box's text with its own name; a new one the box's text; the variable arguments stay last.
+ * box's text with its own name, which its `decl` record gives; a new one the box's text; the variable arguments stay
+ * last.
  *
+ * @param d - a declaration of planChange's, with its list.
  * @returns the function from the list's current item texts to its new ones.
  */
-function declarationItems(plan, change) {
+function declarationItems(plan, change, d) {
     return now => {
-        const own = now.length === 1 && now[0] === 'void' ? [] : now;
-        const fixed = own.filter(text => !text.startsWith('...'));
-        const retyped = (text, mine) => {
+        const fixed = now.filter(text => !text.startsWith('...'));
+        const retyped = (text, k) => {
             const box = paramName(text, plan.keywords);
 
-            return (text.slice(0, box.offset) + (paramName(mine, plan.keywords)?.name ?? '') +
+            return (text.slice(0, box.offset) + (d.list.items[k].param?.name ?? '') +
                 text.slice(box.offset + box.name.length)).trim();
         };
 
-        return [...change.map(e => (!('old' in e) ? e.text : e.changed ? retyped(e.text, fixed[e.old]) : fixed[e.old])),
-            ...own.slice(fixed.length)];
+        return [...change.map(e => (!('old' in e) ? e.text : e.changed ? retyped(e.text, e.old) : fixed[e.old])),
+            ...now.slice(fixed.length)];
     };
 }
 
 /**
  * A call's new arguments: `self` for `Tr::m(p, …)`, then for each new parameter the argument at its old position or
- * its value, then the variable arguments. Notes each removed argument that may have side effects.
+ * its value, then the variable arguments. Notes each removed argument whose effect (the index's `item` lines) is not
+ * `none`.
  *
  * @param u - a use of planChange's, with its list.
  * @returns the function from the list's current item texts to its new ones.
@@ -487,8 +511,7 @@ function declarationItems(plan, change) {
  */
 function callItems(plan, change, u, removed, notes) {
     const file = plan.fileOf(u.file);
-    const before = file.text.slice(0, file.starts[u.line] + u.record.start).trimEnd();
-    const self = u.record.kind === 'method' && before.endsWith('::') ? 1 : 0;
+    const self = u.list.receiver ? 1 : 0;
     const passed = u.list.items.length - self;
     const variadic = plan.fixed < plan.old.length;
 
@@ -497,17 +520,10 @@ function callItems(plan, change, u, removed, notes) {
             `argument${passed === 1 ? '' : 's'}, where '${plan.name}' takes ${plan.fixed}.`);
     }
 
-    const records = plan.indexes.flatMap(index => index.get(u.file)?.records ?? []);
-    const key = at => at.line * 1e6 + at.character; // a place's order: lines are far shorter than a million units
-    const reads = item => records.some(r => /\bvolatile\b/.test(r.detail) &&
-        key(placeAt(file, item.offset)) <= key({ line: r.line, character: r.start }) &&
-        key({ line: r.line, character: r.end }) <= key(placeAt(file, item.offset + item.text.length)));
-
-    for (const item of removed.map(k => u.list.items[self + k]).filter(each => SIDE_EFFECT.test(each.text) ||
-        reads(each))) {
+    for (const item of removed.map(k => u.list.items[self + k]).filter(each => EFFECT_NOTES[each.effect])) {
         const at = placeAt(file, item.offset);
         notes.push(`${plan.at(u.file, at.line, at.character)}: removes the argument '${item.text}', ` +
-            'which may have side effects');
+            EFFECT_NOTES[item.effect]);
     }
 
     return now => [...now.slice(0, self), ...change.map(e => ('old' in e ? now[self + e.old] : e.value)),
@@ -515,43 +531,43 @@ function callItems(plan, change, u, removed, notes) {
 }
 
 /**
- * Rewrite a file's lists from the last `(` to the first, each scanned again in the text the later ones rewrote, so a
- * call in another's arguments is rewritten first; only a list whose text changes is rewritten, so the changed text is
- * the original with the edits, and only such a list that no other contains gets an edit, which holds the inner ones.
+ * Rewrite a file's lists from the last `(` to the first, each from its items' original text with the edits that lie
+ * inside them applied, so a call in another's arguments is rewritten first; only a list whose text changes gets an
+ * edit, which takes the place of the edits inside it.
  *
  * @param file - the file's path.
  * @param now - its text and line starts (textOf).
- * @param lists - listAt's results, each with `rewrite`, from its current item texts to its new ones, and `at`, its
- * name's place as messages write it.
+ * @param lists - listOf's results, each with `rewrite`, from its item texts to its new ones, and `at`, its name's
+ * place as messages write it.
  * @returns `{ text, edits }`: the file's changed text and its edits.
  * @throws Error - when a list to edit holds a `//` comment, which joining on one line would make swallow the rest.
  * A preprocessor line can stand only in a struct body inside a list, which joining makes a syntax error the check
  * refuses.
  */
 function rewriteFile(file, now, lists) {
-    let text = now.text;
+    let edits = []; // { from, to, text }: offsets into the text now, none inside another
+    const applied = (from, to) => edits.filter(e => from <= e.from && e.to <= to).sort((a, b) => b.from - a.from)
+        .reduce((text, e) => text.slice(0, e.from - from) + e.text + text.slice(e.to - from), now.text.slice(from, to));
 
     for (const list of [...lists].sort((a, b) => b.open - a.open)) {
-        const current = listAt(text, list.open);
-        list.text = list.rewrite(current.items.map(item => item.text)).join(', ');
-        list.changed = list.text !== list.items.map(item => item.text).join(', ');
+        const text = list.rewrite(list.items.map(item => applied(item.start, item.end).trim())).join(', ');
 
-        if (list.changed) {
-            text = text.slice(0, list.open + 1) + list.text + text.slice(current.close);
+        if (text === list.items.map(item => item.text).join(', ')) {
+            continue;
         }
+
+        if (list.unsafe) {
+            throw new Error(`The list at ${list.at} holds a // comment; change it by hand.`);
+        }
+
+        edits = [...edits.filter(e => e.from <= list.open || list.close < e.to), { from: list.open + 1, to: list.close,
+            text }];
     }
 
-    const edited = lists.filter(a => a.changed && !lists.some(b => b.changed && b.open < a.open && a.close <= b.close));
-    const unsafe = edited.find(list => list.unsafe);
+    return { text: applied(0, now.text.length), edits: edits.map(e => {
+        const [from, to] = [placeAt(now, e.from), placeAt(now, e.to)];
 
-    if (unsafe) {
-        throw new Error(`The list at ${unsafe.at} holds a // comment; change it by hand.`);
-    }
-
-    return { text, edits: edited.map(list => {
-        const [from, to] = [placeAt(now, list.open + 1), placeAt(now, list.close)];
-
-        return { file, line: from.line, start: from.character, endLine: to.line, end: to.character, text: list.text };
+        return { file, line: from.line, start: from.character, endLine: to.line, end: to.character, text: e.text };
     }) };
 }
 

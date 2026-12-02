@@ -57,6 +57,36 @@ Loc loc_at(const SourceFile &file, uint32_t offset) {
     return Loc{&file, offset, line, offset - file.line_starts[line - 1] + 1};
 }
 
+TextRange doc_comment(std::span<const Comment> comments, uint32_t first, uint32_t signature) {
+    for (const Comment &c : comments) {
+        if (c.range.line == signature && c.range.end_line == signature && c.alone_after && !c.alone_before) {
+            return c.range;
+        }
+    }
+
+    auto alone = [](const Comment &c) { return c.alone_before && c.alone_after; };
+    auto above = std::ranges::find_if(comments, [&](const Comment &c) { return c.range.end_line + 1 == first; });
+
+    if (above == comments.end() || !alone(*above)) {
+        return {};
+    }
+
+    TextRange doc = above->range;
+
+    for (auto run = above; above->line_comment && run != comments.begin();) {
+        --run;
+
+        if (!run->line_comment || !alone(*run) || run->range.end_line + 1 != doc.line) {
+            break;
+        }
+
+        doc.line = run->range.line;
+        doc.col = run->range.col;
+    }
+
+    return doc;
+}
+
 std::string unreadable_source(const std::string &path, const std::string &name) {
     return too_large(path) ? "'" + name + "' is 4 GiB or larger, past the largest source file Cove reads"
                            : "cannot read '" + name + "'";
