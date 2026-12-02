@@ -544,6 +544,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     // The parser reads a macro call as the C Cove prints there sees it, after the file's own lines above it (spec 2.4).
     for (const auto &module : program.modules) {
         cove::find_hoisted_lines(*module);
+        ok = cove::bind_import_modules(*module) && ok;
         cove::ModuleTypeOracle oracle(program, *module, reader);
         ok = cove::parse_module_declarations(*module, oracle) && ok;
     }

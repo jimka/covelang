@@ -763,18 +763,26 @@ std::string Parser::macro_call_text(size_t ahead) const {
     return "";
 }
 
-/** libclang's answer for the call of an unqualified function-like macro `ahead` tokens on (spec 2.4); else null. */
+/**
+ * libclang's answer for the call of a function-like macro `ahead` tokens on, `NAME(…)` or `m::NAME(…)` for one the
+ * import `m` exports (spec 2.4); else null.
+ */
 const MacroAnswer *Parser::macro_answer(size_t ahead) const {
-    std::string text = path_length(ahead) == 1 && at("(", ahead + 1) ? macro_call_text(ahead) : "";
+    constexpr size_t QUALIFIED_LENGTH = 3;  // `module :: name`
+
+    size_t length = path_length(ahead);
+    bool call = (length == 1 || length == QUALIFIED_LENGTH) && at("(", ahead + length);
+    std::string text = call ? macro_call_text(ahead + length - 1) : "";
 
     if (text.empty()) {
         return nullptr;
     }
 
-    std::string_view name = peek(ahead).text;
+    std::string_view module = length == QUALIFIED_LENGTH ? peek(ahead).text : "";
+    std::string_view name = peek(ahead + length - 1).text;
     std::optional<uint32_t> line = c_line(peek(ahead).loc.line);
-    const MacroAnswer *answer = _oracle.macro_call(name, line, text);
-    note_answer(peek(ahead).loc, "", name, line, true, answer != nullptr);
+    const MacroAnswer *answer = _oracle.macro_call(module, name, line, text);
+    note_answer(peek(ahead).loc, module, name, line, true, answer != nullptr);
 
     return answer;
 }

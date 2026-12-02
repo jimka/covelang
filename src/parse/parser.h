@@ -54,19 +54,19 @@ public:
                                                std::optional<uint32_t> line) const = 0;
 
     /**
-     * libclang's answer for a call of `name` on `line` of the `.c` written as `text` (Parser::macro_call_text), when
-     * `name` is a function_macro there: an empty one when its expansion is parenthesized, which is never a type or a
-     * declaration; null for any other name.
+     * libclang's answer for a call of `name`, `module::name` when `module` is not empty, on `line` of the `.c` written
+     * as `text` (Parser::macro_call_text), when it is a function_macro there: an empty one when its expansion is
+     * parenthesized, which is never a type or a declaration; null for any other name.
      */
-    virtual const MacroAnswer *macro_call(std::string_view name, std::optional<uint32_t> line,
+    virtual const MacroAnswer *macro_call(std::string_view module, std::string_view name, std::optional<uint32_t> line,
                                           const std::string &text) const = 0;
 
     /**
-     * Whether the call `text` of the function_macro `name` on `line` of the `.c`, alone at file scope, declares a
-     * variable or function.
+     * Whether the call `text` of the function_macro `name`, `module::name` when `module` is not empty, on `line` of the
+     * `.c`, alone at file scope, declares a variable or function.
      */
-    virtual bool macro_declares_at_file_scope(std::string_view name, std::optional<uint32_t> line,
-                                              const std::string &text) const = 0;
+    virtual bool macro_declares_at_file_scope(std::string_view module, std::string_view name,
+                                              std::optional<uint32_t> line, const std::string &text) const = 0;
 };
 
 /**
@@ -104,11 +104,12 @@ bool report_misplaced_includes(const Module &module);
  * Pass 1: parse the tokens lex_module gave into the module's top-level declarations, recording function bodies and
  * file-scope expressions as token ranges (parse_module_expressions).
  *
- * At this point only the module's own earlier declarations and, through `oracle`, the C headers' names are known, so
- * an unknown identifier is taken as a type name wherever the grammar requires a type (the start of a top-level, member
- * or parameter declaration). C23 has no implicit int and no K&R parameter lists, so this is unambiguous.
+ * At this point only the module's own earlier declarations and, through `oracle`, the C headers' names and the import
+ * qualifiers are known, so an unknown identifier is taken as a type name wherever the grammar requires a type (the
+ * start of a top-level, member or parameter declaration). C23 has no implicit int and no K&R parameter lists, so this
+ * is unambiguous.
  *
- * @param oracle - file-scope type-name knowledge: before collection the C headers' names.
+ * @param oracle - file-scope type-name knowledge: before collection the C headers' names and the import qualifiers.
  * @returns false on a syntax error, already reported.
  */
 bool parse_module_declarations(Module &module, const TypeOracle &oracle);

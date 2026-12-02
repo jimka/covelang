@@ -965,11 +965,12 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name, DeclContext ct
     }
 
     const MacroAnswer *macro = macro_answer(0);
+    size_t name_at = macro != nullptr ? path_length(0) - 1 : 0;  // the macro's name, after a qualifier `m::`
 
     // A macro call that names a type is printed as written, its arguments being C tokens (spec 2.4).
     if (macro != nullptr && macro->type != nullptr) {
         Type *type = _ast.make<Type>(TypeKind::Macro, peek().loc);
-        type->macro_text = macro_call_text(0);
+        type->macro_text = macro_call_text(name_at);
         type->macro_type = macro->type;
         type->name = parse_name_path();
         skip_balanced();
@@ -979,9 +980,10 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name, DeclContext ct
 
     // Where only a type may come, the reason the call names none: libclang's, or that it declares (spec 2.4).
     if (macro != nullptr && force_type_name) {
-        std::string text = macro_call_text(0);
+        std::string text = macro_call_text(name_at);
+        std::string_view module = name_at == 0 ? "" : peek().text;
         bool declares = !macro->declares.empty() ||
-                        _oracle.macro_declares_at_file_scope(peek().text, c_line(peek().loc.line), text);
+                        _oracle.macro_declares_at_file_scope(module, peek(name_at).text, c_line(peek().loc.line), text);
         std::string why = declares ? "it expands to declarations, which Cove reads only in a function body; put the "
                                      "call in a header and import it with 'import c'"
                           : macro->problem.empty() ? "its expansion is an expression"

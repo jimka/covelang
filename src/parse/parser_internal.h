@@ -108,7 +108,7 @@ class Parser {
 public:
     /**
      * @param module - module whose tokens are parsed and whose Ast receives the nodes.
-     * @param oracle - file-scope type-name knowledge: before collection the C headers' names.
+     * @param oracle - file-scope type-name knowledge: before collection the C headers' names and the import qualifiers.
      */
     Parser(Module &module, const TypeOracle &oracle);
 

@@ -473,18 +473,14 @@ void bind_wildcard_names(Module &module, std::unordered_map<std::string, std::ve
     }
 }
 
+/** Bind the names the file's imports give, once every module's declarations are collected (bind_import_modules). */
 void bind_imports(Module &module) {
-    std::unordered_map<std::string, Loc> module_names;   // where each module name was bound
     std::unordered_map<std::string, Loc> imported_names; // where each selectively imported name was bound
     std::unordered_map<std::string, std::vector<Symbol *>> wildcard_names; // what `*` imports bring, by name
 
     for (const Import &import : module.imports.imports) {
         if (import.target == nullptr) {
             continue;
-        }
-
-        if (bind_name(module_names, import.binding, import.binding_loc)) {
-            module.scope.module_bindings[import.binding] = import.target;
         }
 
         bind_selected_names(module, imported_names, import, *import.target);
@@ -535,6 +531,25 @@ void check_mangled_collisions(const Program &program) {
 }
 
 } // namespace
+
+bool bind_import_modules(Module &module) {
+    std::unordered_map<std::string, Loc> module_names;  // where each module name was bound
+    bool ok = true;
+
+    for (const Import &import : module.imports.imports) {
+        if (import.target == nullptr) {
+            continue;
+        }
+
+        if (bind_name(module_names, import.binding, import.binding_loc)) {
+            module.scope.module_bindings[import.binding] = import.target;
+        } else {
+            ok = false;
+        }
+    }
+
+    return ok;
+}
 
 bool collect_declarations(Program &program) {
     int errors_before = error_count();
@@ -628,10 +643,10 @@ std::vector<MacroRole> ModuleTypeOracle::macro_roles(const CName &macro, std::st
     return roles.size() == shape.size() ? roles : std::vector<MacroRole>(shape.size(), MacroRole{MacroRole::Unknown});
 }
 
-const MacroAnswer *ModuleTypeOracle::macro_call(std::string_view name, std::optional<uint32_t> line,
-                                                const std::string &text) const {
+const MacroAnswer *ModuleTypeOracle::macro_call(std::string_view module, std::string_view name,
+                                                std::optional<uint32_t> line, const std::string &text) const {
     static const MacroAnswer EXPRESSION;  // no type and no declaration
-    const CName *macro = function_macro("", name, line);
+    const CName *macro = function_macro(module, name, line);
 
     if (macro == nullptr) {
         return nullptr;
@@ -640,9 +655,9 @@ const MacroAnswer *ModuleTypeOracle::macro_call(std::string_view name, std::opti
     return macro->parenthesized ? &EXPRESSION : &_reader.macro_call(_module, text, line);
 }
 
-bool ModuleTypeOracle::macro_declares_at_file_scope(std::string_view name, std::optional<uint32_t> line,
-                                                    const std::string &text) const {
-    return function_macro("", name, line) != nullptr &&
+bool ModuleTypeOracle::macro_declares_at_file_scope(std::string_view module, std::string_view name,
+                                                    std::optional<uint32_t> line, const std::string &text) const {
+    return function_macro(module, name, line) != nullptr &&
            _reader.ask(_module, text + ";\n", {}, line).declares_at_file_scope;
 }
 

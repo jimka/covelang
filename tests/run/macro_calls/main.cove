@@ -4,6 +4,7 @@
 import c "shapes.h";
 import c "complex.h";
 import std::io;
+import vecs;
 
 struct Node {
     int value;
@@ -17,6 +18,17 @@ struct Holder {
 }
 
 int count(VEC(int) *v) {
+    return v.n;
+}
+
+// A call of a macro an import exports, by its qualified name, is a type wherever an unqualified one is.
+static vecs::QVEC(int) *qcurrent;
+
+struct QHolder {
+    vecs::QVEC(int) *items;
+}
+
+int qcount(vecs::QVEC(int) *v) {
     return v.n;
 }
 
@@ -65,6 +77,16 @@ int main(void) {
 
     double _Complex z = 3.0 + 4.0 * I;
     io::printf("%.1f\n", cabs(z * 2.0));
+
+    // A statement that calls such a macro declares what its expansion declares, here a `hits` of the inner block.
+    {
+        vecs::QVEC(int) q = { 4 };
+        qcurrent = &q;
+        vecs::DECLARE_COUNT(hits);
+        hits += (int)sizeof(vecs::QVEC(int));
+        struct QHolder qh = { &q };
+        io::printf("%d %d %d\n", qh.items.n, qcount(qcurrent), hits);
+    }
 
     return 0;
 }
