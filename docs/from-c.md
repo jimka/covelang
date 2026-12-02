@@ -127,6 +127,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | A vector `a == b` used as a lane mask | `(a <= b) & (a >= b)`; `==` gives one `bool` | [spec 7.11](spec.md#711-vector-types) |
 | A call that ignores a result | Use it, cast it to `(void)`, or mark the function `[[discardable]]` | [spec 6.1](spec.md#61-must-use-results) |
 | A file with CRLF line endings | Convert it to LF | [spec 7.1](spec.md#71-differences-from-c23) |
+| `(alignas(16) int[4]){ … }`, a compound literal with an alignment | A declared object, `alignas(16) int a[4] = { … };` | [spec 7.1](spec.md#71-differences-from-c23) |
 | A typedef and a struct tag with the same name but different types | Rename one | [spec 7.1](spec.md#71-differences-from-c23) |
 | `#include "geo.cove"` | `import geo;` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | An `#include` inside a function, struct, union or enum body, or an initializer, such as an X-macro list | A list macro in a header, expanded in the body | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |

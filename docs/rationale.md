@@ -980,7 +980,7 @@ struct syntax__Point {
 struct syntax__Point syntax__origin;
 ```
 
-**Why.** Each rule removes an ambiguity that Cove's other features would otherwise inherit. If `struct A { … } a;` were allowed, `struct A { … }` followed by `a = foo();` would read as a declaration. A `,` after a declarator is free for `int n, Error e = f();`, and one name per declaration also ends `int *a, b;`, where `b` is not a pointer. A tag you declare is a type name, so `Node n;` works, but naming a tag, as in `struct stat st;`, does not make it one, so `stat(…)` still calls the function. CR bytes are rejected because the lexer has no use for them.
+**Why.** Each rule removes an ambiguity that Cove's other features would otherwise inherit. If `struct A { … } a;` were allowed, `struct A { … }` followed by `a = foo();` would read as a declaration. A `,` after a declarator is free for `int n, Error e = f();`, and one name per declaration also ends `int *a, b;`, where `b` is not a pointer. A tag you declare is a type name, so `Node n;` works, but naming a tag, as in `struct stat st;`, does not make it one, so `stat(…)` still calls the function. CR bytes are rejected because the lexer has no use for them. A parameter's and a cast's alignment, which C23 forbids, are errors; a compound literal's, which C23 allows, is rejected rather than printed: keeping it would need two more fields on an expression and a visit in each stage that reads a compound literal's type, and clang 18 rejects the result anyway.
 
 **Cost.** None at run time. The cost is on porting: the rules reject some C, and [From C to Cove](from-c.md#c-that-cove-rejects) shows the replacement for each form.
 
