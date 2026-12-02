@@ -44,5 +44,12 @@ int main() {
     (ip - ip).x;             // long, LP64's ptrdiff_t
     B.x;                     // enum F: an enum with a fixed underlying type gives its constants its type
     SMALL.x;                 // enum Big: a value of the enum does not fit int (C23 6.7.2.2)
+    enum E e = A;
+    (e + 0).x;               // unsigned int: the underlying type the C compiler chooses for enum E (spec 7.4)
+    (B + 0).x;               // int: enum F's fixed type, unsigned char, promotes to int
+    (HUGE + 0).x;            // unsigned int: enum Big's underlying type
+    (NEXT + 0).x;            // unsigned int: enum Next, asked once enum Big's type is known
     return 0;
 }
+
+enum Next { NEXT = HUGE + 1 }

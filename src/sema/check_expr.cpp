@@ -106,6 +106,11 @@ const SemType *Checker::check_expr(Expr *expr) {
 
     // Set first, so an expression that reaches itself (typeof of its own declaration) sees unknown.
     expr->sem = _types.unknown();
+
+    // While enums are decided, a type may depend on one that is not yet, so the round forgets it (decide_enum_types).
+    if (_round_exprs != nullptr) {
+        _round_exprs->push_back(expr);
+    }
     expr->sem = compute_type(expr);
 
     if (_function != nullptr && names_cove_function(_program, *expr)) {
@@ -416,7 +421,7 @@ const SemType *Checker::name_type(NamePath &path) {
         return enumerator_type(*path.local.enumerator);
     }
 
-    return path.c_decl != nullptr ? view_in(spelling_module(path), path.c_decl->type) : _types.unknown();
+    return path.c_decl != nullptr ? c_value_type(path) : _types.unknown();
 }
 
 /**

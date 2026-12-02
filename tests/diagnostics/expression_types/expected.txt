@@ -23,3 +23,7 @@ main.cove:43:18: error: '.x' needs a struct or union, but the operand has type '
 main.cove:44:15: error: '.x' needs a struct or union, but the operand has type 'long' (spec 4.1)
 main.cove:45:7: error: '.x' needs a struct or union, but the operand has type 'enum F' (spec 4.1)
 main.cove:46:11: error: '.x' needs a struct or union, but the operand has type 'enum Big' (spec 4.1)
+main.cove:48:13: error: '.x' needs a struct or union, but the operand has type 'unsigned int' (spec 4.1)
+main.cove:49:13: error: '.x' needs a struct or union, but the operand has type 'int' (spec 4.1)
+main.cove:50:16: error: '.x' needs a struct or union, but the operand has type 'unsigned int' (spec 4.1)
+main.cove:51:16: error: '.x' needs a struct or union, but the operand has type 'unsigned int' (spec 4.1)

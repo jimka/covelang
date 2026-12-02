@@ -645,18 +645,25 @@ std::string pad(int indent) {
 }
 
 std::string attributes_text(const Attributes &attrs) {
-    std::string out;
     const Mocks &mocks = active_instances().mocks;
+
+    // cleanup takes a function's name, not an expression, and the C compiler calls it where no hook is (spec 7.9).
+    for (const Attribute &attr : attrs) {
+        if (attr.name == "cleanup" && mocks.hooks && attr.args.size() == 1 && mocks.c_functions.contains(attr.args[0])) {
+            error(attr.loc, "'" + attr.args[0] + "' is mocked by a test, and the cleanup attribute calls it where no mock "
+                            "reaches; call it in a defer statement instead (spec 7.9, 7.12)");
+        }
+    }
+
+    return c_attributes_text(attrs);
+}
+
+std::string c_attributes_text(const Attributes &attrs) {
+    std::string out;
 
     for (const Attribute &attr : attrs) {
         if (is_cove_attribute(attr)) {
             continue;
-        }
-
-        // cleanup takes a function's name, not an expression, and the C compiler calls it where no hook is (spec 7.9).
-        if (attr.name == "cleanup" && mocks.hooks && attr.args.size() == 1 && mocks.c_functions.contains(attr.args[0])) {
-            error(attr.loc, "'" + attr.args[0] + "' is mocked by a test, and the cleanup attribute calls it where no mock "
-                            "reaches; call it in a defer statement instead (spec 7.9, 7.12)");
         }
 
         out += out.empty() ? "" : ", ";

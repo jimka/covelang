@@ -80,6 +80,18 @@ struct TagInfo {
     CPlace c_place;                    // where a header defines a C tag, else declares it; empty otherwise
     bool c_declared_only = false;      // a C tag a module's C file declares but does not define (spec 2.4)
     std::vector<CPlace> c_definitions; // for such a tag: each definition of its kind and name the program reads
+
+    /**
+     * An enum: its underlying type (spec 7.4), fixed or the C compiler's, an unqualified integer builtin; null where
+     * Cove cannot tell it.
+     */
+    const SemType *underlying = nullptr;
+
+    /**
+     * An enum with a value outside `int`: the type the C compiler gives each of its constants whose value fits `int`,
+     * by name, `int` or the enum's (spec 7.4); the unknown type where it cannot tell. Any other constant has C23's.
+     */
+    std::unordered_map<std::string, const SemType *> constant_types;
 };
 
 /** Type arguments in place of type parameters (spec 8.5). */
@@ -152,6 +164,9 @@ public:
     /** The tag `c_tag` made for `kind` and `name`, or null. Before type checking only the header reader makes them. */
     TagInfo *find_c_tag(TagKind kind, const std::string &name) const;
 
+    /** Every tag made so far, Cove's and the headers'. */
+    std::deque<TagInfo> &tags() { return _tags; }
+
     /** Make `sym` the symbol of the C tag `tag`, which `tag_for_symbol(sym)` then returns (spec 3.7). */
     void attach_symbol(TagInfo &tag, const Symbol &sym);
 
@@ -170,7 +185,10 @@ public:
     /** Array to pointer to its element, function to pointer to itself, anything else unchanged. */
     const SemType *decayed(const SemType *type);
 
-    /** Integer promotion: small integers and enums become `int`; other arithmetic types stay; the rest is unknown. */
+    /**
+     * Integer promotion: small integers become `int`, an enum its underlying type's promotion, unknown where Cove
+     * cannot tell it; other arithmetic types stay; the rest is unknown.
+     */
     const SemType *promoted(const SemType *type);
 
     /** The usual arithmetic conversions; unknown if either side is not arithmetic. */
@@ -221,6 +239,12 @@ bool is_record(const SemType *type);      // struct or union
  * C header; else null.
  */
 TagInfo *composable_struct(const SemType *type);
+
+/**
+ * The integer type a value of `type` computes as (C23 6.7.2.2): an enum's underlying type, null where Cove cannot tell
+ * it; any other type itself.
+ */
+const SemType *integer_type_of(const SemType *type);
 
 bool same_type(const SemType *a, const SemType *b);  // structural, ignoring top-level quals; unknown equals nothing
 

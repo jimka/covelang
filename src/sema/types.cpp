@@ -723,10 +723,12 @@ const SemType *TypeTable::decayed(const SemType *type) {
     return type;
 }
 
-/** Integer promotion of an arithmetic type; unknown for anything else. */
+/** Integer promotion of an arithmetic type, an enum by its underlying type; unknown for anything else. */
 const SemType *TypeTable::promoted(const SemType *type) {
     if (is_enum(type)) {
-        return builtin(BuiltinKind::Int);
+        const SemType *underlying = integer_type_of(type);
+
+        return underlying != nullptr ? promoted(underlying) : unknown();
     }
 
     if (type->kind != SemKind::Builtin) {
@@ -762,6 +764,12 @@ const SemType *TypeTable::common_arithmetic(const SemType *a, const SemType *b) 
 
     const SemType *left = promoted(a);
     const SemType *right = promoted(b);
+
+    // An enum whose underlying type Cove cannot tell (spec 7.4).
+    if (left->kind == SemKind::Unknown || right->kind == SemKind::Unknown) {
+        return unknown();
+    }
+
     const SemType *higher = integer_order(left) > integer_order(right) ? left : right;
     const SemType *lower = higher == left ? right : left;
 
@@ -823,6 +831,10 @@ std::string describe_type(const SemType *type) {
 /** True for `void`. */
 bool is_void(const SemType *type) {
     return type->kind == SemKind::Builtin && type->builtin == BuiltinKind::Void;
+}
+
+const SemType *integer_type_of(const SemType *type) {
+    return is_enum(type) ? type->tag->underlying : type;
 }
 
 /** True for integer builtins (including `bool` and `char`) and enums. */

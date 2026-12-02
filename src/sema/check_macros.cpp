@@ -41,9 +41,10 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
     if (std::ranges::find(question.tags, tag) == question.tags.end()) {
         question.tags.push_back(tag);
 
-        // A Cove enum is an `int`, or its base, as a declaration with a fixed type says (spec 2.4).
-        Type *base = tag->kind == TagKind::Enum ? tag->def->enum_base : nullptr;
-        std::string fixed = base != nullptr ? " : " + c_type_spelling(lower_type(base)) : " : int";
+        // A Cove enum has its underlying type, and none where Cove cannot tell it, so that a question needing the type
+        // cannot tell either (spec 7.4).
+        const SemType *underlying = tag->kind == TagKind::Enum ? tag->underlying : nullptr;
+        std::string fixed = underlying != nullptr ? " : " + c_type_spelling(underlying) : "";
         question.declarations += spelling + (tag->kind == TagKind::Enum ? fixed : "") + ";\n";
     }
 

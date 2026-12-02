@@ -217,6 +217,17 @@ int main(void) {
     take_int(k);
     c_paint(C_RED);
     c_paint(0);
+    enum Wide wv = BIGV;
+    enum Sized sz = WORD;
+    struct c_box cb = {};
+    (void)same<unsigned long>(n, wv + 0);
+    take_int(wv + 0);
+    paint(f ? k : RED);
+    take_int((enum Color)-1);
+    take_int(sz + 0);
+    take_int(cb.kind + 0);
+    auto little = C_LITTLE;
+    take_int(little);
 
     // Typedefs and qualifiers.
     (void)same<Index>(i, ci);

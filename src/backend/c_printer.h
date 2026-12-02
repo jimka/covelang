@@ -58,6 +58,9 @@ private:
 /** `[[a, b(1)]]` for the attributes C should see, or empty. Cove's own attributes are dropped. */
 std::string attributes_text(const Attributes &attrs);
 
+/** attributes_text without its check of a mocked `cleanup` function, for C asked about outside printing. */
+std::string c_attributes_text(const Attributes &attrs);
+
 /** The name a declaration is emitted under: its symbol's C name, else the name as written. */
 std::string decl_name(const Decl &decl);
 

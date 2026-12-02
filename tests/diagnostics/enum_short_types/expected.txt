@@ -1,0 +1,3 @@
+main.cove:13:13: error: '.x' needs a struct or union, but the operand has type 'int' (spec 4.1)
+main.cove:14:15: error: argument 1 of 'take_bool' is the constant 44, which its [[exact]] parameter of type 'bool' does not hold exactly on every 64-bit target (spec 7.13)
+main.cove:15:13: error: '.x' needs a struct or union, but the operand has type 'unsigned int' (spec 4.1)

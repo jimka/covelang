@@ -6,6 +6,7 @@
 
 #include <array>
 #include <deque>
+#include <map>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -13,6 +14,7 @@
 #include <vector>
 
 #include "program.h"
+#include "sema/check.h"
 #include "sema/types.h"
 
 // Private to the type checker: the Checker class shared by check.cpp (traversal, statements, must-use),
@@ -186,10 +188,29 @@ struct JumpScope {
     std::vector<const Stmt *> defers;
 };
 
+/** An enum's constants by name, each with its value where it is known (spec 7.4). */
+using NamedConstants = std::map<std::string, std::optional<WideInt>>;
+
+/** Each header enum's constants, with the values libclang gives (CName::constant). */
+using HeaderConstants = std::unordered_map<const TagInfo *, NamedConstants>;
+
+/** The enums whose type is not decided yet (Checker::decide_enum_types), a Cove one's with its module. */
+using OpenEnums = std::vector<std::pair<TagInfo *, const Module *>>;
+
+/** The Cove enums with a fixed type, each with its module (Checker::decide_enum_types). */
+using FixedEnums = std::vector<std::pair<const TagDecl *, const Module *>>;
+
 /** Types every expression of the modules it is given. */
 class Checker {
 public:
     explicit Checker(Program &program);
+
+    /**
+     * Record every enum's underlying type (TagInfo::underlying) and its asked constants' types, before any module is
+     * checked (spec 7.4): a fixed type as written, any other the C compiler's, through `answers`, in rounds, as a Cove
+     * enum's question needs its values, and a value may need another enum's type.
+     */
+    void decide_enum_types(const EnumTypeAnswers &answers);
 
     /** Check trait conformance and method/field clashes of every impl block (spec 3.3, 3.4). */
     void check_impls();
@@ -317,10 +338,15 @@ private:
     ConstantValue binary_constant(const Expr *expr);
     ConstantValue logical_constant(const Expr *expr);
     ConstantValue computing(ConstantValue value);
-    const SemType *integer_type_of(const SemType *type);
     const std::vector<ConstantValue> &enum_values(const TagDecl &tag);
     const SemType *enum_constants_type(const TagDecl &tag);
-    /** The type an enumerator has outside its enum's list (C23 6.7.2.2), `int` when Cove cannot tell it (spec 7.13). */
+    void ask_in_rounds(OpenEnums &open, const FixedEnums &fixed, const HeaderConstants &constants,
+                       const EnumTypeAnswers &answers);
+    std::optional<EnumQuestion> enum_question(TagInfo &tag, const HeaderConstants &header_constants);
+    HeaderConstants header_constants();
+    const SemType *c_value_type(const NamePath &path);
+    const SemType *constant_type(const Enumerator &enumerator);
+    /** The type an enumerator has outside its enum's list (C23 6.7.2.2), unknown when Cove cannot tell it (spec 7.4). */
     const SemType *enumerator_type(const Enumerator &enumerator);
     ConstantValue enumerator_value(const Enumerator &enumerator);
 
@@ -452,6 +478,12 @@ private:
 
     /** The C members that macros replace, as macro_member types them, one per use; a deque keeps them in place. */
     std::deque<Field> _macro_members;
+
+    /**
+     * While decide_enum_types runs, the expressions check_expr has typed in the current round, whose types may depend
+     * on an enum not decided yet, so that the round's end forgets them; null otherwise.
+     */
+    std::vector<Expr *> *_round_exprs = nullptr;
 
     /** Each enum's enumerator values, in order, filled by enum_values; partly built while one is evaluated. */
     std::unordered_map<const TagDecl *, std::vector<ConstantValue>> _enum_values;
