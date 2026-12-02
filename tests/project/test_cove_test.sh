@@ -323,7 +323,8 @@ for cc in gcc clang; do
             "expect_abort cannot tell where the test's output stands: descriptor 2 is not the log cove's runner opened"
         verdict reopens_stderr \
             "expect_abort cannot tell where the test's output stands: descriptor 2 is not the log cove's runner opened"
-        verdict reassigns_stderr 'aborted, but printed no "x" after expect_abort'
+        verdict reassigns_stderr \
+            "expect_abort cannot tell where the test's output stands: the stderr stream does not write to descriptor 2"
         verdict checks_in_a_helper "a check failed"
         test "$(grep -c 'bad_test.cove:92: check failed: static test::Outcome positive' <<<"$out")" = 1
         test "$(grep -c 'bad_test.cove:94: check failed' <<<"$out")" = 0
