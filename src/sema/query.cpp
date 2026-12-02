@@ -349,9 +349,10 @@ private:
      */
     void report_unloaded(const std::string &file, const Query &query) {
         const std::vector<std::string> &checks = query.checks;
+        std::string path = (fs::path(_base_dir) / file).string();
 
-        if (source((fs::path(_base_dir) / file).string()) == nullptr) {
-            error_general("cannot read '" + file + "'");
+        if (source(path) == nullptr) {
+            error_general(unreadable_source(path, file));
         } else if (!query.stopped.empty()) {
             error_general("no index holds '" + file + "': '" + query.stopped.front() + "' stopped before name "
                           "resolution; its errors are shown above");

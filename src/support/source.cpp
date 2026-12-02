@@ -36,7 +36,31 @@ std::string canonical_path(const std::string &path) {
     return std::filesystem::weakly_canonical(path, ec).string();
 }
 
+/**
+ * Whether the file at `path` is too large for the 32-bit offsets of tokens and locations: 4 GiB or more. Offsets are
+ * stored as uint32_t to keep tokens and locations small; a source file of 4 GiB or more is not a realistic input, so
+ * it is rejected rather than supported with wider offsets.
+ */
+bool too_large(const std::string &path) {
+    std::error_code ec;
+    uintmax_t size = std::filesystem::file_size(path, ec);
+
+    return !ec && size >= std::numeric_limits<uint32_t>::max();
+}
+
 } // namespace
+
+Loc loc_at(const SourceFile &file, uint32_t offset) {
+    auto next_line = std::ranges::upper_bound(file.line_starts, offset);
+    auto line = static_cast<uint32_t>(next_line - file.line_starts.begin());
+
+    return Loc{&file, offset, line, offset - file.line_starts[line - 1] + 1};
+}
+
+std::string unreadable_source(const std::string &path, const std::string &name) {
+    return too_large(path) ? "'" + name + "' is 4 GiB or larger, past the largest source file Cove reads"
+                           : "cannot read '" + name + "'";
+}
 
 bool read_file(const std::string &path, std::string &text) {
     std::ifstream in(path, std::ios::binary);
@@ -124,13 +148,7 @@ std::unique_ptr<SourceFile> load_source(const std::string &path) {
 
     if (const std::string *unsaved = unsaved_text(path)) {
         file->text = *unsaved;
-    } else if (!read_file(path, file->text)) {
-        return nullptr;
-    }
-
-    // Offsets are stored as uint32_t to keep tokens and locations small; a source file of 4 GiB or more is not a
-    // realistic input, so it is rejected rather than supported with wider offsets.
-    if (file->text.size() >= std::numeric_limits<uint32_t>::max()) {
+    } else if (too_large(path) || !read_file(path, file->text)) {
         return nullptr;
     }
 

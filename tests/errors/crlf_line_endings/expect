@@ -1,1 +1,1 @@
-contains a carriage return; Cove source files must use LF line endings
+main.cove:1:17: error: carriage return in a Cove source file, which must use LF line endings, not CRLF (spec 7.1)

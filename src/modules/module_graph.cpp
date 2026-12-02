@@ -164,15 +164,17 @@ private:
         module.file = load_source(path);
 
         if (module.file == nullptr) {
-            error_general("cannot read '" + path + "'");
+            error_general(unreadable_source(path, path));
             _ok = false;
 
             return;
         }
 
-        if (module.file->text.find('\r') != std::string::npos) {
-            error_general("'" + path + "' contains a carriage return; Cove source files must use LF line endings, not "
-                          "CRLF (spec 7.1)");
+        size_t carriage_return = module.file->text.find('\r');
+
+        if (carriage_return != std::string::npos) {
+            error(loc_at(*module.file, static_cast<uint32_t>(carriage_return)),
+                  "carriage return in a Cove source file, which must use LF line endings, not CRLF (spec 7.1)");
             _ok = false;
 
             return;

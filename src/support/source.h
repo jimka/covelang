@@ -39,6 +39,16 @@ struct Loc {
     uint32_t col = 0;
 };
 
+/** The place of byte `offset` of `file`: its 1-based line and column, counted in bytes as the lexer counts them. */
+Loc loc_at(const SourceFile &file, uint32_t offset);
+
+/**
+ * Why load_source returned null for `path`: its size of 4 GiB or more, or "cannot read '<name>'".
+ *
+ * @param name - the file as the message names it: `path`, or the spelling the user gave for it.
+ */
+std::string unreadable_source(const std::string &path, const std::string &name);
+
 /**
  * Read a file into memory.
  *
