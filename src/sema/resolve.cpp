@@ -1173,6 +1173,9 @@ private:
             // mock's `T::m`, where the typedef T names a built-in or pointer type (spec 3.8, 7.9)
             const SemType *named = typedef_head_type(*head, _types);
             resolve_type_path(path, named != nullptr ? impl_type_symbol(_impls, named) : nullptr, rest);
+        } else if (head->kind == SymbolKind::Typedef) {
+            error(path.loc(), "'" + head->name + "' in '" + path.spelling() + "' is not a struct or trait" +
+                                  self_call_advice(path));
         } else {
             error(path.loc(), "'" + head->name + "' in '" + path.spelling() + "' is not a struct or trait (spec 3.4)");
         }
@@ -1180,12 +1183,28 @@ private:
         return true;
     }
 
-    /** Explain a qualified name whose first segment is neither a module-level struct or trait nor a module. */
+    /** For `T::f` on a type no struct is, how an impl on it calls its static function (spec 3.4, 3.8). */
+    static std::string self_call_advice(const NamePath &path) {
+        return "; an impl's static functions on it are called as 'Self::" + path.segments.back().name +
+               "()' inside the impl (spec 3.4, 3.8)";
+    }
+
+    /**
+     * Explain a qualified name whose first segment is neither a module-level struct or trait nor a module: a local, a
+     * C typedef, which is no struct, or another C name, by what it names; else an unknown module.
+     */
     void report_unknown_head(const NamePath &path) const {
         const std::string &first = path.segments[0].name;
+        std::string in = "'" + first + "' in '" + path.spelling() + "'";
+        const CName *c_typedef = c_typedef_name(_module, std::span(path.segments).first(1));
 
         if (find_local(first) != nullptr) {
-            error(path.loc(), "'" + first + "' in '" + path.spelling() + "' is not a struct, trait or module");
+            error(path.loc(), in + " is not a struct, trait or module");
+        } else if (c_typedef != nullptr) {
+            error(path.loc(), in + " is a C typedef of '" + describe_type(c_typedef->type) +
+                                  "', not a struct or trait" + self_call_advice(path));
+        } else if (_module.c_visible.has(first)) {
+            error(path.loc(), in + " is a C name, not a struct, trait or module");
         } else {
             error(path.loc(), "unknown module '" + first + "' in '" + path.spelling() + "'; is it imported?");
         }
