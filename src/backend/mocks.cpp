@@ -111,7 +111,8 @@ std::string mock_text(const Expr &call, bool mocks) {
         bool several = target.sym != nullptr && target.sym->decl->group->base->kind == TypeKind::Results;
         std::string fake = expr_text(call.args[1]);
 
-        // With one result C checks the fake's type: the selection has no association for another.
+        // With one result check_mock compared the fake's type, but for types Cove cannot see, which C compares here:
+        // the selection has no association for another.
         value = !several ? "_Generic((" + fake + "), " + type + ": (" + fake + "))"
                 : hooks  ? adapter(target, name, fake)
                          : fake;
