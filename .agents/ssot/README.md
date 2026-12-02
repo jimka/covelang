@@ -50,7 +50,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Asserts](asserts.md): a profile key `asserts`, off in release (`NDEBUG`), removing the user's `assert`s too; a failed assert prints its Cove condition and function, through `cove-assert.c`.
 - [Debug information](debug-information.md): on by default, DWARF 4, no columns, compressed with zlib; off by `--no-debug-info` or `debug_info = false`.
 - [Line mapping](line-mapping.md): `#line` directives map the generated C back to Cove lines, forwards only; known gaps only.
-- [Profiling](profiling.md): no compiler work; perf, then `tools/perf2cpuprofile.py` for VS Code's viewer.
+- [Profiling](profiling.md): perf, then `tools/perf2cpuprofile.py` for VS Code's viewer, with names and definition lines from the names file.
 - [Tests](tests.md): `cove test` runs `[[test]]` functions of `*_test.cove` files, each judged from the results file its processes append to; mocks off under `--release`; every static reachable from test files; `main` renamed in a test build.
 - [Exact parameters](exact-parameters.md): `[[exact]]` on a parameter: its argument has its type, a constant fits by value (literals, enumerators, `constexpr`, macros, their arithmetic); `std::test`'s three value checks use it; calls through pointers unchecked.
 - [Benchmarks](benchmarks.md): `[[bench]]` in test files, run by `cove test --bench` in the release profile through `std::bench`.
