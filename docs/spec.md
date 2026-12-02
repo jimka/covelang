@@ -294,7 +294,7 @@ Qualified forms:
 | --- | --- |
 | `T::f(args)` | Static function `f` of `T`, inherent first, then traits |
 | `T::Tr::f(args)` | Static function `f` from trait `Tr`'s impl for `T` |
-| `Tr::m(p, args)` | Method `m` from trait `Tr`, with `p` passed as `self` |
+| `Tr::m(p, args)` | Method `m` from trait `Tr`'s impl for the type `p` points to, with `p` passed as `self` |
 
 When a module is bound as `T` or `Tr` in the file, the module wins (2.5): `T::f` names the module's `f`. A method defined in both an inherent impl and a trait impl resolves to the inherent one; the trait version is reachable through `Tr::m`. A method defined by two trait impls for one type must be called in qualified form. A method with the same name as one of its struct's own fields, composed fields included, is an error. A method may share its name with a promoted field, which it then shadows (5.2).
 
@@ -384,6 +384,8 @@ char *s = …;  s.len();              // main__char_ptr__len(&s)
     | `s.is_digit()` | `main__char__is_digit(s)` |
     | `(s + 1).is_digit()` | `main__char__is_digit((s + 1))` |
     | `pp.len()` with `char **pp` | `main__char_ptr__len(pp)` |
+
+    `Tr::m(&x)` calls a trait's method too: with `impl Hash for int` and `impl Digest for int` both defining `hash`, `n.hash()` is ambiguous (3.4) and `Hash::hash(&n)` calls `Hash`'s.
 
 - **Pointer levels:** for a method call `x.m(…)`, the receiver's pointer levels are visited from the outside in before auto-deref goes past them (4.1). The shallowest level whose type has an impl in scope that defines the method `m` decides; otherwise lookup goes on at the last, non-pointer level as before. `self` follows the depth: `&x` at depth 0, `x` at depth 1, `*x` at depth 2. Only calls look at pointer levels: `p.x` without a call keeps its meaning, whatever `impl Point *` defines.
 
@@ -1319,7 +1321,7 @@ With `impl<T: Show> Show for Stack<T>`, `Stack<Point>` satisfies `Show` and `Sta
 
 A struct's bounds are repeated by whatever names it with a type parameter: `void f<T>(Sorted<T> *p)` is an error, `void f<T: ops::Ord>(Sorted<T> *p)` is not, and `impl<T> Sorted<T>` is reported once at its head, not again at `Self` inside it. A body is checked once against its bounds, never per copy.
 
-**Calling a bound's methods.** With `T a` and `const T *p`, `a.m(args)` and `p.m(args)` call method `m` of the bound that declares it; exactly one of `T`'s bounds must declare `m`. On `p`, `m` must be const (3.4). Its type is the trait's declaration with `Self` as `T`; type arguments of its own follow its name as for a method (8.6), `a.apply<double>(half)`, and are checked against its bounds. `->` keeps its C meaning and cannot call it, a bound's static functions cannot be called yet, and an operator trait's methods are reached only through their operators (8.8). A call's result must be used (6.1). In each copy the call calls the function of the impl for the copy's type, its inline copy (7.5), or its own copy for a generic function: with `T: show::Show`, `x.show()` in the copy for `Point` is `geo__Point__show__Show__show(&x)`.
+**Calling a bound's methods.** With `T a` and `const T *p`, `a.m(args)` and `p.m(args)` call method `m` of the bound that declares it; exactly one of `T`'s bounds must declare `m`. On `p`, `m` must be const (3.4). Its type is the trait's declaration with `Self` as `T`; type arguments of its own follow its name as for a method (8.6), `a.apply<double>(half)`, and are checked against its bounds. `->` keeps its C meaning and cannot call it, a bound's static functions cannot be called yet, and an operator trait's methods are reached only through their operators (8.8). `Tr::m(p)` with `p` a pointer to a `T` is an error; `p.m()` calls the bound's method. A call's result must be used (6.1). In each copy the call calls the function of the impl for the copy's type, its inline copy (7.5), or its own copy for a generic function: with `T: show::Show`, `x.show()` in the copy for `Point` is `geo__Point__show__Show__show(&x)`.
 
 **Trait functions with type parameters.** An impl's function must have as many type parameters as the trait's, with the same set of bounds at each position, and the trait's type once its parameters are read as the impl's. With `trait Mapper { U apply<U>(U (*f)(int)); }` and `trait Picker { U pick<U: ops::Ord>(U a, U b); }`:
 
