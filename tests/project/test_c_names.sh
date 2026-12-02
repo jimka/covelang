@@ -40,3 +40,19 @@ stderr=$("$COVE" check --tests 2>&1)
 # The key takes only true or false.
 printf '[project]\nname = "app"\n[build]\nwarn_c_names = "yes"\n' >cove.project
 fails "'warn_c_names' must be true or false" "$COVE" check
+
+# A macro a -D flag defines is a C name of every module, typed as a header's `#define` is, also in a module with no C
+# of its own; a later -U flag removes it (spec 2.4).
+printf '[project]\nname = "app"\n' >cove.project
+rm -rf source/*
+printf 'int f([[exact]] int x) { return x; }\n\nint main() { return f(BUF); }\n' >source/main.cove
+"$COVE" check --cflag -DBUF=64
+"$COVE" check --cflag -D --cflag BUF=64
+"$COVE" check --cflag -DBUF=64u
+fails "argument 1 of 'f' has type 'double', and its [[exact]] parameter of type 'int' takes no conversion" \
+    "$COVE" check --cflag -DBUF=2.5
+fails "'BUF' is not declared" "$COVE" check --cflag -DBUF=64 --cflag -UBUF
+printf 'int f([[exact]] int x) { return x; }\n\nint main() { return f(SQ(3)); }\n' >source/main.cove
+"$COVE" check --cflag '-DSQ(x)=((x)*(x))'
+printf 'int main() {\n    int BUF = 0;\n\n    return BUF;\n}\n' >source/main.cove
+fails "a '-D' flag defines it as a macro, which replaces it in the generated C" "$COVE" check --cflag -DBUF=64

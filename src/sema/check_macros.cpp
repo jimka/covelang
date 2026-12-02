@@ -302,8 +302,9 @@ void Checker::check_written_member(const Ident &member, const TagInfo *owner, bo
 
     if (owner == nullptr) {
         std::string file = macro->file.substr(macro->file.rfind('/') + 1);
-        std::string defines = file.empty() ? "the C compiler predefines, or a '-D' flag defines,"
-                                           : "'" + file + "' defines";
+        std::string defines = macro->command_line ? "a '-D' flag defines"
+                              : file.empty()        ? "the C compiler predefines"
+                                                    : "'" + file + "' defines";
         warning(member.loc, "Cove cannot tell whether '" + member.name + "' is the member that " + defines +
                                 " as a macro, as for a C struct, or one the macro replaces in the generated C: the " +
                                 "type it is a member of is unknown (spec 2.4)");

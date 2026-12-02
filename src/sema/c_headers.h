@@ -34,6 +34,9 @@ struct CName {
     /** A macro whose expansion C can take the address of, an lvalue receiver (spec 3.4 step 6). */
     bool addressable = false;
 
+    /** A macro a `-D` flag defines, which every module's C file reads before its headers (spec 2.4). */
+    bool command_line = false;
+
     /** Declared in a system header, as libclang tells: the C implementation's own, as `<assert.h>`'s `assert`. */
     bool system = false;
 
@@ -125,12 +128,13 @@ struct CDeclarations {
 enum ExtraEntry : uint8_t {
     OWN_DEFINES,   // the macros the module's own `#define` lines define, visible in the module only
     OWN_INCLUDES,  // the names of the files the module's own `#include` lines bring in first, in the module only
+    COMMAND_LINE,  // the macros the `-D` flags define, before the headers, visible in the module only
     EXTRA_ENTRIES,
 };
 
 /** What one parse of a module's C file gave (HeaderReader::parse). */
 struct Context {
-    std::vector<CDeclarations> names;                 // one per header line, then OWN_DEFINES and OWN_INCLUDES
+    std::vector<CDeclarations> names;                 // one per header line, then the ExtraEntry ones
     std::vector<CDeclarations> hidden;                // one per header line: what the files it brought first declare,
                                                       // which no line makes visible (strict visibility only)
     std::set<std::string> files;                      // every file its parse read, as libclang names it
@@ -156,7 +160,7 @@ struct CFileDeclaration {
 
 /**
  * `key`, a name or a tag as `struct tm`, in `module`'s C file: its own preprocessor lines' entries, then each header
- * line's names, then each line's hidden names (spec 2.4).
+ * line's names, then each line's hidden names, then the `-D` flags' macros (spec 2.4).
  */
 CFileDeclaration find_in_c_file(const Module &module, const std::string &key);
 

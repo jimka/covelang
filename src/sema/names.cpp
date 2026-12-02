@@ -292,10 +292,10 @@ std::string macro_collision_message(const Module &module, const std::string &sub
     std::string kind = macro.function_like ? "function-like macro" : "macro";
     std::string file = macro.file.substr(macro.file.rfind('/') + 1);
     std::string line = macro.directive != 0 ? std::to_string(module.directive_lines[macro.directive - 1].first) : "";
-    std::string predefined = "the C compiler predefines it, or a '-D' flag defines it, as a ";
     std::string defines = !file.empty()            ? "'" + file + "' defines it as a " + kind
                           : macro.directive != 0 ? "its '#define' on line " + line + " defines it as a " + kind
-                                                 : predefined + kind;
+                          : macro.command_line   ? "a '-D' flag defines it as a " + kind
+                                                 : "the C compiler predefines it as a " + kind;
 
     return called ? subject + " is called here, but " + defines + ", which the C preprocessor expands at this call" +
                         fix + " (spec 2.4)"

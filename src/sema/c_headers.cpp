@@ -126,6 +126,63 @@ CPlace type_place_of(CXType type) {
     return clang_isDeclaration(clang_getCursorKind(declaration)) != 0 ? place_of(declaration) : CPlace{};
 }
 
+/** True for a flag that defines or undefines a macro, `-DBUF=64` or `-U NDEBUG`, which command_line_source reads. */
+bool is_macro_flag(const std::string &flag) {
+    return flag.starts_with("-D") || flag.starts_with("-U");
+}
+
+/**
+ * What clang's command-line buffer amounts to for the -D and -U flags of `cflags`, after `#line 1 "<command line>"`:
+ * for each name they name, in the order of its first flag, an `#undef` when a -U flag names it, which removes a
+ * predefined macro too, then the `#define` of its last -D flag unless a -U flag follows that one, so that the text
+ * defines each macro once, as the flags leave it (spec 2.4); empty for no such flag. A flag's value is joined, `-DX=1`,
+ * or the next argument, `-D X=1`; `=` ends the name, a name followed by `(` keeps its parameter list, and a name
+ * without `=` is defined as 1, as clang does.
+ */
+std::string command_line_source(const std::vector<std::string> &cflags) {
+    struct Flags {
+        bool undefined = false;  // a -U flag names it
+        std::string definition;  // the `#define` of its last -D flag, or empty after a -U flag
+    };
+
+    std::vector<std::string> names;      // in the order of their first flag
+    std::map<std::string, Flags> flags;  // by name
+
+    for (size_t i = 0; i < cflags.size(); ++i) {
+        bool define = cflags[i].starts_with("-D");
+        std::string value = !is_macro_flag(cflags[i])  ? ""
+                            : cflags[i].size() > 2     ? cflags[i].substr(2)
+                            : i + 1 < cflags.size()    ? cflags[++i]
+                                                       : "";
+        size_t equals = value.find('=');
+        std::string head = value.substr(0, equals);  // the name with its parameter list
+        std::string name = head.substr(0, head.find('('));
+
+        if (name.empty()) {
+            continue;
+        }
+
+        if (!flags.contains(name)) {
+            names.push_back(name);
+        }
+
+        Flags &named = flags[name];
+        named.undefined = named.undefined || !define;
+        named.definition = !define ? ""
+                           : "#define " + head + " " + (equals == std::string::npos ? "1" : value.substr(equals + 1));
+    }
+
+    std::string source;
+
+    for (const std::string &name : names) {
+        const Flags &named = flags.at(name);
+        source += (named.undefined ? "#undef " + name + "\n" : "") +
+                  (named.definition.empty() ? "" : named.definition + "\n");
+    }
+
+    return source.empty() ? "" : "#line 1 \"<command line>\"\n" + source;
+}
+
 /** Each file of a parse: the indexes of the header lines its declarations belong to. */
 using FileLines = std::unordered_map<CXFile, std::vector<size_t>>;
 
@@ -139,16 +196,20 @@ using FileLines = std::unordered_map<CXFile, std::vector<size_t>>;
 class HeaderReader {
 public:
     /**
-     * Pass libclang the C compiler's flags but its `-g…` ones, with `-w` appended, and read the in-memory file in
-     * `c_dir`.
+     * Pass libclang the C compiler's flags but its `-g…` ones and those that define or undefine macros, with `-w`
+     * appended, and read the in-memory file in `c_dir`, which starts with the lines those flags amount to.
      */
     HeaderReader(Program &program, const std::vector<std::string> &cflags, const std::string &c_dir)
         : _program(program), _types(program.types), _path(c_dir + "/" + HEADERS_FILE),
-          _cache_path(c_dir + "/" + CACHE_FILE), _c_dir(c_dir) {
-        // A debug information flag changes only the object code, so it is left out, of the cache key too.
-        for (const std::string &flag : cflags) {
-            if (!flag.starts_with("-g")) {
-                _args.push_back(flag.c_str());
+          _cache_path(c_dir + "/" + CACHE_FILE), _c_dir(c_dir), _command_line(command_line_source(cflags)),
+          _command_lines(static_cast<unsigned>(std::ranges::count(_command_line, '\n'))) {
+        // A debug information flag changes only the object code, so it is left out, of the cache key too. A macro
+        // flag is a line of the in-memory file, so its macro has a place, tokens and a type as a header's has.
+        for (size_t i = 0; i < cflags.size(); ++i) {
+            if (is_macro_flag(cflags[i])) {
+                i += cflags[i].size() == 2 ? 1 : 0;  // a value of its own: `-D X=1`
+            } else if (!cflags[i].starts_with("-g")) {
+                _args.push_back(cflags[i].c_str());
             }
         }
 
@@ -223,6 +284,8 @@ private:
     std::string _path;
     std::string _cache_path;
     std::string _c_dir;                  // the generated C's directory, left out of the cache key (cache_key)
+    std::string _command_line;           // the lines the -D and -U flags amount to (command_line_source)
+    unsigned _command_lines = 0;         // its number of lines, which come first in every in-memory file
     std::string _key;                    // the cache's key; empty when the cache is off (cache_key)
     std::vector<std::string> _contexts;  // the keys of Program::c_contexts, in the order the modules read them
     std::map<std::string, std::string> _files;  // every file a parse of this run read: the digest of what it read
@@ -280,8 +343,9 @@ CXChildVisitResult visit_attribute(CXCursor child, CXCursor /*parent*/, CXClient
 }
 
 /**
- * `clang_visitChildren`'s callback: append each macro a file defines to the `std::vector<CXCursor>` in `macros`. A
- * built-in, predefined or command-line macro has no file, so read_declaration never uses its type.
+ * `clang_visitChildren`'s callback: append each macro a file defines to the `std::vector<CXCursor>` in `macros`, a
+ * `-D` flag's included (command_line_source). A built-in or predefined macro has no file, so read_declaration never
+ * uses its type.
  */
 CXChildVisitResult visit_macro_name(CXCursor cursor, CXCursor /*parent*/, CXClientData macros) {
     CXFile file = nullptr;
@@ -309,7 +373,7 @@ struct MacroShape {
  * parameters to the first `)`, each an identifier or `...` between commas, then its replacement list, whose
  * identifiers other than the parameters are its uses. Its tokens say so where libclang's
  * clang_Cursor_isMacroFunctionLike answers for the end of the file, after an `#undef` of the module; a macro without a
- * file, a built-in or command-line one, has no tokens, and that answer.
+ * file, a built-in or predefined one, has no tokens, and that answer.
  */
 MacroShape macro_shape(CXCursor cursor) {
     CXTranslationUnit unit = clang_Cursor_getTranslationUnit(cursor);
@@ -682,8 +746,10 @@ void visit_inclusion(CXFile file, CXSourceLocation *stack, unsigned depth, CXCli
 }
 
 void HeaderReader::note_inclusion(CXFile file, unsigned line) {
-    if (line <= _headers * LINES_PER_HEADER) {
-        _lines_of.try_emplace(file, std::vector<size_t>{line / LINES_PER_HEADER - 1});
+    unsigned header_line = line - _command_lines;  // no `#include` is a command-line line
+
+    if (header_line <= _headers * LINES_PER_HEADER) {
+        _lines_of.try_emplace(file, std::vector<size_t>{header_line / LINES_PER_HEADER - 1});
     } else if (_lines_of.try_emplace(file, std::vector<size_t>{_headers + OWN_INCLUDES}).second) {
         _own_directive_of.emplace(file, directive_at(line));
     }
@@ -713,7 +779,9 @@ void HeaderReader::read_declaration(CXCursor cursor) {
     std::vector<CDeclarations *> entries;  // where the declaration goes
     uint32_t directive = 0;               // 1 + the index of the module's own line that brings it (CName::directive)
 
-    if (file != nullptr && file == _own_file) {
+    if (file != nullptr && file == _own_file && line <= _command_lines) {
+        entries = {&_out->names.at(_headers + COMMAND_LINE)};
+    } else if (file != nullptr && file == _own_file) {
         entries = {&_out->names.at(_headers + OWN_DEFINES)};
         directive = directive_at(line) + 1;
     } else if (own != _own_directive_of.end()) {
@@ -745,7 +813,7 @@ void HeaderReader::read_declaration(CXCursor cursor) {
         }
     }
 
-    // A built-in or command-line macro: every module's C sees it.
+    // A built-in macro: every module's C sees it.
     if (kind == CXCursor_MacroDefinition && entries.empty()) {
         _program.c_macros.insert(name);
     }
@@ -808,6 +876,7 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
     c->directive = directive;
     c->system = clang_Location_isInSystemHeader(clang_getCursorLocation(cursor)) != 0;
     CPlace place = place_of(cursor);
+    c->command_line = place.file == _path && place.line <= _command_lines;
 
     // Whether a system header's `assert` is the C implementation's needs the file of `<assert.h>`'s (spec 7.4).
     if (c->kind == CKind::Macro && c->system && name == "assert" && !_assert_read) {
@@ -1414,12 +1483,13 @@ bool HeaderReader::read_exports(Module &module) {
 /**
  * The `import c` lines of `module`'s C file (Program::c_headers), with in `key` the text that tells that file from
  * others: its headers, then the text of its own preprocessor lines, which are named by index, never by line (spec
- * 2.4); an empty key when the file has neither a header nor a preprocessor line.
+ * 2.4), then the command-line lines; an empty key when the file has neither a header, a preprocessor line nor a
+ * command-line line.
  */
 std::vector<CHeaderLine> HeaderReader::context(const Module &module, std::string &key) const {
     std::vector<CHeaderLine> lines = _program.c_headers(module.component);
 
-    if (lines.empty() && module.directive_lines.empty()) {
+    if (lines.empty() && module.directive_lines.empty() && _command_line.empty()) {
         return lines;
     }
 
@@ -1437,17 +1507,20 @@ std::vector<CHeaderLine> HeaderReader::context(const Module &module, std::string
         }
     }
 
+    key += _command_line;
+
     return lines;
 }
 
 /**
- * The text libclang reads as `module`'s C file: per header of `lines` a `#line` and its `#include`, then its own
- * preprocessor lines (directives_source), whose starts go to `starts` when it is not null.
+ * The text libclang reads as `module`'s C file: the command-line lines, then per header of `lines` a `#line` and its
+ * `#include`, then its own preprocessor lines (directives_source), whose starts go to `starts` when it is not null.
  */
 std::string HeaderReader::context_source(const Module &module, const std::vector<CHeaderLine> &lines,
                                          std::vector<unsigned> *starts) const {
-    return headers_source(lines) +
-           directives_source(module, static_cast<unsigned>(lines.size() * LINES_PER_HEADER) + 1, starts);
+    auto first_line = static_cast<unsigned>(_command_lines + lines.size() * LINES_PER_HEADER) + 1;
+
+    return _command_line + headers_source(lines) + directives_source(module, first_line, starts);
 }
 
 /**
@@ -1655,6 +1728,7 @@ void HeaderReader::read_entries(std::istream &in) {
         int system = 0;
         int c_kind = 0;
         int addressable = 0;
+        int command_line = 0;
         std::string roles;
         std::string uses;
         std::string name;
@@ -1717,7 +1791,7 @@ void HeaderReader::read_entries(std::istream &in) {
             macro.function_like = function_like != 0;
         } else {
             in >> index >> type >> must_use >> function_like >> names_type >> parenthesized >> params >>
-                variadic >> system >> c_kind >> addressable >> roles >> uses;
+                variadic >> system >> c_kind >> addressable >> command_line >> roles >> uses;
             CDeclarations &c = context->entry(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
             CName entry{types.at(type), must_use != 0, static_cast<CKind>(c_kind), addressable != 0};
@@ -1732,6 +1806,7 @@ void HeaderReader::read_entries(std::istream &in) {
             read.params = static_cast<uint8_t>(params);
             read.variadic = variadic != 0;
             read.system = system != 0;
+            read.command_line = command_line != 0;
             read.roles = read_role_word(roles);
             read.uses = read_uses_word(uses);
             in >> read.first_line >> read.last_line >> read.type_place.line >> read.type_place.col >> read.line >>
@@ -1925,10 +2000,11 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                                               {"macro", &entry.macros}}) {
                 for (const auto &[name, c] : *names) {
                     body << word << ' ' << index << ' ' << write_type(c.type, head, _type_ids, tag_index) << ' '
-                         << static_cast<int>(c.must_use) << ' ' << static_cast<int>(c.function_like) << ' ' << static_cast<int>(c.names_type) << ' '
-                         << static_cast<int>(c.parenthesized) << ' ' << static_cast<int>(c.params) << ' '
-                         << static_cast<int>(c.variadic) << ' ' << static_cast<int>(c.system) << ' '
-                         << static_cast<int>(c.kind) << ' ' << static_cast<int>(c.addressable) << ' '
+                         << static_cast<int>(c.must_use) << ' ' << static_cast<int>(c.function_like) << ' '
+                         << static_cast<int>(c.names_type) << ' ' << static_cast<int>(c.parenthesized) << ' '
+                         << static_cast<int>(c.params) << ' ' << static_cast<int>(c.variadic) << ' '
+                         << static_cast<int>(c.system) << ' ' << static_cast<int>(c.kind) << ' '
+                         << static_cast<int>(c.addressable) << ' ' << static_cast<int>(c.command_line) << ' '
                          << role_word(c.roles) << ' ' << uses_word(c.uses) << ' ' << c.directive << ' '
                          << constant_text(c.constant) << ' ' << write_type(c.enum_type, head, _type_ids, tag_index)
                          << ' ' << name << ' ' << c.first_line << ' ' << c.last_line << ' ' << c.type_place.line << ' '
@@ -1985,7 +2061,7 @@ void visit_included_file(CXFile file, CXSourceLocation * /*stack*/, unsigned dep
  * files that parse reads join the cache's, so that an edit of them reads the headers again.
  */
 std::string HeaderReader::assert_file() {
-    std::string source = "#include <assert.h>\n";
+    std::string source = _command_line + "#include <assert.h>\n";
     std::vector<CXUnsavedFile> unsaved = unsaved_c_files({_path.c_str(), source.data(), source.size()});
     CXIndex index = clang_createIndex(0, 0);
     CXTranslationUnit unit = nullptr;
@@ -2321,7 +2397,10 @@ CFileDeclaration find_in_c_file(const Module &module, const std::string &key) {
         }
     }
 
-    return {};
+    // The command line's macros come before the headers, so a header's definition of the name is the one C reads.
+    const CDeclarations &command_line = context->names[headers + COMMAND_LINE];
+
+    return command_line.has(key) ? CFileDeclaration{&command_line, nullptr} : CFileDeclaration{};
 }
 
 const CName *replacing_macro(const Program &program, const Module &module, const Ident &name, MacroScope scope,
@@ -2352,6 +2431,10 @@ const CName *replacing_macro(const Program &program, const Module &module, const
     for (size_t i = 0; context != nullptr && i < headers; ++i) {
         search(context->names[i]);
         search(context->hidden[i]);
+    }
+
+    if (context != nullptr) {
+        search(context->names[headers + COMMAND_LINE]);
     }
 
     search(program.predefined_macros);
@@ -2493,6 +2576,13 @@ bool CReader::read() {
                 merge(module->c_visible, import.target->c_exported);
                 merge(module->c_visible_hidden, import.target->c_exported_hidden);
             }
+        }
+
+        // Last, as a header's definition of a name follows the command line's in the module's C file (spec 2.4).
+        if (module->c_context != nullptr) {
+            CDeclarations command_line = module->c_context->names[module->c_file_lines.size() + COMMAND_LINE];
+            erase_names(command_line, is_reserved_c_name);
+            merge(module->c_visible, command_line);
         }
 
         drop_macros(module->c_visible, module->c_visible_hidden);
