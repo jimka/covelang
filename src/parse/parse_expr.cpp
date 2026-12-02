@@ -401,11 +401,11 @@ Expr *Parser::parse_call_argument() {
 }
 
 /**
- * The arguments of the call of `macro` whose `(` was just read, as the C preprocessor splits them (C23 6.10.5): at each
- * `,` outside nested parentheses, brackets and braces counting for nothing. A macro without parameters called as
- * `F()` gets none, any other `()` one empty argument. Null when the parentheses do not close.
+ * The token ranges from `_pos`, just after a `(`, to its matching `)`, split as the C preprocessor splits a macro
+ * call's arguments (C23 6.10.5): at each `,` outside nested parentheses, brackets and braces counting for nothing; `()`
+ * gives one empty piece. Null when the parentheses do not close.
  */
-std::optional<std::vector<MacroPiece>> Parser::macro_pieces(const CName &macro) const {
+std::optional<std::vector<MacroPiece>> Parser::comma_pieces() const {
     std::vector<MacroPiece> pieces;
     size_t begin = _pos;
     int depth = 0;
@@ -419,15 +419,25 @@ std::optional<std::vector<MacroPiece>> Parser::macro_pieces(const CName &macro) 
         }
 
         if (last) {
-            bool none = macro.params == 0 && !macro.variadic && pieces.size() == 1 && pieces[0].begin == i;
-
-            return none ? std::vector<MacroPiece>{} : pieces;
+            return pieces;
         }
 
         depth += static_cast<int>(_tokens[i].is("(")) - static_cast<int>(_tokens[i].is(")"));
     }
 
     return std::nullopt;
+}
+
+/**
+ * The arguments of the call of `macro` whose `(` was just read (comma_pieces). A macro without parameters called as
+ * `F()` gets none, any other `()` one empty argument. Null when the parentheses do not close.
+ */
+std::optional<std::vector<MacroPiece>> Parser::macro_pieces(const CName &macro) const {
+    std::optional<std::vector<MacroPiece>> pieces = comma_pieces();
+    bool none = pieces && macro.params == 0 && !macro.variadic && pieces->size() == 1 &&
+                pieces->front().begin == pieces->front().end;
+
+    return none ? std::vector<MacroPiece>{} : pieces;
 }
 
 /**

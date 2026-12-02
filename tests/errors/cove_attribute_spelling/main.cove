@@ -1,0 +1,6 @@
+// Cove's own attributes have one spelling: `__export__` is an unknown attribute, not `export` (spec 7.1).
+[[__export__]] int shared(void) { return 1; }
+
+int main() {
+    return shared() - 1;
+}

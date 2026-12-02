@@ -26,7 +26,7 @@ std::string NamePath::spelling() const {
 
 const Attribute *find_attribute(const Attributes &attrs, std::string_view name) {
     for (const Attribute &attr : attrs) {
-        if (attr.prefix.empty() && attr.name == name) {
+        if (attr.spelling == name) {
             return &attr;
         }
     }
@@ -35,16 +35,10 @@ const Attribute *find_attribute(const Attributes &attrs, std::string_view name) 
 }
 
 bool is_cove_attribute(const Attribute &attr) {
-    return attr.prefix.empty() && (attr.name == "export" || attr.name == "discardable" || attr.name == "inline" ||
-                                   attr.name == "test" || attr.name == "bench" || attr.name == "exact");
-}
+    const std::string &name = attr.spelling;
 
-std::string_view standard_name(const Attribute &attr) {
-    std::string_view name = attr.name;
-    // `__name__` has two underscores on each side
-    bool wrapped = name.size() > 4 && name.starts_with("__") && name.ends_with("__");
-
-    return wrapped ? name.substr(2, name.size() - 4) : name;
+    return name == "export" || name == "discardable" || name == "inline" || name == "test" || name == "bench" ||
+           name == "exact";
 }
 
 std::string_view builtin_spelling(BuiltinKind kind) {

@@ -5,6 +5,7 @@
 #include "backend/c_printer.h"
 
 #include "backend/instances.h"
+#include "modules/imports.h"
 #include "program.h"
 #include "sema/impls.h"
 #include "sema/tests.h"
@@ -582,18 +583,16 @@ std::string declarator_entry_text(const Decl *decl) {
 }
 
 /**
- * A function's C attributes as its va_list variant gets them (spec 7.6): `format(printf, 2, 3)` becomes
- * `format(printf, 2, 0)`, the form for a function that takes a va_list, and `deprecated` and `sentinel` are dropped,
- * since the wrapper calls the variant and the variant has no `...`.
+ * A function's C attributes as its va_list variant gets them (spec 7.6), however spelled: `format(printf, 2, 3)`
+ * becomes `format(printf, 2, 0)`, the form for a function that takes a va_list, and `deprecated` and `sentinel` are
+ * dropped, since the wrapper calls the variant and the variant has no `...`.
  */
 Attributes va_variant_attributes(Attributes attrs) {
     std::erase_if(attrs, [](const Attribute &attr) { return attr.name == "deprecated" || attr.name == "sentinel"; });
 
     for (Attribute &attr : attrs) {
-        size_t comma = attr.args.rfind(',');
-
-        if (attr.name == "format" && comma != std::string::npos) {
-            attr.args = attr.args.substr(0, comma + 1) + " 0";
+        if (attr.name == "format" && attr.args.size() == 3) {
+            attr.args.back() = "0";
         }
     }
 
@@ -655,14 +654,13 @@ std::string attributes_text(const Attributes &attrs) {
         }
 
         // cleanup takes a function's name, not an expression, and the C compiler calls it where no hook is (spec 7.9).
-        if (standard_name(attr) == "cleanup" && mocks.hooks && mocks.c_functions.contains(attr.args)) {
-            error(attr.loc, "'" + attr.args + "' is mocked by a test, and the cleanup attribute calls it where no mock "
+        if (attr.name == "cleanup" && mocks.hooks && attr.args.size() == 1 && mocks.c_functions.contains(attr.args[0])) {
+            error(attr.loc, "'" + attr.args[0] + "' is mocked by a test, and the cleanup attribute calls it where no mock "
                             "reaches; call it in a defer statement instead (spec 7.9, 7.12)");
         }
 
         out += out.empty() ? "" : ", ";
-        out += attr.prefix.empty() ? attr.name : attr.prefix + "::" + attr.name;
-        out += attr.has_args ? "(" + attr.args + ")" : "";
+        out += attr.spelling + (attr.has_args ? "(" + join_path(attr.args, ", ") + ")" : "");
     }
 
     return out.empty() ? "" : "[[" + out + "]]";
@@ -860,7 +858,8 @@ std::string va_variant_head(const Decl &function, std::string_view specifiers) {
     Type type = *function.type;
     type.variadic = false;
     type.params.push_back(type.va_param);
-    type.params.back().attrs.emplace_back().name = "maybe_unused";    // a body may never read it
+    Attribute &unused = type.params.back().attrs.emplace_back();    // a body may never read it
+    unused.name = unused.spelling = "maybe_unused";
     Decl variant = function;
     variant.group = &group;
     variant.type = &type;

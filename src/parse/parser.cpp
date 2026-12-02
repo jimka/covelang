@@ -835,7 +835,10 @@ Attributes Parser::parse_attributes(bool on_parameter) {
     return attrs;
 }
 
-/** Parse one attribute, `nodiscard` or `gnu::cold` with its arguments; `[[exact]]` only when `on_parameter`. */
+/**
+ * Parse one attribute, `nodiscard` or `gnu::cold` with its arguments; `[[exact]]` only when `on_parameter`. Its prefix
+ * and name are canonical, C's `__name__` form unwrapped (C23 6.7.13.1), and its spelling is as written.
+ */
 Attribute Parser::parse_attribute(bool on_parameter) {
     auto take_name = [&]() {
         if (!at_identifier() && peek().kind != TokenKind::Keyword) {
@@ -844,41 +847,56 @@ Attribute Parser::parse_attribute(bool on_parameter) {
 
         return std::string(advance().text);
     };
+    auto unwrapped = [](const std::string &name) {
+        // `__name__` has two underscores on each side
+        bool wrapped = name.size() > 4 && name.starts_with("__") && name.ends_with("__");
+
+        return wrapped ? name.substr(2, name.size() - 4) : name;
+    };
 
     Attribute attr;
     attr.loc = peek().loc;
-    attr.name = take_name();
+    attr.spelling = take_name();
+    attr.name = unwrapped(attr.spelling);
 
     if (accept("::")) {
+        std::string second = take_name();
         attr.prefix = attr.name;
-        attr.name = take_name();
+        attr.spelling += "::" + second;
+        attr.name = unwrapped(second);
     }
 
-    if (attr.prefix.empty() && attr.name == "vector") {
+    if (attr.spelling == "vector") {
         fatal(attr.loc, "a vector type is written with its lane count after the lane type, as in 'typedef float<4> "
                         "Vec4;' or 'float<4> v;', not with [[vector(n)]] (spec 7.11)");
     }
 
-    if (attr.prefix.empty() && attr.name == "exact" && !on_parameter) {
+    if (attr.spelling == "exact" && !on_parameter) {
         fatal(attr.loc, "'[[exact]]' goes before a parameter's type and its other specifiers, as in 'bool same([[exact]] "
                         "int a, [[exact]] int b)' (spec 7.13)");
     }
 
     // A C compiler ignores an unknown attribute with a warning, so a misspelled [[tset]] would be silent.
-    if (attr.prefix.empty() && !is_cove_attribute(attr) && !contains(C23_ATTRIBUTES, standard_name(attr))) {
-        error(attr.loc, "unknown attribute '" + attr.name + "': Cove's are export, discardable, inline, test, bench "
+    if (attr.prefix.empty() && !is_cove_attribute(attr) && !contains(C23_ATTRIBUTES, attr.name)) {
+        error(attr.loc, "unknown attribute '" + attr.spelling + "': Cove's are export, discardable, inline, test, bench "
                         "and exact, C23's deprecated, fallthrough, maybe_unused, nodiscard, noreturn, unsequenced and "
                         "reproducible; a compiler's own takes its prefix, as gnu::cold does (spec 7.1)");
     }
 
-    if (at("(")) {
+    if (accept("(")) {
         attr.has_args = true;
-        size_t begin = _pos;
-        skip_balanced();
+        std::optional<std::vector<MacroPiece>> pieces = comma_pieces();
 
-        for (size_t i = begin + 1; i + 1 < _pos; i++) {
-            attr.args += (i > begin + 1 ? " " : "") + std::string(_tokens[i].text);
+        if (!pieces) {
+            fail_here("expected ')' to close the attribute's arguments");
         }
+
+        for (const MacroPiece &piece : *pieces) {
+            attr.args.push_back(tokens_text(piece.begin, piece.end));
+        }
+
+        _pos = pieces->back().end;
+        expect(")", "to close the attribute's arguments");
     }
 
     return attr;

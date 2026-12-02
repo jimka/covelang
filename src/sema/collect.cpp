@@ -93,7 +93,7 @@ std::string export_name(const Attributes &group_attrs, const Attributes &decl_at
         return "";
     }
 
-    const std::string &args = attr->args;
+    std::string args = attr->args.size() == 1 ? attr->args[0] : "";
     bool quoted = args.size() >= 2 && args.front() == '"' && args.back() == '"';
     std::string name = quoted ? args.substr(1, args.size() - 2) : "";
 

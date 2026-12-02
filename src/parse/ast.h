@@ -113,28 +113,33 @@ struct NamePath {
     std::string spelling() const;
 };
 
-/** A C23 attribute, `[[prefix::name(args)]]`. `args` keeps the argument tokens as text. */
+/** A C23 attribute, `[[prefix::name(args)]]`. */
 struct Attribute {
+    /** Canonical: `gnu` for `gnu::` and `__gnu__::`; empty without a prefix. */
     std::string prefix;
+
+    /** Canonical: `format` for `format` and `__format__` (C23 6.7.13.1). */
     std::string name;
-    std::string args;
+
+    /** As written, `gnu::__format__`, which the generated C keeps. */
+    std::string spelling;
+
+    /** Each argument, split at a `,` outside parentheses (Parser::comma_pieces), as tokens_text spells it. */
+    std::vector<std::string> args;
     bool has_args = false;
     Loc loc;
 };
 
 using Attributes = std::vector<Attribute>;
 
-/** Find an unprefixed attribute by name, or return null. */
+/** Find one of Cove's attributes, which have one spelling, by that spelling, or return null. */
 const Attribute *find_attribute(const Attributes &attrs, std::string_view name);
 
 /**
- * True for attributes Cove consumes itself (`export`, `discardable`, `inline`, `test`, `bench`) and never passes to the
- * C compiler as written.
+ * True for attributes Cove consumes itself (`export`, `discardable`, `inline`, `test`, `bench`, `exact`), spelled only
+ * as written, and never passes to the C compiler.
  */
 bool is_cove_attribute(const Attribute &attr);
-
-/** An attribute's name without C23's `__name__` wrapping: `noreturn` for `__noreturn__` (C23 6.7.13.1). */
-std::string_view standard_name(const Attribute &attr);
 
 enum class BuiltinKind : uint8_t {
     Void,

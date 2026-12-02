@@ -1,0 +1,15 @@
+// C attributes spelled `__name__` (spec 7.1, 7.6): a named variadic function's variant rewrites `format` and drops
+// `deprecated` however they are spelled.
+import c "stdio.h";
+
+/** vprintf of fmt and the arguments after it. */
+[[gnu::__format__(printf, 1, 2)]] int say(const char *fmt, ...args) { return vprintf(fmt, args); }
+
+/** Never called: its variant has no deprecation, so the wrapper that calls it raises no warning. */
+[[__deprecated__]] void old(const char *fmt, ...args) { (void)vprintf(fmt, args); }
+
+int main() {
+    (void)say("%d\n", 4);
+
+    return 0;
+}

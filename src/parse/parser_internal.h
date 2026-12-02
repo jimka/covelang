@@ -91,8 +91,8 @@ struct DeclaratorName {
 };
 
 /**
- * One argument of a macro call as the C preprocessor splits it (C23 6.10.5): the tokens from `begin` up to `end`, its
- * `,` or `)`, indexes into the module's tokens.
+ * One argument of a macro call or an attribute as the C preprocessor splits a call's (C23 6.10.5): the tokens from
+ * `begin` up to `end`, its `,` or `)`, indexes into the module's tokens.
  */
 struct MacroPiece {
     size_t begin = 0;
@@ -136,6 +136,7 @@ private:
     void skip_balanced();
     void reject_unsupported_keyword() const;
     std::string tokens_text(size_t begin, size_t end) const;
+    std::optional<std::vector<MacroPiece>> comma_pieces() const;
     std::optional<std::vector<MacroPiece>> macro_pieces(const CName &macro) const;
     void parse_macro_arguments(Expr *call, const CName &macro, const std::vector<MacroPiece> &pieces);
     Expr *parse_macro_argument(const MacroPiece &piece, MacroRole role);
