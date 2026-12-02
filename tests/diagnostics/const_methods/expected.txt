@@ -12,3 +12,6 @@ main.cove:38:7: error: method 'grow' is not const, so it cannot be called on a c
 main.cove:39:13: error: method 'bump' is not const, so it cannot be called on a const receiver; if it does not modify 'self', declare it with 'const' after its parameter list (spec 3.1)
 main.cove:40:16: error: method 'more' is not const, so it cannot be called on a const receiver; if it does not modify 'self', declare it with 'const' after its parameter list (spec 3.1)
 main.cove:41:16: error: method 'more' is not const, so it cannot be called on a const receiver; if it does not modify 'self', declare it with 'const' after its parameter list (spec 3.1)
+main.cove:55:19: error: method 'set' is not const, so it cannot be called on a const receiver; if it does not modify 'self', declare it with 'const' after its parameter list (spec 3.1)
+main.cove:56:19: error: method 'set' is not const, so it cannot be called on a const receiver; if it does not modify 'self', declare it with 'const' after its parameter list (spec 3.1)
+main.cove:57:16: error: method 'set' is not const, so it cannot be called on a const receiver; if it does not modify 'self', declare it with 'const' after its parameter list (spec 3.1)

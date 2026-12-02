@@ -657,7 +657,10 @@ const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, co
     return ordering ? _types.lane_mask(vector) : vector;
 }
 
-/** The type of `?:` when a branch is a pointer; unknown if neither is. */
+/**
+ * The type of `?:` when a branch is a pointer; unknown if neither is. Of two pointers, the result points to the chosen
+ * pointee with the qualifiers of both (C23 6.5.15p6).
+ */
 const SemType *Checker::pointer_branch_type(const SemType *a, const SemType *b) {
     auto null_like = [](const SemType *type) {
         return type->kind == SemKind::Nullptr || is_integer(type) || is_unknown(type);
@@ -666,7 +669,10 @@ const SemType *Checker::pointer_branch_type(const SemType *a, const SemType *b) 
     if (is_pointer(a) && is_pointer(b)) {
         // A `void *` may be NULL, a null pointer constant, which C lets the other pointer's type win over; the frontend
         // cannot tell it from another `void *`, so the other pointer wins, as an integer counts as null below.
-        return is_void(a->base) ? b : a;
+        const SemType *chosen = is_void(a->base) ? b : a;
+        auto quals = static_cast<uint8_t>(a->base->quals | b->base->quals);
+
+        return _types.pointer_to(_types.with_quals(chosen->base, quals));
     }
 
     if (is_pointer(a) && null_like(b)) {
@@ -691,6 +697,10 @@ const SemType *Checker::conditional_type(Expr *expr) {
 const SemType *Checker::branches_type(const SemType *a, const SemType *b, const Loc &loc) {
     check_type_parameter_conversion(a, b, loc);
 
+    if (is_pointer(a) || is_pointer(b)) {
+        return pointer_branch_type(a, b);
+    }
+
     if (same_type(a, b)) {
         return a;
     }
@@ -699,7 +709,7 @@ const SemType *Checker::branches_type(const SemType *a, const SemType *b, const 
         return _types.common_arithmetic(a, b);
     }
 
-    return pointer_branch_type(a, b);
+    return _types.unknown();
 }
 
 /**
