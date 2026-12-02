@@ -349,7 +349,8 @@ std's types show their contents instead of their fields:
 | `Str` | `"hello" (len 5)` |
 | `String`, short enough to stay inline | `"short" (len 5, inline)` |
 | `String` on the heap | `"a longer text…" (len 40, cap 55)` |
-| `Vec<T>`, `SmallVec<T, C>` | `len 6, cap 8`, and the elements, which you can open |
+| `Vec<T>`, `SmallVec<T, C>` on the heap | `len 6, cap 8`, and the elements, which you can open |
+| `SmallVec<T, C>` with its elements inline | `len 1, cap 4, inline`, and the elements |
 | `Error` | `success`, or `code 2, domain ERRNO` |
 
 A string shows at most 200 bytes and a container its first 1,000 elements. A `Pool<T>` shows its slots through the `Vec` it holds.
