@@ -9,3 +9,5 @@ trait Tr {
 }
 
 struct Box<T> { T v; }
+
+T id<T>(T v) { return v; }

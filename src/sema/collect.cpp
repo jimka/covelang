@@ -667,6 +667,13 @@ bool ModuleTypeOracle::names_generic_function(std::string_view module, std::stri
 
     if (module.empty()) {
         const Symbol *sym = find_unqualified(_module.scope, name_text);
+        auto ambiguous = _module.scope.ambiguous_imports.find(name_text);
+
+        // A name `*` imports make ambiguous that may be a generic function takes type arguments, so name resolution
+        // reports it (spec 2.5).
+        if (sym == nullptr && ambiguous != _module.scope.ambiguous_imports.end()) {
+            return std::ranges::any_of(ambiguous->second, is_generic_function);
+        }
 
         return sym != nullptr && is_generic_function(sym);
     }
