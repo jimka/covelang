@@ -1130,14 +1130,15 @@ std::string qualifier_words(uint8_t quals) {
 
 /**
  * A declaration of `inner` (empty for a type name) with semantic type `type`, as C spells it, built inside-out like
- * declarator_text. An array has one element, since a question's stand-in needs only its element type, or with
- * `lengths` its length, none where Cove does not know it (SemType::length).
+ * declarator_text. An array has its length where Cove computes it, else one element, as a question's stand-in then
+ * needs only its element type, or with `lengths` none (SemType::length).
  */
 std::string spelled(const SemType *type, const std::string &inner, bool lengths) {
     std::string quals = qualifiers_text(type->quals);
 
     if (type->kind == SemKind::Array) {
-        std::string length = !lengths ? "1" : type->length ? std::to_string(*type->length) : "";
+        bool known = lengths ? type->length.has_value() : type->length.value_or(0) > 0;
+        std::string length = known ? std::to_string(*type->length) : lengths ? "" : "1";
 
         return spelled(type->base, (inner.starts_with("*") ? "(" + inner + ")" : inner) + "[" + length + "]", lengths);
     }

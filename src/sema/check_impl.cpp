@@ -49,7 +49,9 @@ bool is_lvalue(const Expr *expr) {
     if (expr->kind == ExprKind::Name) {
         const CName *c = expr->name.sym == nullptr ? expr->name.c_decl : nullptr;
 
-        return names_variable(expr) || (c != nullptr && c->kind == CKind::Macro && c->addressable);
+        bool addressable = expr->name.expansion_locals.empty() ? c != nullptr && c->addressable : expr->addressable;
+
+        return names_variable(expr) || (c != nullptr && c->kind == CKind::Macro && addressable);
     }
 
     if (expr->kind == ExprKind::Call && expr->addressable) {
@@ -382,6 +384,11 @@ const SemType *Checker::member_call_type(Expr *call) {
                   : found.untold != nullptr                        ? found.untold
                                                                    : _types.unknown();
     check_call_arguments(call, member->sem, 0, {});
+
+    // A function-like macro that replaces the called C member, typed by C (spec 2.4).
+    if (found.outcome == MemberLookup::Outcome::Incomplete && found.macro != nullptr) {
+        return member_macro_call_type(call, *found.owner, *found.macro);
+    }
 
     return function_result(member->sem);
 }

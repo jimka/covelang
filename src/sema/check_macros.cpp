@@ -15,10 +15,10 @@ namespace {
 /**
  * The function a value question asks about `text` (spec 2.4): the type of its value, whether C takes its address, and
  * whether it is a null pointer constant (C23 6.3.2.3), each on a line of its own after the value's, so that where the
- * value has an error, that is the answer's problem.
+ * value has an error, that is the answer's problem. `locals` are stand-in declarations the function body starts with.
  */
-std::string value_snippet(const std::string &text) {
-    return "void __cove_value__(void) {\n    __typeof__((" + text + ")) *__cove_result__;\n    __typeof__(&(" + text +
+std::string value_snippet(const std::string &text, const std::string &locals = "") {
+    return "void __cove_value__(void) {\n" + locals + "    __typeof__((" + text + ")) *__cove_result__;\n    __typeof__(&(" + text +
            ")) *__cove_address__;\n    __typeof__(nullptr) __cove_null__ = (" + text + ");\n}\n";
 }
 
@@ -91,7 +91,7 @@ std::string Checker::question_argument(Expr *arg, MacroQuestion &question, const
                    arg->kind == ExprKind::CharLiteral || arg->kind == ExprKind::StringLiteral ||
                    arg->kind == ExprKind::BoolLiteral || arg->kind == ExprKind::NullptrLiteral;
     const NamePath *name = arg->kind == ExprKind::Name ? &arg->name : nullptr;
-    bool c_name = name != nullptr && name->sym == nullptr && name->local == LocalRef{} &&
+    bool c_name = name != nullptr && name->sym == nullptr && name->local == LocalRef{} && name->expansion_locals.empty() &&
                   (name->c_decl == nullptr || std::ranges::none_of(_module->c_locals, [&](const CName &local) {
                        return &local == name->c_decl;
                    }));
@@ -178,6 +178,114 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
     return answer.value != nullptr ? answer.value
                                    : _types.untold("libclang reports \"" + answer.problem + "\" for this call of '" + name +
                                                    "' with stand-ins for its arguments");
+}
+
+/**
+ * The type of `expr`, a use of an object-like macro whose expansion names locals or parameters there
+ * (NamePath::expansion_locals), as C reads it there (spec 2.4): libclang's type for the expansion in a function that
+ * first declares a stand-in of each, of its Cove type, with whether C takes its address and whether it is a null
+ * pointer constant; else C's reason, or why a local has no stand-in.
+ */
+const SemType *Checker::expansion_type(Expr *expr) {
+    const NamePath &path = expr->name;
+    const std::string &name = path.segments[0].name;
+    MacroQuestion question;
+    std::string locals;
+
+    for (const auto &[local_name, local] : path.expansion_locals) {
+        if (const SemType *untold = expansion_local_type(path, local_name, local, question, locals)) {
+            return untold;
+        }
+    }
+
+    if (_program.c_reader == nullptr) {
+        return _types.unknown();
+    }
+
+    std::string snippet = question.declarations + question.definitions + value_snippet(name, locals);
+    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags, path.loc().line);
+    expr->addressable = answer.addressable;
+    expr->null_pointer = question.null_answer(answer.null_pointer);
+
+    return answer.value != nullptr ? answer.value
+                                   : _types.untold("libclang reports \"" + answer.problem + "\" for the expansion of '" + name +
+                                                   "' with the locals it names");
+}
+
+/**
+ * Add to `locals` the stand-in declaration of `local`, named `name`, that the expansion of `path` names, of its Cove
+ * type, a `typedef` for a local typedef, and its Cove tags to `question`; null after, else the type of `path`, which
+ * Cove cannot tell: a block-scope enumerator or tag, a type parameter, or a local of a type it cannot tell or that
+ * depends on one.
+ */
+const SemType *Checker::expansion_local_type(const NamePath &path, const std::string &name, const LocalRef &local,
+                                             MacroQuestion &question, std::string &locals) {
+    std::string names = "the expansion of '" + path.segments[0].name + "' names '" + name + "', ";
+    const SemType *type = local.decl != nullptr      ? decl_type(local.decl)
+                          : local.param != nullptr  ? param_type(*local.param)
+                          : local.c_name != nullptr ? local.c_name->type
+                          : local.type_param != nullptr ? _types.type_param(*local.type_param)
+                                                         : nullptr;
+    const SemType *param = type != nullptr ? type_param_in(type) : nullptr;
+
+    if (type == nullptr || param != nullptr) {
+        std::string what = local.enumerator != nullptr ? "a block-scope enumerator" : "a block-scope tag";
+
+        return _types.untold(names + (param != nullptr ? "whose type depends on '" + param->param->name.name + "'"
+                                                       : what + " Cove does not declare to libclang"));
+    }
+
+    if (is_unknown(type)) {
+        return type;
+    }
+
+    bool type_name = local.decl != nullptr && (local.decl->group->storage & STORAGE_TYPEDEF) != 0;
+    add_cove_tags(type, true, question);
+    bool constant = local.decl != nullptr && (local.decl->group->storage & STORAGE_CONSTEXPR) != 0;
+    question.for_constant = question.for_constant || constant;  // its stand-in is no named constant
+    locals += "    " + std::string(type_name ? "typedef " : "") + c_declaration(type, name) + ";\n";
+
+    return nullptr;
+}
+
+/**
+ * The type of `call`, a call of the member that the function-like macro `macro` replaces in the C struct or union
+ * `record` (spec 2.4): what libclang gives `(*(struct P *)0).foo(…)` with a stand-in of each argument's Cove type, with
+ * whether C takes its address; else C's reason, or an argument's unknown type.
+ */
+const SemType *Checker::member_macro_call_type(Expr *call, TagInfo &record, const CName &macro) {
+    const std::string &name = call->lhs->member.name;
+    std::string what = "'." + name + "(…)' on '" + record.name + "'";
+    MacroQuestion question;
+    std::string arguments;
+
+    for (const Expr *arg : call->args) {
+        if (is_unknown(arg->sem) || type_param_in(arg->sem) != nullptr) {
+            return blocked_call_type(arg->sem, what);
+        }
+
+        add_cove_tags(arg->sem, true, question);
+        std::string stand_in = "__cove_arg_" + std::to_string(question.arguments++);
+        question.stand_ins += "typedef " + c_declaration(arg->sem, stand_in) + ";\n";
+        arguments += std::string(arguments.empty() ? "" : ", ") + "(*(" + stand_in + " *)0)";
+        question.for_constant = question.for_constant || !runtime_operand(arg);
+    }
+
+    if (_program.c_reader == nullptr || !macro.function_like) {
+        return _types.unknown();
+    }
+
+    std::string object = "(*(" + c_declaration(_types.pointer_to(_types.tag_type(record)), "") + ")0)";
+    question.for_constant = question.for_constant || !runtime_operand(call->lhs->lhs);  // the object's stand-in
+    std::string snippet = question.declarations + question.definitions + question.stand_ins +
+                          value_snippet(object + "." + name + "(" + arguments + ")");
+    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags, call->loc.line);
+    call->addressable = answer.addressable;
+    call->null_pointer = question.null_answer(answer.null_pointer);
+
+    return answer.value != nullptr ? answer.value
+                                   : _types.untold("libclang reports \"" + answer.problem + "\" for " + what +
+                                                   " with stand-ins for its arguments");
 }
 
 /**

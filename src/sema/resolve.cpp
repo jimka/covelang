@@ -1120,6 +1120,7 @@ private:
             }
 
             check_bound(path, false);
+            note_expansion_locals(path);
 
             return;
         }
@@ -1735,6 +1736,38 @@ private:
 
             if (i > start && std::isdigit(static_cast<unsigned char>(text[start])) == 0) {
                 _module.written_names.insert(std::string(text.substr(start, i - start)));
+            }
+        }
+    }
+
+    /**
+     * Record on `path`, a use of an object-like macro, each local and parameter its expansion names here: each identifier
+     * of its replacement list, and of those of the macros in effect here that it reaches, that names one
+     * (NamePath::expansion_locals). A local spelled like a macro is an error, so a name is one or the other.
+     */
+    void note_expansion_locals(NamePath &path) {
+        const CName *macro = path.c_decl;
+        std::vector<const CName *> pending;
+        std::set<std::string> seen{path.segments[0].name};
+
+        if (macro != nullptr && macro->kind == CKind::Macro && !macro->function_like) {
+            pending.push_back(macro);
+        }
+
+        while (!pending.empty()) {
+            const CName *next = pending.back();
+            pending.pop_back();
+
+            for (const std::string &name : next->uses) {
+                if (!seen.insert(name).second) {
+                    continue;
+                }
+
+                if (const LocalRef *local = find_local(name)) {
+                    path.expansion_locals.emplace_back(name, *local);
+                } else if (const CName *reached = macro_here(name, path.loc()).macro) {
+                    pending.push_back(reached);
+                }
             }
         }
     }

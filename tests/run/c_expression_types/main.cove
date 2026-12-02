@@ -1,13 +1,21 @@
 // C's types for `_Generic` and `?:` (C23 6.5.1.1, 6.5.15): the association C selects, an lvalue when it is one, and a
-// pointer beside a null pointer constant.
+// pointer beside a null pointer constant; an object-like macro typed with the locals it names, and the call of a
+// member a function-like macro replaces (spec 2.4).
 import std::io;
 import c "stddef.h";
+import c "members.h";
+
+#define HERE here
 
 struct P { int x; }
 struct Q { int y; int x; }
 
 impl P {
     void set(int v) { self.x = v; }
+}
+
+static int take_int([[exact]] int v) {
+    return v;
 }
 
 int main(void) {
@@ -22,6 +30,12 @@ int main(void) {
     io::printf("%d\n", _Generic(k, int: pa, default: pb).x);
     bool c = k == 0;
     io::printf("%d\n", (c ? pa : NULL).x);
+    P *here = &b;
+    io::printf("%d\n", HERE.x);
+    P *cursor = &a;
+    io::printf("%d\n", CUR.x);
+    struct pt q = { { 3, 4 } };
+    io::printf("%d\n", take_int(q.at(1)));
 
     return 0;
 }

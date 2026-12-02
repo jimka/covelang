@@ -110,6 +110,12 @@ struct NamePath {
     bool left_to_c = false;
 
     /**
+     * Resolution: for a use of an object-like macro, each local or parameter its expansion names there, through the
+     * macros it reaches, by name, which the checker declares to libclang to type the use (spec 2.4).
+     */
+    std::vector<std::pair<std::string, LocalRef>> expansion_locals;
+
+    /**
      * Resolution: for `Self` and `Self::` in an impl, the impl, whose head names the declaration `Self` stands for, for
      * cove check --index; null otherwise.
      */

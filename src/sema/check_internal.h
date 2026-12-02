@@ -104,8 +104,14 @@ struct MemberLookup {
     /** Method: the impl function. NotFound: an impl function of that name out of scope, for a hint (spec 3.5). */
     const Symbol *function = nullptr;
 
-    /** Method: the struct whose impls define it, an instance for a generic impl's method (spec 8.6). */
+    /**
+     * Method: the struct whose impls define it, an instance for a generic impl's method (spec 8.6). Incomplete with
+     * `macro`: the C struct or union whose member it replaces.
+     */
     TagInfo *owner = nullptr;
+
+    /** Incomplete: a function-like macro of the module's C file that replaces the called C member (spec 2.4). */
+    const CName *macro = nullptr;
 
     /** Incomplete: the type of a member of a type Cove cannot tell, with its reason, reported where it warned. */
     const SemType *untold = nullptr;
@@ -346,6 +352,10 @@ private:
      */
     void note_unknown(const SemType *type, const std::string &use, const Loc &loc);
     const SemType *c_name_type(const NamePath &path);
+    const SemType *expansion_type(Expr *expr);
+    const SemType *expansion_local_type(const NamePath &path, const std::string &name, const LocalRef &local,
+                                        MacroQuestion &question, std::string &locals);
+    const SemType *member_macro_call_type(Expr *call, TagInfo &record, const CName &macro);
     const SemType *function_result(const SemType *callee);
     static void check_forwarding(Expr *call);
     const SemType *index_type(Expr *expr);

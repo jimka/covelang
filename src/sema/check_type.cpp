@@ -691,7 +691,9 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const Ident &member, bool 
     }
 
     if (fields_of(tag) == nullptr || macro != nullptr) {
-        return MemberLookup{.outcome = MemberLookup::Outcome::Incomplete};
+        return MemberLookup{.outcome = MemberLookup::Outcome::Incomplete,
+                            .owner = macro != nullptr && macro->function_like ? &tag : nullptr,
+                            .macro = macro != nullptr && macro->function_like ? macro : nullptr};
     }
 
     return MemberLookup{.outcome = MemberLookup::Outcome::NotFound, .function = hidden};

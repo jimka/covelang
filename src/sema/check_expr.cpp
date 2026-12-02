@@ -145,7 +145,7 @@ const SemType *Checker::check_expr(Expr *expr) {
 const SemType *Checker::compute_type(Expr *expr) {
     switch (expr->kind) {
     case ExprKind::Name:
-        return name_type(expr->name);
+        return expr->name.expansion_locals.empty() ? name_type(expr->name) : expansion_type(expr);
     case ExprKind::IntLiteral:
         return integer_literal_type(expr->text);
     case ExprKind::FloatLiteral:

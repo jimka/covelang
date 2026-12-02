@@ -9,3 +9,5 @@ struct box { enum { BOX_A, BOX_B } kind; };
 extern enum { LONE_A } lone;
 #define FIVE 5
 #define NOTHING ((void *)0)
+#define badcall(x) a.zz(x)
+#define T_LOCAL t
