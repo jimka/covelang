@@ -36,7 +36,21 @@ float shapes__area(struct shapes__Rect *r) {
 
 **Why.** C has one global namespace, so libraries prefix every name by hand (`png_`, `SDL_`) and repeat each declaration in a header. A module is the prefix made by the compiler: `area` in `shapes` is `shapes__area`, and the header is generated. `static` keeps its C meaning, a name visible in its file only. Names declared in Cove may not contain `__`, so a mangled name never clashes with a name you wrote. A module can pass another on with `export import`, which is how `std::io` offers a few `stdio.h` names without a wrapper for each. `import m { * };` makes a module's names unqualified for a file that uses it throughout. Its names yield to the file's own declarations and listed names, and two that collide are an error only where used, so a module that adds an export does not break the files that import it with `*`.
 
-**Cost.** None at run time: the prefix is in the symbol name. Each module is one more `.c` file, which a project compiles only when it changed, and a module with nothing to compile gets none. `*` is resolved by the compiler and changes no generated C.
+Cove checks the C names it prints before the C compiler sees them, as the compiler would report a clash at a line of a generated header: two Cove declarations, copies or instances that print one name (`Box<int *>` and `Box<struct int_ptr>` both print `main__Box__int_ptr`, and C would take the first definition for both), a C declaration that conflicts with an `[[export]]` name, and a macro that would replace one. Whether two declarations of a name fit is C's rule, with compatible types, kinds and linkage, so libclang answers it, reading after the module's C file a declaration that stands for Cove's:
+
+```cove
+import c "stdio.h";
+
+[[export("puts")]] double shout(double x) { return x; }
+```
+```c
+// generated C, abridged: stdio.h declares int puts(const char *)
+double puts(double x);
+```
+
+That is `the C name 'puts' of function 'shout' clashes with the C of module 'main': libclang reports "conflicting types for 'puts'"`, at `shout`. A declaration that fits passes, and its module's header then leaves it to the C file's, so `-Wredundant-decls` stays quiet, unless Cove's carries an attribute C's may lack, which importers' calls need. A `static` C declaration of the name is an error, since Cove's declaration after it would take its internal linkage, which C reports only at the link or not at all. An own `#define` that spells a Cove name the generated C prints otherwise, `PAGE` for `main__PAGE`, is an error for the same reason.
+
+**Cost.** None at run time: the prefix is in the symbol name. Each module is one more `.c` file, which a project compiles only when it changed, and a module with nothing to compile gets none. `*` is resolved by the compiler and changes no generated C. The check of C names asks libclang one question per module for each declaration whose C name some C file of the program declares, which a program without `[[export]]` names of C declarations never does, and the answers are cached with the macro questions'.
 
 **Not chosen.**
 
@@ -44,6 +58,8 @@ float shapes__area(struct shapes__Rect *r) {
 - A `from m import n` form: the brace list on `import` already selects and renames names, `import m { n as z };`.
 - Holding `*` to a list's rules, where every clash is an error at the import: a new export in a module would break every file that imports it with `*` and declares or imports that name, used or not.
 - The later import winning, as in Python: which declaration a name reaches would depend on the order of the imports.
+- Comparing a Cove declaration with C's by Cove's type equality: it treats an unknown type as matching, keeps no compatibility of an enum with its underlying type, and would answer wrongly one way or the other; libclang knows C's rules.
+- Printing an own macro with the C names of the Cove declarations it spells: C looks a macro's names up where it expands, so the rewrite would change its meaning where a local of that name is in scope, and the text the developer wrote.
 
 ## Methods and impl blocks
 
