@@ -2366,7 +2366,7 @@ if command -v gdb >/dev/null; then
     grep -qF '= "short" (len 5, inline)' gdb.out
     grep -qF '= "a string that is too long to stay inline" (len 40, cap ' gdb.out
     grep -qF '= len 6, cap 8 = {0, 10, 20, 30, 40, 50}' gdb.out
-    grep -qF '= len 1, cap 0 = {7}' gdb.out
+    grep -qF '= len 1, cap 4, inline = {7}' gdb.out
     grep -qF '= len 6, cap 8 = {0, 1, 2, 3, 4, 5}' gdb.out
     grep -qF '= success' gdb.out
     grep -qF '= code 2, domain ERRNO' gdb.out
@@ -2397,7 +2397,7 @@ if command -v lldb >/dev/null; then
     grep -qF 'small = "short" (len 5, inline)' lldb.out
     grep -qF 'big = "a string that is too long to stay inline" (len 40, cap ' lldb.out
     grep -qF 'numbers = len 6, cap 8 {' lldb.out
-    grep -qF 'few = len 1, cap 0 {' lldb.out
+    grep -qF 'few = len 1, cap 4, inline {' lldb.out
     grep -qF '[5] = 50' lldb.out
     grep -qF 'ok = success' lldb.out
     grep -qF 'bad = code 2, domain ERRNO' lldb.out

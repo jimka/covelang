@@ -157,9 +157,16 @@ class ElementsPrinter:
 
     def to_string(self) -> str:
         """
-        The length and capacity.
+        The length and capacity: a SmallVec's inline capacity, the length of `_small`, while its elements are inline.
+        A SmallVec has no `_data`; its `_small` is a member of an anonymous union, which `fields()` does not name.
         """
-        return f"len {int(self.value['_len'])}, cap {int(self.value['_cap'])}"
+        length = int(self.value["_len"])
+        names = [field.name for field in self.value.type.strip_typedefs().fields()]
+
+        if "_data" not in names and int(self.value["_cap"]) == 0:
+            return f"len {length}, cap {self.value['_small'].type.range()[1] + 1}, inline"
+
+        return f"len {length}, cap {int(self.value['_cap'])}"
 
     def children(self) -> Iterator[tuple[str, gdb.Value]]:
         """

@@ -129,9 +129,14 @@ def string_summary(value: lldb.SBValue, _: dict) -> str:
 
 def elements_summary(value: lldb.SBValue, _: dict) -> str:
     """
-    std::vec::Vec and SmallVec: their length and capacity.
+    std::vec::Vec and SmallVec: their length and capacity, a SmallVec's inline capacity, the length of `_small`, while
+    its elements are inline.
     """
     raw = value.GetNonSyntheticValue()
+    small = raw.GetChildMemberWithName("_small")
+
+    if small.IsValid() and field(raw, "_cap") == 0:
+        return f"len {field(raw, '_len')}, cap {small.GetNumChildren()}, inline"
 
     return f"len {field(raw, '_len')}, cap {field(raw, '_cap')}"
 
