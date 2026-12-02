@@ -338,7 +338,7 @@ Click in the gutter of a `.cove` file to set a breakpoint, as in C. A launch con
 }
 ```
 
-The extension adds the commands that load its debugger scripts to every such configuration, so you write nothing else. In conditions and the Watch view, `.` works as in Cove: `self.x == 3`, `shape.size` through a pointer.
+The extension adds the commands that load its debugger scripts to every such configuration, so you write nothing else. The scripts need a gdb or LLDB with Python 3.9 or later. A gdb that cannot load its script, one built without Python for instance, stops the launch with gdb's own message. In conditions and the Watch view, `.` works as in Cove: `self.x == 3`, `shape.size` through a pointer.
 
 ## What the debugger shows
 
