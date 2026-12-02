@@ -149,7 +149,7 @@ def call_tool(kind: str, arguments: dict[str, Any]) -> dict[str, Any]:
 def malformed(method: Any, params: Any) -> str:
     """
     Why `params` do not fit `method`: they are no object, or a `tools/call`'s name is no string or its arguments are no
-    object whose subject and path are strings.
+    object whose subject and path are strings, or a known tool's arguments hold no subject.
 
     Returns:
         The message of the Invalid params error, or '' when they fit.
@@ -165,6 +165,9 @@ def malformed(method: Any, params: Any) -> str:
     if method == "tools/call" and (not isinstance(arguments, dict) or
                                    not all(isinstance(arguments.get(key, ""), str) for key in ("subject", "path"))):
         return "arguments must be an object whose subject and path are strings"
+
+    if method == "tools/call" and params.get("name") in TOOLS and "subject" not in arguments:
+        return "arguments must hold a subject"
 
     return ""
 

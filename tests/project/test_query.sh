@@ -401,6 +401,7 @@ not json
 {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":["cove_def"],"arguments":{"subject":"twice"}}}
 {"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"cove_def","arguments":{"subject":7}}}
 {"jsonrpc":"2.0","id":13,"method":"ping"}
+{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"cove_def","arguments":{}}}
 JSON
     COVE="$COVE" timeout 120 python3 "$repo/tools/cove_mcp.py" <requests.txt >answers.txt
     q callers twice >callers.txt
@@ -409,7 +410,7 @@ import json, sys
 
 answers = [json.loads(line) for line in open(sys.argv[1])]
 callers = open(sys.argv[2]).read()
-assert [a["id"] for a in answers] == [1, 2, 3, 4, 5, 6, None, None, None, 9, 10, 11, 12, 13], answers
+assert [a["id"] for a in answers] == [1, 2, 3, 4, 5, 6, None, None, None, 9, 10, 11, 12, 13, 16], answers
 assert answers[0]["result"] == {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
                                 "serverInfo": {"name": "cove", "version": "1"}}, answers[0]
 names = [tool["name"] for tool in answers[1]["result"]["tools"]]
@@ -421,6 +422,7 @@ assert answers[5]["error"]["code"] == -32601 and answers[6]["error"]["code"] == 
 # A batch and a value that is no object are invalid requests; malformed params of a call are invalid params.
 assert [a["error"]["code"] for a in answers[7:13]] == [-32600, -32600, -32602, -32602, -32602, -32602], answers
 assert answers[13]["result"] == {}, answers[13]
+assert answers[14]["error"] == {"code": -32602, "message": "arguments must hold a subject"}, answers[14]
 PY
 
     # cove runs with no stdin of its own, so a cove that reads stdin cannot take the requests after its call.
