@@ -260,7 +260,7 @@ void Checker::check_designator(Expr *arg, const Expr *base) {
         }
 
         check_written_member(member, type->tag, false);
-        type = found.field->type;
+        type = view(found.field->type);
     }
 }
 

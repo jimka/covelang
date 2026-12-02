@@ -1,0 +1,8 @@
+// The module whose C file only declares struct node implements Eq for it, which counts for the struct node main's C
+// file defines too, as C has one type across translation units (C23 6.2.7).
+import std::ops;
+import c "c.h";
+
+impl ops::Eq for struct node {
+    bool equals(const Self *other) const { return self == other; }
+}

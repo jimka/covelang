@@ -690,6 +690,19 @@ TagInfo &TypeTable::anonymous_c_tag(TagKind kind, const std::string &typedef_nam
     return tag;
 }
 
+/** A C tag of another definition: a new tag each call. */
+TagInfo &TypeTable::distinct_c_tag(TagKind kind, const std::string &name) {
+    return make_tag(kind, name, nullptr);
+}
+
+/** A C tag declared only: a new tag each call, without members. */
+TagInfo &TypeTable::declared_c_tag(TagKind kind, const std::string &name) {
+    TagInfo &tag = make_tag(kind, name, nullptr);
+    tag.c_declared_only = true;
+
+    return tag;
+}
+
 TagInfo *TypeTable::find_c_tag(TagKind kind, const std::string &name) const {
     auto it = _c_tags.find(std::make_pair(kind, name));
 

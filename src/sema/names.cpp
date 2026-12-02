@@ -25,7 +25,7 @@ std::string finding_key(const NameFinding &finding) {
 uint32_t bringing_line(const Module &module, const std::string &key) {
     const CDeclarations &c = module.c_visible;
     auto tag = c.tags.find(key);
-    uint32_t directive = tag != c.tags.end() ? tag->second : 0;
+    uint32_t directive = tag != c.tags.end() ? tag->second.directive : 0;
 
     for (const auto *names : {&c.macros, &c.typedefs, &c.values}) {
         if (auto found = names->find(key); found != names->end()) {
@@ -59,14 +59,32 @@ const Module *exposing_module(const Program &program, const Module &module, cons
     return nullptr;
 }
 
+/** The TagInfo the first C file of the program that declares the tag `key` means by it, or null. */
+const TagInfo *first_c_tag(const Program &program, const std::string &key) {
+    for (const Context &context : program.c_contexts | std::views::values) {
+        for (size_t index = 0; index < context.names.size() + context.hidden.size(); ++index) {
+            if (auto tag = context.entry(index).tags.find(key); tag != context.entry(index).tags.end()) {
+                return tag->second.tag;
+            }
+        }
+    }
+
+    return nullptr;
+}
+
 /**
  * The file that declares the C name or tag of `finding`, by its last path component, which does not differ between
- * machines as libclang's absolute paths of system files do: a tag's from its TagInfo, a name's from `entry`, the entry
- * of the module's C file that holds it.
+ * machines as libclang's absolute paths of system files do, from `entry`, the entry of the module's C file that holds
+ * it: a tag's from the TagInfo it means there, or, for a tag only other C files declare, the first one's, a name's
+ * from its CName.
  */
 std::string file_name(const Program &program, const CDeclarations &entry, const NameFinding &finding) {
+    std::string key = finding_key(finding);
+    auto in_entry = finding.is_tag ? entry.tags.find(key) : entry.tags.end();
+    const TagInfo *tag = in_entry != entry.tags.end() ? in_entry->second.tag
+                         : finding.is_tag              ? first_c_tag(program, key)
+                                                       : nullptr;
     const std::string &name = finding.path->segments[0].name;
-    const TagInfo *tag = finding.is_tag ? program.types.find_c_tag(finding.tag_kind, name) : nullptr;
     std::string path = tag != nullptr ? tag->c_place.file : "";
 
     for (const auto *names : {&entry.macros, &entry.typedefs, &entry.values}) {

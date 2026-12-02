@@ -167,3 +167,32 @@ warm=$("$COVE" emit exact/main.cove -d exact/c 2>&1 >/dev/null || true)
 test "$cold" = "$warm"
 grep -q "argument 1 of 'byte' is the constant 256" <<<"$warm"
 test "$(grep -c 'error' <<<"$warm")" = 1
+
+# A tag of each definition, and the tag of a C file that only declares it with the definitions it names, are read
+# back from the cache as they were written, as is the answer whether a mocked C function returns, for one whose
+# parameter has a type Cove does not model too (spec 2.4, 7.9).
+cp -r "$(dirname "$0")/../run/c_tag_definitions" tags
+cp -r "$(dirname "$0")/../diagnostics/c_tag_definitions" tags_bad
+cold=$("$COVE" run tags/main.cove)
+cache=$(ls -t $(find xdg/cove/run -name cove-c-headers.cache) | head -1)  # the run's just written
+before=$(stamp)
+warm=$("$COVE" run tags/main.cove)
+test "$cold" = "$(cat tags/expected.txt)"
+test "$warm" = "$cold"
+test "$(stamp)" = "$before"
+cold=$("$COVE" emit tags_bad/main.cove -d tags_bad/c 2>&1 >/dev/null || true)
+warm=$("$COVE" emit tags_bad/main.cove -d tags_bad/c 2>&1 >/dev/null || true)
+test "$cold" = "$warm"
+test "$(grep -c "'a.h' and 'b.h' define it" <<<"$warm")" = 2
+mkdir -p returns/source
+printf '[project]\nname = "returns"\n' >returns/cove.project
+printf '[[gnu::noreturn]] void park(void);\nstatic inline void take_half(_Float16 h) { (void)h; }\n' \
+    >returns/source/park.h
+printf 'import std::test;\nimport c "park.h";\n\n[[test]] void t() {\n    test::unmock(park);\n    test::unmock(take_half);\n}\n' \
+    >returns/source/park_test.cove
+cold=$(cd returns && "$COVE" test 2>&1 || true)
+test -s returns/build/debug-test/c/cove-c-macros.cache
+warm=$(cd returns && "$COVE" test 2>&1 || true)
+test "$cold" = "$warm"
+grep -q "cannot mock 'park': it does not return" <<<"$warm"
+[[ $warm != *"take_half"* ]]

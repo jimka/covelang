@@ -32,6 +32,11 @@ constexpr const char *HEADERS_FILE = "cove-c-headers.c";
 /** The file in the generated C's directory that keeps what the last run read from the headers; see save_cache. */
 constexpr const char *CACHE_FILE = "cove-c-headers.cache";
 
+/** How the header cache's `tag` line says a C tag with a name of its own was made; one without is anonymous. */
+constexpr int TAG_SHARED = 0;    // TypeTable::c_tag, the tag Cove source shares
+constexpr int TAG_DISTINCT = 1;  // TypeTable::distinct_c_tag
+constexpr int TAG_DECLARED = 2;  // TypeTable::declared_c_tag
+
 /** The file in the generated C's directory that keeps libclang's answers to questions; see save_answers. */
 constexpr const char *ANSWERS_FILE = "cove-c-macros.cache";
 
@@ -306,7 +311,8 @@ private:
     std::unordered_set<std::string> _macro_addressable;                  // each of its macros C takes the address of
     std::unordered_map<std::string, const SemType *> _macro_type_names;  // each of its macros naming a type
     std::unordered_map<std::string, std::vector<MacroRole>> _macro_roles;  // each function-like macro's CName::roles
-    std::unordered_map<std::string, TagInfo *> _tags;               // by USR, which is the same in every unit
+    std::unordered_map<std::string, TagInfo *> _tags;  // by USR, the same in every unit, and a definition's place
+    std::unordered_map<std::string, std::vector<CPlace>> _definitions;  // each USR's definitions read (tag_of)
     std::vector<TagInfo *> _tag_list{nullptr};  // the header cache's tags by index, read or written
     std::unordered_map<std::string, MacroAnswer> _answers;  // this run's, by the question's digest
     std::map<std::string, std::string> _encoded;  // each answer of this run as save_answers writes it, "" if not kept
@@ -801,8 +807,8 @@ void HeaderReader::read_declaration(CXCursor cursor) {
         TagInfo &tag = tag_of(cursor);
 
         for (CDeclarations *entry : entries) {
-            if (&tag == _types.find_c_tag(tag.kind, name)) {
-                entry->tags.emplace(tag.name, directive);
+            if (tag.name == c_tag_key(tag.kind, name)) {
+                entry->tags.emplace(tag.name, CTag{directive, &tag});
             }
         }
 
@@ -1168,9 +1174,10 @@ const SemType *HeaderReader::convert_function(CXType type) {
 }
 
 /**
- * The one TagInfo of a C struct, union or enum: the tag Cove source shares when it has a name of its own, else an
- * anonymous one. A struct or union's members are read from the first set of headers that defines it; a set read
- * before may only declare it.
+ * The TagInfo of a C struct, union or enum, as the parse `declaration` is in reads it (spec 2.4): one per definition,
+ * by its USR and place, whose members it reads; for a tag with a name of its own, the first definition of its kind
+ * and name is the tag Cove source shares (TypeTable::c_tag), and in a parse that only declares it, one tag per USR,
+ * declared only, which lists the places of the definitions the program reads (TagInfo::c_definitions).
  */
 TagInfo &HeaderReader::tag_of(CXCursor declaration) {
     std::string spelling = take(clang_getTypeSpelling(clang_getCursorType(declaration)));
@@ -1182,7 +1189,12 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
         }
     }
 
-    auto [entry, is_new] = _tags.try_emplace(take(clang_getCursorUSR(declaration)), nullptr);
+    std::string usr = take(clang_getCursorUSR(declaration));
+    CXCursor definition = clang_getCursorDefinition(declaration);
+    bool defined = clang_Cursor_isNull(definition) == 0;
+    CPlace place = place_of(defined ? definition : declaration);
+    std::string at = " " + place.file + ":" + std::to_string(place.line) + ":" + std::to_string(place.col);
+    auto [entry, is_new] = _tags.try_emplace(defined ? usr + at : usr, nullptr);
 
     if (is_new) {
         CXCursorKind cursor_kind = clang_getCursorKind(declaration);
@@ -1195,16 +1207,28 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
         // and an unnamed one as `struct (unnamed at …)`.
         bool own_name = spelling == std::string(tag_keyword(kind)) + " " + name;
         std::string typedef_name = spelling.find(' ') == std::string::npos ? spelling : "";
-        entry->second = own_name ? &_types.c_tag(kind, name) : &_types.anonymous_c_tag(kind, typedef_name);
-        entry->second->c_place = place_of(declaration);
+        std::vector<CPlace> &definitions = _definitions[usr];
+        entry->second = !own_name             ? &_types.anonymous_c_tag(kind, typedef_name)
+                        : !defined            ? &_types.declared_c_tag(kind, name)
+                        : definitions.empty() ? &_types.c_tag(kind, name)
+                                              : &_types.distinct_c_tag(kind, name);
+        entry->second->c_place = place;
+        entry->second->c_definitions = own_name && !defined ? definitions : std::vector<CPlace>{};
+
+        // A definition goes to the tag of the parses that only declare its kind and name, whichever is read first.
+        if (auto declared = _tags.find(usr); own_name && defined && declared != _tags.end()) {
+            declared->second->c_definitions.push_back(place);
+        }
+
+        if (own_name && defined) {
+            definitions.push_back(place);
+        }
     }
 
     TagInfo &tag = *entry->second;
-    CXCursor definition = clang_getCursorDefinition(declaration);
 
-    if (tag.kind != TagKind::Enum && tag.fields_state != FieldsState::Built && clang_Cursor_isNull(definition) == 0) {
+    if (tag.kind != TagKind::Enum && tag.fields_state != FieldsState::Built && defined) {
         tag.fields_state = FieldsState::Built;  // before the fields, so a struct that points to itself stops here
-        tag.c_place = place_of(definition);
         collect_fields(clang_getCursorType(definition), tag.fields);
     }
 
@@ -1734,7 +1758,8 @@ void HeaderReader::read_entries(std::istream &in) {
         std::string name;
 
         if (word == "tag") {
-            in >> count;
+            int shared = 0;
+            in >> count >> shared;
             in.get();  // the space before the name, which may contain spaces
             std::getline(in, name);
             auto kind = static_cast<TagKind>(count);
@@ -1742,9 +1767,10 @@ void HeaderReader::read_entries(std::istream &in) {
             std::string own = name.starts_with(keyword) ? name.substr(keyword.size()) : "";
 
             // The name messages use (TagInfo::name): `struct tm`, `struct <anonymous>`, or a typedef's, `div_t`.
-            tags.push_back(own.empty() || own == "<anonymous>"
-                               ? &_types.anonymous_c_tag(kind, own.empty() ? name : "")
-                               : &_types.c_tag(kind, own));
+            tags.push_back(own.empty() || own == "<anonymous>" ? &_types.anonymous_c_tag(kind, own.empty() ? name : "")
+                           : shared == TAG_DECLARED            ? &_types.declared_c_tag(kind, own)
+                           : shared == TAG_DISTINCT            ? &_types.distinct_c_tag(kind, own)
+                                                               : &_types.c_tag(kind, own));
             _tag_ids.emplace(tags.back(), tags.size() - 1);
         } else if (word == "usr") {
             in >> index;
@@ -1762,6 +1788,12 @@ void HeaderReader::read_entries(std::istream &in) {
         } else if (word == "fields") {
             in >> index;
             read_tag_fields(in, *tags.at(index), types);
+        } else if (word == "cdef") {
+            in >> index;
+            CPlace &place = tags.at(index)->c_definitions.emplace_back();
+            in >> place.line >> place.col;
+            in.get();  // the space before the file, which may contain spaces
+            std::getline(in, place.file);
         } else if (word == "context") {
             in >> count;
             // Contexts come in `_contexts` order, so the next one is the first the program does not have yet.
@@ -1774,10 +1806,11 @@ void HeaderReader::read_entries(std::istream &in) {
             context->files.insert(name);
         } else if (word == "ctag") {
             uint32_t directive = 0;
-            in >> index >> directive;
+            size_t tag = 0;
+            in >> index >> directive >> tag;
             in.get();  // the space before the tag, which holds one
             std::getline(in, name);
-            context->entry(index).tags.emplace(name, directive);
+            context->entry(index).tags.emplace(name, CTag{directive, tags.at(tag)});
         } else if (word == "cmacro") {
             in >> name;
             _program.c_macros.insert(name);
@@ -1948,18 +1981,22 @@ bool HeaderReader::save_cache() {
 }
 
 /**
- * Append to `head` the C tags and the types, and to `body` the tags' members, each context's names and tags by entry
- * (Context::entry), and `program.c_macros`, so that every type line comes before the lines that use it.
+ * Append to `head` the C tags and the types, and to `body` the tags' places, members and definitions, each context's
+ * names and tags by entry (Context::entry), and `program.c_macros`, so that every type line comes before the lines that
+ * use it.
  */
 void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
-    // Two USRs may share one tag (c_tag shares by kind and name), which is written once.
+    // Each tag is written once, and each key _tags has for it, its USR and, for a definition, its place.
     std::vector<TagInfo *> &tags = _tag_list;  // in index order; _tag_ids' own order follows addresses
     auto tag_index = [this](const TagInfo *tag) { return std::to_string(_tag_ids.at(tag)); };
 
     for (const auto &[usr, tag] : _tags) {
+        bool shared = _types.find_c_tag(tag->kind, without_keyword(tag->name)) == tag;
+        int made = tag->c_declared_only ? TAG_DECLARED : shared ? TAG_SHARED : TAG_DISTINCT;
+
         if (_tag_ids.emplace(tag, _tag_ids.size()).second) {
             tags.push_back(tag);
-            head << "tag " << static_cast<int>(tag->kind) << ' ' << tag->name << '\n';
+            head << "tag " << static_cast<int>(tag->kind) << ' ' << made << ' ' << tag->name << '\n';
         }
 
         // A question's parse finds a header's tag by its USR, also after a run that read this file.
@@ -1971,6 +2008,10 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
         if (!tag->c_place.file.empty()) {
             body << "place " << _tag_ids.at(tag) << ' ' << tag->c_place.line << ' ' << tag->c_place.col << ' '
                  << tag->c_place.file << '\n';
+        }
+
+        for (const CPlace &place : tag->c_definitions) {
+            body << "cdef " << _tag_ids.at(tag) << ' ' << place.line << ' ' << place.col << ' ' << place.file << '\n';
         }
 
         if (tag->fields_state == FieldsState::Built) {
@@ -2013,8 +2054,9 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                 }
             }
 
-            for (const auto &[tag, directive] : entry.tags) {
-                body << "ctag " << index << ' ' << directive << ' ' << tag << '\n';
+            for (const auto &[tag_key, c_tag] : entry.tags) {
+                body << "ctag " << index << ' ' << c_tag.directive << ' ' << _tag_ids.at(c_tag.tag) << ' ' << tag_key
+                     << '\n';
             }
         }
     }
@@ -2401,6 +2443,13 @@ CFileDeclaration find_in_c_file(const Module &module, const std::string &key) {
     const CDeclarations &command_line = context->names[headers + COMMAND_LINE];
 
     return command_line.has(key) ? CFileDeclaration{&command_line, nullptr} : CFileDeclaration{};
+}
+
+TagInfo *c_tag_in(const Module &module, TagKind kind, const std::string &name) {
+    std::string key = c_tag_key(kind, name);
+    const CDeclarations *entry = find_in_c_file(module, key).entry;
+
+    return entry != nullptr ? entry->tags.at(key).tag : nullptr;
 }
 
 const CName *replacing_macro(const Program &program, const Module &module, const Ident &name, MacroScope scope,

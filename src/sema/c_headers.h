@@ -87,6 +87,15 @@ struct CName {
     CPlace type_place{};
 };
 
+/** A tag with a name of its own that a C file declares: the TagInfo it means there (spec 2.4). */
+struct CTag {
+    /** As CName::directive. */
+    uint32_t directive = 0;
+
+    /** The definition the C file reads, or the tag it only declares (TagInfo::c_declared_only). */
+    TagInfo *tag = nullptr;
+};
+
 /**
  * What the frontend knows of the names some `import c` headers bring (spec 2.4), read through libclang. A name has
  * unknown type when it is missing here, as one starting with `__` (C23 7.1.3) that no `import c` line lists, or when
@@ -105,11 +114,8 @@ struct CDeclarations {
      */
     std::unordered_map<std::string, CName> macros;
 
-    /**
-     * The tags with a name of their own these headers declare, as TagInfo::name spells them, `struct tm`, each with
-     * its CName::directive (spec 2.4).
-     */
-    std::unordered_map<std::string, uint32_t> tags;
+    /** The tags with a name of their own these headers declare, by TagInfo::name, `struct tm` (spec 2.4). */
+    std::unordered_map<std::string, CTag> tags;
 
     /** True if `name` is one of these typedefs, values or macros, or `struct tm` one of these tags. */
     bool has(const std::string &name) const {
@@ -163,6 +169,12 @@ struct CFileDeclaration {
  * line's names, then each line's hidden names, then the `-D` flags' macros (spec 2.4).
  */
 CFileDeclaration find_in_c_file(const Module &module, const std::string &key);
+
+/**
+ * The TagInfo `module`'s C file means by `struct name` (or union, enum), the definition it reads or the tag it only
+ * declares; null when its C file declares none (spec 2.4).
+ */
+TagInfo *c_tag_in(const Module &module, TagKind kind, const std::string &name);
 
 /** Where Cove prints a name, which decides the C entries it meets there (replacing_macro). */
 enum class MacroScope : uint8_t {

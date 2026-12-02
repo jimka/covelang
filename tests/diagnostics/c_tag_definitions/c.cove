@@ -1,0 +1,4 @@
+// The module whose C file only declares struct node, so its members and its size are unknown here (spec 2.4).
+import c "c.h";
+
+int bad(struct node *p) { return p->x + (int)sizeof(struct node); }

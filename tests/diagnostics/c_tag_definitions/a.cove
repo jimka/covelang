@@ -1,0 +1,10 @@
+// The module whose C file reads a.h's struct node.
+import c "a.h";
+
+int x_of(struct node *p) { return p->x; }
+
+int first() {
+    struct node n = { 1 };
+
+    return n.x;
+}

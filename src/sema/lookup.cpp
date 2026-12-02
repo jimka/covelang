@@ -81,7 +81,10 @@ Symbol *chain_end(Symbol &sym) {
     return current;
 }
 
-/** The type `struct X` names in an impl head (spec 8.6): a Cove struct, else a C struct a header defines; or null. */
+/**
+ * The type `struct X` names in an impl head (spec 8.6): a Cove struct, else the C struct the module's C file means,
+ * else one a header of the program defines; or null.
+ */
 const SemType *struct_reference_type(const Module &module, const TagDecl &tag, TypeTable &types) {
     const NamePath &name = tag.name;
     bool named_here = name.sym == nullptr && reference_length(module, name.segments) == name.segments.size();
@@ -93,7 +96,12 @@ const SemType *struct_reference_type(const Module &module, const TagDecl &tag, T
         return plain_tag ? types.tag_type(types.tag_for_symbol(*sym)) : nullptr;
     }
 
-    TagInfo *c_tag = name.is_qualified() ? nullptr : types.find_c_tag(tag.kind, name.segments[0].name);
+    if (name.is_qualified()) {
+        return nullptr;
+    }
+
+    TagInfo *in_file = c_tag_in(module, tag.kind, name.segments[0].name);
+    TagInfo *c_tag = in_file != nullptr ? in_file : types.find_c_tag(tag.kind, name.segments[0].name);
 
     return c_tag != nullptr ? types.tag_type(*c_tag) : nullptr;
 }
@@ -422,7 +430,13 @@ TagInfo *c_struct_behind(Symbol &sym, const TypeTable &types) {
     const std::string &tag = base->tag->name.segments[0].name;
     bool names_c = !base->tag->name.is_qualified() && find_unqualified(end->module->scope, tag) == nullptr;
 
-    return names_c ? types.find_c_tag(TagKind::Struct, tag) : nullptr;
+    if (!names_c) {
+        return nullptr;
+    }
+
+    TagInfo *in_file = c_tag_in(*end->module, TagKind::Struct, tag);
+
+    return in_file != nullptr ? in_file : types.find_c_tag(TagKind::Struct, tag);
 }
 
 } // namespace cove

@@ -33,6 +33,7 @@ struct Initializer;
 struct Param;
 struct Enumerator;
 struct SemType;
+struct TagInfo;
 struct Field;
 struct ImplDecl;
 struct TraitDecl;
@@ -80,6 +81,9 @@ struct NamePath {
 
     /** Resolution: the C header declaration or macro this names, if no module or local declares it (spec 2.4, 2.5). */
     const CName *c_decl = nullptr;
+
+    /** Resolution: for `struct X` that no Cove declaration gives, the C tag its module's C file means (spec 2.4). */
+    TagInfo *c_tag = nullptr;
 
     /** Resolution: the `m` of `m::name` that bind_c_name dropped, for cove check --index; empty otherwise. */
     Ident c_module;

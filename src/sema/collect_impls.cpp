@@ -35,6 +35,10 @@ Symbol &c_struct_symbol(Program &program, TagInfo &tag, const Loc &loc) {
         program.types.attach_symbol(tag, sym);
     }
 
+    if (is_new && tag.c_declared_only) {
+        program.impls.declared_c_structs.emplace(tag.name, &sym);
+    }
+
     return sym;
 }
 
@@ -183,7 +187,8 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, const ImplDe
     bool ambiguous = !path.is_qualified() && module.scope.ambiguous_imports.contains(path.segments[0].name);
 
     if (is_tag && sym == nullptr && !path.is_qualified() && !ambiguous) {
-        c_struct = program.types.find_c_tag(TagKind::Struct, path.segments[0].name);
+        TagInfo *in_file = c_tag_in(module, TagKind::Struct, path.segments[0].name);
+        c_struct = in_file != nullptr ? in_file : program.types.find_c_tag(TagKind::Struct, path.segments[0].name);
     } else if (!is_tag && sym != nullptr && target == nullptr) {
         c_struct = c_struct_behind(*sym, program.types);
     }
@@ -231,9 +236,20 @@ bool check_orphan_rule(const Module &module, const ImplDecl &impl, const Symbol 
     return false;
 }
 
-/** Spec 3.3: report a second impl of the same trait for the same type. */
+/**
+ * Spec 3.3: report a second impl of the same trait for the same type, a C struct's of its declared-only twin or, for
+ * that twin, of any C struct of its kind and name included, as C counts them one type (C23 6.2.7).
+ */
 bool implements_already(const ImplTable &table, const ImplDecl &impl, const Symbol &type, const Symbol &trait) {
     const ImplInfo *previous = find_trait_impl(table, type, trait);
+    auto declared = type.is_c_struct() ? table.declared_c_structs.find(type.name) : table.declared_c_structs.end();
+    const Symbol *twin_of = declared != table.declared_c_structs.end() ? declared->second : nullptr;
+
+    for (const auto &[tag, twin] : table.c_structs) {
+        bool twins = twin_of == &type || twin_of == &twin;
+        bool pair = twin_of != nullptr && &twin != &type && twin.name == type.name && twins;
+        previous = previous == nullptr && pair ? find_trait_impl(table, twin, trait) : previous;
+    }
 
     if (previous == nullptr) {
         return false;

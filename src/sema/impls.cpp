@@ -44,12 +44,10 @@ const std::vector<ImplInfo *> &trait_impls_of(const ImplTable &table, const Symb
     return found != table.by_type.end() ? found->second.trait_impls : none;
 }
 
-/** The first trait impl of `type`'s own symbol, then of its generic's for an instance, whose trait `matches`. */
+/** The first trait impl of `type`'s own symbol, then of its shared_impl_symbol, whose trait `matches`. */
 template <typename Match>
 const ImplInfo *own_or_generic_impl(const ImplTable &table, const SemType *type, Match matches) {
-    bool instance = type->kind == SemKind::Tag && !type->tag->type_args.empty();
-
-    for (const Symbol *owner : {impl_type_symbol(table, type), instance ? type->tag->sym : nullptr}) {
+    for (const Symbol *owner : {impl_type_symbol(table, type), shared_impl_symbol(table, type)}) {
         for (const ImplInfo *impl : trait_impls_of(table, owner)) {
             if (matches(*impl->trait)) {
                 return impl;
@@ -91,6 +89,16 @@ const Symbol *impl_type_symbol(const ImplTable &table, const SemType *type) {
     auto found = table.type_symbols.find(mangled_type(&unqualified));
 
     return found == table.type_symbols.end() ? nullptr : &found->second;
+}
+
+const Symbol *shared_impl_symbol(const ImplTable &table, const SemType *type) {
+    const TagInfo *tag = type->kind == SemKind::Tag ? type->tag : nullptr;
+    bool c_definition = tag != nullptr && tag->def == nullptr && !tag->c_declared_only && tag->type_args.empty();
+    auto declared = c_definition ? table.declared_c_structs.find(tag->name) : table.declared_c_structs.end();
+
+    return tag != nullptr && !tag->type_args.empty() ? tag->sym
+           : declared != table.declared_c_structs.end() ? declared->second
+                                                        : nullptr;
 }
 
 /**

@@ -214,12 +214,13 @@ std::vector<InitMember> Checker::init_members(const TagInfo &tag) {
         }
 
         if (is_anonymous_member(*group)) {
-            members.push_back(InitMember{"", lower_tag(group->base->tag)});
+            members.push_back(InitMember{"", view(lower_tag(group->base->tag))});
         }
 
         for (const Decl *decl : group->decls) {
             if (!decl->name.name.empty()) {
-                members.push_back(InitMember{decl->name.name, _types.substitute(lower_type(decl->type), substitution)});
+                const SemType *type = _types.substitute(lower_type(decl->type), substitution);
+                members.push_back(InitMember{decl->name.name, view(type)});
             }
         }
     }
@@ -381,7 +382,7 @@ const SemType *Checker::designated_field(Designator &designator, const SemType *
         out.steps.push_back(DesignatedStep{.field = found.field});
     }
 
-    return found.field->type;
+    return view(found.field->type);
 }
 
 } // namespace cove

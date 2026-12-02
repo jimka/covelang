@@ -62,7 +62,11 @@ struct Field {
 
 enum class FieldsState : uint8_t { NotBuilt, Building, Built };
 
-/** A struct, union or enum. There is one per tag, so pointer identity is type identity. */
+/**
+ * A struct, union or enum: one per Cove tag, per instance's arguments and per C definition, and one per C tag that a C
+ * file only declares. Pointer identity is type identity within the checks of one module, which read every type in
+ * that module's view (Checker::view): there a tag another module's C file only declares is the module's definition.
+ */
 struct TagInfo {
     TagKind kind = TagKind::Struct;
     std::string name;                  // in messages: `struct tm`, `div_t` if named by a typedef
@@ -74,6 +78,8 @@ struct TagInfo {
     const SemType *type = nullptr;     // the tag's type, made on first use
     std::vector<const SemType *> type_args;  // an instance of a generic struct: its arguments; `sym` is the generic's
     CPlace c_place;                    // where a header defines a C tag, else declares it; empty otherwise
+    bool c_declared_only = false;      // a C tag a module's C file declares but does not define (spec 2.4)
+    std::vector<CPlace> c_definitions; // for such a tag: each definition of its kind and name the program reads
 };
 
 /** Type arguments in place of type parameters (spec 8.5). */
@@ -136,6 +142,12 @@ public:
 
     /** A new C tag with no name of its own, as in `typedef struct { … } div_t;`, named `typedef_name` if not empty. */
     TagInfo &anonymous_c_tag(TagKind kind, const std::string &typedef_name);
+
+    /** A new C tag of a definition other than the first of its kind and name, which `c_tag` does not share. */
+    TagInfo &distinct_c_tag(TagKind kind, const std::string &name);
+
+    /** A new C tag that a C file declares and does not define (TagInfo::c_declared_only), not shared by name. */
+    TagInfo &declared_c_tag(TagKind kind, const std::string &name);
 
     /** The tag `c_tag` made for `kind` and `name`, or null. Before type checking only the header reader makes them. */
     TagInfo *find_c_tag(TagKind kind, const std::string &name) const;

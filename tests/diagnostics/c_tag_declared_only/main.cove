@@ -1,0 +1,13 @@
+// A C tag that a module's C file only declares is incomplete there, also where one header of the program defines it,
+// while main, whose C file reads that header, reads its members through the pointers, fields and instances of module
+// c, whose C file only declares it (spec 2.4).
+import a;
+import c;
+
+int main() {
+    struct node n = { 1 };
+    c::Box b = { &n };
+    c::Hold<c::Node *> h = { c::keep_node(&n) };
+
+    return c::keep(&n)->x + b.n->x + h.value->x + c::through_box(&b) + c::through_hold(&h) - 3;
+}

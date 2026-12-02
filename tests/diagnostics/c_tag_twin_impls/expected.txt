@@ -1,0 +1,2 @@
+c.cove:6:1: error: 'struct node' already implements trait 'Eq' (spec 3.3)
+main.cove:7:1: note: previous impl is here

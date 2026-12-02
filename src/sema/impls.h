@@ -64,6 +64,9 @@ struct ImplTable {
      * Stack<int>`, by its mangled_type (spec 8.6). An unordered_map never moves its values.
      */
     std::unordered_map<std::string, Symbol> type_symbols;
+
+    /** The symbol of each C struct an impl names that a C file only declares, by TagInfo::name (c_struct_symbol). */
+    std::unordered_map<std::string, const Symbol *> declared_c_structs;
 };
 
 /**
@@ -71,6 +74,13 @@ struct ImplTable {
  * ignored.
  */
 const Symbol *impl_type_symbol(const ImplTable &table, const SemType *type);
+
+/**
+ * The symbol whose impls also apply to `type`, after its own (spec 3.4, 8.6): an instance's generic, or, for a C
+ * struct a C file defines, that of the struct of its kind and name another C file only declares, which C counts as
+ * one type with it across translation units (C23 6.2.7); null for none.
+ */
+const Symbol *shared_impl_symbol(const ImplTable &table, const SemType *type);
 
 /** Which impl functions a lookup considers (spec 3.1, 3.4): methods for `x.m()`, static functions for `T::f`. */
 enum class ImplFunctionKind : uint8_t { Method, Static };

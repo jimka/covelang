@@ -1,0 +1,53 @@
+// A C tag means the definition the module's C file reads (spec 2.4): modules a and b each read the members of the
+// struct node their own header defines, a pointer to the struct node module c only declares passes to a's function,
+// as in C, and has the members, methods, operators and trait impls main's C file and impls give it, also through
+// several results, an instance, a trait c declares and a typedef of c's header, and a struct no header defines takes an
+// impl.
+import std::io;
+import std::ops;
+import a;
+import b;
+import c;
+
+impl db {
+    int close() { return 3; }
+}
+
+impl struct node {
+    int get() { return self.x + 1; }
+}
+
+impl ops::Eq for struct node {
+    bool equals(const Self *other) const { return self.x == other.x; }
+}
+
+struct Visitor {
+    int base;
+}
+
+impl c::Visit for Visitor {
+    int visit(struct node *p) const { return self.base + p->x; }
+}
+
+(struct node *, int) paired(struct node *p) { return c::pair(p); }
+
+bool same<T: ops::Eq>(const T *x, const T *y) { return *x == *y; }
+
+int main() {
+    struct node n = { 5 };
+    io::printf("%d %d\n", a::first(), b::second());
+    io::printf("%d %d\n", a::x_of(c::keep(&n)), c::keep(&n)->x);
+    struct node *q, int one = paired(&n);
+    c::Hold<struct node *> held = c::hold(&n);
+    Visitor v = { 10 };
+    io::printf("%d %d %d %d\n", c::keep(&n).get(), q->x + one, held.value->x, v.visit(c::keep(&n)));
+    io::printf("%d %d\n", n == *c::keep(&n), *c::keep(&n) == *c::keep(&n));
+    io::printf("%d %d\n", ops::Eq::equals(c::keep(&n), &n), same<c::Node>(&n, c::keep(&n)));
+    c::Rec rec = { c::hold(&n), "seven" };
+    io::printf("%d %d\n", rec.held.value->x, (int)rec.name.len);
+    io::printf("%d %d %d\n", n.id(), c::keep(&n).id(), c::Named::name_id(&n));
+    db *handle = nullptr;
+    io::printf("%d\n", handle.close());
+
+    return 0;
+}

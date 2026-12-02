@@ -1,0 +1,6 @@
+c.cove:18:45: error: 'struct node' is incomplete here: this module's C file declares it but does not define it; 'a.h' defines it (spec 2.4)
+c.cove:20:59: error: 'struct node' is incomplete here: this module's C file declares it but does not define it; 'a.h' defines it (spec 2.4)
+c.cove:20:83: error: 'struct node' is incomplete here: this module's C file declares it but does not define it; 'a.h' defines it (spec 2.4)
+c.cove:22:55: error: 'struct node' is incomplete here: this module's C file declares it but does not define it; 'a.h' defines it (spec 2.4)
+c.cove:22:64: error: 'struct opaque' is incomplete here: this module's C file declares it but does not define it; no header of the program defines it (spec 2.4)
+c.cove:22:85: error: 'struct node' is incomplete here: this module's C file declares it but does not define it; 'a.h' defines it (spec 2.4)
