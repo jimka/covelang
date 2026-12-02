@@ -21,21 +21,6 @@ std::string finding_key(const NameFinding &finding) {
     return finding.is_tag ? c_tag_key(finding.tag_kind, name) : name;
 }
 
-/** The line of `module`'s own preprocessor line that brings the C name or tag `key` (spec 2.4). */
-uint32_t bringing_line(const Module &module, const std::string &key) {
-    const CDeclarations &c = module.c_visible;
-    auto tag = c.tags.find(key);
-    uint32_t directive = tag != c.tags.end() ? tag->second.directive : 0;
-
-    for (const auto *names : {&c.macros, &c.typedefs, &c.values}) {
-        if (auto found = names->find(key); found != names->end()) {
-            directive = found->second.directive;
-        }
-    }
-
-    return directive != 0 ? module.directive_lines[directive - 1].first : 0;
-}
-
 /**
  * The module that exposes the C name or tag `key` to its importers (spec 2.2): the first of the modules of `module`'s
  * C file's header lines whose exports hold it, else the first in build order whose do, so a module that imports
@@ -121,7 +106,7 @@ std::string where_to_find(const Program &program, const Module &module, const Na
 std::string own_line_message(const Module &module, const NameFinding &finding) {
     std::string key = finding_key(finding);
     std::string head = "'" + key + "' comes from this file's preprocessor line on line " +
-                       std::to_string(bringing_line(module, key)) + ", which ";
+                       std::to_string(finding.line) + ", which ";
 
     if (finding.problem == NameProblem::OwnLineInHeader) {
         bool type = finding.printed == Printed::TypesHeader;
@@ -135,9 +120,20 @@ std::string own_line_message(const Module &module, const NameFinding &finding) {
     const Token &kept = *module.kept_in_place;
     std::string word = "'#" + directive_name(kept.text) + "'";
 
+    std::string printed = finding.printed == Printed::CopyPrototype ? "the prototype of this call's copy"
+                                                                    : "this declaration";
+
     return head + "stays in place below the " + word + " on line " + std::to_string(kept.loc.line) +
-           " inside Cove code, but Cove prints this declaration before the module's code; move the line above that " +
+           " inside Cove code, but Cove prints " + printed + " before the module's code; move the line above that " +
            word + " (spec 2.4)";
+}
+
+/** The word of `module`'s own preprocessor line on `line`, `undef` for `#undef X`. */
+std::string directive_word(const Module &module, uint32_t line) {
+    auto on_line = [&](const Token &token) { return token.kind == TokenKind::Directive && token.loc.line == line; };
+    auto found = std::ranges::find_if(module.tokens, on_line);
+
+    return found != module.tokens.end() ? directive_name(found->text) : "";
 }
 
 /** After `name` was reported as not declared, a note naming the first import whose module declares it (spec 2.5). */
@@ -185,7 +181,7 @@ void report_finding(const Program &program, const Module &module, const NameFind
     switch (finding.problem) {
     case NameProblem::TooEarly:
         error(path.loc(), "'" + key + "' is used before the preprocessor line on line " +
-                              std::to_string(bringing_line(module, key)) + " that brings it (spec 2.4)");
+                              std::to_string(finding.line) + " that brings it (spec 2.4)");
         break;
     case NameProblem::WrongKind:
         error(path.loc(), "'" + key + "' is " + (finding.as_type ? "not a type" : "a type, not a value") + " (spec 2.4)");
@@ -206,9 +202,9 @@ void report_finding(const Program &program, const Module &module, const NameFind
         error(path.loc(), own_line_message(module, finding));
         break;
     case NameProblem::UndefinedMacro:
-        error(path.loc(), "'" + key + "' is a macro that the '#undef' on line " +
-                              std::to_string(module.undefining_line(key, path.loc().line)) + " removes, and no " +
-                              "declaration of it is visible here (spec 2.4)");
+        error(path.loc(), "'" + key + "' is a macro that the '#" + directive_word(module, finding.line) + "' on line " +
+                              std::to_string(finding.line) + " removes, and no declaration of it is visible here " +
+                              "(spec 2.4)");
         break;
     case NameProblem::Unknown:
     case NameProblem::MacroReplacesName:
@@ -303,6 +299,11 @@ void report_redefined_macro(const DeclGroup &line, const std::string &name, bool
                         std::to_string(line.loc.line) + ", but Cove prints a file's preprocessor lines at file scope " +
                         "before its code, so each macro of the file has one meaning in it; give one of them another " +
                         "name (spec 2.4)");
+}
+
+std::string unknown_shape_message(const std::string &name, const std::string &consequence) {
+    return "Cove cannot tell which of the definitions of '" + name + "' is in effect here, so " + consequence +
+           " (spec 2.4)";
 }
 
 std::string macro_collision_message(const Module &module, const std::string &subject, const CName &macro, bool called,

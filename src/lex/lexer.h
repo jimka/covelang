@@ -114,6 +114,9 @@ bool is_include_directive(std::string_view directive);
 /** The word after `#` in a directive, such as "include" or "ifdef". */
 std::string directive_name(std::string_view directive);
 
+/** The macro a `#define` or `#undef` line names, `SIZE` in `#define SIZE 16`. */
+std::string macro_name(std::string_view directive);
+
 /** True for a conditional line: `#if`, `#ifdef`, `#ifndef`, `#elif`, `#elifdef`, `#elifndef`, `#else`, `#endif`. */
 bool is_conditional_directive(std::string_view directive);
 

@@ -224,6 +224,7 @@ private:
     // parse_decl.cpp: generics (spec 8)
     std::vector<TypeParam> parse_type_params();
     std::vector<Type *> parse_type_args();
+    std::vector<Type *> parse_call_type_args();
     void close_angle();
     void check_generic_declaration(const Decl &decl, DeclContext ctx) const;
     void reject_impl_param_names(const Decl &decl) const;

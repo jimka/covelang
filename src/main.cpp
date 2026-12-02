@@ -541,10 +541,10 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
         return done(false);
     }
 
-    // The parser reads a macro call as the C Cove prints there sees it, after the file's `#undef` lines (spec 2.4).
+    // The parser reads a macro call as the C Cove prints there sees it, after the file's own lines above it (spec 2.4).
     for (const auto &module : program.modules) {
-        cove::find_macro_lines(*module);
-        cove::ModuleTypeOracle oracle(*module, reader);
+        cove::find_hoisted_lines(*module);
+        cove::ModuleTypeOracle oracle(program, *module, reader);
         ok = cove::parse_module_declarations(*module, oracle) && ok;
     }
 
@@ -553,7 +553,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     }
 
     for (const auto &module : program.modules) {
-        cove::ModuleTypeOracle oracle(*module, reader);
+        cove::ModuleTypeOracle oracle(program, *module, reader);
         ok = cove::parse_module_bodies(*module, oracle, check_only) && ok;
     }
 

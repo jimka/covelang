@@ -405,6 +405,14 @@ struct Decl {
     /** Name resolution, for a function definition: its first use of a name its module's own preprocessor lines bring. */
     Ident own_c_name;
 
+    /**
+     * Name resolution, for a function definition: the first macro its body's expansions reach, not by a call of its
+     * own, whose `##` pastes an argument, which only another macro's expansion gives (spec 8.5), at the name that
+     * reaches it, and the macro of that name.
+     */
+    Ident unseen_paste;
+    std::string unseen_paste_via;
+
     bool is_function() const;
 
     /**

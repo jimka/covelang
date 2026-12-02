@@ -1,0 +1,11 @@
+// A module whose header restores a macro with `#pragma pop_macro`: its own code, and the copy of its `inline` function
+// in other modules, read the definition C has, beside modules whose C files lack the header.
+import c "popped.h";
+
+int own_v(void) {
+    return V;
+}
+
+inline int inline_v(void) {
+    return V;
+}

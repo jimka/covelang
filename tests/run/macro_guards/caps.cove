@@ -1,0 +1,13 @@
+// A module whose generics spell macros of its C file, `CAP` in a prototype and `PASTED`, which `CAT` forms with `##`:
+// its copies keep them as it does, whatever its importers define.
+import c "caps.h";
+
+T pick<T>(T (*a)[CAP]) {
+    return (*a)[CAP - 1];
+}
+
+int marks<T>(T x) {
+    (void)x;
+
+    return CAT(PAS, TED);
+}

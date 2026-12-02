@@ -1,0 +1,11 @@
+// A module whose generic struct's instances and copies spell a macro of its header, which an importer's own header
+// defines again after it: they keep this module's.
+import c "boxes.h";
+
+struct Box<T> {
+    T items[BOX_N];
+}
+
+int box_len<T>(Box<T> *b) {
+    return (int)(sizeof b.items / sizeof b.items[0]);
+}

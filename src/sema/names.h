@@ -46,6 +46,12 @@ const Module *finding_exposer(const Program &program, const Module &module, cons
 void report_redefined_macro(const DeclGroup &line, const std::string &name, bool undefined);
 
 /**
+ * The warning where Cove cannot tell which of several definitions of the macro `name` is in effect (CName::shape_unknown),
+ * as after a `#pragma pop_macro`, so `consequence`.
+ */
+std::string unknown_shape_message(const std::string &name, const std::string &consequence);
+
+/**
  * The error for a name that `macro`, a macro of `module`'s C file, replaces where `module` prints it (replacing_macro):
  * `subject`, which names it, then which file or line defines the macro and what it does there, at a call when
  * `called`, then `fix` (spec 2.4).

@@ -23,8 +23,11 @@ class TypeOracle {
 public:
     virtual ~TypeOracle() = default;
 
-    /** True if `name` names a type at file scope: in `module` if that is not empty, else unqualified. */
-    virtual bool names_type(std::string_view module, std::string_view name) const = 0;
+    /**
+     * True if `name` names a type at file scope: in `module` if that is not empty, else unqualified, a C name as the C
+     * that Cove prints on `line` of the `.c` sees it, none for a header (Parser::c_line).
+     */
+    virtual bool names_type(std::string_view module, std::string_view name, std::optional<uint32_t> line) const = 0;
 
     /**
      * True if `name` names a generic function at file scope: in `module` if that is not empty, else unqualified (spec
@@ -34,20 +37,20 @@ public:
 
     /**
      * The function-like macro `name` of the module's C file, which C then expands at its call (spec 2.4): unqualified
-     * when `module` is empty and no module-level Cove declaration names it, else one that the import `module` exports
-     * and no Cove declaration of it names; null for any other, and where an `#undef` of the file removes it from
-     * `line` of the `.c` (Module::undefining_line), none for a header, which the `#undef` never reaches.
+     * when `module` is empty and no module-level Cove declaration names it, the one in effect on `line` of the `.c`,
+     * none for a header (macro_at), else one that the import `module` exports and no Cove declaration of it names;
+     * null for any other.
      */
     virtual const CName *function_macro(std::string_view module, std::string_view name,
                                         std::optional<uint32_t> line) const = 0;
 
     /**
-     * The role of each piece of a call of `macro`, a function_macro named `name`, whose pieces `shape` gives, `a` for
-     * one with tokens and `e` for an empty one (spec 2.4): CName::roles for the canonical shape, one piece per
-     * parameter, else libclang's answer.
+     * The role of each piece of a call of `macro`, a function_macro named `name` on `line` of the `.c`, whose pieces
+     * `shape` gives, `a` for one with tokens and `e` for an empty one (spec 2.4): CName::roles for the canonical shape,
+     * one piece per parameter, else libclang's answer there.
      */
-    virtual std::vector<MacroRole> macro_roles(const CName &macro, std::string_view name,
-                                               const std::string &shape) const = 0;
+    virtual std::vector<MacroRole> macro_roles(const CName &macro, std::string_view name, const std::string &shape,
+                                               std::optional<uint32_t> line) const = 0;
 
     /**
      * libclang's answer for a call of `name` on `line` of the `.c` written as `text` (Parser::macro_call_text), when

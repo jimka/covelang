@@ -530,7 +530,7 @@ bool Parser::path_names_type(size_t ahead) const {
     }
 
     if (length == QUALIFIED_LENGTH) {
-        return _oracle.names_type(peek(ahead).text, peek(ahead + 2).text);
+        return _oracle.names_type(peek(ahead).text, peek(ahead + 2).text, std::nullopt);
     }
 
     if (length != UNQUALIFIED_LENGTH) {
@@ -545,7 +545,7 @@ bool Parser::path_names_type(size_t ahead) const {
         }
     }
 
-    return _oracle.names_type("", name);
+    return _oracle.names_type("", name, c_line(peek(ahead).loc.line));
 }
 
 bool Parser::at_type_name_start(size_t ahead) const {
@@ -586,11 +586,11 @@ const MacroAnswer *Parser::macro_answer(size_t ahead) const {
 
 /**
  * The line of the module's `.c` that a call on `line` is read for (spec 2.4): that line where the text being parsed is
- * printed in place, 0, the top of the `.c` after its hoisted lines, for a `static` declaration's types, and none for
- * text a header prints, which the file's `#undef` lines never reach.
+ * printed in place, 0, the top of the `.c` after its hoisted lines, for a `static` declaration's types and a copy's
+ * prototype, and none for text a header prints, which the file's own lines never reach.
  */
 std::optional<uint32_t> Parser::c_line(uint32_t line) const {
-    if (_printed == Printed::InPlace || _printed == Printed::Ahead) {
+    if (_printed == Printed::InPlace || _printed == Printed::Ahead || _printed == Printed::CopyPrototype) {
         return _printed == Printed::InPlace ? line : 0;
     }
 

@@ -1,19 +1,31 @@
 // A module's header, copies and types keep their module's meaning in a file whose C defines their names as macros
-// (spec 2.4): the backend undefines those macros around them. A module's own `.c` sees its own C file's macros, as its
-// preprocessor lines change them, also below an `#undef` kept in place, and those lines do not reach the copies of
-// other modules' generics.
+// (spec 8.5): the backend gives those names their module's macros around them, undefined or defined again. A module's
+// own `.c` sees its own C file's macros, as its preprocessor lines change them, also below an `#undef` kept in place,
+// and those lines do not reach the copies of other modules' generics, their prototypes after the hoisted lines included.
 import std::io;
 import lib;
 import cmp;
 import flip;
 import pts;
 import sums;
+import caps;
+import boxes;
+import popped;
 import c "minmax.h";
+import c "rebox.h";
+#undef CAP
+#define CAP 1
 
 int main(void) {
-    io::printf("%d %d %d %d %d %d %d %d %d %d %d %d %d\n", lib::scaled(2), lib::first<int>(7, 8), lib::span((lib::Range){ 1, 5 }),
+#undef PASTED
+#define PASTED 2
+    int caps_of[4] = { 10, 20, 30, 40 };
+    boxes::Box<int> box = {};
+    io::printf("%d %d %d %d\n", (int)(sizeof box.items / sizeof box.items[0]), boxes::box_len<int>(&box),
+               popped::own_v(), popped::inline_v());
+    io::printf("%d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", lib::scaled(2), lib::first<int>(7, 8), lib::span((lib::Range){ 1, 5 }),
                max(3, 4), min, hundred(), cmp::biggest<int>(7, 9), flip::larger(7, 9), lib::clamped(70), pts::kept(5),
-               flip::added(1), sums::via(1), lib::zeroed<int>(top));
+               flip::added(1), sums::via(1), lib::zeroed<int>(top), caps::pick<int>(&caps_of) + caps::marks<int>(0));
 
     return 0;
 }

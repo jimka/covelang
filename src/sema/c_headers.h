@@ -5,10 +5,12 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "sema/types.h"
@@ -85,6 +87,24 @@ struct CName {
 
     /** The declaration of its type, through pointers, arrays and a function's result; no file for none. */
     CPlace type_place{};
+
+    /**
+     * A macro of a file: its definition as `#define` takes it, `SIZE 16`, `PLUS(x) ((x)+BASE)`, which the backend's
+     * guards write again (spec 8.5); empty for a predefined one.
+     */
+    std::string definition{};
+
+    /**
+     * A macro: each `##` of its replacement list, in order, by its operands: `#3` for parameter 3, `##` for the token
+     * the `##` before it forms, else the token as written (C23 6.10.5.3).
+     */
+    std::vector<std::pair<std::string, std::string>> pastes{};
+
+    /**
+     * A macro with several definitions of which no expansion tells the one in effect, as after a `#pragma pop_macro`
+     * that restores an earlier one: the last definition stands in, and Cove says it cannot tell (spec 2.4).
+     */
+    bool shape_unknown = false;
 };
 
 /** A tag with a name of its own that a C file declares: the TagInfo it means there (spec 2.4). */
@@ -138,21 +158,35 @@ enum ExtraEntry : uint8_t {
     EXTRA_ENTRIES,
 };
 
-/** What one parse of a module's C file gave (HeaderReader::parse). */
+/**
+ * What one parse of a module's C file gave (HeaderReader::parse). The header entries hold the macros the headers leave
+ * defined, each by the definition in effect after the headers; each own preprocessor line, the macros whose record it
+ * changes (macro_at).
+ */
 struct Context {
     std::vector<CDeclarations> names;                 // one per header line, then the ExtraEntry ones
     std::vector<CDeclarations> hidden;                // one per header line: what the files it brought first declare,
                                                       // which no line makes visible (strict visibility only)
+    std::vector<CDeclarations> own_macros;            // per own preprocessor line: in `macros`, the records that
+                                                      // change after it, each typed there
+    std::vector<std::vector<std::string>> own_removed;  // per own preprocessor line: the macros it removes
     std::set<std::string> files;                      // every file its parse read, as libclang names it
 
-    /** The entry the cache's index names: `names`, then `hidden` from names.size() on. */
+    /** The entry the cache's index names: `names`, then `hidden`, then `own_macros`. */
     CDeclarations &entry(size_t index) {
-        return index < names.size() ? names[index] : hidden.at(index - names.size());
+        size_t own = names.size() + hidden.size();
+
+        return index < names.size() ? names[index] : index < own ? hidden[index - names.size()] : own_macros.at(index - own);
     }
 
     const CDeclarations &entry(size_t index) const {
-        return index < names.size() ? names[index] : hidden.at(index - names.size());
+        size_t own = names.size() + hidden.size();
+
+        return index < names.size() ? names[index] : index < own ? hidden[index - names.size()] : own_macros.at(index - own);
     }
+
+    /** The number of entries: `names`, `hidden` and `own_macros`. */
+    size_t entries() const { return names.size() + hidden.size() + own_macros.size(); }
 };
 
 struct Module;
@@ -176,31 +210,50 @@ CFileDeclaration find_in_c_file(const Module &module, const std::string &key);
  */
 TagInfo *c_tag_in(const Module &module, TagKind kind, const std::string &name);
 
-/** Where Cove prints a name, which decides the C entries it meets there (replacing_macro). */
+/** Where Cove prints a name, which decides the C entries it meets there (macro_at). */
 enum class MacroScope : uint8_t {
-    Code,   // the module's `.c`: its own preprocessor lines, its headers, the predefined macros, less its `#undef`s
+    Code,   // the module's `.c`: its headers, the predefined macros, then its own preprocessor lines that apply
     Types,  // a header the `.c` includes before its own lines: its headers and the predefined macros only
 };
 
+/** The macro of a name at a place of a module's C file (macro_at). */
+struct MacroAt {
+    /** The definition in effect, typed there; null for none. */
+    const CName *macro = nullptr;
+
+    /** The line of the module's own `#undef`, `#include` or `#pragma` that removed it, when that is why it has none. */
+    uint32_t removed_on = 0;
+};
+
+/**
+ * The macro `name` of `module`'s C file where `module` prints text in `scope`, on `line` of its `.c` (spec 2.4): the
+ * one the headers leave, after the `-D` flags, else a predefined one; in `Code`, then changed by each own preprocessor
+ * line, in order, that is hoisted or stands above `line`. Line 0 is the top of the `.c` after its hoisted lines.
+ */
+MacroAt macro_at(const Program &program, const Module &module, const std::string &name, MacroScope scope,
+                 uint32_t line);
+
 /**
  * The macro of `module`'s C file that replaces `name`, a name Cove prints as written, where `module` prints it in
- * `scope` (spec 2.4), or null: an object-like one anywhere, a function-like one only where the name is `called`. An own
- * `#define` replaces it in the whole `.c` when hoisted, else below its line.
+ * `scope` (macro_at), or null: an object-like one anywhere, a function-like one only where the name is `called`.
  */
 const CName *replacing_macro(const Program &program, const Module &module, const Ident &name, MacroScope scope,
                              bool called);
 
 /**
- * The names of `module`'s written_names that a macro of some C file of the program defines and no macro of the
- * module's own C file does on `line`, where `scope` says the module's text is printed (replacing_macro), in order: the
- * backend undefines them around that text (spec 2.4).
+ * The identifiers the `##` operators of `macro` form in a call whose arguments are `pieces`, as the generated C spells
+ * them (C23 6.10.5.3): per chain of `##`, the last token of its left operand joined to the first of its right one, an
+ * empty argument giving the other side alone.
  */
-std::vector<std::string> foreign_macros(const Program &program, const Module &module, MacroScope scope, uint32_t line);
+std::vector<std::string> pasted_names(const CName &macro, const std::vector<std::string> &pieces);
+
+/** True if a `##` of `macro` has a parameter as an operand, whose tokens only its call gives. */
+bool pastes_arguments(const CName &macro);
 
 /**
- * Add to each module's written_names the names a macro of its C file among them uses (CName::uses), and theirs in
- * turn, as the C preprocessor rescans an expansion: the names the generated C reaches through a macro it spells, which
- * the backend's guards then cover too (spec 2.4).
+ * Add to each module's written_names the names a macro of its C file among them uses (CName::uses), those its `##`
+ * operators form from its own tokens (pasted_names), and theirs in turn, as the C preprocessor rescans an expansion:
+ * the names the generated C reaches through a macro it spells, which the backend's guards then cover too (spec 2.4).
  */
 void close_written_names(Program &program);
 
@@ -222,12 +275,6 @@ std::string headers_source(const std::vector<CHeaderLine> &lines);
 std::vector<std::string> directive_chunks(const Module &module);
 
 /**
- * The module's own preprocessor lines as C, for libclang: directive_chunks joined. `starts`, when not null, gets the
- * line of the output where each preprocessor line's text starts, counted from `first_line`.
- */
-std::string directives_source(const Module &module, unsigned first_line, std::vector<unsigned> *starts);
-
-/**
  * What libclang says of C written after a module's C file (CReader::ask), from the probes the C holds; each null or
  * empty when the C has no such probe or libclang finds it invalid.
  */
@@ -240,6 +287,9 @@ struct MacroAnswer {
         std::string name;
         const SemType *type = nullptr;
         CKind kind = CKind::Variable;  // a variable or a function
+
+        /** The occurrences of `name` among the call text's identifiers of that spelling that C binds to it, from 0. */
+        std::vector<uint16_t> uses{};
     };
 
     /** `void __cove_stmt__(void) { <call>; }`: each variable or function the call declares in that block. */
@@ -306,27 +356,30 @@ public:
     bool read();
 
     /**
-     * Parse `module`'s C file with the prelude and `snippet` after it, once per distinct C file and snippet in this run
-     * and in the cache, and read its probes.
+     * Parse `module`'s C file as it stands at `line` of its `.c`, the command line, the headers, the prelude and the
+     * own preprocessor lines that apply there (none for nullopt, text a header prints), with `snippet` after it, once
+     * per distinct C file, place and snippet in this run and in the cache, and read its probes.
      *
      * @param cove_tags - the Cove structs, unions and enums the snippet defines or declares, in its order, which the
      * answer's types use in place of a C tag of their C name.
      */
     const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags,
-                           const RoleProbe *probe = nullptr);
+                           std::optional<uint32_t> line, const RoleProbe *probe = nullptr);
 
-    /** The type and the declarations of the macro call written as `text`, `VEC(int)` (spec 2.4). */
-    const MacroAnswer &macro_call(const Module &module, const std::string &text);
+    /** The type and the declarations of the macro call written as `text`, `VEC(int)`, at `line` (spec 2.4). */
+    const MacroAnswer &macro_call(const Module &module, const std::string &text, std::optional<uint32_t> line);
 
-    /** The role of each argument of a call of `probe.callee`, written as is, in `module`'s C file (spec 2.4). */
-    const std::vector<MacroRole> &macro_roles(const Module &module, const RoleProbe &probe);
+    /** The role of each argument of a call of `probe.callee`, written as is, at `line` of `module`'s C file (spec 2.4). */
+    const std::vector<MacroRole> &macro_roles(const Module &module, const RoleProbe &probe,
+                                              std::optional<uint32_t> line);
 
     /**
      * Whether the C function `name` of type `function` can return, asked in `module`'s C file (spec 7.9): a call of it
      * with a stand-in per parameter ends a function that returns `int`, and clang warns that control reaches the end
      * exactly when the call can return (MacroAnswer::falls_off), whatever attribute or macro says it does not.
      */
-    const MacroAnswer &returns(const Module &module, const std::string &name, const SemType *function);
+    const MacroAnswer &returns(const Module &module, const std::string &name, const SemType *function,
+                               std::optional<uint32_t> line);
 
     /** Write `cove-c-macros.cache` when this run asked a question it did not answer; false after reporting. */
     bool save();

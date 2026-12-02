@@ -561,10 +561,12 @@ void Checker::collect_fields(const TagDecl &def, std::vector<Field> &out) {
 }
 
 /**
- * Look up member `name` in `tag` (spec 3.4, 5.2): the struct's own fields and methods, then the structs it composes,
- * one depth at a time. A static function counts only when no depth provides the name (spec 5.3).
+ * Look up member `name` in `tag` (spec 3.4, 5.2), `called` when the member is called: the struct's own fields and
+ * methods, then the structs it composes, one depth at a time. A static function counts only when no depth provides the
+ * name (spec 5.3).
  */
-MemberLookup Checker::lookup_member(TagInfo &tag, const std::string &name) {
+MemberLookup Checker::lookup_member(TagInfo &tag, const Ident &member, bool called) {
+    const std::string &name = member.name;
     std::vector<ComposedStruct> level{ComposedStruct{.path = {}, .tag = &tag}};
     const Symbol *hidden = nullptr;
 
@@ -579,7 +581,7 @@ MemberLookup Checker::lookup_member(TagInfo &tag, const std::string &name) {
         level = next_depth(level, tag);
     }
 
-    return lookup_unpromoted(tag, name, hidden);
+    return lookup_unpromoted(tag, member, called, hidden);
 }
 
 /** Look up `name` in `tag` alone, without composed structs and without static functions (spec 3.4 steps 2–4). */
@@ -648,11 +650,14 @@ std::vector<ComposedStruct> Checker::next_depth(const std::vector<ComposedStruct
 }
 
 /**
- * The fallback once no depth provides `name`: a static function of the struct itself, so the caller can say it must
+ * The fallback once no depth provides `member`: a static function of the struct itself, so the caller can say it must
  * be called as `T::m()` (spec 5.3). Otherwise Incomplete or NotFound, carrying `hidden` for the scope hint (spec 3.5).
- * A C struct's member that a macro of the module's C file replaces is Incomplete: the macro is C (spec 2.4).
+ * A C struct's member that a macro of the module's C file replaces at the use, a function-like one where it is
+ * `called`, is the field C gives it there (macro_member), else Incomplete: the macro is C (spec 2.4).
  */
-MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const std::string &name, const Symbol *hidden) {
+MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const Ident &member, bool called, const Symbol *hidden) {
+    const std::string &name = member.name;
+
     if (tag.sym != nullptr || shared_impl_symbol(_impls, _types.tag_type(tag)) != nullptr) {
         ImplLookup statics = lookup_type_impls(_types.tag_type(tag), name, ImplFunctionKind::Static);
 
@@ -663,14 +668,37 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const std::string &name, c
         hidden = hidden != nullptr ? hidden : statics.out_of_scope;
     }
 
-    bool is_macro_member =
-        tag.def == nullptr && replacing_macro(_program, *_module, Ident{name, {}}, MacroScope::Code, true) != nullptr;
+    const CName *macro = tag.def == nullptr ? replacing_macro(_program, *_module, member, MacroScope::Code, called)
+                                            : nullptr;
+    const Field *field = macro != nullptr && !macro->function_like ? macro_member(tag, member) : nullptr;
 
-    if (fields_of(tag) == nullptr || is_macro_member) {
+    if (field != nullptr) {
+        return MemberLookup{.outcome = MemberLookup::Outcome::Field, .field = field};
+    }
+
+    if (fields_of(tag) == nullptr || macro != nullptr) {
         return MemberLookup{.outcome = MemberLookup::Outcome::Incomplete};
     }
 
     return MemberLookup{.outcome = MemberLookup::Outcome::NotFound, .function = hidden};
+}
+
+/**
+ * The member `member` of the C struct or union `tag` that a macro replaces, as C types it at the use (spec 2.4):
+ * `__typeof__((((struct stat *)0)->st_mtime))`, kept in `_macro_members`; null when C gives it no type Cove models.
+ */
+const Field *Checker::macro_member(TagInfo &tag, const Ident &member) {
+    std::string record = c_declaration(_types.pointer_to(_types.tag_type(tag)), "");
+    std::string snippet = "void __cove_value__(void) {\n    __typeof__((((" + record + ")0)->" + member.name +
+                          ")) *__cove_result__;\n}\n";
+    const MacroAnswer *answer =
+        _program.c_reader != nullptr ? &_program.c_reader->ask(*_module, snippet, {}, member.loc.line) : nullptr;
+
+    if (answer == nullptr || answer->value == nullptr || is_unknown(answer->value)) {
+        return nullptr;
+    }
+
+    return &_macro_members.emplace_back(Field{.name = member.name, .type = view(answer->value)});
 }
 
 /**

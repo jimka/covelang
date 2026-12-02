@@ -345,7 +345,7 @@ const SemType *Checker::designated_type(InitItem &item, const SemType *target, D
 const SemType *Checker::designated_field(Designator &designator, const SemType *record, DesignatedFields &out,
                                          bool recording) {
     const std::string &name = designator.field.name;
-    MemberLookup found = lookup_member(*record->tag, name);
+    MemberLookup found = lookup_member(*record->tag, designator.field, false);
 
     if (found.prints_as_written()) {
         check_written_member(designator.field, record->tag, false);

@@ -472,6 +472,19 @@ std::vector<TypeParam> Parser::parse_type_params() {
     return params;
 }
 
+/**
+ * Parse the type arguments of a call (parse_type_args), which Cove prints in the prototype of its copy, at the top of
+ * the `.c` (spec 2.4, c_line).
+ */
+std::vector<Type *> Parser::parse_call_type_args() {
+    Printed outer = _printed;
+    _printed = outer == Printed::InPlace || outer == Printed::Ahead ? Printed::CopyPrototype : outer;
+    std::vector<Type *> args = parse_type_args();
+    _printed = outer;
+
+    return args;
+}
+
 /** Parse `<int, Vec2>` after a generic name (spec 8.3). */
 std::vector<Type *> Parser::parse_type_args() {
     std::vector<Type *> args;
