@@ -1117,7 +1117,7 @@ long net__uptime(void) {
 }
 ```
 
-**Why.** A unit test needs to replace what its code calls: the clock, the file system, a method of another module. Seams alone reach only the calls a design passes in, so most calls could not be tested. The compiler knows every call and every definition, so it gives a mocked function a hook that the function tests first. That covers calls through pointers, inline copies and generic copies, which the linker's wrapping misses under inlining and link-time optimization. A test can read a module's statics because the test build gives them external linkage; the code the test calls is unchanged.
+**Why.** A unit test needs to replace what its code calls: the clock, the file system, a method of another module. Seams alone reach only the calls a design passes in, so most calls could not be tested. The compiler knows every call and every definition, so it gives a mocked function a hook that the function tests first. That covers calls through pointers, inline copies and generic copies, which the linker's wrapping misses under inlining and link-time optimization. A test can read a module's statics because the test build gives them external linkage; the code the test calls is unchanged. A fake of another type is a Cove error that names both types; the `_Generic` keeps C's check only for the types Cove cannot tell.
 
 **Cost.** None in a normal build or under `cove test --release`, which have no hooks, so release tests test what ships. In a debug test build a mocked function tests a pointer on each call, and a module without a mocked function generates the same C. The hooks are declared in the shared types header, so a change in the set of mocks compiles every module again.
 

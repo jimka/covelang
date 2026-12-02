@@ -188,7 +188,8 @@ static time_t at_200([[maybe_unused]] time_t *t) { return 200; }
 ```
 
 `cove test` gives `3 passed, 0 failed, 0 skipped`, and `cove test --release`, which has no mocks,
-`1 passed, 0 failed, 2 skipped`. A fake of the wrong type is a C compile error at the test's line.
+`1 passed, 0 failed, 2 skipped`. A fake of the wrong type is an error that names both types, or a C compile error at
+the test's line for a fake whose type Cove cannot tell.
 
 You can mock a function where Cove code calls it; for anything else, put a Cove function in between and mock that. A
 mocked Cove function is replaced in every call, through pointers, inline and generic copies, bounds and operators
