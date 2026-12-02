@@ -1028,7 +1028,7 @@ void cove_assert__(const char *text, const char *file, int line, const char *fun
 - The Cove text as a string inside the condition, `assert(("i < self._len", cond))`: C's message would still print C's text beside it.
 - `assert` as a Cove keyword: `assert.h` stays the user's header, and `std::libc::assert` a plain import.
 - Recognizing `assert` by its header's name, `assert.h`, or as any system header's: a project's own `assert.h`, or a system directory's header whose `assert` logs and goes on, would be taken for C's; Cove asks libclang in which file `#include <assert.h>` defines `assert` with the build's flags, and takes only that file's.
-- `__func__` in macro expansions as the Cove name, by a `#define __func__` around each function: it defines a reserved identifier; `__func__` written in Cove code is rewritten, a macro's stays C.
+- `__func__` in macro expansions as the Cove name: the expansion spells `__func__`, so only a `#define` or a declaration of that reserved identifier could change what it names (C23 7.1.3), and a `static const char` name of Cove's is not one the expansion spells; `__func__` written in Cove code is rewritten, a macro's stays C.
 - The helper `static inline` in `cove_types.h`: that header comes before every C header of the program, so the `<stdio.h>` it needs would come first too, and a header that defines `_GNU_SOURCE` before its own includes would lose it.
 
 ## Tests
