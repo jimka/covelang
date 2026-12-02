@@ -1,0 +1,1 @@
+main.cove:1:7: error: 'alignas' cannot apply to a parameter (C23 6.7.5)

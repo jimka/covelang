@@ -890,6 +890,18 @@ void Parser::check_specifiers_allowed(const DeclGroup &spec, DeclContext ctx) co
     if (!storage_ok) {
         fatal(spec.loc, "storage-class or function specifier not allowed here");
     }
+
+    // A parameter or a type name keeps no alignment, and C allows one only on a compound literal's type (C23 6.7.5).
+    bool aligned = spec.align_type != nullptr || spec.align_expr != nullptr;
+
+    if (aligned && ctx == DeclContext::Param) {
+        fatal(spec.loc, "'alignas' cannot apply to a parameter (C23 6.7.5)");
+    }
+
+    if (aligned && ctx == DeclContext::TypeName) {
+        fatal(spec.loc, "'alignas' cannot stand in a type name: C23 allows it only on a compound literal's type, which "
+                        "Cove does not support (spec 7.1)");
+    }
 }
 
 bool Parser::parse_storage_or_function_specifier(DeclGroup &spec) {

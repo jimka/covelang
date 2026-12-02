@@ -1,0 +1,3 @@
+int g(alignas(8) int x) { return x; }
+
+int main(void) { return g(0); }
