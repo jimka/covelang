@@ -10,6 +10,16 @@
 
 namespace cove {
 
+namespace {
+
+/** The function a value question asks about `text` (spec 2.4): the type of its value, and whether C takes its address. */
+std::string value_snippet(const std::string &text) {
+    return "void __cove_value__(void) {\n    __typeof__((" + text + ")) *__cove_result__;\n    __typeof__(&(" + text +
+           ")) *__cove_address__;\n}\n";
+}
+
+} // namespace
+
 /**
  * Add to `question` the Cove structs, unions and enums `type` holds, by value when `by_value`, else through a pointer:
  * each declared once, and each struct or union held by value defined after those its own fields hold by value, as C
@@ -107,9 +117,7 @@ const SemType *Checker::macro_call_type(Expr *call) {
 
     if (why.empty() && _program.c_reader != nullptr) {
         std::string text = call->lhs->name.segments.back().name + "(" + arguments + ")";
-        std::string snippet = question.declarations + question.definitions + "void __cove_value__(void) {\n" +
-                              "    __typeof__((" + text + ")) *__cove_result__;\n" + "    __typeof__(&(" + text +
-                              ")) *__cove_address__;\n}\n";
+        std::string snippet = question.declarations + question.definitions + value_snippet(text);
         answer = &_program.c_reader->ask(*_module, snippet, question.tags, call->loc.line);
         call->addressable = answer->addressable;
         why = answer->value == nullptr ? "with stand-ins for its arguments, C reports \"" + answer->problem + "\""
@@ -124,6 +132,67 @@ const SemType *Checker::macro_call_type(Expr *call) {
     }
 
     return answer->value;
+}
+
+/**
+ * The type of a string literal (spec 2.4), after checking each of its pieces: C23's for unprefixed and `u8` literals
+ * alone (6.4.5), `char[]`, or `unsigned char[]` (`char8_t`) with a `u8` piece; else the type libclang gives its C text
+ * in the module's C file as it stands on the literal's line. A name piece must be an object-like macro or a name
+ * nothing binds, which only the C compiler may know: one bound to a local, a Cove declaration, a predefined function
+ * name, a C function, variable or constant or a function-like macro is an error; one that names a type, which
+ * resolution reports, gives no type. Pieces that libclang cannot read as one literal are an error, unless a piece binds
+ * nothing. Unknown where there is no type.
+ */
+const SemType *Checker::string_literal_type(Expr *literal) {
+    bool c23 = true;    // every piece so far is an unprefixed or a `u8` literal
+    bool u8 = false;
+    bool unbound = false;
+    auto read_prefix = [&](const std::string &text) {
+        c23 = c23 && (text.starts_with('"') || text.starts_with("u8\""));
+        u8 = u8 || text.starts_with("u8\"");
+    };
+
+    read_prefix(literal->args.empty() ? literal->text : "\"");    // a one-token literal, else its pieces below
+
+    for (Expr *piece : literal->args) {
+        check_expr(piece);
+        const NamePath &name = piece->name;
+        const CName *c = name.c_decl;
+
+        if (piece->kind == ExprKind::StringLiteral) {
+            read_prefix(piece->text);
+        } else if (c != nullptr && c->names_type) {
+            return _types.unknown();
+        } else if (name.sym != nullptr || name.local != LocalRef{} || piece->in_function != nullptr ||
+                   (c != nullptr && (c->kind != CKind::Macro || c->function_like))) {
+            error(piece->loc, "'" + name.spelling() + "' cannot join the string literal next to it: only a macro " +
+                                  "that expands to a string literal can (spec 2.4)");
+
+            return _types.unknown();
+        } else {
+            c23 = false;
+            unbound = unbound || c == nullptr;
+        }
+    }
+
+    // libclang 18 types a `u8` literal as a `char` array, as C did before C23.
+    if (c23) {
+        return _types.array_of(_types.builtin(u8 ? BuiltinKind::UnsignedChar : BuiltinKind::Char));
+    }
+
+    if (_program.c_reader == nullptr) {
+        return _types.unknown();
+    }
+
+    std::string snippet = value_snippet(literal_text(*literal));
+    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, {}, literal->loc.line);
+
+    if (answer.value == nullptr && !unbound) {
+        error(literal->loc, "C does not read these pieces as one string literal: libclang reports \"" +
+                                answer.problem + "\" (spec 2.4)");
+    }
+
+    return answer.value != nullptr ? answer.value : _types.unknown();
 }
 
 /**

@@ -252,6 +252,7 @@ private:
     const SemType *comma_type(Expr *expr);
     const SemType *call_type(Expr *expr);
     const SemType *macro_call_type(Expr *call);
+    const SemType *string_literal_type(Expr *literal);
 
     /**
      * `type` as the module being checked reads it (view_in), where a type from a declaration, a field or a struct's

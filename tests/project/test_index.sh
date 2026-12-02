@@ -954,3 +954,17 @@ ident|method|source/shapes.cove|22|9|int (const struct Shape *)|1|1' ]
 [ "$(members shapes.cove 49 13)" = 'area|method|source/shapes.cove|14|12|double (const T *)|0|0' ]
 grep -qxF 'untyped|source/main.cove|27|72|with stand-ins for its arguments, C reports "use of undeclared identifier '\''ab'\''"' \
     <<<"$out"
+
+# A macro that is a piece of a string literal is a name of its own, with its declaration (spec 2.4).
+printf '#define TAG "t"\n' >source/tag.h
+cat >source/main.cove <<'COVE'
+import c "tag.h";
+
+int main() {
+    const char *s = "x" TAG;
+
+    return s[0] - 'x';
+}
+COVE
+out=$(index)
+grep -qxP 'use\|source/main.cove\|4\|25\|3\|macro\|source/tag.h\|1\|9\|[^|]*\|read\|' <<<"$out"

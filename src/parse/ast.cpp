@@ -172,6 +172,16 @@ bool is_discard(const Expr *expr) {
     return expr->kind == ExprKind::Name && !expr->name.is_qualified() && expr->name.spelling() == "_";
 }
 
+std::string literal_text(const Expr &literal) {
+    std::string text = literal.text;
+
+    for (const Expr *piece : literal.args) {
+        text += (text.empty() ? "" : " ") + (piece->kind == ExprKind::Name ? piece->name.spelling() : piece->text);
+    }
+
+    return text;
+}
+
 const Expr *lane_group_of(const Expr *expr) {
     expr = strip_parens(expr);
 

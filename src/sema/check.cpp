@@ -68,6 +68,7 @@ void Checker::check_definitions(DeclGroup *group) {
 void Checker::check_group(DeclGroup *group) {
     if (group->kind == GroupKind::StaticAssert) {
         check_expr(group->assert_cond);
+        check_expr(group->assert_message);
 
         return;
     }

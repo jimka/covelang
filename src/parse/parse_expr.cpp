@@ -580,19 +580,38 @@ Expr *Parser::parse_number() {
 }
 
 /**
- * Adjacent string literals concatenate; they are kept as separate pieces separated by spaces. An identifier directly
- * before a literal, or after one on the same line, is a macro that expands to one, such as `PRId64` (spec 2.4), and is
- * kept as a piece too. The line rule leaves a missing `;` after a line's last literal to the parser's own error.
+ * A string literal: one token, or a concatenation whose pieces `args` holds in order, adjacent literals and names next
+ * to them. An identifier directly before a literal, or after one on the same line, is a piece, a name that resolution
+ * binds and the checker reads, such as `PRId64` (spec 2.4). The line rule leaves a missing `;` after a line's last
+ * literal to the parser's own error.
  */
 Expr *Parser::parse_string() {
-    Expr *literal = _ast.make<Expr>(ExprKind::StringLiteral, peek().loc);
+    std::vector<Expr *> pieces;
     uint32_t literal_line = 0;  // the line of the previous piece if it is a literal, else 0
 
     while (peek().kind == TokenKind::StringLiteral ||
            (at_identifier() && (peek().loc.line == literal_line || peek(1).kind == TokenKind::StringLiteral))) {
-        literal_line = peek().kind == TokenKind::StringLiteral ? peek().loc.line : 0;
-        literal->text += (literal->text.empty() ? "" : " ") + std::string(advance().text);
+        bool literal = peek().kind == TokenKind::StringLiteral;
+        literal_line = literal ? peek().loc.line : 0;
+        const Token &tok = advance();
+        Expr *piece = _ast.make<Expr>(literal ? ExprKind::StringLiteral : ExprKind::Name, tok.loc);
+
+        if (literal) {
+            piece->text = tok.text;
+        } else {
+            piece->name.segments.push_back(Ident{std::string(tok.text), tok.loc});
+        }
+
+        pieces.push_back(piece);
     }
+
+    if (pieces.size() == 1 && pieces[0]->kind == ExprKind::StringLiteral) {
+        return pieces[0];
+    }
+
+    // None when no literal stands here, which parse_static_assert reports.
+    Expr *literal = _ast.make<Expr>(ExprKind::StringLiteral, pieces.empty() ? peek().loc : pieces[0]->loc);
+    literal->args = std::move(pieces);
 
     return literal;
 }

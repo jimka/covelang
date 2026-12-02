@@ -1,0 +1,20 @@
+// String literal pieces (spec 2.4, 7.7): a literal with a string macro piece is a `char` array, wherever the macro
+// stands, and converts to Str; a prefixed literal has the target's type; a concatenated static_assert message.
+import std::io;
+import std::string { Str };
+import c "inttypes.h";
+import c "string.h";
+
+static_assert(sizeof("a" "b") == 3, "a" "b");
+
+int main() {
+    Str after = PRId64 "|";
+    Str before = "%" PRId64;
+    Str place = "at " __FILE__;
+    size_t wide = sizeof(L"ab") / sizeof(L"ab"[0]);
+
+    io::printf("%d %d %d\n", after.len == strlen(PRId64) + 1, before.len == strlen(PRId64) + 1, place.len > 3);
+    io::printf("%zu\n", wide);
+
+    return 0;
+}

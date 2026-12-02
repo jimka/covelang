@@ -25,7 +25,8 @@ std::string initializer_text(const Initializer *init);
  * and the `- 1` leaves out the terminating null character, which a C string literal always has.
  */
 std::string str_literal_text(const Expr *literal, bool whole_initializer) {
-    std::string value = "{ " + literal->text + ", sizeof(" + literal->text + ") - 1 }";
+    std::string text = literal_text(*literal);
+    std::string value = "{ " + text + ", sizeof(" + text + ") - 1 }";
 
     return whole_initializer ? value : "(struct " + literal->str_literal->c_name + ")" + value;
 }
@@ -917,7 +918,7 @@ std::string expr_text(const Expr *expr) {
     case ExprKind::NullptrLiteral:
         return mark + expr->text;
     case ExprKind::StringLiteral:
-        return mark + (expr->str_literal != nullptr ? str_literal_text(expr, false) : expr->text);
+        return mark + (expr->str_literal != nullptr ? str_literal_text(expr, false) : literal_text(*expr));
     case ExprKind::Paren:
         return mark + "(" + expr_text(expr->lhs) + ")";
     case ExprKind::Unary:

@@ -265,7 +265,7 @@ DeclGroup *Parser::parse_static_assert() {
     if (accept(",")) {
         group->assert_message = parse_string();
 
-        if (group->assert_message->text.empty()) {
+        if (group->assert_message->text.empty() && group->assert_message->args.empty()) {
             fail_here("expected a string literal as the static_assert message");
         }
     }

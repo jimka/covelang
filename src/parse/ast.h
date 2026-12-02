@@ -642,8 +642,8 @@ struct Expr {
     std::string op;
 
     /**
-     * Literal spelling. Adjacent string literals, and string macros next to them (`"%" PRId64`), are joined with
-     * spaces, which C concatenates.
+     * Literal spelling: the token of a literal; empty for a string literal of several pieces, adjacent literals and
+     * names next to them (`"%" PRId64`), which `args` holds (literal_text).
      */
     std::string text;
 
@@ -652,6 +652,8 @@ struct Expr {
     Expr *lhs = nullptr;
     Expr *rhs = nullptr;
     Expr *cond = nullptr;
+
+    /** A call's arguments, or a string literal's pieces: one-token literals and one-segment names (spec 2.4). */
     std::vector<Expr *> args;
     Type *type = nullptr;
     Initializer *init = nullptr;
@@ -847,6 +849,9 @@ std::vector<Expr *> comma_operands(Expr *expr);
 
 /** True for the unqualified name `_` as a destructuring target, which discards its value (spec 6.3). */
 bool is_discard(const Expr *expr);
+
+/** The C text of a string literal: its token, or its pieces joined by single spaces, a name as written (spec 2.4). */
+std::string literal_text(const Expr &literal);
 
 /**
  * The swizzle of several lanes that `expr` is, or names lanes of through swizzles and subscripts, parentheses aside: a
