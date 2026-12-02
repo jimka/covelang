@@ -56,6 +56,9 @@ bool exact_parameter(const ExactDeclarations &declarations, size_t index);
 /** The first type parameter `type` is or holds, through pointers, function types and instances; else null. */
 const SemType *type_param_in(const SemType *type);
 
+/** True if Checker::convert_literal_to_str would convert `expr`, checked and not converted, to a `Str` (spec 7.7). */
+bool converts_to_str(const Expr *expr);
+
 /** The C a value question about a macro call writes before its probe (Checker::macro_call_type, spec 2.4). */
 struct MacroQuestion {
     std::vector<TagInfo *> tags;     // the Cove tags its arguments reach, as CReader::ask takes them
@@ -125,18 +128,26 @@ struct ComposedStruct {
     TagInfo *tag = nullptr;
 };
 
-/** A top-level member of a struct, for positional initializers: its name (empty for an anonymous member) and type. */
+/** A member of a struct or union, for positional initializers: its name (empty for an anonymous member) and type. */
 struct InitMember {
     std::string name;
     const SemType *type = nullptr;
 };
 
-/** Where the next positional item of a brace list goes, while the checker can follow C's rule (C11 6.7.9p17). */
+/** One object a brace list is filling (C23 6.7.10p17): its type, the members or elements items fill, and the next. */
+struct InitFrame {
+    const SemType *type = nullptr;
+    std::vector<InitMember> members;      // a struct's or union's members, an anonymous one as one member
+    const SemType *element = nullptr;     // an array's or vector's element, or a scalar in braces itself
+    std::optional<uint64_t> count;        // members, elements or stored lanes; none for an array of unknown length
+    uint64_t next = 0;
+    const TagInfo *instance = nullptr;    // the instance whose generic's types an anonymous member is written in
+};
+
+/** Where the next positional item of a brace list goes (C23 6.7.10p17-20). */
 struct InitCursor {
-    const SemType *element = nullptr;       // array lists: the element type
-    std::vector<InitMember> members;        // struct lists: top-level members; union lists: the first member only
-    size_t next = 0;                        // struct and union lists: index into `members`
-    bool lost = false;                      // the position can no longer be followed
+    std::vector<InitFrame> frames;          // the list's own object first; empty when its type is unknown
+    std::optional<std::string> lost;        // why the place is unknown: a reason to warn with, or empty for none
     const Ident *after_promoted = nullptr;  // the previous item's promoted designator, if it had one (spec 5.5)
 };
 
@@ -153,6 +164,7 @@ struct DesignatedFields {
     const Ident *promoted_at = nullptr;   // the first designator resolved through promotion
     Loc first{};                          // where the first designator is
     bool is_whole = false;                // all designators resolved and recorded, the last one a composed field
+    std::optional<std::string> lost;      // as InitCursor::lost, when the designators' place is unknown
 };
 
 /** True for a C11 anonymous struct or union member: no declarators and an unnamed tag definition. */
@@ -332,6 +344,7 @@ private:
 
     // check_constant.cpp: the values of integer constants (spec 7.13)
     ConstantValue constant_value(const Expr *expr);
+    std::optional<uint64_t> constant_count(const Expr *expr);
     ConstantValue named_constant(const NamePath &path);
     ConstantValue cast_constant(const Expr *expr);
     ConstantValue unary_constant(const Expr *expr);
@@ -385,7 +398,13 @@ private:
     void check_initializer_list(Initializer &list, const SemType *target);
     void check_vector_list(Initializer &list, const SemType *target);
     InitCursor start_cursor(const SemType *target);
-    std::vector<InitMember> init_members(const TagInfo &tag);
+    std::vector<InitMember> init_members(TagInfo &tag);
+    InitFrame frame_for(const SemType *type, const TagInfo *instance);
+    const SemType *positional_type(InitCursor &cursor, Initializer &value);
+    const SemType *place_value(InitCursor &cursor, Initializer &value);
+    bool push_frame(InitCursor &cursor, const SemType *type, const std::string &subject);
+    bool follow_steps(InitCursor &cursor, const Loc &loc, const std::vector<DesignatedStep> &steps);
+    bool enter_member(InitCursor &cursor, const std::string &name);
     const SemType *designated_type(InitItem &item, const SemType *target, DesignatedFields &out);
     const SemType *designated_field(Designator &designator, const SemType *record, DesignatedFields &out,
                                     bool recording);

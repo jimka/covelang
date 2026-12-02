@@ -41,6 +41,7 @@ struct SemType {
     uint8_t lanes = 0;                       // Vector: the lane count as written, 3 included; `base` is the lane type
     uint32_t bits = 0;                       // Builtin BitInt and UnsignedBitInt: the N of `_BitInt(N)` (C23 6.2.5)
     std::string spelling;                    // Unknown: the C type a declaration gives, as libclang spells it, or empty
+    std::optional<uint64_t> length;          // Array: its element count, where Cove computes it; none for `[]`
 };
 
 /** Where a C header declares something, as libclang's expansion location gives it; no file for none. */
@@ -58,6 +59,7 @@ struct Field {
     Loc loc{};                 // where a Cove struct declares it, for cove check --index; no file for a C member
     CPlace c_place{};          // where a header declares a C member, for cove check --index; empty for a Cove one
     CPlace c_type_place{};     // a C member's type's declaration, as CName::type_place
+    TagInfo *anonymous = nullptr;  // the C11 anonymous member it was flattened from, the outermost one; else null
 };
 
 enum class FieldsState : uint8_t { NotBuilt, Building, Built };
@@ -128,7 +130,8 @@ public:
     const SemType *without_quals(const SemType *type);
 
     const SemType *pointer_to(const SemType *pointee);
-    const SemType *array_of(const SemType *element);
+    /** An array of `element`, of `length` elements where it is known (SemType::length). */
+    const SemType *array_of(const SemType *element, std::optional<uint64_t> length = std::nullopt);
     const SemType *function(const SemType *result, std::vector<const SemType *> params, bool variadic);
     const SemType *tag_type(TagInfo &tag);
 
@@ -197,8 +200,8 @@ public:
 private:
     const SemType *make(SemType type);
 
-    /** The pointer or array type (`kind`) over `base`. */
-    const SemType *derived(SemKind kind, const SemType *base);
+    /** The pointer or array type (`kind`) over `base`, an array of `length` elements where it is known. */
+    const SemType *derived(SemKind kind, const SemType *base, std::optional<uint64_t> length = std::nullopt);
     TagInfo &make_tag(TagKind kind, const std::string &name, const TagDecl *def);
 
     std::deque<SemType> _types;
@@ -206,7 +209,8 @@ private:
     const SemType *_nullptr = nullptr;
     std::unordered_map<BuiltinKind, const SemType *> _builtins;
     std::map<std::tuple<SemKind, uint8_t, BuiltinKind, const SemType *, std::vector<const SemType *>, bool, TagInfo *,
-                        std::vector<const SemType *>, const TypeParam *, uint8_t, uint32_t, std::string>,
+                        std::vector<const SemType *>, const TypeParam *, uint8_t, uint32_t, std::string,
+                        std::optional<uint64_t>>,
              const SemType *>
         _interned;
     std::map<std::pair<const Symbol *, std::vector<const SemType *>>, TagInfo *> _instances;
@@ -339,7 +343,8 @@ std::string c_type_spelling(const SemType *type);
 
 /**
  * A declaration of `name` with semantic type `type` as C spells it, for a question's definitions (CReader::ask): an
- * array has one element, since semantic types keep no size, and an unknown type its C spelling (SemType::spelling).
+ * array has one element, since a question needs only its element type, and an unknown type its C spelling
+ * (SemType::spelling).
  */
 std::string c_declaration(const SemType *type, const std::string &name);
 

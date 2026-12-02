@@ -20,7 +20,7 @@ const SemType *Checker::lower_type(Type *type) {
     }
 
     if (type->kind == TypeKind::Array) {
-        return _types.array_of(lower_type(type->base));
+        return _types.array_of(lower_type(type->base), constant_count(type->array_size));
     }
 
     if (type->kind == TypeKind::Function) {
@@ -425,7 +425,7 @@ const SemType *Checker::view_in(const Module *module, const SemType *type) {
     const SemType *viewed = in_file != nullptr               ? _types.tag_type(*in_file)
                             : instance                       ? _types.tag_type(_types.instance_tag(*tag->sym, parts))
                             : type->kind == SemKind::Pointer  ? _types.pointer_to(base)
-                            : type->kind == SemKind::Array    ? _types.array_of(base)
+                            : type->kind == SemKind::Array    ? _types.array_of(base, type->length)
                             : type->kind == SemKind::Function ? _types.function(base, params, type->variadic)
                             : type->kind == SemKind::Results  ? _types.results(parts)
                                                               : _types.without_quals(type);
@@ -541,7 +541,10 @@ bool path_contains(const std::vector<const Field *> &path, const TagInfo *tag) {
 
 } // namespace
 
-/** Append the named members of `def` to `out`, flattening C11 anonymous struct and union members. */
+/**
+ * Append the named members of `def` to `out`, flattening C11 anonymous struct and union members, each field of one
+ * marked with its tag (Field::anonymous).
+ */
 void Checker::collect_fields(const TagDecl &def, std::vector<Field> &out) {
     for (const DeclGroup *group : def.members) {
         if (group->kind != GroupKind::Declarations) {
@@ -555,7 +558,12 @@ void Checker::collect_fields(const TagDecl &def, std::vector<Field> &out) {
         }
 
         if (is_anonymous_member(*group)) {
-            collect_fields(*group->base->tag, out);
+            TagInfo &inner = _types.tag_for_definition(*group->base->tag);
+
+            for (Field field : *fields_of(inner)) {
+                field.anonymous = &inner;
+                out.push_back(std::move(field));
+            }
         }
     }
 }

@@ -224,6 +224,14 @@ std::optional<unsigned char> single_character(const std::string &text) {
     return static_cast<unsigned char>(value);
 }
 
+/** The value of `expr`, an array size or index, when Cove computes it and it is not negative; else nullopt. */
+std::optional<uint64_t> Checker::constant_count(const Expr *expr) {
+    ConstantValue value = constant_value(expr);
+    bool known = value.state == ConstantValue::State::Known && value.value >= 0 && value.value <= UINT64_MAX;
+
+    return known ? std::optional(static_cast<uint64_t>(value.value)) : std::nullopt;
+}
+
 /**
  * The value of an integer constant expression as C23 6.6 defines it, by the rows of spec 7.13: Known with its value and
  * type, None when it is no constant Cove evaluates, else why it has no value Cove can give (ConstantValue::State). An

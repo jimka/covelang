@@ -1509,7 +1509,10 @@ const SemType *HeaderReader::convert_unqualified(CXType type) {
 
     if (type.kind == CXType_ConstantArray || type.kind == CXType_IncompleteArray ||
         type.kind == CXType_VariableArray) {
-        return _types.array_of(convert(clang_getArrayElementType(type)));
+        long long size = clang_getArraySize(type);  // -1 for `[]` and a variable length
+        std::optional<uint64_t> length = size >= 0 ? std::optional(static_cast<uint64_t>(size)) : std::nullopt;
+
+        return _types.array_of(convert(clang_getArrayElementType(type)), length);
     }
 
     if (type.kind == CXType_FunctionProto || type.kind == CXType_FunctionNoProto) {
@@ -1642,8 +1645,8 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
 }
 
 /**
- * Append the named members of the struct or union `record` to `out`, flattening C11 anonymous members and skipping
- * unnamed bit-fields.
+ * Append the named members of the struct or union `record` to `out`, flattening C11 anonymous members, each field of
+ * one marked with its tag (Field::anonymous), and skipping unnamed bit-fields.
  */
 void HeaderReader::collect_fields(CXType record, std::vector<Field> &out) {
     std::vector<CXCursor> fields;
@@ -1653,7 +1656,12 @@ void HeaderReader::collect_fields(CXType record, std::vector<Field> &out) {
         CXType type = clang_getCanonicalType(clang_getCursorType(field));
 
         if (clang_Cursor_isAnonymousRecordDecl(clang_getTypeDeclaration(type)) != 0) {
-            collect_fields(type, out);
+            TagInfo &inner = tag_of(clang_getTypeDeclaration(type));
+
+            for (Field member : inner.fields) {
+                member.anonymous = &inner;
+                out.push_back(std::move(member));
+            }
         } else if (std::string name = take(clang_getCursorSpelling(field)); !name.empty()) {
             out.push_back(Field{std::move(name), convert(type), false, Loc{}, place_of(field),
                                 type_place_of(clang_getCursorType(field))});
@@ -2289,8 +2297,10 @@ void HeaderReader::read_tag_fields(std::istream &in, TagInfo &tag, const std::ve
 
     for (Field &field : tag.fields) {
         size_t type = 0;
+        size_t anonymous = 0;
         in >> type >> field.c_place.line >> field.c_place.col >> field.c_type_place.line >> field.c_type_place.col >>
-            field.name;
+            anonymous >> field.name;
+        field.anonymous = _tag_list.at(anonymous);  // 0, none, is null
         in.get();  // the space before the file, which may contain spaces
         std::getline(in, field.c_place.file);
         std::getline(in, field.c_type_place.file);  // a line of its own, as it may contain spaces too
@@ -2319,7 +2329,8 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::function<Tag
         param = types.at(index);
     }
 
-    in >> lanes >> bits;
+    std::string length;
+    in >> lanes >> bits >> length;
     std::string spelling;
     std::getline(in, spelling);  // an unknown type's, after a space, which it may contain
 
@@ -2330,7 +2341,7 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::function<Tag
                               ? _types.bit_int(builtin_kind == BuiltinKind::UnsignedBitInt, bits)
                           : sem == SemKind::Builtin  ? _types.builtin(builtin_kind)
                           : sem == SemKind::Pointer  ? _types.pointer_to(types.at(base))
-                          : sem == SemKind::Array    ? _types.array_of(types.at(base))
+                          : sem == SemKind::Array    ? _types.array_of(types.at(base), integer_literal_value(length))
                           : sem == SemKind::Function ? _types.function(types.at(base), std::move(params), variadic != 0)
                           : sem == SemKind::Tag      ? _types.tag_type(*tag_at(tag))
                           : sem == SemKind::Nullptr  ? _types.nullptr_type()
@@ -2343,7 +2354,8 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::function<Tag
 /**
  * The index of `type` in `ids`, numbered as they are written. On its first use, append to `out` the `type` lines of
  * its parts, then its own: kind, qualifiers, builtin, variadic flag, the field `tag` writes for its tag, base, the
- * number and indexes of its parameters, its lanes, its `_BitInt` width and an unknown type's spelling, if any.
+ * number and indexes of its parameters, its lanes, its `_BitInt` width, an array's length or `-` for none, and an
+ * unknown type's spelling, if any.
  */
 size_t HeaderReader::write_type(const SemType *type, std::ostream &out,
                                 std::unordered_map<const SemType *, size_t> &ids,
@@ -2367,7 +2379,8 @@ size_t HeaderReader::write_type(const SemType *type, std::ostream &out,
         out << ' ' << param;
     }
 
-    out << ' ' << static_cast<int>(type->lanes) << ' ' << type->bits << (type->spelling.empty() ? "" : " ")
+    out << ' ' << static_cast<int>(type->lanes) << ' ' << type->bits << ' '
+        << (type->length ? std::to_string(*type->length) : "-") << (type->spelling.empty() ? "" : " ")
         << type->spelling << '\n';
     size_t index = ids.size();
     ids.emplace(type, index);
@@ -2449,8 +2462,8 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
             for (const Field &field : tag->fields) {
                 const CPlace &to = field.c_type_place;
                 body << write_type(field.type, head, _type_ids, tag_index) << ' ' << field.c_place.line << ' '
-                     << field.c_place.col << ' ' << to.line << ' ' << to.col << ' ' << field.name << ' '
-                     << field.c_place.file << '\n' << to.file << '\n';
+                     << field.c_place.col << ' ' << to.line << ' ' << to.col << ' ' << _tag_ids.at(field.anonymous)
+                     << ' ' << field.name << ' ' << field.c_place.file << '\n' << to.file << '\n';
             }
         }
     }

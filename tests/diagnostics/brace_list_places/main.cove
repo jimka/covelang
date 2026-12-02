@@ -1,0 +1,33 @@
+// Where an item's place depends on what Cove cannot see, the later items pass to C as written, and the first whose
+// meaning depends on its place gets a warning; a 3-lane vector's hidden lane and a vector list's lanes (spec 5.5, 7.11).
+import std::string { Str };
+import c "half.h";
+
+struct In { int a; int b; }
+struct H { half h; Str s; }
+struct Q { In in; Str s; }
+struct A { int n[sizeof(int)]; Str s; }
+struct N { half h; int k; int m; }
+struct V3 { float<3> v; int k; }
+struct V4 { In in; float<4> v; }
+
+void places(void) {
+    H h = { 1, "lost" };
+    Q q = { make_half(), "lost" };
+    A a = { 1, 2, 3, 4, "lost" };
+    Str words[4] = { [sizeof(int) / 2] = "a", "lost" };
+    Q fine = { { 1, 2 }, "kept" };
+    N n = { 1, 2, 3 };
+    V3 v3 = { 1, 2, 3, 4, 5 };
+    V4 v4 = { 1, 2, { 1, 2, 3, 4, 5 } };
+    half alone = { "lost" };
+    H hd = { .h.x = 1, "lost" };
+    A ad = { .n[1] = 1, "lost" };
+}
+
+void zeroed<T>(void) {
+    T zero = { 0 };
+    T named = { "lost" };
+    (void)zero;
+    (void)named;
+}

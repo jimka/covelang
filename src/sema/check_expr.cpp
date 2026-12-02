@@ -80,6 +80,21 @@ bool names_cove_function(const Program &program, const Expr &expr) {
 
 } // namespace
 
+bool converts_to_str(const Expr *expr) {
+    if (expr != nullptr && expr->kind == ExprKind::Paren) {
+        return converts_to_str(expr->lhs);
+    }
+
+    if (expr != nullptr && expr->kind == ExprKind::Conditional) {
+        return converts_to_str(expr->lhs) || converts_to_str(expr->rhs);
+    }
+
+    const SemType *type = expr != nullptr && expr->kind == ExprKind::StringLiteral ? expr->sem : nullptr;
+
+    return type != nullptr && type->kind == SemKind::Array && type->base->kind == SemKind::Builtin &&
+           type->base->builtin == BuiltinKind::Char;
+}
+
 const SemType *type_param_in(const SemType *type) {
     if (type == nullptr || type->kind == SemKind::Param) {
         return type;
@@ -908,9 +923,9 @@ void Checker::check_forwarding(Expr *call) {
 
 /**
  * Convert `expr` to `target` when `target` is std::string's `Str` and `expr`, parentheses aside, is a string literal
- * whose type is an array of `char` (string_literal_type), or a `?:` whose branches may be such literals (spec 7.7). A converted
- * literal records Str's symbol for the emitter, and it and each parenthesis and `?:` around it take Str as their type,
- * so a brace list keeps its place after the item (spec 5.5).
+ * whose type is an array of `char` (string_literal_type, converts_to_str), or a `?:` whose branches may be such
+ * literals (spec 7.7). A converted literal records Str's symbol for the emitter, and it and each parenthesis and `?:`
+ * around it take Str as their type, so a brace list keeps its place after the item (spec 5.5).
  */
 void Checker::convert_literal_to_str(Expr *expr, const SemType *target) {
     if (expr == nullptr || !is_std_str(target)) {
@@ -924,8 +939,7 @@ void Checker::convert_literal_to_str(Expr *expr, const SemType *target) {
         convert_literal_to_str(expr->lhs, target);
         convert_literal_to_str(expr->rhs, target);
         expr->sem = conditional_type(expr);
-    } else if (expr->kind == ExprKind::StringLiteral && expr->sem->kind == SemKind::Array &&
-               expr->sem->base->kind == SemKind::Builtin && expr->sem->base->builtin == BuiltinKind::Char) {
+    } else if (expr->kind == ExprKind::StringLiteral && converts_to_str(expr)) {
         expr->str_literal = target->tag->sym;
         expr->sem = _types.without_quals(target);
     }
