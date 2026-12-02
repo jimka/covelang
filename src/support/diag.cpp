@@ -25,10 +25,16 @@ bool g_quiet = false;
 /** The text of the diagnostics held back while quiet, until take_held_diagnostics. */
 std::string g_held;
 
-/** Each error reported, by place and message: one that several lookups reach, such as a name a typedef lacks, once. */
-std::set<std::tuple<const SourceFile *, uint32_t, std::string>> g_reported;
+/**
+ * Each error reported, by its file's path, offset and message: one that several lookups reach, such as a name a typedef
+ * lacks, or two loads of one file, as cove test's scan of the files it does not test makes, once.
+ */
+std::set<std::tuple<std::string, uint32_t, std::string>> g_reported;
 
-/** Each warning reported at a path Cove does not read, by place and message: one that several runs reach, once. */
+/**
+ * Each warning and error reported at a path and line, by place and message, an error's with `error: ` before it: one
+ * that several runs reach, once.
+ */
 std::set<std::tuple<std::string, uint32_t, uint32_t, std::string>> g_reported_at_paths;
 
 /** Whether the last diagnostic other than a note was a repeated error, whose notes are left out with it. */
@@ -77,7 +83,7 @@ void report(const char *severity, const Loc &loc, const std::string &message) {
 } // namespace
 
 void error(const Loc &loc, const std::string &message) {
-    g_repeated = loc.file != nullptr && !g_reported.emplace(loc.file, loc.offset, message).second;
+    g_repeated = loc.file != nullptr && !g_reported.emplace(loc.file->path, loc.offset, message).second;
 
     if (g_repeated) {
         return;
@@ -88,7 +94,12 @@ void error(const Loc &loc, const std::string &message) {
 }
 
 void error(const std::string &path, uint32_t line, uint32_t col, const std::string &message) {
-    g_repeated = false;
+    g_repeated = !g_reported_at_paths.emplace(path, line, col, "error: " + message).second;
+
+    if (g_repeated) {
+        return;
+    }
+
     g_error_count++;
     emit(path + ":" + std::to_string(line) + ":" + std::to_string(col) + ": error: " + message + "\n");
 }

@@ -367,8 +367,8 @@ test -z "$(find build/debug-test -name '*.results')"
 # Nothing selected, and what cove test does not take.
 fails "no test matches 'nothing'" "$COVE" test --filter nothing
 fails "'test' takes no file" "$COVE" test source/limits_test.cove
-fails "nothing may follow --" "$COVE" test -- x
-fails "belong to 'cove test'" "$COVE" build --filter x
+fails "'--' belongs to 'cove run'" "$COVE" test -- x
+fails "'--filter' belongs to 'cove test'" "$COVE" build --filter x
 fails "needs a positive number" "$COVE" test --timeout 0
 
 # Two runs in one project: the second waits, and each shows every failure's output.
@@ -429,12 +429,30 @@ case_fails() {
 
 case_fails "no *_test.cove files" other.cove 'int x;\n'
 case_fails "no [[test]] functions found" a_test.cove 'int x;\n'
-case_fails "[[test]] marks" a_test.cove '[[test]] void t(int x) { (void)x; }\n'
-case_fails "[[test]] marks" a_test.cove '[[test]] static void t() {}\n'
-case_fails "[[test]] marks" a_test.cove '[[test]] int t() { return 0; }\n'
-case_fails "[[test]] marks" a_test.cove '[[test]] void t<T>(T x) { (void)x; }\n'
-case_fails "[[test]] marks" a_test.cove 'struct S { int x; }\nimpl S { [[test]] void t() {} }\n'
-case_fails "[[test]] marks" a_test.cove '[[test("slow")]] void t() {}\n'
+# A mark's error names the first condition its symbol fails (spec 7.8).
+marks="a *_test.cove file in the source root (spec 7.8)"
+case_fails "$marks: 't' takes parameters" a_test.cove '[[test]] void t(int x) { (void)x; }\n'
+case_fails "$marks: 't' takes parameters" a_test.cove '[[test]] void t(...) {}\n'
+case_fails "$marks: 't' is static" a_test.cove '[[test]] static void t() {}\n'
+case_fails "$marks: 't' does not return void" a_test.cove '[[test]] int t() { return 0; }\n'
+case_fails "$marks: 't' is generic" a_test.cove '[[test]] void t<T>(T x) { (void)x; }\n'
+case_fails "$marks: 't' is in an impl" a_test.cove 'struct S { int x; }\nimpl S { [[test]] void t() {} }\n'
+case_fails "$marks: the mark takes no arguments" a_test.cove '[[test("slow")]] void t() {}\n'
+case_fails "$marks: 'x' is not a function" a_test.cove '[[test]] int x;\n[[test]] void t() {}\n'
+case_fails "$marks: 'u' has no body" a_test.cove '[[test]] void u(void);\n[[test]] void t() {}\n'
+printf '[[test]] void f() {}\n' >case/source/util.cove
+printf 'import util;\n[[test]] void t() {}\n' >case/source/a_test.cove
+(cd case && fails "source/util.cove:1:3: error: [[test]] marks an exported function 'void name()' with a body, at the \
+file scope of $marks: 'source/util.cove' is not a test file" "$COVE" test --cc "${CC:-cc}")
+
+# A mark's error stops no later check, and cove check --tests still prints the index.
+printf 'struct S { int x; }\n[[test]] static void f(void) {}\n[[test]] void t() { struct S s = {}; (void)s.y; }\n' \
+    >case/source/a_test.cove
+rm case/source/util.cove
+err=$(cd case && "$COVE" test --cc "${CC:-cc}" 2>&1 >/dev/null) && exit 1
+[[ $err == *"$marks: 'f' is static"* && $err == *"a_test.cove:3:"*"no member named 'y'"* ]]
+out=$(cd case && "$COVE" check --tests --index 2>/dev/null) || true
+[[ $out == *"source/a_test.cove"* ]]
 case_fails "cove test supplies main" a_test.cove '[[test]] void t() {}\nint main() { return 0; }\n'
 case_fails "takes no [[export]]" a_test.cove '[[export("time")]] long fake() { return 100; }\n[[test]] void t() {}\n'
 case_fails "takes no [[export]]" a_test.cove '[[export("seconds")]] long now = 100;\n[[test]] void t() {}\n'
@@ -475,15 +493,54 @@ case_fails "[[test]] marks" a_test.cove "void f() { [[test]] int x = 0; (void)x;
 case_fails "[[test]] marks" a_test.cove "struct [[test]] S { int x; }$valid"
 case_fails "[[bench]] marks" a_test.cove "trait T { [[bench]] void m(); }$valid"
 
-# cove test reads every .cove file of the source root that it does not load: a mark there is an error, and a file
-# that does not lex fails the run.
+# cove test reads every .cove file of the source root that it does not load: a mark there is an error, on the lines
+# the C compiler keeps there with the file's own imports, and a file that does not lex fails the run.
 printf '[[test]] void t() {}\n' >case/source/a_test.cove
 printf '[[test]] void t() {}\n' >case/source/a_tests.cove
-(cd case && fails "source/a_tests.cove:1:3: error: [[test]] marks" "$COVE" test --cc "${CC:-cc}")
+err=$(cd case && "$COVE" test --cc "${CC:-cc}" 2>&1 >/dev/null) && exit 1
+[[ $err == *"source/a_tests.cove:1:3: error: [[test]] marks"*"$marks: 'source/a_tests.cove' is not a test file"* ]]
 rm case/source/a_tests.cove
 printf '"unterminated\n' >case/source/draft.cove
 (cd case && fails "unterminated string literal" "$COVE" test --cc "${CC:-cc}")
 rm case/source/draft.cove
+
+# scratch_test CONTENT [OPTIONS]: cove test, with OPTIONS, when source/scratch.cove, which no test imports, holds
+# CONTENT; prints its stderr and fails if cove test does.
+scratch_test() {
+    printf '%b' "$1" >case/source/scratch.cove
+    shift
+    (cd case && "$COVE" test --cc "${CC:-cc}" "$@" 2>&1 >/dev/null)
+}
+skipped='#if 0\n[[test]] void t() {}\n#endif\n'
+scratch_test "$skipped"
+if out=$(scratch_test '[[test]] void t() {}\n'); then exit 1; fi
+[[ $out == *"source/scratch.cove:1:3: error: [[test]] marks"*"$marks: 'source/scratch.cove' is not a test file"* ]]
+if out=$(scratch_test '#ifdef X\n[[test]] void t() {}\n#endif\n' --cflag -DX); then exit 1; fi
+[[ $out == *"source/scratch.cove:2:3: error: [[test]] marks"* ]]
+scratch_test '#ifdef X\n[[test]] void t() {}\n#endif\n'
+if out=$(scratch_test "import missing;\n$skipped"); then exit 1; fi
+[[ $out == *"cannot find module 'missing'"* ]]
+[[ $out == *"cove test cannot tell whether the [[test]] and [[bench]] marks of 'source/scratch.cove' are compiled"* ]]
+scratch_test 'import missing;\nint x;\n'
+
+# A file that does not lex hides no other file's mark, and an error in a module both the test build and the scan load
+# is reported once.
+printf '"unterminated\n' >case/source/draft.cove
+if out=$(scratch_test '[[test]] void t() {}\n'); then exit 1; fi
+[[ $out == *"unterminated string literal"* && $out == *"'source/scratch.cove' is not a test file"* ]]
+rm case/source/draft.cove
+printf '#if 1\n#error shared\n#endif\nint shared_value;\n' >case/source/shared.cove
+printf 'import shared;\n[[test]] void t() {}\n' >case/source/a_test.cove
+if out=$(scratch_test 'import shared;\n[[test]] void s() {}\n'); then exit 1; fi
+[ "$(grep -c 'error: #error shared' <<<"$out")" -eq 1 ]
+rm case/source/scratch.cove case/source/shared.cove
+printf '[[test]] void t() {}\n' >case/source/a_test.cove
+
+# A test whose log cannot be written is not started, and cove test says why.
+mkdir -p case/build/debug-test/case.0.log
+(cd case && fails "cannot start test 'a_test::t': cannot write 'build/debug-test/case.0.log': Is a directory" \
+    "$COVE" test --cc "${CC:-cc}")
+rmdir case/build/debug-test/case.0.log
 
 # A helper module for tests is a test file without tests: no warning while a test file imports it, and the rules of
 # a test file apply to it.

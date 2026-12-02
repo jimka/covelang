@@ -55,7 +55,7 @@ void set_up_git(const std::string &dir) {
     int status = run_process({"git", "-C", dir, "rev-parse", "--is-inside-work-tree"}, "/dev/null");
 
     // A failed `git init` is not an error of cove's: git prints its own message.
-    if (status != 0 && status != EXEC_FAILED_STATUS) {
+    if (status != 0 && status != -1) {
         run_process({"git", "-C", dir, "init", "--quiet"});
     }
 }

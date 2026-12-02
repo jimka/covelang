@@ -5,6 +5,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "program.h"
 
@@ -22,16 +23,35 @@ std::string test_name(const Symbol &test);
 bool is_bench(const Symbol &sym);
 
 /**
- * Check every `[[test]]` and `[[bench]]` mark in the program, each an error unless it marks a valid test, and in a test
- * build what it cannot hold: in a test file a `main`, an `[[export]]` or a function that hides one of a module under
- * test (spec 7.8). In a test build, rename a `main` outside the test files `<prefix>__main` (spec 7.9), fill
- * `program.tests` with the tests and the benchmarks, warn about a test file without either that no other test file
- * imports, and scan the files of `program.source_files` that the build does not load for marks. Runs after
- * declaration collection, before function bodies are parsed: the marks are found in the tokens.
+ * Check every `[[test]]` and `[[bench]]` mark in the program, each an error unless it marks a valid test, with the
+ * first condition its symbol fails, and in a test build what it cannot hold: in a test file a `main`, an `[[export]]`
+ * or a function that hides one of a module under test (spec 7.8). In a test build, rename a `main` outside the test
+ * files `<prefix>__main` (spec 7.9), fill `program.tests` with the tests and the benchmarks, and warn about a test file
+ * without either that no other test file imports. Runs after declaration collection, before function bodies are
+ * parsed: the marks are found in the tokens. The files the build does not load are judged by marked_unloaded_files and
+ * report_unloaded_marks.
  *
  * @returns false if any error was reported.
  */
 bool collect_tests(Program &program);
+
+/**
+ * In a test build, the files of `program.source_files` it does not load whose tokens hold a `[[test]]` or `[[bench]]`
+ * mark as written, before the C compiler decides their `#if` lines; each file read is kept in `scanned_files`.
+ *
+ * @param ok - set to false after reporting a file that cannot be read or does not lex, as Cove cannot tell whether it
+ * holds a mark.
+ */
+std::vector<std::string> marked_unloaded_files(Program &program, bool &ok);
+
+/**
+ * Report each mark in the modules of `scan` whose files are among `files`, on the lines the C compiler keeps there, as
+ * a mark in a file the test build does not load, which no valid test can hold (spec 7.8).
+ *
+ * @param scan - the program load_files loaded from `files`, with its `#if` lines decided (decide_conditionals).
+ * @returns false if it reported one.
+ */
+bool report_unloaded_marks(const Program &scan, const std::vector<std::string> &files);
 
 /** The function of std::test that `expr` calls when that is mock or unmock (spec 7.9), else null. */
 const Symbol *mock_function(const Expr &expr);

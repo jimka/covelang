@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <filesystem>
+#include <map>
 #include <set>
 #include <span>
 
@@ -37,17 +38,33 @@ const Attribute *test_attribute(const Symbol &sym, std::string_view name) {
     return attr;
 }
 
-/** Whether `sym` can be a test: an exported `void name()` with a body, at file scope, and not generic. */
-bool is_test_shaped(const Symbol &sym) {
-    if (sym.kind != SymbolKind::Function || sym.is_static || sym.impl != nullptr || sym.definition == nullptr ||
-        sym.is_generic()) {
-        return false;
+/**
+ * Why `sym` cannot be a test, the first condition it fails, or "" when it can: a test is a function of a test file, at
+ * file scope, exported, with a body, not generic, taking no parameters and returning void (spec 7.8).
+ */
+std::string mark_problem(const Symbol &sym) {
+    std::string name = "'" + sym.name + "'";
+
+    if (!is_test_module(*sym.module)) {
+        return "'" + sym.module->file->path + "' is not a test file";
     }
 
-    const Type &type = *sym.definition->type;
+    if (sym.kind != SymbolKind::Function) {
+        return name + " is not a function";
+    }
 
-    return type.params.empty() && !type.variadic && !sym.definition->has_va_param() &&
-           type.base->kind == TypeKind::Builtin && type.base->builtin == BuiltinKind::Void;
+    const Type *type = sym.definition != nullptr ? sym.definition->type : nullptr;
+    bool takes = type != nullptr && (!type->params.empty() || type->variadic || sym.definition->has_va_param());
+    bool returns_void = type != nullptr && type->base->kind == TypeKind::Builtin &&
+                        type->base->builtin == BuiltinKind::Void;
+
+    return sym.impl != nullptr        ? name + " is in an impl"
+           : sym.is_static            ? name + " is static"
+           : sym.definition == nullptr ? name + " has no body"
+           : sym.is_generic()         ? name + " is generic"
+           : takes                    ? name + " takes parameters"
+           : !returns_void            ? name + " does not return void"
+                                      : "";
 }
 
 /** The function of a module under test that `sym`, of an impl on one instance, would hide (spec 8.6), or null. */
@@ -92,8 +109,11 @@ bool check_test_build(const Program &program, const Symbol &sym) {
     return true;
 }
 
-/** The places of the `[[test]]` and `[[bench]]` marks that mark a valid test, by file and offset. */
-using Marks = std::set<std::pair<const SourceFile *, uint32_t>>;
+/**
+ * The `[[test]]` and `[[bench]]` marks on module-level symbols, by file and offset: why each cannot mark a test
+ * (mark_problem), or "" for one that marks a valid test.
+ */
+using Marks = std::map<std::pair<const SourceFile *, uint32_t>, std::string>;
 
 /**
  * The name tokens of the `[[test]]` and `[[bench]]` marks among `tokens`: a name directly after `[[`, or after a `,`
@@ -127,14 +147,22 @@ std::vector<const Token *> test_marks(const std::vector<Token> &tokens) {
     return marks;
 }
 
-/** Report each mark among `tokens` that is not in `accepted`. Returns false if it reported one. */
-bool report_marks(const std::vector<Token> &tokens, const Marks &accepted) {
+/**
+ * Report each mark among `tokens` that `marks` does not accept, with why it cannot mark a test: its problem in
+ * `marks`, else `unplaced`, the problem of a mark on no module-level symbol, which may be "". Returns false if it
+ * reported one.
+ */
+bool report_marks(const std::vector<Token> &tokens, const Marks &marks, const std::string &unplaced) {
     bool ok = true;
 
     for (const Token *mark : test_marks(tokens)) {
-        if (!accepted.contains({mark->loc.file, mark->loc.offset})) {
+        auto found = marks.find({mark->loc.file, mark->loc.offset});
+        std::string problem = found != marks.end() ? found->second : unplaced;
+
+        if (found == marks.end() || !problem.empty()) {
             error(mark->loc, "[[" + std::string(mark->text) + "]] marks an exported function 'void name()' with a "
-                             "body, at the file scope of a *_test.cove file in the source root (spec 7.8)");
+                             "body, at the file scope of a *_test.cove file in the source root (spec 7.8)" +
+                                 (problem.empty() ? "" : ": " + problem));
             ok = false;
         }
     }
@@ -142,8 +170,11 @@ bool report_marks(const std::vector<Token> &tokens, const Marks &accepted) {
     return ok;
 }
 
-/** Add to `accepted` the place of each `[[test]]` and `[[bench]]` without arguments on `sym`; true if it has one. */
-bool accept_marks(const Symbol &sym, Marks &accepted) {
+/**
+ * Record in `marks` each `[[test]]` and `[[bench]]` on `sym` with `problem`, why `sym` cannot be a test, or for a valid
+ * test, why a mark with arguments cannot mark it. Returns true if it accepted one.
+ */
+bool accept_marks(const Symbol &sym, const std::string &problem, Marks &marks) {
     bool found = false;
 
     for (const Decl *decl : {sym.definition, sym.decl}) {
@@ -153,9 +184,10 @@ bool accept_marks(const Symbol &sym, Marks &accepted) {
 
         for (const Attributes *attrs : std::array<const Attributes *, 2>{&decl->attrs, &decl->group->attrs}) {
             for (const Attribute &attr : *attrs) {
-                if (!attr.has_args && (attr.spelling == "test" || attr.spelling == "bench")) {
-                    accepted.emplace(attr.loc.file, attr.loc.offset);
-                    found = true;
+                if (attr.spelling == "test" || attr.spelling == "bench") {
+                    std::string why = problem.empty() && attr.has_args ? "the mark takes no arguments" : problem;
+                    marks[{attr.loc.file, attr.loc.offset}] = why;
+                    found = found || why.empty();
                 }
             }
         }
@@ -165,13 +197,13 @@ bool accept_marks(const Symbol &sym, Marks &accepted) {
 }
 
 /**
- * Check one symbol, accept the marks of a valid test and, in a test build, record it if it is a test or a benchmark.
- * Returns false after an error.
+ * Check one symbol, record its marks with why each cannot mark a test and, in a test build, record it if it is a test
+ * or a benchmark. Returns false after an error.
  */
-bool check_symbol(Program &program, const Symbol &sym, Marks &accepted) {
+bool check_symbol(Program &program, const Symbol &sym, Marks &marks) {
     bool ok = !program.is_test_build() || check_test_build(program, sym);
 
-    if (is_test_module(*sym.module) && is_test_shaped(sym) && accept_marks(sym, accepted) && program.is_test_build()) {
+    if (accept_marks(sym, mark_problem(sym), marks) && program.is_test_build()) {
         program.tests.push_back(&sym);
     }
 
@@ -186,44 +218,6 @@ bool imported_by_tests(const Program &program, const Module &module) {
     };
 
     return std::ranges::any_of(program.test_modules, imports_module);
-}
-
-/**
- * Report each mark in the files of `program.source_files` that the build does not load, which no valid test can
- * hold; a file that does not lex fails too, as Cove cannot tell whether it holds a test. Returns false after an error.
- */
-bool report_unloaded_marks(Program &program) {
-    std::set<fs::path> loaded;
-    bool ok = true;
-
-    for (const auto &module : program.modules) {
-        loaded.insert(fs::weakly_canonical(module->file->path));
-    }
-
-    for (const std::string &path : program.source_files) {
-        if (loaded.contains(fs::weakly_canonical(path))) {
-            continue;
-        }
-
-        std::unique_ptr<SourceFile> file = load_source(path);
-
-        if (file == nullptr) {
-            error_general("cannot read '" + path + "'");
-            ok = false;
-
-            continue;
-        }
-
-        const SourceFile &scanned = *program.scanned_files.emplace_back(std::move(file));
-
-        try {
-            ok = report_marks(tokenize(scanned, 0), {}) && ok;
-        } catch (const FatalError &) {
-            ok = false;
-        }
-    }
-
-    return ok;
 }
 
 /**
@@ -416,7 +410,7 @@ void check_mock(Program &program, const Module &module, const Expr &call, const 
 
 bool collect_tests(Program &program) {
     bool ok = true;
-    Marks accepted;
+    Marks marks;
 
     for (const auto &module : program.modules) {
         size_t first = program.tests.size();
@@ -427,14 +421,14 @@ bool collect_tests(Program &program) {
                 sym->was_main = true;
             }
 
-            ok = check_symbol(program, *sym, accepted) && ok;
+            ok = check_symbol(program, *sym, marks) && ok;
         }
 
         for (const auto &sym : module->scope.impl_functions) {
-            ok = check_symbol(program, *sym, accepted) && ok;
+            ok = check_symbol(program, *sym, marks) && ok;
         }
 
-        ok = report_marks(module->tokens, accepted) && ok;
+        ok = report_marks(module->tokens, marks, "") && ok;
         bool helper = imported_by_tests(program, *module);
 
         if (ok && program.is_test_build() && is_test_module(*module) && program.tests.size() == first && !helper) {
@@ -445,7 +439,59 @@ bool collect_tests(Program &program) {
         std::ranges::sort(std::span(program.tests).subspan(first), {}, [](const Symbol *sym) { return sym->loc.offset; });
     }
 
-    return (!program.is_test_build() || report_unloaded_marks(program)) && ok;
+    return ok;
+}
+
+std::vector<std::string> marked_unloaded_files(Program &program, bool &ok) {
+    std::set<fs::path> loaded;
+    std::vector<std::string> marked;
+
+    for (const auto &module : program.modules) {
+        loaded.insert(fs::weakly_canonical(module->file->path));
+    }
+
+    for (const std::string &path : program.source_files) {
+        if (loaded.contains(fs::weakly_canonical(path))) {
+            continue;
+        }
+
+        std::unique_ptr<SourceFile> file = load_source(path);
+
+        if (file == nullptr) {
+            error_general("cannot read '" + path + "'");
+            ok = false;
+
+            continue;
+        }
+
+        const SourceFile &scanned = *program.scanned_files.emplace_back(std::move(file));
+
+        // A file that does not lex fails, as Cove cannot tell whether it holds a mark.
+        try {
+            if (!test_marks(tokenize(scanned, 0)).empty()) {
+                marked.push_back(path);
+            }
+        } catch (const FatalError &) {
+            ok = false;
+        }
+    }
+
+    return marked;
+}
+
+bool report_unloaded_marks(const Program &scan, const std::vector<std::string> &files) {
+    bool ok = true;
+
+    for (const auto &module : scan.modules) {
+        const std::string &path = module->file->path;
+        auto same = [&](const std::string &file) { return fs::path(file).lexically_normal() == fs::path(path); };
+
+        if (std::ranges::any_of(files, same)) {
+            ok = report_marks(module->tokens, {}, "'" + path + "' is not a test file") && ok;
+        }
+    }
+
+    return ok;
 }
 
 } // namespace cove

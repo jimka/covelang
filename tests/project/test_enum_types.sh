@@ -9,7 +9,9 @@ source "$(dirname "$0")/lib.sh"
 # answers are kept, every round's and those without a type too, so a second check runs no compiler; new flags ask
 # again, and a compiler that cannot be started gives one warning and makes those types ones Cove cannot tell.
 
-# A C compiler that records each run, so the test can count them.
+# A C compiler that records each run, so the test can count them; the target it gives is kept in a cache of this test's
+# own.
+export XDG_CACHE_HOME=$PWD/cache
 cat >counting-cc <<'SH'
 #!/bin/sh
 echo run >>"$(dirname "$0")/cc-runs"
@@ -65,23 +67,24 @@ $(converts 17:16 'unsigned int')
 $(converts 19:14 'enum c_mode')
 $(converts 21:14 'enum c_mode')"
 
-# The first check asks the compiler in two rounds, enum Next once enum Big's type is known, keeps the answers, and
-# leaves no probe file. gcc gives C_F24 and C_F9 their enum's type (C23 6.7.2.2).
+# The first check names the target in one run and asks the enums in two rounds, enum Next once enum Big's type is known,
+# keeps the answers, and leaves no probe file. gcc gives C_F24 and C_F9 their enum's type (C23 6.7.2.2).
 [ "$(check --cc "$PWD/counting-cc")" == "$expected" ]
-[ "$(runs)" -eq 2 ]
+[ "$(runs)" -eq 3 ]
 [ -f build/debug/c/cove-c-enums.cache ]
 [ -z "$(find build -name 'cove-enum-*')" ]
 
-# The second check reads the answers of both rounds, with the header cache warm, and runs no compiler.
+# The second check reads the target and the answers of both rounds, with the header cache warm, and runs no compiler.
 [ "$(check --cc "$PWD/counting-cc")" == "$expected" ]
-[ "$(runs)" -eq 2 ]
+[ "$(runs)" -eq 3 ]
 
-# -fshort-enums makes enum Color an unsigned char, which promotes to int; 1u << 31 still needs an unsigned int.
+# New flags name the target again and ask both rounds again. -fshort-enums makes enum Color an unsigned char, which
+# promotes to int; 1u << 31 still needs an unsigned int.
 [ "$(check --cc "$PWD/counting-cc" --cflag -fshort-enums)" == "$(converts 15:16 'unsigned int')
 $(converts 17:16 'unsigned int')
 $(converts 19:14 'enum c_mode')
 $(converts 21:14 'enum c_mode')" ]
-[ "$(runs)" -eq 4 ]
+[ "$(runs)" -eq 6 ]
 
 # A compiler that cannot be started: one warning, and the arithmetic on either enum has a type Cove cannot tell.
 warning="cove: warning: Cove cannot tell the underlying types of enums or the types of their constants, since the C \

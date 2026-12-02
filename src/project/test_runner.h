@@ -23,7 +23,8 @@ inline constexpr unsigned DEFAULT_TEST_TIMEOUT = 10;
  *
  * @param tests - receives the test files, those ending in `_test.cove`, each path starting with `root`.
  * @param all - receives every `.cove` file found, the test files included.
- * @returns false after reporting that `root` cannot be read, holds no test file, or reaches a directory twice.
+ * @returns false after reporting that `root` cannot be read or reaches a directory twice; true with no `tests` when it
+ * holds no test file.
  */
 bool find_test_files(const std::string &root, std::vector<std::string> &tests, std::vector<std::string> &all);
 

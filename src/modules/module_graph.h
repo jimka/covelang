@@ -41,6 +41,16 @@ bool load_tests(const std::vector<std::string> &files, const std::string &root,
                 const std::vector<std::string> &library_dirs, Program &program);
 
 /**
+ * Discover the modules of `files`, each an entry, and what they import, and compute the build order: load_tests
+ * without the test files' marking and std::test, as `cove test` loads the files it does not test (spec 7.8).
+ *
+ * @param files - the entry files, each under `root`; not empty. The first is `program.entry`.
+ * @returns false if any module is missing or malformed; errors are already reported.
+ */
+bool load_files(const std::vector<std::string> &files, const std::string &root,
+                const std::vector<std::string> &library_dirs, Program &program);
+
+/**
  * The directories searched for modules after the source root: each COVE_PATH entry, then the system directory
  * (spec 2.6). Each is absolute, so the list stays valid after a project command changes directory, except the
  * default system directory where /proc/self/exe cannot be read (outside Linux): set COVE_HOME there.

@@ -189,11 +189,6 @@ struct Verdict {
     std::string reason;
 };
 
-/** How a process that ended with `status` ended: `strsignal`'s text for a signal, else `exit status <n>`. */
-std::string ending_text(int status) {
-    return WIFSIGNALED(status) ? strsignal(WTERMSIG(status)) : "exit status " + std::to_string(WEXITSTATUS(status));
-}
-
 /** Judge a test that called expect_abort, whose process ended with `status`, from its records and its `output`. */
 Verdict judge_abort(int status, const Results &results, const std::string &output) {
     if (WIFEXITED(status) && WEXITSTATUS(status) == 0 && results.returned) {
@@ -382,8 +377,8 @@ bool find_test_files(const std::string &root, std::vector<std::string> &tests, s
 
     add_unsaved_files(root, inside, tests, all);
 
-    if (ec || tests.empty()) {
-        error_general(ec ? "cannot read '" + root + "': " + ec.message() : "no *_test.cove files in " + root + "/");
+    if (ec) {
+        error_general("cannot read '" + root + "': " + ec.message());
 
         return false;
     }
@@ -460,7 +455,7 @@ bool run_tests(const std::string &exe, const std::vector<const Symbol *> &tests,
             next++;
 
             if (pid < 0) {
-                error_general("cannot start test '" + test.name + "'");
+                error_general("cannot start test '" + test.name + "': " + start_failure());
 
                 return false;
             }

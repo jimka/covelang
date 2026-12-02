@@ -35,7 +35,7 @@ constexpr const char *UNSAVED_HEADER = "Cove reads this header's unsaved text, b
                                        "have those answers follow (spec 2.4)";
 
 /**
- * The name `#line` gives the probe of query `i` of probe file `k`: `cove-probe-<k>-<i>`. The files and the log take the
+ * The name `#line` gives the probe of query `i` of probe file `k`: `cove-probe-<k>-<i>`. The files take the
  * process's id too, `cove-probe-<pid>-<k>.c`, as a check takes no lock and another may run in the same directory.
  */
 constexpr std::string_view PROBE_NAME = "cove-probe-";
@@ -57,27 +57,6 @@ struct ProbeFile {
     std::vector<std::string> queries;
 };
 
-/** The file `execvp` runs for the command word `word`: the word itself with a `/`, else the first on PATH; or "". */
-std::string find_on_path(const std::string &word) {
-    if (word.find('/') != std::string::npos) {
-        return word;
-    }
-
-    const char *path = std::getenv("PATH");
-    std::istringstream dirs(path != nullptr ? path : "");
-    std::string dir;
-
-    while (std::getline(dirs, dir, ':')) {
-        std::string file = (dir.empty() ? "." : dir) + "/" + word;
-
-        if (access(file.c_str(), X_OK) == 0) {
-            return file;
-        }
-    }
-
-    return "";
-}
-
 /**
  * Warn at line 1 of each file of `files`, a run's or the files a module's C file reads, that has a text `--unsaved`
  * gave: the C compiler, whose answers this run takes, reads the file as saved (spec 2.4).
@@ -91,15 +70,11 @@ void warn_unsaved_headers(const std::set<std::string> &files) {
 }
 
 /**
- * What any answer of the compiler depends on besides its input: its command words and the digest of each word's file,
- * which change with an upgrade that may add builtins, and the flags, which may define macros.
+ * What any answer of the compiler depends on besides its input: its command words and the digest of each word's file
+ * (compiler_identity), which change with an upgrade that may add builtins, and the flags, which may define macros.
  */
 std::string command_key(const CcCommand &cmd) {
-    std::string key;
-
-    for (const std::string &word : cmd.cc) {
-        key += word + "\n" + files_digest({find_on_path(word)}) + "\n";
-    }
+    std::string key = compiler_identity(cmd.cc);
 
     for (const std::string &flag : cmd.cflags) {
         key += flag + "\n";
@@ -261,8 +236,10 @@ std::vector<std::string> syntax_errors(const CcCommand &cmd, const std::string &
         write_file(argv.back(), texts[k]);
     }
 
-    int status = run_process(argv, base + ".log");
-    std::istringstream log(take_log(base + ".log"));
+    std::string out;
+    std::string err;
+    int status = run_captured(argv, out, err);
+    std::istringstream log(err);
     std::vector<std::string> errors;
 
     // A line of a source excerpt starts with a space; a note or the name of a function has no `error:`.
@@ -276,16 +253,11 @@ std::vector<std::string> syntax_errors(const CcCommand &cmd, const std::string &
         fs::remove(argv[argv.size() - texts.size() + k], ec);
     }
 
-    std::string cc;
-
-    for (const std::string &word : cmd.cc) {
-        cc += (cc.empty() ? "" : " ") + word;
-    }
+    std::string cc = join_path(cmd.cc, " ");
 
     // A compiler that fails without an error, as by a signal, has not answered.
-    bool unstarted = status == -1 || status == EXEC_FAILED_STATUS;
-    problem = unstarted                        ? "the C compiler '" + cc + "' could not be started"
-              : status != 0 && errors.empty() ? "the C compiler '" + cc + "' failed with status " + std::to_string(status)
+    problem = status == -1                     ? "the C compiler '" + cc + "' could not be started"
+              : status != 0 && errors.empty() ? "the C compiler '" + cc + "' failed (" + ending_text(status) + ")"
                                                : "";
 
     return errors;
@@ -335,10 +307,13 @@ void run_probe(const CcCommand &cmd, const std::string &c_dir, const std::vector
 }
 
 
+/** The flag that makes gcc and clang print the triple of the target they compile for, with the other flags given. */
+constexpr const char *DUMP_MACHINE_FLAG = "-dumpmachine";
+
 /** The cache of decide_conditionals in the generated C's directory; see write_kept. */
 constexpr const char *KEPT_CACHE_FILE = "cove-c-kept.cache";
 
-/** The probe files of decide_conditionals and their log, `cove-kept-<pid>-<k>.c`, named like the names probe's. */
+/** The probe files of decide_conditionals, `cove-kept-<pid>-<k>.c`, named like the names probe's. */
 constexpr std::string_view KEPT_NAME = "cove-kept-";
 
 /** The marker decide_conditionals writes after a module's preprocessor line `i`: `__cove_kept_<i>__`. */
@@ -431,13 +406,16 @@ bool run_kept_probe(const CcCommand &cmd, const std::string &c_dir, const std::v
         write_file(argv.back(), texts[k]);
     }
 
-    int status = run_process(argv, base + ".log");
-    std::istringstream log(take_log(base + ".log"));
+    std::string out;
+    std::string err;
+    int status = run_captured(argv, out, err);
+    std::istringstream output(out);
+    std::istringstream errors(err);
     size_t current = texts.size();  // the probe whose output is being read, none before its line marker
     std::set<size_t> probes;         // each probe a line marker named
     bool reported = false;
 
-    for (std::string line; std::getline(log, line);) {
+    for (std::string line; std::getline(output, line);) {
         // A line marker, `# 1 "/usr/include/stdio.h" 1 3 4`, whose flag `1` enters an included file.
         bool marker = line.starts_with("# ") && line.find('"') != std::string::npos;
         std::string named = marker ? line.substr(line.find('"') + 1, line.rfind('"') - line.find('"') - 1) : "";
@@ -452,30 +430,26 @@ bool run_kept_probe(const CcCommand &cmd, const std::string &c_dir, const std::v
             continue;
         } else if (line.starts_with(KEPT_MARKER) && current < texts.size()) {
             kept[current].at(std::stoul(line.substr(KEPT_MARKER.size()))) = true;
-        } else {
-            reported = report_located_error(line) || reported;
         }
+    }
+
+    for (std::string line; std::getline(errors, line);) {
+        reported = report_located_error(line) || reported;
     }
 
     for (size_t k = 0; k < texts.size(); k++) {
         fs::remove(base + "-" + std::to_string(k) + ".c", ec);
     }
 
-    std::string cc;
-
-    for (const std::string &word : cmd.cc) {
-        cc += (cc.empty() ? "" : " ") + word;
-    }
-
     bool unnamed = status == 0 && probes.size() < texts.size();
-    std::string why = status == -1 || status == EXEC_FAILED_STATUS ? "could not be started"
-                      : status != 0 && !reported                   ? "failed with status " + std::to_string(status)
-                      : unnamed                                    ? "writes no line marker that names its input file"
-                                                                   : "";
+    std::string why = status == -1                ? "could not be started"
+                      : status != 0 && !reported ? "failed (" + ending_text(status) + ")"
+                      : unnamed                  ? "writes no line marker that names its input file"
+                                                 : "";
 
     if (!why.empty()) {
-        error(first, "Cove needs the C compiler to tell which lines '#if' keeps, and '" + cc + "' " + why +
-                         " (spec 2.4)");
+        error(first, "Cove needs the C compiler to tell which lines '#if' keeps, and '" + join_path(cmd.cc, " ") +
+                         "' " + why + " (spec 2.4)");
     }
 
     return status == 0 && !unnamed;
@@ -871,7 +845,7 @@ bool decide_conditionals(Program &program, const CcCommand &cmd, const std::stri
 
     std::string cache = c_dir + "/" + KEPT_CACHE_FILE;
     std::string key = command_key(cmd);
-    std::set<std::string> files;
+    std::set<std::string> &files = program.preprocessed_files;  // also when the run fails, for --watch
 
     // Every probe is asked again when one has no answer, so the cache lists the files of each answer it holds.
     if (!modules.empty() && !read_kept(cache, key, texts, kept, files)) {
@@ -980,6 +954,37 @@ std::vector<EnumAnswer> probe_enum_types(Program &program, const CcCommand &cmd,
     }
 
     return answers;
+}
+
+std::string c_target(const CcCommand &cmd, const std::string &cache_dir, std::string &problem) {
+    problem.clear();
+    std::string key = command_key(cmd);
+    std::string path = cache_dir + "/" + key;
+    std::vector<std::string> cached = cache_dir.empty() ? std::vector<std::string>{} : read_cache(path, key);
+
+    if (cached.size() == 1 && !cached[0].empty()) {
+        return cached[0];
+    }
+
+    std::vector<std::string> argv = cmd.cc;
+    argv.insert(argv.end(), cmd.cflags.begin(), cmd.cflags.end());
+    argv.emplace_back(DUMP_MACHINE_FLAG);
+    std::string out;
+    std::string err;
+    int status = run_captured(argv, out, err);
+    std::string triple = out.substr(0, out.find('\n'));
+    std::string cc = join_path(cmd.cc, " ");
+
+    if (status == -1) {
+        problem = "the C compiler '" + cc + "' could not be started";
+    } else if (status != 0 || triple.empty()) {
+        problem = "the C compiler '" + cc + " " + DUMP_MACHINE_FLAG + "' " +
+                  (status != 0 ? "failed (" + ending_text(status) + ")" : "printed no target");
+    } else if (!cache_dir.empty()) {
+        write_cache(path, key, {triple});
+    }
+
+    return problem.empty() ? triple : "";
 }
 
 } // namespace cove

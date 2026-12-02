@@ -43,6 +43,24 @@ development files, or give its flags in a [pkg.fake] table in cove.project" "$CO
 [[ $stderr == *'/nonexistent/pkg-config'* ]]
 PKG_CONFIG=/nonexistent/pkg-config "$COVE" deps >/dev/null
 
+# pkg-config's output is split by its quoting, which escapes a space with a backslash, and its warnings are shown also
+# when it succeeds.
+mkdir "my inc"
+mv inc/fake.h "my inc/fake.h"
+cat >fake-pkg-config <<'SH'
+#!/bin/sh
+echo "fake-pkg-config: a warning for $1" >&2
+case $1 in
+--cflags) printf '%s\n' "-I$(dirname "$0" | sed 's/ /\\ /g')/my\\ inc" ;;
+--libs) printf '%s\n' "-L$(dirname "$0")/clib -la -lb" ;;
+esac
+SH
+chmod +x fake-pkg-config
+out=$(PKG_CONFIG="$here/fake-pkg-config" "$COVE" run 2>err)
+[ "$out" = "a is 3" ]
+grep -q 'fake-pkg-config: a warning for --cflags' err
+mv "my inc/fake.h" inc/fake.h
+
 command -v pkg-config >/dev/null || exit 0
 
 mkdir pc

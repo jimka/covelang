@@ -9,6 +9,12 @@
 
 namespace cove {
 
+/** The file, in the project directory, where each run `--watch` starts writes the files it read or looked for. */
+inline constexpr const char *WATCH_LIST = "build/watch-files";
+
+/** The environment variable that gives a run `--watch` started the absolute path of WATCH_LIST. */
+inline constexpr const char *WATCH_LIST_VARIABLE = "COVE_WATCH_LIST";
+
 /** What `--watch` runs on each change (docs/build.md, Watching). */
 struct WatchCommand {
     /**
@@ -16,12 +22,6 @@ struct WatchCommand {
      * from `--` on.
      */
     std::vector<std::string> args;
-
-    /**
-     * The directories whose `.cove` and `.h` files are watched, with `cove.project`: `source`, then each library
-     * directory.
-     */
-    std::vector<std::string> roots;
 
     /**
      * `cove run --watch` only: the profile's output directory, `build/debug` or `build/release`; empty for other
@@ -37,8 +37,9 @@ struct WatchCommand {
 };
 
 /**
- * Run `command` now and again after each change of the watched files, one run at a time. The project directory must
- * be the current one. Ends only when cove is killed, as by Ctrl+C.
+ * Run `command` now and again after each change of the watched files, one run at a time: `cove.project`, the `.cove`
+ * and `.h` files under `source/`, and the files the last run that wrote WATCH_LIST read or looked for. The project
+ * directory must be the current one. Ends only when cove is killed, as by Ctrl+C.
  *
  * @returns false after reporting that a run could not be started.
  */

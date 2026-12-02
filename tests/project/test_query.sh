@@ -326,8 +326,9 @@ fails "$unloaded" q outline source/old.cove
 [ "$status" -eq 1 ]
 fails "$unloaded" q def source/old.cove:1:5
 echo 'struct Broken {' >source/broken_test.cove
-fails "cove: error: no index holds 'source/old.cove': 'cove check --tests' stopped before name resolution; run it to \
-see why" q outline source/old.cove
+fails "cove: error: no index holds 'source/old.cove': 'cove check --tests' stopped before name resolution; its errors \
+are shown above" q outline source/old.cove
+[[ $stderr == "source/broken_test.cove:1:"*"cove: error: no index holds"* ]]
 rm source/old.cove source/broken_test.cove
 fails "cove: error: cannot read 'source/none.cove'" q outline source/none.cove
 
@@ -337,21 +338,45 @@ cp source/geo.cove geo.saved
 printf '\nint broken() { return 1 +; }\n' >>source/geo.cove
 prints "$callers_twice
 note: source/geo.cove:37:5: the body of 'broken' does not parse, so its calls and uses are left out
-note: the check found errors, so answers may be incomplete; run 'cove check' to see them" q callers twice
+note: 'cove check' found 1 error, shown on stderr, so answers may be incomplete
+note: 'cove check --tests' found 1 error, shown on stderr, so answers may be incomplete" q callers twice
 cp geo.saved source/geo.cove
 
-# A check with errors still answers, quietly, with a note; one that stops before name resolution does not.
+# A check with errors still answers, with its diagnostics on stderr and a note naming it; one that stops before name
+# resolution does not.
 echo 'int wrong(Point q) { return q.z; }' >>source/main.cove
 prints "$def_twice
-note: the check found errors, so answers may be incomplete; run 'cove check' to see them" q def twice
-[ -z "$(q def twice 2>&1 >/dev/null)" ]
+note: 'cove check' found 1 error, shown on stderr, so answers may be incomplete" q def twice
+[ "$(q def twice 2>&1 >/dev/null)" = "$("$COVE" check 2>&1 >/dev/null)" ]
 cp main.saved source/main.cove
+
+# The test build's errors, while the program's check is clean, and a test build that stops while the program indexes.
+cp source/geo_test.cove geo_test.saved
+echo 'int wrong(Point q) { return q.z; }' >>source/geo_test.cove
+prints "$def_twice
+note: 'cove check --tests' found 1 error, shown on stderr, so answers may be incomplete" q def twice
+[ "$(q def twice 2>&1 >/dev/null)" = "$("$COVE" check --tests 2>&1 >/dev/null)" ]
+echo 'struct Broken {' >>source/geo_test.cove
+prints "$def_twice
+note: 'cove check --tests' stopped before name resolution with 1 error, shown on stderr, so no answer comes from it" \
+    q def twice
+cp geo_test.saved source/geo_test.cove
+
+# A walk of source/ that fails stops the test build, which says why, and the program's check still answers.
+mkdir -p ext
+ln -s ../ext source/one
+ln -s ../ext source/two
+prints "$def_twice
+note: 'cove check --tests' stopped before name resolution with 1 error, shown on stderr, so no answer comes from it" \
+    q def twice
+[[ $(q def twice 2>&1 >/dev/null) == *"a second time; link a directory once"* ]]
+rm source/one source/two
 cp source/geo.cove geo.saved
 echo 'struct Broken {' >>source/geo.cove
 fails 'source/geo.cove:36:1: error: struct body is never closed' q def twice
 [ "$status" -eq 1 ]
-# It shows the errors that stopped the check, as cove check does, in place of the line for a check with none.
-[ "$stderr" = "$("$COVE" check 2>&1 >/dev/null)" ]
+# It shows the errors that stopped each check, as cove check does, in place of the line for a check with none.
+[ "$stderr" = "$("$COVE" check 2>&1 >/dev/null; "$COVE" check --tests 2>&1 >/dev/null)" ]
 cp geo.saved source/geo.cove
 # Unsaved text that is not as --unsaved reads it: its error, not the line for a check that reported none.
 fails "cove: error: '--unsaved' needs '<bytes> <path>' lines on stdin" q --unsaved def twice <<<'garbage'
@@ -439,9 +464,28 @@ note: answered by $here/server/bin/cove and its std, as $here/checkout has none 
     prints 'one.cove:5:5: function main: calls on line 6' cat text.txt
 fi
 
+# An unsaved entry file that is not saved is checked.
+mv source/main.cove main.unsaved
+prints 'source/main.cove:3:5: function total: int total(const Point *p)' \
+    "$COVE" query --unsaved def total < <(echo "$(wc -c <main.unsaved) source/main.cove"; cat main.unsaved)
+mv main.unsaved source/main.cove
+
+# A single file in a directory with a space in its name is named so that a shell reads it back.
+mkdir "my dir"
+cp source/geo.cove "my dir/one.cove"
+echo 'int wrong(Point q) { return q.z; }' >>"my dir/one.cove"
+prints "my dir/one.cove:33:5: function twice: int twice<T: Area>(const T *shape)
+note: 'cove check \"my dir/one.cove\"' found 1 error, shown on stderr, so answers may be incomplete" \
+    q def twice "my dir/one.cove"
+rm -r "my dir"
+
 # A library with tests: only the test build is checked.
 rm source/main.cove
 prints 'source/geo_test.cove:7:19: in sums: test::check(p.sum() == 3);' q refs Point::sum
+echo 'int wrong(Point q) { return q.z; }' >>source/geo_test.cove
+prints "source/geo_test.cove:7:19: in sums: test::check(p.sum() == 3);
+note: 'cove check --tests' found 1 error, shown on stderr, so answers may be incomplete" q refs Point::sum
+cp geo_test.saved source/geo_test.cove
 echo 'int old() { return 1; }' >source/old.cove
 fails "cove: error: 'source/old.cove' is in no build: 'cove check --tests' does not load it" q outline source/old.cove
 rm source/old.cove

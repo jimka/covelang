@@ -57,8 +57,11 @@ public:
         return _program.entry != nullptr && load_imports();
     }
 
-    /** Load each test file as an entry, std::test, and what they import, transitively (spec 7.8). */
-    bool load_tests(const std::vector<std::string> &files) {
+    /**
+     * Load each of `files` as an entry, the first being the program's, and what they import, transitively; for `tests`,
+     * each is a test file and std::test is loaded too (spec 7.8).
+     */
+    bool load_entries(const std::vector<std::string> &files, bool tests) {
         for (const std::string &file : files) {
             Module *module = add_entry(fs::path(file).lexically_normal());
 
@@ -66,17 +69,20 @@ public:
                 return false;
             }
 
-            module->is_test_file = true;
-            _program.test_modules.push_back(module);
+            module->is_test_file = tests;
+
+            if (tests) {
+                _program.test_modules.push_back(module);
+            }
         }
 
-        _program.entry = _program.test_modules.front();
+        _program.entry = _program.modules.front().get();
 
         // The generated main calls std::test::run, so it is loaded whether a test imports it or not.
         Import runner;
         runner.path = {std::string(STD_SEGMENT), "test"};
 
-        return find_or_add(runner) != nullptr && load_imports();
+        return (!tests || find_or_add(runner) != nullptr) && load_imports();
     }
 
 private:
@@ -218,20 +224,55 @@ private:
 
     /**
      * The file of the module at `stem` (`net/http`) in `dir`: its target file for the build's architecture
-     * (`net/http.x86_64.cove`) if that exists, else `net/http.cove`, which may not exist either (spec 2.7).
+     * (`net/http.x86_64.cove`) if that exists, else `net/http.cove`, which may not exist either (spec 2.7). Each path
+     * tested goes into `Program::looked_files`.
      */
-    fs::path module_file(const fs::path &dir, const std::string &stem) const {
+    fs::path module_file(const fs::path &dir, const std::string &stem) {
         const std::string &arch = _program.target_arch;
 
         if (!arch.empty()) {
             fs::path target_file = (dir / (stem + "." + arch + std::string(SOURCE_EXTENSION))).lexically_normal();
+            _program.looked_files.push_back(target_file.string());
 
             if (source_exists(target_file.string())) {
                 return target_file;
             }
         }
 
-        return (dir / (stem + std::string(SOURCE_EXTENSION))).lexically_normal();
+        fs::path file = (dir / (stem + std::string(SOURCE_EXTENSION))).lexically_normal();
+        _program.looked_files.push_back(file.string());
+
+        return file;
+    }
+
+    /**
+     * While the target is unknown (Program::target_problem), a target file of the module at `stem` in `dir`,
+     * `<leaf>.<arch>.cove` with no `.` in `<arch>`, the first by name; else "".
+     */
+    std::string unknown_target_file(const fs::path &dir, const std::string &stem) const {
+        fs::path parent = (dir / stem).parent_path();
+        std::string leaf = fs::path(stem).filename().string() + ".";
+        std::string found;
+        std::error_code ec;
+
+        if (!_program.target_arch.empty() || _program.target_problem.empty()) {
+            return found;
+        }
+
+        for (fs::directory_iterator entry(parent, ec); !ec && entry != fs::directory_iterator(); entry.increment(ec)) {
+            std::string name = entry->path().filename().string();
+            bool shaped = name.size() > leaf.size() + SOURCE_EXTENSION.size() && name.starts_with(leaf) &&
+                          name.ends_with(SOURCE_EXTENSION);
+            std::string arch =
+                shaped ? name.substr(leaf.size(), name.size() - leaf.size() - SOURCE_EXTENSION.size()) : "";
+            std::string file = (parent / name).lexically_normal().string();
+
+            if (!arch.empty() && arch.find('.') == std::string::npos && (found.empty() || file < found)) {
+                found = file;
+            }
+        }
+
+        return found;
     }
 
     Module *find_or_add(const Import &import) {
@@ -256,6 +297,14 @@ private:
         std::string looked;
 
         for (size_t i = first; i < _dirs.size(); i++) {
+            if (std::string target = unknown_target_file(_dirs[i], stem); !target.empty()) {
+                error(import.loc, "Cove cannot tell which file is module '" + name + "': '" + target +
+                                      "' is a target file, and the target is unknown, as " + _program.target_problem +
+                                      " (spec 2.7)");
+
+                return nullptr;
+            }
+
             fs::path file = module_file(_dirs[i], stem);
 
             if (source_exists(file.string())) {
@@ -526,7 +575,20 @@ bool load_tests(const std::vector<std::string> &files, const std::string &root,
                 const std::vector<std::string> &library_dirs, Program &program) {
     std::vector<fs::path> dirs = search_dirs(root, library_dirs, program);
 
-    if (!ModuleLoader(program, dirs).load_tests(files)) {
+    if (!ModuleLoader(program, dirs).load_entries(files, true)) {
+        return false;
+    }
+
+    finish_graph(program);
+
+    return true;
+}
+
+bool load_files(const std::vector<std::string> &files, const std::string &root,
+                const std::vector<std::string> &library_dirs, Program &program) {
+    std::vector<fs::path> dirs = search_dirs(root, library_dirs, program);
+
+    if (!ModuleLoader(program, dirs).load_entries(files, false)) {
         return false;
     }
 
