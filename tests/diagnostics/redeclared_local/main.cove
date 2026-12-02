@@ -1,4 +1,4 @@
-// A name declared twice in one block is an error (C23 6.7), unless both declarations have linkage.
+// A name declared twice in one block is an error (C23 6.7), unless both have linkage; parameters are in the body's block.
 int twice(int a) {
     int b = 1;
     int b = 2;
@@ -43,4 +43,14 @@ int parameter(int x) {
 
 int main(void) {
     return twice(1) + nested() + linked() + constants() + parameter(2);
+}
+
+int pair(int y, int y);
+
+int shadow(int x) {
+    {
+        int x = 2;
+
+        return x;
+    }
 }

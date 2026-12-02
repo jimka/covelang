@@ -302,6 +302,7 @@ private:
         _self_sym = nullptr;
     }
 
+    /** Resolve a function's body, its parameters declared in the scope of its outermost block (C23 6.2.1). */
     void resolve_function_body(Decl *function) {
         _in_function = true;
         _function = function;
@@ -1404,22 +1405,32 @@ private:
 
         // On a clash the first binding stays; any other later declaration binds the name, as in C.
         if (!added && redeclares(earlier->second, ref)) {
-            uint32_t line = earlier->second.decl != nullptr ? earlier->second.decl->name.loc.line
-                                                            : earlier->second.enumerator->name.loc.line;
-            error(name.loc, "'" + name.name + "' is already declared in this block, on line " + std::to_string(line) +
-                                " (C23 6.7)");
+            bool param = earlier->second.param != nullptr;
+            std::string what = param ? "a parameter of this function" : "declared in this block";
+            error(name.loc, "'" + name.name + "' is already " + what + ", on line " +
+                                std::to_string(declared_line(earlier->second)) + " (C23 6.7)");
         } else if (!added) {
             earlier->second = ref;
         }
     }
 
+    /** The line of the declaration `ref` names: a variable, typedef, function, parameter or enumeration constant. */
+    static uint32_t declared_line(const LocalRef &ref) {
+        return ref.decl != nullptr ? ref.decl->name.loc.line
+               : ref.param != nullptr ? ref.param->name.loc.line
+                                      : ref.enumerator->name.loc.line;
+    }
+
     /**
      * Whether two declarations of one name in one block break C23 6.7's constraint: both are ordinary identifiers, a
-     * variable, function, typedef or enumeration constant, and not both declarations with linkage, an `extern` or a
-     * function's, nor both typedefs, which C allows when they name the same type and the C compiler judges.
+     * variable, function, typedef, parameter or enumeration constant, and not both declarations with linkage, an
+     * `extern` or a function's, nor both typedefs, which C allows when they name the same type and the C compiler
+     * judges. A function's parameters and its body's outermost block are one block (C23 6.2.1).
      */
     static bool redeclares(const LocalRef &earlier, const LocalRef &later) {
-        auto ordinary = [](const LocalRef &ref) { return ref.decl != nullptr || ref.enumerator != nullptr; };
+        auto ordinary = [](const LocalRef &ref) {
+            return ref.decl != nullptr || ref.param != nullptr || ref.enumerator != nullptr;
+        };
         auto storage = [](const LocalRef &ref) { return ref.decl != nullptr ? ref.decl->group->storage : 0; };
         auto linked = [&](const LocalRef &ref) {
             bool function = ref.decl != nullptr && ref.decl->type->kind == TypeKind::Function;
@@ -1756,7 +1767,9 @@ private:
             return;
         }
 
-        bool scoped = stmt->kind == StmtKind::Compound || stmt->kind == StmtKind::For;
+        // A function's body block is the parameters' scope (C23 6.2.1), which resolve_function_body pushed.
+        bool body = _function != nullptr && stmt == _function->body;
+        bool scoped = (stmt->kind == StmtKind::Compound && !body) || stmt->kind == StmtKind::For;
 
         if (scoped) {
             push_scope();
