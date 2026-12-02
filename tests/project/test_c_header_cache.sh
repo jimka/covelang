@@ -39,6 +39,14 @@ sed -i '/#error/d' source/_cfg.h
 test "$(warns cfg_get "$COVE" emit)" = yes
 test "$(stamp)" = "$before"
 
+# A prefixed string literal in a macro's replacement list is no name it uses, so the cache's macro line, which writes
+# those names as a word, holds no literal (CName::uses).
+mkdir wide
+printf '#define WIDE L"a, b"\n#define PAIR(x) L"x y" x\n' >wide/wide.h
+printf 'import c "wide.h";\nint main(void) { return 0; }\n' >wide/main.cove
+"$COVE" emit wide/main.cove -d wide/c
+test "$(grep '^macro ' wide/c/cove-c-headers.cache | grep -c 'L"')" = 0
+
 # An edit of a header the imported one includes is seen.
 printf 'int cfg_get(void);\n' >source/_cfg.h
 test "$(warns cfg_get "$COVE" emit)" = no
@@ -226,3 +234,4 @@ test -s unused/c/cove-c-macros.cache
 warm=$("$COVE" emit unused/main.cove -d unused/c --warn-unused-imports 2>&1 >/dev/null)
 test "$cold" = "$warm"
 test "$(grep -E '^[^ ]+: warning: ' <<<"$warm")" = "$(sed 's|^|unused/|' unused/expected.txt)"
+

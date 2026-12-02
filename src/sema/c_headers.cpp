@@ -205,6 +205,7 @@ struct MacroShape {
     bool parenthesized = false;  // CName::parenthesized
     bool balanced = true;        // each `(`, `[` and `{` of its replacement list closes, in order, and none first
     std::vector<std::string> uses;  // CName::uses
+    std::vector<std::string> lookups;  // CName::lookups
     std::vector<std::pair<std::string, std::string>> pastes;  // CName::pastes
     std::string definition;      // CName::definition
 };
@@ -454,11 +455,13 @@ MacroShape macro_shape(CXCursor cursor) {
     unsigned count = 0;
     clang_tokenize(unit, clang_getCursorExtent(cursor), &tokens, &count);
     std::vector<std::string> text;
+    std::vector<CXTokenKind> kinds;
     std::vector<unsigned> offsets;
     CXFile file = nullptr;
 
     for (unsigned i = 0; i < count; i++) {
         text.push_back(take(clang_getTokenSpelling(unit, tokens[i])));
+        kinds.push_back(clang_getTokenKind(tokens[i]));
         offsets.push_back(0);
         clang_getSpellingLocation(clang_getTokenLocation(unit, tokens[i]), &file, nullptr, nullptr, &offsets.back());
     }
@@ -485,9 +488,8 @@ MacroShape macro_shape(CXCursor cursor) {
     auto close_at = shape.function_like ? std::ranges::find(text, ")") : text.begin();
     auto close = static_cast<size_t>(close_at - text.begin());  // the token before the replacement list
     std::vector<std::string> parameters(text.begin() + std::min<ptrdiff_t>(2, close_at - text.begin()), close_at);
-    auto identifier = [](const std::string &token) {
-        return std::isalpha(static_cast<unsigned char>(token[0])) != 0 || token[0] == '_';
-    };
+    // A keyword too, which a macro may define; not a prefixed literal, as `L"a b"`.
+    auto identifier = [&](size_t i) { return kinds[i] == CXToken_Identifier || kinds[i] == CXToken_Keyword; };
     bool listed = shape.function_like && close > 2 && close < text.size();  // after the name and `(`
     shape.parameters = listed ? static_cast<size_t>(std::count(text.begin(), close_at, ",")) + 1 : 0;
     shape.variadic = listed && text[close - 1] == "...";  // `...` or GNU's `args...`
@@ -505,8 +507,14 @@ MacroShape macro_shape(CXCursor cursor) {
     for (size_t i = close + 1; i < text.size(); i++) {
         size_t closes = text[i].size() == 1 ? std::string_view(")]}").find(text[i][0]) : std::string_view::npos;
 
-        if (identifier(text[i]) && std::ranges::find(parameters, text[i]) == parameters.end()) {
+        if (identifier(i) && std::ranges::find(parameters, text[i]) == parameters.end()) {
             shape.uses.push_back(text[i]);
+            bool member = i > close + 1 && (text[i - 1] == "." || text[i - 1] == "->");
+            bool pasted = (i > close + 1 && text[i - 1] == "##") || (i + 1 < text.size() && text[i + 1] == "##");
+
+            if (!member && !pasted) {
+                shape.lookups.push_back(text[i]);
+            }
         }
 
         if (text[i] == "##" && i > close + 1 && i + 1 < text.size()) {
@@ -1049,6 +1057,7 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         c->parenthesized = shape.parenthesized;
         c->names_type = found.type_name != nullptr;
         c->uses = std::move(shape.uses);
+        c->lookups = std::move(shape.lookups);
         c->constant = found.constant;
         c->roles = found.roles;
         c->references = found.references;
@@ -2373,6 +2382,7 @@ void HeaderReader::read_entries(std::istream &in) {
         std::string references;
         std::string pastes;
         int internal = 0;
+        std::string lookups;
         std::string name;
 
         if (word == "tag") {
@@ -2454,7 +2464,7 @@ void HeaderReader::read_entries(std::istream &in) {
         } else {
             in >> index >> type >> must_use >> function_like >> names_type >> parenthesized >> params >>
                 variadic >> system >> c_kind >> addressable >> command_line >> shape_unknown >> roles >> uses >>
-                references >> pastes >> internal;
+                references >> pastes >> internal >> lookups;
             CDeclarations &c = context->entry(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
             CName entry{types.at(type), must_use != 0, static_cast<CKind>(c_kind), addressable != 0};
@@ -2476,6 +2486,7 @@ void HeaderReader::read_entries(std::istream &in) {
             read.references = read_uses_word(references);
             read.pastes = read_pastes_word(pastes);
             read.internal = internal != 0;
+            read.lookups = read_uses_word(lookups);
             in >> read.first_line >> read.last_line >> read.type_place.line >> read.type_place.col >> read.line >>
                 read.col;
             in.get();  // the space before the file, which may contain spaces
@@ -2700,8 +2711,8 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                          << static_cast<int>(c.addressable) << ' ' << static_cast<int>(c.command_line) << ' '
                          << static_cast<int>(c.shape_unknown) << ' ' << role_word(c.roles) << ' ' << uses_word(c.uses)
                          << ' ' << uses_word(c.references) << ' ' << pastes_word(c.pastes) << ' '
-                         << static_cast<int>(c.internal) << ' ' << c.directive << ' ' << constant_text(c.constant) << ' '
-                         << write_type(c.enum_type, head, _type_ids, tag_index)
+                         << static_cast<int>(c.internal) << ' ' << uses_word(c.lookups) << ' ' << c.directive << ' '
+                         << constant_text(c.constant) << ' ' << write_type(c.enum_type, head, _type_ids, tag_index)
                          << ' ' << name << ' ' << c.first_line << ' ' << c.last_line << ' ' << c.type_place.line << ' '
                          << c.type_place.col << ' ' << c.line << ' ' << c.col << ' ' << c.file << '\n'
                          << c.type_place.file << '\n' << c.definition << '\n';

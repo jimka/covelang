@@ -242,6 +242,7 @@ private:
     // check_c_names.cpp: Cove's C names against the C files (spec 2.4, 3.6)
     void check_c_name(const Module &module, Symbol &sym, bool printed);
     std::string standing_declaration(const Symbol &sym, MacroQuestion &question);
+    void check_own_macro_spellings(const Module &module);
 
     // check.cpp: traversal, mirroring Resolver
     void check_definitions(DeclGroup *group);

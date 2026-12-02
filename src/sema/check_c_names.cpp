@@ -5,9 +5,12 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <set>
+#include <tuple>
 
 #include "sema/check_internal.h"
 #include "sema/collect.h"
+#include "sema/lookup.h"
 #include "sema/names.h"
 #include "support/diag.h"
 
@@ -76,7 +79,7 @@ bool spellable(const SemType *type) {
 
 /**
  * Check each Cove declaration whose C name some C file of the program declares or defines as a macro against the C
- * of each module (spec 2.4, 3.6).
+ * of each module, then each module's own `#define`s against its Cove names (spec 2.4, 3.6).
  */
 void Checker::check_c_names() {
     for (Symbol *sym : printed_symbols(_program)) {
@@ -86,6 +89,37 @@ void Checker::check_c_names() {
 
         for (const auto &module : _program.modules) {
             check_c_name(*module, *sym, prints(_program, *module, *sym));
+        }
+    }
+
+    for (const auto &module : _program.modules) {
+        check_own_macro_spellings(*module);
+    }
+}
+
+/**
+ * Report each own `#define` of `module` that spells a name the module sees unqualified as a Cove declaration whose C
+ * name is another spelling: its expansion is C, which looks the spelling up where it expands, and the generated C has
+ * no declaration of it there (spec 2.4).
+ */
+void Checker::check_own_macro_spellings(const Module &module) {
+    const Context *context = module.c_context;
+    std::set<std::tuple<std::string, uint32_t, std::string>> reported;  // each macro definition and name once
+
+    for (size_t d = 0; context != nullptr && d < context->own_macros.size(); ++d) {
+        for (const auto &[name, macro] : context->own_macros[d].macros) {
+            for (const std::string &use : macro.directive != 0 ? macro.lookups : std::vector<std::string>{}) {
+                const Symbol *sym = find_unqualified(module.scope, use);
+                bool other = sym != nullptr && !sym->c_name.empty() && sym->c_name != use;
+
+                if (other && reported.emplace(name, macro.directive, use).second) {
+                    uint32_t line = module.directive_lines[macro.directive - 1].first;
+                    Loc at{.file = module.file.get(), .line = line, .col = 1};
+                    error(at, "'#define " + name + "' spells '" + use + "', but the generated C names the Cove " +
+                                  "declaration '" + use + "' '" + sym->c_name + "', so the expansion does not reach " +
+                                  "it; pass it as an argument of a function-like macro (spec 2.4)");
+                }
+            }
         }
     }
 }
