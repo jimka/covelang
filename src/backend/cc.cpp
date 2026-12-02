@@ -496,9 +496,9 @@ int run_captured(const std::vector<std::string> &argv, std::string &out, std::st
     err = err_file.empty() ? "" : take_log(err_file);
 
     if (out_file.empty() || err_file.empty()) {
-        err = "cannot create a temporary file for the output of '" + argv.at(0) + "'";
+        err = "cannot create a temporary file for its output";
     } else if (status == -1) {
-        err = "cannot run '" + argv.at(0) + "': " + start_failure();
+        err = start_failure();
     }
 
     return status;
@@ -576,7 +576,7 @@ bool pkg_config(const std::string &option, const std::string &package, std::vect
 
     // Its warnings too, which a successful run may print.
     if (status == -1) {
-        error_general(err);
+        error_general("cannot run '" + argv.at(0) + "': " + err);
     } else {
         std::fputs(err.c_str(), stderr);
     }

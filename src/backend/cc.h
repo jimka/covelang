@@ -26,7 +26,8 @@ int run_process(const std::vector<std::string> &argv, const std::string &output 
 /**
  * Run `argv`, without a shell, with its stdout and stderr in two temporary files, read into `out` and `err`.
  *
- * @returns the wait status, or -1 when it could not be started, `err` then saying why.
+ * @returns the wait status, or -1 when it could not be started, `err` then saying why, as start_failure does, or that
+ * a temporary file for its output cannot be created.
  */
 int run_captured(const std::vector<std::string> &argv, std::string &out, std::string &err);
 

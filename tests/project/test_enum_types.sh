@@ -88,7 +88,7 @@ $(converts 21:14 'enum c_mode')" ]
 
 # A compiler that cannot be started: one warning, and the arithmetic on either enum has a type Cove cannot tell.
 warning="cove: warning: Cove cannot tell the underlying types of enums or the types of their constants, since the C \
-compiler cannot be asked: the C compiler '/nonexistent/cc' could not be started (spec 7.4)"
+compiler cannot be asked: the C compiler '/nonexistent/cc' could not be started: No such file or directory (spec 7.4)"
 cannot_tell="error: cannot tell whether argument 1 of 'take_int' converts to its [[exact]] parameter, since Cove does \
 not know the argument's type; cast the argument to the type it should have (spec 7.13)"
 sed -i '/take_int(x + 0);/d; /take_int(f);/d; /take_int(g);/d' source/main.cove
