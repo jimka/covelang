@@ -241,10 +241,11 @@ module's statics stay its own.
   would, since the C headers of a program are shared.
 - A floating `equal` is `==`, so NaN equals nothing, and `-0.0` equals `0.0`.
 - A mock does not replace C calling C, a macro's expansion, or a pointer to a C function saved before `mock` ran. A
-  static of anonymous struct type cannot be reached, and `sizeof` of a reached array of unknown size does not compile.
-  A reached static is declared in its module's header as written, so one whose declaration names another static, such
-  as `static int copy[sizeof table / sizeof table[0]];` or a `constexpr` defined from another, compiles only when a
-  test names that static too, and one that uses a macro its `.cove` file defines does not compile.
+  reached static of anonymous struct type is an error, as its header's declaration would define the struct again, and
+  `sizeof` of a reached array of unknown size does not compile. A reached static is declared in its module's header as
+  written, so one whose declaration names another static, such as `static int copy[sizeof table / sizeof table[0]];`
+  or a `constexpr` defined from another, is an error unless a test names that static too, and one that uses a macro
+  its `.cove` file defines does not compile.
   A test that mocks `std::test`'s own functions gets what it asked for. A parameter named like the C name that
   `[[export]]` gives a mocked function hides that function from its own hook, and the C compiler reports it.
 - The rest of what `std::test` exports (`Case`, `report`, `count_failure`, `print_failure`, `unequal`,

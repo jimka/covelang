@@ -48,7 +48,7 @@ import c "stdio.h";
 double puts(double x);
 ```
 
-That is `the C name 'puts' of function 'shout' clashes with the C of module 'main': libclang reports "conflicting types for 'puts'"`, at `shout`. A declaration that fits passes, and its module's header then leaves it to the C file's, so `-Wredundant-decls` stays quiet, unless Cove's carries an attribute C's may lack, which importers' calls need. A `static` C declaration of the name is an error, since Cove's declaration after it would take its internal linkage, which C reports only at the link or not at all. An own `#define` that spells a Cove name the generated C prints otherwise, `PAGE` for `main__PAGE`, is an error for the same reason.
+That is `the C name 'puts' of function 'shout' clashes with the C of module 'main': libclang reports "conflicting types for 'puts'"`, at `shout`. A declaration that fits passes, and its module's header then leaves it to the C file's, so `-Wredundant-decls` stays quiet, unless Cove's carries an attribute C's may lack, which importers' calls need. A `static` C declaration of the name is an error, since Cove's declaration after it would take its internal linkage, which C reports only at the link or not at all. A header declaration that would repeat a type definition, or name a static the header does not declare, is an error for the same reason, and so is an own `#define` that spells a Cove name the generated C prints otherwise, `PAGE` for `main__PAGE`.
 
 **Cost.** None at run time: the prefix is in the symbol name. Each module is one more `.c` file, which a project compiles only when it changed, and a module with nothing to compile gets none. `*` is resolved by the compiler and changes no generated C. The check of C names asks libclang one question per module for each declaration whose C name some C file of the program declares, which a program without `[[export]]` names of C declarations never does, and the answers are cached with the macro questions'.
 
@@ -60,6 +60,7 @@ That is `the C name 'puts' of function 'shout' clashes with the C of module 'mai
 - The later import winning, as in Python: which declaration a name reaches would depend on the order of the imports.
 - Comparing a Cove declaration with C's by Cove's type equality: it treats an unknown type as matching, keeps no compatibility of an enum with its underlying type, and would answer wrongly one way or the other; libclang knows C's rules.
 - Printing an own macro with the C names of the Cove declarations it spells: C looks a macro's names up where it expands, so the rewrite would change its meaning where a local of that name is in scope, and the text the developer wrote.
+- An exported `constexpr` defined in each importer through its module's header: the header has no includes of the module's imports and declares in source order, so an initializer that names another module's constant would not compile. A file-scope `constexpr` has internal linkage in C (C23 6.2.2), so it is `static` in Cove too, and an enumerator gives other modules a constant.
 
 ## Methods and impl blocks
 
