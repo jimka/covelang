@@ -72,3 +72,15 @@ int main(void) {
 
     return 0;
 }
+
+trait Hash { int hash(); }
+
+int hashed<T: Hash>(T *p) { return Hash::hash(p); }
+
+impl Hash for int { int hash() { return *self; } }
+
+int hashed_array(void) {
+    int numbers[3] = { 1, 2, 3 };
+
+    return Hash::hash(&numbers);
+}

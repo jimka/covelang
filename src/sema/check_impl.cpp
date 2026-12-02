@@ -533,7 +533,7 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     return function_result(member->sem);
 }
 
-/** The type of `Tr::m(p, args)`: method `m` of `Tr`'s impl for the struct `p` points to (spec 3.4). */
+/** The type of `Tr::m(p, args)`: method `m` of `Tr`'s impl for the type `p` points to (spec 3.4). */
 const SemType *Checker::trait_call_type(Expr *call) {
     Expr *callee = call->lhs;
     const Symbol &trait = *callee->name.sym;
@@ -549,17 +549,26 @@ const SemType *Checker::trait_call_type(Expr *call) {
         return _types.unknown();
     }
 
-    // The receiver must be a `T *` exactly; no auto-deref and no implicit `&` (a scaffold choice).
+    // The receiver must be a `T *` exactly, `T` a type Cove can see, whose impls find_type_trait_impl looks up (spec
+    // 3.8); no auto-deref and no implicit `&` (a scaffold choice).
     const Expr *first = call->args.front();
     const SemType *receiver = _types.decayed(first->sem);
     const Expr *address = strip_parens(first);
     bool addressed = address->kind == ExprKind::Unary && address->op == "&";    // `&h.v` is a `Vec *` in a const `h` too
-    bool points_to_tag = receiver->kind == SemKind::Pointer && receiver->base->kind == SemKind::Tag;
 
-    if (!points_to_tag) {
-        error(first->loc, "the first argument of '" + callee->name.spelling() + "' must point to a struct that "
+    if (receiver->kind != SemKind::Pointer || is_unknown(receiver->base)) {
+        error(first->loc, "the first argument of '" + callee->name.spelling() + "' must be a pointer to a type that "
                           "implements '" + trait.name + "', but it has type '" + describe_type(first->sem) +
                           "' (spec 3.4)");
+
+        return _types.unknown();
+    }
+
+    // A type parameter has no impl of its own; its bounds' methods are called as methods (spec 8.7).
+    if (receiver->base->kind == SemKind::Param) {
+        error(first->loc, "'" + callee->name.spelling() + "' cannot be called through a pointer to type parameter '" +
+                              receiver->base->param->name.name + "'; call it as 'p." +
+                              callee->name.segments.back().name + "()', which calls the bound's method (spec 8.7)");
 
         return _types.unknown();
     }
@@ -595,7 +604,7 @@ const SemType *Checker::trait_call_type(Expr *call) {
     return function_result(type);
 }
 
-/** `Tr::m(p)` where `p`'s struct has no impl of `Tr`, or one this file cannot see (spec 3.4, 3.5). */
+/** `Tr::m(p)` where the type `p` points to has no impl of `Tr`, or one this file cannot see (spec 3.4, 3.5). */
 void Checker::report_missing_trait_impl(const Expr *call, const SemType *type, const Symbol &trait,
                                         const ImplInfo *impl) {
     const Expr *first = call->args.front();

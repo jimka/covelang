@@ -70,8 +70,8 @@ struct ImplTable {
 };
 
 /**
- * The symbol of `type`'s own impls: a struct's tag symbol, else its entry in type_symbols; null if none. Qualifiers are
- * ignored.
+ * The symbol of `type`'s own impls: a struct's tag symbol, else its entry in type_symbols; null if none, as for a
+ * type impls are not for. Qualifiers are ignored.
  */
 const Symbol *impl_type_symbol(const ImplTable &table, const SemType *type);
 

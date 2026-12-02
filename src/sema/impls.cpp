@@ -84,6 +84,18 @@ const Symbol *impl_type_symbol(const ImplTable &table, const SemType *type) {
         return type->tag->sym;
     }
 
+    // Impls are for structs, built-in and vector types and pointers to them (spec 3.8); mangled_type would spell an
+    // array, the type of nullptr or an unknown type as `int`.
+    const SemType *inner = type;
+
+    while (inner->kind == SemKind::Pointer) {
+        inner = inner->base;
+    }
+
+    if (inner->kind != SemKind::Tag && inner->kind != SemKind::Builtin && inner->kind != SemKind::Vector) {
+        return nullptr;
+    }
+
     SemType unqualified = *type;
     unqualified.quals = 0;
     auto found = table.type_symbols.find(mangled_type(&unqualified));
