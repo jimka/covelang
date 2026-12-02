@@ -270,19 +270,46 @@ const Symbol *exported_function(const Program &program, const std::string &name)
 }
 
 /**
- * Why `target`, what mock names in `caller`'s body, cannot be mocked, or empty (spec 7.9); `sym` is the Cove function
- * it names, also through an `[[export]]` C name, or null for a C function.
+ * Why the C name `target`, what mock names in a function of `module`, cannot be mocked, or empty (spec 7.9). Whether a
+ * C function returns is asked of clang (CReader::returns), which reads every attribute and macro that says so.
  */
-std::string mock_refusal(const Program &program, const NamePath &target, const Symbol *sym, const Decl *caller) {
-    if (sym == nullptr) {
-        const CName *c = target.c_decl;
+std::string c_mock_refusal(const Program &program, const Module &module, const NamePath &target) {
+    const CName *c = target.c_decl;
 
-        // Optimization makes macros of some C functions, which matters only where a hook would replace their uses.
-        return program.mocks.hooks && program.c_macros.contains(target.spelling()) ? "it is a macro"
-               : c == nullptr ? "Cove sees no C function of that name (is its header imported here?)"
-               : c->type->kind != SemKind::Function && c->type->kind != SemKind::Unknown ? "it is not a function"
-               : c->noreturn ? "it does not return"
-                             : "";
+    // Optimization makes macros of some C functions, which matters only where a hook would replace their uses.
+    if (program.mocks.hooks && program.c_macros.contains(target.spelling())) {
+        return "it is a macro";
+    }
+
+    if (c == nullptr) {
+        return "Cove sees no C function of that name (is its header imported here?)";
+    }
+
+    if (c->type->kind != SemKind::Function && c->type->kind != SemKind::Unknown) {
+        return "it is not a function";
+    }
+
+    if (c->kind != CKind::Function || program.c_reader == nullptr) {
+        return "";
+    }
+
+    const MacroAnswer &answer = program.c_reader->returns(module, target.segments.back().name, c->type);
+
+    std::string problem = "with stand-ins for its arguments, C reports \"" + answer.problem + "\"";
+
+    return !answer.problem.empty() ? "Cove cannot tell whether it returns: " + problem
+           : !answer.falls_off     ? "it does not return"
+                                   : "";
+}
+
+/**
+ * Why `target`, what mock names in `caller`'s body in `module`, cannot be mocked, or empty (spec 7.9); `sym` is the
+ * Cove function it names, also through an `[[export]]` C name, or null for a C function.
+ */
+std::string mock_refusal(const Program &program, const Module &module, const NamePath &target, const Symbol *sym,
+                         const Decl *caller) {
+    if (sym == nullptr) {
+        return c_mock_refusal(program, module, target);
     }
 
     // A generic's body cannot tell which function its copy's type arguments reach (spec 8.6).
@@ -319,7 +346,7 @@ const Symbol *mock_function(const Expr &expr) {
     return in_std_test && (sym->name == "mock" || sym->name == "unmock") ? sym : nullptr;
 }
 
-void check_mock(Program &program, const Expr &call, const Decl *caller) {
+void check_mock(Program &program, const Module &module, const Expr &call, const Decl *caller) {
     const Symbol *function = mock_function(call);
 
     if (function == nullptr) {
@@ -343,7 +370,7 @@ void check_mock(Program &program, const Expr &call, const Decl *caller) {
 
     const Symbol *sym = target.sym != nullptr ? target.sym : exported_function(program, target.spelling());
 
-    if (std::string why = mock_refusal(program, target, sym, caller); !why.empty()) {
+    if (std::string why = mock_refusal(program, module, target, sym, caller); !why.empty()) {
         error(target.loc(), "cannot mock '" + target.spelling() + "': " + why +
                                 "; put a Cove function in between and mock that (spec 7.9)");
 

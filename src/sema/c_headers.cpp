@@ -68,6 +68,15 @@ constexpr unsigned ROLE_PROBES_START = 2;
 /** The lines, one per view, of each role probe (role_probes). */
 constexpr unsigned ROLE_VIEWS = 3;
 
+/**
+ * What the returns question's parse passes libclang in place of `-w` (CReader::returns): every warning off, the user's
+ * `-Werror` ones and the null-pointer warnings its stand-ins would give among them, then the one it reads.
+ */
+constexpr std::array<const char *, 2> RETURNS_FLAGS = {"-Wno-everything", "-Wreturn-type"};
+
+/** The text of clang 18's warning that control reaches the end of a function that returns a value (read_answer). */
+constexpr std::string_view FALLS_OFF = "non-void function does not return a value";
+
 /** What a role probe's parse passes libclang besides the flags: every error reported, each once (read_roles). */
 constexpr std::array<const char *, 2> ROLE_FLAGS = {"-ferror-limit=0", "-fno-spell-checking"};
 
@@ -166,7 +175,7 @@ public:
     bool load_cache();
     bool save_cache();
     const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags,
-                           const RoleProbe *probe);
+                           const RoleProbe *probe, bool warnings = false);
     void load_answers();
     bool save_answers();
 
@@ -180,7 +189,7 @@ private:
     std::vector<CHeaderLine> context(const Module &module, std::string &key) const;
     std::string context_source(const Module &module, const std::vector<CHeaderLine> &lines,
                                std::vector<unsigned> *starts) const;
-    CXTranslationUnit question_unit(const std::string &key, const std::string &source);
+    CXTranslationUnit question_unit(const std::string &key, const std::string &source, bool warnings);
     MacroAnswer read_answer(CXTranslationUnit unit, const RoleProbe *probe);
     std::string encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags);
     MacroAnswer decoded(const std::string &text, const std::vector<TagInfo *> &cove_tags);
@@ -243,6 +252,7 @@ private:
     CXIndex _question_index = nullptr;            // the parse of the last question's C file (question_unit)
     CXTranslationUnit _question = nullptr;
     std::string _question_key;                     // its context's key
+    bool _question_warnings = false;               // it was parsed with RETURNS_FLAGS
     std::vector<TagInfo *> _question_tags;         // the Cove tags of the question being read, which tag_of returns
 };
 
@@ -634,19 +644,6 @@ bool is_must_use(CXCursor function) {
     return found;
 }
 
-/**
- * True for a function its header says does not return: libclang shows GNU's attribute at the end of the function's
- * type, and `_Noreturn` and `[[noreturn]]` only in the declaration it prints, which a body may follow.
- */
-bool is_noreturn(CXCursor function) {
-    std::string type = take(clang_getTypeSpelling(clang_getCursorType(function)));
-    std::string text = take(clang_getCursorPrettyPrinted(function, nullptr));
-    std::string head = " " + text.substr(0, text.find('{'));  // a name holding it, set_Noreturn_handler, has no space
-
-    return type.ends_with("__attribute__((noreturn))") || head.find(" _Noreturn") != std::string::npos ||
-           head.find("[[noreturn]]") != std::string::npos;
-}
-
 /** `clang_getInclusions`' callback: hand each file and the in-memory file's line that included it to `reader`. */
 void visit_inclusion(CXFile file, CXSourceLocation *stack, unsigned depth, CXClientData reader);
 
@@ -776,7 +773,7 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         bool function = kind == CXCursor_FunctionDecl;
         CXType type = clang_getCursorType(cursor);
         CKind value = function ? CKind::Function : kind == CXCursor_VarDecl ? CKind::Variable : CKind::Constant;
-        c = &(out.values[name] = CName{convert(type), function && is_must_use(cursor), function && is_noreturn(cursor), value});
+        c = &(out.values[name] = CName{convert(type), function && is_must_use(cursor), value});
         c->type_place = type_place_of(function ? clang_getResultType(type) : type);
 
         if (kind == CXCursor_EnumConstantDecl) {
@@ -1014,7 +1011,10 @@ const SemType *HeaderReader::convert(CXType type) {
     return _types.with_quals(convert_unqualified(canonical), static_cast<uint8_t>(quals));
 }
 
-/** The semantic type of a canonical C type, ignoring its qualifiers; unknown for a type Cove does not model. */
+/**
+ * The semantic type of a canonical C type, ignoring its qualifiers; for a type Cove does not model, the unknown type of
+ * its spelling.
+ */
 const SemType *HeaderReader::convert_unqualified(CXType type) {
     auto builtin = std::ranges::find(BUILTIN_KINDS, type.kind, &std::pair<CXTypeKind, BuiltinKind>::first);
 
@@ -1047,6 +1047,8 @@ const SemType *HeaderReader::convert_unqualified(CXType type) {
         return _types.tag_type(tag_of(clang_getTypeDeclaration(type)));
     }
 
+    std::string spelling = take(clang_getTypeSpelling(clang_getUnqualifiedType(type)));  // convert adds them
+
     // `double _Complex` by its element type; GNU's complex integers stay unknown.
     if (type.kind == CXType_Complex) {
         constexpr auto COMPLEX_KINDS = std::to_array<std::pair<CXTypeKind, BuiltinKind>>({
@@ -1056,20 +1058,19 @@ const SemType *HeaderReader::convert_unqualified(CXType type) {
         CXTypeKind element = clang_getElementType(type).kind;
         const auto *row = std::ranges::find(COMPLEX_KINDS, element, &std::pair<CXTypeKind, BuiltinKind>::first);
 
-        return row != COMPLEX_KINDS.end() ? _types.builtin(row->second) : _types.unknown();
+        return row != COMPLEX_KINDS.end() ? _types.builtin(row->second) : _types.unknown(spelling);
     }
 
     // libclang 18 has no kind for a bit-precise type, which it spells `_BitInt(24)` or `unsigned _BitInt(24)`.
     constexpr std::string_view UNSIGNED = "unsigned ";
     constexpr std::string_view BIT_INT = "_BitInt(";
-    std::string spelling = take(clang_getTypeSpelling(clang_getUnqualifiedType(type)));  // convert adds them
     bool is_unsigned = spelling.starts_with(UNSIGNED);
     std::string bits = spelling.substr(is_unsigned ? UNSIGNED.size() : 0);
 
     if (type.kind == CXType_Unexposed && bits.starts_with(BIT_INT) && bits.ends_with(")")) {
         long long width = decimal_count(bits.substr(BIT_INT.size(), bits.size() - BIT_INT.size() - 1));
 
-        return width > 0 ? _types.bit_int(is_unsigned, static_cast<uint32_t>(width)) : _types.unknown();
+        return width > 0 ? _types.bit_int(is_unsigned, static_cast<uint32_t>(width)) : _types.unknown(spelling);
     }
 
     // gcc's `vector_size` and clang's `ext_vector_type` (spec 7.11).
@@ -1077,10 +1078,10 @@ const SemType *HeaderReader::convert_unqualified(CXType type) {
         const SemType *lane = _types.without_quals(convert(clang_getElementType(type)));
         long long lanes = clang_getNumElements(type);
 
-        return valid_vector(lane, lanes) ? _types.vector(lane, static_cast<uint8_t>(lanes)) : _types.unknown();
+        return valid_vector(lane, lanes) ? _types.vector(lane, static_cast<uint8_t>(lanes)) : _types.unknown(spelling);
     }
 
-    return _types.unknown();
+    return _types.unknown(spelling);
 }
 
 /** The semantic type of a C function type; libclang gives its parameters already adjusted to pointers. */
@@ -1646,7 +1647,6 @@ void HeaderReader::read_entries(std::istream &in) {
         size_t count = 0;
         size_t type = 0;
         int must_use = 0;
-        int noreturn = 0;
         int function_like = 0;
         int names_type = 0;
         int parenthesized = 0;
@@ -1716,11 +1716,11 @@ void HeaderReader::read_entries(std::istream &in) {
                 CName{.type = _types.unknown(), .kind = CKind::Macro};
             macro.function_like = function_like != 0;
         } else {
-            in >> index >> type >> must_use >> noreturn >> function_like >> names_type >> parenthesized >> params >>
+            in >> index >> type >> must_use >> function_like >> names_type >> parenthesized >> params >>
                 variadic >> system >> c_kind >> addressable >> roles >> uses;
             CDeclarations &c = context->entry(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
-            CName entry{types.at(type), must_use != 0, noreturn != 0, static_cast<CKind>(c_kind), addressable != 0};
+            CName entry{types.at(type), must_use != 0, static_cast<CKind>(c_kind), addressable != 0};
             in >> entry.directive;
             entry.constant = read_constant(in);
             in >> type >> name;
@@ -1783,6 +1783,8 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::function<Tag
     }
 
     in >> lanes >> bits;
+    std::string spelling;
+    std::getline(in, spelling);  // an unknown type's, after a space, which it may contain
 
     auto sem = static_cast<SemKind>(kind);
     auto builtin_kind = static_cast<BuiltinKind>(builtin);
@@ -1796,7 +1798,7 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::function<Tag
                           : sem == SemKind::Tag      ? _types.tag_type(*tag_at(tag))
                           : sem == SemKind::Nullptr  ? _types.nullptr_type()
                           : sem == SemKind::Vector   ? _types.vector(types.at(base), static_cast<uint8_t>(lanes))
-                                                     : _types.unknown();
+                                                     : _types.unknown(spelling.empty() ? "" : spelling.substr(1));
 
     return _types.with_quals(type, static_cast<uint8_t>(quals));
 }
@@ -1804,7 +1806,7 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::function<Tag
 /**
  * The index of `type` in `ids`, numbered as they are written. On its first use, append to `out` the `type` lines of
  * its parts, then its own: kind, qualifiers, builtin, variadic flag, the field `tag` writes for its tag, base, the
- * number and indexes of its parameters, its lanes and its `_BitInt` width.
+ * number and indexes of its parameters, its lanes, its `_BitInt` width and an unknown type's spelling, if any.
  */
 size_t HeaderReader::write_type(const SemType *type, std::ostream &out,
                                 std::unordered_map<const SemType *, size_t> &ids,
@@ -1828,7 +1830,8 @@ size_t HeaderReader::write_type(const SemType *type, std::ostream &out,
         out << ' ' << param;
     }
 
-    out << ' ' << static_cast<int>(type->lanes) << ' ' << type->bits << '\n';
+    out << ' ' << static_cast<int>(type->lanes) << ' ' << type->bits << (type->spelling.empty() ? "" : " ")
+        << type->spelling << '\n';
     size_t index = ids.size();
     ids.emplace(type, index);
 
@@ -1922,8 +1925,7 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                                               {"macro", &entry.macros}}) {
                 for (const auto &[name, c] : *names) {
                     body << word << ' ' << index << ' ' << write_type(c.type, head, _type_ids, tag_index) << ' '
-                         << static_cast<int>(c.must_use) << ' ' << static_cast<int>(c.noreturn) << ' '
-                         << static_cast<int>(c.function_like) << ' ' << static_cast<int>(c.names_type) << ' '
+                         << static_cast<int>(c.must_use) << ' ' << static_cast<int>(c.function_like) << ' ' << static_cast<int>(c.names_type) << ' '
                          << static_cast<int>(c.parenthesized) << ' ' << static_cast<int>(c.params) << ' '
                          << static_cast<int>(c.variadic) << ' ' << static_cast<int>(c.system) << ' '
                          << static_cast<int>(c.kind) << ' ' << static_cast<int>(c.addressable) << ' '
@@ -2013,17 +2015,24 @@ std::string HeaderReader::assert_file() {
 }
 
 /**
- * The parse of a question's C, `source`, for the C file of `key`: the last parse again when it was of that C file,
- * whose headers its precompiled preamble keeps, else a new one; null when libclang cannot parse it.
+ * The parse of a question's C, `source`, for the C file of `key`: the last parse again when it was of that C file and
+ * `warnings`, whose headers its precompiled preamble keeps, else a new one; null when libclang cannot parse it. With
+ * `warnings`, RETURNS_FLAGS take the place of the `-w` the constructor appends last.
  */
-CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std::string &source) {
+CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std::string &source, bool warnings) {
     std::vector<CXUnsavedFile> files = unsaved_c_files({_path.c_str(), source.data(), source.size()});
     auto count = static_cast<unsigned>(files.size());
 
     std::vector<const char *> args = _args;
+
+    if (warnings) {
+        args.pop_back();
+        args.insert(args.end(), RETURNS_FLAGS.begin(), RETURNS_FLAGS.end());
+    }
+
     args.insert(args.end(), ROLE_FLAGS.begin(), ROLE_FLAGS.end());
 
-    if (_question != nullptr && key == _question_key &&
+    if (_question != nullptr && key == _question_key && warnings == _question_warnings &&
         clang_reparseTranslationUnit(_question, count, files.data(), clang_defaultReparseOptions(_question)) == 0) {
         return _question;
     }
@@ -2036,6 +2045,7 @@ CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std:
 
     _question_index = _question_index != nullptr ? _question_index : clang_createIndex(0, 0);
     _question_key = key;
+    _question_warnings = warnings;
     unsigned options = CXTranslationUnit_PrecompiledPreamble | CXTranslationUnit_SkipFunctionBodies |
                        CXTranslationUnit_LimitSkipFunctionBodiesToPreamble;
 
@@ -2049,7 +2059,8 @@ CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std:
 
 /**
  * Read the probes of a question's parse into an answer (MacroAnswer), with libclang's first error in the question, and
- * the roles of the pieces of `roles` when it is not null (read_roles).
+ * the roles of the pieces of `roles` when it is not null (read_roles). The warning FALLS_OFF, matched by its fixed text
+ * as read_roles matches libclang 18's, sets `falls_off` at any severity, a `-Werror` one included, and is no error.
  */
 MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *roles) {
     MacroAnswer answer;
@@ -2099,8 +2110,12 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
         unsigned line = 0;
         clang_getPresumedLocation(clang_getDiagnosticLocation(diagnostic), &file, &line, nullptr);
 
-        if (clang_getDiagnosticSeverity(diagnostic) >= CXDiagnostic_Error && take(file) == QUESTION_FILE) {
-            answer.problem = answer.problem.empty() ? take(clang_getDiagnosticSpelling(diagnostic)) : answer.problem;
+        std::string text = take(clang_getDiagnosticSpelling(diagnostic));
+        bool question = take(file) == QUESTION_FILE;
+        answer.falls_off = answer.falls_off || (question && text == FALLS_OFF);
+
+        if (clang_getDiagnosticSeverity(diagnostic) >= CXDiagnostic_Error && question && text != FALLS_OFF) {
+            answer.problem = answer.problem.empty() ? text : answer.problem;
             error_lines.insert(line);
         }
 
@@ -2126,7 +2141,7 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
 }
 
 const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &snippet,
-                                     const std::vector<TagInfo *> &cove_tags, const RoleProbe *probe) {
+                                     const std::vector<TagInfo *> &cove_tags, const RoleProbe *probe, bool warnings) {
     std::string key;
     std::vector<CHeaderLine> lines = context(module, key);
     std::string digest = text_digest(key + "\n" + snippet);
@@ -2146,7 +2161,7 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
     // After the headers, so that the preamble holds them alone.
     std::string source = context_source(module, lines, nullptr) + std::string(C_PRELUDE) + "\n#line 1 \"" +
                          std::string(QUESTION_FILE) + "\"\n" + snippet;
-    CXTranslationUnit unit = question_unit(key, source);
+    CXTranslationUnit unit = question_unit(key, source, warnings);
     _question_tags = cove_tags;
     MacroAnswer unread;
     unread.problem = "libclang cannot read the C headers";
@@ -2160,9 +2175,9 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
 
 /**
  * An answer as save_answers writes it: its types (write_type), their tags by the header cache's index or as `c<k>` for
- * the `k`th of `cove_tags`, then `result <type> <value> <declares_at_file_scope> <addressable>`, a `declared <type>
- * <kind> <name>` line per name, a `roles` line (role_word) and a `problem` line; "" for one whose types hold another tag, which only
- * this run's parses know.
+ * the `k`th of `cove_tags`, then `result <type> <value> <declares_at_file_scope> <addressable> <falls_off>`, a
+ * `declared <type> <kind> <name>` line per name, a `roles` line (role_word) and a `problem` line; "" for one whose
+ * types hold another tag, which only this run's parses know.
  */
 std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags) {
     std::ostringstream out;
@@ -2186,7 +2201,7 @@ std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<T
     }
 
     out << "result " << type << ' ' << value << ' ' << static_cast<int>(answer.declares_at_file_scope) << ' '
-        << static_cast<int>(answer.addressable) << '\n';
+        << static_cast<int>(answer.addressable) << ' ' << static_cast<int>(answer.falls_off) << '\n';
 
     for (size_t i = 0; i < declared.size(); i++) {
         out << "declared " << declared[i] << ' ' << static_cast<int>(answer.declares[i].kind) << ' '
@@ -2215,7 +2230,7 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
         if (word == "type") {
             types.push_back(read_type(in, tag_at, types));
         } else if (word == "result") {
-            in >> type >> value >> answer.declares_at_file_scope >> answer.addressable;
+            in >> type >> value >> answer.declares_at_file_scope >> answer.addressable >> answer.falls_off;
             answer.type = types.at(type);
             answer.value = types.at(value);
         } else if (word == "declared") {
@@ -2411,6 +2426,18 @@ const std::vector<MacroRole> &CReader::macro_roles(const Module &module, const R
 
 const MacroAnswer &CReader::macro_call(const Module &module, const std::string &text) {
     return ask(module, "typedef " + text + " __cove_type__;\nvoid __cove_stmt__(void) {\n    " + text + ";\n}\n", {});
+}
+
+const MacroAnswer &CReader::returns(const Module &module, const std::string &name, const SemType *function) {
+    std::string arguments;
+
+    for (const SemType *param : function->params) {
+        arguments += arguments.empty() ? "" : ", ";
+        arguments += "(*(__typeof__(" + c_declaration(param, "") + ") *)0)";
+    }
+
+    return _state->reader.ask(module, "int __cove_returns__(void) {\n    " + name + "(" + arguments + ");\n}\n", {},
+                              nullptr, true);
 }
 
 bool CReader::save() {

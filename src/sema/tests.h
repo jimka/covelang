@@ -37,9 +37,9 @@ bool collect_tests(Program &program);
 const Symbol *mock_function(const Expr &expr);
 
 /**
- * Check `call`, in `caller`'s body (null at file scope), if it calls mock or unmock, and record what it mocks where
- * mocks have hooks (spec 7.9).
+ * Check `call`, in `caller`'s body (null at file scope) in `module`, if it calls mock or unmock, and record what it
+ * mocks where mocks have hooks (spec 7.9).
  */
-void check_mock(Program &program, const Expr &call, const Decl *caller);
+void check_mock(Program &program, const Module &module, const Expr &call, const Decl *caller);
 
 } // namespace cove

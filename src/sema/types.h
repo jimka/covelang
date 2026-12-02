@@ -40,6 +40,7 @@ struct SemType {
     const TypeParam *param = nullptr;        // Param
     uint8_t lanes = 0;                       // Vector: the lane count as written, 3 included; `base` is the lane type
     uint32_t bits = 0;                       // Builtin BitInt and UnsignedBitInt: the N of `_BitInt(N)` (C23 6.2.5)
+    std::string spelling;                    // Unknown: the C type a declaration gives, as libclang spells it, or empty
 };
 
 /** Where a C header declares something, as libclang's expansion location gives it; no file for none. */
@@ -87,8 +88,11 @@ Substitution bind_function_type_args(const Symbol &function, const std::vector<c
 /** Owns every semantic type of the program. */
 class TypeTable {
 public:
-    /** The type of anything the frontend cannot see: names from C headers, macros and the like. */
-    const SemType *unknown();
+    /**
+     * The type of anything the frontend cannot see: names from C headers, macros and the like; one per `spelling`, the
+     * unqualified C type a C declaration gives that Cove does not model, `_Float16`, or empty for any other.
+     */
+    const SemType *unknown(const std::string &spelling = "");
 
     /** An unqualified builtin type. */
     const SemType *builtin(BuiltinKind kind);
@@ -169,11 +173,10 @@ private:
 
     std::deque<SemType> _types;
     std::deque<TagInfo> _tags;
-    const SemType *_unknown = nullptr;
     const SemType *_nullptr = nullptr;
     std::unordered_map<BuiltinKind, const SemType *> _builtins;
     std::map<std::tuple<SemKind, uint8_t, BuiltinKind, const SemType *, std::vector<const SemType *>, bool, TagInfo *,
-                        std::vector<const SemType *>, const TypeParam *, uint8_t, uint32_t>,
+                        std::vector<const SemType *>, const TypeParam *, uint8_t, uint32_t, std::string>,
              const SemType *>
         _interned;
     std::map<std::pair<const Symbol *, std::vector<const SemType *>>, TagInfo *> _instances;
@@ -293,14 +296,14 @@ std::string mangled_type(const SemType *type);
 std::string copy_c_name(const Symbol &generic, const std::vector<const SemType *> &args);
 
 /**
- * `type` as a copy spells it in C: bare if it is an unqualified builtin, tag or vector, else through `typeof` (spec
- * 7.11, 8.5).
+ * `type` as a copy spells it in C: bare if it is an unqualified builtin, tag, vector or unknown type with a spelling,
+ * else through `typeof` (spec 7.11, 8.5).
  */
 std::string c_type_spelling(const SemType *type);
 
 /**
  * A declaration of `name` with semantic type `type` as C spells it, for a question's definitions (CReader::ask): an
- * array has one element, since semantic types keep no size.
+ * array has one element, since semantic types keep no size, and an unknown type its C spelling (SemType::spelling).
  */
 std::string c_declaration(const SemType *type, const std::string &name);
 

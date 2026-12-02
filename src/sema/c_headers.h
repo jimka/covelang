@@ -28,9 +28,6 @@ struct CName {
     /** A function its header marks `[[nodiscard]]` or `__attribute__((warn_unused_result))` (spec 6.1). */
     bool must_use = false;
 
-    /** A function its header marks `noreturn`, `_Noreturn` or `[[noreturn]]`, which no test can mock (spec 7.9). */
-    bool noreturn = false;
-
     /** What it is: a variable is an lvalue (spec 3.4 step 6), a macro an editor colours as one (cove check --index). */
     CKind kind = CKind::Variable;
 
@@ -249,6 +246,9 @@ struct MacroAnswer {
 
     /** A role probe's answer (CReader::macro_roles): one role per argument. */
     std::vector<MacroRole> roles;
+
+    /** The returns question (CReader::returns): clang warns that control reaches the end of `__cove_returns__`. */
+    bool falls_off = false;
 };
 
 /** A call of `callee` with marker arguments whose pieces `shape` gives, `a` for one with tokens, `e` an empty one. */
@@ -304,6 +304,13 @@ public:
 
     /** The role of each argument of a call of `probe.callee`, written as is, in `module`'s C file (spec 2.4). */
     const std::vector<MacroRole> &macro_roles(const Module &module, const RoleProbe &probe);
+
+    /**
+     * Whether the C function `name` of type `function` can return, asked in `module`'s C file (spec 7.9): a call of it
+     * with a stand-in per parameter ends a function that returns `int`, and clang warns that control reaches the end
+     * exactly when the call can return (MacroAnswer::falls_off), whatever attribute or macro says it does not.
+     */
+    const MacroAnswer &returns(const Module &module, const std::string &name, const SemType *function);
 
     /** Write `cove-c-macros.cache` when this run asked a question it did not answer; false after reporting. */
     bool save();
