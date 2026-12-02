@@ -541,6 +541,15 @@ Designated initializers may use promoted field names, resolved by the same looku
 - Initializing the composed field as a whole (`.base = { … }`) also works. Using both forms for the same composed field in one brace list is an error. This covers every composed field on the promoted path: `.outer = { … }` together with a `.y` promoted through `outer.base` is an error. Writing the path out (`.base = { … }, .base.x = 1`) keeps its C meaning.
 - A designator that names a method, or no member, is an error.
 - A positional item directly after a promoted designator is an error, because C would continue inside the composed field: write `{ .x = 1, .y = 2 }`, not `{ .x = 1, 2 }`.
+- Positional items follow C's current-object rule (C23 6.7.10). An item for a struct, union, array or vector member or element that is neither a brace list nor of that type starts brace elision: it fills the aggregate's first member or element, and the items after it fill the rest. A designator moves the place, and the positional items after it continue from the next member or element. A union takes one item, an anonymous struct or union member counts as one member, and a 3-lane vector four lanes, as C stores it (7.11). Cove places every item this way, a C struct's members included, and checks it against its member or element. With `struct In { int a; int b; }`:
+
+    | List | Where the items go |
+    | --- | --- |
+    | `R r = { 1, 2, "abc" };`, `struct R { In in; Str s; }` | `r.in.a`, `r.in.b`, and `r.s`, a `Str` of length 3 (7.7) |
+    | `D d = { .in.b = 5, "abc" };`, `struct D { In in; Str s; }` | `d.in.b`, then `d.s` |
+    | `W w = { 1, 2, 3, 4, "abc" };`, `struct W { struct c_rec r; Str s; }`, a header defining `struct c_rec { int a[2]; union { int i; float f; }; int z; };` | `w.r.a[0]`, `w.r.a[1]`, `w.r.i`, `w.r.z`, `w.s` |
+
+- Where an item's place depends on what Cove cannot see, a member, element or item of a type it cannot see (2.4), an array length or designator index it cannot compute, or a list's type parameter, opaque in a generic body (8.4), the items after it pass to C as written, which places them by its own rule. The first of them whose meaning depends on its place, a literal that would become a `Str` (7.7) or a brace list, gets a warning that says why: with `struct H { half h; Str s; }`, `half` a typedef of `_Float16`, `H h = { 1, "lost" };` warns at `"lost"` that the item before it initializes a member whose type Cove cannot see. A designated item that Cove can follow puts the place back on its path.
 
 ### 5.6 Conversions
 
@@ -863,10 +872,10 @@ int main() {
 }
 ```
 
-- A literal converts in these places: the initializer of an object at any scope, including a brace list item whose position the compiler follows (5.5); an argument whose parameter in the callee's prototype is `Str`, in any call form of 3.4, but not an argument after `...`; the value of `return` in a function returning `Str`, and a value of `return a, b;` whose element type is `Str` (6.2); the right operand of `=`; and a branch of `?:` that is itself in one of these places. Parentheses around the literal make no difference. The type may be `Str` with any qualifiers, through any typedef.
+- A literal converts in these places: the initializer of an object at any scope, including a brace list item, wherever brace elision and designators place it (5.5); an argument whose parameter in the callee's prototype is `Str`, in any call form of 3.4, but not an argument after `...`; the value of `return` in a function returning `Str`, and a value of `return a, b;` whose element type is `Str` (6.2); the right operand of `=`; and a branch of `?:` that is itself in one of these places. Parentheses around the literal make no difference. The type may be `Str` with any qualifiers, through any typedef.
 - A literal converts when it is a `char` array (2.4): its pieces have no encoding prefix and its string macros expand to none, so `"%" PRId64` and `PRId64 "\n"` convert. The `u8`, `u`, `U` and `L` forms, a literal with such a piece, and one with no Cove type (2.4) keep their C meaning.
 - The `Str`'s `data` points to the literal's array, which has static storage duration (C23 6.4.5), so it stays valid after the function returns. Its `len` counts every byte of the array but the terminating null character: `"a\0b"` has length 3, and `""` has length 0, with `data` pointing at the null character.
-- A positional literal item for a `Str` member or element fills it whole, so brace elision (C23 6.7.10) never starts at it. A brace list for a `Str` object itself keeps its C meaning, since its first member is `const char *`. Where the compiler cannot follow a brace list's position (5.5), a literal item keeps its C meaning. Brace elision that starts at an enclosing aggregate keeps its C meaning too: with `struct Outer { Entry e; int x; }`, `Outer o = { "one", 1, 2 };` initializes `o.e.key` as C does, its `data` from `"one"` and its `len` from 1, and `o.e.value` from 2, so give each `Str` member's aggregate its own braces, `{ { "one", 1 }, 2 }`.
+- A positional literal item for a `Str` member or element fills it whole, so brace elision (C23 6.7.10) never starts at it, also where brace elision into an enclosing aggregate brought the item: with `struct Outer { Entry e; int x; }`, `Outer o = { "one", 1, 2 };` makes `o.e.key` `"one"` of length 3, `o.e.value` 1 and `o.x` 2. A brace list for a `Str` object itself keeps its C meaning, since its first member is `const char *`.
 
     | Cove | Meaning |
     | --- | --- |
@@ -877,15 +886,16 @@ int main() {
 
 - Everywhere else a literal is C's `char` array: `printf("hi")`, `const char *p = "hi";`. A literal never converts to a `std::text::utf8::Utf8` (section 9).
 
-When the literal itself, not in parentheses, is the whole initializer of an object or of a brace list item, it lowers to a brace list of `Str`'s two fields; everywhere else, to a compound literal of `Str`'s struct type holding that list. In module `m`:
+When the literal itself, not in parentheses, is the whole initializer of an object or of a brace list item, it lowers to a brace list of `Str`'s two fields, after the designators of its place when brace elision put it or the items before it in an aggregate the list does not brace; everywhere else, to a compound literal of `Str`'s struct type holding that list. In module `m`:
 
 | Cove | Generated C |
 | --- | --- |
 | `Str s = "hi";` | `struct std__string__Str s = { "hi", sizeof("hi") - 1 };` |
 | `static const Str w[] = { "if" };` | `static const struct std__string__Str w[] = {{ "if", sizeof("if") - 1 }};` |
 | `n = m::width("abc");` | `n = m__width((struct std__string__Str){ "abc", sizeof("abc") - 1 });` |
+| `static const Outer o = { "one", 1, 2 };` | `static const struct m__Outer o = {.e.key = { "one", sizeof("one") - 1 }, 1, 2};` |
 
-Why the lowering is C23-equivalent: the array converts to a pointer to its first element, which initializes `data` (C23 6.3.2.1, 6.7.10). `sizeof` of a string literal is the size of its array, the terminating null character included, and its operand is not evaluated (C23 6.4.5, 6.5.3.4), so the length is an integer constant expression and no second string exists. A brace list of an address constant and an integer constant expression is a valid initializer for an object of static storage duration (C23 6.6, 6.7.10); a compound literal is not, which is why a whole initializer gets the braces alone.
+Why the lowering is C23-equivalent: the array converts to a pointer to its first element, which initializes `data` (C23 6.3.2.1, 6.7.10). `sizeof` of a string literal is the size of its array, the terminating null character included, and its operand is not evaluated (C23 6.4.5, 6.5.3.4), so the length is an integer constant expression and no second string exists. A brace list of an address constant and an integer constant expression is a valid initializer for an object of static storage duration (C23 6.6, 6.7.10); a compound literal is not, which is why a whole initializer gets the braces alone. A designator puts the brace list where brace elision put the literal, which C would otherwise read as the enclosing aggregate's list, and gcc 13 as a vector's after an elided vector, and the positional items after it continue from the next member, as they did after the literal (C23 6.7.10).
 
 ### 7.8 Tests
 
@@ -1005,7 +1015,7 @@ typedef float V8f [[gnu::vector_size(32)]];       // C's form: 32 bytes, 8 lanes
 
     Read, a swizzle of several lanes gives a new vector, not an lvalue: only `=` and compound assignment store through it, as the table shows. So `&`, `++` and `--` on it are errors, as is any write into its lanes through another swizzle or a subscript, such as `v.xy.x = 1`, and a destructuring target that is one or reaches into one (6.3), such as `v.zw` in `n, v.zw = f();`. A lane, `v.x` or `v[0]`, has no address, as clang has it, so a method called on one receives a copy (3.4 step 6). A letter past the lane count (`p.w` on a `Vec3`), a swizzle of a vector of more than 4 lanes (use subscripts) and a swizzle after `?.` or `->` are errors. A swizzle counts as a field in member lookup (3.4): it comes before a method of the same name. Its object is evaluated once.
 
-- **Brace lists.** A vector item without a designator in a vector's brace list gives all its lanes: `(Vec4){ p, 1 }`, `Vec4 h = { v.xy, v.zw };`. The items may not give more lanes than the vector has: `(Vec3){ 1, 2, 3, 4 }` is an error. Missing lanes are zero, as in C.
+- **Brace lists.** A vector item without a designator in a vector's brace list gives all its lanes: `(Vec4){ p, 1 }`, `Vec4 h = { v.xy, v.zw };`. The items may not give more lanes than the vector has: `(Vec3){ 1, 2, 3, 4 }` is an error. Missing lanes are zero, as in C. An item that brace elision from an enclosing list (5.5) puts in a 3-lane vector's hidden fourth lane is an error; give the vector its own braces.
 - **Impls, generics, bounds.** A vector type takes impls as a built-in type does (3.8): `dot` in `impl Vec3` is `main__float_x3__dot`, and `impl float<3>` names the same type as `impl Vec3`. It may be a type argument (8.3), with the mangled form `float_x4` (8.5). It satisfies `Add`, `Sub`, `Mul` and `Div` through C's operators, and not `Eq` or `Ord` (8.8).
 - **Lowering.** A vector type prints as `typeof(float __attribute__((vector_size(4 * sizeof(float)))))`, 3 lanes as 4, its qualifiers before it and its lane type as written (`int32_t<4>` prints `typeof(int32_t __attribute__((vector_size(4 * sizeof(int32_t)))))`), and a typedef of one as `typedef typeof(…) main__Vec3;`; a typedef in C's form keeps its attribute. Each value read more than once goes in a temporary `[[maybe_unused]] <spelled type> cove_n<line>_<col>_<level>__;`, placed before the statement as in 7.4: level 0 for a mask, a swizzle's object or a written value, 1 for the address written into, 2 for a spread item. With `V2` and `V4` standing for the spelled types and `T t0;` for each temporary's declaration, in module `main`, with `Vec4 v, x`, `Vec2 u, w`, `Vec3 a, c, p`, `Vec4 *g()`, `Vec3 f()` and `Vec4 h()`:
 
