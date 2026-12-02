@@ -1,0 +1,7 @@
+trait Show {
+    int shown() const;
+}
+
+int print<T: Show>(T x) {
+    return x.shown();
+}

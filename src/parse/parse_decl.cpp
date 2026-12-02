@@ -983,7 +983,7 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name, DeclContext ct
     if (macro != nullptr && macro->type != nullptr) {
         Type *type = _ast.make<Type>(TypeKind::Macro, peek().loc);
         type->macro_text = macro_call_text(name_at);
-        type->macro_type = macro->type;
+        type->macro_answer = macro;
         type->name = parse_name_path();
         skip_balanced();
 

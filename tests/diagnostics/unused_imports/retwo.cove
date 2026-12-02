@@ -1,0 +1,2 @@
+// Passes on one, as reone does.
+export import one;

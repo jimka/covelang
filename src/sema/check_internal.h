@@ -65,6 +65,8 @@ struct MacroQuestion {
     std::vector<TagInfo *> defined;  // those it defines, which they hold by value
     std::string declarations;        // `struct main__Node;` per tag
     std::string definitions;         // `struct main__Node { … };` per defined tag, inner ones first
+    std::string stand_ins;           // `typedef struct vec_point __cove_arg_0;` per stand-in, after the definitions
+    size_t arguments = 0;            // the stand-ins so far
 };
 
 /** The outcome of looking up member `m` in a struct or union (spec 3.4 steps 2–5, 4.1 rule 3, 5.2). */
@@ -284,7 +286,7 @@ private:
     bool reject_lane_group_operation(const Expr *operand, const std::string &op);
     const SemType *comma_type(Expr *expr);
     const SemType *call_type(Expr *expr);
-    const SemType *macro_call_type(Expr *call);
+    const SemType *macro_call_type(Expr *call, bool statement);
     const SemType *string_literal_type(Expr *literal);
 
     /**

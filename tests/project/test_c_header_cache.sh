@@ -216,3 +216,13 @@ for dir in places collisions; do
     test "$cold" = "$warm"
     test "$(grep -E '^[^ ]+:[0-9]+:[0-9]+: (error|warning|note): ' <<<"$warm")" = "$(sed "s|^|$dir/|" "$dir/expected.txt")"
 done
+
+# What a macro's expansion and a module's own headers reference is read back from the caches as it was written: a warm
+# run finds the unused imports a cold one does (docs/build.md, warn_unused_imports).
+cp -r "$(dirname "$0")/../diagnostics/unused_imports" unused
+cold=$("$COVE" emit unused/main.cove -d unused/c --warn-unused-imports 2>&1 >/dev/null)
+test -s unused/c/cove-c-headers.cache
+test -s unused/c/cove-c-macros.cache
+warm=$("$COVE" emit unused/main.cove -d unused/c --warn-unused-imports 2>&1 >/dev/null)
+test "$cold" = "$warm"
+test "$(grep -E '^[^ ]+: warning: ' <<<"$warm")" = "$(sed 's|^|unused/|' unused/expected.txt)"

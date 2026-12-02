@@ -1,0 +1,4 @@
+// A struct whose name twin_b and twin_c declare too; main.cove lists this one.
+struct Twin {
+    int n;
+}

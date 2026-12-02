@@ -70,6 +70,12 @@ struct CName {
     std::vector<std::string> uses{};
 
     /**
+     * An object-like macro: the C declarations its expansion references, as libclang reads its probe, by key, a name
+     * or a tag as `struct tm` (find_in_c_file); a reference to a macro it reaches through `uses` is none.
+     */
+    std::vector<std::string> references{};
+
+    /**
      * For a name the module's own preprocessor lines bring: 1 + the index into Module::directive_lines of the `#define`
      * or `#include` that brings it, which a use must follow (spec 2.4); 0 for a name of an `import c` header.
      */
@@ -170,6 +176,8 @@ struct Context {
     std::vector<CDeclarations> own_macros;            // per own preprocessor line: in `macros`, the records that
                                                       // change after it, each typed there
     std::vector<std::vector<std::string>> own_removed;  // per own preprocessor line: the macros it removes
+    std::vector<std::vector<uint32_t>> relies;        // per header line, then one for the own `#include`s: the earlier
+                                                      // lines of other modules whose files it relies on (read_reliance)
     std::set<std::string> files;                      // every file its parse read, as libclang names it
 
     /** The entry the cache's index names: `names`, then `hidden`, then `own_macros`. */
@@ -315,6 +323,12 @@ struct MacroAnswer {
 
     /** The returns question (CReader::returns): clang warns that control reaches the end of `__cove_returns__`. */
     bool falls_off = false;
+
+    /**
+     * The C declarations the probes reference outside the question's own C, and the macros its own text expands, by
+     * key (CName::references), sorted, which unused imports reads.
+     */
+    std::vector<std::string> references;
 };
 
 /** A call of `callee` with marker arguments whose pieces `shape` gives, `a` for one with tokens, `e` an empty one. */

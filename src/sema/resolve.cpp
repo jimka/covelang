@@ -265,8 +265,11 @@ private:
 
         resolve_type(impl.type);  // a type-name head (spec 3.8), which the checker lowers to check its bounds (8.7)
 
-        // A C struct or type the head names is placed as any C name or tag is (spec 2.4, 3.7, 3.8).
-        bool c_head = impl.target.segments.size() == 1 && lookup_module_level(_module, impl.target.segments) == nullptr;
+        // A C struct or type the head names, also as `m::ctype`, is placed as any C name or tag is (spec 2.4, 2.5, 3.7,
+        // 3.8), which records it for the index and unused imports.
+        size_t segments = impl.target.segments.size();
+        bool c_head = impl.head == nullptr &&
+                      (segments == 1 || (segments == 2 && c_exports_naming(impl.target) != nullptr));
 
         if (impl.target_is_tag && impl.target.sym->is_c_struct()) {
             check_c_tag(impl.target, TagKind::Struct);
@@ -277,7 +280,7 @@ private:
 
         // Collection made the symbol of an instance; `Self` names its generic with the head's arguments.
         bool instance = impl.target.sym->type != nullptr && impl.target.sym->type->kind == SemKind::Tag;
-        _self_sym = instance ? struct_behind(*lookup_module_level(_module, impl.target.segments)) : impl.target.sym;
+        _self_sym = instance ? struct_behind(*impl.head) : impl.target.sym;
         _self_type_args = impl.target.type_args.empty() ? nullptr : &impl.target.type_args;
         _self_impl = &impl;
 
@@ -1075,8 +1078,11 @@ private:
     }
 
     void resolve_value_name(NamePath &path) {
-        // A name not yet typed after `::`, which the parser reported (parse_name_path): left unbound, with no finding.
+        // A name not yet typed after `::`, which the parser reported (parse_name_path): left unbound, with no finding,
+        // but with what its head names, for the editor.
         if (path.segments.back().name.empty()) {
+            record_unfinished_head(path);
+
             return;
         }
 
@@ -1129,8 +1135,9 @@ private:
 
     /**
      * Resolve the impl forms of a qualified value name (spec 3.4): `T::f`, `T::Tr::f` and `Tr::m`, where `T` and `Tr`
-     * may be module-qualified and `T` may be `Self`, a C typedef of a struct or a Cove typedef of one (spec 3.7).
-     * Returns false for a plain `module::name`, which the caller resolves.
+     * may be module-qualified and `T` may be `Self`, a C typedef of a struct or a Cove typedef of one (spec 3.7),
+     * recording what `T` and `Tr` name as written in `path.qualifiers`. Returns false for a plain `module::name`, which
+     * the caller resolves.
      */
     bool resolve_impl_path(NamePath &path) {
         std::span<const Ident> segments = path.segments;
@@ -1143,14 +1150,17 @@ private:
 
         std::span<const Ident> rest = segments.subspan(head_length);
         const TagInfo *c_struct = is_self ? nullptr : c_typedef_struct(_module, segments.first(head_length));
+        path.qualifiers.assign(segments.size() - 1, {});
 
         if (c_struct != nullptr) {
+            path.qualifiers[head_length - 1].c_typedef = c_typedef_name(_module, segments.first(head_length));
             resolve_type_path(path, c_struct->sym, rest);
 
             return true;
         }
 
         Symbol *head = is_self ? _self_sym : lookup_module_level(_module, segments.first(head_length));
+        path.qualifiers[head_length - 1].sym = is_self ? nullptr : head;
 
         if (is_self) {
             path.self_impl = _self_impl;
@@ -1187,6 +1197,19 @@ private:
     static std::string self_call_advice(const NamePath &path) {
         return "; an impl's static functions on it are called as 'Self::" + path.segments.back().name +
                "()' inside the impl (spec 3.4, 3.8)";
+    }
+
+    /** In `T::` with no name typed after it yet, record what `T` names (NamePath::qualifiers), as resolve_impl_path. */
+    void record_unfinished_head(NamePath &path) const {
+        size_t head_length = reference_length(_module, path.segments);
+
+        if (path.segments[0].name == "Self" || head_length >= path.segments.size()) {
+            return;
+        }
+
+        std::span<const Ident> head = std::span(path.segments).first(head_length);
+        path.qualifiers.assign(path.segments.size() - 1, {});
+        path.qualifiers[head_length - 1] = {lookup_module_level(_module, head), c_typedef_name(_module, head)};
     }
 
     /**
@@ -1328,6 +1351,8 @@ private:
         if (trait == nullptr) {
             return;
         }
+
+        path.qualifiers[path.segments.size() - 2].sym = trait;
 
         const ImplInfo *impl = find_trait_impl(_impls, type, *trait);
         impl = impl == nullptr && generic != nullptr ? find_trait_impl(_impls, *generic, *trait) : impl;

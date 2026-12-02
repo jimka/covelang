@@ -145,9 +145,10 @@ bool allowed_type(const SemType *type) {
 /**
  * Resolve an impl's struct (spec 3): a struct declared in a Cove module, or a C struct named by a C typedef, a Cove
  * typedef of one or `struct X` (spec 3.7); or a built-in or pointer type, written as a type name or named by a
- * typedef, whose symbol is in ImplTable::type_symbols (spec 3.8). Reports and returns null otherwise.
+ * typedef, whose symbol is in ImplTable::type_symbols (spec 3.8). Reports and returns null otherwise. Sets
+ * `impl.head` to the module-level symbol the head's name names.
  */
-Symbol *resolve_impl_struct(Program &program, const Module &module, const ImplDecl &impl) {
+Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &impl) {
     const NamePath &path = impl.target;
 
     if (impl.type != nullptr) {
@@ -182,6 +183,7 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, const ImplDe
     TagInfo *c_struct = is_tag ? nullptr : c_typedef_struct(module, path.segments);
     const SemType *c_type = is_tag || c_struct != nullptr ? nullptr : c_typedef_type(module, path.segments);
     Symbol *sym = c_struct != nullptr || c_type != nullptr ? nullptr : lookup_module_level(module, path.segments);
+    impl.head = sym != nullptr && (!is_tag || sym->kind == SymbolKind::Tag) ? sym : nullptr;
     Symbol *target = sym != nullptr && (!is_tag || sym->kind == SymbolKind::Tag) ? struct_behind(*sym) : nullptr;
     // A name `*` imports make ambiguous, reported by lookup_module_level, is neither unknown nor a C struct (spec 2.5).
     bool ambiguous = !path.is_qualified() && module.scope.ambiguous_imports.contains(path.segments[0].name);

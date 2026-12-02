@@ -308,6 +308,9 @@ struct Program {
     /** Why Cove cannot tell the type of a function-like macro call's value (spec 2.4), by call; set by the checker. */
     std::unordered_map<const Expr *, std::string> untyped_calls;
 
+    /** The trait impls the bounds of each module's code found (Checker::satisfies), which unused imports reads. */
+    std::unordered_map<const Module *, std::unordered_set<const ImplInfo *>> bound_impls;
+
     /**
      * What `<executable>.cove-names` lists, as emit_program prints them: `function` or `type`, the C name, the Cove
      * name and the definition line of each function definition and instance, each printed copy under its own C name

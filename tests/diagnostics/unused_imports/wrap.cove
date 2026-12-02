@@ -1,0 +1,7 @@
+import std::libc::io;
+import std::libc::math;
+import c "wrap.h";
+
+int wrap_count(void) {
+    return 0;
+}

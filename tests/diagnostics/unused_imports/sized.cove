@@ -1,0 +1,8 @@
+// A type argument names tmdef's typedef, not `struct tm`, so it marks tmdef, and the time import is unused.
+import tmdef;
+import std::libc::time;
+import c "sized.h";
+
+int sized(void) {
+    return (int)SZ(tmdef::Tm);
+}

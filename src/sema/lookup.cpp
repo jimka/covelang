@@ -210,7 +210,7 @@ Symbol *find_unqualified(const ModuleScope &scope, const std::string &name) {
 
     auto imported = scope.imported.find(name);
 
-    return imported == scope.imported.end() ? nullptr : imported->second;
+    return imported == scope.imported.end() ? nullptr : imported->second.sym;
 }
 
 std::vector<Symbol *> exported_declarations(const Module &target, const std::string &name) {

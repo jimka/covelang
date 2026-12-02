@@ -863,7 +863,8 @@ const SemType *Checker::call_type(Expr *expr) {
         }
     }
 
-    // A function-like macro's call has the type C gives it, unless it is a statement, whose value nothing uses.
+    // A function-like macro's call has the type C gives it, unless it is a statement, whose value nothing uses: its
+    // question then only reads what its expansion references.
     const CName *macro = callee->kind == ExprKind::Name ? callee->name.c_decl : nullptr;
     auto by_role = [](const Expr *arg) { return arg->macro_role.kind != MacroRole::Value; };
     bool roles = std::ranges::any_of(expr->args, by_role);
@@ -875,9 +876,9 @@ const SemType *Checker::call_type(Expr *expr) {
     }
 
     if (macro != nullptr && macro->function_like) {
-        return _statement != nullptr && _statement->kind == StmtKind::Expr && _statement->expr == expr
-                   ? _types.unknown()
-                   : macro_call_type(expr);
+        bool statement = _statement != nullptr && _statement->kind == StmtKind::Expr && _statement->expr == expr;
+
+        return macro_call_type(expr, statement);
     }
 
     if (reject_type_parameter(callee_type, nullptr, expr->lhs->loc, "a call")) {

@@ -486,12 +486,11 @@ done
 [[ $out != *"import|source/main.cove|dup|"* ]]
 [[ $out != *"import|source/main.cove|other_fn|"* ]]
 
-# Unused imports: an `unused` line for an unused entry of a used import's list and for an unused `{ * }`, none for an
-# import used through `m::`, an impl in its module or one it re-exports, a C name in a `#define` line, or a C name
-# through `m::`, nor for `std::libc::math`, which nothing names but whose header `calc.h` may rely on, as the file's own
-# `import c` header; never for `import c`, nor for `export import` (in shapes.cove). With warn_unused_imports the same
-# findings as warnings; after a type error one `unused` line with the error count, and no warning. (The diagnostics
-# test unused_imports, with no `import c`, reports an unused `std::libc::math`.)
+# Unused imports: an `unused` line for an unused entry of a used import's list, for an unused `{ * }`, and for
+# `std::libc::math`, which nothing names and which the file's own `import c` header `calc.h` does not rely on; none for
+# an import used through `m::`, an impl in its module or one it re-exports, a C name a macro of the file expands, or a C
+# name through `m::`; never for `import c`, nor for `export import` (in shapes.cove). With warn_unused_imports the same
+# findings as warnings; after a type error one `unused` line with the error count, and no warning.
 mkdir -p unused/source/shapes
 printf '[project]\nname = "unused"\n' >unused/cove.project
 printf 'int twice(int x);\n' >unused/source/calc.h
@@ -525,20 +524,21 @@ int main() {
 COVE
 out=$(cd unused && index)
 
-for line in 'unused|source/main.cove|2|1|two' 'unused|source/main.cove|7|1|*'; do
+for line in 'unused|source/main.cove|2|1|two' 'unused|source/main.cove|6|1|' 'unused|source/main.cove|7|1|*'; do
     grep -qxF "$line" <<<"$out"
 done
 
-[[ $(grep -c '^unused' <<<"$out") == 2 ]]
+[[ $(grep -c '^unused' <<<"$out") == 3 ]]
 printf '\n[build]\nwarn_unused_imports = true\n' >>unused/cove.project
 (cd unused && "$COVE" check) 2>unused/warnings.txt
 grep -qxF "source/main.cove:2:20: warning: 'two' is listed but never used (warn_unused_imports)" unused/warnings.txt
 grep -qxF "source/main.cove:7:15: warning: no name that '*' brings from 'text' is used (warn_unused_imports)" \
     unused/warnings.txt
-[[ $(grep -c 'warn_unused_imports' unused/warnings.txt) == 2 ]]
+grep -qxF "source/main.cove:6:1: warning: 'math' is imported but never used (warn_unused_imports)" unused/warnings.txt
+[[ $(grep -c 'warn_unused_imports' unused/warnings.txt) == 3 ]]
 fails "'two' is listed but never used (warn_unused_imports) [-Werror]" bash -c 'cd unused && "$COVE" check -Werror'
 out=$( (cd unused && index -Werror) 2>/dev/null) || true
-[[ $(grep -c '^unused|source/main.cove|' <<<"$out") == 2 ]]
+[[ $(grep -c '^unused|source/main.cove|' <<<"$out") == 3 ]]
 printf '\nint bad(shapes::Circle c) {\n    return c.nothing();\n}\n' >>unused/source/main.cove
 out=$( (cd unused && index) 2>unused/warnings.txt) || true
 grep -qxF 'unused|1' <<<"$out"
@@ -555,11 +555,14 @@ out=$(cd unused2 && index)
 [[ $out == *scope\|* && $out != *unused\|* ]]
 
 # What keeps an import, and what does not, each main.cove of the project unused3 by its exact unused lines, from an
-# index that was printed: a trait impl on a built-in type that a bound needs, from a module only main imports, directly
-# or through another module; a module import whose header the file's own
+# index that was printed: a trait impl on a built-in type that a bound of main needs, from a module only main imports,
+# directly or through one or two other modules, whose imports of it each count as used though no bound of theirs
+# needs it, as redundant imports do, and an import of that module unused when no bound needs the impl; a module import
+# whose header the file's own
 # `import c` header may rely on; a C struct tag, which keeps the import that brings it and no other, and a name no
-# C file declares, `__func__`, which keeps none; an entry renamed by `as`, used by its alias; a name the file `#define`s, which keeps nothing, and a name
-# in an attribute's arguments, which counts; a test file's `import std::test;` whose only mention is `[[test]]`; a
+# C file declares, `__func__`, which keeps none; an entry renamed by `as`, used by its alias; a name the file
+# `#define`s, which keeps nothing, and a name in an attribute's arguments, which counts by its C name, the [[export]]
+# name of a function; a test file's `import std::test;` whose only mention is `[[test]]`; a
 # listed trait named in the middle of `T::Tr::f`, and a listed generic and typedef named only as an impl's head.
 mkdir -p unused3/source
 printf '[project]\nname = "unused3"\n' >unused3/cove.project
@@ -569,7 +572,7 @@ printf 'import show;\n\nimpl show::Show for int {\n    int show() const {\n     
     >unused3/source/intshow.cove
 printf 'struct Point {\n    int x;\n}\n\nstruct Size {\n    int w;\n}\n' >unused3/source/geo.cove
 printf 'int other(void) {\n    return 0;\n}\n' >unused3/source/more.cove
-printf 'void one(int *p) {\n    (void)p;\n}\n' >unused3/source/util.cove
+printf '[[export("util_one")]] void one(int *p) {\n    (void)p;\n}\n' >unused3/source/util.cove
 printf 'int needs_file(FILE *f);\n#define NEEDS_OK 0\n' >unused3/source/needs.h
 printf 'import intshow;\n\nint wrapped(void) {\n    return 0;\n}\n' >unused3/source/wrap.cove
 unused_lines() {
@@ -582,6 +585,12 @@ printf 'import gen;\nimport intshow;\n\nint main() {\n    return gen::show_it<in
 [[ $(unused_lines) == '' ]]
 printf 'import gen;\nimport wrap;\n\nint main() {\n    return gen::show_it<int>(0);\n}\n' >unused3/source/main.cove
 [[ $(unused_lines) == '' ]]
+cp unused3/source/wrap.cove unused3/source/wrap2.cove
+printf 'import gen;\nimport wrap;\nimport wrap2;\n\nint main() {\n    return gen::show_it<int>(0);\n}\n' >unused3/source/main.cove
+[[ $(unused_lines) == '' ]]
+rm unused3/source/wrap2.cove
+printf 'import intshow;\n\nint main() {\n    return 0;\n}\n' >unused3/source/main.cove
+[[ $(unused_lines) == 'unused|source/main.cove|1|1|' ]]
 printf 'import std::libc::io;\nimport c "needs.h";\n\nint main() {\n    return NEEDS_OK;\n}\n' >unused3/source/main.cove
 [[ $(unused_lines) == '' ]]
 cat >unused3/source/main.cove <<'COVE'
@@ -613,12 +622,12 @@ printf 'import geo { Point as P, Size as S };\n\nint main() {\n    P p = { 1 };\
 [[ $(unused_lines) == 'unused|source/main.cove|1|1|Size' ]]
 cat >unused3/source/main.cove <<'COVE'
 import more;
-import util { one };
+import util;
 
 #define TWICE(x) (2 * (x))
 
 int main() {
-    [[gnu::cleanup(one)]] int x = 0;
+    [[gnu::cleanup(util_one)]] int x = 0;
 
     return TWICE(x);
 }
@@ -973,8 +982,9 @@ ident|method|source/shapes.cove|22|9|int (const struct Shape *)|1|1' ]
 grep -qxF 'untyped|source/main.cove|27|72|with stand-ins for its arguments, C reports "use of undeclared identifier '\''ab'\''"' \
     <<<"$out"
 
-# An [[export]] name used in Cove is bound to its function, so its use targets that function's declaration (spec 2.4
-# rule 4).
+# What resolution records is what the index writes: an [[export]] name used in Cove is bound to its function, so its
+# use targets that function's declaration (spec 2.4 rule 4); a trait renamed by a list, as a qualifier, targets the
+# trait; an impl's head and a qualifier written as a typedef target the typedef.
 mkdir -p eb/source
 printf '[project]\nname = "eb"\n' >eb/cove.project
 cat >eb/source/shapes.cove <<'COVE'
@@ -992,20 +1002,45 @@ impl Vec2 {
         return self.x + self.y;
     }
 }
+
+struct Point {
+    int x;
+}
+
+trait Area {
+    static int unit();
+}
+
+impl Area for Point {
+    static int unit() {
+        return 1;
+    }
+}
 COVE
 cat >eb/source/main.cove <<'COVE'
-import shapes { Vec2 };
+import shapes { Vec2, Point, Area as Measure };
+
+typedef Point PointT;
+
+impl PointT {
+    static int one() {
+        return 1;
+    }
+}
 
 int main() {
     Vec2 v = { 1, 2 };
 
-    return plus(2, 3) + (int)vec2_norm1(&v) - 8;
+    return plus(2, 3) + (int)vec2_norm1(&v) + Point::Measure::unit() + PointT::one() - 10;
 }
 COVE
 out=$(cd eb && index)
 
-for line in 'use|source/main.cove|6|12|4|function|source/shapes.cove|1|24|int (int, int)|call|' \
-    'use|source/main.cove|6|30|10|method|source/shapes.cove|11|36|float (const struct Vec2 *)|call|'; do
+for line in 'use|source/main.cove|14|12|4|function|source/shapes.cove|1|24|int (int, int)|call|' \
+    'use|source/main.cove|14|30|10|method|source/shapes.cove|11|36|float (const struct Vec2 *)|call|' \
+    'use|source/main.cove|14|54|7|interface|source/shapes.cove|20|7|||' \
+    'use|source/main.cove|5|6|6|type|source/main.cove|3|15|||' \
+    'use|source/main.cove|14|72|6|type|source/main.cove|3|15|||'; do
     grep -qxF "$line" <<<"$out" || { echo "missing $line" >&2; false; }
 done
 

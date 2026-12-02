@@ -1,0 +1,7 @@
+// Imports showint and uses no bound: a bound of main needs its impl, so the import counts as used, as a redundant
+// import does (main imports showint too).
+import showint;
+
+int nothing(void) {
+    return 0;
+}
