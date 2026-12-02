@@ -2364,6 +2364,20 @@ if command -v gdb >/dev/null; then
     gdb -batch -nx -ex 'set debuginfod enabled off' -ex "source $ext/debugger/cove_gdb.py" -ex 'break a__b' -ex run \
         -ex 'bt 1' ./plain >plain.out 2>&1
     grep -q '^#0  a__b (' plain.out
+
+    # Without debug information gdb names a frame by its symbol, which it reads as Ada would (`clones.scale.constprop`
+    # for `clones__scale.constprop.0`); the frame still shows the Cove name of the function gcc's clone copies.
+    if command -v gcc >/dev/null; then
+        printf '%s\n' 'import std::io;' '' '[[gnu::noinline]] static int scale(int x, int k) {' \
+            '    io::printf("%d\n", x * k);' '' '    return x * k;' '}' '' 'int main(int argc, char **argv) {' \
+            '    (void)argv;' '' '    return scale(argc, 3) + scale(argc + 1, 3) - 9;' '}' >clones.cove
+        "$COVE" build clones.cove -o clones --cc gcc --no-debug-info --cflag -O2
+        clone=$(nm clones | sed -n 's/^[0-9a-f]* t \(clones__scale\.constprop\.[0-9]*\)$/\1/p')
+        test -n "$clone"
+        gdb -batch -nx -ex 'set debuginfod enabled off' -ex "source $ext/debugger/cove_gdb.py" -ex "break $clone" -ex run \
+            -ex 'bt 1' ./clones >clones.out 2>&1
+        grep -q '^#0  0x[0-9a-f]* in clones::scale ()' clones.out
+    fi
 fi
 
 if command -v lldb >/dev/null; then

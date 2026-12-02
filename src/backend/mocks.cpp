@@ -16,6 +16,20 @@ namespace {
 /** What mock and unmock print where mocks have no hooks, so that no test goes on without its mock. */
 constexpr const char *MOCKS_OFF = "std__test__skip(\"mocks are off under --release\")";
 
+/**
+ * The C name of `function`'s definition being printed, or of the generic copy being printed, an always-inline copy's
+ * being its ordinary copy's: what a mock's hook goes by, which an always-inline copy tests too.
+ */
+std::string ordinary_copy_name(const Symbol &function) {
+    std::string name = function.is_generic() ? active_instances().printed_copy() : function.c_name;
+
+    if (name.ends_with(ALWAYS_INLINE_SUFFIX)) {
+        name.resize(name.rfind(ALWAYS_INLINE_SUFFIX));
+    }
+
+    return name;
+}
+
 /** The hook of `function`, a function's or copy's C name, registered so that it is declared and defined. */
 std::string hook_name(const std::string &function) {
     return *active_instances().mocks.used_hooks.insert(function + "__mock__").first;

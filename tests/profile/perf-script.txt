@@ -1,130 +1,130 @@
   100.000000: 
-	    55d0c0de1460 geo__Vec__weight
+	    55d0c0de1460 geo__Vec__weight (/work/hello/build/release/hello)
   /work/hello/source/geo.cove:11 (inlined)
-	    55d0c0de12fe main__spin
+	    55d0c0de12fe main__spin (/work/hello/build/release/hello)
   /work/hello/source/main.cove:16 (inlined)
-	    55d0c0de12fe main
+	    55d0c0de12fe main (/work/hello/build/release/hello)
   /work/hello/source/main.cove:33
-	    7f275ccba1c9 __libc_start_call_main
+	    7f275ccba1c9 __libc_start_call_main (/usr/lib/x86_64-linux-gnu/libc.so.6)
   ./csu/../sysdeps/x86/libc-start.c:58
-	    55d0c0de1394 _start
+	    55d0c0de1394 _start (/work/hello/build/release/hello)
 
   100.001000: 
-	    55d0c0de1472 geo__Vec__weight
+	    55d0c0de1472 geo__Vec__weight (/work/hello/build/release/hello)
   /work/hello/source/geo.cove:12 (inlined)
-	    55d0c0de12fe main__spin
+	    55d0c0de12fe main__spin (/work/hello/build/release/hello)
   /work/hello/source/main.cove:16 (inlined)
-	    55d0c0de12fe main
+	    55d0c0de12fe main (/work/hello/build/release/hello)
   /work/hello/source/main.cove:33
-	    7f275ccba1c9 __libc_start_call_main
+	    7f275ccba1c9 __libc_start_call_main (/usr/lib/x86_64-linux-gnu/libc.so.6)
   ./csu/../sysdeps/x86/libc-start.c:58
-	    55d0c0de1394 _start
+	    55d0c0de1394 _start (/work/hello/build/release/hello)
 
   100.002000: 
-	    55d0c0de1890 geo__sum__va__
+	    55d0c0de1890 geo__sum__va__ (/work/hello/build/release/hello)
   /work/hello/source/geo.cove:32 (inlined)
-	    55d0c0de1890 geo__sum
+	    55d0c0de1890 geo__sum (/work/hello/build/release/hello)
   /work/hello/source/geo.cove:29 (inlined)
-	    55d0c0de12fe main__spin
+	    55d0c0de12fe main__spin (/work/hello/build/release/hello)
   /work/hello/source/main.cove:19 (inlined)
-	    55d0c0de12fe main
+	    55d0c0de12fe main (/work/hello/build/release/hello)
   /work/hello/source/main.cove:33
-	    7f275ccba1c9 __libc_start_call_main
+	    7f275ccba1c9 __libc_start_call_main (/usr/lib/x86_64-linux-gnu/libc.so.6)
   ./csu/../sysdeps/x86/libc-start.c:58
-	    55d0c0de1394 _start
+	    55d0c0de1394 _start (/work/hello/build/release/hello)
   :0
 
   100.003000: 
-	    55d0c0de12a0 geo__twice__always_inline__
+	    55d0c0de12a0 geo__twice__always_inline__ (/work/hello/build/release/hello)
   /work/hello/source/geo.cove:26 (inlined)
-	    55d0c0de12a0 main__spin
+	    55d0c0de12a0 main__spin (/work/hello/build/release/hello)
   /work/hello/source/main.cove:18 (inlined)
-	    55d0c0de12a0 main
+	    55d0c0de12a0 main (/work/hello/build/release/hello)
   /work/hello/source/main.cove:33
-	    7f275ccba1c9 __libc_start_call_main
+	    7f275ccba1c9 __libc_start_call_main (/usr/lib/x86_64-linux-gnu/libc.so.6)
   ./csu/../sysdeps/x86/libc-start.c:58
-	    55d0c0de1394 _start
+	    55d0c0de1394 _start (/work/hello/build/release/hello)
 
   100.004000: 
-	    55d0c0de11c9 geo__twice__inline__
+	    55d0c0de11c9 geo__twice__inline__ (/work/hello/build/release/hello)
   /work/hello/source/geo.cove:26
-	    55d0c0de1288 main__spin
+	    55d0c0de1288 main__spin (/work/hello/build/release/hello)
   /work/hello/source/main.cove:17 (inlined)
-	    55d0c0de1288 main
+	    55d0c0de1288 main (/work/hello/build/release/hello)
   /work/hello/source/main.cove:33
-	    7f275ccba1c9 __libc_start_call_main
+	    7f275ccba1c9 __libc_start_call_main (/usr/lib/x86_64-linux-gnu/libc.so.6)
   ./csu/../sysdeps/x86/libc-start.c:58
-	    55d0c0de1394 _start
+	    55d0c0de1394 _start (/work/hello/build/release/hello)
 
   100.005000: 
-	    55d0c0de1435 geo__pick__double
+	    55d0c0de1435 geo__pick__double (/work/hello/build/release/hello)
   /work/hello/source/geo.cove:20
-	    55d0c0de1270 main__spin
+	    55d0c0de1270 main__spin (/work/hello/build/release/hello)
   /work/hello/source/main.cove:15 (inlined)
-	    55d0c0de1270 main
+	    55d0c0de1270 main (/work/hello/build/release/hello)
   /work/hello/source/main.cove:33
-	    7f275ccba1c9 __libc_start_call_main
+	    7f275ccba1c9 __libc_start_call_main (/usr/lib/x86_64-linux-gnu/libc.so.6)
   ./csu/../sysdeps/x86/libc-start.c:58
-	    55d0c0de1394 _start
+	    55d0c0de1394 _start (/work/hello/build/release/hello)
 
   100.006000: 
-	    55d0c0de17a9 geo__fib
+	    55d0c0de17a9 geo__fib (/work/hello/build/release/hello)
   /work/hello/source/geo.cove:38
-	    55d0c0de165c geo__fib
+	    55d0c0de165c geo__fib (/work/hello/build/release/hello)
   /work/hello/source/geo.cove:41
-	    55d0c0de165c geo__fib
+	    55d0c0de165c geo__fib (/work/hello/build/release/hello)
   /work/hello/source/geo.cove:41
-	    55d0c0de1269 main
+	    55d0c0de1269 main (/work/hello/build/release/hello)
   /work/hello/source/main.cove:33
-	    7f275ccba1c9 __libc_start_call_main
+	    7f275ccba1c9 __libc_start_call_main (/usr/lib/x86_64-linux-gnu/libc.so.6)
   ./csu/../sysdeps/x86/libc-start.c:58
-	    55d0c0de1394 _start
+	    55d0c0de1394 _start (/work/hello/build/release/hello)
 
   100.007000: 
-	    7f275cd8e8c4 __memcpy_avx512_unaligned_erms
+	    7f275cd8e8c4 __memcpy_avx512_unaligned_erms (/usr/lib/x86_64-linux-gnu/libc.so.6)
   ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:317
-	    55d0c0de1a10 std__string__String__append_growing
+	    55d0c0de1a10 std__string__String__append_growing (/work/hello/build/release/hello)
   /usr/local/lib/cove/std/string.cove:161
-	    55d0c0de1238 main
+	    55d0c0de1238 main (/work/hello/build/release/hello)
   /work/hello/source/main.cove:31
-	    7f275ccba1c9 __libc_start_call_main
+	    7f275ccba1c9 __libc_start_call_main (/usr/lib/x86_64-linux-gnu/libc.so.6)
   ./csu/../sysdeps/x86/libc-start.c:58
-	    55d0c0de1394 _start
+	    55d0c0de1394 _start (/work/hello/build/release/hello)
 
   100.008000: 
-	ffffffff88000be0 [unknown]
-	    7f275ccd9867 msort_with_tmp
+	ffffffff88000be0 [unknown] ([unknown])
+	    7f275ccd9867 msort_with_tmp (/usr/lib/x86_64-linux-gnu/libc.so.6)
   ./stdlib/./stdlib/qsort.c:221 (inlined)
-	    7f275ccd9c1c __GI___qsort_r
+	    7f275ccd9c1c __GI___qsort_r (/usr/lib/x86_64-linux-gnu/libc.so.6)
   ./stdlib/./stdlib/qsort.c:393
-	    55d0c0de1238 main
+	    55d0c0de1238 main (/work/hello/build/release/hello)
   /work/hello/source/main.cove:31
-	    7f275ccba1c9 __libc_start_call_main
+	    7f275ccba1c9 __libc_start_call_main (/usr/lib/x86_64-linux-gnu/libc.so.6)
   ./csu/../sysdeps/x86/libc-start.c:58
-	    55d0c0de1394 _start
+	    55d0c0de1394 _start (/work/hello/build/release/hello)
 
   100.009000: 
-	    7f275d0433fd zlib_crc.constprop.0
+	    7f275d0433fd zlib_crc.constprop.0 (/usr/lib/x86_64-linux-gnu/libz.so.1)
   libz.so.1[433fd9]
-	    55d0c0de1468 main__compare
+	    55d0c0de1468 main__compare (/work/hello/build/release/hello)
   /work/hello/source/main.cove:8
-	    7f275ccd9867 msort_with_tmp
+	    7f275ccd9867 msort_with_tmp (/usr/lib/x86_64-linux-gnu/libc.so.6)
   ./stdlib/./stdlib/qsort.c:221 (inlined)
-	    7f275ccd9c1c __GI___qsort_r
+	    7f275ccd9c1c __GI___qsort_r (/usr/lib/x86_64-linux-gnu/libc.so.6)
   ./stdlib/./stdlib/qsort.c:393
-	    55d0c0de1238 main
+	    55d0c0de1238 main (/work/hello/build/release/hello)
   /work/hello/source/main.cove:31
-	    7f275ccba1c9 __libc_start_call_main
+	    7f275ccba1c9 __libc_start_call_main (/usr/lib/x86_64-linux-gnu/libc.so.6)
   ./csu/../sysdeps/x86/libc-start.c:58
-	    55d0c0de1394 _start
+	    55d0c0de1394 _start (/work/hello/build/release/hello)
   ??:0
 
   100.010000: 
-	    55d0c0de1b00 clib__helper
+	    55d0c0de1b00 clib__helper (/work/hello/build/release/hello)
   /work/hello/clib/helper.c:12
-	    55d0c0de1210 main
+	    55d0c0de1210 main (/work/hello/build/release/hello)
   /work/hello/source/main.cove:29
-	    7f275ccba1c9 __libc_start_call_main
+	    7f275ccba1c9 __libc_start_call_main (/usr/lib/x86_64-linux-gnu/libc.so.6)
   ./csu/../sysdeps/x86/libc-start.c:58
-	    55d0c0de1394 _start
+	    55d0c0de1394 _start (/work/hello/build/release/hello)
 

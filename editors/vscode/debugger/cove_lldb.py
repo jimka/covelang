@@ -51,7 +51,7 @@ def read_names(path: str, _stamp: int) -> dict[str, dict[str, str]]:
 
     with open(path, encoding="utf-8") as lines:
         for line in lines:
-            kind, c_name, cove = line.rstrip("\n").split("\t")
+            kind, c_name, cove, _line = line.rstrip("\n").split("\t")
             maps[kind][c_name] = cove
 
     return maps

@@ -303,10 +303,11 @@ struct Program {
     std::unordered_map<const Expr *, std::string> untyped_calls;
 
     /**
-     * What `<executable>.cove-names` lists, as emit_program prints them: `function` or `type`, the C name and the Cove
-     * name of each function definition and instance, each copy's under its function's C name (docs/editors.md).
+     * What `<executable>.cove-names` lists, as emit_program prints them: `function` or `type`, the C name, the Cove
+     * name and the definition line of each function definition and instance, each printed copy under its own C name
+     * (docs/editors.md).
      */
-    std::vector<std::array<std::string, 3>> debug_names;
+    std::vector<std::array<std::string, 4>> debug_names;
 
     /**
      * The first line of `cove-c-headers.cache` as this run read or wrote it, which the C names probe's cache depends

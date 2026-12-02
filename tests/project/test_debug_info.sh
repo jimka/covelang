@@ -34,20 +34,23 @@ grep -q -- " $debug -Wl,--compress-debug-sections=zlib -lm\$" build/debug/obj/co
 [ "$(dwarf build/debug/app)" = 4 ]
 [[ $(addr2line -e build/debug/app "$(nm build/debug/app | sed -n 's/ T main$//p')") == *source/main.cove:4 ]]
 
-# Beside the executable, the Cove name of each C function it defines, for the debugger scripts (docs/editors.md).
-grep -qx $'function\tnet__greet__hello\tnet::greet::hello' build/debug/app.cove-names
-grep -qx $'function\tmain\tmain::main' build/debug/app.cove-names
+# Beside the executable, the Cove name and definition line of each C function it defines, for the debugger scripts and
+# the profile converter (docs/editors.md, docs/profiling.md).
+grep -qx $'function\tnet__greet__hello\tnet::greet::hello\t7' build/debug/app.cove-names
+grep -qx $'function\tmain\tmain::main\t4' build/debug/app.cove-names
 "$COVE" build --release
 grep -q -- " -I source $debug -flto=auto -DNDEBUG -O2\$" build/release/obj/command
 grep -q -- " -flto=auto $debug -Wl,--compress-debug-sections=zlib -lm\$" build/release/obj/command
 [ "$(dwarf build/release/app)" = 4 ]
 
-# --no-debug-info leaves the flags out of both commands, compiles each object again and keeps the header cache.
+# --no-debug-info leaves the flags out of both commands, compiles each object again and keeps the header cache. The
+# names file is written all the same: perf and gdb name functions from the symbol table, which every build has.
 before=$(find "$cache" -printf '%T@\n')
+rm build/debug/app.cove-names
 test "$(rebuilt "$COVE" build --no-debug-info)" = "$(find build/debug/obj -name '*.o' -printf '%f\n' | sort)"
 [ "$(g_lines debug)" -eq 0 ]
 [ "$(sections build/debug/app)" -eq 0 ]
-[ ! -e build/debug/app.cove-names ]
+grep -qx $'function\tnet__greet__hello\tnet::greet::hello\t7' build/debug/app.cove-names
 test "$(find "$cache" -printf '%T@\n')" = "$before"
 
 # A flag of the user's comes after and wins.
@@ -57,26 +60,29 @@ test "$(find "$cache" -printf '%T@\n')" = "$before"
 # debug_info = false does the same in a profile, also under link-time optimization, whose link would otherwise write
 # debug information for objects compiled without it.
 printf '[profile.release]\ndebug_info = false\n' >>cove.project
+rm build/release/app.cove-names
 "$COVE" build --release
 [ "$(g_lines release)" -eq 0 ]
 [ "$(sections build/release/app)" -eq 0 ]
-[ ! -e build/release/app.cove-names ]
+grep -qx $'function\tnet__greet__hello\tnet::greet::hello\t7' build/release/app.cove-names
 
 # A single file has no profile: debug information unless --no-debug-info.
 "$COVE" build source/main.cove -o one
 [ "$(compressed one)" -gt 0 ]
-grep -qx $'function\tnet__greet__hello\tnet::greet::hello' one.cove-names
+grep -qx $'function\tnet__greet__hello\tnet::greet::hello\t7' one.cove-names
+rm one.cove-names
 "$COVE" build source/main.cove -o one --no-debug-info
 [ "$(sections one)" -eq 0 ]
-[ ! -e one.cove-names ]
+grep -qx $'function\tnet__greet__hello\tnet::greet::hello\t7' one.cove-names
 
 # `cove run` of a single file writes the names beside the executable it runs.
 XDG_CACHE_HOME=$PWD/cache prints "hello from greet" "$COVE" run source/main.cove
-grep -qx $'function\tnet__greet__hello\tnet::greet::hello' cache/cove/run/*/bin/main.cove-names
+grep -qx $'function\tnet__greet__hello\tnet::greet::hello\t7' cache/cove/run/*/bin/main.cove-names
 
 # The names file's spelling: a generic impl's copy with the impl's and its own type arguments, a trait impl's function,
-# a generic function reached only by [[inline]] under its ordinary copy's name, a va function under its wrapper's, and
-# a type line per instance, a method's results struct not among them.
+# a generic function reached only by [[inline]] under its always-inline copy's name and no other, a va function under
+# its wrapper's and its variant's, each copy with its function's definition line, and a type line per instance with
+# its generic struct's, a method's results struct not among them.
 cat >names.cove <<'END'
 import std::ops;
 import std::vec { Vec, SmallVec, Cap4 };
@@ -127,16 +133,21 @@ int main() {
 }
 END
 "$COVE" build names.cove -o names
-for line in $'function\tnames__Box__pick__int__long\tnames::Box<int>::pick<long>' \
-    $'function\tnames__Sq__names__Area__area\tnames::Sq::Area::area' \
-    $'function\tnames__biggest__double\tnames::biggest<double>' $'function\tnames__count\tnames::count' \
-    $'function\tstd__vec__Vec__push__int\tstd::vec::Vec<int>::push' $'type\tstd__vec__Vec__int\tstd::vec::Vec<int>' \
-    $'type\tstd__vec__SmallVec__int__std__vec__Cap4\tstd::vec::SmallVec<int, struct Cap4>'; do
+for line in $'function\tnames__Box__pick__int__long\tnames::Box<int>::pick<long>\t13' \
+    $'function\tnames__Sq__names__Area__area\tnames::Sq::Area::area\t23' \
+    $'function\tnames__biggest__double__always_inline__\tnames::biggest<double>\t28' \
+    $'function\tnames__count\tnames::count\t32' $'function\tnames__count__va__\tnames::count\t32'; do
     grep -qxF "$line" names.cove-names
 done
+for line in $'function\tstd__vec__Vec__push__int\tstd::vec::Vec<int>::push\t[0-9]+' \
+    $'type\tstd__vec__Vec__int\tstd::vec::Vec<int>\t[0-9]+' \
+    $'type\tstd__vec__SmallVec__int__std__vec__Cap4\tstd::vec::SmallVec<int, struct Cap4>\t[0-9]+'; do
+    grep -qxE "$line" names.cove-names
+done
+! grep -q $'^function\tnames__biggest__double\t' names.cove-names
 [ "$(grep -c '^type' names.cove-names)" -eq 3 ]    # Box<int>, Vec<int>, SmallVec<int, Cap4>; no __ret struct
 
 # A test build writes the file beside its executable too.
 printf 'import std::test;\n\n[[test]]\nvoid passes() {\n    test::check(true);\n}\n' >source/names_test.cove
 "$COVE" test >/dev/null
-grep -qxF $'function\tnames_test__passes\tnames_test::passes' build/debug-test/app.cove-names
+grep -qxE $'function\tnames_test__passes\tnames_test::passes\t[0-9]+' build/debug-test/app.cove-names

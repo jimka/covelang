@@ -615,30 +615,22 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
 }
 
 /**
- * Write `exe`'s names file, `<exe>.cove-names`, the Cove name of each function and instance the debugger scripts show
- * (docs/editors.md), from `program.debug_names` when `debug_info`; else remove one an earlier build left, so that the
- * file never describes another binary.
+ * Write `exe`'s names file, `<exe>.cove-names`, from `program.debug_names`: the Cove name and definition line of each
+ * function, copy and instance it defines, which the debugger scripts and the profile converter show (docs/editors.md,
+ * docs/profiling.md). Every build of an executable writes it, since both name functions from the symbol table, which
+ * every build has, with or without debug information.
  *
  * @returns false after reporting that the file cannot be written.
  */
-bool write_debug_names(const cove::Program &program, const std::string &exe, bool debug_info) {
-    std::string path = exe + ".cove-names";
-    std::error_code ignored;
-
-    if (!debug_info) {
-        fs::remove(path, ignored);
-
-        return true;
-    }
-
-    std::set<std::array<std::string, 3>> lines(program.debug_names.begin(), program.debug_names.end());
+bool write_debug_names(const cove::Program &program, const std::string &exe) {
+    std::set<std::array<std::string, 4>> lines(program.debug_names.begin(), program.debug_names.end());
     std::string text;
 
-    for (const auto &[kind, c_name, cove_name] : lines) {
-        text += kind + "\t" + c_name + "\t" + cove_name + "\n";
+    for (const auto &[kind, c_name, cove_name, line] : lines) {
+        text += kind + "\t" + c_name + "\t" + cove_name + "\t" + line + "\n";
     }
 
-    return cove::write_file(path, text);
+    return cove::write_file(exe + ".cove-names", text);
 }
 
 /** Generate C into `out_dir` and, if `exe` is not empty, compile it. */
@@ -652,7 +644,7 @@ bool build(const Options &opts, cove::Program &program, const std::string &out_d
     }
 
     return exe.empty() ||
-           (cove::compile_and_link(cmd, c_files, exe) && write_debug_names(program, exe, opts.debug_info));
+           (cove::compile_and_link(cmd, c_files, exe) && write_debug_names(program, exe));
 }
 
 /** Run an executable with the program arguments and return its exit status. */
@@ -735,7 +727,7 @@ int build_and_run(const Options &opts, cove::Program &program) {
 
     if (ok && generate_c(program, cmd, dir + "/c", c_files, false, nullptr, {}) &&
         cove::compile_incrementally(cmd, c_files, dir + "/obj", exe, opts.jobs) &&
-        write_debug_names(program, exe, opts.debug_info)) {
+        write_debug_names(program, exe)) {
         std::vector<std::string> argv = {opts.entry};
         argv.insert(argv.end(), opts.program_args.begin(), opts.program_args.end());
         cove::exec_program(exe, argv, temp_dir);
@@ -774,7 +766,7 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
     }
 
     if (!cove::compile_incrementally(cmd, c_files, out + "/obj", exe, opts.jobs) ||
-        !write_debug_names(program, exe, opts.debug_info && profile.debug_info)) {
+        !write_debug_names(program, exe)) {
         return EXIT_COMPILE_ERROR;
     }
 
@@ -829,7 +821,7 @@ int test_project(const Options &opts, const cove::Project &project, cove::Progra
     // UINT_MAX means no limit: run_tests keeps the child's alarm from wrapping around.
     unsigned timeout = opts.timeout != 0 ? opts.timeout : opts.bench ? UINT_MAX : cove::DEFAULT_TEST_TIMEOUT;
     bool built = cove::compile_incrementally(cmd, c_files, out + "/obj", exe, opts.jobs) &&
-                 write_debug_names(program, exe, opts.debug_info && profile.debug_info);
+                 write_debug_names(program, exe);
     int jobs = opts.bench ? 1 : opts.jobs;
 
     return built && cove::run_tests(exe, tests, jobs, timeout, opts.bench) ? 0 : EXIT_COMPILE_ERROR;
