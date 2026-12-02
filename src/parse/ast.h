@@ -97,6 +97,9 @@ struct NamePath {
      */
     const ImplDecl *self_impl = nullptr;
 
+    /** Resolution: `sym` was found by its C symbol, an `[[export]]` name (spec 2.4 rule 4). */
+    bool by_c_name = false;
+
     /** Parser: the type arguments written after the name, `<int, Vec2>` (spec 8.3); empty if none. */
     std::vector<Type *> type_args;
 

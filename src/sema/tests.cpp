@@ -239,7 +239,11 @@ bool blocks_mocks(const Decl *decl) {
     return decl != nullptr && (decl->group->is_noreturn || has_blocking(decl->group->attrs) || has_blocking(decl->attrs));
 }
 
-/** The Cove function with a body that `[[export]]` gives the C name `name`, or null (spec 3.6, 7.9). */
+/**
+ * The Cove function with a body that `[[export]]` gives the C name `name`, or null (spec 3.6, 7.9): what a header's C
+ * declaration of that name names by C's linkage. An export name no C declaration gives is bound to its function
+ * already (NamePath::by_c_name).
+ */
 const Symbol *exported_function(const Program &program, const std::string &name) {
     auto exports = [&](const Symbol *sym) {
         return sym->kind == SymbolKind::Function && sym->definition != nullptr && sym->c_name == name &&

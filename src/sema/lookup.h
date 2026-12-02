@@ -32,12 +32,12 @@ Symbol *find_unqualified(const ModuleScope &scope, const std::string &name);
 std::vector<Symbol *> exported_declarations(const Module &target, const std::string &name);
 
 /**
- * True if the generated C declares `name` for `module` through the header of `target` or of a module target
- * re-exports, as the backend includes them: as the `[[export]]` name of a function or variable that is not static, or
- * of a static one when `target` is `module` itself, whose C file declares its statics (spec 3.6). Every other C name of
- * a Cove declaration has `__`, which a Cove name cannot spell.
+ * The function or variable whose C symbol is `name` and which the generated C declares for `module` through the header
+ * of `target` or of a module target re-exports, as the backend includes them (spec 2.4 rule 4, 3.6): not generic, whose
+ * copies have names of their own (8.5), and not static unless `target` is `module`, whose C file declares its statics;
+ * null if there is none. Its `[[export]]` name, or else its mangled name, which holds `__`.
  */
-bool declares_export_name(const Module &module, const Module &target, const std::string &name);
+Symbol *exported_c_symbol(const Module &module, const Module &target, const std::string &name);
 
 /**
  * The one declaration `m::name` names (spec 2.5), or null after reporting at `loc` that there is none, that two

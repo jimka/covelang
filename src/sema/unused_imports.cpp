@@ -135,8 +135,8 @@ public:
 
     /**
      * Mark what a name as resolved uses: each name before a `::`, a module, type or trait (`T::Tr::f`), by its
-     * spelling, the import or entry that bound it, an impl's module; a C name, an impl's C head too, as c_name_use
-     * says, but an `[[export]]` name, which marks the imports whose module's header declares it.
+     * spelling, the import or entry that bound it, an impl's module or the module of a name bound by its C symbol; a C
+     * name, an impl's C head too, as c_name_use says.
      * `m::cname` needs no word for `m`: the C name marks m's import, whose module exposes it.
      */
     void name(const NamePath &path) {
@@ -152,8 +152,9 @@ public:
             word(path.segments[i].name);
         }
 
-        if (path.sym != nullptr && path.sym->impl != nullptr) {
-            impl(*path.sym->impl->module);
+        // An impl function, and a name bound by its C symbol, which the header of its module declares (spec 3.6).
+        if (path.sym != nullptr && (path.sym->impl != nullptr || path.by_c_name)) {
+            impl(path.sym->impl != nullptr ? *path.sym->impl->module : *path.sym->module);
         }
 
         // A C declaration of a Cove function's or variable's C name, as an `[[export]]` name: the definition links in
@@ -168,8 +169,7 @@ public:
 
         if (bare && imported != _module.scope.imported.end() && imported->second == path.sym) {
             word(last);
-        } else if (bare && (path.sym == nullptr || path.c_decl != nullptr) && path.local == LocalRef{} &&
-                   !export_name(last)) {
+        } else if (bare && (path.sym == nullptr || path.c_decl != nullptr) && path.local == LocalRef{}) {
             c_name_use(last);
         }
     }
@@ -246,24 +246,6 @@ private:
                 return free_impls.contains(&module) || (own_headers && has_c_header(module));
             });
         }
-    }
-
-    /**
-     * Mark each import whose module's header declares `name` as an `[[export]]` name, for a name left to C (spec 3.6).
-     *
-     * @returns true if the module's own or an import's header declares it.
-     */
-    bool export_name(const std::string &name) {
-        bool declared = declares_export_name(_module, _module, name);
-
-        for (Use &use : _uses) {
-            if (declares_export_name(_module, *use.import->target, name)) {
-                use.whole = true;
-                declared = true;
-            }
-        }
-
-        return declared;
     }
 
     /** Each identifier of the C text `text` as a word. */

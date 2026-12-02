@@ -882,8 +882,9 @@ private:
      * see it (own_line_problem), a finding; a macro that an own line removes there, or that only an own line below
      * defines, with no declaration of it, a finding; a visible C name of the other kind, a finding; a visible C name,
      * bound; one the module's C file declares but does not make visible, bound to that declaration with a warning, or
-     * left to C when it starts with `__`; an `[[export]]` name of a module's header, left to C; else a finding, which
-     * the C compiler settles where the name is (report_names).
+     * left to C when it starts with `__`; the C symbol of a function or variable the generated C declares, an
+     * `[[export]]` name, bound to it (bind_export_name); else a finding, which the C compiler settles where the name is
+     * (report_names).
      */
     void check_bound(NamePath &path, bool as_type) {
         const std::string &name = path.segments[0].name;
@@ -926,9 +927,23 @@ private:
             bool right_kind = declared != nullptr && (declared->kind != CKind::Macro || declared->names_type == as_type);
             path.c_decl = right_kind ? declared : nullptr;
             add_finding(path, as_type, right_kind ? NameProblem::NotVisible : NameProblem::WrongKind);
-        } else if (in_file.entry == nullptr && !declares_export(name)) {
+        } else if (Symbol *exported = in_file.entry == nullptr ? export_symbol(name) : nullptr) {
+            bind_export_name(path, *exported, as_type);
+        } else if (in_file.entry == nullptr) {
             add_finding(path, as_type, NameProblem::Unknown);
         }
+    }
+
+    /** Bind the C symbol of `exported` to it, checked as its Cove name is (spec 2.4 rule 4), or report it as a type. */
+    static void bind_export_name(NamePath &path, Symbol &exported, bool as_type) {
+        if (as_type) {
+            error(path.loc(), "'" + path.spelling() + "' is not a type");
+
+            return;
+        }
+
+        path.sym = &exported;
+        path.by_c_name = true;
     }
 
     /**
@@ -1026,13 +1041,19 @@ private:
         return false;
     }
 
-    /** True if the generated C declares `name` as an `[[export]]` name, the module's own or an import's (spec 3.6). */
-    bool declares_export(const std::string &name) const {
-        auto through = [&](const Import &import) {
-            return import.target != nullptr && declares_export_name(_module, *import.target, name);
-        };
+    /**
+     * The function or variable the generated C declares by the C symbol `name`, the module's own or an import's (spec
+     * 2.4 rule 4, 3.6), or null.
+     */
+    Symbol *export_symbol(const std::string &name) const {
+        Symbol *found = exported_c_symbol(_module, _module, name);
 
-        return declares_export_name(_module, _module, name) || std::ranges::any_of(_module.imports.imports, through);
+        for (const Import &import : _module.imports.imports) {
+            found = found == nullptr && import.target != nullptr ? exported_c_symbol(_module, *import.target, name)
+                                                                 : found;
+        }
+
+        return found;
     }
 
     /**

@@ -973,6 +973,42 @@ ident|method|source/shapes.cove|22|9|int (const struct Shape *)|1|1' ]
 grep -qxF 'untyped|source/main.cove|27|72|with stand-ins for its arguments, C reports "use of undeclared identifier '\''ab'\''"' \
     <<<"$out"
 
+# An [[export]] name used in Cove is bound to its function, so its use targets that function's declaration (spec 2.4
+# rule 4).
+mkdir -p eb/source
+printf '[project]\nname = "eb"\n' >eb/cove.project
+cat >eb/source/shapes.cove <<'COVE'
+[[export("plus")]] int add(int a, int b) {
+    return a + b;
+}
+
+struct Vec2 {
+    float x;
+    float y;
+}
+
+impl Vec2 {
+    [[export("vec2_norm1")]] float norm1() const {
+        return self.x + self.y;
+    }
+}
+COVE
+cat >eb/source/main.cove <<'COVE'
+import shapes { Vec2 };
+
+int main() {
+    Vec2 v = { 1, 2 };
+
+    return plus(2, 3) + (int)vec2_norm1(&v) - 8;
+}
+COVE
+out=$(cd eb && index)
+
+for line in 'use|source/main.cove|6|12|4|function|source/shapes.cove|1|24|int (int, int)|call|' \
+    'use|source/main.cove|6|30|10|method|source/shapes.cove|11|36|float (const struct Vec2 *)|call|'; do
+    grep -qxF "$line" <<<"$out" || { echo "missing $line" >&2; false; }
+done
+
 # A macro that is a piece of a string literal is a name of its own, with its declaration (spec 2.4).
 printf '#define TAG "t"\n' >source/tag.h
 cat >source/main.cove <<'COVE'

@@ -1,0 +1,10 @@
+// An [[export]] name used in Cove names its function, and its calls are checked as the Cove name's (spec 2.4 rule 4).
+import geo;
+import std::io;
+
+int main() {
+    geo::Vec2 v = { 1, 2 };
+    io::printf("%d %d\n", plus(2, 3), (int)vec2_norm1(&v));
+
+    return 0;
+}
