@@ -2,6 +2,9 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
+#include <unordered_map>
+#include <unordered_set>
+
 #include "sema/check_internal.h"
 #include "support/diag.h"
 
@@ -56,11 +59,66 @@ std::string inline_refusal(const InlineCall &call) {
         return "Cove sees no body for it";
     }
 
-    if (body->type->variadic) {
-        return "it takes a variable number of arguments";
+    return body->type->variadic ? "it takes a variable number of arguments" : "";
+}
+
+/** True if `target` is `from` or a function that the forced calls of `forced`, caller to callee, lead to from it. */
+bool leads_back(const std::unordered_multimap<const Symbol *, const Symbol *> &forced, const Symbol *from,
+                const Symbol *target) {
+    std::vector<const Symbol *> pending{from};
+    std::unordered_set<const Symbol *> seen;
+
+    while (!pending.empty()) {
+        const Symbol *next = pending.back();
+        pending.pop_back();
+
+        if (next == target) {
+            return true;
+        }
+
+        if (!seen.insert(next).second) {
+            continue;
+        }
+
+        for (auto [it, end] = forced.equal_range(next); it != end; ++it) {
+            pending.push_back(it->second);
+        }
     }
 
-    return call.callee == call.caller->sym ? "a function cannot inline a call to itself" : "";
+    return false;
+}
+
+/**
+ * Why each of `calls` cannot call its callee's always-inline copy, or empty, with the name that blocks its copy in
+ * `blockers`: its callee's own reasons, else a cycle of the calls with none, whose callee leads back to the caller,
+ * itself included, as each copy would hold the next (spec 7.5). A refused call makes no copy, so it is no step of one.
+ */
+std::vector<std::string> inline_refusals(const std::vector<InlineCall> &calls, std::vector<CopyBlocker> &blockers) {
+    std::vector<std::string> reasons;
+    std::unordered_multimap<const Symbol *, const Symbol *> forced;
+
+    for (const InlineCall &call : calls) {
+        std::string reason = inline_refusal(call);
+        bool exported = !call.callee->is_static;
+        blockers.push_back(reason.empty() ? copy_blocker(*call.callee->definition, exported) : CopyBlocker{});
+        reasons.push_back(reason + blockers.back().reason);  // at most one of the two is set
+
+        if (reasons.back().empty()) {
+            forced.emplace(call.caller->sym, call.callee);
+        }
+    }
+
+    for (size_t i = 0; i < calls.size(); i++) {
+        const Symbol *caller = calls[i].caller->sym;
+
+        if (reasons[i].empty() && leads_back(forced, calls[i].callee, caller)) {
+            reasons[i] = calls[i].callee == caller ? "a function cannot inline a call to itself"
+                                                   : "its '[[inline]]' calls lead back to '" + caller->name +
+                                                         "', so the inlining would never end";
+        }
+    }
+
+    return reasons;
 }
 
 } // namespace
@@ -156,12 +214,14 @@ void Checker::check_generic_function(const Decl &function) {
 
 /** Check every call of an `[[inline]]` statement once every body is checked, and mark the copies they call. */
 void Checker::check_inline_calls() {
-    for (const InlineCall &inline_call : _inline_calls) {
+    std::vector<CopyBlocker> blockers;
+    std::vector<std::string> reasons = inline_refusals(_inline_calls, blockers);
+
+    for (size_t i = 0; i < _inline_calls.size(); i++) {
+        const InlineCall &inline_call = _inline_calls[i];
         Decl *body = inline_call.callee->definition;
-        std::string reason = inline_refusal(inline_call);
-        bool exported = !inline_call.callee->is_static;
-        CopyBlocker blocker = reason.empty() ? copy_blocker(*body, exported) : CopyBlocker{};
-        reason += blocker.reason;  // at most one of the two is set
+        const std::string &reason = reasons[i];
+        const CopyBlocker &blocker = blockers[i];
 
         if (reason.empty()) {
             inline_call.call->inline_callee = inline_call.callee;

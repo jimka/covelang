@@ -30,3 +30,35 @@ trait Show { int show(); }
 int shown<T: Show>(T x) {
     [[inline]] return x.show();
 }
+
+int pong(int n);
+
+int ping(int n) {
+    [[inline]] return n <= 0 ? 0 : pong(n - 1);
+}
+
+int pong(int n) {
+    [[inline]] return n <= 0 ? 0 : ping(n - 1);
+}
+
+int third(int n) {
+    return n;
+}
+
+int second(int n) {
+    [[inline]] return third(n);
+}
+
+int first(int n) {
+    [[inline]] return second(n);
+}
+
+int spread(int n, ...);
+
+int gather(int n) {
+    [[inline]] return spread(n);
+}
+
+int spread(int n, ...) {
+    [[inline]] return gather(n);
+}
