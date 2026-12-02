@@ -109,13 +109,21 @@ void Checker::note_call(Expr *call) {
     }
 }
 
-/** Remember the first `static` function or variable of its module that the function being checked uses. */
+/**
+ * Remember the first `static` function or variable of its module that the function being checked uses; report one
+ * that no test file names in a declaration its module's header prints, which declares no such static (spec 7.4).
+ */
 void Checker::note_static_use(const NamePath &path) {
     bool is_static_object = path.sym != nullptr && path.sym->is_static &&
                             (path.sym->kind == SymbolKind::Function || path.sym->kind == SymbolKind::Variable);
 
     if (_function != nullptr && is_static_object && _function->static_name.name.empty()) {
         _function->static_name = Ident{path.spelling(), path.loc()};
+    }
+
+    if (_in_header != nullptr && is_static_object && !path.sym->is_reached) {
+        error(path.loc(), "'" + path.spelling() + "' is static in its module, but the module's header prints it in " +
+                              "the declaration of '" + _in_header->name.name + "' (spec 7.4)");
     }
 }
 

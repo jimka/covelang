@@ -708,7 +708,10 @@ const Decl *primary_decl(const Symbol &sym) {
     return sym.definition != nullptr ? sym.definition : sym.decl;
 }
 
-/** True if a variable of this type cannot be declared again separately: an anonymous struct or an unsized array. */
+/**
+ * True if a `static` variable of this type cannot be declared before its definition: an unsized array, or a type that
+ * defines a struct, union or enum, which the checker rejects for a declaration a header prints (spec 7.4).
+ */
 bool has_unrepeatable_type(const Type *type) {
     while (is_derived(type->kind)) {
         if (type->kind == TypeKind::Array && type->array_size == nullptr && !type->array_star) {
@@ -724,13 +727,9 @@ bool has_unrepeatable_type(const Type *type) {
 /** A declaration of variable `sym` without its initializer, with the given storage prefix. */
 std::string variable_declaration_text(const Symbol &sym, const std::string &storage) {
     const Decl *decl = primary_decl(sym);
-    uint8_t group_storage = decl->group->storage;
-    std::string thread_local_text = (group_storage & STORAGE_THREAD_LOCAL) != 0 ? "thread_local " : "";
+    std::string thread_local_text = (decl->group->storage & STORAGE_THREAD_LOCAL) != 0 ? "thread_local " : "";
 
-    // `extern constexpr` is invalid; the importing side sees a const object instead.
-    std::string const_text = (group_storage & STORAGE_CONSTEXPR) != 0 ? "const " : "";
-
-    return storage + thread_local_text + const_text + type_text(decl->type, sym.c_name) + ";";
+    return storage + thread_local_text + type_text(decl->type, sym.c_name) + ";";
 }
 
 /**
@@ -789,11 +788,8 @@ bool emit_declarations(CWriter &out, const Module &module, bool statics) {
             const Decl *decl = primary_decl(*sym);
             bool constexpr_static = statics && (decl->group->storage & STORAGE_CONSTEXPR) != 0;
 
-            // `extern int table[];` can be declared again, which a test file that reaches it needs.
-            bool unsized =
-                sym->is_reached && decl->type->kind == TypeKind::Array && !has_unrepeatable_type(decl->type->base);
-
-            if ((unsized || !has_unrepeatable_type(decl->type)) && !constexpr_static && !sym->c_declared) {
+            // A header declares every one, `extern int lib__table[];` too, as its importers need it.
+            if ((!statics || (!has_unrepeatable_type(decl->type) && !constexpr_static)) && !sym->c_declared) {
                 out.write(variable_declaration_text(*sym, statics ? "static " : "extern ") + "\n");
             }
         }

@@ -88,6 +88,11 @@ std::string describe_symbol(const Symbol &sym) {
 
 namespace {
 
+/** True for a file-scope `constexpr` object, which has internal linkage in C (C23 6.2.2), so it is static. */
+bool is_constexpr_object(SymbolKind kind, uint8_t storage) {
+    return kind == SymbolKind::Variable && (storage & STORAGE_CONSTEXPR) != 0;
+}
+
 bool is_c_identifier(const std::string &name) {
     if (name.empty() || std::isdigit(static_cast<unsigned char>(name[0])) != 0) {
         return false;
@@ -285,7 +290,7 @@ private:
         if (sym == nullptr) {
             sym = add_symbol(kind, decl->name, c_name_for(decl->name.name, group->attrs, decl->attrs, kind == SymbolKind::Function));
             sym->decl = decl;
-            sym->is_static = (group->storage & STORAGE_STATIC) != 0;
+            sym->is_static = (group->storage & STORAGE_STATIC) != 0 || is_constexpr_object(kind, group->storage);
 
             if (kind == SymbolKind::Typedef) {
                 sym->type_group = group;
@@ -340,7 +345,7 @@ private:
             return false;
         }
 
-        if ((group->storage & STORAGE_STATIC) != 0) {
+        if ((group->storage & STORAGE_STATIC) != 0 || is_constexpr_object(sym.kind, group->storage)) {
             sym.is_static = true;
         }
 

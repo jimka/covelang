@@ -842,6 +842,16 @@ case_fails "which is static in its module" 'static int one() { return 1; }\ninli
     '[[test]] void t() { test::equal<int>(lib::one(), 1); }\n'
 case_fails "_Generic" 'int f(int x) { return x; }\n' \
     'static long g(long x) { return x; }\n[[test]] void t() { test::mock(lib::f, g); }\n'
+# A reached static's declaration is printed in its module's header (spec 7.4, 7.9): one of anonymous struct type would
+# define the struct again, and one that names a static no test names would name an undeclared one.
+case_fails "'hidden' is declared twice in the generated C, but its type defines a struct" \
+    'static struct { int y; } hidden;\n' '[[test]] void t() { test::equal<int>(lib::hidden.y, 0); }\n'
+case_fails "'table' is static in its module, but the module's header prints it in the declaration of 'copy'" \
+    'static int table[4];\nstatic int copy[sizeof table / sizeof table[0]];\n' \
+    '[[test]] void t() { test::equal<int>(lib::copy[0], 0); }\n'
+case_fails "'BASE' is static in its module, but the module's header prints it in the declaration of 'CAP'" \
+    'static constexpr int BASE = 2;\nstatic constexpr int CAP = BASE * 2;\n' \
+    '[[test]] void t() { test::equal<int>(lib::CAP, 4); }\n'
 case_fails "method 'take' of 'S' is defined by more than one trait" \
     'trait A { int take() const; }\ntrait B { int take() const; }\nstruct S { int v; }\nimpl A for S { int take() const { return 1; } }\nimpl B for S { int take() const { return 2; } }\n' \
     '[[test]] void t() { test::unmock(lib::S::take); }\n'

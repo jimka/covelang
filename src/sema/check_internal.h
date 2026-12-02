@@ -253,6 +253,8 @@ private:
     void check_tag(TagDecl *tag);          // member groups and enumerator values
     void check_initializer(Initializer *init, const SemType *target);
     void check_stmt(Stmt *stmt);
+    const Decl *header_declaration(const Decl &decl);
+    void report_repeated_tag(const Decl &decl);
 
     // check_defer.cpp: deferred statements (spec 7.12)
     bool enter_jump_scope(Stmt *stmt);
@@ -477,6 +479,9 @@ private:
 
     /** The function whose body is being checked; it decides what `return` means (spec 6.2). */
     Decl *_function = nullptr;
+
+    /** The declaration whose text its module's header prints, while its expressions are checked (spec 7.4). */
+    const Decl *_in_header = nullptr;
 
     /** The blocks, loops, switches and deferred statements around the statement being checked, outermost first. */
     std::vector<JumpScope> _jump_scopes;

@@ -1,0 +1,15 @@
+// What a module's header can declare (spec 7.4): a declaration it prints twice may not define a type, and may not name
+// a static the header does not declare.
+struct { int x; } origin;
+
+static struct { int y; } hidden;
+
+enum { RED, GREEN } *mode;
+
+static int scratch[4];
+
+int sized[sizeof(scratch)];
+
+struct { int z; } made(void) {
+    return (typeof(made())){ 1 };
+}

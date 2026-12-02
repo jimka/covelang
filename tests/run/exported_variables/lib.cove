@@ -1,0 +1,15 @@
+// An exported array of unknown size is declared incomplete in the header, and a tag and a variable may share a C name,
+// as C keeps tags apart (spec 3.6, 7.4).
+int table[] = {1, 2, 3};
+
+struct [[export("thing")]] Thing {
+    int n;
+}
+
+[[export("thing")]] int thing = 4;
+
+constexpr int SCALE = 1;
+
+int scaled(void) {
+    return SCALE * thing;
+}
