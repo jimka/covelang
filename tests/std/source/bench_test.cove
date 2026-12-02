@@ -24,19 +24,20 @@ import std::test;
     test::equal<size_t>(b.next(), 0);
 }
 
-[[test]] void compare_alternates() {
+[[test]] void compare_calibrates_each_then_alternates() {
     bench::Bench b = bench::compare("a", "b");
-    int expected = 0;
-    bool alternates = true;
+    int previous = 0;
+    int changes = 0;    // how often a sample's variant differs from the one before, the first's from 0
 
     for (size_t n = b.next(); n > 0; n = b.next()) {
-        alternates = alternates && b.variant() == expected;
-        expected = 1 - expected;
+        changes += b.variant() != previous;
+        previous = b.variant();
 
         for (size_t i = 0; i < n; i++) {
             bench::keep(&i);
         }
     }
 
-    test::check(alternates);
+    // Variant 0's calibration, then variant 1's, then back to 0, then 41 changes in the 42 measured turns.
+    test::equal<int>(changes, 43);
 }
