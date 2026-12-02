@@ -288,6 +288,12 @@ struct Program {
     /** Every name a C file of the program defines as a macro, its own lines' included. */
     std::unordered_set<std::string> c_macros;
 
+    /**
+     * Every name a C file of the program declares, defines as a macro or tags, and the predefined macros, which
+     * check_c_names compares Cove's C names with; set by CReader::read.
+     */
+    std::unordered_set<std::string> c_identifiers;
+
     /** The C names the generated C defines at file scope: filled by claim_symbol_names and the backend (spec 3.6). */
     PrintedNames printed_names;
 
@@ -351,6 +357,9 @@ struct Program {
      */
     std::vector<size_t> dependencies(size_t component) const;
 
+    /** Whether the types header of `component` includes that of `other`, at any depth, or is it (spec 2.4). */
+    bool includes_types_of(size_t component, size_t other) const;
+
     /**
      * The `import c` lines of the C file of each module of `component`: depth first through `dependencies`, a
      * component's dependencies before its own lines, each header once, at its first line (spec 2.4).
@@ -363,5 +372,8 @@ struct Program {
      */
     std::vector<LinkItem> link_items() const;
 };
+
+/** Add to `included` the modules `module` imports directly, then those they re-export (spec 2.2), each once. */
+void add_imports(std::vector<const Module *> &included, const Module &module);
 
 } // namespace cove

@@ -49,6 +49,12 @@ struct Symbol {
     /** A static a test file names (spec 7.9), which has external linkage in the test build's C. */
     bool is_reached = false;
 
+    /**
+     * Function, Variable: its module's C file declares its C name, compatibly (spec 3.6), so its module's header
+     * leaves the declaration to C's; set by check_c_names.
+     */
+    bool c_declared = false;
+
     /** First declaration (Function, Variable, Typedef) and the one with a body or initializer, if any. */
     Decl *decl = nullptr;
     Decl *definition = nullptr;

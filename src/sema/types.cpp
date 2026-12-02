@@ -1045,26 +1045,30 @@ std::string qualifier_words(uint8_t quals) {
 
 /**
  * A declaration of `inner` (empty for a type name) with semantic type `type`, as C spells it, built inside-out like
- * declarator_text. An array has one element, since a question's stand-in needs only its element type.
+ * declarator_text. An array has one element, since a question's stand-in needs only its element type, or with
+ * `lengths` its length, none where Cove does not know it (SemType::length).
  */
-std::string spelled(const SemType *type, const std::string &inner) {
+std::string spelled(const SemType *type, const std::string &inner, bool lengths) {
     std::string quals = qualifiers_text(type->quals);
 
     if (type->kind == SemKind::Array) {
-        return spelled(type->base, (inner.starts_with("*") ? "(" + inner + ")" : inner) + "[1]");
+        std::string length = !lengths ? "1" : type->length ? std::to_string(*type->length) : "";
+
+        return spelled(type->base, (inner.starts_with("*") ? "(" + inner + ")" : inner) + "[" + length + "]", lengths);
     }
 
     if (type->kind == SemKind::Pointer) {
         std::string text = "*" + quals + inner;
 
-        return spelled(type->base, type->base->kind == SemKind::Function ? "(" + text + ")" : text);
+        return spelled(type->base, type->base->kind == SemKind::Function ? "(" + text + ")" : text, lengths);
     }
 
     if (type->kind == SemKind::Function) {
-        std::string params = joined(type->params, ", ", [](const SemType *param) { return spelled(param, ""); });
+        auto param_text = [lengths](const SemType *param) { return spelled(param, "", lengths); };
+        std::string params = joined(type->params, ", ", param_text);
         params = params.empty() && !type->variadic ? "void" : params + (type->variadic ? ", ..." : "");
 
-        return spelled(type->base, inner + "(" + params + ")");
+        return spelled(type->base, inner + "(" + params + ")", lengths);
     }
 
     std::string lane = type->kind == SemKind::Vector ? std::string(builtin_spelling(type->base->builtin)) : "";
@@ -1130,8 +1134,8 @@ std::string copy_c_name(const Symbol &generic, const std::vector<const SemType *
     return generic.c_name + "__" + joined(args, "__", part_form);
 }
 
-std::string c_declaration(const SemType *type, const std::string &name) {
-    return spelled(type, name);
+std::string c_declaration(const SemType *type, const std::string &name, bool lengths) {
+    return spelled(type, name, lengths);
 }
 
 std::string c_type_spelling(const SemType *type) {
@@ -1139,7 +1143,7 @@ std::string c_type_spelling(const SemType *type) {
     bool plain = type->quals == 0 && (type->kind == SemKind::Builtin || type->kind == SemKind::Tag ||
                                       type->kind == SemKind::Vector || spelled_unknown);
 
-    return plain ? spelled(type, "") : "typeof(" + spelled(type, "") + ")";
+    return plain ? spelled(type, "", false) : "typeof(" + spelled(type, "", false) + ")";
 }
 
 /**

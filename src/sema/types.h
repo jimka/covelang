@@ -343,10 +343,10 @@ std::string c_type_spelling(const SemType *type);
 
 /**
  * A declaration of `name` with semantic type `type` as C spells it, for a question's definitions (CReader::ask): an
- * array has one element, since a question needs only its element type, and an unknown type its C spelling
- * (SemType::spelling).
+ * array has one element, since a question needs only its element type, or with `lengths` its length, none where Cove
+ * does not know it; an unknown type its C spelling (SemType::spelling).
  */
-std::string c_declaration(const SemType *type, const std::string &name);
+std::string c_declaration(const SemType *type, const std::string &name, bool lengths = false);
 
 /**
  * Type equality for trait signatures (spec 3.3), with the trait's `Self` already substituted: structural, with

@@ -12,7 +12,6 @@
 #include <iterator>
 #include <map>
 #include <ranges>
-#include <set>
 #include <unordered_map>
 
 #include "backend/c_printer.h"
@@ -459,19 +458,7 @@ std::vector<const Module *> header_readers(const Program &program, const Module 
     std::vector<const Module *> readers;
 
     for (const auto &reader : program.modules) {
-        std::vector<size_t> pending{reader->component};
-        std::set<size_t> seen;
-
-        while (!pending.empty() && !seen.contains(module.component)) {
-            size_t component = pending.back();
-            pending.pop_back();
-
-            if (seen.insert(component).second) {
-                std::ranges::copy(program.dependencies(component), std::back_inserter(pending));
-            }
-        }
-
-        if (seen.contains(module.component)) {
+        if (program.includes_types_of(reader->component, module.component)) {
             readers.push_back(reader.get());
         }
     }
@@ -781,7 +768,8 @@ bool emit_declarations(CWriter &out, const Module &module, bool statics) {
             std::string unused = statics && (forced || va) ? "[[maybe_unused]] " : "";
             std::string prototype = function_head(*decl, statics ? "static " : "", sym->c_name) + ";";
             stdarg = stdarg || va;
-            out.write((results.empty() ? "" : results + "\n") + unused + prototype + "\n");
+            prototype = sym->c_declared ? "" : unused + prototype + "\n";  // C's declaration stands
+            out.write((results.empty() ? "" : results + "\n") + prototype);
 
             if (va) {
                 out.write(va_variant_head(*definition, statics ? "static " : "") + ";\n");
@@ -805,31 +793,13 @@ bool emit_declarations(CWriter &out, const Module &module, bool statics) {
             bool unsized =
                 sym->is_reached && decl->type->kind == TypeKind::Array && !has_unrepeatable_type(decl->type->base);
 
-            if ((unsized || !has_unrepeatable_type(decl->type)) && !constexpr_static) {
+            if ((unsized || !has_unrepeatable_type(decl->type)) && !constexpr_static && !sym->c_declared) {
                 out.write(variable_declaration_text(*sym, statics ? "static " : "extern ") + "\n");
             }
         }
     }
 
     return stdarg;
-}
-
-/** Add to `included` the modules `module` imports directly, then those they re-export (spec 2.2), each once. */
-void add_imports(std::vector<const Module *> &included, const Module &module) {
-    for (const Import &import : module.imports.imports) {
-        if (import.target == nullptr) {
-            continue;
-        }
-
-        std::vector<const Module *> reached{import.target};
-        reached.insert(reached.end(), import.target->reexports.begin(), import.target->reexports.end());
-
-        for (const Module *target : reached) {
-            if (std::ranges::find(included, target) == included.end()) {
-                included.push_back(target);
-            }
-        }
-    }
 }
 
 /** The `#include` lines for the headers of `included`, except the first module's own. */

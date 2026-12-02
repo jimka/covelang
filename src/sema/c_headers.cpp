@@ -1029,6 +1029,7 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         CKind value = function ? CKind::Function : kind == CXCursor_VarDecl ? CKind::Variable : CKind::Constant;
         c = &(out.values[name] = CName{convert(type), function && is_must_use(cursor), value});
         c->type_place = type_place_of(function ? clang_getResultType(type) : type);
+        c->internal = kind != CXCursor_EnumConstantDecl && clang_getCursorLinkage(cursor) == CXLinkage_Internal;
 
         if (kind == CXCursor_EnumConstantDecl) {
             c->constant = enum_constant_value(cursor);
@@ -2371,6 +2372,7 @@ void HeaderReader::read_entries(std::istream &in) {
         std::string uses;
         std::string references;
         std::string pastes;
+        int internal = 0;
         std::string name;
 
         if (word == "tag") {
@@ -2452,7 +2454,7 @@ void HeaderReader::read_entries(std::istream &in) {
         } else {
             in >> index >> type >> must_use >> function_like >> names_type >> parenthesized >> params >>
                 variadic >> system >> c_kind >> addressable >> command_line >> shape_unknown >> roles >> uses >>
-                references >> pastes;
+                references >> pastes >> internal;
             CDeclarations &c = context->entry(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
             CName entry{types.at(type), must_use != 0, static_cast<CKind>(c_kind), addressable != 0};
@@ -2473,6 +2475,7 @@ void HeaderReader::read_entries(std::istream &in) {
             read.uses = read_uses_word(uses);
             read.references = read_uses_word(references);
             read.pastes = read_pastes_word(pastes);
+            read.internal = internal != 0;
             in >> read.first_line >> read.last_line >> read.type_place.line >> read.type_place.col >> read.line >>
                 read.col;
             in.get();  // the space before the file, which may contain spaces
@@ -2697,7 +2700,7 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                          << static_cast<int>(c.addressable) << ' ' << static_cast<int>(c.command_line) << ' '
                          << static_cast<int>(c.shape_unknown) << ' ' << role_word(c.roles) << ' ' << uses_word(c.uses)
                          << ' ' << uses_word(c.references) << ' ' << pastes_word(c.pastes) << ' '
-                         << c.directive << ' ' << constant_text(c.constant) << ' '
+                         << static_cast<int>(c.internal) << ' ' << c.directive << ' ' << constant_text(c.constant) << ' '
                          << write_type(c.enum_type, head, _type_ids, tag_index)
                          << ' ' << name << ' ' << c.first_line << ' ' << c.last_line << ' ' << c.type_place.line << ' '
                          << c.type_place.col << ' ' << c.line << ' ' << c.col << ' ' << c.file << '\n'
@@ -3424,13 +3427,30 @@ bool CReader::read() {
         drop_macros(module->c_exported, module->c_exported_hidden);
     }
 
-    // Every macro of every module's C file, its own lines' too (mock_refusal, the checker's member rule).
+    // Every macro of every module's C file, its own lines' too (mock_refusal, the checker's member rule), and every
+    // name and tag one declares, and the predefined macros (check_c_names).
     for (Context &context : program.c_contexts | std::views::values) {
         for (size_t index = 0; index < context.entries(); ++index) {
-            for (const auto &entry : context.entry(index).macros) {
-                program.c_macros.insert(entry.first);
+            const CDeclarations &entry = context.entry(index);
+
+            for (const std::string &name : entry.macros | std::views::keys) {
+                program.c_macros.insert(name);
+            }
+
+            for (const auto *names : {&entry.macros, &entry.typedefs, &entry.values}) {
+                for (const std::string &name : *names | std::views::keys) {
+                    program.c_identifiers.insert(name);
+                }
+            }
+
+            for (const std::string &tag : entry.tags | std::views::keys) {
+                program.c_identifiers.insert(tag.substr(tag.find(' ') + 1));
             }
         }
+    }
+
+    for (const std::string &name : program.predefined_macros.macros | std::views::keys) {
+        program.c_identifiers.insert(name);
     }
 
     // A module also exports what its re-exports pass on: all of a module's exports, or the names a list gives (spec

@@ -13,9 +13,6 @@
 
 namespace cove {
 
-/** How a symbol is described in diagnostics: "function 'f'", "trait 'Measure'", "function 'Vec2::new'". */
-std::string describe_symbol(const Symbol &sym);
-
 /** The C name given by `[[export("name")]]` on either attribute list, or empty; reports a malformed attribute. */
 std::string export_name(const Attributes &group_attrs, const Attributes &decl_attrs);
 

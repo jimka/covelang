@@ -1,0 +1,28 @@
+import c "stdio.h";
+import c "time.h";
+import c "events.h";
+import lib;
+import reader;
+#define twice(x) ((x) * 2)
+
+// A Cove declaration's C name against the C of each module whose generated C holds it, and of every module for a
+// function or variable with external linkage (spec 3.6).
+[[export("puts")]] double shout(double x) {
+    return x;
+}
+
+[[export("on_event")]] void handle(int code) {
+    (void)code;
+}
+
+struct [[export("tm")]] Moment {
+    int a;
+}
+
+struct [[export("handle_s")]] Handle {
+    int fd;
+}
+
+int main(void) {
+    return lib::g(1) + (int)reader::h();
+}

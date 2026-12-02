@@ -427,6 +427,7 @@ bool check_types(Program &program, const EnumTypeAnswers &underlying_types) {
     }
 
     checker.check_inline_calls();
+    checker.check_c_names();
     close_written_names(program);
 
     return error_count() == errors_before;

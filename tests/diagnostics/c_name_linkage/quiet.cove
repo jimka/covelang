@@ -1,0 +1,5 @@
+import c "statics.h";
+
+double lower(void) {
+    return min_of(1.0, 2.0);
+}

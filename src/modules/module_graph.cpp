@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <iterator>
 #include <ranges>
 #include <sstream>
 #include <unordered_map>
@@ -474,6 +475,40 @@ std::vector<size_t> Program::dependencies(size_t component) const {
     }
 
     return found;
+}
+
+bool Program::includes_types_of(size_t component, size_t other) const {
+    std::vector<size_t> pending{component};
+    std::vector<bool> seen(build_order.size());
+
+    while (!pending.empty() && !seen[other]) {
+        size_t next = pending.back();
+        pending.pop_back();
+
+        if (!seen[next]) {
+            seen[next] = true;
+            std::ranges::copy(dependencies(next), std::back_inserter(pending));
+        }
+    }
+
+    return seen[other];
+}
+
+void add_imports(std::vector<const Module *> &included, const Module &module) {
+    for (const Import &import : module.imports.imports) {
+        if (import.target == nullptr) {
+            continue;
+        }
+
+        std::vector<const Module *> reached{import.target};
+        reached.insert(reached.end(), import.target->reexports.begin(), import.target->reexports.end());
+
+        for (const Module *target : reached) {
+            if (std::ranges::find(included, target) == included.end()) {
+                included.push_back(target);
+            }
+        }
+    }
 }
 
 std::vector<CHeaderLine> Program::c_headers(size_t component) const {

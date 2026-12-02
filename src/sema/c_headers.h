@@ -69,6 +69,9 @@ struct CName {
      */
     std::vector<std::string> uses{};
 
+    /** A function or variable with internal linkage: no other translation unit's declaration meets it (C23 6.2.2). */
+    bool internal = false;
+
     /**
      * An object-like macro: the C declarations its expansion references, as libclang reads its probe, by key, a name
      * or a tag as `struct tm` (find_in_c_file); a reference to a macro it reaches through `uses` is none.

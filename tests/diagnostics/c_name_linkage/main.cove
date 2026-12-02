@@ -1,0 +1,8 @@
+// A C function of internal linkage in a module that does not print lib's declaration is another function (C23 6.2.2),
+// so lib's [[export("min_of")]] does not clash with it (spec 3.6).
+import quiet;
+import user;
+
+int main(void) {
+    return user::least() + (int)quiet::lower();
+}

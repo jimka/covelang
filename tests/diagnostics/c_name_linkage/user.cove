@@ -1,0 +1,5 @@
+import lib;
+
+int least(void) {
+    return lib::smallest(1, 2);
+}
