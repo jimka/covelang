@@ -1,0 +1,25 @@
+// Copies and instances print C names of their own (spec 3.6): two that print one name are an error, and one instance
+// printed in two modules has one owner.
+import c "tags.h";
+import lib;
+
+struct Box<T> {
+    T item;
+}
+
+T get<T>(T x) {
+    return x;
+}
+
+int main(void) {
+    Box<int *> a = { nullptr };
+    Box<struct int_ptr> b = { { 1.0, 2.0 } };
+    struct int_ptr p = { 1.0, 2.0 };
+    (void)get<int *>(nullptr);
+    (void)get<struct int_ptr>(p);
+    lib::Box<int> c = lib::boxed(3);
+    (void)a;
+    (void)b;
+
+    return c.item;
+}

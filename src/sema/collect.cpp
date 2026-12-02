@@ -16,6 +16,24 @@ bool Symbol::is_type() const {
     return kind == SymbolKind::Typedef || kind == SymbolKind::Tag;
 }
 
+bool PrintedNames::claim(const std::string &c_name, bool tag, PrintedName name) {
+    auto [it, inserted] = _names.try_emplace((tag ? "tag " : "") + c_name, name);
+    const PrintedName &other = it->second;
+
+    if (inserted || (other.owner == name.owner && other.args == name.args)) {
+        return true;
+    }
+
+    error(name.loc, "the C symbol name '" + c_name + "' of " + name.what + " collides with " + other.what +
+                        " in module '" + other.module->name + "'");
+
+    if (other.loc.file != name.loc.file || other.loc.offset != name.loc.offset) {
+        note(other.loc, "other declaration is here");
+    }
+
+    return false;
+}
+
 const std::vector<TypeParam> *Symbol::type_params() const {
     const std::vector<TypeParam> *params = kind == SymbolKind::Function && decl != nullptr ? &decl->type_params
                                            : kind == SymbolKind::Tag && tag_def != nullptr ? &tag_def->type_params
@@ -518,11 +536,27 @@ void bind_imports(Module &module) {
 }
 
 /**
- * Whole-program check that no two symbols mangle to the same C name (spec 3.6). Identifiers cannot contain `__`, but
- * leading or trailing underscores can still join into the same string, and [[export]] names can collide.
+ * Whole-program check that no two symbols print the same C name (spec 3.6), tags apart from other names, a function's
+ * results struct (spec 7.4) a tag of its own: identifiers cannot contain `__`, but leading or trailing underscores can
+ * still join into the same string, and [[export]] names can collide. The backend claims copies and instances.
  */
-void check_mangled_collisions(const Program &program) {
-    std::vector<const Symbol *> all;
+void claim_symbol_names(Program &program) {
+    for (const Symbol *sym : printed_symbols(program)) {
+        PrintedName name{sym, {}, describe_symbol(*sym), sym->module, sym->loc};
+        program.printed_names.claim(sym->c_name, sym->kind == SymbolKind::Tag, name);
+        bool results = sym->kind == SymbolKind::Function && sym->decl->group->base->kind == TypeKind::Results;
+
+        if (results && !sym->is_generic()) {
+            name.what = "the results struct of " + name.what;
+            program.printed_names.claim(sym->c_name + "__ret", true, name);
+        }
+    }
+}
+
+} // namespace
+
+std::vector<Symbol *> printed_symbols(const Program &program) {
+    std::vector<Symbol *> all;
 
     for (const auto &module : program.modules) {
         for (const auto &[name, sym] : module->scope.symbols) {
@@ -541,20 +575,8 @@ void check_mangled_collisions(const Program &program) {
         return a->module->index != b->module->index ? a->module->index < b->module->index : a->loc.offset < b->loc.offset;
     });
 
-    std::unordered_map<std::string, const Symbol *> seen;
-
-    for (const Symbol *sym : all) {
-        auto [it, inserted] = seen.emplace(sym->c_name, sym);
-
-        if (!inserted) {
-            error(sym->loc, "the C symbol name '" + sym->c_name + "' of " + describe_symbol(*sym) + " collides with " +
-                                describe_symbol(*it->second) + " in module '" + it->second->module->name + "'");
-            note(it->second->loc, "other declaration is here");
-        }
-    }
+    return all;
 }
-
-} // namespace
 
 bool bind_import_modules(Module &module) {
     std::unordered_map<std::string, Loc> module_names;  // where each module name was bound
@@ -587,7 +609,7 @@ bool collect_declarations(Program &program) {
     }
 
     collect_impls(program);
-    check_mangled_collisions(program);
+    claim_symbol_names(program);
 
     return error_count() == errors_before;
 }

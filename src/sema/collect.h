@@ -20,6 +20,9 @@ namespace cove {
  */
 bool collect_declarations(Program &program);
 
+/** Every symbol with a C name, traits left out, by module and then source order. */
+std::vector<Symbol *> printed_symbols(const Program &program);
+
 /**
  * Bind each import's module qualifier, `geo` of `import geo;`, from Import::target (spec 2.5), before pass 1, so the
  * parser can read `geo::NAME` as the C names and macros geo exports.

@@ -288,6 +288,9 @@ struct Program {
     /** Every name a C file of the program defines as a macro, its own lines' included. */
     std::unordered_set<std::string> c_macros;
 
+    /** The C names the generated C defines at file scope: filled by claim_symbol_names and the backend (spec 3.6). */
+    PrintedNames printed_names;
+
     /** In `macros`, the built-in and predefined macros, which every translation unit sees; set by CReader::read. */
     CDeclarations predefined_macros;
 
