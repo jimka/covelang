@@ -6,6 +6,8 @@ Only a literal, only std's `Str`, where the checker knows the target; never a `c
 
 String literals as `Str` (spec 7.7, user decisions, 2026-11-21): a literal converts to std's `Str`, a language item recognized by its symbol, where the checker knows the target is a `Str`; never a `char *` value, never a user's `Str`, never `Utf8`; no literal prefix and no exported macros; the length is `sizeof` minus 1, so the C compiler counts it.
 
+A literal item fills a `Str` wherever brace elision places it (spec 7.7), by the user's decision of 2026-12-01 to delete the sentence that kept C's meaning where brace elision starts at an enclosing aggregate.
+
 ## Plan choices
 
 Not the user's; open to change (`plans/implemented/ast-structure.md`, 2026-12-02): a literal converts when its type is a `char` array, so `PRId64 "\n"` converts and a literal with a prefixed piece does not.
