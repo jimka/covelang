@@ -2279,6 +2279,16 @@ static void helper(Point *p, int *total) {
 END
 fi
 
+# The debugger scripts and the profile converter parse as Python 3.9, their stated minimum, and the debugger scripts
+# evaluate no annotation at load, where 3.9 cannot read `str | None`.
+python3 - "$ext/debugger/cove_gdb.py" "$ext/debugger/cove_lldb.py" "$repo/tools/perf2cpuprofile.py" <<'END'
+import ast, sys
+for path in sys.argv[1:]:
+    text = open(path).read()
+    ast.parse(text, path, feature_version=(3, 9))
+    assert path.endswith("perf2cpuprofile.py") or "from __future__ import annotations" in text.splitlines(), path
+END
+
 # The values of std's types and the Cove names of frames, through the debugger scripts. Each part needs its debugger.
 cat >printers.cove <<'END'
 import std::string { Str, String };

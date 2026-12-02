@@ -8,8 +8,11 @@ LLDB support for Cove programs: the values of std's Str, String, Vec, SmallVec a
 Load it with `command script import cove_lldb.py`; the VS Code extension adds that command to every CodeLLDB launch.
 The containers are found by the names file the build writes beside the executable (`<executable>.cove-names`); frames
 keep their C names, as LLDB has no hook that renames a frame. The summaries read the fields of lib/std/string.cove,
-vec.cove and error.cove, so a change to those layouts changes this file too.
+vec.cove and error.cove, so a change to those layouts changes this file too. It needs Python 3.9 or later: no
+annotation is evaluated at load.
 """
+
+from __future__ import annotations
 
 import functools
 import os

@@ -10,8 +10,10 @@ a names file beside the executable (`<executable>.cove-names`), which lists each
 own C name. A frame goes by the names file beside the object that holds its code, a shared library's or the
 executable's, and the containers' printers by the executable's; a name the file does not list, and every name of an
 object without one, keeps its C name. The printers read the fields of lib/std/string.cove, vec.cove and error.cove, so
-a change to those layouts changes this file too.
+a change to those layouts changes this file too. It needs Python 3.9 or later: no annotation is evaluated at load.
 """
+
+from __future__ import annotations
 
 import functools
 import os
