@@ -82,7 +82,10 @@ std::string results_struct_type(const Decl &function);
  */
 std::string results_struct_definition(const Decl &function);
 
-/** A function's return type as declaration specifiers: its results struct, or its group's base type. */
+/**
+ * A function's return type as declaration specifiers: its results struct, or its group's base type, in a generic copy
+ * `typeof_unqual(…)` of a result `T` whose argument is qualified (spec 8.5).
+ */
 std::string function_base_text(const Decl &function);
 
 /**
