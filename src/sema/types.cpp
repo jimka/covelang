@@ -963,11 +963,12 @@ Compatibility compatible_as(const SemType *a, const SemType *b, bool quals) {
 
     bool same_quals = !quals || a->quals == b->quals;
 
+    // A spelled unknown type is a canonical C type Cove does not model, so it is only itself.
     if (a->kind == SemKind::Unknown || b->kind == SemKind::Unknown) {
-        bool spelled = !a->spelling.empty() && !b->spelling.empty();
-        bool one = spelled && a->kind == b->kind && a->spelling == b->spelling && same_quals;
+        auto unspelled = [](const SemType *type) { return type->kind == SemKind::Unknown && type->spelling.empty(); };
+        bool one = a->kind == b->kind && a->spelling == b->spelling && same_quals;
 
-        return !spelled ? Compatibility::Unknown : one ? Compatibility::Yes : Compatibility::No;
+        return unspelled(a) || unspelled(b) ? Compatibility::Unknown : one ? Compatibility::Yes : Compatibility::No;
     }
 
     // An enum is compatible with its underlying type (C23 6.7.2.2), at any pointer level.

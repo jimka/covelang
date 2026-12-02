@@ -1,0 +1,4 @@
+main.cove:22:19: error: the branches of this '?:' have the types 'struct A' and 'struct B', which C23 6.5.15 does not allow together
+main.cove:24:18: error: the branches of this '?:' have the types 'nullptr_t' and 'int', which C23 6.5.15 does not allow together
+main.cove:27:32: error: a string literal beside a 'Str' in '??' does not convert to 'Str'; declare a 'Str' with the literal and use that (spec 7.7)
+main.cove:23:24: error: a string literal beside a 'Str' in '?:' converts to 'Str' only where the '?:' is converted to 'Str', as an initializer, argument, return value or right operand of '='; convert it there, or declare a 'Str' with the literal and use that (spec 7.7)

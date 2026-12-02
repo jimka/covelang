@@ -1,0 +1,30 @@
+// Two branches of '?:' that are no pointers are arithmetic, compatible structures or unions, both 'void' or both
+// 'nullptr_t' (C23 6.5.15), and a string literal beside a 'Str' converts only where the '?:' has a 'Str' target, and
+// never in '??' (spec 4.1, 4.4, 7.7).
+import std::string { Str };
+
+struct A { int x; }
+struct B { int x; }
+struct Named { Str name; }
+
+Str pick(bool flag, Str s) {
+    return flag ? "yes" : s;
+}
+
+int main(void) {
+    bool flag = true;
+    A a = { 1 };
+    B b = { 2 };
+    const A ca = { 3 };
+    Str s = pick(flag, "no");
+    Str t = flag ? s : ("maybe");
+    A both = flag ? a : ca;
+    int n = (flag ? a : b).x;
+    size_t len = (flag ? s : "lit").len;
+    int z = flag ? nullptr : 0;
+    Named named = { "n" };
+    Named *maybe = &named;
+    Str fallback = maybe?.name ?? "none";
+
+    return both.x + n + (int)len + (int)t.len + z + (int)fallback.len;
+}

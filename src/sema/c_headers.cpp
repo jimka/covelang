@@ -2986,6 +2986,8 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
                         answer.value = convert(clang_getPointeeType(clang_getCursorType(decl)));
                     } else if (valid && name == "__cove_address__") {
                         answer.addressable = true;
+                    } else if (valid && name == "__cove_null__") {
+                        answer.null_pointer = true;
                     }
                 }
             }
@@ -3053,9 +3055,10 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
 
 /**
  * An answer as save_answers writes it: its types (write_type), their tags by the header cache's index or as `c<k>` for
- * the `k`th of `cove_tags`, then `result <type> <value> <declares_at_file_scope> <addressable> <falls_off>`, a
- * `declared <type> <kind> <uses> <name>` line per name (uses_word), a `roles` line (role_word), a `references` line
- * (uses_word) and a `problem` line; "" for one whose types hold another tag, which only this run's parses know.
+ * the `k`th of `cove_tags`, then `result <type> <value> <declares_at_file_scope> <addressable> <null_pointer>
+ * <falls_off>`, a `declared <type> <kind> <uses> <name>` line per name (uses_word), a `roles` line (role_word), a
+ * `references` line (uses_word) and a `problem` line; "" for one whose types hold another tag, which only this run's
+ * parses know.
  */
 std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags) {
     std::ostringstream out;
@@ -3079,7 +3082,8 @@ std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<T
     }
 
     out << "result " << type << ' ' << value << ' ' << static_cast<int>(answer.declares_at_file_scope) << ' '
-        << static_cast<int>(answer.addressable) << ' ' << static_cast<int>(answer.falls_off) << '\n';
+        << static_cast<int>(answer.addressable) << ' ' << static_cast<int>(answer.null_pointer) << ' '
+        << static_cast<int>(answer.falls_off) << '\n';
 
     for (size_t i = 0; i < declared.size(); i++) {
         std::vector<std::string> uses;
@@ -3111,7 +3115,8 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
         if (word == "type") {
             types.push_back(read_type(in, tag_at, types));
         } else if (word == "result") {
-            in >> type >> value >> answer.declares_at_file_scope >> answer.addressable >> answer.falls_off;
+            in >> type >> value >> answer.declares_at_file_scope >> answer.addressable >> answer.null_pointer >>
+                answer.falls_off;
             answer.type = types.at(type);
             answer.value = types.at(value);
         } else if (word == "declared") {

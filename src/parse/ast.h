@@ -81,6 +81,9 @@ struct Qualifier {
     const CName *c_typedef = nullptr;
 };
 
+/** What a question about a macro's expansion says of whether it is a null pointer constant (Expr::null_pointer). */
+enum class NullAnswer : uint8_t { NotAsked, Yes, No, CannotTell };
+
 /** A possibly qualified name as written, `x` or `geo::Vec2`. */
 struct NamePath {
     std::vector<Ident> segments;
@@ -758,6 +761,15 @@ struct Expr {
 
     /** Type checking: for a function-like macro's call, libclang's answer to its question (macro_call_type). */
     const MacroAnswer *macro_answer = nullptr;
+
+    /**
+     * Type checking: for a macro call, or a macro typed with the locals it names, whether libclang reads it as a null
+     * pointer constant (C23 6.3.2.3, MacroAnswer); CannotTell where a stand-in, never a constant, took an operand's place.
+     */
+    NullAnswer null_pointer = NullAnswer::NotAsked;
+
+    /** Type checking: of a `_Generic`, the association C selects (C23 6.5.1.1); null where Cove cannot tell it. */
+    const Expr *selected = nullptr;
 
     /** Type checking: for a forwarding call, the function whose va_list variant it calls (spec 7.6). */
     const Symbol *va_callee = nullptr;

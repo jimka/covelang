@@ -7,3 +7,5 @@ struct mm { int a; };
 #define broken a.b
 struct box { enum { BOX_A, BOX_B } kind; };
 extern enum { LONE_A } lone;
+#define FIVE 5
+#define NOTHING ((void *)0)

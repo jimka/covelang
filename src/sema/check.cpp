@@ -34,6 +34,8 @@ void Checker::check_module(Module &module) {
             check_definitions(group);
         }
     }
+
+    report_literals_beside_str();
 }
 
 /** Check one top-level group, then the body of each function it defines. */

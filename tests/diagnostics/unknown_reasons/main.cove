@@ -31,3 +31,24 @@ void uses(struct hs *hp, enum Sized sz) {
     (void)(bx.kind + 0).x;
     (void)(lone + 0).x;
 }
+
+// `?:` and `_Generic` have C's types (C23 6.5.15, 6.5.1.1).
+struct T { int x; }
+enum Color { RED }
+
+void branches(struct T *p, void *vp, int *ip, float *fp, const int *cip, bool c) {
+    (void)(_Generic(1, int: 5, default: p) ?? 0);
+    (void)(c ? p : vp).x;
+    (void)(c ? p : 5);
+    (void)(c ? ip : fp);
+    (void)(c ? ip : cip).x;
+    (void)_Generic(1.5, int: 1);
+    const int ci = 0;
+    (void)_Generic(ci, int: 1.0, const int: 2).x;
+    enum Color red = RED;
+    (void)_Generic(red, unsigned int: 1.0, default: 2).x;
+    (void)(c ? p : 0).x;
+    (void)(c ? (void *)0 : p).x;
+    (void)(c ? NOTHING : p).x;
+    (void)(c ? p : FIVE);
+}

@@ -12,10 +12,14 @@ namespace cove {
 
 namespace {
 
-/** The function a value question asks about `text` (spec 2.4): the type of its value, and whether C takes its address. */
+/**
+ * The function a value question asks about `text` (spec 2.4): the type of its value, whether C takes its address, and
+ * whether it is a null pointer constant (C23 6.3.2.3), each on a line of its own after the value's, so that where the
+ * value has an error, that is the answer's problem.
+ */
 std::string value_snippet(const std::string &text) {
     return "void __cove_value__(void) {\n    __typeof__((" + text + ")) *__cove_result__;\n    __typeof__(&(" + text +
-           ")) *__cove_address__;\n}\n";
+           ")) *__cove_address__;\n    __typeof__(nullptr) __cove_null__ = (" + text + ");\n}\n";
 }
 
 } // namespace
@@ -109,6 +113,7 @@ std::string Checker::question_argument(Expr *arg, MacroQuestion &question, const
     }
 
     add_cove_tags(type, true, question);
+    question.for_constant = question.for_constant || (arg->kind != ExprKind::TypeArg && !runtime_operand(arg));
     bool type_arg = arg->kind == ExprKind::TypeArg;
 
     if (type_arg && !holds_tag(type)) {
@@ -160,6 +165,7 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
     const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags, call->loc.line);
     call->macro_answer = &answer;
     call->addressable = blocking == nullptr && answer.addressable;
+    call->null_pointer = blocking == nullptr ? question.null_answer(answer.null_pointer) : NullAnswer::CannotTell;
 
     if (statement) {
         return _types.unknown();  // a statement's value is not used, so its question asks for none

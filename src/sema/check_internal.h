@@ -67,6 +67,12 @@ struct MacroQuestion {
     std::string definitions;         // `struct main__Node { … };` per defined tag, inner ones first
     std::string stand_ins;           // `typedef struct vec_point __cove_arg_0;` per stand-in, after the definitions
     size_t arguments = 0;            // the stand-ins so far
+    bool for_constant = false;       // a stand-in took the place of an operand that may be a constant
+
+    /** What its answer says of a null pointer constant: a stand-in is never a constant, so a no then cannot tell. */
+    NullAnswer null_answer(bool null_pointer) const {
+        return null_pointer ? NullAnswer::Yes : for_constant ? NullAnswer::CannotTell : NullAnswer::No;
+    }
 };
 
 /** The outcome of looking up member `m` in a struct or union (spec 3.4 steps 2–5, 4.1 rule 3, 5.2). */
@@ -287,8 +293,12 @@ private:
     const SemType *binary_type(Expr *expr);
     const SemType *additive_type(const std::string &op, const SemType *lhs, const SemType *rhs);
     const SemType *conditional_type(Expr *expr);
-    const SemType *pointer_branch_type(const SemType *a, const SemType *b);
-    const SemType *branches_type(const SemType *a, const SemType *b, const Loc &loc);
+    bool literal_beside_str(const Expr *a, const Expr *b);
+    void report_literals_beside_str();
+    const SemType *branches_type(Expr *a, Expr *b, const Loc &loc, const std::string &op);
+    const SemType *pointer_branches_type(const SemType *a, const SemType *b, const Loc &loc, const std::string &op);
+    std::optional<bool> null_pointer_constant(const Expr *expr);
+    bool runtime_operand(const Expr *expr);
     const SemType *coalesce_type(Expr *expr);
     const SemType *chain_type(Expr *chain);
     void note_temporary(const Expr *expr);
@@ -483,6 +493,9 @@ private:
     Program &_program;
 
     TypeTable &_types;
+
+    /** The `?:`s of the module being checked with a string literal beside a `Str` (report_literals_beside_str). */
+    std::vector<const Expr *> _literal_beside_str;
     const ImplTable &_impls;
 
     /** The module being checked; impl functions are looked up from it (spec 3.5). */
