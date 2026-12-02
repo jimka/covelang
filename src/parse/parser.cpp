@@ -636,7 +636,7 @@ void Parser::reject_unsupported_keyword() const {
     const Token &tok = peek();
 
     if (tok.is("import") || (tok.kind == TokenKind::Identifier && tok.text == "export" && peek(1).is("import"))) {
-        fatal(tok.loc, "imports must come before all declarations (spec 2.1)");
+        fatal(tok.loc, "imports must come before all declarations and preprocessor lines (spec 2.1)");
     }
 
     if (tok.is("impl") || tok.is("trait")) {
