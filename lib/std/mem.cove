@@ -5,12 +5,13 @@
 // std::mem: Allocator, the allocator interface std containers take from their caller, and mem::heap over malloc;
 // see the standard library reference, docs/std/mem.md in the Cove repository. The arena allocator is
 // std::mem::arena. Its thin methods are inline (spec 7.5).
-export import std::libc::stddef { size_t };
-// Importers get mem::Error, the type of every failure here, with its methods.
-export import std::error { Error };
+import std::libc::stddef { size_t };
+import std::error { Error };
 import std::libc::stdlib;
 import std::libc::assert;
 import std::libc::string;
+// Importers get size_t, and mem::Error, the type of every failure here, with its methods.
+export { size_t, Error };
 
 /**
  * An allocator's functions, in C's convention: allocate and resize return null when they fail. resize has realloc's

@@ -23,7 +23,7 @@ from pathlib import Path
 # colour.
 KEYWORD_CLASSES: dict[str, set[str]] = {
     "keyword.control.cove": set("break case continue default defer do else for goto if return switch while".split()),
-    "keyword.other.cove": {"import", "impl", "trait", "compose"},
+    "keyword.other.cove": {"import", "export", "impl", "trait", "compose"},
     "storage.type.primitive.cove": set(
         "void bool char short int long float double signed unsigned _BitInt _Complex __int128 int128_t uint128_t".split()
     ),
@@ -146,8 +146,8 @@ def grammar(keywords: set[str]) -> dict:
             },
             "numbers": {"name": "constant.numeric.cove", "match": r"(?<![\w.])(?:\d|\.\d)(?:[eEpP][+-]|[\w.]|'\w)*"},
             "import": {
-                "begin": r"^\s*(?:(export)\s+)?(import)\b",
-                "end": r";|(?=^\s*(?:import|impl|struct|trait)\b)",
+                "begin": r"^\s*(?:(export)|(import))\b",
+                "end": r";|(?=^\s*(?:import|export|impl|struct|trait)\b)",
                 "beginCaptures": {"1": {"name": "keyword.control.export.cove"}, "2": {"name": "keyword.control.import.cove"}},
                 "endCaptures": {"0": {"name": "punctuation.terminator.statement.cove"}},
                 "patterns": [

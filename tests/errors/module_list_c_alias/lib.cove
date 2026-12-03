@@ -1,1 +1,2 @@
 import c "stdio.h";
+export c "stdio.h";

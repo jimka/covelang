@@ -1,1 +1,2 @@
-export import a { an, EOF };
+import a { an, EOF };
+export { an, EOF };

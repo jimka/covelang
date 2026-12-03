@@ -1,2 +1,3 @@
-// Passes low on whole, its tags too (spec 2.2).
-export import low;
+// Passes low on whole, and so what low passes on of low.h, its tags too (spec 2.2).
+import low;
+export low;

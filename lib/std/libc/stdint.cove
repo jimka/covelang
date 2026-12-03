@@ -6,3 +6,6 @@
 // repository.
 import c "stdint.h";
 import c "inttypes.h";
+// Importers get every name its headers make visible here.
+export c "stdint.h";
+export c "inttypes.h";

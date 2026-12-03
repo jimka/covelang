@@ -81,14 +81,13 @@ bool parse_group_bodies(Module &module, const TypeOracle &oracle, const DeclGrou
 } // namespace
 
 bool lex_module(Module &module) {
-    // From the end of the import section's last `;`, so that a comment before the first declaration is recorded too:
-    // only blanks and comments lie between them.
-    const std::vector<Import> &imports = module.imports.imports;
+    // From the end of the import section's last `;`, its export lines' included, so that a comment before the first
+    // declaration is recorded too: only blanks and comments lie between them.
     LexRecords records;
     int errors = error_count();
 
     try {
-        module.tokens = tokenize(*module.file, imports.empty() ? 0 : imports.back().end.offset + 1, &records);
+        module.tokens = tokenize(*module.file, module.imports.end, &records);
     } catch (const FatalError &) {
         return false;
     }
@@ -584,8 +583,13 @@ bool Parser::at_declaration_shape(size_t ahead) const {
 void Parser::reject_unsupported_keyword() const {
     const Token &tok = peek();
 
-    if (tok.is("import") || (tok.kind == TokenKind::Identifier && tok.text == "export" && peek(1).is("import"))) {
+    if (tok.is("import")) {
         fatal(tok.loc, "imports must come before all declarations and preprocessor lines (spec 2.1)");
+    }
+
+    if (tok.is("export")) {
+        fatal(tok.loc, "export lines come right after the imports, before any declaration or preprocessor line (spec "
+                       "2.1)");
     }
 
     if (tok.is("impl") || tok.is("trait")) {

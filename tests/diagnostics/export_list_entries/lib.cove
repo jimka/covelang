@@ -1,0 +1,2 @@
+int f = 1;
+static int s = 2;

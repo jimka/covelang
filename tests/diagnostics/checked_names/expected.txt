@@ -1,23 +1,23 @@
-main.cove:51:7: error: '.x' needs a struct or union, but the operand has type 'unsigned char *' (spec 4.1)
-main.cove:53:19: error: '.x' needs a struct or union, but the operand has type 'int' (spec 4.1)
-main.cove:80:29: error: 'geo::twice' takes 1 argument, but 2 were given
-main.cove:80:34: error: 'geo::area' takes 2 arguments, but 1 was given
-main.cove:80:49: error: 'printf' takes at least 1 argument, but 0 were given
-main.cove:80:66: error: 'len' takes no arguments, but 1 was given
-main.cove:80:85: error: 'local_get' takes 1 argument, but 2 were given
-main.cove:82:29: error: a type cannot be an argument of 'geo::twice', which is a function; only a function-like macro takes one (spec 2.4)
-main.cove:86:12: error: 'geo::say' takes 2 arguments before the forwarded va_list, but 1 was given (spec 7.6)
-main.cove:104:21: error: the function takes 1 argument, but 2 were given
-main.cove:23:1: error: 'my_t' is not a declared type (spec 2.4)
-main.cove:32:13: error: 'twise' is not declared (spec 2.4)
-main.cove:33:13: error: 'twice' is not declared (spec 2.4)
-main.cove:33:13: note: 'twice' is declared in module 'geo': write 'geo::twice', or list it, as in 'import geo { twice };' (spec 2.5)
-main.cove:34:13: error: '__builtin_expct' is not declared (spec 2.4)
-main.cove:35:13: error: 'size_t' is a type, not a value (spec 2.4)
-main.cove:36:13: error: 'u8' is a type, not a value (spec 2.4)
-main.cove:68:31: error: 'lenght' is not declared (spec 2.4)
-main.cove:72:12: error: 'lenght' is not declared (spec 2.4)
-main.cove:89:17: error: 'printf' is not a type (spec 2.4)
-main.cove:101:5: error: 'no_else' is not declared (spec 2.4)
-main.cove:104:44: error: 'after_endif' is not declared (spec 2.4)
+main.cove:52:7: error: '.x' needs a struct or union, but the operand has type 'unsigned char *' (spec 4.1)
+main.cove:54:19: error: '.x' needs a struct or union, but the operand has type 'int' (spec 4.1)
+main.cove:81:29: error: 'geo::twice' takes 1 argument, but 2 were given
+main.cove:81:34: error: 'geo::area' takes 2 arguments, but 1 was given
+main.cove:81:49: error: 'printf' takes at least 1 argument, but 0 were given
+main.cove:81:66: error: 'len' takes no arguments, but 1 was given
+main.cove:81:85: error: 'local_get' takes 1 argument, but 2 were given
+main.cove:83:29: error: a type cannot be an argument of 'geo::twice', which is a function; only a function-like macro takes one (spec 2.4)
+main.cove:87:12: error: 'geo::say' takes 2 arguments before the forwarded va_list, but 1 was given (spec 7.6)
+main.cove:105:21: error: the function takes 1 argument, but 2 were given
+main.cove:24:1: error: 'my_t' is not a declared type (spec 2.4)
+main.cove:33:13: error: 'twise' is not declared (spec 2.4)
+main.cove:34:13: error: 'twice' is not declared (spec 2.4)
+main.cove:34:13: note: 'twice' is declared in module 'geo': write 'geo::twice', or list it, as in 'import geo { twice };' (spec 2.5)
+main.cove:35:13: error: '__builtin_expct' is not declared (spec 2.4)
+main.cove:36:13: error: 'size_t' is a type, not a value (spec 2.4)
+main.cove:37:13: error: 'u8' is a type, not a value (spec 2.4)
+main.cove:69:31: error: 'lenght' is not declared (spec 2.4)
+main.cove:73:12: error: 'lenght' is not declared (spec 2.4)
+main.cove:90:17: error: 'printf' is not a type (spec 2.4)
+main.cove:102:5: error: 'no_else' is not declared (spec 2.4)
+main.cove:105:44: error: 'after_endif' is not declared (spec 2.4)
 geo.cove:30:5: warning: 'size_t' is not visible here; module 'main' exposes it: import it (spec 2.2)

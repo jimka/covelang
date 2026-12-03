@@ -5,13 +5,14 @@
 // std::string: Str, a view of bytes, and String, an owning null-terminated byte string with short contents kept inline;
 // see the standard library reference, docs/std/string.md in the Cove repository. Strings are bytes, conventionally
 // UTF-8. Its thin functions are `inline` (spec 7.5).
-export import std::libc::stddef { size_t };
-// Importers get string::Error, the result of every growth, with its methods.
-export import std::error { Error };
+import std::libc::stddef { size_t };
+import std::error { Error };
 import std::libc::stdint;
 import std::libc::string;
 import std::mem { Allocator };
 import std::vec;
+// Importers get size_t, and string::Error, the result of every growth, with its methods.
+export { size_t, Error };
 
 /** A view of bytes that it does not own: data points to len bytes and is never assumed null-terminated. */
 struct Str {

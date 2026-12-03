@@ -1,0 +1,3 @@
+// Passes one on whole, without the '*', which nothing uses.
+import one { * };
+export one;

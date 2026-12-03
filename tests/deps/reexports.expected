@@ -2,16 +2,23 @@ modules:
   main (tests/run/reexports/main.cove)
     import mid
   mid (tests/run/reexports/mid.cove)
-    export import base
-    export import other
+    import base
+    import other
+    export base
+    export other
   base (tests/run/reexports/base.cove)
-    export import deep
+    import deep
     import c "stdio.h"
+    export deep
+    export c "stdio.h"
   other (tests/run/reexports/other.cove)
-    export import deep
+    import deep
+    export deep
   deep (tests/run/reexports/deep.cove)
-    export import base
+    import base
     import c "ctype.h"
+    export base
+    export c "ctype.h"
 build order:
   1. base deep  (import cycle)
   2. other

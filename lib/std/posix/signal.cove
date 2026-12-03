@@ -4,3 +4,5 @@
 
 // signal.h, one POSIX header; see the standard library reference, docs/std/posix.md in the Cove repository.
 import c "signal.h";
+// Importers get every name its header makes visible here.
+export c "signal.h";

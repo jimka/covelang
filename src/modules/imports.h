@@ -36,11 +36,11 @@ enum class ImportKind : uint8_t {
 struct Import {
     ImportKind kind = ImportKind::Module;
 
-    /**
-     * `export import a::b;`: importers of this file's module reach a::b through it (spec 2.2). An error for a C
-     * header.
-     */
-    bool is_export = false;
+    /** `export a::b;` or `export c "h";` names this line: it passes on everything it brings (spec 2.2). */
+    bool passes_whole = false;
+
+    /** The names export lists pass on through this line, `n` of `export { n }` or `export { m::n }` (spec 2.2). */
+    std::vector<std::string> passed_names;
 
     Loc loc;
 
@@ -55,8 +55,8 @@ struct Import {
     Loc binding_loc;
 
     /**
-     * Names made usable unqualified by a selective import; on `export import`, also the only names it passes on (spec
-     * 2.2). For `import c "h" { … };`, the names starting with `__` it makes visible (spec 2.4).
+     * Names made usable unqualified by a selective import (spec 2.5). For `import c "h" { … };`, the names starting
+     * with `__` it makes visible (spec 2.4).
      */
     std::vector<ImportedName> names;
 
@@ -86,23 +86,78 @@ struct Import {
     /** The module path joined with `::`. */
     std::string module_name() const;
 
-    /** True if this is an `export import` that passes `name` on: any name without a list, else a listed one (spec 2.2). */
+    /** True if an export line names this line, whole or for a name (spec 2.2). */
+    bool passes_any() const;
+
+    /** True if this line passes `name` on: whole, or `name` is one of passed_names (spec 2.2). */
     bool passes_on(const std::string &name) const;
+};
+
+/** An entry of an export list, `n` or `m::n` (spec 2.2). */
+struct ExportedName {
+    /** `m` of `m::n`; empty for a bare name. */
+    std::string qualifier;
+    Loc qualifier_loc;
+
+    std::string name;
+    Loc loc;
+
+    /** The import line it passes `name` on from, set by attach_exports; null for a C name of the file's own headers. */
+    const Import *import = nullptr;
+};
+
+enum class ExportKind : uint8_t {
+    Module,   // export a::b;
+    CHeader,  // export c "h";
+    List,     // export { n, m::k };
+};
+
+/** One export line (spec 2.2). */
+struct Export {
+    ExportKind kind = ExportKind::Module;
+
+    /** Its `export`. */
+    Loc loc;
+
+    /** For `export a::b;`, the module path's segments and the place of each. */
+    std::vector<std::string> path;
+    std::vector<Loc> path_locs;
+
+    /** For `export c "h";`, the header name without quotes. */
+    std::string header;
+
+    /** For `export { … };`, its entries. */
+    std::vector<ExportedName> names;
+
+    /** Its `;`. */
+    Loc end;
+
+    /** The import line it names, set by attach_exports (Module, CHeader); null when none matched (reported). */
+    const Import *import = nullptr;
+
+    /** The line as `cove deps` prints it and messages quote it, without `;`: `export a::b`, `export { a, m::b }`. */
+    std::string text() const;
 };
 
 /** The parsed import section of one file. */
 struct ImportSection {
     std::vector<Import> imports;
+
+    /** The export lines, after the imports (spec 2.1, 2.2). */
+    std::vector<Export> exports;
+
+    /** The offset after the section's last `;`, its export lines' included; 0 for a file with neither. */
+    uint32_t end = 0;
 };
 
 /**
  * Read a file's import section without lexing the rest of the file (spec 2.1).
  *
- * The section ends at the first token that is not part of an `import` statement. A later `import` is diagnosed by
- * the parser, which sees it as an ordinary token.
+ * The section ends at the first token that is not part of an `import` statement or an export line. A later `import`
+ * or `export` is diagnosed by the parser.
  *
  * @param file - file to scan.
- * @param out - receives the imports.
+ * @param out - receives the imports and the export lines, each export line attached to the import line it names.
  * @returns false if the section is malformed; the error is already reported.
  */
 bool scan_import_section(const SourceFile &file, ImportSection &out);

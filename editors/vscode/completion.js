@@ -44,17 +44,23 @@ const TYPE_KINDS = new Set(['struct', 'enum', 'type', 'typeParameter']);
 /** The kinds of block that are a function's definition, which holds its parameters. */
 const FUNCTION_BLOCKS = new Set(['function', 'method', 'impl']);
 
-/** An import path being typed: `import` or `export import`, the segments typed with their `::` (group 1), a word. */
-const IMPORT_PATH = /^\s*(?:export\s+)?import\s+((?:[A-Za-z_]\w*\s*::\s*)*)\w*$/;
+/** An import path being typed: the segments typed with their `::` (group 1), a word. */
+const IMPORT_PATH = /^\s*import\s+((?:[A-Za-z_]\w*\s*::\s*)*)\w*$/;
 
 /** A line starting an import of a module, its path (group 1) followed by `;`, `{` or `as`. */
-const IMPORT_NAMED = /^\s*(?:export\s+)?import\s+([A-Za-z_]\w*(?:\s*::\s*[A-Za-z_]\w*)*)\s*(?:[;{]|as\b)/;
+const IMPORT_NAMED = /^\s*import\s+([A-Za-z_]\w*(?:\s*::\s*[A-Za-z_]\w*)*)\s*(?:[;{]|as\b)/;
 
 /** A line starting an import statement, of a module or a C header. */
-const IMPORT_HEAD = /^\s*(?:export\s+)?import\b/;
+const IMPORT_HEAD = /^\s*import\b/;
 
 /** An import list being typed up to the cursor: the path (group 1), then after an optional `as`, the entries (group 2). */
-const IMPORT_LIST = /^\s*(?:export\s+)?import\s+([A-Za-z_]\w*(?:\s*::\s*[A-Za-z_]\w*)*)(?:\s+as\s+\w+)?\s*\{([^{}]*)$/;
+const IMPORT_LIST = /^\s*import\s+([A-Za-z_]\w*(?:\s*::\s*[A-Za-z_]\w*)*)(?:\s+as\s+\w+)?\s*\{([^{}]*)$/;
+
+/** An export line's module path being typed: the segments typed with their `::` (group 1), a word (spec 2.2). */
+const EXPORT_PATH = /^\s*export\s+((?:[A-Za-z_]\w*\s*::\s*)*)\w*$/;
+
+/** An export list being typed up to the cursor: its entries (group 1), the last one the cursor's (spec 2.2). */
+const EXPORT_LIST = /^\s*export\s*\{([^{}]*)$/;
 
 /**
  * The line a check that printed no index ends with: the error that stopped it, its place (groups 1 and 2, the line)
@@ -89,7 +95,8 @@ function registerCompletion(context) {
 
 /**
  * The items at a position: inside an import's `{ }` the names its list can name, a promise of them; after `import `
- * the next segments of import paths, from the index holding the file, else from its target's; nothing in a line the
+ * the next segments of import paths, from the index holding the file, else from its target's; after `export ` the next
+ * segments of the file's import paths, and inside `export {` the names an entry can name; nothing in a line the
  * build skips; the receiver's members after `.`, `->` or `?.`; the tags of a keyword after `struct`, `union` or
  * `enum`; after `m::` what it reaches, or after `T::` the static functions of `T`; none after another `:` (a label,
  * `case`) or in a number, else the names in scope.
@@ -110,6 +117,17 @@ function complete(document, position) {
 
     if (path) {
         return importItems(answering(), found, document, position, path[1].replace(/\s+/g, ''));
+    }
+
+    const exportPath = before.match(EXPORT_PATH);
+    const exportList = before.match(EXPORT_LIST);
+
+    if (exportPath) {
+        return exportItems(answering(), found, document, position, exportPath[1].replace(/\s+/g, ''));
+    }
+
+    if (exportList && found) {
+        return exportNames(found, file, exportList[1], module?.[1]);
     }
 
     const saved = found?.mapping.toSaved(position.line);
@@ -146,7 +164,7 @@ function itemsFrom(index, names, space) {
 }
 
 /**
- * The items after `import ` or `export import ` and the segments `prefix`: the next segment of each module the
+ * The items after `import ` and the segments `prefix`: the next segment of each module the
  * index's `importable` lines name under `prefix`, a module that ends there bare with its file as detail, a folder of
  * modules with `::`, both for a name that is both, alphabetically. The document's own module and each module another
  * import statement of the document names are left out, the statements by the index's `importstmt` places on lines
@@ -186,6 +204,73 @@ function importItems(index, found, document, position, prefix) {
     }
 
     return index ? itemsFrom(index, items, '') : undefined;
+}
+
+/**
+ * The items after `export ` and the segments `prefix` (spec 2.2): the next segment of each module path of the file's
+ * import statements under `prefix`, a path that ends there as a module, one that goes on as a folder with `::`, both
+ * for a name that is both, alphabetically; the paths from the index's `importstmt` lines, else from the text.
+ *
+ * @param index - the index answering, or undefined.
+ * @param found - the document's entry, or null.
+ * @param prefix - the segments typed, each with its `::`, spaces taken out.
+ * @returns the items, or undefined with no index.
+ */
+function exportItems(index, found, document, position, prefix) {
+    const file = document.uri.fsPath;
+    const written = () => document.getText().split('\n').filter((_, n) => n !== position.line)
+        .map(text => text.match(IMPORT_NAMED)?.[1].replace(/\s+/g, '')).filter(Boolean);
+    const paths = found ? (found.index.statements.get(file) ?? []).map(s => s.path).filter(Boolean) : written();
+    const items = new Map();
+
+    for (const name of paths.filter(each => each.startsWith(prefix)).sort()) {
+        const [next, ...rest] = name.slice(prefix.length).split('::');
+        const key = rest.length ? `${next}::` : next;
+
+        if (!items.has(key)) {
+            items.set(key, rest.length ? { name: next, kind: 'folder', file: '', rank: 0 } : { name: next,
+                kind: 'module', file: '', type: index?.importable.find(m => m.name === name)?.file, rank: 0 });
+        }
+    }
+
+    return index ? itemsFrom(index, items, '') : undefined;
+}
+
+/**
+ * The items of an export list's entry being typed, each inserted bare (spec 2.2): after `m::`, what `m::name` reaches;
+ * else the module names the file binds, the names its import lists bind by their own names, and the C names of its own
+ * headers that it does not pass on yet (its `cprivate` lines), without the entries the line lists already.
+ *
+ * @param entries - the list's text up to the cursor.
+ * @param qualifier - the module name before `::` at the cursor, or undefined.
+ */
+function exportNames(found, file, entries, qualifier) {
+    const index = found.index;
+    const listed = entries.split(',').slice(0, -1).map(entry => entry.trim());
+    // Each inserted bare, but a module name, which goes on with `::`.
+    const bare = names => itemsFrom(index, names, '').map((i, n) => ([...names.values()][n].kind === 'namespace' ? i
+        : Object.assign(i, { insertText: i.label })));
+
+    if (qualifier) {
+        return bare(moduleNames(found, file, qualifier));
+    }
+
+    const lines = index.get(file)?.lines ?? [];
+    const own = entry => lines[entry.start.line]?.slice(entry.start.character, entry.end.character) === entry.name;
+    const byOwnName = (index.statements.get(file) ?? []).flatMap(s => s.entries).filter(e => e.name !== '*' && own(e))
+        .map(e => e.name);
+    const imported = (index.imports.get(file) ?? []).filter(e => byOwnName.includes(e.name));
+    const modules = (index.bindings.get(file) ?? []).map(b => ({ name: b.name, kind: 'namespace', file: '',
+        type: b.file }));
+    const names = new Map();
+
+    for (const e of [...modules, ...imported, ...index.cprivates.get(file) ?? []]) {
+        if (!listed.includes(e.name) && !names.has(e.name)) {
+            names.set(e.name, { ...e, rank: 0 });
+        }
+    }
+
+    return bare(names);
 }
 
 /**
@@ -444,10 +529,10 @@ function isPrivate(index, entry, file) {
  * The names the document can use at `position`, by name, the first of a name winning (spec 2.5): the locals of the
  * blocks that hold the cursor, declared before it, innermost and latest first, a generic's type parameters among them
  * and a parameter only in its function's definition, with `self` and `Self` in an impl's function; the file's own
- * declarations, the names its imports bind, the C names it sees (spec 2.2), from its own export and cname lines and
- * those of the modules it imports; its module names; the keywords, and `export` at file scope. Cove names starting
- * with `_` count only in their own file. Each is ranked by its context, the innermost block 0, each block outwards one
- * more, then the file's own names, the imported ones, the C names, the module names and the keywords.
+ * declarations, the names its imports bind, the C names it sees (spec 2.2), from its own export, cname and cprivate
+ * lines and those of the modules it imports; its module names; the keywords. Cove names starting with `_` count only in
+ * their own file. Each is ranked by its context, the innermost block 0, each block outwards one more, then the file's
+ * own names, the imported ones, the C names, the module names and the keywords.
  *
  * @param position - the cursor, in the document as it is now; the index's places are mapped to it by `found.mapping`.
  */
@@ -487,6 +572,7 @@ function scopeNames(found, file, position) {
         .filter(e => isC(index, e));
     [...exportsOf(index, file, done).values()].filter(e => e.file === file && !isC(index, e)).forEach(add(depth));
     cNames(file).forEach(add(depth + 2));
+    (index.cprivates.get(file) ?? []).forEach(add(depth + 2));
     (index.imports.get(file) ?? []).forEach(add(depth + 1));
     bound.forEach(b => cNames(b.file).forEach(add(depth + 2)));
     bound.forEach(b => add(depth + 3)({ name: b.name, kind: 'namespace', file: '', type: b.file }));
@@ -495,7 +581,7 @@ function scopeNames(found, file, position) {
     const enclosing = definition && entry.records.find(starts);
     const returnsVoid = /^void \(/.test(enclosing?.detail ?? '');
     const spaced = name => SPACED_KEYWORDS.has(name) || (name === 'return' && !returnsVoid);
-    index.keywords.filter(k => k !== 'self' && k !== 'Self').concat(outer ? [] : ['export'])
+    index.keywords.filter(k => k !== 'self' && k !== 'Self')
         .forEach(name => add(depth + 4)({ name, kind: 'keyword', file: '', spaced: spaced(name) }));
 
     return result;

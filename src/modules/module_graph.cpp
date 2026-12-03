@@ -544,10 +544,13 @@ private:
     int _counter = 0;
 };
 
-/** Add to `module.reexports` every module `from` re-exports, directly or not, other than `module` (spec 2.2). */
+/**
+ * Add to `module.reexports` every module whose import line in `from` an export line names, directly or not, other than
+ * `module` (spec 2.2).
+ */
 void add_reexports(Module &module, const Module &from) {
     for (const Import &import : from.imports.imports) {
-        bool is_new = import.is_export && import.target != nullptr && import.target != &module &&
+        bool is_new = import.passes_any() && import.target != nullptr && import.target != &module &&
                       std::ranges::find(module.reexports, import.target) == module.reexports.end();
 
         if (is_new) {
@@ -800,8 +803,7 @@ void print_module_graph(const Program &program, std::ostream &out) {
         for (const Import &import : module->imports.imports) {
             bool c_header = import.kind == ImportKind::CHeader;
 
-            out << (import.is_export ? "    export import " : "    import ")
-                << (c_header ? "c \"" + import.header + "\"" : import.module_name());
+            out << "    import " << (c_header ? "c \"" + import.header + "\"" : import.module_name());
 
             auto print_names = [&](const char *keyword, const std::vector<std::string> &names) {
                 for (size_t i = 0; i < names.size(); i++) {
@@ -812,6 +814,10 @@ void print_module_graph(const Program &program, std::ostream &out) {
             print_names("link", import.libs);
             print_names("pkg", import.packages);
             out << "\n";
+        }
+
+        for (const Export &line : module->imports.exports) {
+            out << "    " << line.text() << "\n";
         }
     }
 

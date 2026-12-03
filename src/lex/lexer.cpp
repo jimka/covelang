@@ -30,7 +30,7 @@ constexpr auto KEYWORDS = std::to_array<std::string_view>({
     "typedef",        "typeof",         "typeof_unqual",  "union",          "unsigned",       "void",
     "volatile",       "while",          "_Atomic",        "_BitInt",        "_Complex",       "import",
     "impl",           "trait",          "compose",        "self",           "Self",           "__int128",
-    "int128_t",       "uint128_t",      "defer",
+    "int128_t",       "uint128_t",      "defer",          "export",
 });
 
 /** A word the supported C leaves out (spec 7.1): its message's index in UNSUPPORTED_MESSAGES, and the form to write. */

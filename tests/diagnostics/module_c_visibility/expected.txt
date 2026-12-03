@@ -22,3 +22,6 @@ alone.cove:3:12: error: 'struct low_pt' is not declared in this module's C; modu
 alone.cove:5:13: error: 'low_value' is not declared (spec 2.4)
 alone.cove:5:13: note: 'low_value' is a C name that module 'low' exposes: import it (spec 2.2)
 alone.cove:12:12: error: 'struct part_s' is not declared in this module's C: 'low_part.h' declares it, which no header of this module's C includes (spec 2.4)
+privuser.cove:5:12: warning: 'struct priv_pt' is not visible here; module 'priv' imports "priv.h" but does not export it: write 'import c "priv.h";' here, or 'export c "priv.h";' in module 'priv' (spec 2.2)
+privuser.cove:8:12: warning: 'priv_value' is not visible here; module 'priv' imports "priv.h" but does not export it: write 'import c "priv.h";' here, or 'export c "priv.h";' in module 'priv' (spec 2.2)
+privfar.cove:4:27: warning: 'priv_value' is not visible here; module 'priv' imports "priv.h" but does not export it: write 'import c "priv.h";' here (spec 2.2)

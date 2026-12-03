@@ -5,13 +5,14 @@
 // std::vec: Vec<T>, a growable array, and SmallVec<T, C>, which keeps up to sizeof(C) elements inline before it
 // moves them to an allocator's block; see the standard library reference, docs/std/vec.md in the Cove repository.
 // Both grow through grow(), which takes and returns values; push and reserve are `inline`, a hint (spec 8.5).
-export import std::libc::stddef { size_t };
-// Importers get vec::Error, the result of every growth, with its methods.
-export import std::error { Error };
+import std::libc::stddef { size_t };
+import std::error { Error };
 import std::mem { Allocator };
 import std::libc::assert;
 import std::libc::stdint;
 import std::libc::string;
+// Importers get size_t, and vec::Error, the result of every growth, with its methods.
+export { size_t, Error };
 
 enum : size_t {
     MIN_CAPACITY = 4,    // push's capacity for an empty vector, skipping capacities 1 and 2; Rust's Vec starts at 4 too

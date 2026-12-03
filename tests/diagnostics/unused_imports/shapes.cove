@@ -1,1 +1,2 @@
 import c "shapes.h";
+export c "shapes.h";

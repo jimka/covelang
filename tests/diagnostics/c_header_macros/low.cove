@@ -1,5 +1,6 @@
 // Imports consts.h: its object-like macros are typed here and in the modules that import low directly (spec 2.4).
 import c "consts.h";
+export c "consts.h";
 
 void in_low() {
     C_INT.nope;          // int

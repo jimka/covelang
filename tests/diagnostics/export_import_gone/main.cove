@@ -1,4 +1,4 @@
-// 'export' (spec 2.2): not before a C header, no 'as' on the module or in a list, and no empty list.
+// 'export import' is no longer Cove (spec 2.2): each line's error gives the export line it meant.
 export import c "stdio.h";
 export import lib as l;
 export import other { z as w };

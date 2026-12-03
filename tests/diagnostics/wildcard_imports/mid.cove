@@ -1,2 +1,4 @@
-export import p;
-export import q;
+import p;
+import q;
+export p;
+export q;

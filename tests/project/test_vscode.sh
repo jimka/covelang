@@ -916,7 +916,7 @@ const scope = `${process.cwd()}/scope`;
 fs.mkdirSync(`${scope}/source`, { recursive: true });
 fs.writeFileSync(`${scope}/cove.project`, '[project]\nname = "scope"\n');
 fs.writeFileSync(`${scope}/source/kit.h`, 'int kit_c(int x);\n');
-fs.writeFileSync(`${scope}/source/kit.cove`, 'import c "kit.h";\n\nstruct Item {\n    int weight;\n}\n\n' +
+fs.writeFileSync(`${scope}/source/kit.cove`, 'import c "kit.h";\nexport c "kit.h";\n\nstruct Item {\n    int weight;\n}\n\n' +
     'int other_fn(void) {\n    return 2;\n}\n\nint _kit_private(void) {\n    return 3;\n}\n');
 fs.writeFileSync(`${scope}/source/wa.cove`, 'int dup(void) {\n    return 1;\n}\n\nint wa_only(void) {\n    return 2;\n}\n');
 fs.writeFileSync(`${scope}/source/wb.cove`, 'int dup(void) {\n    return 3;\n}\n');
@@ -961,10 +961,10 @@ assert.deepStrictEqual(named(typedAt(lineOf('        return made;'), '        m'
 assert.deepStrictEqual(named(typedAt(lineOf('    return c;'), '    c')),
     [...fileNames, 'Count', 'Local', 'Mode', 'ON', 'T', 'a', 'c', 'copy', 'proto'].sort());
 // A generic struct's type parameters inside it, which its generic block holds; a function's parameters but not those
-// of a function pointer among them, which have prototype scope; `export` only at file scope.
+// of a function pointer among them, which have prototype scope; `export`, a keyword, at both places.
 assert.deepStrictEqual(named(typedAt(lineOf('    V v;'), '    ')), [...fileNames, 'K', 'V'].sort());
 assert.deepStrictEqual(named(typedAt(lineOf('    return cb(v);'), '    ')), [...fileNames, 'cb', 'v'].sort());
-assert.ok(typedAt(7, '').has('export') && !typedAt(25, '        t').has('export'));
+assert.ok(typedAt(7, '').has('export') && typedAt(25, '        t').has('export'));
 // With only the function's first line edited, its own block and its body no longer map, but the loop's blocks still
 // do: Ctrl+Space on the unchanged blank line in the loop's body offers the loop's locals.
 const edited = (() => {
@@ -1077,7 +1077,7 @@ const handLabels = (line, character) => completer.provideCompletionItems(handDoc
     ?.map(i => i.label);
 assert.deepStrictEqual([handLabels(1, 9), handLabels(2, 11), handLabels(3, 10), handLabels(5, 5)],
     [['make'], ['Box', 'tm'], ['Word'], undefined]);
-// Import paths (hand-written index): after `import ` or `export import `, the next segment of each module an
+// Import paths (hand-written index): after `import `, the next segment of each module an
 // `importable` line names under the typed path, a module bare with its file as detail, a folder with `::` that opens
 // completion again, both for a name that is both; not the document's own module, nor one another import statement of
 // the document names, while the statement on the cursor's line counts for none; a test file of the source root, marked,
@@ -1112,12 +1112,48 @@ const kinds = items => items.map(i => `${i.label} ${i.kind}`);
 assert.deepStrictEqual(kinds(impItems('import ')), ['net Folder', 'std Folder']);
 assert.deepStrictEqual(kinds(impItems('import std::')), ['libc Module', 'libc Folder', 'posix Folder']);
 assert.deepStrictEqual(kinds(impItems('import std :: li')), ['libc Module', 'libc Folder', 'posix Folder']);
-assert.deepStrictEqual(kinds(impItems('export import std::libc::')), ['math Module']);
+// After `export `, the next segment of the file's own import paths (spec 2.2).
+assert.deepStrictEqual(kinds(impItems('export ')), ['geo Module', 'std Folder']);
+assert.deepStrictEqual(kinds(impItems('export std::')), ['io Module']);
+// Inside `export {` (hand-written index): the module names the file binds, inserted with `::`, the names its import
+// lists bind by their own names, not `z`, which `as` renames, and the C names of its own headers that it does not pass
+// on (its cprivate lines), without the entries the line lists already (spec 2.2).
+const exl = `${process.cwd()}/exl`;
+fs.mkdirSync(exl, { recursive: true });
+const exlFile = `${exl}/hub.cove`;
+const exlLines = ['import geo { Point, z as w };', 'import c "own.h";', '', ''];
+fs.writeFileSync(exlFile, exlLines.join('\n'));
+require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(exlFile), [
+    'use|hub.cove|1|8|3|namespace|geo.cove|1|1|||', 'binding|hub.cove|geo|geo.cove',
+    'importstmt|hub.cove|1|1|1|8|1|11|1|11|1|12|1|29|1|30|geo|geo',
+    'importentry|hub.cove|1|1|1|14|1|19|Point', 'importentry|hub.cove|1|1|1|21|1|27|z',
+    'import|hub.cove|Point|struct|geo.cove|1|8|0', 'import|hub.cove|w|variable|geo.cove|3|5|0',
+    'cprivate|hub.cove|own_fn|function|own.h|1|5', 'cprivate|hub.cove|OWN_MAX|macro|own.h|2|9',
+    'export|geo.cove|Point|struct|geo.cove|1|8|0', 'export|geo.cove|area|function|geo.cove|5|5|0',
+    'use|user.cove|1|8|3|namespace|hub.cove|1|1|||', 'binding|user.cove|hub|hub.cove',
+].join('\n').replaceAll('|', '\t'));
+fs.writeFileSync(`${exl}/user.cove`, 'import hub;\n\n');
+const exlItems = typed => {
+    const lines = [...exlLines.slice(0, 2), typed, ''];
+    const document = { uri: { fsPath: exlFile }, getText: () => lines.join('\n'), lineAt: n => ({ text: lines[n] }) };
+    return completer.provideCompletionItems(document, { line: 2, character: typed.length })
+        .map(i => `${i.label} ${i.insertText}`);
+};
+assert.deepStrictEqual(exlItems('export { '), ['geo geo::', 'Point Point', 'own_fn own_fn', 'OWN_MAX OWN_MAX']);
+assert.deepStrictEqual(exlItems('export { Point, own_fn, '), ['geo geo::', 'OWN_MAX OWN_MAX']);
+// After `m::` in the list, what `m::name` reaches, inserted bare.
+assert.deepStrictEqual(exlItems('export { geo::'), ['Point Point', 'area area']);
+// The cprivate names are the file's own: a file importing hub does not see them (spec 2.2).
+const exlScope = (file, lines) => completer.provideCompletionItems({ uri: { fsPath: file },
+    getText: () => lines.join('\n'), lineAt: n => ({ text: lines[n] }) }, { line: lines.length - 1, character: 0 })
+    .map(i => i.label).sort();
+assert.ok(exlScope(exlFile, exlLines).includes('own_fn'));
+assert.deepStrictEqual(exlScope(`${exl}/user.cove`, ['import hub;', '', '']), ['hub']);
 assert.deepStrictEqual(impItems('import nothing::'), []);
 assert.deepStrictEqual(kinds(impItems(null, impFile, 1, 'import std::'.length)),
     ['io Module', 'libc Module', 'libc Folder', 'posix Folder']);
-// Not an import path: the names in scope answer, here only `export` at file scope.
-assert.deepStrictEqual(impItems('import std::io as ').map(i => i.label), ['export']);
+// Not an import path: the names in scope answer, none here, as the hand-written index has no keyword lines.
+assert.deepStrictEqual(impItems('import std::io as ').map(i => i.label), []);
 const [libcModule, libcFolder] = impItems('import std::').filter(i => i.label === 'libc');
 assert.deepStrictEqual([libcModule.insertText, libcModule.command, libcModule.detail],
     [undefined, undefined, '/sys/std/libc.cove']);
@@ -1779,7 +1815,8 @@ early.then(async () => {
         put(`${mv}/source/${name}.cove`, ['int twice(int v) {', '    return 2 * v;', '}']);
     }
     put(`${mv}/source/util.cove`, ['int one(void) {', '    return 1;', '}']);
-    put(`${mv}/source/util/text.cove`, ['import geo;', '', 'int size(void) {', '    return geo::twice(2);', '}']);
+    put(`${mv}/source/util/text.cove`, ['import geo;', 'export geo;', 'export { geo::twice };', '', 'int size(void) {',
+        '    return geo::twice(2);', '}']);
     put(`${mv}/source/main.cove`, ['import geo; import util;', '', 'import util::text as words;',
         'import std::libc::io;', '', 'struct calc {', '    int n;', '}', '', 'impl calc {', '    static int base() {',
         '        return 1;', '    }', '}', '', 'int main() {',
@@ -1843,15 +1880,17 @@ early.then(async () => {
     const geoFiles = ['geo.cove', 'geo.aarch64.cove', 'geo.x86_64.cove', 'geo_test.cove'];
     for (const [at, name, files, edits] of [
         [[`${src}/main.cove`, 17, 24], 'geometry', geoFiles.map(f => `${f} ${f.replace('geo', 'geometry')}`),
-            ['main 1:8-11 geometry', 'main 17:24-27 geometry', 'text 1:8-11 geometry', 'text 4:12-15 geometry',
-                'geo_test 1:8-11 geometry', 'geo_test 6:17-20 geometry']],
+            ['main 1:8-11 geometry', 'main 17:24-27 geometry', 'text 1:8-11 geometry', 'text 2:8-11 geometry',
+                'text 3:10-13 geometry', 'text 6:12-15 geometry', 'geo_test 1:8-11 geometry',
+                'geo_test 6:17-20 geometry']],
         // the second import of a line
         [[`${src}/main.cove`, 1, 20], 'tools', ['util.cove tools.cove'], ['main 1:20-24 tools', 'main 17:40-44 tools']],
         [[`${src}/main.cove`, 3, 14], 'fmt::text', ['util/text.cove fmt/text.cove'], ['main 3:8-18 fmt::text']],
         // imported with `as`, so neither `words::` nor main's `calc::` changes or clashes
         [[`${src}/main.cove`, 3, 14], 'calc', ['util/text.cove util/calc.cove'], ['main 3:8-18 util::calc']],
         [[`${src}/geo_test.cove`, 1, 8], 'shapes::geo', geoFiles.map(f => `${f} shapes/${f}`),
-            ['main 1:8-11 shapes::geo', 'text 1:8-11 shapes::geo', 'geo_test 1:8-11 shapes::geo']],
+            ['main 1:8-11 shapes::geo', 'text 1:8-11 shapes::geo', 'text 2:8-11 shapes::geo',
+                'geo_test 1:8-11 shapes::geo']],
         [[`${src}/main.cove`, 17, 54], 'w', [], ['main 3:22-27 w', 'main 17:54-59 w']],
         [[`${src}/main.cove`, 17, 24], 'geo', [], []],
     ]) {
@@ -2022,8 +2061,10 @@ early.then(async () => {
         '    io::printf("%d\\n", t + fp(1));', '    return 0;', '}', ''];
     fs.writeFileSync(`${sig}/source/geo.cove`, sigGeo.join('\n'));
     fs.writeFileSync(`${sig}/source/main.cove`, sigMain.join('\n'));
-    fs.writeFileSync(`${sig}/source/geo_test.cove`, 'import geo;\nimport std::test;\n\n[[test]] void mixes() {\n' +
-        '    test::check(geo::mix(1, 2, 3) == 123);\n}\n');
+    fs.writeFileSync(`${sig}/source/geo_test.cove`, 'import geo;\nimport std::test;\nimport relay;\n\n' +
+        '[[test]] void mixes() {\n    test::check(geo::mix(1, 2, 3) == 123);\n}\n');
+    // relay passes twice on: its export list's `twice` is no use to rewrite or note (spec 2.2).
+    fs.writeFileSync(`${sig}/source/relay.cove`, 'import geo { twice };\nexport { twice };\n');
     vscode.workspace.textDocuments = [];
     const sigStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
     const { checkNow: sigCheck } = registerCheckOnSave({ subscriptions: [] }, sigStore);
@@ -2068,7 +2109,7 @@ early.then(async () => {
         `main 15 ${t2Line.replace('p.area(2)', 'p.area(2, 0)').replace('Area::area(&p, 3)', 'Area::area(&p, 3, 0)')}`];
     for (const [at, shown, box, lines, notes] of [
         [['geo', 22, 23], 'int a, int b, int c', 'int c, int a, int b', ['geo 22 [[export("mix")]] int mix(int c, int a, int b) {',
-            'geo_test 5     test::check(geo::mix(3, 1, 2) == 123);',
+            'geo_test 6     test::check(geo::mix(3, 1, 2) == 123);',
             `main 14 ${tLine.replace('mix(1, mix(2, 3, 4), next(&n))', 'mix(next(&n), 1, mix(4, 2, 3))')}`],
             ['source/main.cove:4:8: a preprocessor line, which cove does not read\n' +
                 'source/geo.cove:22:23: exported to C with [[export]], so C callers keep the old parameters']],
@@ -2126,11 +2167,11 @@ early.then(async () => {
         [['geo', 22, 23], 'int a, int c', "'b' is still used at source/geo.cove:23:22"],
         [['main', 11, 11], 'int a', "'p' is not a function or method"],
         [['main', 16, 9], 'int a', 'declared outside this project'],
-        [['geo_test', 5, 11], 'int a', 'declared outside this project'],
+        [['geo_test', 6, 11], 'int a', 'declared outside this project'],
         [['main', 10, 5], '', 'entry point'],
         [['main', 4, 2], 'int a', 'Nothing cove indexed is here'],
         [['geo', 38, 5], 'int a', "Parameter 1 of 'nameless' has no name; name it first."],
-        [['geo', 22, 23], 'int a, int b, int c, int d = 1 +', /source\/(main\.cove:14|geo_test\.cove:5):/],
+        [['geo', 22, 23], 'int a, int b, int c, int d = 1 +', /source\/(main\.cove:14|geo_test\.cove:6):/],
     ]) {
         const result = await changed(...at, box);
         assert.strictEqual(result.edit, undefined, `${at.join(' ')}`);
@@ -2413,8 +2454,8 @@ static void helper(Point *p, int *total) {
     fs.writeFileSync(`${lists}/cove.project`, '[project]\nname = "lists"\n');
     fs.writeFileSync(`${lists}/source/geo.cove`, 'struct Point {\n    int x;\n}\n\nint area(int w) {\n    return w;\n}\n');
     fs.writeFileSync(`${lists}/source/shapes.h`, '#define SHAPES_MAX 8\nint __low(void);\n');
-    fs.writeFileSync(`${lists}/source/shapes.cove`, ['import c "shapes.h" { __low };', 'export import shapes::extra;',
-        '', 'struct Circle {', '    int r;', '}', '', 'int area(int w) {', '    return w;', '}', '',
+    fs.writeFileSync(`${lists}/source/shapes.cove`, ['import c "shapes.h" { __low };', 'import shapes::extra;',
+        'export shapes::extra;', 'export c "shapes.h";', '', 'struct Circle {', '    int r;', '}', '', 'int area(int w) {', '    return w;', '}', '',
         'static int hidden;', 'int _private;', ''].join('\n'));
     fs.writeFileSync(`${lists}/source/shapes/extra.cove`, 'int make(void) {\n    return 1;\n}\n');
     // A module only the test build loads, as its test file imports it.
@@ -2571,7 +2612,7 @@ static void helper(Point *p, int *total) {
         return listAt(document, at);
     };
     assert.strictEqual(listOf(['import shapes { ‸ }']).statement, 'import shapes;');
-    assert.strictEqual(listOf(['export import shapes::extra { ‸ }']).statement, 'export import shapes::extra;');
+    assert.strictEqual(listOf(['export { ‸ }']), null);
     assert.strictEqual(listOf(['import shapes {', '    area,', '    ‸', '}']).end, 4);
     assert.strictEqual(listOf(['import shapes { ‸']).end, 1);
     assert.strictEqual(listOf(['import std::io;‸']), null);

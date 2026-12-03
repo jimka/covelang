@@ -1,2 +1,3 @@
-// The module that imports low.h; the others reach its names through it, or not (spec 2.4).
+// The module that imports low.h and passes it on; the others reach its names through it, or not (spec 2.2, 2.4).
 import c "low.h";
+export c "low.h";

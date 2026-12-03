@@ -1,0 +1,3 @@
+import priv;
+
+int main() { return priv::priv_value(); }

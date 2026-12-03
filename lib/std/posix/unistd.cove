@@ -4,3 +4,5 @@
 
 // unistd.h, one POSIX header; see the standard library reference, docs/std/posix.md in the Cove repository.
 import c "unistd.h";
+// Importers get every name its header makes visible here.
+export c "unistd.h";

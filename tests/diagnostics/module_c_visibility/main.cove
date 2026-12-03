@@ -8,6 +8,8 @@ import lister;
 import own;
 import alone;
 import accept;
+import privuser;
+import privfar;
 
 int main() {
     struct low_pt *p = nullptr;

@@ -26,7 +26,7 @@ const OUTLINE = { struct: 'Struct', enum: 'Enum', type: 'Class', interface: 'Int
  */
 const FIELDS = { top: 12, decl: 12, use: 12, member: 10, export: 8, import: 8, scope: 3, passes: 3, test: 2,
     keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 7,
-    type: 7, untyped: 5, tag: 7, hidden: 5, cname: 7, static: 9, unused: 5, importstmt: 18, importentry: 9,
+    type: 7, untyped: 5, tag: 7, hidden: 5, cname: 7, cprivate: 7, static: 9, unused: 5, importstmt: 18, exportstmt: 11, importentry: 9,
     exported: 5, doc: 8, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4 };
 
 /** The markers of a comment's lines, which docOf takes off: an opening `/*` or `//`, a leading `*`, the closing one. */
@@ -441,29 +441,31 @@ function semanticTokens(document, legend) {
  * type's declaration's place; `untyped` and `hidden`, from a use's placeKey to why Cove cannot tell its macro call's
  * type and to the module whose import makes its C name visible; `tags`, from a file to the tags it can name, `{
  * keyword, name, file, line, character }`; `cnames`, from a module's file to the C names a Cove declaration's export
- * line shadows, read as export lines are; `statics`, from the placeKey of a type's declaration to its impls' static
- * functions, read as export lines are; `scopes`, from each module's file to the files of the modules whose impls it
- * can call; `exports`, from a module's file to its export lines, `{ name, kind, file, line, character, isStatic }`;
- * `passes`, from a module's file to the files of the modules whose exports it inherits; `tests`, the Set of test
- * files; `imports`, from a file to the names its imports bind, read as export lines are; `bindings`, from a file to
- * its module names, `{ name, file }`; `blocks`, from a file to its blocks, sorted by their start, `{ line, start,
- * endLine, end, kind }`; `keywords`, the keywords; `implements`, pairs of an impl function's place and its trait
- * function's, each `{ file, line, character }` as a record's target; `impls`, each impl's head as such a place, with
- * its trait's and its type's declaration's places or null as `trait` and `type`; `partial`, from a file to the place,
- * `name` and `container` (its impl, else '') of each function whose body did not parse; `headers`, the Set of files
- * the checks' header reading read; `unused`, from a file to the places of its unused imports, `{ line, character, name
- * }`, name '' for a whole import and '*' for its `{ * }`; `paused`, the error count of a check that judged no import,
- * else 0; `skips`, from a file to the runs of lines the build skips, `{ first, last }` from 0; `statements`, from a
- * file to its import statements, `{ start, pathStart, pathEnd, headEnd, open, close, end, path, binding, entries }`,
- * its places `{ line, character }` or null for none, `entries` its list's `{ start, end, name }`; `exporteds`, from a
- * declaration's placeKey to its `[[export]]` C name; `docs`, from a declaration's placeKey to its doc comment's range,
- * `{ line, character, endLine, end }`; `cdecls`, the placeKeys of the C declarations targets name; `modules`, from a
- * module's file to its name; `lists`, from the placeKey of a callee's or a declared function's name to its list, `{
- * open, close, receiver, comment, items }`, its brackets' places, whether its first item is a receiver and whether a
- * `//` comment is inside, and its items in order, `{ start, end, effect, name }`, `name` a parameter's name's place
- * or null; `qualifiers`, the placeKeys of the segments before `::`; `callables`, the placeKeys of the values that
- * can be called by their type; `importable`, each module an import could name, `{ file, name, test }`, sorted by name,
- * `test` for a test file of the source root.
+ * line shadows, read as export lines are; `cprivates`, from a module's file to the C names its own headers make visible
+ * to it that it does not pass on, read so too; `statics`, from the placeKey of a type's declaration to its impls'
+ * static functions, read as export lines are; `scopes`, from each module's file to the files of the modules whose impls
+ * it can call; `exports`, from a module's file to its export lines, `{ name, kind, file, line, character, isStatic }`;
+ * `passes`, from a module's file to the files of the modules whose exports it inherits; `tests`, the Set of test files;
+ * `imports`, from a file to the names its imports bind, read as export lines are; `bindings`, from a file to its module
+ * names, `{ name, file }`; `blocks`, from a file to its blocks, sorted by their start, `{ line, start, endLine, end,
+ * kind }`; `keywords`, the keywords; `implements`, pairs of an impl function's place and its trait function's, each `{
+ * file, line, character }` as a record's target; `impls`, each impl's head as such a place, with its trait's and its
+ * type's declaration's places or null as `trait` and `type`; `partial`, from a file to the place, `name` and
+ * `container` (its impl, else '') of each function whose body did not parse; `headers`, the Set of files the checks'
+ * header reading read; `unused`, from a file to the places of its unused imports, `{ line, character, name }`, name ''
+ * for a whole import and '*' for its `{ * }`; `paused`, the error count of a check that judged no import, else 0;
+ * `skips`, from a file to the runs of lines the build skips, `{ first, last }` from 0; `statements`, from a file to its
+ * import statements, `{ start, pathStart, pathEnd, headEnd, open, close, end, path, binding, entries }`, its places `{
+ * line, character }` or null for none, `entries` its list's `{ start, end, name }`; `exportStatements`, from a file to
+ * its export lines, `{ start, end, pathStart, pathEnd, path }`, placed so too; `exporteds`, from a declaration's
+ * placeKey to its `[[export]]` C name; `docs`, from a declaration's placeKey to its doc comment's range, `{ line,
+ * character, endLine, end }`; `cdecls`, the placeKeys of the C declarations targets name; `modules`, from a module's
+ * file to its name; `lists`, from the placeKey of a callee's or a declared function's name to its list, `{ open, close,
+ * receiver, comment, items }`, its brackets' places, whether its first item is a receiver and whether a `//` comment is
+ * inside, and its items in order, `{ start, end, effect, name }`, `name` a parameter's name's place or null;
+ * `qualifiers`, the placeKeys of the segments before `::`; `callables`, the placeKeys of the values that can be called
+ * by their type; `importable`, each module an import could name, `{ file, name, test }`, sorted by name, `test` for a
+ * test file of the source root.
  */
 function parseIndex(cwd, text, texts = new Map()) {
     const read = new Map(); // file -> its lines as the check read them
@@ -482,10 +484,11 @@ function parseIndex(cwd, text, texts = new Map()) {
         new Set(), new Map(), new Map()];
     const [blocks, keywords, links, partial, impls, unused, skips] = [new Map(), [], [], new Map(), [], new Map(),
         new Map()];
-    const [headers, dots, spans, types, untyped, hidden, tags, cnames, statics] = [new Set(), new Map(), new Map(),
-        new Map(), new Map(), new Map(), new Map(), new Map(), new Map()];
-    const [statements, entries, exporteds, docs, cdecls, modules, lists, items, qualifiers, callables] = [
-        new Map(), new Map(), new Map(), new Map(), new Set(), new Map(), new Map(), new Map(), new Set(), new Set()];
+    const [headers, dots, spans, types, untyped, hidden, tags, cnames, cprivates, statics] = [new Set(), new Map(),
+        new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map()];
+    const [statements, exportStatements, entries, exporteds, docs, cdecls, modules, lists, items, qualifiers,
+        callables] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Set(), new Map(), new Map(), new Map(),
+        new Set(), new Set()];
     const importable = [];
     let paused = 0;
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
@@ -495,6 +498,7 @@ function parseIndex(cwd, text, texts = new Map()) {
         export: f => add(exports, fileOf(f[1]), { ...declared(f, 2), isStatic: f[7] === '1' }),
         import: f => add(imports, fileOf(f[1]), { ...declared(f, 2), isStatic: f[7] === '1' }),
         cname: f => add(cnames, fileOf(f[1]), declared(f, 2)),
+        cprivate: f => add(cprivates, fileOf(f[1]), declared(f, 2)),
         static: f => add(statics, placeKey(placeAt(f, 1)), { name: f[4], kind: 'function', ...placeAt(f, 5),
             type: f[8] }),
         scope: f => add(scopes, fileOf(f[1]), fileOf(f[2])),
@@ -535,6 +539,11 @@ function parseIndex(cwd, text, texts = new Map()) {
             add(statements, fileOf(f[1]), { key: placeKey(placeAt(f, 1)), start: at(2), pathStart: at(4),
                 pathEnd: at(6), headEnd: at(8), open: at(10), close: at(12), end: at(14), path: f[16],
                 binding: f[17] });
+        },
+        exportstmt: f => {
+            const at = i => (f[i] === '0' ? null : spot(f[1], f[i], f[i + 1]));
+            add(exportStatements, fileOf(f[1]), { start: at(2), end: at(4), pathStart: at(6), pathEnd: at(8),
+                path: f[10] });
         },
         importentry: f => add(entries, placeKey(placeAt(f, 1)), { start: spot(f[1], f[4], f[5]),
             end: spot(f[1], f[6], f[7]), name: f[8] }),
@@ -585,7 +594,8 @@ function parseIndex(cwd, text, texts = new Map()) {
     }
     Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords,
         implements: links, impls, partial, unused, paused, skips, headers, dots, spans, types, untyped, hidden, tags,
-        cnames, statics, statements, exporteds, docs, cdecls, modules, lists, qualifiers, callables, importable });
+        cnames, cprivates, statics, statements, exportStatements, exporteds, docs, cdecls, modules, lists, qualifiers, callables,
+        importable });
 
     return files;
 }

@@ -6,3 +6,6 @@
 // repository.
 import c "limits.h";
 import c "float.h";
+// Importers get every name its headers make visible here.
+export c "limits.h";
+export c "float.h";

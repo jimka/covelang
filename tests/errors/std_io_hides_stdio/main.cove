@@ -1,4 +1,4 @@
-// std::io passes on only the stdio.h names its export import lists (docs/std/io.md): fopen is not one of them.
+// std::io passes on only the stdio.h names its export list names (docs/std/io.md): fopen is not one of them.
 import std::io;
 
 int main() {

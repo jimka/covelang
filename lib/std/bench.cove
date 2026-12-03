@@ -4,11 +4,13 @@
 
 // std::bench: measuring the time of code in a [[bench]] function, which cove test --bench runs; see the standard
 // library reference, docs/std/bench.md in the Cove repository.
-export import std::libc::stddef { size_t };
+import std::libc::stddef { size_t };
 import std::libc::io;
 import std::libc::stdint;
 import std::libc::stdlib;
 import std::libc::time;
+// Importers get size_t, the type of the iterations next() returns.
+export { size_t };
 
 enum {
     SAMPLES = 21,               // measured samples per variant: odd, so the median is one sample; quartiles at 5 and 15

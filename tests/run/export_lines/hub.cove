@@ -1,0 +1,11 @@
+// hub.cove — export lines after the imports pass on names, a module and a header (spec 2.2).
+import point { Point };
+import shapes;
+import nums;
+import c "cfuncs.h";
+import c "ctwo.h";
+export { Point, shapes::area, c_twice, C_LIMIT };
+export nums;
+export c "ctwo.h";
+
+int hub_value() { return c_hidden(); }   // hub sees its own header's names, listed or not

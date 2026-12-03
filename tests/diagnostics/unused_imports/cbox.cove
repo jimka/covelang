@@ -1,1 +1,2 @@
 import c "cbox.h";
+export c "cbox.h";

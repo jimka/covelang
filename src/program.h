@@ -92,9 +92,9 @@ struct Module {
     ImportSection imports;
 
     /**
-     * The modules this module re-exports with `export import`, with or without a list, those they re-export, and so
-     * on, each once and never itself (spec 2.2); set by the import pre-pass. Impl scope, `*` imports (spec 2.5) and the
-     * backend's includes use it; the C fold follows each line's list instead.
+     * The modules of its import lines that its export lines name, whole or for a name, those theirs name, and so on,
+     * each once and never itself (spec 2.2); set by the import pre-pass. Impl scope, `*` imports (spec 2.5) and the
+     * backend's includes use it; the C fold follows each line's marks instead.
      */
     std::vector<Module *> reexports;
 
@@ -141,7 +141,7 @@ struct Module {
     Ast ast;
     ModuleScope scope;
 
-    /** The C names this module sees: its own `import c` headers' and its direct imports' exported ones (spec 2.2). */
+    /** The C names this module sees: c_own, and what its direct imports pass on, their c_exported (spec 2.2). */
     CDeclarations c_visible;
 
     /**
@@ -152,14 +152,21 @@ struct Module {
     CDeclarations c_exported_hidden;
 
     /**
-     * The C names its own `import c` headers bring, and what the modules it re-exports pass on (all their exports, or
-     * the names a list gives), which importers see and `m::name` reaches (spec 2.2, 2.5).
+     * The C names its own `import c` headers make visible to it, after its `__` lists (spec 2.4); private unless an
+     * export line passes them on (spec 2.2).
+     */
+    CDeclarations c_own;
+
+    /**
+     * The C names it passes on: those of its own headers its `export c` lines and export lists name, and what the
+     * import lines its export lines name pass on (all of their module's, or the names a list gives), which importers
+     * see and `m::name` reaches (spec 2.2, 2.5).
      */
     CDeclarations c_exported;
 
     /**
-     * The C names it passes on through an `export import` list, and those that each module it re-exports whole passes
-     * on so: names warn_c_names leaves quiet in its importers.
+     * The C names an export list passes on, and those that each module it passes on whole passes on so: names
+     * warn_c_names leaves quiet in its importers.
      */
     std::unordered_set<std::string> c_listed;
 

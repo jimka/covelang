@@ -14,7 +14,7 @@ export COVE_PATH=path
 # fake.h is in a directory on no -I, so only the package's flags find it.
 mkdir inc
 echo 'int a(void);' >inc/fake.h
-echo 'import c "fake.h" link "m" pkg "fake";' >path/fake.cove
+printf 'import c "fake.h" link "m" pkg "fake";\nexport c "fake.h";\n' >path/fake.cove
 cat >source/main.cove <<'END'
 import fake;
 import c "stdio.h" link "c";
@@ -34,6 +34,8 @@ ldflags = ["-Lclib", "-la", "-lb"]'
 echo "$table" >>cove.project
 PKG_CONFIG=/nonexistent/pkg-config prints "a is 3" "$COVE" run
 grep -q -- ' -Iinc ' build/debug/obj/command
+# fake is a binding module: its export line passes fake.h on, so main sees a() without a warning (spec 2.2).
+[[ $(PKG_CONFIG=/nonexistent/pkg-config "$COVE" check 2>&1) != *"is not visible here"* ]]
 grep -qE -- ' -lc -lm -Lclib -la -lb -lm$' build/debug/obj/command
 
 # Without the table, cove runs $PKG_CONFIG and shows its output; deps never asks.
@@ -104,7 +106,7 @@ Cflags: -DOTHER
 Libs:
 END
 printf '[project]\nname = "app"\n' >cove.project
-echo 'import c "fake.h" link "m" pkg "fake", "other";' >path/fake.cove
+printf 'import c "fake.h" link "m" pkg "fake", "other";\nexport c "fake.h";\n' >path/fake.cove
 sed -i 's/link "c";/link "c" pkg "fake";/' source/main.cove
 prints "a is 3" "$COVE" run
 grep -q -- " -I$here/inc -DOTHER -O0\$" build/debug/obj/command

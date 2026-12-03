@@ -1,0 +1,6 @@
+// point.cove — a struct and its impl, which hub's list passes on with it (spec 3.5).
+struct Point { int x; int y; }
+
+impl Point {
+    int sum() const { return self.x + self.y; }
+}

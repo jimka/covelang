@@ -1,6 +1,8 @@
 // base.cove — mid passes on only the names its list gives.
-export import deep;
+import deep;
 import c "stdio.h";
+export deep;
+export c "stdio.h";
 
 struct Pair { int a; int b; }
 impl Pair { int sum() { return self.a + self.b; } }

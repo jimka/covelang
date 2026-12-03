@@ -69,7 +69,7 @@ test "$(hidden "$COVE" emit)" = yes
 # A second module with a header of its own adds a context: read once, then from the cache.
 before=$(stamp)
 printf '[[nodiscard]] int more_get(void);\n' >source/more.h
-printf 'import c "more.h";\n' >source/more.cove
+printf 'import c "more.h";\nexport c "more.h";\n' >source/more.cove
 printf 'import c "cfg.h";\nimport more;\nint main() { more::more_get(); return 0; }\n' >source/main.cove
 test "$(warns more_get "$COVE" emit)" = yes
 test "$(stamp)" != "$before"

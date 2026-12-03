@@ -1,0 +1,5 @@
+main.cove:5:15: error: module 'lib' has no declaration named 'nope'
+main.cove:5:26: error: 's' is static in module 'lib'
+main.cove:5:29: error: 'w_name' is bound by no import list of this file; write 'export { wild::w_name };' (spec 2.2)
+main.cove:5:37: error: 'own_decl' is declared in this module, which exports it unless it is static; an export list names what comes from imports and C headers (spec 2.2)
+main.cove:5:47: error: no import or C header of this file gives 'missing' (spec 2.2)

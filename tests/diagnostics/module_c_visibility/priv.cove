@@ -1,0 +1,4 @@
+// Imports priv.h with no export line: its names are visible here only (spec 2.2).
+import c "priv.h";
+
+int in_priv() { return priv_value(); }

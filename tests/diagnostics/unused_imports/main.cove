@@ -35,6 +35,10 @@ import cimpl;
 import vgeo;
 import vshapes { Area as Measure };
 import sized;
+import ex_whole;
+import ex_bare;
+import ex_qual;
+import ex_star;
 
 int main() {
     struct tm *t = nullptr;
@@ -56,6 +60,11 @@ int main() {
     Solo solo = { 1 };
     counted += USEA + USE_OBJV + (objt != nullptr) + solo.n + cbox_t::make() + vgeo::VT::Measure::unit();
     counted += VECS_AT(long).n + sized::sized();
+    ex_whole::Solo s1 = { 1 };
+    ex_bare::Solo s2 = { 2 };
+    ex_qual::Solo s3 = { 3 };
+    ex_star::Solo s4 = { 4 };
+    counted += s1.n + s2.n + s3.n + s4.n;
     (void)counted;
 
     return one() + text::size() - 3 + (int)layout::offset() + exported_three() - 3 + calls::call_deep();

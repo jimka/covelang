@@ -1,6 +1,8 @@
 // mid.cove — passes on only what its list gives (spec 2.2); the listed Cove names are bound here too (spec 2.5).
-export import base { FILE, stdout, EOF, Pair, answer, deep_value };
-export import side;
+import base { FILE, stdout, EOF, Pair, answer, deep_value };
+import side;
+export { FILE, stdout, EOF, Pair, answer, deep_value };
+export side;
 
 int twice_answer() { return 2 * answer; }
 
