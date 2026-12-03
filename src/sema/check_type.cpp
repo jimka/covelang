@@ -160,7 +160,9 @@ const SemType *Checker::lower_named(NamePath &path) {
     // A macro whose expansion is not a type, `VEC` or `ALIGNED`, names one Cove cannot see (spec 2.4).
     bool typed = path.c_decl != nullptr && (path.c_decl->kind != CKind::Macro || path.c_decl->names_type);
 
-    return typed ? view_in(spelling_module(path), path.c_decl->type) : _types.unknown();
+    return typed ? view_in(spelling_module(path), path.c_decl->type)
+                 : path.c_decl == nullptr ? c_name_type(path)
+                                          : _types.unknown();
 }
 
 /** The type arguments written after `path`, lowered (lower_type_args); empty unless they fit `path.sym`'s. */
@@ -303,7 +305,7 @@ std::string Checker::unusable_type_argument(const SemType *type, bool top_level)
                       tag->fields_state != FieldsState::Built;
 
     if (type->kind == SemKind::Unknown) {
-        return "Cove cannot see its type";
+        return type->reason.empty() ? "Cove cannot see its type" : "Cove cannot tell it: " + type->reason;
     }
 
     if (tag != nullptr && tag->def != nullptr && tag->sym == nullptr) {
@@ -689,7 +691,9 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const Ident &member, bool 
     }
 
     if (fields_of(tag) == nullptr || macro != nullptr) {
-        return MemberLookup{.outcome = MemberLookup::Outcome::Incomplete};
+        return MemberLookup{.outcome = MemberLookup::Outcome::Incomplete,
+                            .owner = macro != nullptr && macro->function_like ? &tag : nullptr,
+                            .macro = macro != nullptr && macro->function_like ? macro : nullptr};
     }
 
     return MemberLookup{.outcome = MemberLookup::Outcome::NotFound, .function = hidden};
@@ -697,7 +701,8 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const Ident &member, bool 
 
 /**
  * The member `member` of the C struct or union `tag` that a macro replaces, as C types it at the use (spec 2.4):
- * `__typeof__((((struct stat *)0)->st_mtime))`, kept in `_macro_members`; null when C gives it no type Cove models.
+ * `__typeof__((((struct stat *)0)->st_mtime))`, kept in `_macro_members`, of a type Cove cannot tell, with the reason,
+ * when C gives it none; null when libclang cannot be asked.
  */
 const Field *Checker::macro_member(TagInfo &tag, const Ident &member) {
     std::string record = c_declaration(_types.pointer_to(_types.tag_type(tag)), "");
@@ -706,11 +711,16 @@ const Field *Checker::macro_member(TagInfo &tag, const Ident &member) {
     const MacroAnswer *answer =
         _program.c_reader != nullptr ? &_program.c_reader->ask(*_module, snippet, {}, member.loc.line) : nullptr;
 
-    if (answer == nullptr || answer->value == nullptr || is_unknown(answer->value)) {
+    if (answer == nullptr) {
         return nullptr;
     }
 
-    return &_macro_members.emplace_back(Field{.name = member.name, .type = view(answer->value)});
+    const SemType *type = answer->value != nullptr
+                              ? view(answer->value)
+                              : _types.untold("libclang reports \"" + answer->problem + "\" for the member macro '" +
+                                              member.name + "' of '" + tag.name + "'");
+
+    return &_macro_members.emplace_back(Field{.name = member.name, .type = type});
 }
 
 /**

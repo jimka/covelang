@@ -37,7 +37,7 @@ namespace {
  * C's lvalue rules for the expression kinds the AST has; a non-lvalue receiver is copied (spec 3.4 step 6). A vector's
  * lane has no address, as clang has it, and a swizzle of several lanes is a new vector, so both are copied (7.11). A C
  * variable is an lvalue, and a macro or a macro call is one when C takes the address of its expansion, as libclang
- * answers (CName::addressable, Expr::addressable).
+ * answers (CName::addressable, Expr::addressable); a `_Generic` selection when its selected association is one.
  */
 bool is_lvalue(const Expr *expr) {
     const Expr *lane = strip_parens(expr);
@@ -49,7 +49,9 @@ bool is_lvalue(const Expr *expr) {
     if (expr->kind == ExprKind::Name) {
         const CName *c = expr->name.sym == nullptr ? expr->name.c_decl : nullptr;
 
-        return names_variable(expr) || (c != nullptr && c->kind == CKind::Macro && c->addressable);
+        bool addressable = expr->name.expansion_locals.empty() ? c != nullptr && c->addressable : expr->addressable;
+
+        return names_variable(expr) || (c != nullptr && c->kind == CKind::Macro && addressable);
     }
 
     if (expr->kind == ExprKind::Call && expr->addressable) {
@@ -58,6 +60,10 @@ bool is_lvalue(const Expr *expr) {
 
     if (expr->kind == ExprKind::Paren) {
         return is_lvalue(expr->lhs);
+    }
+
+    if (expr->kind == ExprKind::Generic) {
+        return expr->selected != nullptr && is_lvalue(expr->selected);
     }
 
     if (expr->kind == ExprKind::Unary) {
@@ -102,19 +108,6 @@ uint8_t object_quals(const Expr *expr) {
     }
 
     return expr->sem->quals | object->quals;
-}
-
-/**
- * The `_Generic` selection a struct receiver comes from, looking through parentheses and `.` members that do not
- * auto-deref, or null. Whether the selected association is an lvalue is unknown to the frontend.
- */
-const Expr *generic_root(const Expr *receiver) {
-    while (receiver->kind == ExprKind::Paren || (receiver->kind == ExprKind::Member && receiver->op == "." &&
-                                                 receiver->auto_derefs == 0)) {
-        receiver = receiver->lhs;
-    }
-
-    return receiver->kind == ExprKind::Generic ? receiver : nullptr;
 }
 
 /** How `x` in `x.m()` is passed as `self` (spec 3.4 step 6, 4.1 rule 4). */
@@ -387,8 +380,15 @@ const SemType *Checker::member_call_type(Expr *call) {
         return result;
     }
 
-    member->sem = found.outcome == MemberLookup::Outcome::Field ? view(found.field->type) : _types.unknown();
+    member->sem = found.outcome == MemberLookup::Outcome::Field ? view(found.field->type)
+                  : found.untold != nullptr                        ? found.untold
+                                                                   : _types.unknown();
     check_call_arguments(call, member->sem, 0, {});
+
+    // A function-like macro that replaces the called C member, typed by C (spec 2.4).
+    if (found.outcome == MemberLookup::Outcome::Incomplete && found.macro != nullptr) {
+        return member_macro_call_type(call, *found.owner, *found.macro);
+    }
 
     return function_result(member->sem);
 }
@@ -413,13 +413,6 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, Tag
                                                                    : "'" + type_name + "::" + function.name + "()'";
         error(member->member.loc, "'" + function.name + "' is a static function of '" +
                                       impl_type_spelling(*function.impl->type) + "'; call it as " + as + " (spec 3.1)");
-
-        return _types.unknown();
-    }
-
-    if (member->auto_derefs == 0 && generic_root(member->lhs) != nullptr) {
-        error(member->lhs->loc, "cannot call method '" + function.name + "' on a '_Generic' selection; store the "
-                                "result in a variable first");
 
         return _types.unknown();
     }

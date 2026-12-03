@@ -41,6 +41,13 @@ struct SemType {
     uint8_t lanes = 0;                       // Vector: the lane count as written, 3 included; `base` is the lane type
     uint32_t bits = 0;                       // Builtin BitInt and UnsignedBitInt: the N of `_BitInt(N)` (C23 6.2.5)
     std::string spelling;                    // Unknown: the C type a declaration gives, as libclang spells it, or empty
+    bool scalar = false;                     // Unknown with a spelling: libclang reads it as a scalar type (C23 6.2.5)
+
+    /** Unknown: why Cove cannot tell the type, a clause after "Cove cannot tell …: "; empty after an error (spec 2.4). */
+    std::string reason;
+
+    /** Unknown with a reason: one a warning already gave, which a later use does not warn about again (spec 2.4). */
+    bool reported = false;
     std::optional<uint64_t> length;          // Array: its element count, where Cove computes it; none for `[]`
 };
 
@@ -84,8 +91,8 @@ struct TagInfo {
     std::vector<CPlace> c_definitions; // for such a tag: each definition of its kind and name the program reads
 
     /**
-     * An enum: its underlying type (spec 7.4), fixed or the C compiler's, an unqualified integer builtin; null where
-     * Cove cannot tell it.
+     * An enum: its underlying type (spec 7.4), fixed or the C compiler's, an unqualified integer builtin; where Cove
+     * cannot tell it, an unknown type with the reason, or the silent unknown after an error or while it is decided.
      */
     const SemType *underlying = nullptr;
 
@@ -109,10 +116,17 @@ Substitution bind_function_type_args(const Symbol &function, const std::vector<c
 class TypeTable {
 public:
     /**
-     * The type of anything the frontend cannot see: names from C headers, macros and the like; one per `spelling`, the
-     * unqualified C type a C declaration gives that Cove does not model, `_Float16`, or empty for any other.
+     * An unknown type: with a `spelling`, the unqualified C type a C declaration gives that Cove does not model,
+     * `_Float16`, a `scalar` one when libclang reads it so, whose reason says so; without, the silent unknown, which an
+     * error that Cove or the C compiler reports leaves (spec 2.4).
      */
-    const SemType *unknown(const std::string &spelling = "");
+    const SemType *unknown(const std::string &spelling = "", bool scalar = false);
+
+    /** An unknown type Cove cannot tell, for `reason`, a clause after "Cove cannot tell …: " (spec 2.4). */
+    const SemType *untold(const std::string &reason);
+
+    /** `type`, an unknown type with a reason, as one whose warning was given (SemType::reported); any other as it is. */
+    const SemType *reported(const SemType *type);
 
     /** An unqualified builtin type. */
     const SemType *builtin(BuiltinKind kind);
@@ -189,12 +203,15 @@ public:
     const SemType *decayed(const SemType *type);
 
     /**
-     * Integer promotion: small integers become `int`, an enum its underlying type's promotion, unknown where Cove
-     * cannot tell it; other arithmetic types stay; the rest is unknown.
+     * Integer promotion: small integers become `int`, an enum its underlying type's promotion, which is unknown where
+     * Cove cannot tell it; other arithmetic types stay; an unknown type is returned as it is; the rest is unknown.
      */
     const SemType *promoted(const SemType *type);
 
-    /** The usual arithmetic conversions; unknown if either side is not arithmetic. */
+    /**
+     * The usual arithmetic conversions; an unknown operand, or an enum's unknown underlying type, as it is, the left
+     * first; unknown if either side is not arithmetic.
+     */
     const SemType *common_arithmetic(const SemType *a, const SemType *b);
 
 private:
@@ -209,8 +226,8 @@ private:
     const SemType *_nullptr = nullptr;
     std::unordered_map<BuiltinKind, const SemType *> _builtins;
     std::map<std::tuple<SemKind, uint8_t, BuiltinKind, const SemType *, std::vector<const SemType *>, bool, TagInfo *,
-                        std::vector<const SemType *>, const TypeParam *, uint8_t, uint32_t, std::string,
-                        std::optional<uint64_t>>,
+                        std::vector<const SemType *>, const TypeParam *, uint8_t, uint32_t, std::string, bool,
+                        std::string, bool, std::optional<uint64_t>>,
              const SemType *>
         _interned;
     std::map<std::pair<const Symbol *, std::vector<const SemType *>>, TagInfo *> _instances;
@@ -222,7 +239,10 @@ private:
 /** The C every generated translation unit starts with, through `cove_types.h` (spec 7.4). */
 extern const std::string_view C_PRELUDE;
 
-/** How a type is shown in diagnostics: `int`, `const char *`, `char[]`, `int (void)`, `struct Node`, `<unknown>`. */
+/**
+ * How a type is shown in diagnostics: `int`, `const char *`, `char[]`, `int (void)`, `struct Node`, an unknown type's
+ * spelling, `_Float16`, or `<unknown>`.
+ */
 std::string describe_type(const SemType *type);
 
 /** `text` without its leading `struct `, `union ` or `enum `. */
@@ -245,12 +265,24 @@ bool is_record(const SemType *type);      // struct or union
 TagInfo *composable_struct(const SemType *type);
 
 /**
- * The integer type a value of `type` computes as (C23 6.7.2.2): an enum's underlying type, null where Cove cannot tell
- * it; any other type itself.
+ * The integer type a value of `type` computes as (C23 6.7.2.2): an enum's underlying type, an unknown type where Cove
+ * cannot tell it; any other type itself.
  */
 const SemType *integer_type_of(const SemType *type);
 
 bool same_type(const SemType *a, const SemType *b);  // structural, ignoring top-level quals; unknown equals nothing
+
+/** How two types compare under C's compatibility (C23 6.2.7); Unknown when Cove cannot tell. The least wins. */
+enum class Compatibility : uint8_t { No, Unknown, Yes };
+
+/**
+ * Whether `a` and `b` are compatible, as `_Generic` and `?:` compare them (C23 6.2.7, 6.5.1.1, 6.5.15): the same type,
+ * qualifiers included at every level; an enum and its underlying type; arrays and pointers by their elements, arrays
+ * of two known lengths only of one; functions by their results, parameters without their top-level qualifiers and
+ * `...`. Unknown for an unknown type without a spelling, or an enum whose underlying type Cove cannot tell; two
+ * spelled unknown types are compatible exactly when they are one type.
+ */
+Compatibility compatible(const SemType *a, const SemType *b);
 
 /**
  * True if a vector may have `lanes` lanes of `lane` (spec 7.11): a builtin lane_size knows, 3 or a power of two lanes,
@@ -291,8 +323,8 @@ bool holds_every_value(const SemType *to, const SemType *from);
 std::string decimal_text(WideInt value);
 
 /**
- * The value of an integer literal's text, its digit separators and suffix ignored, or nullopt if it does not fit 64
- * bits or is no integer.
+ * The value of an integer literal's text, its digit separators and suffix ignored, `wb` included, or nullopt if it
+ * does not fit 64 bits or is no integer.
  */
 std::optional<uint64_t> integer_literal_value(const std::string &text);
 
@@ -343,8 +375,8 @@ std::string c_type_spelling(const SemType *type);
 
 /**
  * A declaration of `name` with semantic type `type` as C spells it, for a question's definitions (CReader::ask): an
- * array has one element, since a question needs only its element type, or with `lengths` its length, none where Cove
- * does not know it; an unknown type its C spelling (SemType::spelling).
+ * array has its length where Cove computes it, else one element, as a question then needs only its element type, or
+ * with `lengths` none; an unknown type its C spelling (SemType::spelling).
  */
 std::string c_declaration(const SemType *type, const std::string &name, bool lengths = false);
 

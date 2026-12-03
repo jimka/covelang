@@ -321,6 +321,9 @@ struct MacroAnswer {
     /** `__typeof__(&(<call>)) *__cove_address__;` in `__cove_value__` is valid: C takes the call's address. */
     bool addressable = false;
 
+    /** `__typeof__(nullptr) __cove_null__ = (<call>);` in `__cove_value__` is valid: a null pointer constant. */
+    bool null_pointer = false;
+
     /**
      * libclang's first error in the C written after the C file, the returns question's warning aside (falls_off); read
      * where `value` is null, as a value question's address line has an error whenever the call is no lvalue.

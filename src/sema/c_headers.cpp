@@ -1732,7 +1732,7 @@ const SemType *HeaderReader::convert_unqualified(CXType type) {
         CXTypeKind element = clang_getElementType(type).kind;
         const auto *row = std::ranges::find(COMPLEX_KINDS, element, &std::pair<CXTypeKind, BuiltinKind>::first);
 
-        return row != COMPLEX_KINDS.end() ? _types.builtin(row->second) : _types.unknown(spelling);
+        return row != COMPLEX_KINDS.end() ? _types.builtin(row->second) : _types.unknown(spelling, true);
     }
 
     // libclang 18 has no kind for a bit-precise type, which it spells `_BitInt(24)` or `unsigned _BitInt(24)`.
@@ -1744,7 +1744,7 @@ const SemType *HeaderReader::convert_unqualified(CXType type) {
     if (type.kind == CXType_Unexposed && bits.starts_with(BIT_INT) && bits.ends_with(")")) {
         long long width = decimal_count(bits.substr(BIT_INT.size(), bits.size() - BIT_INT.size() - 1));
 
-        return width > 0 ? _types.bit_int(is_unsigned, static_cast<uint32_t>(width)) : _types.unknown(spelling);
+        return width > 0 ? _types.bit_int(is_unsigned, static_cast<uint32_t>(width)) : _types.unknown(spelling, true);
     }
 
     // gcc's `vector_size` and clang's `ext_vector_type` (spec 7.11).
@@ -1755,7 +1755,8 @@ const SemType *HeaderReader::convert_unqualified(CXType type) {
         return valid_vector(lane, lanes) ? _types.vector(lane, static_cast<uint8_t>(lanes)) : _types.unknown(spelling);
     }
 
-    return _types.unknown(spelling);
+    // A builtin type Cove does not model, as `_Float16`, is arithmetic, a scalar a brace list may hold (C23 6.2.5).
+    return _types.unknown(spelling, type.kind >= CXType_FirstBuiltin && type.kind <= CXType_LastBuiltin);
 }
 
 /** The semantic type of a C function type; libclang gives its parameters already adjusted to pointers. */
@@ -2539,7 +2540,8 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::function<Tag
     }
 
     std::string length;
-    in >> lanes >> bits >> length;
+    int scalar = 0;
+    in >> lanes >> bits >> length >> scalar;
     std::string spelling;
     std::getline(in, spelling);  // an unknown type's, after a space, which it may contain
 
@@ -2555,7 +2557,8 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::function<Tag
                           : sem == SemKind::Tag      ? _types.tag_type(*tag_at(tag))
                           : sem == SemKind::Nullptr  ? _types.nullptr_type()
                           : sem == SemKind::Vector   ? _types.vector(types.at(base), static_cast<uint8_t>(lanes))
-                                                     : _types.unknown(spelling.empty() ? "" : spelling.substr(1));
+                                                     : _types.unknown(spelling.empty() ? "" : spelling.substr(1),
+                                                                      scalar != 0);
 
     return _types.with_quals(type, static_cast<uint8_t>(quals));
 }
@@ -2563,8 +2566,8 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::function<Tag
 /**
  * The index of `type` in `ids`, numbered as they are written. On its first use, append to `out` the `type` lines of
  * its parts, then its own: kind, qualifiers, builtin, variadic flag, the field `tag` writes for its tag, base, the
- * number and indexes of its parameters, its lanes, its `_BitInt` width, an array's length or `-` for none, and an
- * unknown type's spelling, if any.
+ * number and indexes of its parameters, its lanes, its `_BitInt` width, an array's length or `-` for none, whether an
+ * unknown type is a scalar, and its spelling, if any.
  */
 size_t HeaderReader::write_type(const SemType *type, std::ostream &out,
                                 std::unordered_map<const SemType *, size_t> &ids,
@@ -2589,8 +2592,8 @@ size_t HeaderReader::write_type(const SemType *type, std::ostream &out,
     }
 
     out << ' ' << static_cast<int>(type->lanes) << ' ' << type->bits << ' '
-        << (type->length ? std::to_string(*type->length) : "-") << (type->spelling.empty() ? "" : " ")
-        << type->spelling << '\n';
+        << (type->length ? std::to_string(*type->length) : "-") << ' ' << static_cast<int>(type->scalar)
+        << (type->spelling.empty() ? "" : " ") << type->spelling << '\n';
     size_t index = ids.size();
     ids.emplace(type, index);
 
@@ -2983,6 +2986,8 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
                         answer.value = convert(clang_getPointeeType(clang_getCursorType(decl)));
                     } else if (valid && name == "__cove_address__") {
                         answer.addressable = true;
+                    } else if (valid && name == "__cove_null__") {
+                        answer.null_pointer = true;
                     }
                 }
             }
@@ -3050,9 +3055,10 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
 
 /**
  * An answer as save_answers writes it: its types (write_type), their tags by the header cache's index or as `c<k>` for
- * the `k`th of `cove_tags`, then `result <type> <value> <declares_at_file_scope> <addressable> <falls_off>`, a
- * `declared <type> <kind> <uses> <name>` line per name (uses_word), a `roles` line (role_word), a `references` line
- * (uses_word) and a `problem` line; "" for one whose types hold another tag, which only this run's parses know.
+ * the `k`th of `cove_tags`, then `result <type> <value> <declares_at_file_scope> <addressable> <null_pointer>
+ * <falls_off>`, a `declared <type> <kind> <uses> <name>` line per name (uses_word), a `roles` line (role_word), a
+ * `references` line (uses_word) and a `problem` line; "" for one whose types hold another tag, which only this run's
+ * parses know.
  */
 std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags) {
     std::ostringstream out;
@@ -3076,7 +3082,8 @@ std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<T
     }
 
     out << "result " << type << ' ' << value << ' ' << static_cast<int>(answer.declares_at_file_scope) << ' '
-        << static_cast<int>(answer.addressable) << ' ' << static_cast<int>(answer.falls_off) << '\n';
+        << static_cast<int>(answer.addressable) << ' ' << static_cast<int>(answer.null_pointer) << ' '
+        << static_cast<int>(answer.falls_off) << '\n';
 
     for (size_t i = 0; i < declared.size(); i++) {
         std::vector<std::string> uses;
@@ -3108,7 +3115,8 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
         if (word == "type") {
             types.push_back(read_type(in, tag_at, types));
         } else if (word == "result") {
-            in >> type >> value >> answer.declares_at_file_scope >> answer.addressable >> answer.falls_off;
+            in >> type >> value >> answer.declares_at_file_scope >> answer.addressable >> answer.null_pointer >>
+                answer.falls_off;
             answer.type = types.at(type);
             answer.value = types.at(value);
         } else if (word == "declared") {

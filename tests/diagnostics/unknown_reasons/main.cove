@@ -1,0 +1,129 @@
+// Where a use needs a type Cove cannot tell, it says so once, with the reason; an unknown an earlier error left stays
+// silent (spec 2.4).
+import c "half.h";
+import c "stdio.h";
+#define NAMES_RED red_local
+#define HALF_LOCAL hl
+// T_LOCAL is half.h's, as a generic body may not use the file's own lines (spec 8.4).
+
+struct Box<T> { T v; }
+struct Local { int x; }
+enum Sized { WORD = sizeof(int) }
+
+void uses(struct hs *hp, enum Sized sz) {
+    (void)(half_get() ?? 0);
+    struct hs s = {};
+    (void)s.h.x;
+    (void)(half_get() + 1).x;
+    (void)s.h.x.y;
+    Local local_struct = { 1 };
+    DECLARE_LIKE(n, local_struct);
+    (void)n.x;
+    (void)__builtin_bswap32(1u).x;
+    (void)lenght.x;
+    Box<half> b;
+    int *q = hp?.h;
+    (void)(hp?.h ?? 0);
+    (void)(sz + 0).x;
+    __off_t o = 0;
+    (void)o.y;
+    (void)(9223372036854775808).x;
+    struct mm m = {};
+    (void)m.broken.y;
+    struct box bx = {};
+    (void)(bx.kind + 0).x;
+    (void)(lone + 0).x;
+}
+
+// `?:` and `_Generic` have C's types (C23 6.5.15, 6.5.1.1).
+struct T { int x; }
+enum Color { RED }
+
+void branches(struct T *p, void *vp, int *ip, float *fp, const int *cip, bool c) {
+    (void)(_Generic(1, int: 5, default: p) ?? 0);
+    (void)(c ? p : vp).x;
+    (void)(c ? p : 5);
+    (void)(c ? ip : fp);
+    (void)(c ? ip : cip).x;
+    (void)_Generic(1.5, int: 1);
+    const int ci = 0;
+    (void)_Generic(ci, int: 1.0, const int: 2).x;
+    enum Color red = RED;
+    (void)_Generic(red, unsigned int: 1.0, default: 2).x;
+    (void)(c ? p : 0).x;
+    (void)(c ? (void *)0 : p).x;
+    (void)(c ? NOTHING : p).x;
+    (void)(c ? p : FIVE);
+}
+
+// A macro whose expansion names a local is typed there; a member a function-like macro replaces is typed by C.
+void expansions(struct mm m) {
+    enum Local { red_local }
+    half hl = 0;
+    (void)NAMES_RED.x;
+    (void)HALF_LOCAL.x;
+    (void)m.badcall(1).y;
+}
+
+void expand<T>(T t) {
+    (void)T_LOCAL.x;
+}
+
+// `_BitInt` literals and prefixed character constants have C's types (C23 6.4.4.1, 6.4.4.5).
+void literals(void) {
+    (void)(5wb).x;
+    (void)(5uwb).x;
+    (void)(0wb).x;
+    (void)(u'a' + 0).x;
+    (void)(U'a' + 0).x;
+}
+
+// Each further reason, where a use needs the type; a spelled unknown type is only itself; one cause, one warning.
+[[export("ext_count")]] int counted = 0;
+
+void coverage(enum Sized sz, unsigned int *up, struct T *p, half *hp, int *ip, bool c) {
+    (void)(1.0df).x;
+    (void)(0x1'0000'0000'0000'0000wb).x;
+    (void)_Generic(sz, unsigned int: 1, default: 2).x;
+    (void)(c ? &sz : up).x;
+    (void)(c ? hp : ip);
+    (void)_Generic(1, half: 1, int: 2.0).x;
+    (void)(half_get() ?? p).x;
+    (void)(c ? p : sizeof(int) - 4).x;
+    (void)(c ? p : WORD - 4).x;
+    struct Local loc = { 1 };
+    (void)LOC_TWICE.x;
+    (void)ext_count.x;
+}
+
+// A branch Cove knows is no null pointer constant is an error, one it cannot tell gives the reason; a macro is typed
+// with the local it names, also for its value; a use after a warning warns no more, but an [[exact]] argument errs.
+constexpr int ZERO = 0;
+
+static void take_u8([[exact]] unsigned char b) { (void)b; }
+static void take_int([[exact]] int v) { (void)v; }
+
+void checked(struct T *p, int n, bool c) {
+    (void)(c ? p : n);
+    (void)(c ? p : count_get());
+    (void)(c ? p : (void *)(sizeof(int) - 4)).x;
+    (void)(c ? p : ID(ZERO)).x;
+    int width = 300;
+    take_u8(WIDTH);
+    take_int(half_get() ?? 0);
+    struct hs s = {};
+    take_int(s.h.x);
+    (void)NOP.x;
+}
+
+// What a macro's question says of a null pointer constant: yes, no, or that Cove cannot tell, where a stand-in took
+// the place of an operand that may be a constant.
+void answers(struct T *p, int n, bool c) {
+    (void)(c ? p : ID(0)).x;
+    (void)(c ? p : ID(5));
+    (void)(c ? p : ID(n));
+    int lone_n = 0;
+    (void)(c ? p : LOCAL_N);
+    constexpr int lone_z = 0;
+    (void)(c ? p : LOCAL_Z).x;
+}

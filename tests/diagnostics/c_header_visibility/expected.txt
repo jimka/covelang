@@ -5,4 +5,5 @@ mid.cove:7:16: error: '.nope' needs a struct or union, but the operand has type 
 mid.cove:9:7: error: '.nope' needs a struct or union, but the operand has type 'int' (spec 4.1)
 mid.cove:10:20: error: 'struct Pt' has no member named 'nope'
 mid.cove:11:25: error: '.nope' needs a struct or union, but the operand has type 'int' (spec 4.1)
+mid.cove:12:22: warning: Cove cannot tell the type of this operand, so '.nope' is printed as written: '__low_internal' starts with '__', a name C reserves, which Cove leaves to the C compiler (C23 7.1.3) (spec 2.4)
 main.cove:5:5: warning: 'low_pt' is not visible here; module 'low' exposes it: import it (spec 2.2)

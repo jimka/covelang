@@ -16,7 +16,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Multiple return values](multiple-return-values.md): a struct `<C name>__ret` per function, no tuples; return type lists at file scope and in impls and traits only; destructuring elements are a type and name or `_`; a multi-value call only as a destructuring source, `return g();` or a statement.
 - [Lowering](lowering.md): a lowering has the C23 meaning of the construct (spec 7.4); conversions go to the declared type as written; `auto` only where no conversion is needed.
 - [Generated C](generated-c.md): the C files Cove writes and removes, and the debugger's names file; Cove's C names checked against the C files by libclang; known gaps.
-- [Auto-deref](auto-deref.md): at any pointer depth; arrays do not decay for `.`; object-like macros and function-like macro calls are typed.
+- [Auto-deref](auto-deref.md): at any pointer depth; arrays do not decay for `.`; object-like macros and function-like macro calls are typed; `?:` and `_Generic` have C23's types.
 - [Temporary receivers](temporary-receivers.md): a method call on a receiver that is not an lvalue copies it into `(struct T[1]){ x }`.
 - [Module search](module-search.md): source root, then `COVE_PATH`, then the system directory; `std` only from the system directory; `link` libraries and `pkg` packages once each, importers first.
 - [pkg-config packages](pkg-config-packages.md): `import c "h" pkg "p";`; flags from `[pkg.<name>]`, else from pkg-config.

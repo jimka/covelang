@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cctype>
 #include <optional>
 
@@ -145,13 +146,13 @@ const SemType *Checker::check_expr(Expr *expr) {
 const SemType *Checker::compute_type(Expr *expr) {
     switch (expr->kind) {
     case ExprKind::Name:
-        return name_type(expr->name);
+        return expr->name.expansion_locals.empty() ? name_type(expr->name) : expansion_type(expr);
     case ExprKind::IntLiteral:
         return integer_literal_type(expr->text);
     case ExprKind::FloatLiteral:
         return float_literal_type(expr->text);
     case ExprKind::CharLiteral:
-        return expr->text.starts_with('\'') ? _types.builtin(BuiltinKind::Int) : _types.unknown();
+        return expr->text.starts_with('\'') ? _types.builtin(BuiltinKind::Int) : prefixed_character_type(expr->text);
     case ExprKind::StringLiteral:
         return string_literal_type(expr);
     case ExprKind::BoolLiteral:
@@ -436,7 +437,61 @@ const SemType *Checker::name_type(NamePath &path) {
         return enumerator_type(*path.local.enumerator);
     }
 
-    return path.c_decl != nullptr ? c_value_type(path) : _types.unknown();
+    return c_name_type(path);
+}
+
+/**
+ * The type of a name C gives, `path`, as a value or a type: its C declaration's, or why Cove cannot tell it (spec 2.4):
+ * an object-like macro that C reads as no expression, with libclang's error there (macro_value); a name only the C
+ * compiler knows or of which it cannot tell, by the C-name probe's answer; a name Cove leaves to it unasked. The
+ * silent unknown where resolution or the probe reported an error.
+ */
+const SemType *Checker::c_name_type(const NamePath &path) {
+    const CName *c = path.c_decl;
+    const std::string &name = path.segments.back().name;
+
+    if (c != nullptr) {
+        const SemType *type = c_value_type(path);
+        bool untyped = c->kind == CKind::Macro && !c->function_like && !c->names_type && is_unknown(type) &&
+                       type->reason.empty();
+
+        // Typed where it is used, as its batch probe after the headers may fail where the use does not.
+        const MacroAnswer *answer = untyped ? macro_value(path) : nullptr;
+
+        if (answer == nullptr || answer->value != nullptr) {
+            return answer != nullptr ? answer->value : type;
+        }
+
+        return _types.untold(answer->problem.empty()
+                                 ? "libclang gives no type for the expansion of '" + name + "' here"
+                                 : "libclang reports \"" + answer->problem + "\" for the expansion of '" + name + "' here");
+    }
+
+    if (path.left_to_c) {
+        return _types.untold("'" + name + "' starts with '__', a name C reserves, which Cove leaves to the C compiler " +
+                             "(C23 7.1.3)");
+    }
+
+    const auto &findings = _program.modules.at(static_cast<size_t>(_module->index))->name_findings;
+    auto unknown = [&](const NameFinding &finding) {
+        return finding.path == &path && finding.problem == NameProblem::Unknown;
+    };
+    const auto &answers = _program.c_name_answers;
+    auto index = static_cast<size_t>(_module->index);
+    CAnswer answer = CAnswer::Unknown;  // the silent unknown: report_names reports it as not declared
+
+    if (std::ranges::any_of(findings, unknown) && index < answers.size()) {
+        auto found = answers[index].find(c_query(*_module, path));
+        answer = found != answers[index].end() ? found->second : answer;
+    }
+
+    // report_names warns where the compiler cannot tell, so a use does not warn again.
+    return answer == CAnswer::Known ? _types.untold("only the C compiler knows '" + name + "', which Cove passes to " +
+                                                    "it as written")
+           : answer == CAnswer::CannotTell
+               ? _types.reported(_types.untold("Cove cannot tell whether '" + name + "' is declared: " +
+                                               _program.c_names_problem))
+               : _types.unknown();
 }
 
 /**
@@ -460,16 +515,22 @@ const SemType *Checker::generic_function_type(NamePath &path) {
 /**
  * The type of an integer literal (C23 6.4.4.1): the first of `int`, `unsigned int`, `long`, `unsigned long`, `long
  * long` and `unsigned long long` that holds its value, skipping those of lower rank than its `l` or `ll` suffix, the
- * signed ones for a `u` suffix, and the unsigned ones for a decimal literal without `u`. Unknown for a `_BitInt` literal
- * and for one no standard type holds.
+ * signed ones for a `u` suffix, and the unsigned ones for a decimal literal without `u`; a `_BitInt` literal's least
+ * width. Unknown, with the reason, for one no standard type holds, whose type the implementation chooses, and a
+ * `_BitInt` literal beyond 64 bits.
  */
 const SemType *Checker::integer_literal_type(const std::string &text) {
     std::string lower = lowercase(text);
     std::optional<uint64_t> value = integer_literal_value(text);
 
-    // `5wb` and `5uwb` are _BitInt literals, which this checker does not model.
-    if (lower.ends_with("wb") || !value.has_value()) {
-        return _types.unknown();
+    // `5wb` is `_BitInt(N)` with the least N of at least 2 that holds the value, `5uwb` `unsigned _BitInt(N)` with N
+    // at least 1 (C23 6.4.4.1).
+    if (lower.find("wb") != std::string::npos) {
+        bool is_unsigned = lower.find('u') != std::string::npos;
+        auto width = static_cast<uint32_t>(std::bit_width(value.value_or(0)));
+
+        return value.has_value() ? _types.bit_int(is_unsigned, is_unsigned ? std::max(width, 1U) : std::max(width + 1, 2U))
+                                 : _types.untold("Cove does not evaluate '" + text + "', a _BitInt literal beyond 64 bits");
     }
 
     size_t end = lower.size();
@@ -493,21 +554,41 @@ const SemType *Checker::integer_literal_type(const std::string &text) {
         const SemType *type = _types.builtin(CANDIDATES.at(i));
         bool kind_allowed = is_unsigned_builtin(CANDIDATES.at(i)) ? is_unsigned || !decimal : !is_unsigned;
 
-        if (kind_allowed && holds_integer(type, static_cast<WideInt>(*value))) {
+        if (value.has_value() && kind_allowed && holds_integer(type, static_cast<WideInt>(*value))) {
             return type;
         }
     }
 
-    return _types.unknown();
+    return _types.untold("the implementation chooses the type of '" + text + "', which no standard " +
+                         (decimal && !is_unsigned ? "signed " : "") + "type holds (C23 6.4.4.1)");
 }
 
-/** The type of a floating literal from its suffix; unknown for decimal-float suffixes. */
+/**
+ * The type of a character constant with a prefix, `u8'a'`, `u'a'`, `U'a'` or `L'a'` (C23 6.4.4.5): the one libclang
+ * gives `<prefix>'\0'` in the module's C file, `unsigned char`, `char16_t`, `char32_t` or `wchar_t` as the target has
+ * them, asked once per prefix and module.
+ */
+const SemType *Checker::prefixed_character_type(const std::string &text) {
+    std::string prefix = text.substr(0, text.find('\''));
+    const SemType *&type = _prefixed_types[{_module, prefix}];
+
+    if (type == nullptr && _program.c_reader != nullptr) {
+        const MacroAnswer &answer = _program.c_reader->ask(*_module, value_snippet(prefix + "'\\0'"), {}, 0);
+        type = answer.value != nullptr ? answer.value
+                                       : _types.untold("libclang reports \"" + answer.problem + "\" for the type of " + prefix +
+                                                       "'\\0'");
+    }
+
+    return type != nullptr ? type : _types.unknown();
+}
+
+/** The type of a floating literal from its suffix; unknown, with the reason, for decimal-float suffixes. */
 const SemType *Checker::float_literal_type(const std::string &text) {
     std::string lower = lowercase(text);
 
     // Decimal floating suffixes (`df`, `dd`, `dl`) are not modelled.
     if (lower.ends_with("df") || lower.ends_with("dd") || lower.ends_with("dl")) {
-        return _types.unknown();
+        return _types.untold("decimal floating types are C types Cove does not model");
     }
 
     if (lower.ends_with("f")) {
@@ -539,7 +620,7 @@ const SemType *Checker::unary_type(Expr *expr) {
             return operand->base;
         }
 
-        return operand->kind == SemKind::Function ? operand : _types.unknown();
+        return operand->kind == SemKind::Function || is_unknown(operand) ? operand : _types.unknown();
     }
 
     if (op == "!") {
@@ -555,7 +636,7 @@ const SemType *Checker::unary_type(Expr *expr) {
         return _types.without_quals(operand);
     }
 
-    return is_arithmetic(operand) ? _types.promoted(operand) : _types.unknown();
+    return is_arithmetic(operand) || is_unknown(operand) ? _types.promoted(operand) : _types.unknown();
 }
 
 /**
@@ -592,7 +673,7 @@ const SemType *Checker::additive_type(const std::string &op, const SemType *lhs,
     }
 
     if (is_pointer(left) || is_pointer(right)) {
-        return is_pointer(left) && is_integer(right) ? left : _types.unknown();
+        return is_pointer(left) && is_integer(right) ? left : _types.common_arithmetic(left, right);
     }
 
     return _types.common_arithmetic(left, right);
@@ -632,7 +713,7 @@ const SemType *Checker::binary_type(Expr *expr) {
     }
 
     if (op == "<<" || op == ">>") {
-        return is_integer(lhs) ? _types.promoted(lhs) : _types.unknown();
+        return is_integer(lhs) || is_unknown(lhs) ? _types.promoted(lhs) : _types.unknown();
     }
 
     bool is_arithmetic_operator = op == "*" || op == "/" || op == "%" || op == "&" || op == "^" || op == "|";
@@ -672,59 +753,216 @@ const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, co
     return ordering ? _types.lane_mask(vector) : vector;
 }
 
-/**
- * The type of `?:` when a branch is a pointer; unknown if neither is. Of two pointers, the result points to the chosen
- * pointee with the qualifiers of both (C23 6.5.15p6).
- */
-const SemType *Checker::pointer_branch_type(const SemType *a, const SemType *b) {
-    auto null_like = [](const SemType *type) {
-        return type->kind == SemKind::Nullptr || is_integer(type) || is_unknown(type);
-    };
-
-    if (is_pointer(a) && is_pointer(b)) {
-        // A `void *` may be NULL, a null pointer constant, which C lets the other pointer's type win over; the frontend
-        // cannot tell it from another `void *`, so the other pointer wins, as an integer counts as null below.
-        const SemType *chosen = is_void(a->base) ? b : a;
-        auto quals = static_cast<uint8_t>(a->base->quals | b->base->quals);
-
-        return _types.pointer_to(_types.with_quals(chosen->base, quals));
-    }
-
-    if (is_pointer(a) && null_like(b)) {
-        return a;
-    }
-
-    if (is_pointer(b) && null_like(a)) {
-        return b;
-    }
-
-    return _types.unknown();
-}
-
 /** The type of `cond ? lhs : rhs`. */
 const SemType *Checker::conditional_type(Expr *expr) {
     reject_type_parameter(check_expr(expr->cond), nullptr, expr->cond->loc, "a condition");
+    check_expr(expr->lhs);
+    check_expr(expr->rhs);
 
-    return branches_type(_types.decayed(check_expr(expr->lhs)), _types.decayed(check_expr(expr->rhs)), expr->loc);
-}
-
-/** The type of `?:` with branches of types `a` and `b`, after decay, at `loc`; `??` uses it too (spec 4.4, 8.4). */
-const SemType *Checker::branches_type(const SemType *a, const SemType *b, const Loc &loc) {
-    check_type_parameter_conversion(a, b, loc);
-
-    if (is_pointer(a) || is_pointer(b)) {
-        return pointer_branch_type(a, b);
+    // A literal beside a `Str` waits for a `Str` target, which types the `?:` again (convert_literal_to_str).
+    if (literal_beside_str(expr->lhs, expr->rhs)) {
+        _literal_beside_str.push_back(expr);
     }
 
-    if (same_type(a, b)) {
-        return a;
+    return branches_type(expr->lhs, expr->rhs, expr->loc, "'?:'");
+}
+
+/** True if one of the checked branches `a` and `b` of a `?:` is a string literal that converts to the other's `Str`. */
+bool Checker::literal_beside_str(const Expr *a, const Expr *b) {
+    return (converts_to_str(a) && is_std_str(_types.decayed(b->sem))) ||
+           (converts_to_str(b) && is_std_str(_types.decayed(a->sem)));
+}
+
+/**
+ * Report each `?:` of the module checked last whose string literal beside a `Str` no `Str` target converted, which C23
+ * 6.5.15 does not allow beside a structure (spec 7.7).
+ */
+void Checker::report_literals_beside_str() {
+    for (const Expr *expr : std::exchange(_literal_beside_str, {})) {
+        if (is_unknown(expr->sem)) {
+            error(expr->loc, "a string literal beside a 'Str' in '?:' converts to 'Str' only where the '?:' is "
+                             "converted to 'Str', as an initializer, argument, return value or right operand of '='; "
+                             "convert it there, or declare a 'Str' with the literal and use that (spec 7.7)");
+        }
+    }
+}
+
+/**
+ * The type of `?:` with the checked branches `a_expr` and `b_expr`, after decay, at `loc`, as C23 6.5.15 gives it; `??`
+ * uses it too, `op` naming the operator (spec 4.1, 4.4, 8.4): an unknown branch's type; the usual arithmetic
+ * conversions; the one type both have, for two compatible branches that are no pointers, which are an error else; a
+ * string literal beside a `Str` waits for a `Str` target in `?:` and is an error in `??` (spec 7.7); a pointer beside a null pointer constant;
+ * two pointers by pointer_branches_type. A pointer beside a value that is no null pointer constant is an error, and
+ * one beside a value Cove cannot tell as one gives a type Cove cannot tell.
+ */
+const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc, const std::string &op) {
+    const SemType *a = _types.decayed(a_expr->sem);
+    const SemType *b = _types.decayed(b_expr->sem);
+    check_type_parameter_conversion(a, b, loc);
+
+    if (is_unknown(a) || is_unknown(b)) {
+        return is_unknown(a) ? a : b;
     }
 
     if (is_arithmetic(a) && is_arithmetic(b)) {
         return _types.common_arithmetic(a, b);
     }
 
+    if (!is_pointer(a) && !is_pointer(b)) {
+        const SemType *left = _types.without_quals(a);
+        const SemType *right = _types.without_quals(b);
+        Compatibility compatibility = compatible(left, right);
+
+        if (compatibility == Compatibility::Unknown) {
+            return _types.untold("whether '" + describe_type(left) + "' and '" + describe_type(right) + "' are " +
+                                 "compatible decides the type of this " + op + ", and Cove cannot tell it");
+        }
+
+        // A type parameter beside another type is the conversion error of spec 8.4, reported above.
+        if (compatibility == Compatibility::No && left->kind != SemKind::Param && right->kind != SemKind::Param) {
+            error(loc, "the branches of this " + op + " have the types '" + describe_type(left) + "' and '" +
+                           describe_type(right) + "', which C23 6.5.15 does not allow together");
+        }
+
+        return compatibility == Compatibility::Yes ? left : _types.unknown();
+    }
+
+    // A string literal beside a `Str` converts where a `Str` is its target, which types the `?:` again then; where
+    // none is, report_literals_beside_str reports it (spec 7.7).
+    if (literal_beside_str(a_expr, b_expr) && op != "'?:'") {
+        error(loc, "a string literal beside a 'Str' in " + op + " does not convert to 'Str'; declare a 'Str' with the "
+                       "literal and use that (spec 7.7)");
+
+        return _types.unknown();
+    }
+
+    if (literal_beside_str(a_expr, b_expr)) {
+        return _types.reported(_types.untold("a string literal beside a 'Str' converts only where the '?:' has a "
+                                             "'Str' target"));
+    }
+
+    std::optional<bool> a_null = null_pointer_constant(a_expr);
+    std::optional<bool> b_null = null_pointer_constant(b_expr);
+
+    if (is_pointer(a) && is_pointer(b) && a_null == false && b_null == false) {
+        return pointer_branches_type(a, b, loc, op);
+    }
+
+    // A pointer beside a null pointer constant has its type; beside a value Cove cannot tell as one, it cannot tell.
+    if ((is_pointer(a) && b_null == true) || (is_pointer(b) && a_null == true)) {
+        return is_pointer(a) && b_null == true ? a : b;
+    }
+
+    if ((is_pointer(a) && !b_null) || (is_pointer(b) && !a_null)) {
+        return _types.untold("whether a branch of this " + op + " is a null pointer constant decides its type, and " +
+                             "Cove cannot tell whether that branch is an integer constant expression of value 0");
+    }
+
+    const SemType *pointer = is_pointer(a) ? a : b;
+
+    error(loc, "a branch of this " + op + " is the pointer '" + describe_type(pointer) + "' and the other has type '" +
+                   describe_type(pointer == a ? b : a) + "', which is no null pointer constant (C23 6.5.15)");
+
     return _types.unknown();
+}
+
+/**
+ * The type of `?:` with the pointer branches `a` and `b` (C23 6.5.15): `void *` beside a pointer to `void`, else `a`
+ * when the pointees are compatible, each pointing to both pointees' qualifiers. Pointers to incompatible types are an
+ * error; where Cove cannot tell whether they are compatible, the type is a pointer to the pointee it cannot tell, or
+ * one it cannot tell.
+ */
+const SemType *Checker::pointer_branches_type(const SemType *a, const SemType *b, const Loc &loc,
+                                              const std::string &op) {
+    auto quals = static_cast<uint8_t>(a->base->quals | b->base->quals);
+
+    if (is_void(a->base) || is_void(b->base)) {
+        return _types.pointer_to(_types.with_quals(_types.builtin(BuiltinKind::Void), quals));
+    }
+
+    const SemType *left = _types.without_quals(a->base);
+    const SemType *right = _types.without_quals(b->base);
+    Compatibility compatibility = compatible(left, right);
+
+    if (compatibility == Compatibility::No) {
+        error(loc, "the branches of this " + op + " point to the incompatible types '" + describe_type(left) + "' and '" +
+                       describe_type(right) + "' (C23 6.5.15)");
+
+        return _types.unknown();
+    }
+
+    if (compatibility == Compatibility::Unknown && !is_unknown(left) && !is_unknown(right)) {
+        return _types.untold("whether '" + describe_type(left) + "' and '" + describe_type(right) + "' are " +
+                             "compatible decides the type of this " + op + ", and Cove cannot tell it");
+    }
+
+    return _types.pointer_to(_types.with_quals(is_unknown(right) ? b->base : a->base, quals));
+}
+
+/**
+ * Whether `expr` is a null pointer constant (C23 6.3.2.3), parentheses aside: a value of type `nullptr_t`; a macro, or
+ * a call of one, that libclang reads as one where it is used (macro_value, Expr::null_pointer); an integer constant
+ * expression of value 0 that Cove evaluates, or one cast to `void *`. Nullopt where Cove cannot tell: an integer
+ * expression it gives no value, which may yet be an integer constant expression (C23 6.6), as `sizeof(int) - 4`, and a
+ * macro call whose stand-ins, never constants, took the place of operands that may be.
+ */
+std::optional<bool> Checker::null_pointer_constant(const Expr *expr) {
+    expr = strip_parens(expr);
+    const Expr *callee = expr->kind == ExprKind::Call ? expr->lhs : expr;
+    const CName *c = callee->kind == ExprKind::Name && callee->name.sym == nullptr && callee->name.local == LocalRef{}
+                         ? callee->name.c_decl
+                         : nullptr;
+
+    if (expr->sem->kind == SemKind::Nullptr || expr->null_pointer == NullAnswer::Yes) {
+        return true;
+    }
+
+    if (expr->null_pointer != NullAnswer::NotAsked) {
+        return expr->null_pointer == NullAnswer::No ? std::optional(false) : std::nullopt;
+    }
+
+    // A macro named as written is asked where it is used; a call libclang was not asked about cannot tell.
+    if (c != nullptr && c->kind == CKind::Macro) {
+        const MacroAnswer *answer = expr->kind == ExprKind::Name ? macro_value(expr->name) : nullptr;
+
+        return answer != nullptr ? std::optional(answer->null_pointer) : std::nullopt;
+    }
+
+    const SemType *to = expr->kind == ExprKind::Cast ? lower_type(expr->type) : nullptr;
+    bool to_void = to != nullptr && to->kind == SemKind::Pointer && to->quals == 0 && is_void(to->base) &&
+                   to->base->quals == 0;
+    const Expr *operand = to_void ? expr->lhs : expr;
+    ConstantValue value = constant_value(operand);
+    bool integer = operand->sem != nullptr && is_integer(operand->sem) && (to == nullptr || to_void || is_integer(to));
+
+    if (value.state == ConstantValue::State::Known || value.state == ConstantValue::State::Undefined || !integer) {
+        return integer && value.state == ConstantValue::State::Known && value.value == 0;
+    }
+
+    return runtime_operand(operand) ? std::optional(false) : std::nullopt;
+}
+
+/**
+ * True if `expr` has an operand no integer constant expression may have outside `sizeof` and `alignof` (C23 6.6): a
+ * call, an assignment, `++`, `--`, a comma, or an object that is no `constexpr` one.
+ */
+bool Checker::runtime_operand(const Expr *expr) {
+    if (expr == nullptr || expr->kind == ExprKind::SizeofExpr || expr->kind == ExprKind::SizeofType ||
+        expr->kind == ExprKind::AlignofType) {
+        return false;
+    }
+
+    const NamePath &name = expr->name;
+    const Decl *decl = name.sym != nullptr && name.sym->kind == SymbolKind::Variable ? name.sym->decl : name.local.decl;
+    bool object = expr->kind == ExprKind::Name &&
+                  (name.local.param != nullptr || (decl != nullptr && (decl->group->storage & STORAGE_CONSTEXPR) == 0) ||
+                   (name.c_decl != nullptr && name.c_decl->kind == CKind::Variable));
+    bool side_effect = expr->kind == ExprKind::Call || expr->kind == ExprKind::Assign || expr->kind == ExprKind::Comma ||
+                       expr->kind == ExprKind::PostIncDec ||
+                       (expr->kind == ExprKind::Unary && (expr->op == "++" || expr->op == "--"));
+
+    return object || side_effect || runtime_operand(expr->lhs) || runtime_operand(expr->rhs) ||
+           runtime_operand(expr->cond);
 }
 
 /**
@@ -790,6 +1028,8 @@ const SemType *Checker::chain_type(Expr *chain) {
     if (!chain->any_chain_value && !is_pointer(decayed) && !is_unknown(decayed)) {
         error(chain->loc, "this '?.' chain gives '" + describe_type(value) + "', which is not a pointer; add "
                           "'\?\? value' after it for a default, or '&' before it for its address (spec 4.4)");
+    } else if (!chain->any_chain_value) {
+        note_unknown(decayed, "the chain's value stands where only a pointer may", chain->loc);
     }
 
     return value;
@@ -801,14 +1041,15 @@ const SemType *Checker::chain_type(Expr *chain) {
  */
 const SemType *Checker::coalesce_type(Expr *expr) {
     const SemType *left = check_expr(expr->lhs);
-    const SemType *right = check_expr(expr->rhs);
+    check_expr(expr->rhs);
     bool chain = expr->lhs->kind == ExprKind::Chain;
 
-    if (is_unknown(left)) {
-        note_untyped_call(expr->lhs, "'\?\?' takes it for a pointer", expr->loc);
-    }
+    note_unknown(left, chain ? "'\?\?' tests only the chain, not its value" : "'\?\?' takes it for a pointer", expr->loc);
+    bool reported = is_unknown(left) && !left->reason.empty();  // one cause, one warning: it keeps its reason
 
-    if (chain ? is_void(left) : !is_pointer(left) && !is_unknown(left)) {
+    bool refused = chain ? is_void(left) : !is_pointer(left) && !is_unknown(left);
+
+    if (refused) {
         error(expr->loc, "'\?\?' needs a pointer on its left, or a '?.' chain that gives a value, but the left operand "
                          "has type '" + describe_type(left) + "' (spec 4.4)");
     }
@@ -819,7 +1060,9 @@ const SemType *Checker::coalesce_type(Expr *expr) {
         note_temporary(expr);
     }
 
-    return branches_type(_types.decayed(left), _types.decayed(right), expr->loc);
+    return refused    ? _types.unknown()
+           : reported ? _types.reported(left)
+                      : branches_type(expr->lhs, expr->rhs, expr->loc, "'\?\?'");
 }
 
 /** The type of `lhs, rhs`; the left value is thrown away, so it is checked for ignored results. */
@@ -898,7 +1141,7 @@ const SemType *Checker::function_result(const SemType *callee) {
         return pointer->base->base;
     }
 
-    return _types.unknown();
+    return is_unknown(callee) ? callee : _types.unknown();
 }
 
 /**
@@ -939,10 +1182,12 @@ void Checker::convert_literal_to_str(Expr *expr, const SemType *target) {
     } else if (expr->kind == ExprKind::Conditional) {
         convert_literal_to_str(expr->lhs, target);
         convert_literal_to_str(expr->rhs, target);
-        expr->sem = conditional_type(expr);
+        expr->sem = branches_type(expr->lhs, expr->rhs, expr->loc, "'?:'");
     } else if (expr->kind == ExprKind::StringLiteral && converts_to_str(expr)) {
         expr->str_literal = target->tag->sym;
         expr->sem = _types.without_quals(target);
+    } else if (expr->kind == ExprKind::StringLiteral) {
+        note_unknown(expr->sem, "it is not converted to 'Str'", expr->loc);
     }
 }
 
@@ -975,7 +1220,7 @@ const SemType *Checker::index_type(Expr *expr) {
         return lhs->base;
     }
 
-    return is_pointer(rhs) ? rhs->base : _types.unknown();
+    return is_pointer(rhs) ? rhs->base : is_unknown(lhs) ? lhs : is_unknown(rhs) ? rhs : _types.unknown();
 }
 
 /**
@@ -1043,19 +1288,22 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
         return bound_member(member->member, target);
     }
 
-    // Whether `.` prints as `.` or `->` depends on the object's type (spec 4.1); `?.` takes it for one pointer level.
-    if (is_unknown(object) && member->op == ".") {
-        std::string use = member->null_safe ? "'?." + name + "' takes it for a pointer"
-                                            : "'." + name + "' is printed as written";
-        note_untyped_call(member->lhs, use, member->member.loc);
-    }
-
-    // With nothing to look into, the member prints as written, which a macro of the file reaches. Not one called: an
-    // unknown an earlier error left may be a type whose method prints mangled (until unknowns carry their reason).
+    // With nothing to look into, the member prints as written, which a macro of the file reaches: an own `#define` is
+    // an error and a header's a warning (check_written_member); else whether `.` prints as `.` or `->` depends on the
+    // type Cove cannot tell (spec 4.1), and `?.` takes it for one pointer level.
     if (is_unknown(target)) {
-        if (!called) {
-            check_written_member(member->member, nullptr, false);
+        const SemType *blind = is_unknown(object) ? object : target;
+        bool reported = check_written_member(member->member, nullptr, called, blind);
+
+        if (!reported && member->op == ".") {
+            note_unknown(blind, member->null_safe ? "'?." + name + "' takes it for a pointer"
+                                                  : "'." + name + "' is printed as written", member->member.loc);
         }
+
+        // The member's type is one Cove cannot tell for the same reason, not the type itself, which a later use does not
+        // warn about again where this one warned.
+        const SemType *untold = blind != nullptr && !blind->reason.empty() ? _types.untold(blind->reason) : nullptr;
+        incomplete.untold = untold != nullptr && (reported || member->op == ".") ? _types.reported(untold) : untold;
 
         return incomplete;
     }
@@ -1353,7 +1601,7 @@ const SemType *Checker::member_type(Expr *expr) {
                                     "'; call it, as in 'x." + expr->member.name + "()' (spec 3.4)");
     }
 
-    return _types.unknown();
+    return found.untold != nullptr ? found.untold : _types.unknown();
 }
 
 /** The type of a cast or compound literal: the written type. */
@@ -1374,38 +1622,66 @@ const SemType *Checker::cast_type(Expr *expr) {
 }
 
 /**
- * The type of `_Generic`: the common type of its associations, else unknown. A selection on a type with a `T` in it,
- * or among types with one, would depend on the copy, but a generic body is checked once (spec 8.4).
+ * The type of `_Generic` (C23 6.5.1.1): that of the association whose type is compatible with the controlling
+ * expression's after lvalue conversion, or of `default`, recorded as Expr::selected; an error when there is neither.
+ * Where Cove cannot tell the controlling type, or whether an association's is compatible, the type is one it cannot
+ * tell. A selection on a type with a `T` in it, or among types with one, would depend on the copy, but a generic body
+ * is checked once (spec 8.4).
  */
 const SemType *Checker::generic_type(Expr *expr) {
     const SemType *param = type_param_in(check_expr(expr->lhs));
     const Loc *loc = &expr->lhs->loc;
 
     for (GenericAssoc &assoc : expr->assocs) {
+        check_type_exprs(assoc.type);
+        check_expr(assoc.expr);
+
         if (param == nullptr && assoc.type != nullptr) {
             param = type_param_in(lower_type(assoc.type));
             loc = &assoc.type->loc;
         }
     }
 
-    reject_type_parameter(param, nullptr, *loc, "a '_Generic' selection");
-
-    const SemType *result = nullptr;
-    bool all_same = true;
-
-    for (GenericAssoc &assoc : expr->assocs) {
-        check_type_exprs(assoc.type);
-
-        const SemType *type = check_expr(assoc.expr);
-
-        if (result == nullptr) {
-            result = type;
-        } else {
-            all_same = all_same && same_type(result, type);
-        }
+    if (reject_type_parameter(param, nullptr, *loc, "a '_Generic' selection")) {
+        return _types.unknown();
     }
 
-    return result != nullptr && all_same ? result : _types.unknown();
+    const SemType *control = _types.decayed(_types.without_quals(expr->lhs->sem));
+    const GenericAssoc *chosen = nullptr;
+    const GenericAssoc *fallback = nullptr;
+
+    for (size_t i = 0; !is_unknown(control) && i < expr->assocs.size(); i++) {
+        const GenericAssoc &assoc = expr->assocs[i];
+        const SemType *type = assoc.type != nullptr ? lower_type(assoc.type) : nullptr;
+        Compatibility compatibility = type != nullptr ? compatible(control, type) : Compatibility::No;
+
+        if (type != nullptr && is_unknown(type) && type->reason.empty() && type->spelling.empty()) {
+            return type;  // its error was reported
+        }
+
+        if (compatibility == Compatibility::Unknown) {
+            return _types.untold("whether '" + describe_type(control) + "' and '" + describe_type(type) + "' are " +
+                                 "compatible decides this '_Generic' selection, and Cove cannot tell it");
+        }
+
+        fallback = type == nullptr ? &assoc : fallback;
+        chosen = chosen == nullptr && compatibility == Compatibility::Yes ? &assoc : chosen;
+    }
+
+    chosen = chosen != nullptr ? chosen : fallback;
+
+    if (is_unknown(control) || chosen == nullptr) {
+        if (!is_unknown(control)) {
+            error(expr->loc, "no association of this '_Generic' has a type compatible with its controlling type '" +
+                                 describe_type(control) + "', and it has no 'default' (C23 6.5.1.1)");
+        }
+
+        return is_unknown(control) ? control : _types.unknown();
+    }
+
+    expr->selected = chosen->expr;
+
+    return chosen->expr->sem;
 }
 
 } // namespace cove

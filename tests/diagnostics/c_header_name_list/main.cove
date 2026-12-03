@@ -2,6 +2,6 @@
 import mid;
 
 int main() {
-    __lw_get().nope;            // not visible here: unknown type, no diagnostic
+    __lw_get().nope;            // not visible here, reserved: Cove cannot tell its type, and says why
     return 0;
 }

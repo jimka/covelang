@@ -81,6 +81,9 @@ struct Qualifier {
     const CName *c_typedef = nullptr;
 };
 
+/** What a question about a macro's expansion says of whether it is a null pointer constant (Expr::null_pointer). */
+enum class NullAnswer : uint8_t { NotAsked, Yes, No, CannotTell };
+
 /** A possibly qualified name as written, `x` or `geo::Vec2`. */
 struct NamePath {
     std::vector<Ident> segments;
@@ -99,6 +102,18 @@ struct NamePath {
 
     /** Resolution: the `m` of `m::name` that bind_c_name dropped, for cove check --index; empty otherwise. */
     Ident c_module;
+
+    /**
+     * Resolution: a name no declaration it sees gives, which Cove leaves to the C compiler without asking it: a
+     * reserved name its C file declares but does not make visible (spec 2.4 rule 4).
+     */
+    bool left_to_c = false;
+
+    /**
+     * Resolution: for a use of an object-like macro, each local or parameter its expansion names there, through the
+     * macros it reaches, by name, which the checker declares to libclang to type the use (spec 2.4).
+     */
+    std::vector<std::pair<std::string, LocalRef>> expansion_locals;
 
     /**
      * Resolution: for `Self` and `Self::` in an impl, the impl, whose head names the declaration `Self` stands for, for
@@ -752,6 +767,15 @@ struct Expr {
 
     /** Type checking: for a function-like macro's call, libclang's answer to its question (macro_call_type). */
     const MacroAnswer *macro_answer = nullptr;
+
+    /**
+     * Type checking: for a macro call, or a macro typed with the locals it names, whether libclang reads it as a null
+     * pointer constant (C23 6.3.2.3, MacroAnswer); CannotTell where a stand-in, never a constant, took an operand's place.
+     */
+    NullAnswer null_pointer = NullAnswer::NotAsked;
+
+    /** Type checking: of a `_Generic`, the association C selects (C23 6.5.1.1); null where Cove cannot tell it. */
+    const Expr *selected = nullptr;
 
     /** Type checking: for a forwarding call, the function whose va_list variant it calls (spec 7.6). */
     const Symbol *va_callee = nullptr;

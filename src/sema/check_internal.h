@@ -44,6 +44,16 @@ struct ConstantValue {
  */
 std::optional<unsigned char> single_character(const std::string &text);
 
+/**
+ * The code point of the one character of a prefixed character constant, `u'é'`, `L'\x41'` (C23 6.4.4.5), and whether
+ * an escape sequence wrote it: a simple, octal, hexadecimal or universal escape, or one UTF-8 sequence; nullopt for
+ * no character or several.
+ */
+std::optional<std::pair<uint32_t, bool>> prefixed_character(const std::string &text);
+
+/** value_snippet's question (check_macros.cpp) about `text`, with the stand-in declarations `locals` first. */
+std::string value_snippet(const std::string &text, const std::string &locals = "");
+
 /** The declarations of a called function that may mark its parameters [[exact]]: its first one and its definition. */
 using ExactDeclarations = std::array<const Decl *, 2>;
 
@@ -67,6 +77,12 @@ struct MacroQuestion {
     std::string definitions;         // `struct main__Node { … };` per defined tag, inner ones first
     std::string stand_ins;           // `typedef struct vec_point __cove_arg_0;` per stand-in, after the definitions
     size_t arguments = 0;            // the stand-ins so far
+    bool for_constant = false;       // a stand-in took the place of an operand that may be a constant
+
+    /** What its answer says of a null pointer constant: a stand-in is never a constant, so a no then cannot tell. */
+    NullAnswer null_answer(bool null_pointer) const {
+        return null_pointer ? NullAnswer::Yes : for_constant ? NullAnswer::CannotTell : NullAnswer::No;
+    }
 };
 
 /** The outcome of looking up member `m` in a struct or union (spec 3.4 steps 2–5, 4.1 rule 3, 5.2). */
@@ -98,8 +114,17 @@ struct MemberLookup {
     /** Method: the impl function. NotFound: an impl function of that name out of scope, for a hint (spec 3.5). */
     const Symbol *function = nullptr;
 
-    /** Method: the struct whose impls define it, an instance for a generic impl's method (spec 8.6). */
+    /**
+     * Method: the struct whose impls define it, an instance for a generic impl's method (spec 8.6). Incomplete with
+     * `macro`: the C struct or union whose member it replaces.
+     */
     TagInfo *owner = nullptr;
+
+    /** Incomplete: a function-like macro of the module's C file that replaces the called C member (spec 2.4). */
+    const CName *macro = nullptr;
+
+    /** Incomplete: the type of a member of a type Cove cannot tell, with its reason, reported where it warned. */
+    const SemType *untold = nullptr;
 
     /** Ambiguous: the trait impls' functions. Default-initialized so designated initializers may omit it. */
     std::vector<const Symbol *> candidates{};
@@ -225,6 +250,7 @@ public:
      * enum's question needs its values, and a value may need another enum's type.
      */
     void decide_enum_types(const EnumTypeAnswers &answers);
+    std::string member_spelling(const TagInfo &tag);
 
     /** Check trait conformance and method/field clashes of every impl block (spec 3.3, 3.4). */
     void check_impls();
@@ -283,8 +309,12 @@ private:
     const SemType *binary_type(Expr *expr);
     const SemType *additive_type(const std::string &op, const SemType *lhs, const SemType *rhs);
     const SemType *conditional_type(Expr *expr);
-    const SemType *pointer_branch_type(const SemType *a, const SemType *b);
-    const SemType *branches_type(const SemType *a, const SemType *b, const Loc &loc);
+    bool literal_beside_str(const Expr *a, const Expr *b);
+    void report_literals_beside_str();
+    const SemType *branches_type(Expr *a, Expr *b, const Loc &loc, const std::string &op);
+    const SemType *pointer_branches_type(const SemType *a, const SemType *b, const Loc &loc, const std::string &op);
+    std::optional<bool> null_pointer_constant(const Expr *expr);
+    bool runtime_operand(const Expr *expr);
     const SemType *coalesce_type(Expr *expr);
     const SemType *chain_type(Expr *chain);
     void note_temporary(const Expr *expr);
@@ -319,12 +349,25 @@ private:
     bool check_macro_call(Expr *call);
     void check_designator(Expr *arg, const Expr *base);
     static const Expr *macro_argument_at(const Expr *call, size_t piece);
-    void check_written_member(const Ident &member, const TagInfo *owner, bool called);
-    std::string question_argument(Expr *arg, MacroQuestion &question, std::string &why);
+    bool check_written_member(const Ident &member, const TagInfo *owner, bool called, const SemType *unknown = nullptr);
+    std::string question_argument(Expr *arg, MacroQuestion &question, const SemType *&blocking);
+    const SemType *blocked_call_type(const SemType *blocking, const std::string &what);
+    const MacroAnswer *macro_value(const NamePath &path);
     void add_cove_tags(const SemType *type, bool by_value, MacroQuestion &question);
 
-    /** Warn at `loc` that Cove cannot tell the type of `operand`, in Program::untyped_calls, and what `use` does. */
-    void note_untyped_call(const Expr *operand, const std::string &use, const Loc &loc);
+    /**
+     * Warn at `loc` that Cove cannot tell `type`, an unknown type with a reason, so `use`, and why (spec 2.4); nothing
+     * for one a warning already gave (SemType::reported), and for any other type, as an error was reported where the
+     * silent unknown came from.
+     */
+    void note_unknown(const SemType *type, const std::string &use, const Loc &loc);
+    const SemType *c_name_type(const NamePath &path);
+    const SemType *expansion_type(Expr *expr);
+    const SemType *expansion_local_type(const NamePath &path, const std::string &name, const LocalRef &local,
+                                        MacroQuestion &question, std::string &locals);
+    const SemType *member_macro_call_type(Expr *call, TagInfo &record, const CName &macro);
+    const SemType *prefixed_character_type(const std::string &text);
+    ConstantValue prefixed_constant(const std::string &text);
     const SemType *function_result(const SemType *callee);
     static void check_forwarding(Expr *call);
     const SemType *index_type(Expr *expr);
@@ -472,6 +515,9 @@ private:
     Program &_program;
 
     TypeTable &_types;
+
+    /** The `?:`s of the module being checked with a string literal beside a `Str` (report_literals_beside_str). */
+    std::vector<const Expr *> _literal_beside_str;
     const ImplTable &_impls;
 
     /** The module being checked; impl functions are looked up from it (spec 3.5). */
@@ -509,6 +555,9 @@ private:
 
     /** The fields swizzle_member returns, one per swizzle checked; a deque keeps them in place (spec 7.11). */
     std::deque<Field> _swizzles;
+
+    /** The type of each prefix of a character constant in each module, as libclang gives it (prefixed_character_type). */
+    std::map<std::pair<const Module *, std::string>, const SemType *> _prefixed_types;
 
     /** The C members that macros replace, as macro_member types them, one per use; a deque keeps them in place. */
     std::deque<Field> _macro_members;

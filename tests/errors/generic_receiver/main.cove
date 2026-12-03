@@ -1,3 +1,0 @@
-struct P { int x; }
-impl P { int get() { return self.x; } }
-int main() { P a = { 1 }; return _Generic(0, int: a, default: a).get(); }

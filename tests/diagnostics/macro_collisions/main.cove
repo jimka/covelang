@@ -38,8 +38,11 @@ int main(void) {
     (void)st.st_mtime;
     box::Box ref_box = {};
     (void)REF(box).slot;  // 'names.h' defines `slot`, and Cove cannot tell the type REF gives
+    (void)REF(box).own_twice(4);  // the file's own `#define` below replaces the member it calls
     int COVE_FLAG = 1;
 
 limit:
     return limit + COVE_FLAG + undone::letters() + late::doubled(1) + above::counted();
 }
+
+#define own_twice(x) (x)

@@ -190,13 +190,15 @@ int pointers__second(struct pointers__Node **head) {
 }
 ```
 
-**Why.** In C the operator you write depends on whether you hold a value or a pointer, and changing a variable's type means rewriting every access to it. The compiler knows the type, so it can pick `.` or `->` for you. That also lets `self.x` in a method read like `v.x` on a value. Any depth works because C code often has `Node **`, and a rule that stopped at one level would give you an error message for something the compiler can see how to fix.
+**Why.** In C the operator you write depends on whether you hold a value or a pointer, and changing a variable's type means rewriting every access to it. The compiler knows the type, so it can pick `.` or `->` for you. That also lets `self.x` in a method read like `v.x` on a value. Any depth works because C code often has `Node **`, and a rule that stopped at one level would give you an error message for something the compiler can see how to fix. The type `.` reads is the one C gives the operand, so `?:` and `_Generic` are typed as C types them: `c ? p : NULL` is `p`'s type because `NULL` is a null pointer constant, which the C compiler itself tells for a macro, and a `_Generic` selection is the association C selects, an lvalue when that one is.
 
 **Cost.** None. The generated C has the `*` and `->` you would have written.
 
 **Not chosen.**
 
 - Letting an array decay for `.`, so that `arr.x` means `arr[0].x`: a future `arr.m()` should mean a method on the array, not on its first element, so `arr.x` is an error.
+- Counting any `void *` branch of `?:` as `NULL`, and any integer as a null pointer: `(c ? p : vp).x` would print `->x` on a `void *`, which only the C compiler would report.
+- Refusing a method call on a `_Generic` selection: with the selection known, a selected lvalue passes its address and anything else is copied, like any receiver.
 - A null check on each dereference: it would add code C does not have, so `p.x` on a null `p` is undefined behaviour, as `p->x` is ([spec 4.3](spec.md#43-null-pointers)); `?.` adds the checks where you ask for them ([Null-safe access](#null-safe-access)).
 
 ## Null-safe access
@@ -522,7 +524,7 @@ int vec__first_size(VEC(int) **lists) {
 }
 ```
 
-**Why.** libclang already preprocesses and types the module's C file, so it is asked what a call is, rather than guessing from the macro's tokens: `VEC(int) *p` was read as a product, `DECLARE_COUNTER(hits);` left `hits` undeclared, and `.` on a macro's result could not auto-deref. A call that names a type is printed as written, since its arguments are C tokens that C pastes, as in `struct vec_##T`. In a statement that declares, only the argument that spells a declared name is C tokens, as the role probes read it, since C looks up nothing in a name it declares; the others are values, so `helper()` in `DECLARE_INIT(y, helper())` is the Cove function, lowered, and a typo there is an error. A value's type depends on the arguments, so each argument stands for a value of its Cove type, a Cove struct defined as Cove prints it. Where C cannot type a call that way, a warning says so where a decision needs the type, rather than printing a guess.
+**Why.** libclang already preprocesses and types the module's C file, so it is asked what a call is, rather than guessing from the macro's tokens: `VEC(int) *p` was read as a product, `DECLARE_COUNTER(hits);` left `hits` undeclared, and `.` on a macro's result could not auto-deref. A call that names a type is printed as written, since its arguments are C tokens that C pastes, as in `struct vec_##T`. In a statement that declares, only the argument that spells a declared name is C tokens, as the role probes read it, since C looks up nothing in a name it declares; the others are values, so `helper()` in `DECLARE_INIT(y, helper())` is the Cove function, lowered, and a typo there is an error. A value's type depends on the arguments, so each argument stands for a value of its Cove type, a Cove struct defined as Cove prints it. Where C cannot type a call that way, its type carries C's reason, and a warning says that Cove cannot tell the type, and why, wherever a decision needs it, rather than printing a guess; every other type Cove cannot tell, a C type it does not model as `_Float16`, a name only the C compiler knows, an enum whose underlying type it cannot ask, carries its own reason the same way, and what an operator computes from one passes it on, so one cause gets one warning. A warning, not an error, since C judges the code Cove prints there; an `[[exact]]` argument is an error, as its promise is one C does not check.
 
 **Cost.** One parse of a module's C file per new question, about 40 ms, with a precompiled preamble so that the next question of that file costs a few milliseconds; the answers are kept in `cove-c-macros.cache` until a header or a file's preprocessor lines change. A macro whose replacement is one parenthesized group, as `MAX` and `assert`, is never asked about as a type, and a statement's value is not asked for.
 

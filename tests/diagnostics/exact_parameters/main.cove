@@ -9,6 +9,7 @@ import c "colors.h";
 #define SIXTEEN (1 << 4)
 #define TWICE(x) ((x) * 2)
 #define HALF(x) ((_Float16)(x))
+#define TWICE_PAGE (PAGE * 2)
 
 enum Color { RED, GREEN }
 enum Small : unsigned char { ONE = 1 }
@@ -235,7 +236,13 @@ int main(void) {
     // Cannot see a type.
     take_int(TWICE(i));
     take_int(HALF(i));
+    take_int(TWICE_PAGE);
+    take_int(L'ab');
+    take_int(nope_name);  // only its own error: Cove reports no [[exact]] error for a name it reported
 
     (void)o;
     return 0;
 }
+
+// `PAGE` is a Cove name, which C does not see.
+constexpr int PAGE = 4;

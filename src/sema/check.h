@@ -28,8 +28,8 @@ struct EnumQuestion {
 
 /** The C compiler's answer to one question. */
 struct EnumAnswer {
-    const SemType *underlying = nullptr;          // an integer builtin, or null when it cannot tell
-    std::vector<const SemType *> constant_types;  // per asked constant: `int`, the enum's type, or the unknown type
+    const SemType *underlying = nullptr;          // an integer builtin, or an unknown type with why it cannot tell
+    std::vector<const SemType *> constant_types;  // per asked constant: `int`, the enum's type, or such an unknown
 };
 
 /** Per question, in order, the C compiler's answer. */

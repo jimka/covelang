@@ -7,4 +7,4 @@ main.cove:22:21: error: this brace list gives 5 lanes, but 'float<4>' has 4 (spe
 main.cove:23:20: warning: Cove cannot tell which member or element this item initializes, so it is passed to C as written: its type is one Cove cannot see (spec 5.5)
 main.cove:24:24: warning: Cove cannot tell which member or element this item initializes, so it is passed to C as written: the designator on line 24 goes into a member whose type Cove cannot see (spec 5.5)
 main.cove:25:25: warning: Cove cannot tell which member or element this item initializes, so it is passed to C as written: the designator on line 25 goes into an array whose length Cove cannot compute (spec 5.5)
-main.cove:30:17: warning: Cove cannot tell which member or element this item initializes, so it is passed to C as written: its type is type parameter 'T', which a generic body cannot look into (spec 5.5)
+main.cove:32:17: warning: Cove cannot tell which member or element this item initializes, so it is passed to C as written: its type is type parameter 'T', which a generic body cannot look into (spec 5.5)

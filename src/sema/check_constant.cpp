@@ -6,6 +6,8 @@
 // enumerators, `constexpr` objects, C names with a value, and arithmetic over those. They judge the arguments of
 // `[[exact]]` parameters, index designators (spec 5.5) and vector lanes (spec 7.11).
 
+#include <bit>
+#include <cctype>
 #include <charconv>
 #include <limits>
 #include <string_view>
@@ -45,10 +47,10 @@ WideBits wrapped_bits(WideBits bits, uint32_t width) {
  * Implementation otherwise, as C leaves that conversion to the implementation.
  *
  * @param as - the integer type the conversion follows (integer_type_of): `type` itself, or an enum's underlying type;
- *     null for an enum whose underlying type Cove cannot tell (spec 7.4), which makes the value Unevaluated.
+ *     unknown for an enum whose underlying type Cove cannot tell (spec 7.4), which makes the value Unevaluated.
  */
 ConstantValue fit_bits(WideInt value, WideBits bits, const SemType *type, const SemType *as) {
-    if (as == nullptr) {
+    if (is_unknown(as)) {
         return without_value(State::Unevaluated);
     }
 
@@ -187,41 +189,94 @@ constexpr size_t OCTAL_ESCAPE_DIGITS = 3;
 constexpr int OCTAL = 8;
 constexpr int HEXADECIMAL = 16;
 
-} // namespace
+/**
+ * The character of `body`, a character constant's text between its quotes, at `at`, moving `at` past it (C23 6.4.4.5):
+ * an escape sequence's value, simple, octal, hexadecimal or, when `universal`, `\u` or `\U`, with true; else one UTF-8
+ * sequence's code point when `utf8`, else one byte, with false. Nullopt for a malformed one.
+ */
+std::optional<std::pair<uint32_t, bool>> next_character(std::string_view body, size_t &at, bool utf8, bool universal) {
+    constexpr uint32_t ASCII_END = 0x80;            // the first byte that starts a longer UTF-8 sequence
+    constexpr uint32_t BYTE_BITS = 0xFF;            // the bits of a byte, of which a lead byte's after its length count
+    constexpr int PAYLOAD_BITS = 6;                 // a UTF-8 continuation byte's own bits: 10xxxxxx (RFC 3629)
+    constexpr uint32_t PAYLOAD_MASK = 0x3F;
+    constexpr std::string_view UNIVERSAL = "uU";    // `\u` takes 4 hexadecimal digits, `\U` 8 (C23 6.4.3)
+    constexpr size_t SHORT_DIGITS = 4;
 
-std::optional<unsigned char> single_character(const std::string &text) {
-    // The two quotes and at least one byte between them; a prefix, as in `u8'a'`, starts with no quote.
-    constexpr size_t SHORTEST = 3;
+    if (body[at] != '\\') {
+        auto lead = static_cast<unsigned char>(body[at]);
+        int length = !utf8 || lead < ASCII_END ? 1 : std::countl_one(lead);  // a lead byte's 1 bits count its bytes
+        uint32_t value = length == 1 ? lead : lead & (BYTE_BITS >> (length + 1));
 
-    if (text.size() < SHORTEST || text.front() != '\'' || text.back() != '\'') {
-        return std::nullopt;
+        for (int k = 1; k < length; k++) {
+            auto next = at + static_cast<size_t>(k);
+            value = next < body.size() ? (value << PAYLOAD_BITS) | (static_cast<unsigned char>(body[next]) & PAYLOAD_MASK)
+                                       : value;
+        }
+
+        at += static_cast<size_t>(length);
+
+        return length >= 1 && at <= body.size() ? std::optional(std::pair(value, false)) : std::nullopt;
     }
 
-    std::string_view body(text.data() + 1, text.size() - 2);
-
-    if (body[0] != '\\') {
-        return body.size() == 1 ? std::optional(static_cast<unsigned char>(body[0])) : std::nullopt;
-    }
-
-    size_t simple = body.size() == 2 ? SIMPLE_ESCAPES.find(body[1]) : std::string_view::npos;
+    size_t simple = at + 1 < body.size() ? SIMPLE_ESCAPES.find(body[at + 1]) : std::string_view::npos;
 
     // A simple escape's letter is at an even place of SIMPLE_ESCAPES, its byte after it.
     if (simple != std::string_view::npos && simple % 2 == 0) {
-        return static_cast<unsigned char>(SIMPLE_ESCAPES[simple + 1]);
+        at += 2;
+
+        return std::pair(static_cast<uint32_t>(SIMPLE_ESCAPES[simple + 1]), true);
     }
 
-    // `\x41` has its digits after `\x`, two bytes, `\101` after `\`, one.
-    bool hex = body.size() > 2 && body[1] == 'x';
-    std::string_view digits = body.substr(hex ? 2 : 1);
-    unsigned value = 0;
-    auto [end, status] = std::from_chars(digits.data(), digits.data() + digits.size(), value, hex ? HEXADECIMAL : OCTAL);
-    bool whole = status == std::errc{} && end == digits.data() + digits.size() && !digits.empty();
+    // `\x41` has its digits after `\x`, `\u00e9` four after `\u`, `\U` eight, `\101` up to three after `\`.
+    char letter = at + 1 < body.size() ? body[at + 1] : '\0';
+    bool hex = letter == 'x';
+    bool wide = universal && UNIVERSAL.find(letter) != std::string_view::npos;
+    size_t first = at + (hex || wide ? 2 : 1);
+    size_t most = wide ? SHORT_DIGITS * (letter == 'U' ? 2 : 1) : hex ? body.size() : OCTAL_ESCAPE_DIGITS;
+    size_t last = first;
 
-    if (!whole || (!hex && digits.size() > OCTAL_ESCAPE_DIGITS) || value > UINT8_MAX) {
+    while (last < body.size() && last - first < most && std::isxdigit(static_cast<unsigned char>(body[last])) != 0 &&
+           (hex || wide || (body[last] >= '0' && body[last] <= '7'))) {
+        last++;
+    }
+
+    uint64_t value = 0;
+    auto [end, status] = std::from_chars(body.data() + first, body.data() + last, value, hex || wide ? HEXADECIMAL : OCTAL);
+    bool whole = status == std::errc{} && end == body.data() + last && last > first && (!wide || last - first == most);
+    at = last;
+
+    return whole && value <= UINT32_MAX ? std::optional(std::pair(static_cast<uint32_t>(value), true)) : std::nullopt;
+}
+
+/** The text between the quotes of the character constant `text`, after its prefix; nullopt for none. */
+std::optional<std::string_view> character_body(const std::string &text) {
+    size_t open = text.find('\'');
+
+    if (open == std::string::npos || text.size() < open + 3 || text.back() != '\'') {
         return std::nullopt;
     }
 
-    return static_cast<unsigned char>(value);
+    return std::string_view(text).substr(open + 1, text.size() - open - 2);
+}
+
+} // namespace
+
+std::optional<unsigned char> single_character(const std::string &text) {
+    std::optional<std::string_view> body = text.starts_with('\'') ? character_body(text) : std::nullopt;
+    size_t at = 0;
+    auto character = body.has_value() ? next_character(*body, at, false, false) : std::nullopt;
+
+    return character.has_value() && at == body->size() && character->first <= UINT8_MAX
+               ? std::optional(static_cast<unsigned char>(character->first))
+               : std::nullopt;
+}
+
+std::optional<std::pair<uint32_t, bool>> prefixed_character(const std::string &text) {
+    std::optional<std::string_view> body = !text.starts_with('\'') ? character_body(text) : std::nullopt;
+    size_t at = 0;
+    auto character = body.has_value() ? next_character(*body, at, true, true) : std::nullopt;
+
+    return character.has_value() && at == body->size() ? character : std::nullopt;
 }
 
 /** The value of `expr`, an array size or index, when Cove computes it and it is not negative; else nullopt. */
@@ -265,6 +320,10 @@ ConstantValue Checker::constant_value(const Expr *expr) {
         return *byte <= INT8_MAX ? known(*byte, _types.builtin(BuiltinKind::Int)) : ConstantValue{};
     }
 
+    if (expr->kind == ExprKind::CharLiteral && !expr->text.starts_with('\'')) {
+        return prefixed_constant(expr->text);
+    }
+
     if (expr->kind == ExprKind::Name) {
         return named_constant(expr->name);
     }
@@ -278,6 +337,25 @@ ConstantValue Checker::constant_value(const Expr *expr) {
     }
 
     return expr->kind == ExprKind::Binary ? binary_constant(expr) : ConstantValue{};
+}
+
+/**
+ * The value of a prefixed character constant `text` (C23 6.4.4.5), of the type libclang gives it: the code point of its
+ * one character when the type holds it, and for `u8` without an escape one up to 127, a single UTF-8 code unit; for
+ * several characters, Implementation with `L`, which C leaves to it, else None, as C rejects them.
+ */
+ConstantValue Checker::prefixed_constant(const std::string &text) {
+    constexpr uint32_t UTF8_UNIT_END = 127;  // the last code point one UTF-8 code unit holds
+    std::optional<std::pair<uint32_t, bool>> character = prefixed_character(text);
+    const SemType *type = _types.without_quals(prefixed_character_type(text));
+    bool unit = !text.starts_with("u8") || (character.has_value() && (character->second || character->first <= UTF8_UNIT_END));
+
+    if (!character.has_value()) {
+        return text.starts_with('L') ? without_value(State::Implementation) : ConstantValue{};
+    }
+
+    return is_integer(type) && unit && holds_integer(type, character->first) ? known(character->first, type)
+                                                                              : ConstantValue{};
 }
 
 /**
@@ -311,7 +389,8 @@ ConstantValue Checker::named_constant(const NamePath &path) {
         return fit(value.value, type, integer_type_of(type));
     }
 
-    const CName *c = path.c_decl;
+    // A macro whose expansion names a local is typed with it where it is used (expansion_type), as its value is.
+    const CName *c = path.expansion_locals.empty() ? path.c_decl : nullptr;
 
     return c != nullptr && c->constant.has_value() ? known(*c->constant, _types.without_quals(c_value_type(path)))
                                                    : ConstantValue{};
@@ -336,7 +415,7 @@ ConstantValue Checker::cast_constant(const Expr *expr) {
 
     // A result WideInt cannot hold, as `(unsigned __int128)-1`, has the cast's type, which then decides; a cast to an
     // enum whose underlying type Cove cannot tell has a value it cannot tell (spec 7.4).
-    return cast.state == State::Unevaluated && integer_type_of(type) != nullptr ? ConstantValue{} : cast;
+    return cast.state == State::Unevaluated && !is_unknown(integer_type_of(type)) ? ConstantValue{} : cast;
 }
 
 /** `+e`, `-e` or `~e` on e's promoted type, `!e` on whether e is 0 (C23 6.5.3.3); None for any other prefix. */
@@ -522,8 +601,9 @@ const SemType *Checker::enum_constants_type(const TagDecl &tag) {
 
 const SemType *Checker::enumerator_type(const Enumerator &enumerator) {
     const SemType *type = constant_type(enumerator);
+    const SemType *underlying = lower_tag(enumerator.owner)->tag->underlying;  // why Cove cannot tell it, if it cannot
 
-    return type != nullptr ? type : _types.unknown();
+    return type != nullptr ? type : is_unknown(underlying) ? underlying : _types.unknown();
 }
 
 /**
@@ -613,6 +693,27 @@ void Checker::decide_enum_types(const EnumTypeAnswers &answers) {
     _round_exprs = &typed;
     ask_in_rounds(open, fixed, constants, answers);
     _round_exprs = nullptr;
+
+    // A Cove enum still open has a value Cove gives none, so no question asks its type (spec 7.4).
+    for (const auto &[tag, module] : open) {
+        if (module == nullptr) {
+            continue;
+        }
+
+        _module = module;
+        const std::vector<ConstantValue> &values = enum_values(*tag->def);
+        auto open_value = std::ranges::find_if(values, [](const ConstantValue &v) { return v.state != State::Known; });
+        auto index = static_cast<size_t>(open_value - values.begin());
+
+        if (open_value != values.end()) {
+            std::string value = "the value of '" + tag->def->enumerators[index].name.name + "'";
+            std::string why = open_value->state == State::Undefined        ? "C leaves " + value + " undefined"
+                              : open_value->state == State::Implementation ? "the implementation chooses " + value
+                                                                           : "Cove does not evaluate " + value;
+            tag->underlying = _types.untold(why + ", so it cannot ask the C compiler the underlying type of '" +
+                                            tag->name + "'");
+        }
+    }
 }
 
 /**
@@ -629,7 +730,7 @@ void Checker::ask_in_rounds(OpenEnums &open, const FixedEnums &fixed, const Head
         for (const auto &[decl, module] : fixed) {
             _module = module;
             TagInfo &tag = *lower_tag(decl)->tag;
-            const SemType *base = tag.underlying == nullptr ? _types.without_quals(lower_type(decl->enum_base)) : nullptr;
+            const SemType *base = !is_integer(tag.underlying) ? _types.without_quals(lower_type(decl->enum_base)) : nullptr;
 
             // C23 6.7.2.2 allows an integer type that is not bit-precise, and the C compiler reports any other.
             if (base != nullptr && base->kind == SemKind::Builtin && is_integer(base) && !is_bit_int(base)) {
@@ -700,10 +801,11 @@ std::optional<EnumQuestion> Checker::enum_question(TagInfo &tag, const HeaderCon
         return constant.second.has_value() && holds_integer(int_type, *constant.second);
     };
 
-    // `enum <anonymous>`, the name TypeTable::make_tag gives a tag without one.
+    // `enum <anonymous>`, the name TypeTable::make_tag gives a tag without one: a constant outside `int` names it, else
+    // a member of it in a named record its header defines.
     if (tag.def == nullptr && tag.name.ends_with(" <anonymous>")) {
         auto outside = std::ranges::find_if(constants, [&](const auto &c) { return c.second && !fits(c); });
-        question.spelling = outside != constants.end() ? "__typeof__(" + outside->first + ")" : "";
+        question.spelling = outside != constants.end() ? "__typeof__(" + outside->first + ")" : member_spelling(tag);
     }
 
     // When every value fits `int`, every compiler gives each constant `int`.
@@ -726,6 +828,28 @@ std::optional<EnumQuestion> Checker::enum_question(TagInfo &tag, const HeaderCon
     }
 
     return question;
+}
+
+/**
+ * C text that names the header enum without a name `tag`, through a member of its type in a record with a name its
+ * header defines: `__typeof__(((struct box *)0)->kind)`; empty for none.
+ */
+std::string Checker::member_spelling(const TagInfo &tag) {
+    for (TagInfo &record : _types.tags()) {
+        bool named = record.kind != TagKind::Enum && record.def == nullptr && !record.name.ends_with(" <anonymous>");
+        const std::vector<Field> *fields = named && record.c_place.file == tag.c_place.file ? fields_of(record) : nullptr;
+
+        for (size_t i = 0; fields != nullptr && i < fields->size(); i++) {
+            const Field &field = (*fields)[i];
+
+            if (field.type->kind == SemKind::Tag && field.type->tag == &tag) {
+                return "__typeof__(((" + c_declaration(_types.pointer_to(_types.tag_type(record)), "") + ")0)->" +
+                       field.name + ")";
+            }
+        }
+    }
+
+    return "";
 }
 
 /** Each header enum's constants, from every entry of every C context, once by name (spec 7.4). */
