@@ -13,7 +13,7 @@ Per-module C visibility (user decision, 2026-11-30): close it at the root, for C
 Not the user's; open to change (`plans/implemented/module-c-visibility.md`).
 
 - The C file of a module is the `import c` headers of every module of its import cycle and of the cycles it imports, depth first, a dependency's before its own, each header once (`Program::c_headers`); every module whose C file is not empty has a parse of its own, shared by key.
-- `cove_types.h` keeps the prelude and the mocks' hooks; each import cycle gets `<prefix>.types.cove.h`, named after its first module, with its dependencies' types headers, its own headers and its type definitions; each instance is defined, guarded, in every file that spells it.
+- `cove_types.h` keeps the prelude, the mocks' hooks and, when an assert prints, `cove_assert__`'s prototype; each import cycle gets `<prefix>.types.cove.h`, named after its first module, with its dependencies' types headers, its own headers and its type definitions; each instance is defined, guarded, in every file that spells it.
 - A name or tag the module's C file declares but does not make visible is bound and typed, with a warning that names the first module (header lines' first, then build order) whose exports hold it, else the declaring file by its last path component and the header line that brings it; one starting with `__` passes to C with no diagnostic.
 - `struct X` naming a tag only other modules' C files declare is an error; a tag no header declares keeps C's meaning; a re-export with a list passes on no tag.
 - `Self` of a C struct prints as `TagInfo::name`.

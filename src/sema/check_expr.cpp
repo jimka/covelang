@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 
 #include "sema/check_internal.h"
@@ -50,6 +51,31 @@ bool is_std_str(const SemType *type) {
     return sym != nullptr && sym->name == "Str" && sym->module != nullptr && sym->module->name == "std::string";
 }
 
+/** The predefined identifiers of the enclosing function's name: C23's (6.4.2.2) and gcc's two. */
+constexpr std::array<std::string_view, 3> FUNCTION_NAMES = {"__func__", "__FUNCTION__", "__PRETTY_FUNCTION__"};
+
+/**
+ * True if `expr` prints the name of the function it is in (spec 7.4): a call of the C implementation's `assert` (C23
+ * 7.2), a macro of the system header in which `#include <assert.h>` defines it, whose condition C evaluates, as
+ * NDEBUG drops it; or a predefined function name that no declaration of Cove or C gives.
+ */
+bool names_cove_function(const Program &program, const Expr &expr) {
+    if (expr.kind == ExprKind::Call) {
+        const NamePath &callee = expr.lhs->name;
+        const CName *macro = expr.lhs->kind == ExprKind::Name && callee.sym == nullptr ? callee.c_decl : nullptr;
+        bool standard = macro != nullptr && macro->is_macro && macro->system && macro->file == program.c_assert_file;
+        bool evaluated = expr.args.size() == 1 && expr.args[0]->kind != ExprKind::MacroTokens;
+
+        return standard && callee.segments.back().name == "assert" && evaluated;
+    }
+
+    const NamePath &name = expr.name;
+    bool undeclared = name.sym == nullptr && name.local == LocalRef{} && name.c_decl == nullptr;
+
+    return expr.kind == ExprKind::Name && undeclared && name.segments.size() == 1 &&
+           std::ranges::find(FUNCTION_NAMES, name.segments[0].name) != FUNCTION_NAMES.end();
+}
+
 } // namespace
 
 const SemType *type_param_in(const SemType *type) {
@@ -79,6 +105,10 @@ const SemType *Checker::check_expr(Expr *expr) {
     // Set first, so an expression that reaches itself (typeof of its own declaration) sees unknown.
     expr->sem = _types.unknown();
     expr->sem = compute_type(expr);
+
+    if (_function != nullptr && names_cove_function(_program, *expr)) {
+        expr->in_function = _function;
+    }
 
     if (expr->kind == ExprKind::Call) {
         note_call(expr);

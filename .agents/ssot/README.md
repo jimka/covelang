@@ -47,7 +47,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Bounds and operator traits](bounds-and-operator-traits.md): bodies checked once against bounds; six operator traits in `std::ops`; built-in types satisfy them as C does; a struct operator calls the impl, operands by address.
 - [Const methods](const-methods.md): `const` after the parameter list; a method that is not const on a `const` receiver is an error; an impl has the trait's constness exactly.
 - [Impls on built-in and pointer types](impls-on-built-in-and-pointer-types.md): allowed; an impl on a pointer level wins over auto-deref; static functions only as `Self::f()`; no `std::ops` impls.
-- [Asserts](asserts.md): a profile key `asserts`, off in release (`NDEBUG`), removing the user's `assert`s too.
+- [Asserts](asserts.md): a profile key `asserts`, off in release (`NDEBUG`), removing the user's `assert`s too; a failed assert prints its Cove condition and function, through `cove-assert.c`.
 - [Debug information](debug-information.md): on by default, DWARF 4, no columns, compressed with zlib; off by `--no-debug-info` or `debug_info = false`.
 - [Line mapping](line-mapping.md): `#line` directives map the generated C back to Cove lines, forwards only; known gaps only.
 - [Profiling](profiling.md): no compiler work; perf, then `tools/perf2cpuprofile.py` for VS Code's viewer.

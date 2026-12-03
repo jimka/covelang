@@ -582,10 +582,35 @@ std::string emit_cycle_types_header(const Program &program, size_t component, co
     return text + "\n#endif\n";
 }
 
-/** cove_types.h, which every generated file reaches first: the prelude, then the mocks' hooks (spec 7.4, 7.9). */
-std::string emit_prelude_header(const Program &program) {
+/**
+ * The prototype of the function a failed assert calls (spec 7.4), which cove_types.h holds when one prints;
+ * `_Noreturn`, as the printer writes a noreturn function, so that the C compiler knows the condition holds after the
+ * assert, as it does after C's own.
+ */
+constexpr std::string_view ASSERT_PROTOTYPE =
+    "_Noreturn void cove_assert__(const char *text, const char *file, int line, const char *function);\n";
+
+/**
+ * The generated file that defines cove_assert__, when an assert prints; no module's file is named so, as a module name
+ * never holds `-`. A file of its own, so that `<stdio.h>` and `<stdlib.h>` come before no header of the program, and no
+ * macro of the program's C reaches the definition.
+ */
+constexpr const char *ASSERT_FILE = "cove-assert.c";
+
+/** cove_assert__, which prints a failed assert's place, function and condition as Cove writes them and aborts (7.4). */
+constexpr std::string_view ASSERT_DEFINITION =
+    "#include <stdio.h>\n#include <stdlib.h>\n\n#include \"cove_types.h\"\n\n"
+    "void cove_assert__(const char *text, const char *file, int line, const char *function) {\n"
+    "    fprintf(stderr, \"%s:%d: %s: assertion failed: %s\\n\", file, line, function, text);\n"
+    "    abort();\n}\n";
+
+/**
+ * cove_types.h, which every generated file reaches first: the prelude, then the mocks' hooks and, when
+ * `printed_assert`, the prototype of cove_assert__ (spec 7.4, 7.9).
+ */
+std::string emit_prelude_header(const Program &program, bool printed_assert) {
     std::string text = generated_banner(program.entry->file->path) + "#ifndef COVE_TYPES_H\n#define COVE_TYPES_H\n\n" +
-                       std::string(C_PRELUDE) + "\n";
+                       std::string(C_PRELUDE) + "\n" + (printed_assert ? std::string(ASSERT_PROTOTYPE) : "");
 
     for (const std::string &hook : program.mocks.used_hooks) {
         text += "extern void (*" + hook + ")(void);\n";
@@ -1208,7 +1233,7 @@ bool emit_program(Program &program, const std::string &out_dir, std::vector<std:
 
     fs::path dir(out_dir);
     std::vector<std::string> written = {TYPES_HEADER};
-    bool ok = write_file((dir / TYPES_HEADER).string(), emit_prelude_header(program));
+    bool ok = write_file((dir / TYPES_HEADER).string(), emit_prelude_header(program, instances.printed_assert));
     auto complete = [&](const PendingFile &file) { return file.head + definitions.block(file.spelled) + file.body; };
 
     for (size_t k = 0; k < cycles.size(); k++) {
@@ -1237,6 +1262,14 @@ bool emit_program(Program &program, const std::string &out_dir, std::vector<std:
         ok = write_file((dir / TEST_MAIN_FILE).string(), emit_test_main(program)) && ok;
         written.emplace_back(TEST_MAIN_FILE);
         c_files.push_back((dir / TEST_MAIN_FILE).string());
+    }
+
+    if (instances.printed_assert) {
+        ok = write_file((dir / ASSERT_FILE).string(), generated_banner(program.entry->file->path) +
+                                                          std::string(ASSERT_DEFINITION)) &&
+             ok;
+        written.emplace_back(ASSERT_FILE);
+        c_files.push_back((dir / ASSERT_FILE).string());
     }
 
     return ok && remove_stale_files(dir, written);

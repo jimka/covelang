@@ -346,10 +346,26 @@ std::string check_site_text(const Expr *expr, std::string call) {
 }
 
 /**
+ * The condition of `call`, a call of C's `assert` in a Cove function (spec 7.4), followed by a call of cove_assert__,
+ * which prints the place, the function's Cove name and the condition as written, and aborts, only when it is false.
+ * C's `assert` stays around it, so NDEBUG keeps its C meaning.
+ */
+std::string assert_condition_text(const Expr &call) {
+    const Expr &condition = *call.args[0];
+    const Loc &loc = call.lhs->loc;
+    active_instances().printed_assert = true;
+
+    return "(" + expr_text(&condition) + ") || (cove_assert__(" + c_string(condition.macro_arg_text) + ", " +
+           c_string(loc.file->path) + ", " + std::to_string(loc.line) + ", " + c_string(call.in_function->name.name) +
+           "), false)";
+}
+
+/**
  * A call; a call of an impl function prints its C name, or a generic one its copy's (spec 8.6), a bound's method the
  * function of the impl for the copy's type (spec 8.7), and the receiver the type checker recorded, a call of a copy
  * prints the copy's name (spec 7.5), an `[[inline]]` call of a generic its always-inline copy's, and a forwarding call
- * the va_list variant's (spec 7.6). A check is wrapped in its report (spec 7.8).
+ * the va_list variant's (spec 7.6). A check is wrapped in its report (spec 7.8), and an assert's condition prints its Cove
+ * text on failure (spec 7.4).
  */
 std::string call_text(const Expr *expr) {
     if (const Symbol *mock = mock_function(*expr)) {
@@ -379,7 +395,7 @@ std::string call_text(const Expr *expr) {
     out += receiver;
 
     for (const Expr *arg : expr->args) {
-        out += (first ? "" : ", ") + expr_text(arg);
+        out += (first ? "" : ", ") + (expr->in_function != nullptr ? assert_condition_text(*expr) : expr_text(arg));
         first = false;
     }
 
@@ -871,7 +887,8 @@ std::string expr_text(const Expr *expr) {
 
     switch (expr->kind) {
     case ExprKind::Name:
-        return mark + use_text(expr->name);
+        // `__func__` and gcc's names give the Cove function's name (spec 7.4).
+        return mark + (expr->in_function != nullptr ? c_string(expr->in_function->name.name) : use_text(expr->name));
     case ExprKind::IntLiteral:
     case ExprKind::FloatLiteral:
     case ExprKind::CharLiteral:

@@ -129,6 +129,7 @@ std::string va_variant_head(const Decl &function, std::string_view specifiers);
  */
 std::string storage_text(const DeclGroup &group, bool with_inline = true);
 
+/** The C of `expr`, lowered; `__func__` and gcc's names of the function give its Cove name (spec 7.4). */
 std::string expr_text(const Expr *expr);
 
 /**
