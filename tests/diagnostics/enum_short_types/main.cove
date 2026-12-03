@@ -1,0 +1,17 @@
+// With -fshort-enums the C compiler gives an enum without a fixed type the smallest type that holds its values, and
+// Cove computes with the type it chooses (spec 7.4).
+enum Color { RED, GREEN }
+enum Mid { MID = 70000 }
+
+static void take_bool([[exact]] bool v) {
+    (void)v;
+}
+
+int main() {
+    enum Color k = RED;
+    enum Mid m = MID;
+    (k + 0).x;                       // int: unsigned char promotes to int
+    take_bool((enum Color)300);      // the constant 44, 300 in unsigned char
+    (m + 0).x;                       // unsigned int: the first unsigned type that holds 70000
+    return 0;
+}

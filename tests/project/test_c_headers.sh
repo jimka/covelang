@@ -33,7 +33,7 @@ fails "source/main.cove:4:12: error: 'thrice' is not declared" "$COVE" check
 # Where Cove takes the C compiler's answers for a module that reads it, about a name no header declares or about its
 # '#if' lines, the compiler reads the header as saved, which a warning at the header says, once when both are asked.
 warning="source/calc.h:1:1: warning: Cove reads this header's unsaved text, but the C compiler, which Cove asks about \
-'#if' lines and names it cannot find, reads it as saved; save it to have those answers follow (spec 2.4)"
+'#if' lines, enum types and names it cannot find, reads it as saved; save it to have those answers follow (spec 2.4)"
 printf 'import c "calc.h";\n\nint main() {\n    return thrice((int)__builtin_popcount(7u)) - 9;\n}\n' >source/main.cove
 [ "$("$COVE" check --unsaved < <(unsaved) 2>&1)" == "$warning" ]
 printf 'import c "calc.h";\n\nint main() {\n#ifdef NEVER\n    return 1;\n#endif\n    return thrice(1) - 3;\n}\n' \

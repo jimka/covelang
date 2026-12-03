@@ -9,10 +9,12 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <limits>
 #include <map>
 #include <set>
 #include <sstream>
 
+#include "backend/c_printer.h"
 #include "backend/emit_c.h"
 #include "parse/parser.h"
 #include "support/diag.h"
@@ -29,8 +31,8 @@ constexpr const char *CACHE_FILE = "cove-c-probe.cache";
 
 /** The warning at an unsaved header that the C compiler reads, whose answers about the program Cove takes. */
 constexpr const char *UNSAVED_HEADER = "Cove reads this header's unsaved text, but the C compiler, which Cove asks about "
-                                       "'#if' lines and names it cannot find, reads it as saved; save it to have those "
-                                       "answers follow (spec 2.4)";
+                                       "'#if' lines, enum types and names it cannot find, reads it as saved; save it to "
+                                       "have those answers follow (spec 2.4)";
 
 /**
  * The name `#line` gives the probe of query `i` of probe file `k`: `cove-probe-<k>-<i>`. The files and the log take the
@@ -226,23 +228,67 @@ std::string probe_text(const std::string &prefix, const std::vector<std::string>
 }
 
 /**
- * True if the error `line` of the compiler's output is at the use or the declaration in a probe function
- * (probe_function); `file` and `index` get the file's number and the query's, `declaration` which line it is.
+ * True if the error `line` of the compiler's output is in a probe that `#line` names `<prefix><k>-<i>`; `file` and
+ * `index` get `k` and `i`, `number` the line.
  */
-bool probed_name_at(const std::string &line, size_t &file, size_t &index, bool &declaration) {
-    unsigned number = 0;
-    std::istringstream in(line.substr(std::min(PROBE_NAME.size(), line.size())));
+bool probe_line_at(const std::string &line, std::string_view prefix, size_t &file, size_t &index, unsigned &number) {
+    std::istringstream in(line.substr(std::min(prefix.size(), line.size())));
     char dash = 0;
     char colon = 0;
 
-    if (!line.starts_with(PROBE_NAME) || !(in >> file >> dash >> index >> colon >> number) || dash != '-' ||
-        colon != ':' || (number != USE_LINE && number != DECLARATION_LINE)) {
-        return false;
+    return line.starts_with(prefix) && (in >> file >> dash >> index >> colon >> number) && dash == '-' && colon == ':';
+}
+
+/**
+ * Run the compiler of `cmd` once with the build's flags over `texts`, written into `c_dir` as `<name><pid>-<k>.c`, and
+ * return the error lines of its output, without their source excerpts; set `problem` when it cannot be started or
+ * fails without an error.
+ */
+std::vector<std::string> syntax_errors(const CcCommand &cmd, const std::string &c_dir, std::string_view name,
+                                       const std::vector<std::string> &texts, std::string &problem) {
+    std::vector<std::string> argv = cmd.cc;
+    argv.insert(argv.end(), cmd.cflags.begin(), cmd.cflags.end());
+
+    // No warnings, which -Werror would make errors; every error, whatever the flags or the compiler's limit.
+    argv.insert(argv.end(),
+                {"-fsyntax-only", "-w", "-Wno-fatal-errors", "-fmax-errors=0", "-fdiagnostics-color=never"});
+    std::string base = c_dir + "/" + std::string(name) + std::to_string(getpid());
+    std::error_code ec;
+    fs::create_directories(c_dir, ec);
+
+    for (size_t k = 0; k < texts.size(); k++) {
+        argv.push_back(base + "-" + std::to_string(k) + ".c");
+        write_file(argv.back(), texts[k]);
     }
 
-    declaration = number == DECLARATION_LINE;
+    int status = run_process(argv, base + ".log");
+    std::istringstream log(take_log(base + ".log"));
+    std::vector<std::string> errors;
 
-    return true;
+    // A line of a source excerpt starts with a space; a note or the name of a function has no `error:`.
+    for (std::string line; std::getline(log, line);) {
+        if (!line.starts_with(" ") && line.find("error:") != std::string::npos) {
+            errors.push_back(line);
+        }
+    }
+
+    for (size_t k = 0; k < texts.size(); k++) {
+        fs::remove(argv[argv.size() - texts.size() + k], ec);
+    }
+
+    std::string cc;
+
+    for (const std::string &word : cmd.cc) {
+        cc += (cc.empty() ? "" : " ") + word;
+    }
+
+    // A compiler that fails without an error, as by a signal, has not answered.
+    bool unstarted = status == -1 || status == EXEC_FAILED_STATUS;
+    problem = unstarted                        ? "the C compiler '" + cc + "' could not be started"
+              : status != 0 && errors.empty() ? "the C compiler '" + cc + "' failed with status " + std::to_string(status)
+                                               : "";
+
+    return errors;
 }
 
 /**
@@ -253,72 +299,36 @@ bool probed_name_at(const std::string &line, size_t &file, size_t &index, bool &
 void run_probe(const CcCommand &cmd, const std::string &c_dir, const std::vector<ProbeFile> &files,
                const std::vector<std::string> &texts, std::vector<std::unordered_map<std::string, CAnswer>> &answers,
                std::string &problem) {
-    std::vector<std::string> argv = cmd.cc;
-    argv.insert(argv.end(), cmd.cflags.begin(), cmd.cflags.end());
+    std::vector<std::string> errors = syntax_errors(cmd, c_dir, PROBE_NAME, texts, problem);
+    std::set<std::pair<size_t, size_t>> keywords;  // the queries whose declaration is an error, by file and index
 
-    // No warnings, which -Werror would make errors; every error, whatever the flags or the compiler's limit.
-    argv.insert(argv.end(),
-                {"-fsyntax-only", "-w", "-Wno-fatal-errors", "-fmax-errors=0", "-fdiagnostics-color=never"});
-    std::string base = c_dir + "/" + std::string(PROBE_NAME) + std::to_string(getpid());
-    std::error_code ec;
-    fs::create_directories(c_dir, ec);
-
-    for (size_t k = 0; k < files.size(); k++) {
-        argv.push_back(base + "-" + std::to_string(k) + ".c");
-        write_file(argv.back(), texts[k]);
-
-        for (const std::string &query : files[k].queries) {
-            answers[files[k].module][query] = CAnswer::Known;
+    for (const ProbeFile &file : files) {
+        for (const std::string &query : file.queries) {
+            answers[file.module][query] = CAnswer::Known;
         }
     }
 
-    int status = run_process(argv, base + ".log");
-    std::istringstream log(take_log(base + ".log"));
-    std::string cc;
-
-    for (const std::string &word : cmd.cc) {
-        cc += (cc.empty() ? "" : " ") + word;
-    }
-
-    problem = status == -1 || status == EXEC_FAILED_STATUS ? "the C compiler '" + cc + "' could not be started" : "";
-    std::set<std::pair<size_t, size_t>> keywords;  // the queries whose declaration is an error, by file and index
-    size_t errors = 0;
-
-    for (std::string line; problem.empty() && std::getline(log, line);) {
+    for (size_t e = 0; problem.empty() && e < errors.size(); e++) {
         size_t file = 0;
         size_t index = 0;
-        bool declaration = false;
+        unsigned number = 0;
 
-        // A line of a source excerpt starts with a space; a note or the name of a function has no `error:`.
-        if (line.starts_with(" ") || line.find("error:") == std::string::npos) {
-            continue;
-        }
-
-        errors++;
-
-        if (!probed_name_at(line, file, index, declaration) || file >= files.size() ||
-            index >= files[file].queries.size()) {
-            problem = line;
-        } else if (declaration) {
+        if (!probe_line_at(errors[e], PROBE_NAME, file, index, number) || file >= files.size() ||
+            index >= files[file].queries.size() || (number != USE_LINE && number != DECLARATION_LINE)) {
+            problem = errors[e];
+        } else if (number == DECLARATION_LINE) {
             keywords.emplace(file, index);
         } else {
             answers[files[file].module][files[file].queries[index]] = CAnswer::Unknown;
         }
     }
 
-    // A compiler that fails without an error, as by a signal, has not answered.
-    if (problem.empty() && status != 0 && errors == 0) {
-        problem = "the C compiler '" + cc + "' failed with status " + std::to_string(status);
-    }
-
     for (const auto &[file, index] : keywords) {
         answers[files[file].module][files[file].queries[index]] = CAnswer::Known;
     }
 
-    for (size_t k = 0; k < files.size(); k++) {
-        fs::remove(argv[argv.size() - files.size() + k], ec);
-
-        for (const std::string &query : problem.empty() ? std::vector<std::string>{} : files[k].queries) {
+    for (size_t k = 0; !problem.empty() && k < files.size(); k++) {
+        for (const std::string &query : files[k].queries) {
             answers[files[k].module][query] = CAnswer::CannotTell;
         }
     }
@@ -541,6 +551,228 @@ void write_kept(const std::string &path, const std::string &key, const std::vect
     write_cache(path, key, lines);
 }
 
+/** The cache of probe_enum_types in the generated C's directory: `<digest> <verdict>` (verdict_answer). */
+constexpr const char *ENUM_CACHE_FILE = "cove-c-enums.cache";
+
+/** The name `#line` gives piece `i` of enum probe file `k`, `cove-enum-<k>-<i>`; the files are `cove-enum-<pid>-<k>.c`. */
+constexpr std::string_view ENUM_PROBE_NAME = "cove-enum-";
+
+/**
+ * The most slots one enum probe file holds: clang stops after 20 errors per file whatever `-fmax-errors` says, and each
+ * slot's line gives at most one, a question's type on its candidate lines and each asked constant on its own line. A
+ * run that reaches the limit reports its fatal error, so it cannot tell.
+ */
+constexpr size_t MAX_ENUM_SLOTS = 19;
+
+/**
+ * The integer types a piece's candidate lines name, one per line from line 2 (enum_piece_text), so that line `n` names
+ * BuiltinKind `n - 1`: every kind from `bool` to `unsigned __int128`, the integer types C23 6.7.2.2 lets an enum be
+ * compatible with that are not bit-precise.
+ */
+constexpr BuiltinKind FIRST_CANDIDATE = BuiltinKind::Bool;
+constexpr BuiltinKind LAST_CANDIDATE = BuiltinKind::UnsignedInt128;
+
+/** The line of a piece's constant 0, after the last candidate line, where `#line` puts its first constant's. */
+constexpr unsigned FIRST_CONSTANT_LINE = static_cast<unsigned>(LAST_CANDIDATE) + 2;
+
+/** A piece of an enum question in a probe file: its question, and its constants `first` to `first + count - 1`. */
+struct EnumPiece {
+    size_t question = 0;
+    size_t first = 0;
+    size_t count = 0;
+};
+
+/** An enum probe file: the C its pieces are asked after (enum_context), its pieces, and the slots they take. */
+struct EnumFile {
+    std::string context;
+    std::vector<EnumPiece> pieces;
+    size_t slots = 0;
+};
+
+/**
+ * `v` as a C expression of the same value: a decimal literal, with `u` above the greatest `long`, and below the least
+ * `long` but one, as no literal spells the least, or beyond 64 bits, `high * 2^64 + low` in `int128_t`.
+ */
+std::string c_integer_text(WideInt v) {
+    constexpr WideInt LONG_GREATEST = std::numeric_limits<int64_t>::max();
+    constexpr WideInt ULONG_GREATEST = std::numeric_limits<uint64_t>::max();
+    constexpr int LONG_BITS = 64;
+
+    if (v >= -LONG_GREATEST && v <= ULONG_GREATEST) {
+        return decimal_text(v) + (v > LONG_GREATEST ? "u" : "");
+    }
+
+    // 2 to the 64 as two factors of 2 to the 32, each of which a `long` holds.
+    return "((int128_t)" + c_integer_text(v >> LONG_BITS) + " * 4294967296 * 4294967296 + " +
+           decimal_text(v & ULONG_GREATEST) + "u)";
+}
+
+/**
+ * Piece `i` of enum probe file `k`, which asks `question`'s constants `first` to `first + count - 1` (spec 7.4): a
+ * typedef of the enum, a header's by its name, a Cove one's by a definition with its attributes and its values; in the
+ * question's first piece, one line per candidate type, which fails only on the type the enum is compatible with, as a
+ * pointer to an enum is compatible only with a pointer to that type; then one line per constant, which fails only
+ * where the constant's type is `int`, which an enum with a value outside `int` never is.
+ */
+std::string enum_piece_text(size_t k, size_t i, const EnumQuestion &question, size_t first, size_t count) {
+    std::string probe = "\"" + std::string(ENUM_PROBE_NAME) + std::to_string(k) + "-" + std::to_string(i) + "\"\n";
+    std::string type = "cove_enum_" + std::to_string(i) + "__";
+    const TagDecl *def = question.tag->def;
+    std::string spelled = question.spelling;
+
+    // A Cove constant is spelled by its stand-in in the definition, which no other piece's names clash with.
+    auto constant = [&](const std::string &name) {
+        return def != nullptr ? "cove_enum_" + std::to_string(i) + "_" + name + "__" : name;
+    };
+
+    if (def != nullptr) {
+        std::string attrs = c_attributes_text(def->attrs);
+        spelled = "enum " + attrs + (attrs.empty() ? "{" : " {");
+
+        for (size_t j = 0; j < question.values.size(); j++) {
+            spelled += (j == 0 ? " " : ", ") + constant(def->enumerators[j].name.name) + " = " +
+                       c_integer_text(question.values[j]);
+        }
+
+        spelled += " }";
+    }
+
+    std::string text = "#line 1 " + probe + "typedef " + spelled + " " + type + ";\n";
+
+    for (int kind = static_cast<int>(FIRST_CANDIDATE); first == 0 && kind <= static_cast<int>(LAST_CANDIDATE); kind++) {
+        text += "_Static_assert(!_Generic((" + type + " *)0, " +
+                std::string(builtin_spelling(static_cast<BuiltinKind>(kind))) + " *: 1, default: 0), \"\");\n";
+    }
+
+    text += "#line " + std::to_string(FIRST_CONSTANT_LINE + first) + " " + probe;
+
+    for (size_t j = first; j < first + count; j++) {
+        text += "_Static_assert(!_Generic((" + constant(question.constants[j]) + "), int: 1, default: 0), \"\");\n";
+    }
+
+    return text;
+}
+
+/**
+ * The C an enum's question is asked after (spec 7.4): a Cove enum's, by its values, after the prelude alone; a header
+ * enum's, by its spelling, after the C file of the first module whose parse read the file that declares it. Nullopt
+ * for a header enum no C names (EnumQuestion::spelling), and for one no module's parse read.
+ */
+std::optional<std::string> enum_context(const Program &program, const EnumQuestion &question) {
+    const TagInfo &tag = *question.tag;
+
+    if (tag.def != nullptr || question.spelling.empty()) {
+        return tag.def != nullptr ? std::optional(std::string(C_PRELUDE)) : std::nullopt;
+    }
+
+    for (const auto &module : program.modules) {
+        if (module->c_context != nullptr && module->c_context->files.contains(tag.c_place.file)) {
+            std::string text = c_file_prefix(*module);
+
+            for (const std::string &chunk : directive_chunks(*module)) {
+                text += chunk;
+            }
+
+            return text;
+        }
+    }
+
+    return std::nullopt;
+}
+
+/**
+ * Add the pieces of question `q`, its type and `constants` constants one slot each, to `files`: to the file `filling`
+ * names for `context` while it has room, then to new ones.
+ */
+void place_enum_question(std::vector<EnumFile> &files, std::map<std::string, size_t> &filling,
+                         const std::string &context, size_t q, size_t constants) {
+    size_t first = 0;
+
+    do {
+        auto [at, fresh] = filling.try_emplace(context, files.size());
+
+        // A question's first piece holds its type and at least one of its constants, so the type is asked once.
+        size_t needed = first == 0 && constants > 0 ? 2 : 1;
+
+        if (fresh || files[at->second].slots + needed > MAX_ENUM_SLOTS) {
+            at->second = files.size();
+            files.push_back({context, {}, 0});
+        }
+
+        EnumFile &file = files[at->second];
+        size_t type_slot = first == 0 ? 1 : 0;
+        size_t count = std::min(constants - first, MAX_ENUM_SLOTS - file.slots - type_slot);
+        file.pieces.push_back({q, first, count});
+        file.slots += type_slot + count;
+        first += count;
+    } while (first < constants);
+}
+
+/**
+ * The answer to `question` from its verdict, as the enum cache keeps it, `<BuiltinKind> <letters>`: the kind of its
+ * underlying type, -1 for none, and per asked constant `i` for `int`, `e` for the enum's type, `u` for unknown.
+ */
+EnumAnswer verdict_answer(TypeTable &types, const EnumQuestion &question, const std::string &verdict) {
+    std::istringstream in(verdict);
+    int kind = -1;
+    std::string letters;
+    in >> kind >> letters;
+    EnumAnswer answer{.underlying = kind >= 0 ? types.builtin(static_cast<BuiltinKind>(kind)) : nullptr,
+                      .constant_types = {}};
+
+    for (size_t j = 0; j < question.constants.size(); j++) {
+        char letter = j < letters.size() ? letters[j] : 'u';
+        answer.constant_types.push_back(letter == 'i'   ? types.builtin(BuiltinKind::Int)
+                                        : letter == 'e' ? types.tag_type(*question.tag)
+                                                        : types.unknown());
+    }
+
+    return answer;
+}
+
+/**
+ * The verdict (verdict_answer) of the run on a question: the kind its one failed candidate line names, else none, and
+ * per asked constant `i` when its line failed, else `e`; every constant `u` when its typedef failed.
+ */
+std::string asked_verdict(const std::set<unsigned> &type_lines, const std::set<size_t> &ints, size_t constants) {
+    bool rejected = type_lines.contains(1);
+    int kind = type_lines.size() == 1 && !rejected ? static_cast<int>(*type_lines.begin()) - 1 : -1;
+    std::string letters;
+
+    for (size_t j = 0; j < constants; j++) {
+        letters += rejected ? 'u' : ints.contains(j) ? 'i' : 'e';
+    }
+
+    return std::to_string(kind) + " " + letters;
+}
+
+/**
+ * Read the `errors` of a run over the enum probe `files`: per question, the lines of its typedef and candidates that
+ * failed into `type_lines`, and the constants whose line failed into `ints`. Returns the first error that is no such
+ * line, which makes the run one that cannot tell, or "".
+ */
+std::string read_enum_errors(const std::vector<std::string> &errors, const std::vector<EnumFile> &files,
+                             std::vector<std::set<unsigned>> &type_lines, std::vector<std::set<size_t>> &ints) {
+    for (const std::string &error : errors) {
+        size_t k = 0;
+        size_t i = 0;
+        unsigned n = 0;
+        bool probed = probe_line_at(error, ENUM_PROBE_NAME, k, i, n) && k < files.size() && i < files[k].pieces.size();
+        const EnumPiece *piece = probed ? &files[k].pieces[i] : nullptr;
+
+        if (piece != nullptr && n >= 1 && n < FIRST_CONSTANT_LINE && (n == 1 || piece->first == 0)) {
+            type_lines[piece->question].insert(n);
+        } else if (piece != nullptr && n >= FIRST_CONSTANT_LINE + piece->first &&
+                   n < FIRST_CONSTANT_LINE + piece->first + piece->count) {
+            ints[piece->question].insert(n - FIRST_CONSTANT_LINE);
+        } else {
+            return error;
+        }
+    }
+
+    return "";
+}
+
 } // namespace
 
 std::vector<std::unordered_map<std::string, CAnswer>> probe_c_names(const Program &program, const CcCommand &cmd,
@@ -664,6 +896,90 @@ bool decide_conditionals(Program &program, const CcCommand &cmd, const std::stri
     }
 
     return ok;
+}
+
+std::vector<EnumAnswer> probe_enum_types(Program &program, const CcCommand &cmd, const std::string &c_dir,
+                                         const std::vector<EnumQuestion> &questions, std::set<std::string> &kept) {
+    std::string cache = c_dir + "/" + ENUM_CACHE_FILE;
+    std::string key = cache_key(program, cmd);
+    std::map<std::string, std::string> cached;  // each verdict of the cache by its digest
+    std::vector<EnumAnswer> answers(questions.size());
+    std::vector<std::string> digests(questions.size());
+    std::vector<EnumFile> files;
+    std::map<std::string, size_t> filling;  // per context, the file its next piece goes into
+    std::set<size_t> asked;                  // the questions no cached answer covers
+    std::vector<std::string> verdicts(questions.size());  // each answer that holds, cached or asked (verdict_answer)
+
+    for (const std::string &line : read_cache(cache, key)) {
+        cached.emplace(line.substr(0, line.find(' ')), line.substr(std::min(line.find(' ') + 1, line.size())));
+    }
+
+    // A question no context can ask, or that the compiler does not answer, has no type, and its constants unknown ones.
+    for (size_t q = 0; q < questions.size(); q++) {
+        const EnumQuestion &question = questions[q];
+        std::optional<std::string> context = enum_context(program, question);
+        answers[q].constant_types.assign(question.constants.size(), program.types.unknown());
+
+        if (!context.has_value()) {
+            continue;
+        }
+
+        if (question.tag->def == nullptr) {
+            warn_unsaved_headers({question.tag->c_place.file});
+        }
+
+        // The question as its first piece asks it, which a file's number and the place of its lines do not change.
+        digests[q] = c_digest(*context + enum_piece_text(0, 0, question, 0, question.constants.size()));
+        auto found = cached.find(digests[q]);
+
+        if (found != cached.end()) {
+            verdicts[q] = found->second;
+        } else {
+            place_enum_question(files, filling, *context, q, question.constants.size());
+            asked.insert(q);
+        }
+    }
+
+    std::vector<std::string> texts;
+
+    for (size_t k = 0; k < files.size(); k++) {
+        texts.push_back(files[k].context);
+
+        for (size_t i = 0; i < files[k].pieces.size(); i++) {
+            const EnumPiece &piece = files[k].pieces[i];
+            texts.back() += enum_piece_text(k, i, questions[piece.question], piece.first, piece.count);
+        }
+    }
+
+    std::string problem;
+    std::vector<std::string> errors = files.empty() ? std::vector<std::string>{}
+                                                    : syntax_errors(cmd, c_dir, ENUM_PROBE_NAME, texts, problem);
+    std::vector<std::set<unsigned>> type_lines(questions.size());
+    std::vector<std::set<size_t>> ints(questions.size());
+    problem = problem.empty() ? read_enum_errors(errors, files, type_lines, ints) : problem;
+
+    if (!problem.empty()) {
+        warning(Loc{}, "Cove cannot tell the underlying types of enums or the types of their constants, since the C "
+                       "compiler cannot be asked: " + problem + " (spec 7.4)");
+    }
+
+    for (size_t q : problem.empty() ? asked : std::set<size_t>{}) {
+        verdicts[q] = asked_verdict(type_lines[q], ints[q], questions[q].constants.size());
+    }
+
+    // An answer without a type is kept too, as the run that gave it holds until the C changes.
+    for (size_t q = 0; q < questions.size(); q++) {
+        if (!verdicts[q].empty()) {
+            answers[q] = verdict_answer(program.types, questions[q], verdicts[q]);
+            kept.insert(digests[q] + " " + verdicts[q]);
+        }
+    }
+
+    if (!key.empty() && !files.empty()) {
+        write_cache(cache, key, std::vector<std::string>(kept.begin(), kept.end()));
+    }
+
+    return answers;
 }
 
 } // namespace cove

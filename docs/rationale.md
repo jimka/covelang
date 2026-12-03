@@ -1181,9 +1181,9 @@ bool lengths__five(long l) {
 }
 ```
 
-**Why.** A compare after a silent conversion can pass by accident: `equal<int>(n, 0)` for a `size_t n` of 4294967296 compares 0 with 0. The checker already sees every argument meet its parameter, so it can refuse the conversion there, for every call, in every module and copy, where the C compiler's warnings see only the code they are asked to warn about. The attribute records the information where it exists, at the parameter, so a test's own helper can opt in as std's checks do. A constant says its value, and its type is an accident of spelling (C has no literal of type `uint8_t`) or of a header (`UINT8_MAX` is an `int`), so a constant is judged by its value.
+**Why.** A compare after a silent conversion can pass by accident: `equal<int>(n, 0)` for a `size_t n` of 4294967296 compares 0 with 0. The checker already sees every argument meet its parameter, so it can refuse the conversion there, for every call, in every module and copy, where the C compiler's warnings see only the code they are asked to warn about. The attribute records the information where it exists, at the parameter, so a test's own helper can opt in as std's checks do. A constant says its value, and its type is an accident of spelling (C has no literal of type `uint8_t`) or of a header (`UINT8_MAX` is an `int`), so a constant is judged by its value. An enum's arithmetic follows its underlying type, `w + 0` an `unsigned long` for `enum Wide : unsigned long`, and only the compiler the build uses knows that type for an enum without a fixed one, since gcc and clang differ beyond 64 bits and flags such as `-fshort-enums` change it, so Cove asks it, as it asks about `#if` lines ([spec 7.4](spec.md#74-lowering)).
 
-**Cost.** None at run time: the attribute changes no C. At compile time, one comparison per marked argument, and one libclang evaluation per object-like macro of integer type, kept in the header cache.
+**Cost.** None at run time: the attribute changes no C. At compile time, one comparison per marked argument, and one libclang evaluation per object-like macro of integer type, kept in the header cache; and one `-fsyntax-only` run of the C compiler when the program's enums or headers change, one more for each step of enums whose values need another enum's type, kept in `cove-c-enums.cache`.
 
 **Not chosen.**
 
@@ -1193,6 +1193,10 @@ bool lengths__five(long l) {
 - Allowing conversions that keep every value, as `int` to `long`: the check would then depend on which values can reach it, and `equal<long>(l, i)` reads as a compare of two `long`s.
 - Judging named constants by type: `equal<uint8_t>(b, UINT8_MAX)` would be an error.
 - Asking the C compiler for constant values through `constexpr` compound literals: clang 18 lacks C23's `constexpr` objects, and the answer would be a C error rather than a Cove one at the argument.
+- `int` for every enum without a fixed type: `paint(f ? k : RED)` would convert, where gcc and clang give the `?:` `unsigned int`, and `take_ulong(w + 0)` would be an error naming `int`.
+- libclang's `clang_getEnumDeclIntegerType`: it gives clang's choice, not the configured compiler's, which differs beyond 64 bits, and cannot say whether a type was written or chosen.
+- Cannot tell for every enum without a fixed type: the common `enum Color { RED, GREEN }` would make every arithmetic on its values one Cove cannot judge.
+- C23's types for enumeration constants where the compiler gives others: clang before 20 types `SMALL` of `enum Big { SMALL = 1, HUGE = 3000000000 }` as `int`, so `auto s = SMALL;` would be a false error under clang, or a missed one under gcc.
 
 ## Scripts
 

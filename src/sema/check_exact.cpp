@@ -131,34 +131,15 @@ void Checker::check_exact_argument(const Expr *arg, const SemType *param, size_t
 /**
  * Check each branch of the `?:` `leaf` as its own leaf (check_exact_argument), once the `?:` has converted it to its own
  * type (C23 6.5.15) without changing its value: a constant that type holds, or a branch of a type whose every value it
- * holds. The type is C's usual arithmetic type of the branches, an enum computing as its fixed underlying type; with an
- * enum without one beside another type, it is the implementation's, which is an error.
+ * holds. The type is C's usual arithmetic type of the branches, an enum computing as its underlying type (spec 7.4).
  */
 void Checker::check_exact_branches(const Expr *leaf, const SemType *param, size_t position, const std::string &callee) {
     std::string argument = argument_text(position, callee);
     const SemType *common = _types.without_quals(_types.decayed(leaf->sem));
-    const SemType *left = _types.without_quals(_types.decayed(leaf->lhs->sem));
-    const SemType *right = _types.without_quals(_types.decayed(leaf->rhs->sem));
-    bool enums = (left->kind == SemKind::Tag || right->kind == SemKind::Tag) && !same_type(left, right);
-
-    // TypeTable::common_arithmetic promotes every enum to `int`, which an enum with a fixed type does not.
-    if (enums && is_arithmetic(left) && is_arithmetic(right)) {
-        const SemType *a = integer_type_of(left);
-        const SemType *b = integer_type_of(right);
-
-        if (a == nullptr || b == nullptr) {
-            error(leaf->loc, argument + " has a '?:' whose type the implementation chooses: C leaves the type of an "
-                                        "enum without a fixed underlying type to it (spec 7.13)");
-
-            return;
-        }
-
-        common = _types.common_arithmetic(a, b);
-    }
 
     for (const Expr *branch : {leaf->lhs, leaf->rhs}) {
         const SemType *type = _types.without_quals(_types.decayed(branch->sem));
-        const SemType *as = is_arithmetic(type) ? integer_type_of(type) : nullptr;  // an enum by its fixed type
+        const SemType *as = is_arithmetic(type) ? integer_type_of(type) : nullptr;  // an enum by its underlying type
         ConstantValue value = constant_value(branch);
         bool known = value.state == ConstantValue::State::Known;
         bool kept = !is_arithmetic(common) || is_unknown(type) || same_type(type, common) ||
@@ -224,8 +205,8 @@ bool Checker::fits_as_constant(const Expr *leaf, const SemType *to, const std::s
                                     "count or by the width or more undefined (spec 7.13)");
     } else if (value.state == State::Implementation) {
         error(leaf->loc, argument + " has a value C leaves to the implementation: a conversion to a signed type that "
-                                    "does not hold the value, a right shift of a negative value and the type of an "
-                                    "enum without a fixed underlying type are implementation-defined (spec 7.13)");
+                                    "does not hold the value and a right shift of a negative value are "
+                                    "implementation-defined (spec 7.13)");
     } else if (value.state == State::Known && !holds_integer(to, value.value)) {
         report_unheld_constant(leaf, to, argument, decimal_text(value.value));
     }

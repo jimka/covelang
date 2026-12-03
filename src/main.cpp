@@ -505,13 +505,14 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
 /**
  * Lex every module, drop the lines the C compiler's `#if`s skip, read the C headers with each module's preprocessor
  * lines, then parse the declarations, collect, parse the file-scope expressions, parse the bodies, resolve and
- * type-check every module, then report the names resolution could not place, asking the C compiler about those no
+ * type-check every module, asking the C compiler the underlying type of each enum without a fixed one first, then
+ * report the names resolution could not place, asking the C compiler about those no
  * header declares, then find the unused imports for the warning or the index that asks, then print the C and write it
  * into `c_dir`. Each stage runs only if the previous one succeeded, except that `check_only` goes on past function
  * bodies with a syntax error, and that a name's finding stops only the printing.
  *
  * @param cmd - the C compiler's command: libclang reads the C headers with its flags, and the compiler answers for the
- * names no header declares.
+ * names no header declares and for the enums' underlying types.
  * @param check_only - for `cove check`: recover from syntax errors in function bodies, and write no C.
  * @param index - for `cove check --index`: where to write the editor index once name resolution succeeded; null for
  * none.
@@ -571,7 +572,13 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     // Some errors, such as identifiers containing `__`, are reported without stopping their stage. `cove check` goes
     // on past a function body with a syntax error, to report the other bodies' errors too.
     bool resolved = (ok || check_only) && cove::resolve_names(program);
-    ok = resolved && cove::check_types(program);
+
+    // The C compiler decides the underlying type of each enum without a fixed one, which type checking reads (spec 7.4).
+    std::set<std::string> enum_answers;
+    auto enum_types = [&](const std::vector<cove::EnumQuestion> &questions) {
+        return cove::probe_enum_types(program, cmd, c_dir, questions, enum_answers);
+    };
+    ok = resolved && cove::check_types(program, enum_types);
 
     // The names nothing the frontend reads declares go to the C compiler, once type checking has dropped those a
     // destructuring discards (spec 2.4, 6.3).

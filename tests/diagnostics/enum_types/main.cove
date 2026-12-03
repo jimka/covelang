@@ -1,0 +1,54 @@
+// Enum types (spec 7.4): a fixed underlying type holds every value of its enum (C23 6.7.2.2); an enum whose value
+// needs another enum's type is asked once that type is known, through a `constexpr` object too; values beyond `long`;
+// a header enum without a name, asked through one of its constants; types written through `typeof`.
+import c "flags.h";
+
+enum Tiny : unsigned char { OVER = 300 }
+enum Byte : unsigned char { TOP = 255, NEXT_BYTE }
+enum Big { SMALL = 1, HUGE = 3000000000 }
+enum Most { MOST = 18446744073709551615u }
+enum Least { LEAST = -9223372036854775807 - 1 }
+
+static void take_int([[exact]] int v) {
+    (void)v;
+}
+
+static void take_uint([[exact]] unsigned v) {
+    (void)v;
+}
+
+int main() {
+    constexpr auto H = HUGE + 0;
+    enum After { AFTER = H };
+    enum After a = AFTER;
+    enum Most m = MOST;
+    enum Least l = LEAST;
+    take_int(H);              // the constant 3000000000, an unsigned int
+    (a + 0).x;                // unsigned int
+    (m + 0).x;                // unsigned long
+    (l + 0).x;                // long
+    take_uint(C_FLAG | 1);    // passes: the constant 2147483649, an unsigned int
+    (C_FLAG + 0).x;           // unsigned int: the header's enum without a name
+    enum Mask mk = MASK;
+    HugeT h = 0;
+    enum UseT ut = USE;
+    (mk + 0).x;               // unsigned int: the value 255, from a cast through typeof
+    (h + 0).x;                // unsigned int: typeof(HUGE + 0), first read while the enums' types are decided
+    (ut + 0).x;               // unsigned int: the value 5, from a cast to HugeT
+    enum Chain ch = CHAIN;
+    (ch + 0).x;               // unsigned int: typeof(H2 + 0), checked once enum Big2 is decided
+    return 0;
+}
+
+// Types written through typeof, which name expressions, in a fixed type, a cast and a typedef.
+constexpr unsigned char LIMIT = 1;
+enum Narrow : typeof(LIMIT) { WIDE = 300 }
+enum Mask { MASK = (typeof(LIMIT))-1 }
+typedef typeof(HUGE + 0) HugeT;
+enum UseT { USE = (HugeT)5 }
+
+// An enum whose value needs a checked expression, and two that need its type through one.
+constexpr long L = 1;
+enum Big2 { S2 = 1, H2 = (typeof(L))3000000000 }
+enum Chain { CHAIN = (typeof(H2 + 0))1 }
+enum Wider : typeof(H2 + 0) { WIDER = 4294967296 }

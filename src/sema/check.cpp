@@ -193,6 +193,21 @@ void Checker::check_tag(TagDecl *tag) {
         check_expr(enumerator.value);
     }
 
+    // A fixed underlying type holds every value of its enum (C23 6.7.2.2).
+    const SemType *fixed = tag->has_body && tag->enum_base != nullptr ? lower_tag(tag)->tag->underlying : nullptr;
+    const std::vector<ConstantValue> *values = fixed != nullptr ? &enum_values(*tag) : nullptr;
+
+    for (size_t i = 0; values != nullptr && i < values->size(); i++) {
+        const ConstantValue &value = (*values)[i];
+        const Ident &name = tag->enumerators[i].name;
+
+        if (value.state == ConstantValue::State::Known && !holds_integer(fixed, value.value)) {
+            error(name.loc, "enumerator '" + name.name + "' has the value " + decimal_text(value.value) +
+                                ", which the fixed underlying type '" + describe_type(fixed) +
+                                "' of its enum does not hold (C23 6.7.2.2)");
+        }
+    }
+
     check_composed_fields(*tag);
 }
 
@@ -394,14 +409,17 @@ bool Checker::is_discardable(const Symbol &function) {
 }
 
 /**
- * Type-check every module of the program, filling in Expr::sem and Expr::auto_derefs.
+ * Type-check every module of the program, filling in Expr::sem and Expr::auto_derefs, once every enum's underlying type
+ * is decided.
  *
  * @param program - the program to check.
+ * @param underlying_types - the C compiler's answers about the enums whose underlying type it decides (spec 7.4).
  * @returns false if any error was reported.
  */
-bool check_types(Program &program) {
+bool check_types(Program &program, const EnumTypeAnswers &underlying_types) {
     int errors_before = error_count();
     Checker checker(program);
+    checker.decide_enum_types(underlying_types);
     checker.check_impls();
 
     for (const auto &module : program.modules) {

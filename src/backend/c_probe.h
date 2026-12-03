@@ -4,12 +4,14 @@
 
 #pragma once
 
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "backend/cc.h"
 #include "program.h"
+#include "sema/check.h"
 #include "sema/names.h"
 
 namespace cove {
@@ -36,5 +38,16 @@ std::vector<std::unordered_map<std::string, CAnswer>> probe_c_names(const Progra
  * misplaced `#include`.
  */
 bool decide_conditionals(Program &program, const CcCommand &cmd, const std::string &c_dir);
+
+/**
+ * Ask the C compiler of `cmd`, in one `-fsyntax-only` run over probe files in `c_dir`, each enum's underlying type and
+ * the type of each asked constant (spec 7.4), through the answers `cove-c-enums.cache` keeps; one warning when it cannot
+ * be asked.
+ *
+ * @param kept - the cache's lines for the answers of this check's earlier calls, which this call adds its own to and
+ *     writes, as a check asks in rounds (Checker::decide_enum_types).
+ */
+std::vector<EnumAnswer> probe_enum_types(Program &program, const CcCommand &cmd, const std::string &c_dir,
+                                         const std::vector<EnumQuestion> &questions, std::set<std::string> &kept);
 
 } // namespace cove

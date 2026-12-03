@@ -44,15 +44,16 @@ WideBits wrapped_bits(WideBits bits, uint32_t width) {
  * unsigned type wraps them modulo 2 to its width, a signed type keeps the value `value` when it holds it, and is
  * Implementation otherwise, as C leaves that conversion to the implementation.
  *
- * @param as - the integer type the conversion follows: `type` itself, or an enum's fixed underlying type; null for an
- *     enum without one, whose compatible type is the implementation's, so that only 0 to INT_MAX is the same on all.
+ * @param as - the integer type the conversion follows (integer_type_of): `type` itself, or an enum's underlying type;
+ *     null for an enum whose underlying type Cove cannot tell (spec 7.4), which makes the value Unevaluated.
  */
-ConstantValue fit_bits(TypeTable &types, WideInt value, WideBits bits, const SemType *type, const SemType *as) {
-    if (as == nullptr || !is_unsigned_builtin(as->builtin)) {
-        const SemType *signed_type = as != nullptr ? as : types.builtin(BuiltinKind::Int);
-        bool held = holds_integer(signed_type, value) && (as != nullptr || value >= 0);
+ConstantValue fit_bits(WideInt value, WideBits bits, const SemType *type, const SemType *as) {
+    if (as == nullptr) {
+        return without_value(State::Unevaluated);
+    }
 
-        return held ? known(value, type) : without_value(State::Implementation);
+    if (!is_unsigned_builtin(as->builtin)) {
+        return holds_integer(as, value) ? known(value, type) : without_value(State::Implementation);
     }
 
     if (as->builtin == BuiltinKind::Bool) {
@@ -68,8 +69,8 @@ ConstantValue fit_bits(TypeTable &types, WideInt value, WideBits bits, const Sem
 }
 
 /** `value` converted to `type`, as fit_bits converts it. */
-ConstantValue fit(TypeTable &types, WideInt value, const SemType *type, const SemType *as) {
-    return fit_bits(types, value, static_cast<WideBits>(value), type, as);
+ConstantValue fit(WideInt value, const SemType *type, const SemType *as) {
+    return fit_bits(value, static_cast<WideBits>(value), type, as);
 }
 
 /**
@@ -77,7 +78,7 @@ ConstantValue fit(TypeTable &types, WideInt value, const SemType *type, const Se
  * the width, a left shift of a negative value, and one whose result a signed `type` does not hold; Implementation for
  * a right shift of a negative value.
  */
-ConstantValue shift(TypeTable &types, const std::string &op, WideInt a, WideInt b, const SemType *type) {
+ConstantValue shift(const std::string &op, WideInt a, WideInt b, const SemType *type) {
     uint32_t width = integer_width(type);
 
     if (b < 0 || b >= width || a < 0) {
@@ -97,7 +98,7 @@ ConstantValue shift(TypeTable &types, const std::string &op, WideInt a, WideInt 
 
     WideBits bits = static_cast<WideBits>(a) << count;
 
-    return fit_bits(types, static_cast<WideInt>(bits), bits, type, type);
+    return fit_bits(static_cast<WideInt>(bits), bits, type, type);
 }
 
 /**
@@ -105,7 +106,7 @@ ConstantValue shift(TypeTable &types, const std::string &op, WideInt a, WideInt 
  * wraps, computed on the bits, which for an unsigned `type` `a` and `b` are, and a signed one `type` does not hold, or
  * a division by zero, is Undefined.
  */
-ConstantValue arithmetic(TypeTable &types, const std::string &op, WideInt a, WideInt b, const SemType *type) {
+ConstantValue arithmetic(const std::string &op, WideInt a, WideInt b, const SemType *type) {
     bool is_unsigned = is_unsigned_builtin(type->builtin);
     auto x = static_cast<WideBits>(a);
     auto y = static_cast<WideBits>(b);
@@ -143,10 +144,10 @@ ConstantValue arithmetic(TypeTable &types, const std::string &op, WideInt a, Wid
     }
 
     if (is_unsigned) {
-        return fit_bits(types, static_cast<WideInt>(x), x, type, type);
+        return fit_bits(static_cast<WideInt>(x), x, type, type);
     }
 
-    ConstantValue value = overflow ? without_value(State::Undefined) : fit(types, result, type, type);
+    ConstantValue value = overflow ? without_value(State::Undefined) : fit(result, type, type);
 
     // A signed result the type does not hold is an overflow, which C leaves undefined.
     return value.state == State::Implementation ? without_value(State::Undefined) : value;
@@ -299,12 +300,12 @@ ConstantValue Checker::named_constant(const NamePath &path) {
             return is_integer(type) ? value : ConstantValue{};
         }
 
-        return fit(_types, value.value, type, integer_type_of(type));
+        return fit(value.value, type, integer_type_of(type));
     }
 
     const CName *c = path.c_decl;
 
-    return c != nullptr && c->constant.has_value() ? known(*c->constant, _types.without_quals(c->type))
+    return c != nullptr && c->constant.has_value() ? known(*c->constant, _types.without_quals(c_value_type(path)))
                                                    : ConstantValue{};
 }
 
@@ -323,10 +324,11 @@ ConstantValue Checker::cast_constant(const Expr *expr) {
         return kept ? value : ConstantValue{};
     }
 
-    ConstantValue cast = fit(_types, value.value, type, integer_type_of(type));
+    ConstantValue cast = fit(value.value, type, integer_type_of(type));
 
-    // A result WideInt cannot hold, as `(unsigned __int128)-1`, has the cast's type, which then decides.
-    return cast.state == State::Unevaluated ? ConstantValue{} : cast;
+    // A result WideInt cannot hold, as `(unsigned __int128)-1`, has the cast's type, which then decides; a cast to an
+    // enum whose underlying type Cove cannot tell has a value it cannot tell (spec 7.4).
+    return cast.state == State::Unevaluated && integer_type_of(type) != nullptr ? ConstantValue{} : cast;
 }
 
 /** `+e`, `-e` or `~e` on e's promoted type, `!e` on whether e is 0 (C23 6.5.3.3); None for any other prefix. */
@@ -348,15 +350,17 @@ ConstantValue Checker::unary_constant(const Expr *expr) {
         return known(operand.value == 0 ? 1 : 0, _types.builtin(BuiltinKind::Int));
     }
 
+    // Integer promotion keeps every value, and an enum's underlying type holds each of its values: the C compiler's
+    // choice does, and check_tag reports a fixed one that does not. So the operand's value is the promoted one.
     const SemType *type = _types.promoted(operand.type);
-    WideInt value = fit(_types, operand.value, type, type).value;
+    WideInt value = operand.value;
 
     // `-e` is `0 - e` and `~e` is `e ^ -1`, in the promoted type: an unsigned one wraps, a signed `-` may overflow.
     if (op == "+") {
         return known(value, type);
     }
 
-    return op == "-" ? arithmetic(_types, "-", 0, value, type) : arithmetic(_types, "^", value, -1, type);
+    return op == "-" ? arithmetic("-", 0, value, type) : arithmetic("^", value, -1, type);
 }
 
 /**
@@ -401,10 +405,9 @@ ConstantValue Checker::binary_constant(const Expr *expr) {
         return a.state == State::None || b.state == State::None ? ConstantValue{} : a.state != State::Known ? a : b;
     }
 
+    // `a`'s value is its promoted one, as for unary_constant.
     if (op == "<<" || op == ">>") {
-        const SemType *type = _types.promoted(a.type);
-
-        return shift(_types, op, fit(_types, a.value, type, type).value, b.value, type);
+        return shift(op, a.value, b.value, _types.promoted(a.type));
     }
 
     const SemType *type = _types.common_arithmetic(a.type, b.type);
@@ -429,43 +432,28 @@ ConstantValue Checker::binary_constant(const Expr *expr) {
         return known(*compared ? 1 : 0, _types.builtin(BuiltinKind::Int));
     }
 
-    return arithmetic(_types, op, left, right, type);
+    return arithmetic(op, left, right, type);
 }
 
 /**
  * `value` with its type replaced by the integer type C computes with (integer_type_of), for the operand of an
- * arithmetic, bitwise, shift or comparison operator: an enum's fixed underlying type; Implementation for a Cove enum
- * without one, whose compatible type the implementation chooses, and Unevaluated for a C enum, whose underlying type
- * Cove does not keep, and for a type wider than WideInt.
+ * arithmetic, bitwise, shift or comparison operator: an enum's underlying type. Unevaluated for an enum whose
+ * underlying type Cove cannot tell, a constant whose type it cannot tell, and a type wider than WideInt.
  */
 ConstantValue Checker::computing(ConstantValue value) {
     if (value.state != State::Known) {
         return value;
     }
 
-    bool c_enum = value.type->kind == SemKind::Tag && value.type->tag->def == nullptr;
     value.type = integer_type_of(value.type);
 
-    // Arithmetic on a `_BitInt(N)` wider than WideInt is beyond what Cove computes.
-    if (value.type != nullptr && integer_width(value.type) > WIDE_BITS) {
+    // The unknown type of a constant the C compiler could not be asked about is no integer type, and arithmetic on a
+    // `_BitInt(N)` wider than WideInt is beyond what Cove computes.
+    if (value.type == nullptr || !is_integer(value.type) || integer_width(value.type) > WIDE_BITS) {
         return without_value(State::Unevaluated);
     }
 
-    return value.type != nullptr ? value : without_value(c_enum ? State::Unevaluated : State::Implementation);
-}
-
-/**
- * The integer type a value of `type` converts and computes as (C23 6.7.2.2): an integer builtin itself, a Cove enum's
- * fixed underlying type; null for any other enum, whose compatible type the implementation chooses.
- */
-const SemType *Checker::integer_type_of(const SemType *type) {
-    if (type->kind == SemKind::Builtin) {
-        return type;
-    }
-
-    const TagDecl *def = type->kind == SemKind::Tag ? type->tag->def : nullptr;
-
-    return def != nullptr && def->enum_base != nullptr ? _types.without_quals(lower_type(def->enum_base)) : nullptr;
+    return value;
 }
 
 /**
@@ -525,9 +513,38 @@ const SemType *Checker::enum_constants_type(const TagDecl &tag) {
 }
 
 const SemType *Checker::enumerator_type(const Enumerator &enumerator) {
-    const SemType *type = enum_constants_type(*enumerator.owner);
+    const SemType *type = constant_type(enumerator);
 
-    return type != nullptr ? type : _types.builtin(BuiltinKind::Int);
+    return type != nullptr ? type : _types.unknown();
+}
+
+/**
+ * The type of the Cove enumerator `enumerator` once its enum is complete: the C compiler's answer when it was asked
+ * (TagInfo::constant_types, spec 7.4), else its enum's constants' type; null while that is open.
+ */
+const SemType *Checker::constant_type(const Enumerator &enumerator) {
+    const TagInfo &tag = *lower_tag(enumerator.owner)->tag;
+    auto asked = tag.constant_types.find(enumerator.name.name);
+
+    return asked != tag.constant_types.end() ? asked->second : enum_constants_type(*enumerator.owner);
+}
+
+/**
+ * The type of the C name `path` binds as a value: an enumeration constant's the C compiler gave, when it was asked
+ * (TagInfo::constant_types, spec 7.4), else the one its header gives (CName::type), as the spelling module reads it.
+ */
+const SemType *Checker::c_value_type(const NamePath &path) {
+    const CName &c = *path.c_decl;
+    const SemType *type = view_in(spelling_module(path), c.type);
+
+    if (c.enum_type == nullptr || c.enum_type->kind != SemKind::Tag) {
+        return type;
+    }
+
+    const auto &asked = c.enum_type->tag->constant_types;
+    auto found = asked.find(path.segments.back().name);
+
+    return found != asked.end() ? found->second : type;
 }
 
 /**
@@ -549,13 +566,177 @@ ConstantValue Checker::enumerator_value(const Enumerator &enumerator) {
     const SemType *int_type = _types.builtin(BuiltinKind::Int);
     const SemType *type = building && tag.enum_base == nullptr
                               ? (value.state == State::Known && holds_integer(int_type, value.value) ? int_type : nullptr)
-                              : enum_constants_type(tag);
+                              : constant_type(enumerator);
 
     if (value.state != State::Known) {
         return value;
     }
 
     return type != nullptr ? known(value.value, type) : without_value(State::Unevaluated);
+}
+
+void Checker::decide_enum_types(const EnumTypeAnswers &answers) {
+    HeaderConstants constants = header_constants();
+    OpenEnums open;
+    FixedEnums fixed;
+    std::vector<Expr *> typed;  // the expressions typed in the current round (_round_exprs)
+
+    // The header enums first, as lower_tag below adds Cove ones to the deque.
+    for (TagInfo &tag : _types.tags()) {
+        if (tag.kind == TagKind::Enum && tag.def == nullptr) {
+            open.emplace_back(&tag, nullptr);
+        }
+    }
+
+    for (const auto &module : _program.modules) {
+        _module = module.get();
+
+        for (const TagDecl &decl : module->ast.all<TagDecl>()) {
+            TagInfo *tag = decl.kind == TagKind::Enum && decl.has_body ? lower_tag(&decl)->tag : nullptr;
+
+            if (tag != nullptr && decl.enum_base != nullptr) {
+                fixed.emplace_back(&decl, module.get());
+            } else if (tag != nullptr) {
+                open.emplace_back(tag, module.get());
+            }
+        }
+    }
+
+    _round_exprs = &typed;
+    ask_in_rounds(open, fixed, constants, answers);
+    _round_exprs = nullptr;
+}
+
+/**
+ * Ask the C compiler about the `open` enums in rounds, each round every one whose question is complete, as its answers
+ * may complete other enums' values, until a round asks nothing; drop each enum answered from `open`. Each round first
+ * lowers the `fixed` types still unknown, which a `typeof` may make depend on an answer, and forgets at its end what it
+ * computed with the types still open: values, declared types and expressions' types.
+ */
+void Checker::ask_in_rounds(OpenEnums &open, const FixedEnums &fixed, const HeaderConstants &constants,
+                            const EnumTypeAnswers &answers) {
+    for (bool asked = true; asked;) {
+        std::vector<EnumQuestion> questions;
+
+        for (const auto &[decl, module] : fixed) {
+            _module = module;
+            TagInfo &tag = *lower_tag(decl)->tag;
+            const SemType *base = tag.underlying == nullptr ? _types.without_quals(lower_type(decl->enum_base)) : nullptr;
+
+            // C23 6.7.2.2 allows an integer type that is not bit-precise, and the C compiler reports any other.
+            if (base != nullptr && base->kind == SemKind::Builtin && is_integer(base) && !is_bit_int(base)) {
+                tag.underlying = base;
+            }
+        }
+
+        for (const auto &[tag, module] : open) {
+            _module = module != nullptr ? module : _module;
+            std::optional<EnumQuestion> question = enum_question(*tag, constants);
+
+            if (question.has_value()) {
+                questions.push_back(std::move(*question));
+            }
+        }
+
+        std::vector<EnumAnswer> given = questions.empty() ? std::vector<EnumAnswer>{} : answers(questions);
+
+        for (size_t q = 0; q < questions.size(); q++) {
+            TagInfo &tag = *questions[q].tag;
+            tag.underlying = given[q].underlying;
+
+            for (size_t j = 0; j < questions[q].constants.size(); j++) {
+                tag.constant_types[questions[q].constants[j]] = given[q].constant_types[j];
+            }
+
+            std::erase_if(open, [&](const auto &entry) { return entry.first == &tag; });
+        }
+
+        for (Expr *expr : *_round_exprs) {
+            expr->sem = nullptr;
+            expr->auto_derefs = 0;
+        }
+
+        _round_exprs->clear();
+        _enum_values.clear();
+        _decl_types.clear();
+        asked = !questions.empty();
+    }
+}
+
+/**
+ * The question that asks the C compiler `tag`'s underlying type and the types of its constants that could differ from
+ * C23's (spec 7.4): a header enum's at once, a Cove enum's once every value is known; nullopt before. A Cove enum whose
+ * value uses an asked header constant waits for the answer, as the constant has the open enum's type until then.
+ */
+std::optional<EnumQuestion> Checker::enum_question(TagInfo &tag, const HeaderConstants &header_constants) {
+    EnumQuestion question{.tag = &tag, .values = {}, .constants = {}, .spelling = tag.name};
+    NamedConstants constants;
+
+    if (tag.def != nullptr) {
+        const std::vector<ConstantValue> &values = enum_values(*tag.def);
+
+        for (size_t i = 0; i < values.size(); i++) {
+            if (values[i].state != State::Known) {
+                return std::nullopt;
+            }
+
+            question.values.push_back(values[i].value);
+            constants.emplace(tag.def->enumerators[i].name.name, values[i].value);
+        }
+    } else if (auto found = header_constants.find(&tag); found != header_constants.end()) {
+        constants = found->second;
+    }
+
+    const SemType *int_type = _types.builtin(BuiltinKind::Int);
+    auto fits = [&](const auto &constant) {
+        return constant.second.has_value() && holds_integer(int_type, *constant.second);
+    };
+
+    // `enum <anonymous>`, the name TypeTable::make_tag gives a tag without one.
+    if (tag.def == nullptr && tag.name.ends_with(" <anonymous>")) {
+        auto outside = std::ranges::find_if(constants, [&](const auto &c) { return c.second && !fits(c); });
+        question.spelling = outside != constants.end() ? "__typeof__(" + outside->first + ")" : "";
+    }
+
+    // When every value fits `int`, every compiler gives each constant `int`.
+    if (std::ranges::all_of(constants, fits)) {
+        return question;
+    }
+
+    for (const auto &constant : constants) {
+        // C23 6.7.2.2 gives such a constant the enum's type though `int` holds it, and clang before 20 `int`.
+        if (fits(constant) || !constant.second.has_value()) {
+            question.constants.push_back(constant.first);
+        }
+
+        // A header enum's constant has the enum's type, C23's answer: until the compiler's arrives for one asked, and
+        // for one outside `int`, which libclang gives the enum's underlying type, as clang 18 does, which C cannot
+        // tell from it.
+        if (tag.def == nullptr) {
+            tag.constant_types[constant.first] = _types.tag_type(tag);
+        }
+    }
+
+    return question;
+}
+
+/** Each header enum's constants, from every entry of every C context, once by name (spec 7.4). */
+HeaderConstants Checker::header_constants() {
+    HeaderConstants constants;
+
+    for (const auto &[file, context] : _program.c_contexts) {
+        for (const std::vector<CDeclarations> *entries : {&context.names, &context.hidden}) {
+            for (const CDeclarations &entry : *entries) {
+                for (const auto &[name, c] : entry.values) {
+                    if (c.enum_type != nullptr && c.enum_type->kind == SemKind::Tag) {
+                        constants[c.enum_type->tag].emplace(name, c.constant);
+                    }
+                }
+            }
+        }
+    }
+
+    return constants;
 }
 
 } // namespace cove
