@@ -142,11 +142,19 @@ std::vector<Loc> misplaced_includes(const std::vector<Token> &tokens) {
 } // namespace
 
 bool lex_module(Module &module) {
+    // From the end of the import section's last `;`, so that a comment before the first declaration is recorded too:
+    // only blanks and comments lie between them.
+    const std::vector<Import> &imports = module.imports.imports;
+    LexRecords records;
+
     try {
-        module.tokens = tokenize(*module.file, module.imports.body_offset);
+        module.tokens = tokenize(*module.file, imports.empty() ? 0 : imports.back().end.offset + 1, &records);
     } catch (const FatalError &) {
         return false;
     }
+
+    module.comments = std::move(records.comments);
+    module.directive_names = std::move(records.directive_names);
 
     for (const Token &token : module.tokens) {
         if (token.kind == TokenKind::Directive) {
@@ -179,6 +187,7 @@ void drop_skipped_lines(Module &module, const std::vector<bool> &kept) {
 
     std::vector<Token> tokens;
     std::vector<std::pair<uint32_t, uint32_t>> kept_lines;
+    std::vector<Loc> kept_names;
     bool active = true;  // the lines after the last preprocessor line met are kept
     size_t index = 0;
 
@@ -188,6 +197,7 @@ void drop_skipped_lines(Module &module, const std::vector<bool> &kept) {
 
         if (directive && keep) {
             kept_lines.push_back(lines[index]);
+            kept_names.push_back(module.directive_names[index]);
         }
 
         if (directive) {
@@ -199,6 +209,7 @@ void drop_skipped_lines(Module &module, const std::vector<bool> &kept) {
 
     module.tokens = std::move(tokens);
     module.directive_lines = std::move(kept_lines);
+    module.directive_names = std::move(kept_names);
 }
 
 bool report_misplaced_includes(const Module &module) {

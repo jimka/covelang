@@ -26,12 +26,13 @@ const POINTERS = new Set(['variable', 'parameter', 'property']);
 
 /**
  * What the call hierarchy says of the calls it cannot follow: a use that takes a function's address, a macro call's
- * argument that names it, a call through its trait's function from an impl function's hierarchy, a call through a
- * pointer and a macro's call.
+ * argument that names it, a read of a value that can be called, a call through its trait's function from an impl
+ * function's hierarchy, a call through a pointer and a macro's call.
  */
 const UNFOLLOWED = {
     address: 'takes its address: calls through that pointer are not followed',
     macro: 'passes it to a macro: what the expansion does with it is not followed',
+    read: 'reads it: calls through the value read are not followed',
     pointer: 'calls through this pointer: the functions it points to are not followed',
     expansion: 'a macro: the calls in its expansion are not followed',
 };
@@ -269,23 +270,29 @@ function fileItem(file, detail) {
 
 /**
  * The calls the item's function makes, by callee: each call inside its definition, of a function or method, through a
- * pointer a variable, parameter or field holds, or of a macro, the last two with what they cannot follow (UNFOLLOWED).
+ * pointer a variable, parameter or field holds, or of a macro, the last two with what they cannot follow (UNFOLLOWED);
+ * and by callee and how, each function, method or value that can be called by its type (a `callable` line) whose
+ * address it takes, that it passes to a macro or whose value it reads, with what that use cannot follow.
  */
 function outgoing(item) {
     const now = currentPlaces();
     const target = now(item.index, item.target);
     const body = target ? definitionOf(placeKey(target), now) : null;
     const calls = new Map(); // callee's place -> its item and the calls' ranges
-    const inside = r => r.role === 'use' && r.target && r.access === 'call' && holds(body.block, r);
+    const callable = r => CALLABLE.has(r.kind) || body.index.callables.has(placeKey(r.target));
+    const passed = r => ['address', 'macro', 'read'].includes(r.access) && callable(r);
+    const inside = r => r.role === 'use' && r.target && (r.access === 'call' || passed(r)) && holds(body.block, r);
 
     for (const r of body ? body.index.get(body.file).records.filter(inside) : []) {
         const at = now(body.index, { file: body.file, line: r.line }); // none on a line edited since the check
-        const shown = CALLABLE.has(r.kind) ? [undefined, r.detail] : r.kind === 'macro'
-            ? ['Constant', UNFOLLOWED.expansion] : POINTERS.has(r.kind) ? ['Variable', UNFOLLOWED.pointer] : null;
+        const kind = CALLABLE.has(r.kind) ? undefined : 'Variable';
+        const shown = r.access !== 'call' ? [kind, UNFOLLOWED[r.access]] : CALLABLE.has(r.kind) ? [undefined, r.detail]
+            : r.kind === 'macro' ? ['Constant', UNFOLLOWED.expansion] : POINTERS.has(r.kind)
+                ? ['Variable', UNFOLLOWED.pointer] : null;
 
         if (at && shown) {
             const range = new vscode.Range(at.line, r.start, at.line, r.end);
-            grouped(calls, itemOf(body.index, body.file, r, ...shown), range);
+            grouped(calls, itemOf(body.index, body.file, r, ...shown), range, r.access === 'call' ? '' : r.access);
         }
     }
 

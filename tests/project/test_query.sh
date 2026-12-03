@@ -185,9 +185,10 @@ prints 'lines.cove:5:5: function main: calls on lines 6, 62' q callers twice lin
 [ "$(q show main lines.cove | wc -l)" -eq 52 ]
 prints '      | … (to line 63)' bash -c '"$COVE" query show main lines.cove | tail -1'
 
-# How a function is used: a call, its address taken in a body and at file scope, a pointer and a macro called, and a
-# name passed to a macro; a declaration over two lines, one with a `//` in a string, the file's own macro by its name, a
-# function shown by its definition, a C declaration found by its name.
+# How a function is used: a call, also in a macro's expansion as libclang reads it, its address taken in a body and
+# at file scope, a pointer and a macro called; what a body calls and the functions whose address it takes; a
+# declaration over two lines, one with a `//` in a string and a doc comment after it, the file's own macro by its name,
+# a function shown by its definition, a C declaration found by its name.
 cat >calls.cove <<'COVE'
 #define CALL(f) f(1)
 
@@ -218,10 +219,9 @@ int area(int side) {
 COVE
 prints 'calls.cove: file scope: takes its address on line 8 (calls through that pointer are not followed)
 calls.cove:14:5: function main: takes its address on line 15 (calls through that pointer are not followed)
-calls.cove:14:5: function main: calls on line 16
-calls.cove:14:5: function main: passes it to a macro on line 18 (what the expansion does with it is not followed)' \
-    q callers twice calls.cove
+calls.cove:14:5: function main: calls on lines 16, 18' q callers twice calls.cove
 prints 'calls.cove:14:5: function main: int main()
+  calls.cove:4:1: function twice: takes its address on line 15 (calls through that pointer are not followed)
   calls.cove:4:1: function twice: static int twice(int x)
   calls.cove:15:11: variable fp: calls through it on line 18: the functions it points to are not followed
   calls.cove:1:9: macro CALL: calls on line 18: the calls in its expansion are not followed
@@ -246,8 +246,8 @@ printf 'import c "kit.h";\n\nint main() {\n    return kit_sum(1, -1);\n}\n' >kit
 printf 'int counter;\n\nint main() {\n    int *p = &counter;\n\n    return *p;\n}\n' >vars.cove
 prints '(none)' q callers counter vars.cove
 # A pointer to a function can be called, a variable, a field or a parameter, so its address taken, its value read and a
-# macro argument naming it are listed as a function's are; a call through `*` calls it, while `(*to)(3)` calls what
-# `to` points to and reads `to`.
+# macro argument naming it are listed as a function's are; a call through `*` calls it, and so does a macro whose
+# expansion calls its argument; a pointer to such a pointer can be called too, so `(*to)(3)` calls `to`.
 cat >ptrs.cove <<'COVE'
 #define CALL(f) f(1)
 
@@ -284,17 +284,42 @@ COVE
 prints 'ptrs.cove:9:5: function run: takes its address on line 10 (calls through that pointer are not followed)
 ptrs.cove:9:5: function run: reads it on line 11 (calls through the value read are not followed)
 ptrs.cove:9:5: function run: calls on line 13
-ptrs.cove:9:5: function run: passes it to a macro on line 13 (what the expansion does with it is not followed)
 ptrs.cove:16:5: function main: reads it on line 19 (calls through the value read are not followed)' q callers cb ptrs.cove
-prints '(none)' q callers ptrs.cove:10:12 ptrs.cove
+prints 'ptrs.cove:9:5: function run: calls on line 13' q callers ptrs.cove:10:12 ptrs.cove
 prints 'ptrs.cove:26:5: function apply: takes its address on line 27 (calls through that pointer are not followed)
 ptrs.cove:26:5: function apply: reads it on line 28 (calls through the value read are not followed)
-ptrs.cove:26:5: function apply: calls on line 30
-ptrs.cove:26:5: function apply: passes it to a macro on line 30 (what the expansion does with it is not followed)' \
-    q callers Ops::op ptrs.cove
-prints 'ptrs.cove:26:5: function apply: calls on line 30
-ptrs.cove:26:5: function apply: passes it to a macro on line 30 (what the expansion does with it is not followed)' \
-    q callers ptrs.cove:26:31 ptrs.cove
+ptrs.cove:26:5: function apply: calls on line 30' q callers Ops::op ptrs.cove
+prints 'ptrs.cove:26:5: function apply: calls on line 30' q callers ptrs.cove:26:31 ptrs.cove
+
+# What the index says, not the text (docs/build.md, The editor index): a qualifier names a module by its name, so
+# `source::geo::twice` names nothing; a script's declaration, in a file without `.cove`, is found once, as only a
+# `cdecl` line makes a declaration C's; a declaration is cut where its doc comment starts, after a digit separator;
+# a body's callees list a function whose address it passes to a C function.
+fails "cove: error: no declaration named 'source::geo::twice'" q def source::geo::twice
+printf '#!/usr/bin/env -S cove run\nint twice(int x) {\n    return 2 * x;\n}\n\nint main() {\n    return twice(0);\n}\n' >tool
+prints 'tool:2:5: function twice: int twice(int x)' q def twice tool
+printf 'int n = 1'"'"'000; // thousand\n\nint main() {\n    return n;\n}\n' >sep.cove
+prints "sep.cove:1:5: variable n: int n = 1'000;" q def n sep.cove
+cat >sorts.cove <<'COVE'
+import std::libc::stdlib;
+
+int compare(const void *a, const void *b) {
+    return *(const int *)a - *(const int *)b;
+}
+
+void sort_all(int *v, size_t n) {
+    qsort(v, n, sizeof *v, compare);
+}
+
+int main() {
+    int v[2] = { 2, 1 };
+    sort_all(v, 2);
+
+    return v[0] - 1;
+}
+COVE
+[[ $(q callees sort_all sorts.cove) == *'
+  sorts.cove:3:5: function compare: takes its address on line 8 (calls through that pointer are not followed)' ]]
 
 # Unsaved text: the editor's main.cove with a function at its end, while the file on disk is unchanged.
 cp source/main.cove main.saved

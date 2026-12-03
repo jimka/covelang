@@ -4,19 +4,13 @@
 
 // Unused imports (docs/editors.md): the `unused` lines of the index, each an import, an entry of its list or its
 // `{ * }` that the file does not use, shown faded as hints, with a quick fix each and "Remove all unused imports" for
-// Organize Imports, the edits computed from the document's text; a status bar item while the active file's index
-// judged no import because the program had errors; and the import a C name that is not visible needs, from the
-// index's `hidden` lines, as the quick fix of its warning.
+// Organize Imports, the edits computed from the places of the index's `importstmt` and `importentry` lines; a status
+// bar item while the active file's index judged no import because the program had errors; and the import a C name
+// that is not visible needs, from the index's `hidden` lines, as the quick fix of its warning.
 'use strict';
 
 const vscode = require('vscode');
 const { entryOf, placeKey } = require('./index');
-
-/** The start of an import statement: its path, then the alias after `as`, if any. */
-const IMPORT = /^(?:export\s+)?import\s+([\w:]+)(?:\s+as\s+(\w+))?/;
-
-/** An entry of an import's list: `*`, or a name with its alias. */
-const ENTRY = /\*|\w+(?:\s+as\s+\w+)?/g;
 
 /**
  * Register the hints, their code actions and the status bar item, refreshed when an index changes, when a document
@@ -42,7 +36,8 @@ function registerUnusedImports(context, index) {
     const showPause = () => {
         const document = vscode.window.activeTextEditor?.document;
         const index = document && entryOf(document)?.index;
-        const paused = /^\s*import\b/m.test(document?.getText() ?? '') && !index?.kept && index?.paused;
+        const statements = index?.statements.get(document.uri.fsPath) ?? [];
+        const paused = statements.length > 0 && !index.kept && index.paused;
         item.text = `$(eye-closed) Unused imports paused: ${paused} error${paused === 1 ? '' : 's'}`;
 
         if (paused) {
@@ -67,43 +62,38 @@ function registerUnusedImports(context, index) {
             { provideCodeActions: actionsFor }, { providedCodeActionKinds: kinds }));
 }
 
-/** The findings of a document, from its index's `unused` lines on lines not edited since; none while paused or kept. */
+/** The findings of a document, from its index's `unused` lines; none while paused or kept. */
 function unusedIn(document) {
     const found = entryOf(document);
-    const places = found && !found.index.paused && !found.index.kept ? found.index.unused.get(document.uri.fsPath) ?? []
-        : [];
-    const now = places.map(place => ({ ...place, line: found.mapping.toCurrent(place.line) }));
+    const index = found?.index;
+    const places = found && !index.paused && !index.kept ? index.unused.get(document.uri.fsPath) ?? [] : [];
 
-    return findingsIn(document.getText().split('\n'), now.filter(place => place.line >= 0));
-}
-
-/** The name an import binds: its alias, else its path's last segment; from IMPORT's match. */
-function bindingOf(head) {
-    return head[2] ?? head[1].split('::').pop();
+    return findingsIn(index?.statements.get(document.uri.fsPath) ?? [], places, found?.mapping);
 }
 
 /**
- * The findings at places of a document's lines: a place whose text no longer starts an import, or whose entry is gone,
- * gives none; a statement with a comment inside gets its diagnostic on its first line, with no statement and no fix.
+ * The findings at places of unused imports, each in the statement that starts there, and only while every line of that
+ * statement maps to the document with one shift (lineMapping), its places moved by it; a place whose statement or
+ * entry the index does not hold gives none.
  *
+ * @param statements - the file's import statements (parseIndex's `statements`).
  * @param places - `{ line, character, name }`, name '' for the whole import and '*' for its `{ * }`.
- * @returns `{ statement, name, from, to, message, title }`, `from` and `to` the range as `{ line, character }`.
+ * @param mapping - lineMapping's, from the lines the check read to the document's.
+ * @returns `{ statement, name, from, to, message, title }`, the statement with its places moved, `from` and `to` the
+ * range as `{ line, character }`.
  */
-function findingsIn(lines, places) {
+function findingsIn(statements, places, mapping) {
     return places.flatMap(({ line, character, name }) => {
-        const head = IMPORT.exec(lines[line]?.slice(character) ?? '');
-        const statement = statementAt(lines, line, character);
-        const entry = statement?.entries.find(each => nameOf(each) === name);
+        const held = statements.find(each => each.start.line === line && each.start.character === character);
+        const statement = held && moved(held, mapping);
+        const entry = statement?.entries.find(each => each.name === name);
 
-        if (!head || (statement && name && !entry)) {
+        if (!statement || (name && !entry)) {
             return [];
         }
 
-        const binding = bindingOf(head);
-
-        const [from, to] = !statement ? [{ line, character }, { line, character: lines[line].length }]
-            : entry ? [statement.at(entry.start), statement.at(entry.end)]
-                : [statement.at(0), statement.at(statement.body.length)];
+        const { binding } = statement;
+        const [from, to] = entry ? [entry.start, entry.end] : [statement.start, after(statement.end)];
 
         const [message, title] = !name
             ? [`'${binding}' is imported but never used`, `Remove unused import '${binding}'`]
@@ -114,58 +104,36 @@ function findingsIn(lines, places) {
     });
 }
 
-/** An entry's name: its text up to the first blank, before `as`. */
-function nameOf(entry) {
-    return entry.text.split(/\s/)[0];
-}
-
 /**
- * The import statement that starts at a place, read up to its `;`; null when the text there starts no import, has no
- * `;` or has a comment before it.
- *
- * @returns `{ body, open, close, entries, at, binding, line, start, endLine }`: the text through `;`, the indexes of
- * `{` and `}` in it (-1 without a list), the entries between them as `{ text, start, end }` indexes into `body`, a
- * function turning such an index into the document's `{ line, character }`, the name the import binds, and its first
- * line, start and last line.
+ * A statement with its places moved to the document, when every line from its start to its `;` keeps one shift
+ * through `mapping`; null when one of them was edited, or lines were added or removed between them.
  */
-function statementAt(lines, line, character) {
-    let body = lines[line]?.slice(character) ?? '';
-    let endLine = line;
+function moved(statement, mapping) {
+    const shift = mapping.toCurrent(statement.start.line) - statement.start.line;
+    const lines = [...Array(statement.end.line - statement.start.line + 1).keys()].map(n => statement.start.line + n);
 
-    while (!body.includes(';') && endLine + 1 < lines.length) {
-        body += `\n${lines[++endLine]}`;
-    }
-
-    const head = IMPORT.exec(body);
-    const semicolon = body.indexOf(';');
-
-    if (!head || semicolon < 0 || /\/[*/]/.test(body.slice(0, semicolon))) {
+    if (lines.some(line => mapping.toCurrent(line) !== line + shift || mapping.toCurrent(line) < 0)) {
         return null;
     }
 
-    body = body.slice(0, semicolon + 1);
-    const open = body.indexOf('{');
-    const close = open < 0 ? -1 : body.indexOf('}', open);
+    const move = place => place && { line: place.line + shift, character: place.character };
 
-    const entries = open < 0 ? [] : [...body.slice(open + 1, close).matchAll(ENTRY)].map(match => ({ text: match[0],
-        start: open + 1 + match.index, end: open + 1 + match.index + match[0].length }));
+    return { ...statement, ...Object.fromEntries(['start', 'pathStart', 'pathEnd', 'headEnd', 'open', 'close', 'end']
+        .map(key => [key, move(statement[key])])), entries: statement.entries.map(entry => ({ ...entry,
+        start: move(entry.start), end: move(entry.end) })) };
+}
 
-    const at = index => {
-        const before = body.slice(0, index).split('\n');
-        const column = (before.length === 1 ? character : 0) + before.at(-1).length;
-
-        return { line: line + before.length - 1, character: column };
-    };
-
-    return { body, open, close, entries, at, binding: bindingOf(head), line, start: character,
-        endLine: at(body.length).line };
+/** The place after a one-character token's, as after a `;` or `}`. */
+function after(place) {
+    return { line: place.line, character: place.character + 1 };
 }
 
 /**
- * The spans that remove entries of a statement, or the whole statement: an entry before the last kept one with the
- * blanks up to the next; the entries after the last kept one from the end of that one, so that a trailing comma stays;
- * the list, from the end of the text before `{`, when none is kept.
+ * The spans that remove entries of a statement, or the whole statement: an entry before the last kept one with what
+ * stands up to the next; the entries after the last kept one from the end of that one, so that a trailing comma stays;
+ * the list, from the end of what stands before `{`, when none is kept.
  *
+ * @param statement - a finding's, with its places in the document.
  * @param names - the names of the entries to remove, `*` for `{ * }`; null for the whole import.
  * @returns `{ from, to }` places as `{ line, character }`, which do not overlap.
  */
@@ -174,19 +142,18 @@ function removal(lines, statement, names) {
         return wholeRemoval(lines, statement);
     }
 
-    const { entries, at } = statement;
-    const kept = entries.filter(entry => !names.includes(nameOf(entry)));
-    const span = (from, to) => ({ from: at(from), to: at(to) });
+    const { entries } = statement;
+    const kept = entries.filter(entry => !names.includes(entry.name));
 
     if (kept.length === 0) {
-        return [span(statement.body.slice(0, statement.open).trimEnd().length, statement.close + 1)];
+        return [{ from: statement.headEnd, to: after(statement.close) }];
     }
 
     const last = entries.indexOf(kept.at(-1));
     const spans = entries.slice(0, last).flatMap((entry, n) => (kept.includes(entry) ? [] :
-        [span(entry.start, entries[n + 1].start)]));
+        [{ from: entry.start, to: entries[n + 1].start }]));
 
-    return last < entries.length - 1 ? [...spans, span(entries[last].end, entries.at(-1).end)] : spans;
+    return last < entries.length - 1 ? [...spans, { from: entries[last].end, to: entries.at(-1).end }] : spans;
 }
 
 /**
@@ -194,11 +161,13 @@ function removal(lines, statement, names) {
  * comment after its `;`; else the statement with the blanks after it.
  */
 function wholeRemoval(lines, statement) {
-    const end = statement.at(statement.body.length);
+    const end = after(statement.end);
     const rest = lines[end.line].slice(end.character);
 
-    if (!/^\s*$/.test(lines[statement.line].slice(0, statement.start)) || !/^\s*(\/\/.*)?$/.test(rest)) {
-        return [{ from: statement.at(0), to: { line: end.line, character: end.character + rest.length -
+    const alone = /^\s*$/.test(lines[statement.start.line].slice(0, statement.start.character));
+
+    if (!alone || !/^\s*(\/\/.*)?$/.test(rest)) {
+        return [{ from: statement.start, to: { line: end.line, character: end.character + rest.length -
             rest.trimStart().length } }];
     }
 
@@ -206,7 +175,7 @@ function wholeRemoval(lines, statement) {
     const to = end.line + 1 < lines.length ? { line: end.line + 1, character: 0 }
         : { line: end.line, character: lines[end.line].length };
 
-    return [{ from: { line: statement.line, character: 0 }, to }];
+    return [{ from: { line: statement.start.line, character: 0 }, to }];
 }
 
 /**
@@ -215,8 +184,8 @@ function wholeRemoval(lines, statement) {
  */
 function actionsFor(document, range, context) {
     const lines = document.getText().split('\n');
-    const findings = unusedIn(document).filter(finding => finding.statement);
-    const imports = context.diagnostics.filter(d => d.source === 'cove').flatMap(d => importFor(document, lines, d));
+    const findings = unusedIn(document);
+    const imports = context.diagnostics.filter(d => d.source === 'cove').flatMap(d => importFor(document, d));
     const actions = findings.filter(finding => rangeOf(finding).intersection(range)).map(finding => {
         const action = new vscode.CodeAction(finding.title, vscode.CodeActionKind.QuickFix);
         action.edit = editOf(document.uri, lines, [finding]);
@@ -238,9 +207,10 @@ function actionsFor(document, range, context) {
 
 /**
  * The quick fix `Import '<module>'` for a diagnostic at a `hidden` place of the document's index: `import <module>;` on
- * a line after the file's last import statement, else before its first line; none for another diagnostic.
+ * the line after the `;` of the file's last import statement, else before its first line; none for another diagnostic,
+ * or while the line of that `;` was edited since the check.
  */
-function importFor(document, lines, diagnostic) {
+function importFor(document, diagnostic) {
     const found = entryOf(document);
     const { line, character } = diagnostic.range.start;
     const at = found && { file: document.uri.fsPath, line: found.mapping.toSaved(line), character };
@@ -250,12 +220,16 @@ function importFor(document, lines, diagnostic) {
         return [];
     }
 
-    const last = lines.map((text, n) => [IMPORT.test(text.trimStart()), n]).filter(([starts]) => starts).at(-1)?.[1];
-    const statement = last === undefined ? null : statementAt(lines, last, lines[last].search(/\S/));
-    const after = statement ? statement.endLine + 1 : last === undefined ? 0 : last + 1;
+    const last = (found.index.statements.get(document.uri.fsPath) ?? []).at(-1);
+    const end = last ? found.mapping.toCurrent(last.end.line) : -1; // the line of its `;` now
+
+    if (last && end < 0) {
+        return [];
+    }
+
     const action = new vscode.CodeAction(`Import '${module}'`, vscode.CodeActionKind.QuickFix);
     action.edit = new vscode.WorkspaceEdit();
-    action.edit.insert(document.uri, new vscode.Position(after, 0), `import ${module};\n`);
+    action.edit.insert(document.uri, new vscode.Position(last ? end + 1 : 0, 0), `import ${module};\n`);
     action.diagnostics = [diagnostic];
     action.isPreferred = true;
 
@@ -268,7 +242,7 @@ function editOf(uri, lines, findings) {
     const groups = new Map(); // a statement's line and start -> its findings
 
     for (const finding of findings) {
-        const key = `${finding.statement.line}:${finding.statement.start}`;
+        const key = `${finding.statement.start.line}:${finding.statement.start.character}`;
         groups.set(key, [...(groups.get(key) ?? []), finding]);
     }
 
@@ -297,4 +271,4 @@ function diagnosticOf(finding) {
     return diagnostic;
 }
 
-module.exports = { registerUnusedImports, findingsIn, statementAt, removal };
+module.exports = { registerUnusedImports, findingsIn, removal };

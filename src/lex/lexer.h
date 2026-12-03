@@ -51,6 +51,14 @@ bool is_keyword(std::string_view word);
 /** Every C23 and Cove keyword, for the editor index's keyword lines. */
 std::span<const std::string_view> keywords();
 
+/** What tokenize records beside the tokens: every comment, and each directive's name place, in order. */
+struct LexRecords {
+    std::vector<Comment> comments;
+
+    /** Per Directive token, the word after its own name, `WIDE` of `#define WIDE 3`; no file when none follows it. */
+    std::vector<Loc> directive_names;
+};
+
 /**
  * Converts source text to tokens on demand.
  *
@@ -67,8 +75,9 @@ public:
     /**
      * @param file - file to lex.
      * @param start_offset - byte offset to start at; it must lie between tokens.
+     * @param records - where to record the comments and directive names, or null.
      */
-    explicit Lexer(const SourceFile &file, uint32_t start_offset = 0);
+    explicit Lexer(const SourceFile &file, uint32_t start_offset = 0, LexRecords *records = nullptr);
 
     /** Return the next token; returns Eof tokens forever once the input is exhausted. */
     Token next();
@@ -88,6 +97,7 @@ private:
     void advance(size_t count = 1);
     Token make(TokenKind kind, size_t begin, const Loc &loc) const;
     Loc here() const;
+    bool blank_between(size_t from, size_t to) const;
 
     const SourceFile &_file;
     std::string_view _text;
@@ -95,6 +105,7 @@ private:
     uint32_t _line = 1;
     uint32_t _col = 1;
     bool _at_line_start = true;
+    LexRecords *_records = nullptr;
 };
 
 /**
@@ -104,9 +115,10 @@ private:
  * @param file - file to lex.
  * @param start_offset - byte offset to start at, between tokens; used to skip the import section, which the
  * pre-pass already read.
+ * @param records - where to record the comments and directive names, or null.
  * @returns the tokens, always terminated by one Eof token.
  */
-std::vector<Token> tokenize(const SourceFile &file, uint32_t start_offset);
+std::vector<Token> tokenize(const SourceFile &file, uint32_t start_offset, LexRecords *records = nullptr);
 
 /** True for an `#include` line. */
 bool is_include_directive(std::string_view directive);

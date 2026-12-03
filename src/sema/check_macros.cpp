@@ -79,11 +79,12 @@ bool holds_tag(const SemType *type) {
  * An argument of a macro call as a question writes it (spec 2.4): one kept as written or not checked by its role, a
  * literal and a name nothing binds or that names a C declaration, as written; a type that holds no tag as C spells it,
  * which names no declaration and lets `unsigned T` read; any other type as the stand-in typedef `__cove_arg_<n>`, and a
- * value as a stand-in lvalue of its Cove type, `(*(__cove_arg_<n> *)0)`, whose typedef `question` gains with its Cove
+ * value as a stand-in lvalue of its Cove type, `(*(__cove_arg_<n> *)0)`, `n` its `index` among the call's arguments,
+ * which MacroAnswer::accesses numbers by, whose typedef `question` gains with its Cove
  * tags, so that what the stand-in names is no reference of the expansion's. `0`, with `blocking` set to the argument's
  * type, when that is unknown or depends on a type parameter (blocked_call_type): the answer's references still count.
  */
-std::string Checker::question_argument(Expr *arg, MacroQuestion &question, const SemType *&blocking) {
+std::string Checker::question_argument(Expr *arg, size_t index, MacroQuestion &question, const SemType *&blocking) {
     bool literal = arg->kind == ExprKind::IntLiteral || arg->kind == ExprKind::FloatLiteral ||
                    arg->kind == ExprKind::CharLiteral || arg->kind == ExprKind::StringLiteral ||
                    arg->kind == ExprKind::BoolLiteral || arg->kind == ExprKind::NullptrLiteral;
@@ -117,7 +118,7 @@ std::string Checker::question_argument(Expr *arg, MacroQuestion &question, const
         return c_declaration(type, "");
     }
 
-    std::string stand_in = "__cove_arg_" + std::to_string(question.arguments++);
+    std::string stand_in = "__cove_arg_" + std::to_string(index);
     question.stand_ins += "typedef " + c_declaration(type, stand_in) + ";\n";
 
     return type_arg ? stand_in : "(*(" + stand_in + " *)0)";
@@ -146,9 +147,9 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
     std::string arguments;
     std::string name = call->lhs->name.segments.back().name;
 
-    for (Expr *arg : call->args) {
+    for (size_t i = 0; i < call->args.size(); i++) {
         const SemType *argument = nullptr;
-        arguments += (arguments.empty() ? "" : ", ") + question_argument(arg, question, argument);
+        arguments += (i == 0 ? "" : ", ") + question_argument(call->args[i], i, question, argument);
         blocking = blocking == nullptr ? argument : blocking;
     }
 
@@ -201,6 +202,7 @@ const SemType *Checker::expansion_type(Expr *expr) {
 
     std::string snippet = question.declarations + question.definitions + value_snippet(name, locals);
     const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags, path.loc().line);
+    expr->macro_answer = &answer;
     expr->addressable = answer.addressable;
     expr->null_pointer = question.null_answer(answer.null_pointer);
 
@@ -256,13 +258,15 @@ const SemType *Checker::member_macro_call_type(Expr *call, TagInfo &record, cons
     MacroQuestion question;
     std::string arguments;
 
-    for (const Expr *arg : call->args) {
+    for (size_t i = 0; i < call->args.size(); i++) {
+        const Expr *arg = call->args[i];
+
         if (is_unknown(arg->sem) || type_param_in(arg->sem) != nullptr) {
             return blocked_call_type(arg->sem, what);
         }
 
         add_cove_tags(arg->sem, true, question);
-        std::string stand_in = "__cove_arg_" + std::to_string(question.arguments++);
+        std::string stand_in = "__cove_arg_" + std::to_string(i);
         question.stand_ins += "typedef " + c_declaration(arg->sem, stand_in) + ";\n";
         arguments += std::string(arguments.empty() ? "" : ", ") + "(*(" + stand_in + " *)0)";
         question.for_constant = question.for_constant || !runtime_operand(arg);

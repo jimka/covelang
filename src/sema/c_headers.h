@@ -90,6 +90,12 @@ struct CName {
      */
     uint32_t directive = 0;
 
+    /**
+     * An object-like macro whose value probe has a type: whether evaluating its expansion may do more than give its
+     * value, as libclang reads it (has_effects), for cove check --index's `item` lines.
+     */
+    bool effects = false;
+
     /** An object-like macro's or enumeration constant's integer value, as libclang evaluates it (spec 7.13). */
     std::optional<WideInt> constant{};
 
@@ -99,6 +105,9 @@ struct CName {
     /** The lines its declaration spans, for cove check --index's span lines; 0 when not known. */
     unsigned first_line = 0;
     unsigned last_line = 0;
+
+    /** Its doc comment in its header, for cove check --index's doc lines (doc_comment); a 0 line for none. */
+    TextRange doc{};
 
     /** The declaration of its type, through pointers, arrays and a function's result; no file for none. */
     CPlace type_place{};
@@ -332,6 +341,19 @@ struct MacroAnswer {
 
     /** A role probe's answer (CReader::macro_roles): one role per argument. */
     std::vector<MacroRole> roles;
+
+    /**
+     * Read with `accesses`: whether evaluating the call's expansion may do more than give its value (has_effects), a
+     * volatile stand-in's read too; nullopt where C reports an error for the call.
+     */
+    std::optional<bool> effects;
+
+    /**
+     * Per argument of a macro call's question, by its stand-in `__cove_arg_<n>`, how the expansion uses it: `w` (it
+     * writes it), `c` (calls it), `a` (takes its address) or `r` (reads it); `?` for an argument it cannot tell, as one
+     * without a stand-in; none where C reports an error for the call (read_accesses).
+     */
+    std::string accesses;
 
     /** The returns question (CReader::returns): clang warns that control reaches the end of `__cove_returns__`. */
     bool falls_off = false;

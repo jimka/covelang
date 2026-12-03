@@ -16,7 +16,8 @@ namespace cove {
  * each module's file, in the order of the modules and of the names in each file, with how a use uses it, then the
  * file's blocks and the receiver of each `.`; then, sorted, the lines of each declaration's lines and its type's
  * declaration, of each impl, of what `m::name` reaches through each module and of the module names, names and tags
- * each file sees (spec 2.5); then the members of each receiver; then a line per pair of modules where the first can
+ * each file sees (spec 2.5), and of each import statement, argument and parameter list, doc comment, C declaration and
+ * module name; then the members of each receiver; then a line per pair of modules where the first can
  * call the second's impls (spec 3.5); last a line per keyword. The program is not const because an instance's fields
  * are built and types are made on first use.
  *

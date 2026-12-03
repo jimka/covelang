@@ -204,15 +204,29 @@ async function checkProposed(targets, texts) {
 }
 
 /**
- * The errors that cove does not report now: those whose message no current cove diagnostic of their file has, the
- * two compared after `normalize`, which applies to both sides.
+ * The errors that cove does not report now: per file, each current cove diagnostic answers one error of its message,
+ * the two compared after `normalize`, which applies to both sides, and the errors left are new.
  *
  * @param normalize - writes a message in a form that does not tell apart what the change may change, as a rename's
  * old and new name.
  */
 function newErrors(errors, normalize = message => message) {
-    return errors.filter(e => !vscode.languages.getDiagnostics(vscode.Uri.file(e.file))
-        .some(d => d.source === 'cove' && normalize(d.message) === normalize(e.message)));
+    const current = new Map(); // a file -> the count of each normalized message of its current cove errors
+
+    return errors.filter(e => {
+        if (!current.has(e.file)) {
+            const counts = new Map();
+            vscode.languages.getDiagnostics(vscode.Uri.file(e.file)).filter(d => d.source === 'cove')
+                .forEach(d => counts.set(normalize(d.message), (counts.get(normalize(d.message)) ?? 0) + 1));
+            current.set(e.file, counts);
+        }
+
+        const counts = current.get(e.file);
+        const left = counts.get(normalize(e.message)) ?? 0;
+        counts.set(normalize(e.message), left - 1);
+
+        return left <= 0;
+    });
 }
 
 /**

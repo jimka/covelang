@@ -4,8 +4,9 @@
 
 // Renaming and moving modules (docs/editors.md, Renaming and moving modules): F2 on a module's name gives the renames
 // of the module's files and its test file, and the handler of VS Code's file-rename event, which runs for those and
-// for the Explorer's, gives the import edits: each import path of a moved module from the text, and each use before
-// `::` of a name that changed from the index; refused when the new path, or the name it binds, would clash.
+// for the Explorer's, gives the import edits: each import path of a moved module, from the index's `importstmt` lines,
+// and each use before `::` of a name that changed, from its records and `qualifier` lines; refused when the new path,
+// or the name it binds, would clash.
 'use strict';
 
 const fs = require('fs');
@@ -14,15 +15,6 @@ const vscode = require('vscode');
 const { checkTarget, targetsOf } = require('./check');
 const { placeKey } = require('./index');
 const { localRoot, isLocal, nameError, currentIndexes, workspaceEdit, reportUnsearched } = require('./refactor');
-
-/** An identifier as cove's lexer reads one, as refactor.js's IDENTIFIER. */
-const NAME = '[A-Za-z_\\u{80}-\\u{10FFFF}][\\w\\u{80}-\\u{10FFFF}]*';
-
-/** An import of a module: group 1 up to its path, group 2 the path; not `import c "header"`. */
-const IMPORT = new RegExp(`^(\\s*(?:export\\s+)?import\\s+)(${NAME}(?:\\s*::\\s*${NAME})*)(?!\\s*")`, 'u');
-
-/** A line starting an import statement, of a module or a C header. */
-const IMPORT_LINE = /^\s*(?:export\s+)?import\b/;
 
 /** The refusal of a move of the module `main`, or of one to it. */
 const ENTRY = "'main' is the program's entry, source/main.cove.";
@@ -100,28 +92,23 @@ function pathError(Q, keywords) {
 }
 
 /**
- * The module imports of a file's lines.
+ * The module imports of a file, from its index's `importstmt` lines.
  *
- * @returns `{ line, start, end, path, aliased }` each: the path's place, in UTF-16 units from 0, the path with its
- * segments joined by `::`, and whether `as` follows it.
+ * @returns `{ line, start, endLine, end, path, aliased }` each: the path's place, in UTF-16 units from 0, the path
+ * with its segments joined by `::`, and whether an `as` alias follows it.
  */
-function importsOf(lines) {
-    return lines.flatMap((text, line) => {
-        const m = IMPORT.exec(text);
+function importsOf(index, file) {
+    return (index.statements.get(file) ?? []).filter(statement => statement.path).map(statement => {
+        const { pathStart, pathEnd, headEnd } = statement;
 
-        if (!m) {
-            return [];
-        }
-
-        const [start, end, aliased] = [m[1].length, m[0].length, /^\s*as\b/.test(text.slice(m[0].length))];
-
-        return [{ line, start, end, path: m[2].split(/\s*::\s*/).join('::'), aliased }];
+        return { line: pathStart.line, start: pathStart.character, endLine: pathEnd.line, end: pathEnd.character,
+            path: statement.path, aliased: headEnd.line !== pathEnd.line || headEnd.character !== pathEnd.character };
     });
 }
 
-/** Whether a record of an entry is followed by `::`. */
-function beforeColons(entry, r) {
-    return /^\s*::/.test(entry.lines[r.line].slice(r.end));
+/** Whether a record of a file is a segment before `::` outside an import, as the index's `qualifier` lines say. */
+function beforeColons(index, file, r) {
+    return index.qualifiers.has(placeKey({ file, line: r.line, character: r.start }));
 }
 
 /** The text of a record of an entry. */
@@ -140,7 +127,7 @@ function refuseClash(index, file, entry, name, own, root) {
     const bound = (index.bindings.get(file) ?? []).find(b => b.name === name && !own.has(b.file));
 
     const used = entry.records.find(r => r.kind !== 'namespace' && spelled(entry, r) === name &&
-        beforeColons(entry, r));
+        beforeColons(index, file, r));
 
     if (bound || used) {
         throw new Error(bound ? `${rel(root, file)}: '${name}' names another module there already.`
@@ -154,7 +141,7 @@ function refuseClash(index, file, entry, name, own, root) {
  *
  * @param indexes - the targets' indexes, current (currentIndexes).
  * @param moves - a Map from each moved module's path to its new one.
- * @returns `{ file, line, start, end, text }` each.
+ * @returns `{ file, line, start, endLine, end, text }` each.
  * @throws Error - the refusal, when a new path or a name it binds would clash.
  */
 function moveEdits(indexes, moves, target) {
@@ -163,12 +150,12 @@ function moveEdits(indexes, moves, target) {
     const taken = new Set(moves.values());
     const found = new Map(); // place key -> its edit, so that a file both indexes hold is edited once
 
-    const add = (file, line, start, end, text) => found.set(placeKey({ file, line, character: start }),
-        { file, line, start, end, text });
+    const add = (file, line, start, end, text, endLine = line) => found.set(placeKey({ file, line, character: start }),
+        { file, line, start, endLine, end, text });
 
     for (const index of indexes) {
         for (const [file, entry] of [...index].filter(([each]) => isLocal(each, target))) {
-            for (const im of importsOf(entry.lines)) {
+            for (const im of importsOf(index, file)) {
                 const Q = moves.get(im.path);
 
                 if (Q === undefined && taken.has(im.path)) {
@@ -179,7 +166,7 @@ function moveEdits(indexes, moves, target) {
                 const [old, neu] = [last(im.path), Q && last(Q)];
 
                 if (Q !== undefined) {
-                    add(file, im.line, im.start, im.end, Q);
+                    add(file, im.line, im.start, im.end, Q, im.endLine);
                 }
 
                 if (Q === undefined || im.aliased || old === neu) {
@@ -189,7 +176,7 @@ function moveEdits(indexes, moves, target) {
                 refuseClash(index, file, entry, neu, new Set(moduleFiles(root, im.path)), root);
 
                 entry.records.filter(r => r.kind === 'namespace' && owner.get(r.target?.file) === im.path &&
-                    spelled(entry, r) === old && beforeColons(entry, r) && !IMPORT_LINE.test(entry.lines[r.line]))
+                    spelled(entry, r) === old && beforeColons(index, file, r))
                     .forEach(r => add(file, r.line, r.start, r.end, neu));
             }
         }

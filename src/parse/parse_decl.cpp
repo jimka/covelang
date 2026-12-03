@@ -1382,9 +1382,11 @@ void Parser::parse_parameter_list(Type *function) {
 
         function->params.push_back(std::move(param));
 
-        if (!accept(",")) {
+        if (!at(",")) {
             break;
         }
+
+        function->commas.push_back(advance().loc);
     }
 }
 

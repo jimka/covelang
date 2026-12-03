@@ -56,6 +56,7 @@ struct CPlace {
     std::string file;
     unsigned line = 0;
     unsigned col = 0;
+    TextRange doc{};  // the doc comment of the member or tag declared there (doc_comment); a 0 line for none
 };
 
 /** A named member of a struct or union. */

@@ -106,6 +106,9 @@ dot|source/geo.cove|13|29|1
 dot|source/geo.cove|19|20|1
 dot|source/geo.cove|19|29|1
 binding|source/main.cove|geo|source/geo.cove
+cdecl|source/calc.h|1|5
+cdecl|source/calc.h|2|9
+doc|source/geo.cove|2|8|1|1|1|29
 export|source/geo.cove|Area|interface|source/geo.cove|7|7|0
 export|source/geo.cove|Point|struct|source/geo.cove|2|8|0
 export|source/main.cove|LIMIT|macro|source/calc.h|2|9|0
@@ -115,6 +118,20 @@ impl|source/geo.cove|11|6||0|0|source/geo.cove|2|8
 impl|source/geo.cove|17|15|source/geo.cove|7|7|source/geo.cove|2|8
 implements|source/geo.cove|18|9|source/geo.cove|8|9
 import|source/main.cove|Point|struct|source/geo.cove|2|8|0
+importentry|source/main.cove|1|1|1|14|1|19|Point
+importstmt|source/main.cove|1|1|1|8|1|11|1|11|1|12|1|20|1|21|geo|geo
+importstmt|source/main.cove|2|1|0|0|0|0|0|0|0|0|0|0|2|18||
+item|source/main.cove|6|51|0|6|56|6|58|none|0|0
+list|source/geo.cove|12|9|12|12|12|13|0|0
+list|source/geo.cove|18|9|18|13|18|14|0|0
+list|source/geo.cove|8|9|8|13|8|14|0|0
+list|source/main.cove|4|5|4|9|4|10|0|0
+list|source/main.cove|6|19|6|22|6|23|0|0
+list|source/main.cove|6|51|6|55|6|58|1|0
+module|source/geo.cove|geo
+module|source/main.cove|main
+qualifier|source/main.cove|6|40
+qualifier|source/main.cove|6|45
 span|source/calc.h|1|5|1|1|1
 span|source/calc.h|2|9|2|2|2
 span|source/geo.cove|12|9|12|12|14
@@ -1057,3 +1074,203 @@ int main() {
 COVE
 out=$(index)
 grep -qxP 'use\|source/main.cove\|4\|25\|3\|macro\|source/tag.h\|1\|9\|[^|]*\|read\|' <<<"$out"
+
+# The facts an editor reads in place of the text (docs/build.md, The editor index): each import statement's places,
+# `import a; import b;` two on one line, and its entries' with a name that is not ASCII, as bytes; an `[[export]]` C
+# name in an attribute list; doc comments by the one rule, a trailing one after a digit separator, none for a comment
+# that does not stand alone or follows another, a C declaration's, member's and tag's, marked C by `cdecl` lines;
+# each module's name; argument lists with each argument's effect: a macro's as libclang reads its expansion, where
+# it is used for one naming a local, `effect` for one that calls, stores or takes `sizeof` of a variable-length
+# array, `none` for a constant, a null pointer, a read and `sizeof` or `alignof` of a fixed type, `macro` for one C
+# cannot read; none for `sizeof` of a
+# fixed type, `alignof`, a cast and a `_Generic`'s controlling call; `effect` for a call, a volatile read and `sizeof`
+# of a variable-length array; and parameter lists with each parameter's name place, not a function pointer
+# parameter's own parameter's, none for an unnamed one; what can be called through an array or a pointer, called through a subscript
+# and `*`; how each macro argument is used, as libclang reads the expansion, `macro` for a C name written as written
+# and for an expansion C rejects; the own `#define`s in effect, from the top for hoisted ones, placed at their names
+# after blanks and a comment; the same lines again from the header and answer caches.
+mkdir -p facts/source
+printf '[project]\nname = "facts"\n' >facts/cove.project
+printf 'struct Fläche {\n    int a;\n}\n\nstruct Punkt {\n    int x;\n}\n' >facts/source/geometrie.cove
+printf 'int a_value(void) {\n    return 1;\n}\n' >facts/source/a.cove
+printf 'int b_value(void) {\n    return 2;\n}\n' >facts/source/b.cove
+printf '/* Doubles x. */\nint twice(int x); // the twice\n\n/** A node. */\nstruct node {\n    int id; // its id\n};\n' \
+    >facts/source/calc.h
+cat >facts/source/m.h <<'H'
+#define SET(a, v) ((a) = (v))
+#define CALL(f) (f)(1)
+#define ADDR(x) (&(x))
+#define READ(x) ((x) + 1)
+#define BAD(x) (x)->nope
+#define NEXT_ID next_id()
+int abs(int);
+#define TICK (abs(-1), 1)
+#define NULL_PTR ((void *)0)
+#define BUMP (n++)
+#define SZ(x) sizeof(x)
+#define VSZ(m) sizeof(int[abs(m)])
+#define AL(m) alignof(int[abs(m)])
+H
+cat >facts/source/main.cove <<'COVE'
+import geometrie { Fläche as F, Punkt };
+import a; import b;
+import c "calc.h";
+import c "m.h";
+
+// Counts.
+// Twice.
+int count = 0;
+int n = 1'000; // thousand
+int x; /* c */
+int y;
+/** a */ /** b */
+int z;
+#  define  WIDE 3
+#/* x */define NARROW 1
+
+[[nodiscard, export("area")]] int area_of(int side) {
+    return side * side;
+}
+
+int next_id(void) {
+    return 1;
+}
+
+int triple(int v) {
+    return 3 * v;
+}
+
+void take(int p, int q) {}
+
+volatile int v;
+
+int main() {
+    int k = 0;
+    take(NEXT_ID, (int)k);
+    take(sizeof(k), next_id());
+    take(v, 1);
+    SET(k, 2);
+    CALL(triple);
+    int *q = ADDR(k);
+    int m = READ(k);
+    CALL(abs);
+    int (*fps[2])(int) = { triple, triple };
+    int (**pp)(int) = &fps[0];
+    struct node nd = { twice(WIDE + NARROW) };
+    F f = { BAD(k) };
+    Punkt pt = { a::a_value() + b::b_value() };
+
+    return fps[0](k) + (*pp)(1) + *q + m + area_of(count + n + x + y + z) + nd.id + f.a + pt.x;
+}
+void reg(int (*cb)(int x), int n) {}
+void reg2(int (*)(int y), int n) {}
+int calls(int n) {
+    int grid[2][n];
+    int fixed[2][3];
+    take(_Generic(next_id(), int: 1), WIDE);
+    take(TICK, BAD(0));
+    take(sizeof(int[next_id()]), (int)alignof(int[next_id()]));
+    take(sizeof(grid[next_id()]), sizeof(fixed[next_id()]));
+    take(NULL_PTR == 0, 0);
+    take(READ(n), SET(n, 2));
+    take(SZ(n), VSZ(1));
+    take(AL(1), BUMP);
+    return 0;
+}
+COVE
+facts_lines=(
+    'importstmt|source/main.cove|1|1|1|8|1|17|1|17|1|18|1|40|1|41|geometrie|geometrie'
+    'importentry|source/main.cove|1|1|1|20|1|32|Fläche'
+    'importentry|source/main.cove|1|1|1|34|1|39|Punkt'
+    'importstmt|source/main.cove|2|1|2|8|2|9|2|9|0|0|0|0|2|9|a|a'
+    'importstmt|source/main.cove|2|11|2|18|2|19|2|19|0|0|0|0|2|19|b|b'
+    'importstmt|source/main.cove|3|1|0|0|0|0|0|0|0|0|0|0|3|18||'
+    'exported|source/main.cove|17|35|area'
+    'doc|source/main.cove|8|5|6|1|7|10'
+    'doc|source/main.cove|9|5|9|16|9|27'
+    'doc|source/main.cove|10|5|10|8|10|15'
+    'doc|source/calc.h|2|5|2|19|2|31'
+    'doc|source/calc.h|5|8|4|1|4|15'
+    'doc|source/calc.h|6|9|6|13|6|22'
+    'cdecl|source/calc.h|2|5'
+    'cdecl|source/calc.h|5|8'
+    'cdecl|source/calc.h|6|9'
+    'cdecl|source/main.cove|14|12'
+    'module|source/geometrie.cove|geometrie'
+    'module|source/main.cove|main'
+    'list|source/main.cove|29|6|29|10|29|23|0|0'
+    'item|source/main.cove|29|6|0|29|11|29|16||29|15'
+    'item|source/main.cove|29|6|1|29|17|29|23||29|22'
+    'list|source/main.cove|35|5|35|9|35|25|0|0'
+    'item|source/main.cove|35|5|0|35|10|35|17|macro|0|0'
+    'item|source/main.cove|35|5|1|35|18|35|25|none|0|0'
+    'item|source/main.cove|36|5|0|36|10|36|19|none|0|0'
+    'item|source/main.cove|36|5|1|36|20|36|30|effect|0|0'
+    'item|source/main.cove|37|5|0|37|10|37|11|effect|0|0'
+    'item|source/main.cove|37|5|1|37|12|37|14|none|0|0'
+    'list|source/main.cove|36|21|36|28|36|29|0|0'
+    'item|source/main.cove|51|6|0|51|10|51|26||51|16'
+    'item|source/main.cove|51|6|1|51|27|51|33||51|32'
+    'item|source/main.cove|52|6|0|52|11|52|25||0|0'
+    'item|source/main.cove|52|6|1|52|26|52|32||52|31'
+    'item|source/main.cove|56|5|0|56|10|56|37|none|0|0'
+    'item|source/main.cove|56|5|1|56|38|56|43|none|0|0'
+    'item|source/main.cove|57|5|0|57|10|57|14|effect|0|0'
+    'item|source/main.cove|57|5|1|57|15|57|22|macro|0|0'
+    'item|source/main.cove|58|5|0|58|10|58|32|effect|0|0'
+    'item|source/main.cove|58|5|1|58|33|58|62|none|0|0'
+    'item|source/main.cove|59|5|0|59|10|59|33|effect|0|0'
+    'item|source/main.cove|59|5|1|59|34|59|59|none|0|0'
+    'item|source/main.cove|60|5|0|60|10|60|23|none|0|0'
+    'item|source/main.cove|61|5|0|61|10|61|17|none|0|0'
+    'item|source/main.cove|61|5|1|61|18|61|28|effect|0|0'
+    'item|source/main.cove|62|5|0|62|10|62|15|none|0|0'
+    'item|source/main.cove|62|5|1|62|16|62|23|effect|0|0'
+    'item|source/main.cove|63|5|0|63|10|63|15|none|0|0'
+    'item|source/main.cove|63|5|1|63|16|63|21|effect|0|0'
+    'callable|source/main.cove|43|11'
+    'callable|source/main.cove|44|12'
+    'use|source/main.cove|49|12|3|variable|source/main.cove|43|11|int (int) *[]|call|'
+    'use|source/main.cove|49|26|2|variable|source/main.cove|44|12|int (int) * *|call|'
+    'use|source/main.cove|38|9|1|variable|source/main.cove|34|9|int|write|'
+    'use|source/main.cove|39|10|6|function|source/main.cove|25|5|int (int)|call|'
+    'use|source/main.cove|40|19|1|variable|source/main.cove|34|9|int|address|'
+    'use|source/main.cove|41|18|1|variable|source/main.cove|34|9|int|read|'
+    'use|source/main.cove|42|10|3|function|source/m.h|7|5|int (int)|macro|'
+    'use|source/main.cove|46|17|1|variable|source/main.cove|34|9|int|macro|'
+    'use|source/main.cove|45|30|4|macro|source/main.cove|14|12|int|read|'
+    'use|source/main.cove|45|37|6|macro|source/main.cove|15|16|int|read|'
+    'csee|source/main.cove|WIDE|macro|source/main.cove|14|12|0|0'
+    'csee|source/main.cove|NARROW|macro|source/main.cove|15|16|0|0'
+)
+# caches: the times the header and answer caches were written, which a warm run that reads them leaves alone.
+caches() {
+    stat -c '%n %.9Y' facts/build/debug/c/cove-c-headers.cache facts/build/debug/c/cove-c-macros.cache
+}
+for run in cold warm; do
+    before=$(caches 2>/dev/null || true)
+    out=$(cd facts && index)
+    [ "$run" = cold ] || [ "$(caches)" = "$before" ]
+
+    for line in "${facts_lines[@]}"; do
+        grep -qxF "$line" <<<"$out" || { echo "$run: missing $line" >&2; false; }
+    done
+
+    [[ $out != *'doc|source/main.cove|11|5|'* && $out != *'doc|source/main.cove|13|5|'* ]]
+done
+
+# Own lines in a body: a `#define` there counts from its line, until the `#undef` that ends it; a hoisted one from the
+# top (spec 2.4).
+cat >facts/source/main.cove <<'COVE'
+import std::libc::io;
+#define EARLY 1
+int f(void) {
+#define LATE 2
+    return EARLY + LATE;
+}
+#undef LATE
+int main(void) { return EARLY - f(); }
+COVE
+out=$(cd facts && index)
+grep -qxF 'csee|source/main.cove|EARLY|macro|source/main.cove|2|9|0|0' <<<"$out"
+grep -qxF 'csee|source/main.cove|LATE|macro|source/main.cove|4|9|4|7' <<<"$out"

@@ -62,7 +62,8 @@ std::span<const std::string_view> keywords() {
     return KEYWORDS;
 }
 
-Lexer::Lexer(const SourceFile &file, uint32_t start_offset) : _file(file), _text(file.text) {
+Lexer::Lexer(const SourceFile &file, uint32_t start_offset, LexRecords *records)
+    : _file(file), _text(file.text), _records(records) {
     advance(start_offset);
 
     // An interpreter line, `#!/usr/bin/env -S cove run`, is skipped to its newline, which keeps the line count
@@ -152,14 +153,22 @@ void Lexer::skip_trivia() {
 }
 
 /**
- * Skip one backslash-newline continuation, one `//` comment up to the newline, or one block comment.
+ * Skip one backslash-newline continuation, one `//` comment up to the newline, or one block comment, which `_records`
+ * gains with whether only blanks stand before it and after it on its lines.
  *
  * @return false when none of them starts at the cursor.
  */
 bool Lexer::skip_comment_or_continuation() {
+    Loc start = here();
+    bool line_comment = peek() == '/' && peek(1) == '/';
+
     if (peek() == '\\' && peek(1) == '\n') {
         advance(2);
-    } else if (peek() == '/' && peek(1) == '/') {
+
+        return true;
+    }
+
+    if (line_comment) {
         while (_pos < _text.size() && peek() != '\n') {
             advance();
         }
@@ -169,7 +178,20 @@ bool Lexer::skip_comment_or_continuation() {
         return false;
     }
 
+    if (_records != nullptr) {
+        size_t line_end = std::min(_text.find('\n', _pos), _text.size());
+        Comment comment{{start.line, start.col, _line, _col}, line_comment, false, false};
+        comment.alone_before = blank_between(start.offset - (start.col - 1), start.offset);
+        comment.alone_after = blank_between(_pos, line_end);
+        _records->comments.push_back(comment);
+    }
+
     return true;
+}
+
+/** True if only blanks stand between offsets `from` and `to` of the text. */
+bool Lexer::blank_between(size_t from, size_t to) const {
+    return _text.substr(from, to - from).find_first_not_of(" \t\f\v") == std::string_view::npos;
 }
 
 void Lexer::skip_block_comment() {
@@ -196,11 +218,22 @@ void Lexer::skip_block_comment() {
 Token Lexer::lex_directive() {
     Loc loc = here();
     size_t begin = _pos;
+    int words = 0;  // identifiers read since `#` with only blanks and comments between: its own name, then the next
+    Loc name;
+    advance();
 
     while (_pos < _text.size() && peek() != '\n') {
         char c = peek();
+        bool word = words < 2 && is_ident_start(c);
 
-        if (c == '"' || c == '\'') {
+        if (word) {
+            name = words++ == 1 ? here() : name;
+
+            while (is_ident_char(peek())) {
+                advance();
+            }
+        } else if (c == '"' || c == '\'') {
+            words = 2;
             advance();
 
             while (_pos < _text.size() && peek() != c && peek() != '\n') {
@@ -212,8 +245,13 @@ Token Lexer::lex_directive() {
                 advance();
             }
         } else if (!skip_comment_or_continuation()) {
+            words = c == ' ' || c == '\t' ? words : 2;
             advance();
         }
+    }
+
+    if (_records != nullptr) {
+        _records->directive_names.push_back(name);
     }
 
     size_t end = _pos;
@@ -322,33 +360,56 @@ Token Lexer::lex_punct() {
 }
 
 bool is_include_directive(std::string_view directive) {
-    size_t name_begin = directive.find_first_not_of(" \t", 1);
-
-    return name_begin != std::string_view::npos && directive.substr(name_begin, 7) == "include";
+    return directive_name(directive) == "include";
 }
 
-std::string directive_name(std::string_view directive) {
-    size_t begin = directive.find_first_not_of(" \t", 1);
-    size_t end = begin;
+namespace {
 
-    while (end < directive.size() && std::isalpha(static_cast<unsigned char>(directive[end])) != 0) {
+/**
+ * The offset of the first byte at or after `at` in a directive that is not a blank, a backslash-newline or a block
+ * comment, which C reads as a space (C23 5.1.1.2).
+ */
+size_t after_gap(std::string_view directive, size_t at) {
+    while (at < directive.size()) {
+        if (directive[at] == ' ' || directive[at] == '\t') {
+            at++;
+        } else if (directive.substr(at, 2) == "\\\n") {
+            at += 2;
+        } else if (directive.substr(at, 2) == "/*") {
+            at = std::min(directive.find("*/", at + 2), directive.size() - 2) + 2;
+        } else {
+            break;
+        }
+    }
+
+    return at;
+}
+
+/** The word of a directive at `begin`: its letters, or with `identifier` its letters, digits and `_`. */
+std::string_view word_at(std::string_view directive, size_t begin, bool identifier) {
+    size_t end = begin;
+    auto part = [identifier](unsigned char c) {
+        return std::isalpha(c) != 0 || (identifier && (std::isdigit(c) != 0 || c == '_'));
+    };
+
+    while (end < directive.size() && part(static_cast<unsigned char>(directive[end]))) {
         end++;
     }
 
-    return begin == std::string_view::npos ? "" : std::string(directive.substr(begin, end - begin));
+    return directive.substr(begin, end - begin);
+}
+
+} // namespace
+
+std::string directive_name(std::string_view directive) {
+    return std::string(word_at(directive, after_gap(directive, 1), false));
 }
 
 std::string macro_name(std::string_view directive) {
-    std::string word = directive_name(directive);
-    size_t begin = directive.find_first_not_of(" \t", directive.find(word) + word.size());
-    size_t end = begin;
+    size_t begin = after_gap(directive, 1);
+    size_t name = after_gap(directive, begin + word_at(directive, begin, false).size());
 
-    while (end < directive.size() && (std::isalnum(static_cast<unsigned char>(directive[end])) != 0 ||
-                                      directive[end] == '_')) {
-        end++;
-    }
-
-    return begin == std::string_view::npos ? "" : std::string(directive.substr(begin, end - begin));
+    return std::string(word_at(directive, name, true));
 }
 
 bool is_conditional_directive(std::string_view directive) {
@@ -370,8 +431,8 @@ void check_declared_name(std::string_view name, const Loc &loc) {
     }
 }
 
-std::vector<Token> tokenize(const SourceFile &file, uint32_t start_offset) {
-    Lexer lexer(file, start_offset);
+std::vector<Token> tokenize(const SourceFile &file, uint32_t start_offset, LexRecords *records) {
+    Lexer lexer(file, start_offset, records);
     std::vector<Token> tokens;
 
     while (true) {

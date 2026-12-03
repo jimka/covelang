@@ -146,7 +146,7 @@ const SemType *Checker::check_expr(Expr *expr) {
 const SemType *Checker::compute_type(Expr *expr) {
     switch (expr->kind) {
     case ExprKind::Name:
-        return expr->name.expansion_locals.empty() ? name_type(expr->name) : expansion_type(expr);
+        return expr->name.expansion_locals.empty() ? used_name_type(expr) : expansion_type(expr);
     case ExprKind::IntLiteral:
         return integer_literal_type(expr->text);
     case ExprKind::FloatLiteral:
@@ -438,6 +438,20 @@ const SemType *Checker::name_type(NamePath &path) {
     }
 
     return c_name_type(path);
+}
+
+/**
+ * The type of `expr`, a name, as name_type gives it; for an object-like macro its batch probe gave no type, which
+ * c_name_type asks libclang about where it is used, that answer too, kept on the name (Expr::macro_answer) for the
+ * index's effects.
+ */
+const SemType *Checker::used_name_type(Expr *expr) {
+    const CName *c = expr->name.c_decl;
+    bool asked = c != nullptr && c->kind == CKind::Macro && !c->function_like && !c->names_type && is_unknown(c->type);
+    const SemType *type = name_type(expr->name);
+    expr->macro_answer = asked ? macro_value(expr->name) : nullptr;
+
+    return type;
 }
 
 /**
