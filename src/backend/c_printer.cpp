@@ -804,6 +804,16 @@ std::string inline_copy_name(const Symbol &function, bool always) {
     return function.c_name + (always ? ALWAYS_INLINE_SUFFIX : "__inline__");
 }
 
+std::string ordinary_copy_name(const Symbol &function) {
+    std::string name = function.is_generic() ? active_instances().printed_copy() : function.c_name;
+
+    if (name.ends_with(ALWAYS_INLINE_SUFFIX)) {
+        name.resize(name.rfind(ALWAYS_INLINE_SUFFIX));
+    }
+
+    return name;
+}
+
 std::string function_head(const Decl &function, std::string_view specifiers, const std::string &name) {
     const DeclGroup &group = *function.group;
     std::string attrs = attributes_text(group.attrs);

@@ -1,6 +1,10 @@
 # Generated C
 
-The C files Cove writes and removes; known gaps only.
+The C files Cove writes and removes, and the debugger's names file; known gaps.
+
+## Plan choices
+
+Beside the generated C, a build of an executable with debug information writes `<executable>.cove-names`, the debugger scripts' Cove names, and a build without debug information removes it (editor-accuracy-debugger plan, 2026-12-01; debug-information.md).
 
 ## Known gaps
 

@@ -96,6 +96,12 @@ constexpr const char *ALWAYS_INLINE_SUFFIX = "__always_inline__";
 std::string inline_copy_name(const Symbol &function, bool always);
 
 /**
+ * The C name of `function`'s definition being printed, or of the generic copy being printed, an always-inline copy's
+ * being its ordinary copy's: what a mock's hook and the names file go by.
+ */
+std::string ordinary_copy_name(const Symbol &function);
+
+/**
  * `[[attrs]] <specifiers>[_Noreturn ]<result> <name>(<params>)`: a function's head under `name`, with its group's and
  * declarator's C attributes and the specifiers after the attributes.
  */

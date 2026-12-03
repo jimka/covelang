@@ -2296,6 +2296,15 @@ impl Point {
     }
 }
 
+// A struct named `ret`: a Vec of it ends in `__ret` as a method's results struct does, yet is a Vec.
+struct ret {
+    int a;
+}
+
+int twice(int x) {
+    return x * 2;
+}
+
 int main() {
     Str view = "hello";
     String small = {};
@@ -2306,7 +2315,10 @@ int main() {
     Error ok = {};
     Error bad = { 2, 1 };
     Point p = { 3, 4 };
+    Vec<ret> rets = {};
+    ret five = { 5 };
 
+    (void)rets.push(five);
     (void)small.append("short");
     (void)big.append("a string that is too long to stay inline");
 
@@ -2318,17 +2330,28 @@ int main() {
     (void)few.push(7);
     (void)many.push(60);
     int last, bool popped = many.pop();
+    [[inline]] int doubled = twice(rets.at(0).a);
 
-    return p.sum() + (int)view.len + ok.code + bad.code + last + popped - 75;
+    return p.sum() + (int)view.len + ok.code + bad.code + last + popped + doubled - 85;
 }
 END
 "$COVE" build printers.cove -o printers
 
+# A C program's own `a__b` is no Cove name: with no names file, its frame keeps the C name.
+printf 'int a__b(void) { return 0; }\nint main(void) { return a__b(); }\n' >plain.c
+cc -g -O0 plain.c -o plain
+
 if command -v gdb >/dev/null; then
-    gdb -batch -nx -ex 'set debuginfod enabled off' -ex "source $ext/debugger/cove_gdb.py" -ex 'break printers__Point__sum' \
-        -ex run -ex 'bt 2' -ex up -ex 'p view' -ex 'p small' -ex 'p big' -ex 'p numbers' -ex 'p few' -ex 'p many' \
-        -ex 'p ok' -ex 'p bad' -ex 'info locals' ./printers >gdb.out 2>&1
+    # Frames by the names file: a generic copy with its type arguments, then an [[inline]] copy, then a method.
+    gdb -batch -nx -ex 'set debuginfod enabled off' -ex "source $ext/debugger/cove_gdb.py" \
+        -ex 'break std__vec__Vec__push__int' -ex 'break printers__twice__always_inline__' -ex 'break printers__Point__sum' \
+        -ex run -ex 'bt 1' -ex 'delete 1' -ex continue -ex 'bt 1' -ex continue -ex 'bt 2' -ex up -ex 'p view' \
+        -ex 'p small' -ex 'p big' -ex 'p numbers' -ex 'p few' -ex 'p many' -ex 'p ok' -ex 'p bad' -ex 'p rets' \
+        -ex 'info locals' ./printers >gdb.out 2>&1
+    grep -q '^#0  std::vec::Vec<int>::push (' gdb.out
+    grep -q '^#0  printers::twice (' gdb.out
     grep -q '^#0  printers::Point::sum (' gdb.out
+    grep -qF '= len 1, cap 4 = {{a = 5}}' gdb.out
     grep -qF '= "hello" (len 5)' gdb.out
     grep -qF '= "short" (len 5, inline)' gdb.out
     grep -qF '= "a string that is too long to stay inline" (len 40, cap ' gdb.out
@@ -2338,6 +2361,9 @@ if command -v gdb >/dev/null; then
     grep -qF '= success' gdb.out
     grep -qF '= code 2, domain ERRNO' gdb.out
     grep -qF '__ = {_0 = 60, _1 = true}' gdb.out    # pop's results struct, not a Vec
+    gdb -batch -nx -ex 'set debuginfod enabled off' -ex "source $ext/debugger/cove_gdb.py" -ex 'break a__b' -ex run \
+        -ex 'bt 1' ./plain >plain.out 2>&1
+    grep -q '^#0  a__b (' plain.out
 fi
 
 if command -v lldb >/dev/null; then
@@ -2352,4 +2378,5 @@ if command -v lldb >/dev/null; then
     grep -qF 'ok = success' lldb.out
     grep -qF 'bad = code 2, domain ERRNO' lldb.out
     grep -qF '_0 = 60' lldb.out
+    grep -qF 'rets = len 1, cap 4 {' lldb.out
 fi

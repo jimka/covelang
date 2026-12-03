@@ -5,19 +5,27 @@
 """
 gdb support for Cove programs: Cove names in backtraces, and the values of std's Str, String, Vec, SmallVec and Error.
 
-Load it with `source cove_gdb.py`; the VS Code extension adds that command to every cppdbg launch. The printers read
-the fields of lib/std/string.cove, vec.cove and error.cove, so a change to those layouts changes this file too.
+Load it with `source cove_gdb.py`; the VS Code extension adds that command to every cppdbg launch. Frames and the
+containers' printers go by the names file the build writes beside the executable (`<executable>.cove-names`); a name
+it does not list keeps its C name. The printers read the fields of lib/std/string.cove, vec.cove and error.cove, so a
+change to those layouts changes this file too.
 """
 
+import functools
+import os
 import re
 from collections.abc import Iterator
 
 import gdb
 import gdb.printing
+import gdb.types
 from gdb.FrameDecorator import FrameDecorator
 
-# The suffixes of the copies the backend prints (inline, always-inline, va_list variant), left out of a frame's name.
+# The suffixes of the copies the backend prints (inline, always-inline, va_list variant), which the names file leaves
+# out: a copy is listed under its function's C name.
 COPY_SUFFIX: re.Pattern[str] = re.compile(r"__(?:inline|always_inline|va)__$")
+# The Cove names of the instances whose values ElementsPrinter shows.
+ELEMENTS: tuple[str, ...] = ("std::vec::Vec<", "std::vec::SmallVec<")
 # How many bytes of a string a value shows: enough to recognize it, little enough to read even from a broken value.
 SUMMARY_BYTES: int = 200
 # How many elements of a container a value lists: a panel stays fast on a large or corrupted length.
@@ -26,15 +34,40 @@ CHILDREN_MAX: int = 1000
 DOMAINS: dict[int, str] = {1: "ERRNO", 2: "STD"}
 
 
-def cove_name(name: str) -> str:
+def names_of(executable: str | None) -> dict[str, dict[str, str]]:
     """
-    The Cove spelling of a mangled C name, `std__vec__Vec__push__int` as `std::vec::Vec::push::int`; any name that
-    starts with `_` or holds no `__` stays as it is.
+    The `function` and `type` maps of an executable's names file, each from a C name to its Cove name, read again when
+    the file's modification time changes; both are empty without one.
     """
-    if name.startswith("_") or "__" not in name:
-        return name
+    path = f"{executable}.cove-names" if executable else ""
 
-    return COPY_SUFFIX.sub("", name).replace("__", "::")
+    try:
+        return read_names(path, os.stat(path).st_mtime_ns)
+    except OSError:
+        return {"function": {}, "type": {}}
+
+
+@functools.lru_cache(maxsize=1)  # one program is debugged at a time; another's file is only read again
+def read_names(path: str, _stamp: int) -> dict[str, dict[str, str]]:
+    """
+    The maps of the names file at `path` as it is at the modification time `_stamp`, which keys the cache.
+    """
+    maps: dict[str, dict[str, str]] = {"function": {}, "type": {}}
+
+    with open(path, encoding="utf-8") as lines:
+        for line in lines:
+            kind, c_name, cove = line.rstrip("\n").split("\t")
+            maps[kind][c_name] = cove
+
+    return maps
+
+
+def cove_name(name: str, names: dict[str, str]) -> str:
+    """
+    The Cove name `names` gives a C function or one of its copies, `std::vec::Vec<int>::push` for
+    `std__vec__Vec__push__int`; else the C name, which is the true symbol.
+    """
+    return names.get(COPY_SUFFIX.sub("", name), name)
 
 
 def quoted(pointer: gdb.Value, length: int) -> str:
@@ -176,11 +209,12 @@ class CoveFrame(FrameDecorator):
 
     def function(self) -> str | int | None:
         """
-        The Cove name of the frame's function, or what gdb gives when it has no name.
+        The Cove name of the frame's function, or what gdb gives when the names file does not list it.
         """
         name = super().function()
+        names = names_of(gdb.current_progspace().filename)["function"]
 
-        return cove_name(name) if isinstance(name, str) else name
+        return cove_name(name, names) if isinstance(name, str) else name
 
     def filename(self) -> str | None:
         """
@@ -210,17 +244,26 @@ class CoveNames:
 
 def std_printers() -> gdb.printing.RegexpCollectionPrettyPrinter:
     """
-    The printers of std's types, chosen by the C name of the struct.
+    The printers of std's types whose C names are fixed, chosen by the C name of the struct.
     """
     printers = gdb.printing.RegexpCollectionPrettyPrinter("cove")
     printers.add_printer("Str", "^std__string__Str$", StrPrinter)
     printers.add_printer("String", "^std__string__String$", StringPrinter)
-    # Every instance of Vec and SmallVec, but not a method's results struct, `std__vec__Vec__pop__int__ret`.
-    printers.add_printer("Vec", r"^std__vec__(Small)?Vec__(?!.*__ret$)", ElementsPrinter)
     printers.add_printer("Error", "^std__error__Error$", ErrorPrinter)
 
     return printers
 
 
+def elements_printer(value: gdb.Value) -> ElementsPrinter | None:
+    """
+    ElementsPrinter for an instance of Vec or SmallVec, which the names file lists by its C name; else None.
+    """
+    tag = gdb.types.get_basic_type(value.type).tag or ""
+    cove = names_of(gdb.current_progspace().filename)["type"].get(tag, "")
+
+    return ElementsPrinter(value) if cove.startswith(ELEMENTS) else None
+
+
 gdb.printing.register_pretty_printer(None, std_printers(), replace=True)
+gdb.pretty_printers.append(elements_printer)
 gdb.frame_filters[CoveNames.name] = CoveNames()

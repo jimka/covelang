@@ -429,6 +429,8 @@ void emit_instance_definition(CWriter &out, Instances &instances, const TagInfo 
     Instances::Scope scope(instances, bind_type_params(def.type_params, instance.type_args));
     std::string attrs = attributes_text(def.attrs);
 
+    std::string name = instance.sym->module->name + "::" + without_keyword(instance.name);
+    instances.debug_names.push_back({"type", Instances::struct_name(instance), name});
     out.sync(def.loc);
     out.write("struct " + (attrs.empty() ? "" : attrs + " ") + Instances::struct_name(instance) + " {\n" +
               members_text(&def, 1) + "};\n");
@@ -1196,6 +1198,7 @@ bool emit_program(Program &program, const std::string &out_dir, std::vector<std:
     }
 
     set_active_instances(nullptr);
+    program.debug_names = std::move(instances.debug_names);
 
     if (error_count() != errors_before) {
         return false;

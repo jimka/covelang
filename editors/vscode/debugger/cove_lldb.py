@@ -6,11 +6,13 @@
 LLDB support for Cove programs: the values of std's Str, String, Vec, SmallVec and Error.
 
 Load it with `command script import cove_lldb.py`; the VS Code extension adds that command to every CodeLLDB launch.
-The summaries read the fields of lib/std/string.cove, vec.cove and error.cove, so a change to those layouts changes
-this file too.
+The containers are found by the names file the build writes beside the executable (`<executable>.cove-names`); frames
+keep their C names, as LLDB has no hook that renames a frame. The summaries read the fields of lib/std/string.cove,
+vec.cove and error.cove, so a change to those layouts changes this file too.
 """
 
-import re
+import functools
+import os
 
 import lldb
 
@@ -20,9 +22,39 @@ SUMMARY_BYTES: int = 200
 CHILDREN_MAX: int = 1000
 # The domains std reserves for an Error, by number (lib/std/error.cove).
 DOMAINS: dict[int, str] = {1: "ERRNO", 2: "STD"}
-# Every instance of Vec and SmallVec, but not a method's results struct, `std__vec__Vec__pop__int__ret`. LLDB's own
-# type regexes have no lookahead, so is_elements applies this one.
-ELEMENTS: re.Pattern[str] = re.compile(r"^(struct )?std__vec__(Small)?Vec__(?!.*__ret$)")
+# The Cove names of the instances whose values Elements shows.
+ELEMENTS: tuple[str, ...] = ("std::vec::Vec<", "std::vec::SmallVec<")
+# The debugger the script is imported into, whose selected target is_elements asks about, as LLDB's convenience
+# variable lldb.debugger has no defined value inside a formatter; None until __lldb_init_module runs.
+script_debugger: lldb.SBDebugger | None = None
+
+
+def names_of(executable: str | None) -> dict[str, dict[str, str]]:
+    """
+    The `function` and `type` maps of an executable's names file, each from a C name to its Cove name, read again when
+    the file's modification time changes; both are empty without one.
+    """
+    path = f"{executable}.cove-names" if executable else ""
+
+    try:
+        return read_names(path, os.stat(path).st_mtime_ns)
+    except OSError:
+        return {"function": {}, "type": {}}
+
+
+@functools.lru_cache(maxsize=1)  # one program is debugged at a time; another's file is only read again
+def read_names(path: str, _stamp: int) -> dict[str, dict[str, str]]:
+    """
+    The maps of the names file at `path` as it is at the modification time `_stamp`, which keys the cache.
+    """
+    maps: dict[str, dict[str, str]] = {"function": {}, "type": {}}
+
+    with open(path, encoding="utf-8") as lines:
+        for line in lines:
+            kind, c_name, cove = line.rstrip("\n").split("\t")
+            maps[kind][c_name] = cove
+
+    return maps
 
 
 def field(value: lldb.SBValue, name: str) -> int:
@@ -60,9 +92,12 @@ def quoted(value: lldb.SBValue, address: int, length: int) -> str:
 
 def is_elements(sbtype: lldb.SBType, _: dict) -> bool:
     """
-    Whether a type is an instance of std::vec::Vec or SmallVec, by its C name.
+    Whether a type is an instance of std::vec::Vec or SmallVec, as the selected target's names file lists it.
     """
-    return ELEMENTS.match(sbtype.GetName()) is not None
+    executable = script_debugger.GetSelectedTarget().GetExecutable().fullpath if script_debugger else None
+    cove = names_of(executable)["type"].get(sbtype.GetName().removeprefix("struct "), "")
+
+    return cove.startswith(ELEMENTS)
 
 
 def str_summary(value: lldb.SBValue, _: dict) -> str:
@@ -171,8 +206,11 @@ class Elements:
 
 def __lldb_init_module(debugger: lldb.SBDebugger, _: dict) -> None:
     """
-    Register the summaries and the children in the category `cove`, chosen by the C name of the struct.
+    Keep the debugger for is_elements, and register the summaries and the children in the category `cove`, the
+    containers' by the names file and the others' by the C name of the struct.
     """
+    global script_debugger  # noqa: PLW0603 - LLDB hands the debugger only to this function
+    script_debugger = debugger
     elements = f"--recognizer-function {__name__}.is_elements"
 
     for command in (

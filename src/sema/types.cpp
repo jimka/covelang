@@ -970,9 +970,6 @@ const SemType *vector_attribute_type(TypeTable &types, const Attribute &attr, co
     return problem.empty() ? vector_type(types, lane, std::to_string(lanes), problem) : nullptr;
 }
 
-namespace {
-
-/** `text` without its leading `struct `, `union ` or `enum `. */
 std::string without_keyword(const std::string &text) {
     for (std::string_view keyword : {"struct ", "union ", "enum "}) {
         if (text.starts_with(keyword)) {
@@ -982,6 +979,8 @@ std::string without_keyword(const std::string &text) {
 
     return text;
 }
+
+namespace {
 
 /** The C spelling of a tag type: `struct main__Vec2`, or a C tag as its header names it: `struct tm`, `div_t`. */
 std::string tag_spelling(const TagInfo &tag) {

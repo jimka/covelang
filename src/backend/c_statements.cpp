@@ -6,6 +6,9 @@
 #include <charconv>
 
 #include "backend/c_printer.h"
+#include "backend/instances.h"
+#include "program.h"
+#include "sema/impls.h"
 #include "sema/symbols.h"
 
 namespace cove {
@@ -480,7 +483,43 @@ std::string forwarded_return_text(const Decl &function, const std::string &calle
     return function.returns_void ? call + "; return;" : "return " + call + ";";
 }
 
+namespace {
+
+/** `<int, double>`: the arguments the copy being printed binds to `params`; empty for none. */
+std::string arguments_text(const std::vector<TypeParam> *params) {
+    std::string text;
+
+    for (size_t i = 0; params != nullptr && i < params->size(); i++) {
+        text += (i == 0 ? "<" : ", ") + describe_type(active_instances().type_argument((*params)[i]));
+    }
+
+    return text.empty() ? "" : text + ">";
+}
+
+/**
+ * The Cove name of `function` with the arguments of the copy being printed: its module, its impl's type with the
+ * impl's arguments and its trait, its name, its own arguments (`std::vec::Vec<int>::push`, `geo::Point::Area::area`).
+ */
+std::string cove_function_name(const Symbol &function) {
+    const ImplInfo *impl = function.impl;
+    std::string scope = function.module->name + "::";
+
+    if (impl != nullptr) {
+        scope += without_keyword(impl->type->name) + arguments_text(function.impl_type_params()) + "::" +
+                 (impl->trait != nullptr ? impl->trait->name + "::" : "");
+    }
+
+    return scope + function.name + arguments_text(function.type_params());
+}
+
+} // namespace
+
 void emit_function_definition(CWriter &out, const Decl &function, const std::string &head) {
+    if (function.sym != nullptr) {
+        active_instances().debug_names.push_back(
+            {"function", ordinary_copy_name(*function.sym), cove_function_name(*function.sym)});
+    }
+
     out.sync(function.group->loc);
     out.write(head + " ");
 

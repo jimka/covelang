@@ -78,13 +78,8 @@ std::string hook_prologue(const Decl &function) {
         return "";
     }
 
-    std::string name = sym->is_generic() ? instances.printed_copy() : sym->c_name;
-
     // An always-inline copy tests its ordinary copy's hook.
-    if (name.ends_with(ALWAYS_INLINE_SUFFIX)) {
-        name.resize(name.rfind(ALWAYS_INLINE_SUFFIX));
-    }
-
+    std::string name = ordinary_copy_name(*sym);
     std::string hook = hook_name(name);
     std::string callee = "((typeof(" + name + ") *)" + hook + ")";
 
