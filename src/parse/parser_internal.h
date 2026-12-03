@@ -153,13 +153,12 @@ private:
     void push_type_params(const std::vector<TypeParam> &params);
     size_t path_length(size_t ahead) const;
     bool path_names_type(size_t ahead) const;
-    void note_answer(const Loc &loc, std::string_view module, std::string_view name, std::optional<uint32_t> line,
-                     bool macro, bool answer) const;
+    void note_answer(const Loc &loc, std::string_view module, std::string_view name, bool macro, bool answer) const;
     bool at_type_name_start(size_t ahead) const;
     std::string macro_call_text(size_t ahead) const;
     const MacroAnswer *macro_answer(size_t ahead) const;
     bool at_macro_type(size_t ahead) const;
-    std::optional<uint32_t> c_line(uint32_t line) const;
+    MacroScope c_scope() const;
     bool declares_static() const;
     bool at_parenthesized_type() const;
     bool at_declaration_start(bool &force_type_name, size_t ahead = 0) const;
@@ -233,7 +232,6 @@ private:
     // parse_decl.cpp: generics (spec 8)
     std::vector<TypeParam> parse_type_params();
     std::vector<Type *> parse_type_args();
-    std::vector<Type *> parse_call_type_args();
     void close_angle();
     void check_generic_declaration(const Decl &decl, DeclContext ctx) const;
     void reject_impl_param_names(const Decl &decl) const;
@@ -300,8 +298,8 @@ private:
 
     /**
      * Where the C that Cove prints for the text being parsed stands, which decides the macros a call there meets
-     * (c_line): in place in the `.c` for a body, an initializer or a `static_assert`, at its top for a `static`
-     * declaration's types, in a header for any other file-scope text (spec 2.4).
+     * (c_scope): the `.c` for a body, an initializer, a `static_assert` and a `static` declaration's types, a header
+     * for any other file-scope text (spec 2.4).
      */
     Printed _printed = Printed::InPlace;
 

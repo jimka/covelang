@@ -1,31 +1,21 @@
-// Each macro has the definition in effect where Cove prints it (spec 2.4): an own `#define` from its line, or in the
-// whole `.c` when it is hoisted; a later header's `#undef`, which makes the name a local again; and a C struct's
-// member macro, as glibc's `st_mtime`, typed by C at the use.
+// Each macro has the definition in effect where Cove prints it (spec 2.4): the one the headers leave, so a later
+// header's `#undef` makes the name a local again; and a C struct's member macro, as glibc's `st_mtime`, typed by C at
+// the use.
 import std::io;
 import c "lim.h";
 import c "a.h";
 import c "b.h";
 import c "stamp.h";
-#define SIZE 16
 
 long take_long([[exact]] long x) {
     return x;
 }
 
 int main(void) {
-#define INSIDE 1
-    int a = SIZE;
     int limit = LIM;
     struct file_times s = {};
     s.st_mtim.tv_sec = 5;
-    io::printf("%d %d %d %ld\n", a * INSIDE, g(), limit, take_long(s.st_mtime));
+    io::printf("%d %ld\n", limit, take_long(s.st_mtime));
 
     return 0;
-}
-
-#undef SIZE
-#define SIZE 3000
-
-int g(void) {
-    return SIZE;
 }

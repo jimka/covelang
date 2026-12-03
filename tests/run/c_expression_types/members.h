@@ -3,3 +3,4 @@ struct pt { int v[2]; };
 #define at(i) v[i]
 extern long cursor;
 #define CUR cursor
+#define HERE here

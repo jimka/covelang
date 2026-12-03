@@ -443,13 +443,10 @@ bool under(const std::string &file, const std::string &root) {
 
 /**
  * The first name in bytes `begin` to `end` that is a macro of the project, whose body may return, jump or store into a
- * local where no query looks: one a `#define` of the module's file defines, or one of a C header under the source
- * root `root`, by the place the header reader recorded; empty when there is none.
+ * local where no query looks: one of a C header under the source root `root`, by the place the header reader
+ * recorded; empty when there is none.
  */
 std::string_view project_macro(const Module &module, const std::string &root, uint32_t begin, uint32_t end) {
-    auto skip_blanks = [](std::string_view text) {
-        return text.substr(std::min(text.find_first_not_of(" \t"), text.size()));
-    };
     std::unordered_set<std::string_view> defined;
 
     for (const Expr &e : module.ast.all<Expr>()) {
@@ -457,15 +454,6 @@ std::string_view project_macro(const Module &module, const std::string &root, ui
 
         if (macro != nullptr && macro->kind == CKind::Macro && under(macro->file, root)) {
             defined.insert(e.name.segments.back().name);
-        }
-    }
-
-    for (const Token &token : module.tokens) {
-        std::string_view line = token.kind == TokenKind::Directive ? skip_blanks(token.text.substr(1)) : "";
-
-        if (line.starts_with("define")) {
-            std::string_view name = skip_blanks(line.substr(std::string_view("define").size()));
-            defined.insert(name.substr(0, name.find_first_of(" \t(")));
         }
     }
 

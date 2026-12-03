@@ -7,9 +7,7 @@ int block_include(void) {
 
 const char *op_name(int op) {
     switch (op) {
-#define X(n) case n: return #n;
 #include "ops.def"
-#undef X
     }
 
     return "?";

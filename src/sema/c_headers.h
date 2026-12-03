@@ -69,12 +69,6 @@ struct CName {
      */
     std::vector<std::string> uses{};
 
-    /**
-     * A macro: those of `uses` that C looks up where it expands, as names, not members after `.` or `->` nor operands
-     * of `##` (C23 6.10.5), which an own `#define` may not spell for a Cove declaration (spec 2.4).
-     */
-    std::vector<std::string> lookups{};
-
     /** A function or variable with internal linkage: no other translation unit's declaration meets it (C23 6.2.2). */
     bool internal = false;
 
@@ -85,8 +79,8 @@ struct CName {
     std::vector<std::string> references{};
 
     /**
-     * For a name the module's own preprocessor lines bring: 1 + the index into Module::directive_lines of the `#define`
-     * or `#include` that brings it, which a use must follow (spec 2.4); 0 for a name of an `import c` header.
+     * For a name the module's own `#include` lines bring: 1 + the index into Module::directive_lines of the one that
+     * brings it, which a use must follow (spec 2.4); 0 for a name of an `import c` header.
      */
     uint32_t directive = 0;
 
@@ -176,7 +170,6 @@ struct CDeclarations {
 
 /** The entries a context has after its header lines, as offsets from their number. */
 enum ExtraEntry : uint8_t {
-    OWN_DEFINES,   // the macros the module's own `#define` lines define, visible in the module only
     OWN_INCLUDES,  // the names of the files the module's own `#include` lines bring in first, in the module only
     COMMAND_LINE,  // the macros the `-D` flags define, before the headers, visible in the module only
     EXTRA_ENTRIES,
@@ -238,7 +231,7 @@ TagInfo *c_tag_in(const Module &module, TagKind kind, const std::string &name);
 
 /** Where Cove prints a name, which decides the C entries it meets there (macro_at). */
 enum class MacroScope : uint8_t {
-    Code,   // the module's `.c`: its headers, the predefined macros, then its own preprocessor lines that apply
+    Code,   // the module's `.c`: its headers, the predefined macros, then its own preprocessor lines at its top
     Types,  // a header the `.c` includes before its own lines: its headers and the predefined macros only
 };
 
@@ -247,17 +240,15 @@ struct MacroAt {
     /** The definition in effect, typed there; null for none. */
     const CName *macro = nullptr;
 
-    /** The line of the module's own `#undef`, `#include` or `#pragma` that removed it, when that is why it has none. */
+    /** The line of the module's own `#include` whose header removed it, when that is why it has none. */
     uint32_t removed_on = 0;
 };
 
 /**
- * The macro `name` of `module`'s C file where `module` prints text in `scope`, on `line` of its `.c` (spec 2.4): the
- * one the headers leave, after the `-D` flags, else a predefined one; in `Code`, then changed by each own preprocessor
- * line, in order, that is hoisted or stands above `line`. Line 0 is the top of the `.c` after its hoisted lines.
+ * The macro `name` of `module`'s C file where `module` prints text in `scope` (spec 2.4): the one the headers leave,
+ * after the `-D` flags, else a predefined one; in `Code`, then changed by each own preprocessor line, in order.
  */
-MacroAt macro_at(const Program &program, const Module &module, const std::string &name, MacroScope scope,
-                 uint32_t line);
+MacroAt macro_at(const Program &program, const Module &module, const std::string &name, MacroScope scope);
 
 /**
  * The macro of `module`'s C file that replaces `name`, a name Cove prints as written, where `module` prints it in
@@ -404,30 +395,28 @@ public:
     bool read();
 
     /**
-     * Parse `module`'s C file as it stands at `line` of its `.c`, the command line, the headers, the prelude and the
-     * own preprocessor lines that apply there (none for nullopt, text a header prints), with `snippet` after it, once
-     * per distinct C file, place and snippet in this run and in the cache, and read its probes.
+     * Parse `module`'s C file as it stands where Cove prints text in `scope`: the command line, the headers, the prelude
+     * and, in `Code`, the own preprocessor lines, with `snippet` after it, once per distinct C file, scope and snippet in
+     * this run and in the cache, and read its probes.
      *
      * @param cove_tags - the Cove structs, unions and enums the snippet defines or declares, in its order, which the
      * answer's types use in place of a C tag of their C name.
      */
     const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags,
-                           std::optional<uint32_t> line, const RoleProbe *probe = nullptr);
+                           MacroScope scope, const RoleProbe *probe = nullptr);
 
-    /** The type and the declarations of the macro call written as `text`, `VEC(int)`, at `line` (spec 2.4). */
-    const MacroAnswer &macro_call(const Module &module, const std::string &text, std::optional<uint32_t> line);
+    /** The type and the declarations of the macro call written as `text`, `VEC(int)`, in `scope` (spec 2.4). */
+    const MacroAnswer &macro_call(const Module &module, const std::string &text, MacroScope scope);
 
-    /** The role of each argument of a call of `probe.callee`, written as is, at `line` of `module`'s C file (spec 2.4). */
-    const std::vector<MacroRole> &macro_roles(const Module &module, const RoleProbe &probe,
-                                              std::optional<uint32_t> line);
+    /** The role of each argument of a call of `probe.callee`, written as is, in `scope` of `module`'s C file (spec 2.4). */
+    const std::vector<MacroRole> &macro_roles(const Module &module, const RoleProbe &probe, MacroScope scope);
 
     /**
      * Whether the C function `name` of type `function` can return, asked in `module`'s C file (spec 7.9): a call of it
      * with a stand-in per parameter ends a function that returns `int`, and clang warns that control reaches the end
      * exactly when the call can return (MacroAnswer::falls_off), whatever attribute or macro says it does not.
      */
-    const MacroAnswer &returns(const Module &module, const std::string &name, const SemType *function,
-                               std::optional<uint32_t> line);
+    const MacroAnswer &returns(const Module &module, const std::string &name, const SemType *function);
 
     /** Write `cove-c-macros.cache` when this run asked a question it did not answer; false after reporting. */
     bool save();

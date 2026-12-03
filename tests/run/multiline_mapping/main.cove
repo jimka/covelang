@@ -3,9 +3,6 @@
 import std::io;
 import c "picker.h";
 
-#define SAME(x) (x)
-#define CALL SAME
-
 /** Print `what` and two lines, and return false, so that a condition can report the lines it is on. */
 bool show(const char *what, int first, int second) {
     io::printf("%s %d %d\n", what, first, second);

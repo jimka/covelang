@@ -1,4 +1,4 @@
-#define FIRST 0
+import c "first.h";
 
 struct Shape { float x; float y; }
 struct Circle { compose Shape base; float r; }

@@ -4,9 +4,6 @@
 
 #include <algorithm>
 #include <array>
-#include <limits>
-#include <set>
-#include <tuple>
 
 #include "sema/check_internal.h"
 #include "sema/collect.h"
@@ -22,9 +19,6 @@ namespace {
 
 /** The kinds of C tags, which share one name space (C23 6.2.3). */
 constexpr std::array<TagKind, 3> TAG_KINDS = {TagKind::Struct, TagKind::Union, TagKind::Enum};
-
-/** The place after every own preprocessor line of a module's `.c`: a declaration meets C's wherever either stands. */
-constexpr uint32_t AFTER_OWN_LINES = std::numeric_limits<uint32_t>::max();
 
 /**
  * True if `sym` has external linkage in the generated C: a function, or a variable that is not `constexpr`, that is
@@ -79,7 +73,7 @@ bool spellable(const SemType *type) {
 
 /**
  * Check each Cove declaration whose C name some C file of the program declares or defines as a macro against the C
- * of each module, then each module's own `#define`s against its Cove names (spec 2.4, 3.6).
+ * of each module (spec 2.4, 3.6).
  */
 void Checker::check_c_names() {
     for (Symbol *sym : printed_symbols(_program)) {
@@ -89,37 +83,6 @@ void Checker::check_c_names() {
 
         for (const auto &module : _program.modules) {
             check_c_name(*module, *sym, prints(_program, *module, *sym));
-        }
-    }
-
-    for (const auto &module : _program.modules) {
-        check_own_macro_spellings(*module);
-    }
-}
-
-/**
- * Report each own `#define` of `module` that spells a name the module sees unqualified as a Cove declaration whose C
- * name is another spelling: its expansion is C, which looks the spelling up where it expands, and the generated C has
- * no declaration of it there (spec 2.4).
- */
-void Checker::check_own_macro_spellings(const Module &module) {
-    const Context *context = module.c_context;
-    std::set<std::tuple<std::string, uint32_t, std::string>> reported;  // each macro definition and name once
-
-    for (size_t d = 0; context != nullptr && d < context->own_macros.size(); ++d) {
-        for (const auto &[name, macro] : context->own_macros[d].macros) {
-            for (const std::string &use : macro.directive != 0 ? macro.lookups : std::vector<std::string>{}) {
-                const Symbol *sym = find_unqualified(module.scope, use);
-                bool other = sym != nullptr && !sym->c_name.empty() && sym->c_name != use;
-
-                if (other && reported.emplace(name, macro.directive, use).second) {
-                    uint32_t line = module.directive_lines[macro.directive - 1].first;
-                    Loc at{.file = module.file.get(), .line = line, .col = 1};
-                    error(at, "'#define " + name + "' spells '" + use + "', but the generated C names the Cove " +
-                                  "declaration '" + use + "' '" + sym->c_name + "', so the expansion does not reach " +
-                                  "it; pass it as an argument of a function-like macro (spec 2.4)");
-                }
-            }
         }
     }
 }
@@ -139,11 +102,11 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
     bool called = sym.kind == SymbolKind::Function || (type != nullptr && type->kind == SemKind::Pointer &&
                                                        type->base->kind == SemKind::Function);
 
-    for (auto [scope, line] : {std::pair{MacroScope::Types, 0U}, std::pair{MacroScope::Code, AFTER_OWN_LINES}}) {
-        const CName *macro = printed ? macro_at(_program, module, c_name, scope, line).macro : nullptr;
+    for (MacroScope scope : {MacroScope::Types, MacroScope::Code}) {
+        const CName *macro = printed ? macro_at(_program, module, c_name, scope).macro : nullptr;
 
         if (macro != nullptr && (!macro->function_like || called)) {
-            error(sym.loc, macro_collision_message(module, subject, *macro, false));
+            error(sym.loc, macro_collision_message(subject, *macro, false));
 
             return;
         }
@@ -179,7 +142,7 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
     }
 
     std::string snippet = question.declarations + "#undef " + c_name + "\n" + text;
-    const MacroAnswer &answer = _program.c_reader->ask(module, snippet, question.tags, AFTER_OWN_LINES);
+    const MacroAnswer &answer = _program.c_reader->ask(module, snippet, question.tags, MacroScope::Code);
 
     if (!answer.problem.empty()) {
         error(sym.loc, "the C name '" + c_name + "' of " + describe_symbol(sym) + " clashes with the C of module '" +

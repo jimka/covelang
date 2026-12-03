@@ -187,10 +187,11 @@ prints '      | … (to line 63)' bash -c '"$COVE" query show main lines.cove | 
 
 # How a function is used: a call, also in a macro's expansion as libclang reads it, its address taken in a body and
 # at file scope, a pointer and a macro called; what a body calls and the functions whose address it takes; a
-# declaration over two lines, one with a `//` in a string and a doc comment after it, the file's own macro by its name,
+# declaration over two lines, one with a `//` in a string and a doc comment after it, a header's macro by its name,
 # a function shown by its definition, a C declaration found by its name.
+printf '#define CALL(f) f(1)\n' >call.h
 cat >calls.cove <<'COVE'
-#define CALL(f) f(1)
+import c "call.h";
 
 static int
 twice(int x) {
@@ -224,13 +225,13 @@ prints 'calls.cove:14:5: function main: int main()
   calls.cove:4:1: function twice: takes its address on line 15 (calls through that pointer are not followed)
   calls.cove:4:1: function twice: static int twice(int x)
   calls.cove:15:11: variable fp: calls through it on line 18: the functions it points to are not followed
-  calls.cove:1:9: macro CALL: calls on line 18: the calls in its expansion are not followed
+  ./call.h:1:9: macro CALL: calls on line 18: the calls in its expansion are not followed
   calls.cove:12:5: function area: int area(int side);
   calls.cove:8:7: variable g: calls through it on line 20: the functions it points to are not followed' \
     q callees main calls.cove
 prints 'calls.cove:4:1: function twice: static int twice(int x)' q def twice calls.cove
 prints 'calls.cove:10:13: variable url: const char *url = "http://x";' q def url calls.cove
-prints 'calls.cove:1:9: macro CALL: #define CALL(f) f(1)' q def CALL calls.cove
+prints './call.h:1:9: macro CALL: #define CALL(f) f(1)' q def CALL calls.cove
 # A module name or `self`, which no declaration of a name has, is no subject.
 fails "no declaration named 'geo'" q def geo
 fails "no declaration named 'self'" q def self
@@ -249,7 +250,7 @@ prints '(none)' q callers counter vars.cove
 # macro argument naming it are listed as a function's are; a call through `*` calls it, and so does a macro whose
 # expansion calls its argument; a pointer to such a pointer can be called too, so `(*to)(3)` calls `to`.
 cat >ptrs.cove <<'COVE'
-#define CALL(f) f(1)
+import c "call.h";
 
 static int twice(int x) {
     return 2 * x;

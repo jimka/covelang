@@ -709,7 +709,7 @@ const Field *Checker::macro_member(TagInfo &tag, const Ident &member) {
     std::string snippet = "void __cove_value__(void) {\n    __typeof__((((" + record + ")0)->" + member.name +
                           ")) *__cove_result__;\n}\n";
     const MacroAnswer *answer =
-        _program.c_reader != nullptr ? &_program.c_reader->ask(*_module, snippet, {}, member.loc.line) : nullptr;
+        _program.c_reader != nullptr ? &_program.c_reader->ask(*_module, snippet, {}, MacroScope::Code) : nullptr;
 
     if (answer == nullptr) {
         return nullptr;

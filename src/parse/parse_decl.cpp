@@ -189,7 +189,7 @@ DeclGroup *Parser::parse_top_level_item() {
         return nullptr;
     }
 
-    _printed = !at("impl") && !at("trait") && declares_static() ? Printed::Ahead : Printed::ModuleHeader;
+    _printed = !at("impl") && !at("trait") && declares_static() ? Printed::InPlace : Printed::ModuleHeader;
 
     if (at("impl")) {
         return parse_impl();
@@ -482,19 +482,6 @@ std::vector<TypeParam> Parser::parse_type_params() {
     expect(">", "to close the type parameter list");
 
     return params;
-}
-
-/**
- * Parse the type arguments of a call (parse_type_args), which Cove prints in the prototype of its copy, at the top of
- * the `.c` (spec 2.4, c_line).
- */
-std::vector<Type *> Parser::parse_call_type_args() {
-    Printed outer = _printed;
-    _printed = outer == Printed::InPlace || outer == Printed::Ahead ? Printed::CopyPrototype : outer;
-    std::vector<Type *> args = parse_type_args();
-    _printed = outer;
-
-    return args;
 }
 
 /** Parse `<int, Vec2>` after a generic name (spec 8.3). */
@@ -995,7 +982,7 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name, DeclContext ct
         std::string text = macro_call_text(name_at);
         std::string_view module = name_at == 0 ? "" : peek().text;
         bool declares = !macro->declares.empty() ||
-                        _oracle.macro_declares_at_file_scope(module, peek(name_at).text, c_line(peek().loc.line), text);
+                        _oracle.macro_declares_at_file_scope(module, peek(name_at).text, c_scope(), text);
         std::string why = declares ? "it expands to declarations, which Cove reads only in a function body; put the "
                                      "call in a header and import it with 'import c'"
                           : macro->problem.empty() ? "its expansion is an expression"

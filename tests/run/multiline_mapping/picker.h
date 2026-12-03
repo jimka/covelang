@@ -14,3 +14,5 @@ static inline int picker_same(int value) {
 #define pick(x) pick(x)  // expands to itself, so the C stays a call through the member
 
 #endif
+#define SAME(x) (x)
+#define CALL SAME

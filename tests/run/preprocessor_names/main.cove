@@ -1,9 +1,7 @@
-// A file's own preprocessor lines are C its names may use: the headers its #include brings, its macros, the
-// compiler's builtins, and only the lines its #if keeps.
+// A file's own preprocessor lines are C its names may use: the declarations and macros of the headers its #include
+// brings, the compiler's builtins, and only the lines its #if keeps.
 import c "stdio.h";
 #include "local.h"
-#define LIMIT 3
-#define u8 unsigned char
 
 int pick(void) {
 #ifdef COVE_UNDEFINED_MACRO

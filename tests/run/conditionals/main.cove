@@ -1,20 +1,13 @@
-// Conditionals (spec 2.4): the C compiler decides which lines '#if' keeps, and Cove reads only those, so two
-// definitions in the branches of one '#ifdef' are one function, and the generated C holds no '#ifdef'.
+// Conditionals (spec 2.4): the C compiler decides which lines '#if' keeps, also by a header's macro, and Cove reads
+// only those, so two definitions in the branches of one '#ifdef' are one function, and the generated C holds no
+// '#ifdef'. A stringized argument of len.h's NAME is not compiled, and keeps its spelling.
 import std::io;
+import c "len.h";
 
 #ifdef NEVER
 int pick() { return 1; }
 #else
 int pick() { return 2; }
-#endif
-
-// A stringized argument is not compiled, and keeps its spelling.
-#define NAME(x) #x
-
-#ifdef BIG
-#define LEN 64
-#else
-#define LEN 16
 #endif
 
 struct Slot {

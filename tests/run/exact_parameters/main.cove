@@ -2,8 +2,7 @@
 // attribute of Cove's, which the strict C flags would reject.
 import std::io;
 import std::libc::stdint;
-
-#define LIMIT 200
+import c "limit.h";
 
 enum Color { RED, GREEN, BLUE }
 

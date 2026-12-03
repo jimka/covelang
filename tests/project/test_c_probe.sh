@@ -23,6 +23,7 @@ runs() {
 
 printf '#ifndef LOCAL_H\n#define LOCAL_H\nint local_get(int n);\n#define FIELD(x) 0\ntypedef int local_t;\n#define LOCAL_INT int\n#endif\n' \
     >source/local.h
+printf '#define LIMIT 3\n' >source/limit.h
 cat >source/main.cove <<'COVE'
 #include "local.h"
 
@@ -30,7 +31,7 @@ int early(void) {
     return LIMIT;
 }
 
-#define LIMIT 3
+#include "limit.h"
 
 int main() {
 #if 0

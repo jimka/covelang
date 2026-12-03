@@ -447,7 +447,7 @@ struct Decl {
     /** Type checking, for a function definition: its first use of a `static` function or variable of its module. */
     Ident static_name;
 
-    /** Name resolution, for a function definition: its first use of a name its module's own preprocessor lines bring. */
+    /** Name resolution, for a function definition: its first use of a name its module's own `#include`s bring. */
     Ident own_c_name;
 
     /**
@@ -946,7 +946,7 @@ struct PassOneAnswer {
     Loc loc;                          // the name's first token
     std::string module;               // its qualifier, empty for none
     std::string name;
-    std::optional<uint32_t> line;     // the `.c` line the question was asked for (Parser::c_line)
+    bool in_header = false;           // asked for text a header prints, not the `.c` (Parser::c_scope)
     bool macro = false;               // a function-like macro call in a type's place, else names_type
     bool answer = false;              // a type, or a macro
 };

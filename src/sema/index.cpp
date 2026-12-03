@@ -182,7 +182,7 @@ public:
         tags();
         hidden();
         exports(module);
-        docs();  // last: each use of an own `#define` before it noted the directive's lines (own_macro_target)
+        docs();
 
         // A test file reaches the statics of the modules it names (spec 7.9).
         if (module.is_test_file) {
@@ -1310,62 +1310,44 @@ private:
     }
 
     /**
-     * Keep a `csee` line for each C name the module's own preprocessor lines bring (spec 2.4), with the lines it is in
-     * effect between: each typedef and value an own `#include` brings, from that line on; each macro an own line
-     * defines or brings, from that line to the own line that removes or redefines it. A hoisted line counts from the
-     * top, as its `.c` prints it there, so a definition that a hoisted line ends is never in effect in the code.
+     * Keep a `csee` line for each C name the module's own `#include`s bring (spec 2.4), in effect after the line that
+     * brings it: each typedef and value, and each macro of their headers that is in effect after
+     * every own line, not one a later own line removes or a header's macro.
      */
     void own_c_names() {
         const Context *context = _module->c_context;
-        auto from = [this](uint32_t d) { return _module->is_hoisted(d) ? 0 : _module->directive_lines.at(d).second; };
-        auto write = [this](const std::string &name, const char *kind, const CName &c, uint32_t first, uint32_t until) {
+        auto write = [this](const std::string &name, const char *kind, const CName &c) {
+            std::string from = std::to_string(_module->directive_lines.at(c.directive - 1).second);
             _sorted.insert("csee\t" + _module->file->path + '\t' + name + '\t' + kind + '\t' + c_target(c) + '\t' +
-                           std::to_string(first) + '\t' + std::to_string(until) + '\n');
+                           from + '\n');
         };
 
         for (const auto *names : {&_module->c_visible.typedefs, &_module->c_visible.values}) {
             for (const auto &[name, c] : *names) {
                 if (c.directive != 0) {
-                    write(name, c_kind(c, names == &_module->c_visible.typedefs), c, from(c.directive - 1), 0);
+                    write(name, c_kind(c, names == &_module->c_visible.typedefs), c);
                 }
             }
         }
 
-        std::map<std::string, std::pair<const CName *, uint32_t>> open;  // each macro in effect, from its line
+        std::map<std::string, const CName *> open;  // each own macro in effect
 
         for (uint32_t d = 0; context != nullptr && d < context->own_macros.size(); d++) {
-            uint32_t at = from(d);
-            auto end = [&](const std::string &name) {
-                auto found = open.find(name);
-
-                if (found != open.end() && at != 0) {
-                    write(name, "macro", *found->second.first, found->second.second, at);
-                }
-
+            for (const std::string &name : context->own_removed.at(d)) {
                 open.erase(name);
-            };
-
-            if (!_module->directive_applies(d, UINT32_MAX)) {
-                continue;  // a line reported already, which C does not read either (macro_at)
             }
 
-            std::ranges::for_each(context->own_removed.at(d), end);
-
-            // A macro of a header that changes here is not the file's own, nor is an own one only typed again.
             for (const auto &[name, c] : context->own_macros[d].macros) {
-                auto same = open.find(name);
-
-                if (same != open.end() && same->second.first->directive == c.directive) {
-                    same->second.first = &c;
-                } else if (c.directive != 0) {
-                    end(name);
-                    open[name] = {&c, at};
+                if (c.directive != 0) {
+                    open[name] = &c;
+                } else {
+                    open.erase(name);
                 }
             }
         }
 
         for (const auto &[name, macro] : open) {
-            write(name, "macro", *macro.first, macro.second, 0);
+            write(name, "macro", *macro);
         }
     }
 
@@ -1471,12 +1453,11 @@ private:
 
     /**
      * Where a C name is declared, as a target: its header's place, with a `span` line of its extent and a `type` line
-     * to its type's declaration when the header reader gave them; for a macro of the module's own `#define`, the
-     * directive's line in the module's file and the macro's name there; else NO_TARGET.
+     * to its type's declaration when the header reader gave them; else NO_TARGET.
      */
     std::string c_target(const CName &c) {
         if (c.file.empty()) {
-            return c.kind == CKind::Macro && c.directive != 0 ? own_macro_target(c.directive - 1) : NO_TARGET;
+            return NO_TARGET;
         }
 
         std::string to = c_place_target({c.file, c.line, c.col, c.doc});
@@ -1489,26 +1470,6 @@ private:
         if (!c.type_place.file.empty()) {
             _sorted.insert("type\t" + to + '\t' + target_of(c.type_place) + '\n');
         }
-
-        return to;
-    }
-
-    /**
-     * Where the module's own preprocessor line `directive`, a `#define`, defines its macro: the name after `define`, as
-     * the lexer read it (Module::directive_names), with a `span` line over its lines, whose doc comment `docs` writes.
-     */
-    std::string own_macro_target(uint32_t directive) {
-        const auto [first, last] = _module->directive_lines.at(directive);
-        const Loc &name = _module->directive_names.at(directive);
-
-        if (name.file == nullptr) {
-            return NO_TARGET;
-        }
-
-        std::string to = c_place_target({name.file->path, name.line, name.col, {}});
-        _sorted.insert("span\t" + to + '\t' + std::to_string(first) + '\t' + std::to_string(last) + '\t' +
-                       std::to_string(last) + '\n');
-        _docs.try_emplace(to, first, last);
 
         return to;
     }

@@ -299,7 +299,7 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
             const std::vector<Ident> &path = expr->name.segments;
             bool named = expr->kind == ExprKind::Name && path.size() <= 2;
             const CName *macro = named ? _oracle.function_macro(path.size() == 2 ? path[0].name : "",
-                                                                path.back().name, c_line(path.back().loc.line))
+                                                                path.back().name, c_scope())
                                        : nullptr;
             std::optional<std::vector<MacroPiece>> pieces = macro != nullptr ? macro_pieces(*macro) : std::nullopt;
 
@@ -345,7 +345,7 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
             }
 
             if (member->op == "." && at_call_type_args()) {
-                member->name.type_args = parse_call_type_args();
+                member->name.type_args = parse_type_args();
             }
 
             expr = member;
@@ -459,8 +459,7 @@ void Parser::parse_macro_arguments(Expr *call, const CName &macro, const std::ve
 
     // A call whose definition in effect Cove cannot tell is kept as written (CName::shape_unknown).
     bool counted = !macro.shape_unknown && (macro.variadic ? pieces.size() >= macro.params : pieces.size() == macro.params);
-    std::vector<MacroRole> roles = counted ? _oracle.macro_roles(macro, path.back().name, shape,
-                                                                 c_line(path.back().loc.line))
+    std::vector<MacroRole> roles = counted ? _oracle.macro_roles(macro, path.back().name, shape, c_scope())
                                            : std::vector<MacroRole>(pieces.size(), MacroRole{MacroRole::Other});
     call->preprocessor_split = true;
 
@@ -565,14 +564,14 @@ Expr *Parser::parse_primary() {
         name->name = parse_name_path();
 
         if (generic_head) {
-            name->name.head_type_args = parse_call_type_args();
+            name->name.head_type_args = parse_type_args();
             expect("::", "after the type arguments, as in 'Stack<int>::new()'");
             std::vector<Ident> rest = parse_name_path().segments;
             name->name.segments.insert(name->name.segments.end(), rest.begin(), rest.end());
         }
 
         if ((generic && at("<")) || (name->name.is_qualified() && at_call_type_args(_in_test_file))) {
-            name->name.type_args = parse_call_type_args();
+            name->name.type_args = parse_type_args();
         }
 
         return name;

@@ -26,9 +26,9 @@ public:
 
     /**
      * True if `name` names a type at file scope: in `module` if that is not empty, else unqualified, a C name as the C
-     * that Cove prints on `line` of the `.c` sees it, none for a header (Parser::c_line).
+     * that Cove prints in `scope` sees it (Parser::c_scope).
      */
-    virtual bool names_type(std::string_view module, std::string_view name, std::optional<uint32_t> line) const = 0;
+    virtual bool names_type(std::string_view module, std::string_view name, MacroScope scope) const = 0;
 
     /**
      * True if `name` names a generic function at file scope: in `module` if that is not empty, else unqualified (spec
@@ -38,40 +38,39 @@ public:
 
     /**
      * The function-like macro `name` of the module's C file, which C then expands at its call (spec 2.4): unqualified
-     * when `module` is empty and no module-level Cove declaration names it, the one in effect on `line` of the `.c`,
-     * none for a header (macro_at), else one that the import `module` exports and no Cove declaration of it names;
-     * null for any other.
+     * when `module` is empty and no module-level Cove declaration names it, the one in effect in `scope` (macro_at),
+     * else one that the import `module` exports and no Cove declaration of it names; null for any other.
      */
-    virtual const CName *function_macro(std::string_view module, std::string_view name,
-                                        std::optional<uint32_t> line) const = 0;
+    virtual const CName *function_macro(std::string_view module, std::string_view name, MacroScope scope) const = 0;
 
     /**
-     * The role of each piece of a call of `macro`, a function_macro named `name` on `line` of the `.c`, whose pieces
+     * The role of each piece of a call of `macro`, a function_macro named `name` in `scope`, whose pieces
      * `shape` gives, `a` for one with tokens and `e` for an empty one (spec 2.4): CName::roles for the canonical shape,
      * one piece per parameter, else libclang's answer there.
      */
     virtual std::vector<MacroRole> macro_roles(const CName &macro, std::string_view name, const std::string &shape,
-                                               std::optional<uint32_t> line) const = 0;
+                                               MacroScope scope) const = 0;
 
     /**
-     * libclang's answer for a call of `name`, `module::name` when `module` is not empty, on `line` of the `.c` written
+     * libclang's answer for a call of `name`, `module::name` when `module` is not empty, in `scope` written
      * as `text` (Parser::macro_call_text), when it is a function_macro there: an empty one when its expansion is
      * parenthesized, which is never a type or a declaration; null for any other name.
      */
-    virtual const MacroAnswer *macro_call(std::string_view module, std::string_view name, std::optional<uint32_t> line,
+    virtual const MacroAnswer *macro_call(std::string_view module, std::string_view name, MacroScope scope,
                                           const std::string &text) const = 0;
 
     /**
-     * Whether the call `text` of the function_macro `name`, `module::name` when `module` is not empty, on `line` of the
-     * `.c`, alone at file scope, declares a variable or function.
+     * Whether the call `text` of the function_macro `name`, `module::name` when `module` is not empty, in `scope`,
+     * alone at file scope, declares a variable or function.
      */
-    virtual bool macro_declares_at_file_scope(std::string_view module, std::string_view name,
-                                              std::optional<uint32_t> line, const std::string &text) const = 0;
+    virtual bool macro_declares_at_file_scope(std::string_view module, std::string_view name, MacroScope scope,
+                                              const std::string &text) const = 0;
 };
 
 /**
  * Lex the module's file after its import section into Module::tokens and record its preprocessor lines in
- * Module::directive_lines; false after a lexing error, already reported.
+ * Module::directive_lines; false after a lexing error, already reported. A line that defines, removes, saves or restores
+ * a macro is reported and left out (spec 2.4).
  */
 bool lex_module(Module &module);
 

@@ -4,10 +4,6 @@ import c "stdio.h";
 import c "inttypes.h";
 import c "pieces.h";
 
-#define FMT() "x"
-#define u8x unsigned char
-#define LATE "late"
-
 /** A Cove declaration, which cannot join a literal. */
 const char *helper = "h";
 
@@ -27,8 +23,7 @@ int main() {
     L"ab".x;
     u8"ab".x;
     ("a" u8"b").x;
-    ("x" LATE).x;    // the definition in effect on this line, which the #undef below removes after it
-#undef LATE
+    ("x" LATE).x;
 
     return 0;
 }

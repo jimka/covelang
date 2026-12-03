@@ -34,7 +34,6 @@ import cbox;
 import cimpl;
 import vgeo;
 import vshapes { Area as Measure };
-import defs;
 import sized;
 
 int main() {
@@ -51,7 +50,7 @@ int main() {
     (void)cell;
     Twin twin = { 1 };
     int counted = VECS_TOTAL() + VECS_FIRST(shapemid::get()).n + show::print<int>(3) + noshow::nothing();
-    counted += twin.n + twin_c::twin_count() + wrap::wrap_count() + incl::incl_count() + defs::defs_count();
+    counted += twin.n + twin_c::twin_count() + wrap::wrap_count() + incl::incl_count();
     counted += inl::inl_count();
     USE_OBJT *objt = nullptr;
     Solo solo = { 1 };

@@ -234,11 +234,11 @@ public:
     }
 
     /**
-     * Mark what the expansion of `macro`, used on `line`, references: what `answer`, its question, read, or for none
-     * the macro's own references (CName::references), then each macro it reaches through CName::uses where it is
-     * used (macro_at), whose expansion libclang does not report.
+     * Mark what the expansion of `macro` references: what `answer`, its question, read, or for none the macro's own
+     * references (CName::references), then each macro it reaches through CName::uses in the `.c` (macro_at), whose
+     * expansion libclang does not report.
      */
-    void expansion(const MacroAnswer *answer, const CName *macro, uint32_t line) {
+    void expansion(const MacroAnswer *answer, const CName *macro) {
         if (macro == nullptr) {
             return;
         }
@@ -255,9 +255,8 @@ public:
             pending.pop_back();
 
             for (const std::string &name : reached->uses) {
-                const CName *found = seen.insert(name).second
-                                         ? macro_at(_program, _module, name, MacroScope::Code, line).macro
-                                         : nullptr;
+                const CName *found =
+                    seen.insert(name).second ? macro_at(_program, _module, name, MacroScope::Code).macro : nullptr;
 
                 if (found != nullptr) {
                     c_name_use(name);
@@ -427,8 +426,7 @@ private:
     /**
      * The words of each line the build skips, and of each decided conditional (Module::skipped_tokens), which another
      * build may compile and nothing resolves; the C names of each kept `#include`, `#embed`, `#line` and `#pragma`
-     * line, whose tokens C23 macro-replaces (6.10.2, 6.10.4, 6.10.6). A kept `#define`, `#undef`, `#error` or
-     * `#warning` marks nothing: a macro counts where it expands.
+     * line, whose tokens C23 macro-replaces (6.10.2, 6.10.4, 6.10.6). A kept `#error` or `#warning` marks nothing.
      */
     void directive_words() {
         for (const Token &token : _module.skipped_tokens) {
@@ -532,9 +530,9 @@ void walk(ImportUses &uses, const Program &program, const Module &module) {
         }
 
         if (type.kind == TypeKind::Macro) {
-            uses.expansion(type.macro_answer, type.name.c_decl, type.loc.line);
+            uses.expansion(type.macro_answer, type.name.c_decl);
         } else if (type.kind == TypeKind::Named) {
-            uses.expansion(nullptr, object_like(type.name), type.loc.line);
+            uses.expansion(nullptr, object_like(type.name));
         }
     }
 
@@ -572,14 +570,14 @@ void walk(ImportUses &uses, const Program &program, const Module &module) {
     for (const Expr &expr : module.ast.all<Expr>()) {
         if (expr.kind == ExprKind::Name && !members.contains(&expr)) {
             uses.name(expr.name);
-            uses.expansion(nullptr, object_like(expr.name), expr.loc.line);
+            uses.expansion(nullptr, object_like(expr.name));
         }
 
         const CName *macro = expr.kind == ExprKind::Call && expr.lhs->kind == ExprKind::Name ? expr.lhs->name.c_decl
                                                                                                : nullptr;
 
         if (macro != nullptr && macro->function_like) {
-            uses.expansion(expr.macro_answer, macro, expr.loc.line);
+            uses.expansion(expr.macro_answer, macro);
         }
 
         if (expr.method != nullptr && expr.method->impl != nullptr) {

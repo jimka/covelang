@@ -80,6 +80,21 @@ bool parse_group_bodies(Module &module, const TypeOracle &oracle, const DeclGrou
     return ok;
 }
 
+/**
+ * Report a line that defines, removes, saves or restores a macro, `word` saying which (macro_directive): a Cove file
+ * holds no macros of its own, and the error says what to write instead (spec 2.4).
+ */
+void report_macro_directive(const Loc &loc, const std::string &word) {
+    std::string instead =
+        word == "define"
+            ? "use 'constexpr' or an 'enum' for a constant, an 'inline' function or a generic for a function-like "
+              "macro, a 'typedef' for a type, a '-D' flag in 'cflags' for a configuration macro such as '_GNU_SOURCE', "
+              "or a C header brought in with 'import c' for a macro that has to stay a macro"
+            : "a Cove file defines no macros; change a header's macro in a C header of your own, brought in with "
+              "'import c' or '#include'";
+    error(loc, "'#" + word + "' cannot be used in a Cove file: " + instead + " (spec 2.4)");
+}
+
 } // namespace
 
 std::vector<DirectivePlace> directive_places(const std::vector<Token> &tokens) {
@@ -154,7 +169,18 @@ bool lex_module(Module &module) {
     }
 
     module.comments = std::move(records.comments);
-    module.directive_names = std::move(records.directive_names);
+
+    // Wherever it stands, also on a line the build skips, as the file is the same in every build; the stages after go
+    // on without the line, so they report their own errors too.
+    std::erase_if(module.tokens, [&](const Token &token) {
+        std::string word = token.kind == TokenKind::Directive ? macro_directive(token.text) : "";
+
+        if (!word.empty()) {
+            report_macro_directive(token.loc, word);
+        }
+
+        return !word.empty();
+    });
 
     for (const Token &token : module.tokens) {
         if (token.kind == TokenKind::Directive) {
@@ -187,7 +213,6 @@ void drop_skipped_lines(Module &module, const std::vector<bool> &kept) {
 
     std::vector<Token> tokens;
     std::vector<std::pair<uint32_t, uint32_t>> kept_lines;
-    std::vector<Loc> kept_names;
     bool active = true;  // the lines after the last preprocessor line met are kept
     size_t index = 0;
 
@@ -197,7 +222,6 @@ void drop_skipped_lines(Module &module, const std::vector<bool> &kept) {
 
         if (directive && keep) {
             kept_lines.push_back(lines[index]);
-            kept_names.push_back(module.directive_names[index]);
         }
 
         if (directive) {
@@ -209,7 +233,6 @@ void drop_skipped_lines(Module &module, const std::vector<bool> &kept) {
 
     module.tokens = std::move(tokens);
     module.directive_lines = std::move(kept_lines);
-    module.directive_names = std::move(kept_names);
 }
 
 bool report_misplaced_includes(const Module &module) {
@@ -277,8 +300,9 @@ bool parse_module_expressions(Module &module, const TypeOracle &oracle) {
     bool ok = true;  // no answer changed and no syntax error stopped a parse; others are reported and parsing goes on
 
     for (const PassOneAnswer &early : module.ast.pass_one_answers) {
-        bool now = early.macro ? oracle.function_macro(early.module, early.name, early.line) != nullptr
-                               : oracle.names_type(early.module, early.name, early.line);
+        MacroScope scope = early.in_header ? MacroScope::Types : MacroScope::Code;
+        bool now = early.macro ? oracle.function_macro(early.module, early.name, scope) != nullptr
+                               : oracle.names_type(early.module, early.name, scope);
 
         if (now == early.answer) {
             continue;
@@ -730,18 +754,18 @@ bool Parser::path_names_type(size_t ahead) const {
         }
     }
 
-    std::optional<uint32_t> line = c_line(peek(ahead).loc.line);
-    bool answer = _oracle.names_type(module, name, line);
-    note_answer(peek(ahead).loc, module, name, line, false, answer);
+    bool answer = _oracle.names_type(module, name, c_scope());
+    note_answer(peek(ahead).loc, module, name, false, answer);
 
     return answer;
 }
 
 /** Record an answer the oracle gave pass 1, which pass 2 asks again (Ast::pass_one_answers, spec 2.3). */
-void Parser::note_answer(const Loc &loc, std::string_view module, std::string_view name, std::optional<uint32_t> line,
-                         bool macro, bool answer) const {
+void Parser::note_answer(const Loc &loc, std::string_view module, std::string_view name, bool macro,
+                         bool answer) const {
     if (!_types_known) {
-        _ast.pass_one_answers.push_back({loc, std::string(module), std::string(name), line, macro, answer});
+        _ast.pass_one_answers.push_back(
+            {loc, std::string(module), std::string(name), c_scope() == MacroScope::Types, macro, answer});
     }
 }
 
@@ -791,24 +815,18 @@ const MacroAnswer *Parser::macro_answer(size_t ahead) const {
 
     std::string_view module = length == QUALIFIED_LENGTH ? peek(ahead).text : "";
     std::string_view name = peek(ahead + length - 1).text;
-    std::optional<uint32_t> line = c_line(peek(ahead).loc.line);
-    const MacroAnswer *answer = _oracle.macro_call(module, name, line, text);
-    note_answer(peek(ahead).loc, module, name, line, true, answer != nullptr);
+    const MacroAnswer *answer = _oracle.macro_call(module, name, c_scope(), text);
+    note_answer(peek(ahead).loc, module, name, true, answer != nullptr);
 
     return answer;
 }
 
 /**
- * The line of the module's `.c` that a call on `line` is read for (spec 2.4): that line where the text being parsed is
- * printed in place, 0, the top of the `.c` after its hoisted lines, for a `static` declaration's types and a copy's
- * prototype, and none for text a header prints, which the file's own lines never reach.
+ * Where the C that Cove prints for the text being parsed reads a macro (spec 2.4): the module's `.c`, after its own
+ * lines, or a header, which they never reach.
  */
-std::optional<uint32_t> Parser::c_line(uint32_t line) const {
-    if (_printed == Printed::InPlace || _printed == Printed::Ahead || _printed == Printed::CopyPrototype) {
-        return _printed == Printed::InPlace ? line : 0;
-    }
-
-    return std::nullopt;
+MacroScope Parser::c_scope() const {
+    return _printed == Printed::InPlace ? MacroScope::Code : MacroScope::Types;
 }
 
 /**

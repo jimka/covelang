@@ -496,8 +496,7 @@ private:
             }
         }
 
-        // A bare name also names the C declarations the records use by that name, a macro of a file's own `#define`
-        // among them, wherever its directive is.
+        // A bare name also names the C declarations the records use by that name.
         std::set<Place> c_declarations;
 
         for (const Record &r : _index.records) {

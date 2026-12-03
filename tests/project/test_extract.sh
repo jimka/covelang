@@ -145,13 +145,13 @@ fails "'--extract' replaces '--index'" "$COVE" check --index --extract variable:
 # The other refusals and placements, in a file checked alone, which the fixture above leaves as it is for extracting
 # functions: before the `for` of its first clause, after a `case` label; a loop's third clause, a `case` value, a
 # static initializer, a deferred statement, several values, a function, and what is changed in place, also through
-# parentheses, a destructuring and a vector's subscript; arguments of C macros, of a header and of the file; an
+# parentheses, a destructuring and a vector's subscript; arguments of C macros of two headers; an
 # `[[inline]]` statement that is not a declaration.
 mkdir ../more
+echo '#define TWICE(x) ((x) + (x))' >../more/twice.h
 cat >../more/more.cove <<'COVE'
 import std::libc::assert;
-
-#define TWICE(x) ((x) + (x))
+import c "twice.h";
 
 struct Inner {
     int x;
@@ -242,15 +242,13 @@ another." more 'int n = twice(n)' 8 8
 # Extract function's other refusals and parameters, in a file checked alone: declarations kept as written without
 # storage classes, a local whose address the function takes, stores through a destructuring, a member and a vector's
 # subscript, a defer around the selection; a selection naming an enum constant, an auto local or the named variadic
-# parameter, a continue, a case, a goto, a preprocessor line, a defer of its own, a macro the file defines and one a
-# header of its own directory defines, while a system header's macro is allowed.
+# parameter, a continue, a case, a goto, a preprocessor line, a defer of its own, a macro a header of its own directory
+# defines, while a system header's macro is allowed.
 mkdir -p ../fns/ffi
 echo '#define GUARD(x) if (!(x)) return -2' >../fns/ffi/guard.h
 cat >../fns/fns.cove <<'COVE'
 import std::libc::assert;
 import c "ffi/guard.h";
-
-#define CHECK(x) if (!(x)) return -1
 
 typedef unsigned long Count;
 
@@ -323,7 +321,6 @@ again:
         defer n++;
         got += 1;
     }
-    CHECK(a > 0);
     n = a * 2;
     GUARD(b > 0);
     b = a;
@@ -420,8 +417,6 @@ prints 'refuse|The selection holds a goto or a label.' alone 'goto again;'
 prints 'refuse|The selection holds a preprocessor line.' fns "$(within '#ifdef')" "$(($(within '#endif') + 6))"
 prints 'refuse|A defer at the selection'"'"'s own level would run at the end of the new function (spec 7.12).' \
     alone 'defer calls--;'
-prints "refuse|'CHECK' is a macro of this project; its body is not looked into." \
-    fns "$(within 'CHECK(a')" "$(($(within 'n = a * 2') + 10))"
 prints "refuse|'GUARD' is a macro of this project; its body is not looked into." \
     fns "$(within 'GUARD(b')" "$(($(within 'b = a;') + 6))"
 

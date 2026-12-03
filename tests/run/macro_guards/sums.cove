@@ -1,10 +1,6 @@
-// A module whose own generics' copies mean the macros at each generic's place, as its other code there does, not the
-// lines below it, and still see the statics the file defines after them.
+// A module whose own generics' copies mean the macros its other code does, and still see the statics the file defines
+// after them.
 import c "plus.h";
-
-void stop(void) {
-#define SUMS_STOP 1
-}
 
 static T add_own<T>(T x) {
     return PLUS(x) + table[0];
@@ -31,6 +27,3 @@ int via(int x) {
 
     return add_own<int>(x) * 100 + cell.bumped() * 10 + plain(x);
 }
-
-#undef BASE
-#define BASE 100

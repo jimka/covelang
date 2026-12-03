@@ -1,6 +1,6 @@
-// Imports low.h itself and has preprocessor lines of its own, which move to the top of its .c (spec 2.4).
+// Imports low.h itself and has `#include`s of its own, which move to the top of its .c (spec 2.4).
 import c "low.h";
-#define OWN_SIZE 4
+#include "own_defs.h"
 
 void tags() {
     struct low_inner i;
@@ -21,12 +21,6 @@ void hidden() {
     (void)s;
 }
 
-#ifdef OWN_BIG
-#define OWN_LEN 64
-#else
-#define OWN_LEN 16
-#endif
-
 static int buf[OWN_SIZE];
 static int sum(int v[OWN_SIZE]) { return v[0]; }
 static int table[] = { OWN_SIZE };
@@ -43,16 +37,6 @@ void clash() {
     int OWN_SIZE = 1;
     (void)OWN_SIZE;
 }
-
-#undef OWN_SIZE
-
-int extra() {
-#define OWN_INNER 1
-    return OWN_INNER; }
-#define OWN_LATE 2
-static int late[OWN_LATE];
-
-int use_late() { return late[0]; }
 
 static (int, int) pair() { return 1, 2; }
 
@@ -84,17 +68,11 @@ impl struct low_pt {
     int at(int v[OWN_LEN]) { return v[self.x]; }
 }
 
-#define own_twice(x) (2 * (x))
-
 int apply(int (*own_twice)(int), int v) { return own_twice(v); }
 
 struct Ops { int (*own_twice)(int); }
 
 int call_ops(struct Ops ops) { return ops.own_twice(3); }
-
-#define own_pick(x) (x)
-// It pastes its argument into a name, so C cannot type a call with stand-ins (spec 2.4).
-#define own_ref(name) own_##name
 
 trait PickA {
     int own_pick(int v);

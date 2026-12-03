@@ -23,8 +23,8 @@ namespace cove {
  * - `<module>.cove.h` per module: its cycle's types header, the instances it spells, then prototypes and `extern`
  *   declarations of its exported functions and variables.
  * - `<module>.c` per module with a definition, `static_assert` or preprocessor line (else a stale one is removed): the
- *   instances it spells, its hoisted preprocessor lines, then its function and variable definitions, with `#line`
- *   directives.
+ *   instances it spells, its `#include`, `#error` and `#warning` lines, then its function and variable definitions, with
+ *   `#line` directives.
  * - Each instance of a generic struct is defined, guarded, in every file that spells it (spec 8.5).
  * - `cove-generated`: the names of the files above, one per line. The next run removes each listed file it no longer
  *   writes, if the file still starts with cove's banner.

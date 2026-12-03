@@ -619,21 +619,17 @@ bool collect_declarations(Program &program) {
     return error_count() == errors_before;
 }
 
-MacroAt ModuleTypeOracle::macro_here(const std::string &name, std::optional<uint32_t> line) const {
-    return macro_at(_program, _module, name, line ? MacroScope::Code : MacroScope::Types, line.value_or(0));
-}
-
-bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name, std::optional<uint32_t> line) const {
-    const ModuleScope &scope = _module.scope;
+bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name, MacroScope scope) const {
+    const ModuleScope &names = _module.scope;
     std::string name_text(name);
 
     if (module.empty()) {
-        if (const Symbol *sym = find_unqualified(scope, name_text)) {
+        if (const Symbol *sym = find_unqualified(names, name_text)) {
             return sym->is_type();
         }
 
         // A name `*` imports make ambiguous that may be a type parses as one, so name resolution reports it (spec 2.5).
-        if (auto ambiguous = scope.ambiguous_imports.find(name_text); ambiguous != scope.ambiguous_imports.end()) {
+        if (auto ambiguous = names.ambiguous_imports.find(name_text); ambiguous != names.ambiguous_imports.end()) {
             return std::ranges::any_of(ambiguous->second, [](const Symbol *sym) { return sym->is_type(); });
         }
 
@@ -641,7 +637,7 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
         // when the module's C file declares it so.
         const CDeclarations *c = find_in_c_file(_module, name_text).entry;
 
-        if (const CName *macro = macro_here(name_text, line).macro) {
+        if (const CName *macro = macro_at(_program, _module, name_text, scope).macro) {
             return macro->names_type;
         }
 
@@ -649,9 +645,9 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
                (c != nullptr && c->typedefs.contains(name_text));
     }
 
-    auto binding = scope.module_bindings.find(std::string(module));
+    auto binding = names.module_bindings.find(std::string(module));
 
-    if (binding == scope.module_bindings.end()) {
+    if (binding == names.module_bindings.end()) {
         return false;
     }
 
@@ -664,24 +660,24 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
                          : std::ranges::any_of(found, is_type);
 }
 
-const CName *ModuleTypeOracle::function_macro(std::string_view module, std::string_view name,
-                                              std::optional<uint32_t> line) const {
+const CName *ModuleTypeOracle::function_macro(std::string_view module, std::string_view name, MacroScope scope) const {
     std::string text(name);
-    const ModuleScope &scope = _module.scope;
-    auto binding = scope.module_bindings.find(std::string(module));
+    const ModuleScope &names = _module.scope;
+    auto binding = names.module_bindings.find(std::string(module));
     const CName *macro = nullptr;
 
     if (module.empty()) {
-        macro = find_unqualified(scope, text) == nullptr ? macro_here(text, line).macro : nullptr;
-    } else if (binding != scope.module_bindings.end() && exported_declarations(*binding->second, text).empty()) {
-        macro = binding->second->c_exported.macros.contains(text) ? macro_here(text, line).macro : nullptr;
+        macro = find_unqualified(names, text) == nullptr ? macro_at(_program, _module, text, scope).macro : nullptr;
+    } else if (binding != names.module_bindings.end() && exported_declarations(*binding->second, text).empty()) {
+        macro = binding->second->c_exported.macros.contains(text) ? macro_at(_program, _module, text, scope).macro
+                                                                   : nullptr;
     }
 
     return macro != nullptr && macro->function_like ? macro : nullptr;
 }
 
 std::vector<MacroRole> ModuleTypeOracle::macro_roles(const CName &macro, std::string_view name,
-                                                     const std::string &shape, std::optional<uint32_t> line) const {
+                                                     const std::string &shape, MacroScope scope) const {
     std::string canonical(macro.params + (macro.variadic ? 1 : 0), 'a');
 
     if (shape == canonical && (!macro.roles.empty() || canonical.empty())) {
@@ -689,27 +685,27 @@ std::vector<MacroRole> ModuleTypeOracle::macro_roles(const CName &macro, std::st
     }
 
     // A question libclang could not parse gives no roles: Cove cannot tell how the call uses its arguments.
-    const std::vector<MacroRole> &roles = _reader.macro_roles(_module, {std::string(name), shape}, line);
+    const std::vector<MacroRole> &roles = _reader.macro_roles(_module, {std::string(name), shape}, scope);
 
     return roles.size() == shape.size() ? roles : std::vector<MacroRole>(shape.size(), MacroRole{MacroRole::Unknown});
 }
 
 const MacroAnswer *ModuleTypeOracle::macro_call(std::string_view module, std::string_view name,
-                                                std::optional<uint32_t> line, const std::string &text) const {
+                                                MacroScope scope, const std::string &text) const {
     static const MacroAnswer EXPRESSION;  // no type and no declaration
-    const CName *macro = function_macro(module, name, line);
+    const CName *macro = function_macro(module, name, scope);
 
     if (macro == nullptr) {
         return nullptr;
     }
 
-    return macro->parenthesized ? &EXPRESSION : &_reader.macro_call(_module, text, line);
+    return macro->parenthesized ? &EXPRESSION : &_reader.macro_call(_module, text, scope);
 }
 
 bool ModuleTypeOracle::macro_declares_at_file_scope(std::string_view module, std::string_view name,
-                                                    std::optional<uint32_t> line, const std::string &text) const {
-    return function_macro(module, name, line) != nullptr &&
-           _reader.ask(_module, text + ";\n", {}, line).declares_at_file_scope;
+                                                    MacroScope scope, const std::string &text) const {
+    return function_macro(module, name, scope) != nullptr &&
+           _reader.ask(_module, text + ";\n", {}, scope).declares_at_file_scope;
 }
 
 bool ModuleTypeOracle::names_generic_function(std::string_view module, std::string_view name) const {

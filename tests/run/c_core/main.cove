@@ -3,8 +3,7 @@ import std::io;
 import c "string.h";
 import c "stdint.h";
 import c "stddef.h";
-
-#define SQUARE(x) ((x) * (x))
+import c "core.h";
 
 // Used before its declaration: Cove needs no forward declarations (spec 2.3).
 int use_later(void) { return later_value + helper(2); }
@@ -71,8 +70,6 @@ static const char *color_name(enum Color c) {
     }
     return "?";
 }
-
-#define TYPE_NAME(x) _Generic((x), int: "int", double: "double", default: "other")
 
 int main() {
     io::printf("%d\n", use_later());                           // 42

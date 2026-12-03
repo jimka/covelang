@@ -1,7 +1,6 @@
 // Null-safe access (spec 4.4): `??`, `?.` chains, the levels they test, and where their temporaries go (spec 7.4).
 import std::io;
-
-#define SAME(n) (n)
+import c "same.h";
 
 struct Limits { int max; }
 struct Config { Limits *limits; char name[8]; }

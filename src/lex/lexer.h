@@ -51,12 +51,9 @@ bool is_keyword(std::string_view word);
 /** Every C23 and Cove keyword, for the editor index's keyword lines. */
 std::span<const std::string_view> keywords();
 
-/** What tokenize records beside the tokens: every comment, and each directive's name place, in order. */
+/** What tokenize records beside the tokens: every comment, in order. */
 struct LexRecords {
     std::vector<Comment> comments;
-
-    /** Per Directive token, the word after its own name, `WIDE` of `#define WIDE 3`; no file when none follows it. */
-    std::vector<Loc> directive_names;
 };
 
 /**
@@ -75,7 +72,7 @@ public:
     /**
      * @param file - file to lex.
      * @param start_offset - byte offset to start at; it must lie between tokens.
-     * @param records - where to record the comments and directive names, or null.
+     * @param records - where to record the comments, or null.
      */
     explicit Lexer(const SourceFile &file, uint32_t start_offset = 0, LexRecords *records = nullptr);
 
@@ -115,7 +112,7 @@ private:
  * @param file - file to lex.
  * @param start_offset - byte offset to start at, between tokens; used to skip the import section, which the
  * pre-pass already read.
- * @param records - where to record the comments and directive names, or null.
+ * @param records - where to record the comments, or null.
  * @returns the tokens, always terminated by one Eof token.
  */
 std::vector<Token> tokenize(const SourceFile &file, uint32_t start_offset, LexRecords *records = nullptr);
@@ -126,8 +123,11 @@ bool is_include_directive(std::string_view directive);
 /** The word after `#` in a directive, such as "include" or "ifdef". */
 std::string directive_name(std::string_view directive);
 
-/** The macro a `#define` or `#undef` line names, `SIZE` in `#define SIZE 16`. */
-std::string macro_name(std::string_view directive);
+/**
+ * For a line that defines, removes, saves or restores a macro, which a Cove file may not hold (spec 2.4), its words:
+ * "define", "undef", "pragma push_macro" or "pragma pop_macro"; else "".
+ */
+std::string macro_directive(std::string_view directive);
 
 /** True for a conditional line: `#if`, `#ifdef`, `#ifndef`, `#elif`, `#elifdef`, `#elifndef`, `#else`, `#endif`. */
 bool is_conditional_directive(std::string_view directive);
