@@ -113,8 +113,8 @@ void Checker::check_exact_argument(const Expr *arg, const SemType *param, size_t
     }
 
     if (is_unknown(from) || is_unknown(to)) {
-        auto untyped = _untyped_calls.find(leaf);
-        std::string why = untyped != _untyped_calls.end() ? " (" + untyped->second + ")" : "";
+        auto untyped = _program.untyped_calls.find(leaf);
+        std::string why = untyped != _program.untyped_calls.end() ? " (" + untyped->second + ")" : "";
         report_cannot_tell(leaf, argument, is_unknown(from) ? "the argument's type" + why : "the parameter's type");
 
         return;

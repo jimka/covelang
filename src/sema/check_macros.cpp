@@ -116,7 +116,7 @@ const SemType *Checker::macro_call_type(Expr *call) {
     }
 
     if (answer == nullptr || is_unknown(answer->value)) {
-        _untyped_calls[call] = why;
+        _program.untyped_calls[call] = why;
 
         return _types.unknown();
     }
@@ -319,9 +319,9 @@ void Checker::note_untyped_call(const Expr *operand, const std::string &use, con
         operand = operand->lhs;
     }
 
-    auto why = _untyped_calls.find(operand);
+    auto why = _program.untyped_calls.find(operand);
 
-    if (why != _untyped_calls.end()) {
+    if (why != _program.untyped_calls.end()) {
         warning(loc, "Cove cannot tell the type of this call of '" + operand->lhs->name.segments.back().name +
                          "', so " + use + ": " + why->second + " (spec 2.4)");
     }

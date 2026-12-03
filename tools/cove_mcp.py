@@ -38,9 +38,11 @@ KINDS: dict[str, str] = {
     "show": "A Cove declaration's signature, doc comment and source, up to 50 lines. Use instead of reading the file.",
     "refs": "Every use of a Cove declaration in the program and its tests, with the function each is in: what a change"
     " of it can break. Use instead of grepping for the name.",
-    "callers": "Which functions call a Cove function or method, from both the program and its tests. Use instead of"
-    " grepping for the name.",
-    "callees": "The functions and methods a Cove function's body calls, with their signatures.",
+    "callers": "Which functions call a Cove function, method or pointer to a function, from both the program and"
+    " its tests, and which take its address, read the pointer or pass it to a macro, which the answer cannot follow"
+    " further. Use instead of grepping for the name.",
+    "callees": "The functions and methods a Cove function's body calls, with their signatures, and the pointers and"
+    " macros it calls, which the answer cannot follow further.",
     "impls": "The impls of a Cove trait or on a type, or the impl functions that define a trait's function.",
     "outline": "The declarations of a Cove file, one line each with its signature. Use instead of reading the file."
     " The subject is the file, relative to `path` or absolute.",

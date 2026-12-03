@@ -253,7 +253,7 @@ private:
     std::string question_argument(Expr *arg, MacroQuestion &question, std::string &why);
     void add_cove_tags(const SemType *type, bool by_value, MacroQuestion &question);
 
-    /** Warn that Cove cannot tell the type of `operand`, a call in _untyped_calls, and what `use` at `loc` does then. */
+    /** Warn at `loc` that Cove cannot tell the type of `operand`, in Program::untyped_calls, and what `use` does. */
     void note_untyped_call(const Expr *operand, const std::string &use, const Loc &loc);
     const SemType *function_result(const SemType *callee);
     static void check_forwarding(Expr *call);
@@ -410,9 +410,6 @@ private:
 
     /** The statement being checked; `?.` and `??` record their temporaries on it (spec 7.4). Null outside bodies. */
     Stmt *_statement = nullptr;
-
-    /** Each macro call whose value Cove cannot type, with the reason (spec 2.4). */
-    std::unordered_map<const Expr *, std::string> _untyped_calls;
 
     /** How many misplaced multi-value calls were reported, so a later error about the same value can be skipped. */
     int _misplaced_calls = 0;

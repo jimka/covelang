@@ -103,9 +103,11 @@ const vscode = {
         RefactorRewrite: 'refactor.rewrite',
         RefactorExtract: { value: 'refactor.extract', append: part => `refactor.extract.${part}` } },
     Selection: class { constructor(anchor, active) { Object.assign(this, { anchor, active }); } },
+    Position: class { constructor(line, character) { Object.assign(this, { line, character }); } },
     WorkspaceEdit: class {
-        constructor() { this.deleted = []; this.replaced = []; this.renamed = []; }
+        constructor() { this.deleted = []; this.replaced = []; this.renamed = []; this.inserted = []; }
         delete(uri, range) { this.deleted.push(range); }
+        insert(uri, position, text) { this.inserted.push({ file: uri.fsPath, at: position, text }); }
         renameFile(from, to) { this.renamed.push([from.fsPath, to.fsPath]); }
         replace(uri, range, text, meta) { this.replaced.push({ file: uri.fsPath, at: range.at, text, meta }); }
     },
@@ -123,6 +125,8 @@ const vscode = {
         constructor(value = '') { this.value = value; }
         appendCodeblock(code, lang) { this.value += `\n\`\`\`${lang}\n${code}\n\`\`\`\n`; return this; }
         appendMarkdown(text) { this.value += text; return this; }
+        // VS Code escapes plain text so that it shows as written; the stub keeps each piece, to tell it apart.
+        appendText(text) { this.value += text; this.plain = [...this.plain ?? [], text]; return this; }
     },
     Hover: class { constructor(contents, range) { Object.assign(this, { contents, range }); } },
     Location: class { constructor(uri, range) { Object.assign(this, { uri, range }); } },
@@ -534,21 +538,26 @@ const early = (async () => {
     process.exit(1);
 });
 
-const { parseIndex, lineMapping, declarationOf, commentOf, entryOf } = require(`${process.env.EXT}/index.js`);
-const index = parseIndex(proj, 'decl\tsource/main.cove\t2\t9\t2\tvariable\tsource/main.cove\t2\t9\t\n' +
-    'use\tsource/main.cove\t2\t14\t1\tvariable\t\t0\t0\t\nshorter\tline\n');
+const { parseIndex, lineMapping, declarationOf, commentOf, entryOf, spanOf } = require(`${process.env.EXT}/index.js`);
+const index = parseIndex(proj, 'decl\tsource/main.cove\t2\t9\t2\tvariable\tsource/main.cove\t2\t9\t\t\t\n' +
+    'use\tsource/main.cove\t2\t14\t1\tvariable\t\t0\t0\t\tread\t\nshorter\tline\n');
 const records = index.get(`${proj}/source/main.cove`).records;
 assert.deepStrictEqual(records.map(r => [r.role, r.line, r.start, r.end, r.kind]), [['decl', 1, 8, 9, 'variable'], ['use', 1, 12, 13, 'variable']]);
 assert.deepStrictEqual(records[0].target, { file: `${proj}/source/main.cove`, line: 1, character: 8 });
 assert.strictEqual(records[1].target, null);
-// A function's `top` line has its type as its detail, and an impl function's its impl as an eleventh field.
-const top = 'top\tsource/main.cove\t1\t5\t3\tmethod\tsource/main.cove\t1\t5\tint (const struct P *)';
-const [ten, eleven] = [top, `${top}\tP`].map(line => parseIndex(proj, line).get(`${proj}/source/main.cove`).records[0]);
-assert.deepStrictEqual([eleven.detail, eleven.container, ten.container], ['int (const struct P *)', 'P', '']);
+// A function's `top` line has its type as its detail, and an impl function's its impl as its container, the twelfth
+// field; a use of a value its access, the eleventh. A line with another count of fields than its kind's is not read.
+const top = 'top\tsource/main.cove\t1\t5\t3\tmethod\tsource/main.cove\t1\t5\tint (const struct P *)\t';
+const call = 'use\tsource/main.cove\t1\t5\t3\tfunction\tsource/main.cove\t1\t5\tint (int)\tcall\t';
+const [plain, held, called] = [`${top}\t`, `${top}\tP`, call].map(line => parseIndex(proj, line)
+    .get(`${proj}/source/main.cove`).records[0]);
+assert.deepStrictEqual([held.detail, held.container, plain.container, called.access], ['int (const struct P *)', 'P',
+    '', 'call']);
+assert.strictEqual(parseIndex(proj, top).size, 0);
 // With the text the check read, columns come from that text, which the entry keeps as its lines; a partial line names
 // a function whose body did not parse, by the place of its name; a header line a file the headers' reading read.
 const checkedText = 'int main() {\n    int \u00e9\u00e9 = x;\n}\n';
-const fromText = parseIndex(proj, 'use\tsource/main.cove\t2\t14\t1\tvariable\t\t0\t0\t\npartial\tsource/main.cove\t1\t5\n' +
+const fromText = parseIndex(proj, 'use\tsource/main.cove\t2\t14\t1\tvariable\t\t0\t0\t\t\t\npartial\tsource/main.cove\t1\t5\n' +
     'header\tsource/calc.h\n', new Map([[`${proj}/source/main.cove`, checkedText]]));
 const textEntry = fromText.get(`${proj}/source/main.cove`);
 assert.deepStrictEqual([textEntry.records[0].start, textEntry.lines], [11, checkedText.split('\n')]);
@@ -575,7 +584,7 @@ fs.writeFileSync(keptFile, 'S');
 const keptDocument = { languageId: 'cove', uri: { fsPath: keptFile }, getText: () => 'S' };
 const keptEntry = () => entryOf(keptDocument);
 const keptKind = () => keptEntry().entry.records[0].kind;
-const keptLine = kind => `top\tkept.cove\t1\t1\t1\t${kind}\tkept.cove\t1\t1\t\n`;
+const keptLine = kind => `top\tkept.cove\t1\t1\t1\t${kind}\tkept.cove\t1\t1\t\t\t\n`;
 keptStore.update(checkTarget(keptFile), `${keptLine('struct')}partial\tkept.cove\t1\t1\n`);
 assert.ok(keptKind() === 'struct' && keptStore.has(checkTarget(keptFile)) && keptEntry().index.kept.earlier === false);
 keptStore.update(checkTarget(keptFile), keptLine('function'));
@@ -612,7 +621,7 @@ assert.deepStrictEqual([keptItem.text, keptStore.indexOf(checkTarget(firstFile))
 const pairFile = `${proj}/other/pair.cove`;
 fs.writeFileSync(pairFile, 'A\nB');
 const pairDocument = { languageId: 'cove', uri: { fsPath: pairFile }, getText: () => 'A\nB' };
-const pairLines = (...left) => 'top\tpair.cove\t1\t1\t1\tfunction\tpair.cove\t1\t1\t\n' +
+const pairLines = (...left) => 'top\tpair.cove\t1\t1\t1\tfunction\tpair.cove\t1\t1\t\t\t\n' +
     left.map(line => `partial\tpair.cove\t${line}\t1\n`).join('');
 const pairHover = () => hoverer.provideHover(pairDocument, { line: 0, character: 0 }).contents.value;
 const pairState = () => [keptItem.text, keptItem.tooltip, /\*From an earlier check.*\*$|$/.exec(pairHover())[0]];
@@ -634,7 +643,7 @@ assert.deepStrictEqual(pairState(), ['$(warning) Cove: incomplete index', "pair.
 const implsFile = `${proj}/other/impls.cove`;
 fs.writeFileSync(implsFile, 'make\nmake');
 const implLines = (...left) => [1, 2].map(line => `top\timpls.cove\t${line}\t1\t4\tfunction\timpls.cove\t${line}\t1\t` +
-    `\t${line === 1 ? 'A' : 'B'}\n`).join('') + left.map(line => `partial\timpls.cove\t${line}\t1\n`).join('');
+    `\t\t${line === 1 ? 'A' : 'B'}\n`).join('') + left.map(line => `partial\timpls.cove\t${line}\t1\n`).join('');
 keptStore.update(checkTarget(implsFile), implLines(1));
 keptStore.update(checkTarget(implsFile), implLines(2));
 assert.deepStrictEqual([keptStore.indexOf(checkTarget(implsFile)).kept.earlier,
@@ -674,13 +683,20 @@ for (const [lines, doc] of [
 ]) {
     assert.strictEqual(commentOf(lines, lines.length - 1), doc, lines.join(' | '));
 }
+// Over a declaration's lines: the comment that ends its signature's last line, else the one above its first line,
+// above an attribute line and a type written on the line above the name.
+assert.strictEqual(commentOf(['/** Parses. */', '[[nodiscard]]', 'int parse(char *s);'], 1, 2), 'Parses.');
+assert.strictEqual(commentOf(['static int', 'twice(int x) {    // doubles'], 0, 1), 'doubles');
 assert.strictEqual(declarationOf(['    T *_data;    // the elements'], 0), 'T *_data;');
 assert.strictEqual(declarationOf(['int f(/* x */ int a); /* doc */'], 0), 'int f(/* x */ int a);');
-// A declaration over several lines, while a bracket opened on the name's line is open, up to eight lines, each without
-// the first line's indentation.
-assert.strictEqual(declarationOf(['int add(int a,', '        int b) {'], 0), 'int add(int a,\n        int b)');
-assert.strictEqual(declarationOf(['    int f(int a,', '          int b) const {'], 0), 'int f(int a,\n      int b) const');
-assert.strictEqual(declarationOf(['int g(', ...Array(8).fill('    int x,')], 0).split('\n').length, 8);
+// A declaration over the lines its span gives, up to eight, each without the first line's indentation: a type on the
+// line above the name, a parameter list over two lines; a bracket in a string extends nothing.
+assert.strictEqual(declarationOf(['static int', 'twice(int x)', '{'], 0, 1), 'static int\ntwice(int x)');
+assert.strictEqual(declarationOf(['int add(int a,', '        int b) {'], 0, 1), 'int add(int a,\n        int b)');
+assert.strictEqual(declarationOf(['    int f(int a,', '          int b) const {'], 0, 1),
+    'int f(int a,\n      int b) const');
+assert.strictEqual(declarationOf(['int g(', ...Array(8).fill('    int x,')], 0, 8).split('\n').length, 8);
+assert.strictEqual(declarationOf(['const char *open = "(";', 'int next;'], 0), 'const char *open = "(";');
 // The targets of a file: its own, then the project's other build when there is one; a test build only when a test
 // file exists, a program only with source/main.cove.
 const geo = `${process.cwd()}/geo`;
@@ -781,36 +797,45 @@ assert.deepStrictEqual(fromMain.map(l => `${path.basename(l.uri.fsPath)}:${l.ran
 vscode.workspace.textDocuments = [];
 const { membersAt, moduleNames, scopeNames } = require(`${process.env.EXT}/completion.js`);
 fs.writeFileSync(`${proj}/source/shapes.cove`, 'struct Base {\n    int id;\n}\n\nstatic int hidden;\n');
-fs.writeFileSync(`${proj}/source/use.cove`, 'import shapes;\n\nvoid f(const Circle *c) {\n}\n');
+fs.writeFileSync(`${proj}/source/use.cove`, 'import shapes;\n\nvoid f(const Circle *c) {\n    c.\n}\n');
+// After `.`, the members of the type the dot line at the operator gives, in rank order: a method only of an impl in the
+// file's scope, unless no scope decides it, as for a bound's; a `_` member only in its own file; none where no dot line
+// is.
 const shapes = parseIndex(proj, [
-    'use\tsource/use.cove\t1\t8\t6\tnamespace\tsource/shapes.cove\t1\t1\t',
-    'decl\tsource/use.cove\t3\t22\t1\tparameter\tsource/use.cove\t3\t22\tconst struct Circle *',
-    'top\tsource/shapes.cove\t1\t8\t4\tstruct\tsource/shapes.cove\t1\t8\t',
-    'top\tsource/shapes.cove\t5\t12\t6\tvariable\tsource/shapes.cove\t5\t12\t',
-    'member\tstruct Base\tid\tproperty\tsource/shapes.cove\t2\t9\tint',
-    'member\tstruct Base\tident\tmethod\tsource/shapes.cove\t9\t9\tint (const struct Base *)',
-    'member\tstruct Base\thidden\tmethod\tsource/hidden.cove\t4\t9\tint (const struct Base *)',
-    'member\tstruct Base\tpassed\tmethod\tsource/passed.cove\t4\t9\tint (const struct Base *)',
-    'member\tstruct Circle\tbase\tcomposed\tsource/shapes.cove\t12\t18\tstruct Base',
-    'member\tstruct Circle\tr\tproperty\tsource/shapes.cove\t13\t9\tint',
+    'use\tsource/use.cove\t1\t8\t6\tnamespace\tsource/shapes.cove\t1\t1\t\t\t',
+    'decl\tsource/use.cove\t3\t22\t1\tparameter\tsource/use.cove\t3\t22\tconst struct Circle *\t\t',
+    'top\tsource/shapes.cove\t1\t8\t4\tstruct\tsource/shapes.cove\t1\t8\t\t\t',
+    'top\tsource/shapes.cove\t5\t12\t6\tvariable\tsource/shapes.cove\t5\t12\t\t\t',
+    'dot\tsource/use.cove\t4\t6\t3',
+    'member\t3\tbase\tcomposed\tsource/shapes.cove\t12\t18\tstruct Base\t1\t0',
+    'member\t3\tr\tproperty\tsource/shapes.cove\t13\t9\tint\t1\t0',
+    'member\t3\t_secret\tproperty\tsource/shapes.cove\t14\t9\tint\t1\t0',
+    'member\t3\tarea\tmethod\tsource/hidden.cove\t8\t9\tint (const T *)\t2\t0',
+    'member\t3\thidden\tmethod\tsource/hidden.cove\t4\t9\tint (const struct Base *)\t2\t1',
+    'member\t3\tid\tproperty\tsource/shapes.cove\t2\t9\tint\t2\t0',
+    'member\t3\tident\tmethod\tsource/shapes.cove\t9\t9\tint (const struct Base *)\t2\t1',
+    'member\t3\tpassed\tmethod\tsource/passed.cove\t4\t9\tint (const struct Base *)\t2\t1',
+    'member\t3\tr\tproperty\tsource/shapes.cove\t20\t9\tlong\t2\t0',
     'scope\tsource/use.cove\tsource/use.cove',
     'scope\tsource/use.cove\tsource/shapes.cove',
     'scope\tsource/use.cove\tsource/passed.cove',
 ].join('\n'));
 const file = `${proj}/source/use.cove`;
 const use = shapes.get(file);
-const typed = text => {
-    const current = [...use.lines.slice(0, 3), text, ...use.lines.slice(3)];
-    const members = membersAt({ index: shapes, entry: use, mapping: lineMapping(use.lines, current) }, file, 3, text);
-    return members && [...members.keys()].sort();
+const typed = (text, character = text.length) => {
+    const found = { index: shapes, entry: use, mapping: lineMapping(use.lines, use.lines) };
+    const members = membersAt(found, file, { line: 3, character }, text.slice(0, character));
+    return members && [...members.keys()];
 };
-assert.deepStrictEqual(typed('    c.'), ['base', 'id', 'ident', 'passed', 'r']);
-assert.deepStrictEqual(typed('    f(c.base.i'), ['id', 'ident', 'passed']);
-assert.strictEqual(typed('    c.base.ident().'), null);
-assert.strictEqual(typed('    d.'), null);
+assert.deepStrictEqual(typed('    c.'), ['base', 'r', 'area', 'id', 'ident', 'passed']);
+assert.deepStrictEqual(typed('    c.id', 6), ['base', 'r', 'area', 'id', 'ident', 'passed']);
+assert.strictEqual(typed('    c.r.'), null);
+const shapesMembers = membersAt({ index: shapes, entry: use, mapping: lineMapping(use.lines, use.lines) }, file,
+    { line: 3, character: 6 }, '    c.');
+assert.deepStrictEqual([shapesMembers.get('r').type, shapesMembers.get('r').rank], ['int', 1]);
 fs.writeFileSync(`${proj}/source/app.cove`, 'import lib;\n');
 const libs = parseIndex(proj, [
-    'use\tsource/app.cove\t1\t8\t3\tnamespace\tsource/lib.cove\t1\t1\t',
+    'use\tsource/app.cove\t1\t8\t3\tnamespace\tsource/lib.cove\t1\t1\t\t\t',
     'binding\tsource/app.cove\tlib\tsource/lib.cove',
     'binding\tsource/app.cove\taliased\tsource/lib.cove',
     'passes\tsource/lib.cove\tsource/whole.cove',
@@ -841,9 +866,16 @@ assert.deepStrictEqual(Object.fromEntries(ranks), { own: 0, whole_fn: 1, deeper_
 libs.tests.add(app);
 assert.deepStrictEqual([...moduleNames(inApp, app, 'lib').keys()].sort(), [...reached, 'helper'].sort());
 assert.strictEqual(moduleNames(inApp, app, 'other').size, 0);
-// Against a real index: a call's struct result, an array's element, `?.`, promotion one depth at a time (Outer's
-// depth-1 `deep` is a long, not Base's depth-2 int), a `_` field of another file hidden, and an impl on `int` offered
-// for an `int` only, not for an array.
+// A C name a module exposes stays in its importers' scope when its export line names a Cove declaration instead.
+const shadowed = parseIndex(proj, ['use\tsource/app.cove\t1\t8\t3\tnamespace\tsource/lib.cove\t1\t1\t\t\t',
+    'binding\tsource/app.cove\tlib\tsource/lib.cove', 'export\tsource/lib.cove\tcount\tfunction\tsource/lib.cove\t3\t5\t0',
+    'cname\tsource/lib.cove\tcount\tfunction\tsource/lib.h\t1\t5'].join('\n'));
+const inShadowed = { index: shadowed, entry: shadowed.get(app), mapping: lineMapping(['import lib;'], ['import lib;']) };
+assert.strictEqual(scopeNames(inShadowed, app, { line: 1, character: 0 }).get('count')?.file, `${proj}/source/lib.h`);
+// Against a real index of the text as typed, the receiver as the check gives it: a call's struct result, `?.`, an
+// array's element, `->` on a pointer and on a cast, promotion one depth at a time (Outer's depth-1 `deep` is a long,
+// not Base's depth-2 int), a `_` field of another file hidden, an impl on `int` offered for an `int` only, not for an
+// array, and two structs spelled alike, each with its own members.
 const chain = `${process.cwd()}/chain`;
 fs.mkdirSync(`${chain}/source`, { recursive: true });
 fs.writeFileSync(`${chain}/cove.project`, '[project]\nname = "chain"\n');
@@ -853,24 +885,32 @@ fs.writeFileSync(`${chain}/source/kit.cove`, ['struct View {\n    int len;\n}\n'
     'struct Mid {\n    compose Base b;\n}\n', 'struct D {\n    long deep;\n}\n',
     'struct Outer {\n    compose Mid c;\n    compose D d;\n}\n',
     'impl int {\n    int doubled() const {\n        return 2 * *self;\n    }\n}\n'].join('\n'));
-fs.writeFileSync(`${chain}/source/main.cove`, 'import kit { Text, Item, Outer };\n\nint main() {\n    Text t = {};\n' +
-    '    Item arr[4] = {};\n    Outer o = {};\n    Text *pt = &t;\n\n    return 0;\n}\n');
-const real = parseIndex(chain, childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: chain }).toString());
+fs.writeFileSync(`${chain}/source/other.cove`, 'struct Text {\n    int other;\n}\n');
+const chainMain = 'import kit { Text, Item, Outer };\nimport other;\n\nint main() {\n    Text t = {};\n' +
+    '    Item arr[4] = {};\n    Outer o = {};\n    Text *pt = &t;\n    other::Text u = {};\n\n    return 0;\n}\n';
 const mainFile = `${chain}/source/main.cove`;
 const at = text => {
+    const lines = chainMain.split('\n');
+    fs.writeFileSync(mainFile, [...lines.slice(0, 9), text, ...lines.slice(9)].join('\n'));
+    const real = parseIndex(chain, childProcess.spawnSync(process.env.COVE, ['check', '--index'], { cwd: chain })
+        .stdout.toString());
     const entry = real.get(mainFile);
-    const current = [...entry.lines.slice(0, 7), text, ...entry.lines.slice(7)];
-    return membersAt({ index: real, entry, mapping: lineMapping(entry.lines, current) }, mainFile, 7, text);
+    return membersAt({ index: real, entry, mapping: lineMapping(entry.lines, entry.lines) }, mainFile,
+        { line: 9, character: text.length }, text);
 };
 const names = text => at(text) && [...at(text).keys()].sort();
 assert.deepStrictEqual(names('    t.view().'), ['len']);
 assert.deepStrictEqual(names('    pt?.view().'), ['len']);
 assert.deepStrictEqual(names('    arr[t.n].'), ['weight']);
+assert.deepStrictEqual(names('    pt->'), ['n', 'view']);
+assert.deepStrictEqual(names('    ((Text *)&u)->'), ['n', 'view']);
+assert.deepStrictEqual(names('    u.'), ['other']);
 assert.deepStrictEqual(names('    o.'), ['b', 'c', 'd', 'deep']);
 assert.strictEqual(at('    o.').get('deep').type, 'long');
 assert.deepStrictEqual(['c', 'd', 'b', 'deep'].map(n => at('    o.').get(n).rank), [0, 0, 1, 1]); // own, then promoted
 assert.deepStrictEqual(names('    t.n.'), ['doubled']);
 assert.strictEqual(at('    arr.'), null);
+fs.writeFileSync(mainFile, chainMain);
 // The names in scope, against a real index, at a line typed where a saved line was: the locals of the blocks that
 // hold the cursor, declared before it, the innermost first (the loop's `long total`), a parameter of the function but
 // not of a local function pointer, `self` and `Self` only in a method; the file's own names, its static included, the
@@ -897,7 +937,8 @@ fs.writeFileSync(`${scope}/source/main.cove`, [
     'int pick<T>(T a) {\n    typedef int Count;\n    enum Mode { ON }\n    struct Local {\n        int field;\n    }\n' +
     '    int proto(int pp);\n    T copy = a;\n    Count c = ON;\n\n' +
     '    return c;\n}\n', 'struct Pair<K, V> {\n    K k;\n    V v;\n}\n',
-    'void touch(int n) {\n    int unused = n;\n\n    return;\n}\n'].join('\n'));
+    'void touch(int n) {\n    int unused = n;\n\n    return;\n}\n',
+    'int apply(int (*cb)(int inner), int v) {\n    return cb(v);\n}\n'].join('\n'));
 const inScope = parseIndex(scope, childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: scope })
     .toString());
 const scopeFile = `${scope}/source/main.cove`;
@@ -908,8 +949,8 @@ const typedAt = (after, text) => {
     return scopeNames(found, scopeFile, { line: after, character: text.length });
 };
 const named = m => [...m.keys()].filter(k => m.get(k).kind !== 'keyword').sort();
-const fileNames = ['Box', 'Item', 'MAIN_LIMIT', 'Pair', 'counter', 'kit', 'kit_c', 'main', 'pick', 'renamed', 'sum',
-    'touch', 'wa', 'wa_only', 'wb'];
+const fileNames = ['Box', 'Item', 'MAIN_LIMIT', 'Pair', 'apply', 'counter', 'kit', 'kit_c', 'main', 'pick', 'renamed',
+    'sum', 'touch', 'wa', 'wa_only', 'wb'];
 assert.deepStrictEqual(named(typedAt(25, '        t')), [...fileNames, 'handler', 'i', 'n', 'total'].sort());
 assert.strictEqual(typedAt(25, '        t').get('total').type, 'long');
 assert.deepStrictEqual(named(typedAt(32, '    t')), [...fileNames, 'handler', 'n', 'total'].sort());
@@ -923,6 +964,11 @@ const lineOf = text => inScope.get(scopeFile).lines.indexOf(text);
 assert.deepStrictEqual(named(typedAt(lineOf('        return made;'), '        m')), [...fileNames, 'Self', 'made'].sort());
 assert.deepStrictEqual(named(typedAt(lineOf('    return c;'), '    c')),
     [...fileNames, 'Count', 'Local', 'Mode', 'ON', 'T', 'a', 'c', 'copy', 'proto'].sort());
+// A generic struct's type parameters inside it, which its generic block holds; a function's parameters but not those
+// of a function pointer among them, which have prototype scope; `export` only at file scope.
+assert.deepStrictEqual(named(typedAt(lineOf('    V v;'), '    ')), [...fileNames, 'K', 'V'].sort());
+assert.deepStrictEqual(named(typedAt(lineOf('    return cb(v);'), '    ')), [...fileNames, 'cb', 'v'].sort());
+assert.ok(typedAt(7, '').has('export') && !typedAt(25, '        t').has('export'));
 // With only the function's first line edited, its own block and its body no longer map, but the loop's blocks still
 // do: Ctrl+Space on the unchanged blank line in the loop's body offers the loop's locals.
 const edited = (() => {
@@ -998,8 +1044,58 @@ assert.strictEqual(inserted(itemsAt('        total += 1;', '        in', 'tx').g
 assert.deepStrictEqual(['T', 'Count'].map(label => inserted(itemsAt('    return c;', '    ').get(label))), ['T ', 'Count ']);
 assert.strictEqual(inLoop.get('kit').command.command, 'editor.action.triggerSuggest');
 assert.ok(!inLoop.get('sum').command && !inLoop.get('sum').commitCharacters);
-assert.deepStrictEqual(['get', 'v'].map(label => inserted(itemsAt('        return made;', '        made.').get(label))),
-    ['get()', undefined]);
+// After `.`, from a check of the text with the member being typed, as completion waits for: a method with its
+// brackets, a field bare.
+const madeLines = [...inScope.get(scopeFile).lines];
+madeLines.splice(lineOf('        return made;'), 0, '        made.');
+const madeText = madeLines.join('\n');
+const madeRun = childProcess.spawnSync(process.env.COVE, ['check', '--index', '--unsaved'], { cwd: scope,
+    input: `${Buffer.byteLength(madeText)} source/main.cove\n${madeText}` });
+const scopeStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+scopeStore.update(checkTarget(scopeFile), madeRun.stdout.toString(), new Map([[scopeFile, madeText]]));
+const madeDocument = { uri: { fsPath: scopeFile }, getText: () => madeText, lineAt: n => ({ text: madeLines[n] }) };
+const madeItems = new Map(completer.provideCompletionItems(madeDocument, { line: lineOf('        return made;'),
+    character: '        made.'.length }).map(i => [i.label, i]));
+assert.deepStrictEqual(['get', 'v'].map(label => inserted(madeItems.get(label))), ['get()', undefined]);
+scopeStore.update(checkTarget(scopeFile), childProcess.execFileSync(process.env.COVE, ['check', '--index'],
+    { cwd: scope }).toString());
+// Completion by the index at the cursor (hand-written): after `struct ` or `union `, the file's tags of that keyword;
+// after `T::`, where `T` binds no module, the static functions of the type the record at `T` names, of impls in the
+// file's scope; nothing in a line the build skips.
+const hand = `${process.cwd()}/hand`;
+fs.mkdirSync(hand, { recursive: true });
+fs.writeFileSync(`${hand}/box.cove`, 'struct Box {\n    int v;\n}\n\nunion Word {\n    int w;\n}\n');
+const handFile = `${hand}/hand.cove`;
+const handLines = ['void g() {', '    Box::', '    struct ', '    union ', '#if 0', '    x', '#endif', '}', ''];
+fs.writeFileSync(handFile, handLines.join('\n'));
+require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(handFile), [
+    'top\thand.cove\t1\t6\t1\tfunction\thand.cove\t1\t6\tvoid (void)\t\t',
+    'use\thand.cove\t2\t5\t3\tstruct\tbox.cove\t1\t8\t\t\t',
+    'tag\thand.cove\tstruct\tBox\tbox.cove\t1\t8', 'tag\thand.cove\tstruct\ttm\t/usr/include/time.h\t7\t8',
+    'tag\thand.cove\tunion\tWord\tbox.cove\t5\t7',
+    'static\tbox.cove\t1\t8\tmake\tbox.cove\t9\t16\tstruct Box (void)',
+    'static\tbox.cove\t1\t8\tfar\tfar.cove\t3\t16\tstruct Box (void)',
+    'scope\thand.cove\thand.cove', 'scope\thand.cove\tbox.cove', 'skip\thand.cove\t6\t6'].join('\n'));
+const handDocument = { uri: { fsPath: handFile }, getText: () => handLines.join('\n'), lineAt: n => ({ text: handLines[n] }) };
+const handLabels = (line, character) => completer.provideCompletionItems(handDocument, { line, character })
+    ?.map(i => i.label);
+assert.deepStrictEqual([handLabels(1, 9), handLabels(2, 11), handLabels(3, 10), handLabels(5, 5)],
+    [['make'], ['Box', 'tm'], ['Word'], undefined]);
+// A run of lines the build skips is a faded hint that says so, none while a line of it is edited since the check.
+const { skippedIn } = require(`${process.env.EXT}/skipped.js`);
+assert.deepStrictEqual(skippedIn(handDocument).map(d => [d.range.start.line, d.range.end.line, d.range.end.character,
+    d.severity, d.tags, d.message]), [[5, 5, 5, 3, [1], 'Not compiled in this build: the preprocessor skips these lines']]);
+const editedHand = handLines.map((text, n) => (n === 5 ? '    y' : text));
+assert.deepStrictEqual(skippedIn({ ...handDocument, getText: () => editedHand.join('\n') }), []);
+const longFile = `${hand}/long.cove`;
+const longLines = ['#if 0', 'a', 'b', 'c', '#endif', ''];
+fs.writeFileSync(longFile, longLines.join('\n'));
+require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(longFile),
+    'top\tlong.cove\t5\t1\t1\tvariable\tlong.cove\t5\t1\t\t\t\nskip\tlong.cove\t2\t4');
+const longDocument = lines => ({ uri: { fsPath: longFile }, getText: () => lines.join('\n') });
+assert.deepStrictEqual([skippedIn(longDocument(longLines)).length,
+    skippedIn(longDocument(longLines.map((text, n) => (n === 2 ? 'B' : text)))).length,
+    skippedIn(longDocument([...longLines.slice(0, 2), '#endif', ...longLines.slice(2)])).length], [1, 0, 0]);
 // Hover and completion show a declaration's doc comment, against a real index: a Cove struct's comment above it, a
 // field's and an enumerator's at the end of their lines, which the code block and the detail leave out, a C header's
 // block comment with its paragraph break, and std's own docs.
@@ -1015,7 +1111,8 @@ fs.writeFileSync(`${docs}/source/main.cove`, ['import c "kit.h";\nimport std::ve
     'typedef void Nothing;\n', 'Nothing reset(Point *q) {\n    q.x = 0;\n}\n', 'typedef int Twice(int);\n'].join('\n'));
 const docsFile = `${docs}/source/main.cove`;
 const docsText = childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: docs }).toString();
-require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(docsFile), docsText);
+const docsStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+docsStore.update(checkTarget(docsFile), docsText);
 const docsLines = fs.readFileSync(docsFile, 'utf8').split('\n');
 const docsDocument = current => ({ uri: { fsPath: docsFile }, getText: () => current.join('\n'),
     lineAt: n => ({ text: current[n] }) });
@@ -1028,10 +1125,20 @@ assert.ok(order(hovered(18, 'x)'), '```cove\nint x;\n```', 'Type: `int`', 'the c
 assert.ok(hovered(24, 'y;').endsWith('Type: `int`'));
 assert.ok(hovered(24, 'DARK').endsWith('"d": no light'));
 assert.ok(order(hovered(18, 'kit_twice'), '```c\n', 'Doubles x.\n\nNever fails.'));
+// A C header's comment is plain text, not Markdown, as a `<stdio.h>` in it would be taken for HTML; a Cove one stays.
+const plainOf = (line, name) => hoverer.provideHover(docsDocument(docsLines),
+    { line, character: docsLines[line].indexOf(name) + 1 }).contents.plain;
+assert.deepStrictEqual([plainOf(18, 'kit_twice'), plainOf(16, 'Point')], [['Doubles x.\n\nNever fails.'], undefined]);
 assert.ok(hovered(18, 'push').includes('Appends'));
+// Completion answers from a check of the text with the line being typed, as it waits for one.
 const docItems = text => {
     const current = [...docsLines.slice(0, 17), text, ...docsLines.slice(17)];
+    const joined = current.join('\n');
+    const run = childProcess.spawnSync(process.env.COVE, ['check', '--index', '--unsaved'], { cwd: docs,
+        input: `${Buffer.byteLength(joined)} source/main.cove\n${joined}` });
+    docsStore.update(checkTarget(docsFile), run.stdout.toString(), new Map([[docsFile, joined]]));
     const items = completer.provideCompletionItems(docsDocument(current), { line: 17, character: text.length });
+    docsStore.update(checkTarget(docsFile), docsText);
     return new Map(items.map(i => [i.label, i]));
 };
 const fields = docItems('    p.');
@@ -1059,11 +1166,12 @@ const returnAt = line => {
 };
 assert.strictEqual(returnAt(31).insertText, undefined); // after `q.x = 0;` in `Nothing reset`
 assert.strictEqual(returnAt(17).insertText, 'return ');
-// Navigation, against a real index: highlights of a name's group in its file, declarations as writes, and of a
-// keyword's text; implementations of a trait, a struct, a trait's function, a call on a known type and a function;
-// type definitions through a pointer, of a struct and none for a built-in type or a type parameter; workspace symbols
-// by the query's characters in order, a file both builds hold listed once; callers and callees. Places are written
-// from 1, as the index writes them.
+// Navigation, against a real index: highlights of a name's group in its file, declarations and stores as writes,
+// reads and calls as reads, a taken address as text, and of a keyword's text; implementations of a trait, a struct, a
+// trait's function, a call on a known type and a function; type definitions through a pointer, of a struct, of a type
+// parameter and none for a built-in type; workspace symbols by the query's characters in order, fields among them, a
+// file both builds hold listed once; callers and callees, a call through a trait labelled. Places are written from 1,
+// as the index writes them.
 const nav = `${process.cwd()}/nav`;
 fs.mkdirSync(`${nav}/source`, { recursive: true });
 fs.writeFileSync(`${nav}/cove.project`, '[project]\nname = "nav"\n');
@@ -1078,12 +1186,13 @@ fs.writeFileSync(`${nav}/source/main.cove`, ['import geo { Point, Square, twice 
     '    int all = total(&p) + twice<Square>(&s);\n\n    all = all - 43;\n\n    return all;\n}\n'].join('\n'));
 const navIndex = args => childProcess.execFileSync(process.env.COVE, args, { cwd: nav }).toString();
 const navText = navIndex(['check', '--index']).split('\n');
-for (const line of ['impl\tsource/geo.cove\t14\t6\t\t0\t0', 'impl\tsource/geo.cove\t20\t15\tsource/geo.cove\t10\t7',
-    'impl\tsource/geo.cove\t26\t15\tsource/geo.cove\t10\t7', 'tag\tstruct Point\tsource/geo.cove\t1\t8',
-    'tag\tstruct Square\tsource/geo.cove\t6\t8']) {
+for (const line of ['impl\tsource/geo.cove\t14\t6\t\t0\t0\tsource/geo.cove\t1\t8',
+    'impl\tsource/geo.cove\t20\t15\tsource/geo.cove\t10\t7\tsource/geo.cove\t1\t8',
+    'impl\tsource/geo.cove\t26\t15\tsource/geo.cove\t10\t7\tsource/geo.cove\t6\t8',
+    'type\tsource/main.cove\t3\t24\tsource/geo.cove\t1\t8', 'type\tsource/main.cove\t9\t12\tsource/geo.cove\t6\t8']) {
     assert.ok(navText.includes(line), line);
 }
-assert.ok(!navText.some(line => /^tag\t(const T \*|int)\t/.test(line)));
+assert.ok(!navText.some(line => line.startsWith('type\tsource/main.cove\t10\t9\t'))); // `int all`
 const navStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
 navStore.update(checkTarget(`${nav}/source/main.cove`), navText.join('\n'));
 require(`${process.env.EXT}/navigation.js`).registerNavigation({ subscriptions: [] });
@@ -1096,11 +1205,11 @@ const navAt = (name, line, column) => {
 const navPlace = (uri, range) => `${path.basename(uri.fsPath, '.cove')} ${range.start.line + 1}:${range.start.character + 1}`;
 const lit = (...at) => navigators.highlights.provideDocumentHighlights(...navAt(...at))
     .map(h => `${h.range.start.line + 1}:${h.range.start.character + 1} ${['Text', 'Read', 'Write'][h.kind]}`).sort();
-assert.deepStrictEqual(lit('main', 8, 11), ['10:22 Read', '8:11 Write']);
+assert.deepStrictEqual(lit('main', 8, 11), ['10:22 Text', '8:11 Write']);
 assert.deepStrictEqual(lit('geo', 16, 16), ['16:16 Read', '16:25 Read']);
 assert.deepStrictEqual(lit('geo', 21, 9), ['11:9 Write', '21:9 Write', '27:9 Write', '33:22 Read']);
 assert.deepStrictEqual(lit('main', 4, 5), ['14:5 Text', '4:5 Text']);
-assert.deepStrictEqual(lit('main', 12, 5), ['10:9 Write', '12:11 Read', '12:5 Read', '14:12 Read']);
+assert.deepStrictEqual(lit('main', 12, 5), ['10:9 Write', '12:11 Read', '12:5 Write', '14:12 Read']);
 const implementations = (...at) => navigators.implementation.provideImplementation(...navAt(...at))
     .map(l => navPlace(l.uri, l.range)).sort();
 for (const [at, expected] of [
@@ -1120,14 +1229,15 @@ const typeOf = (...at) => {
     return location && navPlace(location.uri, location.range);
 };
 assert.deepStrictEqual([typeOf('main', 4, 12), typeOf('main', 10, 42), typeOf('main', 12, 5), typeOf('geo', 33, 16)],
-    ['geo 1:8', 'geo 6:8', null, null]);
+    ['geo 1:8', 'geo 6:8', null, 'geo 32:11']);
 const symbols = query => navigators.symbols.provideWorkspaceSymbols(query).filter(s => s.location.uri.fsPath.startsWith(nav))
     .map(s => `${s.name} ${s.kind} ${navPlace(s.location.uri, s.location.range)} ${s.containerName}`.trim()).sort();
-assert.deepStrictEqual(symbols('area'), ['Area Interface geo 10:7', 'area Method geo 11:9', 'area Method geo 21:9 Point::Area',
-    'area Method geo 27:9 Square::Area']);
+assert.deepStrictEqual(symbols('area'), ['Area Interface geo 10:7', 'area Method geo 11:9 Area',
+    'area Method geo 21:9 Point::Area', 'area Method geo 27:9 Square::Area']);
+assert.deepStrictEqual(symbols('sid'), ['side Field geo 7:9 Square']);
 assert.deepStrictEqual(symbols('TW'), ['twice Function geo 32:5']);
 assert.deepStrictEqual(symbols('').map(s => s.split(' ')[0]), ['Area', 'Point', 'Square', 'area', 'area', 'area', 'main',
-    'sum', 'total', 'twice']);
+    'side', 'sum', 'total', 'twice', 'x', 'y']);
 assert.deepStrictEqual(symbols('zzz'), []);
 fs.writeFileSync(`${nav}/source/geo_test.cove`, 'import std::test;\nimport geo { Point };\n\n[[test]] void sums() {\n' +
     '    Point p = { 1, 2 };\n    test::check(p.sum() == 3);\n}\n');
@@ -1141,6 +1251,8 @@ const callers = (...at) => navigators.calls.provideCallHierarchyIncomingCalls(pr
 const callees = (...at) => navigators.calls.provideCallHierarchyOutgoingCalls(prepared(...at))
     .map(c => `${calls(c.to)} [${c.fromRanges.map(r => `${r.start.line + 1}:${r.start.character + 1}`).join(', ')}]`).sort();
 assert.deepStrictEqual(callers('geo', 21, 9), ['total main 3:5 [main 4:24]', 'twice geo 32:5 [geo 33:22]']);
+assert.deepStrictEqual(navigators.calls.provideCallHierarchyIncomingCalls(prepared('geo', 21, 9)).map(c => c.from.detail)
+    .sort(), ["calls through trait 'Area', which may call another impl", 'int (const struct Point *)']);
 assert.deepStrictEqual(callers('geo', 11, 9), ['total main 3:5 [main 4:24]', 'twice geo 32:5 [geo 33:22]']);
 assert.deepStrictEqual(callers('geo', 32, 5), ['main main 7:5 [main 10:27]']);
 assert.deepStrictEqual(callers('main', 7, 5), []);
@@ -1159,7 +1271,7 @@ const navMain = `${nav}/source/main.cove`;
 const editedMain = fs.readFileSync(navMain, 'utf8').split('\n');
 editedMain.splice(3, 1, '    return p.area() + p.sum();', '    // inserted');
 vscode.workspace.textDocuments = [{ uri: { fsPath: navMain }, getText: () => editedMain.join('\n') }];
-assert.deepStrictEqual(lit('main', 13, 5), ['11:9 Write', '13:11 Read', '13:5 Read', '15:12 Read']);
+assert.deepStrictEqual(lit('main', 13, 5), ['11:9 Write', '13:11 Read', '13:5 Write', '15:12 Read']);
 assert.deepStrictEqual(lit('main', 3, 24), ['3:24 Write']);
 assert.deepStrictEqual(callees('main', 3, 5), []);
 assert.deepStrictEqual(callees('main', 8, 5), ['total main 3:5 [11:15]', 'twice geo 32:5 [11:27]']);
@@ -1173,6 +1285,64 @@ assert.deepStrictEqual(implementations('main', 4, 14), ['geo 15:9']);
 assert.deepStrictEqual(lit('main', 4, 14), ['4:14 Read']);
 assert.deepStrictEqual(symbols('sum').filter(s => s.startsWith('sum ')), []);
 vscode.workspace.textDocuments = [];
+// What the call hierarchy cannot follow, against a real index of one file: a function's address taken in a body and at
+// file scope, its name passed to a macro, each an item that says so, the file's for the one outside every function;
+// the calls through a pointer and of a macro, each an item that says why it is not followed.
+const hier = `${process.cwd()}/hier`;
+fs.mkdirSync(hier, { recursive: true });
+fs.writeFileSync(`${hier}/calls.cove`, ['#define CALL(f) f(1)\n', 'static int\ntwice(int x) {\n    return 2 * x;\n}\n',
+    'int (*g)(int) = twice;\n', 'int main() {\n    int (*fp)(int) = &twice;\n    int n = twice(1);\n\n' +
+    '    n = n + fp(1) + CALL(fp) + CALL(twice);\n\n    return n + g(0);\n}\n',
+    '#define CAT(x, y) x##y\n\nint odd(void) {\n    return CAT(a, b).x;\n}\n'].join('\n'));
+const hierFile = `${hier}/calls.cove`;
+const hierStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+hierStore.update(checkTarget(hierFile), childProcess.execFileSync(process.env.COVE, ['check', '--index', 'calls.cove'],
+    { cwd: hier, stdio: ['pipe', 'pipe', 'ignore'] }).toString());
+const hierAt = (line, column) => [{ uri: { fsPath: hierFile }, getText: () => fs.readFileSync(hierFile, 'utf8') },
+    { line: line - 1, character: column - 1 }];
+const hierItem = navigators.calls.prepareCallHierarchy(...hierAt(4, 1));
+const ranged = ranges => ranges.map(r => `${r.start.line + 1}:${r.start.character + 1}`).join(', ');
+assert.deepStrictEqual(navigators.calls.provideCallHierarchyIncomingCalls(hierItem)
+    .map(c => `${c.from.name} ${c.from.detail} [${ranged(c.fromRanges)}]`).sort(), [
+    'calls.cove file scope: takes its address: calls through that pointer are not followed [8:17]',
+    'main int (void) [12:13]',
+    'main passes it to a macro: what the expansion does with it is not followed [14:37]',
+    'main takes its address: calls through that pointer are not followed [11:23]']);
+assert.deepStrictEqual(navigators.calls.provideCallHierarchyOutgoingCalls(navigators.calls.prepareCallHierarchy(
+    ...hierAt(10, 5))).map(c => `${c.to.name} ${c.to.detail} [${ranged(c.fromRanges)}]`).sort(), [
+    'CALL a macro: the calls in its expansion are not followed [14:21, 14:32]',
+    'fp calls through this pointer: the functions it points to are not followed [14:13]',
+    'g calls through this pointer: the functions it points to are not followed [16:16]',
+    'twice int (int) [12:13]']);
+// Hover shows a declaration's lines from its first to its signature's last, `static int` above the name included;
+// a function-like macro's call its type, or why Cove cannot tell it.
+const hierHover = (line, column) => hoverer.provideHover(...hierAt(line, column)).contents.value;
+assert.ok(hierHover(12, 13).startsWith('\n```cove\nstatic int\ntwice(int x)\n```'), hierHover(12, 13));
+assert.ok(hierHover(14, 21).endsWith('Type of this call: `int`'), hierHover(14, 21));
+assert.ok(hierHover(22, 12).endsWith("Cove cannot tell this call's type: with stand-ins for its arguments, C reports " +
+    '"use of undeclared identifier \'ab\'"'), hierHover(22, 12));
+// Go to Type Definition by a declaration's type line, through a typedef's name, for a macro's call by its type and
+// from `self`, of an impl on a pointer to a typedef, to the typedef the impl's head names, as from `b`; Go to
+// Implementation on a struct finds the impl on a typedef of a pointer to it, and on a function declared before its
+// definition, the definition.
+const types = `${process.cwd()}/types`;
+fs.mkdirSync(types, { recursive: true });
+fs.writeFileSync(`${types}/box.cove`, ['typedef struct box box_t;\n', 'struct box {\n    int w;\n}\n',
+    'impl box_t * {\n    int width() const {\n        return (*self)->w;\n    }\n}\n', 'int area(int s);\n',
+    'int main() {\n    box_t b = { 1 };\n\n    return area(b.w) - 1;\n}\n', 'int area(int s) {\n    return s * s;\n}\n',
+    '#define SAME(x) (x)\n\nint width_of(box_t b) {\n    return SAME(b).w;\n}\n'].join('\n'));
+const boxFile = `${types}/box.cove`;
+require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(boxFile),
+    childProcess.execFileSync(process.env.COVE, ['check', '--index', 'box.cove'], { cwd: types }).toString());
+const boxAt = (line, column) => [{ uri: { fsPath: boxFile }, getText: () => fs.readFileSync(boxFile, 'utf8') },
+    { line: line - 1, character: column - 1 }];
+const at1 = location => location && `${location.range.start.line + 1}:${location.range.start.character + 1}`;
+assert.deepStrictEqual([at1(navigators.typeDefinition.provideTypeDefinition(...boxAt(16, 11))),
+    at1(navigators.typeDefinition.provideTypeDefinition(...boxAt(16, 5))),
+    at1(navigators.typeDefinition.provideTypeDefinition(...boxAt(28, 12))),
+    at1(navigators.typeDefinition.provideTypeDefinition(...boxAt(9, 18)))], ['1:20', '3:8', '3:8', '1:20']);
+assert.deepStrictEqual([boxAt(3, 8), boxAt(16, 5), boxAt(18, 12)].map(at => navigators.implementation
+    .provideImplementation(...at).map(at1)), [['7:1'], ['7:1'], ['21:5']]);
 // Every declaration of std has a doc comment, by the rule hover shows it with: each `top` record, field and method of
 // a std file, in the index of a project that imports every std module.
 const everything = `${process.cwd()}/everything`;
@@ -1189,7 +1359,8 @@ const all = parseIndex(everything, childProcess.execFileSync(process.env.COVE, [
     { cwd: everything, maxBuffer: indexBytes }).toString());
 const undocumented = [...all].filter(([file]) => !file.startsWith(everything)).flatMap(([file, entry]) => entry.records
     .filter(r => r.role === 'top' || (r.role === 'decl' && (r.kind === 'property' || r.kind === 'method')))
-    .filter(r => !commentOf(entry.lines, r.line)).map(r => `${file}:${r.line + 1}`));
+    .map(r => ({ r, span: spanOf(all, { file, line: r.line, character: r.start }) }))
+    .filter(({ span }) => !commentOf(entry.lines, span.first, span.signature)).map(({ r }) => `${file}:${r.line + 1}`));
 assert.deepStrictEqual([...new Set(undocumented)], []);
 // Where nothing fits, VS Code's word list stays off in Cove files too.
 const manifest = JSON.parse(fs.readFileSync(`${process.env.EXT}/package.json`));
@@ -1244,7 +1415,7 @@ const unusedDoc = { uri: { fsPath: unusedFile, scheme: 'file' }, languageId: 'co
 vscode.workspace.textDocuments = [unusedDoc];
 vscode.window.activeTextEditor = { document: unusedDoc };
 const unusedCheck = lines => unusedStore.update(checkTarget(unusedFile),
-    `use\tsource/unused.cove\t1\t8\t6\tnamespace\t\t0\t0\t\n${lines}`, new Map([[unusedFile, unusedMain.join('\n')]]));
+    `use\tsource/unused.cove\t1\t8\t6\tnamespace\t\t0\t0\t\t\t\n${lines}`, new Map([[unusedFile, unusedMain.join('\n')]]));
 unusedCheck('unused\tsource/unused.cove\t2\t1\ttwo\nunused\tsource/unused.cove\t6\t1\t\nunused\tsource/unused.cove\t7\t1\t*\n');
 const hints = shown.get(unusedFile);
 assert.deepStrictEqual(hints.map(d => [d.severity, d.tags, d.source]), Array(3).fill([3, [1], 'cove']));
@@ -1267,6 +1438,27 @@ assert.deepStrictEqual([shown.get(unusedFile), statusItem.shown, unusedIndexItem
 vscode.window.activeTextEditor = { document: { uri: { fsPath: `${proj}/source/main.cove` }, getText: () => 'int x;' } };
 unusedStore.update(checkTarget(unusedFile), '');
 assert.ok(!statusItem.shown);
+// The warning of a C name that is not visible, at a `hidden` place, gets the quick fix that imports the module that
+// exposes it, on a line after the file's last import statement, else before its first line; another diagnostic none.
+const farFile = `${proj}/source/far.cove`;
+const farLines = ['import mid;', 'import c "far.h" {', '    far_c', '};', '', 'int far_value(void) {',
+    '    return low_value();', '}', ''];
+fs.writeFileSync(farFile, farLines.join('\n'));
+const farDoc = text => ({ uri: { fsPath: farFile, scheme: 'file' }, languageId: 'cove', getText: () => text });
+const farCheck = (text, line) => unusedStore.update(checkTarget(farFile), `top\tsource/far.cove\t${line - 1}\t5\t9\t` +
+    `function\tsource/far.cove\t${line - 1}\t5\tint (void)\t\t\nhidden\tsource/far.cove\t${line}\t12\tlow\n`,
+    new Map([[farFile, text]]));
+const farDiagnostic = (line, character) => Object.assign(new vscode.Diagnostic(new vscode.Range(line, character, line,
+    character + 9), "'low_value' is not visible here", 1), { source: 'cove' });
+farCheck(farLines.join('\n'), 7);
+const farFixes = fixer.provideCodeActions(farDoc(farLines.join('\n')), new vscode.Range(6, 11, 6, 11),
+    { diagnostics: [farDiagnostic(6, 11), farDiagnostic(5, 4)] });
+assert.deepStrictEqual(farFixes.map(a => [a.title, a.kind, a.edit.inserted]), [["Import 'low'", 'quickfix',
+    [{ file: farFile, at: new vscode.Position(4, 0), text: 'import low;\n' }]]]);
+const bareLines = farLines.slice(4);
+farCheck(bareLines.join('\n'), 3);
+assert.deepStrictEqual(fixer.provideCodeActions(farDoc(bareLines.join('\n')), new vscode.Range(2, 11, 2, 11),
+    { diagnostics: [farDiagnostic(2, 11)] }).map(a => a.edit.inserted[0].at), [new vscode.Position(0, 0)]);
 vscode.workspace.textDocuments = [];
 // Rename (rename.js), against real indexes of both builds of the project `ren`, once the checks above have ended,
 // since rename runs checks of its own: the plain edits of each rename and those needing confirmation, as `file

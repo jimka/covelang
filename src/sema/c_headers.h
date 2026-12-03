@@ -72,6 +72,13 @@ struct CName {
 
     /** An enumeration constant: the type of its enum, whose [[exact]] parameters take it as it is (spec 7.13). */
     const SemType *enum_type = nullptr;
+
+    /** The lines its declaration spans, for cove check --index's span lines; 0 when not known. */
+    unsigned first_line = 0;
+    unsigned last_line = 0;
+
+    /** The declaration of its type, through pointers, arrays and a function's result; no file for none. */
+    CPlace type_place{};
 };
 
 /**

@@ -35,9 +35,6 @@
           "include": "#keywords"
         },
         {
-          "include": "#names"
-        },
-        {
           "include": "#operators"
         }
       ]
@@ -130,20 +127,11 @@
               "include": "#comments"
             },
             {
+              "include": "#strings"
+            },
+            {
               "match": "\\bas\\b",
               "name": "keyword.control.import.cove"
-            },
-            {
-              "match": "\\b[A-Z_][A-Z0-9_]+\\b",
-              "name": "variable.other.constant.cove"
-            },
-            {
-              "match": "\\b[A-Z]\\w*\\b|\\b\\w+_t\\b",
-              "name": "entity.name.type.cove"
-            },
-            {
-              "match": "[A-Za-z_]\\w*",
-              "name": "variable.other.cove"
             }
           ]
         },
@@ -236,66 +224,6 @@
         {
           "match": "\\b(?:Self|self)\\b",
           "name": "variable.language.cove"
-        }
-      ]
-    },
-    "names": {
-      "patterns": [
-        {
-          "match": "(?:(?<=\\.)|(?<=->))\\s*([A-Za-z_]\\w*)(?=\\s*(?:<(?=[A-Za-z_])(?:[\\w\\s*,:+]|<[\\w\\s*,:+]*>)+>)?\\s*\\()",
-          "captures": {
-            "1": {
-              "name": "entity.name.function.member.cove"
-            }
-          }
-        },
-        {
-          "match": "(?:(?<=[^.]\\.)|(?<=^\\.)|(?<=->))\\s*([A-Za-z_]\\w*)",
-          "captures": {
-            "1": {
-              "name": "variable.other.property.cove"
-            }
-          }
-        },
-        {
-          "match": "\\b([A-Z]\\w*)(?=\\s*(?:<(?=[A-Za-z_])(?:[\\w\\s*,:+]|<[\\w\\s*,:+]*>)+>)?\\s*::)",
-          "name": "entity.name.type.cove"
-        },
-        {
-          "match": "\\b([A-Za-z_]\\w*)(?=\\s*::)",
-          "name": "entity.name.namespace.cove"
-        },
-        {
-          "match": "\\b[A-Za-z_]\\w*_t\\b(?!\\s*\\()",
-          "name": "entity.name.type.cove"
-        },
-        {
-          "match": "\\b[A-Z](?=\\w*[a-z])\\w*\\b(?!\\s*\\()|\\b[A-Z]\\b(?!\\s*\\()",
-          "name": "entity.name.type.cove"
-        },
-        {
-          "match": "\\b[A-Za-z_]\\w*(?=\\s*(?:<(?=[A-Za-z_])(?:[\\w\\s*,:+]|<[\\w\\s*,:+]*>)+>)?\\s*\\()",
-          "name": "entity.name.function.cove"
-        },
-        {
-          "match": "\\b[A-Z_][A-Z0-9_]+\\b(?=\\s+\\*{0,2}[A-Za-z_]|\\s*\\*+\\s*\\)|\\s+\\*+\\w)",
-          "name": "entity.name.type.cove"
-        },
-        {
-          "match": "\\b[A-Z][A-Z0-9_]+\\b",
-          "name": "variable.other.constant.cove"
-        },
-        {
-          "match": "^\\s*(?!\\b(?:_Static_assert|_Thread_local|static_assert|typeof_unqual|thread_local|_Decimal128|_Decimal32|_Decimal64|_Imaginary|_Noreturn|constexpr|uint128_t|_Alignas|_Alignof|_Complex|_Generic|__int128|continue|int128_t|register|restrict|unsigned|volatile|_Atomic|_BitInt|alignas|alignof|compose|default|nullptr|typedef|double|extern|import|inline|return|signed|sizeof|static|struct|switch|typeof|_Bool|break|const|defer|false|float|short|trait|union|while|Self|auto|bool|case|char|else|enum|goto|impl|long|self|true|void|for|int|do|if)\\b)([A-Za-z_]\\w*)(?=(?:\\s+\\*{0,2}|\\s*\\*{1,2})[A-Za-z_]\\w*\\s*[=;(\\[])",
-          "captures": {
-            "1": {
-              "name": "entity.name.type.cove"
-            }
-          }
-        },
-        {
-          "match": "\\b[A-Za-z_]\\w*\\b",
-          "name": "variable.other.cove"
         }
       ]
     },

@@ -183,9 +183,9 @@ void Checker::check_tag(TagDecl *tag) {
     }
 
     // The backend finds a generic's fields built, to print each instance's (spec 8.5), and cove check --index every
-    // struct's, to list its members.
-    if (tag->name.sym != nullptr) {
-        fields_of(_types.tag_for_symbol(*tag->name.sym));
+    // struct's, block-scope ones included, to list its members.
+    if (tag->has_body) {
+        fields_of(tag->name.sym != nullptr ? _types.tag_for_symbol(*tag->name.sym) : _types.tag_for_definition(*tag));
     }
 
     for (Enumerator &enumerator : tag->enumerators) {

@@ -9,7 +9,9 @@ Usage: gen_grammar.py src/lex/lexer.cpp > editors/vscode/syntaxes/cove.tmLanguag
 
 The keywords come from the lexer's KEYWORDS table, and each must belong to exactly one class below, so a keyword added
 to the lexer stops the generator, and with it `make test`, until it has a colour. Everything else is regular
-expressions in the Oniguruma syntax VS Code uses.
+expressions in the Oniguruma syntax VS Code uses. The grammar colours only what it can tell without resolving names:
+keywords, literals, comments, preprocessor lines, attributes, operators, the tag after `struct`, `union` or `enum` and
+an import's path; every other name is coloured by its semantic token from `cove check --index`, or not at all.
 """
 
 import json
@@ -37,8 +39,6 @@ KEYWORD_CLASSES: dict[str, set[str]] = {
 }
 
 ID: str = r"[A-Za-z_]\w*"
-# Type arguments after a name, with one level of nesting, on one line: `<int>`, `<T, Box<U>>`, `<T: ops::Ord>`.
-ARGS: str = r"<(?=[A-Za-z_])(?:[\w\s*,:+]|<[\w\s*,:+]*>)+>"
 
 
 def read_keywords(lexer: Path) -> set[str]:
@@ -100,42 +100,6 @@ def keyword_patterns(keywords: set[str]) -> list[dict]:
     return [tag] + [{"match": words(names), "name": scope} for scope, names in KEYWORD_CLASSES.items()]
 
 
-def name_patterns(keywords: set[str]) -> list[dict]:
-    """
-    The patterns of names, the first that matches winning. Without resolution, the case of a name and what follows it
-    decide: CamelCase is a type, as Cove's naming convention has it, and a name before `(` is a function.
-    """
-    return [
-        # .member: a method before ( or type arguments and (, else a field, whatever its case
-        {
-            "match": r"(?:(?<=\.)|(?<=->))\s*(" + ID + r")(?=\s*(?:" + ARGS + r")?\s*\()",
-            "captures": {"1": {"name": "entity.name.function.member.cove"}},
-        },
-        {
-            "match": r"(?:(?<=[^.]\.)|(?<=^\.)|(?<=->))\s*(" + ID + ")",
-            "captures": {"1": {"name": "variable.other.property.cove"}},
-        },
-        # before ::, a type by the naming convention, else a module
-        {"match": r"\b([A-Z]\w*)(?=\s*(?:" + ARGS + r")?\s*::)", "name": "entity.name.type.cove"},
-        {"match": r"\b(" + ID + r")(?=\s*::)", "name": "entity.name.namespace.cove"},
-        {"match": r"\b" + ID + r"_t\b(?!\s*\()", "name": "entity.name.type.cove"},
-        {"match": r"\b[A-Z](?=\w*[a-z])\w*\b(?!\s*\()|\b[A-Z]\b(?!\s*\()", "name": "entity.name.type.cove"},
-        {"match": r"\b" + ID + r"(?=\s*(?:" + ARGS + r")?\s*\()", "name": "entity.name.function.cove"},
-        # an all-capitals name where only a type can be, else a constant
-        {
-            "match": r"\b[A-Z_][A-Z0-9_]+\b(?=\s+\*{0,2}[A-Za-z_]|\s*\*+\s*\)|\s+\*+\w)",
-            "name": "entity.name.type.cove",
-        },
-        {"match": r"\b[A-Z][A-Z0-9_]+\b", "name": "variable.other.constant.cove"},
-        # a lower-case name that starts a declaration: `name x =`, `name *x;`
-        {
-            "match": r"^\s*(?!" + words(keywords) + r")(" + ID + r")(?=(?:\s+\*{0,2}|\s*\*{1,2})[A-Za-z_]\w*\s*[=;(\[])",
-            "captures": {"1": {"name": "entity.name.type.cove"}},
-        },
-        {"match": r"\b" + ID + r"\b", "name": "variable.other.cove"},
-    ]
-
-
 def grammar(keywords: set[str]) -> dict:
     """
     The whole grammar.
@@ -152,7 +116,7 @@ def grammar(keywords: set[str]) -> dict:
             "code": {
                 "patterns": [
                     {"include": f"#{name}"}
-                    for name in ("comments", "strings", "numbers", "attribute", "keywords", "names", "operators")
+                    for name in ("comments", "strings", "numbers", "attribute", "keywords", "operators")
                 ]
             },
             "comments": {
@@ -196,10 +160,8 @@ def grammar(keywords: set[str]) -> dict:
                         "end": r"\}",
                         "patterns": [
                             {"include": "#comments"},
+                            {"include": "#strings"},
                             {"match": r"\bas\b", "name": "keyword.control.import.cove"},
-                            {"match": r"\b[A-Z_][A-Z0-9_]+\b", "name": "variable.other.constant.cove"},
-                            {"match": r"\b[A-Z]\w*\b|\b\w+_t\b", "name": "entity.name.type.cove"},
-                            {"match": ID, "name": "variable.other.cove"},
                         ],
                     },
                     {"match": ID, "name": "entity.name.namespace.cove"},
@@ -224,7 +186,6 @@ def grammar(keywords: set[str]) -> dict:
                 ],
             },
             "keywords": {"patterns": keyword_patterns(keywords)},
-            "names": {"patterns": name_patterns(keywords)},
             "operators": {
                 "patterns": [
                     {"match": r"\?\?|\?\.(?!\d)", "name": "keyword.operator.null-safe.cove"},
