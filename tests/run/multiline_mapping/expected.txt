@@ -25,6 +25,4 @@ method chain -1
 method chain -2
 method chain 127
 method chain 127
-method chain 132
-method chain 132
-enum body 135 135
+enum body 130 130

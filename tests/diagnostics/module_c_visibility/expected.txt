@@ -11,7 +11,7 @@ own.cove:97:33: warning: Cove cannot tell whether 'OWN_LEN' is the member that '
 own.cove:100:14: error: 'own_pick' is defined by more than one trait implemented by 'struct Picker' (PickA, PickB); call it as 'PickA::own_pick(p)' or 'PickB::own_pick(p)' (spec 3.4)
 own.cove:100:30: error: 'struct Picker' has no member named 'own_twice'
 own.cove:100:67: warning: Cove cannot tell whether 'OWN_LEN' is the member that 'own_defs.h' defines as a macro, as for a C struct, or one the macro replaces in the generated C: libclang reports "use of undeclared identifier 'own_q'" for this call of 'own_ref' with stand-ins for its arguments (spec 2.4)
-own.cove:100:89: warning: Cove cannot tell whether 'own_twice' is the member that 'own_defs.h' defines as a macro, as for a C struct, or one the macro replaces in the generated C: libclang reports "use of undeclared identifier 'own_q'" for this call of 'own_ref' with stand-ins for its arguments (spec 2.4)
+own.cove:100:89: error: the member 'own_twice' is called here, but 'own_defs.h' defines it as a function-like macro, which the C preprocessor expands at this call; to call the member, put it in parentheses, as in '(s.own_twice)(…)', which the preprocessor does not expand, or write what the macro expands to (spec 2.4)
 far.cove:5:5: warning: 'low_value' is not visible here; module 'low' exposes it: import it (spec 2.2)
 far.cove:6:12: warning: 'struct low_pt' is not visible here; module 'low' exposes it: import it (spec 2.2)
 far.cove:10:13: warning: 'struct low_pt' is not visible here; module 'low' exposes it: import it (spec 2.2)

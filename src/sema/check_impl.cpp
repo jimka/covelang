@@ -385,11 +385,6 @@ const SemType *Checker::member_call_type(Expr *call) {
                                                                    : _types.unknown();
     check_call_arguments(call, member->sem, 0, {});
 
-    // A function-like macro that replaces the called C member, typed by C (spec 2.4).
-    if (found.outcome == MemberLookup::Outcome::Incomplete && found.macro != nullptr) {
-        return member_macro_call_type(call, *found.owner, *found.macro);
-    }
-
     return function_result(member->sem);
 }
 

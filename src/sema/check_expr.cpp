@@ -577,9 +577,9 @@ const SemType *Checker::integer_literal_type(const std::string &text) {
 }
 
 /**
- * The type of a character constant with a prefix, `u8'a'`, `u'a'`, `U'a'` or `L'a'` (C23 6.4.4.5): the one libclang
- * gives `<prefix>'\0'` in the module's C file, `unsigned char`, `char16_t`, `char32_t` or `wchar_t` as the target has
- * them, asked once per prefix and module.
+ * The type of a character constant with a prefix, `u'a'`, `U'a'` or `L'a'` (C23 6.4.4.5): the one libclang gives
+ * `<prefix>'\0'` in the module's C file, `char16_t`, `char32_t` or `wchar_t` as the target has them, asked once per
+ * prefix and module.
  */
 const SemType *Checker::prefixed_character_type(const std::string &text) {
     std::string prefix = text.substr(0, text.find('\''));

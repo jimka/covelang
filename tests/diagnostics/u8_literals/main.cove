@@ -1,0 +1,21 @@
+// `u8` literals are not Cove (spec 2.4): a plain literal holds the same bytes, and `(unsigned char)'a'` a character
+// constant's value; a `u8` string beside a string macro is rejected too, one on a line the build skips is not, and `u`,
+// `U` and `L` keep their C meaning.
+import c "inttypes.h";
+import c "uchar.h";
+
+int main(void) {
+    const char *bytes = u8"é";
+    const char *format = PRId64 u8"\n";
+    unsigned char a = u8'a';
+    const char16_t *wide = u"é";
+    (void)bytes;
+    (void)format;
+    (void)a;
+    (void)wide;
+#if 0
+    const char *skipped = u8"x";
+#endif
+
+    return 0;
+}

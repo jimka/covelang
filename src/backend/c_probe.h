@@ -32,8 +32,9 @@ std::vector<std::unordered_map<std::string, CAnswer>> probe_c_names(const Progra
  * Preprocess each module whose own preprocessor lines hold a conditional with the C compiler of `cmd` and the build's
  * flags, in one `-E` run over probe files in `c_dir`, through the answers `cove-c-kept.cache` keeps, and drop the lines
  * it skips (drop_skipped_lines), so that every later stage, libclang's reading included, sees the lines the build
- * compiles (spec 2.4); then report each `#include` those lines hold inside a body (report_misplaced_includes). Sets
- * `program.preprocessed_files` to the files that run included, also when it fails.
+ * compiles (spec 2.4); then report each `#include` those lines hold inside a body (report_misplaced_includes) and each
+ * `u8` literal (report_u8_literals). Sets `program.preprocessed_files` to the files that run included, also when it
+ * fails.
  *
  * @returns false after reporting the compiler's errors at their places, why the compiler could not tell, or a
  * misplaced `#include`.

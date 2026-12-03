@@ -1,0 +1,24 @@
+// A member call that a header's function-like macro replaces is an error, through `.` or `->`, on a C struct with no
+// such member, on one whose member the macro hides, and on a value whose type Cove cannot tell; a member in
+// parentheses is no macro call (spec 2.4).
+import c "calls.h";
+
+static int dbl(int x) {
+    return x * 2;
+}
+
+int main(void) {
+    struct pt q = {};
+    struct pt *p = &q;
+    struct ops o = { dbl };
+    struct ops *po = &o;
+    (void)q.at(1);
+    (void)p->at(0);
+    (void)o.twice(1);
+    (void)po->twice(1);
+    (void)CAT(o, x).twice(1);
+    (void)(o.twice)(1);
+    (void)(po->twice)(2);
+
+    return 0;
+}

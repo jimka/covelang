@@ -666,8 +666,9 @@ std::vector<ComposedStruct> Checker::next_depth(const std::vector<ComposedStruct
 /**
  * The fallback once no depth provides `member`: a static function of the struct itself, so the caller can say it must
  * be called as `T::m()` (spec 5.3). Otherwise Incomplete or NotFound, carrying `hidden` for the scope hint (spec 3.5).
- * A C struct's member that a macro of the module's C file replaces at the use, a function-like one where it is
- * `called`, is the field C gives it there (macro_member), else Incomplete: the macro is C (spec 2.4).
+ * A C struct's member that an object-like macro of the module's C file replaces at the use is the field C gives it
+ * there (macro_member); one a function-like macro replaces where it is `called` is Incomplete, as the macro is C, and
+ * check_written_member reports it (spec 2.4).
  */
 MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const Ident &member, bool called, const Symbol *hidden) {
     const std::string &name = member.name;
@@ -691,9 +692,7 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const Ident &member, bool 
     }
 
     if (fields_of(tag) == nullptr || macro != nullptr) {
-        return MemberLookup{.outcome = MemberLookup::Outcome::Incomplete,
-                            .owner = macro != nullptr && macro->function_like ? &tag : nullptr,
-                            .macro = macro != nullptr && macro->function_like ? macro : nullptr};
+        return MemberLookup{.outcome = MemberLookup::Outcome::Incomplete};
     }
 
     return MemberLookup{.outcome = MemberLookup::Outcome::NotFound, .function = hidden};

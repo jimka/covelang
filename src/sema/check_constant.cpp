@@ -191,10 +191,10 @@ constexpr int HEXADECIMAL = 16;
 
 /**
  * The character of `body`, a character constant's text between its quotes, at `at`, moving `at` past it (C23 6.4.4.5):
- * an escape sequence's value, simple, octal, hexadecimal or, when `universal`, `\u` or `\U`, with true; else one UTF-8
- * sequence's code point when `utf8`, else one byte, with false. Nullopt for a malformed one.
+ * an escape sequence's value, simple, octal, hexadecimal or, when `universal`, `\u` or `\U`; else one UTF-8 sequence's
+ * code point when `utf8`, else one byte. Nullopt for a malformed one.
  */
-std::optional<std::pair<uint32_t, bool>> next_character(std::string_view body, size_t &at, bool utf8, bool universal) {
+std::optional<uint32_t> next_character(std::string_view body, size_t &at, bool utf8, bool universal) {
     constexpr uint32_t ASCII_END = 0x80;            // the first byte that starts a longer UTF-8 sequence
     constexpr uint32_t BYTE_BITS = 0xFF;            // the bits of a byte, of which a lead byte's after its length count
     constexpr int PAYLOAD_BITS = 6;                 // a UTF-8 continuation byte's own bits: 10xxxxxx (RFC 3629)
@@ -215,7 +215,7 @@ std::optional<std::pair<uint32_t, bool>> next_character(std::string_view body, s
 
         at += static_cast<size_t>(length);
 
-        return length >= 1 && at <= body.size() ? std::optional(std::pair(value, false)) : std::nullopt;
+        return length >= 1 && at <= body.size() ? std::optional(value) : std::nullopt;
     }
 
     size_t simple = at + 1 < body.size() ? SIMPLE_ESCAPES.find(body[at + 1]) : std::string_view::npos;
@@ -224,7 +224,7 @@ std::optional<std::pair<uint32_t, bool>> next_character(std::string_view body, s
     if (simple != std::string_view::npos && simple % 2 == 0) {
         at += 2;
 
-        return std::pair(static_cast<uint32_t>(SIMPLE_ESCAPES[simple + 1]), true);
+        return static_cast<uint32_t>(SIMPLE_ESCAPES[simple + 1]);
     }
 
     // `\x41` has its digits after `\x`, `\u00e9` four after `\u`, `\U` eight, `\101` up to three after `\`.
@@ -245,7 +245,7 @@ std::optional<std::pair<uint32_t, bool>> next_character(std::string_view body, s
     bool whole = status == std::errc{} && end == body.data() + last && last > first && (!wide || last - first == most);
     at = last;
 
-    return whole && value <= UINT32_MAX ? std::optional(std::pair(static_cast<uint32_t>(value), true)) : std::nullopt;
+    return whole && value <= UINT32_MAX ? std::optional(static_cast<uint32_t>(value)) : std::nullopt;
 }
 
 /** The text between the quotes of the character constant `text`, after its prefix; nullopt for none. */
@@ -266,12 +266,12 @@ std::optional<unsigned char> single_character(const std::string &text) {
     size_t at = 0;
     auto character = body.has_value() ? next_character(*body, at, false, false) : std::nullopt;
 
-    return character.has_value() && at == body->size() && character->first <= UINT8_MAX
-               ? std::optional(static_cast<unsigned char>(character->first))
+    return character.has_value() && at == body->size() && *character <= UINT8_MAX
+               ? std::optional(static_cast<unsigned char>(*character))
                : std::nullopt;
 }
 
-std::optional<std::pair<uint32_t, bool>> prefixed_character(const std::string &text) {
+std::optional<uint32_t> prefixed_character(const std::string &text) {
     std::optional<std::string_view> body = !text.starts_with('\'') ? character_body(text) : std::nullopt;
     size_t at = 0;
     auto character = body.has_value() ? next_character(*body, at, true, true) : std::nullopt;
@@ -341,21 +341,18 @@ ConstantValue Checker::constant_value(const Expr *expr) {
 
 /**
  * The value of a prefixed character constant `text` (C23 6.4.4.5), of the type libclang gives it: the code point of its
- * one character when the type holds it, and for `u8` without an escape one up to 127, a single UTF-8 code unit; for
- * several characters, Implementation with `L`, which C leaves to it, else None, as C rejects them.
+ * one character when the type holds it; for several characters, Implementation with `L`, which C leaves to it, else
+ * None, as C rejects them.
  */
 ConstantValue Checker::prefixed_constant(const std::string &text) {
-    constexpr uint32_t UTF8_UNIT_END = 127;  // the last code point one UTF-8 code unit holds
-    std::optional<std::pair<uint32_t, bool>> character = prefixed_character(text);
+    std::optional<uint32_t> character = prefixed_character(text);
     const SemType *type = _types.without_quals(prefixed_character_type(text));
-    bool unit = !text.starts_with("u8") || (character.has_value() && (character->second || character->first <= UTF8_UNIT_END));
 
     if (!character.has_value()) {
         return text.starts_with('L') ? without_value(State::Implementation) : ConstantValue{};
     }
 
-    return is_integer(type) && unit && holds_integer(type, character->first) ? known(character->first, type)
-                                                                              : ConstantValue{};
+    return is_integer(type) && holds_integer(type, *character) ? known(*character, type) : ConstantValue{};
 }
 
 /**

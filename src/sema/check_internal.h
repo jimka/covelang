@@ -40,16 +40,15 @@ struct ConstantValue {
 
 /**
  * The byte of a character constant without a prefix that holds one byte or one escape sequence, `'a'`, `'\n'` or
- * `'\xC3'` (C23 6.4.4.5); nullopt for any other, as `'ab'`, `'é'` or `u8'a'`.
+ * `'\xC3'` (C23 6.4.4.5); nullopt for any other, as `'ab'`, `'é'` or `L'a'`.
  */
 std::optional<unsigned char> single_character(const std::string &text);
 
 /**
- * The code point of the one character of a prefixed character constant, `u'é'`, `L'\x41'` (C23 6.4.4.5), and whether
- * an escape sequence wrote it: a simple, octal, hexadecimal or universal escape, or one UTF-8 sequence; nullopt for
- * no character or several.
+ * The code point of the one character of a prefixed character constant, `u'é'`, `L'\x41'` (C23 6.4.4.5), written as a
+ * simple, octal, hexadecimal or universal escape, or one UTF-8 sequence; nullopt for no character or several.
  */
-std::optional<std::pair<uint32_t, bool>> prefixed_character(const std::string &text);
+std::optional<uint32_t> prefixed_character(const std::string &text);
 
 /** value_snippet's question (check_macros.cpp) about `text`, with the stand-in declarations `locals` first. */
 std::string value_snippet(const std::string &text, const std::string &locals = "");
@@ -117,13 +116,9 @@ struct MemberLookup {
     const Symbol *function = nullptr;
 
     /**
-     * Method: the struct whose impls define it, an instance for a generic impl's method (spec 8.6). Incomplete with
-     * `macro`: the C struct or union whose member it replaces.
+     * Method: the struct whose impls define it, an instance for a generic impl's method (spec 8.6).
      */
     TagInfo *owner = nullptr;
-
-    /** Incomplete: a function-like macro of the module's C file that replaces the called C member (spec 2.4). */
-    const CName *macro = nullptr;
 
     /** Incomplete: the type of a member of a type Cove cannot tell, with its reason, reported where it warned. */
     const SemType *untold = nullptr;
@@ -367,7 +362,6 @@ private:
     const SemType *expansion_type(Expr *expr);
     const SemType *expansion_local_type(const NamePath &path, const std::string &name, const LocalRef &local,
                                         MacroQuestion &question, std::string &locals);
-    const SemType *member_macro_call_type(Expr *call, TagInfo &record, const CName &macro);
     const SemType *prefixed_character_type(const std::string &text);
     ConstantValue prefixed_constant(const std::string &text);
     const SemType *function_result(const SemType *callee);

@@ -8,6 +8,8 @@ String literals as `Str` (spec 7.7, user decisions, 2026-11-21): a literal conve
 
 A literal item fills a `Str` member or element whole (spec 7.7). The user's decision of 2026-12-01, that a literal fills a `Str` wherever brace elision places it, lapsed with brace elision itself, which the user rejected on 2026-12-03 ([Brace lists](brace-lists.md)).
 
+`u8` literals rejected (user decision, 2026-12-03, the coordinator's recommendation approved): a `u8` string literal or character constant on a line of a `.cove` file the build keeps is an error. A string literal's message says to write a plain literal, which gcc and clang encode in UTF-8, or a `Str` with std: C23 gives its elements `char8_t` (`unsigned char`), gcc 13 follows and clang 18 does not, so Cove cannot type it alike for both compilers. A character constant, `unsigned char` in both, is rejected with it so that `u8` is no prefix of Cove's, its message giving `(unsigned char)'a'`; this replaced ast-structure's rule that typed a literal with a `u8` piece `unsigned char[]`. `u`, `U` and `L` literals keep the types libclang gives them; a `u8` literal in a header macro's expansion is the header's, typed by libclang.
+
 ## Plan choices
 
 Not the user's; open to change (`plans/implemented/ast-structure.md`, 2026-12-02): a literal converts when its type is a `char` array, so `PRId64 "\n"` converts and a literal with a prefixed piece does not.
@@ -15,5 +17,5 @@ Not the user's; open to change (`plans/implemented/ast-structure.md`, 2026-12-02
 ## Known gaps
 
 - A string literal in parentheses as a whole static initializer of a `Str` prints as a compound literal, which C does not accept there.
-- A literal with a name piece, as `PRId64 u8"x"`, or one whose macro expands to a `u8` literal has the type libclang 18 gives it, a `char` array, where C23 (6.4.5) and gcc 13 give an array of `unsigned char`, so it converts to `Str` and gcc then warns that the pointer's signedness differs; a literal of literals alone has C23's type (spec 2.4), which clang 18 does not implement, so built with clang 18 the C has a `char` array where Cove shows `unsigned char[]` (plans/implemented/ast-structure.md, audit round 3).
+- A literal whose header macro expands to a `u8` literal has the type libclang 18 gives it, a `char` array, where C23 (6.4.5) and gcc 13 give an array of `unsigned char`, so it converts to `Str` and gcc then warns that the pointer's signedness differs; the header's C is left to libclang, as the 2026-12-03 decision says, and such a header macro is rare.
 - A literal with a piece libclang does not know, which only the C compiler is asked about, has no Cove type, so it does not convert to `Str` and gives no reason, until plan G's reasons (`plans/unknown-reasons.md`).

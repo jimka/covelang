@@ -1,7 +1,7 @@
 // Each value printed is a __LINE__ that the C compiler read inside a statement written over several lines, so it must
 // be the line that holds it here. Without newline padding, every value of a statement would be its first line.
 import std::io;
-import c "picker.h";
+import c "macros.h";
 
 /** Print `what` and two lines, and return false, so that a condition can report the lines it is on. */
 bool show(const char *what, int first, int second) {
@@ -125,11 +125,6 @@ int main() {
     // A name only the C compiler knows may be one of its macros, so its call's lines only move forwards too.
     (void)__builtin_expect(holder.note(__LINE__)
         .note(__LINE__)->line, 0);
-
-    // A call through a member that a function-like macro replaces is a macro call too.
-    struct Picker picker = { picker_same };
-    (void)picker.pick(holder.note(__LINE__)
-        .note(__LINE__)->line);
 
     // C prints each enumerator on a line of its own, so each goes back to the line written.
     enum Lines { FIRST = __LINE__, SECOND = __LINE__ }
