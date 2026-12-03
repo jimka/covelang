@@ -51,6 +51,7 @@ const Module = require('module');
 const load = Module._load;
 const warnings = [];
 let covePath = process.env.COVE; // the setting cove.path
+let checkOnSave = true; // the setting cove.checkOnSave
 let participantsTimeout = 60000; // the setting files.participants.timeout
 let saved = null; // the save handler check.js registers
 let changes = null; // the change handler check.js registers
@@ -186,7 +187,7 @@ const vscode = {
     },
     workspace: {
         isTrusted: true,
-        getConfiguration: () => ({ get: key => ({ checkOnSave: true, path: covePath,
+        getConfiguration: () => ({ get: key => ({ checkOnSave, path: covePath,
             'participants.timeout': participantsTimeout })[key] }),
         onDidSaveTextDocument: handler => { saved = handler; },
         onDidChangeTextDocument: handler => { changes = handler; },
@@ -2417,6 +2418,7 @@ static void helper(Point *p, int *total) {
     // what `m::name` reaches without statics outside a test file, `_` names of another file, `__` names and the names
     // the list holds, `*` while it holds none, each inserted bare; nothing after `as`. For a module the stored index
     // does not load, from one check of the text with the list taken out, kept until the next index, none untrusted.
+    // A list that gets no names holds one item, kind Issue, that says why as its detail and inserts nothing.
     const { listAt } = require(`${process.env.EXT}/completion.js`);
     const lists = `${process.cwd()}/lists`;
     fs.mkdirSync(`${lists}/source/shapes`, { recursive: true });
@@ -2429,8 +2431,10 @@ static void helper(Point *p, int *total) {
     fs.writeFileSync(`${lists}/source/shapes/extra.cove`, 'int make(void) {\n    return 1;\n}\n');
     // A module only the test build loads, as its test file imports it.
     fs.writeFileSync(`${lists}/source/helper.cove`, 'int one(void) {\n    return 1;\n}\n');
-    fs.writeFileSync(`${lists}/source/helper_test.cove`, 'import helper;\nimport std::test;\n\n' +
-        '[[test]] void ones() {\n    test::check(helper::one() == 1);\n}\n');
+    fs.writeFileSync(`${lists}/source/helper_test.cove`, 'import helper;\nimport std::test;\n' +
+        'import fixtures_test;\n\n[[test]] void ones() {\n    test::check(helper::one() == 1);\n}\n');
+    // A helper module for tests, a test file without tests, which helper_test.cove imports (spec 7.8).
+    fs.writeFileSync(`${lists}/source/fixtures_test.cove`, 'int seven(void) {\n    return 7;\n}\n');
     const listsFile = `${lists}/source/main.cove`;
     const listsSaved = ['import geo;', '', 'int main() {', '    return 0;', '}', ''];
     fs.writeFileSync(listsFile, listsSaved.join('\n'));
@@ -2454,6 +2458,8 @@ static void helper(Point *p, int *total) {
         return (await completer.provideCompletionItems(document, at)) ?? [];
     };
     const listLabels = async (lines, first) => (await listItems(lines, first)).map(i => i.label).sort();
+    const reasonOf = items => (items.length === 1 && items[0].kind === 'Issue' ? items[0].detail : null);
+    const listReason = async (lines, first) => reasonOf(await listItems(lines, first));
     assert.deepStrictEqual(await listLabels(['import shapes { ‸ }']), ['*', 'Circle', 'SHAPES_MAX', 'area', 'make']);
     assert.deepStrictEqual(await listLabels(['import shapes { area, ‸ }']), ['Circle', 'SHAPES_MAX', 'make']);
     assert.deepStrictEqual(await listLabels(['import shapes { ‸ , area }']), ['Circle', 'SHAPES_MAX', 'make']);
@@ -2467,12 +2473,18 @@ static void helper(Point *p, int *total) {
     assert.deepStrictEqual(await listLabels(['import shapes { ‸ }']), ['*', 'Circle', 'SHAPES_MAX', 'area', 'make']);
     assert.deepStrictEqual(await listLabels(['import geo { ‸ }'], true), ['*', 'Point', 'area']);
     covePath = process.env.COVE;
-    assert.deepStrictEqual(await listLabels(['import nothing { ‸ }']), []);
-    // A file no build loads: its imports are never loaded, so its list gets nothing, not even `*`.
+    assert.ok((await listReason(['import nothing { ‸ }'])).startsWith("main.cove:2: cannot find module 'nothing'"));
+    const nothing = await listItems(['import nothing { ‸ }']);
+    const nothingAt = listDoc(['import nothing { ‸ }']).at;
+    const [{ label, insertText, range }] = nothing;
+    assert.deepStrictEqual([label, insertText.value, range.start, range.end],
+        ["Cove cannot list the names of 'nothing'", '', nothingAt, nothingAt]);
+    // A file no build loads: its imports are never loaded, so its list gets no names, not even `*`, and says why.
     const looseLines = ['import shapes {  }', ''];
     const looseDoc = { uri: { fsPath: `${lists}/source/loose.cove` }, getText: () => looseLines.join('\n'),
         lineAt: n => ({ text: looseLines[n] }) };
-    assert.deepStrictEqual(await completer.provideCompletionItems(looseDoc, { line: 0, character: 16 }), []);
+    assert.strictEqual(reasonOf(await completer.provideCompletionItems(looseDoc, { line: 0, character: 16 })),
+        'no build loads loose.cove, so no check reads its imports');
     // A file only the test build loads: the extra check is the test build's, whose index answers.
     const helperLines = ['import shapes {  }', '', 'int one(void) {', '    return 1;', '}', ''];
     const helperDoc = { uri: { fsPath: `${lists}/source/helper.cove` }, getText: () => helperLines.join('\n'),
@@ -2480,21 +2492,91 @@ static void helper(Point *p, int *total) {
     const helperItems = await completer.provideCompletionItems(helperDoc, { line: 0, character: 16 });
     assert.deepStrictEqual(helperItems.map(i => i.label).sort(), ['*', 'Circle', 'SHAPES_MAX', 'area', 'make']);
     // A new index drops the kept check: none runs untrusted, and a trusted one runs again. A check that printed no
-    // index, as when cove cannot start, is not kept, so the next Ctrl+Space checks again.
+    // index, as when cove cannot start, is not kept, so the next Ctrl+Space checks again. The extra check runs for each
+    // build of the file in turn, its own first, until one loads the document.
     listsStore.update(checkTarget(listsFile), childProcess.execFileSync(process.env.COVE, ['check', '--index'],
         { cwd: lists }).toString());
     vscode.workspace.isTrusted = false;
     const listSpawns = spawned.length;
-    assert.deepStrictEqual(await listLabels(['import shapes { ‸ }']), []);
+    assert.strictEqual(await listReason(['import shapes { ‸ }']), 'Cove runs no check until the workspace is trusted');
     vscode.workspace.isTrusted = true;
     assert.strictEqual(spawned.length, listSpawns);
     covePath = `${process.cwd()}/no-such-cove`;
-    assert.deepStrictEqual(await listLabels(['import shapes { ‸ }']), []);
-    assert.strictEqual(spawned.length, listSpawns + 1);
+    assert.ok((await listReason(['import shapes { ‸ }'])).includes('ENOENT'));
+    assert.strictEqual(spawned.length, listSpawns + 2);
     covePath = process.env.COVE;
+    // An error elsewhere in the text stops the extra check of the program before its index: its first error is the
+    // reason, and that check is not kept; the test build's, whose index does not hold main.cove, is.
+    assert.strictEqual(await listReason(['import shapes { ‸ }', 'int x = ;']),
+        "main.cove:3: expected an expression, found ';'");
+    assert.strictEqual(spawned.length, listSpawns + 4);
+    assert.strictEqual(await listReason(['import shapes { ‸ }', 'int x = ;']),
+        "main.cove:3: expected an expression, found ';'");
+    assert.strictEqual(spawned.length, listSpawns + 5);
+    // An error that stops nothing before the one that stops the check, a `__` name: the reason is the stopping one.
+    assert.strictEqual(await listReason(['import shapes { ‸ }', 'int a__b;', 'int x = ;']),
+        "main.cove:4: expected an expression, found ';'");
+    assert.strictEqual(spawned.length, listSpawns + 6);
     // An unclosed list ends at the cursor's line, not at the `}` of main's body below it.
     assert.deepStrictEqual(await listLabels(['import shapes { ‸']), ['*', 'Circle', 'SHAPES_MAX', 'area', 'make']);
-    assert.strictEqual(spawned.length, listSpawns + 2);
+    assert.strictEqual(spawned.length, listSpawns + 7);
+    // With cove.checkOnSave off no check runs, the extra one neither, and the list says so.
+    checkOnSave = false;
+    assert.strictEqual(await listReason(['import shapes { ‸ }']), 'cove.checkOnSave is off, so no check runs');
+    assert.strictEqual(spawned.length, listSpawns + 7);
+    checkOnSave = true;
+    // With no index for the file's builds, the extra check still runs and answers. A file only the test build loads,
+    // while only the program's index is stored, gets its names for a module neither index loads from the test build's
+    // extra check, after the program's, which leaves the file out.
+    const nolists = `${process.cwd()}/nolists`;
+    fs.mkdirSync(`${nolists}/source`, { recursive: true });
+    fs.writeFileSync(`${nolists}/cove.project`, '[project]\nname = "nolists"\n');
+    fs.writeFileSync(`${nolists}/source/main.cove`, 'import shapes;\n\nint main() {\n    return 0;\n}\n');
+    fs.writeFileSync(`${nolists}/source/shapes.cove`, 'int area(int w) {\n    return w;\n}\n');
+    fs.writeFileSync(`${nolists}/source/extra.cove`, 'int make(void) {\n    return 1;\n}\n');
+    fs.writeFileSync(`${nolists}/source/helper.cove`, 'int one(void) {\n    return 1;\n}\n');
+    fs.writeFileSync(`${nolists}/source/helper_test.cove`, 'import helper;\nimport std::test;\n\n' +
+        '[[test]] void ones() {\n    test::check(helper::one() == 1);\n}\n');
+    const nolistsItems = async (name, lines) => {
+        const doc = { uri: { fsPath: `${nolists}/source/${name}` }, getText: () => lines.join('\n'),
+            lineAt: n => ({ text: lines[n] }) };
+        const items = await completer.provideCompletionItems(doc, { line: 0, character: 16 });
+        return items.map(i => i.label).sort();
+    };
+    assert.deepStrictEqual(await nolistsItems('main.cove', ['import shapes {  }', '', 'int main() {', '    return 0;',
+        '}', '']), ['*', 'area']);
+    assert.strictEqual(spawned.length, listSpawns + 8);
+    listsStore.update(checkTarget(`${nolists}/source/main.cove`), childProcess.execFileSync(process.env.COVE,
+        ['check', '--index'], { cwd: nolists }).toString());
+    assert.deepStrictEqual(await nolistsItems('helper.cove', ['import extra {  }', '', 'int one(void) {',
+        '    return 1;', '}', '']), ['*', 'make']);
+    assert.strictEqual(spawned.length, listSpawns + 10);
+    // The program's extra check, kept, leaves helper.cove out; the test build's stops at an error in its test file,
+    // which is the reason, as that build may load helper.cove.
+    const nolistsTest = `${nolists}/source/helper_test.cove`;
+    const nolistsTestText = fs.readFileSync(nolistsTest, 'utf8');
+    fs.writeFileSync(nolistsTest, `${nolistsTestText}int x = ;\n`);
+    const helperReason = async () => {
+        const lines = ['import extra {  }', '', 'int one(void) {', '    return 1;', '}', ''];
+        const doc = { uri: { fsPath: `${nolists}/source/helper.cove` }, getText: () => lines.join('\n'),
+            lineAt: n => ({ text: lines[n] }) };
+        return reasonOf(await completer.provideCompletionItems(doc, { line: 0, character: 16 }));
+    };
+    assert.strictEqual(await helperReason(), "helper_test.cove:7: expected an expression, found ';'");
+    assert.strictEqual(spawned.length, listSpawns + 11);
+    fs.writeFileSync(nolistsTest, nolistsTestText);
+    // A loaded test helper module, which its importable line marks as a test file, gets its names from the index.
+    const fixturesLines = ['import helper;', 'import std::test;', 'import fixtures_test {  }', '',
+        '[[test]] void ones() {', '    test::check(helper::one() == 1);', '}', ''];
+    const fixturesDoc = { uri: { fsPath: `${lists}/source/helper_test.cove` }, getText: () => fixturesLines.join('\n'),
+        lineAt: n => ({ text: fixturesLines[n] }) };
+    const fixturesItems = await completer.provideCompletionItems(fixturesDoc, { line: 2, character: 23 });
+    assert.deepStrictEqual(fixturesItems.map(i => i.label).sort(), ['*', 'seven']);
+    assert.strictEqual(spawned.length, listSpawns + 11);
+    // A list in a block comment, which listAt reads as text: the extra check loads the document but not the module.
+    assert.strictEqual(await listReason(['/*', 'import shapes::extra { ‸ }', '*/']),
+        "the check of main.cove does not load 'shapes::extra'");
+    assert.strictEqual(spawned.length, listSpawns + 12);
     // listAt: the statement without its list, where it ends, and none outside a list.
     const listOf = (lines, first) => {
         const { document, at } = listDoc(lines, first);

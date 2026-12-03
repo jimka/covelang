@@ -1993,6 +1993,7 @@ namespace {
  */
 bool report_header_errors(CXTranslationUnit unit) {
     bool ok = true;
+    int errors_before = error_count();  // each error it reports stops the reading
 
     for (unsigned i = 0; i < clang_getNumDiagnostics(unit); ++i) {
         CXDiagnostic diagnostic = clang_getDiagnostic(unit, i);
@@ -2010,6 +2011,8 @@ bool report_header_errors(CXTranslationUnit unit) {
 
         clang_disposeDiagnostic(diagnostic);
     }
+
+    stop_since(errors_before);
 
     return ok;
 }

@@ -2,17 +2,18 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// Completion from the index of a check of the text as it is (docs/build.md, The editor index): after `import ` the
-// next segment of the modules an import could name, as the index's importable lines say, and inside an import's `{ }`
-// the names that list can name; after `.`, `->` and `?.` the members of the receiver's type, which the check gives at
-// that operator; after `struct`, `union` and `enum` the tags of that keyword the file sees; after `m::` the
-// declarations of a module, after `T::` the static functions of a type; and elsewhere the names in scope; in lines the
-// build skips, nothing. Only what the file can reach is offered: methods and static functions of impls in its scope
-// (spec 3.5), as the index's scope lines say, after `m::` what `m::name` reaches (spec 2.5), as its export lines say,
-// and elsewhere the locals of the blocks that hold the cursor and the names the file sees, as its block, export,
-// cname, import and binding lines say.
+// Completion from the index of a check of the text as it is (docs/build.md, The editor index): after `import ` the next
+// segment of the modules an import could name, as the index's importable lines say, and inside an import's `{ }` the
+// names that list can name, or why Cove cannot tell them; after `.`, `->` and `?.` the members of the receiver's type,
+// which the check gives at that operator; after `struct`, `union` and `enum` the tags of that keyword the file sees;
+// after `m::` the declarations of a module, after `T::` the static functions of a type; and elsewhere the names in
+// scope; in lines the build skips, nothing. Only what the file can reach is offered: methods and static functions of
+// impls in its scope (spec 3.5), as the index's scope lines say, after `m::` what `m::name` reaches (spec 2.5), as its
+// export lines say, and elsewhere the locals of the blocks that hold the cursor and the names the file sees, as its
+// block, export, cname, import and binding lines say.
 'use strict';
 
+const path = require('path');
 const vscode = require('vscode');
 const { checkTarget, checkWith, keyOf, readLines, targetsOf } = require('./check');
 const { entryOf, declarationOf, docOf, spanOf, placeKey, ready, indexes, parseIndex } = require('./index');
@@ -56,7 +57,19 @@ const IMPORT_HEAD = /^\s*(?:export\s+)?import\b/;
 /** An import list being typed up to the cursor: the path (group 1), then after an optional `as`, the entries (group 2). */
 const IMPORT_LIST = /^\s*(?:export\s+)?import\s+([A-Za-z_]\w*(?:\s*::\s*[A-Za-z_]\w*)*)(?:\s+as\s+\w+)?\s*\{([^{}]*)$/;
 
-/** Each answering index's checks without a list, by `<file>\0<path>`: promises of an index or null. */
+/**
+ * The line a check that printed no index ends with: the error that stopped it, its place (groups 1 and 2, the line)
+ * when it has one, and its message (group 3), or that Cove cannot tell (docs/build.md, The editor index).
+ */
+const STOPPED = /^cove: note: no index: (?:([^\s:][^:]*):(\d+):\d+: )?(.*)$/m;
+
+/** Why an import list gets no names in a workspace not trusted, where no check runs (check.js). */
+const UNTRUSTED_LIST = 'Cove runs no check until the workspace is trusted';
+
+/** Why an import list gets no names with the setting `cove.checkOnSave` off, under which no check runs (check.js). */
+const CHECKS_OFF = 'cove.checkOnSave is off, so no check runs';
+
+/** Each build's checks without a list, by its index, then `<file>\0<path>`: promises of `{ index }` or `{ reason }`. */
 const listChecks = new WeakMap();
 
 /** Each item's reader of its declaration's doc comment, which `resolve` calls when VS Code shows the item's details. */
@@ -93,7 +106,7 @@ function complete(document, position) {
     const path = before.match(IMPORT_PATH);
 
     if (list) {
-        return listItems(answering(), document, list);
+        return listItems(answering(), document, position, list);
     }
 
     if (path) {
@@ -216,15 +229,17 @@ function listAt(document, position) {
 }
 
 /**
- * The index of a check of the build whose index is `index`, else of `document`'s own target, with the list's statement
- * written without its list, its lines from the statement's head to its end replaced by the statement and empty lines,
- * so that every other line keeps its number; kept per `index`, the document's file and the statement's path, so that
- * it runs once until a check prints a new index. A check that printed no index is not kept, as its cause, an error
- * elsewhere in the text or a cove that cannot start, may be gone at the next request.
+ * The index of a check of `target`, a build, with the list's statement written without its list, its lines from the
+ * statement's head to its end replaced by the statement and empty lines, so that every other line keeps its number;
+ * kept per index of the build, the document's file and the statement's path, so that it runs once until a check
+ * prints a new index, and not kept while the build has none. A check that printed no index is not kept, as its cause,
+ * an error elsewhere in the text or a cove that cannot start, may be gone at the next request.
  *
- * @returns a promise of the parsed index, or of null when the check printed none or could not start.
+ * @returns a promise of `{ index }`, the parsed index, or of `{ reason }` when the check printed none (stopReason) or
+ * could not start (the error's message).
  */
-function withoutList(index, document, list) {
+function withoutList(target, document, list) {
+    const index = indexes.get(keyOf(target)) ?? {}; // a fresh key for a build with no index, so its check is not kept
     const checks = listChecks.get(index) ?? listChecks.set(index, new Map()).get(index);
     const key = `${document.uri.fsPath}\0${list.path}`;
 
@@ -232,37 +247,104 @@ function withoutList(index, document, list) {
         const lines = document.getText().split('\n');
         lines.splice(list.head, list.end - list.head + 1, list.statement, ...Array(list.end - list.head).fill(''));
         const file = document.uri.fsPath;
-        const target = targetsOf(file).find(t => indexes.get(keyOf(t)) === index) ?? checkTarget(file);
-        const forget = () => (checks.delete(key), null); // a check that printed no index is not kept
+        const forget = reason => (checks.delete(key), { reason }); // a check that printed no index is not kept
+        const read = run => (run.stdout ? { index: parseIndex(target.cwd, run.stdout, run.texts) }
+            : forget(stopReason(run)));
+        const texts = new Map([[file, lines.join('\n')]]);
 
-        checks.set(key, checkWith(target, new Map([[file, lines.join('\n')]]))
-            .then(run => (run.stdout ? parseIndex(target.cwd, run.stdout, run.texts) : forget()), forget));
+        checks.set(key, checkWith(target, texts).then(read, error => forget(error.message)));
     }
 
     return checks.get(key);
 }
 
 /**
+ * The check without the list (withoutList) of the first build of the document's file, its own first (targetsOf), whose
+ * index holds the document; else the reason of the first that printed none, as a build that stopped may load the
+ * document; else that no build loads it, as every build's index leaves it out.
+ *
+ * @returns a promise of `{ index }` or `{ reason }`.
+ */
+async function listCheck(document, list) {
+    const file = document.uri.fsPath;
+    const reasons = [];
+
+    for (const target of targetsOf(file)) {
+        const checked = await withoutList(target, document, list);
+
+        if (checked.index?.has(file)) {
+            return checked;
+        }
+
+        reasons.push(checked.reason);
+    }
+
+    return { reason: reasons.find(Boolean) ?? `no build loads ${path.basename(file)}, so no check reads its imports` };
+}
+
+/**
+ * Why a check printed no index: the error cove says stopped it (STOPPED), as `<file>:<line>: <message>` with the file's
+ * base name, as index.js's status bar names a file; else, from a cove that says none, its first line of stderr, else
+ * its status.
+ */
+function stopReason(run) {
+    const [, file, line, message] = run.stderr.match(STOPPED) ?? [];
+
+    return message ? `${file ? `${path.basename(file)}:${line}: ` : ''}${message}`
+        : run.stderr.split('\n')[0] || `cove exited with status ${run.status}`;
+}
+
+/**
  * The items inside an import list: what `m::name` reaches for its module (reachedNames), without the names containing
  * `__`, which a list cannot hold, and those the list holds, with `*` while it holds no other entry, each inserted
  * bare; none after `as`. They come from `index` when its `module` lines name the module's file, else from a check of
- * the text without the list (withoutList) when that check loads it, none in a workspace that is not trusted.
+ * the text without the list of a build that loads the document (listCheck) when that check loads the module; when no
+ * index loaded the module, the one item reasonItem makes, with why: the workspace is not trusted, `cove.checkOnSave`
+ * is off, an extra check could not start or printed no index (stopReason), no build loads the document, or the check
+ * of a build that loads it does not load the module, as for a list in a comment.
  *
  * @param index - the index answering, or undefined.
+ * @param position - the cursor, where the reason's item starts.
  * @param list - the list at the cursor, from listAt.
  * @returns a promise of the items.
  */
-async function listItems(index, document, list) {
+async function listItems(index, document, position, list) {
+    if (list.renaming) {
+        return [];
+    }
+
     const fileIn = i => i.importable.find(m => m.name === list.path)?.file;
     const loaded = i => (i?.modules.has(fileIn(i)) ? i : null); // an index whose check loaded the module's file
-    const source = list.renaming || !index ? null : loaded(index)
-        ?? (vscode.workspace.isTrusted ? loaded(await withoutList(index, document, list)) : null);
-    const reached = source ? [...reachedNames(source, document.uri.fsPath, fileIn(source)).values()] : [];
+    const checked = loaded(index) ? { index } : !vscode.workspace.isTrusted ? { reason: UNTRUSTED_LIST }
+        : !vscode.workspace.getConfiguration('cove').get('checkOnSave') ? { reason: CHECKS_OFF }
+        : await listCheck(document, list);
+    const source = loaded(checked.index);
+
+    if (!source) {
+        return [reasonItem(list.path, position,
+            checked.reason ?? `the check of ${path.basename(document.uri.fsPath)} does not load '${list.path}'`)];
+    }
+
+    const reached = [...reachedNames(source, document.uri.fsPath, fileIn(source)).values()];
     const offered = reached.filter(e => !e.name.includes('__') && !list.listed.includes(e.name));
     const star = list.star ? [{ name: '*', kind: 'keyword', file: '', rank: 0 }] : [];
     const names = new Map([...offered, ...star].map(e => [e.name, e]));
 
-    return source ? itemsFrom(source, names, '').map(i => Object.assign(i, { insertText: i.label })) : [];
+    return itemsFrom(source, names, '').map(i => Object.assign(i, { insertText: i.label }));
+}
+
+/**
+ * The one item of an import list whose names Cove cannot tell: it says so, with `reason` as its detail, matches
+ * whatever was typed, as its range starts at the cursor, and inserts nothing.
+ *
+ * @param modulePath - the statement's module path, as listAt gives it.
+ */
+function reasonItem(modulePath, position, reason) {
+    const label = `Cove cannot list the names of '${modulePath}'`;
+    const range = new vscode.Range(position, position);
+
+    return Object.assign(new vscode.CompletionItem(label, vscode.CompletionItemKind.Issue),
+        { detail: reason, range, insertText: new vscode.SnippetString('') });
 }
 
 /**

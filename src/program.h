@@ -298,6 +298,9 @@ struct Program {
     /** Why the C compiler could not answer those queries, or empty (probe_c_names). */
     std::string c_names_problem;
 
+    /** Whether `cove check --index` wrote the program's index; set by generate_c. */
+    bool indexed = false;
+
     /** The trait impls the bounds of each module's code found (Checker::satisfies), which unused imports reads. */
     std::unordered_map<const Module *, std::unordered_set<const ImplInfo *>> bound_impls;
 

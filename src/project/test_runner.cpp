@@ -309,16 +309,16 @@ void kill_overdue(std::map<pid_t, RunningTest> &running, unsigned timeout) {
 }
 
 /**
- * Add each file `--unsaved` gave a text for that the walk of `root`, whose canonical path is `inside`, would have found
- * had it been saved, spelled from `root` as the walk spells its files: a `.cove` file to `all`, a test file to `tests`
- * too, none under a dot-name.
+ * Add each file `--unsaved` gave a text for below the directory whose canonical path is `held`, which the walk reached
+ * as `spelled`, spelled from there as the walk spells its files: a `.cove` file to `all`, a test file to `tests` too,
+ * none under a dot-name, each once.
  */
-void add_unsaved_files(const std::string &root, const fs::path &inside, std::vector<std::string> &tests,
+void add_unsaved_files(const fs::path &spelled, const fs::path &held, std::vector<std::string> &tests,
                        std::vector<std::string> &all) {
     for (const std::string &unsaved : unsaved_paths()) {
-        fs::path relative = fs::path(unsaved).lexically_relative(inside);
+        fs::path relative = fs::path(unsaved).lexically_relative(held);
         auto dotted = [](const fs::path &part) { return part.string().starts_with('.'); };
-        std::string path = (fs::path(root) / relative).string();
+        std::string path = (spelled / relative).string();
 
         if (relative.empty() || std::ranges::any_of(relative, dotted) || !path.ends_with(".cove") ||
             std::ranges::find(all, path) != all.end()) {
@@ -340,6 +340,8 @@ bool find_test_files(const std::string &root, std::vector<std::string> &tests, s
     std::error_code ignored;  // a broken link is neither a directory nor a file
     fs::path inside = fs::canonical(root, ec);
     std::set<fs::path> entered = {inside};  // the canonical path of every directory the walk entered
+    // Each directory the walk entered, as it walked there and by its canonical path.
+    std::vector<std::pair<fs::path, fs::path>> walked = {{root, inside}};
     auto options = fs::directory_options::follow_directory_symlink;
 
     for (fs::recursive_directory_iterator entry(root, options, ec), end; !ec && entry != end; entry.increment(ec)) {
@@ -363,6 +365,8 @@ bool find_test_files(const std::string &root, std::vector<std::string> &tests, s
                 error_general("'" + path + "' leads to '" + target.string() + "' a second time; link a directory once");
 
                 return false;
+            } else {
+                walked.emplace_back(entry->path(), target);
             }
         }
 
@@ -375,7 +379,9 @@ bool find_test_files(const std::string &root, std::vector<std::string> &tests, s
         }
     }
 
-    add_unsaved_files(root, inside, tests, all);
+    for (const auto &[spelled, held] : walked) {
+        add_unsaved_files(spelled, held, tests, all);
+    }
 
     if (ec) {
         error_general("cannot read '" + root + "': " + ec.message());

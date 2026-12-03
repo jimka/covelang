@@ -11,6 +11,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace cove {
 
@@ -39,6 +40,38 @@ std::set<std::tuple<std::string, uint32_t, uint32_t, std::string>> g_reported_at
 
 /** Whether the last diagnostic other than a note was a repeated error, whose notes are left out with it. */
 bool g_repeated = false;
+
+/** The first error that stopped its stage (stopping_error), or empty. */
+std::string g_stopping;
+
+/** Each counted error, in order, as `<place><message>`, which stop_since takes the stopping error from. */
+std::vector<std::string> g_counted;
+
+/** Where the stopping error is, or would be, in g_counted, so that stop_since can take an earlier one. */
+size_t g_stopping_at = 0;
+
+/**
+ * Keep the error at `place`, `<path>:<line>:<col>: ` or empty, as the stopping error, unless one is kept already; the
+ * error about to be counted, as fatal and error_stopping report theirs after this.
+ */
+void stop_at(const std::string &place, const std::string &message) {
+    if (g_stopping.empty()) {
+        g_stopping = place + message;
+        g_stopping_at = g_counted.size();
+    }
+}
+
+/** Count an error at `place`, for stop_since. */
+void count_error(const std::string &place, const std::string &message) {
+    g_counted.push_back(place + message);
+    g_error_count++;
+}
+
+/** `loc`'s place as a diagnostic starts with it, `<path>:<line>:<col>: `, or empty for none. */
+std::string place_of(const Loc &loc) {
+    return loc.file == nullptr ? ""
+                               : loc.file->path + ":" + std::to_string(loc.line) + ":" + std::to_string(loc.col) + ": ";
+}
 
 /** Print `text` on stderr, or hold it back while quiet. */
 void emit(const std::string &text) {
@@ -76,8 +109,7 @@ void report(const char *severity, const Loc &loc, const std::string &message) {
         return;
     }
 
-    emit(loc.file->path + ":" + std::to_string(loc.line) + ":" + std::to_string(loc.col) + ": " + severity + ": " +
-         message + "\n" + source_excerpt(loc));
+    emit(place_of(loc) + severity + ": " + message + "\n" + source_excerpt(loc));
 }
 
 } // namespace
@@ -89,7 +121,7 @@ void error(const Loc &loc, const std::string &message) {
         return;
     }
 
-    g_error_count++;
+    count_error(place_of(loc), message);
     report("error", loc, message);
 }
 
@@ -100,8 +132,10 @@ void error(const std::string &path, uint32_t line, uint32_t col, const std::stri
         return;
     }
 
-    g_error_count++;
-    emit(path + ":" + std::to_string(line) + ":" + std::to_string(col) + ": error: " + message + "\n");
+    std::string place = path + ":" + std::to_string(line) + ":" + std::to_string(col) + ": ";
+
+    count_error(place, message);
+    emit(place + "error: " + message + "\n");
 }
 
 void warning(const std::string &path, uint32_t line, uint32_t col, const std::string &message) {
@@ -112,7 +146,11 @@ void warning(const std::string &path, uint32_t line, uint32_t col, const std::st
     }
 
     std::string place = path + ":" + std::to_string(line) + ":" + std::to_string(col) + ": ";
-    g_error_count += g_warnings_as_errors ? 1 : 0;
+
+    if (g_warnings_as_errors) {
+        count_error(place, message + " [-Werror]");
+    }
+
     emit(place + (g_warnings_as_errors ? "error: " + message + " [-Werror]\n" : "warning: " + message + "\n"));
 }
 
@@ -137,7 +175,7 @@ void warning(const Loc &loc, const std::string &message) {
     g_repeated = false;
 
     if (g_warnings_as_errors) {
-        g_error_count++;
+        count_error(place_of(loc), message + " [-Werror]");
         report("error", loc, message + " [-Werror]");
 
         return;
@@ -156,14 +194,38 @@ void note(const Loc &loc, const std::string &message) {
 
 void error_general(const std::string &message) {
     g_repeated = false;
-    g_error_count++;
+    stop_at("", message);
+    count_error("", message);
     report("error", Loc{}, message);
 }
 
 void fatal(const Loc &loc, const std::string &message) {
-    error(loc, message);
+    error_stopping(loc, message);
 
     throw FatalError{};
+}
+
+void error_stopping(const Loc &loc, const std::string &message) {
+    stop_at(place_of(loc), message);  // also when it repeats an error that stopped nothing, as report_missing's
+    error(loc, message);
+}
+
+void stop_since(int count) {
+    auto at = static_cast<size_t>(count);
+
+    // The stage's first error, also in place of a later one kept as it was reported, as a fatal error after it.
+    if (at < g_counted.size() && (g_stopping.empty() || at < g_stopping_at)) {
+        g_stopping = g_counted[at];
+        g_stopping_at = at;
+    }
+}
+
+void forget_stopping_error() {
+    g_stopping.clear();
+}
+
+const std::string &stopping_error() {
+    return g_stopping;
 }
 
 int error_count() {

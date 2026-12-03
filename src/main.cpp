@@ -718,6 +718,8 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
         ok = cove::parse_module_bodies(*module, oracle, check_only) && ok;
     }
 
+    cove::forget_stopping_error();  // `cove check`, whose note reads it, goes on past a body's syntax error
+
     // Some errors, such as identifiers containing `__`, are reported without stopping their stage. `cove check` goes
     // on past a function body with a syntax error, to report the other bodies' errors too.
     bool resolved = (ok || check_only) && cove::resolve_names(program);
@@ -765,6 +767,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
         ok = cove::write_extract(program, extract, std::cout) && ok;
     } else if (index != nullptr && resolved) {
         cove::write_index(program, *index, clean ? &unused : nullptr);
+        program.indexed = true;
     }
 
     return done(ok && cove::emit_program(program, check_only ? "" : c_dir, c_files));
@@ -1124,6 +1127,8 @@ int run_loaded(const Options &opts, const cove::Project *project, const fs::path
     // `cove check --unsaved` reads the editor's texts before anything is loaded, so that the modules take them.
     if ((opts.unsaved && !cove::read_unsaved(std::cin)) || !load(opts, project, program) ||
         cove::error_count() > errors_before) {
+        cove::stop_since(errors_before);  // the pre-pass stops at any error
+
         return EXIT_COMPILE_ERROR;
     }
 
@@ -1217,6 +1222,14 @@ bool write_watch_list(const cove::Program &program, const std::string &path) {
 int run_program(const Options &opts, const cove::Project *project, const fs::path &start_dir) {
     cove::Program program;
     int status = run_loaded(opts, project, start_dir, program);
+
+    // `cove check --index` that printed none says which error stopped it, which an editor shows (docs/build.md).
+    if (opts.index == &std::cout && !program.indexed) {
+        const std::string &stop = cove::stopping_error();
+
+        std::cerr << "cove: note: no index: "
+                  << (stop.empty() ? "Cove cannot tell which error stopped the check" : stop) << '\n';
+    }
 
     return opts.watch_list.empty() || write_watch_list(program, opts.watch_list) ? status : EXIT_COMPILE_ERROR;
 }

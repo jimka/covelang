@@ -1315,3 +1315,46 @@ done
 # The test build: the entry module of the program is importable, and the source root's test files, loaded, are marked.
 tests_lines=$(cd imp && "$COVE" check --tests --index 2>/dev/null | tr '\t' '|' | sed -n 's/^importable|//p')
 [[ $tests_lines == *'source/main.cove|main|0'* && $tests_lines == *'source/main_test.cove|main_test|1'* ]]
+
+# A check that prints no index ends stderr with the error that stopped it, which is not an error before it that stops
+# nothing, as a name holding `__`, an unknown attribute or a misplaced mark; one that prints an index has no such line.
+mkdir -p stop/source
+cd stop
+printf '[project]\nname = "stop"\n' >cove.project
+printf 'int a__b;\n[[bogus]] int q;\n[[test]] void t() {}\nint x = ;\n\nint main() {\n    return 0;\n}\n' \
+    >source/main.cove
+fails "expected an expression" "$COVE" check --index
+[ "$(tail -n 1 <<<"$stderr")" = "cove: note: no index: source/main.cove:4:9: expected an expression, found ';'" ]
+# The stage after the declarations stops at any error, which a `__` name in a declaration before it does not.
+printf 'int a__b;\nint f(void) {\n    return 0;\n}\nint f(void) {\n    return 1;\n}\n' >source/main.cove
+fails "redefinition of 'f'" "$COVE" check --index
+[ "$(tail -n 1 <<<"$stderr")" = "cove: note: no index: source/main.cove:5:5: redefinition of 'f'" ]
+# The import pre-pass stops at any error, its first: a `__` name in an import section, before a module it cannot find,
+# or an import list's error alone.
+printf 'import a__b;\nimport nothing;\n\nint main() {\n    return 0;\n}\n' >source/main.cove
+fails "cannot find module 'nothing'" "$COVE" check --index
+want="cove: note: no index: source/main.cove:1:8: identifier 'a__b' contains '__', which Cove reserves for mangled"
+[ "$(tail -n 1 <<<"$stderr")" = "$want symbol names (spec 3.6)" ]
+printf 'import std::io { *, printf };\n\nint main() {\n    return 0;\n}\n' >source/main.cove
+fails "'*' must be the only name" "$COVE" check --index
+want="cove: note: no index: source/main.cove:1:"
+[[ $(tail -n 1 <<<"$stderr") == "$want"*": '*' must be the only name in an import list"* ]]
+# Its first also before a fatal error after it, a syntax error in the import section of a module it then reads.
+printf 'import nothing;\nimport other;\n\nint main() {\n    return 0;\n}\n' >source/main.cove
+printf 'import ;\n' >source/other.cove
+fails "expected module name" "$COVE" check --index
+[[ $(tail -n 1 <<<"$stderr") == "cove: note: no index: source/main.cove:1:1: cannot find module 'nothing'"* ]]
+rm source/other.cove
+# A `u8` literal's error stops nothing, so a file-scope syntax error after it is the one.
+printf 'const char *s = u8"x";\nint x = ;\n\nint main() {\n    return 0;\n}\n' >source/main.cove
+fails "expected an expression" "$COVE" check --index
+[ "$(tail -n 1 <<<"$stderr")" = "cove: note: no index: source/main.cove:2:9: expected an expression, found ';'" ]
+# A body's syntax error, which `cove check` goes on past, before a name resolution error, which stops it.
+printf 'int main() {\n    int y = ;\n    return 0;\n}\n\nint f(void) {\n    return nope::x;\n}\n' >source/main.cove
+fails "unknown module 'nope'" "$COVE" check --index
+[[ $stderr == *"expected an expression"* ]]
+[[ $(tail -n 1 <<<"$stderr") == "cove: note: no index: source/main.cove:7:12: unknown module 'nope' in 'nope::x'"* ]]
+printf 'int a__b;\n\nint main() {\n    return 0;\n}\n' >source/main.cove
+fails "contains '__'" "$COVE" check --index
+[[ $stderr != *"no index"* ]]
+cd ..
