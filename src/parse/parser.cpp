@@ -451,6 +451,13 @@ const Loc &Parser::previous_loc() const {
     return _tokens[_pos == 0 ? 0 : _pos - 1].loc;
 }
 
+/** The offset after the last token consumed. */
+uint32_t Parser::previous_end() const {
+    const Token &tok = _tokens[_pos == 0 ? 0 : _pos - 1];
+
+    return tok.loc.offset + static_cast<uint32_t>(tok.text.size());
+}
+
 /**
  * After a name reported missing, end the statement at the line's end when the next token starts a later line and could
  * go on with the expression, as `(`, `*` or `++` of a statement there would: the parser then reads a `;` before it, so

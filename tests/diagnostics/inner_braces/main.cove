@@ -1,0 +1,53 @@
+// Each nested aggregate needs its own braces: an item without them for a struct, union, array or vector member or
+// element is an error that names it and shows its braces; what fills an aggregate whole, `{}` and `{0}` stay (spec 5.5).
+import std::string { Str };
+import c "pt.h";
+
+struct In { int a; int b; }
+struct Entry { Str key; int value; }
+struct Outer { Entry e; int x; }
+struct Deep { Outer o; int y; }
+struct Grid { In cells[2]; int n; }
+struct U { int x; union { int i; float f; }; int y; }
+struct V { float<4> v; int k; }
+struct C { struct c_pt p; int w; }
+struct Text { char name[8]; Str s; In in; }
+struct Var { int n; In rest[]; }
+struct Two { In first; In second; }
+struct V3 { float<3> pos; float w; }
+struct Named { union { int i; float f; } u; int k; }
+struct Hidden { wide w; int k; }
+struct Wrap { Hidden h; int z; }
+
+void elided(In value, int n, float<4> lanes) {
+    Outer o = { "one", 1, 2 };
+    Deep d = { "one", 1, 2, 3 };
+    Grid g = { 1, 2, 3, 4, 5 };
+    In pairs[2] = { 1, 2, 3, 4 };
+    U u = { 1, 2, 3 };
+    V v = { 1, 2, 3, 4, 5 };
+    C c = { 1, 2, 3, 4 };
+    Outer designated = { .e = "one", 7 };
+    Grid continued = { .cells[0].b = 1, 2, 3 };
+    Two two = { value, 1, 2 };
+    Deep counted = { n, { "two", 2 }, 3 };
+    Var var = { 1, 2, 3 };
+    V3 v3 = { 1, 2, 3, 4 };
+    V spread = { lanes.xy, lanes.zw, 1 };
+    Named named = { 1, 2 };
+    Wrap wrap = { 1, 2, 3 };
+}
+
+void kept(In value, Text text) {
+    Outer o = { { "one", 1 }, 2 };
+    Outer zero = {0};
+    Outer empty = {};
+    In pairs[2] = {0};
+    Text named = { "name", "str", value };
+    Deep path = { .o.e.value = 1, .y = 2 };
+    Grid next = { .cells[0].b = 1, { 2, 3 }, 4 };
+    float<4> lanes = { 1, 2, 3, 4 };
+    V v = { lanes, 1 };
+    Text copy = text;
+    Text braced = { { 'a' }, { "s", 1 }, { 1, 2 } };
+}

@@ -132,6 +132,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | A file with CRLF line endings | Convert it to LF | [spec 7.1](spec.md#71-differences-from-c23) |
 | `(alignas(16) int[4]){ … }`, a compound literal with an alignment | A declared object, `alignas(16) int a[4] = { … };` | [spec 7.1](spec.md#71-differences-from-c23) |
 | A typedef and a struct tag with the same name but different types | Rename one | [spec 7.1](spec.md#71-differences-from-c23) |
+| `struct Outer o = { "one", 1, 2 };`, a brace list that leaves out a nested struct's, union's or array's braces | Braces for each nested aggregate, `{ { "one", 1 }, 2 }`, which the error shows; `{0}` and `{}` stay | [spec 5.5](spec.md#55-initializers) |
 | `#include "geo.cove"` | `import geo;` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | `#define LIMIT 64` | `constexpr int LIMIT = 64;`, or an `enum` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | `#define MAX(a, b) ((a) > (b) ? (a) : (b))` | An `inline` function, or a generic for several types | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
@@ -177,6 +178,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | `geo_distance(a, b)` | `geo::distance(a, b)` | [Modules](rationale.md#modules) |
 | `typedef struct Vec2 Vec2;` | Not needed: `Vec2 v;` just works | [Syntax changes](rationale.md#syntax-changes) |
 | `struct Vec2 { … };` | `struct Vec2 { … }` | [Syntax changes](rationale.md#syntax-changes) |
+| Brace elision, `struct Outer o = { "one", 1, 2 };` with `e`, a struct of two members, first | `Outer o = { { "one", 1 }, 2 };`: leaving out a nested aggregate's braces is an error that names it and shows them; `{0}` stays | [Inner braces](rationale.md#inner-braces) |
 | `int a, b;` | `int a; int b;` | [Syntax changes](rationale.md#syntax-changes) |
 | `vec2_length(&v)` | `v.length()` | [Methods and impl blocks](rationale.md#methods-and-impl-blocks) |
 | `vec2_new(1, 2)` | `Vec2::new(1, 2)` | [Methods and impl blocks](rationale.md#methods-and-impl-blocks) |

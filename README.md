@@ -74,6 +74,7 @@ $ cove run counter.cove
 - Vector types: `float<4>` is a SIMD vector with C's operators, `v.xyz` swizzles, `(float<4>){ v.xyz, 1 }` and one `bool` from `==`, lowered to the C compiler's vector extension ([why](docs/rationale.md#vector-types)).
 - Generics: `struct Stack<T>`, `max<T>(…)` and `impl<T> Stack<T>`, one copy per type, with no `void *`, and trait bounds such as `T: ops::Ord`, whose operators work on structs through an impl ([why](docs/rationale.md#generics)).
 - Syntax changes: a few C forms are rejected so the rest parses without guessing ([why](docs/rationale.md#syntax-changes)).
+- Inner braces: each nested struct, union, array or vector in a brace list has its own braces, and leaving them out is an error that shows them ([why](docs/rationale.md#inner-braces)).
 - Tests: `[[test]]` functions beside the code, run by `cove test` ([why](docs/rationale.md#tests)), and benchmarks beside them, run by `cove test --bench` ([why](docs/rationale.md#benchmarks)), with no framework and no cost to a normal build, mocks of any function, C ones included, and access to statics ([why](docs/rationale.md#mocks)).
 - Exact parameters: `[[exact]]` makes a call that would convert an argument an error, so `test::equal<int>` of a `size_t` does not compile, while `test::equal<uint8_t>(b, UINT8_MAX)` does ([why](docs/rationale.md#exact-parameters)).
 - Scripts: a file whose first line is `#!/usr/bin/env -S cove run` runs as `./tool`, and runs again without the C compiler until it changes ([why](docs/rationale.md#scripts)).

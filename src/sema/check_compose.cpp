@@ -40,12 +40,21 @@ bool is_character(const SemType *type) {
     return type->kind == SemKind::Builtin && character;
 }
 
+/** True for a struct, union, array or vector type, whose initializer list item needs braces of its own (spec 5.5). */
+bool is_aggregate(const SemType *type) {
+    return is_record(type) || type->kind == SemKind::Array || type->kind == SemKind::Vector;
+}
+
 /**
- * True if the expression `value` initializes an object of the aggregate type `aggregate` whole, where otherwise brace
- * elision would give it to the first member or element: a value of its type, or for an array a string literal of its
- * element type, or of a character type for an array of one (C23 6.7.10p15, p20).
+ * True if the expression `value`, checked, initializes an object of the aggregate type `aggregate` whole, without
+ * braces and without brace elision: a value of its type, a string literal for a `Str` (spec 7.7), or for an array a
+ * string literal of its element type, or of a character type for an array of one (C23 6.7.10p15, p20).
  */
 bool fills_whole(const SemType *aggregate, const Expr *value) {
+    if (is_std_str(aggregate) && converts_to_str(value)) {
+        return true;
+    }
+
     if (aggregate->kind != SemKind::Array) {
         return same_type(value->sem, aggregate);
     }
@@ -58,9 +67,19 @@ bool fills_whole(const SemType *aggregate, const Expr *value) {
     return array && (same_type(type->base, aggregate->base) || characters);
 }
 
-/** Where `cursor` points, as C's designators write it, `.e.key` or `[2].key`; an anonymous member adds none. */
-std::string designator_path(const InitCursor &cursor) {
+/**
+ * The member or element `cursor` points to, as a message names it: `'e'`, `'in.a'` or `'[2].key'`, as C's designators
+ * write it without the first `.`, or an anonymous struct or union member.
+ */
+std::string place_name(const InitCursor &cursor) {
+    const InitFrame &top = cursor.frames.back();
     std::string path;
+
+    if (top.element == nullptr && top.members[top.next].name.empty()) {
+        bool is_union = top.members[top.next].type->tag->kind == TagKind::Union;
+
+        return is_union ? "the anonymous union" : "the anonymous struct";
+    }
 
     for (const InitFrame &frame : cursor.frames) {
         if (frame.element != nullptr) {
@@ -70,7 +89,39 @@ std::string designator_path(const InitCursor &cursor) {
         }
     }
 
-    return path;
+    return "'" + path.substr(path.starts_with(".") ? 1 : 0) + "'";
+}
+
+/** The text of `item` as written. */
+std::string written(const Initializer &item) {
+    return item.loc.file->text.substr(item.loc.offset, item.end - item.loc.offset);
+}
+
+/** True for `{0}`, a list of the one item `0`, C's zero initializer for any object (C23 6.7.10). */
+bool is_zero_list(const Initializer &list) {
+    const InitItem *only = list.items.size() == 1 ? &list.items.front() : nullptr;
+    const Expr *value = only != nullptr && only->designators.empty() ? only->value->expr : nullptr;
+
+    return value != nullptr && value->kind == ExprKind::IntLiteral && value->text == "0";
+}
+
+/** True for a type Cove cannot tell whether it is an aggregate: unknown and no scalar libclang read, or a parameter. */
+bool is_unseen(const SemType *type) {
+    return is_unknown(type) ? type == nullptr || !type->scalar : type->kind == SemKind::Param;
+}
+
+/** True for a type an item without braces initializes as one value: a scalar, also one Cove does not model. */
+bool takes_one_item(const SemType *type) {
+    return !is_unseen(type) && !is_aggregate(type);
+}
+
+/** Why Cove cannot tell what `type`, an unseen type, is: its reason, empty after an error, or its type parameter. */
+std::string unseen_reason(const SemType *type) {
+    if (type != nullptr && type->kind == SemKind::Param) {
+        return "the type '" + type->param->name.name + "' is a type parameter, which a generic body cannot look into";
+    }
+
+    return type != nullptr ? type->reason : "";
 }
 
 /** `steps` as written in C, as in `outer.base` or `[0].base`. */
@@ -149,25 +200,6 @@ std::string composed_type_problem(const SemType *type) {
     return ": '" + shown + "' has no definition cove can see, and compose needs one";
 }
 
-/**
- * Give `value` the place the top frame of `cursor` points to, and move past it. A literal converted to Str there,
- * `after_elision` or in a place brace elision reached, records the place's designators, since C would read its brace
- * list as the enclosing aggregate's, and gcc 13 as a vector's after an elided one (spec 7.7). A 3-lane vector's fourth
- * lane, which C stores and brace elision fills, is an error (spec 7.11).
- */
-void take_place(InitCursor &cursor, Initializer &value, bool after_elision) {
-    InitFrame &frame = cursor.frames.back();
-
-    if (frame.type->kind == SemKind::Vector && frame.next >= frame.type->lanes) {
-        error(value.loc, "this item fills the hidden fourth lane of '" + describe_type(frame.type) +
-                             "', which C stores but Cove does not count; give the vector its own braces (spec 7.11)");
-    }
-
-    bool elided = (after_elision || cursor.frames.size() > 1) && !value.is_list && value.expr->str_literal != nullptr;
-    value.placed_at = elided ? designator_path(cursor) : "";
-    advance(frame);
-}
-
 } // namespace
 
 /**
@@ -195,19 +227,17 @@ void Checker::check_composed_type(Type &written) {
     error(written.loc, "cannot compose '" + name + "'" + composed_type_problem(type) + " (spec 5.1)");
 }
 
-/** The cursor at the start of a brace list for an object of type `target`, null when an error left it unknown. */
-InitCursor Checker::start_cursor(const SemType *target) {
+/**
+ * The cursor at the start of a brace list for an object of type `target`, null when an error left it unknown;
+ * `instance` is as frame_for's.
+ */
+InitCursor Checker::start_cursor(const SemType *target, const TagInfo *instance) {
     InitCursor cursor;
 
-    if (target == nullptr) {
-        cursor.lost = "";
-    } else if (is_unknown(target) && !target->scalar) {
-        cursor.lost = "its type is one Cove cannot see";
-    } else if (target->kind == SemKind::Param) {
-        cursor.lost = "its type is type parameter '" + target->param->name.name +
-                      "', which a generic body cannot look into";
+    if (is_unseen(target)) {
+        cursor.lost = unseen_reason(target);
     } else {
-        cursor.frames.push_back(frame_for(target, nullptr));
+        cursor.frames.push_back(frame_for(target, instance));
     }
 
     return cursor;
@@ -240,18 +270,17 @@ std::vector<InitMember> Checker::init_members(TagInfo &tag) {
 }
 
 /**
- * The frame of an object of type `type` that a brace list fills: an array's elements, a vector's stored lanes, a
- * struct's or union's members, or a scalar in braces as its one element (C23 6.7.10p12). `instance` is the instance
- * whose struct holds the object, whose arguments an anonymous member's types, written with the generic's parameters,
- * take (spec 8.5).
+ * The frame of an object of type `type` that a brace list fills: an array's elements, a struct's or union's members,
+ * or a scalar in braces as its one element (C23 6.7.10p12). `instance` is the instance whose struct holds the object,
+ * whose arguments an anonymous member's types, written with the generic's parameters, take (spec 8.5).
  */
 InitFrame Checker::frame_for(const SemType *type, const TagInfo *instance) {
     InitFrame frame;
     frame.type = type;
 
-    if (type->kind == SemKind::Array || type->kind == SemKind::Vector) {
+    if (type->kind == SemKind::Array) {
         frame.element = type->base;
-        frame.count = type->kind == SemKind::Array ? type->length : stored_lanes(type->lanes);
+        frame.count = type->length;
     } else if (is_record(type)) {
         frame.instance = type->tag->type_args.empty() ? instance : type->tag;
         frame.members = init_members(*type->tag);
@@ -274,7 +303,7 @@ InitFrame Checker::frame_for(const SemType *type, const TagInfo *instance) {
 }
 
 /**
- * Push the frame of `type`, the top frame's next member or element, which brace elision or a designator enters; false,
+ * Push the frame of `type`, the top frame's next member or element, which a designator enters; false,
  * with the reason in `cursor.lost`, for an array whose length Cove cannot compute, which `subject` goes into.
  */
 bool Checker::push_frame(InitCursor &cursor, const SemType *type, const std::string &subject) {
@@ -290,64 +319,106 @@ bool Checker::push_frame(InitCursor &cursor, const SemType *type, const std::str
 }
 
 /**
- * Place `value`, an item, at the top frame's next member or element, which brace elision enters until it reaches the
- * one the item initializes (C23 6.7.10p20), and move past it; the type it initializes, or null past the end, which the
- * C compiler reports, or when its place becomes unknown, with the reason in `cursor.lost`.
+ * Place item `index` of `list` at the top frame's next member or element, and move past it (C23 6.7.10p17); the type it
+ * initializes, or null past the end, which the C compiler reports, or where Cove stops following the list. An item
+ * without braces for an aggregate is an error unless it fills it whole, as Cove rejects brace elision, except in `{0}`;
+ * where Cove cannot tell whether it needs braces it says so, and the rest of the list is passed to C as written.
  */
-const SemType *Checker::place_value(InitCursor &cursor, Initializer &value) {
-    std::string item = "the item on line " + std::to_string(value.loc.line);
-    bool after_elision = cursor.frames.size() > 1;  // the items before it left the place in an elided aggregate
+const SemType *Checker::place_value(InitCursor &cursor, Initializer &list, size_t index) {
+    Initializer &value = *list.items[index].value;
 
-    for (;;) {
-        while (cursor.frames.size() > 1 && finished(cursor.frames.back())) {
-            cursor.frames.pop_back();
-            advance(cursor.frames.back());
-        }
-
-        if (finished(cursor.frames.back())) {
-            return nullptr;
-        }
-
-        const SemType *sub = subobject(cursor.frames.back());
-        bool aggregate = is_record(sub) || sub->kind == SemKind::Array || sub->kind == SemKind::Vector;
-
-        if (!value.is_list && is_unknown(sub) && !sub->scalar) {
-            cursor.lost = item + " initializes a member or element whose type Cove cannot see";
-
-            return nullptr;
-        }
-
-        if (!value.is_list && aggregate) {
-            check_expr(value.expr);
-            convert_literal_to_str(value.expr, sub);
-        }
-
-        if (value.is_list || !aggregate || fills_whole(sub, value.expr)) {
-            take_place(cursor, value, after_elision);
-
-            return sub;
-        }
-
-        if (is_unknown(value.expr->sem) && !value.expr->sem->scalar) {
-            cursor.lost = item + " has a type Cove cannot see, so it may fill '" + describe_type(sub) +
-                          "' or start brace elision into it";
-
-            return nullptr;
-        }
-
-        if (!push_frame(cursor, sub, item)) {
-            return nullptr;
-        }
+    while (cursor.frames.size() > 1 && finished(cursor.frames.back())) {
+        cursor.frames.pop_back();
+        advance(cursor.frames.back());
     }
+
+    if (finished(cursor.frames.back())) {
+        return nullptr;
+    }
+
+    InitFrame &frame = cursor.frames.back();
+    const SemType *sub = subobject(frame);
+    const SemType *item = value.is_list || is_zero_list(list) ? nullptr : check_expr(value.expr);
+
+    if (item == nullptr || takes_one_item(sub) || fills_whole(sub, value.expr)) {
+        advance(frame);
+
+        return sub;
+    }
+
+    const SemType *unseen = is_unseen(sub) ? sub : is_unseen(item) ? item : nullptr;
+    std::string reason = unseen != nullptr ? unseen_reason(unseen) : "";
+    std::string fix;
+    size_t at = index;
+
+    // Where Cove cannot tell whether the item is elision, the list from here is C's, warned about where it matters.
+    cursor.lost = reason.empty() ? "" : "the item on line " + std::to_string(value.loc.line) + " may fill " +
+                                            place_name(cursor) + " or need braces of its own, as " + reason;
+
+    if (unseen == nullptr && !braced_fix(sub, frame.instance, list, at, fix)) {
+        fix = "{ " + written(value) + ", … }";
+    }
+
+    if (unseen == nullptr) {
+        error(value.loc, place_name(cursor) + " needs braces of its own, as Cove rejects C's brace elision (C23 "
+                                              "6.7.10): write '" + fix + "' for it (spec 5.5)");
+    }
+
+    return nullptr;
 }
 
 /**
- * The type a positional item of a brace list initializes, moving the cursor past it (C23 6.7.10p17); null when unknown.
- * An item right after a promoted designator is an error, because C would continue inside the composed field (spec
- * 5.5). Where the place is unknown for a reason, the first item whose meaning depends on it, a literal that would
- * become a Str or a brace list, is warned about.
+ * Append to `text` the items C's brace elision gives an object of type `type`, from item `at` on, the item that starts
+ * it and the positional items after it (C23 6.7.10p20), with braces around each aggregate they fill, and move `at` past
+ * them; false when Cove cannot count them. `instance` is as frame_for's.
  */
-const SemType *Checker::positional_type(InitCursor &cursor, Initializer &value) {
+bool Checker::braced_fix(const SemType *type, const TagInfo *instance, const Initializer &list, size_t &at,
+                         std::string &text) {
+    const Initializer &item = *list.items[at].value;
+    const SemType *value = item.is_list ? nullptr : check_expr(item.expr);
+    size_t start = at;
+
+    if (value == nullptr || takes_one_item(type) || fills_whole(type, item.expr)) {
+        text += written(item);
+        at++;
+
+        return true;
+    }
+
+    bool countable = type->kind == SemKind::Array ? type->length.has_value() : type->kind != SemKind::Vector;
+
+    // A vector's lanes are counted as written and a vector item spreads (spec 7.11), which C's elision does not do.
+    if (is_unseen(type) || is_unseen(value) || !countable) {
+        return false;
+    }
+
+    InitFrame frame = frame_for(type, instance);
+    text += "{ ";
+
+    while (!finished(frame) && at < list.items.size() && (at == start || list.items[at].designators.empty())) {
+        text += at == start ? "" : ", ";
+
+        if (!braced_fix(subobject(frame), frame.instance, list, at, text)) {
+            return false;
+        }
+
+        advance(frame);
+    }
+
+    text += " }";
+
+    return true;
+}
+
+/**
+ * The type a positional item, item `index` of `list`, initializes, moving the cursor past it (C23 6.7.10p17); null
+ * when unknown. An item right after a promoted designator is an error, because C would continue inside the composed
+ * field (spec 5.5). Where the place is unknown for a reason, the first item whose meaning depends on it, a literal
+ * that would become a Str or a brace list, is warned about.
+ */
+const SemType *Checker::positional_type(InitCursor &cursor, Initializer &list, size_t index) {
+    Initializer &value = *list.items[index].value;
+
     if (cursor.after_promoted != nullptr) {
         error(value.loc, "a positional initializer cannot follow the promoted designator '." +
                              cursor.after_promoted->name + "'; designate it as well (spec 5.5)");
@@ -367,7 +438,7 @@ const SemType *Checker::positional_type(InitCursor &cursor, Initializer &value) 
         cursor.lost = "";
     }
 
-    return cursor.lost.has_value() ? nullptr : place_value(cursor, value);
+    return cursor.lost.has_value() ? nullptr : place_value(cursor, list, index);
 }
 
 /**
@@ -428,18 +499,23 @@ bool Checker::enter_member(InitCursor &cursor, const std::string &name) {
     }
 }
 
-/** Check a brace list for an object of type `target` (null when unknown), item by item (spec 5.5, 7.11). */
-void Checker::check_initializer_list(Initializer &list, const SemType *target) {
+/**
+ * Check a brace list for an object of type `target` (null when unknown), item by item (spec 5.5, 7.11); `instance` is
+ * the instance whose struct holds the object, for an anonymous member's list (frame_for).
+ */
+void Checker::check_initializer_list(Initializer &list, const SemType *target, const TagInfo *instance) {
     if (target != nullptr && target->kind == SemKind::Vector) {
         check_vector_list(list, target);
 
         return;
     }
 
-    InitCursor cursor = start_cursor(target);
+    InitCursor cursor = start_cursor(target, instance);
     std::vector<DesignatedFields> designated;
 
-    for (InitItem &item : list.items) {
+    for (size_t index = 0; index < list.items.size(); index++) {
+        InitItem &item = list.items[index];
+
         for (Designator &designator : item.designators) {
             check_expr(designator.index);
         }
@@ -447,7 +523,7 @@ void Checker::check_initializer_list(Initializer &list, const SemType *target) {
         const SemType *type = nullptr;
 
         if (item.designators.empty()) {
-            type = positional_type(cursor, *item.value);
+            type = positional_type(cursor, list, index);
         } else {
             DesignatedFields resolved;
             type = designated_type(item, target, resolved);
@@ -458,7 +534,7 @@ void Checker::check_initializer_list(Initializer &list, const SemType *target) {
                 cursor.lost = resolved.lost;
 
                 if (!cursor.lost && follow_steps(cursor, resolved.first, resolved.steps)) {
-                    type = place_value(cursor, *item.value);
+                    type = place_value(cursor, list, index);
                 }
             }
 
@@ -466,7 +542,11 @@ void Checker::check_initializer_list(Initializer &list, const SemType *target) {
             designated.push_back(std::move(resolved));
         }
 
-        check_initializer(item.value, type);
+        if (item.value->is_list) {
+            check_initializer_list(*item.value, type, cursor.frames.empty() ? nullptr : cursor.frames.back().instance);
+        } else {
+            check_initializer(item.value, type);
+        }
     }
 
     check_whole_and_promoted(designated);

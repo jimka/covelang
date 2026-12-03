@@ -66,6 +66,9 @@ bool exact_parameter(const ExactDeclarations &declarations, size_t index);
 /** The first type parameter `type` is or holds, through pointers, function types and instances; else null. */
 const SemType *type_param_in(const SemType *type);
 
+/** True for std::string's `Str` with any qualifiers: the struct a string literal converts to (spec 7.7). */
+bool is_std_str(const SemType *type);
+
 /** True if Checker::convert_literal_to_str would convert `expr`, checked and not converted, to a `Str` (spec 7.7). */
 bool converts_to_str(const Expr *expr);
 
@@ -164,8 +167,8 @@ struct InitMember {
 struct InitFrame {
     const SemType *type = nullptr;
     std::vector<InitMember> members;      // a struct's or union's members, an anonymous one as one member
-    const SemType *element = nullptr;     // an array's or vector's element, or a scalar in braces itself
-    std::optional<uint64_t> count;        // members, elements or stored lanes; none for an array of unknown length
+    const SemType *element = nullptr;     // an array's element, or a scalar in braces itself
+    std::optional<uint64_t> count;        // members or elements; none for an array of unknown length
     uint64_t next = 0;
     const TagInfo *instance = nullptr;    // the instance whose generic's types an anonymous member is written in
 };
@@ -449,13 +452,15 @@ private:
     // check_compose.cpp: composed fields and designated initializers (spec 5.1, 5.5)
     void check_composed_fields(const TagDecl &tag);
     void check_composed_type(Type &written);
-    void check_initializer_list(Initializer &list, const SemType *target);
+    void check_initializer_list(Initializer &list, const SemType *target, const TagInfo *instance = nullptr);
     void check_vector_list(Initializer &list, const SemType *target);
-    InitCursor start_cursor(const SemType *target);
+    InitCursor start_cursor(const SemType *target, const TagInfo *instance);
     std::vector<InitMember> init_members(TagInfo &tag);
     InitFrame frame_for(const SemType *type, const TagInfo *instance);
-    const SemType *positional_type(InitCursor &cursor, Initializer &value);
-    const SemType *place_value(InitCursor &cursor, Initializer &value);
+    const SemType *positional_type(InitCursor &cursor, Initializer &list, size_t index);
+    const SemType *place_value(InitCursor &cursor, Initializer &list, size_t index);
+    bool braced_fix(const SemType *type, const TagInfo *instance, const Initializer &list, size_t &at,
+                    std::string &text);
     bool push_frame(InitCursor &cursor, const SemType *type, const std::string &subject);
     bool follow_steps(InitCursor &cursor, const Loc &loc, const std::vector<DesignatedStep> &steps);
     bool enter_member(InitCursor &cursor, const std::string &name);

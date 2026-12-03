@@ -1412,6 +1412,7 @@ Initializer *Parser::parse_initializer() {
 
     Initializer *init = _ast.make<Initializer>(peek().loc);
     init->expr = parse_assignment();
+    init->end = previous_end();
 
     return init;
 }
@@ -1437,6 +1438,7 @@ Initializer *Parser::parse_initializer_list() {
     }
 
     expect("}", "to close the initializer list");
+    init->end = previous_end();
 
     return init;
 }

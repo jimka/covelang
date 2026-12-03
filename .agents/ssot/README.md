@@ -13,6 +13,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Preprocessor](preprocessor.md): the C compiler decides a file's `#if` lines, and Cove reads only the lines it keeps; a file's file-scope lines move to the top of its `.c`, up to the first in a body.
 - [Parsing](parsing.md): what the two-pass parser and name resolution cannot tell apart; known gaps only.
 - [Declarators](declarators.md): one declarator per declaration (`int a, b;` is rejected); at block scope a `,` before a type and name starts a destructuring.
+- [Brace lists](brace-lists.md): each nested aggregate has its own braces, brace elision is an error showing the fix; `{}` and `{0}` stay valid.
 - [Multiple return values](multiple-return-values.md): a struct `<C name>__ret` per function, no tuples; return type lists at file scope and in impls and traits only; destructuring elements are a type and name or `_`; a multi-value call only as a destructuring source, `return g();` or a statement.
 - [Lowering](lowering.md): a lowering has the C23 meaning of the construct (spec 7.4); conversions go to the declared type as written; `auto` only where no conversion is needed.
 - [Generated C](generated-c.md): the C files Cove writes and removes, and the debugger's names file; Cove's C names checked against the C files by libclang; known gaps.

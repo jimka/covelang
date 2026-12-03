@@ -598,8 +598,8 @@ struct Initializer {
     /** Type checking: for a brace list of a vector that spreads a vector item, that vector type, unqualified (7.11). */
     const SemType *spread_type = nullptr;
 
-    /** Type checking: a literal converted to Str in a place brace elision reached, its designators: `.e.key` (7.7). */
-    std::string placed_at;
+    /** The offset after its last byte, its `}` for a list, for the text a fix shows (spec 5.5). */
+    uint32_t end = 0;
 };
 
 /** How a function-like macro's expansion uses one argument, as libclang reads it from marker probes (spec 2.4). */
