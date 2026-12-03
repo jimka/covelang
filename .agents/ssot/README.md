@@ -49,7 +49,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Impls on built-in and pointer types](impls-on-built-in-and-pointer-types.md): allowed; an impl on a pointer level wins over auto-deref; static functions only as `Self::f()`; no `std::ops` impls.
 - [Asserts](asserts.md): a profile key `asserts`, off in release (`NDEBUG`), removing the user's `assert`s too; a failed assert prints its Cove condition and function, through `cove-assert.c`.
 - [Debug information](debug-information.md): on by default, DWARF 4, no columns, compressed with zlib; off by `--no-debug-info` or `debug_info = false`.
-- [Line mapping](line-mapping.md): `#line` directives map the generated C back to Cove lines, forwards only; known gaps only.
+- [Line mapping](line-mapping.md): `#line` directives map the generated C back to Cove lines, also backwards inside a statement, except in a macro call; known gaps only.
 - [Profiling](profiling.md): perf, then `tools/perf2cpuprofile.py` for VS Code's viewer, with names and definition lines from the names file.
 - [Tests](tests.md): `cove test` runs `[[test]]` functions of `*_test.cove` files, each judged from the results file its processes append to; mocks off under `--release`; every static reachable from test files; `main` renamed in a test build.
 - [Enum types](enum-types.md): each enum's underlying type on its tag, fixed or the configured C compiler's, asked once per check and cached; constants' types the compiler's; a warning and cannot-tell where it cannot be asked.

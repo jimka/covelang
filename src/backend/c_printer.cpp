@@ -4,6 +4,8 @@
 
 #include "backend/c_printer.h"
 
+#include <algorithm>
+
 #include "backend/instances.h"
 #include "modules/imports.h"
 #include "program.h"
@@ -367,6 +369,25 @@ std::string assert_condition_text(const Expr &call) {
 }
 
 /**
+ * Whether `call`, its callee printed as `callee`, may be a macro's invocation, in whose arguments C leaves a `#line`
+ * undefined: `callee` as the preprocessor reads it ends in a name a C file of the program defines as a macro, as a C
+ * struct's member may (spec 2.4), or is a name resolution bound to nothing, which only the C compiler knows.
+ */
+bool expands_as_macro(const Expr *call, const std::string &callee) {
+    std::string spelled = without_marks(callee);
+    auto in_name = [](char c) {  // as the lexer reads an identifier, UTF-8 bytes included
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
+               static_cast<unsigned char>(c) >= 0x80;
+    };
+    auto start = std::find_if_not(spelled.rbegin(), spelled.rend(), in_name).base();
+    const NamePath &name = call->lhs->name;
+    bool unbound = call->lhs->kind == ExprKind::Name && name.sym == nullptr && name.local == LocalRef{} &&
+                   name.c_decl == nullptr;
+
+    return unbound || active_instances().c_macros.contains(std::string(start, spelled.end()));
+}
+
+/**
  * A call; a call of an impl function prints its C name, or a generic one its copy's (spec 8.6), a bound's method the
  * function of the impl for the copy's type (spec 8.7), and the receiver the type checker recorded, a call of a copy
  * prints the copy's name (spec 7.5), an `[[inline]]` call of a generic its always-inline copy's, and a forwarding call
@@ -395,7 +416,11 @@ std::string call_text(const Expr *expr) {
     // A generic callee's name above already is its copy's, so inline_copy_name is for one that is not generic.
     bool has_copy = expr->inline_callee != nullptr && inline_call == nullptr;
     std::string copy = has_copy ? inline_copy_name(*expr->inline_callee, expr->always_inline) : "";
-    std::string out = (copy.empty() ? callee : copy) + line_mark(expr->loc) + "(";
+    // A callee printed by its C name has no mark of its own, and C's debug information puts the call at the callee.
+    bool by_c_name = expr->bound_trait != nullptr || expr->va_callee != nullptr || method != nullptr || has_copy ||
+                     inline_call != nullptr;
+    std::string printed = copy.empty() ? callee : copy;
+    std::string out = (by_c_name ? line_mark(expr->lhs->loc) : "") + printed + line_mark(expr->loc) + "(";
     std::string receiver = receiver_text(expr);
     bool first = receiver.empty();
     out += receiver;
@@ -405,7 +430,9 @@ std::string call_text(const Expr *expr) {
         first = false;
     }
 
-    return check_site_text(expr, out + ")");
+    out += ")";
+
+    return check_site_text(expr, expands_as_macro(expr, printed) ? forward_marks(out) : out);
 }
 
 /**

@@ -1,17 +1,30 @@
-call 54 58
-macro argument 59 60
-string pieces 62 62
-if 64 0
-if 0 65
-while 69 0
-while 0 70
-for 73 74
-designators 79 80
-file-scope initializer 30 31
-coalesce 86 87
-negation 88 88
-chain 91 92
-method 94 95
-generic copy 37 38
-inline copy 43 44
-named variadic 49 50
+call 63 67
+macro argument 68 69
+string pieces 71 71
+if 73 0
+if 0 74
+while 78 0
+while 0 79
+for 82 83
+designators 88 89
+file-scope initializer 39 40
+coalesce 95 96
+negation 97 97
+chain 100 101
+method 103 104
+generic copy 46 47
+inline copy 52 53
+named variadic 58 59
+method chain 112
+method chain 113
+method chain 114
+method chain 118
+method chain 118
+struct body 8 121
+method chain -1
+method chain -2
+method chain 130
+method chain 130
+method chain 135
+method chain 135
+enum body 138 138

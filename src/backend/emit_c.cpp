@@ -1177,7 +1177,7 @@ std::string c_file_prefix(const Module &module) {
 
 bool emit_program(Program &program, const std::string &out_dir, std::vector<std::string> &c_files) {
     int errors_before = error_count();
-    Instances instances(program.types, program.impls, program.mocks);
+    Instances instances(program.types, program.impls, program.mocks, program.c_macros);
     set_active_instances(&instances);
 
     // Printing finds the generic copies and instances, so every module is printed before the types headers, and each
