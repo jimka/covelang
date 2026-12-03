@@ -8,4 +8,4 @@
 - A line with no code of its own (a constant argument, a designator with a constant value, and with gcc an argument whose load it counts to the call's `(`) takes no breakpoint, which slides to the next line with code, possibly after the statement.
 - `#` in a macro sees a space at each line break of an argument written over several lines, as C does for the same layout, so a multi-line `assert`'s message changes.
 - A struct, union or enum body written on fewer lines than its members drifts forwards.
-- Generated code after the last mapped item (mock adapters after the copy prototypes, the hook declarations at the end of `cove_types.h`) maps to the Cove line before it.
+- Generated code after the last mapped item (mock adapters after the copy prototypes, a module header's declarations after its instance definitions) maps to the Cove line before it.

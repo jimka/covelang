@@ -1,0 +1,14 @@
+// Imports nothing: low.h is not in this module's C (spec 2.4).
+void in_alone() {
+    struct low_pt *q = nullptr;
+    struct nowhere *n = nullptr;
+    int k = low_value();
+    (void)q;
+    (void)n;
+    (void)k;
+}
+
+void in_alone_part() {
+    struct part_s *s = nullptr;
+    (void)s;
+}

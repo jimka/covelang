@@ -1,5 +1,5 @@
-// An unlisted C name is not visible unqualified through a re-export with a list (spec 2.2): realloc reaches the C
-// compiler as written, with no Cove type, so its ignored result is not reported here as it is in mid.
+// An unlisted C name is not visible unqualified through a re-export with a list (spec 2.2): realloc warns, and is typed
+// as this module's C declares it, so its ignored result is reported here as it is in mid (spec 2.4).
 import mid;
 
 void grow_here(void *p) { realloc(p, 2); }

@@ -1,0 +1,2 @@
+// Passes low on whole, its tags too (spec 2.2).
+export import low;

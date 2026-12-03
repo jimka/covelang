@@ -1,9 +1,13 @@
 import util { one, two };
 import std::libc::math;
 import text { * };
+import std::libc::time;
 import layout;
 import exports;
 
 int main() {
+    struct tm *t = nullptr;
+    (void)t;
+
     return one() + text::size() - 3 + (int)layout::offset() + exported_three() - 3;
 }

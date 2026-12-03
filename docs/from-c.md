@@ -61,7 +61,7 @@ ldflags = ["-L../c"]
 
 `import c "header.h";` reads a header and makes its functions, types and macros usable unqualified and unchanged. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor). The details a C programmer meets first:
 
-- **Visibility.** In your own modules a header makes visible what it declares itself, not what the headers it includes declare, so `import c "stdio.h";` gives `printf` and `FILE` but not `size_t`. Import `stddef.h`, or `std::libc`, for that. `c_visibility = "transitive"` in `cove.project` gives C's meaning back. A module's headers are visible in the modules that import it directly.
+- **Visibility.** In your own modules a header makes visible what it declares itself, not what the headers it includes declare, so `import c "stdio.h";` gives `printf` and `FILE` but not `size_t`. Import `stddef.h`, or `std::libc`, for that. `c_visibility = "transitive"` in `cove.project` gives C's meaning back. A module's headers are visible in the modules that import it directly. A name from a header two imports away still works, typed, with a warning that names the module to import.
 - **Names starting with `__`** are left out, since C reserves them for the implementation. List one to expose it: `import c "lw.h" { __lw_word };`.
 - **Qualified C names.** With `import std::libc;`, `libc::remove(path)` reaches C's `remove` even where a Cove function of that name hides it.
 - **Macros** are used as in C. An object-like macro that stands for a value has that value's type, so `INT_MAX` is an `int` and `stdout` a `FILE *`, and `.` auto-derefs it. Macros that take a type or expand to a string work too: `va_arg(args, int)`, `offsetof(Circle, base.x)`, `printf("%" PRId64 "\n", n)`. A function-like macro's result has no Cove type, so `.` on it is plain C. A file's own `#define`s and the headers its `#include`s bring are typed and checked like an `import c` header's names, in that file only, and a macro that expands to a type, `#define u8 unsigned char`, is a type name.
@@ -72,7 +72,7 @@ ldflags = ["-L../c"]
 
 ## Calling Cove from C
 
-Each module produces a generated header named by its C prefix (`geo.cove.h`, and `util__mathx.cove.h` for `util::mathx`) and a `.c` file when it has something to compile: a module that only declares types gets none. Every module's type definitions are in one shared `cove_types.h`, which each header includes. C code includes the header and calls the mangled names ([spec 3.6](spec.md#36-symbol-names)):
+Each module produces a generated header named by its C prefix (`geo.cove.h`, and `util__mathx.cove.h` for `util::mathx`) and a `.c` file when it has something to compile: a module that only declares types gets none. Each module's type definitions are in the types header of its import cycle, `geo.types.cove.h`, which its header includes with the C headers its code needs, so a C file can include one module header alone. C code includes the header and calls the mangled names ([spec 3.6](spec.md#36-symbol-names)):
 
 | Cove | C name |
 |---|---|
@@ -103,7 +103,7 @@ float diagonal(void) {
 }
 ```
 
-- **Generics.** Each instance of a generic struct is a struct in `cove_types.h`, `struct <name>__<arguments>`; `[[export("vec")]]` after `struct` makes `Vec<int>` `struct vec__int` for C code. A generic function's copies are `static` in each Cove module, so C code cannot call them ([spec 8.5](spec.md#85-lowering)).
+- **Generics.** Each instance of a generic struct is a struct, `struct <name>__<arguments>`, defined in each generated header that spells it; `[[export("vec")]]` after `struct` makes `Vec<int>` `struct vec__int` for C code. A generic function's copies are `static` in each Cove module, so C code cannot call them ([spec 8.5](spec.md#85-lowering)).
 - **Several results.** A function with a return type list returns a struct `struct <name>__ret` with the fields `_0`, `_1`, and so on, as `geo__divmod` does above.
 - **Variable arguments.** A function defined with `...args` also gets a variant `<name>__va__` that takes a `va_list`, which C code may call with a `va_list` of its own ([spec 7.6](spec.md#76-named-variadic-parameters)).
 - **`inline` functions** stay callable under their own name from C.

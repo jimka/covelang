@@ -49,10 +49,14 @@ test "$(warns cfg_get "$COVE" emit)" = no
 test "$(warns cfg_get "$COVE" emit --cflag -DKEEP)" = yes
 test "$(warns cfg_get "$COVE" emit)" = no
 
-# Strict and transitive readings are kept apart: only transitive visibility makes other.h's names visible (spec 2.4).
-test "$(warns other_get "$COVE" emit)" = no
-test "$(warns other_get "$COVE" emit --c-visibility transitive)" = yes
-test "$(warns other_get "$COVE" emit)" = no
+# Strict and transitive readings are kept apart: only transitive visibility makes other.h's names visible, so only a
+# strict reading warns that other_get is not (spec 2.4).
+hidden() {
+    "$@" 2>&1 >/dev/null | grep -q "'other_get' is not visible here" && echo yes || echo no
+}
+test "$(hidden "$COVE" emit)" = yes
+test "$(hidden "$COVE" emit --c-visibility transitive)" = no
+test "$(hidden "$COVE" emit)" = yes
 
 # A second module with a header of its own adds a context: read once, then from the cache.
 before=$(stamp)

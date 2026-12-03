@@ -65,6 +65,16 @@ void Instances::start_module() {
     _functions.clear();
     _function_keys.clear();
     _impl_modules.clear();
+    start_file();
+}
+
+void Instances::start_file() {
+    _file_structs.clear();
+    _file_seen.clear();
+}
+
+const std::vector<TagInfo *> &Instances::file_structs() const {
+    return _file_structs;
 }
 
 const std::vector<FunctionCopy> &Instances::functions() const {
@@ -112,6 +122,10 @@ bool Instances::register_instance(TagInfo &instance) {
     if (is_new && fits(instance.type_args, *instance.sym)) {
         registered->second = true;
         _structs.push_back(&instance);
+    }
+
+    if (registered->second && _file_seen.insert(&instance).second) {
+        _file_structs.push_back(&instance);
     }
 
     return registered->second;
@@ -251,6 +265,11 @@ std::string Instances::spelled_type(const SemType *type) {
 
 std::string Instances::type_parameter_text(const TypeParam &param) {
     const SemType *argument = type_argument(param);
+
+    // A file that spells an instance argument defines it (spec 8.5).
+    if (argument != nullptr) {
+        note_struct_types(argument);
+    }
 
     return argument != nullptr ? c_type_spelling(argument) : param.name.name;
 }

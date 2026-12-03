@@ -1,0 +1,16 @@
+// Each module's generated C holds the headers of its own C file only (spec 2.4): a header's macro does not reach a
+// module that does not import it, a file's own #define reaches its static declarations, and `Self` of a C struct
+// prints as its header names it.
+import std::io;
+import a;
+import b;
+import x;
+import w;
+
+int main() {
+    struct tm t = { .tm_year = 124, .tm_mon = 10 };
+    io::printf("%d %d %d\n", a::value(), b::value(), a::total());
+    io::printf("%d %d\n", t.year(), t.copy().month());
+
+    return 0;
+}

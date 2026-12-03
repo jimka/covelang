@@ -19,17 +19,18 @@ namespace cove {
 namespace {
 
 /**
- * The symbol of C struct `tag` (spec 3.7), made by the first impl that names it: named as messages name the tag
- * (`struct tm`, `div_t`), however impls spell it, and `c_name` that impl's spelling in the generated C (`main__Pair`).
+ * The symbol of C struct `tag` (spec 3.7), made by the first impl that names it: named and spelled in the generated C
+ * as its header names it (`struct tm`, `div_t`), however impls spell it, which every module whose C file declares the
+ * struct can use.
  */
-Symbol &c_struct_symbol(Program &program, TagInfo &tag, const std::string &c_name, const Loc &loc) {
+Symbol &c_struct_symbol(Program &program, TagInfo &tag, const Loc &loc) {
     auto [entry, is_new] = program.impls.c_structs.try_emplace(&tag);
     Symbol &sym = entry->second;
 
     if (is_new) {
         sym.kind = SymbolKind::Tag;
         sym.name = tag.name;
-        sym.c_name = c_name;
+        sym.c_name = tag.name;
         sym.loc = loc;
         program.types.attach_symbol(tag, sym);
     }
@@ -184,9 +185,8 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, const ImplDe
         c_struct = c_struct_behind(*sym, program.types);
     }
 
-    // A Cove typedef of a C struct is printed as the typedef's C name.
     if (c_struct != nullptr) {
-        return &c_struct_symbol(program, *c_struct, sym != nullptr ? sym->c_name : spelling, path.loc());
+        return &c_struct_symbol(program, *c_struct, path.loc());
     }
 
     // A C or Cove typedef of a built-in or pointer type, such as `size_t` (spec 3.8); a name is looked up once, above.

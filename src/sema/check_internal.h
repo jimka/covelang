@@ -65,6 +65,14 @@ struct MemberLookup {
     const Symbol *trait = nullptr;
     const Decl *declared = nullptr;
     const SemType *bound_type = nullptr;
+
+    /**
+     * True if the member prints as written, which a macro of the file reaches: a field, or a member of a type whose
+     * members are unknown. A method prints as its mangled C name; the other outcomes are errors, which print no C.
+     */
+    bool prints_as_written() const {
+        return outcome == Outcome::Field || outcome == Outcome::Incomplete;
+    }
 };
 
 /** A struct the depth search reaches (spec 5.2): the composed fields leading to it, and its tag. */

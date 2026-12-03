@@ -367,6 +367,9 @@ struct Decl {
     /** Type checking, for a function definition: its first use of a `static` function or variable of its module. */
     Ident static_name;
 
+    /** Name resolution, for a function definition: its first use of a name its module's own preprocessor lines bring. */
+    Ident own_c_name;
+
     bool is_function() const;
 
     /**

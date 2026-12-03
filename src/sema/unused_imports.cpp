@@ -13,9 +13,10 @@
 #include "sema/lookup.h"
 
 // What marks an import used: a module the program relies on without a name among those it brings in, its binding or a
-// name it brings before a `::` or as an impl's head, a list entry or a name its `*` brings, a C name its module exposes,
-// an impl's function in its module or one it re-exports, a word of a preprocessor line or of an attribute's arguments
-// by its spelling, and, for a name left to C, every import (docs/build.md, warn_unused_imports).
+// name it brings before a `::` or as an impl's head, a list entry or a name its `*` brings, a visible C name or tag its
+// module exposes, a C name or tag of the file's C that is not visible whose header line its module reaches, an impl's
+// function in its module or one it re-exports, and a word of a preprocessor line or of an attribute's arguments by its
+// spelling (docs/build.md, warn_unused_imports).
 
 namespace cove {
 
@@ -78,11 +79,8 @@ public:
      * program relies on without a name, then the words of the file's preprocessor lines and attributes.
      *
      * @param free_impls - free_impl_modules' result.
-     * @param c_names - Program::c_names, what some C file of the program declares.
      */
-    ImportUses(const Module &module, const std::unordered_set<const Module *> &free_impls,
-               const std::unordered_set<std::string> &c_names)
-        : _module(module), _c_names(c_names) {
+    ImportUses(const Module &module, const std::unordered_set<const Module *> &free_impls) : _module(module) {
         for (const Import &import : module.imports.imports) {
             if (import.kind == ImportKind::Module && !import.is_export && import.target != nullptr) {
                 _uses.push_back({&import, false, false, std::vector<bool>(import.names.size())});
@@ -130,15 +128,11 @@ public:
 
     /**
      * Mark what a name as resolved uses: each name before a `::`, a module, type or trait (`T::Tr::f`), by its
-     * spelling, the import or entry that bound it or the C name it names, an impl's module; a C struct, a C tag, or a
-     * name left to C that some C file of the program declares, marks every import, since any header in the program may
-     * be the one that declares it; an `[[export]]` name the imports whose module's header declares it; a name no C file
-     * declares, as `__func__` or a member in `offsetof`, marks none.
+     * spelling, the import or entry that bound it, an impl's module; a C name, an impl's C head too, as c_name_use
+     * says, but an `[[export]]` name, which marks the imports whose module's header declares it.
      * `m::cname` needs no word for `m`: the C name marks m's import, whose module exposes it.
-     *
-     * @param tag - `path` is the tag of `struct`, `union` or `enum`, which C keeps apart from other names.
      */
-    void name(const NamePath &path, bool tag = false) {
+    void name(const NamePath &path) {
         if (path.segments.empty()) {
             return;
         }
@@ -146,7 +140,6 @@ public:
         const std::string &last = path.segments.back().name;
         auto imported = _module.scope.imported.find(last);
         bool bare = !path.is_qualified(); // also true for `m::cname`, whose `m` bind_c_name dropped
-        bool unresolved = path.sym == nullptr && path.local == LocalRef{} && path.c_decl == nullptr;
 
         for (size_t i = 0; i + 1 < path.segments.size(); i++) {
             word(path.segments[i].name);
@@ -156,14 +149,32 @@ public:
             impl(*path.sym->impl->module);
         }
 
-        if (bare && (path.c_decl != nullptr ||
-                     (imported != _module.scope.imported.end() && imported->second == path.sym))) {
+        if (bare && imported != _module.scope.imported.end() && imported->second == path.sym) {
             word(last);
-        } else if (bare && unresolved && export_name(last)) {
+        } else if (bare && (path.sym == nullptr || path.c_decl != nullptr) && path.local == LocalRef{} &&
+                   !export_name(last)) {
+            c_name_use(last);
+        }
+    }
+
+    /**
+     * Mark what the C name or tag `key`, `struct tm`, uses: a visible one each import whose module exposes it (word);
+     * one the module's C file declares but does not make visible, `__` names included, each import whose module
+     * reaches the module whose header line brought it, as removing all of them would drop it from the module's C; one
+     * the C file does not declare, as `__func__` or a member in `offsetof`, none (spec 2.4).
+     */
+    void c_name_use(const std::string &key) {
+        if (_module.c_visible.has(key)) {
+            word(key);
+
             return;
-        } else if ((path.sym != nullptr && path.sym->is_c_struct()) ||
-                   (bare && unresolved && (tag || _c_names.contains(last)))) {
-            all();
+        }
+
+        const CHeaderLine *line = find_in_c_file(_module, key).line;
+
+        for (Use &use : _uses) {
+            auto owns = [&](const Module &module) { return line != nullptr && &module == line->module; };
+            use.whole = use.whole || reaches(*use.import->target, owns);
         }
     }
 
@@ -238,13 +249,6 @@ private:
         return declared;
     }
 
-    /** Mark every judged import used. */
-    void all() {
-        for (Use &use : _uses) {
-            use.whole = true;
-        }
-    }
-
     /** Each identifier of each preprocessor line as a word. */
     void directive_words() {
         auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
@@ -292,9 +296,6 @@ private:
 
     /** One per judged import, in the order of the imports. */
     std::vector<Use> _uses;
-
-    /** Program::c_names: an unresolved name some C file declares may be any import's. */
-    const std::unordered_set<std::string> &_c_names;
 };
 
 /** Mark the uses of the names, impl functions and struct operators of `module`'s arenas. */
@@ -314,7 +315,14 @@ void walk(ImportUses &uses, const Module &module, const ImplTable &impls) {
     }
 
     for (const TagDecl &tag : module.ast.all<TagDecl>()) {
-        uses.name(tag.name, true);
+        bool c = tag.has_name() && !tag.name.is_qualified() && tag.name.sym == nullptr && tag.name.local == LocalRef{};
+
+        if (c) {
+            uses.c_name_use(c_tag_key(tag.kind, tag.name.segments[0].name));  // C keeps tags apart from names
+        } else {
+            uses.name(tag.name);
+        }
+
         bounds(tag.type_params);
     }
 
@@ -328,6 +336,10 @@ void walk(ImportUses &uses, const Module &module, const ImplTable &impls) {
         uses.name(impl.target);
         uses.name(impl.trait);
         bounds(impl.type_params);
+
+        if (impl.target_is_tag && impl.target.sym != nullptr && impl.target.sym->is_c_struct()) {
+            uses.c_name_use(c_tag_key(TagKind::Struct, impl.target.segments[0].name));
+        }
 
         if (!impl.target.segments.empty()) {
             uses.word(impl.target.segments.back().name);
@@ -363,7 +375,7 @@ std::vector<UnusedImport> find_unused_imports(Program &program) {
 
     for (const auto &module : program.modules) {
         if (module->in_source_root) {
-            ImportUses uses(*module, free_impls, program.c_names);
+            ImportUses uses(*module, free_impls);
             walk(uses, *module, program.impls);
             uses.unused(result);
         }

@@ -5,6 +5,7 @@
 #include "sema/names.h"
 
 #include <algorithm>
+#include <ranges>
 
 #include "sema/lookup.h"
 #include "support/diag.h"
@@ -13,17 +14,115 @@ namespace cove {
 
 namespace {
 
-/** The preprocessor line of `module` that brings the C name `name`, as its own `#define` or `#include` (spec 2.4). */
-uint32_t bringing_line(const Module &module, const std::string &name) {
+/** The C name or tag a finding is about, as messages spell it: `printf`, `struct tm`. */
+std::string finding_key(const NameFinding &finding) {
+    const std::string &name = finding.path->segments[0].name;
+
+    return finding.is_tag ? c_tag_key(finding.tag_kind, name) : name;
+}
+
+/** The line of `module`'s own preprocessor line that brings the C name or tag `key` (spec 2.4). */
+uint32_t bringing_line(const Module &module, const std::string &key) {
     const CDeclarations &c = module.c_visible;
+    auto tag = c.tags.find(key);
+    uint32_t directive = tag != c.tags.end() ? tag->second : 0;
 
     for (const auto *names : {&c.macros, &c.typedefs, &c.values}) {
-        if (auto found = names->find(name); found != names->end() && found->second.directive != 0) {
-            return module.directive_lines[found->second.directive - 1].first;
+        if (auto found = names->find(key); found != names->end()) {
+            directive = found->second.directive;
         }
     }
 
-    return 0;
+    return directive != 0 ? module.directive_lines[directive - 1].first : 0;
+}
+
+/**
+ * The module that exposes the C name or tag `key` to its importers (spec 2.2): the first of the modules of `module`'s
+ * C file's header lines whose exports hold it, else the first in build order whose do, so a module that imports
+ * `module` comes last; null if none.
+ */
+const Module *exposing_module(const Program &program, const Module &module, const std::string &key) {
+    auto exposes = [&](const Module *other) { return other != &module && other->c_exported.has(key); };
+
+    for (const CHeaderLine &line : module.c_file_lines) {
+        if (exposes(line.module)) {
+            return line.module;
+        }
+    }
+
+    for (const Module *other : program.build_order | std::views::join) {
+        if (exposes(other)) {
+            return other;
+        }
+    }
+
+    return nullptr;
+}
+
+/**
+ * The file that declares the C name or tag of `finding`, by its last path component, which does not differ between
+ * machines as libclang's absolute paths of system files do: a tag's from its TagInfo, a name's from `entry`, the entry
+ * of the module's C file that holds it.
+ */
+std::string file_name(const Program &program, const CDeclarations &entry, const NameFinding &finding) {
+    const std::string &name = finding.path->segments[0].name;
+    const TagInfo *tag = finding.is_tag ? program.types.find_c_tag(finding.tag_kind, name) : nullptr;
+    std::string path = tag != nullptr ? tag->c_place.file : "";
+
+    for (const auto *names : {&entry.macros, &entry.typedefs, &entry.values}) {
+        if (auto found = names->find(name); tag == nullptr && found != names->end()) {
+            path = found->second.file;
+        }
+    }
+
+    return path.substr(path.rfind('/') + 1);
+}
+
+/**
+ * Where to find a C name or tag that `module` cannot see (spec 2.2, 2.4): "; module 'm' exposes it: import it", or,
+ * when no module exposes it, ": 'f.h' declares it, which " and `brought`, said of the header that brings that file.
+ */
+std::string where_to_find(const Program &program, const Module &module, const NameFinding &finding,
+                          const std::string &brought) {
+    std::string key = finding_key(finding);
+
+    if (const Module *exposing = exposing_module(program, module, key)) {
+        return "; module '" + exposing->name + "' exposes it: import it";
+    }
+
+    // A name is in this module's C file (NotVisible); a tag may be only in another's (NotInCFile), its TagInfo's.
+    CFileDeclaration in_file = find_in_c_file(module, key);
+    std::string header = in_file.line != nullptr ? "'" + in_file.line->import->header + "' " : "";
+    const CDeclarations none;
+    const CDeclarations *entry = in_file.entry != nullptr ? in_file.entry : &none;
+
+    return ": '" + file_name(program, *entry, finding) + "' declares it, which " + header + brought;
+}
+
+/** The message of a finding about a name of the module's own preprocessor line (spec 2.4). */
+std::string own_line_message(const Module &module, const NameFinding &finding) {
+    std::string key = finding_key(finding);
+    std::string head = "'" + key + "' comes from this file's preprocessor line on line " +
+                       std::to_string(bringing_line(module, key)) + ", which ";
+
+    if (finding.problem == NameProblem::OwnLineInHeader) {
+        bool type = finding.printed == Printed::TypesHeader;
+        std::string what = type ? "type" : "declaration";
+        std::string fix = finding.printed == Printed::ModuleHeader ? "make it 'static', or " : "";
+
+        return head + "the modules that import this one do not see, but Cove prints this " + what +
+               " into the header they include; " + fix + "take '" + key + "' from an 'import c' header (spec 2.4)";
+    }
+
+    const Token &kept = *module.kept_in_place;
+    std::string word = "'#" + directive_name(kept.text) + "'";
+    auto at_kept = [&](const DeclGroup *group) { return group->loc.offset == kept.loc.offset; };
+    bool file_scope = std::ranges::any_of(module.ast.items, at_kept);
+
+    return head + "stays in place below the " + word + " on line " + std::to_string(kept.loc.line) +
+           (file_scope ? " that holds Cove code" : " inside Cove code") +
+           ", but Cove prints this declaration before the module's code; move the line above that " + word +
+           " (spec 2.4)";
 }
 
 /** After `name` was reported as not declared, a note naming the first import whose module declares it (spec 2.5). */
@@ -44,7 +143,8 @@ void note_imported_declaration(const Module &module, const NamePath &path) {
 }
 
 /** Report one Unknown finding by the C compiler's answer. */
-void report_unknown(const Module &module, const NameFinding &finding, CAnswer answer, const std::string &problem) {
+void report_unknown(const Program &program, const Module &module, const NameFinding &finding, CAnswer answer,
+                    const std::string &problem) {
     const NamePath &path = *finding.path;
     const std::string &name = path.segments[0].name;
 
@@ -54,6 +154,45 @@ void report_unknown(const Module &module, const NameFinding &finding, CAnswer an
         std::string what = finding.as_type ? "a declared type" : "declared";
         error(path.loc(), "'" + name + "' is not " + what + " (spec 2.4)");
         note_imported_declaration(module, path);
+
+        if (const Module *exposing = exposing_module(program, module, name)) {
+            note(path.loc(), "'" + name + "' is a C name that module '" + exposing->name + "' exposes: import it " +
+                                 "(spec 2.2)");
+        }
+    }
+}
+
+/** Report one finding other than an Unknown one (spec 2.2, 2.4). */
+void report_finding(const Program &program, const Module &module, const NameFinding &finding) {
+    const NamePath &path = *finding.path;
+    std::string key = finding_key(finding);
+
+    switch (finding.problem) {
+    case NameProblem::TooEarly:
+        error(path.loc(), "'" + key + "' is used before the preprocessor line on line " +
+                              std::to_string(bringing_line(module, key)) + " that brings it (spec 2.4)");
+        break;
+    case NameProblem::WrongKind:
+        error(path.loc(), "'" + key + "' is " + (finding.as_type ? "not a type" : "a type, not a value") + " (spec 2.4)");
+        break;
+    case NameProblem::NotVisible: {
+        std::string where = where_to_find(program, module, finding, "includes but does not make visible");
+        warning(path.loc(), "'" + key + "' is not visible here" + where +
+                                (where.starts_with(";") ? " (spec 2.2)" : " (spec 2.4)"));
+        break;
+    }
+    case NameProblem::NotInCFile:
+        error(path.loc(), "'" + key + "' is not declared in this module's C" +
+                              where_to_find(program, module, finding, "no header of this module's C includes") +
+                              " (spec 2.4)");
+        break;
+    case NameProblem::OwnLineInHeader:
+    case NameProblem::OwnLineInPlace:
+        error(path.loc(), own_line_message(module, finding));
+        break;
+    case NameProblem::Unknown:
+    case NameProblem::MacroReplacesName:
+        break;
     }
 }
 
@@ -74,9 +213,9 @@ std::vector<std::vector<std::string>> unknown_names(const Program &program) {
         std::vector<std::string> &own = names[static_cast<size_t>(module->index)];
 
         for (const NameFinding &finding : module->name_findings) {
-            std::string query = c_query(*module, *finding.path);
+            std::string query = finding.problem == NameProblem::Unknown ? c_query(*module, *finding.path) : "";
 
-            if (finding.problem == NameProblem::Unknown && std::ranges::find(own, query) == own.end()) {
+            if (!query.empty() && std::ranges::find(own, query) == own.end()) {
                 own.push_back(query);
                 any = true;
             }
@@ -90,20 +229,53 @@ void report_names(const Program &program, const std::vector<std::unordered_map<s
                   const std::string &problem) {
     for (const auto &module : program.modules) {
         for (const NameFinding &finding : module->name_findings) {
-            const NamePath &path = *finding.path;
-            const std::string &name = path.segments[0].name;
-
-            if (finding.problem == NameProblem::TooEarly) {
-                error(path.loc(), "'" + name + "' is used before the preprocessor line on line " +
-                                      std::to_string(bringing_line(*module, name)) + " that brings it (spec 2.4)");
-            } else if (finding.problem == NameProblem::WrongKind) {
-                error(path.loc(), "'" + name + "' is " + (finding.as_type ? "not a type" : "a type, not a value") +
-                                      " (spec 2.4)");
-            } else {
+            if (finding.problem == NameProblem::MacroReplacesName) {
+                report_replaced_name(*module, finding.local);
+            } else if (finding.problem == NameProblem::Unknown) {
                 const auto &own = answers.at(static_cast<size_t>(module->index));
-                report_unknown(*module, finding, own.at(c_query(*module, path)), problem);
+                report_unknown(program, *module, finding, own.at(c_query(*module, *finding.path)), problem);
+            } else {
+                report_finding(program, *module, finding);
             }
         }
+    }
+}
+
+void report_redefined_macro(const DeclGroup &line, const std::string &name, bool undefined) {
+    error(line.loc, "'" + name + "' is " + (undefined ? "undefined" : "defined again") + " on line " +
+                        std::to_string(line.loc.line) + ", but Cove prints a file's preprocessor lines at file scope " +
+                        "before its code, so each macro of the file has one meaning in it; give one of them another " +
+                        "name (spec 2.4)");
+}
+
+uint32_t replacing_define(const Module &module, const Ident &name, bool called) {
+    if (module.c_context == nullptr) {
+        return 0;
+    }
+
+    const auto &defines = module.c_context->names[module.c_file_lines.size() + OWN_DEFINES].macros;
+    auto found = defines.find(name.name);
+
+    // A function-like macro replaces only a name followed by `(`.
+    if (found == defines.end() || found->second.directive == 0 || (found->second.function_like && !called)) {
+        return 0;
+    }
+
+    uint32_t directive = found->second.directive - 1;
+    uint32_t line = module.directive_lines[directive].first;
+
+    // A hoisted `#define` replaces the name in the whole `.c`, one in place only after its line, as in C.
+    return module.is_hoisted(directive) || name.loc.line > line ? line : 0;
+}
+
+void report_replaced_name(const Module &module, const Ident &name, bool called) {
+    uint32_t line = replacing_define(module, name, called);
+    std::string what = called ? "a local, a parameter or a field named '" + name.name + "' cannot be called"
+                              : "'" + name.name + "' cannot be a local, a parameter or a member name";
+
+    if (line != 0) {
+        error(name.loc, what + " in this file: its '#define' on line " + std::to_string(line) +
+                            " replaces it in the generated C (spec 2.4)");
     }
 }
 

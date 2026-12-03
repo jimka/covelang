@@ -152,9 +152,8 @@ int main(int argc, char **argv) {
   `Error` of `flush()` or `close()`, where buffered output is written.
 - The `printf`s return only an `Error`. `std::libc::io`'s `printf` and `fprintf` give the number of characters
   written, and its `feof` and `ferror` read the stream's indicators.
-- `std::io` passes on no other `stdio.h` name: `io::fopen` is an error, and Cove does not know a bare `printf`. It
-  still compiles, as an unknown C name, because every header reaches the generated C (a known gap of the
-  scaffold). Write `nullptr` for `NULL`.
+- `std::io` passes on no other `stdio.h` name: `io::fopen` is an error, and a bare `printf`, which the module's C
+  holds through `std::io`, works with a warning that names `std::libc::io` to import. Write `nullptr` for `NULL`.
 - The methods work on any `FILE *` in a module that imports `std::io` directly or through a re-export (spec 3.5),
   `stdout` and `stderr` included.
 - `std::io` and `std::libc::io` both bind `io`, so a file that needs more of `stdio.h` imports the topic under

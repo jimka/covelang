@@ -10,7 +10,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Impls and traits](impls-and-traits.md): orphan rule for trait impls, inherent impls in any module; impls and `compose` take C structs; trait impls for C structs, built-in and pointer types in any module, one per trait and type; `std::ops` only for C structs.
 - [Compose](compose.md): Go's embedding rules (shallowest wins, a same-depth clash is an error on use); no overriding or implicit upcasting; a promoted method's `self` is the field's address, or a copy of the field.
 - [Definitions](definitions.md): struct, union, enum, impl and trait definitions end at `}`; no declarators after a named struct body; statements still need `;`.
-- [Preprocessor](preprocessor.md): preprocessor lines pass through uninterpreted; known gaps only.
+- [Preprocessor](preprocessor.md): preprocessor lines pass through uninterpreted; a file's file-scope lines move to the top of its `.c`, up to the first that must stay in place.
 - [Parsing](parsing.md): what the two-pass parser and name resolution cannot tell apart; known gaps only.
 - [Declarators](declarators.md): one declarator per declaration (`int a, b;` is rejected); at block scope a `,` before a type and name starts a destructuring.
 - [Multiple return values](multiple-return-values.md): a struct `<C name>__ret` per function, no tuples; return type lists at file scope and in impls and traits only; destructuring elements are a type and name or `_`; a multi-value call only as a destructuring source, `return g();` or a statement.
@@ -25,7 +25,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Module names](module-names.md): a namespace of their own, looked up only before `::`, where a module wins; a bare name never names a module.
 - [Import lists](import-lists.md): `import a::b { n as z };` renames, no `from … import`; a list may name C names, never renamed; a `__` C name only through `import c "h" { __foo };`.
 - [Wildcard imports](wildcard-imports.md): `{ * }` binds every name of the module and its re-exports, statics excluded; the module's own and listed names hide a `*` name silently; two `*` names clash only where used.
-- [C headers](c-headers.md): what a module uses is separate from what it exposes; its own headers read after its imports'; strict private-file visibility in the source root, `c_visibility = "transitive"` restores C's; library modules always use C's.
+- [C headers](c-headers.md): what a module uses is separate from what it exposes; its own headers read after its imports'; strict private-file visibility in the source root, `c_visibility = "transitive"` restores C's; library modules always use C's; each module's generated C holds its own C file only, a name or tag of it that the module cannot see warns.
 - [C standard library](c-standard-library.md): `std::libc` imports the fourteen common headers, `std::libc::<topic>` one topic each; neither imports the other.
 - [Type names](type-names.md): `std::types` re-exports `integer`, `floating` and `vector`; SIMD typedefs named `Vec16u8`, `Vec4f32`; no short aliases such as `i32`.
 - [std::io](std-io.md): a readable API of its own over `stdio.h`, passing on six of its names and `Error`; values then an `Error`; end of file is not an error except for `read_exact`; writes are discardable.
@@ -39,7 +39,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Line endings](line-endings.md): LF only; a file containing a carriage return is rejected.
 - [Inlining](inlining.md): `inline` is a hint (a copy in the header), `[[inline]]` forces at the call site; Cove emits copies and the C compiler inlines.
 - [Named variadic parameters](named-variadic-parameters.md): `...args` is a `va_list` Cove starts and ends, with a variant `<C name>__va__`; `g(x, ...e)` forwards one.
-- [Generics](generics.md): monomorphization, explicit type arguments, bodies checked once, a static copy per module, instances in `cove_types.h`; inference, integer parameters, specialisation and defaults deferred.
+- [Generics](generics.md): monomorphization, explicit type arguments, bodies checked once, a static copy per module, instances in the files that spell them; inference, integer parameters, specialisation and defaults deferred.
 - [Generic C names](generic-c-names.md): `[[export("c_name")]]` prefixes copies and instances; a nested instance ends in `_end`.
 - [Generic impls](generic-impls.md): `impl<T> S<T>`, impls on one instance that win with the same signature, type parameters on impl functions.
 - [128-bit integers](128-bit-integers.md): built-in keywords `int128_t` and `uint128_t`, C's `__int128` accepted.

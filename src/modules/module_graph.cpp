@@ -391,9 +391,15 @@ std::vector<fs::path> search_dirs(const std::string &root, const std::vector<std
     return dirs;
 }
 
-/** Compute the build order of the loaded modules and each module's re-exports (spec 2.2, 2.3). */
+/** Compute the build order of the loaded modules, each module's component in it and its re-exports (spec 2.2, 2.3). */
 void finish_graph(Program &program) {
     program.build_order = BuildOrder(program).compute(program);
+
+    for (size_t k = 0; k < program.build_order.size(); k++) {
+        for (Module *module : program.build_order[k]) {
+            module->component = k;
+        }
+    }
 
     for (const auto &module : program.modules) {
         add_reexports(*module, *module);
@@ -402,22 +408,50 @@ void finish_graph(Program &program) {
 
 } // namespace
 
-std::vector<const Import *> Program::c_headers() const {
-    std::vector<const Import *> headers;
+std::vector<size_t> Program::dependencies(size_t component) const {
+    std::vector<size_t> found;
 
-    // Imported modules' headers first, so a module's headers may rely on them, as they do when read (spec 2.4).
-    for (const Module *module : build_order | std::views::join) {
+    for (const Module *module : build_order[component]) {
         for (const Import &import : module->imports.imports) {
-            bool is_new =
-                std::ranges::none_of(headers, [&](const Import *seen) { return seen->header == import.header; });
+            size_t target = import.target != nullptr ? import.target->component : component;
 
-            if (import.kind == ImportKind::CHeader && is_new) {
-                headers.push_back(&import);
+            if (target != component && std::ranges::find(found, target) == found.end()) {
+                found.push_back(target);
             }
         }
     }
 
-    return headers;
+    return found;
+}
+
+std::vector<CHeaderLine> Program::c_headers(size_t component) const {
+    std::vector<CHeaderLine> lines;
+    std::vector<bool> walked(build_order.size());
+
+    // A component's dependencies first, so its own headers may rely on theirs, as they do when read (spec 2.4).
+    auto walk = [&](auto &self, size_t k) -> void {
+        walked[k] = true;
+
+        for (size_t dependency : dependencies(k)) {
+            if (!walked[dependency]) {
+                self(self, dependency);
+            }
+        }
+
+        for (const Module *module : build_order[k]) {
+            for (const Import &import : module->imports.imports) {
+                auto same = [&](const CHeaderLine &seen) { return seen.import->header == import.header; };
+
+                if (import.kind == ImportKind::CHeader && std::ranges::none_of(lines, same)) {
+                    lines.push_back({&import, module});
+                }
+            }
+        }
+    };
+
+    walk(walk, component);
+
+    return lines;
 }
 
 std::vector<LinkItem> Program::link_items() const {

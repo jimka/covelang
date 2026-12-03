@@ -1,0 +1,12 @@
+// Takes VALUE from a.h, and defines LEN itself: its .c prints the #define above the forward declarations of buf and
+// sum, which use it (spec 2.4).
+import c "a.h";
+
+int value() { return VALUE; }
+
+#define LEN 3
+
+static int buf[LEN] = { 1, 2, 3 };
+static int sum(const int v[LEN]) { return v[0] + v[1] + v[2]; }
+
+int total() { return sum(buf); }

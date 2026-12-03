@@ -475,7 +475,7 @@ out=$(cd unused2 && index)
 # What keeps an import, and what does not, each main.cove of the project unused3 by its exact unused lines, from an
 # index that was printed: a trait impl on a built-in type that a bound needs, from a module only main imports, directly
 # or through another module; a module import whose header the file's own
-# `import c` header may rely on; a C struct tag, which keeps every import but not an unused list entry, and a name no
+# `import c` header may rely on; a C struct tag, which keeps the import that brings it and no other, and a name no
 # C file declares, `__func__`, which keeps none; an entry renamed by `as`, used by its alias; a name the file `#define`s, which keeps nothing, and a name
 # in an attribute's arguments, which counts; a test file's `import std::test;` whose only mention is `[[test]]`; a
 # listed trait named in the middle of `T::Tr::f`, and a listed generic and typedef named only as an impl's head.
@@ -514,7 +514,7 @@ int main() {
     return p.x + t.tm_sec - 1;
 }
 COVE
-[[ $(unused_lines) == 'unused|source/main.cove|2|1|Size' ]]
+[[ $(unused_lines) == $'unused|source/main.cove|2|1|Size\nunused|source/main.cove|3|1|' ]]
 cat >unused3/source/main.cove <<'COVE'
 import more;
 import std::libc::io;

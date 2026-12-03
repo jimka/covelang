@@ -28,4 +28,4 @@ grep -q 'main__main__Point_ptr__which(&p), main__Point__which(&pt), main__Point_
 grep -q 'main__char_ptr__len((typeof(char \*)\[1\]){ (s + 1) })' $main
 grep -q 'return \*self + main__int__zero();' $main
 grep -q 'main__unsigned_long__tripled(&z)' $main
-grep -q 'struct main__Box__double {' build/debug/c/cove_types.h
+grep -q 'struct main__Box__double {' $main

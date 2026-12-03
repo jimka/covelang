@@ -1,5 +1,6 @@
 // Function-like macros have no Cove type (spec 2.4), so '.' on their result is plain C; names from headers are typed.
 import std::io;
+import c "stddef.h";
 import c "stdlib.h";
 import c "time.h";
 
@@ -20,8 +21,7 @@ int main() {
     mp.tm_year = 124;
     io::printf("%d\n", mp.tm_year);                   // 124
 
-    // stdlib.h and time.h take NULL from stddef.h, so it is not visible (spec 2.4) and has unknown type; the known
-    // pointer branch decides the type.
+    // NULL from stddef.h is a null pointer constant, so the other branch, a `Node *`, gives `?:` its type.
     Node n = { 5, NULL };
     Node *p = &n;
     io::printf("%d\n", (p != NULL ? p : NULL).value); // 5

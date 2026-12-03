@@ -1,0 +1,122 @@
+// Imports low.h itself and has preprocessor lines of its own, which move to the top of its .c (spec 2.4).
+import c "low.h";
+#define OWN_SIZE 4
+
+void tags() {
+    struct low_inner i;
+    union low_u u;
+    enum low_e e = LOW_A;
+    struct low_opaque *o = nullptr;
+    struct __low_reserved *r = nullptr;
+    (void)i;
+    (void)u;
+    (void)e;
+    (void)o;
+    (void)r;
+}
+
+void hidden() {
+    part_value().nope;
+    struct part_s *s = nullptr;
+    (void)s;
+}
+
+#ifdef OWN_BIG
+#define OWN_LEN 64
+#else
+#define OWN_LEN 16
+#endif
+
+static int buf[OWN_SIZE];
+static int sum(int v[OWN_SIZE]) { return v[0]; }
+static int table[] = { OWN_SIZE };
+static int len_buf[OWN_LEN];
+
+int size() { return OWN_SIZE + buf[0] + sum(table) + len_buf[0]; }
+
+struct Buf { char data[OWN_SIZE]; }
+enum Counts { OWN_COUNT = OWN_SIZE };
+int total(int v[OWN_SIZE]);
+inline int isize() { return OWN_SIZE; }
+
+void clash() {
+    int OWN_SIZE = 1;
+    (void)OWN_SIZE;
+}
+
+#undef OWN_SIZE
+
+#if 1
+int extra() { return 1; }
+#endif
+#define OWN_LATE 2
+static int late[OWN_LATE];
+
+int use_late() { return late[0]; }
+
+static (int, int) pair() { return 1, 2; }
+
+void unpack() {
+    int a = 0;
+    int b = 0;
+    a, b = pair();
+    (void)a;
+    (void)b;
+}
+
+struct Named { int OWN_LEN; }
+
+int named() {
+    struct Named n = { .OWN_LEN = 1 };
+
+    return n.OWN_LEN;
+}
+
+#include "own_part.h"
+
+inline int own_size() { return (int)sizeof(struct own_s); }
+
+trait Sized {
+    int sized(int v[OWN_LEN]);
+}
+
+impl struct low_pt {
+    int at(int v[OWN_LEN]) { return v[self.x]; }
+}
+
+#define own_twice(x) (2 * (x))
+
+int apply(int (*own_twice)(int), int v) { return own_twice(v); }
+
+struct Ops { int (*own_twice)(int); }
+
+int call_ops(struct Ops ops) { return ops.own_twice(3); }
+
+#define own_pick(x) (x)
+#define own_id(x) (x)
+
+trait PickA {
+    int own_pick(int v);
+}
+
+trait PickB {
+    int own_pick(int v);
+}
+
+struct Picker { int v; }
+
+impl PickA for Picker {
+    int own_pick(int v) { return v; }
+}
+
+impl PickB for Picker {
+    int own_pick(int v) { return v; }
+}
+
+int pick(Picker p, Picker *q) {
+    Picker r = { .OWN_LEN = 1 };
+    typeof(own_id(r)) u = { .v.OWN_LEN = 1 };
+    (void)u;
+
+    return p.own_pick(1) + p.own_twice(2) + r.v + own_id(q)->OWN_LEN + own_id(q)->own_twice(4);
+}

@@ -1,1 +1,3 @@
+main.cove:5:27: warning: result of 'realloc()' is unused; cast it to (void) to discard it (spec 6)
 mid.cove:4:22: warning: result of 'realloc()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:5:27: warning: 'realloc' is not visible here; module 'lib' exposes it: import it (spec 2.2)

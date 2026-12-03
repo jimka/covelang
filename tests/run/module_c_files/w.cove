@@ -1,0 +1,7 @@
+// A second impl of struct tm: `Self` prints as `struct tm`, which this module's C declares, not as x's typedef.
+import c "time.h";
+
+impl struct tm {
+    Self copy() const { return *self; }
+    int month() const { return self.tm_mon; }
+}

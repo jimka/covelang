@@ -14,19 +14,31 @@ main='import outer;
 int main() { inner_make().nope; return 0; }'
 printf '%s\n' "$main" >source/main.cove
 member="'struct Inner' has no member named 'nope'"
+hidden="'inner_make' is not visible here"
 
-# Strict by default: outer.h does not make inner.h's names visible, so inner_make has no Cove type.
-"$COVE" emit
-# Transitive visibility brings inner.h's names, which main sees through outer.
+# hides CMD...: with main calling inner_make, CMD must succeed with the warning that inner_make is not visible.
+hides() {
+    local err
+    printf 'import outer;\nint main() { inner_make(); return 0; }\n' >source/main.cove
+    err=$("$@" 2>&1 >/dev/null)
+    printf '%s\n' "$main" >source/main.cove
+    [[ $err == *"$hidden"* ]]
+}
+
+# Strict by default: outer.h does not make inner.h's names visible, so inner_make warns (spec 2.4).
+hides "$COVE" emit
+# Transitive visibility brings inner.h's names, which main sees through outer, so it is typed without a warning.
 fails "$member" "$COVE" emit --c-visibility transitive
+[[ $stderr != *"$hidden"* ]]
 
 # The project can choose transitive, and the command line wins over it.
 printf '[build]\nc_visibility = "transitive"\n' >>cove.project
 fails "$member" "$COVE" emit
-"$COVE" emit --c-visibility strict
+[[ $stderr != *"$hidden"* ]]
+hides "$COVE" emit --c-visibility strict
 
 # A single file does not read cove.project, so it is strict unless the command line says otherwise.
-"$COVE" emit source/main.cove -d out
+hides "$COVE" emit source/main.cove -d out
 fails "$member" "$COVE" emit source/main.cove -d out --c-visibility transitive
 
 # Back to the default: bits/part.h is private, so part of outer.h.

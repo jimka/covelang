@@ -12,8 +12,8 @@ module hides, such as `libc::remove` (spec 2.5).
 - The type names and their limits alone, with names for vector types: [`std::types`](types.md).
 - `assert` follows `NDEBUG` on the C compiler's command line: a project's release build defines it there by default
   (`asserts`, [building programs](../build.md#coveproject)), and `--cflag -DNDEBUG` does for any build. A `#define` in
-  a `.cove` file has no effect on it, because the header is included through `cove_types.h` before the module's own
-  lines.
+  a `.cove` file has no effect on it, because the header is included through the module's types header before the module's
+  own lines.
 
 ## Topics
 

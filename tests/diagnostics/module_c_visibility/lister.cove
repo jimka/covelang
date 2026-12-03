@@ -1,0 +1,9 @@
+// Imports list: the listed typedef is visible, the tag behind it is not (spec 2.2).
+import list;
+
+void in_lister() {
+    low_pt_t *t = nullptr;
+    struct low_pt *q = nullptr;
+    (void)t;
+    (void)q;
+}

@@ -65,9 +65,15 @@ struct CDeclarations {
      */
     std::unordered_map<std::string, CName> macros;
 
-    /** True if `name` is one of these typedefs, values or macros. */
+    /**
+     * The tags with a name of their own these headers declare, as TagInfo::name spells them, `struct tm`, each with
+     * its CName::directive (spec 2.4).
+     */
+    std::unordered_map<std::string, uint32_t> tags;
+
+    /** True if `name` is one of these typedefs, values or macros, or `struct tm` one of these tags. */
     bool has(const std::string &name) const {
-        return typedefs.contains(name) || values.contains(name) || macros.contains(name);
+        return typedefs.contains(name) || values.contains(name) || macros.contains(name) || tags.contains(name);
     }
 
     /** True if `name` is a type name here: a typedef, or a macro naming a type; a macro hides a typedef. */
@@ -78,7 +84,52 @@ struct CDeclarations {
     }
 };
 
+/** The entries a context has after its header lines, as offsets from their number. */
+enum ExtraEntry : uint8_t {
+    OWN_DEFINES,   // the macros the module's own `#define` lines define, visible in the module only
+    OWN_INCLUDES,  // the names of the files the module's own `#include` lines bring in first, in the module only
+    EXTRA_ENTRIES,
+};
+
+/** What one parse of a module's C file gave (HeaderReader::parse). */
+struct Context {
+    std::vector<CDeclarations> names;                 // one per header line, then OWN_DEFINES and OWN_INCLUDES
+    std::vector<CDeclarations> hidden;                // one per header line: what the files it brought first declare,
+                                                      // which no line makes visible (strict visibility only)
+    std::vector<std::pair<size_t, size_t>> skipped;  // directive indexes, as Module::skipped
+
+    /** The entry the cache's index names: `names`, then `hidden` from names.size() on. */
+    CDeclarations &entry(size_t index) {
+        return index < names.size() ? names[index] : hidden.at(index - names.size());
+    }
+
+    const CDeclarations &entry(size_t index) const {
+        return index < names.size() ? names[index] : hidden.at(index - names.size());
+    }
+};
+
 struct Module;
+struct CHeaderLine;
+
+/** Where a module's C file declares a name or a tag (find_in_c_file). */
+struct CFileDeclaration {
+    const CDeclarations *entry = nullptr;  // null when its C file does not declare it
+    const CHeaderLine *line = nullptr;     // the header line that brought the declaring file; null for its own lines
+};
+
+/**
+ * `key`, a name or a tag as `struct tm`, in `module`'s C file: its own preprocessor lines' entries, then each header
+ * line's names, then each line's hidden names (spec 2.4).
+ */
+CFileDeclaration find_in_c_file(const Module &module, const std::string &key);
+
+/** The key of a C tag in CDeclarations::tags and find_in_c_file, as TagInfo::name spells it: `struct tm`. */
+inline std::string c_tag_key(TagKind kind, const std::string &name) {
+    return std::string(tag_keyword(kind)) + " " + name;
+}
+
+/** True for a name C reserves (C23 7.1.3): one starting with `__`, or a tag whose name does, `struct __locale_struct`. */
+bool is_reserved_c_name(const std::string &key);
 
 /**
  * The module's own preprocessor lines as C, one chunk per line (spec 2.4): a `#line` naming its place, then its text,
@@ -94,8 +145,8 @@ std::string directives_source(const Module &module, unsigned first_line, std::ve
 
 /**
  * Read each module's C file through libclang, its `import c` headers and those of the modules it imports, then its own
- * preprocessor lines, into `Module::c_exported`, `Module::c_visible` and `Module::skipped` (spec 2.2, 2.4, 2.5),
- * `program.c_macros`, `c_names`, `c_type_names` and `c_headers_digest`, and the tags of `program.types`. A module's
+ * preprocessor lines, into `program.c_contexts`, `Module::c_context`, `c_file_lines`, `c_exported`, `c_visible` and
+ * `skipped` (spec 2.2, 2.4, 2.5), `program.c_macros` and `c_headers_digest`, and the tags of `program.types`. A module's
  * `c_exported` also holds what the modules it re-exports pass on. What was read is kept in `cove-c-headers.cache` in
  * `c_dir`, which the next run reads instead of the headers when nothing it depends on changed. A program with no
  * `import c` and no preprocessor line never calls libclang. With `program.strict_c_visibility`, a source-root module's

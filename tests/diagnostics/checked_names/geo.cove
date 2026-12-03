@@ -25,7 +25,7 @@ int say(const char *tag, const char *fmt, ...args) {
     return vprintf(fmt, args);
 }
 
-// stdio.h alone does not make size_t visible here, yet the generated C has it: a type, left untyped.
+// stdio.h alone does not make size_t visible here, but this module's C declares it: a warning, and typed.
 int count(void) {
     size_t *sizes = 0;
 
