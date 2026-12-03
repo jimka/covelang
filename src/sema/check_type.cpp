@@ -683,7 +683,7 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const Ident &member, bool 
         hidden = hidden != nullptr ? hidden : statics.out_of_scope;
     }
 
-    const CName *macro = tag.def == nullptr ? replacing_macro(_program, *_module, member, MacroScope::Code, called)
+    const CName *macro = tag.def == nullptr ? replacing_macro(_program, *_module, member, called)
                                             : nullptr;
     const Field *field = macro != nullptr && !macro->function_like ? macro_member(tag, member) : nullptr;
 
@@ -708,7 +708,7 @@ const Field *Checker::macro_member(TagInfo &tag, const Ident &member) {
     std::string snippet = "void __cove_value__(void) {\n    __typeof__((((" + record + ")0)->" + member.name +
                           ")) *__cove_result__;\n}\n";
     const MacroAnswer *answer =
-        _program.c_reader != nullptr ? &_program.c_reader->ask(*_module, snippet, {}, MacroScope::Code) : nullptr;
+        _program.c_reader != nullptr ? &_program.c_reader->ask(*_module, snippet, {}) : nullptr;
 
     if (answer == nullptr) {
         return nullptr;

@@ -160,7 +160,7 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
     std::string text = name + "(" + arguments + ")";
     std::string probe = statement ? "void __cove_stmt__(void) {\n    " + text + ";\n}\n" : value_snippet(text);
     std::string snippet = question.declarations + question.definitions + question.stand_ins + probe;
-    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags, MacroScope::Code);
+    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags);
     call->macro_answer = &answer;
     call->addressable = blocking == nullptr && answer.addressable;
     call->null_pointer = blocking == nullptr ? question.null_answer(answer.null_pointer) : NullAnswer::CannotTell;
@@ -201,7 +201,7 @@ const SemType *Checker::expansion_type(Expr *expr) {
     }
 
     std::string snippet = question.declarations + question.definitions + value_snippet(name, locals);
-    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags, MacroScope::Code);
+    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags);
     expr->macro_answer = &answer;
     expr->addressable = answer.addressable;
     expr->null_pointer = question.null_answer(answer.null_pointer);
@@ -290,7 +290,7 @@ const SemType *Checker::string_literal_type(Expr *literal) {
     }
 
     std::string snippet = value_snippet(literal_text(*literal));
-    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, {}, MacroScope::Code);
+    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, {});
 
     if (answer.value == nullptr && unbound == nullptr) {
         error(literal->loc, "C does not read these pieces as one string literal: libclang reports \"" +
@@ -463,9 +463,8 @@ bool Checker::check_written_member(const Ident &member, const TagInfo *owner, bo
         return false;
     }
 
-    const CName *macro = replacing_macro(_program, *_module, member, MacroScope::Code, called);
-    bool reported =
-        defining != nullptr && replacing_macro(_program, *defining, member, MacroScope::Types, false) != nullptr;
+    const CName *macro = replacing_macro(_program, *_module, member, called);
+    bool reported = defining != nullptr && replacing_macro(_program, *defining, member, false) != nullptr;
     bool call = called && macro != nullptr && macro->function_like;
 
     if (macro == nullptr || (reported && !called) || (owner != nullptr && defining == nullptr && !call)) {
@@ -511,7 +510,7 @@ void Checker::note_unknown(const SemType *type, const std::string &use, const Lo
 const MacroAnswer *Checker::macro_value(const NamePath &path) {
     const std::string &name = path.segments.back().name;
 
-    return _program.c_reader != nullptr ? &_program.c_reader->ask(*_module, value_snippet(name), {}, MacroScope::Code)
+    return _program.c_reader != nullptr ? &_program.c_reader->ask(*_module, value_snippet(name), {})
                                         : nullptr;
 }
 

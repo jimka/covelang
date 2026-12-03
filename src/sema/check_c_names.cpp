@@ -102,14 +102,12 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
     bool called = sym.kind == SymbolKind::Function || (type != nullptr && type->kind == SemKind::Pointer &&
                                                        type->base->kind == SemKind::Function);
 
-    for (MacroScope scope : {MacroScope::Types, MacroScope::Code}) {
-        const CName *macro = printed ? macro_at(_program, module, c_name, scope).macro : nullptr;
+    const CName *macro = printed ? macro_at(_program, module, c_name) : nullptr;
 
-        if (macro != nullptr && (!macro->function_like || called)) {
-            error(sym.loc, macro_collision_message(subject, *macro, false));
+    if (macro != nullptr && (!macro->function_like || called)) {
+        error(sym.loc, macro_collision_message(subject, *macro, false));
 
-            return;
-        }
+        return;
     }
 
     CFileDeclaration found = find_in_c_file(module, c_name);
@@ -142,7 +140,7 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
     }
 
     std::string snippet = question.declarations + "#undef " + c_name + "\n" + text;
-    const MacroAnswer &answer = _program.c_reader->ask(module, snippet, question.tags, MacroScope::Code);
+    const MacroAnswer &answer = _program.c_reader->ask(module, snippet, question.tags);
 
     if (!answer.problem.empty()) {
         error(sym.loc, "the C name '" + c_name + "' of " + describe_symbol(sym) + " clashes with the C of module '" +
@@ -154,7 +152,7 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
         const Decl *printed_decl = sym.definition != nullptr ? sym.definition : sym.decl;  // as emit_declarations
         const DeclGroup &group = *printed_decl->group;
         sym.c_declared = sym.kind == SymbolKind::Variable ||
-                         (!group.is_noreturn && std::ranges::all_of(group.attrs, is_cove_attribute) &&
+                         (std::ranges::all_of(group.attrs, is_cove_attribute) &&
                           std::ranges::all_of(printed_decl->attrs, is_cove_attribute));
     }
 }

@@ -598,13 +598,13 @@ if echo 'int main(void) { return 0; }' | "${CC:-cc}" -fsanitize=undefined -x c -
     grep -q 'FAIL a_test::t (.*): a check failed' case/run
 fi
 
-# A header a test file includes compiles as in any build, its narrowing conversion included, here an include below a
-# function body, while a check's argument that would convert still fails.
+# A header a test file imports compiles as in any build, its narrowing conversion included, while a check's argument
+# that would convert still fails.
 rm -rf case
 mkdir -p case/source
 printf '[project]\nname = "case"\n' >case/cove.project
 printf 'static inline int narrow(long x) { return x; }\n' >case/source/narrow.h
-printf 'import std::test;\nstatic int one() {\n    return 1;\n}\n#include "narrow.h"\n[[test]] void t() { test::equal<int>(narrow(1), one()); }\n' \
+printf 'import std::test;\nimport c "narrow.h";\nstatic int one() {\n    return 1;\n}\n[[test]] void t() { test::equal<int>(narrow(1), one()); }\n' \
     >case/source/a_test.cove
 (cd case && "$COVE" test --cc "${CC:-cc}" | grep -q '^1 passed, 0 failed, 0 skipped$')
 printf '[[test]] void u() { test::equal<int>(test::opaque<unsigned long>(4294967296UL), 0); }\n' >>case/source/a_test.cove

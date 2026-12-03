@@ -142,7 +142,7 @@ again:
     bool ok = true && !false;
     int *maybe = nullptr;
     io::printf("%d %d\n", ok, maybe == nullptr);               // 1 1
-    io::printf("%d %zu\n", _Generic(nullptr, nullptr_t: 1, default: 0), sizeof(enum Color)); // 1 1
+    io::printf("%zu\n", sizeof(enum Color));                  // 1
 
     int compound = ((Point){ 5, 6 }).y + sizeof(int[4]) / sizeof(int);
     io::printf("%d\n", compound);                              // 10

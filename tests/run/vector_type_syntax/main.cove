@@ -73,7 +73,6 @@ int main(void) {
     Pair<float<2>> halves = { { 1, 2 }, { 3, 4 } };
     float<4> doubled = twice<float<4>>(a);
     float<4> s, int lanes = scaled(a, 3);
-    int generic = _Generic(a, float<4>: 1, default: 0);
     size_t size = sizeof(float<4>) + sizeof(unsigned char<16>) + sizeof(float<3>);
 
     io::printf("%g %g %g\n", (double)d.sum(), (double)half.sum(), (double)doubled.sum());
@@ -81,7 +80,7 @@ int main(void) {
     io::printf("%d %d %d %d\n", copy[0], (int)more[1], ints.w, pair2.product());
     io::printf("%g %g %d\n", (double)reals.y, (double)p.position.w, bits[0] == 0 ? 0 : 1);
     io::printf("%g %g\n", (double)halves.first.y, (double)halves.second.x);
-    io::printf("%g %d %d %zu\n", (double)s.sum(), lanes, generic, size);
+    io::printf("%g %d %zu\n", (double)s.sum(), lanes, size);
 
     return 0;
 }

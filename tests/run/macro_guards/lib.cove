@@ -1,7 +1,7 @@
 // A module whose C file defines no macro of its importer's, whose names its importer's C file defines as macros, and
-// whose own generics see what its own `#include` brings.
-import c "decl.h";
-#include "libcap.h"
+// whose own generics see what its own headers bring.
+import c "decl.h"; import c "libcap.h";
+
 
 static int cap_of<T>(T x) {
     (void)x;

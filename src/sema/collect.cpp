@@ -287,20 +287,31 @@ private:
 
         Symbol *sym = _scope.find_own(decl->name.name);
 
-        if (sym == nullptr) {
-            sym = add_symbol(kind, decl->name, c_name_for(decl->name.name, group->attrs, decl->attrs, kind == SymbolKind::Function));
-            sym->decl = decl;
-            sym->is_static = (group->storage & STORAGE_STATIC) != 0 || is_constexpr_object(kind, group->storage);
-
-            if (kind == SymbolKind::Typedef) {
-                sym->type_group = group;
+        // One declaration per name, as a name may be used before its declaration (spec 2.3, 7.1).
+        if (sym != nullptr) {
+            if (sym->kind != kind) {
+                report_redeclaration(decl->name, *sym);
+            } else if (kind == SymbolKind::Typedef ||
+                       (sym->definition != nullptr && (decl->has_body || decl->has_init))) {
+                report_redefinition(decl->name, *sym);
+            } else {
+                error(decl->name.loc, "'" + sym->name + "' is declared again here; it is declared on line " +
+                                          std::to_string(sym->loc.line) + ", and a name may be used before its "
+                                          "declaration (spec 2.3), so Cove takes one declaration of it: keep the "
+                                          "definition (spec 7.1)");
+                note(sym->loc, "the first declaration is here");
             }
-        } else if (sym->kind != kind) {
-            report_redeclaration(decl->name, *sym);
 
             return;
-        } else if (!merge_redeclaration(*sym, group, decl)) {
-            return;
+        }
+
+        sym = add_symbol(kind, decl->name,
+                         c_name_for(decl->name.name, group->attrs, decl->attrs, kind == SymbolKind::Function));
+        sym->decl = decl;
+        sym->is_static = (group->storage & STORAGE_STATIC) != 0 || is_constexpr_object(kind, group->storage);
+
+        if (kind == SymbolKind::Typedef) {
+            sym->type_group = group;
         }
 
         if (decl->has_body || decl->has_init) {
@@ -329,31 +340,6 @@ private:
 
         Symbol *sym = declare_tag(tag, group, tag->has_body);
         decl->sym = sym;
-
-        return true;
-    }
-
-    /** Merge another declaration of an existing function or variable. Returns false after reporting an error. */
-    bool merge_redeclaration(Symbol &sym, const DeclGroup *group, const Decl *decl) {
-        bool defines = decl->has_body || decl->has_init;
-
-        bool generic = sym.is_generic() || !decl->type_params.empty();
-
-        if (sym.kind == SymbolKind::Typedef || generic || (defines && sym.definition != nullptr)) {
-            report_redefinition(decl->name, sym);
-
-            return false;
-        }
-
-        if ((group->storage & STORAGE_STATIC) != 0 || is_constexpr_object(sym.kind, group->storage)) {
-            sym.is_static = true;
-        }
-
-        if (std::string exported = export_name(group->attrs, decl->attrs); !exported.empty() && exported != sym.c_name) {
-            error(decl->name.loc, "conflicting [[export]] names for '" + sym.name + "'");
-
-            return false;
-        }
 
         return true;
     }
@@ -620,7 +606,7 @@ bool collect_declarations(Program &program) {
     return error_count() == errors_before;
 }
 
-bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name, MacroScope scope) const {
+bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name) const {
     const ModuleScope &names = _module.scope;
     std::string name_text(name);
 
@@ -634,11 +620,11 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
             return std::ranges::any_of(ambiguous->second, [](const Symbol *sym) { return sym->is_type(); });
         }
 
-        // The macro in effect there hides a declaration; else a visible C name is a type as it names one, another one
+        // The macro hides a declaration; else a visible C name is a type as it names one, another one
         // when the module's C file declares it so.
         const CDeclarations *c = find_in_c_file(_module, name_text).entry;
 
-        if (const CName *macro = macro_at(_program, _module, name_text, scope).macro) {
+        if (const CName *macro = macro_at(_program, _module, name_text)) {
             return macro->names_type;
         }
 
@@ -661,16 +647,16 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
                          : std::ranges::any_of(found, is_type);
 }
 
-const CName *ModuleTypeOracle::function_macro(std::string_view module, std::string_view name, MacroScope scope) const {
+const CName *ModuleTypeOracle::function_macro(std::string_view module, std::string_view name) const {
     std::string text(name);
     const ModuleScope &names = _module.scope;
     auto binding = names.module_bindings.find(std::string(module));
     const CName *macro = nullptr;
 
     if (module.empty()) {
-        macro = find_unqualified(names, text) == nullptr ? macro_at(_program, _module, text, scope).macro : nullptr;
+        macro = find_unqualified(names, text) == nullptr ? macro_at(_program, _module, text) : nullptr;
     } else if (binding != names.module_bindings.end() && exported_declarations(*binding->second, text).empty()) {
-        macro = binding->second->c_exported.macros.contains(text) ? macro_at(_program, _module, text, scope).macro
+        macro = binding->second->c_exported.macros.contains(text) ? macro_at(_program, _module, text)
                                                                    : nullptr;
     }
 
@@ -678,7 +664,7 @@ const CName *ModuleTypeOracle::function_macro(std::string_view module, std::stri
 }
 
 std::vector<MacroRole> ModuleTypeOracle::macro_roles(const CName &macro, std::string_view name,
-                                                     const std::string &shape, MacroScope scope) const {
+                                                     const std::string &shape) const {
     std::string canonical(macro.params + (macro.variadic ? 1 : 0), 'a');
 
     if (shape == canonical && (!macro.roles.empty() || canonical.empty())) {
@@ -686,27 +672,27 @@ std::vector<MacroRole> ModuleTypeOracle::macro_roles(const CName &macro, std::st
     }
 
     // A question libclang could not parse gives no roles: Cove cannot tell how the call uses its arguments.
-    const std::vector<MacroRole> &roles = _reader.macro_roles(_module, {std::string(name), shape}, scope);
+    const std::vector<MacroRole> &roles = _reader.macro_roles(_module, {std::string(name), shape});
 
     return roles.size() == shape.size() ? roles : std::vector<MacroRole>(shape.size(), MacroRole{MacroRole::Unknown});
 }
 
 const MacroAnswer *ModuleTypeOracle::macro_call(std::string_view module, std::string_view name,
-                                                MacroScope scope, const std::string &text) const {
+                                                const std::string &text) const {
     static const MacroAnswer EXPRESSION;  // no type and no declaration
-    const CName *macro = function_macro(module, name, scope);
+    const CName *macro = function_macro(module, name);
 
     if (macro == nullptr) {
         return nullptr;
     }
 
-    return macro->parenthesized ? &EXPRESSION : &_reader.macro_call(_module, text, scope);
+    return macro->parenthesized ? &EXPRESSION : &_reader.macro_call(_module, text);
 }
 
 bool ModuleTypeOracle::macro_declares_at_file_scope(std::string_view module, std::string_view name,
-                                                    MacroScope scope, const std::string &text) const {
-    return function_macro(module, name, scope) != nullptr &&
-           _reader.ask(_module, text + ";\n", {}, scope).declares_at_file_scope;
+                                                    const std::string &text) const {
+    return function_macro(module, name) != nullptr &&
+           _reader.ask(_module, text + ";\n", {}).declares_at_file_scope;
 }
 
 bool ModuleTypeOracle::names_generic_function(std::string_view module, std::string_view name) const {

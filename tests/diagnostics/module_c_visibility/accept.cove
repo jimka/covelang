@@ -1,8 +1,8 @@
-// Valid uses of a header a file's own `#include` brings, which draw no diagnostic (spec 2.4): its #undef of a header's
-// macro and its redefinition, its #undef of a macro that hides the function it names, a local named like a
-// function-like macro, and a method called like one.
+// Valid uses of a header of a file's own, which draw no diagnostic (spec 2.4): its #undef of a header's macro and its
+// redefinition, its #undef of a macro that hides the function it names, a local named like a function-like macro,
+// and a method called like one.
 import c "low.h";
-#include "accept.h"
+import c "accept.h";
 
 impl struct low_pt {
     int scaled(int v) const { return v * self.x; }

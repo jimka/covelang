@@ -15,25 +15,23 @@ namespace {
 /** Keywords that can begin a type name (C23 specifier-qualifier-list). */
 constexpr auto TYPE_START_KEYWORDS = std::to_array<std::string_view>({
     "void",          "char",          "short",         "int",           "long",          "float",
-    "double",        "signed",        "unsigned",      "bool",          "_Bool",         "_Complex",
-    "_Imaginary",    "_Decimal32",    "_Decimal64",    "_Decimal128",   "_BitInt",       "struct",
-    "union",         "enum",          "typeof",        "typeof_unqual", "_Atomic",       "const",
-    "volatile",      "restrict",      "alignas",       "_Alignas",      "__int128",      "int128_t",
+    "double",        "signed",        "unsigned",      "bool",          "_Complex",      "_BitInt",
+    "struct",        "union",         "enum",          "typeof",        "typeof_unqual", "_Atomic",
+    "const",         "volatile",      "restrict",      "alignas",       "__int128",      "int128_t",
     "uint128_t",
 });
 
-/** The keywords whose parenthesized operand ends an operand, as a call's arguments do: `sizeof(x)`, `_Generic(…)`. */
-constexpr auto OPERAND_KEYWORDS = std::to_array<std::string_view>({"sizeof", "alignof", "_Alignof", "_Generic"});
+/** The keywords whose parenthesized operand ends an operand, as a call's arguments do: `sizeof(x)`, `alignof(T)`. */
+constexpr auto OPERAND_KEYWORDS = std::to_array<std::string_view>({"sizeof", "alignof"});
 
 /** Keywords that can begin a declaration but not a type name. */
 constexpr auto DECLARATION_START_KEYWORDS = std::to_array<std::string_view>({
-    "typedef",        "extern",         "static",         "auto",           "register",       "thread_local",
-    "_Thread_local",  "constexpr",      "inline",         "_Noreturn",      "static_assert",  "_Static_assert",
+    "typedef", "extern", "static", "auto", "thread_local", "constexpr", "inline", "static_assert",
 });
 
 /** The attributes C23 defines without a prefix (6.7.13), each also spelled `__name__`; any other is Cove's or an error. */
 constexpr auto C23_ATTRIBUTES = std::to_array<std::string_view>({
-    "deprecated", "fallthrough", "maybe_unused", "nodiscard", "noreturn", "_Noreturn", "unsequenced", "reproducible",
+    "deprecated", "fallthrough", "maybe_unused", "nodiscard", "noreturn", "unsequenced", "reproducible",
 });
 
 /** Describe a token for "expected X, found Y" messages. */
@@ -80,80 +78,6 @@ bool parse_group_bodies(Module &module, const TypeOracle &oracle, const DeclGrou
     return ok;
 }
 
-/**
- * Report a line that defines, removes, saves or restores a macro, `word` saying which (macro_directive): a Cove file
- * holds no macros of its own, and the error says what to write instead (spec 2.4).
- */
-void report_macro_directive(const Loc &loc, const std::string &word) {
-    std::string instead =
-        word == "define"
-            ? "use 'constexpr' or an 'enum' for a constant, an 'inline' function or a generic for a function-like "
-              "macro, a 'typedef' for a type, a '-D' flag in 'cflags' for a configuration macro such as '_GNU_SOURCE', "
-              "or a C header brought in with 'import c' for a macro that has to stay a macro"
-            : "a Cove file defines no macros; change a header's macro in a C header of your own, brought in with "
-              "'import c' or '#include'";
-    error(loc, "'#" + word + "' cannot be used in a Cove file: " + instead + " (spec 2.4)");
-}
-
-} // namespace
-
-std::vector<DirectivePlace> directive_places(const std::vector<Token> &tokens) {
-    std::vector<DirectivePlace> places;
-    std::vector<bool> scopes;  // per open brace, whether it opens a C scope: an impl's or trait's body, always the
-                               // first, does not
-    bool items_next = false;   // the next brace opens an impl's or trait's body
-    bool begun = false;        // a declaration among the items has begun and not ended
-    bool to_semicolon = false; // it is a typedef or has an `=`, so it ends at its `;`, not at a `}`
-
-    for (const Token &token : tokens) {
-        bool in_scope = !scopes.empty() && scopes.back();
-
-        if (token.kind == TokenKind::Directive) {
-            places.push_back(in_scope || begun    ? DirectivePlace::Inside
-                             : !scopes.empty()     ? DirectivePlace::Items
-                                                   : DirectivePlace::FileScope);
-        } else if (token.is("{")) {
-            scopes.push_back(in_scope || !items_next);
-            begun = in_scope || !items_next;
-            items_next = false;
-        } else if (token.is("}") && !scopes.empty()) {
-            bool closed_scope = scopes.back();
-            scopes.pop_back();
-            begun = (!scopes.empty() && scopes.back()) || (closed_scope && to_semicolon);
-            to_semicolon = to_semicolon && begun;
-        } else if (!in_scope) {
-            items_next = items_next || token.is("impl") || token.is("trait");
-            begun = !token.is(";");
-            to_semicolon = begun && (to_semicolon || token.is("=") || token.is("typedef"));
-        }
-    }
-
-    return places;
-}
-
-namespace {
-
-/**
- * Each `#include` of a C file in `tokens` that does not stand between declarations, at file scope or among an impl's
- * or trait's items, which the generated C puts at file scope (spec 2.4): one inside a function, struct, union or enum
- * body, an initializer or any other declaration. A `.cove` file's `#include` is left to the parser, which reports it.
- */
-std::vector<Loc> misplaced_includes(const std::vector<Token> &tokens) {
-    std::vector<Loc> misplaced;
-    std::vector<DirectivePlace> places = directive_places(tokens);
-    size_t index = 0;
-
-    for (const Token &token : tokens) {
-        bool inside = token.kind == TokenKind::Directive && places[index++] == DirectivePlace::Inside;
-
-        if (inside && is_include_directive(token.text) && !includes_cove_file(token.text)) {
-            misplaced.push_back(token.loc);
-        }
-    }
-
-    return misplaced;
-}
-
 } // namespace
 
 bool lex_module(Module &module) {
@@ -161,6 +85,7 @@ bool lex_module(Module &module) {
     // only blanks and comments lie between them.
     const std::vector<Import> &imports = module.imports.imports;
     LexRecords records;
+    int errors = error_count();
 
     try {
         module.tokens = tokenize(*module.file, imports.empty() ? 0 : imports.back().end.offset + 1, &records);
@@ -170,17 +95,13 @@ bool lex_module(Module &module) {
 
     module.comments = std::move(records.comments);
 
-    // Wherever it stands, also on a line the build skips, as the file is the same in every build; the stages after go
-    // on without the line, so they report their own errors too.
-    std::erase_if(module.tokens, [&](const Token &token) {
-        std::string word = token.kind == TokenKind::Directive ? macro_directive(token.text) : "";
+    // Wherever it stands, also on a line the build skips, as the file is the same in every build; the build stops
+    // after lexing every module, so that no stage meets the line (spec 7.1).
+    if (!report_unsupported_tokens(module.tokens) || error_count() > errors) {
+        stop_since(errors);
 
-        if (!word.empty()) {
-            report_macro_directive(token.loc, word);
-        }
-
-        return !word.empty();
-    });
+        return false;
+    }
 
     for (const Token &token : module.tokens) {
         if (token.kind == TokenKind::Directive) {
@@ -233,33 +154,6 @@ void drop_skipped_lines(Module &module, const std::vector<bool> &kept) {
 
     module.tokens = std::move(tokens);
     module.directive_lines = std::move(kept_lines);
-}
-
-bool report_misplaced_includes(const Module &module) {
-    std::vector<Loc> misplaced = misplaced_includes(module.tokens);
-
-    for (const Loc &loc : misplaced) {
-        error_stopping(loc, "an #include inside a declaration or a body cannot be read where it stands; define the "
-                            "list as a macro in a header, as in '#define OPS(X) X(1) X(2)', and expand it here, as in "
-                            "'OPS(CASE)' (spec 2.4)");
-    }
-
-    return misplaced.empty();
-}
-
-void report_u8_literals(const Module &module) {
-    for (const Token &token : module.tokens) {
-        bool literal = token.kind == TokenKind::StringLiteral || token.kind == TokenKind::CharLiteral;
-
-        if (literal && token.text.starts_with("u8")) {
-            error(token.loc, token.kind == TokenKind::StringLiteral
-                                 ? "a 'u8' string literal is not Cove, as C23 and clang 18 give it different types; "
-                                   "write a plain literal, \"…\", which gcc and clang encode in UTF-8, or a Str "
-                                   "with std (spec 2.4)"
-                                 : "a 'u8' character constant is not Cove, as 'u8' string literals are not; write "
-                                   "the unsigned char it is, '(unsigned char)'a'' (spec 2.4)");
-        }
-    }
 }
 
 /**
@@ -315,9 +209,8 @@ bool parse_module_expressions(Module &module, const TypeOracle &oracle) {
     bool ok = true;  // no answer changed and no syntax error stopped a parse; others are reported and parsing goes on
 
     for (const PassOneAnswer &early : module.ast.pass_one_answers) {
-        MacroScope scope = early.in_header ? MacroScope::Types : MacroScope::Code;
-        bool now = early.macro ? oracle.function_macro(early.module, early.name, scope) != nullptr
-                               : oracle.names_type(early.module, early.name, scope);
+        bool now = early.macro ? oracle.function_macro(early.module, early.name) != nullptr
+                               : oracle.names_type(early.module, early.name);
 
         if (now == early.answer) {
             continue;
@@ -575,11 +468,10 @@ void Parser::parse_or_defer(std::string_view closer, std::string_view context, b
     _missing_at = site_end(_tokens[end]) || closes || !line_end ? _missing_at : end;
 
     // The file scope is not kept: in pass 2 the oracle answers for it from the collected declarations.
-    _ast.deferred.push_back([begin = _pos, end, printed = _printed, self_scope = _self_scope, impl = _impl,
+    _ast.deferred.push_back([begin = _pos, end, self_scope = _self_scope, impl = _impl,
                              statement_start = _statement_start, scopes, site_end, closer = std::string(closer),
                              context = std::string(context), parse](Parser &later) {
         later._pos = begin;
-        later._printed = printed;
         later._self_scope = self_scope;
         later._impl = impl;
         later._statement_start = statement_start;
@@ -776,7 +668,7 @@ bool Parser::path_names_type(size_t ahead) const {
         }
     }
 
-    bool answer = _oracle.names_type(module, name, c_scope());
+    bool answer = _oracle.names_type(module, name);
     note_answer(peek(ahead).loc, module, name, false, answer);
 
     return answer;
@@ -787,7 +679,7 @@ void Parser::note_answer(const Loc &loc, std::string_view module, std::string_vi
                          bool answer) const {
     if (!_types_known) {
         _ast.pass_one_answers.push_back(
-            {loc, std::string(module), std::string(name), c_scope() == MacroScope::Types, macro, answer});
+            {loc, std::string(module), std::string(name), macro, answer});
     }
 }
 
@@ -837,44 +729,10 @@ const MacroAnswer *Parser::macro_answer(size_t ahead) const {
 
     std::string_view module = length == QUALIFIED_LENGTH ? peek(ahead).text : "";
     std::string_view name = peek(ahead + length - 1).text;
-    const MacroAnswer *answer = _oracle.macro_call(module, name, c_scope(), text);
+    const MacroAnswer *answer = _oracle.macro_call(module, name, text);
     note_answer(peek(ahead).loc, module, name, true, answer != nullptr);
 
     return answer;
-}
-
-/**
- * Where the C that Cove prints for the text being parsed reads a macro (spec 2.4): the module's `.c`, after its own
- * lines, or a header, which they never reach.
- */
-MacroScope Parser::c_scope() const {
-    return _printed == Printed::InPlace ? MacroScope::Code : MacroScope::Types;
-}
-
-/**
- * True if the file-scope declaration that starts here is `static`: its storage class is among its tokens up to its
- * declarator's `=` or `;`, or a function's body, outside brackets, as a member's or a parameter's is not.
- */
-bool Parser::declares_static() const {
-    int depth = 0;
-
-    for (size_t i = _pos; i < _tokens.size() && _tokens[i].kind != TokenKind::Eof; i++) {
-        const Token &token = _tokens[i];
-        bool body = depth == 0 && token.is("{") && i > _pos && _tokens[i - 1].is(")");
-
-        if (depth == 0 && (token.is(";") || token.is("=") || body)) {
-            return false;
-        }
-
-        if (depth == 0 && token.is("static")) {
-            return true;
-        }
-
-        depth += static_cast<int>(token.is("(") || token.is("[") || token.is("{")) -
-                 static_cast<int>(token.is(")") || token.is("]") || token.is("}"));
-    }
-
-    return false;
 }
 
 /** True at a call of a function-like macro that names a type, `VEC(int)` (spec 2.4). */
@@ -1062,8 +920,8 @@ size_t Parser::skip_attribute_tokens(size_t ahead) const {
     return ahead;
 }
 
-/** Parse zero or more attribute specifiers, `[[a, b(1)]] [[c]]`; `on_parameter` before a parameter's type. */
-Attributes Parser::parse_attributes(bool on_parameter) {
+/** Parse zero or more attribute specifiers, `[[a, b(1)]] [[c]]`, at `place`. */
+Attributes Parser::parse_attributes(AttributePlace place) {
     Attributes attrs;
 
     while (at_attribute_start()) {
@@ -1075,7 +933,7 @@ Attributes Parser::parse_attributes(bool on_parameter) {
                 continue;
             }
 
-            attrs.push_back(parse_attribute(on_parameter));
+            attrs.push_back(parse_attribute(place));
 
             if (!at(",") && !at("]")) {
                 fail_here("expected ',' or ']]' in attribute list, found " + describe(peek()));
@@ -1090,10 +948,11 @@ Attributes Parser::parse_attributes(bool on_parameter) {
 }
 
 /**
- * Parse one attribute, `nodiscard` or `gnu::cold` with its arguments; `[[exact]]` only when `on_parameter`. Its prefix
- * and name are canonical, C's `__name__` form unwrapped (C23 6.7.13.1), and its spelling is as written.
+ * Parse one attribute at `place`, `nodiscard` or `gnu::cold` with its arguments, and report one the supported C leaves
+ * out there (spec 7.1). Its prefix and name are canonical, C's `__name__` form unwrapped (C23 6.7.13.1), and its
+ * spelling is as written.
  */
-Attribute Parser::parse_attribute(bool on_parameter) {
+Attribute Parser::parse_attribute(AttributePlace place) {
     auto take_name = [&]() {
         if (!at_identifier() && peek().kind != TokenKind::Keyword) {
             fail_here("expected an attribute name, found " + describe(peek()));
@@ -1125,9 +984,26 @@ Attribute Parser::parse_attribute(bool on_parameter) {
                         "Vec4;' or 'float<4> v;', not with [[vector(n)]] (spec 7.11)");
     }
 
-    if (attr.spelling == "exact" && !on_parameter) {
+    if (attr.spelling == "exact" && place != AttributePlace::Parameter) {
         fatal(attr.loc, "'[[exact]]' goes before a parameter's type and its other specifiers, as in 'bool same([[exact]] "
                         "int a, [[exact]] int b)' (spec 7.13)");
+    }
+
+    std::string gnu = attr.prefix == "gnu" ? attr.name : "";
+
+    if (gnu == "mode" || gnu == "transparent_union" || gnu == "cleanup") {
+        error(attr.loc, gnu == "mode" ? "'[[gnu::mode]]' changes a type in a way Cove does not see: write the type it "
+                                        "gives, as 'int8_t' (spec 7.1)"
+                        : gnu == "cleanup" ? "'[[gnu::cleanup]]' is not Cove: write 'defer f(&x);' after the "
+                                             "declaration (spec 7.12)"
+                                           : "'[[gnu::transparent_union]]' changes how C passes a type in a way Cove "
+                                             "does not see, and has no Cove form: declare the function in a C header "
+                                             "(spec 7.1)");
+    }
+
+    if (gnu == "vector_size" && place != AttributePlace::TypedefName) {
+        error(attr.loc, "'[[gnu::vector_size]]' makes a vector type only after a typedef's name, as in 'typedef float "
+                        "v4 [[gnu::vector_size(16)]];'; write 'float<4>' elsewhere (spec 7.11)");
     }
 
     // A C compiler ignores an unknown attribute with a warning, so a misspelled [[tset]] would be silent.

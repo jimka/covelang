@@ -1,0 +1,1 @@
+main.cove:5:21: error: 'x: value' is GCC's old designator: write '.x = value'

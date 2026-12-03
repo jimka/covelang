@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <regex>
 #include <string>
 
 #include "support/diag.h"
@@ -15,23 +16,69 @@ namespace cove {
 
 namespace {
 
-/** C23 keywords (6.4.1), GCC's `__int128`, and the Cove keywords of spec 7.1. */
+/**
+ * C23 keywords (6.4.1) but those the supported C leaves out (UNSUPPORTED_WORDS), GCC's `__int128`, and the Cove
+ * keywords of spec 7.1.
+ */
 constexpr auto KEYWORDS = std::to_array<std::string_view>({
     "alignas",        "alignof",        "auto",           "bool",           "break",          "case",
     "char",           "const",          "constexpr",      "continue",       "default",        "do",
     "double",         "else",           "enum",           "extern",         "false",          "float",
     "for",            "goto",           "if",             "inline",         "int",            "long",
-    "nullptr",        "register",       "restrict",       "return",         "short",          "signed",
-    "sizeof",         "static",         "static_assert",  "struct",         "switch",         "thread_local",
-    "true",           "typedef",        "typeof",         "typeof_unqual",  "union",          "unsigned",
-    "void",           "volatile",       "while",          "_Alignas",       "_Alignof",       "_Atomic",
-    "_BitInt",        "_Bool",          "_Complex",       "_Decimal128",    "_Decimal32",     "_Decimal64",
-    "_Generic",       "_Imaginary",     "_Noreturn",      "_Static_assert", "_Thread_local",  "import",
+    "nullptr",        "restrict",       "return",         "short",          "signed",         "sizeof",
+    "static",         "static_assert",  "struct",         "switch",         "thread_local",   "true",
+    "typedef",        "typeof",         "typeof_unqual",  "union",          "unsigned",       "void",
+    "volatile",       "while",          "_Atomic",        "_BitInt",        "_Complex",       "import",
     "impl",           "trait",          "compose",        "self",           "Self",           "__int128",
     "int128_t",       "uint128_t",      "defer",
 });
 
-/** Punctuators, longest first so the first match is the longest one. Digraphs are not supported yet. */
+/** A word the supported C leaves out (spec 7.1): its message's index in UNSUPPORTED_MESSAGES, and the form to write. */
+struct UnsupportedWord {
+    std::string_view word;
+    uint8_t message;
+    std::string_view form;
+};
+
+/** The messages after `'<word>' ` for UNSUPPORTED_WORDS, `%s` standing for the form to write. */
+constexpr auto UNSUPPORTED_MESSAGES = std::to_array<std::string_view>({
+    "is C11's spelling, which Cove does not take: write '%s' (spec 7.1)",
+    "is GCC's spelling, which Cove does not take: write '%s' (spec 7.1)",
+    "is not Cove: write the attribute '[[noreturn]]' (spec 7.1)",
+    "is not Cove: it changes nothing a compiler does today, and Cove takes the address of an object for '.' and method "
+    "calls; delete it (spec 7.1)",
+    "is not Cove: the type it selects on is known where it is written; call the function for that type, or a generic "
+    "function, as 'max<T>(…)' (spec 7.1, 8)",
+    "is not Cove, and no C compiler implements it: use a '_Complex' type (spec 7.1)",
+    "is not Cove: Cove does not model the decimal floating types, which clang 18 lacks; a C header may still declare "
+    "them (spec 7.1)",
+    "is not Cove: write the attribute as C23 does, as '[[gnu::cold]]' for '__attribute__((cold))' (spec 7.1)",
+    "is not Cove, and has no Cove form (spec 7.1)",
+    "is not Cove: it only quiets warnings about GNU forms, which Cove does not take; delete it (spec 7.1)",
+    "is not Cove: write 'creal' or 'cimag' of complex.h (spec 7.1)",
+    "is not Cove, and has no Cove form: a label's scope is its function (spec 7.1)",
+    "is not Cove, and has no Cove form: put the assembly in an 'inline' function of a C header, brought in with "
+    "'import c' (spec 7.1)",
+    "is not Cove: write a '#pragma' line (spec 7.1)",
+});
+
+/** The words of C and GCC that the supported C leaves out, each with its message (spec 7.1). */
+constexpr auto UNSUPPORTED_WORDS = std::to_array<UnsupportedWord>({
+    {"_Bool", 0, "bool"}, {"_Alignas", 0, "alignas"}, {"_Alignof", 0, "alignof"},
+    {"_Static_assert", 0, "static_assert"}, {"_Thread_local", 0, "thread_local"}, {"__typeof__", 1, "typeof"},
+    {"__typeof", 1, "typeof"}, {"__auto_type", 1, "auto"}, {"__alignof__", 1, "alignof"}, {"__alignof", 1, "alignof"},
+    {"__inline__", 1, "inline"}, {"__inline", 1, "inline"}, {"__restrict__", 1, "restrict"},
+    {"__restrict", 1, "restrict"}, {"__const__", 1, "const"}, {"__const", 1, "const"}, {"__volatile__", 1, "volatile"},
+    {"__volatile", 1, "volatile"}, {"__signed__", 1, "signed"}, {"__signed", 1, "signed"},
+    {"__thread", 1, "thread_local"}, {"__int128_t", 1, "int128_t"}, {"__uint128_t", 1, "uint128_t"},
+    {"__FUNCTION__", 1, "__func__"}, {"__PRETTY_FUNCTION__", 1, "__func__"}, {"_Noreturn", 2, ""}, {"register", 3, ""},
+    {"_Generic", 4, ""}, {"_Imaginary", 5, ""}, {"_Decimal32", 6, ""}, {"_Decimal64", 6, ""}, {"_Decimal128", 6, ""},
+    {"__attribute__", 7, ""}, {"__attribute", 7, ""}, {"__declspec", 8, ""}, {"__extension__", 9, ""},
+    {"__real__", 10, ""}, {"__real", 10, ""}, {"__imag__", 10, ""}, {"__imag", 10, ""}, {"__label__", 11, ""},
+    {"__asm__", 12, ""}, {"__asm", 12, ""}, {"_Pragma", 13, ""},
+});
+
+/** Punctuators, longest first so the first match is the longest one. */
 constexpr auto PUNCTUATORS = std::to_array<std::string_view>({
     "<<=", ">>=", "...", "->", "++", "--", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "??", "?.",
     "+=",  "-=",  "*=",  "/=",  "%=", "&=", "|=", "^=", "::", "[",  "]",  "(",  ")",  "{",  "}",  ".",
@@ -43,9 +90,9 @@ bool is_digit(char c) {
     return c >= '0' && c <= '9';
 }
 
-/** True for bytes that may start an identifier. Bytes >= 0x80 are accepted so UTF-8 identifiers lex (C23 6.4.2). */
+/** True for bytes that may start an identifier: a Cove name is ASCII (spec 7.1). */
 bool is_ident_start(char c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || static_cast<unsigned char>(c) >= 0x80;
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
 }
 
 bool is_ident_char(char c) {
@@ -79,6 +126,22 @@ Lexer::Lexer(const SourceFile &file, uint32_t start_offset, LexRecords *records)
 
 Token Lexer::next() {
     skip_trivia();
+
+    // A run of bytes beyond ASCII, or a universal character name, is reported once and skipped (spec 7.1).
+    while (static_cast<unsigned char>(peek()) >= 0x80 || (peek() == '\\' && (peek(1) == 'u' || peek(1) == 'U'))) {
+        bool beyond = peek() != '\\';
+        error(here(), beyond ? "a character beyond ASCII cannot stand outside a literal or a comment: a Cove name is "
+                               "ASCII letters, digits and '_' (spec 7.1)"
+                             : "a universal character name cannot be part of a Cove name: a Cove name is ASCII "
+                               "letters, digits and '_' (spec 7.1)");
+        advance(beyond ? 1 : 2);
+
+        while (beyond ? static_cast<unsigned char>(peek()) >= 0x80 : std::isxdigit(peek()) != 0) {
+            advance();
+        }
+
+        skip_trivia();
+    }
 
     if (_pos >= _text.size()) {
         return make(TokenKind::Eof, _pos, here());
@@ -146,6 +209,9 @@ void Lexer::skip_trivia() {
             advance();
         } else if (c == ' ' || c == '\t' || c == '\f' || c == '\v') {
             advance();
+        } else if (c == '\\' && peek(1) == '\n') {
+            error(here(), "a backslash-newline is only for a preprocessor line: join the lines (spec 7.1)");
+            advance(2);
         } else if (!skip_comment_or_continuation()) {
             return;
         }
@@ -171,6 +237,12 @@ bool Lexer::skip_comment_or_continuation() {
     if (line_comment) {
         while (_pos < _text.size() && peek() != '\n') {
             advance();
+        }
+
+        if (_text[_pos - 1] == '\\') {
+            error(Loc{&_file, static_cast<uint32_t>(_pos - 1), _line, _col - 1},
+                  "this comment ends in '\\', which C reads as going on to the next line and Cove does not: remove "
+                  "the '\\' (spec 7.1)");
         }
     } else if (peek() == '/' && peek(1) == '*') {
         skip_block_comment();
@@ -298,6 +370,10 @@ Token Lexer::lex_quoted(size_t prefix_length) {
             fatal(loc, quote == '"' ? "unterminated string literal" : "unterminated character literal");
         }
 
+        if (peek() == '\\' && peek(1) == '\n') {
+            error(here(), "a backslash-newline is only for a preprocessor line: join the lines (spec 7.1)");
+        }
+
         advance(peek() == '\\' ? 2 : 1);
     }
 
@@ -327,6 +403,16 @@ Token Lexer::lex_punct() {
     Loc loc = here();
     size_t begin = _pos;
     std::string_view rest = _text.substr(_pos);
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 5> DIGRAPHS = {
+        {{"<:", "["}, {":>", "]"}, {"<%", "{"}, {"%>", "}"}, {"%:", "#"}}};
+
+    // The lexer goes on with the token's first character, as the build stops after lexing (lex_module).
+    for (auto [digraph, plain] : DIGRAPHS) {
+        if (rest.starts_with(digraph)) {
+            error(loc, "'" + std::string(digraph) + "' is a digraph, which Cove does not take: write '" +
+                           std::string(plain) + "' (spec 7.1)");
+        }
+    }
 
     for (std::string_view punct : PUNCTUATORS) {
         // `?.` before a digit is `?` and a number, so `c?.5:1` keeps its C meaning (spec 4.4).
@@ -342,10 +428,6 @@ Token Lexer::lex_punct() {
     }
 
     fatal(loc, std::string("unexpected character '") + peek() + "'");
-}
-
-bool is_include_directive(std::string_view directive) {
-    return directive_name(directive) == "include";
 }
 
 namespace {
@@ -370,33 +452,186 @@ size_t after_gap(std::string_view directive, size_t at) {
     return at;
 }
 
-/** The word of a directive at `begin`: its letters, or with `identifier` its letters, digits and `_`. */
-std::string_view word_at(std::string_view directive, size_t begin, bool identifier) {
+/** The word of a directive at `begin`: its letters, digits and `_`. */
+std::string_view word_at(std::string_view directive, size_t begin) {
     size_t end = begin;
-    auto part = [identifier](unsigned char c) {
-        return std::isalpha(c) != 0 || (identifier && (std::isdigit(c) != 0 || c == '_'));
-    };
 
-    while (end < directive.size() && part(static_cast<unsigned char>(directive[end]))) {
+    while (end < directive.size() && (std::isalnum(static_cast<unsigned char>(directive[end])) != 0 ||
+                                      directive[end] == '_')) {
         end++;
     }
 
     return directive.substr(begin, end - begin);
 }
 
+/**
+ * The error for a preprocessor line that a Cove file may not hold, else "" (spec 2.4, 7.1): any line but a
+ * conditional, `#error`, `#warning` and a `#pragma` other than `push_macro` and `pop_macro`.
+ */
+std::string directive_error(std::string_view directive) {
+    std::string word = directive_name(directive);
+    std::string_view next = word_at(directive, after_gap(directive, after_gap(directive, 1) + word.size()));
+    std::string line = "'#" + word + "' cannot be used in a Cove file";
+
+    if (word == "pragma" && (next == "push_macro" || next == "pop_macro")) {
+        return "'#pragma " + std::string(next) + "' cannot be used in a Cove file: a Cove file defines no macros; "
+               "change a header's macro in a C header of your own, brought in with 'import c' (spec 2.4)";
+    }
+
+    if (is_conditional_directive(directive) || word == "error" || word == "warning" || word == "pragma") {
+        return "";
+    }
+
+    if (word == "define") {
+        return line + ": use 'constexpr' or an 'enum' for a constant, an 'inline' function or a generic for a "
+                      "function-like macro, a 'typedef' for a type, a '-D' flag in 'cflags' for a configuration macro "
+                      "such as '_GNU_SOURCE', or a C header brought in with 'import c' for a macro that has to stay a "
+                      "macro (spec 2.4)";
+    }
+
+    if (word == "undef") {
+        return line + ": a Cove file defines no macros; change a header's macro in a C header of your own, brought in "
+                      "with 'import c' (spec 2.4)";
+    }
+
+    if (word.starts_with("include")) {
+        return line + ": bring in a module with 'import name;' and a C header with 'import c \"header.h\";' at the "
+                      "top of the file; put an include that depends on a condition, as under '#ifdef _WIN32' or "
+                      "'__has_include', in a C header of your own and import that (spec 2.4)";
+    }
+
+    if (word == "line") {
+        return line + ": Cove writes the generated C's '#line' directives itself, which map it to the Cove lines "
+                      "(spec 7.4)";
+    }
+
+    if (word == "embed") {
+        return line + ": put the array in a C header of your own and import it with 'import c' (spec 2.4)";
+    }
+
+    return "'#" + word + "' is not a preprocessor line Cove reads: a Cove file holds '#if', '#ifdef', '#ifndef', "
+           "'#elif', '#elifdef', '#elifndef', '#else', '#endif', '#error', '#warning' and '#pragma' lines only (spec "
+           "2.4)";
+}
+
+/** True for `text` with a `0x` or `0X` prefix. */
+bool hexadecimal(std::string_view text) {
+    return text.size() > 1 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X');
+}
+
+/**
+ * C23 6.4.4.1's integer constants: decimal, octal, `0x` hexadecimal and `0b` binary digits, `'` between two, then a
+ * suffix of `u` and `l`, `ll` (one case) or `wb`, in either case.
+ */
+const std::regex INTEGER_CONSTANT(R"(([1-9]('?[0-9])*|0('?[0-7])*|0[xX][0-9a-fA-F]('?[0-9a-fA-F])*|0[bB][01]('?[01])*))"
+                                  R"(([uU]?(ll|LL|[lL]|wb|WB)?|(ll|LL|[lL]|wb|WB)[uU]))");
+
+/**
+ * C23 6.4.4.2's floating constants: decimal digits with a `.` or an `e` exponent, or hexadecimal ones with a `p`
+ * exponent, `'` between two digits, then `f` or `l` in either case.
+ */
+const std::regex FLOATING_CONSTANT(R"((([0-9]('?[0-9])*)?\.[0-9]('?[0-9])*([eE][+-]?[0-9]('?[0-9])*)?|)"
+                                   R"([0-9]('?[0-9])*(\.([eE][+-]?[0-9]('?[0-9])*)?|[eE][+-]?[0-9]('?[0-9])*)|)"
+                                   R"(0[xX]([0-9a-fA-F]('?[0-9a-fA-F])*)?\.?([0-9a-fA-F]('?[0-9a-fA-F])*)?)"
+                                   R"([pP][+-]?[0-9]('?[0-9])*)[fFlL]?)");
+
+/** A character constant of one character, plain or prefixed, with C23's escape sequences (6.4.4.5). */
+const std::regex ONE_CHARACTER(R"([uUL]?'(\\([0-7]{1,3}|x[0-9a-fA-F]+|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)|[^\\'])')");
+
+/**
+ * True if the character constant `text` holds several characters (spec 7.1): bytes or escape sequences of a plain
+ * constant, UTF-8 sequences or escape sequences of a prefixed one.
+ */
+bool several_characters(std::string text) {
+    if (!text.starts_with('\'')) {
+        std::erase_if(text, [](unsigned char c) { return (c & 0xC0) == 0x80; });  // a UTF-8 sequence counts once
+    }
+
+    return text.size() > text.find('\'') + 2 && !std::regex_match(text, ONE_CHARACTER);
+}
+
+/** The error for a literal token that the supported C leaves out, else "" (spec 2.4, 7.1). */
+std::string literal_error(const Token &token) {
+    std::string text(token.text);
+
+    if (token.kind == TokenKind::Number) {
+        bool floating = is_floating_constant(text);
+
+        if (std::regex_match(text, floating ? FLOATING_CONSTANT : INTEGER_CONSTANT)) {
+            return "";
+        }
+
+        return floating ? "'" + text + "' is not a floating constant Cove reads: decimal digits with an optional 'e' "
+                                       "exponent, or hexadecimal ones with a 'p' exponent, then 'f' or 'l' in either "
+                                       "case; for '_Float16', '__float128' or a complex value write a cast, as "
+                                       "'(_Float16)1.0' (spec 7.1)"
+                        : "'" + text + "' is not an integer constant Cove reads: the digits of its base, then a suffix "
+                                       "'u', 'l', 'll', 'wb' or 'uwb' in either case (spec 7.1)";
+    }
+
+    if (text.starts_with("u8")) {
+        return token.kind == TokenKind::StringLiteral
+                   ? "a 'u8' string literal is not Cove, as C23 and clang 18 give it different types; write a plain "
+                     "literal, \"…\", which gcc and clang encode in UTF-8, or a Str with std (spec 2.4)"
+                   : "a 'u8' character constant is not Cove, as 'u8' string literals are not; write the unsigned char "
+                     "it is, '(unsigned char)'a'' (spec 2.4)";
+    }
+
+    if (token.kind == TokenKind::CharLiteral && several_characters(text)) {
+        return "'" + text + "' holds several characters, whose value C leaves to the implementation: write one "
+                            "character, a string, or 'U'é'' for a character beyond ASCII (spec 7.1)";
+    }
+
+    return "";
+}
+
+/** The error for a word that the supported C leaves out, else "" (UNSUPPORTED_WORDS). */
+std::string word_error(std::string_view word) {
+    for (const UnsupportedWord &unsupported : UNSUPPORTED_WORDS) {
+        if (unsupported.word == word) {
+            std::string message(UNSUPPORTED_MESSAGES.at(unsupported.message));
+            size_t form = message.find("%s");
+
+            if (form != std::string::npos) {
+                message.replace(form, 2, unsupported.form);
+            }
+
+            return "'" + std::string(word) + "' " + message;
+        }
+    }
+
+    return "";
+}
+
 } // namespace
 
 std::string directive_name(std::string_view directive) {
-    return std::string(word_at(directive, after_gap(directive, 1), false));
+    return std::string(word_at(directive, after_gap(directive, 1)));
 }
 
-std::string macro_directive(std::string_view directive) {
-    std::string word = directive_name(directive);
-    size_t begin = after_gap(directive, 1);
-    std::string_view next = word_at(directive, after_gap(directive, begin + word.size()), true);
-    bool saves = word == "pragma" && (next == "push_macro" || next == "pop_macro");
+bool is_floating_constant(std::string_view text) {
+    return text.find_first_of(hexadecimal(text) ? ".pP" : ".eE") != std::string_view::npos;
+}
 
-    return word == "define" || word == "undef" ? word : saves ? word + " " + std::string(next) : "";
+bool report_unsupported_tokens(const std::vector<Token> &tokens) {
+    bool ok = true;
+
+    for (size_t i = 0; i < tokens.size(); i++) {
+        const Token &token = tokens[i];
+        bool word = token.kind == TokenKind::Identifier || token.kind == TokenKind::Keyword;
+        // A word next to `::` is a module's name or part of an attribute's, as C23's `[[__gnu__::__const__]]`.
+        bool qualified = (i > 0 && tokens[i - 1].is("::")) || (i + 1 < tokens.size() && tokens[i + 1].is("::"));
+        std::string message = token.kind == TokenKind::Directive ? directive_error(token.text)
+                              : word                             ? (qualified ? "" : word_error(token.text))
+                                                                 : literal_error(token);
+
+        if (!message.empty()) {
+            error(token.loc, message);
+            ok = false;
+        }
+    }
+
+    return ok;
 }
 
 bool is_conditional_directive(std::string_view directive) {
@@ -404,11 +639,6 @@ bool is_conditional_directive(std::string_view directive) {
                                                               "elifdef", "elifndef", "else",  "endif"};
 
     return std::ranges::find(CONDITIONALS, directive_name(directive)) != CONDITIONALS.end();
-}
-
-bool includes_cove_file(std::string_view directive) {
-    return is_include_directive(directive) &&
-           (directive.find(".cove\"") != std::string_view::npos || directive.find(".cove>") != std::string_view::npos);
 }
 
 void check_declared_name(std::string_view name, const Loc &loc) {

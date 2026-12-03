@@ -75,12 +75,13 @@ printf '#!/usr/bin/env -S cove run\nint main() {\n    return 0 0;\n}\n' >broken
 chmod +x broken
 fails "broken:3:" ./broken
 
-# Only `#!` at the very start of a file is an interpreter line; anywhere else it is a preprocessor line C rejects.
+# Only `#!` at the very start of a file is an interpreter line; anywhere else it is a preprocessor line Cove rejects,
+# while a preprocessor line it reads is kept.
 printf ' #!/usr/bin/env -S cove run\nint main() { return 0; }\n' >spaced.cove
-fails "invalid preprocessing directive" "$COVE" run spaced.cove
+fails "'#' is not a preprocessor line Cove reads" "$COVE" run spaced.cove
 printf 'int main() { return 0; }\n#!/usr/bin/env -S cove run\n' >second.cove
-fails "invalid preprocessing directive" "$COVE" run second.cove
-printf '#include <stdlib.h>\nint main() { return EXIT_SUCCESS; }\n' >include.cove
+fails "'#' is not a preprocessor line Cove reads" "$COVE" run second.cove
+printf 'import c "stdlib.h";\nint main() {\n#pragma GCC diagnostic warning "-Wformat"\n    return EXIT_SUCCESS;\n}\n' >include.cove
 "$COVE" run include.cove
 
 # A file without .cove is the module main.

@@ -35,9 +35,8 @@ const FUNCTION_KINDS = new Set(['function', 'method']);
 /** The keywords always followed by more, type names among them, which choosing inserts with a space. */
 const SPACED_KEYWORDS = new Set(['auto', 'bool', 'case', 'char', 'compose', 'const', 'constexpr', 'defer', 'do', 'double',
     'else', 'enum', 'export', 'extern', 'float', 'for', 'goto', 'if', 'impl', 'import', 'inline', 'int', 'int128_t',
-    'long', 'register', 'restrict', 'short', 'signed', 'static', 'struct', 'switch', 'thread_local', 'trait', 'typedef',
-    'uint128_t', 'union', 'unsigned', 'void', 'volatile', 'while', '_Bool', '_Complex', '_Decimal128', '_Decimal32',
-    '_Decimal64', '_Imaginary', '_Noreturn', '_Thread_local', '__int128']);
+    'long', 'restrict', 'short', 'signed', 'static', 'struct', 'switch', 'thread_local', 'trait', 'typedef', 'uint128_t',
+    'union', 'unsigned', 'void', 'volatile', 'while', '_Complex', '__int128']);
 
 /** The kinds that name a type, which choosing inserts with a space, or with `<>` when generic. */
 const TYPE_KINDS = new Set(['struct', 'enum', 'type', 'typeParameter']);
@@ -488,7 +487,6 @@ function scopeNames(found, file, position) {
         .filter(e => isC(index, e));
     [...exportsOf(index, file, done).values()].filter(e => e.file === file && !isC(index, e)).forEach(add(depth));
     cNames(file).forEach(add(depth + 2));
-    ownCNames(found, file, position).forEach(add(depth + 2));
     (index.imports.get(file) ?? []).forEach(add(depth + 1));
     bound.forEach(b => cNames(b.file).forEach(add(depth + 2)));
     bound.forEach(b => add(depth + 3)({ name: b.name, kind: 'namespace', file: '', type: b.file }));
@@ -501,17 +499,6 @@ function scopeNames(found, file, position) {
         .forEach(name => add(depth + 4)({ name, kind: 'keyword', file: '', spaced: spaced(name) }));
 
     return result;
-}
-
-/**
- * The C names the file's own `#include`s bring that are in effect on the cursor's line, as its `csee` lines say: on
- * the lines after the one that brings each; none while that line was edited since the check, as found's mapping tells.
- */
-function ownCNames(found, file, position) {
-    const { index, mapping } = found;
-    const inEffect = c => mapping.toCurrent(c.from) >= 0 && mapping.toCurrent(c.from) < position.line;
-
-    return (index.csees.get(file) ?? []).filter(inEffect);
 }
 
 /** Whether place `a`, `{ line, character }`, comes before place `b`. */

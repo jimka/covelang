@@ -21,9 +21,8 @@
 // qualifier to the symbol it was resolved to; a visible C name or tag by the imports whose module exposes it, one that
 // is not visible by those reaching the module whose header line brought it, also as what a macro's expansion
 // references and the macros it reaches; an impl's function, a name bound by its C symbol and a free trait impl a bound
-// anywhere in the program found by the module that holds them; what the file's own headers and `#include`s rely on;
-// the C names of attribute arguments and of `#include`, `#embed`, `#line` and `#pragma` lines; and the words of the
-// lines the build skips.
+// anywhere in the program found by the module that holds them; what the file's own headers rely on; the C
+// names of attribute arguments and of `#pragma` lines; and the words of the lines the build skips.
 
 namespace cove {
 
@@ -255,8 +254,7 @@ public:
             pending.pop_back();
 
             for (const std::string &name : reached->uses) {
-                const CName *found =
-                    seen.insert(name).second ? macro_at(_program, _module, name, MacroScope::Code).macro : nullptr;
+                const CName *found = seen.insert(name).second ? macro_at(_program, _module, name) : nullptr;
 
                 if (found != nullptr) {
                     c_name_use(name);
@@ -360,18 +358,15 @@ private:
     }
 
     /**
-     * Mark each import reaching a module whose header line one of the module's own header lines, or its own
-     * `#include`s, relies on (Context::relies), as removing all of them drops a declaration or macro that line's
-     * header uses.
+     * Mark each import reaching a module whose header line one of the module's own header lines relies on
+     * (Context::relies), as removing all of them drops a declaration or macro that line's header uses.
      */
     void relied_on() {
         const Context *context = _module.c_context;
         const std::vector<CHeaderLine> &lines = _module.c_file_lines;
 
         for (size_t l = 0; context != nullptr && l < context->relies.size(); ++l) {
-            bool own = l == lines.size() || (l < lines.size() && lines[l].module == &_module);
-
-            for (uint32_t relied : own ? context->relies[l] : std::vector<uint32_t>{}) {
+            for (uint32_t relied : lines[l].module == &_module ? context->relies[l] : std::vector<uint32_t>{}) {
                 if (relied < lines.size() && lines[relied].module != &_module) {
                     reaching(*lines[relied].module);
                 }
@@ -381,18 +376,17 @@ private:
 
     /**
      * Each identifier of the preprocessor line `text` after its directive's name, outside its string and character
-     * literals and, after `#include` or `#embed`, a `<…>` header name, to `mark`.
+     * literals, to `mark`.
      */
     template <typename Mark> static void text_words(std::string_view text, Mark mark) {
         auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
         std::string_view directive = directive_of(text);
-        bool includes = directive.starts_with("include") || directive.starts_with("embed");
 
         for (size_t i = static_cast<size_t>(directive.data() - text.data()) + directive.size(); i < text.size(); i++) {
             size_t start = i;
 
-            if (text[i] == '"' || text[i] == '\'' || (includes && text[i] == '<')) {
-                char close = text[i] == '<' ? '>' : text[i];
+            if (text[i] == '"' || text[i] == '\'') {
+                char close = text[i];
 
                 for (i++; i < text.size() && text[i] != close; i++) {
                     i += text[i] == '\\' ? 1 : 0;
@@ -411,7 +405,7 @@ private:
         }
     }
 
-    /** The name of the directive of the preprocessor line `text`, `include` in `#  include <x.h>`, within it. */
+    /** The name of the directive of the preprocessor line `text`, `pragma` in `#  pragma weak f`, within it. */
     static std::string_view directive_of(std::string_view text) {
         size_t start = std::min(text.find_first_not_of("# \t"), text.size());
         size_t end = start;
@@ -425,8 +419,8 @@ private:
 
     /**
      * The words of each line the build skips, and of each decided conditional (Module::skipped_tokens), which another
-     * build may compile and nothing resolves; the C names of each kept `#include`, `#embed`, `#line` and `#pragma`
-     * line, whose tokens C23 macro-replaces (6.10.2, 6.10.4, 6.10.6). A kept `#error` or `#warning` marks nothing.
+     * build may compile and nothing resolves; the C names of each kept `#pragma` line, whose tokens C23 macro-replaces
+     * (6.10.6). A kept `#error` or `#warning` marks nothing.
      */
     void directive_words() {
         for (const Token &token : _module.skipped_tokens) {
@@ -438,11 +432,7 @@ private:
         }
 
         for (const Token &token : _module.tokens) {
-            std::string_view directive = token.kind == TokenKind::Directive ? directive_of(token.text) : "";
-            bool replaced = directive == "include" || directive == "include_next" || directive == "embed" ||
-                            directive == "line" || directive == "pragma";
-
-            if (replaced) {
+            if (token.kind == TokenKind::Directive && directive_of(token.text) == "pragma") {
                 text_words(token.text, [this](const std::string &each) { c_text(each); });
             }
         }

@@ -65,7 +65,8 @@ struct LexRecords {
  * is skipped (spec 2.1).
  *
  * Malformed input (an unterminated comment or literal, a stray character) is reported and throws FatalError.
- * An identifier containing `__` is reported but lexing continues (spec 3.6).
+ * A character the supported C leaves out (spec 7.1), a byte beyond ASCII, a universal character name, a digraph or a
+ * backslash-newline outside a preprocessor line, is reported and lexing continues; lex_module then stops the build.
  */
 class Lexer {
 public:
@@ -117,23 +118,24 @@ private:
  */
 std::vector<Token> tokenize(const SourceFile &file, uint32_t start_offset, LexRecords *records = nullptr);
 
-/** True for an `#include` line. */
-bool is_include_directive(std::string_view directive);
-
-/** The word after `#` in a directive, such as "include" or "ifdef". */
+/** The word after `#` in a directive, its letters, digits and `_`, such as "ifdef" or "include_next". */
 std::string directive_name(std::string_view directive);
 
+/** True if the number token `text` is a floating constant: one with a `.` or an exponent. */
+bool is_floating_constant(std::string_view text);
+
 /**
- * For a line that defines, removes, saves or restores a macro, which a Cove file may not hold (spec 2.4), its words:
- * "define", "undef", "pragma push_macro" or "pragma pop_macro"; else "".
+ * Report each token that the supported C (spec 7.1) leaves out, on every line, also one the build skips: a rejected
+ * word (UNSUPPORTED_WORDS) not next to `::`, a preprocessor line other than the conditionals, `#error`, `#warning` and
+ * `#pragma`, a number that C23 6.4.4's grammar does not take, a character constant of several characters, and a `u8`
+ * literal.
+ *
+ * @returns false if it reported any.
  */
-std::string macro_directive(std::string_view directive);
+bool report_unsupported_tokens(const std::vector<Token> &tokens);
 
 /** True for a conditional line: `#if`, `#ifdef`, `#ifndef`, `#elif`, `#elifdef`, `#elifndef`, `#else`, `#endif`. */
 bool is_conditional_directive(std::string_view directive);
-
-/** True for a preprocessor line that `#include`s a `.cove` file, which is an error (spec 2.4). */
-bool includes_cove_file(std::string_view directive);
 
 /** Report `name`, declared in Cove at `loc`, if it contains `__`, which mangled names use (spec 3.6). */
 void check_declared_name(std::string_view name, const Loc &loc);

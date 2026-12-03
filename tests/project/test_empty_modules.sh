@@ -39,7 +39,10 @@ test "$(stamps build/debug)" = "$before"
 printf 'static_assert(sizeof(int) == 0);\n' >source/empty.cove
 fails "static assertion failed" "$COVE" build
 printf '#error stop\n' >source/empty.cove
-fails "source/empty.cove:1:2: error: stop" "$COVE" build
+fails "source/empty.cove:1:2: error: " "$COVE" build
+[[ $stderr == *stop* ]]
+fails "source/empty.cove:1:2: error: " "$COVE" check
+[[ $stderr == *stop* ]]
 
 # A single file follows the same rule, and a C file an earlier run wrote is removed.
 printf '[[gnu::constructor]] static void init(void) {\n    printf("init\\n");\n}\n' >source/empty.cove

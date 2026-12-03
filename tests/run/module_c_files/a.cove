@@ -1,10 +1,8 @@
-// Takes VALUE from a.h, and LEN from its own #include: its .c prints the #include above the forward declarations of
-// buf and sum, which use it (spec 2.4).
-import c "a.h";
+// Takes VALUE from a.h, and LEN from len.h, which the forward declarations of buf and sum use (spec 2.4).
+import c "a.h"; import c "len.h";
 
 int value() { return VALUE; }
 
-#include "len.h"
 
 static int buf[LEN] = { 1, 2, 3 };
 static int sum(const int v[LEN]) { return v[0] + v[1] + v[2]; }

@@ -4,7 +4,8 @@
 
 // The values of integer constant expressions (C23 6.6), where the checker can know them exactly (spec 7.13): literals,
 // enumerators, `constexpr` objects, C names with a value, and arithmetic over those. They judge the arguments of
-// `[[exact]]` parameters, index designators (spec 5.5) and vector lanes (spec 7.11).
+// `[[exact]]` parameters, index designators (spec 5.5) and vector lanes (spec 7.11), and what keeps an array length from
+// being one (spec 7.1).
 
 #include <bit>
 #include <cctype>
@@ -13,6 +14,7 @@
 #include <string_view>
 
 #include "sema/check_internal.h"
+#include "support/diag.h"
 
 namespace cove {
 
@@ -279,6 +281,86 @@ std::optional<uint32_t> prefixed_character(const std::string &text) {
     return character.has_value() && at == body->size() ? character : std::nullopt;
 }
 
+/**
+ * The operand of `length`, an array layer's length, that keeps it from being an integer constant expression, by C23
+ * 6.6's operand rules and what each name is (spec 7.1): a literal, `sizeof`, `alignof`, an enumerator, a `constexpr`
+ * object, a floating literal under a cast and a header macro with a value are constant, and an operator is as its
+ * operands; a function-like macro's call, a name only the C compiler knows and a header macro Cove has no value for,
+ * that is neither addressable nor has effects, cannot be told; anything else is not constant.
+ */
+LengthOperand Checker::length_operand(const Expr *length) {
+    const Expr *e = length;
+    bool constant = e == nullptr || e->kind == ExprKind::IntLiteral || e->kind == ExprKind::CharLiteral ||
+                    e->kind == ExprKind::BoolLiteral || e->kind == ExprKind::SizeofExpr ||
+                    e->kind == ExprKind::SizeofType || e->kind == ExprKind::AlignofType ||
+                    (e->kind == ExprKind::Cast && e->lhs->kind == ExprKind::FloatLiteral);
+    bool arithmetic = e != nullptr && (e->kind == ExprKind::Paren || e->kind == ExprKind::Cast ||
+                                       e->kind == ExprKind::Binary || e->kind == ExprKind::Conditional ||
+                                       (e->kind == ExprKind::Unary && e->op != "&" && e->op != "*" && e->op != "++" &&
+                                        e->op != "--"));
+
+    for (const Expr *operand : constant || !arithmetic ? std::array<const Expr *, 3>{}
+                                                       : std::array<const Expr *, 3>{e->cond, e->lhs, e->rhs}) {
+        if (LengthOperand found = operand != nullptr ? length_operand(operand) : LengthOperand{}; found.operand) {
+            return found;
+        }
+    }
+
+    const Expr *callee = e != nullptr && e->kind == ExprKind::Call ? e->lhs : nullptr;
+    const Expr *named = callee != nullptr ? callee : e;
+    const NamePath *path = named != nullptr && named->kind == ExprKind::Name ? &named->name : nullptr;
+    const Symbol *sym = path != nullptr ? path->sym : nullptr;
+    const CName *c = path != nullptr && sym == nullptr && path->expansion_locals.empty() ? path->c_decl : nullptr;
+    const Decl *decl = sym != nullptr && sym->kind == SymbolKind::Variable ? sym->decl
+                       : path != nullptr                                   ? path->local.decl
+                                                                           : nullptr;
+    bool by_name = callee == nullptr && path != nullptr;
+    bool enumerator = by_name && ((sym != nullptr && sym->enumerator != nullptr) || path->local.enumerator != nullptr);
+    bool constexpr_object = by_name && decl != nullptr && (decl->group->storage & STORAGE_CONSTEXPR) != 0;
+    bool valued = by_name && c != nullptr && (c->kind == CKind::Constant || c->constant.has_value());
+
+    if (constant || arithmetic || enumerator || constexpr_object || valued) {
+        return {};
+    }
+
+    // A macro call, a name only the C compiler knows, as `__builtin_…`, or a header macro Cove has no value for.
+    bool unbound = path != nullptr && sym == nullptr && path->local == LocalRef{} && path->c_decl == nullptr;
+    bool macro = c != nullptr && c->kind == CKind::Macro && (callee != nullptr || (!c->addressable && !c->effects));
+
+    return {e, unbound || macro};
+}
+
+/**
+ * Report the array `array` when it has a variable length, `[*]` or a length that is no integer constant expression
+ * (length_operand), which Cove does not support; warn where Cove cannot tell (spec 7.1).
+ */
+void Checker::check_array_length(const Type &array) {
+    LengthOperand found = length_operand(array.array_size);
+    const Expr *e = found.operand;
+    bool call = e != nullptr && e->kind == ExprKind::Call && e->close.file != nullptr;
+    uint32_t from = call ? e->lhs->loc.offset : 0;
+    std::string source = call ? e->loc.file->text.substr(from, e->close.offset + 1 - from) : "";
+    std::string text = e != nullptr && e->kind == ExprKind::Name ? e->name.spelling() : source;
+
+    if (array.star_loc.file != nullptr) {
+        error(array.star_loc, "'[*]' declares a variable-length array, which Cove does not support: write a pointer "
+                              "(spec 7.1)");
+    } else if (e != nullptr && found.cannot_tell) {
+        bool called = e->kind == ExprKind::Call;
+        std::string why = (called ? e->lhs : e)->name.c_decl != nullptr
+                              ? std::string("it does not evaluate the macro ") + (called ? "call '" : "'") + text + "'"
+                              : "'" + text + "' " + (called ? "calls" : "is") + " a name only the C compiler knows";
+        warning(e->loc, "Cove cannot tell whether this array's length is a constant, as " + why + ", so whether the "
+                        "array has a variable length, which Cove does not support: name the length with an enum "
+                        "constant, as 'enum { N = " + text + " };', which the C compiler checks (spec 7.1)");
+    } else if (e != nullptr) {
+        error(e->loc, (text.empty() ? "this operand" : "'" + text + "'") + " keeps this array's length from being a "
+                      "constant, so the array would have a variable length, which Cove does not support: give a "
+                      "constant length, allocate the array, or for a parameter write a pointer, as 'int *a' (spec "
+                      "7.1)");
+    }
+}
+
 /** The value of `expr`, an array size or index, when Cove computes it and it is not negative; else nullopt. */
 std::optional<uint64_t> Checker::constant_count(const Expr *expr) {
     ConstantValue value = constant_value(expr);
@@ -341,15 +423,14 @@ ConstantValue Checker::constant_value(const Expr *expr) {
 
 /**
  * The value of a prefixed character constant `text` (C23 6.4.4.5), of the type libclang gives it: the code point of its
- * one character when the type holds it; for several characters, Implementation with `L`, which C leaves to it, else
- * None, as C rejects them.
+ * one character, the only one the lexer takes (spec 7.1), when the type holds it.
  */
 ConstantValue Checker::prefixed_constant(const std::string &text) {
     std::optional<uint32_t> character = prefixed_character(text);
     const SemType *type = _types.without_quals(prefixed_character_type(text));
 
     if (!character.has_value()) {
-        return text.starts_with('L') ? without_value(State::Implementation) : ConstantValue{};
+        return ConstantValue{};
     }
 
     return is_integer(type) && holds_integer(type, *character) ? known(*character, type) : ConstantValue{};

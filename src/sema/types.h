@@ -277,7 +277,7 @@ bool same_type(const SemType *a, const SemType *b);  // structural, ignoring top
 enum class Compatibility : uint8_t { No, Unknown, Yes };
 
 /**
- * Whether `a` and `b` are compatible, as `_Generic` and `?:` compare them (C23 6.2.7, 6.5.1.1, 6.5.15): the same type,
+ * Whether `a` and `b` are compatible, as `?:` compares them (C23 6.2.7, 6.5.15): the same type,
  * qualifiers included at every level; an enum and its underlying type; arrays and pointers by their elements, arrays
  * of two known lengths only of one; functions by their results, parameters without their top-level qualifiers and
  * `...`. Unknown for an unknown type without a spelling, or an enum whose underlying type Cove cannot tell; two

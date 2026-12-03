@@ -644,17 +644,6 @@ COVE
 printf 'import geo { Point as P, Size as S };\n\nint main() {\n    P p = { 1 };\n\n    return p.x - 1;\n}\n' \
     >unused3/source/main.cove
 [[ $(unused_lines) == 'unused|source/main.cove|1|1|Size' ]]
-cat >unused3/source/main.cove <<'COVE'
-import more;
-import util;
-
-int main() {
-    [[gnu::cleanup(util_one)]] int x = 0;
-
-    return x;
-}
-COVE
-[[ $(unused_lines) == 'unused|source/main.cove|1|1|' ]]
 printf 'trait Make {\n    static int make();\n}\n' >unused3/source/traits.cove
 printf 'import traits;\n\nstruct Spot {\n    int x;\n}\n\nimpl traits::Make for Spot {\n    static int make() {\n        return 7;\n    }\n}\n' \
     >unused3/source/spot.cove
@@ -828,7 +817,7 @@ done
 
 # What the compiler knows, for the editor: how each use is used; members by type number, each `.`'s receiver, the
 # instance's types of a generic impl's methods, a bound's methods and composed members by rank; a declaration's lines
-# and its type's declaration; the type an impl is on, its static functions; a macro of the file's own `#include`; a macro call Cove
+# and its type's declaration; the type an impl is on, its static functions; a macro of a header; a macro call Cove
 # cannot type; the tags after `struct`; the module whose import makes a hidden C name visible; a generic's and a
 # parameter list's blocks.
 mkdir -p acc/source
@@ -906,8 +895,8 @@ import b;
 import far;
 import shapes { Vec, Circle, Shape };
 import std::libc::time;
+import c "acc.h";
 
-#include "acc.h"
 // LIMIT, CAT and NO_TIME are acc.h's.
 
 static int
@@ -1082,22 +1071,20 @@ out=$(index)
 grep -qxP 'use\|source/main.cove\|4\|25\|3\|macro\|source/tag.h\|1\|9\|[^|]*\|read\|' <<<"$out"
 
 # The facts an editor reads in place of the text (docs/build.md, The editor index): each import statement's places,
-# `import a; import b;` two on one line, and its entries' with a name that is not ASCII, as bytes; an `[[export]]` C
-# name in an attribute list; doc comments by the one rule, a trailing one after a digit separator, none for a comment
-# that does not stand alone or follows another, a C declaration's, member's and tag's, marked C by `cdecl` lines;
-# each module's name; argument lists with each argument's effect: a macro's as libclang reads its expansion, where
-# it is used for one naming a local, `effect` for one that calls, stores or takes `sizeof` of a variable-length
-# array, `none` for a constant, a null pointer, a read and `sizeof` or `alignof` of a fixed type, `macro` for one C
-# cannot read; none for `sizeof` of a
-# fixed type, `alignof`, a cast and a `_Generic`'s controlling call; `effect` for a call, a volatile read and `sizeof`
-# of a variable-length array; and parameter lists with each parameter's name place, not a function pointer
-# parameter's own parameter's, none for an unnamed one; what can be called through an array or a pointer, called through a subscript
-# and `*`; how each macro argument is used, as libclang reads the expansion, `macro` for a C name written as written
-# and for an expansion C rejects; the macros of an own `#include`, in effect after its line; the same lines again from
-# the header and answer caches.
+# `import a; import b;` two on one line, and its entries'; an `[[export]]` C name in an attribute list; doc comments
+# by the one rule, a trailing one after a digit separator, none for a comment that does not stand alone or follows
+# another, a C declaration's, member's and tag's, marked C by `cdecl` lines; each module's name; argument lists with
+# each argument's effect: a macro's as libclang reads its expansion, where it is used for one naming a local,
+# `effect` for one that calls, stores or takes `sizeof` of a variable-length array in a macro's expansion, `none` for
+# a constant, a null pointer, a read and `sizeof` or `alignof` of a fixed type, `macro` for one C cannot read; none
+# for `sizeof` of a fixed type and a cast; `effect` for a call and a volatile read; and parameter lists with each
+# parameter's name place, not a function pointer parameter's own parameter's, none for an unnamed one; what can be
+# called through an array or a pointer, called through a subscript and `*`; how each macro argument is used, as
+# libclang reads the expansion, `macro` for a C name written as written and for an expansion C rejects; the same lines
+# again from the header and answer caches.
 mkdir -p facts/source
 printf '[project]\nname = "facts"\n' >facts/cove.project
-printf 'struct Fläche {\n    int a;\n}\n\nstruct Punkt {\n    int x;\n}\n' >facts/source/geometrie.cove
+printf 'struct Flaeche {\n    int a;\n}\n\nstruct Punkt {\n    int x;\n}\n' >facts/source/geometrie.cove
 printf 'int a_value(void) {\n    return 1;\n}\n' >facts/source/a.cove
 printf 'int b_value(void) {\n    return 2;\n}\n' >facts/source/b.cove
 printf '/* Doubles x. */\nint twice(int x); // the twice\n\n/** A node. */\nstruct node {\n    int id; // its id\n};\n' \
@@ -1119,10 +1106,10 @@ int abs(int);
 #define AL(m) alignof(int[abs(m)])
 H
 cat >facts/source/main.cove <<'COVE'
-import geometrie { Fläche as F, Punkt };
+import geometrie { Flaeche as F, Punkt };
 import a; import b;
 import c "calc.h";
-import c "m.h";
+import c "m.h"; import c "wide.h";
 
 // Counts.
 // Twice.
@@ -1132,7 +1119,7 @@ int x; /* c */
 int y;
 /** a */ /** b */
 int z;
-#include "wide.h"
+
 // WIDE and NARROW are wide.h's.
 
 [[nodiscard, export("area")]] int area_of(int side) {
@@ -1172,12 +1159,12 @@ int main() {
 void reg(int (*cb)(int x), int n) {}
 void reg2(int (*)(int y), int n) {}
 int calls(int n) {
-    int grid[2][n];
-    int fixed[2][3];
-    take(_Generic(next_id(), int: 1), WIDE);
+
+
+    take(sizeof(int), WIDE);
     take(TICK, BAD(0));
-    take(sizeof(int[next_id()]), (int)alignof(int[next_id()]));
-    take(sizeof(grid[next_id()]), sizeof(fixed[next_id()]));
+
+
     take(NULL_PTR == 0, 0);
     take(READ(n), SET(n, 2));
     take(SZ(n), VSZ(1));
@@ -1187,7 +1174,7 @@ int calls(int n) {
 COVE
 facts_lines=(
     'importstmt|source/main.cove|1|1|1|8|1|17|1|17|1|18|1|40|1|41|geometrie|geometrie'
-    'importentry|source/main.cove|1|1|1|20|1|32|Fläche'
+    'importentry|source/main.cove|1|1|1|20|1|32|Flaeche'
     'importentry|source/main.cove|1|1|1|34|1|39|Punkt'
     'importstmt|source/main.cove|2|1|2|8|2|9|2|9|0|0|0|0|2|9|a|a'
     'importstmt|source/main.cove|2|11|2|18|2|19|2|19|0|0|0|0|2|19|b|b'
@@ -1220,14 +1207,10 @@ facts_lines=(
     'item|source/main.cove|51|6|1|51|27|51|33||51|32'
     'item|source/main.cove|52|6|0|52|11|52|25||0|0'
     'item|source/main.cove|52|6|1|52|26|52|32||52|31'
-    'item|source/main.cove|56|5|0|56|10|56|37|none|0|0'
-    'item|source/main.cove|56|5|1|56|38|56|43|none|0|0'
+    'item|source/main.cove|56|5|0|56|10|56|21|none|0|0'
+    'item|source/main.cove|56|5|1|56|22|56|27|none|0|0'
     'item|source/main.cove|57|5|0|57|10|57|14|effect|0|0'
     'item|source/main.cove|57|5|1|57|15|57|22|macro|0|0'
-    'item|source/main.cove|58|5|0|58|10|58|32|effect|0|0'
-    'item|source/main.cove|58|5|1|58|33|58|62|none|0|0'
-    'item|source/main.cove|59|5|0|59|10|59|33|effect|0|0'
-    'item|source/main.cove|59|5|1|59|34|59|59|none|0|0'
     'item|source/main.cove|60|5|0|60|10|60|23|none|0|0'
     'item|source/main.cove|61|5|0|61|10|61|17|none|0|0'
     'item|source/main.cove|61|5|1|61|18|61|28|effect|0|0'
@@ -1247,8 +1230,7 @@ facts_lines=(
     'use|source/main.cove|46|17|1|variable|source/main.cove|34|9|int|macro|'
     'use|source/main.cove|45|30|4|macro|source/wide.h|1|9|int|read|'
     'use|source/main.cove|45|37|6|macro|source/wide.h|2|9|int|read|'
-    'csee|source/main.cove|WIDE|macro|source/wide.h|1|9|14'
-    'csee|source/main.cove|NARROW|macro|source/wide.h|2|9|14'
+    'importstmt|source/main.cove|4|17|0|0|0|0|0|0|0|0|0|0|4|34||'
 )
 # caches: the times the header and answer caches were written, which a warm run that reads them leaves alone.
 caches() {
@@ -1346,10 +1328,10 @@ printf 'import ;\n' >source/other.cove
 fails "expected module name" "$COVE" check --index
 [[ $(tail -n 1 <<<"$stderr") == "cove: note: no index: source/main.cove:1:1: cannot find module 'nothing'"* ]]
 rm source/other.cove
-# A `u8` literal's error stops nothing, so a file-scope syntax error after it is the one.
+# A token the supported C leaves out stops the check once every file is lexed, before a syntax error after it.
 printf 'const char *s = u8"x";\nint x = ;\n\nint main() {\n    return 0;\n}\n' >source/main.cove
-fails "expected an expression" "$COVE" check --index
-[ "$(tail -n 1 <<<"$stderr")" = "cove: note: no index: source/main.cove:2:9: expected an expression, found ';'" ]
+fails "a 'u8' string literal is not Cove" "$COVE" check --index
+[[ $(tail -n 1 <<<"$stderr") == "cove: note: no index: source/main.cove:1:17: a 'u8' string literal is not Cove"* ]]
 # A body's syntax error, which `cove check` goes on past, before a name resolution error, which stops it.
 printf 'int main() {\n    int y = ;\n    return 0;\n}\n\nint f(void) {\n    return nope::x;\n}\n' >source/main.cove
 fails "unknown module 'nope'" "$COVE" check --index

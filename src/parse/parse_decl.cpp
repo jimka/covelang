@@ -33,10 +33,6 @@ enum SpecifierWeight : uint64_t {
     SIGNED = 1U << 16,
     UNSIGNED = 1U << 18,
     COMPLEX = 1U << 20,
-    IMAGINARY = 1U << 22,
-    DECIMAL32 = 1U << 24,
-    DECIMAL64 = 1U << 26,
-    DECIMAL128 = 1U << 28,
     BITINT = 1U << 30,
     INT128 = 1ULL << 32,   // GCC's `__int128`
     INT128_T = 1ULL << 34, // Cove's built-in names (spec 7.10)
@@ -46,13 +42,11 @@ enum SpecifierWeight : uint64_t {
 /** The largest count a weight's two-bit field holds. */
 constexpr uint64_t MAX_COUNT = 3;
 
-constexpr std::array<std::pair<std::string_view, uint64_t>, 20> SPECIFIER_WEIGHTS = {{
-    {"void", VOID},           {"bool", BOOL},           {"_Bool", BOOL},          {"char", CHAR},
-    {"short", SHORT},         {"int", INT},             {"long", LONG},           {"float", FLOAT},
-    {"double", DOUBLE},       {"signed", SIGNED},       {"unsigned", UNSIGNED},   {"_Complex", COMPLEX},
-    {"_Imaginary", IMAGINARY}, {"_Decimal32", DECIMAL32}, {"_Decimal64", DECIMAL64},
-    {"_Decimal128", DECIMAL128}, {"_BitInt", BITINT}, {"__int128", INT128}, {"int128_t", INT128_T},
-    {"uint128_t", UINT128_T},
+constexpr std::array<std::pair<std::string_view, uint64_t>, 15> SPECIFIER_WEIGHTS = {{
+    {"void", VOID},         {"bool", BOOL},         {"char", CHAR},          {"short", SHORT},
+    {"int", INT},           {"long", LONG},         {"float", FLOAT},        {"double", DOUBLE},
+    {"signed", SIGNED},     {"unsigned", UNSIGNED}, {"_Complex", COMPLEX},   {"_BitInt", BITINT},
+    {"__int128", INT128},   {"int128_t", INT128_T}, {"uint128_t", UINT128_T},
 }};
 
 /** The weight of `keyword` if it is a builtin type specifier, else 0. */
@@ -71,8 +65,8 @@ uint64_t add_specifier(uint64_t sum, uint64_t weight) {
     return weight == 0 || ((sum / weight) & MAX_COUNT) == MAX_COUNT ? sum : sum + weight;
 }
 
-/** The valid sums of specifier weights (C23 6.7.3.1 without `_Imaginary`, and spec 7.10), each with its type. */
-constexpr std::array<std::pair<uint64_t, BuiltinKind>, 45> BUILTIN_COMBINATIONS = {{
+/** The valid sums of specifier weights (C23 6.7.3.1 of spec 7.1, and spec 7.10), each with its type. */
+constexpr std::array<std::pair<uint64_t, BuiltinKind>, 42> BUILTIN_COMBINATIONS = {{
     {VOID, BuiltinKind::Void},
     {BOOL, BuiltinKind::Bool},
     {CHAR, BuiltinKind::Char},
@@ -112,9 +106,6 @@ constexpr std::array<std::pair<uint64_t, BuiltinKind>, 45> BUILTIN_COMBINATIONS 
     {LONG + DOUBLE, BuiltinKind::LongDouble},
     {DOUBLE + COMPLEX, BuiltinKind::DoubleComplex},
     {LONG + DOUBLE + COMPLEX, BuiltinKind::LongDoubleComplex},
-    {DECIMAL32, BuiltinKind::Decimal32},
-    {DECIMAL64, BuiltinKind::Decimal64},
-    {DECIMAL128, BuiltinKind::Decimal128},
     {BITINT, BuiltinKind::BitInt},
     {SIGNED + BITINT, BuiltinKind::BitInt},
     {UNSIGNED + BITINT, BuiltinKind::UnsignedBitInt},
@@ -131,14 +122,12 @@ std::optional<BuiltinKind> builtin_kind(uint64_t sum) {
     return std::nullopt;
 }
 
-constexpr std::array<std::pair<std::string_view, uint8_t>, 8> STORAGE_KEYWORDS = {{
+constexpr std::array<std::pair<std::string_view, uint8_t>, 6> STORAGE_KEYWORDS = {{
     {"typedef", STORAGE_TYPEDEF},
     {"extern", STORAGE_EXTERN},
     {"static", STORAGE_STATIC},
     {"auto", STORAGE_AUTO},
-    {"register", STORAGE_REGISTER},
     {"thread_local", STORAGE_THREAD_LOCAL},
-    {"_Thread_local", STORAGE_THREAD_LOCAL},
     {"constexpr", STORAGE_CONSTEXPR},
 }};
 
@@ -181,15 +170,13 @@ DeclGroup *Parser::parse_top_level_item() {
     StatementStart start(_statement_start, _pos);
 
     if (peek().kind == TokenKind::Directive) {
-        return parse_directive();
+        return parse_directive(false);
     }
 
     // Stray semicolons at file scope, such as after a function body, are harmless.
     if (accept(";")) {
         return nullptr;
     }
-
-    _printed = !at("impl") && !at("trait") && declares_static() ? Printed::InPlace : Printed::ModuleHeader;
 
     if (at("impl")) {
         return parse_impl();
@@ -210,7 +197,7 @@ DeclGroup *Parser::parse_top_level_item() {
  * @param force_type_name - treat an unknown identifier where a type is required as a type name.
  */
 DeclGroup *Parser::parse_declaration(DeclContext ctx, bool force_type_name) {
-    if (at("static_assert") || at("_Static_assert")) {
+    if (at("static_assert")) {
         return parse_static_assert();
     }
 
@@ -241,24 +228,27 @@ DeclGroup *Parser::parse_declaration(DeclContext ctx, bool force_type_name) {
     return group;
 }
 
-/** Parse a preprocessor line. Directives are passed through to the generated C, except `#include` of Cove files. */
-DeclGroup *Parser::parse_directive() {
+/**
+ * Parse a preprocessor line the lexer keeps, `#error`, `#warning` or `#pragma`, which is passed through to the
+ * generated C; a `#pragma` outside a function `body` is an error (spec 7.1).
+ */
+DeclGroup *Parser::parse_directive(bool body) {
     const Token &tok = advance();
-    std::string_view text = tok.text;
 
-    if (includes_cove_file(text)) {
-        fatal(tok.loc, "#include of a .cove file is not allowed; use import (spec 2.4)");
+    if (!body && directive_name(tok.text) == "pragma") {
+        error(tok.loc, "a '#pragma' outside a function body cannot be used in a Cove file, as it does not reach the "
+                       "type definitions, declarations and copies Cove prints into headers: write '[[gnu::packed]]' or "
+                       "'[[gnu::aligned(n)]]' for a layout, and a flag in 'cflags' for a diagnostic (spec 7.1)");
     }
 
     DeclGroup *group = _ast.make<DeclGroup>(GroupKind::Directive, tok.loc);
-    group->directive = std::string(text);
+    group->directive = std::string(tok.text);
 
     return group;
 }
 
 DeclGroup *Parser::parse_static_assert() {
     DeclGroup *group = _ast.make<DeclGroup>(GroupKind::StaticAssert, advance().loc);
-    _printed = Printed::InPlace;  // the `.c` prints it in place, as a body, where it stands at file scope
     expect("(", "after static_assert");
     parse_or_defer(")", "to close static_assert", false, [group](Parser &p) {
         group->assert_cond = p.parse_conditional();
@@ -362,10 +352,11 @@ std::string Parser::name_after_comma() const {
 
 Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
     DeclaratorName name;
+    name.typedef_name = (group->storage & STORAGE_TYPEDEF) != 0;
     Decl *decl = _ast.make<Decl>();
     decl->group = group;
-    // A member declares a name, except an unnamed bit-field, which has no declarator: C reads a member's `( name` as
-    // the name, as C23 6.7.7.3's reading of a type name there holds for parameters only.
+    // A member declares a name, except an unnamed bit-field, which has no declarator: a member's `( name` holds the
+    // name, as C23 6.7.7.3's reading of a type name there holds for parameters only.
     bool unnamed = ctx == DeclContext::Member && at(":");
     decl->type = parse_declarator(group->base, unnamed ? DeclaratorMode::Either : DeclaratorMode::Named, name);
     decl->name = name.name;
@@ -375,6 +366,16 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
     // `const` after a method's parameter list makes `self` a `const Self *` (spec 3.1, Parser::add_self_parameter).
     decl->const_self = (ctx == DeclContext::Impl || ctx == DeclContext::Trait) && decl->is_function() && accept("const");
     decl->signature_end = previous_loc();
+    bool force_type_name = false;
+    // An identifier list, which pass 1 reads as parameters of unknown types without names, then declarations.
+    auto identifier = [](const Param &p) { return p.name.name.empty() && p.type->kind == TypeKind::Named; };
+    bool identifiers = decl->is_function() && !decl->type->params.empty() &&
+                       std::ranges::all_of(decl->type->params, identifier);
+
+    if (identifiers && ctx == DeclContext::TopLevel && at_declaration_start(force_type_name)) {
+        fail_here("a K&R definition, an identifier list with declarations after it, is not C23: write the types in "
+                  "the parameter list, as 'int f(int a, int b)' (spec 7.1)");
+    }
 
     if (ctx == DeclContext::Member) {
         check_generic_declaration(*decl, ctx);
@@ -397,7 +398,6 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
         decl->end_loc = previous_loc();
     } else if (accept("=")) {
         decl->has_init = true;
-        Printed outer = std::exchange(_printed, Printed::InPlace);
         parse_or_defer(";", "after declaration", false, [decl, ctx](Parser &p) {
             decl->init = p.parse_initializer();
 
@@ -407,7 +407,6 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
                 p.reject_declarator_list(ctx);
             }
         });
-        _printed = outer;
     }
 
     check_generic_declaration(*decl, ctx);
@@ -644,7 +643,7 @@ void Parser::parse_items_until_brace(const Loc &loc, const std::string &what, st
         }
 
         if (peek().kind == TokenKind::Directive) {
-            items.push_back(parse_directive());
+            items.push_back(parse_directive(false));
         } else if (!accept(";")) {
             items.push_back(parse_item());
         }
@@ -731,13 +730,14 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
         if (at_attribute_start()) {
             // `[[exact]]` comes before a parameter's type, ahead of its other specifiers (spec 7.13).
             bool first = specifiers == 0 && explicit_type == nullptr && quals == 0 && spec.storage == 0;
-            append(spec.attrs, parse_attributes(ctx == DeclContext::Param && first));
+            append(spec.attrs, parse_attributes(ctx == DeclContext::Param && first ? AttributePlace::Parameter
+                                                                                    : AttributePlace::Other));
         } else if (parse_storage_or_function_specifier(spec)) {
             continue;
         } else if (qual != 0 && !(at("_Atomic") && at("(", 1))) {
             quals |= qual;
             advance();
-        } else if (at("alignas") || at("_Alignas")) {
+        } else if (at("alignas")) {
             parse_alignment_specifier(spec, ctx);
         } else if (explicit_type == nullptr && at("_BitInt")) {
             bitint = _ast.make<Type>(TypeKind::Builtin, spec.loc);
@@ -748,9 +748,13 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
             specifiers = add_specifier(specifiers, specifier_weight(advance().text));
         } else if (explicit_type == nullptr && specifiers == 0 && at("(") && allows_return_list(ctx) &&
                    (spec.storage & STORAGE_AUTO) == 0) {
-            // With `auto`, a `(` is a parenthesized declarator with an inferred type, as in `auto (x) = 1;`.
+            // After `auto`, a `(` starts a declarator, whose parentheses parse_declarator reports.
             explicit_type = parse_return_list();
-        } else if (Type *type = explicit_type == nullptr && specifiers == 0 ? parse_explicit_type_specifier(force_type_name, ctx) : nullptr) {
+        } else if (Type *type = explicit_type == nullptr && specifiers == 0
+                                    // After `auto`, a name is the declarator's unless it is a type (C23 inference).
+                                    ? parse_explicit_type_specifier(
+                                          force_type_name && (spec.storage & STORAGE_AUTO) == 0, ctx)
+                                    : nullptr) {
             explicit_type = type;
 
             // A named definition ends at its closing brace (spec 7.2): what follows belongs to the next declaration.
@@ -764,6 +768,15 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
 
     if (explicit_type == nullptr && specifiers != 0) {
         std::optional<BuiltinKind> kind = builtin_kind(specifiers);
+        bool complex = (specifiers & (COMPLEX * MAX_COUNT)) != 0;
+
+        bool real = (specifiers & ((FLOAT + DOUBLE) * MAX_COUNT)) != 0;
+
+        if (!kind && complex && !real && specifiers != COMPLEX) {
+            error(spec.loc, "a complex integer type is GCC's, not Cove's: use 'double _Complex', or a struct of two "
+                            "integers (spec 7.1)");
+            kind = BuiltinKind::DoubleComplex;
+        }
 
         if (!kind) {
             // Either name with another type keyword, as in a pasted `typedef unsigned __int128 uint128_t;` (spec 7.10).
@@ -774,6 +787,11 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
 
         explicit_type = bitint != nullptr ? bitint : _ast.make<Type>(TypeKind::Builtin, spec.loc);
         explicit_type->builtin = *kind;
+    }
+
+    if (explicit_type != nullptr && (spec.storage & STORAGE_AUTO) != 0) {
+        error(spec.loc, "'auto' with a type is C's storage class, which means nothing beyond the default: delete "
+                        "'auto', or the type for C23's inference (spec 7.1)");
     }
 
     if (explicit_type == nullptr && (spec.storage & STORAGE_AUTO) != 0) {
@@ -859,11 +877,9 @@ void Parser::check_specifiers_allowed(const DeclGroup &spec, DeclContext ctx) co
     case DeclContext::ForInit:
         break;
     case DeclContext::Param:
-        storage_ok = (spec.storage & ~STORAGE_REGISTER) == 0 && !spec.is_inline && !spec.is_noreturn;
-        break;
     case DeclContext::Member:
     case DeclContext::TypeName:
-        storage_ok = spec.storage == 0 && !spec.is_inline && !spec.is_noreturn;
+        storage_ok = spec.storage == 0 && !spec.is_inline;
         break;
     case DeclContext::Impl:
     case DeclContext::Trait:
@@ -902,12 +918,6 @@ bool Parser::parse_storage_or_function_specifier(DeclGroup &spec) {
 
     if (accept("inline")) {
         spec.is_inline = true;
-
-        return true;
-    }
-
-    if (accept("_Noreturn")) {
-        spec.is_noreturn = true;
 
         return true;
     }
@@ -982,7 +992,7 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name, DeclContext ct
         std::string text = macro_call_text(name_at);
         std::string_view module = name_at == 0 ? "" : peek().text;
         bool declares = !macro->declares.empty() ||
-                        _oracle.macro_declares_at_file_scope(module, peek(name_at).text, c_scope(), text);
+                        _oracle.macro_declares_at_file_scope(module, peek(name_at).text, text);
         std::string why = declares ? "it expands to declarations, which Cove reads only in a function body; put the "
                                      "call in a header and import it with 'import c'"
                           : macro->problem.empty() ? "its expansion is an expression"
@@ -1026,11 +1036,9 @@ Type *Parser::parse_tag_specifier(DeclContext ctx) {
     }
 
     // C23 6.7.2.2: an enum with a fixed type is a definition or `enum E : T;`. A member declaration must declare a
-    // member, and a type name of `_Generic` goes on with `:`, so there a `:` with no body after it is not the type's:
-    // an unnamed bit-field's width, or the association's value. The shape decides, so no type knowledge is needed.
-    bool own_colon = ctx == DeclContext::Member || ctx == DeclContext::TypeName;
-
-    if (tag->kind == TagKind::Enum && at(":") && (!own_colon || at_enum_body_after_base())) {
+    // member, so there a `:` with no body after it is not the type's but an unnamed bit-field's width. The shape
+    // decides, so no type knowledge is needed.
+    if (tag->kind == TagKind::Enum && at(":") && (ctx != DeclContext::Member || at_enum_body_after_base())) {
         advance();
         tag->enum_base = parse_type_name(true);
     }
@@ -1041,6 +1049,11 @@ Type *Parser::parse_tag_specifier(DeclContext ctx) {
         }
 
         tag->has_body = true;
+
+        if (ctx == DeclContext::TypeName || ctx == DeclContext::Param) {
+            error(tag->loc, "a struct, union or enum defined in a type name or a parameter list is not Cove: define it "
+                            "before, and name it here (spec 7.1)");
+        }
 
         if (tag->kind == TagKind::Enum) {
             parse_enum_body(tag);
@@ -1223,6 +1236,12 @@ Type *Parser::parse_declarator(Type *base, DeclaratorMode mode, DeclaratorName &
     }
 
     if (at_nested_declarator(mode)) {
+        // Only where the declarator must name: a parameter's `(T)` may be a function type (at_nested_declarator).
+        if (mode == DeclaratorMode::Named && at_identifier(1)) {
+            error(peek(1).loc, "parentheses around the name '" + std::string(peek(1).text) + "' are not Cove: delete "
+                               "them (spec 7.1)");
+        }
+
         return parse_nested_declarator(base, mode, out);
     }
 
@@ -1233,7 +1252,7 @@ Type *Parser::parse_declarator(Type *base, DeclaratorMode mode, DeclaratorName &
             out.type_params = parse_type_params();
         }
 
-        out.attrs = parse_attributes();
+        out.attrs = parse_attributes(out.typedef_name ? AttributePlace::TypedefName : AttributePlace::Other);
     } else if (mode == DeclaratorMode::Named) {
         fail_here("expected a name, found " + std::string(peek().text));
     }
@@ -1310,8 +1329,7 @@ Type *Parser::parse_array_suffix(Type *base) {
     }
 
     if (at("*") && at("]", 1)) {
-        advance();
-        array->array_star = true;
+        array->star_loc = advance().loc;
     } else if (!at("]")) {
         parse_or_defer("]", "to close the array size", false,
                        [array](Parser &p) { array->array_size = p.parse_assignment(); });
@@ -1361,7 +1379,6 @@ void Parser::parse_parameter_list(Type *function) {
         param.name = name.name;
         param.attrs = spec.attrs;
         append(param.attrs, name.attrs);
-        param.is_register = (spec.storage & STORAGE_REGISTER) != 0;
 
         if (!name.name.name.empty()) {
             declare(name.name.name, false);
@@ -1423,6 +1440,12 @@ Initializer *Parser::parse_initializer_list() {
 
     while (!at("}")) {
         InitItem item;
+
+        if (at_identifier() && at(":", 1)) {
+            fail_here("'" + std::string(peek().text) + ": value' is GCC's old designator: write '." +
+                      std::string(peek().text) + " = value' (spec 7.1)");
+        }
+
         item.designators = parse_designators();
 
         if (!item.designators.empty()) {
@@ -1455,6 +1478,12 @@ std::vector<Designator> Parser::parse_designators() {
             designator.field = expect_identifier("a member name");
         } else if (accept("[")) {
             designator.index = parse_conditional();
+
+            if (at("...")) {
+                fail_here("a range designator is GCC's, not Cove's: write each index, or fill the array in a loop "
+                          "(spec 7.1)");
+            }
+
             expect("]", "to close the designator");
         } else {
             return designators;

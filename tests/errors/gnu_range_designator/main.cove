@@ -1,0 +1,5 @@
+int ones[10] = { [0 ... 9] = 1 };
+
+int main(void) {
+    return ones[0];
+}

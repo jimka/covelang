@@ -1,6 +1,6 @@
 // `u8` literals are not Cove (spec 2.4): a plain literal holds the same bytes, and `(unsigned char)'a'` a character
-// constant's value; a `u8` string beside a string macro is rejected too, one on a line the build skips is not, and `u`,
-// `U` and `L` keep their C meaning.
+// constant's value; a `u8` string beside a string macro is rejected too, as is one on a line the build skips, and
+// `u`, `U` and `L` keep their C meaning.
 import c "inttypes.h";
 import c "uchar.h";
 

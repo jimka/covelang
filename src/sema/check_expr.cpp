@@ -46,8 +46,8 @@ bool swizzle_shaped(const std::string &name) {
     return !name.empty() && name.size() <= MAX_SWIZZLE_LETTERS && letters;
 }
 
-/** The predefined identifiers of the enclosing function's name: C23's (6.4.2.2) and gcc's two. */
-constexpr std::array<std::string_view, 3> FUNCTION_NAMES = {"__func__", "__FUNCTION__", "__PRETTY_FUNCTION__"};
+/** The predefined identifier of the enclosing function's name (C23 6.4.2.2); gcc's two are rejected (spec 7.1). */
+constexpr std::array<std::string_view, 1> FUNCTION_NAMES = {"__func__"};
 
 /**
  * True if `expr` prints the name of the function it is in (spec 7.4): a call of the C implementation's `assert` (C23
@@ -187,8 +187,6 @@ const SemType *Checker::compute_type(Expr *expr) {
         return sizeof_type(expr);
     case ExprKind::MacroTokens:
         return _types.unknown();
-    case ExprKind::Generic:
-        return generic_type(expr);
     case ExprKind::Coalesce:
         return coalesce_type(expr);
     case ExprKind::Chain:
@@ -266,11 +264,11 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
 /**
  * Check the arguments of `call` against `function`, the callee's type, after its first `skipped` parameters, `self`
  * (spec 3.4, 7.6): that none is a type, their number, and where each meets its parameter, its conversion: a string
- * literal becomes a `Str` (spec 7.7), then an [[exact]] parameter of `declarations` takes no conversion (spec 7.13) and
+ * literal becomes a `Str` (spec 7.7), then an [[exact]] parameter of `declaration` takes no conversion (spec 7.13) and
  * any other converts as spec 8.4 and 7.11 allow. A callee of unknown type, such as a function-like macro, takes any.
  */
 void Checker::check_call_arguments(const Expr *call, const SemType *function, size_t skipped,
-                                   const ExactDeclarations &declarations) {
+                                   const Decl *declaration) {
     const SemType *pointer = _types.decayed(function);
 
     if (!is_pointer(pointer) || pointer->base->kind != SemKind::Function) {
@@ -298,13 +296,11 @@ void Checker::check_call_arguments(const Expr *call, const SemType *function, si
         report_argument_count(call, needed, given, at_least);
     }
 
-    const Decl *named = declarations[0] != nullptr ? declarations[0] : declarations[1];
-
     for (size_t i = 0; i < args.size() && i + skipped < params.size(); i++) {
         convert_literal_to_str(args[i], params[i + skipped]);
 
-        if (exact_parameter(declarations, i + skipped)) {
-            check_exact_argument(args[i], params[i + skipped], i + 1, named->name.name);
+        if (exact_parameter(declaration, i + skipped)) {
+            check_exact_argument(args[i], params[i + skipped], i + 1, declaration->name.name);
         } else {
             check_type_parameter_conversion(params[i + skipped], args[i]->sem, args[i]->loc);
         }
@@ -494,7 +490,7 @@ const SemType *Checker::c_name_type(const NamePath &path) {
     CAnswer answer = CAnswer::Unknown;  // the silent unknown: report_names reports it as not declared
 
     if (std::ranges::any_of(findings, unknown) && index < answers.size()) {
-        auto found = answers[index].find(c_query(*_module, path));
+        auto found = answers[index].find(path.segments[0].name);
         answer = found != answers[index].end() ? found->second : answer;
     }
 
@@ -586,7 +582,7 @@ const SemType *Checker::prefixed_character_type(const std::string &text) {
     const SemType *&type = _prefixed_types[{_module, prefix}];
 
     if (type == nullptr && _program.c_reader != nullptr) {
-        const MacroAnswer &answer = _program.c_reader->ask(*_module, value_snippet(prefix + "'\\0'"), {}, MacroScope::Code);
+        const MacroAnswer &answer = _program.c_reader->ask(*_module, value_snippet(prefix + "'\\0'"), {});
         type = answer.value != nullptr ? answer.value
                                        : _types.untold("libclang reports \"" + answer.problem + "\" for the type of " + prefix +
                                                        "'\\0'");
@@ -595,14 +591,9 @@ const SemType *Checker::prefixed_character_type(const std::string &text) {
     return type != nullptr ? type : _types.unknown();
 }
 
-/** The type of a floating literal from its suffix; unknown, with the reason, for decimal-float suffixes. */
+/** The type of a floating literal from its suffix, `f`, `l` or none (spec 7.1). */
 const SemType *Checker::float_literal_type(const std::string &text) {
     std::string lower = lowercase(text);
-
-    // Decimal floating suffixes (`df`, `dd`, `dl`) are not modelled.
-    if (lower.ends_with("df") || lower.ends_with("dd") || lower.ends_with("dl")) {
-        return _types.untold("decimal floating types are C types Cove does not model");
-    }
 
     if (lower.ends_with("f")) {
         return _types.builtin(BuiltinKind::Float);
@@ -1103,7 +1094,7 @@ const SemType *Checker::call_type(Expr *expr) {
     // A local or parameter prints as written, so a function-like macro of the module's C file replaces its call.
     const Ident *local = callee->kind == ExprKind::Name && callee->name.local != LocalRef{} ? &callee->name.segments[0]
                                                                                            : nullptr;
-    const CName *replacing = local != nullptr ? replacing_macro(_program, *_module, *local, MacroScope::Code, true)
+    const CName *replacing = local != nullptr ? replacing_macro(_program, *_module, *local, true)
                                               : nullptr;
 
     if (replacing != nullptr && replacing->function_like) {
@@ -1141,7 +1132,7 @@ const SemType *Checker::call_type(Expr *expr) {
         return _types.unknown();
     }
 
-    check_call_arguments(expr, callee_type, 0, declarations_of(called_function(expr)));
+    check_call_arguments(expr, callee_type, 0, declaration_of(called_function(expr)));
 
     return function_result(callee_type);
 }
@@ -1632,69 +1623,6 @@ const SemType *Checker::cast_type(Expr *expr) {
     check_initializer(expr->init, type);
 
     return type;
-}
-
-/**
- * The type of `_Generic` (C23 6.5.1.1): that of the association whose type is compatible with the controlling
- * expression's after lvalue conversion, or of `default`, recorded as Expr::selected; an error when there is neither.
- * Where Cove cannot tell the controlling type, or whether an association's is compatible, the type is one it cannot
- * tell. A selection on a type with a `T` in it, or among types with one, would depend on the copy, but a generic body
- * is checked once (spec 8.4).
- */
-const SemType *Checker::generic_type(Expr *expr) {
-    const SemType *param = type_param_in(check_expr(expr->lhs));
-    const Loc *loc = &expr->lhs->loc;
-
-    for (GenericAssoc &assoc : expr->assocs) {
-        check_type_exprs(assoc.type);
-        check_expr(assoc.expr);
-
-        if (param == nullptr && assoc.type != nullptr) {
-            param = type_param_in(lower_type(assoc.type));
-            loc = &assoc.type->loc;
-        }
-    }
-
-    if (reject_type_parameter(param, nullptr, *loc, "a '_Generic' selection")) {
-        return _types.unknown();
-    }
-
-    const SemType *control = _types.decayed(_types.without_quals(expr->lhs->sem));
-    const GenericAssoc *chosen = nullptr;
-    const GenericAssoc *fallback = nullptr;
-
-    for (size_t i = 0; !is_unknown(control) && i < expr->assocs.size(); i++) {
-        const GenericAssoc &assoc = expr->assocs[i];
-        const SemType *type = assoc.type != nullptr ? lower_type(assoc.type) : nullptr;
-        Compatibility compatibility = type != nullptr ? compatible(control, type) : Compatibility::No;
-
-        if (type != nullptr && is_unknown(type) && type->reason.empty() && type->spelling.empty()) {
-            return type;  // its error was reported
-        }
-
-        if (compatibility == Compatibility::Unknown) {
-            return _types.untold("whether '" + describe_type(control) + "' and '" + describe_type(type) + "' are " +
-                                 "compatible decides this '_Generic' selection, and Cove cannot tell it");
-        }
-
-        fallback = type == nullptr ? &assoc : fallback;
-        chosen = chosen == nullptr && compatibility == Compatibility::Yes ? &assoc : chosen;
-    }
-
-    chosen = chosen != nullptr ? chosen : fallback;
-
-    if (is_unknown(control) || chosen == nullptr) {
-        if (!is_unknown(control)) {
-            error(expr->loc, "no association of this '_Generic' has a type compatible with its controlling type '" +
-                                 describe_type(control) + "', and it has no 'default' (C23 6.5.1.1)");
-        }
-
-        return is_unknown(control) ? control : _types.unknown();
-    }
-
-    expr->selected = chosen->expr;
-
-    return chosen->expr->sem;
 }
 
 } // namespace cove

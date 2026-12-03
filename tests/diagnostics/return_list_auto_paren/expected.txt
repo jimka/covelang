@@ -1,0 +1,2 @@
+main.cove:3:7: error: parentheses around the name 'x' are not Cove: delete them (spec 7.1)
+main.cove:6:11: error: parentheses around the name 'y' are not Cove: delete them (spec 7.1)

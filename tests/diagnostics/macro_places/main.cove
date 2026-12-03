@@ -1,10 +1,10 @@
-// Each macro is typed where it takes effect, and again where the header of an own `#include` defines what its
-// expansion reaches, as `B` of `A`'s; a C struct's member macro is typed by C at the use; a header's
-// `#pragma pop_macro` may restore a definition of another form; a copy's `##` is told from its call, or said to be
-// unknown (spec 2.4, 8.5).
-import c "places.h";
+// Each macro is typed as the module's C file leaves it, as `B` of `A`'s, which a later header defines; a C struct's
+// member macro is typed by C at the use; a header's `#pragma pop_macro` may restore a definition of another form; a
+// copy's `##` is told from its call, or said to be unknown (spec 2.4, 8.5).
+
+import c "places.h"; import c "five.h";
 import pastes;
-#include "five.h"
+
 
 long take_long([[exact]] long x) {
     return x;

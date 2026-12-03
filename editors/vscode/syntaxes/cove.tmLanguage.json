@@ -202,7 +202,7 @@
           "name": "keyword.other.cove"
         },
         {
-          "match": "\\b(?:_Decimal128|_Decimal32|_Decimal64|_Imaginary|uint128_t|_Complex|__int128|int128_t|unsigned|_BitInt|double|signed|_Bool|float|short|bool|char|long|void|int)\\b",
+          "match": "\\b(?:uint128_t|_Complex|__int128|int128_t|unsigned|_BitInt|double|signed|float|short|bool|char|long|void|int)\\b",
           "name": "storage.type.primitive.cove"
         },
         {
@@ -210,11 +210,11 @@
           "name": "storage.type.cove"
         },
         {
-          "match": "\\b(?:_Static_assert|_Thread_local|static_assert|thread_local|_Noreturn|constexpr|_Alignas|register|restrict|volatile|_Atomic|alignas|typedef|extern|inline|static|const|auto)\\b",
+          "match": "\\b(?:static_assert|thread_local|constexpr|restrict|volatile|_Atomic|alignas|typedef|extern|inline|static|const|auto)\\b",
           "name": "storage.modifier.cove"
         },
         {
-          "match": "\\b(?:typeof_unqual|_Alignof|_Generic|alignof|sizeof|typeof)\\b",
+          "match": "\\b(?:typeof_unqual|alignof|sizeof|typeof)\\b",
           "name": "keyword.other.operator.cove"
         },
         {

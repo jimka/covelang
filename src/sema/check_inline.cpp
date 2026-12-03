@@ -42,12 +42,6 @@ CopyBlocker copy_blocker(const Decl &function, bool exported) {
         return {&function.static_name, "it uses '" + function.static_name.name + "', which is static in its module"};
     }
 
-    // The modules it is copied into do not see this file's own preprocessor lines (spec 2.4).
-    if (exported && !function.own_c_name.name.empty()) {
-        return {&function.own_c_name,
-                "it uses '" + function.own_c_name.name + "', which this file's own '#include' brings"};
-    }
-
     return {};
 }
 

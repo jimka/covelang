@@ -1,7 +1,7 @@
-// A module whose own `#include` brings the type that its copy of cmp's generic takes, so the copy's prototype comes
-// after the module's own lines.
+// A module whose own header brings the type that its copy of cmp's generic takes, so the copy's prototype comes after
+// the module's headers.
 import cmp;
-#include "pt.h"
+import c "pt.h";
 
 int kept(int v) {
     pt p = { v };

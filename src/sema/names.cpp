@@ -102,17 +102,6 @@ std::string where_to_find(const Program &program, const Module &module, const Na
     return ": '" + file_name(program, *entry, finding) + "' declares it, which " + header + brought;
 }
 
-/** The message of an OwnLineInHeader finding, a name of the module's own `#include` printed into a header (spec 2.4). */
-std::string own_line_message(const NameFinding &finding) {
-    std::string key = finding_key(finding);
-    std::string what = finding.printed == Printed::TypesHeader ? "type" : "declaration";
-    std::string fix = finding.printed == Printed::ModuleHeader ? "make it 'static', or " : "";
-
-    return "'" + key + "' comes from this file's '#include' on line " + std::to_string(finding.line) + ", which the " +
-           "modules that import this one do not see, but Cove prints this " + what + " into the header they include; " +
-           fix + "take '" + key + "' from an 'import c' header (spec 2.4)";
-}
-
 /** After `name` was reported as not declared, a note naming the first import whose module declares it (spec 2.5). */
 void note_imported_declaration(const Module &module, const NamePath &path) {
     const std::string &name = path.segments[0].name;
@@ -156,10 +145,6 @@ void report_finding(const Program &program, const Module &module, const NameFind
     std::string key = finding_key(finding);
 
     switch (finding.problem) {
-    case NameProblem::TooEarly:
-        error(path.loc(), "'" + key + "' is used before the preprocessor line on line " +
-                              std::to_string(finding.line) + " that brings it (spec 2.4)");
-        break;
     case NameProblem::WrongKind:
         error(path.loc(), "'" + key + "' is " + (finding.as_type ? "not a type" : "a type, not a value") + " (spec 2.4)");
         break;
@@ -174,14 +159,6 @@ void report_finding(const Program &program, const Module &module, const NameFind
                               where_to_find(program, module, finding, "no header of this module's C includes") +
                               " (spec 2.4)");
         break;
-    case NameProblem::OwnLineInHeader:
-        error(path.loc(), own_line_message(finding));
-        break;
-    case NameProblem::UndefinedMacro:
-        error(path.loc(), "'" + key + "' is a macro that the header of the '#include' on line " +
-                              std::to_string(finding.line) + " removes, and no declaration of it is visible here " +
-                              "(spec 2.4)");
-        break;
     case NameProblem::Unknown:
     case NameProblem::MacroReplacesName:
     case NameProblem::UntoldArgument:
@@ -195,12 +172,11 @@ void report_finding(const Program &program, const Module &module, const NameFind
  * reads declares and that the C compiler knows (`answers`, null when none was asked); nothing when the compiler does
  * not know the callee, whose own error says more.
  */
-void report_untold(const Module &module, const NameFinding &finding,
-                   const std::unordered_map<std::string, CAnswer> *answers) {
+void report_untold(const NameFinding &finding, const std::unordered_map<std::string, CAnswer> *answers) {
     const NamePath &callee = *finding.callee;
     const std::string &name = callee.segments.back().name;
-    bool known = answers != nullptr && answers->contains(c_query(module, callee)) &&
-                 answers->at(c_query(module, callee)) == CAnswer::Known;
+    bool known = answers != nullptr && answers->contains(callee.segments[0].name) &&
+                 answers->at(callee.segments[0].name) == CAnswer::Known;
     std::string why = callee.c_decl != nullptr ? "does not expand '" + name + "' after this module's C file"
                                                : "does not know '" + name + "', which only the C compiler declares";
 
@@ -218,13 +194,6 @@ const Module *finding_exposer(const Program &program, const Module &module, cons
     return exposing_module(program, module, finding_key(finding));
 }
 
-std::string c_query(const Module &module, const NamePath &path) {
-    uint32_t line = path.loc().line;
-    auto before = std::ranges::count_if(module.directive_lines, [&](const auto &lines) { return lines.first < line; });
-
-    return std::to_string(before) + " " + path.segments[0].name;
-}
-
 std::vector<std::vector<std::string>> unknown_names(const Program &program) {
     std::vector<std::vector<std::string>> names(program.modules.size());
     bool any = false;
@@ -233,7 +202,7 @@ std::vector<std::vector<std::string>> unknown_names(const Program &program) {
         std::vector<std::string> &own = names[static_cast<size_t>(module->index)];
 
         for (const NameFinding &finding : module->name_findings) {
-            std::string query = finding.problem == NameProblem::Unknown ? c_query(*module, *finding.path) : "";
+            std::string query = finding.problem == NameProblem::Unknown ? finding.path->segments[0].name : "";
 
             if (!query.empty() && std::ranges::find(own, query) == own.end()) {
                 own.push_back(query);
@@ -260,10 +229,10 @@ void report_names(const Program &program) {
                                                             "in this module";
                 error(finding.local.loc, macro_collision_message(subject, *finding.macro, finding.called));
             } else if (finding.problem == NameProblem::UntoldArgument) {
-                report_untold(*module, finding, index < answers.size() ? &answers[index] : nullptr);
+                report_untold(finding, index < answers.size() ? &answers[index] : nullptr);
             } else if (finding.problem == NameProblem::Unknown) {
                 const auto &own = answers.at(static_cast<size_t>(module->index));
-                report_unknown(program, *module, finding, own.at(c_query(*module, *finding.path)),
+                report_unknown(program, *module, finding, own.at(finding.path->segments[0].name),
                                program.c_names_problem);
             } else {
                 report_finding(program, *module, finding);

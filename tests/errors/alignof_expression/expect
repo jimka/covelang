@@ -1,0 +1,1 @@
+main.cove:3:25: error: 'alignof' takes a type in C23: write 'alignof(typeof(x))'

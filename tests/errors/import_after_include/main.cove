@@ -1,4 +1,0 @@
-#include <stdio.h>
-import c "stdio.h";
-
-int main(void) { return 0; }

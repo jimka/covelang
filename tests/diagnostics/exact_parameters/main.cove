@@ -233,7 +233,7 @@ int main(void) {
     take_int(TWICE(i));
     take_int(HALF(i));
     take_int(TWICE_PAGE);
-    take_int(L'ab');
+
     take_int(nope_name);  // only its own error: Cove reports no [[exact]] error for a name it reported
 
     (void)o;

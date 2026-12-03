@@ -237,7 +237,7 @@ bool has_blocking(const Attributes &attrs) {
 
 /** True if the declaration `decl`, which may be null, lets a C compiler skip a hook or a fake. */
 bool blocks_mocks(const Decl *decl) {
-    return decl != nullptr && (decl->group->is_noreturn || has_blocking(decl->group->attrs) || has_blocking(decl->attrs));
+    return decl != nullptr && (has_blocking(decl->group->attrs) || has_blocking(decl->attrs));
 }
 
 /**

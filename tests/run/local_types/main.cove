@@ -1,4 +1,4 @@
-// Block-scope types, anonymous members, _Generic and recursive structs through auto-deref (spec 4.1).
+// Block-scope types, anonymous members and recursive structs through auto-deref (spec 4.1).
 import std::io;
 
 struct Tree { int key; struct Tree *left; struct Tree *right; }
@@ -25,9 +25,6 @@ int main() {
     Reg reg = { 1, { 66 } };
     Reg *regp = &reg;
     io::printf("%d %d\n", regp.id, regp.raw);               // 1 66
-
-    int n = _Generic(1, int: 10, default: 20);
-    io::printf("%d\n", n);                                  // 10
 
     const Pair *cp = &pr;
     io::printf("%d\n", cp.b);                               // 2

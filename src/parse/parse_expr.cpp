@@ -74,16 +74,6 @@ std::string strip_digit_separators(std::string_view text) {
     return out;
 }
 
-bool is_float_literal(const std::string &text) {
-    bool hex = text.size() > 1 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X');
-
-    if (hex) {
-        return text.find_first_of(".pP") != std::string::npos;
-    }
-
-    return text.find_first_of(".eE") != std::string::npos;
-}
-
 } // namespace
 
 /** expression := assignment (, assignment)* */
@@ -128,6 +118,12 @@ Expr *Parser::parse_conditional() {
 
     Expr *expr = _ast.make<Expr>(ExprKind::Conditional, advance().loc);
     expr->cond = cond;
+
+    if (at(":")) {
+        fail_here("'?:' with its middle left out is GCC's, not Cove's: write 'a ? a : b', or 'a ?? b' for a pointer "
+                  "(spec 7.1)");
+    }
+
     expr->lhs = parse_expression();
     expect(":", "in conditional expression");
     expr->rhs = parse_conditional();
@@ -234,8 +230,12 @@ Expr *Parser::parse_unary() {
         return parse_sizeof();
     }
 
-    if (at("alignof") || at("_Alignof")) {
+    if (at("alignof")) {
         return parse_alignof();
+    }
+
+    if (at("&&")) {
+        fail_here("the address of a label is GCC's, not Cove's, and has no Cove form (spec 7.1)");
     }
 
     return parse_postfix_tail(parse_primary());
@@ -272,6 +272,15 @@ Expr *Parser::parse_sizeof() {
 Expr *Parser::parse_alignof() {
     Expr *expr = _ast.make<Expr>(ExprKind::AlignofType, advance().loc);
     expect("(", "after alignof");
+
+    // A lone name no scope declares is a type only the C compiler or resolution can tell, as `_Float16`.
+    auto scoped = [this](const auto &scope) { return scope.contains(std::string(peek().text)); };
+    bool lone = at_identifier() && at(")", path_length(0)) && std::ranges::none_of(_scopes, scoped);
+
+    if (!at_type_name_start(0) && !lone) {
+        fail_here("'alignof' takes a type in C23: write 'alignof(typeof(x))' (spec 7.1)");
+    }
+
     expr->type = parse_type_name(true);
     expect(")", "after the type name");
 
@@ -298,9 +307,8 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
             // A function-like macro's arguments are the C preprocessor's (spec 2.4).
             const std::vector<Ident> &path = expr->name.segments;
             bool named = expr->kind == ExprKind::Name && path.size() <= 2;
-            const CName *macro = named ? _oracle.function_macro(path.size() == 2 ? path[0].name : "",
-                                                                path.back().name, c_scope())
-                                       : nullptr;
+            const CName *macro =
+                named ? _oracle.function_macro(path.size() == 2 ? path[0].name : "", path.back().name) : nullptr;
             std::optional<std::vector<MacroPiece>> pieces = macro != nullptr ? macro_pieces(*macro) : std::nullopt;
 
             if (pieces) {
@@ -459,7 +467,7 @@ void Parser::parse_macro_arguments(Expr *call, const CName &macro, const std::ve
 
     // A call whose definition in effect Cove cannot tell is kept as written (CName::shape_unknown).
     bool counted = !macro.shape_unknown && (macro.variadic ? pieces.size() >= macro.params : pieces.size() == macro.params);
-    std::vector<MacroRole> roles = counted ? _oracle.macro_roles(macro, path.back().name, shape, c_scope())
+    std::vector<MacroRole> roles = counted ? _oracle.macro_roles(macro, path.back().name, shape)
                                            : std::vector<MacroRole>(pieces.size(), MacroRole{MacroRole::Other});
     call->preprocessor_split = true;
 
@@ -520,6 +528,11 @@ Expr *Parser::parse_primary() {
     const Token &tok = peek();
     reject_unsupported_keyword();
 
+    if (tok.is("(") && at("{", 1)) {
+        fail_here("a statement expression '({ … })' is GCC's, not Cove's: use an 'inline' function or a generic "
+                  "(spec 7.1)");
+    }
+
     if (tok.is("(")) {
         Expr *paren = _ast.make<Expr>(ExprKind::Paren, advance().loc);
         paren->lhs = parse_expression();
@@ -545,10 +558,6 @@ Expr *Parser::parse_primary() {
         literal->text = std::string(advance().text);
 
         return literal;
-    }
-
-    if (tok.is("_Generic")) {
-        return parse_generic();
     }
 
     if (tok.is("self")) {
@@ -584,7 +593,8 @@ Expr *Parser::parse_primary() {
 Expr *Parser::parse_number() {
     const Token &tok = advance();
     std::string text = strip_digit_separators(tok.text);
-    Expr *literal = _ast.make<Expr>(is_float_literal(text) ? ExprKind::FloatLiteral : ExprKind::IntLiteral, tok.loc);
+    ExprKind kind = is_floating_constant(text) ? ExprKind::FloatLiteral : ExprKind::IntLiteral;
+    Expr *literal = _ast.make<Expr>(kind, tok.loc);
     literal->text = std::move(text);
 
     return literal;
@@ -643,29 +653,6 @@ Expr *Parser::parse_self() {
     name->name.segments.push_back(Ident{"self", advance().loc});
 
     return name;
-}
-
-/** _Generic ( assignment , (type-name | default) : assignment, ... ) */
-Expr *Parser::parse_generic() {
-    Expr *generic = _ast.make<Expr>(ExprKind::Generic, advance().loc);
-    expect("(", "after _Generic");
-    generic->lhs = parse_assignment();
-
-    while (accept(",")) {
-        GenericAssoc assoc;
-
-        if (!accept("default")) {
-            assoc.type = parse_type_name(false);
-        }
-
-        expect(":", "after the _Generic association type");
-        assoc.expr = parse_assignment();
-        generic->assocs.push_back(assoc);
-    }
-
-    expect(")", "to close _Generic");
-
-    return generic;
 }
 
 } // namespace cove

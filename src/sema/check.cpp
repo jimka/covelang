@@ -90,6 +90,11 @@ void Checker::check_group(DeclGroup *group) {
     check_expr(group->align_expr);
 
     for (Decl *decl : group->decls) {
+        if (decl->is_function() && (group->align_type != nullptr || group->align_expr != nullptr)) {
+            error(decl->name.loc, "'alignas' cannot apply to a function (C23 6.7.5), and has no Cove form: align an "
+                                  "object (spec 7.1)");
+        }
+
         // Only the parameters of a function declared at file scope, in an impl or in a trait may be [[exact]].
         check_derived_exprs(decl->type,
                             decl->is_function() && (group->storage & STORAGE_TYPEDEF) == 0 && _function == nullptr);
@@ -159,6 +164,7 @@ void Checker::check_derived_exprs(Type *type, bool declares_function) {
     for (bool own = declares_function; type != nullptr && is_derived(type->kind); type = type->base, own = false) {
         if (type->kind == TypeKind::Array) {
             check_expr(type->array_size);
+            check_array_length(*type);
         } else if (type->kind == TypeKind::Function) {
             for (Param &param : type->params) {
                 check_type_exprs(param.type);
@@ -424,36 +430,23 @@ const Symbol *Checker::called_function(const Expr *call) {
     return names_function ? callee->name.sym : nullptr;
 }
 
-ExactDeclarations declarations_of(const Symbol *function) {
-    return function != nullptr ? ExactDeclarations{function->decl, function->definition} : ExactDeclarations{};
+const Decl *declaration_of(const Symbol *function) {
+    return function != nullptr ? function->decl : nullptr;
 }
 
-bool exact_parameter(const ExactDeclarations &declarations, size_t index) {
-    auto marks = [index](const Decl *decl) {
-        bool has = decl != nullptr && decl->is_function() && index < decl->type->params.size();
+bool exact_parameter(const Decl *decl, size_t index) {
+    bool has = decl != nullptr && decl->is_function() && index < decl->type->params.size();
 
-        return has && find_attribute(decl->type->params[index].attrs, "exact") != nullptr;
-    };
-
-    return std::ranges::any_of(declarations, marks);
+    return has && find_attribute(decl->type->params[index].attrs, "exact") != nullptr;
 }
 
-/** True if the function's declaration or definition carries `[[discardable]]`, on the group or the declarator. */
+/** True if the function's declaration carries `[[discardable]]`, on the group or the declarator. */
 bool Checker::is_discardable(const Symbol &function) {
-    for (const Decl *decl : {function.decl, function.definition}) {
-        if (decl == nullptr) {
-            continue;
-        }
+    const Decl *decl = function.decl;
+    bool on_group = decl != nullptr && decl->group != nullptr &&
+                    find_attribute(decl->group->attrs, "discardable") != nullptr;
 
-        bool on_declarator = find_attribute(decl->attrs, "discardable") != nullptr;
-        bool on_group = decl->group != nullptr && find_attribute(decl->group->attrs, "discardable") != nullptr;
-
-        if (on_declarator || on_group) {
-            return true;
-        }
-    }
-
-    return false;
+    return decl != nullptr && (find_attribute(decl->attrs, "discardable") != nullptr || on_group);
 }
 
 /**

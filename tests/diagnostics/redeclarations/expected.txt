@@ -1,0 +1,8 @@
+main.cove:6:5: error: 'f' is declared again here; it is declared on line 5, and a name may be used before its declaration (spec 2.3), so Cove takes one declaration of it: keep the definition (spec 7.1)
+main.cove:5:5: note: the first declaration is here
+main.cove:9:5: error: 'g' is declared again here; it is declared on line 8, and a name may be used before its declaration (spec 2.3), so Cove takes one declaration of it: keep the definition (spec 7.1)
+main.cove:8:5: note: the first declaration is here
+main.cove:12:5: error: 'h' is declared again here; it is declared on line 11, and a name may be used before its declaration (spec 2.3), so Cove takes one declaration of it: keep the definition (spec 7.1)
+main.cove:11:12: note: the first declaration is here
+main.cove:15:5: error: redefinition of 'k'
+main.cove:14:5: note: previous definition is here

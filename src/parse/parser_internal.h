@@ -81,8 +81,16 @@ enum class DeclaratorMode : uint8_t {
     Either,
 };
 
+/** Where an attribute list stands, which decides the attributes it may hold (Parser::parse_attribute). */
+enum class AttributePlace : uint8_t {
+    Other,
+    Parameter,     // before a parameter's type, where `[[exact]]` goes (spec 7.13)
+    TypedefName,   // after a typedef's name, where `[[gnu::vector_size]]` goes (spec 7.11)
+};
+
 /** What a declarator declares: its name (if any) and the attributes written after the name. */
 struct DeclaratorName {
+    bool typedef_name = false;  // input: the declarator declares a typedef, so its attributes may make a vector type
     Ident name;
     Attributes attrs;
 
@@ -159,8 +167,6 @@ private:
     std::string macro_call_text(size_t ahead) const;
     const MacroAnswer *macro_answer(size_t ahead) const;
     bool at_macro_type(size_t ahead) const;
-    MacroScope c_scope() const;
-    bool declares_static() const;
     bool at_parenthesized_type() const;
     bool at_declaration_start(bool &force_type_name, size_t ahead = 0) const;
     bool at_self_type(size_t ahead) const;
@@ -174,13 +180,13 @@ private:
     // parser.cpp: attributes
     bool at_attribute_start(size_t ahead = 0) const;
     size_t skip_attribute_tokens(size_t ahead) const;
-    Attributes parse_attributes(bool on_parameter = false);
-    Attribute parse_attribute(bool on_parameter);
+    Attributes parse_attributes(AttributePlace place = AttributePlace::Other);
+    Attribute parse_attribute(AttributePlace place);
 
     // parse_decl.cpp: declarations
     DeclGroup *parse_top_level_item();
     DeclGroup *parse_declaration(DeclContext ctx, bool force_type_name);
-    DeclGroup *parse_directive();
+    DeclGroup *parse_directive(bool body);
     DeclGroup *parse_static_assert();
     void finish_named_tag_definition(const DeclGroup *group, const TagDecl *tag);
     void parse_one_declarator(DeclGroup *group, DeclContext ctx);
@@ -284,7 +290,6 @@ private:
     Expr *parse_primary();
     Expr *parse_number();
     Expr *parse_string();
-    Expr *parse_generic();
     Expr *parse_compound_literal(Type *type, const Loc &loc);
     Expr *parse_self();
 
@@ -296,13 +301,6 @@ private:
     const bool _in_test_file;
 
     size_t _pos = 0;
-
-    /**
-     * Where the C that Cove prints for the text being parsed stands, which decides the macros a call there meets
-     * (c_scope): the `.c` for a body, an initializer, a `static_assert` and a `static` declaration's types, a header
-     * for any other file-scope text (spec 2.4).
-     */
-    Printed _printed = Printed::InPlace;
 
     /** The cursor at the last error the parser reported and went on past (report_missing); none before the first. */
     size_t _missing_at = SIZE_MAX;
