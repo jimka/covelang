@@ -217,6 +217,9 @@ struct Program {
      */
     std::vector<std::string> module_dirs;
 
+    /** The source root, then each library directory, in search order (spec 2.6); set when the program is loaded. */
+    std::vector<std::string> search_dirs;
+
     std::vector<std::unique_ptr<Module>> modules;
     Module *entry = nullptr;
 

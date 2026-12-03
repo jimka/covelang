@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <map>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -56,6 +57,21 @@ bool load_files(const std::vector<std::string> &files, const std::string &root,
  * default system directory where /proc/self/exe cannot be read (outside Linux): set COVE_HOME there.
  */
 std::vector<std::string> library_dirs();
+
+/** A module an import could name (importable_modules). */
+struct Importable {
+    /** The module's file, as diagnostics name it. */
+    std::string file;
+
+    /** Whether it is a test file of the source root (spec 7.8), which an editor offers only in a test file. */
+    bool test_file = false;
+};
+
+/**
+ * Every module an import could name in `program`'s build, by module path: each loaded module, then each module path of
+ * a `.cove` file under a search directory, unsaved ones included, that module search finds (spec 2.6, 2.7).
+ */
+std::map<std::string, Importable> importable_modules(const Program &program);
 
 /** Print each module's imports and the build order, for `cove deps`. */
 void print_module_graph(const Program &program, std::ostream &out);

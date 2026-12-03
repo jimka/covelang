@@ -13,9 +13,9 @@ source "$(dirname "$0")/lib.sh"
 # resolution; unsaved text with --unsaved; the test build's files with --tests.
 
 # index ARGS...: cove check --index ARGS, with `|` for each tab, as the expected lines below are written, without the
-# keyword lines, which the last part checks.
+# keyword lines and the importable lines, which their own parts check.
 index() {
-    "$COVE" check --index "$@" | tr '\t' '|' | sed '/^keyword|/d'
+    "$COVE" check --index "$@" | tr '\t' '|' | sed '/^keyword|/d; /^importable|/d'
 }
 
 printf 'int twice(int x);\n#define LIMIT 10\n' >source/calc.h
@@ -261,8 +261,14 @@ out=$(index --tests)
 # A single file, and --index outside check.
 mkdir loose
 printf 'int main() {\n    int n = 0;\n\n    return n;\n}\n' >loose/one.cove
+printf 'int f12(void);\n' >loose/two.cove
+printf 'int f13(void);\n' >loose/three_test.cove
 (cd loose && XDG_CACHE_HOME="$PWD/../cache" "$COVE" check --index one.cove | tr '\t' '|' >../one.idx)
 grep -qx 'use|one.cove|4|12|1|variable|one.cove|2|9|int|read|' one.idx
+# A single file's source root is its directory, so its other files are modules an import could name.
+grep -qx 'importable|one.cove|one|0' one.idx
+grep -qx 'importable|two.cove|two|0' one.idx
+grep -qx 'importable|three_test.cove|three_test|1' one.idx
 fails "'--index' belongs to 'cove check'" "$COVE" build --index
 [ "$status" -eq 2 ]
 
@@ -1258,3 +1264,54 @@ for run in cold warm; do
 
     [[ $out != *'doc|source/main.cove|11|5|'* && $out != *'doc|source/main.cove|13|5|'* ]]
 done
+
+# Importable lines: each module an import could name in the build, by module search (spec 2.6, 2.7), sorted by module
+# path. The source root shadows COVE_PATH, std comes only from the system directory, a target file of the build's
+# architecture is its module's file and another architecture's is none, a test file of the source root is marked, for
+# test files only (spec 7.8), but not one of COVE_PATH, no module is under a directory that cannot be a module segment, a linked directory is walked
+# under each path that reaches it, as module search follows links, a link back to a directory it is in ends, an unsaved
+# file counts, and while the target is unknown a module with a target file is not listed, as its import reports.
+host=$(uname -m)
+other=$([ "$host" = x86_64 ] && echo aarch64 || echo x86_64)
+P=$(pwd -P)
+mkdir -p imp/source/net imp/source/.hidden imp/source/bad-name imp/source/int imp/extra_path imp/linked
+printf '[project]\nname = "imp"\n' >imp/cove.project
+printf 'int main() {\n    return 0;\n}\n' >imp/source/main.cove
+n=0
+for file in source/net/greet.cove source/group.cove "source/group.$host.cove" "source/only.$other.cove" \
+    source/main_test.cove source/net/greet_test.cove extra_path/tool_test.cove source/.hidden/x.cove \
+    source/bad-name/y.cove source/int/z.cove linked/thing.cove; do
+    n=$((n + 1))
+    printf 'int f%s(void);\n' "$n" >"imp/$file"
+done
+ln -s ../linked imp/source/far
+ln -s .. imp/source/net/up
+ln -s net imp/source/alias
+# importable ARGS...: the importable lines of cove check --index ARGS in imp/, with `|` for each tab.
+importable() {
+    (cd imp && COVE_PATH=../path:extra_path COVE_HOME=../home "$COVE" check --index "$@") | tr '\t' '|' |
+        sed -n 's/^importable|//p'
+}
+prints "$P/path/ab.cove|ab|0
+source/alias/greet.cove|alias::greet|0
+source/alias/greet_test.cove|alias::greet_test|1
+$P/path/extra.cove|extra|0
+source/far/thing.cove|far::thing|0
+source/group.$host.cove|group|0
+source/main.cove|main|0
+source/main_test.cove|main_test|1
+source/net/greet.cove|net::greet|0
+source/net/greet_test.cove|net::greet_test|1
+$P/home/std/text.cove|std::text|0
+$P/imp/extra_path/tool_test.cove|tool_test|0" importable
+printf '0 source/fresh.cove\n' | importable --unsaved | grep -qx 'source/fresh.cove|fresh|0'
+# Unsaved files under linked directories, under each path the walk reaches them by, as saved files are.
+unsaved_lines=$(printf '0 source/net/new.cove\n0 linked/fresh.cove\n' | importable --unsaved)
+for line in 'source/net/new.cove|net::new|0' 'source/alias/new.cove|alias::new|0' 'source/far/fresh.cove|far::fresh|0'; do
+    grep -qxF "$line" <<<"$unsaved_lines" || { echo "missing $line" >&2; false; }
+done
+[[ $(importable --cc cove-no-such-compiler) != *'|group'* ]]
+[[ $(importable --cc cove-no-such-compiler) == *'source/main.cove|main'* ]]
+# The test build: the entry module of the program is importable, and the source root's test files, loaded, are marked.
+tests_lines=$(cd imp && "$COVE" check --tests --index 2>/dev/null | tr '\t' '|' | sed -n 's/^importable|//p')
+[[ $tests_lines == *'source/main.cove|main|0'* && $tests_lines == *'source/main_test.cove|main_test|1'* ]]

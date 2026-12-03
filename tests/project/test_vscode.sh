@@ -1089,6 +1089,72 @@ const handLabels = (line, character) => completer.provideCompletionItems(handDoc
     ?.map(i => i.label);
 assert.deepStrictEqual([handLabels(1, 9), handLabels(2, 11), handLabels(3, 10), handLabels(5, 5)],
     [['make'], ['Box', 'tm'], ['Word'], undefined]);
+// Import paths (hand-written index): after `import ` or `export import `, the next segment of each module an
+// `importable` line names under the typed path, a module bare with its file as detail, a folder with `::` that opens
+// completion again, both for a name that is both; not the document's own module, nor one another import statement of
+// the document names, while the statement on the cursor's line counts for none; a test file of the source root, marked,
+// only in a test file (spec 7.8). A file the index does not hold gets the items of its target's index.
+const imp = `${process.cwd()}/imp`;
+fs.mkdirSync(`${imp}/source`, { recursive: true });
+fs.writeFileSync(`${imp}/cove.project`, '[project]\nname = "imp"\n');
+const impFile = `${imp}/source/main.cove`;
+const impSaved = ['import geo;', 'import std::io as out;', ''];
+fs.writeFileSync(impFile, impSaved.join('\n'));
+fs.writeFileSync(`${imp}/source/helper.cove`, impSaved.join('\n'));
+// The program build's index holds main.cove, the test build's helper.cove, which only a test file imports.
+const impIndex = held => [`use|source/${held}|1|8|3|namespace|source/geo.cove|1|1|||`,
+    `importstmt|source/${held}|1|1|1|8|1|11|1|11|0|0|0|0|1|11|geo|geo`,
+    `importstmt|source/${held}|2|1|2|8|2|15|2|22|0|0|0|0|2|22|std::io|out`,
+    'importable|source/geo.cove|geo|0', 'importable|source/geo_test.cove|geo_test|1',
+    'importable|source/main.cove|main|0', 'importable|source/net/http.cove|net::http|0',
+    'importable|/sys/std/io.cove|std::io|0', 'importable|/sys/std/libc.cove|std::libc|0',
+    'importable|/sys/std/libc/math.cove|std::libc::math|0', 'importable|/sys/std/posix/signal.cove|std::posix::signal|0',
+].join('\n').replaceAll('|', '\t');
+const impStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+impStore.update(checkTarget(impFile), impIndex('main.cove'));
+impStore.update(checkTarget(`${imp}/source/main_test.cove`), impIndex('helper.cove'));
+// The items for `typed` added as line 3 of `file` (its saved lines when `typed` is null, the cursor on line `line`
+// at `character`), as `label kind` each.
+const impItems = (typed, file = impFile, line = 2, character = typed?.length) => {
+    const lines = typed === null ? impSaved : [...impSaved.slice(0, 2), typed, ...impSaved.slice(2)];
+    const document = { uri: { fsPath: file }, getText: () => lines.join('\n'), lineAt: n => ({ text: lines[n] }) };
+    return completer.provideCompletionItems(document, { line, character });
+};
+const kinds = items => items.map(i => `${i.label} ${i.kind}`);
+assert.deepStrictEqual(kinds(impItems('import ')), ['net Folder', 'std Folder']);
+assert.deepStrictEqual(kinds(impItems('import std::')), ['libc Module', 'libc Folder', 'posix Folder']);
+assert.deepStrictEqual(kinds(impItems('import std :: li')), ['libc Module', 'libc Folder', 'posix Folder']);
+assert.deepStrictEqual(kinds(impItems('export import std::libc::')), ['math Module']);
+assert.deepStrictEqual(impItems('import nothing::'), []);
+assert.deepStrictEqual(kinds(impItems(null, impFile, 1, 'import std::'.length)),
+    ['io Module', 'libc Module', 'libc Folder', 'posix Folder']);
+// Not an import path: the names in scope answer, here only `export` at file scope.
+assert.deepStrictEqual(impItems('import std::io as ').map(i => i.label), ['export']);
+const [libcModule, libcFolder] = impItems('import std::').filter(i => i.label === 'libc');
+assert.deepStrictEqual([libcModule.insertText, libcModule.command, libcModule.detail],
+    [undefined, undefined, '/sys/std/libc.cove']);
+assert.deepStrictEqual([libcFolder.insertText, libcFolder.command.command, libcFolder.detail],
+    ['libc::', 'editor.action.triggerSuggest', undefined]);
+// A file no index holds: the modules its other import statements name come from its text, `geo` and `std::io` here.
+assert.deepStrictEqual(kinds(impItems('import ', `${imp}/source/fresh.cove`)), ['main Module', 'net Folder', 'std Folder']);
+assert.deepStrictEqual(kinds(impItems('import std::', `${imp}/source/fresh.cove`)),
+    ['libc Module', 'libc Folder', 'posix Folder']);
+// There too the statement on the cursor's line counts for none.
+assert.deepStrictEqual(kinds(impItems(null, `${imp}/source/fresh.cove`, 1, 'import std::'.length)),
+    ['io Module', 'libc Module', 'libc Folder', 'posix Folder']);
+// A test file is offered the source root's test files, from the test build's index; another file is not, even one
+// that index answers for.
+assert.deepStrictEqual(kinds(impItems('import ', `${imp}/source/fresh_test.cove`)),
+    ['geo_test Module', 'main Module', 'net Folder', 'std Folder']);
+assert.deepStrictEqual(kinds(impItems('import ', `${imp}/source/helper.cove`)),
+    ['main Module', 'net Folder', 'std Folder']);
+// A file checked alone has its directory as its source root, so a `*_test` file there is a test file, as its own
+// line's mark says, and is offered the others.
+const looseTests = `${process.cwd()}/loose-tests`;
+fs.mkdirSync(looseTests, { recursive: true });
+require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(`${looseTests}/x_test.cove`),
+    'importable\tx_test.cove\tx_test\t1\nimportable\ty_test.cove\ty_test\t1');
+assert.deepStrictEqual(kinds(impItems('import ', `${looseTests}/x_test.cove`)), ['y_test Module']);
 // A run of lines the build skips is a faded hint that says so, none while a line of it is edited since the check.
 const { skippedIn } = require(`${process.env.EXT}/skipped.js`);
 assert.deepStrictEqual(skippedIn(handDocument).map(d => [d.range.start.line, d.range.end.line, d.range.end.character,
@@ -2346,6 +2412,100 @@ static void helper(Point *p, int *total) {
     assert.strictEqual(built.status, 0, built.stderr.toString());
     vscode.workspace.applyEdit = applyEdit;
     vscode.workspace.textDocuments = [];
+}).then(async () => {
+    // Import lists, against real checks of the project `lists`: inside an import's `{ }`, the names the list can name,
+    // what `m::name` reaches without statics outside a test file, `_` names of another file, `__` names and the names
+    // the list holds, `*` while it holds none, each inserted bare; nothing after `as`. For a module the stored index
+    // does not load, from one check of the text with the list taken out, kept until the next index, none untrusted.
+    const { listAt } = require(`${process.env.EXT}/completion.js`);
+    const lists = `${process.cwd()}/lists`;
+    fs.mkdirSync(`${lists}/source/shapes`, { recursive: true });
+    fs.writeFileSync(`${lists}/cove.project`, '[project]\nname = "lists"\n');
+    fs.writeFileSync(`${lists}/source/geo.cove`, 'struct Point {\n    int x;\n}\n\nint area(int w) {\n    return w;\n}\n');
+    fs.writeFileSync(`${lists}/source/shapes.h`, '#define SHAPES_MAX 8\nint __low(void);\n');
+    fs.writeFileSync(`${lists}/source/shapes.cove`, ['import c "shapes.h" { __low };', 'export import shapes::extra;',
+        '', 'struct Circle {', '    int r;', '}', '', 'int area(int w) {', '    return w;', '}', '',
+        'static int hidden;', 'int _private;', ''].join('\n'));
+    fs.writeFileSync(`${lists}/source/shapes/extra.cove`, 'int make(void) {\n    return 1;\n}\n');
+    // A module only the test build loads, as its test file imports it.
+    fs.writeFileSync(`${lists}/source/helper.cove`, 'int one(void) {\n    return 1;\n}\n');
+    fs.writeFileSync(`${lists}/source/helper_test.cove`, 'import helper;\nimport std::test;\n\n' +
+        '[[test]] void ones() {\n    test::check(helper::one() == 1);\n}\n');
+    const listsFile = `${lists}/source/main.cove`;
+    const listsSaved = ['import geo;', '', 'int main() {', '    return 0;', '}', ''];
+    fs.writeFileSync(listsFile, listsSaved.join('\n'));
+    vscode.workspace.textDocuments = [];
+    const listsStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+    listsStore.update(checkTarget(listsFile), childProcess.execFileSync(process.env.COVE, ['check', '--index'],
+        { cwd: lists }).toString());
+    listsStore.update(checkTarget(`${lists}/source/helper_test.cove`), childProcess.execFileSync(process.env.COVE,
+        ['check', '--tests', '--index'], { cwd: lists }).toString());
+    // The document with `lines` from line 2 on in place of line 2 (or of line 1 with `first`), `‸` the cursor.
+    const listDoc = (lines, first = false) => {
+        const typed = lines.map(text => text.replace('‸', ''));
+        const all = first ? [...typed, ...listsSaved.slice(1)] : [listsSaved[0], ...typed, ...listsSaved.slice(2)];
+        const cursor = lines.findIndex(text => text.includes('‸'));
+        const at = { line: (first ? 0 : 1) + cursor, character: lines[cursor].indexOf('‸') };
+        return { document: { uri: { fsPath: listsFile }, getText: () => all.join('\n'), lineAt: n => ({ text: all[n] }) },
+            at };
+    };
+    const listItems = async (lines, first) => {
+        const { document, at } = listDoc(lines, first);
+        return (await completer.provideCompletionItems(document, at)) ?? [];
+    };
+    const listLabels = async (lines, first) => (await listItems(lines, first)).map(i => i.label).sort();
+    assert.deepStrictEqual(await listLabels(['import shapes { ‸ }']), ['*', 'Circle', 'SHAPES_MAX', 'area', 'make']);
+    assert.deepStrictEqual(await listLabels(['import shapes { area, ‸ }']), ['Circle', 'SHAPES_MAX', 'make']);
+    assert.deepStrictEqual(await listLabels(['import shapes { ‸ , area }']), ['Circle', 'SHAPES_MAX', 'make']);
+    assert.deepStrictEqual(await listLabels(['import shapes { area as ‸ }']), []);
+    assert.deepStrictEqual(await listLabels(['import shapes {', '    area,', '    ‸', '}']),
+        ['Circle', 'SHAPES_MAX', 'make']);
+    const chosen = new Map((await listItems(['import shapes { ‸ }'])).map(i => [i.label, i]));
+    assert.deepStrictEqual([chosen.get('area').insertText, chosen.get('Circle').insertText, chosen.get('area').detail],
+        ['area', 'Circle', 'int area(int w)']);
+    covePath = `${process.cwd()}/no-such-cove`;
+    assert.deepStrictEqual(await listLabels(['import shapes { ‸ }']), ['*', 'Circle', 'SHAPES_MAX', 'area', 'make']);
+    assert.deepStrictEqual(await listLabels(['import geo { ‸ }'], true), ['*', 'Point', 'area']);
+    covePath = process.env.COVE;
+    assert.deepStrictEqual(await listLabels(['import nothing { ‸ }']), []);
+    // A file no build loads: its imports are never loaded, so its list gets nothing, not even `*`.
+    const looseLines = ['import shapes {  }', ''];
+    const looseDoc = { uri: { fsPath: `${lists}/source/loose.cove` }, getText: () => looseLines.join('\n'),
+        lineAt: n => ({ text: looseLines[n] }) };
+    assert.deepStrictEqual(await completer.provideCompletionItems(looseDoc, { line: 0, character: 16 }), []);
+    // A file only the test build loads: the extra check is the test build's, whose index answers.
+    const helperLines = ['import shapes {  }', '', 'int one(void) {', '    return 1;', '}', ''];
+    const helperDoc = { uri: { fsPath: `${lists}/source/helper.cove` }, getText: () => helperLines.join('\n'),
+        lineAt: n => ({ text: helperLines[n] }) };
+    const helperItems = await completer.provideCompletionItems(helperDoc, { line: 0, character: 16 });
+    assert.deepStrictEqual(helperItems.map(i => i.label).sort(), ['*', 'Circle', 'SHAPES_MAX', 'area', 'make']);
+    // A new index drops the kept check: none runs untrusted, and a trusted one runs again. A check that printed no
+    // index, as when cove cannot start, is not kept, so the next Ctrl+Space checks again.
+    listsStore.update(checkTarget(listsFile), childProcess.execFileSync(process.env.COVE, ['check', '--index'],
+        { cwd: lists }).toString());
+    vscode.workspace.isTrusted = false;
+    const listSpawns = spawned.length;
+    assert.deepStrictEqual(await listLabels(['import shapes { ‸ }']), []);
+    vscode.workspace.isTrusted = true;
+    assert.strictEqual(spawned.length, listSpawns);
+    covePath = `${process.cwd()}/no-such-cove`;
+    assert.deepStrictEqual(await listLabels(['import shapes { ‸ }']), []);
+    assert.strictEqual(spawned.length, listSpawns + 1);
+    covePath = process.env.COVE;
+    // An unclosed list ends at the cursor's line, not at the `}` of main's body below it.
+    assert.deepStrictEqual(await listLabels(['import shapes { ‸']), ['*', 'Circle', 'SHAPES_MAX', 'area', 'make']);
+    assert.strictEqual(spawned.length, listSpawns + 2);
+    // listAt: the statement without its list, where it ends, and none outside a list.
+    const listOf = (lines, first) => {
+        const { document, at } = listDoc(lines, first);
+        return listAt(document, at);
+    };
+    assert.strictEqual(listOf(['import shapes { ‸ }']).statement, 'import shapes;');
+    assert.strictEqual(listOf(['export import shapes::extra { ‸ }']).statement, 'export import shapes::extra;');
+    assert.strictEqual(listOf(['import shapes {', '    area,', '    ‸', '}']).end, 4);
+    assert.strictEqual(listOf(['import shapes { ‸']).end, 1);
+    assert.strictEqual(listOf(['import std::io;‸']), null);
+    assert.strictEqual(listOf(['int f() {', '    ‸', '}']), null);
 }).catch(error => {
     console.error(error);
     process.exit(1);
