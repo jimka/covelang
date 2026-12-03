@@ -17,3 +17,5 @@ struct S { int v; }
 int call() { S s = {}; return Tr::m(&s); }
 
 int boxed() { Box<int> b = {}; return b.v; }
+
+int generic() { return id<int>(0); }

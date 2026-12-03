@@ -1,0 +1,7 @@
+// A ']' that closes no bracket of the size it ends is reported where the ')' it misses belongs (spec 2.3).
+
+int sizes[sizeof(int];
+
+int main(void) {
+    return 0;
+}

@@ -1,0 +1,1 @@
+main.cove:5:5: error: expected '}' to close the enum, found 'GREEN'

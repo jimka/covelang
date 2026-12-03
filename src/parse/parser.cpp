@@ -22,6 +22,9 @@ constexpr auto TYPE_START_KEYWORDS = std::to_array<std::string_view>({
     "uint128_t",
 });
 
+/** The keywords whose parenthesized operand ends an operand, as a call's arguments do: `sizeof(x)`, `_Generic(…)`. */
+constexpr auto OPERAND_KEYWORDS = std::to_array<std::string_view>({"sizeof", "alignof", "_Alignof", "_Generic"});
+
 /** Keywords that can begin a declaration but not a type name. */
 constexpr auto DECLARATION_START_KEYWORDS = std::to_array<std::string_view>({
     "typedef",        "extern",         "static",         "auto",           "register",       "thread_local",
@@ -259,6 +262,37 @@ bool parse_module_bodies(Module &module, const TypeOracle &oracle, bool recover)
     }
 }
 
+bool parse_module_expressions(Module &module, const TypeOracle &oracle) {
+    bool ok = true;  // no answer changed and no syntax error stopped a parse; others are reported and parsing goes on
+
+    for (const PassOneAnswer &early : module.ast.pass_one_answers) {
+        bool now = early.macro ? oracle.function_macro(early.module, early.name, early.line) != nullptr
+                               : oracle.names_type(early.module, early.name, early.line);
+
+        if (now == early.answer) {
+            continue;
+        }
+
+        std::string read = early.macro ? "a call of the C macro" : early.answer ? "a type" : "a name";
+        std::string made = early.macro ? "a Cove name" : now ? "a type" : "a value";
+        std::string name = (early.module.empty() ? "" : early.module + "::") + early.name;
+        error(early.loc, "Cove read '" + name + "' here as " + read + ", as it reads this declaration before the "
+                         "module's declarations and imports, which make it " + made + " (spec 2.3)");
+        ok = false;
+    }
+
+    try {
+        for (const DeferredParse &parse : module.ast.deferred) {
+            Parser parser(module, oracle);
+            parse(parser);
+        }
+    } catch (const FatalError &) {
+        return false;
+    }
+
+    return ok;
+}
+
 Parser::Parser(Module &module, const TypeOracle &oracle)
     : _ast(module.ast), _tokens(module.tokens), _oracle(oracle), _in_test_file(module.is_test_file) {}
 
@@ -276,6 +310,7 @@ void Parser::parse_translation_unit() {
 
 void Parser::parse_function_body(Decl *function, const ImplDecl *impl) {
     _in_body = true;
+    _types_known = true;
     _pos = function->body_begin;
     push_type_params(function->type_params);
 
@@ -454,6 +489,148 @@ void Parser::skip_balanced() {
     } while (depth > 0);
 }
 
+/**
+ * Parse an expression of a declaration with `parse` where every module's type names are known, in a body or pass 2;
+ * else record `parse` with the parser's state for pass 2 (Ast::deferred), and skip to the expression's end
+ * (expression_end), as record_function_body skips a body. Pass 2 restores the state, parses, and reports with
+ * `expect(closer, context)` a parse that stops elsewhere, as the site does where the expression should end. At a
+ * declaration on a later line after a missing `;`, or the end of the file, a `;` site's pass 1 goes on quietly and
+ * pass 2 reports the missing `;` there, unless its parse ended the line there itself (end_line_at_missing); any other
+ * end the site does not expect, pass 1 reports, as when it parsed in place.
+ *
+ * @param comma_ends - a `,` outside brackets ends the expression: an enumerator's value or a bit-field width.
+ */
+void Parser::parse_or_defer(std::string_view closer, std::string_view context, bool comma_ends,
+                            const std::function<void(Parser &)> &parse) {
+    if (_types_known) {
+        parse(*this);
+
+        return;
+    }
+
+    size_t end = expression_end(closer, comma_ends);
+    std::vector<std::unordered_map<std::string, bool>> scopes(_scopes.begin() + 1, _scopes.end());
+    auto site_end = [closer = std::string(closer), comma_ends](const Token &token) {
+        return token.is(closer) || (comma_ends && token.is(","));
+    };
+    bool closes = _tokens[end].is(")") || _tokens[end].is("]") || _tokens[end].is("}");
+    bool line_end = _tokens[end].kind == TokenKind::Eof || _tokens[end].loc.line > _tokens[end - 1].loc.line;
+    _missing_at = site_end(_tokens[end]) || closes || !line_end ? _missing_at : end;
+
+    // The file scope is not kept: in pass 2 the oracle answers for it from the collected declarations.
+    _ast.deferred.push_back([begin = _pos, end, printed = _printed, self_scope = _self_scope, impl = _impl,
+                             statement_start = _statement_start, scopes, site_end, closer = std::string(closer),
+                             context = std::string(context), parse](Parser &later) {
+        later._pos = begin;
+        later._printed = printed;
+        later._self_scope = self_scope;
+        later._impl = impl;
+        later._statement_start = statement_start;
+        later._scopes = scopes;
+        later._types_known = true;
+        later.push_scope();  // for what the expression itself declares, as a tag in `sizeof(struct S { … })`
+        parse(later);
+
+        if (later._pos != end) {
+            later.expect(closer, context);
+        } else if (!site_end(later.peek())) {
+            later.report_missing("'" + closer + "' " + context);
+        }
+    });
+    _pos = end;
+}
+
+/**
+ * The first token from the cursor that ends an expression, decided from the tokens alone: outside brackets a `;`, a
+ * closing bracket, a `,` when `comma_ends`, a token that starts a later line than the token before it and starts a
+ * declaration (at_declaration_shape), as after a `;` missing at a line's end (expect_semicolon), or, where the site
+ * holds an expression and no type name (a `;` or `,` site), a token that no expression goes on with
+ * (starts_after_operand); the end of the file. A closing bracket of another kind than the innermost open one ends it
+ * when it is the site's `closer`, where the expression's own parse in pass 2 stops and reports it; any other, and a
+ * `;` inside parentheses or brackets, which never stands there, is reported there, so that no declaration after it is
+ * skipped as part of the expression, as a bracket still open at the end of the file is where it opens (skip_balanced).
+ */
+size_t Parser::expression_end(std::string_view closer, bool comma_ends) const {
+    std::vector<size_t> open;  // the brackets open at each token, innermost last
+    std::vector<bool> calls;   // for each, whether it opens a call's arguments or an operator's operand, `sizeof(x)`
+    bool expression_site = closer == ";" || comma_ends;
+    bool call_closed = false;  // the last closing bracket closed one
+
+    for (size_t i = _pos;; i++) {
+        const Token &token = _tokens[i];
+        std::string_view innermost = open.empty() ? "" : _tokens[open.back()].text;
+        std::string_view close = innermost == "(" ? ")" : innermost == "[" ? "]" : "}";
+        // The site's own `=` or `:` comes before an expression's first token.
+        bool later_line = (i > _pos || expression_site) && token.loc.line > _tokens[i - 1].loc.line;
+        bool closes = token.is(")") || token.is("]") || token.is("}");
+        bool ends = token.is(";") || closes || (comma_ends && token.is(",")) ||
+                    (later_line && at_declaration_shape(i - _pos)) ||
+                    (expression_site && i > _pos && starts_after_operand(i, call_closed));
+        bool stray = !open.empty() && ((closes && !token.is(close)) || (token.is(";") && close != "}"));
+
+        if (token.kind == TokenKind::Eof && !open.empty()) {
+            fatal(_tokens[open.back()].loc, "'" + std::string(innermost) + "' is never closed");
+        }
+
+        if (stray && (!closes || !token.is(closer))) {
+            fatal(token.loc, "expected '" + std::string(close) + "', found " + describe(token));
+        }
+
+        if (token.kind == TokenKind::Eof || stray || (open.empty() && ends)) {
+            return i;
+        }
+
+        if (closes) {
+            call_closed = calls.back();
+            open.pop_back();
+            calls.pop_back();
+        } else if (token.is("(") || token.is("[") || token.is("{")) {
+            const Token &before = _tokens[i - 1];
+            bool callee = before.kind == TokenKind::Identifier || before.is("]") || (before.is(")") && call_closed) ||
+                          contains(OPERAND_KEYWORDS, before.text);
+            calls.push_back(token.is("(") && callee);
+            open.push_back(i);
+        }
+    }
+}
+
+/**
+ * True if token `i` starts an operand where token `i - 1` ends one, which no expression goes on with outside brackets:
+ * a name, a keyword other than a qualifier, which a generic's type argument may end with (`id<Point const>`), or a
+ * constant other than a string literal, after a name, a constant other than a string literal, `true`, `false`,
+ * `nullptr`, `]`, `}` or the `)` of a call (`call_closed`). A string literal goes on with a macro's name (`"%" PRId64`),
+ * and the `)` of a cast with its operand.
+ */
+bool Parser::starts_after_operand(size_t i, bool call_closed) const {
+    constexpr auto QUALIFIERS = std::to_array<std::string_view>({"const", "volatile", "restrict", "_Atomic"});
+    auto value = [](const Token &token) {
+        return token.kind == TokenKind::Identifier || token.kind == TokenKind::Number ||
+               token.kind == TokenKind::CharLiteral;
+    };
+    const Token &before = _tokens[i - 1];
+    const Token &token = _tokens[i];
+    bool ends = value(before) || before.is("true") || before.is("false") || before.is("nullptr") || before.is("]") ||
+                before.is("}") || (before.is(")") && call_closed);
+
+    return ends && (value(token) || (token.kind == TokenKind::Keyword && !contains(QUALIFIERS, token.text)));
+}
+
+/**
+ * True if the token `ahead` tokens on can start a declaration and never goes on with an expression outside brackets,
+ * asking no oracle: a keyword only a type or declaration starts with, `impl`, `trait`, `[[`, a preprocessor line, or a
+ * name path followed by a name.
+ */
+bool Parser::at_declaration_shape(size_t ahead) const {
+    const Token &token = peek(ahead);
+
+    if (token.kind == TokenKind::Keyword) {
+        return contains(TYPE_START_KEYWORDS, token.text) || contains(DECLARATION_START_KEYWORDS, token.text) ||
+               token.is("impl") || token.is("trait");
+    }
+
+    return token.kind == TokenKind::Directive || at_attribute_start(ahead) || at_identifier(ahead + path_length(ahead));
+}
+
 /** Diagnose Cove keywords that are misplaced here. */
 void Parser::reject_unsupported_keyword() const {
     const Token &tok = peek();
@@ -515,8 +692,8 @@ size_t Parser::path_length(size_t ahead) const {
 /**
  * True if the name path starting `ahead` tokens on names a type.
  *
- * Unqualified names are looked up in local scopes first, then at file scope through the oracle, which in pass 1
- * knows only the C headers' typedef names.
+ * Unqualified names are looked up in local scopes first, then at file scope through the oracle. An answer the oracle
+ * gives pass 1, before the module's declarations and imports are collected, is checked in pass 2 (note_answer).
  */
 bool Parser::path_names_type(size_t ahead) const {
     constexpr size_t UNQUALIFIED_LENGTH = 1; // `name`
@@ -529,23 +706,32 @@ bool Parser::path_names_type(size_t ahead) const {
         return false;
     }
 
-    if (length == QUALIFIED_LENGTH) {
-        return _oracle.names_type(peek(ahead).text, peek(ahead + 2).text, std::nullopt);
-    }
-
-    if (length != UNQUALIFIED_LENGTH) {
+    if (length != UNQUALIFIED_LENGTH && length != QUALIFIED_LENGTH) {
         return false;
     }
 
-    std::string_view name = peek(ahead).text;
+    std::string_view module = length == QUALIFIED_LENGTH ? peek(ahead).text : "";
+    std::string_view name = peek(ahead + length - 1).text;
 
-    for (auto scope = _scopes.rbegin(); scope != _scopes.rend(); ++scope) {
+    for (auto scope = _scopes.rbegin(); module.empty() && scope != _scopes.rend(); ++scope) {
         if (auto it = scope->find(std::string(name)); it != scope->end()) {
             return it->second;
         }
     }
 
-    return _oracle.names_type("", name, c_line(peek(ahead).loc.line));
+    std::optional<uint32_t> line = c_line(peek(ahead).loc.line);
+    bool answer = _oracle.names_type(module, name, line);
+    note_answer(peek(ahead).loc, module, name, line, false, answer);
+
+    return answer;
+}
+
+/** Record an answer the oracle gave pass 1, which pass 2 asks again (Ast::pass_one_answers, spec 2.3). */
+void Parser::note_answer(const Loc &loc, std::string_view module, std::string_view name, std::optional<uint32_t> line,
+                         bool macro, bool answer) const {
+    if (!_types_known) {
+        _ast.pass_one_answers.push_back({loc, std::string(module), std::string(name), line, macro, answer});
+    }
 }
 
 bool Parser::at_type_name_start(size_t ahead) const {
@@ -577,11 +763,28 @@ std::string Parser::macro_call_text(size_t ahead) const {
     return "";
 }
 
-/** libclang's answer for the call of an unqualified function-like macro `ahead` tokens on (spec 2.4); else null. */
+/**
+ * libclang's answer for the call of a function-like macro `ahead` tokens on, `NAME(…)` or `m::NAME(…)` for one the
+ * import `m` exports (spec 2.4); else null.
+ */
 const MacroAnswer *Parser::macro_answer(size_t ahead) const {
-    std::string text = path_length(ahead) == 1 && at("(", ahead + 1) ? macro_call_text(ahead) : "";
+    constexpr size_t QUALIFIED_LENGTH = 3;  // `module :: name`
 
-    return text.empty() ? nullptr : _oracle.macro_call(peek(ahead).text, c_line(peek(ahead).loc.line), text);
+    size_t length = path_length(ahead);
+    bool call = (length == 1 || length == QUALIFIED_LENGTH) && at("(", ahead + length);
+    std::string text = call ? macro_call_text(ahead + length - 1) : "";
+
+    if (text.empty()) {
+        return nullptr;
+    }
+
+    std::string_view module = length == QUALIFIED_LENGTH ? peek(ahead).text : "";
+    std::string_view name = peek(ahead + length - 1).text;
+    std::optional<uint32_t> line = c_line(peek(ahead).loc.line);
+    const MacroAnswer *answer = _oracle.macro_call(module, name, line, text);
+    note_answer(peek(ahead).loc, module, name, line, true, answer != nullptr);
+
+    return answer;
 }
 
 /**
@@ -644,8 +847,8 @@ bool Parser::at_generic_head(size_t ahead) const {
 
 /**
  * True at `( type-name`: the parenthesis is followed by something that starts a type name, or the shape `( name ) {`,
- * which can only be a compound literal because `(x){` is never an expression. The second case lets compound literals
- * of not-yet-declared types parse in pass 1.
+ * which can only be a compound literal because `(x){` is never an expression. The second case reads an unknown name
+ * there as a type, as force_type_name does for `name name`, so that resolution reports it as one (spec 2.4).
  */
 bool Parser::at_parenthesized_type() const {
     size_t length = path_length(1);

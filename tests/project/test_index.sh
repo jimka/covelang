@@ -193,6 +193,24 @@ out=$(index 2>/dev/null)
 [[ $out == *"use|source/main.cove|6|5|1|variable|source/main.cove|5|11|struct Point"* ]]
 [[ $out == *"use|source/main.cove|8|13|5|variable|source/main.cove|7|9|int"* ]]
 [[ $out == *"use|source/main.cove|9|5|5|struct|source/geo.cove|2|8|"* ]]
+
+# A `;` missing at a file-scope initializer's line end, before a declaration that starts with a type's name, is
+# reported once, and the declaration and the bodies after it keep their records.
+cat >source/main.cove <<'COVE'
+import geo { Point };
+
+int start = 2
+Point *last;
+
+int main() {
+    Point p = { .x = start, .y = 3 };
+
+    return p.sum() + (last == nullptr);
+}
+COVE
+fails "expected ';' after declaration, found 'Point'" "$COVE" check --index
+[ "$(grep -c ': error: ' <<<"$stderr")" -eq 1 ]
+[[ $(index 2>/dev/null) == *"use|source/main.cove|9|23|4|variable|source/main.cove|4|8|struct Point *|read|"* ]]
 mv main.saved source/main.cove
 
 # --unsaved: the index describes stdin's text of geo.cove, a line lower than the saved file, which stays as it was.

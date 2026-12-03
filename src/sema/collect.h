@@ -21,9 +21,18 @@ namespace cove {
 bool collect_declarations(Program &program);
 
 /**
+ * Bind each import's module qualifier, `geo` of `import geo;`, from Import::target (spec 2.5), before pass 1, so the
+ * parser can read `geo::NAME` as the C names and macros geo exports.
+ *
+ * @returns false after reporting a qualifier bound twice.
+ */
+bool bind_import_modules(Module &module);
+
+/**
  * Type-name knowledge for parsing, answered from a module's collected scope, then from the C names it sees, typedefs
  * and macros naming a type, then from the rest of its C file, which its generated C includes (spec 2.4). Before
- * declaration collection (pass 1) the module's scope is empty, so it answers from the C names.
+ * declaration collection (pass 1) the module's scope is empty, so it answers from the C names and the import
+ * qualifiers; pass 1's answers are checked in pass 2 (parse_module_expressions).
  */
 class ModuleTypeOracle : public TypeOracle {
 public:
@@ -36,9 +45,9 @@ public:
                                 std::optional<uint32_t> line) const override;
     std::vector<MacroRole> macro_roles(const CName &macro, std::string_view name, const std::string &shape,
                                        std::optional<uint32_t> line) const override;
-    const MacroAnswer *macro_call(std::string_view name, std::optional<uint32_t> line,
+    const MacroAnswer *macro_call(std::string_view module, std::string_view name, std::optional<uint32_t> line,
                                   const std::string &text) const override;
-    bool macro_declares_at_file_scope(std::string_view name, std::optional<uint32_t> line,
+    bool macro_declares_at_file_scope(std::string_view module, std::string_view name, std::optional<uint32_t> line,
                                       const std::string &text) const override;
 
 private:

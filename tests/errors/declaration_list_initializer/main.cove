@@ -1,0 +1,7 @@
+// Cove reads a file-scope initializer once the declarations are collected (spec 2.3), and a second declarator after
+// it is still a declaration list (spec 7.3).
+int a = 1, b;
+
+int main(void) {
+    return a + b;
+}

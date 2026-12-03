@@ -260,16 +260,17 @@ DeclGroup *Parser::parse_static_assert() {
     DeclGroup *group = _ast.make<DeclGroup>(GroupKind::StaticAssert, advance().loc);
     _printed = Printed::InPlace;  // the `.c` prints it in place, as a body, where it stands at file scope
     expect("(", "after static_assert");
-    group->assert_cond = parse_conditional();
+    parse_or_defer(")", "to close static_assert", false, [group](Parser &p) {
+        group->assert_cond = p.parse_conditional();
 
-    if (accept(",")) {
-        group->assert_message = parse_string();
+        if (p.accept(",")) {
+            group->assert_message = p.parse_string();
 
-        if (group->assert_message->text.empty() && group->assert_message->args.empty()) {
-            fail_here("expected a string literal as the static_assert message");
+            if (group->assert_message->text.empty() && group->assert_message->args.empty()) {
+                p.fail_here("expected a string literal as the static_assert message");
+            }
         }
-    }
-
+    });
     expect(")", "to close static_assert");
     expect(";", "after static_assert");
 
@@ -363,7 +364,10 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
     DeclaratorName name;
     Decl *decl = _ast.make<Decl>();
     decl->group = group;
-    decl->type = parse_declarator(group->base, ctx == DeclContext::Member ? DeclaratorMode::Either : DeclaratorMode::Named, name);
+    // A member declares a name, except an unnamed bit-field, which has no declarator: C reads a member's `( name` as
+    // the name, as C23 6.7.7.3's reading of a type name there holds for parameters only.
+    bool unnamed = ctx == DeclContext::Member && at(":");
+    decl->type = parse_declarator(group->base, unnamed ? DeclaratorMode::Either : DeclaratorMode::Named, name);
     decl->name = name.name;
     decl->attrs = name.attrs;
     decl->type_params = std::move(name.type_params);
@@ -376,9 +380,8 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
         check_generic_declaration(*decl, ctx);
 
         if (accept(":")) {
-            decl->bit_width = parse_conditional();
-        } else if (name.name.name.empty()) {
-            fail_here("expected a member name, found " + std::string(peek().text));
+            parse_or_defer(";", "after declaration", true,
+                           [decl](Parser &p) { decl->bit_width = p.parse_conditional(); });
         }
 
         return decl;
@@ -393,8 +396,17 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
         record_function_body(decl, ctx);
         decl->end_loc = previous_loc();
     } else if (accept("=")) {
+        decl->has_init = true;
         Printed outer = std::exchange(_printed, Printed::InPlace);
-        decl->init = parse_initializer();
+        parse_or_defer(";", "after declaration", false, [decl, ctx](Parser &p) {
+            decl->init = p.parse_initializer();
+
+            // Pass 1 skipped to the `;`, so pass 2 finds a second declarator (spec 7.3); a body leaves its `,` to
+            // parse_one_declarator, as it may go on with a destructuring (spec 6.3).
+            if (!p._in_body && p.at(",")) {
+                p.reject_declarator_list(ctx);
+            }
+        });
         _printed = outer;
     }
 
@@ -588,7 +600,7 @@ void Parser::parse_impl_type(ImplDecl &impl) {
 
     if ((peek().kind == TokenKind::Keyword && tag == 0 && at_type_name_start(0)) ||
         (head > tag && (vector || at("*", head)))) {
-        impl.type = parse_type_name(peek().kind != TokenKind::Keyword);
+        impl.type = parse_type_name(true);
 
         return;
     }
@@ -611,7 +623,7 @@ DeclGroup *Parser::parse_impl_or_trait_function(DeclContext ctx) {
     bool in_impl = ctx == DeclContext::Impl;
     DeclGroup *group = parse_declaration(ctx, true);
     bool one_function = group->kind == GroupKind::Declarations && group->decls.size() == 1 &&
-                        group->decls[0]->is_function() && group->decls[0]->init == nullptr;
+                        group->decls[0]->is_function() && !group->decls[0]->has_init;
 
     if (!one_function) {
         fatal(group->loc, in_impl ? "an impl block can only contain function definitions (spec 3.2)"
@@ -723,7 +735,7 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
     spec.loc = peek().loc;
     uint64_t specifiers = 0;
     Type *explicit_type = nullptr;
-    Expr *bitint_width = nullptr;
+    Type *bitint = nullptr;  // the type `_BitInt(N)` gives, made at the keyword for its width (parse_bitint_width)
     uint8_t quals = 0;
 
     while (true) {
@@ -739,9 +751,10 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
             quals |= qual;
             advance();
         } else if (at("alignas") || at("_Alignas")) {
-            parse_alignment_specifier(spec);
+            parse_alignment_specifier(spec, ctx);
         } else if (explicit_type == nullptr && at("_BitInt")) {
-            bitint_width = parse_bitint_width();
+            bitint = _ast.make<Type>(TypeKind::Builtin, spec.loc);
+            parse_bitint_width(bitint);
             specifiers = add_specifier(specifiers, BITINT);
         } else if (explicit_type == nullptr && peek().kind == TokenKind::Keyword &&
                    specifier_weight(peek().text) != 0) {
@@ -750,7 +763,7 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
                    (spec.storage & STORAGE_AUTO) == 0) {
             // With `auto`, a `(` is a parenthesized declarator with an inferred type, as in `auto (x) = 1;`.
             explicit_type = parse_return_list();
-        } else if (Type *type = explicit_type == nullptr && specifiers == 0 ? parse_explicit_type_specifier(force_type_name) : nullptr) {
+        } else if (Type *type = explicit_type == nullptr && specifiers == 0 ? parse_explicit_type_specifier(force_type_name, ctx) : nullptr) {
             explicit_type = type;
 
             // A named definition ends at its closing brace (spec 7.2): what follows belongs to the next declaration.
@@ -772,9 +785,8 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
                                 (names_128 ? "; 'int128_t' and 'uint128_t' are built-in type names (spec 7.10)" : ""));
         }
 
-        explicit_type = _ast.make<Type>(TypeKind::Builtin, spec.loc);
+        explicit_type = bitint != nullptr ? bitint : _ast.make<Type>(TypeKind::Builtin, spec.loc);
         explicit_type->builtin = *kind;
-        explicit_type->bitint_width = bitint_width;
     }
 
     if (explicit_type == nullptr && (spec.storage & STORAGE_AUTO) != 0) {
@@ -904,32 +916,40 @@ bool Parser::parse_storage_or_function_specifier(DeclGroup &spec) {
     return false;
 }
 
-void Parser::parse_alignment_specifier(DeclGroup &spec) {
+void Parser::parse_alignment_specifier(DeclGroup &spec, DeclContext ctx) {
     advance();
     expect("(", "after alignas");
+    DeclGroup *group = &spec;
+    auto parse = [group](Parser &p) {
+        if (p.at_type_name_start(0)) {
+            group->align_type = p.parse_type_name(false);
+        } else {
+            group->align_expr = p.parse_conditional();
+        }
+    };
 
-    if (at_type_name_start(0)) {
-        spec.align_type = parse_type_name(false);
+    // A parameter's or a type name's specifiers are a temporary that keeps no alignment, read at once.
+    if (ctx == DeclContext::Param || ctx == DeclContext::TypeName) {
+        parse(*this);
     } else {
-        spec.align_expr = parse_conditional();
+        parse_or_defer(")", "to close alignas", false, parse);
     }
 
     expect(")", "to close alignas");
 }
 
-Expr *Parser::parse_bitint_width() {
+/** Parse `_BitInt(N)`'s width into `type`, the builtin type it gives. */
+void Parser::parse_bitint_width(Type *type) {
     advance();
     expect("(", "after _BitInt");
-    Expr *width = parse_conditional();
+    parse_or_defer(")", "to close _BitInt", false, [type](Parser &p) { type->bitint_width = p.parse_conditional(); });
     expect(")", "to close _BitInt");
-
-    return width;
 }
 
 /** Parse a type specifier that is not a builtin keyword, or return null if there is none at the cursor. */
-Type *Parser::parse_explicit_type_specifier(bool force_type_name) {
+Type *Parser::parse_explicit_type_specifier(bool force_type_name, DeclContext ctx) {
     if (at("struct") || at("union") || at("enum")) {
-        return parse_tag_specifier();
+        return parse_tag_specifier(ctx);
     }
 
     if (at("typeof") || at("typeof_unqual")) {
@@ -945,11 +965,12 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name) {
     }
 
     const MacroAnswer *macro = macro_answer(0);
+    size_t name_at = macro != nullptr ? path_length(0) - 1 : 0;  // the macro's name, after a qualifier `m::`
 
     // A macro call that names a type is printed as written, its arguments being C tokens (spec 2.4).
     if (macro != nullptr && macro->type != nullptr) {
         Type *type = _ast.make<Type>(TypeKind::Macro, peek().loc);
-        type->macro_text = macro_call_text(0);
+        type->macro_text = macro_call_text(name_at);
         type->macro_type = macro->type;
         type->name = parse_name_path();
         skip_balanced();
@@ -959,8 +980,10 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name) {
 
     // Where only a type may come, the reason the call names none: libclang's, or that it declares (spec 2.4).
     if (macro != nullptr && force_type_name) {
-        std::string text = macro_call_text(0);
-        bool declares = !macro->declares.empty() || _oracle.macro_declares_at_file_scope(peek().text, c_line(peek().loc.line), text);
+        std::string text = macro_call_text(name_at);
+        std::string_view module = name_at == 0 ? "" : peek().text;
+        bool declares = !macro->declares.empty() ||
+                        _oracle.macro_declares_at_file_scope(module, peek(name_at).text, c_line(peek().loc.line), text);
         std::string why = declares ? "it expands to declarations, which Cove reads only in a function body; put the "
                                      "call in a header and import it with 'import c'"
                           : macro->problem.empty() ? "its expansion is an expression"
@@ -982,7 +1005,7 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name) {
     return nullptr;
 }
 
-Type *Parser::parse_tag_specifier() {
+Type *Parser::parse_tag_specifier(DeclContext ctx) {
     const Token &keyword = advance();
     TagDecl *tag = _ast.make<TagDecl>(tag_kind_of(keyword.text), keyword.loc);
     tag->attrs = parse_attributes();
@@ -1003,9 +1026,14 @@ Type *Parser::parse_tag_specifier() {
         }
     }
 
-    if (tag->kind == TagKind::Enum && at(":") && at_type_name_start(1)) {
+    // C23 6.7.2.2: an enum with a fixed type is a definition or `enum E : T;`. A member declaration must declare a
+    // member, and a type name of `_Generic` goes on with `:`, so there a `:` with no body after it is not the type's:
+    // an unnamed bit-field's width, or the association's value. The shape decides, so no type knowledge is needed.
+    bool own_colon = ctx == DeclContext::Member || ctx == DeclContext::TypeName;
+
+    if (tag->kind == TagKind::Enum && at(":") && (!own_colon || at_enum_body_after_base())) {
         advance();
-        tag->enum_base = parse_type_name(false);
+        tag->enum_base = parse_type_name(true);
     }
 
     if (at("{")) {
@@ -1034,6 +1062,24 @@ Type *Parser::parse_tag_specifier() {
     type->tag = tag;
 
     return type;
+}
+
+/**
+ * True if the first `{`, `;`, `,` or `}` after the `:` at the cursor, outside parentheses and brackets, is a `{`, which
+ * opens an enum's body after its fixed type; false at the end of the file or a bracket the `:` did not open.
+ */
+bool Parser::at_enum_body_after_base() const {
+    int depth = 0;
+
+    for (size_t ahead = 1; peek(ahead).kind != TokenKind::Eof && depth >= 0; ahead++) {
+        if (depth == 0 && (at("{", ahead) || at(";", ahead) || at(",", ahead) || at("}", ahead))) {
+            return at("{", ahead);
+        }
+
+        depth += at("(", ahead) || at("[", ahead) ? 1 : at(")", ahead) || at("]", ahead) ? -1 : 0;
+    }
+
+    return false;
 }
 
 void Parser::parse_struct_body(TagDecl *tag) {
@@ -1103,17 +1149,19 @@ void Parser::parse_enum_body(TagDecl *tag) {
     expect("{", "");
 
     while (!at("}")) {
-        Enumerator enumerator;
+        Enumerator &enumerator = tag->enumerators.emplace_back();
         enumerator.owner = tag;
         enumerator.name = expect_declared_name("an enumerator name");
         enumerator.attrs = parse_attributes();
 
         if (accept("=")) {
-            enumerator.value = parse_conditional();
+            size_t index = tag->enumerators.size() - 1;
+            parse_or_defer("}", "to close the enum", true,
+                           [tag, index](Parser &p) { tag->enumerators[index].value = p.parse_conditional(); });
         }
 
-        declare(enumerator.name.name, false);
-        tag->enumerators.push_back(std::move(enumerator));
+        // After its value, as C23 6.2.1 scopes it.
+        declare(tag->enumerators.back().name.name, false);
 
         if (!accept(",")) {
             break;
@@ -1128,13 +1176,13 @@ Type *Parser::parse_typeof_specifier() {
     Type *type = _ast.make<Type>(TypeKind::Typeof, keyword.loc);
     type->typeof_unqual = keyword.is("typeof_unqual");
     expect("(", "after typeof");
-
-    if (at_type_name_start(0)) {
-        type->typeof_type = parse_type_name(false);
-    } else {
-        type->typeof_expr = parse_expression();
-    }
-
+    parse_or_defer(")", "to close typeof", false, [type](Parser &p) {
+        if (p.at_type_name_start(0)) {
+            type->typeof_type = p.parse_type_name(false);
+        } else {
+            type->typeof_expr = p.parse_expression();
+        }
+    });
     expect(")", "to close typeof");
 
     return type;
@@ -1143,7 +1191,7 @@ Type *Parser::parse_typeof_specifier() {
 Type *Parser::parse_atomic_specifier() {
     Type *type = _ast.make<Type>(TypeKind::AtomicSpecifier, advance().loc);
     expect("(", "after _Atomic");
-    type->base = parse_type_name(false);
+    type->base = parse_type_name(true);  // `_Atomic(` takes only a type
     expect(")", "to close _Atomic");
 
     return type;
@@ -1217,7 +1265,11 @@ Type *Parser::parse_nested_declarator(Type *base, DeclaratorMode mode, Declarato
     return type;
 }
 
-/** True if a `(` at the cursor starts a parenthesized declarator rather than a parameter list. */
+/**
+ * True if a `(` at the cursor starts a parenthesized declarator rather than a parameter list. A declarator that must
+ * declare a name reads `( name` as one without asking whether the name is a type: with a type there the declaration
+ * would declare no name, which C does not allow.
+ */
 bool Parser::at_nested_declarator(DeclaratorMode mode) const {
     if (!at("(")) {
         return false;
@@ -1227,7 +1279,9 @@ bool Parser::at_nested_declarator(DeclaratorMode mode) const {
         return true;
     }
 
-    return mode != DeclaratorMode::Abstract && at_identifier(1) && !path_names_type(1);
+    bool named = mode == DeclaratorMode::Named;
+
+    return at_identifier(1) && (named || (mode == DeclaratorMode::Either && !path_names_type(1)));
 }
 
 Type *Parser::parse_declarator_suffix(Type *base) {
@@ -1260,7 +1314,8 @@ Type *Parser::parse_array_suffix(Type *base) {
         advance();
         array->array_star = true;
     } else if (!at("]")) {
-        array->array_size = parse_assignment();
+        parse_or_defer("]", "to close the array size", false,
+                       [array](Parser &p) { array->array_size = p.parse_assignment(); });
     }
 
     expect("]", "to close the array size");

@@ -1,0 +1,31 @@
+// File-scope values whose tokens go on where a value could end: a cast after a cast, a call's result called, a string
+// literal and a macro's name, and a value on the line after its '=' (spec 2.3).
+import std::io;
+import c "inttypes.h";
+
+enum Letter {
+    LETTER = (int)(char)'x',
+    NEXT,
+}
+
+int twice(int x) {
+    return 2 * x;
+}
+
+int (*pick(void))(int) {
+    return twice;
+}
+
+long wide = (long)(int)(unsigned)sizeof(int);
+const char *format = "%" PRId64;
+int below =
+    3;
+
+int main(void) {
+    int called = pick()(4);
+
+    io::printf("%d %d %ld ", LETTER, NEXT, wide);
+    io::printf("%d %d %d\n", format[0] == '%', below, called);
+
+    return 0;
+}

@@ -1,0 +1,7 @@
+// A file-scope array size that stops before its ']' is reported where it stops, as one read in place (spec 2.3).
+
+int sizes[sizeof(int) 4];
+
+int main(void) {
+    return 0;
+}

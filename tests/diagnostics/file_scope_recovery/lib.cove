@@ -1,0 +1,6 @@
+int seed = 1
+Spot *origin;
+
+struct Spot {
+    int x;
+}

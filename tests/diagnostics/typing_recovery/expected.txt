@@ -1,3 +1,5 @@
+main.cove:84:1: error: expected ';' after declaration, found 'int'
+main.cove:90:1: error: expected a member name, found 'int'
 main.cove:19:5: error: expected a member name, found 'return'
 main.cove:25:5: error: expected ';' after expression, found 'return'
 main.cove:37:1: error: expected a name after '::', found '}'

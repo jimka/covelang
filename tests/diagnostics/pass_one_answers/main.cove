@@ -1,0 +1,11 @@
+// A declaration's form that turns on a type declared below, or on a Cove name an import list gives, is read before
+// the module's declarations and imports, so Cove reports where it read otherwise (spec 2.3).
+import c "vec.h";
+import geo { VEC };
+
+void take(int (Later));
+VEC(int) *items;
+
+struct Later { int v; }
+
+int main(void) { return 0; }

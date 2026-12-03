@@ -1,0 +1,7 @@
+// A declarator that must declare a name reads '( name' as a parenthesized declarator; any other '(' is no name.
+
+int (3);
+
+int main(void) {
+    return 0;
+}

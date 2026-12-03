@@ -108,7 +108,7 @@ class Parser {
 public:
     /**
      * @param module - module whose tokens are parsed and whose Ast receives the nodes.
-     * @param oracle - file-scope type-name knowledge; in pass 1 only the C headers' typedef names.
+     * @param oracle - file-scope type-name knowledge: before collection the C headers' names and the import qualifiers.
      */
     Parser(Module &module, const TypeOracle &oracle);
 
@@ -134,6 +134,11 @@ private:
     Ident expect_declared_name(std::string_view what);
     [[noreturn]] void fail_here(const std::string &message) const;
     void skip_balanced();
+    void parse_or_defer(std::string_view closer, std::string_view context, bool comma_ends,
+                        const std::function<void(Parser &)> &parse);
+    size_t expression_end(std::string_view closer, bool comma_ends) const;
+    bool at_declaration_shape(size_t ahead) const;
+    bool starts_after_operand(size_t i, bool call_closed) const;
     void reject_unsupported_keyword() const;
     std::string tokens_text(size_t begin, size_t end) const;
     std::optional<std::vector<MacroPiece>> comma_pieces() const;
@@ -148,6 +153,8 @@ private:
     void push_type_params(const std::vector<TypeParam> &params);
     size_t path_length(size_t ahead) const;
     bool path_names_type(size_t ahead) const;
+    void note_answer(const Loc &loc, std::string_view module, std::string_view name, std::optional<uint32_t> line,
+                     bool macro, bool answer) const;
     bool at_type_name_start(size_t ahead) const;
     std::string macro_call_text(size_t ahead) const;
     const MacroAnswer *macro_answer(size_t ahead) const;
@@ -200,10 +207,11 @@ private:
     void parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_type_name);
     void check_specifiers_allowed(const DeclGroup &spec, DeclContext ctx) const;
     bool parse_storage_or_function_specifier(DeclGroup &spec);
-    void parse_alignment_specifier(DeclGroup &spec);
-    Expr *parse_bitint_width();
-    Type *parse_explicit_type_specifier(bool force_type_name);
-    Type *parse_tag_specifier();
+    void parse_alignment_specifier(DeclGroup &spec, DeclContext ctx);
+    void parse_bitint_width(Type *type);
+    Type *parse_explicit_type_specifier(bool force_type_name, DeclContext ctx);
+    Type *parse_tag_specifier(DeclContext ctx);
+    bool at_enum_body_after_base() const;
     void parse_struct_body(TagDecl *tag);
     DeclGroup *parse_compose_member(const TagDecl &tag);
     void parse_enum_body(TagDecl *tag);
@@ -321,8 +329,11 @@ private:
     /** True between the two halves of a `>>` that closes two type argument lists: the first `>` is consumed. */
     bool _split_greater = false;
 
-    /** True in the pass-2 parser, which parses only function bodies, where `??` and `?.` are allowed (spec 4.4). */
+    /** True in the pass-2 parser of a function body, where `??` and `?.` are allowed (spec 4.4). */
     bool _in_body = false;
+
+    /** True in a parser that knows every module's type names: pass 2's, for a body or a deferred expression. */
+    bool _types_known = false;
 };
 
 } // namespace cove

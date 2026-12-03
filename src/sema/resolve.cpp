@@ -1610,18 +1610,9 @@ private:
      */
     void resolve_call_arguments(Expr *call) {
         const NamePath *callee = call->lhs->kind == ExprKind::Name ? &call->lhs->name : nullptr;
-        auto special = [](const Expr *arg) { return arg->macro_role.kind != MacroRole::Value || arg->macro_span > 1; };
 
         if (callee != nullptr && !call->preprocessor_split && is_unknown_name(*callee)) {
             assign_untold_roles(call);
-        }
-
-        // In pass 1 a Cove declaration later in the file is not known yet, so the call was read as the macro's.
-        if (callee != nullptr && call->preprocessor_split && callee->sym != nullptr &&
-            std::ranges::any_of(call->args, special)) {
-            const std::string &name = callee->segments.back().name;
-            error(callee->loc(), "'" + name + "' is read here as a call of the C macro '" + name + "', because its " +
-                                     "Cove declaration comes later in the file; declare it above this line (spec 2.4)");
         }
 
         for (Expr *arg : call->args) {

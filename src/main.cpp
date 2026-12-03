@@ -504,7 +504,7 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
 
 /**
  * Lex every module, drop the lines the C compiler's `#if`s skip, read the C headers with each module's preprocessor
- * lines, then parse, collect, resolve and
+ * lines, then parse the declarations, collect, parse the file-scope expressions, parse the bodies, resolve and
  * type-check every module, then report the names resolution could not place, asking the C compiler about those no
  * header declares, then find the unused imports for the warning or the index that asks, then print the C and write it
  * into `c_dir`. Each stage runs only if the previous one succeeded, except that `check_only` goes on past function
@@ -544,11 +544,22 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     // The parser reads a macro call as the C Cove prints there sees it, after the file's own lines above it (spec 2.4).
     for (const auto &module : program.modules) {
         cove::find_hoisted_lines(*module);
+        ok = cove::bind_import_modules(*module) && ok;
         cove::ModuleTypeOracle oracle(program, *module, reader);
         ok = cove::parse_module_declarations(*module, oracle) && ok;
     }
 
     if (!ok || !cove::collect_declarations(program) || !cove::collect_tests(program)) {
+        return done(false);
+    }
+
+    // The file-scope expressions, once every module's type names are known (spec 2.3).
+    for (const auto &module : program.modules) {
+        cove::ModuleTypeOracle oracle(program, *module, reader);
+        ok = cove::parse_module_expressions(*module, oracle) && ok;
+    }
+
+    if (!ok) {
         return done(false);
     }
 

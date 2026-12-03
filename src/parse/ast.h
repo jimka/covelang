@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -37,6 +39,7 @@ struct TagInfo;
 struct Field;
 struct ImplDecl;
 struct TraitDecl;
+class Parser;
 
 struct Ident {
     std::string name;
@@ -359,7 +362,8 @@ struct Decl {
     Ident name;
     Type *type = nullptr;
     Attributes attrs;
-    Initializer *init = nullptr;
+    Initializer *init = nullptr;      // null until pass 2 parses it at file scope (has_init)
+    bool has_init = false;            // the declarator has an `=` initializer
     Expr *bit_width = nullptr;
     DeclGroup *group = nullptr;
 
@@ -867,10 +871,28 @@ const Expr *lane_group_of(const Expr *expr);
 /** The operand `e` stores into: an assignment's left side, the operand of `++` or `--`; else null. */
 const Expr *written_operand(const Expr &e);
 
+/**
+ * A file-scope expression that pass 1 skips and pass 2 parses into its place, once every module's type names are
+ * known (spec 2.3): it restores the parser's state at the expression's first token, parses it, and checks its end.
+ */
+using DeferredParse = std::function<void(Parser &)>;
+
+/** An answer pass 1 had from the oracle about a declaration's own form, which pass 2 asks again (spec 2.3). */
+struct PassOneAnswer {
+    Loc loc;                          // the name's first token
+    std::string module;               // its qualifier, empty for none
+    std::string name;
+    std::optional<uint32_t> line;     // the `.c` line the question was asked for (Parser::c_line)
+    bool macro = false;               // a function-like macro call in a type's place, else names_type
+    bool answer = false;              // a type, or a macro
+};
+
 /** Owns all AST nodes of one module and lists its top-level declarations in source order. */
 class Ast {
 public:
     std::vector<DeclGroup *> items;
+    std::vector<DeferredParse> deferred;          // pass 1's file-scope expressions, in the order it skips them
+    std::vector<PassOneAnswer> pass_one_answers;  // pass 1's answers about declarations' forms
 
     /** Every node of one kind, in the order they were made (cove check --index). */
     template <typename Node>

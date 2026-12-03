@@ -1,0 +1,7 @@
+// A closer that no bracket of a file-scope initializer opened is where the declaration misses its ';' (spec 2.3).
+
+int x = 1);
+
+int main(void) {
+    return x;
+}

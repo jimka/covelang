@@ -1,0 +1,7 @@
+// A file-scope initializer whose bracket never closes is reported at the bracket, before any declaration after it is
+// read as part of it (spec 2.3).
+int x = abs(1
+
+int main(void) {
+    return x;
+}

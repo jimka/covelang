@@ -1,1 +1,0 @@
-'PICK' is read here as a call of the C macro 'PICK', because its Cove declaration comes later in the file; declare it above this line (spec 2.4)
