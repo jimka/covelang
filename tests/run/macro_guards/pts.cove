@@ -1,0 +1,10 @@
+// A module whose own `#include` brings the type that its copy of cmp's generic takes, so the copy's prototype comes
+// after the module's own lines.
+import cmp;
+#include "pt.h"
+
+int kept(int v) {
+    pt p = { v };
+
+    return cmp::same<pt>(p).v;
+}

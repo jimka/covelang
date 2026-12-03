@@ -15,6 +15,7 @@ import geo;
 struct Shape { float x; float y; }
 struct Circle { compose Shape base; float r; }
 typedef struct { int a; int b; } Pair;
+int b = 0;
 
 // At file scope a type declared earlier in the module is a type argument too; this is spec 5.1's example.
 static_assert(offsetof(Circle, base.x) == 0);

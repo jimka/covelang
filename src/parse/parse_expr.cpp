@@ -2,6 +2,7 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
+#include <algorithm>
 #include <array>
 #include <utility>
 
@@ -294,20 +295,22 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
             Expr *call = _ast.make<Expr>(ExprKind::Call, loc);
             call->lhs = expr;
 
-            bool bare = expr->kind == ExprKind::Name && !expr->name.is_qualified();
-            const CName *macro = bare ? _oracle.function_macro(expr->name.segments[0].name) : nullptr;
+            // A function-like macro's arguments are the C preprocessor's (spec 2.4).
+            const std::vector<Ident> &path = expr->name.segments;
+            bool named = expr->kind == ExprKind::Name && path.size() <= 2;
+            const CName *macro = named ? _oracle.function_macro(path.size() == 2 ? path[0].name : "",
+                                                                path.back().name, c_line(path.back().loc.line))
+                                       : nullptr;
+            std::optional<std::vector<MacroPiece>> pieces = macro != nullptr ? macro_pieces(*macro) : std::nullopt;
 
-            while (!at(")")) {
-                // `...e` forwards the va_list e, and ends the list (spec 7.6). An argument past a macro's parameters
-                // goes to its variadic part, the last.
-                const std::vector<bool> *uses = macro != nullptr && !macro->uses.empty() ? &macro->uses : nullptr;
-                bool dropped = uses != nullptr && !(*uses)[std::min(call->args.size(), uses->size() - 1)];
-                size_t start = _pos;
-                call->forwards_va = !dropped && accept("...");
-                call->args.push_back(dropped               ? parse_dropped_argument()
-                                     : call->forwards_va ? parse_assignment()
-                                                         : parse_call_argument());
-                call->args.back()->macro_arg_text = macro != nullptr ? tokens_text(start, _pos) : "";
+            if (pieces) {
+                parse_macro_arguments(call, *macro, *pieces);
+            }
+
+            while (!pieces && !at(")")) {
+                // `...e` forwards the va_list e, and ends the list (spec 7.6).
+                call->forwards_va = accept("...");
+                call->args.push_back(call->forwards_va ? parse_assignment() : parse_call_argument());
 
                 if (call->forwards_va || !accept(",")) {
                     break;
@@ -389,21 +392,106 @@ Expr *Parser::parse_call_argument() {
 }
 
 /**
- * An argument of a function-like macro call that the macro's expansion drops in this build (CName::uses): its tokens
- * up to the `,` or `)` that ends it, where only parentheses nest, as C reads a macro's arguments, kept as text alone,
- * since C never compiles them (spec 2.4).
+ * The arguments of the call of `macro` whose `(` was just read, as the C preprocessor splits them (C23 6.10.5): at each
+ * `,` outside nested parentheses, brackets and braces counting for nothing. A macro without parameters called as
+ * `F()` gets none, any other `()` one empty argument. Null when the parentheses do not close.
  */
-Expr *Parser::parse_dropped_argument() {
-    Expr *arg = _ast.make<Expr>(ExprKind::IntLiteral, peek().loc);
+std::optional<std::vector<MacroPiece>> Parser::macro_pieces(const CName &macro) const {
+    std::vector<MacroPiece> pieces;
+    size_t begin = _pos;
     int depth = 0;
-    arg->dropped = true;
 
-    while (peek().kind != TokenKind::Eof && (depth > 0 || (!at(",") && !at(")")))) {
-        depth += static_cast<int>(at("(")) - static_cast<int>(at(")"));
-        advance();
+    for (size_t i = _pos; i < _tokens.size() && _tokens[i].kind != TokenKind::Eof; i++) {
+        bool last = depth == 0 && _tokens[i].is(")");
+
+        if (last || (depth == 0 && _tokens[i].is(","))) {
+            pieces.push_back({begin, i});
+            begin = i + 1;
+        }
+
+        if (last) {
+            bool none = macro.params == 0 && !macro.variadic && pieces.size() == 1 && pieces[0].begin == i;
+
+            return none ? std::vector<MacroPiece>{} : pieces;
+        }
+
+        depth += static_cast<int>(_tokens[i].is("(")) - static_cast<int>(_tokens[i].is(")"));
     }
 
-    return arg;
+    return std::nullopt;
+}
+
+/**
+ * Parse the arguments of `call`, a call of `macro`, from its `pieces` (macro_pieces), each by how the expansion uses
+ * it (TypeOracle::macro_roles), and mark the call preprocessor_split. A call with the wrong number of pieces, which
+ * the checker reports, asks no roles: each piece is kept as written. An argument that Cove's grammar continues past a
+ * `,`, as a compound literal, spans several pieces: it has their role when they share one, else it is a value, with a
+ * warning that the macro uses the pieces apart (spec 2.4).
+ */
+void Parser::parse_macro_arguments(Expr *call, const CName &macro, const std::vector<MacroPiece> &pieces) {
+    const std::vector<Ident> &path = call->lhs->name.segments;
+    std::string shape;
+
+    for (const MacroPiece &piece : pieces) {
+        shape += piece.begin == piece.end ? 'e' : 'a';
+    }
+
+    bool counted = macro.variadic ? pieces.size() >= macro.params : pieces.size() == macro.params;
+    std::vector<MacroRole> roles = counted ? _oracle.macro_roles(macro, path.back().name, shape)
+                                           : std::vector<MacroRole>(pieces.size(), MacroRole{MacroRole::Other});
+    call->preprocessor_split = true;
+
+    for (size_t j = 0; j < pieces.size();) {
+        Expr *arg = parse_macro_argument(pieces[j], roles.at(j));
+        auto spanned = std::ranges::find(pieces.begin() + static_cast<std::ptrdiff_t>(j), pieces.end(), _pos,
+                                         &MacroPiece::end);
+
+        if (spanned == pieces.end()) {
+            fail_here("expected ',' or ')' after this argument of '" + path.back().name + "'");
+        }
+
+        auto k = static_cast<size_t>(spanned - pieces.begin());
+        bool shared = std::all_of(roles.begin() + static_cast<std::ptrdiff_t>(j),
+                                  roles.begin() + static_cast<std::ptrdiff_t>(k) + 1,
+                                  [&](const MacroRole &role) { return role == roles[j]; });
+
+        if (!shared) {
+            warning(_tokens[pieces[j].end].loc, "the C preprocessor splits this argument of '" + path.back().name +
+                                                     "' here, into " + std::to_string(k - j + 1) + " arguments that '" +
+                                                     path.back().name + "' uses in different ways; Cove checks it " +
+                                                     "as one expression (spec 2.4)");
+        }
+
+        arg->macro_role = shared ? roles[j] : MacroRole{};
+        arg->macro_span = static_cast<uint8_t>(k - j + 1);
+        arg->macro_arg_text = tokens_text(pieces[j].begin, _pos);
+        call->args.push_back(arg);
+        j = k + 1;
+        _pos += j < pieces.size() ? 1 : 0;  // the `,` before the next piece
+    }
+}
+
+/**
+ * One argument of a macro call from its first `piece`, by its `role`: an empty one, or one C looks nothing up in, as
+ * its tokens (ExprKind::MacroTokens), not parsed; a type where only a type may stand, an unknown name included, else
+ * an expression or a type name (parse_call_argument).
+ */
+Expr *Parser::parse_macro_argument(const MacroPiece &piece, MacroRole role) {
+    if (piece.begin == piece.end || role.kind == MacroRole::Other) {
+        Expr *arg = _ast.make<Expr>(ExprKind::MacroTokens, peek().loc);
+        _pos = piece.end;
+
+        return arg;
+    }
+
+    if (role.kind == MacroRole::Type && at_identifier()) {
+        Expr *arg = _ast.make<Expr>(ExprKind::TypeArg, peek().loc);
+        arg->type = parse_type_name(true);
+
+        return arg;
+    }
+
+    return parse_call_argument();
 }
 
 Expr *Parser::parse_primary() {

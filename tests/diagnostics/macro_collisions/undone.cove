@@ -1,0 +1,17 @@
+// An `#undef` at file scope removes a header's macro from the whole `.c`, which uncovers a function the macro hides.
+import c "names.h";
+import c "ctype.h";
+import chars;
+#undef slot
+#undef limit
+#undef isalpha
+
+struct Sized {
+    char data[limit];
+}
+
+int letters(void) {
+    int slot = 2;
+
+    return slot + isalpha('a') + chars::isalpha('b') + limit;
+}

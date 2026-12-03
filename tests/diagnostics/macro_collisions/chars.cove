@@ -1,0 +1,2 @@
+// A module whose header defines `isalpha` as a macro over the function of that name.
+import c "ctype.h";

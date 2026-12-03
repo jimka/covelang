@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "parse/parser.h"
 #include "sema/lookup.h"
 #include "sema/names.h"
 #include "sema/tests.h"
@@ -69,28 +70,11 @@ void hoist(Module &module, const DeclGroup *group, std::unordered_set<std::strin
 
 /**
  * Fill `module.hoisted` with the file-scope preprocessor lines its `.c` prints at the top, in source order: each
- * `#define`, `#undef`, `#include`, `#error` and `#warning`, the C compiler having decided the conditionals
- * (decide_conditionals), until the first line inside a body, `module.kept_in_place`, so that every preprocessor line
- * keeps its order; `#pragma` and `#line` stay in place without stopping it (spec 2.4).
+ * `#define`, `#undef`, `#include`, `#error` and `#warning` before `module.kept_in_place` (find_macro_lines), so that
+ * every preprocessor line keeps its order (spec 2.4), and report one that gives a macro of the file a second meaning.
  */
 void find_hoisted_directives(Module &module) {
-    std::unordered_set<uint32_t> file_scope;  // the lines of the file-scope preprocessor lines
     std::unordered_set<std::string> defined;
-
-    for (const DeclGroup *group : module.ast.items) {
-        if (group->kind == GroupKind::Directive) {
-            file_scope.insert(group->loc.line);
-        }
-    }
-
-    auto stays = [](const std::string &word) { return word == "pragma" || word == "line"; };
-
-    for (const Token &token : module.tokens) {
-        if (module.kept_in_place == nullptr && token.kind == TokenKind::Directive &&
-            !file_scope.contains(token.loc.line) && !stays(directive_name(token.text))) {
-            module.kept_in_place = &token;
-        }
-    }
 
     for (const DeclGroup *group : module.ast.items) {
         std::string word = group->kind == GroupKind::Directive ? directive_name(group->directive) : "";
@@ -105,6 +89,46 @@ void find_hoisted_directives(Module &module) {
         }
     }
 }
+
+} // namespace
+
+void find_macro_lines(Module &module) {
+    std::vector<DirectivePlace> places = directive_places(module.tokens);
+    auto stays = [](const std::string &word) { return word == "pragma" || word == "line"; };
+    size_t index = 0;
+
+    for (const Token &token : module.tokens) {
+        bool file_scope = token.kind == TokenKind::Directive && places[index++] == DirectivePlace::FileScope;
+
+        if (module.kept_in_place == nullptr && token.kind == TokenKind::Directive && !file_scope &&
+            !stays(directive_name(token.text))) {
+            module.kept_in_place = &token;
+        }
+    }
+
+    std::unordered_set<std::string> hoisted_defines;
+    index = 0;
+
+    for (const Token &token : module.tokens) {
+        bool directive = token.kind == TokenKind::Directive;
+        bool file_scope = directive && places[index++] == DirectivePlace::FileScope;
+        std::string word = directive ? directive_name(token.text) : "";
+        std::string name = word == "define" || word == "undef" ? macro_name(std::string(token.text)) : "";
+        bool hoisted =
+            file_scope && (module.kept_in_place == nullptr || token.loc.offset < module.kept_in_place->loc.offset);
+
+        // A hoisted `#undef` of a name a hoisted `#define` defines is an error already (hoist).
+        if (!name.empty() && !(hoisted && word == "undef" && hoisted_defines.contains(name))) {
+            module.macro_lines[name].emplace_back(token.loc.line, hoisted, word == "undef");
+        }
+
+        if (hoisted && word == "define") {
+            hoisted_defines.insert(name);
+        }
+    }
+}
+
+namespace {
 
 /** Resolves the names of one module. */
 class Resolver {
@@ -332,6 +356,7 @@ private:
             break;
         case TypeKind::Macro:
             resolve_value_name(type->name);  // a C name; its arguments are C tokens (spec 2.4)
+            note_written_text(type->macro_text.substr(type->macro_text.find('(')));
             break;
         case TypeKind::AtomicSpecifier:
             resolve_type(type->base);
@@ -426,6 +451,11 @@ private:
 
         for (DeclGroup *member : tag->members) {
             resolve_group(member, false);
+
+            // A file-scope type is printed in the types header, after the module's headers and before its own lines.
+            for (const Decl *field : member->kind == GroupKind::Directive ? std::vector<Decl *>{} : member->decls) {
+                check_written_name(field->name, false, true);
+            }
         }
 
         pop_scope();
@@ -673,18 +703,22 @@ private:
         }
 
         path.segments.erase(path.segments.begin(), path.segments.end() - 1);
+        _module.written_names.insert(path.segments[0].name);  // a C name prints as C spells it
 
         if (through != nullptr) {
             note_deferred_use(path.segments[0].name);  // `m::name` prints bare, as C spells it
         }
 
-        // A macro hides a declaration of its name, in either position (spec 2.4).
+        // A macro hides a declaration of its name, in either position, unless an `#undef` of the file removes it where
+        // the name is printed, which uncovers the declaration (spec 2.4).
         const std::string &name = path.segments[0].name;
-        const std::unordered_map<std::string, CName> &names = c->macros.contains(name) ? c->macros
-                                                              : as_type                  ? c->typedefs
-                                                                                         : c->values;
-        auto found = names.find(name);
-        path.c_decl = found != names.end() ? &found->second : nullptr;
+        bool undone = undone_macro(*c, name, loc);
+        const CDeclarations &hidden = through != nullptr ? through->c_exported_hidden : _module.c_visible_hidden;
+        path.c_decl = c_name_in(undone ? hidden : *c, name, as_type);
+
+        if (undone && path.c_decl == nullptr) {
+            add_finding(path, as_type, NameProblem::UndefinedMacro);
+        }
 
         if (path.c_decl != nullptr && _warn_c_names && !is_quiet_c_name(through, name)) {
             warning(loc, "'" + spelling + "' is a C name, not a Cove declaration (warn_c_names)");
@@ -694,25 +728,40 @@ private:
     }
 
     /**
+     * True if an `#undef` of the file removes `c`'s macro `name` where the name at `loc` is printed (spec 2.4): on its
+     * line of the `.c`, or at the top for a `static` declaration's types, as the parser reads it (Parser::c_line).
+     */
+    bool undone_macro(const CDeclarations &c, const std::string &name, const Loc &loc) const {
+        bool in_c_file = _printed == Printed::InPlace || _printed == Printed::Ahead;
+        uint32_t line = _printed == Printed::Ahead ? 0 : loc.line;
+
+        return in_c_file && c.macros.contains(name) && _module.undefining_line(name, line) != 0;
+    }
+
+    /**
      * Place an unqualified name that no local or Cove declaration gives, after bind_c_name (spec 2.4), by the first that
      * applies of: a name of an own preprocessor line used before it, or where the C that Cove prints there does not
-     * see it (own_line_problem), or a visible C name of the other kind, a finding; a visible C name, bound; a macro's
-     * argument (until checked-macro-calls), unchecked; one the module's C file declares but does not make visible,
-     * bound to that declaration with a warning, or left to C when it starts with `__`; an `[[export]]` name of a
-     * module's header, left to C; else a finding, which the C compiler settles where the name is (report_names).
+     * see it (own_line_problem), or a visible C name of the other kind, a finding; a visible C name, bound; one the
+     * module's C file declares but does not make visible, bound to that declaration with a warning, or left to C when
+     * it starts with `__`; an `[[export]]` name of a module's header, left to C; else a finding, which the C compiler
+     * settles where the name is (report_names).
      */
     void check_bound(NamePath &path, bool as_type) {
         const std::string &name = path.segments[0].name;
         const CName *c = path.c_decl;
 
-        // `m::name` keeps its own errors, also once bind_c_name dropped `m::` (spec 2.5).
-        if (path.is_qualified() || !path.c_module.name.empty() || _scope.ambiguous_imports.contains(name)) {
+        // `m::name` keeps its own errors, also once bind_c_name dropped `m::` (spec 2.5); so does a name an `#undef`
+        // uncovers, which bind_c_name placed.
+        if (path.is_qualified() || !path.c_module.name.empty() || _scope.ambiguous_imports.contains(name) ||
+            undone_macro(_module.c_visible, name, path.loc())) {
             return;
         }
 
         if (c != nullptr && c->directive != 0) {
             note_own_c_name(path, name);
         }
+
+        _module.written_names.insert(name);  // bound to C or left to it, it prints as written
 
         bool visible = _module.c_visible.has(name);
         std::optional<NameProblem> own = c != nullptr ? own_line_problem(path, c->directive) : std::nullopt;
@@ -723,7 +772,7 @@ private:
             add_finding(path, as_type, *own);
         } else if (visible && _module.c_visible.names_type(name) != as_type) {
             add_finding(path, as_type, NameProblem::WrongKind);
-        } else if (c != nullptr || &path == _macro_argument) {
+        } else if (c != nullptr) {
             return;
         } else if (in_file.entry != nullptr && !is_reserved_c_name(name)) {
             bool right_kind = in_file.entry->names_type(name) == as_type;
@@ -836,15 +885,6 @@ private:
         };
 
         return declares_export_name(_module, _module, name) || std::ranges::any_of(_module.imports.imports, through);
-    }
-
-    /** The name an argument is, or starts its `.` and `[]` chain with, as a member designator does: `b`, `base.x`. */
-    static const NamePath *designator_head(const Expr *arg) {
-        while ((arg->kind == ExprKind::Member && arg->op == ".") || arg->kind == ExprKind::Index) {
-            arg = arg->lhs;
-        }
-
-        return arg->kind == ExprKind::Name ? &arg->name : nullptr;
     }
 
     /**
@@ -1196,11 +1236,35 @@ private:
             return;
         }
 
-        if (replacing_define(_module, name) != 0) {
-            _module.name_findings.push_back({.problem = NameProblem::MacroReplacesName, .local = name});
+        // A declarator `name(…)`, of a parameter or a block-scope function, prints `(` after the name.
+        const Type *type = ref.param != nullptr ? ref.param->type : ref.decl != nullptr ? ref.decl->type : nullptr;
+
+        if (ref.type_param == nullptr && ref.c_name == nullptr) {
+            check_written_name(name, type != nullptr && type->kind == TypeKind::Function, false);
         }
 
         _locals.back().names[name.name] = ref;
+    }
+
+    /**
+     * Record a finding for `name`, which the module prints as written where `_printed` says (spec 2.4): a local,
+     * parameter, label or `field` that a macro of the module's C file replaces there, a function-like one where the
+     * name is `called`. A header the module's `.c` includes first sees only the module's headers.
+     */
+    void check_written_name(const Ident &name, bool called, bool field) {
+        bool header = _printed == Printed::ModuleHeader || _printed == Printed::ImplSignature ||
+                      _printed == Printed::TypesHeader;
+        MacroScope scope = header ? MacroScope::Types : MacroScope::Code;
+        _module.written_names.insert(name.name);
+
+        if (const CName *macro = _printed != Printed::Nowhere ? replacing_macro(_program, _module, name, scope, called)
+                                                              : nullptr) {
+            _module.name_findings.push_back({.problem = NameProblem::MacroReplacesName,
+                                             .local = name,
+                                             .macro = macro,
+                                             .field = field,
+                                             .called = called && macro->function_like});
+        }
     }
 
     const LocalRef *find_local(const std::string &name) const {
@@ -1287,31 +1351,127 @@ private:
             resolve_type(arg);
         }
 
-        // A function-like macro may take an argument that is no expression, as offsetof's member (until
-        // checked-macro-calls); so may a name nothing binds.
-        const NamePath *callee = expr->kind == ExprKind::Call && expr->lhs->kind == ExprKind::Name ? &expr->lhs->name
-                                                                                                   : nullptr;
-        bool macro_call = callee != nullptr && callee->sym == nullptr && callee->local == LocalRef{} &&
-                          (callee->c_decl == nullptr || callee->c_decl->function_like);
-        const NamePath *outer = _macro_argument;
-
-        // An argument the macro's expansion drops in this build is not compiled, so it is not resolved (spec 2.4).
-        for (Expr *arg : expr->args) {
-            if (arg->dropped) {
-                continue;
-            }
-
-            _names_target = arg == expr->args.front() && mock_function(*expr) != nullptr;
-            _macro_argument = macro_call ? designator_head(arg) : outer;
-            resolve_expr(arg);
-            _names_target = false;
+        if (expr->kind == ExprKind::Call) {
+            resolve_call_arguments(expr);
         }
-
-        _macro_argument = outer;
 
         for (GenericAssoc &assoc : expr->assocs) {
             resolve_type(assoc.type);
             resolve_expr(assoc.expr);
+        }
+    }
+
+    /**
+     * Resolve the arguments of `call` by how a macro's expansion uses each (spec 2.4): a value or a type as any
+     * argument, only the index expressions of a member designator, nothing of tokens C looks nothing up in. A callee
+     * nothing the frontend reads declares asks libclang how it uses its name arguments (assign_untold_roles).
+     */
+    void resolve_call_arguments(Expr *call) {
+        const NamePath *callee = call->lhs->kind == ExprKind::Name ? &call->lhs->name : nullptr;
+        auto special = [](const Expr *arg) { return arg->macro_role.kind != MacroRole::Value || arg->macro_span > 1; };
+
+        if (callee != nullptr && !call->preprocessor_split && is_unknown_name(*callee)) {
+            assign_untold_roles(call);
+        }
+
+        // In pass 1 a Cove declaration later in the file is not known yet, so the call was read as the macro's.
+        if (callee != nullptr && call->preprocessor_split && callee->sym != nullptr &&
+            std::ranges::any_of(call->args, special)) {
+            const std::string &name = callee->segments.back().name;
+            error(callee->loc(), "'" + name + "' is read here as a call of the C macro '" + name + "', because its " +
+                                     "Cove declaration comes later in the file; declare it above this line (spec 2.4)");
+        }
+
+        for (Expr *arg : call->args) {
+            _names_target = arg == call->args.front() && mock_function(*call) != nullptr;
+            resolve_macro_argument(arg, callee);
+            _names_target = false;
+        }
+    }
+
+    /**
+     * Note each identifier of `text`, tokens of a macro call that the generated C prints as written, in written_names,
+     * as a macro its expansion reaches may replace it there too (spec 2.4).
+     */
+    void note_written_text(std::string_view text) {
+        auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+
+        for (size_t i = 0; i < text.size(); i++) {
+            size_t start = i;
+
+            while (i < text.size() && word_char(text[i])) {
+                i++;
+            }
+
+            if (i > start && std::isdigit(static_cast<unsigned char>(text[start])) == 0) {
+                _module.written_names.insert(std::string(text.substr(start, i - start)));
+            }
+        }
+    }
+
+    /** True for a bare name that nothing the frontend reads declares, which the C compiler is asked about. */
+    bool is_unknown_name(const NamePath &path) const {
+        return std::ranges::any_of(_module.name_findings, [&](const NameFinding &finding) {
+            return finding.path == &path && finding.problem == NameProblem::Unknown;
+        });
+    }
+
+    /**
+     * Give each argument of `call` that is a name or a `.`/`[]` chain the role libclang reads for it in a call of the
+     * callee as written (spec 2.4): libclang knows clang's builtins, as `__builtin_offsetof`'s member. Asked only when
+     * such an argument exists; any other argument stays a value.
+     */
+    void assign_untold_roles(Expr *call) {
+        auto named = [](const Expr *arg) { return designator_head(arg)->kind == ExprKind::Name; };
+
+        if (_program.c_reader == nullptr || std::ranges::none_of(call->args, named)) {
+            return;
+        }
+
+        RoleProbe probe{call->lhs->name.segments[0].name, std::string(call->args.size(), 'a')};
+        const std::vector<MacroRole> &roles = _program.c_reader->macro_roles(_module, probe);
+
+        for (size_t i = 0; i < call->args.size() && i < roles.size(); i++) {
+            call->args[i]->macro_role = named(call->args[i]) ? roles[i] : MacroRole{};
+        }
+    }
+
+    /**
+     * Resolve one argument of a call by its role (resolve_call_arguments): for an Unknown one, record that Cove cannot
+     * tell how the expansion uses its name, which report_names reports against the callee's answer.
+     */
+    void resolve_macro_argument(Expr *arg, const NamePath *callee) {
+        switch (arg->macro_role.kind) {
+        case MacroRole::Value:
+            resolve_expr(arg);
+            break;
+        case MacroRole::Type:
+            if (arg->kind == ExprKind::Name) {
+                resolve_type_name(arg->name);
+            } else {
+                resolve_expr(arg);
+            }
+            break;
+        case MacroRole::Member:
+            // Only a designator's index expressions are values; its names are members (Checker::check_designator).
+            for (Expr *step = arg; step->kind == ExprKind::Member || step->kind == ExprKind::Index; step = step->lhs) {
+                resolve_expr(step->kind == ExprKind::Index ? step->rhs : nullptr);
+            }
+            break;
+        case MacroRole::Other:
+            note_written_text(arg->macro_arg_text);
+            break;
+        case MacroRole::Unknown:
+            note_written_text(arg->macro_arg_text);
+
+            if (const Expr *head = designator_head(arg); head->kind == ExprKind::Name) {
+                _module.name_findings.push_back({.path = &head->name,
+                                                 .as_type = false,
+                                                 .problem = NameProblem::UntoldArgument,
+                                                 .printed = _printed,
+                                                 .callee = callee});
+            }
+            break;
         }
     }
 
@@ -1352,13 +1512,17 @@ private:
             resolve_group(stmt->decl, true);
         }
 
+        if (stmt->kind == StmtKind::Label) {
+            check_written_name(stmt->label, false, false);
+        }
+
         resolve_stmt(stmt->init);
         resolve_expr(stmt->expr);
         resolve_expr(stmt->inc);
 
         // The names a macro call statement declares belong to its block, typed as libclang reads them (spec 2.4).
-        for (const auto &[name, type, at] : stmt->macro_answer != nullptr ? stmt->macro_answer->declares
-                                                                           : decltype(MacroAnswer::declares){}) {
+        for (const auto &[name, type] : stmt->macro_answer != nullptr ? stmt->macro_answer->declares
+                                                                       : decltype(MacroAnswer::declares){}) {
             CName &declared = _module.c_locals.emplace_back(CName{type});
             declared.file = _module.file->path;
             declared.line = stmt->loc.line;
@@ -1434,9 +1598,6 @@ private:
 
     /** Resolving the first argument of std::test's mock or unmock, whose `T::m` may name a method (spec 7.9). */
     bool _names_target = false;
-
-    /** The name heading the macro argument being resolved, which is not checked (check_bound); null when none. */
-    const NamePath *_macro_argument = nullptr;
 };
 
 } // namespace

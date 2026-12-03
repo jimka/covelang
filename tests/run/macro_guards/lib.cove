@@ -1,0 +1,39 @@
+// A module whose C file defines no macro of its importer's, whose names its importer's C file defines as macros, and
+// whose own generics see its own lines.
+import c "decl.h";
+#define LIB_CAP 50
+
+static int cap_of<T>(T x) {
+    (void)x;
+
+    return LIB_CAP;
+}
+
+int clamped(int v) {
+    return cap_of<int>(v);
+}
+inline int scaled(int min) {
+    return min * 3;
+}
+
+T zeroed<T>(T x) {
+    DECLARE_ZERO(top);  // kept as written, so the name `top` is printed as it stands
+
+    return x;
+}
+
+T first<T>(T a, T b) {
+    T min = a;
+    (void)b;
+
+    return min;
+}
+
+struct Range {
+    int min;
+    int max;
+}
+
+int span(Range r) {
+    return r.max - r.min;
+}

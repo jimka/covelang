@@ -1,0 +1,15 @@
+// A module whose C file defines `max`, which its generic uses, and `PLUS`, whose expansion uses `BASE`.
+import c "minmax.h";
+import c "plus.h";
+
+T biggest<T>(T a, T b) {
+    return max(a, b);
+}
+
+T same<T>(T x) {
+    return x;
+}
+
+T add<T>(T x) {
+    return PLUS(x);
+}

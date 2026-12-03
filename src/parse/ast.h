@@ -509,6 +509,22 @@ struct Initializer {
     const SemType *spread_type = nullptr;
 };
 
+/** How a function-like macro's expansion uses one argument, as libclang reads it from marker probes (spec 2.4). */
+struct MacroRole {
+    enum Kind : uint8_t {
+        Value,    // C looks the name up where a value, or either a value or a type, may stand
+        Type,     // C looks the name up where only a type may stand: `T` in `va_arg(ap, T)`
+        Member,   // a member name, or a `.`/`[]` path, of argument `base`: `m` in `offsetof(T, m)`
+        Other,    // C looks nothing up: dropped, stringized, pasted, a name it declares, a label or a tag
+        Unknown,  // libclang does not know the callee, which only the C compiler may know
+    };
+
+    Kind kind = Value;
+    uint8_t base = 0;  // Member: the argument, counted from 0, whose members the name is
+
+    bool operator==(const MacroRole &) const = default;
+};
+
 enum class ExprKind : uint8_t {
     Name,
     IntLiteral,
@@ -534,6 +550,8 @@ enum class ExprKind : uint8_t {
     AlignofType,
     /** A type name as a call argument, for a macro such as `va_arg` (spec 2.4); the type is in `type`. */
     TypeArg,
+    /** An argument of a macro call kept as written, in macro_arg_text: empty, or not looked up by C (spec 2.4). */
+    MacroTokens,
     Generic,
     /** `a ?? b` (spec 4.4): `lhs` and `rhs`. */
     Coalesce,
@@ -640,15 +658,17 @@ struct Expr {
     /** Parser: for a call, its last argument was written `...e`, forwarding the va_list e (spec 7.6). */
     bool forwards_va = false;
 
-    /**
-     * Parser: an argument of a function-like macro call that is not compiled as Cove, so it is neither resolved nor
-     * checked, and is printed as macro_arg_text (spec 2.4): one the macro's expansion in this build drops
-     * (CName::uses), an IntLiteral the parser skipped, or one of a statement that declares (Stmt::macro_answer).
-     */
-    bool dropped = false;
-
     /** Parser: an argument of a function-like macro call, its tokens as C's `#` would spell them (tokens_text). */
     std::string macro_arg_text;
+
+    /** Parser: an argument of a macro call, how the expansion uses it; Value for any other argument. */
+    MacroRole macro_role;
+
+    /** Parser: how many of the C preprocessor's arguments this argument of a macro call spans (spec 2.4). */
+    uint8_t macro_span = 1;
+
+    /** Parser: a call whose arguments the parser split as the C preprocessor does (parse_macro_arguments). */
+    bool preprocessor_split = false;
 
     /** Type checking: for a forwarding call, the function whose va_list variant it calls (spec 7.6). */
     const Symbol *va_callee = nullptr;
@@ -683,6 +703,15 @@ struct Expr {
      */
     std::vector<const SemType *> temporary_types;
 };
+
+/** The expression a `.` and `[]` chain starts with, as a member designator's does: `b` in `b`, `base.x`, `a[1].y`. */
+inline const Expr *designator_head(const Expr *expr) {
+    while ((expr->kind == ExprKind::Member && expr->op == ".") || expr->kind == ExprKind::Index) {
+        expr = expr->lhs;
+    }
+
+    return expr;
+}
 
 enum class StmtKind : uint8_t {
     Compound,

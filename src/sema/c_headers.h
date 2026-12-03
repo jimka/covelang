@@ -41,14 +41,21 @@ struct CName {
     /** An object-like macro whose expansion is a type, `#define u8 unsigned char`; `type` is that type (spec 2.4). */
     bool names_type = false;
 
-    /**
-     * A function-like macro: per parameter, its variadic part last, whether its expansion in this C file uses that
-     * argument, which it otherwise drops, as `assert` under NDEBUG, or only stringizes or pastes; empty when not known.
-     */
-    std::vector<bool> uses{};
+    /** A function-like macro: its named parameters, and whether it ends in `...` (C23 6.10.5). */
+    uint8_t params = 0;
+    bool variadic = false;
+
+    /** A function-like macro: the role of each argument of a call of the canonical shape; empty when not probed. */
+    std::vector<MacroRole> roles{};
 
     /** A function-like macro whose replacement is empty or one parenthesized group: never a type or a declaration. */
     bool parenthesized = false;
+
+    /**
+     * A macro: the identifiers of its replacement list other than its parameters, which its expansion may look up or
+     * expand in turn, so a name that spells the macro reaches them too (close_written_names).
+     */
+    std::vector<std::string> uses{};
 
     /**
      * For a name the module's own preprocessor lines bring: 1 + the index into Module::directive_lines of the `#define`
@@ -132,6 +139,34 @@ struct CFileDeclaration {
  */
 CFileDeclaration find_in_c_file(const Module &module, const std::string &key);
 
+/** Where Cove prints a name, which decides the C entries it meets there (replacing_macro). */
+enum class MacroScope : uint8_t {
+    Code,   // the module's `.c`: its own preprocessor lines, its headers, the predefined macros, less its `#undef`s
+    Types,  // a header the `.c` includes before its own lines: its headers and the predefined macros only
+};
+
+/**
+ * The macro of `module`'s C file that replaces `name`, a name Cove prints as written, where `module` prints it in
+ * `scope` (spec 2.4), or null: an object-like one anywhere, a function-like one only where the name is `called`. An own
+ * `#define` replaces it in the whole `.c` when hoisted, else below its line.
+ */
+const CName *replacing_macro(const Program &program, const Module &module, const Ident &name, MacroScope scope,
+                             bool called);
+
+/**
+ * The names of `module`'s written_names that a macro of some C file of the program defines and no macro of the
+ * module's own C file does on `line`, where `scope` says the module's text is printed (replacing_macro), in order: the
+ * backend undefines them around that text (spec 2.4).
+ */
+std::vector<std::string> foreign_macros(const Program &program, const Module &module, MacroScope scope, uint32_t line);
+
+/**
+ * Add to each module's written_names the names a macro of its C file among them uses (CName::uses), and theirs in
+ * turn, as the C preprocessor rescans an expansion: the names the generated C reaches through a macro it spells, which
+ * the backend's guards then cover too (spec 2.4).
+ */
+void close_written_names(Program &program);
+
 /** The key of a C tag in CDeclarations::tags and find_in_c_file, as TagInfo::name spells it: `struct tm`. */
 inline std::string c_tag_key(TagKind kind, const std::string &name) {
     return std::string(tag_keyword(kind)) + " " + name;
@@ -163,13 +198,10 @@ struct MacroAnswer {
     /** `typedef <call> __cove_type__;`: the type a macro call names. */
     const SemType *type = nullptr;
 
-    /** A variable or function a call declares, typed, and where an argument spells its name. */
+    /** A variable or function a call declares, typed. */
     struct Declared {
         std::string name;
         const SemType *type = nullptr;
-
-        /** The offset in the call's text of the argument token that spells the name; npos when the expansion does. */
-        size_t at = std::string::npos;
     };
 
     /** `void __cove_stmt__(void) { <call>; }`: each variable or function the call declares in that block. */
@@ -183,6 +215,15 @@ struct MacroAnswer {
 
     /** When `value` is null: libclang's first error in the C written after the C file. */
     std::string problem;
+
+    /** A role probe's answer (CReader::macro_roles): one role per argument. */
+    std::vector<MacroRole> roles;
+};
+
+/** A call of `callee` with marker arguments whose pieces `shape` gives, `a` for one with tokens, `e` an empty one. */
+struct RoleProbe {
+    std::string callee;
+    std::string shape;
 };
 
 /**
@@ -224,10 +265,14 @@ public:
      * @param cove_tags - the Cove structs, unions and enums the snippet defines or declares, in its order, which the
      * answer's types use in place of a C tag of their C name.
      */
-    const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags);
+    const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags,
+                           const RoleProbe *probe = nullptr);
 
     /** The type and the declarations of the macro call written as `text`, `VEC(int)` (spec 2.4). */
     const MacroAnswer &macro_call(const Module &module, const std::string &text);
+
+    /** The role of each argument of a call of `probe.callee`, written as is, in `module`'s C file (spec 2.4). */
+    const std::vector<MacroRole> &macro_roles(const Module &module, const RoleProbe &probe);
 
     /** Write `cove-c-macros.cache` when this run asked a question it did not answer; false after reporting. */
     bool save();

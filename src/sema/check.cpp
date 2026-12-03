@@ -10,11 +10,10 @@
 namespace cove {
 
 /**
- * Create a checker of `program` that allocates types in its table, finds impl functions in its impls and leaves to C
- * the struct members that its C macros name.
+ * Create a checker of `program` that allocates types in its table and finds impl functions in its impls.
  */
 Checker::Checker(Program &program)
-    : _program(program), _types(program.types), _impls(program.impls), _c_macros(program.c_macros) {}
+    : _program(program), _types(program.types), _impls(program.impls) {}
 
 /** Check every top-level group of the module, including the items of impl and trait blocks. */
 void Checker::check_module(Module &module) {
@@ -382,6 +381,7 @@ bool check_types(Program &program) {
     }
 
     checker.check_inline_calls();
+    close_written_names(program);
 
     return error_count() == errors_before;
 }

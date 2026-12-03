@@ -215,6 +215,10 @@ private:
     const SemType *comma_type(Expr *expr);
     const SemType *call_type(Expr *expr);
     const SemType *macro_call_type(Expr *call);
+    bool check_macro_call(Expr *call);
+    void check_designator(Expr *arg, const Expr *base);
+    static const Expr *macro_argument_at(const Expr *call, size_t piece);
+    void check_written_member(const Ident &member, const TagInfo *owner, bool called);
     std::string question_argument(Expr *arg, MacroQuestion &question, std::string &why);
     void add_cove_tags(const SemType *type, bool by_value, MacroQuestion &question);
 
@@ -334,9 +338,6 @@ private:
 
     TypeTable &_types;
     const ImplTable &_impls;
-
-    /** Every macro name of the C headers: a C struct member by such a name is C (spec 2.4). */
-    const std::unordered_set<std::string> &_c_macros;
 
     /** The module being checked; impl functions are looked up from it (spec 3.5). */
     const Module *_module = nullptr;

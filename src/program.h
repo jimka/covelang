@@ -10,6 +10,8 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <tuple>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -32,7 +34,9 @@ enum class NameProblem : uint8_t {
     NotInCFile,       // a tag that only other modules' C files declare
     OwnLineInHeader,  // a name of an own preprocessor line, printed into C other modules read
     OwnLineInPlace,   // a name of an own line kept in place, printed before the module's code
-    MacroReplacesName,  // a local or parameter spelled like a macro of the module's own `#define`
+    MacroReplacesName,  // a local, parameter, label or field spelled like a macro of the module's C file
+    UntoldArgument,     // a warning: libclang cannot tell how a call uses a name argument, left to the C compiler
+    UndefinedMacro,     // a macro that an `#undef` of the file removes, with no declaration of its name behind it
 };
 
 /** Where the generated C prints what name resolution is resolving, which decides the C it sees (spec 2.4). */
@@ -58,8 +62,16 @@ struct NameFinding {
     /** OwnLineInHeader: where Cove prints the name. */
     Printed printed = Printed::InPlace;
 
-    /** MacroReplacesName: the local or parameter. */
+    /** MacroReplacesName: the local, parameter, label or field, and the macro that replaces it. */
     Ident local{};
+    const CName *macro = nullptr;
+
+    /** MacroReplacesName: a field's name, or a function-like macro's at a `name(` declarator. */
+    bool field = false;
+    bool called = false;
+
+    /** UntoldArgument: the call's callee. */
+    const NamePath *callee = nullptr;
 };
 
 struct Module;
@@ -104,7 +116,8 @@ struct Module {
 
     /**
      * Its file-scope preprocessor lines that its `.c` prints at the top, in source order, and the preprocessor line
-     * that stops them, null if none: the first line inside a body (spec 2.4). Set by find_hoisted_directives.
+     * that stops them, null if none: the first line inside a body (spec 2.4). Set by find_hoisted_directives and
+     * find_macro_lines.
      */
     std::vector<const DeclGroup *> hoisted;
     const Token *kept_in_place = nullptr;
@@ -128,6 +141,39 @@ struct Module {
         return std::ranges::any_of(hoisted, [&](const DeclGroup *group) { return group->loc.line == line; });
     }
 
+    /**
+     * Its `#define` and `#undef` lines, by macro name, in source order: each line, whether it is hoisted to the top of
+     * the `.c`, where it applies to every line of the `.c`, and whether it is an `#undef`. A hoisted `#undef` that
+     * report_redefined_macro reports is left out (spec 2.4).
+     */
+    std::unordered_map<std::string, std::vector<std::tuple<uint32_t, bool, bool>>> macro_lines;
+
+    /**
+     * The line of the `#undef` of the module that removes `macro` on `line` of its `.c`, the last of its macro_lines
+     * that applies there, hoisted ones first; 0 when that is a `#define` or there is none.
+     */
+    uint32_t undefining_line(const std::string &macro, uint32_t line) const {
+        auto found = macro_lines.find(macro);
+        uint32_t undefined = 0;
+
+        if (found == macro_lines.end()) {
+            return 0;
+        }
+
+        for (const auto &[at, moved, undefines] : found->second) {
+            undefined = moved || at < line ? (undefines ? at : 0) : undefined;
+        }
+
+        return undefined;
+    }
+
+    /**
+     * Every name its generated C spells as written: its locals, parameters, labels, fields, the member names it uses
+     * and the C names it uses (spec 2.4), filled by name resolution and type checking, and the names the macros of its
+     * C file among them use (close_written_names).
+     */
+    std::set<std::string> written_names;
+
     /** The names name resolution could not place; report_names reports them. */
     std::vector<NameFinding> name_findings;
 
@@ -139,6 +185,10 @@ struct Module {
 
     /** The C names this module sees: its own `import c` headers' and its direct imports' exported ones (spec 2.2). */
     CDeclarations c_visible;
+
+    /** The typedefs and values of c_visible and c_exported that a macro of their name hides, for an `#undef`. */
+    CDeclarations c_visible_hidden;
+    CDeclarations c_exported_hidden;
 
     /**
      * The C names its own `import c` headers bring, and what the modules it re-exports pass on (all their exports, or
@@ -224,8 +274,11 @@ struct Program {
     /** The mocks of a test build (spec 7.9); empty in every other build. */
     Mocks mocks;
 
-    /** Every name a header defines as a macro: a C struct member by such a name is C, as `sa_handler` is in POSIX. */
+    /** Every name a C file of the program defines as a macro, its own lines' included. */
     std::unordered_set<std::string> c_macros;
+
+    /** In `macros`, the built-in and command-line macros, which every translation unit sees; set by CReader::read. */
+    CDeclarations predefined_macros;
 
     /** libclang's view of the C files for the check being run, which the checker asks; set by generate_c. */
     CReader *c_reader = nullptr;

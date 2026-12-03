@@ -1,0 +1,30 @@
+// A module's header, copies and types keep their module's meaning in a file whose C defines their names as macros
+// (spec 2.4): the backend undefines those macros around them. A module's own `.c` sees its own C file's macros, as its
+// preprocessor lines change them, also below an `#undef` kept in place, and those lines do not reach the copies of
+// other modules' generics.
+import std::io;
+import lib;
+import cmp;
+import flip;
+import pts;
+import sums;
+import c "minmax.h";
+
+int main(void) {
+    io::printf("%d %d %d %d %d %d %d %d %d %d %d %d %d\n", lib::scaled(2), lib::first<int>(7, 8), lib::span((lib::Range){ 1, 5 }),
+               max(3, 4), min, hundred(), cmp::biggest<int>(7, 9), flip::larger(7, 9), lib::clamped(70), pts::kept(5),
+               flip::added(1), sums::via(1), lib::zeroed<int>(top));
+
+    return 0;
+}
+
+int hundred(void) {
+    return min;
+}
+
+void stop(void) {
+#define GUARDS_STOP 1
+}
+
+#undef min
+#undef max

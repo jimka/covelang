@@ -16,6 +16,7 @@ main.cove:35:13: note: 'twice' is declared in module 'geo': write 'geo::twice', 
 main.cove:36:13: error: '__builtin_expct' is not declared (spec 2.4)
 main.cove:37:13: error: 'size_t' is a type, not a value (spec 2.4)
 main.cove:38:13: error: 'u8' is a type, not a value (spec 2.4)
+main.cove:70:31: error: 'lenght' is not declared (spec 2.4)
 main.cove:74:12: error: 'lenght' is not declared (spec 2.4)
 main.cove:91:17: error: 'printf' is not a type (spec 2.4)
 main.cove:103:5: error: 'no_else' is not declared (spec 2.4)

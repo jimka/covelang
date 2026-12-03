@@ -72,13 +72,10 @@ bool parse_group_bodies(Module &module, const TypeOracle &oracle, const DeclGrou
     return ok;
 }
 
-/**
- * Each `#include` of a C file in `tokens` that does not stand between declarations, at file scope or among an impl's
- * or trait's items, which the generated C puts at file scope (spec 2.4): one inside a function, struct, union or enum
- * body, an initializer or any other declaration. A `.cove` file's `#include` is left to the parser, which reports it.
- */
-std::vector<Loc> misplaced_includes(const std::vector<Token> &tokens) {
-    std::vector<Loc> misplaced;
+} // namespace
+
+std::vector<DirectivePlace> directive_places(const std::vector<Token> &tokens) {
+    std::vector<DirectivePlace> places;
     std::vector<bool> scopes;  // per open brace, whether it opens a C scope: an impl's or trait's body, always the
                                // first, does not
     bool items_next = false;   // the next brace opens an impl's or trait's body
@@ -89,9 +86,9 @@ std::vector<Loc> misplaced_includes(const std::vector<Token> &tokens) {
         bool in_scope = !scopes.empty() && scopes.back();
 
         if (token.kind == TokenKind::Directive) {
-            if ((in_scope || begun) && is_include_directive(token.text) && !includes_cove_file(token.text)) {
-                misplaced.push_back(token.loc);
-            }
+            places.push_back(in_scope || begun    ? DirectivePlace::Inside
+                             : !scopes.empty()     ? DirectivePlace::Items
+                                                   : DirectivePlace::FileScope);
         } else if (token.is("{")) {
             scopes.push_back(in_scope || !items_next);
             begun = in_scope || !items_next;
@@ -105,6 +102,29 @@ std::vector<Loc> misplaced_includes(const std::vector<Token> &tokens) {
             items_next = items_next || token.is("impl") || token.is("trait");
             begun = !token.is(";");
             to_semicolon = begun && (to_semicolon || token.is("=") || token.is("typedef"));
+        }
+    }
+
+    return places;
+}
+
+namespace {
+
+/**
+ * Each `#include` of a C file in `tokens` that does not stand between declarations, at file scope or among an impl's
+ * or trait's items, which the generated C puts at file scope (spec 2.4): one inside a function, struct, union or enum
+ * body, an initializer or any other declaration. A `.cove` file's `#include` is left to the parser, which reports it.
+ */
+std::vector<Loc> misplaced_includes(const std::vector<Token> &tokens) {
+    std::vector<Loc> misplaced;
+    std::vector<DirectivePlace> places = directive_places(tokens);
+    size_t index = 0;
+
+    for (const Token &token : tokens) {
+        bool inside = token.kind == TokenKind::Directive && places[index++] == DirectivePlace::Inside;
+
+        if (inside && is_include_directive(token.text) && !includes_cove_file(token.text)) {
+            misplaced.push_back(token.loc);
         }
     }
 
@@ -483,42 +503,50 @@ std::string Parser::macro_call_text(size_t ahead) const {
     return "";
 }
 
-/**
- * Per argument of the macro call whose name is the token at index `name`, the offset in the call's text
- * (macro_call_text) of the `,` or `)` that ends it.
- */
-std::vector<size_t> Parser::macro_argument_ends(size_t name) const {
-    std::vector<size_t> ends;
-    size_t offset = _tokens[name].text.size() + 1;  // after the name and `(`
-    int depth = 0;
-
-    for (size_t i = name + 2; i < _tokens.size() && _tokens[i].kind != TokenKind::Eof; i++) {
-        const Token &before = _tokens[i - 1];
-        depth += static_cast<int>(_tokens[i].is("(")) - static_cast<int>(_tokens[i].is(")"));
-
-        // The `)` follows the last argument's text without a space.
-        if (depth < 0) {
-            ends.push_back(offset);
-            break;
-        }
-
-        offset += i > name + 2 && _tokens[i].loc.offset > before.loc.offset + before.text.size() ? 1 : 0;
-
-        if (depth == 0 && _tokens[i].is(",")) {
-            ends.push_back(offset);
-        }
-
-        offset += _tokens[i].text.size();
-    }
-
-    return ends;
-}
-
 /** libclang's answer for the call of an unqualified function-like macro `ahead` tokens on (spec 2.4); else null. */
 const MacroAnswer *Parser::macro_answer(size_t ahead) const {
     std::string text = path_length(ahead) == 1 && at("(", ahead + 1) ? macro_call_text(ahead) : "";
 
-    return text.empty() ? nullptr : _oracle.macro_call(peek(ahead).text, text);
+    return text.empty() ? nullptr : _oracle.macro_call(peek(ahead).text, c_line(peek(ahead).loc.line), text);
+}
+
+/**
+ * The line of the module's `.c` that a call on `line` is read for (spec 2.4): that line where the text being parsed is
+ * printed in place, 0, the top of the `.c` after its hoisted lines, for a `static` declaration's types, and none for
+ * text a header prints, which the file's `#undef` lines never reach.
+ */
+std::optional<uint32_t> Parser::c_line(uint32_t line) const {
+    if (_printed == Printed::InPlace || _printed == Printed::Ahead) {
+        return _printed == Printed::InPlace ? line : 0;
+    }
+
+    return std::nullopt;
+}
+
+/**
+ * True if the file-scope declaration that starts here is `static`: its storage class is among its tokens up to its
+ * declarator's `=` or `;`, or a function's body, outside brackets, as a member's or a parameter's is not.
+ */
+bool Parser::declares_static() const {
+    int depth = 0;
+
+    for (size_t i = _pos; i < _tokens.size() && _tokens[i].kind != TokenKind::Eof; i++) {
+        const Token &token = _tokens[i];
+        bool body = depth == 0 && token.is("{") && i > _pos && _tokens[i - 1].is(")");
+
+        if (depth == 0 && (token.is(";") || token.is("=") || body)) {
+            return false;
+        }
+
+        if (depth == 0 && token.is("static")) {
+            return true;
+        }
+
+        depth += static_cast<int>(token.is("(") || token.is("[") || token.is("{")) -
+                 static_cast<int>(token.is(")") || token.is("]") || token.is("}"));
+    }
+
+    return false;
 }
 
 /** True at a call of a function-like macro that names a type, `VEC(int)` (spec 2.4). */

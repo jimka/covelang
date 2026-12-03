@@ -1,0 +1,83 @@
+// Macro arguments (spec 2.4): counted as the C preprocessor splits them, and each checked by how the macro's expansion
+// uses it, as libclang reads it: a value, a type, a member name of another argument, or tokens C looks nothing up in.
+import c "args.h";
+import c "stddef.h";
+import c "stdarg.h";
+
+static_assert(offsetof(Later, x) == 0);
+
+struct Later {
+    int x;
+}
+
+struct Pair {
+    int a;
+    int b;
+}
+
+struct Shape {
+    float x;
+    float y;
+}
+
+struct Circle {
+    compose Shape base;
+    float r;
+}
+
+struct Holder {
+    int v[4];
+}
+
+int b = 0;
+
+void counts(void) {
+    (void)MAX(1);
+    (void)MAX(1, 2, 3);
+    (void)NONE(1);
+    (void)AT_LEAST_TWO(1);
+    (void)OPT();
+    (void)NONE();
+    (void)MAYBE(1);
+    (void)MAYBE(1, 2, 3);
+}
+
+void values(void) {
+    (void)MAX(lenght, 0);
+    (void)CAST(long, lenght);
+    int ok = 1;
+    (void)__builtin_expect(ok, 1);
+    (void)__builtin_expect(okk, 1);
+}
+
+void members(Pair *p) {
+    (void)offsetof(struct Pair, b);
+    (void)offsetof(Circle, base.x);
+    (void)offsetof(struct Pair, c);
+    (void)offsetof(Circle, x);
+    (void)CONTAINER(p, struct Pair, c);
+    Shape pt = {};
+    (void)GETF(pt, y);
+    (void)GETF(pt, z);
+    (void)__builtin_offsetof(struct Pair, c);
+    (void)offsetof(struct Pair, 1);
+    (void)offsetof(struct Pair, a[0]);
+    (void)offsetof(int, x);
+    int n = 0;
+    (void)offsetof(Holder, v[n.x]);
+}
+
+void others(void) {
+    DECLARE(fresh);
+    fresh += 1;
+    (void)NAME(any tokens at all);
+    va_list args;
+    (void)va_arg(args, my_t *);
+    (void)va_arg(args, 1);
+    (void)FWD((struct pair_c){1, 2});
+    (void)SPLIT((struct pair_c){1, 2}.a);
+}
+
+int main(void) {
+    return b;
+}

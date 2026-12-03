@@ -1,0 +1,44 @@
+// Macro collisions (spec 2.4): a local, parameter, label or field spelled like a macro of the module's C file, which
+// the C preprocessor would replace in the generated C, object-like anywhere, function-like only before `(`.
+import box;
+import undone;
+import late;
+import above;
+import c "names.h";
+import c "sys/stat.h";
+import c "paste.h";
+
+struct Local {
+    int limit;
+}
+
+int g(int x) {
+    return x;
+}
+
+int area(int limit) {
+    return limit;
+}
+
+int main(void) {
+    int limit = 0;
+    int twice = 2;
+    (void)twice;
+
+    {
+        int (*twice)(int) = g;
+        (void)twice(1);
+    }
+
+    box::Box bx = {};
+    (void)bx.slot;
+    (void)bx.open;
+    struct stat st;
+    (void)st.st_mtime;
+    box::Box ref_box = {};
+    (void)REF(box).slot;  // 'names.h' defines `slot`, and Cove cannot tell the type REF gives
+    int COVE_FLAG = 1;
+
+limit:
+    return limit + COVE_FLAG + undone::letters() + late::doubled(1) + above::counted();
+}

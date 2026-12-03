@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "sema/check_internal.h"
+#include "sema/names.h"
 #include "support/diag.h"
 
 namespace cove {
@@ -54,10 +55,10 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
 }
 
 /**
- * An argument of a macro call as a value question writes it (spec 2.4): a dropped one, a literal and a name nothing
- * binds or that names a C declaration, as written; a type as C spells it; any other, a stand-in lvalue of its Cove
- * type, `(*(__typeof__(int) *)0)`, whose Cove tags `question` gains. Empty, with `why` set, when its type is unknown or
- * depends on a type parameter.
+ * An argument of a macro call as a value question writes it (spec 2.4): one kept as written or not checked by its
+ * role, a literal and a name nothing binds or that names a C declaration, as written; a type as C spells it; any other,
+ * a stand-in lvalue of its Cove type, `(*(__typeof__(int) *)0)`, whose Cove tags `question` gains. Empty, with `why`
+ * set, when its type is unknown or depends on a type parameter.
  */
 std::string Checker::question_argument(Expr *arg, MacroQuestion &question, std::string &why) {
     bool literal = arg->kind == ExprKind::IntLiteral || arg->kind == ExprKind::FloatLiteral ||
@@ -69,7 +70,10 @@ std::string Checker::question_argument(Expr *arg, MacroQuestion &question, std::
                        return &local == name->c_decl;
                    }));
 
-    if (arg->dropped || literal || c_name) {
+    MacroRole::Kind role = arg->macro_role.kind;
+    bool unchecked = role != MacroRole::Value && (role != MacroRole::Type || arg->kind == ExprKind::Name);
+
+    if (arg->kind == ExprKind::MacroTokens || unchecked || literal || c_name) {
         return arg->macro_arg_text;
     }
 
@@ -118,6 +122,196 @@ const SemType *Checker::macro_call_type(Expr *call) {
     }
 
     return answer->value;
+}
+
+/**
+ * Check a call with a macro's arguments (spec 2.4): when its callee is a function-like macro and the parser split its
+ * arguments, their number by C23's rule, exactly the named parameters, at least as many with `...`; then each
+ * argument by its role, a type where only a type may stand, a member designator against its base argument's members.
+ *
+ * @returns false after reporting a wrong number of arguments, which the C preprocessor stops at.
+ */
+bool Checker::check_macro_call(Expr *call) {
+    const CName *macro = call->lhs->kind == ExprKind::Name ? call->lhs->name.c_decl : nullptr;
+    size_t given = 0;
+
+    for (const Expr *arg : call->args) {
+        given += arg->macro_span;
+    }
+
+    if (macro != nullptr && macro->function_like && call->preprocessor_split &&
+        (given < macro->params || (given > macro->params && !macro->variadic))) {
+        report_argument_count(call, macro->params, given, macro->variadic);
+
+        return false;
+    }
+
+    std::string callee = "'" + callee_ident(call).name + "'";
+
+    for (size_t i = 0, piece = 0; i < call->args.size(); piece += call->args[i++]->macro_span) {
+        Expr *arg = call->args[i];
+        const MacroRole &role = arg->macro_role;
+        bool named = designator_head(arg)->kind == ExprKind::Name;
+
+        // A member designator's index expressions are values, which print lowered.
+        for (Expr *step = arg; role.kind == MacroRole::Member && (step->kind == ExprKind::Member ||
+                                                                  step->kind == ExprKind::Index); step = step->lhs) {
+            if (step->kind == ExprKind::Index) {
+                check_expr(step->rhs);
+            }
+        }
+
+        if (role.kind == MacroRole::Type && arg->kind != ExprKind::TypeArg && arg->kind != ExprKind::Name) {
+            error(arg->loc, callee + " needs a type as its argument " + std::to_string(piece + 1) + " (spec 2.4)");
+        } else if (role.kind == MacroRole::Member && !named) {
+            error(arg->loc, callee + " uses its argument " + std::to_string(piece + 1) + " as a member name of its " +
+                                "argument " + std::to_string(role.base + 1) + ", as in 'offsetof(Pair, b)' or " +
+                                "'offsetof(Circle, base.x)' (spec 2.4)");
+        } else if (role.kind == MacroRole::Member) {
+            check_designator(arg, macro_argument_at(call, role.base));
+        }
+    }
+
+    return true;
+}
+
+/** The argument of the macro call `call` that spans its C preprocessor's argument `piece`, or null for none. */
+const Expr *Checker::macro_argument_at(const Expr *call, size_t piece) {
+    for (const Expr *arg : call->args) {
+        if (piece < arg->macro_span) {
+            return arg;
+        }
+
+        piece -= arg->macro_span;
+    }
+
+    return nullptr;
+}
+
+/**
+ * Check `arg`, a member designator, a name then `.name` and `[index]` steps, against the C members of `base`, the
+ * argument whose members it names: its type for a type, its checked type for a value, with pointer levels removed
+ * (spec 2.4). Each name must be a field of the struct or union as C declares it, since a macro reads the C struct and
+ * compose promotion does not apply (spec 5.1), and each index must apply to an array. A base of unknown type, a type
+ * parameter's, and a C struct whose members are unknown or a macro stop the walk.
+ */
+void Checker::check_designator(Expr *arg, const Expr *base) {
+    const SemType *type = base == nullptr                    ? nullptr
+                          : base->kind == ExprKind::TypeArg ? lower_type(base->type)
+                                                            : base->sem;
+    std::vector<Expr *> steps;  // from the name on
+
+    for (Expr *step = arg; steps.empty() || steps.front()->kind != ExprKind::Name; step = step->lhs) {
+        steps.insert(steps.begin(), step);
+    }
+
+    while (type != nullptr && type->kind == SemKind::Pointer) {
+        type = type->base;
+    }
+
+    for (const Expr *step : steps) {
+        type = type != nullptr ? _types.without_quals(type) : nullptr;
+
+        if (type == nullptr || is_unknown(type) || type_param_in(type) != nullptr) {
+            return;
+        }
+
+        if (step->kind == ExprKind::Index) {
+            if (type->kind != SemKind::Array) {
+                error(step->loc, "'[]' in a member designator needs an array, but '" + describe_type(type) +
+                                     "' is not one (spec 2.4)");
+
+                return;
+            }
+
+            type = type->base;
+            continue;
+        }
+
+        const Ident &member = step->kind == ExprKind::Name ? step->name.segments[0] : step->member;
+
+        if (!is_record(type)) {
+            error(member.loc, "'" + member.name + "' names a member, which needs a struct or union, but '" +
+                                  describe_type(type) + "' is neither (spec 2.4)");
+
+            return;
+        }
+
+        MemberLookup found = lookup_member(*type->tag, member.name);
+        bool field = found.outcome == MemberLookup::Outcome::Field;
+
+        if (field && !found.path.empty()) {
+            std::string path = dotted_path(found.path);
+            error(member.loc, "'" + member.name + "' is promoted from '" + path + "' in Cove, but '" +
+                                  type->tag->sym->name + "''s C struct has no member '" + member.name + "', and a " +
+                                  "macro reads the C struct: write '" + path + "." + member.name + "' (spec 5.1)");
+
+            return;
+        }
+
+        if (!field) {
+            bool function =
+                found.outcome == MemberLookup::Outcome::Method || found.outcome == MemberLookup::Outcome::Bound;
+            report_member_lookup(member, type, function ? MemberLookup{} : found, nullptr);
+
+            return;
+        }
+
+        check_written_member(member, type->tag, false);
+        type = found.field->type;
+    }
+}
+
+/**
+ * Note `member`, a member name the module prints as written, and report it when a macro of its C file replaces it
+ * (spec 2.4): for a Cove struct `owner`, unless the field's definition, in its module's types header, was already
+ * reported; not for a C struct's, as a member macro is how C libraries rename members. For a member of a type Cove
+ * cannot tell, `owner` null, an own `#define` of the file is an error, any other macro a warning that Cove cannot tell
+ * whether the member is the macro's.
+ */
+void Checker::check_written_member(const Ident &member, const TagInfo *owner, bool called) {
+    _program.modules.at(static_cast<size_t>(_module->index))->written_names.insert(member.name);
+    const Module *defining = owner != nullptr && owner->def != nullptr && owner->sym != nullptr ? owner->sym->module
+                                                                                                : nullptr;
+
+    if (owner != nullptr && defining == nullptr) {
+        return;
+    }
+
+    const CName *macro = replacing_macro(_program, *_module, member, MacroScope::Code, called);
+    bool reported =
+        defining != nullptr && replacing_macro(_program, *defining, member, MacroScope::Types, false) != nullptr;
+
+    if (macro == nullptr || (reported && !called)) {
+        return;
+    }
+
+    bool call = called && macro->function_like;
+    std::string named = call ? "" : " cannot be named in this module";
+
+    // The file wrote both the member and its own `#define`; a header's macro may be a C struct's member macro, which C
+    // means, and the type that would tell is unknown (until unknowns carry their reason).
+    if (owner == nullptr && macro->file.empty() && macro->directive != 0) {
+        std::string subject = "'" + member.name + "', a member of a type Cove cannot tell," + named;
+        error(member.loc, macro_collision_message(*_module, subject, *macro, call));
+
+        return;
+    }
+
+    if (owner == nullptr) {
+        std::string file = macro->file.substr(macro->file.rfind('/') + 1);
+        std::string defines = file.empty() ? "the C compiler predefines, or a '-D' flag defines,"
+                                           : "'" + file + "' defines";
+        warning(member.loc, "Cove cannot tell whether '" + member.name + "' is the member that " + defines +
+                                " as a macro, as for a C struct, or one the macro replaces in the generated C: the " +
+                                "type it is a member of is unknown (spec 2.4)");
+
+        return;
+    }
+
+    std::string name = (defining != _module ? defining->name + "::" : "") + owner->sym->name;
+    std::string subject = "'" + member.name + "', a field of '" + name + "'," + named;
+    error(member.loc, macro_collision_message(*_module, subject, *macro, call, "; rename the field"));
 }
 
 void Checker::note_untyped_call(const Expr *operand, const std::string &use, const Loc &loc) {
