@@ -1,0 +1,5 @@
+int main(void) {
+    void *p = &&done;
+done:
+    return p == nullptr;
+}

@@ -1,6 +1,6 @@
-// Imports low.h itself and has `#include`s of its own, which move to the top of its .c (spec 2.4).
+// Imports low.h itself and headers of its own (spec 2.4).
 import c "low.h";
-#include "own_defs.h"
+import c "own_defs.h"; import c "own_part.h";
 
 void tags() {
     struct low_inner i;
@@ -56,7 +56,7 @@ int named() {
     return n.OWN_LEN;
 }
 
-#include "own_part.h"
+
 
 inline int own_size() { return (int)sizeof(struct own_s); }
 

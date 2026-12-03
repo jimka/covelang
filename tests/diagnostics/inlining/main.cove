@@ -31,7 +31,7 @@ int shown<T: Show>(T x) {
     [[inline]] return x.show();
 }
 
-int pong(int n);
+// pong is declared after its use (spec 2.3).
 
 int ping(int n) {
     [[inline]] return n <= 0 ? 0 : pong(n - 1);
@@ -53,7 +53,7 @@ int first(int n) {
     [[inline]] return second(n);
 }
 
-int spread(int n, ...);
+// spread too.
 
 int gather(int n) {
     [[inline]] return spread(n);

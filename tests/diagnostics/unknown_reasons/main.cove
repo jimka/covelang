@@ -33,21 +33,21 @@ void uses(struct hs *hp, enum Sized sz) {
     (void)(lone + 0).x;
 }
 
-// `?:` and `_Generic` have C's types (C23 6.5.15, 6.5.1.1).
+// `?:` has C's types (C23 6.5.15).
 struct T { int x; }
 enum Color { RED }
 
 void branches(struct T *p, void *vp, int *ip, float *fp, const int *cip, bool c) {
-    (void)(_Generic(1, int: 5, default: p) ?? 0);
+
     (void)(c ? p : vp).x;
     (void)(c ? p : 5);
     (void)(c ? ip : fp);
     (void)(c ? ip : cip).x;
-    (void)_Generic(1.5, int: 1);
-    const int ci = 0;
-    (void)_Generic(ci, int: 1.0, const int: 2).x;
-    enum Color red = RED;
-    (void)_Generic(red, unsigned int: 1.0, default: 2).x;
+
+
+
+
+
     (void)(c ? p : 0).x;
     (void)(c ? (void *)0 : p).x;
     (void)(c ? NOTHING : p).x;
@@ -80,12 +80,12 @@ void literals(void) {
 [[export("ext_count")]] int counted = 0;
 
 void coverage(enum Sized sz, unsigned int *up, struct T *p, half *hp, int *ip, bool c) {
-    (void)(1.0df).x;
+
     (void)(0x1'0000'0000'0000'0000wb).x;
-    (void)_Generic(sz, unsigned int: 1, default: 2).x;
+
     (void)(c ? &sz : up).x;
     (void)(c ? hp : ip);
-    (void)_Generic(1, half: 1, int: 2.0).x;
+
     (void)(half_get() ?? p).x;
     (void)(c ? p : sizeof(int) - 4).x;
     (void)(c ? p : WORD - 4).x;

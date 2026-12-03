@@ -1,5 +1,4 @@
-// `__func__`, `__FUNCTION__` and `__PRETTY_FUNCTION__` give the Cove function's name as declared, not its C symbol
-// (spec 3.6, 7.4): in a free function, a method, a copy of a generic function and `main`.
+// `__func__` gives the Cove function's name as declared, not its C symbol (spec 3.6, 7.4): in a free function, a method, a copy of a generic function and `main`.
 import std::io;
 
 struct Box {
@@ -11,11 +10,11 @@ impl Box {
 }
 
 const char *f() {
-    return __FUNCTION__;
+    return __func__;
 }
 
 T id<T>(T x) {
-    io::printf("%s %zu\n", __PRETTY_FUNCTION__, sizeof(__func__));
+    io::printf("%s %zu\n", __func__, sizeof(__func__));
 
     return x;
 }

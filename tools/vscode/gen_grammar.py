@@ -25,15 +25,14 @@ KEYWORD_CLASSES: dict[str, set[str]] = {
     "keyword.control.cove": set("break case continue default defer do else for goto if return switch while".split()),
     "keyword.other.cove": {"import", "impl", "trait", "compose"},
     "storage.type.primitive.cove": set(
-        "void bool char short int long float double signed unsigned _Bool _BitInt _Complex _Decimal128 _Decimal32 "
-        "_Decimal64 _Imaginary __int128 int128_t uint128_t".split()
+        "void bool char short int long float double signed unsigned _BitInt _Complex __int128 int128_t uint128_t".split()
     ),
     "storage.type.cove": {"struct", "union", "enum"},
     "storage.modifier.cove": set(
-        "alignas auto const constexpr extern inline register restrict static static_assert thread_local typedef "
-        "volatile _Alignas _Atomic _Noreturn _Static_assert _Thread_local".split()
+        "alignas auto const constexpr extern inline restrict static static_assert thread_local typedef volatile "
+        "_Atomic".split()
     ),
-    "keyword.other.operator.cove": {"sizeof", "alignof", "typeof", "typeof_unqual", "_Alignof", "_Generic"},
+    "keyword.other.operator.cove": {"sizeof", "alignof", "typeof", "typeof_unqual"},
     "constant.language.cove": {"true", "false", "nullptr"},
     "variable.language.cove": {"self", "Self"},
 }

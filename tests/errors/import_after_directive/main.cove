@@ -1,0 +1,5 @@
+#if 1
+import c "stdio.h";
+
+int main(void) { return 0; }
+#endif

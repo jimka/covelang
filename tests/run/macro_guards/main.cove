@@ -1,11 +1,10 @@
 // A module's header, copies and types keep their module's meaning in a file whose C defines their names as macros
 // (spec 8.5): the backend gives those names their module's macros around them, undefined or defined again. A module's
-// own `.c` sees its own C file's macros, as the headers of its own `#include`s change them, and those headers do not
-// reach the copies of other modules' generics, their prototypes after the module's own lines included.
+// own `.c` sees its own C file's macros, as its headers change them, and those do not reach the copies of other
+// modules' generics.
 import std::io;
 import lib;
 import cmp;
-import flip;
 import pts;
 import sums;
 import caps;
@@ -13,16 +12,16 @@ import boxes;
 import popped;
 import c "minmax.h";
 import c "rebox.h";
-#include "recap.h"
+import c "recap.h";
 
 int main(void) {
     int caps_of[4] = { 10, 20, 30, 40 };
     boxes::Box<int> box = {};
     io::printf("%d %d %d %d\n", (int)(sizeof box.items / sizeof box.items[0]), boxes::box_len<int>(&box),
                popped::own_v(), popped::inline_v());
-    io::printf("%d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", lib::scaled(2), lib::first<int>(7, 8), lib::span((lib::Range){ 1, 5 }),
-               max(3, 4), min, hundred(), cmp::biggest<int>(7, 9), flip::larger(7, 9), lib::clamped(70), pts::kept(5),
-               flip::added(1), sums::via(1), lib::zeroed<int>(top), caps::pick<int>(&caps_of) + caps::marks<int>(0));
+    io::printf("%d %d %d %d %d %d %d %d %d %d %d %d\n", lib::scaled(2), lib::first<int>(7, 8), lib::span((lib::Range){ 1, 5 }),
+               max(3, 4), min, hundred(), cmp::biggest<int>(7, 9), lib::clamped(70), pts::kept(5), sums::via(1),
+               lib::zeroed<int>(top), caps::pick<int>(&caps_of) + caps::marks<int>(0));
 
     return 0;
 }

@@ -28,15 +28,12 @@ namespace cove {
 
 /** What name resolution leaves for report_names to report (spec 2.4). */
 enum class NameProblem : uint8_t {
-    Unknown,          // nothing the frontend sees declares it: the C compiler decides
-    TooEarly,         // used before the module's own `#include` that brings it
-    WrongKind,        // a C type used as a value, or a C value used as a type
-    NotVisible,       // a warning: the module's C file declares it, but it is not visible there
-    NotInCFile,       // a tag that only other modules' C files declare
-    OwnLineInHeader,  // a name of an own `#include`, printed into C other modules read
+    Unknown,            // nothing the frontend sees declares it: the C compiler decides
+    WrongKind,          // a C type used as a value, or a C value used as a type
+    NotVisible,         // a warning: the module's C file declares it, but it is not visible there
+    NotInCFile,         // a tag that only other modules' C files declare
     MacroReplacesName,  // a local, parameter, label or field spelled like a macro of the module's C file
     UntoldArgument,     // a warning: libclang cannot tell how a call uses a name argument, left to the C compiler
-    UndefinedMacro,     // a macro that a header of an own `#include` removes, with no declaration of its name behind it
 };
 
 /** What the C compiler says of a name the frontend could not find (probe_c_names). */
@@ -61,9 +58,6 @@ struct NameFinding {
     bool is_tag = false;
     TagKind tag_kind = TagKind::Struct;
 
-    /** OwnLineInHeader: where Cove prints the name. */
-    Printed printed = Printed::InPlace;
-
     /** MacroReplacesName: the local, parameter, label or field, and the macro that replaces it. */
     Ident local{};
     const CName *macro = nullptr;
@@ -74,9 +68,6 @@ struct NameFinding {
 
     /** UntoldArgument: the call's callee. */
     const NamePath *callee = nullptr;
-
-    /** TooEarly, OwnLineInHeader and UndefinedMacro: the own `#include` its message names. */
-    uint32_t line = 0;
 };
 
 struct Module;
@@ -272,7 +263,7 @@ struct Program {
     /** The mocks of a test build (spec 7.9); empty in every other build. */
     Mocks mocks;
 
-    /** Every name a C file of the program defines as a macro, its own `#include`s' included. */
+    /** Every name a C file of the program defines as a macro. */
     std::unordered_set<std::string> c_macros;
 
     /**

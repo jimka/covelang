@@ -45,14 +45,14 @@ public:
     ModuleTypeOracle(const Program &program, const Module &module, CReader &reader)
         : _program(program), _module(module), _reader(reader) {}
 
-    bool names_type(std::string_view module, std::string_view name, MacroScope scope) const override;
+    bool names_type(std::string_view module, std::string_view name) const override;
     bool names_generic_function(std::string_view module, std::string_view name) const override;
-    const CName *function_macro(std::string_view module, std::string_view name, MacroScope scope) const override;
-    std::vector<MacroRole> macro_roles(const CName &macro, std::string_view name, const std::string &shape,
-                                       MacroScope scope) const override;
-    const MacroAnswer *macro_call(std::string_view module, std::string_view name, MacroScope scope,
+    const CName *function_macro(std::string_view module, std::string_view name) const override;
+    std::vector<MacroRole> macro_roles(const CName &macro, std::string_view name,
+                                       const std::string &shape) const override;
+    const MacroAnswer *macro_call(std::string_view module, std::string_view name,
                                   const std::string &text) const override;
-    bool macro_declares_at_file_scope(std::string_view module, std::string_view name, MacroScope scope,
+    bool macro_declares_at_file_scope(std::string_view module, std::string_view name,
                                       const std::string &text) const override;
 
 private:

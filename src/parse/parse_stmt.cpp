@@ -15,7 +15,7 @@ Stmt *Parser::parse_block_item() {
 
     if (peek().kind == TokenKind::Directive) {
         Stmt *stmt = _ast.make<Stmt>(StmtKind::Decl, loc);
-        stmt->decl = parse_directive();
+        stmt->decl = parse_directive(true);
 
         return stmt;
     }
@@ -178,7 +178,7 @@ void Parser::check_destructuring_element(const DeclGroup &element) const {
         fatal(decl.name.loc, "an element of a destructuring declaration declares a variable, not a function (spec 6.3)");
     }
 
-    bool has_extras = element.storage != 0 || element.is_inline || element.is_noreturn ||
+    bool has_extras = element.storage != 0 || element.is_inline ||
                       element.align_type != nullptr || element.align_expr != nullptr || !element.attrs.empty() ||
                       !decl.attrs.empty();
 
@@ -355,6 +355,11 @@ Stmt *Parser::parse_for() {
 Stmt *Parser::parse_case() {
     Stmt *stmt = _ast.make<Stmt>(StmtKind::Case, advance().loc);
     stmt->expr = parse_conditional();
+
+    if (at("...")) {
+        fail_here("a case range is GCC's, not Cove's: write each 'case', or an 'if' (spec 7.1)");
+    }
+
     expect(":", "after the case value");
     stmt->body = parse_labeled_body();
 
@@ -379,6 +384,12 @@ Stmt *Parser::parse_jump() {
         stmt = _ast.make<Stmt>(StmtKind::Continue, keyword.loc);
     } else if (keyword.is("goto")) {
         stmt = _ast.make<Stmt>(StmtKind::Goto, keyword.loc);
+
+        if (at("*")) {
+            fail_here("a computed 'goto' is GCC's, not Cove's, and has no Cove form: use a 'switch', or a C header's "
+                      "'inline' function (spec 7.1)");
+        }
+
         stmt->label = expect_identifier("a label name");
     } else {
         stmt = _ast.make<Stmt>(StmtKind::Return, keyword.loc);

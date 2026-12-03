@@ -70,11 +70,11 @@ template <typename F> void for_initializer(const Initializer *init, F &&f) {
 /**
  * The operands of `e`, initializer items included, each with how it is evaluated: the right of `&&`, `||`, `??` and
  * `,`, the branches of `?:` and a chain's postfix expression run later or not at all, a C macro's arguments as the
- * macro decides, and what `sizeof`, `alignof` and `_Generic` hold does not run.
+ * macro decides, and what `sizeof` and `alignof` hold does not run.
  */
 std::vector<std::pair<const Expr *, Edge>> operands(const Expr *e) {
     bool unevaluated = e->kind == ExprKind::SizeofExpr || e->kind == ExprKind::SizeofType ||
-                       e->kind == ExprKind::AlignofType || e->kind == ExprKind::Generic;
+                       e->kind == ExprKind::AlignofType;
     bool right_later = (e->kind == ExprKind::Binary && (e->op == "&&" || e->op == "||")) ||
                        e->kind == ExprKind::Coalesce || e->kind == ExprKind::Comma || e->kind == ExprKind::Conditional;
     bool left_later = e->kind == ExprKind::Conditional || e->kind == ExprKind::Chain;
@@ -91,10 +91,6 @@ std::vector<std::pair<const Expr *, Edge>> operands(const Expr *e) {
 
     for (const Expr *arg : e->args) {
         operands.emplace_back(arg, macro ? Edge::Macro : edge(false));
-    }
-
-    for (const GenericAssoc &assoc : e->assocs) {
-        operands.emplace_back(assoc.expr, edge(false));
     }
 
     for_initializer(e->init, [&](const Expr *item) { operands.emplace_back(item, edge(false)); });
@@ -287,7 +283,7 @@ std::string variable_refusal(const Found &found, const Stmt *holder, const std::
              {e->str_literal != nullptr, "This string literal becomes a Str only where it is written (spec 7.7)."},
              {found.edge == Edge::Later, "The expression runs only in some cases, or after another part of its "
                                          "statement, so it cannot run first."},
-             {found.edge == Edge::Unevaluated, "The expression is not evaluated here (sizeof, alignof, _Generic)."},
+             {found.edge == Edge::Unevaluated, "The expression is not evaluated here (sizeof, alignof)."},
              {found.edge == Edge::Macro, "The expression is an argument of a C macro, which may evaluate it once, "
                                          "several times or not at all."},
              {found.in_place, "The expression is changed or its address taken here; a variable would hold a copy."},
@@ -352,8 +348,7 @@ void write_variable(const Module &module, uint32_t begin, uint32_t end, std::ost
 }
 
 /** The storage-class keywords, which a parameter's declaration leaves out. */
-constexpr std::array<std::string_view, 7> STORAGE_WORDS = {"static",       "extern",        "register", "auto",
-                                                           "thread_local", "_Thread_local", "constexpr"};
+constexpr std::array<std::string_view, 5> STORAGE_WORDS = {"static", "extern", "auto", "thread_local", "constexpr"};
 
 /** A variable or parameter of the enclosing function, declared outside the selection, that it names: a parameter. */
 struct Local {
@@ -683,19 +678,6 @@ void write_function(const Module &module, const std::string &root, uint32_t begi
     }
 
     mark_pointers(module, begin, end, moved);
-
-    // C takes no address of a `register` object (C23 6.5.3.2).
-    for (const Local &local : moved.locals) {
-        bool declared_register = local.ref.decl != nullptr ? (local.ref.decl->group->storage & STORAGE_REGISTER) != 0
-                                                           : local.ref.param != nullptr && local.ref.param->is_register;
-
-        if (local.pointer && declared_register) {
-            refuse(out, "'" + std::string(local.name) + "' is declared 'register', so its address cannot be taken: it "
-                                                        "would go to the new function by pointer.");
-
-            return;
-        }
-    }
 
     out << "function\t" << moved.function->group->loc.offset << '\t' << moved.function->body->end_loc.offset << '\t'
         << moved.statements.front()->loc.offset << '\t' << moved.next << '\n';

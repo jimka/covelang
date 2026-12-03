@@ -53,14 +53,17 @@ std::optional<uint32_t> prefixed_character(const std::string &text);
 /** value_snippet's question (check_macros.cpp) about `text`, with the stand-in declarations `locals` first. */
 std::string value_snippet(const std::string &text, const std::string &locals = "");
 
-/** The declarations of a called function that may mark its parameters [[exact]]: its first one and its definition. */
-using ExactDeclarations = std::array<const Decl *, 2>;
+/** What makes an array length no integer constant expression (C23 6.6), as far as Cove can judge (spec 7.1). */
+struct LengthOperand {
+    const Expr *operand = nullptr;  // the first operand that decides it; null for a constant length
+    bool cannot_tell = false;       // the operand is one only the C compiler can judge: a macro call, a name it knows
+};
 
-/** `function`'s first declaration and its definition, or two nulls for a callee that is no Cove function (spec 7.13). */
-ExactDeclarations declarations_of(const Symbol *function);
+/** `function`'s one declaration (spec 7.1), or null for a callee that is no Cove function (spec 7.13). */
+const Decl *declaration_of(const Symbol *function);
 
-/** Whether parameter `index` of the called function, a method's `self` being 0, is [[exact]] in either declaration. */
-bool exact_parameter(const ExactDeclarations &declarations, size_t index);
+/** Whether parameter `index` of the function `decl` declares, a method's `self` being 0, is [[exact]]. */
+bool exact_parameter(const Decl *decl, size_t index);
 
 /** The first type parameter `type` is or holds, through pointers, function types and instances; else null. */
 const SemType *type_param_in(const SemType *type);
@@ -381,9 +384,8 @@ private:
                                       const std::string &what);
     static void check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc);
     void check_call_arguments(const Expr *call, const SemType *function, size_t skipped,
-                              const ExactDeclarations &declarations);
+                              const Decl *declaration);
     static void report_argument_count(const Expr *call, size_t needed, size_t given, bool at_least);
-    const SemType *generic_type(Expr *expr);
     const SemType *integer_literal_type(const std::string &text);
     const SemType *float_literal_type(const std::string &text);
     void convert_literal_to_str(Expr *expr, const SemType *target);
@@ -393,7 +395,9 @@ private:
     void check_exact_branches(const Expr *leaf, const SemType *param, size_t position, const std::string &callee);
     bool fits_as_constant(const Expr *leaf, const SemType *to, const std::string &argument);
 
-    // check_constant.cpp: the values of integer constants (spec 7.13)
+    // check_constant.cpp: the values of integer constants (spec 7.13), and array lengths (spec 7.1)
+    LengthOperand length_operand(const Expr *length);
+    void check_array_length(const Type &array);
     ConstantValue constant_value(const Expr *expr);
     std::optional<uint64_t> constant_count(const Expr *expr);
     ConstantValue named_constant(const NamePath &path);

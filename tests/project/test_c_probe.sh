@@ -25,13 +25,13 @@ printf '#ifndef LOCAL_H\n#define LOCAL_H\nint local_get(int n);\n#define FIELD(x
     >source/local.h
 printf '#define LIMIT 3\n' >source/limit.h
 cat >source/main.cove <<'COVE'
-#include "local.h"
+import c "local.h"; import c "limit.h";
 
 int early(void) {
     return LIMIT;
 }
 
-#include "limit.h"
+
 
 int main() {
 #if 0
@@ -45,7 +45,6 @@ check() {
     "$COVE" check --cc "$PWD/counting-cc" 2>&1 | grep -E ': (error|warning):' || true
 }
 expected="source/main.cove:14:80: error: 'local_get' takes 1 argument, but 2 were given
-source/main.cove:4:12: error: 'LIMIT' is used before the preprocessor line on line 7 that brings it (spec 2.4)
 source/main.cove:13:13: error: 'local_t' is a type, not a value (spec 2.4)
 source/main.cove:13:23: error: 'LOCAL_INT' is a type, not a value (spec 2.4)
 source/main.cove:14:31: error: 'twise' is not declared (spec 2.4)"
@@ -60,10 +59,9 @@ source/main.cove:14:31: error: 'twise' is not declared (spec 2.4)"
 [ "$(check)" == "$expected" ]
 [ "$(runs)" -eq 3 ]
 
-# Moving the preprocessor lines keeps the caches; a header's edit asks the compiler again, both questions.
+# Moving the lines keeps the caches; a header's edit asks the compiler again, both questions.
 sed -i '1i\\' source/main.cove
 [ "$(check)" == "source/main.cove:15:80: error: 'local_get' takes 1 argument, but 2 were given
-source/main.cove:5:12: error: 'LIMIT' is used before the preprocessor line on line 8 that brings it (spec 2.4)
 source/main.cove:14:13: error: 'local_t' is a type, not a value (spec 2.4)
 source/main.cove:14:23: error: 'LOCAL_INT' is a type, not a value (spec 2.4)
 source/main.cove:15:31: error: 'twise' is not declared (spec 2.4)" ]

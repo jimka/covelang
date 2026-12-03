@@ -1,9 +1,9 @@
 import c "stdio.h";
+import c "net/greeting.h";
 
-#ifndef GREETING
-#include "net/greeting.h"
+#ifndef QUIET_GREET
+[[maybe_unused]] static const char *loud = "!";
 #endif
-
 void hello() {
     printf("%s from greet\n", GREETING);
 }

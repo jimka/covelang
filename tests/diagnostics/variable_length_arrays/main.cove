@@ -1,0 +1,30 @@
+// An array's length is an integer constant expression (spec 7.1): an operand that makes it none is an error at the
+// operand, `[*]` too, and where only the C compiler can judge the length, a warning says Cove cannot tell.
+import c "vla.h";
+import c "string.h";
+
+enum { E = 2 };
+constexpr int K = 3;
+
+void take(int n, int a[n]);
+void rows(int n, int (*m)[n]);
+void star(int a[*]);
+
+void lengths(int n, const char *s) {
+    int a[4];
+    int b[LEN];
+    int c[sizeof(int) * 2];
+    int d[E];
+    int e[K];
+    int f[(int)2.5];
+    int g[n];
+    int h[strlen(s)];
+    int i[count];
+    int j[COUNT];
+    int k[PICK(2, 3)];
+    enum { N = PICK(2, 3) };
+    int m[N];
+    unsigned long z = sizeof(int[n]);
+    unsigned long f16 = alignof(_Float16);  // a type only the C compiler knows
+    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; (void)i; (void)j; (void)k; (void)m; (void)z; (void)f16;
+}

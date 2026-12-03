@@ -113,9 +113,9 @@ int main() {
     // Inside a macro's arguments C leaves a #line undefined, so there the lines only move forwards.
     (void)SAME(holder.note(__LINE__)
         .note(__LINE__));
-
     // C prints the struct body on more lines than written, so the line after it goes back.
-    (void)show("struct body", (int)sizeof(struct { int a; int b; }), __LINE__);
+    struct Two { int a; int b; }
+    (void)show("struct body", (int)sizeof(struct Two), __LINE__);
 
     // A macro naming a function-like one starts a macro call too, and a #line in it would fail -pedantic-errors. gcc
     // and clang give a __LINE__ there different lines, so the chain prints constants.

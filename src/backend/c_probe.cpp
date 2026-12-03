@@ -51,7 +51,7 @@ constexpr size_t MAX_PROBED_NAMES = 9;
 constexpr unsigned USE_LINE = 4;
 constexpr unsigned DECLARATION_LINE = 5;
 
-/** A probe file: the module whose C it holds and the queries (c_query) it asks. */
+/** A probe file: the module whose C it holds and the names it asks about. */
 struct ProbeFile {
     size_t module = 0;
     std::vector<std::string> queries;
@@ -148,8 +148,8 @@ std::string c_digest(const std::string &prefix) {
 }
 
 /**
- * The answers the cache file at `path` keeps under `key`, each by its module's c_digest and its query, `<digest> <slot>
- * <name>`, from a line `<known|unknown> <digest> <slot> <name>`: true for a known name.
+ * The answers the cache file at `path` keeps under `key`, each by its module's c_digest and its name, `<digest>
+ * <name>`, from a line `<known|unknown> <digest> <name>`: true for a known name.
  */
 std::map<std::string, bool> read_answers(const std::string &path, const std::string &key) {
     std::map<std::string, bool> answers;
@@ -160,13 +160,6 @@ std::map<std::string, bool> read_answers(const std::string &path, const std::str
     }
 
     return answers;
-}
-
-/** The slot and the name of a query (c_query). */
-std::pair<size_t, std::string> split_query(const std::string &query) {
-    size_t space = query.find(' ');
-
-    return {std::stoul(query.substr(0, space)), query.substr(space + 1)};
 }
 
 /**
@@ -182,21 +175,12 @@ std::string probe_function(size_t k, size_t i, const std::string &name) {
            "__(void) {\n__typeof__(" + name + ") *cove_use__;\nint " + name + ";\n}\n#endif\n#endif\n";
 }
 
-/**
- * Probe file `k`: `prefix`, the C every generated file sees first, then the module's own preprocessor lines, `chunks`,
- * each query's probe among them in its slot, so that the compiler's own preprocessor decides what each use sees.
- */
-std::string probe_text(const std::string &prefix, const std::vector<std::string> &chunks, size_t k,
-                       const std::vector<std::string> &queries) {
+/** Probe file `k`: `prefix`, the C every generated file sees first, then each name's probe (spec 2.4). */
+std::string probe_text(const std::string &prefix, size_t k, const std::vector<std::string> &names) {
     std::string text = prefix;
 
-    for (size_t slot = 0; slot <= chunks.size(); slot++) {
-        for (size_t i = 0; i < queries.size(); i++) {
-            auto [at, name] = split_query(queries[i]);
-            text += at == slot ? probe_function(k, i, name) : "";
-        }
-
-        text += slot < chunks.size() ? chunks[slot] : "";
+    for (size_t i = 0; i < names.size(); i++) {
+        text += probe_function(k, i, names[i]);
     }
 
     return text;
@@ -319,12 +303,16 @@ constexpr std::string_view KEPT_NAME = "cove-kept-";
 /** The marker decide_conditionals writes after a module's preprocessor line `i`: `__cove_kept_<i>__`. */
 constexpr std::string_view KEPT_MARKER = "__cove_kept_";
 
-/** The first of `module`'s own preprocessor lines that is a conditional, which the C compiler decides; or null. */
-const Token *first_conditional(const Module &module) {
-    auto conditional = [](const Token &token) {
-        return token.kind == TokenKind::Directive && is_conditional_directive(token.text);
+/**
+ * The first of `module`'s own preprocessor lines that the C compiler decides first, a conditional or an `#error`, which
+ * stops the build where it applies (spec 2.4); or null.
+ */
+const Token *first_decided(const Module &module) {
+    auto decided = [](const Token &token) {
+        return token.kind == TokenKind::Directive &&
+               (is_conditional_directive(token.text) || directive_name(token.text) == "error");
     };
-    auto found = std::ranges::find_if(module.tokens, conditional);
+    auto found = std::ranges::find_if(module.tokens, decided);
 
     return found != module.tokens.end() ? &*found : nullptr;
 }
@@ -600,7 +588,7 @@ std::string enum_piece_text(size_t k, size_t i, const EnumQuestion &question, si
     };
 
     if (def != nullptr) {
-        std::string attrs = c_attributes_text(def->attrs);
+        std::string attrs = attributes_text(def->attrs);
         spelled = "enum " + attrs + (attrs.empty() ? "{" : " {");
 
         for (size_t j = 0; j < question.values.size(); j++) {
@@ -641,13 +629,7 @@ std::optional<std::string> enum_context(const Program &program, const EnumQuesti
 
     for (const auto &module : program.modules) {
         if (module->c_context != nullptr && module->c_context->files.contains(tag.c_place.file)) {
-            std::string text = c_file_prefix(*module);
-
-            for (const std::string &chunk : directive_chunks(*module)) {
-                text += chunk;
-            }
-
-            return text;
+            return c_file_prefix(*module);
         }
     }
 
@@ -778,21 +760,12 @@ std::vector<std::unordered_map<std::string, CAnswer>> probe_c_names(const Progra
 
     // The queries no cached answer covers, in files of at most MAX_PROBED_NAMES queries of one module.
     for (size_t m = 0; m < names.size(); m++) {
-        std::vector<std::string> chunks = names[m].empty() ? std::vector<std::string>{}
-                                                           : directive_chunks(*program.modules[m]);
-
         if (!names[m].empty() && program.modules[m]->c_context != nullptr) {
             warn_unsaved_headers(program.modules[m]->c_context->files);
         }
 
-        std::string own;
         std::string prefix = c_file_prefix(*program.modules[m]);
-
-        for (const std::string &chunk : chunks) {
-            own += chunk;
-        }
-
-        digests[m] = c_digest(prefix + own);
+        digests[m] = c_digest(prefix);
 
         for (const std::string &query : names[m]) {
             auto found = cached.find(digests[m] + " " + query);
@@ -807,7 +780,7 @@ std::vector<std::unordered_map<std::string, CAnswer>> probe_c_names(const Progra
         }
 
         for (size_t k = texts.size(); k < files.size(); k++) {
-            texts.push_back(probe_text(prefix, chunks, k, files[k].queries));
+            texts.push_back(probe_text(prefix, k, files[k].queries));
         }
     }
 
@@ -851,7 +824,7 @@ bool decide_conditionals(Program &program, const CcCommand &cmd, const std::stri
     std::vector<std::vector<bool>> kept;
 
     for (const auto &module : program.modules) {
-        if (first_conditional(*module) != nullptr) {
+        if (first_decided(*module) != nullptr) {
             modules.push_back(module.get());
             texts.push_back(kept_probe(program, *module));
             kept.emplace_back(module->directive_lines.size(), false);
@@ -866,7 +839,7 @@ bool decide_conditionals(Program &program, const CcCommand &cmd, const std::stri
     if (!modules.empty() && !read_kept(cache, key, texts, kept, files)) {
         int errors_before = error_count();  // the probe reports errors only when it fails, so each stops it
 
-        if (!run_kept_probe(cmd, c_dir, texts, first_conditional(*modules[0])->loc, kept, files)) {
+        if (!run_kept_probe(cmd, c_dir, texts, first_decided(*modules[0])->loc, kept, files)) {
             stop_since(errors_before);
 
             return false;
@@ -881,15 +854,7 @@ bool decide_conditionals(Program &program, const CcCommand &cmd, const std::stri
 
     warn_unsaved_headers(files);
 
-    // From the lines the build keeps, before libclang reads such an `#include` at file scope (spec 2.4).
-    bool ok = true;
-
-    for (const auto &module : program.modules) {
-        ok = report_misplaced_includes(*module) && ok;
-        report_u8_literals(*module);
-    }
-
-    return ok;
+    return true;
 }
 
 std::vector<EnumAnswer> probe_enum_types(Program &program, const CcCommand &cmd, const std::string &c_dir,

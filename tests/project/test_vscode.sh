@@ -333,7 +333,7 @@ const early = (async () => {
     fs.writeFileSync(`${typing}/cove.project`, '[project]\nname = "typing"\n');
     fs.writeFileSync(`${typing}/source/main.cove`, 'int main() {\n    return 0;\n}\n');
     const typed = `${typing}/source/main.cove`;
-    const buffer = 'int main() {\n    int \u00e9\u00e9 = 0;\n\n    return \u00e9\u00e9 +;\n}\n';
+    const buffer = 'int main() {\n    int n = 0;\n\n    return "\u00e9\u00e9"[n] +;\n}\n';
     const dirty = document(typed, buffer);
     const edit = { document: dirty, contentChanges: [{ text: '+' }] };
     vscode.workspace.textDocuments = [dirty];
@@ -348,7 +348,7 @@ const early = (async () => {
     assert.strictEqual(spawned.length, count + 1);
     assert.strictEqual(spawned.at(-1), 'check --index --unsaved');
     assert.strictEqual(written.at(-1), `${Buffer.byteLength(buffer)} ${typed}\n${buffer}`);
-    assert.deepStrictEqual(shown.get(typed).map(d => d.range.at), [[3, 15, 3, 16]]);
+    assert.deepStrictEqual(shown.get(typed).map(d => d.range.at), [[3, 20, 3, 21]]);
     count = spawned.length;
     changes(edit);
     await pause(100);
@@ -868,19 +868,6 @@ const shadowed = parseIndex(proj, ['use\tsource/app.cove\t1\t8\t3\tnamespace\tso
     'cname\tsource/lib.cove\tcount\tfunction\tsource/lib.h\t1\t5', 'cdecl\tsource/lib.h\t1\t5'].join('\n'));
 const inShadowed = { index: shadowed, entry: shadowed.get(app), mapping: lineMapping(['import lib;'], ['import lib;']) };
 assert.strictEqual(scopeNames(inShadowed, app, { line: 1, character: 0 }).get('count')?.file, `${proj}/source/lib.h`);
-// The macros of the file's own `#include` are offered on the lines after it, as its `csee` lines say.
-const own = `${process.cwd()}/own`;
-fs.mkdirSync(`${own}/source`, { recursive: true });
-fs.writeFileSync(`${own}/cove.project`, '[project]\nname = "own"\n');
-fs.writeFileSync(`${own}/source/early.h`, '#define EARLY 1\n');
-const ownFile = `${own}/source/main.cove`;
-fs.writeFileSync(ownFile, ['import std::libc::io;', 'int f(void) {', '    return 0;', '}', '#include "early.h"',
-    'int main(void) { return EARLY - f(); }', ''].join('\n'));
-const owned = parseIndex(own, childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: own }).toString());
-const ownLines = owned.get(ownFile).lines;
-const inOwn = { index: owned, entry: owned.get(ownFile), mapping: lineMapping(ownLines, ownLines) };
-const ownAt = line => scopeNames(inOwn, ownFile, { line: line - 1, character: 4 }).has('EARLY');
-assert.deepStrictEqual([ownAt(3), ownAt(6)], [false, true]);
 // Against a real index of the text as typed, the receiver as the check gives it: a call's struct result, `?.`, an
 // array's element, `->` on a pointer and on a cast, promotion one depth at a time (Outer's depth-1 `deep` is a long,
 // not Base's depth-2 int), a `_` field of another file hidden, an impl on `int` offered for an `int` only, not for an
@@ -1374,7 +1361,7 @@ vscode.workspace.textDocuments = [];
 const hier = `${process.cwd()}/hier`;
 fs.mkdirSync(hier, { recursive: true });
 fs.writeFileSync(`${hier}/macros.h`, '#define CALL(f) f(1)\n#define BAD(f) (f)->x\n#define CAT(x, y) x##y\n');
-fs.writeFileSync(`${hier}/calls.cove`, ['#include "macros.h"\n// CALL, BAD and CAT are macros.h\'s.',
+fs.writeFileSync(`${hier}/calls.cove`, ['import c "macros.h";\n// CALL, BAD and CAT are macros.h\'s.',
     'static int\ntwice(int x) {\n    return 2 * x;\n}\n',
     'int (*g)(int) = twice;\n', 'int main() {\n    int (*fp)(int) = &twice;\n    int n = twice(1);\n\n' +
     '    n = n + fp(1) + CALL(fp) + CALL(twice) + BAD(twice);\n\n    return n + g(0);\n}\n',
@@ -1411,27 +1398,27 @@ assert.ok(hierHover(22, 12).endsWith("Cove cannot tell this call's type: libclan
     '"use of undeclared identifier \'ab\'" for this call of \'CAT\' with stand-ins for its arguments'), hierHover(22, 12));
 // Go to Type Definition by a declaration's type line, through a typedef's name, for a macro's call by its type and
 // from `self`, of an impl on a pointer to a typedef, to the typedef the impl's head names, as from `b`; Go to
-// Implementation on a struct finds the impl on a typedef of a pointer to it, and on a function declared before its
+// Implementation on a struct finds the impl on a typedef of a pointer to it, and on a function used before its
 // definition, the definition.
 const types = `${process.cwd()}/types`;
 fs.mkdirSync(types, { recursive: true });
 fs.writeFileSync(`${types}/same.h`, '#define SAME(x) (x)\n');
-fs.writeFileSync(`${types}/box.cove`, ['typedef struct box box_t;\n', 'struct box {\n    int w;\n}\n',
-    'impl box_t * {\n    int width() const {\n        return (*self)->w;\n    }\n}\n', 'int area(int s);\n',
+fs.writeFileSync(`${types}/box.cove`, ['import c "same.h";\ntypedef struct box box_t;\n', 'struct box {\n    int w;\n}\n',
+    'impl box_t * {\n    int width() const {\n        return (*self)->w;\n    }\n}\n', '// area is defined after main.\n',
     'int main() {\n    box_t b = { 1 };\n\n    return area(b.w) - 1;\n}\n', 'int area(int s) {\n    return s * s;\n}\n',
-    '#include "same.h"\n\nint width_of(box_t b) {\n    return SAME(b).w;\n}\n'].join('\n'));
+    '\n\nint width_of(box_t b) {\n    return SAME(b).w;\n}\n'].join('\n'));
 const boxFile = `${types}/box.cove`;
 require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(boxFile),
     childProcess.execFileSync(process.env.COVE, ['check', '--index', 'box.cove'], { cwd: types }).toString());
 const boxAt = (line, column) => [{ uri: { fsPath: boxFile }, getText: () => fs.readFileSync(boxFile, 'utf8') },
     { line: line - 1, character: column - 1 }];
 const at1 = location => location && `${location.range.start.line + 1}:${location.range.start.character + 1}`;
-assert.deepStrictEqual([at1(navigators.typeDefinition.provideTypeDefinition(...boxAt(16, 11))),
-    at1(navigators.typeDefinition.provideTypeDefinition(...boxAt(16, 5))),
-    at1(navigators.typeDefinition.provideTypeDefinition(...boxAt(28, 12))),
-    at1(navigators.typeDefinition.provideTypeDefinition(...boxAt(9, 18)))], ['1:20', '3:8', '3:8', '1:20']);
-assert.deepStrictEqual([boxAt(3, 8), boxAt(16, 5), boxAt(18, 12)].map(at => navigators.implementation
-    .provideImplementation(...at).map(at1)), [['7:1'], ['7:1'], ['21:5']]);
+assert.deepStrictEqual([at1(navigators.typeDefinition.provideTypeDefinition(...boxAt(17, 11))),
+    at1(navigators.typeDefinition.provideTypeDefinition(...boxAt(17, 5))),
+    at1(navigators.typeDefinition.provideTypeDefinition(...boxAt(29, 12))),
+    at1(navigators.typeDefinition.provideTypeDefinition(...boxAt(10, 18)))], ['2:20', '4:8', '4:8', '2:20']);
+assert.deepStrictEqual([boxAt(4, 8), boxAt(17, 5), boxAt(19, 12)].map(at => navigators.implementation
+    .provideImplementation(...at).map(at1)), [['8:1'], ['8:1'], ['22:5']]);
 // Every declaration of std has a doc comment, a `doc` line of the index, which hover shows: each `top` record, field and
 // method of a std file, in the index of a project that imports every std module.
 const everything = `${process.cwd()}/everything`;
@@ -1462,7 +1449,7 @@ fs.writeFileSync(`${uimp}/cove.project`, '[project]\nname = "uimp"\n');
 for (const [name, text] of [['shapes', 'struct Box {\n    int w;\n}\n'], ['ext', 'int ext_value(void) {\n    return 0;\n}\n'],
     ['util', 'int one(void) {\n    return 1;\n}\n\nint two(void) {\n    return 2;\n}\n\nint three(void) {\n    return 3;\n}\n'],
     ['text', 'int text_size(void) {\n    return 0;\n}\n'], ['geo', 'struct Point {\n    int x;\n}\n\nstruct Size {\n    int w;\n}\n'],
-    ['geometrie', 'struct Fl\u00e4che {\n    int a;\n}\n\nstruct Punkt {\n    int x;\n}\n'], ['a', ''], ['b', '']]) {
+    ['geometrie', 'struct Flaeche {\n    int a;\n}\n\nstruct Punkt {\n    int x;\n}\n'], ['a', ''], ['b', '']]) {
     fs.writeFileSync(`${uimp}/source/${name}.cove`, text);
 }
 fs.writeFileSync(`${uimp}/source/calc.h`, 'int calc(int x);\n');
@@ -1490,23 +1477,23 @@ for (const [before, names, after] of [
     ['import geo {\n    Point,\n    Size,\n};', ['Size'], 'import geo {\n    Point,\n};'],
     ['import geo {\n    Size, // the size\n    Point\n};', ['Size'], 'import geo {\n    Point\n};'],
     ['import geo { /* kept */ Point, Size };', ['Size'], 'import geo { /* kept */ Point };'],
-    ['import geometrie { Fl\u00e4che as F, Punkt };', ['Fl\u00e4che'], 'import geometrie { Punkt };'],
+    ['import geometrie { Flaeche as F, Punkt };', ['Flaeche'], 'import geometrie { Punkt };'],
 ]) {
     const text = `${before}\n\nint main() {\n    return 0;\n}\n`;
     const [statement] = statementsOf(before);
     assert.strictEqual(applied(text, removal(text.split('\n'), statement, names)), text.replace(before, after), before);
 }
-// The findings of main.cove at the places of three unused lines, by range and message, the hint of a name that is not
-// ASCII over its UTF-16 units; the same places in a text whose line 6 is no longer an import give two, as a statement
+// The findings of main.cove at the places of three unused lines, by range and message, a hint over its name and
+// alias; the same places in a text whose line 6 is no longer an import give two, as a statement
 // shows only while its lines keep one shift.
 const unusedMain = ['import shapes;', 'import util { one, two };', 'import ext;', 'import std::libc::io;',
     'import std::libc::stdlib as cstd;', 'import std::libc::math;', 'import text { * };', 'import c "calc.h";'];
 const unusedPlaces = [{ line: 1, character: 0, name: 'two' }, { line: 5, character: 0, name: '' },
     { line: 6, character: 0, name: '*' }];
 const findingText = f => `${f.from.line}:${f.from.character}-${f.to.line}:${f.to.character} ${f.message}`;
-const umlaut = 'import geometrie { Fl\u00e4che as F, Punkt };';
-assert.deepStrictEqual(findingsIn(statementsOf(umlaut), [{ line: 0, character: 0, name: 'Fl\u00e4che' }],
-    lineMapping([umlaut], [umlaut])).map(findingText), ["0:19-0:30 'Fl\u00e4che' is listed but never used"]);
+const aliased = 'import geometrie { Flaeche as F, Punkt };';
+assert.deepStrictEqual(findingsIn(statementsOf(aliased), [{ line: 0, character: 0, name: 'Flaeche' }],
+    lineMapping([aliased], [aliased])).map(findingText), ["0:19-0:31 'Flaeche' is listed but never used"]);
 const unusedBase = uimpIndex(unusedMain.join('\n')).split('\n').filter(line => !line.startsWith('unused\t')).join('\n');
 const unusedLines = fs.readFileSync(unusedFile, 'utf8').split('\n');
 const unusedStatements = parseIndex(uimp, unusedBase).statements.get(unusedFile);
@@ -1597,7 +1584,7 @@ early.then(async () => {
         'impl Area for Point {\n    int area() const {\n        return self.x * self.y;\n    }\n}\n',
         'int twice(int v) {\n    return 2 * v;\n}\n', 'int thrice(int v) {\n    return 3 * v;\n}\n'].join('\n'));
     fs.writeFileSync(`${ren}/source/area.h`, '#define AREA(p) (p).area()\n');
-    const renMain = ['import geo { Point as P, twice };', 'import std::libc::io;', '', '#include "area.h"', '',
+    const renMain = ['import geo { Point as P, twice };', 'import std::libc::io;', 'import c "area.h";', '#ifdef area', '#endif',
         'int main() {', '    P p = { .x = 2, .y = 3 };', '    int total = twice(p.x) + AREA(p);', '    {',
         '        int inner = total;', '        total = inner + geo::twice(1);', '    }', '    io::printf("%d\\n", total);',
         '    return p.area() - total;', '}', ''];
@@ -1631,7 +1618,7 @@ early.then(async () => {
             return error.message;
         }
     };
-    const areas = [['geo 2:9', 'geo 11:9', 'main 14:14'], ['main 4:11']];
+    const areas = [['geo 2:9', 'geo 11:9', 'main 14:14'], ['main 4:8']];
     for (const [at, newName, plain, confirmed] of [
         [['main', 8, 17], 'double_it', ['geo 16:5', 'main 1:26', 'main 8:17', 'main 11:30', 'geo_test 5:22'], []],
         [['geo', 2, 9], 'size', ...areas],
@@ -2015,20 +2002,20 @@ early.then(async () => {
     fs.writeFileSync(`${sig}/cove.project`, '[project]\nname = "sig"\n');
     const sigGeo = ['trait Area {', '    int area(int scale) const;', '}', '', 'struct Point {', '    int x;', '    int y;',
         '}', '', 'impl Area for Point {', '    int area(int factor) const {', '        return self.x * self.y * factor;',
-        '    }', '}', '', 'int twice(int v);', '', 'int twice(int v) {', '    return 2 * v;', '}', '',
+        '    }', '}', '', '// twice is defined below.', '', 'int twice(int v) {', '    return 2 * v;', '}', '',
         '[[export("mix")]] int mix(int a, int b, int c) {', '    return a * 100 + b * 10 + c;', '}', '', 'int first(int a, int b) {',
         '    return a;', '}', '', 'int sum(int count, ...args) {', '    return count;', '}', '',
-        'int scaled<T: Area>(const T *shape, int by) {', '    return shape.area(by);', '}', '', 'int nameless(int);', '',
-        'int nameless(int v) {', '    return v;', '}', '', '[[export("geo_exported")]]', 'int exported(int v) {',
+        'int scaled<T: Area>(const T *shape, int by) {', '    return shape.area(by);', '}', '', 'int nameless(int) {', '    return 0;',
+        '}', '', '', '', '[[export("geo_exported")]]', 'int exported(int v) {',
         '    return v;', '}', '', 'int none(void) {', '    return 1;', '}', '', 'int third(int a) {', '    return a;', '}',
-        '', 'int uses() {', '    return none() + exported(1) + third(1);', '}', '', 'int (wrapped)(int v) {',
+        '', 'int uses() {', '    return none() + exported(1) + third(1);', '}', '', 'int wrapped(int v) {',
         '    return v;', '}', '', 'int retyped(int v) {', '    return v;', '}', '', 'int noted() {',
         '    return retyped(1 // one', '    );', '}', ''];
     // `mix` has the C name it is spelled with, so the expansion of mix.h's MIX1 reaches it (spec 2.4); the word in the
-    // `#include "mix.h"` line, which cove does not read, is noted.
+    // `#ifdef mix` line, which cove does not read, is noted.
     fs.writeFileSync(`${sig}/source/mix.h`, '#define MIX1(x) mix(x, 0, 0)\n');
-    const sigMain = ['import geo { Point, Area, twice as dbl, mix, first, sum, scaled };', 'import std::libc::io;', '',
-        '#include "mix.h"', '', 'int next(int *n) {', '    return ++*n;', '}', '', 'int main() {',
+    const sigMain = ['import geo { Point, Area, twice as dbl, mix, first, sum, scaled };', 'import std::libc::io;', 'import c "mix.h";',
+        '#ifdef mix', '#endif', 'int next(int *n) {', '    return ++*n;', '}', '', 'int main() {',
         '    Point p = { .x = 2, .y = 3 };', '    int n = 0;', '    int (*fp)(int) = dbl;',
         '    int t = dbl(1) + mix(1, mix(2, 3, 4), next(&n)) + MIX1(5) + first(n, next(&n));',
         '    t = t + p.area(2) + Area::area(&p, 3) + sum(2, 7, 8) + scaled<Point>(&p, 4);',
@@ -2083,10 +2070,9 @@ early.then(async () => {
         [['geo', 22, 23], 'int a, int b, int c', 'int c, int a, int b', ['geo 22 [[export("mix")]] int mix(int c, int a, int b) {',
             'geo_test 5     test::check(geo::mix(3, 1, 2) == 123);',
             `main 14 ${tLine.replace('mix(1, mix(2, 3, 4), next(&n))', 'mix(next(&n), 1, mix(4, 2, 3))')}`],
-            ['source/main.cove:4:11: a preprocessor line, which cove does not read\n' +
+            ['source/main.cove:4:8: a preprocessor line, which cove does not read\n' +
                 'source/geo.cove:22:23: exported to C with [[export]], so C callers keep the old parameters']],
-        [['main', 14, 13], 'int v', 'int v, int k = 1', ['geo 16 int twice(int v, int k);',
-            'geo 18 int twice(int v, int k) {', `main 14 ${tLine.replace('dbl(1)', 'dbl(1, 1)')}`],
+        [['main', 14, 13], 'int v', 'int v, int k = 1', ['geo 18 int twice(int v, int k) {', `main 14 ${tLine.replace('dbl(1)', 'dbl(1, 1)')}`],
             ['source/main.cove:13:22: a use that is not a call, such as a function pointer or a mock']],
         [['geo', 2, 9], 'int scale', 'int scale, int bias = 0', areaLines, []],
         [['geo', 11, 9], 'int scale', 'int scale, int bias = 0', areaLines, []],
@@ -2107,8 +2093,6 @@ early.then(async () => {
             ['source/geo.cove:45:5: exported to C with [[export]], so C callers keep the old parameters']],
         // A call holding a `//` comment that the change leaves as it is stays as it is in the checked text too.
         [['geo', 65, 5], 'int v', 'long v', ['geo 65 int retyped(long v) {'], []],
-        // A name in brackets has its parameter list, as the index gives it.
-        [['geo', 61, 6], 'int v', 'long v', ['geo 61 int (wrapped)(long v) {'], []],
         [['geo', 34, 5], 'const T *shape, int by', 'const T *shape, int by, int off = 0',
             ['geo 34 int scaled<T: Area>(const T *shape, int by, int off) {',
                 `main 15 ${t2Line.replace('scaled<Point>(&p, 4)', 'scaled<Point>(&p, 4, 0)')}`], []],
@@ -2186,7 +2170,7 @@ early.then(async () => {
     covePath = `${process.cwd()}/old-cove`;
     const unchecked = await changed('main', 14, 13, 'int v, int k = 1');
     covePath = process.env.COVE;
-    assert.deepStrictEqual(unchecked.lines, ['geo 16 int twice(int v, int k);', 'geo 18 int twice(int v, int k) {',
+    assert.deepStrictEqual(unchecked.lines, ['geo 18 int twice(int v, int k) {',
         `main 14 ${tLine.replace('dbl(1)', 'dbl(1, 1)')}`]);
     assert.ok(unchecked.edit.replaced.every(e => e.meta?.needsConfirmation && e.meta.label.startsWith('Not checked by cove')));
     // The code action, on a function or method of the project only.
@@ -2205,7 +2189,7 @@ early.then(async () => {
     fs.writeFileSync(`${sigx}/cove.project`, '[project]\nname = "sigx"\n');
     fs.writeFileSync(`${sigx}/source/sigx.h`, '#define BAD(x) (x)->nope\n#define VREAD (*(volatile int *)16)\n' +
         '#define SEVEN 7\n');
-    fs.writeFileSync(sigxFile, ['int third(int a) { return a; }', '#include "sigx.h"', '// BAD, VREAD and SEVEN are',
+    fs.writeFileSync(sigxFile, ['import c "sigx.h";', 'int third(int a) { return a; }', '// BAD, VREAD and SEVEN are',
         '// sigx.h\'s.', 'int first(int a, int b) {', '    return a;', '}', '', 'int main() {', '    volatile int v = 1;', '    int n = 1;',
         '    int t = first(1, v) + first(2, n <<= 1);',
         '    t = t + first(3, VREAD) + first(4, sizeof(n)) + first(5, (int)n) + first(6, SEVEN) + first(7, BAD(n));', '    return t + third(1, 2);', '}',
@@ -2219,7 +2203,7 @@ early.then(async () => {
         await commands['cove.changeSignature']();
         return [dialogs.slice(before[0]).map(d => d.detail), errors.slice(before[1])];
     };
-    assert.deepStrictEqual(await sigxChange(1, 5, 'int a, int b = 0'), [[],
+    assert.deepStrictEqual(await sigxChange(2, 5, 'int a, int b = 0'), [[],
         ["The call at source/main.cove:14:16 passes 2 arguments, where 'third' takes 1."]]);
     // A macro is noted by its expansion as libclang reads it, one C rejects as one whose effects cove cannot tell;
     // `sizeof`, a cast and a constant macro change nothing.

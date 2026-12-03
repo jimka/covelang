@@ -34,14 +34,6 @@ test "$(grep -c '#include "' build/debug/c/cove_types.h)" = 0
 sed -i 's/int x;/int x; int y;/' source/solo.cove
 test "$(rebuilt "$COVE" build)" = "$(printf 'main.o\nsolo.o')"
 
-# A module's header leaves a Cove declaration to its C file's only where an `import c` header declares it, which its
-# importers read too; an own `#include` reaches the module alone, so the header still declares the name (spec 3.6).
-printf 'int on_own(int code);\n' >source/own_events.h
-printf '#include "own_events.h"\n\n[[export("on_own")]] int own_handle(int code) { return code; }\n' >source/own.cove
-sed -i 's/^import solo;/import solo;\nimport own;/' source/main.cove
-"$COVE" build
-grep -q '^int on_own(int code);$' build/debug/c/own.cove.h
-
 # A prototype with an attribute stays in the header beside a compatible `import c` declaration, which may lack it, so
 # importers' calls see it; a variable's declaration carries none, and C's stands for it (spec 3.6).
 printf 'void on_stop(int code);\nextern int stop_count;\n' >source/stops.h
@@ -55,7 +47,7 @@ import c "stops.h";
     exit(code);
 }
 COVE
-sed -i 's/^import own;/import own;\nimport stopper;/' source/main.cove
+sed -i 's/^import solo;/import solo;\nimport stopper;/' source/main.cove
 "$COVE" build
 grep -q 'void on_stop(int code);$' build/debug/c/stopper.cove.h
 test "$(grep -c 'stop_count' build/debug/c/stopper.cove.h)" = 0

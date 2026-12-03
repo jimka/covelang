@@ -1,0 +1,29 @@
+// Declaration shapes the supported C leaves out (spec 7.1), each an error where parsing goes on as for the supported
+// form, and the forms beside them that stay.
+import c "stdlib.h";
+
+typedef int T;
+
+_Complex int z;
+auto int n = 1;
+auto m = 1;
+int (x);
+struct S { int (y); }
+void take(int (T));
+alignas(16) void aligned(void);
+void param(struct { int a; } p);
+[[gnu::mode(QI)]] int q;
+union [[gnu::transparent_union]] U { int *a; long *b; }
+typedef float v4 [[gnu::vector_size(16)]];
+float v [[gnu::vector_size(16)]];
+[[gnu::vector_size(16)]] typedef float w;
+
+int body(void) {
+    unsigned long s = sizeof(struct { int a; });
+    [[gnu::cleanup(free)]] int *p = nullptr;
+#pragma GCC unroll 2
+    for (int i = 0; i < 2; i++) {}
+    return (int)s + m + (p == nullptr ? 0 : 1);
+}
+
+#pragma pack(1)

@@ -199,9 +199,6 @@ enum class BuiltinKind : uint8_t {
     FloatComplex,
     DoubleComplex,
     LongDoubleComplex,
-    Decimal32,
-    Decimal64,
-    Decimal128,
     BitInt,
     UnsignedBitInt,
 };
@@ -226,9 +223,8 @@ enum : uint8_t {
     STORAGE_EXTERN = 1 << 1,
     STORAGE_STATIC = 1 << 2,
     STORAGE_AUTO = 1 << 3,
-    STORAGE_REGISTER = 1 << 4,
-    STORAGE_THREAD_LOCAL = 1 << 5,
-    STORAGE_CONSTEXPR = 1 << 6,
+    STORAGE_THREAD_LOCAL = 1 << 4,
+    STORAGE_CONSTEXPR = 1 << 5,
 };
 
 enum class TypeKind : uint8_t {
@@ -275,7 +271,6 @@ struct Param {
 
     Type *type = nullptr;
     Attributes attrs;
-    bool is_register = false;
 
     /** Type checking: the parameter's type after adjustment, for cove check --index; null until checked. */
     const SemType *sem = nullptr;
@@ -327,7 +322,7 @@ struct Type {
     // Array
     Expr *array_size = nullptr;
     bool array_static = false;
-    bool array_star = false;
+    Loc star_loc;  // the `*` of `[*]`, which the checker reports (spec 7.1); empty for none
     uint8_t array_quals = 0;
 
     // Function
@@ -447,9 +442,6 @@ struct Decl {
     /** Type checking, for a function definition: its first use of a `static` function or variable of its module. */
     Ident static_name;
 
-    /** Name resolution, for a function definition: its first use of a name its module's own `#include`s bring. */
-    Ident own_c_name;
-
     /**
      * Name resolution, for a function definition: the first macro its body's expansions reach, not by a call of its
      * own, whose `##` pastes an argument, which only another macro's expansion gives (spec 8.5), at the name that
@@ -491,7 +483,6 @@ struct DeclGroup {
     Attributes attrs;
     uint8_t storage = 0;
     bool is_inline = false;
-    bool is_noreturn = false;
     Type *align_type = nullptr;
     Expr *align_expr = nullptr;
     Type *base = nullptr;
@@ -645,7 +636,6 @@ enum class ExprKind : uint8_t {
     TypeArg,
     /** An argument of a macro call kept as written, in macro_arg_text: empty, or not looked up by C (spec 2.4). */
     MacroTokens,
-    Generic,
     /** `a ?? b` (spec 4.4): `lhs` and `rhs`. */
     Coalesce,
     /** A chain, `p?.a.b` (spec 4.4): `lhs` is the postfix expression from the first `?.` on; `loc` is that `?.`. */
@@ -672,12 +662,6 @@ enum class ReceiverKind : uint8_t {
     Pointer,
     /** `(struct T[1]){ x }`: the receiver is not an lvalue; the array decays to a pointer to the copy. */
     Temporary,
-};
-
-struct GenericAssoc {
-    /** Null for the `default` association. */
-    Type *type = nullptr;
-    Expr *expr = nullptr;
 };
 
 /**
@@ -716,7 +700,6 @@ struct Expr {
     Type *type = nullptr;
     Initializer *init = nullptr;
     Ident member;
-    std::vector<GenericAssoc> assocs;
 
     /** Type checking: the expression's semantic type; null until checked. Unknown for types from C or macros. */
     const SemType *sem = nullptr;
@@ -783,9 +766,6 @@ struct Expr {
      * pointer constant (C23 6.3.2.3, MacroAnswer); CannotTell where a stand-in, never a constant, took an operand's place.
      */
     NullAnswer null_pointer = NullAnswer::NotAsked;
-
-    /** Type checking: of a `_Generic`, the association C selects (C23 6.5.1.1); null where Cove cannot tell it. */
-    const Expr *selected = nullptr;
 
     /** Type checking: for a forwarding call, the function whose va_list variant it calls (spec 7.6). */
     const Symbol *va_callee = nullptr;
@@ -946,7 +926,6 @@ struct PassOneAnswer {
     Loc loc;                          // the name's first token
     std::string module;               // its qualifier, empty for none
     std::string name;
-    bool in_header = false;           // asked for text a header prints, not the `.c` (Parser::c_scope)
     bool macro = false;               // a function-like macro call in a type's place, else names_type
     bool answer = false;              // a type, or a macro
 };

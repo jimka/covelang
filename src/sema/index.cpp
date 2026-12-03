@@ -115,7 +115,7 @@ public:
      * Write the sorted lines: an `impl` line for each impl, with the declaration of the type it is on; an `implements`
      * line for each function of a trait impl, to the trait's declaration of it; a `static` line for each impl function
      * without `self`, under that declaration; an `unused` line for each unused import; with them the `binding`,
-     * `callable`, `cdecl`, `csee`, `doc`, `export`, `exported`, `impl`, `import`, `importentry`, `importstmt`, `item`,
+     * `callable`, `cdecl`, `doc`, `export`, `exported`, `impl`, `import`, `importentry`, `importstmt`, `item`,
      * `list`, `module`, `qualifier`, `span`, `type`, `tag` and `test` lines (docs/build.md, The editor index). Then the
      * `member` lines of each type a `dot` line numbered, in the order completion offers them.
      */
@@ -158,8 +158,8 @@ public:
     /**
      * Write the records of `module`'s file, in the order of their places, and its block lines; keep the names it binds
      * and what `m::` reaches through it, which also gives completion the file's own names and C names, and the facts
-     * editors read in place of its text: its import statements, argument and parameter lists, own C names, doc
-     * comments and module name.
+     * editors read in place of its text: its import statements, argument and parameter lists, doc comments and
+     * module name.
      */
     void module(const Module &module) {
         _module = &module;
@@ -169,7 +169,6 @@ public:
         uses();
         labels();
         lists();
-        own_c_names();
         _sorted.insert("module\t" + module.file->path + '\t' + module.name + '\n');
 
         for (const auto &[offset, line] : _lines) {
@@ -1213,9 +1212,9 @@ private:
      * What evaluating an argument `e` may do beyond giving its value, as an index into EFFECTS: an `effect` for a
      * call, a store, `++`, `--` or a read of a volatile object, not `addressed`; a macro's or a function-like macro
      * call's own as libclang reads it (macro_effect); else the strongest of what it evaluates. C evaluates no operand
-     * of `alignof`, nor one of `sizeof` but a variable-length array's, nor a `_Generic`'s controlling expression or the
-     * associations it does not select (C23 6.5.1.1, 6.5.3.4), so a `sizeof` operand counts only where its type may be
-     * such an array, a length Cove does not compute, and a type name after `sizeof` by its arrays' sizes.
+     * of `alignof`, nor one of `sizeof` but a variable-length array's (C23 6.5.3.4), so a `sizeof` operand counts only
+     * where its type may be such an array, a length Cove does not compute, and a type name after `sizeof` by its
+     * arrays' sizes.
      */
     static size_t effect_of(const Expr *e, bool addressed = false) {
         if (e == nullptr) {
@@ -1250,18 +1249,11 @@ private:
                             (e->kind == ExprKind::Member && e->op == ".");
         size_t strongest = macro_effect(*e);
         auto take = [&strongest](size_t effect) { strongest = std::max(strongest, effect); };
-        bool skipped = e->kind == ExprKind::Generic || is_macro_call(*e);  // its controlling expression, its macro's name
-        take(skipped ? 0 : effect_of(e->lhs, pass_address && (addressed || e->op == "&")));
+        take(is_macro_call(*e) ? 0 : effect_of(e->lhs, pass_address && (addressed || e->op == "&")));
         take(effect_of(e->rhs));
         take(effect_of(e->cond));
         std::ranges::for_each(e->args, [&](const Expr *arg) { take(effect_of(arg)); });
         take(initializer_effect(e->init));
-
-        if (e->kind == ExprKind::Generic) {
-            std::ranges::for_each(e->assocs, [&](const GenericAssoc &assoc) {
-                take(e->selected == nullptr || e->selected == assoc.expr ? effect_of(assoc.expr) : 0);
-            });
-        }
 
         return strongest;
     }
@@ -1308,48 +1300,6 @@ private:
         }
 
         return strongest;
-    }
-
-    /**
-     * Keep a `csee` line for each C name the module's own `#include`s bring (spec 2.4), in effect after the line that
-     * brings it: each typedef and value, and each macro of their headers that is in effect after
-     * every own line, not one a later own line removes or a header's macro.
-     */
-    void own_c_names() {
-        const Context *context = _module->c_context;
-        auto write = [this](const std::string &name, const char *kind, const CName &c) {
-            std::string from = std::to_string(_module->directive_lines.at(c.directive - 1).second);
-            _sorted.insert("csee\t" + _module->file->path + '\t' + name + '\t' + kind + '\t' + c_target(c) + '\t' +
-                           from + '\n');
-        };
-
-        for (const auto *names : {&_module->c_visible.typedefs, &_module->c_visible.values}) {
-            for (const auto &[name, c] : *names) {
-                if (c.directive != 0) {
-                    write(name, c_kind(c, names == &_module->c_visible.typedefs), c);
-                }
-            }
-        }
-
-        std::map<std::string, const CName *> open;  // each own macro in effect
-
-        for (uint32_t d = 0; context != nullptr && d < context->own_macros.size(); d++) {
-            for (const std::string &name : context->own_removed.at(d)) {
-                open.erase(name);
-            }
-
-            for (const auto &[name, c] : context->own_macros[d].macros) {
-                if (c.directive != 0) {
-                    open[name] = &c;
-                } else {
-                    open.erase(name);
-                }
-            }
-        }
-
-        for (const auto &[name, macro] : open) {
-            write(name, "macro", *macro);
-        }
     }
 
     /**

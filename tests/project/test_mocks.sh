@@ -858,11 +858,6 @@ case_fails "method 'take' of 'S' is defined by more than one trait" \
     'trait A { int take() const; }\ntrait B { int take() const; }\nstruct S { int v; }\nimpl A for S { int take() const { return 1; } }\nimpl B for S { int take() const { return 2; } }\n' \
     '[[test]] void t() { test::unmock(lib::S::take); }\n'
 
-# A mocked C function cannot be a cleanup attribute's argument: the C compiler calls it where no hook reaches.
-case_fails "the cleanup attribute calls it where no mock reaches; call it in a defer statement instead" \
-    'import c "stdlib.h";\nvoid f() {\n    [[gnu::cleanup(free)]] char *p = nullptr;\n    (void)p;\n}\n' \
-    'static void keep([[maybe_unused]] void *p) {}\n[[test]] void t() {\n    test::mock(free, keep);\n    lib::f();\n}\n'
-
 # The C name of an [[export]] Cove function names that function, so every call of it is mocked; a block-scope
 # declaration of a C function names the C function; a deferred call is mocked; a mock in a forked child skips the test
 # under --release.

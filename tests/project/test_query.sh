@@ -188,7 +188,7 @@ prints '      | … (to line 63)' bash -c '"$COVE" query show main lines.cove | 
 # How a function is used: a call, also in a macro's expansion as libclang reads it, its address taken in a body and
 # at file scope, a pointer and a macro called; what a body calls and the functions whose address it takes; a
 # declaration over two lines, one with a `//` in a string and a doc comment after it, a header's macro by its name,
-# a function shown by its definition, a C declaration found by its name.
+# a function shown with its doc comment, a C declaration found by its name.
 printf '#define CALL(f) f(1)\n' >call.h
 cat >calls.cove <<'COVE'
 import c "call.h";
@@ -202,7 +202,7 @@ int (*g)(int) = twice;
 
 const char *url = "http://x"; // home
 
-int area(int side);
+
 
 int main() {
     int (*fp)(int) = &twice;
@@ -226,7 +226,7 @@ prints 'calls.cove:14:5: function main: int main()
   calls.cove:4:1: function twice: static int twice(int x)
   calls.cove:15:11: variable fp: calls through it on line 18: the functions it points to are not followed
   ./call.h:1:9: macro CALL: calls on line 18: the calls in its expansion are not followed
-  calls.cove:12:5: function area: int area(int side);
+  calls.cove:24:5: function area: int area(int side)
   calls.cove:8:7: variable g: calls through it on line 20: the functions it points to are not followed' \
     q callees main calls.cove
 prints 'calls.cove:4:1: function twice: static int twice(int x)' q def twice calls.cove
@@ -235,7 +235,7 @@ prints './call.h:1:9: macro CALL: #define CALL(f) f(1)' q def CALL calls.cove
 # A module name or `self`, which no declaration of a name has, is no subject.
 fails "no declaration named 'geo'" q def geo
 fails "no declaration named 'self'" q def self
-prints 'calls.cove:12:5: function area: int area(int side);
+prints 'calls.cove:24:5: function area: int area(int side)
    23 | /** The area of a square. */
    24 | int area(int side) {
    25 |     return side * side;

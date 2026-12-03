@@ -680,7 +680,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
         return reader.save() && result;
     };
 
-    // Before the headers, which are read with each module's own preprocessor lines.
+    // Before the headers, so that a file the supported C rejects stops the build first (spec 7.1).
     for (const auto &module : program.modules) {
         ok = cove::lex_module(*module) && ok;
     }

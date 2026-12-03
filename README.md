@@ -1,6 +1,6 @@
 # Cove
 
-Cove is C23 with modules, methods and traits, `.` through pointers, struct composition, multiple return values, must-use results and generics. Every feature lowers to plain C you could have written by hand: no runtime, no hidden allocation, the same ABI, and C headers imported as they are.
+Cove is a fixed list of C23 with modules, methods and traits, `.` through pointers, struct composition, multiple return values, must-use results and generics. Every feature lowers to plain C you could have written by hand: no runtime, no hidden allocation, the same ABI, and C headers imported as they are.
 
 ## Why Cove
 
@@ -73,6 +73,7 @@ $ cove run counter.cove
 - 128-bit integers: `int128_t` and `uint128_t` are built in, and C's `__int128` works, so a 64×64→128-bit multiply is one instruction ([why](docs/rationale.md#128-bit-integers)).
 - Vector types: `float<4>` is a SIMD vector with C's operators, `v.xyz` swizzles, `(float<4>){ v.xyz, 1 }` and one `bool` from `==`, lowered to the C compiler's vector extension ([why](docs/rationale.md#vector-types)).
 - Generics: `struct Stack<T>`, `max<T>(…)` and `impl<T> Stack<T>`, one copy per type, with no `void *`, and trait bounds such as `T: ops::Ord`, whose operators work on structs through an impl ([why](docs/rationale.md#generics)).
+- Supported C: a fixed list of C23, and an error naming the form to write for everything else, so every construct a file holds is one Cove's checks read ([why](docs/rationale.md#supported-c)).
 - Syntax changes: a few C forms are rejected so the rest parses without guessing ([why](docs/rationale.md#syntax-changes)).
 - Inner braces: each nested struct, union, array or vector in a brace list has its own braces, and leaving them out is an error that shows them ([why](docs/rationale.md#inner-braces)).
 - Tests: `[[test]]` functions beside the code, run by `cove test` ([why](docs/rationale.md#tests)), and benchmarks beside them, run by `cove test --bench` ([why](docs/rationale.md#benchmarks)), with no framework and no cost to a normal build, mocks of any function, C ones included, and access to statics ([why](docs/rationale.md#mocks)).

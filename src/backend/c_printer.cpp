@@ -40,7 +40,7 @@ std::string params_text(const Type *function) {
     for (const Param &param : function->params) {
         std::string attrs = attributes_text(param.attrs);
         out += out.empty() ? "" : ", ";
-        out += (attrs.empty() ? "" : attrs + " ") + (param.is_register ? "register " : "") + type_text(param.type, param.name.name);
+        out += (attrs.empty() ? "" : attrs + " ") + type_text(param.type, param.name.name);
     }
 
     if (function->variadic) {
@@ -574,16 +574,6 @@ std::string coalesce_text(const Expr *expr) {
     return "(" + tests + "(" + temporary + " = " + coalesce_value(expr) + ") ? " + temporary + " : " + right + ")";
 }
 
-std::string generic_text(const Expr *expr) {
-    std::string out = "_Generic(" + expr_text(expr->lhs);
-
-    for (const GenericAssoc &assoc : expr->assocs) {
-        out += ", " + (assoc.type != nullptr ? type_text(assoc.type, "") : "default") + ": " + expr_text(assoc.expr);
-    }
-
-    return out + ")";
-}
-
 std::string static_assert_text(const DeclGroup &group) {
     std::string message = group.assert_message != nullptr ? ", " + expr_text(group.assert_message) : "";
 
@@ -672,20 +662,6 @@ std::string pad(int indent) {
 }
 
 std::string attributes_text(const Attributes &attrs) {
-    const Mocks &mocks = active_instances().mocks;
-
-    // cleanup takes a function's name, not an expression, and the C compiler calls it where no hook is (spec 7.9).
-    for (const Attribute &attr : attrs) {
-        if (attr.name == "cleanup" && mocks.hooks && attr.args.size() == 1 && mocks.c_functions.contains(attr.args[0])) {
-            error(attr.loc, "'" + attr.args[0] + "' is mocked by a test, and the cleanup attribute calls it where no mock "
-                            "reaches; call it in a defer statement instead (spec 7.9, 7.12)");
-        }
-    }
-
-    return c_attributes_text(attrs);
-}
-
-std::string c_attributes_text(const Attributes &attrs) {
     std::string out;
 
     for (const Attribute &attr : attrs) {
@@ -778,7 +754,7 @@ std::string declarator_text(const Type *type, const std::string &inner) {
         return declarator_text(type->base, needs_parens ? "(" + text + ")" : text);
     }
     case TypeKind::Array: {
-        std::string size = type->array_star ? "*" : type->array_size != nullptr ? expr_text(type->array_size) : "";
+        std::string size = type->array_size != nullptr ? expr_text(type->array_size) : "";
         std::string prefix = (type->array_static ? "static " : "") + qualifiers_text(type->array_quals);
 
         return declarator_text(type->base, inner + "[" + prefix + size + "]");
@@ -842,8 +818,7 @@ std::string function_head(const Decl &function, std::string_view specifiers, con
     std::string attrs = attributes_text(group.attrs);
     std::string declarator_attrs = attributes_text(function.attrs);
 
-    return (attrs.empty() ? "" : attrs + " ") + std::string(specifiers) + (group.is_noreturn ? "_Noreturn " : "") +
-           function_base_text(function) + " " +
+    return (attrs.empty() ? "" : attrs + " ") + std::string(specifiers) + function_base_text(function) + " " +
            declarator_text(function.type, name + (declarator_attrs.empty() ? "" : " " + declarator_attrs));
 }
 
@@ -910,10 +885,8 @@ std::string storage_text(const DeclGroup &group, bool with_inline) {
     out += (group.storage & STORAGE_STATIC) != 0 && !reached ? "static " : "";
     out += (group.storage & STORAGE_THREAD_LOCAL) != 0 ? "thread_local " : "";
     out += (group.storage & STORAGE_AUTO) != 0 ? "auto " : "";
-    out += (group.storage & STORAGE_REGISTER) != 0 ? "register " : "";
     out += (group.storage & STORAGE_CONSTEXPR) != 0 ? "constexpr " : "";
     out += group.is_inline && with_inline && !reached ? "inline " : "";
-    out += group.is_noreturn ? "_Noreturn " : "";
 
     if (group.align_type != nullptr || group.align_expr != nullptr) {
         std::string operand = group.align_type != nullptr ? type_text(group.align_type, "") : expr_text(group.align_expr);
@@ -974,8 +947,6 @@ std::string expr_text(const Expr *expr) {
         return mark + type_text(expr->type, "");
     case ExprKind::MacroTokens:
         return expr->macro_arg_text;
-    case ExprKind::Generic:
-        return mark + generic_text(expr);
     case ExprKind::Coalesce:
         return coalesce_text(expr);
     case ExprKind::Chain:

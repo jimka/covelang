@@ -11,7 +11,7 @@ typedef Stack<Vec2> Path;
 struct Cell<T> { T value; }
 struct Raw { alignas(alignof(Cell<double>)) char bytes[16]; }      // Cell<double> is named only here
 struct Picked {                                                    // so are Cell<long> and Cell<short>
-    char chosen[_Generic(0, int: sizeof(Cell<long>), default: 1)];
+    char chosen[sizeof(Cell<long>)];
     char listed[sizeof((size_t[]){ sizeof(Cell<short>) })];
 }
 

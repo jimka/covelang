@@ -1,22 +1,19 @@
 // Declaration forms pass 1 reads from their shape, before the module's declarations and imports, as C reads them: a
-// typedef's or a member's parenthesized name is the name it declares, a `:` after an enum with no body after it in a
-// member is an unnamed bit-field's width and in `_Generic` the association's value (C23 6.7.2.2, 6.7.7.3).
-typedef int (Paren);
+// member named like a later type is the name it declares, and a `:` after an enum with no body after it in a member is
+// an unnamed bit-field's width (C23 6.7.2.2, 6.7.7.3).
+typedef int Paren;
 
 enum Color { RED, GREEN }
 
 struct Holder {
-    int (Later);
+    int Later;
     enum Color : 3;
     Paren rest;
 }
-
-int picked = _Generic((enum Color)0, enum Color: 1, default: 0);
 
 struct Later { int v; }
 
 int main(void) {
     struct Holder holder = { 1, 2 };
-
-    return holder.Later + holder.rest + picked;
+    return holder.Later + holder.rest;
 }

@@ -85,12 +85,6 @@ std::string_view builtin_spelling(BuiltinKind kind) {
         return "double _Complex";
     case BuiltinKind::LongDoubleComplex:
         return "long double _Complex";
-    case BuiltinKind::Decimal32:
-        return "_Decimal32";
-    case BuiltinKind::Decimal64:
-        return "_Decimal64";
-    case BuiltinKind::Decimal128:
-        return "_Decimal128";
     case BuiltinKind::BitInt:
         return "_BitInt";
     case BuiltinKind::UnsignedBitInt:

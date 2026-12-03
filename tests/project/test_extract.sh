@@ -97,7 +97,7 @@ prints 'refuse|The expression is changed or its address taken here; a variable w
     ask variable "$(at 'total += p.x')" "$(($(at 'total += p.x') + 5))"
 prints 'refuse|An array would become a pointer in a variable.' \
     ask variable "$(at 'buf, sizeof')" "$(($(at 'buf, sizeof') + 3))"
-prints 'refuse|The expression is not evaluated here (sizeof, alignof, _Generic).' extract 'p.x * 2'
+prints 'refuse|The expression is not evaluated here (sizeof, alignof).' extract 'p.x * 2'
 prints 'refuse|Put the statement in braces first.' extract 'p.y * 2'
 prints 'refuse|The expression has no value.' extract 'p.grow(1)'
 prints 'refuse|Select code inside a function body that parses.' extract 'int x;'
@@ -276,7 +276,7 @@ int add(int a, int b) {
     return a + b;
 }
 
-int run(const Count limit, register int step, ...args) {
+int run(const Count limit, int step, ...args) {
     enum Color { RED, GREEN };
     static int calls = 0;
     int n = 0;
@@ -338,7 +338,7 @@ int more() {
     const
         int tall = 3;
     char note[] = "hi";
-    register int r = 0;
+    int r = 0;
     r += 1;
     enum { LIMIT = 5 };
     (void)sizeof note;
@@ -404,9 +404,6 @@ use|$(($(within '+ flag') + 2))|flag
 use|$(($(within 'sizeof arr') + 7))|arr" fns "$(within 'fill(person')" "$(within 'return person')"
 prints "refuse|'it' is declared with auto; write its type first." alone 'int seen = it;'
 prints "refuse|'note' is an array sized by its initializer; write its size first." alone '(void)sizeof note;'
-register="is declared 'register', so its address cannot be taken: it would go to the new function by pointer."
-prints "refuse|'r' $register" alone 'r += 1;'
-prints "refuse|'step' $register" alone 'step--;'
 prints "refuse|'LIMIT' is declared in the selection and used after it; declare it before the selection." \
     alone 'enum { LIMIT = 5 };'
 prints "refuse|'args' cannot be passed to another function." alone '(void)args;'

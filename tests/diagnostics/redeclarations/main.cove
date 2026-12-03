@@ -1,0 +1,24 @@
+// A file-scope name is declared once in its module (spec 7.1), as a name may be used before its declaration (spec
+// 2.3): a prototype before the definition, a tentative definition again or an `extern` before the definition is an
+// error, two definitions are a redefinition, and a block-scope `extern` and a prototype of a C function are no
+// second declaration.
+int f(int);
+int f(int x) { return x; }
+
+int g;
+int g;
+
+extern int h;
+int h = 1;
+
+int k(void) { return 1; }
+int k(void) { return 2; }
+
+void c_helper(int);
+
+int n;
+
+int use(void) {
+    extern int n;
+    return n + f(1) + g + h + k();
+}

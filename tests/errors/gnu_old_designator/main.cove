@@ -1,0 +1,9 @@
+struct P {
+    int x;
+}
+
+struct P origin = { x: 1 };
+
+int main(void) {
+    return origin.x;
+}

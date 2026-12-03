@@ -24,8 +24,10 @@ sed -i 's/return 1;/return 2;/' source/calc.cove
 test "$(rebuilt "$COVE" build)" = calc.o
 
 # The original keeps every specifier it was written with, so the C compiler still rejects one that C forbids on a
-# function definition, inline or not.
-for specifier in constexpr thread_local 'alignas(16)'; do
+# function definition, inline or not; Cove rejects `alignas` on a function itself (spec 7.1).
+printf 'alignas(16) inline int twice(int x) { return 2 * x; }\nint add(int a, int b) { return a + b; }\n' >source/calc.cove
+fails "'alignas' cannot apply to a function" "$COVE" build --cc cc
+for specifier in constexpr thread_local; do
     printf '%s inline int twice(int x) { return 2 * x; }\nint add(int a, int b) { return a + b; }\n' "$specifier" >source/calc.cove
     fails "source/calc.cove:1:" "$COVE" build --cc cc
     [[ $stderr == *"C compiler 'cc' failed"* ]]

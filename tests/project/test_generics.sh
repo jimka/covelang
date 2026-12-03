@@ -9,7 +9,7 @@ rm -rf source/net
 printf 'T max<T>(T a, T b, bool (*less)(T, T)) { return less(a, b) ? b : a; }\nstruct Box<T> { T value; }\n' >source/util.cove
 printf 'import util;\n\nstatic bool less(int a, int b) { return a < b; }\n\nint other() {\n    util::Box<int> b = { 1 };\n    return util::max<int>(b.value, 2, less);\n}\n' >source/other.cove
 printf '#define SEVEN 7\n' >source/seven.h
-printf 'import std::io;\nimport util;\nimport other;\n#include "seven.h"\n\nstatic bool less(int a, int b) { return a < b; }\n\nint main() {\n    util::Box<int> b = { 7 };\n    io::printf("%%d\\n", util::max<int>(b.value, other::other(), less));\n\n    return 0;\n}\n' >source/main.cove
+printf 'import std::io;\nimport util;\nimport other;\nimport c "seven.h";\n\nstatic bool less(int a, int b) { return a < b; }\n\nint main() {\n#pragma GCC diagnostic warning "-Wformat"\n    util::Box<int> b = { 7 };\n    io::printf("%%d\\n", util::max<int>(b.value, other::other(), less));\n\n    return 0;\n}\n' >source/main.cove
 prints 7 "$COVE" run
 
 test "$(grep -c '^\[\[maybe_unused\]\] static int util__max__int(.*) {' build/debug/c/main.c)" = 1
@@ -19,9 +19,10 @@ test "$(grep -c '^struct util__Box__int {' build/debug/c/main.c)" = 1
 test "$(grep -c '^struct util__Box__int {' build/debug/c/other.c)" = 1
 test "$(grep -c 'struct util__Box__int {' build/debug/c/cove_types.h build/debug/c/util.cove.h | grep -vc ':0$')" = 0
 test ! -e build/debug/c/util.c
-# A copy's prototype maps to its generic's line, as its definition does, and a directive after it to its own line.
+# A copy's prototype maps to its generic's line, as its definition does, and a directive in a body to its own line,
+# the one after the function's head on line 8.
 grep -B1 '^\[\[maybe_unused\]\] static int util__max__int(.*);$' build/debug/c/main.c | grep -q '^#line 1 ".*util.cove"$'
-grep -B1 '^#include "seven.h"$' build/debug/c/main.c | grep -q '^#line 4 ".*main.cove"$'
+grep -B2 '^#pragma GCC diagnostic warning "-Wformat"$' build/debug/c/main.c | grep -q '^#line 8 ".*main.cove"$'
 
 # Editing a generic body compiles every module that uses a copy of it again.
 sed -i 's/return less(a, b) ? b : a;/return less(b, a) ? a : b;/' source/util.cove

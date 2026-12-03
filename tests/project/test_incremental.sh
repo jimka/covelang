@@ -135,7 +135,7 @@ test ! -e out/obj
 # A header the dependency file lists that is gone once its object compiled is a warning: that object is compiled again
 # on every build. The wrapper removes it after compiling main.c.
 cp source/main.cove main.saved
-echo '#include "gone.h"' >>source/main.cove
+sed -i '1i import c "gone.h";' source/main.cove
 echo '#define GONE 1' >source/gone.h
 printf '#!/bin/sh\ncc "$@" || exit\ncase " $* " in *"/main.c "*) rm -f source/gone.h ;; esac\n' >rm-cc
 chmod +x rm-cc

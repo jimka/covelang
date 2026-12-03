@@ -1,9 +1,9 @@
 // Macro collisions (spec 2.4): a local, parameter, label or field spelled like a macro of the module's C file, which
 // the C preprocessor would replace in the generated C, object-like anywhere, function-like only before `(`.
 import box;
-import undone;
+
 import redef;
-import above;
+
 import c "names.h";
 import c "sys/stat.h";
 import c "paste.h";
@@ -40,5 +40,5 @@ int main(void) {
     int COVE_FLAG = 1;
 
 limit:
-    return limit + COVE_FLAG + undone::letters() + above::counted();
+    return limit + COVE_FLAG;
 }

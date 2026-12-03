@@ -1,2 +1,0 @@
-// A module whose header defines `hidden_len` as a macro over the function of that name.
-import c "hidden.h";

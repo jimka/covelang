@@ -9,7 +9,6 @@ main.cove:82:29: error: a type cannot be an argument of 'geo::twice', which is a
 main.cove:86:12: error: 'geo::say' takes 2 arguments before the forwarded va_list, but 1 was given (spec 7.6)
 main.cove:104:21: error: the function takes 1 argument, but 2 were given
 main.cove:23:1: error: 'my_t' is not a declared type (spec 2.4)
-main.cove:26:12: error: 'LIMIT' is used before the preprocessor line on line 29 that brings it (spec 2.4)
 main.cove:32:13: error: 'twise' is not declared (spec 2.4)
 main.cove:33:13: error: 'twice' is not declared (spec 2.4)
 main.cove:33:13: note: 'twice' is declared in module 'geo': write 'geo::twice', or list it, as in 'import geo { twice };' (spec 2.5)

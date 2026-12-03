@@ -37,7 +37,7 @@ namespace {
  * C's lvalue rules for the expression kinds the AST has; a non-lvalue receiver is copied (spec 3.4 step 6). A vector's
  * lane has no address, as clang has it, and a swizzle of several lanes is a new vector, so both are copied (7.11). A C
  * variable is an lvalue, and a macro or a macro call is one when C takes the address of its expansion, as libclang
- * answers (CName::addressable, Expr::addressable); a `_Generic` selection when its selected association is one.
+ * answers (CName::addressable, Expr::addressable).
  */
 bool is_lvalue(const Expr *expr) {
     const Expr *lane = strip_parens(expr);
@@ -60,10 +60,6 @@ bool is_lvalue(const Expr *expr) {
 
     if (expr->kind == ExprKind::Paren) {
         return is_lvalue(expr->lhs);
-    }
-
-    if (expr->kind == ExprKind::Generic) {
-        return expr->selected != nullptr && is_lvalue(expr->selected);
     }
 
     if (expr->kind == ExprKind::Unary) {
@@ -295,7 +291,7 @@ void Checker::check_trait_function(const ImplInfo &impl, const Decl &declared, c
     }
 
     for (size_t i = 0; i < std::max(declared.type->params.size(), defined.type->params.size()); i++) {
-        if (exact_parameter({&declared, nullptr}, i) != exact_parameter({&defined, nullptr}, i)) {
+        if (exact_parameter(&declared, i) != exact_parameter(&defined, i)) {
             const std::vector<Param> &params = (i < defined.type->params.size() ? defined : declared).type->params;
             const std::string &param = params[i].name.name;
             std::string written = std::to_string(declared.has_self ? i : i + 1);  // `self` is parameter 0
@@ -375,7 +371,7 @@ const SemType *Checker::member_call_type(Expr *call) {
 
     if (found.outcome == MemberLookup::Outcome::Method) {
         const SemType *result = method_call_type(call, *found.function, found.owner);
-        check_call_arguments(call, call->lhs->sem, 1, declarations_of(found.function));
+        check_call_arguments(call, call->lhs->sem, 1, declaration_of(found.function));
 
         return result;
     }
@@ -516,7 +512,7 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     call->receiver_type = _types.without_quals(found.bound_type);
     call->receiver = receiver_kind(member);
     check_const_receiver(receiver_quals(member), *found.declared, member->member.loc);
-    check_call_arguments(call, member->sem, 1, {found.declared, nullptr});
+    check_call_arguments(call, member->sem, 1, found.declared);
 
     return function_result(member->sem);
 }
@@ -587,7 +583,7 @@ const SemType *Checker::trait_call_type(Expr *call) {
     callee->sem = type;
     call->method = &function;
     check_const_receiver(addressed ? object_quals(address->lhs) : receiver->base->quals, *function.decl, first->loc);
-    check_call_arguments(call, type, 0, declarations_of(&function));
+    check_call_arguments(call, type, 0, declaration_of(&function));
 
     return function_result(type);
 }
