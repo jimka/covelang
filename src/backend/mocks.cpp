@@ -49,7 +49,10 @@ std::string use_text(const NamePath &path) {
     const Symbol *sym = path.sym;
     const LocalRef &local = path.local;
     bool binding = sym != nullptr && sym->kind == SymbolKind::Function && sym->definition == nullptr;
-    bool from_c = sym == nullptr && local.decl == nullptr && local.param == nullptr && local.enumerator == nullptr;
+    // A block-scope declaration of a function, `int atoi(const char *);`, names the external function (C23 6.2.2).
+    bool local_function = local.decl != nullptr && local.decl->type->kind == TypeKind::Function;
+    bool from_c = sym == nullptr && (local.decl == nullptr || local_function) && local.param == nullptr &&
+                  local.enumerator == nullptr;
 
     if ((!binding && !from_c) || !instances.mocks.c_functions.contains(name) ||
         path.loc().file == instances.mocks.unmocked) {

@@ -1004,13 +1004,16 @@ int main(int argc, char **argv) {
 }
 ```
 
-**Why.** C has no test runner, so each project picks a framework and registers every test a second time, or finds them with macros and linker tricks. The compiler already knows every function, so it writes the table. It also knows where each check is written, so a check needs no macro to report its file, line and text. A process per test keeps a crash, a hang or changed global state in that one test, and starting it by exec leaves the test a clean process for threads and debuggers. The checks are not `assert`, so a release run still checks.
+**Why.** C has no test runner, so each project picks a framework and registers every test a second time, or finds them with macros and linker tricks. The compiler already knows every function, so it writes the table. It also knows where each check is written, so a check needs no macro to report its file, line and text. A process per test keeps a crash, a hang or changed global state in that one test, and starting it by exec leaves the test a clean process for threads and debuggers. The runner judges each test from what the test wrote to its results file, a line per fact (a failed check, a skip, an expected abort with its text, the test's return), which every process of the test appends to, so no exit status, forked child or `_Exit` can fake or hide a result, and an expected abort is told from another by what it prints. The checks are not `assert`, so a release run still checks.
 
 **Cost.** None in a normal build: test files and `std::test` are not read. A test build is one program, so one test file that does not compile stops all tests. With optimization a passing check is a compare and a branch where the C compiler inlines it, and each test costs one process: 1,000 trivial tests ran in under two seconds.
 
 **Not chosen.**
 
 - One program per test file: 100 files took about 30 times as long to build and run.
+- Exit statuses as the protocol, such as 96 for a pass: one number from one process cannot say whether a forked child failed a check or whether an abort was the expected one, and any code can exit with any number.
+- A `SIGABRT` handler for `expect_abort` that exits with the pass status: the runner could not tell an abort from an exit. With the default action, the kernel reports the signal, which only a real abort produces.
+- A pipe to the runner in place of the results file: the runner would have to drain it while the test runs, and it would lose what a killed process had not flushed.
 - `fork` without exec: the child inherits the runner's state, and gdb cannot start one test.
 - Registration by constructors or linker sections: a static library loses them.
 - Tests inside the module they test: every build would read them.

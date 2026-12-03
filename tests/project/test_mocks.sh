@@ -822,6 +822,82 @@ case_fails "method 'take' of 'S' is defined by more than one trait" \
     'trait A { int take() const; }\ntrait B { int take() const; }\nstruct S { int v; }\nimpl A for S { int take() const { return 1; } }\nimpl B for S { int take() const { return 2; } }\n' \
     '[[test]] void t() { test::unmock(lib::S::take); }\n'
 
+# A mocked C function cannot be a cleanup attribute's argument: the C compiler calls it where no hook reaches.
+case_fails "the cleanup attribute calls it where no mock reaches; call it in a defer statement instead" \
+    'import c "stdlib.h";\nvoid f() {\n    [[gnu::cleanup(free)]] char *p = nullptr;\n    (void)p;\n}\n' \
+    'static void keep([[maybe_unused]] void *p) {}\n[[test]] void t() {\n    test::mock(free, keep);\n    lib::f();\n}\n'
+
+# The C name of an [[export]] Cove function names that function, so every call of it is mocked; a block-scope
+# declaration of a C function names the C function; a deferred call is mocked; a mock in a forked child skips the test
+# under --release.
+mkdir -p named/source
+printf '[project]\nname = "named"\n' >named/cove.project
+printf 'long dep_now(void);\n' >named/source/dep_now.h
+cat >named/source/dep.cove <<'COVE'
+import c "stdlib.h";
+
+[[export("dep_now")]] long now() { return 1; }
+
+long twice_now() { return now() * 2; }
+
+int parse(const char *s) {
+    int atoi(const char *);
+
+    return atoi(s);
+}
+
+void scratch() {
+    char *p = malloc(1);
+    defer free(p);
+}
+COVE
+cat >named/source/dep_test.cove <<'COVE'
+import dep;
+import std::test;
+import c "dep_now.h";
+import c "stdlib.h";
+import c "unistd.h";
+import c "sys/wait.h";
+
+static long five() { return 5; }
+
+static int seven([[maybe_unused]] const char *s) { return 7; }
+
+static int freed;
+
+static void count_free([[maybe_unused]] void *p) { freed++; }
+
+[[test]] void exported_by_c_name() {
+    test::mock(dep_now, five);
+    test::equal<long>(dep::twice_now(), 10);
+}
+
+[[test]] void declared_in_a_block() {
+    test::mock(atoi, seven);
+    test::equal<int>(dep::parse("1"), 7);
+}
+
+[[test]] void defers_a_mocked_call() {
+    test::mock(free, count_free);
+    dep::scratch();
+    test::equal<int>(freed, 1);
+}
+
+[[test]] void mocks_in_a_child() {
+    pid_t child = fork();
+
+    if (child == 0) {
+        test::mock(atoi, seven);
+        _exit(0);
+    }
+
+    int status = 0;
+    (void)waitpid(child, &status, 0);
+}
+COVE
+(cd named && "$COVE" test | grep -q '^4 passed, 0 failed, 0 skipped$')
+(cd named && "$COVE" test --release | grep -q '^0 passed, 0 failed, 4 skipped$')
+
 # Static constexpr objects, which clang 18 compiles in no build. A reached static's declaration is printed in the
 # header, so a static it names must be reached too, here BASE, N and table, which the test names.
 if echo 'constexpr int n = 4;' | gcc -std=c2x -fsyntax-only -x c - 2>/dev/null; then

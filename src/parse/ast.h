@@ -123,6 +123,9 @@ const Attribute *find_attribute(const Attributes &attrs, std::string_view name);
  */
 bool is_cove_attribute(const Attribute &attr);
 
+/** An attribute's name without C23's `__name__` wrapping: `noreturn` for `__noreturn__` (C23 6.7.13.1). */
+std::string_view standard_name(const Attribute &attr);
+
 enum class BuiltinKind : uint8_t {
     Void,
     Bool,

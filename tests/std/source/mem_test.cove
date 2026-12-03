@@ -41,7 +41,7 @@ import std::test;
         test::skip("built without asserts");
     }
 
-    test::expect_abort();
+    test::expect_abort("(align & (align - 1)) == 0");
     void *p, mem::Error e = mem::heap.allocate(16, 3);
     (void)p;
     (void)e;

@@ -37,7 +37,7 @@ import std::test;
         test::skip("built without asserts");
     }
 
-    test::expect_abort();
+    test::expect_abort("score >= 0");
     (void)score::tens(test::opaque<int>(-1));
 }
 ```
@@ -52,14 +52,19 @@ source/score_test.cove:6: check failed: test::equal<int>(score::clamp(250), 100)
   expected: 100
 ```
 
+A module of helpers that several test files share is itself a test file, such as `source/fixtures_test.cove`, without
+tests: the test files import it, and it follows their rules (spec 7.8).
+
 `import std::test;` gives these names as `test::name`, and passes on `size_t` unqualified and as `test::size_t`, and
 `Error` and `Str` as `test::Error` and `test::Str`, with their methods (spec 2.2).
 
 ## Checks
 
-Every check returns an `Outcome`, and Cove passes it to `report` with the call's file, line and text, which prints a
-failure (spec 7.8). Each is `[[discardable]]`, so a check is a plain statement. A check fails the test but lets it go
-on; `require` and `succeeded` stop it, so a later step that needs the checked value does not run.
+Every check returns an `Outcome`, and Cove passes every call whose result is an `Outcome` to `report` with the call's
+file, line and text, which prints a failure that no report printed yet (spec 7.8): a check through a pointer reports
+at its call, and a helper of the test's own that returns a check's `Outcome` reports once, at the check inside it.
+Each check is `[[discardable]]`, so it is a plain statement. A check fails the test but lets it go on; `require` and
+`succeeded` stop it, so a later step that needs the checked value does not run.
 
 | Function | Passes when | On failure | Cost of a pass |
 | --- | --- | --- | --- |
@@ -77,14 +82,16 @@ Helpers:
 | --- | --- |
 | `opaque<T>(x)` | `x`, read back through a `volatile`, so the optimizer cannot compute the result of a call on it at compile time |
 | `debug_checks()` | whether the build keeps `assert`: false with `NDEBUG`, as in a release build ([building programs](../build.md#coveproject)) |
-| `expect_abort()` | from here on the test passes only if it aborts; call it just before the statement that must abort, after every check |
+| `expect_abort(text)` | from here on the test passes only if it aborts and prints `text` after this call; `""` accepts any abort. Call it just before the statement that must abort. A text over 256 bytes, or a descriptor 2 that is not the file `cove test` opened, fails the test with that reason |
 | `skip(reason)` | stops the test and reports it as skipped, with `reason`, or as failed if a check had failed |
 | `mock(f, fake)` | replaces `f` until `unmock(f)` or the test's end; under `--release`, skips the test ([Mocks](#mocks)). Costs a hook test per call of a mocked function, in debug test builds only |
 | `unmock(f)` | makes `f` itself again |
 
-The checks never follow `NDEBUG`, so a release run still checks. A test of an `assert` starts with
+The checks never follow `NDEBUG`, so a release run still checks. A test of an `assert` passes its condition as written
+in Cove, which a failed `assert` prints (`source/score.cove:11: tens: assertion failed: score >= 0`), so another assert
+or a sanitizer's abort fails the test with `aborted, but printed no "score >= 0" after expect_abort`. It starts with
 `if (!test::debug_checks()) { test::skip(…); }`, as in the example above: where the assert is removed, `expect_abort`
-fails with "expected an abort, but the test returned".
+fails with "expected an abort, but the test returned". A check that failed before the abort fails the test.
 
 ## The values equal prints
 
@@ -112,8 +119,8 @@ type it has: `equal<int>(4294967296UL, 0)` would otherwise pass, the argument co
 | `test::equal<bool>(2, true)` | passes: any scalar converts to `bool` (a known gap) |
 | `test::equal<unsigned>(-1, 4294967295U)` | passes: signedness is not checked (a known gap) |
 
-The rule covers the test file's own functions, not the copies of generic and `inline` functions it uses, which compile
-as in any build, nor helper modules.
+The rule covers the test file's own functions, not the copies of generic and `inline` functions it uses or the headers
+it `#include`s, which compile as in any build, nor modules that are not test files.
 
 ## Mocks
 
@@ -182,7 +189,8 @@ included. A mocked C function is replaced where Cove code names it, which is why
 | `dep::Box<int>::get`, `dep::Box<char>::get` | the generic impl's copy for `int`; the instance's own function for `char` |
 | `CText::width` with `typedef const char *CText;` | the method `width` of `impl const char *` (spec 3.8) |
 | `dep::B<long>::conv<int>`, `S::m::Pick::pick<int>` | a method's copy with type arguments of its own |
-| `dep::twice<int>`, `dep::hidden`, `dep::version`, `atoi` | a generic's copy, a static, a binding, a C function |
+| `dep::twice<int>`, `dep::hidden`, `dep::version`, `atoi` | a generic's copy, a static, a binding, a C function, also where a body declares it, `int atoi(const char *);` |
+| `dep_now`, the C name of `[[export("dep_now")]] long now()` | the Cove function `now`, in every call |
 
 What cannot be mocked is an error, `cannot mock '<name>': ` and a reason, ending `; put a Cove function in between and
 mock that (spec 7.9)`:
@@ -198,8 +206,10 @@ mock that (spec 7.9)`:
 | a generic with type arguments, inside a generic function | `a generic's copy is mocked only outside generic functions` |
 
 Under `--release`, where nothing is replaced, a macro is not an error. A mocked C function in a file-scope, `static` or
-`constexpr` initializer is an error, since C requires that value to be constant, and the fake of a function with
-several results must be the name of a function of exactly its type.
+`constexpr` initializer is an error, since C requires that value to be constant, and so is one as a `cleanup`
+attribute's argument, `[[gnu::cleanup(free)]]`, which the C compiler calls where no hook is: call it in a `defer`
+statement instead, `defer free(p);` (spec 7.12), whose call is mocked. The fake of a function with several results
+must be the name of a function of exactly its type.
 
 A static that a test file names, as `m::name` or through `import m { name };`, stays static in Cove, so the rules for
 `inline` and generic functions see it as before, but has external linkage in the test build's C: it is declared in its
@@ -211,10 +221,11 @@ module's statics stay its own.
 ## Limits
 
 - A reported line is the line where the call starts, so a call over several lines shows its first.
-- Any abort satisfies `expect_abort`, also another `assert` or a sanitizer's abort, so a test of an assert cannot
-  tell which assert fired: call `expect_abort` just before the one statement that must abort.
-- A failed check in a forked child does not fail the test. A check called through a function pointer, or through a name
-  in parentheses, counts but reports no place, and `require` there does not stop the test.
+- `expect_abort("")` accepts any abort, also another assert's or a sanitizer's. A test that skips or expects an abort
+  ends without LeakSanitizer's check, which runs only at a normal exit.
+- `expect_abort` checks descriptor 2, not the `stderr` stream: after `stderr = fopen(…)`, what the abort writes through
+  `stderr` goes to that file, and the test fails with `aborted, but printed no "<text>" after expect_abort`.
+- A check called from C through a pointer counts but reports no place, as no Cove call wraps it.
 - A header or module that a test imports can change the C of the code under test, as `NDEBUG` defined by a header
   would, since the C headers of a program are shared.
 - A floating `equal` is `==`, so NaN equals nothing, and `-0.0` equals `0.0`.
@@ -226,6 +237,6 @@ module's statics stay its own.
   A test that mocks `std::test`'s own functions gets what it asked for. A parameter named like the C name that
   `[[export]]` gives a mocked function hides that function from its own hook, and the C compiler reports it.
 - The rest of what `std::test` exports (`Case`, `report`, `count_failure`, `print_failure`, `unequal`,
-  `unequal_values` and `run`, and the constants `PASSED_STATUS`, `SKIPPED_STATUS`, `USAGE_STATUS`, `SHOWN_MAX`,
-  `QUOTED_MAX` and `DETAILS_MAX`) is for the C that `cove test` generates and for `std::test`'s own inline functions,
-  not for tests.
+  `unequal_values` and `run`, and the constants `SKIPPED_STATUS`, `USAGE_STATUS`, `SHOWN_MAX`, `QUOTED_MAX`,
+  `DETAILS_MAX`, `MESSAGE_MAX` and `RECORD_MAX`) is for the C that `cove test` generates and for `std::test`'s own
+  inline functions, not for tests.

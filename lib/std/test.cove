@@ -2,25 +2,28 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::test: what a test calls, and the entry of the program `cove test` generates, which runs one test per process;
-// see the standard library reference, docs/std/test.md in the Cove repository. Its checks do not follow NDEBUG.
+// std::test: what a test calls, and the entry of the program `cove test` generates, which runs one test per process
+// and appends what cove's runner judges it by to a results file; see the standard library reference, docs/std/test.md
+// in the Cove repository. Its checks do not follow NDEBUG.
 export import std::error { Error };
 export import std::libc::stddef { size_t };
 export import std::string { Str };
 import std::ops;
-import std::posix::signal;
+import std::posix::stat;
+import std::posix::unistd;
 import std::libc::io;
 import std::libc::stdlib;
 import std::libc::string as cstring;
 import std::libc::varargs;
 
 enum {
-    PASSED_STATUS = 96,     // the test returned with no failed check, so exit(0) is no pass; cove's runner has the same
-    SKIPPED_STATUS = 97,    // the test called skip; cove's runner has the same value
+    SKIPPED_STATUS = 97,    // the status of a skip in a direct run; cove's runner reads the results file instead
     USAGE_STATUS = 2,       // no test has the name given: getopt's status for misuse
     SHOWN_MAX = 160,        // the bytes of a value a failure shows, its terminator included: two terminal lines
     QUOTED_MAX = 128,       // the bytes of a text it quotes, which leaves room for the quotes and the length
     DETAILS_MAX = 640,      // the bytes of a failure's details: got and expected with their labels, or checkf's text
+    MESSAGE_MAX = 256,      // the bytes of expect_abort's text: an assert's condition or a message, with room to spare
+    RECORD_MAX = MESSAGE_MAX + 96,    // a record: its word, the text, four numbers of up to 20 digits, spaces, newline
 };
 
 /** The result of a check. Cove adds the call's file, line and text to every call that returns one. */
@@ -39,17 +42,26 @@ struct Case {
 /** The failed checks of the running test, which make its exit status `EXIT_FAILURE`. */
 static _Atomic int failures;
 
-/** Set by `expect_abort`: from then on the test passes only if it aborts. */
-static volatile sig_atomic_t expecting;
-
-/** The exit status of a passing test: `PASSED_STATUS` under cove's runner (`--worker`), else `EXIT_SUCCESS`. */
-static volatile sig_atomic_t pass_status;
+/** Set by `expect_abort`: a direct run then reports a test that returned. */
+static bool expecting;
 
 /** The text a failed check prints after its place, from `equal` or `checkf`; empty when there is none. */
 static thread_local char details[DETAILS_MAX];
 
 /** The `Error` of a failed `succeeded`, printed with its message. */
 static thread_local Error stopped_by;
+
+/** A failed check that no report has printed yet: a helper's check prints at its own line, not at the helper's. */
+static thread_local bool unreported;
+
+/** The results file cove's runner named with `--results`, unbuffered, or null in a direct run. */
+static FILE *results;
+
+/**
+ * The process `run` started the test in; a process the test forks writes no `expect` or `returned` record. Of
+ * getpid's type, as unistd.h declares `pid_t` only beyond `-std=c2x`.
+ */
+static typeof(getpid()) main_process;
 
 /**
  * mock(f, fake): from here to the test's end or unmock(f), each call of f calls fake, which has f's type. f is a
@@ -65,33 +77,59 @@ static bool same_bytes(Str a, Str b) {
     return a.len == b.len && (a.len == 0 || memcmp(a.data, b.data, a.len) == 0);
 }
 
-/** Counts a failed check; for this module's inline functions. */
-[[gnu::cold]] void count_failure() { failures++; }
+/**
+ * Appends `line`, one or more whole records, to the results file if cove's runner named one: one fwrite to an
+ * unbuffered file opened for appending is one write, which the records of other processes never split.
+ */
+static void record(Str line) {
+    if (results != nullptr) {
+        (void)fwrite(line.data, 1, line.len, results);
+    }
+}
 
-/** Prints a failed check with its place and details, then stops the test if it was fatal or an abort is expected. */
+/** Counts a failed check, which waits to be printed, and records the first of this process; for the checks. */
+[[gnu::cold]] void count_failure() {
+    unreported = true;
+
+    // The first of the test: a forked child inherits the count, so it records only a failure its parent had not.
+    if (failures++ == 0) {
+        record("failed\n");
+    }
+}
+
+/**
+ * Prints the failed check that no report printed yet, with its place and details, then stops the test if `outcome`
+ * is `FATAL`.
+ */
 [[gnu::cold, gnu::noinline]] void print_failure(Outcome outcome, const char *file, int line, const char *text) {
-    fprintf(stderr, "%s:%d: check failed: %s\n", file, line, text);
-
-    if (details[0] != '\0') {
-        fprintf(stderr, "%s\n", details);
-    }
-
-    details[0] = '\0';
     fflush(stdout);
-    fflush(stderr);
 
-    // Last, as a test may mock what message calls: the failure is counted and printed by now.
-    if (stopped_by.code != 0) {
-        fprintf(stderr, "  error: ");
-        fprintf(stderr, "%s\n", error::message(stopped_by) ?? "(null)");
+    if (unreported) {
+        unreported = false;
+        fprintf(stderr, "%s:%d: check failed: %s\n", file, line, text);
+
+        if (details[0] != '\0') {
+            fprintf(stderr, "%s\n", details);
+        }
+
+        details[0] = '\0';
+
+        // Last, as a test may mock what message calls: the failure is counted and printed by now.
+        if (stopped_by.code != 0) {
+            fprintf(stderr, "  error: ");
+            fprintf(stderr, "%s\n", error::message(stopped_by) ?? "(null)");
+        }
     }
 
-    if (outcome == FATAL || expecting) {
+    if (outcome == FATAL) {
         _Exit(EXIT_FAILURE);
     }
 }
 
-/** What Cove wraps around each call that returns an Outcome, with the call's place. */
+/**
+ * What Cove wraps around each call that returns an Outcome, with the call's place: prints the failure no report
+ * printed yet, and stops the test if `outcome` is `FATAL`.
+ */
 [[discardable]] inline Outcome report(Outcome outcome, const char *file, int line, const char *text) {
     if (outcome != PASSED) {
         print_failure(outcome, file, line, text);
@@ -287,50 +325,104 @@ inline bool debug_checks() {
 #endif
 }
 
-/** The SIGABRT handler while an abort is expected: the test passes, unless a check failed before. */
-[[noreturn]] static void on_abort([[maybe_unused]] int signal_number) {
-    _Exit(failures != 0 ? EXIT_FAILURE : (int)pass_status);
+/**
+ * Ends a test written so that it cannot be judged, printing `reason` and recording it, which cove's runner then gives
+ * as the test's failure.
+ */
+[[noreturn]] static void misused(const char *reason) {
+    char line[RECORD_MAX];
+    int length = snprintf(line, sizeof(line), "misused %s\n", reason);
+
+    fflush(stdout);
+    fprintf(stderr, "%s\n", reason);
+    record((Str){ line, (size_t)length });
+    _Exit(EXIT_FAILURE);
 }
 
-/** From here on the test passes only if it aborts; call it just before the statement that must. */
-void expect_abort() {
+/**
+ * From here on the test passes only if it aborts and prints `text` after this call; "" accepts any abort. Call it
+ * just before the statement that must abort.
+ */
+void expect_abort(Str text) {
     fflush(stdout);
+    expecting = true;
 
-    if (failures != 0) {
-        _Exit(EXIT_FAILURE);
+    if (text.len > MESSAGE_MAX) {
+        char reason[RECORD_MAX];
+        snprintf(reason, sizeof(reason), "expect_abort's text is longer than %d bytes", MESSAGE_MAX);
+        misused(reason);
     }
 
-    expecting = 1;
-    signal(SIGABRT, on_abort);
+    if (results == nullptr || getpid() != main_process) {
+        return;
+    }
+
+    // Where descriptor 2 stands once every stream is flushed, and which file it is: cove's runner checks that it is the
+    // log, the one open file it gave stdout and stderr. A descriptor that cannot be sought is not that regular file.
+    fflush(nullptr);
+    struct stat file = {};
+    long offset = fstat(STDERR_FILENO, &file) == 0 ? lseek(STDERR_FILENO, 0, SEEK_CUR) : -1;
+
+    if (offset < 0) {
+        misused("expect_abort cannot tell where the test's output stands: "
+                "descriptor 2 is not the log cove's runner opened");
+    }
+
+    char line[RECORD_MAX];
+    size_t head = (size_t)snprintf(line, sizeof(line), "expect %llu %llu %ld %zu ", (unsigned long long)file.st_dev,
+                                   (unsigned long long)file.st_ino, offset, text.len);
+    memcpy(line + head, text.data, text.len);
+    line[head + text.len] = '\n';
+    record((Str){ line, head + text.len + 1 });
 }
 
 /** Stops the test and reports it as skipped, or as failed if a check had failed. */
 [[noreturn]] void skip(const char *reason) {
     printf("skipped: %s\n", reason);
     fflush(stdout);
+    record("skipped\n");
     _Exit(failures != 0 ? EXIT_FAILURE : SKIPPED_STATUS);
 }
 
-/** The generated main's work: run the test argv[1] names in this process, with `--worker` for cove's exit statuses. */
+/**
+ * The generated main's work: run the test argv[1] names in this process, appending its records to the file that
+ * `--results <file>` names under cove's runner.
+ */
 int run(int argc, char **argv, const Case *cases, size_t count) {
-    pass_status = argc > 2 && strcmp(argv[2], "--worker") == 0 ? PASSED_STATUS : EXIT_SUCCESS;
-
     for (size_t i = 0; argc > 1 && i < count; i++) {
         if (strcmp(argv[1], cases[i].name) != 0) {
             continue;
         }
 
+        if (argc > 3 && strcmp(argv[2], "--results") == 0) {
+            results = fopen(argv[3], "a");
+
+            if (results == nullptr) {
+                fprintf(stderr, "cannot write '%s'\n", argv[3]);
+
+                return USAGE_STATUS;
+            }
+
+            setvbuf(results, nullptr, _IONBF, 0);
+        }
+
+        main_process = getpid();
         // Line buffered, so what a test printed survives its crash.
         setvbuf(stdout, nullptr, _IOLBF, BUFSIZ);
         cases[i].body();
 
-        if (expecting) {
+        if (expecting && results == nullptr) {
             fprintf(stderr, "%s: expected an abort, but the test returned\n", cases[i].name);
 
             return EXIT_FAILURE;
         }
 
-        return failures != 0 ? EXIT_FAILURE : (int)pass_status;
+        // A forked child that returned from the test's function writes nothing.
+        if (getpid() == main_process) {
+            record("returned\n");
+        }
+
+        return failures != 0 ? EXIT_FAILURE : EXIT_SUCCESS;
     }
 
     fprintf(stderr, "usage: %s <test>, one of:\n", argv[0]);

@@ -28,6 +28,11 @@ constexpr auto DECLARATION_START_KEYWORDS = std::to_array<std::string_view>({
     "_Thread_local",  "constexpr",      "inline",         "_Noreturn",      "static_assert",  "_Static_assert",
 });
 
+/** The attributes C23 defines without a prefix (6.7.13), each also spelled `__name__`; any other is Cove's or an error. */
+constexpr auto C23_ATTRIBUTES = std::to_array<std::string_view>({
+    "deprecated", "fallthrough", "maybe_unused", "nodiscard", "noreturn", "_Noreturn", "unsequenced", "reproducible",
+});
+
 /** Describe a token for "expected X, found Y" messages. */
 std::string describe(const Token &tok) {
     if (tok.kind == TokenKind::Eof) {
@@ -774,6 +779,13 @@ Attribute Parser::parse_attribute() {
     if (attr.prefix.empty() && attr.name == "vector") {
         fatal(attr.loc, "a vector type is written with its lane count after the lane type, as in 'typedef float<4> "
                         "Vec4;' or 'float<4> v;', not with [[vector(n)]] (spec 7.11)");
+    }
+
+    // A C compiler ignores an unknown attribute with a warning, so a misspelled [[tset]] would be silent.
+    if (attr.prefix.empty() && !is_cove_attribute(attr) && !contains(C23_ATTRIBUTES, standard_name(attr))) {
+        error(attr.loc, "unknown attribute '" + attr.name + "': Cove's are export, discardable, inline, test and "
+                        "bench, C23's deprecated, fallthrough, maybe_unused, nodiscard, noreturn, unsequenced and "
+                        "reproducible; a compiler's own takes its prefix, as gnu::cold does (spec 7.1)");
     }
 
     if (at("(")) {
