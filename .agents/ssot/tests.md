@@ -12,6 +12,8 @@ Check arguments (2026-11-30, user decision): the conversion rule moves into Cove
 
 `expect_abort` and the `stderr` stream (2026-12-02, user decision): `expect_abort` checks that the `stderr` stream writes to descriptor 2, through `fileno` from `std::posix::io` ([c-standard-library.md](c-standard-library.md)), and ends a test whose stream does not with the reason it cannot be judged (`plans/implemented/exactness-fixes.md`).
 
+Unsaved test files under links (user decision, 2026-12-03, "Fold it in", `plans/editor-import-list-reasons.md`): test discovery finds an unsaved test file under a link from `source/` to a directory outside it, as it finds a saved one and as `docs/build.md` says, the way the `importable` walk adds unsaved files.
+
 ## Plan choices
 
 Plan choices, not the user's and open to change: one program for all tests, with its own `main` and no single-file mode; a process per test started by exec, judged from a results file that `--results` names, to which every process of the test appends the records `failed`, `skipped`, `expect <device> <inode> <offset> <length> <text>` and `returned` (the last two from the test's own process only), one verdict function with a fixed order of rules and 97 only for a skip in a direct run, the parent's 2 ms poll, `SIGKILL` at the timeout (default 10 s) or 1 MiB of output, and the child's alarm 5 s later; the three rejections of a test build (`main` in a test file, `[[export]]`, hiding a function under test); a `flock` per profile; `--filter` with an exact name winning, and no `--list`; `Show`'s impls for the arithmetic types, `void *` and `const void *` only; `std::posix::unistd`, `std::posix::stat` and `std::posix::io` for `std::test`'s `getpid`, `fstat` and `fileno`; `misused` and its record for a test `std::test` cannot judge as written; `UBSAN_OPTIONS` and `RLIMIT_CORE` set by the runner; links to directories outside the source root followed, once each, and links inside it not; the token scan for marks; the unknown-attribute rule of `parse_attribute`; adapters for several results, a one-result fake's type compared by Cove where it can tell it, the `_Generic` kept for the rest, the refusals of spec 7.9, external linkage for reached statics, `std::test` immune to hooks.
@@ -19,6 +21,8 @@ Plan choices, not the user's and open to change: one program for all tests, with
 A mock refuses a C function that clang reads as not returning, by whatever attribute or macro, and one for which a call with a stand-in per parameter is an error in C, since Cove cannot tell then (`plans/implemented/c-declaration-records.md`, 2026-12-02; spec 7.9).
 
 From the driver-process-facts plan (2026-12-02): a mark's error names the first condition its symbol fails (`mark_problem`), and does not stop the check, as the `__` errors do not; the files of `source/` the test build does not load are lexed as written, and only those whose text holds a mark are loaded with their imports into a program of their own, whose `#if` lines the C compiler decides with that program's command in `<c dir>/unloaded/`, so a mark is judged on the lines the compiler keeps; a load that fails gives its errors and one saying Cove cannot tell whether those marks are compiled; `find_test_files` reports no "no test files", which `load` reports.
+
+From the editor-import-list-reasons plan (2026-12-03): `find_test_files` adds the unsaved files below each directory it entered, after the walk, spelled by the path walked (`add_unsaved_files`).
 
 ## Known gaps
 
