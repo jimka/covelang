@@ -1149,13 +1149,17 @@ assert.deepStrictEqual(kinds(impItems('import ', `${imp}/source/fresh_test.cove`
     ['geo_test Module', 'main Module', 'net Folder', 'std Folder']);
 assert.deepStrictEqual(kinds(impItems('import ', `${imp}/source/helper.cove`)),
     ['main Module', 'net Folder', 'std Folder']);
-// A file checked alone has its directory as its source root, so a `*_test` file there is a test file, as its own
-// line's mark says, and is offered the others.
+// Only a project has test files (spec 7.8): a file checked alone marks no module, so `y_test` is offered to
+// `x_test.cove` as any module is, and a file outside a project that its index does not list is no test file by its
+// name either. No check prints the second index, since a file's own check lists it; it pins the extension's rule.
 const looseTests = `${process.cwd()}/loose-tests`;
 fs.mkdirSync(looseTests, { recursive: true });
-require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(`${looseTests}/x_test.cove`),
-    'importable\tx_test.cove\tx_test\t1\nimportable\ty_test.cove\ty_test\t1');
+const looseStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+looseStore.update(checkTarget(`${looseTests}/x_test.cove`),
+    'importable\tx_test.cove\tx_test\t0\nimportable\ty_test.cove\ty_test\t0');
 assert.deepStrictEqual(kinds(impItems('import ', `${looseTests}/x_test.cove`)), ['y_test Module']);
+looseStore.update(checkTarget(`${looseTests}/w_test.cove`), 'importable\ty_test.cove\ty_test\t1');
+assert.deepStrictEqual(kinds(impItems('import ', `${looseTests}/w_test.cove`)), []);
 // A run of lines the build skips is a faded hint that says so, none while a line of it is edited since the check.
 const { skippedIn } = require(`${process.env.EXT}/skipped.js`);
 assert.deepStrictEqual(skippedIn(handDocument).map(d => [d.range.start.line, d.range.end.line, d.range.end.character,

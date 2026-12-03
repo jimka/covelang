@@ -972,6 +972,7 @@ bool check_unloaded_files(const Options &opts, const cove::Project &project, con
     scan.target_arch = program.target_arch;
     scan.target_problem = program.target_problem;
     scan.strict_c_visibility = program.strict_c_visibility;
+    scan.project_build = program.project_build;
 
     bool loaded = cove::load_files(files, "source", opts.library_dirs, scan);
 
@@ -1113,6 +1114,9 @@ int run_loaded(const Options &opts, const cove::Project *project, const fs::path
     // Either the command line or the project turns the warnings on; nothing turns the project's off.
     program.warn_c_names = opts.warn_c_names || (project != nullptr && project->warn_c_names);
     program.warn_unused_imports = opts.warn_unused_imports || (project != nullptr && project->warn_unused_imports);
+
+    // Only a project has test files (spec 7.8).
+    program.project_build = project != nullptr;
 
     // The target picks target files in the pre-pass, so it is asked with the user's flags, before the packages' are
     // known (make_cc_command).

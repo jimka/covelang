@@ -13,9 +13,6 @@
 
 namespace cove {
 
-/** Whether `module` is a test file: a module of the source root whose name ends in `_test` (spec 7.8). */
-bool is_test_module(const Module &module);
-
 /** A test's name as `cove test` prints and selects it: `module::name`. */
 std::string test_name(const Symbol &test);
 

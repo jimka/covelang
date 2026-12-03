@@ -152,7 +152,7 @@ function itemsFrom(index, names, space) {
  * modules with `::`, both for a name that is both, alphabetically. The document's own module and each module another
  * import statement of the document names are left out, the statements by the index's `importstmt` places on lines
  * unchanged since, or from the text when no index holds the document, the one on the cursor's line not counting, and
- * a test file of the source root, unless the document is one (spec 7.8).
+ * a test file of a project's source root, unless the document is one (spec 7.8).
  *
  * @param index - the index answering, or undefined.
  * @param found - the document's entry, or null.
@@ -168,9 +168,11 @@ function importItems(index, found, document, position, prefix) {
     const written = () => document.getText().split('\n').filter((_, n) => n !== position.line)
         .map(text => text.match(IMPORT_NAMED)?.[1].replace(/\s+/g, '')).filter(Boolean);
     const taken = new Set(found ? importsOf(found.index, file).filter(other).map(im => im.path) : written());
-    // A test file of the source root (spec 7.8), which alone is offered the others: by the mark of its own line, else,
-    // as for a new file, by its module name, since every file is in its own check's source root.
-    const testFile = index?.importable.find(m => m.file === file)?.test ?? /(?:^|\/)[^./]*_test\.[^/]*$/.test(file);
+    // A test file of a project's source root (spec 7.8), which alone is offered the others: by the mark of its own
+    // line, else, for a file under a project's source/ that the index does not list yet, by its module name. A file
+    // outside a project is none.
+    const testFile = index?.importable.find(m => m.file === file)?.test
+        ?? (checkTarget(file).key !== file && /(?:^|\/)[^./]*_test\.[^/]*$/.test(file));
     const items = new Map();
 
     for (const m of index?.importable ?? []) {

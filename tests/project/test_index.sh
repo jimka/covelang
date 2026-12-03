@@ -265,10 +265,11 @@ printf 'int f12(void);\n' >loose/two.cove
 printf 'int f13(void);\n' >loose/three_test.cove
 (cd loose && XDG_CACHE_HOME="$PWD/../cache" "$COVE" check --index one.cove | tr '\t' '|' >../one.idx)
 grep -qx 'use|one.cove|4|12|1|variable|one.cove|2|9|int|read|' one.idx
-# A single file's source root is its directory, so its other files are modules an import could name.
+# A single file's source root is its directory, so its other files are modules an import could name; only a project
+# has test files, so none is marked (spec 7.8).
 grep -qx 'importable|one.cove|one|0' one.idx
 grep -qx 'importable|two.cove|two|0' one.idx
-grep -qx 'importable|three_test.cove|three_test|1' one.idx
+grep -qx 'importable|three_test.cove|three_test|0' one.idx
 fails "'--index' belongs to 'cove check'" "$COVE" build --index
 [ "$status" -eq 2 ]
 

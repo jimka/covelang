@@ -39,6 +39,13 @@ constexpr const char *SELF_EXE = "/proc/self/exe";
 /** The end of a test file's module name (spec 7.8), as find_test_files' `_test.cove`. */
 constexpr std::string_view TEST_MODULE_SUFFIX = "_test";
 
+/**
+ * Whether a module named `name`, found in the source root or not, is a test file: only in a project's build (spec 7.8).
+ */
+bool test_module(const Program &program, const std::string &name, bool in_source_root) {
+    return program.project_build && in_source_root && name.ends_with(TEST_MODULE_SUFFIX);
+}
+
 /** True if `segment` can name a module: an identifier that is not a keyword and has no `__` (spec 3.6). */
 bool is_valid_module_segment(const std::string &segment) {
     if (segment.empty() || is_keyword(segment) || segment.find("__") != std::string::npos) {
@@ -337,6 +344,7 @@ private:
         module->name = join_path(segments, "::");
         module->mangle_prefix = join_path(segments, "__");
         module->in_source_root = in_source_root;
+        module->is_test_module = test_module(_program, module->name, in_source_root);
         _file_paths.push_back(file.lexically_normal().string());
 
         Module *raw = module.get();
@@ -764,7 +772,7 @@ std::map<std::string, Importable> importable_modules(const Program &program) {
 
     // The first file of a name wins: a loaded module is what an import of its name binds (find_or_add).
     auto add = [&](const std::string &name, const std::string &file, bool in_root) {
-        found.emplace(name, Importable{.file = file, .test_file = in_root && name.ends_with(TEST_MODULE_SUFFIX)});
+        found.emplace(name, Importable{.file = file, .test_file = test_module(program, name, in_root)});
     };
 
     for (const auto &module : program.modules) {

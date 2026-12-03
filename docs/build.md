@@ -477,7 +477,7 @@ unused|source/main.cove|7|1|*
 
 When the check found an error, no import is judged, and one `unused` line of two fields, `unused` and the number of errors, as in `unused|1`, comes before the `keyword` lines instead, so an editor knows that its unused imports are not known.
 
-An `importable` line, four fields, gives each module an import could name in this build: `importable`, the module's file, its module path, and `1` for a test file of the source root ([spec 7.8](spec.md#78-tests)), which an editor offers only in a test file, else `0`. They are the modules the program loads, the entry and test files included, and every other module that [Finding modules](#finding-modules) finds in the source root, the `COVE_PATH` directories and the system directory, by its target file where the build's architecture has one ([spec 2.7](spec.md#27-target-files)), unsaved files included. A module whose import cannot tell its file while the target is unknown is left out. Where a `module` line names the files the program loads, these name what an import could load. They are sorted by module path, and the check walks the search directories for them, following links as module search does, skipping directories whose names cannot be a module segment and links back to a directory they are in:
+An `importable` line, four fields, gives each module an import could name in this build: `importable`, the module's file, its module path, and `1` for a test file of a project's source root ([spec 7.8](spec.md#78-tests)), which an editor offers only in a test file, else `0`, so a single file's check marks none. They are the modules the program loads, the entry and test files included, and every other module that [Finding modules](#finding-modules) finds in the source root, the `COVE_PATH` directories and the system directory, by its target file where the build's architecture has one ([spec 2.7](spec.md#27-target-files)), unsaved files included. A module whose import cannot tell its file while the target is unknown is left out. Where a `module` line names the files the program loads, these name what an import could load. They are sorted by module path, and the check walks the search directories for them, following links as module search does, skipping directories whose names cannot be a module segment and links back to a directory they are in:
 
 ```text
 importable|source/geo.cove|geo|0
@@ -720,6 +720,10 @@ $ gdb --args build/debug-test/score score_test::clamps_high_scores
   rest test the code that ships ([std::test](std/test.md#mocks)).
 - A file whose name, or the name of a directory it is in under `source/`, starts with `.` is not a test file, so an
   editor's lock file such as `.#score_test.cove` is left alone.
+- Only a project has test files. A single file named on the command line, and every module its build loads, is no
+  test file whatever its name, so `cove check x_test.cove` reports a `[[test]]` in it with `'x_test.cove' is not a
+  test file, as the build is of a single file named on the command line, and only a project's build has test files`,
+  also for a file under a project's `source/`, and `cove test` and `cove check --tests` take no file.
 - A link under `source/` to a directory outside it is followed, so `source/ext -> ../ext` makes `ext/net_test.cove`
   the test file `ext::net_test`. A link to a directory inside `source/` is not followed, as its files are found under
   their own path, and a directory reached a second time through a link, the source root included, is an error, since its

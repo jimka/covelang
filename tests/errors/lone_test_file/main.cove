@@ -1,0 +1,5 @@
+import scores_test;
+
+int main() {
+    return 0;
+}
