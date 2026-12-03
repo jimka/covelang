@@ -270,7 +270,17 @@ source/calc.h:1:1: warning: Cove reads this header's unsaved text, but the C com
 
 ## The editor index
 
-`cove check --index` also prints an index of the checked program on stdout, for editors: one line for each name written in a Cove file of the program, with what the name is and where it is declared. Every module the check loads is in it, std's included, and `cove check --tests --index` gives the test build's. The diagnostics stay on stderr, and the exit status is the check's. The index is printed once name resolution has finished without an error, so a type error, or a syntax error inside a function body, still gives one, without what that error left unresolved. An error that stops the check earlier prints none: a syntax error outside a function body, an import that cannot be found, or an error of name resolution, such as an unknown module in `m::name`. The VS Code extension reads the index ([editors](editors.md#navigation-hover-and-colours)).
+`cove check --index` also prints an index of the checked program on stdout, for editors: one line for each name written in a Cove file of the program, with what the name is and where it is declared. Every module the check loads is in it, std's included, and `cove check --tests --index` gives the test build's. The diagnostics stay on stderr, and the exit status is the check's. The index is printed once name resolution has finished without an error, so a type error, or a syntax error inside a function body, still gives one, without what that error left unresolved. An error that stops the check earlier prints none: a syntax error outside a function body, an import that cannot be found, or an error of name resolution, such as an unknown module in `m::name`. A check that prints none then ends stderr with the error that stopped it, once a project's `cove.project` is read, which is not always its first error, since some go on past themselves, as a name containing `__` does:
+
+```console
+source/main.cove:1:5: error: identifier 'a__b' contains '__', which Cove reserves for mangled symbol names (spec 3.6)
+...
+source/main.cove:2:9: error: expected an expression, found ';'
+...
+cove: note: no index: source/main.cove:2:9: expected an expression, found ';'
+```
+
+An error without a place, such as `cannot find entry file`, follows `no index: ` alone, and where Cove cannot tell which error stopped the check, the note says so. The VS Code extension reads the index ([editors](editors.md#navigation-hover-and-colours)).
 
 Each line of a name holds twelve fields, separated by tabs:
 
