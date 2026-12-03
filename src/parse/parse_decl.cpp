@@ -265,7 +265,7 @@ DeclGroup *Parser::parse_static_assert() {
     if (accept(",")) {
         group->assert_message = parse_string();
 
-        if (group->assert_message->text.empty()) {
+        if (group->assert_message->text.empty() && group->assert_message->args.empty()) {
             fail_here("expected a string literal as the static_assert message");
         }
     }
@@ -707,7 +707,8 @@ void Parser::add_self_parameter(Decl *method) {
     Param self;
     self.name = Ident{"self", method->type->loc};  // at the `(`, where Cove declares it (spec 3.1)
     self.type = pointer;
-    self.attrs.emplace_back().name = "maybe_unused";    // a method need not read the receiver it never declared
+    Attribute &unused = self.attrs.emplace_back();    // a method need not read the receiver it never declared
+    unused.name = unused.spelling = "maybe_unused";
 
     std::vector<Param> &params = method->type->params;
     params.insert(params.begin(), std::move(self));

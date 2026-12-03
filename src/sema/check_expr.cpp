@@ -133,7 +133,7 @@ const SemType *Checker::compute_type(Expr *expr) {
     case ExprKind::CharLiteral:
         return expr->text.starts_with('\'') ? _types.builtin(BuiltinKind::Int) : _types.unknown();
     case ExprKind::StringLiteral:
-        return expr->text.starts_with('"') ? _types.array_of(_types.builtin(BuiltinKind::Char)) : _types.unknown();
+        return string_literal_type(expr);
     case ExprKind::BoolLiteral:
         return _types.builtin(BuiltinKind::Bool);
     case ExprKind::NullptrLiteral:
@@ -893,7 +893,7 @@ void Checker::check_forwarding(Expr *call) {
 
 /**
  * Convert `expr` to `target` when `target` is std::string's `Str` and `expr`, parentheses aside, is a string literal
- * whose first piece has no encoding prefix, or a `?:` whose branches may be such literals (spec 7.7). A converted
+ * whose type is an array of `char` (string_literal_type), or a `?:` whose branches may be such literals (spec 7.7). A converted
  * literal records Str's symbol for the emitter, and it and each parenthesis and `?:` around it take Str as their type,
  * so a brace list keeps its place after the item (spec 5.5).
  */
@@ -909,7 +909,8 @@ void Checker::convert_literal_to_str(Expr *expr, const SemType *target) {
         convert_literal_to_str(expr->lhs, target);
         convert_literal_to_str(expr->rhs, target);
         expr->sem = conditional_type(expr);
-    } else if (expr->kind == ExprKind::StringLiteral && expr->text.starts_with('"')) {
+    } else if (expr->kind == ExprKind::StringLiteral && expr->sem->kind == SemKind::Array &&
+               expr->sem->base->kind == SemKind::Builtin && expr->sem->base->builtin == BuiltinKind::Char) {
         expr->str_literal = target->tag->sym;
         expr->sem = _types.without_quals(target);
     }

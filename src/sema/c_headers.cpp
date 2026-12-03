@@ -2661,36 +2661,6 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
         }
     }
 
-    for (CXCursor top : children_of(clang_getTranslationUnitCursor(unit), CXCursor_FunctionDecl)) {
-        std::string probe = take(clang_getCursorSpelling(top));
-
-        for (CXCursor body : probe == "__cove_stmt__" || probe == "__cove_value__"
-                                 ? children_of(top, CXCursor_CompoundStmt)
-                                 : std::vector<CXCursor>{}) {
-            for (CXCursor statement : children_of(body, CXCursor_DeclStmt)) {
-                std::vector<CXCursor> declared = children_of(statement, CXCursor_VarDecl);
-                std::ranges::copy(children_of(statement, CXCursor_FunctionDecl), std::back_inserter(declared));
-
-                for (CXCursor decl : declared) {
-                    bool valid = clang_isInvalidDeclaration(decl) == 0;
-                    const SemType *type = valid ? convert(clang_getCursorType(decl)) : _types.unknown();
-
-                    std::string name = take(clang_getCursorSpelling(decl));
-
-                    if (probe == "__cove_stmt__") {
-                        CKind kind = clang_getCursorKind(decl) == CXCursor_FunctionDecl ? CKind::Function
-                                                                                        : CKind::Variable;
-                        answer.declares.push_back({name, type, kind, declared_uses(unit, body, decl, name)});
-                    } else if (valid && name == "__cove_result__") {
-                        answer.value = convert(clang_getPointeeType(clang_getCursorType(decl)));
-                    } else if (valid && name == "__cove_address__") {
-                        answer.addressable = true;
-                    }
-                }
-            }
-        }
-    }
-
     std::set<unsigned> error_lines;  // of the question
 
     for (unsigned i = 0; i < clang_getNumDiagnostics(unit); ++i) {
@@ -2709,6 +2679,41 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
         }
 
         clang_disposeDiagnostic(diagnostic);
+    }
+
+    for (CXCursor top : children_of(clang_getTranslationUnitCursor(unit), CXCursor_FunctionDecl)) {
+        std::string probe = take(clang_getCursorSpelling(top));
+
+        for (CXCursor body : probe == "__cove_stmt__" || probe == "__cove_value__"
+                                 ? children_of(top, CXCursor_CompoundStmt)
+                                 : std::vector<CXCursor>{}) {
+            for (CXCursor statement : children_of(body, CXCursor_DeclStmt)) {
+                std::vector<CXCursor> declared = children_of(statement, CXCursor_VarDecl);
+                std::ranges::copy(children_of(statement, CXCursor_FunctionDecl), std::back_inserter(declared));
+
+                for (CXCursor decl : declared) {
+                    // A value probe's type is that of the expression on its line, so libclang's recovery from an
+                    // error there, as `typeof ("x")` from `("x" name)`, is no answer; a declaration's type is written.
+                    unsigned line = 0;
+                    clang_getPresumedLocation(clang_getCursorLocation(decl), nullptr, &line, nullptr);
+                    bool valid = clang_isInvalidDeclaration(decl) == 0 &&
+                                 (probe != "__cove_value__" || !error_lines.contains(line));
+                    const SemType *type = valid ? convert(clang_getCursorType(decl)) : _types.unknown();
+
+                    std::string name = take(clang_getCursorSpelling(decl));
+
+                    if (probe == "__cove_stmt__") {
+                        CKind kind = clang_getCursorKind(decl) == CXCursor_FunctionDecl ? CKind::Function
+                                                                                        : CKind::Variable;
+                        answer.declares.push_back({name, type, kind, declared_uses(unit, body, decl, name)});
+                    } else if (valid && name == "__cove_result__") {
+                        answer.value = convert(clang_getPointeeType(clang_getCursorType(decl)));
+                    } else if (valid && name == "__cove_address__") {
+                        answer.addressable = true;
+                    }
+                }
+            }
+        }
     }
 
     CXCursor root = clang_getTranslationUnitCursor(unit);

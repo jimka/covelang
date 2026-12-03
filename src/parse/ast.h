@@ -113,28 +113,33 @@ struct NamePath {
     std::string spelling() const;
 };
 
-/** A C23 attribute, `[[prefix::name(args)]]`. `args` keeps the argument tokens as text. */
+/** A C23 attribute, `[[prefix::name(args)]]`. */
 struct Attribute {
+    /** Canonical: `gnu` for `gnu::` and `__gnu__::`; empty without a prefix. */
     std::string prefix;
+
+    /** Canonical: `format` for `format` and `__format__` (C23 6.7.13.1). */
     std::string name;
-    std::string args;
+
+    /** As written, `gnu::__format__`, which the generated C keeps. */
+    std::string spelling;
+
+    /** Each argument, split at a `,` outside parentheses (Parser::comma_pieces), as tokens_text spells it. */
+    std::vector<std::string> args;
     bool has_args = false;
     Loc loc;
 };
 
 using Attributes = std::vector<Attribute>;
 
-/** Find an unprefixed attribute by name, or return null. */
+/** Find one of Cove's attributes, which have one spelling, by that spelling, or return null. */
 const Attribute *find_attribute(const Attributes &attrs, std::string_view name);
 
 /**
- * True for attributes Cove consumes itself (`export`, `discardable`, `inline`, `test`, `bench`) and never passes to the
- * C compiler as written.
+ * True for attributes Cove consumes itself (`export`, `discardable`, `inline`, `test`, `bench`, `exact`), spelled only
+ * as written, and never passes to the C compiler.
  */
 bool is_cove_attribute(const Attribute &attr);
-
-/** An attribute's name without C23's `__name__` wrapping: `noreturn` for `__noreturn__` (C23 6.7.13.1). */
-std::string_view standard_name(const Attribute &attr);
 
 enum class BuiltinKind : uint8_t {
     Void,
@@ -642,8 +647,8 @@ struct Expr {
     std::string op;
 
     /**
-     * Literal spelling. Adjacent string literals, and string macros next to them (`"%" PRId64`), are joined with
-     * spaces, which C concatenates.
+     * Literal spelling: the token of a literal; empty for a string literal of several pieces, adjacent literals and
+     * names next to them (`"%" PRId64`), which `args` holds (literal_text).
      */
     std::string text;
 
@@ -652,6 +657,8 @@ struct Expr {
     Expr *lhs = nullptr;
     Expr *rhs = nullptr;
     Expr *cond = nullptr;
+
+    /** A call's arguments, or a string literal's pieces: one-token literals and one-segment names (spec 2.4). */
     std::vector<Expr *> args;
     Type *type = nullptr;
     Initializer *init = nullptr;
@@ -847,6 +854,9 @@ std::vector<Expr *> comma_operands(Expr *expr);
 
 /** True for the unqualified name `_` as a destructuring target, which discards its value (spec 6.3). */
 bool is_discard(const Expr *expr);
+
+/** The C text of a string literal: its token, or its pieces joined by single spaces, a name as written (spec 2.4). */
+std::string literal_text(const Expr &literal);
 
 /**
  * The swizzle of several lanes that `expr` is, or names lanes of through swizzles and subscripts, parentheses aside: a

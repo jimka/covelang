@@ -929,7 +929,7 @@ std::string vector_spelling(const std::string &lane, long long lanes) {
 
 const Attribute *vector_attribute(const Attributes &attrs) {
     for (const Attribute &attr : attrs) {
-        if (attr.prefix == "gnu" && (attr.name == "vector_size" || attr.name == "__vector_size__")) {
+        if (attr.prefix == "gnu" && attr.name == "vector_size") {
             return &attr;
         }
     }
@@ -966,7 +966,7 @@ const SemType *vector_type(TypeTable &types, const SemType *lane, const std::str
 
 const SemType *vector_attribute_type(TypeTable &types, const Attribute &attr, const SemType *lane,
                                      std::string &problem) {
-    long long count = decimal_count(attr.args);    // the tokens joined by single spaces
+    long long count = decimal_count(attr.args.size() == 1 ? attr.args[0] : "");
     const SemType *plain = types.without_quals(lane);
     long long size = plain->kind == SemKind::Builtin ? static_cast<long long>(lane_size(plain->builtin)) : 0;
     long long lanes = size != 0 && count % size == 0 ? count / size : 0;
@@ -975,7 +975,7 @@ const SemType *vector_attribute_type(TypeTable &types, const Attribute &attr, co
         problem = "'vector_size' takes its size in bytes as a decimal integer literal (spec 7.11)";
     } else if (size != 0 && (lanes == 3 || !valid_vector(plain, lanes))) {    // C's sizes are powers of two
         problem = "a vector has 3 lanes or a power of two lanes, at most 64 bytes in all, so 'gnu::vector_size(" +
-                  attr.args + ")' on '" + describe_type(lane) + "' does not fit (spec 7.11)" +
+                  attr.args[0] + ")' on '" + describe_type(lane) + "' does not fit (spec 7.11)" +
                   (lanes == 3 ? "; write '" + describe_type(plain) + "<3>' for 3 lanes" : "");
     }
 

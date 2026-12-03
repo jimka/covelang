@@ -1,0 +1,34 @@
+// String literal pieces (spec 2.4): each name piece is resolved like any name, only a macro that expands to a string
+// literal may join, and the literal has the type libclang gives its C text.
+import c "stdio.h";
+import c "inttypes.h";
+import c "pieces.h";
+
+#define FMT() "x"
+#define u8x unsigned char
+#define LATE "late"
+
+/** A Cove declaration, which cannot join a literal. */
+const char *helper = "h";
+
+int main() {
+    long n = 1;
+    int count = 2;
+
+    printf("%" PRId46 "\n", n);
+    printf("%d\n" count);
+    printf("a" FMT);
+    printf("x" NAME);
+    printf("%ls", u"a" L"b");
+    printf("%" PRId64 "\n", n);
+    printf("x" u8x);
+    printf("%s", __func__ "x");
+    printf("x" helper);
+    L"ab".x;
+    u8"ab".x;
+    ("a" u8"b").x;
+    ("x" LATE).x;    // the definition in effect on this line, which the #undef below removes after it
+#undef LATE
+
+    return 0;
+}

@@ -153,7 +153,7 @@ bool accept_marks(const Symbol &sym, Marks &accepted) {
 
         for (const Attributes *attrs : std::array<const Attributes *, 2>{&decl->attrs, &decl->group->attrs}) {
             for (const Attribute &attr : *attrs) {
-                if (attr.prefix.empty() && !attr.has_args && (attr.name == "test" || attr.name == "bench")) {
+                if (!attr.has_args && (attr.spelling == "test" || attr.spelling == "bench")) {
                     accepted.emplace(attr.loc.file, attr.loc.offset);
                     found = true;
                 }
@@ -235,7 +235,7 @@ constexpr auto BLOCKING_ATTRIBUTES = std::to_array<std::string_view>({"const", "
 
 /** True if `attrs` hold one of BLOCKING_ATTRIBUTES, with any prefix and also spelled `__name__` (C23 6.7.12.1). */
 bool has_blocking(const Attributes &attrs) {
-    auto blocking = [](const Attribute &attr) { return std::ranges::count(BLOCKING_ATTRIBUTES, standard_name(attr)) > 0; };
+    auto blocking = [](const Attribute &attr) { return std::ranges::count(BLOCKING_ATTRIBUTES, attr.name) > 0; };
 
     return std::ranges::any_of(attrs, blocking);
 }

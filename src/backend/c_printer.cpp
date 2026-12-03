@@ -5,6 +5,7 @@
 #include "backend/c_printer.h"
 
 #include "backend/instances.h"
+#include "modules/imports.h"
 #include "program.h"
 #include "sema/impls.h"
 #include "sema/tests.h"
@@ -25,7 +26,8 @@ std::string initializer_text(const Initializer *init);
  * and the `- 1` leaves out the terminating null character, which a C string literal always has.
  */
 std::string str_literal_text(const Expr *literal, bool whole_initializer) {
-    std::string value = "{ " + literal->text + ", sizeof(" + literal->text + ") - 1 }";
+    std::string text = literal_text(*literal);
+    std::string value = "{ " + text + ", sizeof(" + text + ") - 1 }";
 
     return whole_initializer ? value : "(struct " + literal->str_literal->c_name + ")" + value;
 }
@@ -581,18 +583,16 @@ std::string declarator_entry_text(const Decl *decl) {
 }
 
 /**
- * A function's C attributes as its va_list variant gets them (spec 7.6): `format(printf, 2, 3)` becomes
- * `format(printf, 2, 0)`, the form for a function that takes a va_list, and `deprecated` and `sentinel` are dropped,
- * since the wrapper calls the variant and the variant has no `...`.
+ * A function's C attributes as its va_list variant gets them (spec 7.6), however spelled: `format(printf, 2, 3)`
+ * becomes `format(printf, 2, 0)`, the form for a function that takes a va_list, and `deprecated` and `sentinel` are
+ * dropped, since the wrapper calls the variant and the variant has no `...`.
  */
 Attributes va_variant_attributes(Attributes attrs) {
     std::erase_if(attrs, [](const Attribute &attr) { return attr.name == "deprecated" || attr.name == "sentinel"; });
 
     for (Attribute &attr : attrs) {
-        size_t comma = attr.args.rfind(',');
-
-        if (attr.name == "format" && comma != std::string::npos) {
-            attr.args = attr.args.substr(0, comma + 1) + " 0";
+        if (attr.name == "format" && attr.args.size() == 3) {
+            attr.args.back() = "0";
         }
     }
 
@@ -654,14 +654,13 @@ std::string attributes_text(const Attributes &attrs) {
         }
 
         // cleanup takes a function's name, not an expression, and the C compiler calls it where no hook is (spec 7.9).
-        if (standard_name(attr) == "cleanup" && mocks.hooks && mocks.c_functions.contains(attr.args)) {
-            error(attr.loc, "'" + attr.args + "' is mocked by a test, and the cleanup attribute calls it where no mock "
+        if (attr.name == "cleanup" && mocks.hooks && attr.args.size() == 1 && mocks.c_functions.contains(attr.args[0])) {
+            error(attr.loc, "'" + attr.args[0] + "' is mocked by a test, and the cleanup attribute calls it where no mock "
                             "reaches; call it in a defer statement instead (spec 7.9, 7.12)");
         }
 
         out += out.empty() ? "" : ", ";
-        out += attr.prefix.empty() ? attr.name : attr.prefix + "::" + attr.name;
-        out += attr.has_args ? "(" + attr.args + ")" : "";
+        out += attr.spelling + (attr.has_args ? "(" + join_path(attr.args, ", ") + ")" : "");
     }
 
     return out.empty() ? "" : "[[" + out + "]]";
@@ -830,21 +829,8 @@ std::string inline_copy_head(const Decl &function, bool always) {
 
 std::string generic_copy_head(const Decl &function, const std::string &name, bool always) {
     std::string specifiers = always || function.group->is_inline ? "static inline " : "static ";
-    std::string head = copy_attributes(always) + function_head(function, specifiers, name);
-    const Type *result = function.type->base;
 
-    // A result `T` whose argument is qualified (`const Point`) would have a qualified return type, which C ignores
-    // and warns about (C23 6.7.4.1); typeof_unqual drops the qualifiers.
-    const TypeParam *param = result->kind == TypeKind::Named ? result->name.local.type_param : nullptr;
-    const SemType *argument = param != nullptr ? active_instances().type_argument(*param) : nullptr;
-
-    if (result == function.group->base && argument != nullptr && argument->quals != 0) {
-        std::string base = function_base_text(function);
-        size_t at = head.find(base, head.find("static "));    // after the attributes, which may contain it
-        head.replace(at, base.size(), "typeof_unqual(" + base + ")");
-    }
-
-    return head;
+    return copy_attributes(always) + function_head(function, specifiers, name);
 }
 
 std::string va_variant_name(const Symbol &function) {
@@ -859,7 +845,8 @@ std::string va_variant_head(const Decl &function, std::string_view specifiers) {
     Type type = *function.type;
     type.variadic = false;
     type.params.push_back(type.va_param);
-    type.params.back().attrs.emplace_back().name = "maybe_unused";    // a body may never read it
+    Attribute &unused = type.params.back().attrs.emplace_back();    // a body may never read it
+    unused.name = unused.spelling = "maybe_unused";
     Decl variant = function;
     variant.group = &group;
     variant.type = &type;
@@ -873,6 +860,15 @@ std::string function_base_text(const Decl &function) {
 
     if (base->kind == TypeKind::Results) {
         return qualifiers_text(base->quals) + results_struct_type(function);
+    }
+
+    // In a copy, a result `T` whose argument is qualified (`const Point`) would have a qualified return type, which C
+    // ignores and warns about (C23 6.7.4.1); typeof_unqual drops the qualifiers.
+    const TypeParam *param = base->kind == TypeKind::Named ? base->name.local.type_param : nullptr;
+    const SemType *argument = param != nullptr ? active_instances().type_argument(*param) : nullptr;
+
+    if (function.type->base == base && argument != nullptr && argument->quals != 0) {
+        return "typeof_unqual(" + base_type_text(base, 0) + ")";
     }
 
     return base_type_text(base, 0);
@@ -917,7 +913,7 @@ std::string expr_text(const Expr *expr) {
     case ExprKind::NullptrLiteral:
         return mark + expr->text;
     case ExprKind::StringLiteral:
-        return mark + (expr->str_literal != nullptr ? str_literal_text(expr, false) : expr->text);
+        return mark + (expr->str_literal != nullptr ? str_literal_text(expr, false) : literal_text(*expr));
     case ExprKind::Paren:
         return mark + "(" + expr_text(expr->lhs) + ")";
     case ExprKind::Unary:

@@ -184,6 +184,7 @@ private:
         if (group->kind == GroupKind::StaticAssert) {
             Printed outer = std::exchange(_printed, Printed::InPlace);
             resolve_expr(group->assert_cond);
+            resolve_expr(group->assert_message);
             _printed = outer;
 
             return;
@@ -1545,6 +1546,8 @@ private:
 
         if (expr->kind == ExprKind::Call) {
             resolve_call_arguments(expr);
+        } else {
+            std::ranges::for_each(expr->args, [&](Expr *piece) { resolve_expr(piece); });    // a string's (spec 2.4)
         }
 
         for (GenericAssoc &assoc : expr->assocs) {
