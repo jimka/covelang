@@ -1150,6 +1150,7 @@ int main(int argc, char **argv) {
 - `fork` without exec: the child inherits the runner's state, and gdb cannot start one test.
 - Registration by constructors or linker sections: a static library loses them.
 - Tests inside the module they test: every build would read them.
+- Test files in a single file's build, run by `cove test x_test.cove`: a test build gathers every test file under a project's `source/`, and a single file has no such set, so a `*_test` module there is an ordinary one.
 - A text form for every type: `equal` prints built-in types until std has formatting.
 
 ## Mocks
