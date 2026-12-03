@@ -15,3 +15,6 @@ lib.cove:20:16: note: 'calls' is here
 main.cove:17:20: error: cannot inline 'lib::peek()': it uses 'hidden', which is static in its module (spec 7.5)
 lib.cove:26:21: note: 'hidden' is here
 main.cove:25:36: error: cannot inline 'count()': a function cannot inline a call to itself (spec 7.5)
+main.cove:37:36: error: cannot inline 'pong()': its '[[inline]]' calls lead back to 'ping', so the inlining would never end (spec 7.5)
+main.cove:41:36: error: cannot inline 'ping()': its '[[inline]]' calls lead back to 'pong', so the inlining would never end (spec 7.5)
+main.cove:59:23: error: cannot inline 'spread()': it takes a variable number of arguments (spec 7.5)

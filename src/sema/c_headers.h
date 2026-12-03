@@ -70,6 +70,15 @@ struct CName {
     std::vector<std::string> uses{};
 
     /**
+     * A macro: those of `uses` that C looks up where it expands, as names, not members after `.` or `->` nor operands
+     * of `##` (C23 6.10.5), which an own `#define` may not spell for a Cove declaration (spec 2.4).
+     */
+    std::vector<std::string> lookups{};
+
+    /** A function or variable with internal linkage: no other translation unit's declaration meets it (C23 6.2.2). */
+    bool internal = false;
+
+    /**
      * An object-like macro: the C declarations its expansion references, as libclang reads its probe, by key, a name
      * or a tag as `struct tm` (find_in_c_file); a reference to a macro it reaches through `uses` is none.
      */

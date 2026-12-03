@@ -49,6 +49,12 @@ struct Symbol {
     /** A static a test file names (spec 7.9), which has external linkage in the test build's C. */
     bool is_reached = false;
 
+    /**
+     * Function, Variable: its module's C file declares its C name, compatibly (spec 3.6), so its module's header
+     * leaves the declaration to C's; set by check_c_names.
+     */
+    bool c_declared = false;
+
     /** First declaration (Function, Variable, Typedef) and the one with a body or initializer, if any. */
     Decl *decl = nullptr;
     Decl *definition = nullptr;
@@ -128,6 +134,25 @@ struct ModuleScope {
 
     /** Look up one of this module's own symbols, or return null. */
     Symbol *find_own(const std::string &name) const;
+};
+
+/** What a C name the generated C defines at file scope belongs to (spec 3.6). */
+struct PrintedName {
+    const Symbol *owner = nullptr;      // the symbol, its results struct's too, or a copy's or instance's generic
+    std::string args;                   // a copy's or instance's type arguments as C spells them; empty otherwise
+    std::string what;                   // as messages name it: `function 'f'`, `the instance 'struct Box<int *>'`
+    const Module *module = nullptr;     // the module messages name
+    Loc loc;                            // where a clash is reported
+};
+
+/** The C names the generated C defines at file scope, tags apart from other names, as C keeps them (spec 3.6). */
+class PrintedNames {
+public:
+    /** Record `c_name` for `name`; when another owner holds it, report the clash at `name.loc` and return false. */
+    bool claim(const std::string &c_name, bool tag, PrintedName name);
+
+private:
+    std::unordered_map<std::string, PrintedName> _names;  // by `c_name`, a tag's after `tag `
 };
 
 } // namespace cove

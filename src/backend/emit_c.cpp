@@ -12,7 +12,6 @@
 #include <iterator>
 #include <map>
 #include <ranges>
-#include <set>
 #include <unordered_map>
 
 #include "backend/c_printer.h"
@@ -459,19 +458,7 @@ std::vector<const Module *> header_readers(const Program &program, const Module 
     std::vector<const Module *> readers;
 
     for (const auto &reader : program.modules) {
-        std::vector<size_t> pending{reader->component};
-        std::set<size_t> seen;
-
-        while (!pending.empty() && !seen.contains(module.component)) {
-            size_t component = pending.back();
-            pending.pop_back();
-
-            if (seen.insert(component).second) {
-                std::ranges::copy(program.dependencies(component), std::back_inserter(pending));
-            }
-        }
-
-        if (seen.contains(module.component)) {
+        if (program.includes_types_of(reader->component, module.component)) {
             readers.push_back(reader.get());
         }
     }
@@ -721,7 +708,10 @@ const Decl *primary_decl(const Symbol &sym) {
     return sym.definition != nullptr ? sym.definition : sym.decl;
 }
 
-/** True if a variable of this type cannot be declared again separately: an anonymous struct or an unsized array. */
+/**
+ * True if a `static` variable of this type cannot be declared before its definition: an unsized array, or a type that
+ * defines a struct, union or enum, which the checker rejects for a declaration a header prints (spec 7.4).
+ */
 bool has_unrepeatable_type(const Type *type) {
     while (is_derived(type->kind)) {
         if (type->kind == TypeKind::Array && type->array_size == nullptr && !type->array_star) {
@@ -737,13 +727,9 @@ bool has_unrepeatable_type(const Type *type) {
 /** A declaration of variable `sym` without its initializer, with the given storage prefix. */
 std::string variable_declaration_text(const Symbol &sym, const std::string &storage) {
     const Decl *decl = primary_decl(sym);
-    uint8_t group_storage = decl->group->storage;
-    std::string thread_local_text = (group_storage & STORAGE_THREAD_LOCAL) != 0 ? "thread_local " : "";
+    std::string thread_local_text = (decl->group->storage & STORAGE_THREAD_LOCAL) != 0 ? "thread_local " : "";
 
-    // `extern constexpr` is invalid; the importing side sees a const object instead.
-    std::string const_text = (group_storage & STORAGE_CONSTEXPR) != 0 ? "const " : "";
-
-    return storage + thread_local_text + const_text + type_text(decl->type, sym.c_name) + ";";
+    return storage + thread_local_text + type_text(decl->type, sym.c_name) + ";";
 }
 
 /**
@@ -781,7 +767,8 @@ bool emit_declarations(CWriter &out, const Module &module, bool statics) {
             std::string unused = statics && (forced || va) ? "[[maybe_unused]] " : "";
             std::string prototype = function_head(*decl, statics ? "static " : "", sym->c_name) + ";";
             stdarg = stdarg || va;
-            out.write((results.empty() ? "" : results + "\n") + unused + prototype + "\n");
+            prototype = sym->c_declared ? "" : unused + prototype + "\n";  // C's declaration stands
+            out.write((results.empty() ? "" : results + "\n") + prototype);
 
             if (va) {
                 out.write(va_variant_head(*definition, statics ? "static " : "") + ";\n");
@@ -801,35 +788,14 @@ bool emit_declarations(CWriter &out, const Module &module, bool statics) {
             const Decl *decl = primary_decl(*sym);
             bool constexpr_static = statics && (decl->group->storage & STORAGE_CONSTEXPR) != 0;
 
-            // `extern int table[];` can be declared again, which a test file that reaches it needs.
-            bool unsized =
-                sym->is_reached && decl->type->kind == TypeKind::Array && !has_unrepeatable_type(decl->type->base);
-
-            if ((unsized || !has_unrepeatable_type(decl->type)) && !constexpr_static) {
+            // A header declares every one, `extern int lib__table[];` too, as its importers need it.
+            if ((!statics || (!has_unrepeatable_type(decl->type) && !constexpr_static)) && !sym->c_declared) {
                 out.write(variable_declaration_text(*sym, statics ? "static " : "extern ") + "\n");
             }
         }
     }
 
     return stdarg;
-}
-
-/** Add to `included` the modules `module` imports directly, then those they re-export (spec 2.2), each once. */
-void add_imports(std::vector<const Module *> &included, const Module &module) {
-    for (const Import &import : module.imports.imports) {
-        if (import.target == nullptr) {
-            continue;
-        }
-
-        std::vector<const Module *> reached{import.target};
-        reached.insert(reached.end(), import.target->reexports.begin(), import.target->reexports.end());
-
-        for (const Module *target : reached) {
-            if (std::ranges::find(included, target) == included.end()) {
-                included.push_back(target);
-            }
-        }
-    }
 }
 
 /** The `#include` lines for the headers of `included`, except the first module's own. */
@@ -1177,7 +1143,7 @@ std::string c_file_prefix(const Module &module) {
 
 bool emit_program(Program &program, const std::string &out_dir, std::vector<std::string> &c_files) {
     int errors_before = error_count();
-    Instances instances(program.types, program.impls, program.mocks, program.c_macros);
+    Instances instances(program.types, program.impls, program.mocks, program.c_macros, program.printed_names);
     set_active_instances(&instances);
 
     // Printing finds the generic copies and instances, so every module is printed before the types headers, and each

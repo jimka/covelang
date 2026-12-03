@@ -1,0 +1,1 @@
+'LIMIT' is static in module 'lib', as a file-scope 'constexpr' object is in C (C23 6.2.2)

@@ -1,0 +1,5 @@
+import c "stdlib.h";
+
+long h(void) {
+    return labs(-1);
+}

@@ -393,6 +393,7 @@ static int fake_calls;
 static int no_format([[maybe_unused]] char *out, [[maybe_unused]] size_t n, [[maybe_unused]] const char *format, [[maybe_unused]] va_list args) { return 0; }
 static int vformat_nine([[maybe_unused]] char *out, [[maybe_unused]] const char *format, [[maybe_unused]] va_list args) { return 9; }
 static int nine([[maybe_unused]] int x) { return 9; }
+static int (*const nine_ptr)(int) = nine;
 static int nine_of_none() { return 9; }
 static int counted([[maybe_unused]] int x) {
     fake_calls++;
@@ -434,6 +435,7 @@ static int plain_spy(int x) {
 }
 
 [[test]] void function() { test::mock(dep::plain, nine); test::equal<int>(dep::via_plain(), 9); }
+[[test]] void fake_pointer() { test::mock(dep::plain, nine_ptr); test::equal<int>(dep::via_plain(), 9); }
 [[test]] void inline_function() { test::mock(dep::hinted, nine); test::equal<int>(dep::via_hinted(), 9); }
 [[test]] void forced() { test::mock(dep::plain, nine); test::equal<int>(dep::via_forced(), 9); }
 [[test]] void forced_static() { test::mock(dep::squared, nine); test::equal<int>(dep::via_forced(), 7); }
@@ -840,8 +842,18 @@ case_fails "'S' has no method or static function named 'nothing'" 'struct S { in
     '[[test]] void t() { test::unmock(lib::S::nothing); }\n'
 case_fails "which is static in its module" 'static int one() { return 1; }\ninline int f() { return one(); }\n' \
     '[[test]] void t() { test::equal<int>(lib::one(), 1); }\n'
-case_fails "_Generic" 'int f(int x) { return x; }\n' \
+case_fails "the fake must have the type of 'lib::f', 'int (int)', but it has 'long (long)'" 'int f(int x) { return x; }\n' \
     'static long g(long x) { return x; }\n[[test]] void t() { test::mock(lib::f, g); }\n'
+# A reached static's declaration is printed in its module's header (spec 7.4, 7.9): one of anonymous struct type would
+# define the struct again, and one that names a static no test names would name an undeclared one.
+case_fails "'hidden' is declared twice in the generated C, but its type defines a struct" \
+    'static struct { int y; } hidden;\n' '[[test]] void t() { test::equal<int>(lib::hidden.y, 0); }\n'
+case_fails "'table' is static in its module, but the module's header prints it in the declaration of 'copy'" \
+    'static int table[4];\nstatic int copy[sizeof table / sizeof table[0]];\n' \
+    '[[test]] void t() { test::equal<int>(lib::copy[0], 0); }\n'
+case_fails "'BASE' is static in its module, but the module's header prints it in the declaration of 'CAP'" \
+    'static constexpr int BASE = 2;\nstatic constexpr int CAP = BASE * 2;\n' \
+    '[[test]] void t() { test::equal<int>(lib::CAP, 4); }\n'
 case_fails "method 'take' of 'S' is defined by more than one trait" \
     'trait A { int take() const; }\ntrait B { int take() const; }\nstruct S { int v; }\nimpl A for S { int take() const { return 1; } }\nimpl B for S { int take() const { return 2; } }\n' \
     '[[test]] void t() { test::unmock(lib::S::take); }\n'

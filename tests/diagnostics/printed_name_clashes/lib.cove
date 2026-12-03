@@ -1,0 +1,13 @@
+struct Box<T> {
+    T item;
+}
+
+T get<T>(T x) {
+    return x;
+}
+
+Box<int> boxed(int n) {
+    Box<int> b = { n };
+
+    return b;
+}

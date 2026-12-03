@@ -1,0 +1,7 @@
+[[export("twice")]] int g(int x) {
+    return x * 2;
+}
+
+[[export("labs")]] int my_abs(int x) {
+    return x < 0 ? -x : x;
+}

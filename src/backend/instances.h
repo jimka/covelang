@@ -23,6 +23,7 @@ namespace cove {
 struct ImplTable;
 struct Mocks;
 struct Module;
+class PrintedNames;
 
 /**
  * One copy of a generic function: the function, its type arguments, the C name of the copy, and whether it is the
@@ -38,8 +39,10 @@ struct FunctionCopy {
 /** The registry of the function copies of the module being printed and the struct instances of the program. */
 class Instances {
 public:
-    Instances(TypeTable &types, const ImplTable &impls, Mocks &mocks, const std::unordered_set<std::string> &c_macros)
-        : mocks(mocks), c_macros(c_macros), _types(types), _impls(impls) {}
+    /** @param printed - the program's printed C names, which each new copy and instance claims (spec 3.6). */
+    Instances(TypeTable &types, const ImplTable &impls, Mocks &mocks, const std::unordered_set<std::string> &c_macros,
+              PrintedNames &printed)
+        : mocks(mocks), c_macros(c_macros), _types(types), _impls(impls), _printed(printed) {}
 
     /** The program's mocks, with the hooks printing uses (spec 7.9). */
     Mocks &mocks;
@@ -155,11 +158,13 @@ public:
 private:
     std::vector<const SemType *> substituted(const std::vector<const SemType *> &types);
     std::string copy_name(const Symbol &generic, std::vector<const SemType *> args, const Expr *inline_call);
+    void claim_copy(const Symbol &generic, const std::vector<const SemType *> &args, const std::string &name);
     std::string impl_function_name(const Symbol &function);
     bool fits(const std::vector<const SemType *> &args, const Symbol &generic) const;
 
     TypeTable &_types;
     const ImplTable &_impls;
+    PrintedNames &_printed;
 
     /** The type arguments of the copy or instance being printed; empty for module code. */
     Substitution _substitution;

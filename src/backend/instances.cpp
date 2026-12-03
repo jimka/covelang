@@ -24,6 +24,20 @@ constexpr size_t MAX_TYPE_ARGUMENT_DEPTH = 32;
 
 Instances *active = nullptr;
 
+/**
+ * Type arguments as C spells them, which tell two copies or instances of one generic apart: a C tag that one module's
+ * C file only declares and another's defines is one C type (spec 2.4), spelled alike, though two TagInfos.
+ */
+std::string spelled_arguments(const std::vector<const SemType *> &args) {
+    std::string text;
+
+    for (const SemType *arg : args) {
+        text += c_type_spelling(arg) + ";";
+    }
+
+    return text;
+}
+
 /** How deeply `type` nests pointers, function types and instances. */
 size_t nesting(const SemType *type) {
     size_t deepest = 0;
@@ -122,6 +136,10 @@ bool Instances::register_instance(TagInfo &instance) {
     if (is_new && fits(instance.type_args, *instance.sym)) {
         registered->second = true;
         _structs.push_back(&instance);
+        const Symbol &generic = *instance.sym;
+        std::string what = "the instance '" + describe_type(_types.tag_type(instance)) + "'";
+        _printed.claim(struct_name(instance), true,
+                       {&generic, spelled_arguments(instance.type_args), what, generic.module, generic.loc});
     }
 
     if (registered->second && _file_seen.insert(&instance).second) {
@@ -207,6 +225,7 @@ std::string Instances::copy_name(const Symbol &generic, std::vector<const SemTyp
 
     if (_function_keys.insert({&generic, args, always}).second && fits(args, generic)) {
         _functions.push_back(FunctionCopy{&generic, args, name, always});
+        claim_copy(generic, args, name);
 
         for (const SemType *arg : args) {
             note_struct_types(arg);
@@ -219,6 +238,24 @@ std::string Instances::copy_name(const Symbol &generic, std::vector<const SemTyp
     }
 
     return name;
+}
+
+/** Claim the C name of a new copy of `generic` for `args`, and that of its results struct if it has one (spec 3.6). */
+void Instances::claim_copy(const Symbol &generic, const std::vector<const SemType *> &args, const std::string &name) {
+    std::string what;
+
+    for (const SemType *arg : args) {
+        what += (what.empty() ? "" : ", ") + describe_type(arg);
+    }
+
+    std::string copy = "the copy '" + generic.name + "<" + what + ">'";
+    PrintedName printed{&generic, spelled_arguments(args), copy, generic.module, generic.loc};
+    _printed.claim(name, false, printed);
+
+    if (generic.decl->group->base->kind == TypeKind::Results) {
+        printed.what = "the results struct of " + printed.what;
+        _printed.claim(name + "__ret", true, printed);
+    }
 }
 
 /** The C name a call of the impl function `function`, not generic, calls, its module noted in impl_modules. */

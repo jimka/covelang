@@ -4,7 +4,7 @@ The single source of truth for what has been decided about Cove and its standard
 
 Read an area's file before working in that area or proposing anything that touches it. A new decision or gap goes into its area's file, and a new area gets a file and a line here, in the same change.
 
-- [Mangling](mangling.md): `__` separators; no `__` in a Cove or `[[export]]` name, a C name may have one; `main` unmangled except in a test build (`<prefix>__main`).
+- [Mangling](mangling.md): `__` separators; no `__` in a Cove or `[[export]]` name, a C name may have one; `main` unmangled except in a test build (`<prefix>__main`); one table of every printed C name, tags apart.
 - [Diagnostics](diagnostics.md): an error with the same file, offset and message is reported once, its notes with it.
 - [Methods](methods.md): implicit `self` of type `T *`, `const T *` in a const method; `static` in an impl means no `self`, not private.
 - [Impls and traits](impls-and-traits.md): orphan rule for trait impls, inherent impls in any module; impls and `compose` take C structs; trait impls for C structs, built-in and pointer types in any module, one per trait and type; `std::ops` only for C structs.
@@ -15,7 +15,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Declarators](declarators.md): one declarator per declaration (`int a, b;` is rejected); at block scope a `,` before a type and name starts a destructuring.
 - [Multiple return values](multiple-return-values.md): a struct `<C name>__ret` per function, no tuples; return type lists at file scope and in impls and traits only; destructuring elements are a type and name or `_`; a multi-value call only as a destructuring source, `return g();` or a statement.
 - [Lowering](lowering.md): a lowering has the C23 meaning of the construct (spec 7.4); conversions go to the declared type as written; `auto` only where no conversion is needed.
-- [Generated C](generated-c.md): the C files Cove writes and removes, and the debugger's names file; known gaps.
+- [Generated C](generated-c.md): the C files Cove writes and removes, and the debugger's names file; Cove's C names checked against the C files by libclang; known gaps.
 - [Auto-deref](auto-deref.md): at any pointer depth; arrays do not decay for `.`; object-like macros and function-like macro calls are typed.
 - [Temporary receivers](temporary-receivers.md): a method call on a receiver that is not an lvalue copies it into `(struct T[1]){ x }`.
 - [Module search](module-search.md): source root, then `COVE_PATH`, then the system directory; `std` only from the system directory; `link` libraries and `pkg` packages once each, importers first.

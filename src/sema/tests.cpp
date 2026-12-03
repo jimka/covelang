@@ -386,6 +386,18 @@ void check_mock(Program &program, const Module &module, const Expr &call, const 
             error(fake->loc, "the fake of a function with several results must be the name of a function of type '" +
                                  describe_type(type) + "' (spec 7.9)");
         }
+    } else if (mocks && type->kind == SemKind::Function) {
+        // A function, or a pointer to one, of `f`'s type; one whose type Cove does not know is C's to check
+        // (mock_text).
+        const SemType *fake = call.args[1]->sem;
+        const SemType *called = fake->kind == SemKind::Pointer ? fake->base : fake;
+        bool fits = called->kind == SemKind::Function && matches_trait_type(type, called);
+
+        if (fake->kind != SemKind::Unknown && !fits) {
+            error(call.args[1]->loc, "the fake must have the type of '" + target.spelling() + "', '" +
+                                         describe_type(type) + "', but it has '" + describe_type(fake) +
+                                         "' (spec 7.9)");
+        }
     }
 
     if (!program.mocks.hooks) {

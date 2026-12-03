@@ -41,6 +41,10 @@ void Checker::check_definitions(DeclGroup *group) {
     reject_inline_attribute(*group);
     check_group(group);
 
+    for (const Decl *decl : group->decls) {
+        report_repeated_tag(*decl);
+    }
+
     for (Decl *decl : group->decls) {
         if (decl->body != nullptr) {
             _function = decl;
@@ -77,6 +81,8 @@ void Checker::check_group(DeclGroup *group) {
         return;
     }
 
+    const Decl *enclosing = _in_header;  // restored after a tag body's member group
+    _in_header = _function == nullptr && !group->decls.empty() ? header_declaration(*group->decls.front()) : nullptr;
     check_base_exprs(group->base);
     check_type_exprs(group->align_type);
     check_expr(group->align_expr);
@@ -88,7 +94,46 @@ void Checker::check_group(DeclGroup *group) {
         check_expr(decl->bit_width);
         // Also reports a vector typedef's problems when nothing uses it (spec 7.11).
         decl->sem = decl_type(decl);
+
+        // A reached `constexpr` is defined in the header (spec 7.9); any other initializer is printed in the `.c`.
+        bool defined_in_header = _in_header != nullptr && (group->storage & STORAGE_CONSTEXPR) != 0;
+        _in_header = defined_in_header ? _in_header : nullptr;
         check_initializer(decl->init, decl->init != nullptr ? decl->sem : nullptr);
+    }
+
+    _in_header = enclosing;
+}
+
+/**
+ * `decl` when its module's header prints its declaration (spec 7.4, 7.9): the primary declaration of a function or
+ * variable, not generic, that is exported or that a test file names; else null.
+ */
+const Decl *Checker::header_declaration(const Decl &decl) {
+    const Symbol *sym = decl.sym;
+    bool object = sym != nullptr && (sym->kind == SymbolKind::Function || sym->kind == SymbolKind::Variable);
+    bool primary = object && &decl == (sym->definition != nullptr ? sym->definition : sym->decl);
+
+    return primary && !sym->is_generic() && (!sym->is_static || sym->is_reached) ? &decl : nullptr;
+}
+
+/**
+ * Report a declaration that the generated C prints twice whose type defines a struct, union or enum, at any depth of
+ * its declarator: a function's prototype and definition, or a header's declaration of a variable and its definition,
+ * since C would read each as a new type (spec 7.4).
+ */
+void Checker::report_repeated_tag(const Decl &decl) {
+    const Symbol *sym = decl.sym;
+    const Decl *primary = sym == nullptr ? nullptr : sym->definition != nullptr ? sym->definition : sym->decl;
+    bool function = primary == &decl && sym->kind == SymbolKind::Function && decl.has_body;
+    bool declared = primary == &decl && sym->kind == SymbolKind::Variable && (!sym->is_static || sym->is_reached);
+    const Type *base = innermost(decl.type);
+
+    if ((function || declared) && base->kind == TypeKind::Tag && base->tag->has_body) {
+        TagKind kind = base->tag->kind;
+        std::string defines = kind == TagKind::Enum ? "an enum" : "a " + std::string(tag_keyword(kind));
+        error(decl.name.loc, "'" + decl.name.name + "' is declared twice in the generated C, but its type defines " +
+                                 defines + ", which each declaration would define anew; give it a tag or a typedef " +
+                                 "(spec 7.4)");
     }
 }
 
@@ -427,6 +472,7 @@ bool check_types(Program &program, const EnumTypeAnswers &underlying_types) {
     }
 
     checker.check_inline_calls();
+    checker.check_c_names();
     close_written_names(program);
 
     return error_count() == errors_before;

@@ -1,0 +1,8 @@
+import a;
+import a::f;
+
+int main(void) {
+    int x, int y = a::f();
+
+    return x + y;
+}

@@ -1,0 +1,9 @@
+import c "stdlib.h";
+import c "events.h";
+
+// The header declares these C names, so the module's header leaves the declarations to it (spec 3.6).
+[[export("on_event")]] int handle(int code) {
+    return code + 1;
+}
+
+[[export("abs")]] int absolute(int x);

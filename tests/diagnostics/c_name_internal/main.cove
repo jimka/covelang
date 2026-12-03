@@ -1,0 +1,15 @@
+// A static C declaration of a Cove declaration's C name, in a C file that holds Cove's, gives Cove's internal linkage
+// too (C23 6.2.2): a function and a variable of the module, and a function of a module it imports, whose header it
+// includes (spec 3.6).
+import c "ticks.h";
+import lib;
+
+[[export("on_tick")]] int tick(int code) {
+    return code;
+}
+
+[[export("tick_count")]] int ticks = 0;
+
+int main(void) {
+    return tick(ticks) + lib::tock(1);
+}

@@ -1,0 +1,9 @@
+import std::io;
+import lib;
+
+int main(void) {
+    lib::Thing t = { lib::table[2] };
+    io::printf("%d %d\n", lib::table[1] + lib::thing, t.n + lib::scaled());
+
+    return 0;
+}

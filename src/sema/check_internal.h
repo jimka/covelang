@@ -21,7 +21,7 @@
 // check_expr.cpp (expression types, auto-deref), check_type.cpp (semantic types, member lookup), check_impl.cpp
 // (trait conformance, method calls), check_compose.cpp (composed fields, designated initializers) and
 // check_results.cpp (multiple return values), check_inline.cpp (inlining), check_constant.cpp (the values of integer
-// constants) and check_exact.cpp ([[exact]] parameters).
+// constants), check_exact.cpp ([[exact]] parameters) and check_c_names.cpp (Cove's C names against the C files).
 
 namespace cove {
 
@@ -235,7 +235,15 @@ public:
     /** Check every call of an `[[inline]]` statement, once every body is checked, and mark the copies (spec 7.5). */
     void check_inline_calls();
 
+    /** Check each Cove declaration's C name against the C of every module, once every type is known (spec 3.6). */
+    void check_c_names();
+
 private:
+    // check_c_names.cpp: Cove's C names against the C files (spec 2.4, 3.6)
+    void check_c_name(const Module &module, Symbol &sym, bool printed);
+    std::string standing_declaration(const Symbol &sym, MacroQuestion &question);
+    void check_own_macro_spellings(const Module &module);
+
     // check.cpp: traversal, mirroring Resolver
     void check_definitions(DeclGroup *group);
     void check_group(DeclGroup *group);
@@ -245,6 +253,8 @@ private:
     void check_tag(TagDecl *tag);          // member groups and enumerator values
     void check_initializer(Initializer *init, const SemType *target);
     void check_stmt(Stmt *stmt);
+    const Decl *header_declaration(const Decl &decl);
+    void report_repeated_tag(const Decl &decl);
 
     // check_defer.cpp: deferred statements (spec 7.12)
     bool enter_jump_scope(Stmt *stmt);
@@ -469,6 +479,9 @@ private:
 
     /** The function whose body is being checked; it decides what `return` means (spec 6.2). */
     Decl *_function = nullptr;
+
+    /** The declaration whose text its module's header prints, while its expressions are checked (spec 7.4). */
+    const Decl *_in_header = nullptr;
 
     /** The blocks, loops, switches and deferred statements around the statement being checked, outermost first. */
     std::vector<JumpScope> _jump_scopes;

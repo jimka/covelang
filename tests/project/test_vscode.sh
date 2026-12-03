@@ -1886,7 +1886,7 @@ early.then(async () => {
     const sigGeo = ['trait Area {', '    int area(int scale) const;', '}', '', 'struct Point {', '    int x;', '    int y;',
         '}', '', 'impl Area for Point {', '    int area(int factor) const {', '        return self.x * self.y * factor;',
         '    }', '}', '', 'int twice(int v);', '', 'int twice(int v) {', '    return 2 * v;', '}', '',
-        'int mix(int a, int b, int c) {', '    return a * 100 + b * 10 + c;', '}', '', 'int first(int a, int b) {',
+        '[[export("mix")]] int mix(int a, int b, int c) {', '    return a * 100 + b * 10 + c;', '}', '', 'int first(int a, int b) {',
         '    return a;', '}', '', 'int sum(int count, ...args) {', '    return count;', '}', '',
         'int scaled<T: Area>(const T *shape, int by) {', '    return shape.area(by);', '}', '', 'int nameless(int);', '',
         'int nameless(int v) {', '    return v;', '}', '', '[[export("geo_exported")]]', 'int exported(int v) {',
@@ -1894,6 +1894,7 @@ early.then(async () => {
         '', 'int uses() {', '    return none() + exported(1) + third(1);', '}', '', 'int (wrapped)(int v) {',
         '    return v;', '}', '', 'int retyped(int v) {', '    return v;', '}', '', 'int noted() {',
         '    return retyped(1 // one', '    );', '}', ''];
+    // `mix` has the C name it is spelled with, so MIX1's expansion reaches it (spec 2.4).
     const sigMain = ['import geo { Point, Area, twice as dbl, mix, first, sum, scaled };', 'import std::libc::io;', '',
         '#define MIX1(x) mix(x, 0, 0)', '', 'int next(int *n) {', '    return ++*n;', '}', '', 'int main() {',
         '    Point p = { .x = 2, .y = 3 };', '    int n = 0;', '    int (*fp)(int) = dbl;',
@@ -1947,10 +1948,11 @@ early.then(async () => {
         'geo 35     return shape.area(by, 0);',
         `main 15 ${t2Line.replace('p.area(2)', 'p.area(2, 0)').replace('Area::area(&p, 3)', 'Area::area(&p, 3, 0)')}`];
     for (const [at, shown, box, lines, notes] of [
-        [['geo', 22, 5], 'int a, int b, int c', 'int c, int a, int b', ['geo 22 int mix(int c, int a, int b) {',
+        [['geo', 22, 23], 'int a, int b, int c', 'int c, int a, int b', ['geo 22 [[export("mix")]] int mix(int c, int a, int b) {',
             'geo_test 5     test::check(geo::mix(3, 1, 2) == 123);',
             `main 14 ${tLine.replace('mix(1, mix(2, 3, 4), next(&n))', 'mix(next(&n), 1, mix(4, 2, 3))')}`],
-            ['source/main.cove:4:17: a preprocessor line, which cove does not read']],
+            ['source/main.cove:4:17: a preprocessor line, which cove does not read\n' +
+                'source/geo.cove:22:23: exported to C with [[export]], so C callers keep the old parameters']],
         [['main', 14, 13], 'int v', 'int v, int k = 1', ['geo 16 int twice(int v, int k);',
             'geo 18 int twice(int v, int k) {', `main 14 ${tLine.replace('dbl(1)', 'dbl(1, 1)')}`],
             ['source/main.cove:13:22: a use that is not a call, such as a function pointer or a mock']],
@@ -1986,13 +1988,13 @@ early.then(async () => {
         "'int off' is not a parameter of 'scaled': a new one needs the value calls pass, as 'int off = 0'; to rename " +
         'one, use Rename Symbol (F2).');
     assert.ok(!boxes.at(-1).validateInput('int by, const T *shape'));
-    const reordered = await changed('geo', 22, 5, 'int c, int a, int b');
+    const reordered = await changed('geo', 22, 23, 'int c, int a, int b');
     assert.strictEqual(reordered.edit.replaced.length, 3);
     assert.strictEqual(dialogs.at(-1).message, "Change the parameters of 'mix'? Check these places:");
     // Escape at the dialog or the box, or a box left as it was, applies nothing, and the last shows no dialog.
     for (const [box, answer, dialogCount] of [['int c, int a, int b', undefined, 1], [undefined, 'Change Signature', 0],
         ['int a, int b, int c', 'Change Signature', 0], ['int a,  int b, int c', 'Change Signature', 0]]) {
-        const result = await changed('geo', 22, 5, box, answer);
+        const result = await changed('geo', 22, 23, box, answer);
         assert.deepStrictEqual([result.edit, result.dialogs.length, result.errors], [undefined, dialogCount, []],
             `${box} ${answer}`);
     }
@@ -2003,7 +2005,7 @@ early.then(async () => {
     assert.deepStrictEqual([boxes.length - boxBefore, appliedEdits.length - appliedBefore, boxes.at(-1).value],
         [1, 1, 'int a, int b']);
     for (const [at, box, text] of [
-        [['geo', 22, 5], 'int a, int c', "'b' is still used at source/geo.cove:23:22"],
+        [['geo', 22, 23], 'int a, int c', "'b' is still used at source/geo.cove:23:22"],
         [['main', 11, 11], 'int a', "'p' is not a function or method"],
         [['main', 16, 9], 'int a', 'declared outside this project'],
         [['geo_test', 5, 11], 'int a', 'declared outside this project'],
@@ -2011,7 +2013,7 @@ early.then(async () => {
         [['main', 4, 2], 'int a', 'Nothing cove indexed is here'],
         [['geo', 38, 5], 'int a', "Parameter 1 of 'nameless' has no name; name it first."],
         [['geo', 61, 6], 'int a', "No parameter list follows 'wrapped' at source/geo.cove:61:6."],
-        [['geo', 22, 5], 'int a, int b, int c, int d = 1 +', /source\/(main\.cove:14|geo_test\.cove:5):/],
+        [['geo', 22, 23], 'int a, int b, int c, int d = 1 +', /source\/(main\.cove:14|geo_test\.cove:5):/],
     ]) {
         const result = await changed(...at, box);
         assert.strictEqual(result.edit, undefined, `${at.join(' ')}`);
@@ -2028,7 +2030,7 @@ early.then(async () => {
         ...sigMain.slice(14)].join('\n');
     vscode.workspace.textDocuments = [{ languageId: 'cove', isDirty: true,
         uri: { scheme: 'file', fsPath: `${sig}/source/main.cove` }, getText: () => commented }];
-    const refusedComment = await changed('geo', 22, 5, 'int c, int a, int b');
+    const refusedComment = await changed('geo', 22, 23, 'int c, int a, int b');
     assert.deepStrictEqual([refusedComment.edit, refusedComment.errors.length], [undefined, 1]);
     assert.match(refusedComment.errors[0], /^The list at source\/main\.cove:14:22 holds a \/\/ comment/);
     vscode.workspace.textDocuments = [];
@@ -2037,7 +2039,7 @@ early.then(async () => {
     // them, which a cove that leaves a mark would show, and before the dialog.
     const marking = `${process.cwd()}/marking-cove`;
     fs.writeFileSync(marking, `#!/bin/sh\ntouch "${process.cwd()}/cove-ran"\nexec "$COVE" "$@"\n`, { mode: 0o755 });
-    const typed = await changed('geo', 22, 5, () => {
+    const typed = await changed('geo', 22, 23, () => {
         vscode.workspace.textDocuments = [{ languageId: 'cove', isDirty: true,
             uri: { scheme: 'file', fsPath: `${sig}/source/geo.cove` }, getText: () => `// typed\n${sigGeo.join('\n')}` }];
         covePath = marking;
@@ -2057,9 +2059,9 @@ early.then(async () => {
     // The code action, on a function or method of the project only.
     const actions = (name, line, column) => refactorer.provideCodeActions(sigDoc(name),
         new vscode.Range(line - 1, column - 1, line - 1, column - 1));
-    const [action] = actions('geo', 22, 5);
+    const [action] = actions('geo', 22, 23);
     assert.deepStrictEqual([action.title, action.kind, action.command.command, action.command.arguments],
-        ["Change signature of 'mix'…", 'refactor.rewrite', 'cove.changeSignature', [{ line: 21, character: 4 }]]);
+        ["Change signature of 'mix'…", 'refactor.rewrite', 'cove.changeSignature', [{ line: 21, character: 22 }]]);
     assert.deepStrictEqual([actions('main', 16, 9), actions('main', 11, 11)], [[], []]);
     // A project whose check fails, by a call of `third` with an argument too many: the extension refuses a change of
     // `third`, naming the call; removing an argument that stores, as `n <<= 1`, or reads a volatile object is noted.

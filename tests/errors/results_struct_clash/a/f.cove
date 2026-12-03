@@ -1,0 +1,3 @@
+struct ret {
+    double x;
+}

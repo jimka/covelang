@@ -1,0 +1,2 @@
+main.cove:6:8: error: the C symbol name 'main__Box__int_ptr' of the instance 'struct Box<struct int_ptr>' collides with the instance 'struct Box<int *>' in module 'main'
+main.cove:10:3: error: the C symbol name 'main__get__int_ptr' of the copy 'get<struct int_ptr>' collides with the copy 'get<int *>' in module 'main'
