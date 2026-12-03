@@ -8,6 +8,8 @@ The user's decision of 2026-11-30 for the accuracy series (unseen-c-types): type
 
 The user's decision of 2026-11-30 for checked-macro-calls: a function-like macro call is checked as accurately as a function call, its argument count by the C preprocessor's rules (commas inside parentheses, empty arguments, `__VA_OPT__`), each argument the expansion keeps by its role (a value, a type, a member designator, a declared name, tokens pasted or stringized), replacing checked-names-and-calls' rule that left a macro's whole arguments unchecked; header macros colliding with a local, parameter, label or field, with C's rule for function-like macros (c-headers.md).
 
+Member calls a function-like macro replaces (user decision, 2026-12-03, the coordinator's recommendation approved): `p.name(…)` or `p->name(…)` where a function-like macro of the module's C file replaces `name` is an error that names the macro and where it is defined, and says to put the member in parentheses, `(s.name)(…)`, which the preprocessor does not expand, or to write what the macro expands to (the wording the user approved, "call the macro as C would, or use the member's real name", does not fit a member the macro hides), whatever the type before `.` or `->`, a C struct's included; Cove no longer types such calls by asking libclang (unknown-reasons' `member_macro_call_type`, deleted). Object-like member macros, as glibc's `st_mtime`, stay C's, typed by C at the use.
+
 ## Plan choices
 
 Not the user's; open to change (`plans/implemented/unseen-c-types.md`).
