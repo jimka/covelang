@@ -141,6 +141,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | A macro that has to stay a macro, an `#undef`, or `#pragma push_macro` and `pop_macro` | The same lines in a C header, brought in with `import c` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | An `#include` inside a function, struct, union or enum body, or an initializer, such as an X-macro list | A list macro in a header, expanded in the body | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | `u8"é"` or `u8'a'` | `"é"`, which gcc and clang encode in UTF-8, or `(unsigned char)'a'` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
+| `q.at(1)`, a member call that a header's function-like macro replaces, as `#define at(i) v[i]` | What the macro expands to, `q.v[1]`; or `(q.at)(1)` for a member `at` the macro hides | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 
 [Spec 7.1](spec.md#71-differences-from-c23) lists every change to C, and [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) the `#include` rule.
 
