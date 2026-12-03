@@ -72,6 +72,13 @@ int size_of<T>(T *p) {
     return (int)sizeof(T);
 }
 
+/** A second trait with a method named like hash::Hash's, so `seven.hash()` is ambiguous and `Tr::m(&seven)` picks. */
+trait Digest { size_t hash(); }
+
+impl Digest for int {
+    size_t hash() { return (size_t)*self * 10; }
+}
+
 impl ops::Eq for div_t {
     bool equals(const Self *other) const { return self.quot == other.quot && self.rem == other.rem; }
 }
@@ -110,6 +117,12 @@ int main(void) {
     int pointer_size = size_of<Two<Point> *>(nullptr);
     io::printf("%d %d %d %d\n", tp.kind(), twos.kind(), pointer_size == (int)sizeof(tp),
            size_of<Two<Point *>>(nullptr) == (int)sizeof(twos));
+
+    int seven = 7;
+    io::printf("%zu %zu\n", hash::Hash::hash(&seven), Digest::hash(&seven));
+
+    const char *word = "ab";
+    io::printf("%zu\n", hash::Hash::hash(&word));
 
     return 0;
 }

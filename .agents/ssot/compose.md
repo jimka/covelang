@@ -26,8 +26,12 @@ These defaults were accepted as they stand, to be revisited once there is more e
 - The syntax is strictly `compose <type> <name>;`, with no qualifiers, attributes, several fields, bit-fields, arrays or initializers.
 - Mixing rule: whole-initializing any composed field on a promoted name's path conflicts with that promoted name. An explicit path (`.base = {…}, .base.x = 1`) keeps C's override meaning.
 - **Macro members** (POSIX `sa_handler`) are not promoted through a composed C struct; the lookup reports no member, and the full path works.
-- **Brace lists of C structs** are not followed: a C struct holds only C types, so no promoted designator can appear in its list.
+- **Brace lists of C structs** are followed like a Cove struct's, from the members their header defines.
+
+## Plan choices
+
+Not the user's; open to change (`plans/implemented/checker-c-rules.md`, 2026-12-02): where an item's place depends on what Cove cannot see, the warning comes at the first later item whose meaning depends on its place, a literal that would become a `Str` or a brace list, not at the cause; an item that brace elision puts in a 3-lane vector's hidden fourth lane is an error; a literal converted to `Str` that brace elision placed is printed with the designators of its place, `{.e.key = { "one", sizeof("one") - 1 }, 1, 2}`.
 
 ## Known gaps
 
-- `compose` needs an unqualified struct with a definition, in Cove or in a header, possibly through a typedef, and a member a header reaches through a macro (`sa_handler`) is not promoted, `->` does not reach promoted members (the error suggests `.`), a positional brace list whose place the frontend cannot follow keeps its designators as written, so a promoted name there reaches the C compiler unresolved (the place is lost after possible brace elision, which includes any item for a member whose type the frontend cannot see, such as a member whose type is a macro, and after a designator that is not a single top-level member, such as a nested designator or the field of an anonymous member), and the rule against mixing promoted and whole-field designators (spec 5.5) stops at an array index that is not an integer literal, such as a macro: scaffold choices the spec does not cover, to be revisited.
+- `compose` needs an unqualified struct with a definition, in Cove or in a header, possibly through a typedef, and a member a header reaches through a macro (`sa_handler`) is not promoted, `->` does not reach promoted members (the error suggests `.`), and the rule against mixing promoted and whole-field designators (spec 5.5) stops at an array index that is not an integer literal, such as a macro: scaffold choices the spec does not cover, to be revisited.

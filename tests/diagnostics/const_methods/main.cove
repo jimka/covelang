@@ -47,3 +47,13 @@ int main(void) {
 struct Box<T> { T value; }
 impl<T> Box<T> { T get() const { return self.value; } }
 impl Box<int> { int get() { return self.value; } }
+
+struct S { int n; }
+impl S { void set(int n) { self.n = n; } }
+
+void branches(bool k, S *ps, const S *cs) {
+    (k ? ps : cs).set(2);
+    (k ? cs : ps).set(2);
+    (ps ?? cs).set(2);
+    (k ? ps : ps).set(2);
+}

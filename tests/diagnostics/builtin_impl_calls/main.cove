@@ -33,3 +33,12 @@ int main(void) {
 
     return 0;
 }
+
+impl int * { int deref() { return **self; } }
+
+int arrays(void) {
+    int numbers[3] = { 1, 2, 3 };
+    int (*pa)[3] = &numbers;
+
+    return pa.deref();
+}

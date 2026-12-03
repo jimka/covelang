@@ -1,0 +1,46 @@
+// Positional items follow C's current-object rule (spec 5.5): brace elision into structs, unions, anonymous members,
+// arrays, vectors and C structs, and designators that move the place; a literal for a Str fills it wherever it lands.
+import std::io;
+import std::string { Str };
+import c "rec.h";
+
+#pragma GCC diagnostic ignored "-Wmissing-braces"
+
+struct In { int a; int b; }
+struct R { In in; Str s; }
+struct D { In in; Str s; }
+struct U { int x; union { int i; float f; }; Str s; }
+struct W { struct c_rec r; Str s; }
+struct Entry { Str key; int value; }
+struct Outer { Entry e; int x; }
+struct V { float<4> v; Str s; }
+struct Pair { Str a; Str b; }
+struct Names { Str n[2]; int k; }
+struct Box<T> { int n; struct { T a; T b; }; Str s; }
+
+static const Outer table = { "one", 1, 2 };
+
+int main(void) {
+    R r = { 1, 2, "abc" };
+    D d = { .in.b = 5, "abc" };
+    U u = { 1, 2, "abc" };
+    W w = { 1, 2, 3, 4, "abc" };
+    Outer o = { "one", 1, 2 };
+    V v = { 1, 2, 3, 4, "abc" };
+    Pair p = { { "a", 1 }, "bc" };
+    Names names = { "a", "bc", 3 };
+    Box<int> box = { 1, 2, 3, "abcd" };
+
+    io::printf("R %d %d %zu\n", r.in.a, r.in.b, r.s.len);
+    io::printf("D %d %d %zu\n", d.in.a, d.in.b, d.s.len);
+    io::printf("U %d %d %zu\n", u.x, u.i, u.s.len);
+    io::printf("W %d %d %d %d %zu\n", w.r.a[0], w.r.a[1], w.r.i, w.r.z, w.s.len);
+    io::printf("Outer %zu %d %d\n", o.e.key.len, o.e.value, o.x);
+    io::printf("table %zu %d %d\n", table.e.key.len, table.e.value, table.x);
+    io::printf("V %g %zu\n", (double)v.v[3], v.s.len);
+    io::printf("Pair %s %zu %zu\n", p.a.data, p.a.len, p.b.len);
+    io::printf("Names %zu %zu %d\n", names.n[0].len, names.n[1].len, names.k);
+    io::printf("Box %d %d %d %zu\n", box.n, box.a, box.b, box.s.len);
+
+    return 0;
+}

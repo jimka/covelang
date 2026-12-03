@@ -387,7 +387,7 @@ std::optional<uint64_t> integer_literal_value(const std::string &written) {
 /** Store a type in the arena, once per structure, so equal types are the same pointer (instances are keyed by it). */
 const SemType *TypeTable::make(SemType type) {
     auto key = std::make_tuple(type.kind, type.quals, type.builtin, type.base, type.params, type.variadic, type.tag,
-                               type.results, type.param, type.lanes, type.bits, type.spelling);
+                               type.results, type.param, type.lanes, type.bits, type.spelling, type.length);
     const SemType *&made = _interned[key];
 
     if (made == nullptr) {
@@ -476,10 +476,11 @@ const SemType *TypeTable::without_quals(const SemType *type) {
     return make(std::move(copy));
 }
 
-const SemType *TypeTable::derived(SemKind kind, const SemType *base) {
+const SemType *TypeTable::derived(SemKind kind, const SemType *base, std::optional<uint64_t> length) {
     SemType type;
     type.kind = kind;
     type.base = base;
+    type.length = length;
 
     return make(std::move(type));
 }
@@ -489,9 +490,8 @@ const SemType *TypeTable::pointer_to(const SemType *pointee) {
     return derived(SemKind::Pointer, pointee);
 }
 
-/** An array of `element`. */
-const SemType *TypeTable::array_of(const SemType *element) {
-    return derived(SemKind::Array, element);
+const SemType *TypeTable::array_of(const SemType *element, std::optional<uint64_t> length) {
+    return derived(SemKind::Array, element, length);
 }
 
 /**
@@ -643,8 +643,8 @@ const std::vector<Field> *TypeTable::instance_fields(TagInfo &instance) {
         Substitution substitution = bind_type_params(instance.def->type_params, instance.type_args);
 
         for (const Field &field : generic.fields) {
-            instance.fields.push_back(
-                Field{field.name, substitute(field.type, substitution), field.is_composed, field.loc});
+            instance.fields.push_back(Field{field.name, substitute(field.type, substitution), field.is_composed,
+                                            field.loc, field.c_place, field.c_type_place, field.anonymous});
         }
 
         instance.fields_state = FieldsState::Built;
@@ -1045,7 +1045,7 @@ std::string qualifier_words(uint8_t quals) {
 
 /**
  * A declaration of `inner` (empty for a type name) with semantic type `type`, as C spells it, built inside-out like
- * declarator_text. Semantic types keep no array size, so an array has one element, as a question's stand-in needs.
+ * declarator_text. An array has one element, since a question's stand-in needs only its element type.
  */
 std::string spelled(const SemType *type, const std::string &inner) {
     std::string quals = qualifiers_text(type->quals);

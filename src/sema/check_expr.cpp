@@ -80,6 +80,21 @@ bool names_cove_function(const Program &program, const Expr &expr) {
 
 } // namespace
 
+bool converts_to_str(const Expr *expr) {
+    if (expr != nullptr && expr->kind == ExprKind::Paren) {
+        return converts_to_str(expr->lhs);
+    }
+
+    if (expr != nullptr && expr->kind == ExprKind::Conditional) {
+        return converts_to_str(expr->lhs) || converts_to_str(expr->rhs);
+    }
+
+    const SemType *type = expr != nullptr && expr->kind == ExprKind::StringLiteral ? expr->sem : nullptr;
+
+    return type != nullptr && type->kind == SemKind::Array && type->base->kind == SemKind::Builtin &&
+           type->base->builtin == BuiltinKind::Char;
+}
+
 const SemType *type_param_in(const SemType *type) {
     if (type == nullptr || type->kind == SemKind::Param) {
         return type;
@@ -657,7 +672,10 @@ const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, co
     return ordering ? _types.lane_mask(vector) : vector;
 }
 
-/** The type of `?:` when a branch is a pointer; unknown if neither is. */
+/**
+ * The type of `?:` when a branch is a pointer; unknown if neither is. Of two pointers, the result points to the chosen
+ * pointee with the qualifiers of both (C23 6.5.15p6).
+ */
 const SemType *Checker::pointer_branch_type(const SemType *a, const SemType *b) {
     auto null_like = [](const SemType *type) {
         return type->kind == SemKind::Nullptr || is_integer(type) || is_unknown(type);
@@ -666,7 +684,10 @@ const SemType *Checker::pointer_branch_type(const SemType *a, const SemType *b) 
     if (is_pointer(a) && is_pointer(b)) {
         // A `void *` may be NULL, a null pointer constant, which C lets the other pointer's type win over; the frontend
         // cannot tell it from another `void *`, so the other pointer wins, as an integer counts as null below.
-        return is_void(a->base) ? b : a;
+        const SemType *chosen = is_void(a->base) ? b : a;
+        auto quals = static_cast<uint8_t>(a->base->quals | b->base->quals);
+
+        return _types.pointer_to(_types.with_quals(chosen->base, quals));
     }
 
     if (is_pointer(a) && null_like(b)) {
@@ -691,6 +712,10 @@ const SemType *Checker::conditional_type(Expr *expr) {
 const SemType *Checker::branches_type(const SemType *a, const SemType *b, const Loc &loc) {
     check_type_parameter_conversion(a, b, loc);
 
+    if (is_pointer(a) || is_pointer(b)) {
+        return pointer_branch_type(a, b);
+    }
+
     if (same_type(a, b)) {
         return a;
     }
@@ -699,7 +724,7 @@ const SemType *Checker::branches_type(const SemType *a, const SemType *b, const 
         return _types.common_arithmetic(a, b);
     }
 
-    return pointer_branch_type(a, b);
+    return _types.unknown();
 }
 
 /**
@@ -898,9 +923,9 @@ void Checker::check_forwarding(Expr *call) {
 
 /**
  * Convert `expr` to `target` when `target` is std::string's `Str` and `expr`, parentheses aside, is a string literal
- * whose type is an array of `char` (string_literal_type), or a `?:` whose branches may be such literals (spec 7.7). A converted
- * literal records Str's symbol for the emitter, and it and each parenthesis and `?:` around it take Str as their type,
- * so a brace list keeps its place after the item (spec 5.5).
+ * whose type is an array of `char` (string_literal_type, converts_to_str), or a `?:` whose branches may be such
+ * literals (spec 7.7). A converted literal records Str's symbol for the emitter, and it and each parenthesis and `?:`
+ * around it take Str as their type, so a brace list keeps its place after the item (spec 5.5).
  */
 void Checker::convert_literal_to_str(Expr *expr, const SemType *target) {
     if (expr == nullptr || !is_std_str(target)) {
@@ -914,8 +939,7 @@ void Checker::convert_literal_to_str(Expr *expr, const SemType *target) {
         convert_literal_to_str(expr->lhs, target);
         convert_literal_to_str(expr->rhs, target);
         expr->sem = conditional_type(expr);
-    } else if (expr->kind == ExprKind::StringLiteral && expr->sem->kind == SemKind::Array &&
-               expr->sem->base->kind == SemKind::Builtin && expr->sem->base->builtin == BuiltinKind::Char) {
+    } else if (expr->kind == ExprKind::StringLiteral && converts_to_str(expr)) {
         expr->str_literal = target->tag->sym;
         expr->sem = _types.without_quals(target);
     }
