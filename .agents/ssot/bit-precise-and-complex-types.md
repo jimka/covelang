@@ -17,5 +17,5 @@ Not the user's; open to change (`plans/implemented/unseen-c-types.md`).
 
 ## Known gaps
 
-- GNU complex integers (`_Complex int`), the extended floating types (`_Float16`, `__float128`, `__bf16`) and the decimal floating types stay unknown.
+- The extended floating types (`_Float16`, `__float128`, `__bf16`) and a header's GNU complex integers and decimal floating types stay unknown; in Cove source the latter two are errors (supported-c.md).
 - A width beyond the C compiler's `BITINT_MAXWIDTH` is the C compiler's to report; gcc 13 has no `_BitInt`.

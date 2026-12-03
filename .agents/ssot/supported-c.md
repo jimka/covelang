@@ -1,0 +1,42 @@
+# Supported C
+
+A Cove file holds a fixed list of C23 (spec 7.1); everything else is an error at its token or line that names the form to write, or says there is none; `#include` is rejected; an array length is judged by C23 6.6; a `#pragma` stays only inside a function body.
+
+## Decisions
+
+The user's decisions of 2026-12-03:
+
+- The spec states the supported C as a positive list, which replaces "C23 plus" and the table of differences from C23. C headers read through `import c`, and what a header's macro expands to, stay full C.
+- `#include` is an error in a `.cove` file. The message says to use `import c`, and to put a conditional include (`#ifdef _WIN32`, `__has_include`) in a C header that the module imports. The positional own-`#include` machinery is deleted, with its known gaps; a mid-file include is an edge case, and a C header plus `import c` meets the conditional and private needs.
+- A `#pragma` at file scope, among declarations, an impl's or trait's items or a struct's members, is an error: it does not reach what Cove prints into the types header, the module's header or generic copies, so `#pragma pack` around a struct would silently change nothing. The message points to `[[gnu::packed]]` and `[[gnu::aligned(n)]]` for layout and to `cflags` for diagnostics. A `#pragma` inside a function body (OpenMP, `GCC unroll`, a diagnostic pragma) stays and is passed to C; it travels with the body into `inline` and generic copies.
+- Redundant file-scope redeclarations, a prototype before the definition, a tentative definition again and an `extern` before the definition, are rejected.
+- `_Float16`, `__bf16`, `__float128` and `_FloatN` are kept, as names only the compiler knows; `__int128` is kept (128-bit-integers.md).
+- Variable-length arrays and variably modified types, `[*]` included, are rejected: "Never guess a run-time length from a constant Cove does not evaluate."
+- Non-ASCII bytes in identifiers are rejected, until a later Unicode identifiers plan.
+- `??=` is left off the list without deciding it, as spec section 9 keeps it open.
+- A header macro that folds a `const` variable (`#define N (n + 0)` with `static const int n = 4;`) counts as a constant length, so a VLA made that way is not reported; recorded as a known gap, not fixed.
+
+## Plan choices
+
+Not the user's; open to change (`plans/implemented/supported-c.md`, 2026-12-03):
+
+- Each rejection goes where its form is first recognisable: the lexer for characters, words, directives and literals, the parser for GNU and K&R forms, declaration shapes and attributes that change a type, the checker for array lengths, an `alignas` on a function and redeclarations.
+- The lexer's rejections apply to a line the build skips too, as the file is the same in every build; they are errors, not fatal ones, so a file shows all of them, and `lex_module` then fails, so the build stops after lexing every module and no later stage meets the rejected text.
+- One table of rejected words (`UNSUPPORTED_WORDS`); a word next to `::` is not looked up, so C23's `[[__gnu__::__const__]]` stays. The words that were C keywords Cove no longer takes left `KEYWORDS`, and their parser support went with them.
+- `asm` is an ordinary name, as C23 has no `asm` keyword and gcc 13 and clang 18 under `-std=c2x` read it as one; only `__asm__` and `__asm` are rejected words.
+- An array length is judged by C23 6.6's operand rules in the checker, each name by what resolution bound it to (`length_operand`): a function-like macro's call, a name only the C compiler knows and a header macro Cove has no value for, neither addressable nor with effects, warn that Cove cannot tell.
+- Parentheses around a declarator's name are reported only where the declarator must name, so a parameter's `int (T)` stays a function type.
+- `auto` with a type is an error; after `auto`, a name is the declarator's unless it is a type, which also lets a file-scope `auto x = 1;` parse.
+
+## Known gaps
+
+- A function-like macro's call or a name only the C compiler knows in an array length warns that Cove cannot tell, and the C compiler decides (stopping rule: a libclang question per call would answer it).
+- A header macro whose expansion reads a `const` object that libclang folds (`#define N (n + 0)` with `static const int n = 4;`) counts as a constant length, so a VLA through it is not reported (user decision above).
+- A parenthesized parameter name, `void f(int (x))` with `x` no type, is not reported, as a parameter's parentheses may hold a function type's parameter (stopping rule: rare).
+- The error for an operand of an array length that is neither a name nor a call quotes no text, "this operand", as an expression carries no end offset (stopping rule).
+- `#warning` is shown by the C compiler at the build only, not by `cove check`.
+- A `#pragma` inside a function body is passed to C unchecked.
+- Where a `#pragma` stands is judged on the lines the build keeps, as the parser decides it, so a file-scope `#pragma` under an `#if` the build skips is not reported until a build keeps it (stopping rule: an exact verdict across configurations needs a brace walk over every line, and cannot tell where conditionals unbalance the braces).
+- An array length that C23 6.6 allows but Cove's operand rules do not follow is a false error: a cast of a floating constant, `int a[(int)(2.5)];`, and a member of a `constexpr` struct, `int a[s.n];` (review of supported-c; rare, left by the 2026-12-03 stopping rule).
+- The lexer's number check accepts some forms C23 6.4.4 does not, as `0xp3`, which the C compiler then rejects (review of supported-c; left by the 2026-12-03 stopping rule).
+- `__complex__` and `__typeof_unqual__` are not in the table of rejected words, so they reach the C compiler as written rather than giving Cove's error (review of supported-c; left by the 2026-12-03 stopping rule).
