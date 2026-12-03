@@ -64,7 +64,7 @@ ldflags = ["-L../c"]
 - **Visibility.** In your own modules a header makes visible what it declares itself, not what the headers it includes declare, so `import c "stdio.h";` gives `printf` and `FILE` but not `size_t`. Import `stddef.h`, or `std::libc`, for that. `c_visibility = "transitive"` in `cove.project` gives C's meaning back. A module's headers are visible in the modules that import it directly. A name from a header two imports away still works, typed, with a warning that names the module to import.
 - **Names starting with `__`** are left out, since C reserves them for the implementation. List one to expose it: `import c "lw.h" { __lw_word };`.
 - **Qualified C names.** With `import std::libc;`, `libc::remove(path)` reaches C's `remove` even where a Cove function of that name hides it.
-- **Macros** are used as in C. An object-like macro that stands for a value has that value's type, so `INT_MAX` is an `int` and `stdout` a `FILE *`, and `.` auto-derefs it. Macros that take a type or expand to a string work too: `va_arg(args, int)`, `offsetof(Circle, base.x)`, `printf("%" PRId64 "\n", n)`. A function-like macro's call is what C makes of it: a type, as `VEC(int) *p`, a statement that declares, as `DECLARE_COUNTER(hits);`, or a value of the type C gives it, so `.` auto-derefs `FIRST(nodes).value`. Its arguments are counted as the C preprocessor splits them and checked by how the macro uses each: a value or a type as any argument, `offsetof`'s member against the struct's members, and one it stringizes, pastes or drops, as `assert`'s under `NDEBUG`, not at all. A local, parameter, label or field named like a macro of the module's C file is an error rather than silently replaced. `#if` around declarations works as in C, decided by the build's compiler. The headers a file's own `#include`s bring are typed and checked like an `import c` header's names, in that file only, and a header's macro that expands to a type, `#define u8 unsigned char`, is a type name.
+- **Macros** are used as in C. An object-like macro that stands for a value has that value's type, so `INT_MAX` is an `int` and `stdout` a `FILE *`, and `.` auto-derefs it. Macros that take a type or expand to a string work too: `va_arg(args, int)`, `offsetof(Circle, base.x)`, `printf("%" PRId64 "\n", n)`. A function-like macro's call is what C makes of it: a type, as `VEC(int) *p`, a statement that declares, as `DECLARE_COUNTER(hits);`, or a value of the type C gives it, so `.` auto-derefs `FIRST(nodes).value`. Its arguments are counted as the C preprocessor splits them and checked by how the macro uses each: a value or a type as any argument, `offsetof`'s member against the struct's members, and one it stringizes, pastes or drops, as `assert`'s under `NDEBUG`, not at all. A local, parameter, label or field named like a macro of the module's C file is an error rather than silently replaced. `#if` around declarations works as in C, decided by the build's compiler. A header's macro that expands to a type, `#define u8 unsigned char`, is a type name.
 - **No macros of your own.** A Cove file has no `#define`, `#undef` or `#pragma push_macro`: write a constant as `constexpr` or an `enum`, a function-like macro as an `inline` function or a generic, a type as a `typedef`. A feature-test or configuration macro, as `_GNU_SOURCE` or `STB_IMAGE_IMPLEMENTATION`, goes in `cflags` as `-D_GNU_SOURCE`, so that it reaches the headers too; a macro that has to stay a macro goes in a C header you bring in with `import c`.
 - **Names and calls are checked.** A name nothing declares, and a call with the wrong number of arguments, are errors from `cove check`, before the C compiler sees them; a builtin such as `__builtin_expect` is accepted, since the C compiler is asked about names no header declares.
 - **Libraries.** `import c "zlib.h" link "z";` also links the library, so a module holding that line is all its users need to import. `import c "png.h" pkg "libpng";` takes the compile and link flags from pkg-config, or from a `[pkg.libpng]` table in `cove.project` ([packages](build.md#packages)). A module that holds only such a line is a binding module for a C library.
@@ -115,35 +115,45 @@ Rules: [spec 3.6](spec.md#36-symbol-names), [spec 7.4](spec.md#74-lowering).
 
 ## C that Cove rejects
 
-Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#syntax-changes) explains the syntax ones:
+Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explains why, and [the syntax changes](rationale.md#syntax-changes) the rest); the forms ported C meets most:
 
 | C you have | Write in Cove | Rule |
 |---|---|---|
-| An identifier named `import`, `impl`, `trait`, `compose`, `defer`, `self` or `Self` | Rename it | [spec 7.1](spec.md#71-differences-from-c23) |
+| An identifier named `import`, `impl`, `trait`, `compose`, `defer`, `self` or `Self` | Rename it | [spec 7.1](spec.md#71-supported-c) |
 | `struct A { … } a;` | `struct A { … }` and a separate `A a;` | [spec 7.2](spec.md#72-definitions-end-at-the-closing-brace) |
 | `int a, b;` or `float x, y;` as members | One declaration per name | [spec 7.3](spec.md#73-one-declarator-per-declaration) |
 | `for (int i = 0, j = n; …)` | Declare `j` before the loop | [spec 7.3](spec.md#73-one-declarator-per-declaration) |
 | `typedef int A, *B;` | One `typedef` per name | [spec 7.3](spec.md#73-one-declarator-per-declaration) |
-| A declared name containing `__` | Rename it; names from C headers are unaffected | [spec 7.1](spec.md#71-differences-from-c23) |
+| A declared name containing `__` | Rename it; names from C headers are unaffected | [spec 7.1](spec.md#71-supported-c) |
 | `typedef unsigned __int128 uint128_t;`, or an identifier named `int128_t` or `uint128_t` | Delete the typedef, since both names are built in; rename the identifier | [spec 7.10](spec.md#710-128-bit-integers) |
+| `__attribute__((cold))` and other GNU attributes | `[[gnu::cold]]` | [spec 7.1](spec.md#71-supported-c) |
+| `_Generic(x, int: f, double: g)(x)` | The function for the type, or a generic function | [spec 7.1](spec.md#71-supported-c) |
+| `int n = len; char buf[n];`, a variable-length array, or a parameter `int a[n]` | A constant length or an allocation; a pointer parameter, `int *a` | [spec 7.1](spec.md#71-supported-c) |
+| `register int i;` | `int i;` | [spec 7.1](spec.md#71-supported-c) |
+| `int f(int);` before `int f(int x) { … }` | Delete the prototype: a name may be used before its declaration | [spec 7.1](spec.md#71-supported-c) |
+| `_Noreturn void die(void);` | `[[noreturn]] void die(void);` | [spec 7.1](spec.md#71-supported-c) |
+| `_Bool`, `_Static_assert`, `_Alignas` and the other C11 spellings | `bool`, `static_assert`, `alignas` | [spec 7.1](spec.md#71-supported-c) |
+| `__typeof__(x)`, `__inline__` and the other GCC spellings | `typeof(x)`, `inline` | [spec 7.1](spec.md#71-supported-c) |
+| `({ … })`, `case 1 ... 3:`, `a ?: b` and the other GNU forms | An `inline` function, one `case` each, `a ? a : b` | [spec 7.1](spec.md#71-supported-c) |
+| `#line 10 "x.c"` | Nothing: Cove writes the `#line` directives itself | [spec 7.1](spec.md#71-supported-c) |
+| `#pragma pack(1)` before a struct | `[[gnu::packed]]` on the struct; a `#pragma` stays only inside a function body | [spec 7.1](spec.md#71-supported-c) |
 | `typedef float v4 __attribute__((vector_size(16)));` | `typedef float v4 [[gnu::vector_size(16)]];`, or `float<4>` (`typedef float<4> Vec4;` for a name) | [spec 7.11](spec.md#711-vector-types) |
 | A vector `a == b` used as a lane mask | `(a <= b) & (a >= b)`; `==` gives one `bool` | [spec 7.11](spec.md#711-vector-types) |
 | A call that ignores a result | Use it, cast it to `(void)`, or mark the function `[[discardable]]` | [spec 6.1](spec.md#61-must-use-results) |
-| A file with CRLF line endings | Convert it to LF | [spec 7.1](spec.md#71-differences-from-c23) |
-| `(alignas(16) int[4]){ … }`, a compound literal with an alignment | A declared object, `alignas(16) int a[4] = { … };` | [spec 7.1](spec.md#71-differences-from-c23) |
-| A typedef and a struct tag with the same name but different types | Rename one | [spec 7.1](spec.md#71-differences-from-c23) |
+| A file with CRLF line endings | Convert it to LF | [spec 7.1](spec.md#71-supported-c) |
+| `(alignas(16) int[4]){ … }`, a compound literal with an alignment | A declared object, `alignas(16) int a[4] = { … };` | [spec 7.1](spec.md#71-supported-c) |
+| A typedef and a struct tag with the same name but different types | Rename one | [spec 7.1](spec.md#71-supported-c) |
 | `struct Outer o = { "one", 1, 2 };`, a brace list that leaves out a nested struct's, union's or array's braces | Braces for each nested aggregate, `{ { "one", 1 }, 2 }`, which the error shows; `{0}` and `{}` stay | [spec 5.5](spec.md#55-initializers) |
-| `#include "geo.cove"` | `import geo;` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
+| `#include "geo.cove"`, `#include <stdio.h>`, or an `#include` anywhere, such as an X-macro list in a body | `import geo;`, `import c "stdio.h";` at the top; a list macro in a header, expanded in the body; an include under `#ifdef` in a C header of your own, imported | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | `#define LIMIT 64` | `constexpr int LIMIT = 64;`, or an `enum` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | `#define MAX(a, b) ((a) > (b) ? (a) : (b))` | An `inline` function, or a generic for several types | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | `#define u8 unsigned char` | `typedef unsigned char u8;` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | `#define _GNU_SOURCE` at the top of the file, or another feature-test or configuration macro | `-D_GNU_SOURCE` in `cflags` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | A macro that has to stay a macro, an `#undef`, or `#pragma push_macro` and `pop_macro` | The same lines in a C header, brought in with `import c` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
-| An `#include` inside a function, struct, union or enum body, or an initializer, such as an X-macro list | A list macro in a header, expanded in the body | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | `u8"é"` or `u8'a'` | `"é"`, which gcc and clang encode in UTF-8, or `(unsigned char)'a'` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | `q.at(1)`, a member call that a header's function-like macro replaces, as `#define at(i) v[i]` | What the macro expands to, `q.v[1]`; or `(q.at)(1)` for a member `at` the macro hides | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 
-[Spec 7.1](spec.md#71-differences-from-c23) lists every change to C, and [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) the `#include` rule.
+[Spec 7.1](spec.md#71-supported-c) lists the C a Cove file holds, and [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) the rules for C headers.
 
 ## C patterns and their Cove form
 
@@ -152,8 +162,10 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | `#include "geo.h"` | `import geo;` | [Modules](rationale.md#modules) |
 | `#include "geo.h"` and geo's names used without a prefix | `import geo { * };` | [Modules](rationale.md#modules) |
 | `#include <stdio.h>` | `import c "stdio.h";` | [C headers](rationale.md#c-headers) |
+| `#ifdef _WIN32` around `#include <windows.h>` | The condition and the include in a C header of your own, `import c "platform.h";` | [Supported C](rationale.md#supported-c) |
+| `_Generic` over a value's type | A generic function | [Supported C](rationale.md#supported-c) |
 | An undeclared name or a wrong argument count, found by the C compiler at the build | Found by `cove check`, and shown in the editor as you type | [Checked names and calls](rationale.md#checked-names-and-calls) |
-| An X-macro list, `#include "ops.def"` inside a body with `X` defined around it | A list macro in a header, `#define OPS(X) X(1) X(2)`, expanded in the body as `OPS(CASE)`; an `#include` inside a body is an error | [Checked names and calls](rationale.md#checked-names-and-calls) |
+| An X-macro list, `#include "ops.def"` inside a body with `X` defined around it | A list macro in a header, `#define OPS(X) X(1) X(2)`, expanded in the body as `OPS(CASE)`; an `#include` is an error | [Supported C](rationale.md#supported-c) |
 | `#include <stdio.h>`, `<stdlib.h>`, `<string.h>` … | `import std::libc;` | [The standard library](rationale.md#the-standard-library) |
 | `#include <string.h>` alone | `import std::libc::string;` | [The standard library](rationale.md#the-standard-library) |
 | `#include <stdint.h>` and `<limits.h>` for `int32_t` and `INT32_MAX` | `import std::types;` | [The standard library](rationale.md#the-standard-library) |
