@@ -1,0 +1,21 @@
+// What the first segment of a qualified name names, when it is no struct, trait or module (spec 3.4).
+import c "stddef.h";
+import c "stdio.h";
+import m;
+
+typedef unsigned long ulong;
+
+// An [[export]] name names a function, not a type (spec 2.4 rule 4).
+plus x;
+
+size_t first(void) {
+    return size_t::make();
+}
+
+ulong second(void) {
+    return ulong::make();
+}
+
+int third(void) {
+    return printf::x();
+}

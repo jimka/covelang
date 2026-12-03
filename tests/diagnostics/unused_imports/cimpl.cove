@@ -1,0 +1,8 @@
+// An impl on a C struct whose typedef main.cove names only before `::`.
+import cbox;
+
+impl cbox_t {
+    static int make() {
+        return 1;
+    }
+}

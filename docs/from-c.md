@@ -103,6 +103,8 @@ float diagonal(void) {
 }
 ```
 
+Cove code being ported may keep calling `vec2_norm1(&v)`: the name stands for the method, and the call is checked as `v.norm1()` is, its arguments, their count and its result ([spec 2.4](spec.md#24-c-headers-and-the-preprocessor)).
+
 - **Generics.** Each instance of a generic struct is a struct, `struct <name>__<arguments>`, defined in each generated header that spells it; `[[export("vec")]]` after `struct` makes `Vec<int>` `struct vec__int` for C code. A generic function's copies are `static` in each Cove module, so C code cannot call them ([spec 8.5](spec.md#85-lowering)).
 - **Several results.** A function with a return type list returns a struct `struct <name>__ret` with the fields `_0`, `_1`, and so on, as `geo__divmod` does above.
 - **Variable arguments.** A function defined with `...args` also gets a variant `<name>__va__` that takes a `va_list`, which C code may call with a `va_list` of its own ([spec 7.6](spec.md#76-named-variadic-parameters)).

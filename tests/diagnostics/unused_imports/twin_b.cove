@@ -1,0 +1,4 @@
+// A struct of the name main.cove lists from twin_a, which marks no import of this module.
+struct Twin {
+    int n;
+}

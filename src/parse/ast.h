@@ -72,6 +72,15 @@ struct LocalRef {
     bool operator==(const LocalRef &) const = default;
 };
 
+/** Resolution: what a segment before a name's last names, in `T::f`, `T::Tr::f` and `Tr::m` (spec 3.4). */
+struct Qualifier {
+    /** A struct, typedef, generic or trait, as the segment names it. */
+    const Symbol *sym = nullptr;
+
+    /** A C typedef of a struct (spec 3.7). */
+    const CName *c_typedef = nullptr;
+};
+
 /** A possibly qualified name as written, `x` or `geo::Vec2`. */
 struct NamePath {
     std::vector<Ident> segments;
@@ -96,6 +105,15 @@ struct NamePath {
      * cove check --index; null otherwise.
      */
     const ImplDecl *self_impl = nullptr;
+
+    /**
+     * Resolution: for the impl forms `T::f`, `T::Tr::f` and `Tr::m`, one per segment before the last, empty for a
+     * module's and for `Self`, whose impl self_impl gives; empty for any other name.
+     */
+    std::vector<Qualifier> qualifiers;
+
+    /** Resolution: `sym` was found by its C symbol, an `[[export]]` name (spec 2.4 rule 4). */
+    bool by_c_name = false;
 
     /** Parser: the type arguments written after the name, `<int, Vec2>` (spec 8.3); empty if none. */
     std::vector<Type *> type_args;
@@ -281,8 +299,8 @@ struct Type {
     /** Macro: the call as Parser::macro_call_text writes it, printed as written; `name` is the macro's name. */
     std::string macro_text;
 
-    /** Macro: the type libclang gives the call (MacroAnswer::type). */
-    const SemType *macro_type = nullptr;
+    /** Macro: libclang's answer for the call, whose `type` it names and whose references unused imports reads. */
+    const MacroAnswer *macro_answer = nullptr;
 
     Expr *typeof_expr = nullptr;
     Type *typeof_type = nullptr;
@@ -497,6 +515,12 @@ struct ImplDecl {
 
     /** An impl on a built-in or pointer type written as a type name, `int` or `const char *`; else null (spec 3.8). */
     Type *type = nullptr;
+
+    /**
+     * Collection: the module-level symbol the head's name names as written, the typedef in `impl Vec2T` and the generic
+     * in `impl Stack<int>`, which `target.sym` does not keep; null for a C name or tag and a written type.
+     */
+    Symbol *head = nullptr;
 
     /** The trait implemented, possibly qualified; empty for an inherent impl. Collection fills `sym`. */
     NamePath trait;
@@ -725,6 +749,9 @@ struct Expr {
 
     /** Type checking: a macro call whose value C can take the address of, an lvalue receiver (spec 3.4 step 6). */
     bool addressable = false;
+
+    /** Type checking: for a function-like macro's call, libclang's answer to its question (macro_call_type). */
+    const MacroAnswer *macro_answer = nullptr;
 
     /** Type checking: for a forwarding call, the function whose va_list variant it calls (spec 7.6). */
     const Symbol *va_callee = nullptr;

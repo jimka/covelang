@@ -1,0 +1,8 @@
+// A function whose result is a struct shapes.h defines, which main.cove reads through a macro of vecs.h.
+import shapes;
+
+static struct shape one = { 3 };
+
+struct shape *get(void) {
+    return &one;
+}

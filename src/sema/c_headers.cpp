@@ -216,6 +216,7 @@ struct MacroProbes {
     bool addressable = false;            // C takes the address of its expansion (spec 3.4 step 6)
     const SemType *type_name = nullptr;  // the type its expansion names, when it is a type (spec 2.4)
     std::vector<MacroRole> roles;        // a function-like one's: the roles of its canonical call's arguments
+    std::vector<std::string> references; // what its value or type probe references (CName::references)
 };
 
 /** A macro definition of a C file, in the order its preprocessing record lists them (read_macros). */
@@ -254,6 +255,9 @@ struct PointProbes {
     std::set<PointName> gone;
     std::map<PointName, size_t> referenced;
 };
+
+/** Each file of a parse: the files its `#include` directives name, also those an include guard skips. */
+using IncludeGraph = std::unordered_map<CXFile, std::vector<CXFile>>;
 
 /** Each file of a parse: the indexes of the header lines its declarations belong to. */
 using FileLines = std::unordered_map<CXFile, std::vector<size_t>>;
@@ -347,7 +351,10 @@ private:
                       const std::vector<std::vector<ProbedMacro>> &batches, const PointProbes &probes);
     std::vector<CDeclarations *> entries_of(CXFile file, unsigned line, const std::string &name, uint32_t &directive);
     const SemType *expansion_type(CXCursor probe);
-    void attribute_files_strictly(CXTranslationUnit unit, const std::vector<CHeaderLine> &lines);
+    IncludeGraph include_graph(CXTranslationUnit unit) const;
+    void attribute_files_strictly(IncludeGraph &includes, const std::vector<CHeaderLine> &lines);
+    void read_reliance(CXTranslationUnit unit, const Module &module, const std::vector<CHeaderLine> &lines,
+                       IncludeGraph &includes);
     void record(CXCursor cursor, CXCursorKind kind, const std::string &name, CDeclarations &out, uint32_t directive,
                 const MacroProbes *probes = nullptr, const MacroShape *shape = nullptr);
     const SemType *convert(CXType type);
@@ -673,13 +680,18 @@ std::vector<MacroRole> read_role_word(const std::string &word) {
     return roles;
 }
 
-/** `uses`, CName::uses, as the header cache writes it: comma-separated, `-` for none. */
+/**
+ * `uses`, CName::uses or a list of keys such as CName::references, as the caches write it: comma-separated, a tag key's
+ * space as `:`, `-` for none.
+ */
 std::string uses_word(const std::vector<std::string> &uses) {
     std::string word;
 
     for (const std::string &name : uses) {
         word += (word.empty() ? "" : ",") + name;
     }
+
+    std::ranges::replace(word, ' ', ':');
 
     return word.empty() ? "-" : word;
 }
@@ -690,10 +702,46 @@ std::vector<std::string> read_uses_word(const std::string &word) {
     std::istringstream in(word == "-" ? "" : word);
 
     for (std::string name; std::getline(in, name, ',');) {
+        std::ranges::replace(name, ':', ' ');
         uses.push_back(name);
     }
 
     return uses;
+}
+
+/** A referenced declaration's key: `struct tm` for a named tag, else its spelling; empty for an anonymous tag. */
+std::string reference_key(CXCursor declaration) {
+    CXCursorKind kind = clang_getCursorKind(declaration);
+    std::string name = take(clang_getCursorSpelling(declaration));
+    std::optional<TagKind> tag = kind == CXCursor_StructDecl ? std::optional(TagKind::Struct)
+                                 : kind == CXCursor_UnionDecl ? std::optional(TagKind::Union)
+                                 : kind == CXCursor_EnumDecl  ? std::optional(TagKind::Enum)
+                                                              : std::nullopt;
+
+    if (!tag) {
+        return name;
+    }
+
+    return clang_Cursor_isAnonymous(declaration) != 0 || name.empty() ? "" : c_tag_key(*tag, name);
+}
+
+/** `clang_visitChildren`'s callback: hand the declaration of each DeclRefExpr and TypeRef, at any depth, to `found`. */
+CXChildVisitResult visit_referencing(CXCursor cursor, CXCursor /*parent*/, CXClientData found) {
+    CXCursorKind kind = clang_getCursorKind(cursor);
+
+    if (kind == CXCursor_DeclRefExpr || kind == CXCursor_TypeRef) {
+        (*static_cast<std::function<void(CXCursor)> *>(found))(clang_getCursorReferenced(cursor));
+    }
+
+    return CXChildVisit_Recurse;
+}
+
+/**
+ * Call `found` with the declaration each DeclRefExpr and TypeRef under `root` references, at any depth
+ * (clang_getCursorReferenced).
+ */
+void visit_references(CXCursor root, std::function<void(CXCursor)> found) {
+    clang_visitChildren(root, visit_referencing, &found);
 }
 
 /** `pastes`, CName::pastes, as the header cache writes it: each operand as its length, `:` and its text; `-` for none. */
@@ -836,9 +884,6 @@ bool is_must_use(CXCursor function) {
 
 /** `clang_getInclusions`' callback: hand each file and the in-memory file's line that included it to `reader`. */
 void visit_inclusion(CXFile file, CXSourceLocation *stack, unsigned depth, CXClientData reader);
-
-/** Each file of a parse: the files its `#include` directives name, also those an include guard skips. */
-using IncludeGraph = std::unordered_map<CXFile, std::vector<CXFile>>;
 
 /** `clang_visitChildren`'s callback: add each `#include` directive to the IncludeGraph in `includes`. */
 CXChildVisitResult visit_include_directive(CXCursor cursor, CXCursor /*parent*/, CXClientData includes) {
@@ -1005,6 +1050,7 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         c->uses = std::move(shape.uses);
         c->constant = found.constant;
         c->roles = found.roles;
+        c->references = found.references;
         c->definition = std::move(shape.definition);
         c->pastes = std::move(shape.pastes);
     }
@@ -1045,16 +1091,33 @@ void HeaderReader::note_contents(CXTranslationUnit unit, CXFile file) {
     _files.emplace(take(clang_getFileName(file)), text == nullptr ? "" : text_digest(std::string_view(text, size)));
 }
 
+/** `clang_visitChildren`'s callback: append each child cursor to the `std::vector<CXCursor>` in `children`. */
+CXChildVisitResult visit_child(CXCursor cursor, CXCursor /*parent*/, CXClientData children) {
+    static_cast<std::vector<CXCursor> *>(children)->push_back(cursor);
+
+    return CXChildVisit_Continue;
+}
+
+/** The children of `cursor` of kind `kind`. */
+std::vector<CXCursor> children_of(CXCursor cursor, CXCursorKind kind) {
+    std::vector<CXCursor> children;
+    clang_visitChildren(cursor, visit_child, &children);
+    std::erase_if(children, [kind](CXCursor child) { return clang_getCursorKind(child) != kind; });
+
+    return children;
+}
+
 /**
- * Give each file of `unit` the lines of `imports` whose header reaches it through private files only (strict
- * visibility, spec 2.4). Every `#include` counts, also one a guard skips, so the order of the lines does not matter.
+ * The `#include` directives of `unit` (visit_include_directive), each file named as the unit's locations name it
+ * (_lines_of): an include directive names its file by the include's spelling, a file `--unsaved` gives by the path read
+ * in its place (unsaved_c_files), one file, which the unit's locations name as the latter.
  */
-void HeaderReader::attribute_files_strictly(CXTranslationUnit unit, const std::vector<CHeaderLine> &lines) {
+IncludeGraph HeaderReader::include_graph(CXTranslationUnit unit) const {
     IncludeGraph includes;
     clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_include_directive, &includes);
 
     using FileId = std::array<unsigned long long, 3>;
-    std::map<FileId, CXFile> by_id;  // each file of the unit as its locations name it (_lines_of)
+    std::map<FileId, CXFile> by_id;  // each file of the unit as its locations name it
     auto id_of = [](CXFile file) {
         CXFileUniqueID id{};
         clang_getFileUniqueID(file, &id);
@@ -1066,8 +1129,6 @@ void HeaderReader::attribute_files_strictly(CXTranslationUnit unit, const std::v
         by_id.emplace(id_of(file), file);
     }
 
-    // An include directive names its file by the include's spelling, a file `--unsaved` gives by the path read in its
-    // place (unsaved_c_files): one file, which the unit's locations name as the latter.
     for (std::vector<CXFile> &files : includes | std::views::values) {
         for (CXFile &file : files) {
             auto found = by_id.find(id_of(file));
@@ -1075,9 +1136,17 @@ void HeaderReader::attribute_files_strictly(CXTranslationUnit unit, const std::v
         }
     }
 
+    return includes;
+}
+
+/**
+ * Give each file of the parse the lines of `imports` whose header reaches it through private files only (strict
+ * visibility, spec 2.4). Every `#include` counts, also one a guard skips, so the order of the lines does not matter.
+ */
+void HeaderReader::attribute_files_strictly(IncludeGraph &includes, const std::vector<CHeaderLine> &lines) {
     // The in-memory file includes one header per line of `lines`, in order, then those of the module's own lines; a
     // copy, as the walk inserts into the map.
-    std::vector<CXFile> headers = includes[clang_getFile(unit, _path.c_str())];
+    std::vector<CXFile> headers = includes[_own_file];
 
     for (size_t line = 0; line < lines.size() && line < headers.size(); ++line) {
         std::vector<CXFile> pending{headers[line]};
@@ -1103,20 +1172,113 @@ void HeaderReader::attribute_files_strictly(CXTranslationUnit unit, const std::v
     }
 }
 
-/** `clang_visitChildren`'s callback: append each child cursor to the `std::vector<CXCursor>` in `children`. */
-CXChildVisitResult visit_child(CXCursor cursor, CXCursor /*parent*/, CXClientData children) {
-    static_cast<std::vector<CXCursor> *>(children)->push_back(cursor);
+/** The file of `cursor`'s place, where its macro expansion puts it, or null. */
+CXFile file_of(CXCursor cursor) {
+    CXFile file = nullptr;
+    clang_getExpansionLocation(clang_getCursorLocation(cursor), &file, nullptr, nullptr, nullptr);
 
-    return CXChildVisit_Continue;
+    return file;
 }
 
-/** The children of `cursor` of kind `kind`. */
-std::vector<CXCursor> children_of(CXCursor cursor, CXCursorKind kind) {
-    std::vector<CXCursor> children;
-    clang_visitChildren(cursor, visit_child, &children);
-    std::erase_if(children, [kind](CXCursor child) { return clang_getCursorKind(child) != kind; });
+/**
+ * The files of the macro `definition` and of the definitions its replacement list reaches through CName::uses, at any
+ * depth, of each name in `definitions`.
+ */
+std::vector<CXFile> macro_files(CXCursor definition,
+                                const std::unordered_map<std::string, std::vector<CXCursor>> &definitions) {
+    std::vector<CXFile> files{file_of(definition)};
+    std::vector<std::string> pending = macro_shape(definition).uses;
+    std::set<std::string> seen;
 
-    return children;
+    while (!pending.empty()) {
+        std::string name = std::move(pending.back());
+        pending.pop_back();
+        auto found = seen.insert(name).second ? definitions.find(name) : definitions.end();
+
+        for (CXCursor reached : found != definitions.end() ? found->second : std::vector<CXCursor>{}) {
+            files.push_back(file_of(reached));
+            std::ranges::copy(macro_shape(reached).uses, std::back_inserter(pending));
+        }
+    }
+
+    return files;
+}
+
+/**
+ * Fill Context::relies for the header lines of `lines` whose module is in the source root, and for the own `#include`s
+ * of `module` when it is: the other lines whose files the files its headers reach rely on. A line's reach is every file
+ * its headers include, at any depth, every `#include` counting, also one an include guard skips, as for strict
+ * visibility. A declaration a file of the reach references, or a macro one expands, `#if` and `#ifdef` included, and
+ * each macro that macro reaches through CName::uses, whose file lies outside the reach is relied on through the line
+ * that first brought its file (_lines_of), since removing that line's import drops it from the C file.
+ */
+void HeaderReader::read_reliance(CXTranslationUnit unit, const Module &module, const std::vector<CHeaderLine> &lines,
+                                 IncludeGraph &includes) {
+    std::vector<CXFile> headers = includes[_own_file];  // one per line, then the own `#include`s
+    std::vector<std::set<CXFile>> reach(lines.size() + 1);
+    std::unordered_map<CXFile, std::vector<size_t>> owners;  // each file: the judged lines whose reach holds it
+    _out->relies.assign(lines.size() + 1, {});
+
+    for (size_t l = 0; l <= lines.size(); ++l) {
+        bool judged = l < lines.size() ? lines[l].module->in_source_root : module.in_source_root;
+        size_t first = std::min(l, headers.size());
+        size_t last = l < lines.size() ? std::min(l + 1, headers.size()) : headers.size();
+        std::vector<CXFile> pending(headers.begin() + static_cast<ptrdiff_t>(first),
+                                    headers.begin() + static_cast<ptrdiff_t>(judged ? last : first));
+
+        while (!pending.empty()) {
+            CXFile file = pending.back();
+            pending.pop_back();
+
+            if (reach[l].insert(file).second) {
+                owners[file].push_back(l);
+                pending.insert(pending.end(), includes[file].begin(), includes[file].end());
+            }
+        }
+    }
+
+    std::vector<CXCursor> tops;
+    clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_child, &tops);
+    std::unordered_map<std::string, std::vector<CXCursor>> definitions;  // each macro's, by name
+
+    for (CXCursor top : tops) {
+        if (clang_getCursorKind(top) == CXCursor_MacroDefinition) {
+            definitions[take(clang_getCursorSpelling(top))].push_back(top);
+        }
+    }
+
+    // A file `from` of the reach relies on `files`: each outside a judged line's reach marks the line that brought it.
+    auto rely = [&](CXFile from, const std::vector<CXFile> &files) {
+        for (size_t l : owners[from]) {
+            for (CXFile file : files) {
+                auto brought = _lines_of.find(file);
+                size_t k = brought != _lines_of.end() ? brought->second.front() : lines.size();
+
+                if (!reach[l].contains(file) && k < lines.size() && k != l &&
+                    std::ranges::count(_out->relies[l], k) == 0) {
+                    _out->relies[l].push_back(static_cast<uint32_t>(k));
+                }
+            }
+        }
+    };
+
+    for (CXCursor top : tops) {
+        CXFile from = file_of(top);
+
+        if (!owners.contains(from)) {
+            continue;
+        }
+
+        if (clang_getCursorKind(top) == CXCursor_MacroExpansion) {
+            rely(from, macro_files(clang_getCursorReferenced(top), definitions));
+        } else if (clang_getCursorKind(top) != CXCursor_MacroDefinition) {
+            visit_references(top, [&](CXCursor declaration) { rely(from, {file_of(declaration)}); });
+        }
+    }
+
+    for (std::vector<uint32_t> &relied : _out->relies) {
+        std::ranges::sort(relied);
+    }
 }
 
 /** The marker context_source writes after the headers, `point` 0, and after the own preprocessor line `point - 1`. */
@@ -1303,6 +1465,22 @@ void HeaderReader::read_probes(CXTranslationUnit unit, const ProbeText &text,
                                const std::vector<MacroDefinition> &definitions, PointProbes &out) {
     std::vector<CXCursor> probes;
     clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_probe, &probes);
+    CXFile own = clang_getFile(unit, _path.c_str());
+    auto references_of = [own](CXCursor probe) {  // the declarations outside the C file itself, by key
+        std::set<std::string> keys;
+
+        visit_references(probe, [&](CXCursor declaration) {
+            CXFile file = nullptr;
+            clang_getFileLocation(clang_getCursorLocation(declaration), &file, nullptr, nullptr, nullptr);
+            std::string key = file != own ? reference_key(declaration) : "";
+
+            if (!key.empty()) {
+                keys.insert(std::move(key));
+            }
+        });
+
+        return std::vector<std::string>(keys.begin(), keys.end());
+    };
 
     for (CXCursor probe : probes) {
         std::string name = take(clang_getCursorSpelling(probe));
@@ -1311,13 +1489,16 @@ void HeaderReader::read_probes(CXTranslationUnit unit, const ProbeText &text,
         if (name.starts_with(GONE_PROBE_PREFIX)) {
             out.gone.insert(probe_place(name, GONE_PROBE_PREFIX));
         } else if (clang_getCursorKind(probe) == CXCursor_TypedefDecl && valid) {
-            out.probes[probe_place(name, TYPE_PROBE_PREFIX)].type_name = convert(clang_getTypedefDeclUnderlyingType(probe));
+            MacroProbes &found = out.probes[probe_place(name, TYPE_PROBE_PREFIX)];
+            found.type_name = convert(clang_getTypedefDeclUnderlyingType(probe));
+            found.references = references_of(probe);
         } else if (name.starts_with(ADDRESS_PROBE_PREFIX) && valid) {
             out.probes[probe_place(name, ADDRESS_PROBE_PREFIX)].addressable = true;
         } else if (const SemType *type = name.starts_with(PROBE_PREFIX) ? expansion_type(probe) : nullptr) {
             MacroProbes &found = out.probes[probe_place(name, PROBE_PREFIX)];
             found.type = type;
             found.constant = is_integer(type) ? probe_value(probe) : std::nullopt;
+            found.references = references_of(probe);
         }
     }
 
@@ -1330,8 +1511,6 @@ void HeaderReader::read_probes(CXTranslationUnit unit, const ProbeText &text,
     std::vector<CXCursor> made;  // the parse's own definitions, which `definitions` lists in its order
     clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_macro_name, &made);
     std::erase_if(made, [](CXCursor macro) { return take(clang_getCursorSpelling(macro)).starts_with(POINT_PREFIX); });
-
-    CXFile own = clang_getFile(unit, _path.c_str());
 
     for (CXCursor expansion : text.expansions.empty() || made.size() != definitions.size()
                                   ? std::vector<CXCursor>{}
@@ -1354,10 +1533,11 @@ void HeaderReader::read_probes(CXTranslationUnit unit, const ProbeText &text,
     }
 }
 
-/** True if two records of a macro's one definition say the same of it: its type, value, address, roles. */
+/** True if two records of a macro's one definition say the same of it: its type, value, address, roles, references. */
 bool same_probes(const CName &a, const CName &b) {
     return a.type == b.type && a.constant == b.constant && a.addressable == b.addressable &&
-           a.names_type == b.names_type && a.roles == b.roles && a.shape_unknown == b.shape_unknown;
+           a.names_type == b.names_type && a.roles == b.roles && a.shape_unknown == b.shape_unknown &&
+           a.references == b.references;
 }
 
 /**
@@ -2025,7 +2205,8 @@ bool HeaderReader::parse(const Module &module, const std::vector<CHeaderLine> &l
     CXUnsavedFile file{_path.c_str(), source.data(), source.size()};
     CXIndex index = clang_createIndex(0, 0);
     CXTranslationUnit unit = nullptr;
-    unsigned options = CXTranslationUnit_SkipFunctionBodies | CXTranslationUnit_DetailedPreprocessingRecord;
+    // Bodies too, so that what a header's `inline` function uses counts for its line's reliance (read_reliance).
+    unsigned options = CXTranslationUnit_DetailedPreprocessingRecord;
     std::vector<CXUnsavedFile> files = unsaved_c_files(file);
     CXErrorCode status =
         clang_parseTranslationUnit2(index, _path.c_str(), _args.data(), static_cast<int>(_args.size()), files.data(),
@@ -2055,12 +2236,15 @@ bool HeaderReader::parse(const Module &module, const std::vector<CHeaderLine> &l
             out.files.insert(take(clang_getFileName(included)));
         }
 
+        IncludeGraph includes = include_graph(unit);
+
         if (strict) {
-            attribute_files_strictly(unit, lines);
+            attribute_files_strictly(includes, lines);
         }
 
         clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_declaration, this);
         read_macros(index, unit, source, module);
+        read_reliance(unit, module, lines, includes);
     }
 
     if (unit != nullptr) {
@@ -2157,7 +2341,10 @@ bool HeaderReader::load_cache() {
     return true;
 }
 
-/** Read the cache file's lines after its files (write_entries): the C tags, types, members, names, tags and macros. */
+/**
+ * Read the cache file's lines after its files (write_entries): the C tags, types, members, reliance, names, tags and
+ * macros.
+ */
 void HeaderReader::read_entries(std::istream &in) {
     std::vector<TagInfo *> &tags = _tag_list;  // by the index save_cache gave them; 0 is none
     std::vector<const SemType *> types{nullptr};
@@ -2182,6 +2369,7 @@ void HeaderReader::read_entries(std::istream &in) {
         int shape_unknown = 0;
         std::string roles;
         std::string uses;
+        std::string references;
         std::string pastes;
         std::string name;
 
@@ -2231,6 +2419,11 @@ void HeaderReader::read_entries(std::istream &in) {
             context->hidden.resize(count - EXTRA_ENTRIES);
             context->own_macros.resize(own);
             context->own_removed.resize(own);
+            context->relies.resize(count - EXTRA_ENTRIES + 1);
+        } else if (word == "crelies") {
+            uint32_t relied = 0;
+            in >> index >> relied;
+            context->relies.at(index).push_back(relied);
         } else if (word == "cremoved") {
             in >> index >> name;
             context->own_removed.at(index).push_back(name);
@@ -2258,7 +2451,8 @@ void HeaderReader::read_entries(std::istream &in) {
             macro.function_like = function_like != 0;
         } else {
             in >> index >> type >> must_use >> function_like >> names_type >> parenthesized >> params >>
-                variadic >> system >> c_kind >> addressable >> command_line >> shape_unknown >> roles >> uses >> pastes;
+                variadic >> system >> c_kind >> addressable >> command_line >> shape_unknown >> roles >> uses >>
+                references >> pastes;
             CDeclarations &c = context->entry(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
             CName entry{types.at(type), must_use != 0, static_cast<CKind>(c_kind), addressable != 0};
@@ -2277,6 +2471,7 @@ void HeaderReader::read_entries(std::istream &in) {
             read.shape_unknown = shape_unknown != 0;
             read.roles = read_role_word(roles);
             read.uses = read_uses_word(uses);
+            read.references = read_uses_word(references);
             read.pastes = read_pastes_word(pastes);
             in >> read.first_line >> read.last_line >> read.type_place.line >> read.type_place.col >> read.line >>
                 read.col;
@@ -2424,8 +2619,8 @@ bool HeaderReader::save_cache() {
 
 /**
  * Append to `head` the C tags and the types, and to `body` the tags' places, members and definitions, each context's
- * names and tags by entry (Context::entry), and `program.c_macros`, so that every type line comes before the lines that
- * use it.
+ * removed macros, reliance (`crelies <line> <relied line>`), names and tags by entry (Context::entry), and
+ * `program.c_macros`, so that every type line comes before the lines that use it.
  */
 void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
     // Each tag is written once, and each key _tags has for it, its USR and, for a definition, its place.
@@ -2482,6 +2677,12 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
             }
         }
 
+        for (size_t line = 0; line < context.relies.size(); ++line) {
+            for (uint32_t relied : context.relies[line]) {
+                body << "crelies " << line << ' ' << relied << '\n';
+            }
+        }
+
         for (size_t index = 0; index < context.entries(); ++index) {
             const CDeclarations &entry = context.entry(index);
 
@@ -2495,8 +2696,9 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                          << static_cast<int>(c.system) << ' ' << static_cast<int>(c.kind) << ' '
                          << static_cast<int>(c.addressable) << ' ' << static_cast<int>(c.command_line) << ' '
                          << static_cast<int>(c.shape_unknown) << ' ' << role_word(c.roles) << ' ' << uses_word(c.uses)
-                         << ' ' << pastes_word(c.pastes) << ' ' << c.directive << ' '
-                         << constant_text(c.constant) << ' ' << write_type(c.enum_type, head, _type_ids, tag_index)
+                         << ' ' << uses_word(c.references) << ' ' << pastes_word(c.pastes) << ' '
+                         << c.directive << ' ' << constant_text(c.constant) << ' '
+                         << write_type(c.enum_type, head, _type_ids, tag_index)
                          << ' ' << name << ' ' << c.first_line << ' ' << c.last_line << ' ' << c.type_place.line << ' '
                          << c.type_place.col << ' ' << c.line << ' ' << c.col << ' ' << c.file << '\n'
                          << c.type_place.file << '\n' << c.definition << '\n';
@@ -2598,7 +2800,8 @@ CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std:
     _question_key = key;
     _question_warnings = warnings;
     unsigned options = CXTranslationUnit_PrecompiledPreamble | CXTranslationUnit_SkipFunctionBodies |
-                       CXTranslationUnit_LimitSkipFunctionBodiesToPreamble;
+                       CXTranslationUnit_LimitSkipFunctionBodiesToPreamble |
+                       CXTranslationUnit_DetailedPreprocessingRecord;  // the macros a question expands (read_answer)
 
     if (clang_parseTranslationUnit2(_question_index, _path.c_str(), args.data(), static_cast<int>(args.size()),
                                     files.data(), count, options, &_question) != CXError_Success) {
@@ -2657,6 +2860,49 @@ std::vector<uint16_t> declared_uses(CXTranslationUnit unit, CXCursor body, CXCur
     clang_disposeTokens(unit, tokens, count);
 
     return uses;
+}
+
+/** The presumed file of `cursor`'s place, which a `#line` gives a question's own C (QUESTION_FILE). */
+std::string presumed_file(CXCursor cursor) {
+    CXString file;
+    clang_getPresumedLocation(clang_getCursorLocation(cursor), &file, nullptr, nullptr);
+
+    return take(file);
+}
+
+/**
+ * What a question's parse `unit` references (MacroAnswer::references): the key of each declaration outside the
+ * question's own C that its probes `__cove_type__`, `__cove_stmt__` and `__cove_value__` reference, and the name of
+ * each macro its own C expands, sorted and each once.
+ */
+std::vector<std::string> question_references(CXTranslationUnit unit) {
+    std::set<std::string> keys;
+    CXCursor root = clang_getTranslationUnitCursor(unit);
+    std::vector<CXCursor> probes = children_of(root, CXCursor_TypedefDecl);
+    std::ranges::copy(children_of(root, CXCursor_FunctionDecl), std::back_inserter(probes));
+    auto add = [&keys](std::string key) {
+        if (!key.empty()) {
+            keys.insert(std::move(key));
+        }
+    };
+
+    for (CXCursor probe : probes) {
+        std::string name = take(clang_getCursorSpelling(probe));
+
+        if (name != "__cove_type__" && name != "__cove_stmt__" && name != "__cove_value__") {
+            continue;
+        }
+
+        visit_references(probe, [&](CXCursor declaration) {
+            add(presumed_file(declaration) != QUESTION_FILE ? reference_key(declaration) : "");
+        });
+    }
+
+    for (CXCursor expansion : children_of(root, CXCursor_MacroExpansion)) {
+        add(presumed_file(expansion) == QUESTION_FILE ? take(clang_getCursorSpelling(expansion)) : "");
+    }
+
+    return {keys.begin(), keys.end()};
 }
 
 /**
@@ -2744,6 +2990,8 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
         answer.declares_at_file_scope = answer.declares_at_file_scope || own;
     }
 
+    answer.references = question_references(unit);
+
     return answer;
 }
 
@@ -2789,8 +3037,8 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
 /**
  * An answer as save_answers writes it: its types (write_type), their tags by the header cache's index or as `c<k>` for
  * the `k`th of `cove_tags`, then `result <type> <value> <declares_at_file_scope> <addressable> <falls_off>`, a
- * `declared <type> <kind> <uses> <name>` line per name (uses_word), a `roles` line (role_word) and a `problem`
- * line; "" for one whose types hold another tag, which only this run's parses know.
+ * `declared <type> <kind> <uses> <name>` line per name (uses_word), a `roles` line (role_word), a `references` line
+ * (uses_word) and a `problem` line; "" for one whose types hold another tag, which only this run's parses know.
  */
 std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags) {
     std::ostringstream out;
@@ -2824,6 +3072,7 @@ std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<T
     }
 
     out << "roles " << role_word(answer.roles) << '\n';
+    out << "references " << uses_word(answer.references) << '\n';
     out << "problem " << answer.problem << '\n';
 
     return kept ? out.str() : "";
@@ -2863,6 +3112,9 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
         } else if (word == "roles") {
             in >> word;
             answer.roles = read_role_word(word);
+        } else if (word == "references") {
+            in >> word;
+            answer.references = read_uses_word(word);
         } else if (word == "problem") {
             in.get();  // the space before the problem, which holds spaces
             std::getline(in, answer.problem);

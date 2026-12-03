@@ -1,0 +1,12 @@
+// A trait main.cove lists renamed and names after a module-qualified type: `vgeo::VT::Measure::unit()`.
+import vgeo;
+
+trait Area {
+    static int unit();
+}
+
+impl Area for vgeo::V {
+    static int unit() {
+        return 1;
+    }
+}

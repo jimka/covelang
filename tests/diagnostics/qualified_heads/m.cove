@@ -1,0 +1,4 @@
+// A function main.cove names by its [[export]] name.
+[[export("plus")]] int add(int a, int b) {
+    return a + b;
+}

@@ -78,7 +78,7 @@ const SemType *Checker::lower_base(Type *base) {
     }
 
     if (base->kind == TypeKind::Macro) {
-        return _types.with_quals(base->macro_type, base->quals);
+        return _types.with_quals(base->macro_answer->type, base->quals);
     }
 
     if (base->kind == TypeKind::Results) {
@@ -191,6 +191,10 @@ bool Checker::satisfies(const SemType *type, const Symbol &trait) {
 
     const ImplInfo *impl = find_type_trait_impl(_impls, unqualified, trait);
     const std::vector<TypeParam> *params = impl != nullptr ? &impl->decl->type_params : nullptr;
+
+    if (impl != nullptr && _module != nullptr) {
+        _program.bound_impls[_module].insert(impl);
+    }
 
     // A generic trait impl's parameters are the struct's, in order (spec 8.6).
     for (size_t i = 0; params != nullptr && i < params->size(); i++) {

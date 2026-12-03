@@ -265,8 +265,11 @@ private:
 
         resolve_type(impl.type);  // a type-name head (spec 3.8), which the checker lowers to check its bounds (8.7)
 
-        // A C struct or type the head names is placed as any C name or tag is (spec 2.4, 3.7, 3.8).
-        bool c_head = impl.target.segments.size() == 1 && lookup_module_level(_module, impl.target.segments) == nullptr;
+        // A C struct or type the head names, also as `m::ctype`, is placed as any C name or tag is (spec 2.4, 2.5, 3.7,
+        // 3.8), which records it for the index and unused imports.
+        size_t segments = impl.target.segments.size();
+        bool c_head = impl.head == nullptr &&
+                      (segments == 1 || (segments == 2 && c_exports_naming(impl.target) != nullptr));
 
         if (impl.target_is_tag && impl.target.sym->is_c_struct()) {
             check_c_tag(impl.target, TagKind::Struct);
@@ -277,7 +280,7 @@ private:
 
         // Collection made the symbol of an instance; `Self` names its generic with the head's arguments.
         bool instance = impl.target.sym->type != nullptr && impl.target.sym->type->kind == SemKind::Tag;
-        _self_sym = instance ? struct_behind(*lookup_module_level(_module, impl.target.segments)) : impl.target.sym;
+        _self_sym = instance ? struct_behind(*impl.head) : impl.target.sym;
         _self_type_args = impl.target.type_args.empty() ? nullptr : &impl.target.type_args;
         _self_impl = &impl;
 
@@ -882,8 +885,9 @@ private:
      * see it (own_line_problem), a finding; a macro that an own line removes there, or that only an own line below
      * defines, with no declaration of it, a finding; a visible C name of the other kind, a finding; a visible C name,
      * bound; one the module's C file declares but does not make visible, bound to that declaration with a warning, or
-     * left to C when it starts with `__`; an `[[export]]` name of a module's header, left to C; else a finding, which
-     * the C compiler settles where the name is (report_names).
+     * left to C when it starts with `__`; the C symbol of a function or variable the generated C declares, an
+     * `[[export]]` name, bound to it (bind_export_name); else a finding, which the C compiler settles where the name is
+     * (report_names).
      */
     void check_bound(NamePath &path, bool as_type) {
         const std::string &name = path.segments[0].name;
@@ -926,9 +930,23 @@ private:
             bool right_kind = declared != nullptr && (declared->kind != CKind::Macro || declared->names_type == as_type);
             path.c_decl = right_kind ? declared : nullptr;
             add_finding(path, as_type, right_kind ? NameProblem::NotVisible : NameProblem::WrongKind);
-        } else if (in_file.entry == nullptr && !declares_export(name)) {
+        } else if (Symbol *exported = in_file.entry == nullptr ? export_symbol(name) : nullptr) {
+            bind_export_name(path, *exported, as_type);
+        } else if (in_file.entry == nullptr) {
             add_finding(path, as_type, NameProblem::Unknown);
         }
+    }
+
+    /** Bind the C symbol of `exported` to it, checked as its Cove name is (spec 2.4 rule 4), or report it as a type. */
+    static void bind_export_name(NamePath &path, Symbol &exported, bool as_type) {
+        if (as_type) {
+            error(path.loc(), "'" + path.spelling() + "' is not a type");
+
+            return;
+        }
+
+        path.sym = &exported;
+        path.by_c_name = true;
     }
 
     /**
@@ -1026,13 +1044,19 @@ private:
         return false;
     }
 
-    /** True if the generated C declares `name` as an `[[export]]` name, the module's own or an import's (spec 3.6). */
-    bool declares_export(const std::string &name) const {
-        auto through = [&](const Import &import) {
-            return import.target != nullptr && declares_export_name(_module, *import.target, name);
-        };
+    /**
+     * The function or variable the generated C declares by the C symbol `name`, the module's own or an import's (spec
+     * 2.4 rule 4, 3.6), or null.
+     */
+    Symbol *export_symbol(const std::string &name) const {
+        Symbol *found = exported_c_symbol(_module, _module, name);
 
-        return declares_export_name(_module, _module, name) || std::ranges::any_of(_module.imports.imports, through);
+        for (const Import &import : _module.imports.imports) {
+            found = found == nullptr && import.target != nullptr ? exported_c_symbol(_module, *import.target, name)
+                                                                 : found;
+        }
+
+        return found;
     }
 
     /**
@@ -1054,8 +1078,11 @@ private:
     }
 
     void resolve_value_name(NamePath &path) {
-        // A name not yet typed after `::`, which the parser reported (parse_name_path): left unbound, with no finding.
+        // A name not yet typed after `::`, which the parser reported (parse_name_path): left unbound, with no finding,
+        // but with what its head names, for the editor.
         if (path.segments.back().name.empty()) {
+            record_unfinished_head(path);
+
             return;
         }
 
@@ -1108,8 +1135,9 @@ private:
 
     /**
      * Resolve the impl forms of a qualified value name (spec 3.4): `T::f`, `T::Tr::f` and `Tr::m`, where `T` and `Tr`
-     * may be module-qualified and `T` may be `Self`, a C typedef of a struct or a Cove typedef of one (spec 3.7).
-     * Returns false for a plain `module::name`, which the caller resolves.
+     * may be module-qualified and `T` may be `Self`, a C typedef of a struct or a Cove typedef of one (spec 3.7),
+     * recording what `T` and `Tr` name as written in `path.qualifiers`. Returns false for a plain `module::name`, which
+     * the caller resolves.
      */
     bool resolve_impl_path(NamePath &path) {
         std::span<const Ident> segments = path.segments;
@@ -1122,14 +1150,17 @@ private:
 
         std::span<const Ident> rest = segments.subspan(head_length);
         const TagInfo *c_struct = is_self ? nullptr : c_typedef_struct(_module, segments.first(head_length));
+        path.qualifiers.assign(segments.size() - 1, {});
 
         if (c_struct != nullptr) {
+            path.qualifiers[head_length - 1].c_typedef = c_typedef_name(_module, segments.first(head_length));
             resolve_type_path(path, c_struct->sym, rest);
 
             return true;
         }
 
         Symbol *head = is_self ? _self_sym : lookup_module_level(_module, segments.first(head_length));
+        path.qualifiers[head_length - 1].sym = is_self ? nullptr : head;
 
         if (is_self) {
             path.self_impl = _self_impl;
@@ -1152,6 +1183,9 @@ private:
             // mock's `T::m`, where the typedef T names a built-in or pointer type (spec 3.8, 7.9)
             const SemType *named = typedef_head_type(*head, _types);
             resolve_type_path(path, named != nullptr ? impl_type_symbol(_impls, named) : nullptr, rest);
+        } else if (head->kind == SymbolKind::Typedef) {
+            error(path.loc(), "'" + head->name + "' in '" + path.spelling() + "' is not a struct or trait" +
+                                  self_call_advice(path));
         } else {
             error(path.loc(), "'" + head->name + "' in '" + path.spelling() + "' is not a struct or trait (spec 3.4)");
         }
@@ -1159,12 +1193,41 @@ private:
         return true;
     }
 
-    /** Explain a qualified name whose first segment is neither a module-level struct or trait nor a module. */
+    /** For `T::f` on a type no struct is, how an impl on it calls its static function (spec 3.4, 3.8). */
+    static std::string self_call_advice(const NamePath &path) {
+        return "; an impl's static functions on it are called as 'Self::" + path.segments.back().name +
+               "()' inside the impl (spec 3.4, 3.8)";
+    }
+
+    /** In `T::` with no name typed after it yet, record what `T` names (NamePath::qualifiers), as resolve_impl_path. */
+    void record_unfinished_head(NamePath &path) const {
+        size_t head_length = reference_length(_module, path.segments);
+
+        if (path.segments[0].name == "Self" || head_length >= path.segments.size()) {
+            return;
+        }
+
+        std::span<const Ident> head = std::span(path.segments).first(head_length);
+        path.qualifiers.assign(path.segments.size() - 1, {});
+        path.qualifiers[head_length - 1] = {lookup_module_level(_module, head), c_typedef_name(_module, head)};
+    }
+
+    /**
+     * Explain a qualified name whose first segment is neither a module-level struct or trait nor a module: a local, a
+     * C typedef, which is no struct, or another C name, by what it names; else an unknown module.
+     */
     void report_unknown_head(const NamePath &path) const {
         const std::string &first = path.segments[0].name;
+        std::string in = "'" + first + "' in '" + path.spelling() + "'";
+        const CName *c_typedef = c_typedef_name(_module, std::span(path.segments).first(1));
 
         if (find_local(first) != nullptr) {
-            error(path.loc(), "'" + first + "' in '" + path.spelling() + "' is not a struct, trait or module");
+            error(path.loc(), in + " is not a struct, trait or module");
+        } else if (c_typedef != nullptr) {
+            error(path.loc(), in + " is a C typedef of '" + describe_type(c_typedef->type) +
+                                  "', not a struct or trait" + self_call_advice(path));
+        } else if (_module.c_visible.has(first)) {
+            error(path.loc(), in + " is a C name, not a struct, trait or module");
         } else {
             error(path.loc(), "unknown module '" + first + "' in '" + path.spelling() + "'; is it imported?");
         }
@@ -1288,6 +1351,8 @@ private:
         if (trait == nullptr) {
             return;
         }
+
+        path.qualifiers[path.segments.size() - 2].sym = trait;
 
         const ImplInfo *impl = find_trait_impl(_impls, type, *trait);
         impl = impl == nullptr && generic != nullptr ? find_trait_impl(_impls, *generic, *trait) : impl;

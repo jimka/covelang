@@ -425,26 +425,38 @@ void bind_selected_names(Module &module, std::unordered_map<std::string, Loc> &b
                                         " declared in this module");
             note(own->loc, "declared here");
         } else if (bind_name(bindings, name.binding, name.binding_loc)) {
-            module.scope.imported[name.binding] = sym;
+            module.scope.imported[name.binding] = {sym, &name, {&import}};
         }
     }
 }
 
+/** A declaration a `*` import brings (spec 2.5), with the import. */
+struct WildcardName {
+    Symbol *sym = nullptr;
+    const Import *import = nullptr;
+};
+
 /**
- * Add to `names` what `import target { * };` brings (spec 2.5): for each name declared in `target` or a module it
- * re-exports, the non-static declarations `target::name` names, each once, or an empty entry when there are none.
+ * Add to `names` what `import { * };` of `import.target` brings (spec 2.5): for each name declared in the module or a
+ * module it re-exports, the non-static declarations `target::name` names, each with the import, or an empty entry when
+ * there are none.
  */
-void add_wildcard_names(const Module &target, std::unordered_map<std::string, std::vector<Symbol *>> &names) {
+void add_wildcard_names(const Import &import, std::unordered_map<std::string, std::vector<WildcardName>> &names) {
+    const Module &target = *import.target;
     std::vector<const Module *> modules{&target};
     modules.insert(modules.end(), target.reexports.begin(), target.reexports.end());
 
     for (const Module *module : modules) {
         for (const auto &[name, declared] : module->scope.symbols) {
-            for (Symbol *found : exported_declarations(target, name)) {
-                std::vector<Symbol *> &candidates = names[name];
+            std::vector<WildcardName> &candidates = names[name];
 
-                if (!found->is_static && std::ranges::find(candidates, found) == candidates.end()) {
-                    candidates.push_back(found);
+            for (Symbol *found : exported_declarations(target, name)) {
+                bool seen = std::ranges::count_if(candidates, [&](const WildcardName &c) {
+                    return c.sym == found && c.import == &import;
+                }) > 0;
+
+                if (!found->is_static && !seen) {
+                    candidates.push_back({found, &import});
                 }
             }
         }
@@ -453,22 +465,34 @@ void add_wildcard_names(const Module &target, std::unordered_map<std::string, st
 
 /**
  * Bind what the file's `*` imports bring, after every list: a declaration of the module or a listed name, Cove or C,
- * hides one, and a name two declarations give goes to `ambiguous_imports`, reported where used (spec 2.5).
+ * hides one; a name whose candidates hold one declaration is bound with each import that brings it, and one two
+ * declarations give goes to `ambiguous_imports`, reported where used (spec 2.5).
  */
-void bind_wildcard_names(Module &module, std::unordered_map<std::string, std::vector<Symbol *>> &names) {
+void bind_wildcard_names(Module &module, const std::unordered_map<std::string, std::vector<WildcardName>> &names) {
     ModuleScope &scope = module.scope;
 
-    for (auto &[name, found] : names) {
+    for (const auto &[name, found] : names) {
         auto lists = [&](const auto &line) { return std::ranges::count(line.names, name, &ImportedName::binding) > 0; };
 
         if (found.empty() || scope.find_own(name) != nullptr || std::ranges::any_of(module.imports.imports, lists)) {
             continue;
         }
 
-        if (found.size() == 1) {
-            scope.imported[name] = found[0];
+        std::vector<Symbol *> symbols;
+        ImportBinding binding{found[0].sym, nullptr, {}};
+
+        for (const WildcardName &each : found) {
+            binding.imports.push_back(each.import);
+
+            if (std::ranges::find(symbols, each.sym) == symbols.end()) {
+                symbols.push_back(each.sym);
+            }
+        }
+
+        if (symbols.size() == 1) {
+            scope.imported[name] = std::move(binding);
         } else {
-            scope.ambiguous_imports[name] = std::move(found);
+            scope.ambiguous_imports[name] = std::move(symbols);
         }
     }
 }
@@ -476,7 +500,7 @@ void bind_wildcard_names(Module &module, std::unordered_map<std::string, std::ve
 /** Bind the names the file's imports give, once every module's declarations are collected (bind_import_modules). */
 void bind_imports(Module &module) {
     std::unordered_map<std::string, Loc> imported_names; // where each selectively imported name was bound
-    std::unordered_map<std::string, std::vector<Symbol *>> wildcard_names; // what `*` imports bring, by name
+    std::unordered_map<std::string, std::vector<WildcardName>> wildcard_names; // what `*` imports bring, by name
 
     for (const Import &import : module.imports.imports) {
         if (import.target == nullptr) {
@@ -486,7 +510,7 @@ void bind_imports(Module &module) {
         bind_selected_names(module, imported_names, import, *import.target);
 
         if (import.is_wildcard) {
-            add_wildcard_names(*import.target, wildcard_names);
+            add_wildcard_names(import, wildcard_names);
         }
     }
 

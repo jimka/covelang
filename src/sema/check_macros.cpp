@@ -65,11 +65,22 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
     question.definitions += spelling + " {\n" + members + "};\n";
 }
 
+namespace {
+
+/** True if `type` is or holds a struct, union or enum, through pointers, arrays and functions. */
+bool holds_tag(const SemType *type) {
+    return type->kind == SemKind::Tag || std::ranges::any_of(type_parts(type), holds_tag);
+}
+
+} // namespace
+
 /**
- * An argument of a macro call as a value question writes it (spec 2.4): one kept as written or not checked by its
- * role, a literal and a name nothing binds or that names a C declaration, as written; a type as C spells it; any other,
- * a stand-in lvalue of its Cove type, `(*(__typeof__(int) *)0)`, whose Cove tags `question` gains. Empty, with `why`
- * set, when its type is unknown or depends on a type parameter.
+ * An argument of a macro call as a question writes it (spec 2.4): one kept as written or not checked by its role, a
+ * literal and a name nothing binds or that names a C declaration, as written; a type that holds no tag as C spells it,
+ * which names no declaration and lets `unsigned T` read; any other type as the stand-in typedef `__cove_arg_<n>`, and a
+ * value as a stand-in lvalue of its Cove type, `(*(__cove_arg_<n> *)0)`, whose typedef `question` gains with its Cove
+ * tags, so that what the stand-in names is no reference of the expansion's. `0`, with `why` set, when its type is
+ * unknown or depends on a type parameter: the answer's references still count.
  */
 std::string Checker::question_argument(Expr *arg, MacroQuestion &question, std::string &why) {
     bool literal = arg->kind == ExprKind::IntLiteral || arg->kind == ExprKind::FloatLiteral ||
@@ -95,38 +106,53 @@ std::string Checker::question_argument(Expr *arg, MacroQuestion &question, std::
         why = param != nullptr ? "an argument's type depends on '" + param->param->name.name + "'"
                                : "the type of its argument '" + arg->macro_arg_text + "' is unknown";
 
-        return "";
+        return "0";
     }
 
     add_cove_tags(type, true, question);
+    bool type_arg = arg->kind == ExprKind::TypeArg;
 
-    return arg->kind == ExprKind::TypeArg ? c_declaration(type, "")
-                                          : "(*(__typeof__(" + c_declaration(type, "") + ") *)0)";
+    if (type_arg && !holds_tag(type)) {
+        return c_declaration(type, "");
+    }
+
+    std::string stand_in = "__cove_arg_" + std::to_string(question.arguments++);
+    question.stand_ins += "typedef " + c_declaration(type, stand_in) + ";\n";
+
+    return type_arg ? stand_in : "(*(" + stand_in + " *)0)";
 }
 
-const SemType *Checker::macro_call_type(Expr *call) {
+const SemType *Checker::macro_call_type(Expr *call, bool statement) {
     MacroQuestion question;
     std::string why;
     std::string arguments;
 
     for (Expr *arg : call->args) {
-        std::string text = why.empty() ? question_argument(arg, question, why) : "";
-        arguments += (arguments.empty() ? "" : ", ") + text;
+        std::string reason;
+        arguments += (arguments.empty() ? "" : ", ") + question_argument(arg, question, reason);
+        why = why.empty() ? reason : why;
     }
 
     const MacroAnswer *answer = nullptr;
+    std::string text = call->lhs->name.segments.back().name + "(" + arguments + ")";
+    std::string probe = statement ? "void __cove_stmt__(void) {\n    " + text + ";\n}\n" : value_snippet(text);
 
-    if (why.empty() && _program.c_reader != nullptr) {
-        std::string text = call->lhs->name.segments.back().name + "(" + arguments + ")";
-        std::string snippet = question.declarations + question.definitions + value_snippet(text);
+    if (_program.c_reader != nullptr) {
+        std::string snippet = question.declarations + question.definitions + question.stand_ins + probe;
         answer = &_program.c_reader->ask(*_module, snippet, question.tags, call->loc.line);
-        call->addressable = answer->addressable;
-        why = answer->value == nullptr ? "with stand-ins for its arguments, C reports \"" + answer->problem + "\""
+        call->macro_answer = answer;
+        call->addressable = why.empty() && answer->addressable;
+        why = !why.empty()                ? why
+              : answer->value == nullptr  ? "with stand-ins for its arguments, C reports \"" + answer->problem + "\""
               : is_unknown(answer->value) ? "C gives it a type that Cove does not model"
                                           : "";
     }
 
-    if (answer == nullptr || is_unknown(answer->value)) {
+    if (statement) {
+        return _types.unknown();  // a statement's value is not used, so its question asks for none
+    }
+
+    if (answer == nullptr || !why.empty() || is_unknown(answer->value)) {
         _program.untyped_calls[call] = why;
 
         return _types.unknown();

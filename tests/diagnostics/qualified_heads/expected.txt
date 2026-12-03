@@ -1,0 +1,4 @@
+main.cove:9:1: error: 'plus' is not a type
+main.cove:12:12: error: 'size_t' in 'size_t::make' is a C typedef of 'unsigned long', not a struct or trait; an impl's static functions on it are called as 'Self::make()' inside the impl (spec 3.4, 3.8)
+main.cove:16:12: error: 'ulong' in 'ulong::make' is not a struct or trait; an impl's static functions on it are called as 'Self::make()' inside the impl (spec 3.4, 3.8)
+main.cove:20:12: error: 'printf' in 'printf::x' is a C name, not a struct, trait or module

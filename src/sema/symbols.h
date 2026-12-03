@@ -17,6 +17,8 @@ namespace cove {
 struct Module;
 struct ImplInfo;
 struct SemType;
+struct Import;
+struct ImportedName;
 
 enum class SymbolKind : uint8_t {
     Function,
@@ -94,6 +96,17 @@ struct Symbol {
     bool is_exported_inline() const;
 };
 
+/** A name an import binds unqualified (spec 2.5): what it names and what binds it. */
+struct ImportBinding {
+    Symbol *sym = nullptr;
+
+    /** The list entry that binds it; null for a name `*` brings. */
+    const ImportedName *entry = nullptr;
+
+    /** The entry's import, or each import whose `*` brings `sym`. */
+    std::vector<const Import *> imports;
+};
+
 /** Everything a module's file scope can see: its own symbols and the names its imports bind (spec 2.5). */
 struct ModuleScope {
     std::unordered_map<std::string, std::unique_ptr<Symbol>> symbols;
@@ -102,7 +115,7 @@ struct ModuleScope {
     std::unordered_map<std::string, Module *> module_bindings;
 
     /** Names bound unqualified by selective imports, `*` included (spec 2.5). */
-    std::unordered_map<std::string, Symbol *> imported;
+    std::unordered_map<std::string, ImportBinding> imported;
 
     /** Names that `*` imports give two or more declarations for, which are errors where used unqualified (spec 2.5). */
     std::unordered_map<std::string, std::vector<Symbol *>> ambiguous_imports;

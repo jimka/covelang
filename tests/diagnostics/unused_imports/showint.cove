@@ -1,0 +1,8 @@
+// A free trait impl: outside its trait's module, on a type this module does not declare, which only a bound finds.
+import show;
+
+impl show::Show for int {
+    int shown() const {
+        return *self;
+    }
+}

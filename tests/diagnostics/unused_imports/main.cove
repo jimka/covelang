@@ -11,6 +11,31 @@ import points;
 import marks;
 import cells;
 import calls;
+// Twin binds twin_a's, so twin_b and twin_c's `*` are unused.
+import twin_a { Twin };
+import twin_b;
+import twin_c { * };
+import counts;
+import shapes;
+import shapemid;
+import show;
+import showint;
+import noshow;
+import wrap;
+import incl;
+import inl;
+import avals;
+import objv;
+import objt;
+import usea;
+import reone { * };
+import retwo { * };
+import cbox;
+import cimpl;
+import vgeo;
+import vshapes { Area as Measure };
+import defs;
+import sized;
 
 int main() {
     struct tm *t = nullptr;
@@ -24,6 +49,15 @@ int main() {
     VECS_DECLARE(mark, mark);
     int cell = VECS_EMPTY(cell).n + point.n + mark.n;
     (void)cell;
+    Twin twin = { 1 };
+    int counted = VECS_TOTAL() + VECS_FIRST(shapemid::get()).n + show::print<int>(3) + noshow::nothing();
+    counted += twin.n + twin_c::twin_count() + wrap::wrap_count() + incl::incl_count() + defs::defs_count();
+    counted += inl::inl_count();
+    USE_OBJT *objt = nullptr;
+    Solo solo = { 1 };
+    counted += USEA + USE_OBJV + (objt != nullptr) + solo.n + cbox_t::make() + vgeo::VT::Measure::unit();
+    counted += VECS_AT(long).n + sized::sized();
+    (void)counted;
 
     return one() + text::size() - 3 + (int)layout::offset() + exported_three() - 3 + calls::call_deep();
 }

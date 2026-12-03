@@ -1,0 +1,7 @@
+import std::libc::io;
+
+#include "incl.h"
+
+int incl_count(void) {
+    return 0;
+}

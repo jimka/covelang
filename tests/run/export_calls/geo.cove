@@ -1,0 +1,15 @@
+// Functions that main.cove calls by their [[export]] names (spec 2.4, 3.6).
+[[export("plus")]] int add(int a, int b) {
+    return a + b;
+}
+
+struct Vec2 {
+    float x;
+    float y;
+}
+
+impl Vec2 {
+    [[export("vec2_norm1")]] float norm1() const {
+        return self.x + self.y;
+    }
+}

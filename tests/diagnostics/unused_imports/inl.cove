@@ -1,0 +1,6 @@
+import std::libc::string;
+import c "inl.h";
+
+int inl_count(void) {
+    return 0;
+}

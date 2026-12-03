@@ -1,0 +1,4 @@
+// A Cove typedef of a C tag, which sized.cove names in a macro's type argument.
+import std::libc::time;
+
+typedef struct tm Tm;

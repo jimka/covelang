@@ -287,8 +287,8 @@ private:
             _sorted.insert("binding\t" + file + '\t' + name + '\t' + target->file->path + '\n');
         }
 
-        for (const auto &[name, sym] : _module->scope.imported) {
-            _sorted.insert("import\t" + file + '\t' + name + '\t' + declared(*sym) + '\n');
+        for (const auto &[name, bound] : _module->scope.imported) {
+            _sorted.insert("import\t" + file + '\t' + name + '\t' + declared(*bound.sym) + '\n');
         }
     }
 
@@ -507,15 +507,19 @@ private:
             }
         };
 
-        auto add_symbols = [&add](const auto &symbols) {
-            for (const auto &[name, sym] : symbols) {
-                if (sym->kind == SymbolKind::Tag) {
-                    add(sym->tag_kind, name, target_of(declared_at(*sym)));
-                }
+        auto add_symbol = [&add](const std::string &name, const Symbol &sym) {
+            if (sym.kind == SymbolKind::Tag) {
+                add(sym.tag_kind, name, target_of(declared_at(sym)));
             }
         };
-        add_symbols(_module->scope.symbols);
-        add_symbols(_module->scope.imported);
+
+        for (const auto &[name, sym] : _module->scope.symbols) {
+            add_symbol(name, *sym);
+        }
+
+        for (const auto &[name, bound] : _module->scope.imported) {
+            add_symbol(name, *bound.sym);
+        }
 
         for (const CTag &c_tag : _module->c_visible.tags | std::views::values) {
             const TagInfo &tag = *c_tag.tag;
@@ -551,10 +555,11 @@ private:
                 auto bound = _module->scope.imported.find(listed.binding);
                 auto c_name = c_declared(c, listed.name);
 
-                if (bound != _module->scope.imported.end()) {
-                    std::string to = target_of(declared_at(*bound->second));
-                    record("use", Ident{listed.name, listed.loc}, symbol_kind(*bound->second), to);
-                    record("use", Ident{listed.binding, listed.binding_loc}, symbol_kind(*bound->second), to);
+                if (bound != _module->scope.imported.end() && bound->second.entry == &listed) {
+                    const Symbol &sym = *bound->second.sym;
+                    std::string to = target_of(declared_at(sym));
+                    record("use", Ident{listed.name, listed.loc}, symbol_kind(sym), to);
+                    record("use", Ident{listed.binding, listed.binding_loc}, symbol_kind(sym), to);
                 } else if (c_name) {
                     record("use", Ident{listed.name, listed.loc}, c_name->first, c_target(*c_name->second));
                 }
@@ -727,17 +732,16 @@ private:
         }
     }
 
-    /** An impl's head, as `path` records it, or its qualifiers and its last segment to head_target's declaration. */
+    /** An impl's head: its module segment, then its last segment to head_target's declaration. */
     void impl_head(const ImplDecl &impl) {
         const NamePath &head = impl.target;
 
-        if (head.segments.empty() || head.sym == nullptr || head.sym->module != nullptr) {
-            path(head, nullptr, true);
-
+        if (head.segments.empty()) {
             return;
         }
 
-        qualifiers(head, nullptr);
+        module_use(head.c_module);  // `m` of `impl m::ctype`, which resolution dropped
+        qualifiers(head);
         auto [kind, to] = head_target(impl);
 
         if (to != NO_TARGET) {
@@ -746,11 +750,11 @@ private:
     }
 
     /**
-     * What an impl's head names, which `Self` names in it too, as an index kind and a target, once per impl: what
-     * resolution bound it to; or, when its symbol is the one collection made for a C struct, a C typedef or an
-     * instance, which has no module and no place, what its name names (type_name_target); for a head written as a
-     * type (`impl box_t *`, `impl struct tm *`, `impl int`), the declaration it names through pointers, by its spelling
-     * or else its type (type_target), none for a built-in type.
+     * What an impl's head names, which `Self` names in it too, as an index kind and a target, once per impl: the
+     * declaration its name names as written (ImplDecl::head), a typedef or an instance's generic too; a C typedef by
+     * its header place; the C struct of `impl struct X`; for a head written as a type (`impl box_t *`, `impl struct tm
+     * *`, `impl int`), the declaration it names through pointers, by its spelling or else its type (type_target),
+     * none for a built-in type.
      */
     std::pair<const char *, std::string> head_target(const ImplDecl &impl) {
         auto known = _heads.find(&impl);
@@ -764,37 +768,15 @@ private:
 
         if (impl.type != nullptr) {
             found.second = type_target(impl.type, head.sym != nullptr ? head.sym->type : nullptr);
-        } else if (!head.segments.empty() && (head.sym == nullptr || head.sym->module != nullptr)) {
-            found = name_target(head, true);
-        } else if (!head.segments.empty()) {
-            found = type_name_target(head.segments, impl.target_is_tag);
+        } else if (impl.head != nullptr && impl.head->module != nullptr) {
+            found = {symbol_kind(*impl.head), target_of(declared_at(*impl.head))};
+        } else if (head.c_decl != nullptr) {
+            found = {"type", c_target(*head.c_decl)};
+        } else if (impl.target_is_tag && head.sym != nullptr) {
+            found = {"struct", impl_type_place(*head.sym)};
         }
 
         return _heads.emplace(&impl, found).first->second;
-    }
-
-    /**
-     * What a written impl type name names, as an index kind and a target, as collection and resolution look it up
-     * (collect_impls.cpp, `resolve_impl_path`): the C tag of `struct tag`, the C typedef no Cove declaration hides,
-     * else the Cove declaration, an instance's generic or a Cove typedef of a C struct; `type` and NO_TARGET for none.
-     */
-    std::pair<const char *, std::string> type_name_target(std::span<const Ident> segments, bool is_tag) {
-        const CName *c = is_tag ? nullptr : c_typedef_name(*_module, segments);
-        TagInfo *in_file = is_tag ? c_tag_in(*_module, TagKind::Struct, segments.back().name) : nullptr;
-        TagInfo *tag = is_tag && in_file == nullptr ? _program.types.find_c_tag(TagKind::Struct, segments.back().name)
-                                                    : in_file;
-        const Symbol *sym = c == nullptr && tag == nullptr ? lookup_module_level(*_module, segments) : nullptr;
-
-        if (c != nullptr) {
-            return {"type", c_target(*c)};
-        }
-
-        if (tag != nullptr) {
-            return {"struct", target_of(tag->c_place)};
-        }
-
-        return sym != nullptr && sym->module != nullptr ? std::pair{symbol_kind(*sym), target_of(sym->loc)}
-                                                        : std::pair{"type", NO_TARGET};
     }
 
     /** Type parameters, and the traits their bounds name. */
@@ -1027,7 +1009,7 @@ private:
             record("use", function.member, "method", target_of(declared != nullptr ? declared->name.loc : Loc{}),
                    described(function.sem));
         } else if (function.kind == ExprKind::Name && call.method != nullptr) {
-            qualifiers(function.name, call.method);
+            qualifiers(function.name);
             const Ident &last = function.name.segments.back();
             record("use", last, "method", target_of(call.method->loc), described(function.sem));
         } else if (function.kind == ExprKind::Name && function.name.c_decl != nullptr &&
@@ -1058,7 +1040,7 @@ private:
         }
 
         module_use(name.c_module);  // `m` of `m::cname`, which resolution dropped
-        qualifiers(name, name.sym);
+        qualifiers(name);
         auto [kind, to] = name_target(name, as_type);
 
         if (kind != nullptr) {
@@ -1160,16 +1142,13 @@ private:
     }
 
     /**
-     * The segments before a name's last: a module, else for `Self` what its impl's head names, else what the first one
-     * names in this file (a typedef of a struct), else the trait or the type of the impl that defines `function`,
-     * which the name names or calls (`T::Tr`), the type as the name spells it (type_name_target).
+     * The segments before a name's last, by what resolution recorded (NamePath::qualifiers): a module, `Self` by what
+     * its impl's head names, a symbol at its declaration, a C typedef at its header place.
      */
-    void qualifiers(const NamePath &name, const Symbol *function) {
-        const ImplInfo *impl = function != nullptr ? function->impl : nullptr;
-
+    void qualifiers(const NamePath &name) {
         for (size_t i = 0; i + 1 < name.segments.size(); i++) {
             const Ident &ident = name.segments[i];
-            const Symbol *seen = i == 0 ? find_unqualified(_module->scope, ident.name) : nullptr;
+            const Qualifier qualifier = i < name.qualifiers.size() ? name.qualifiers[i] : Qualifier{};
 
             if (module_use(ident)) {
                 continue;
@@ -1178,13 +1157,10 @@ private:
             if (i == 0 && name.self_impl != nullptr) {
                 auto [kind, to] = head_target(*name.self_impl);
                 record("use", ident, kind, to);
-            } else if (seen != nullptr && seen->module != nullptr) {
-                record("use", ident, symbol_kind(*seen), target_of(seen->loc));
-            } else if (impl != nullptr && impl->trait != nullptr && impl->trait->name == ident.name) {
-                record("use", ident, "interface", target_of(declared_at(*impl->trait)));
-            } else if (impl != nullptr) {
-                auto [kind, to] = type_name_target(std::span(name.segments).first(i + 1), false);
-                record("use", ident, kind, to);
+            } else if (qualifier.sym != nullptr && qualifier.sym->module != nullptr) {
+                record("use", ident, symbol_kind(*qualifier.sym), target_of(declared_at(*qualifier.sym)));
+            } else if (qualifier.c_typedef != nullptr) {
+                record("use", ident, "type", c_target(*qualifier.c_typedef));
             }
         }
     }

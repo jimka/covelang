@@ -1,0 +1,8 @@
+// A macro of the file that nothing expands uses no import.
+import std::libc::string;
+
+#define DEFS_LEN(s) strlen(s)
+
+int defs_count(void) {
+    return 0;
+}

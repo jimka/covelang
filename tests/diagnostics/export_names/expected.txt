@@ -1,0 +1,4 @@
+main.cove:5:5: warning: result of 'plus()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:6:11: error: 'plus' takes 2 arguments, but 1 was given
+main.cove:7:25: error: 'box_width' takes 1 argument, but 2 were given
+main.cove:8:11: error: 'ident' is not declared (spec 2.4)

@@ -1,0 +1,19 @@
+// Functions whose [[export]] names main.cove calls (spec 2.4, 3.6).
+[[export("plus")]] int add(int a, int b) {
+    return a + b;
+}
+
+struct Box {
+    int w;
+}
+
+impl Box {
+    [[export("box_width")]] int width() const {
+        return self.w;
+    }
+}
+
+// A generic's export name only prefixes its copies, so no C declaration has it (spec 8.5).
+[[export("ident")]] T id<T>(T x) {
+    return x;
+}

@@ -1,0 +1,8 @@
+// A struct of the name main.cove lists from twin_a, which its `*` would bring, and a function main.cove calls qualified.
+struct Twin {
+    int n;
+}
+
+int twin_count(void) {
+    return 0;
+}
