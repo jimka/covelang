@@ -305,7 +305,7 @@ use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)|call|
 
 The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used. A C struct's members and a C tag have the places their header declares them at, a tag's definition when the headers define it. The header cache keeps these places. Every line starts with its kind, and each kind has the number of fields given here; a reader takes the lines of the kinds below by that first field and skips a line of another kind or another number of fields, which a later version may add.
 
-Each file's names are followed by its `block` lines, a `partial` line for each of its function bodies with a syntax error, and its `dot` lines. After the names of every file come the `binding`, `callable`, `cdecl`, `cname`, `csee`, `doc`, `export`, `exported`, `hidden`, `impl`, `implements`, `import`, `importentry`, `importstmt`, `item`, `list`, `module`, `qualifier`, `span`, `static`, `tag`, `test`, `type`, `untyped` and `unused` lines below, sorted, then the `member` lines, then the `scope` lines, the `header` lines, the `skip` lines, and last the `keyword` lines. An editor reads these lines in place of the text: it parses no source for structure.
+Each file's names are followed by its `block` lines, a `partial` line for each of its function bodies with a syntax error, and its `dot` lines. After the names of every file come the `binding`, `callable`, `cdecl`, `cname`, `csee`, `doc`, `export`, `exported`, `hidden`, `impl`, `implements`, `import`, `importentry`, `importstmt`, `item`, `list`, `module`, `qualifier`, `span`, `static`, `tag`, `test`, `type`, `untyped` and `unused` lines below, sorted, then the `member` lines, then the `scope` lines, the `header` lines, the `skip` lines, the `importable` lines, and last the `keyword` lines. An editor reads these lines in place of the text: it parses no source for structure.
 
 A `span` line, seven fields, gives the lines of a declaration: `span`, the place of its name, its first line, the last line of its signature and its last line. A function's first line is that of its declaration's first token, an attribute or `static` included, its signature ends at its declarator's last token, its `)` or `const`, and it ends at its `;` or its body's `}`; a variable's signature ends before its `=`; a struct, union, enum or trait ends at its `}`; a parameter starts at its type. A C declaration that a line names has one from the extent libclang gives it, its signature as long as it is. An editor shows a declaration from its first line to its signature's last, cut where its doc comment, the `doc` line's, starts on that line. For `static int` over `twice(int x) {` on the next line, with its body's `}` three lines further:
 
@@ -466,6 +466,15 @@ unused|source/main.cove|7|1|*
 ```
 
 When the check found an error, no import is judged, and one `unused` line of two fields, `unused` and the number of errors, as in `unused|1`, comes before the `keyword` lines instead, so an editor knows that its unused imports are not known.
+
+An `importable` line, four fields, gives each module an import could name in this build: `importable`, the module's file, its module path, and `1` for a test file of the source root ([spec 7.8](spec.md#78-tests)), which an editor offers only in a test file, else `0`. They are the modules the program loads, the entry and test files included, and every other module that [Finding modules](#finding-modules) finds in the source root, the `COVE_PATH` directories and the system directory, by its target file where the build's architecture has one ([spec 2.7](spec.md#27-target-files)), unsaved files included. A module whose import cannot tell its file while the target is unknown is left out. Where a `module` line names the files the program loads, these name what an import could load. They are sorted by module path, and the check walks the search directories for them, following links as module search does, skipping directories whose names cannot be a module segment and links back to a directory they are in:
+
+```text
+importable|source/geo.cove|geo|0
+importable|source/geo_test.cove|geo_test|1
+importable|source/net/http.cove|net::http|0
+importable|/usr/local/lib/cove/std/io.cove|std::io|0
+```
 
 Last comes a `keyword` line, two fields, for each keyword of the language, such as `keyword|return`.
 
