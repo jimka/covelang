@@ -26,11 +26,7 @@ These defaults were accepted as they stand, to be revisited once there is more e
 - The syntax is strictly `compose <type> <name>;`, with no qualifiers, attributes, several fields, bit-fields, arrays or initializers.
 - Mixing rule: whole-initializing any composed field on a promoted name's path conflicts with that promoted name. An explicit path (`.base = {…}, .base.x = 1`) keeps C's override meaning.
 - **Macro members** (POSIX `sa_handler`) are not promoted through a composed C struct; the lookup reports no member, and the full path works.
-- **Brace lists of C structs** are followed like a Cove struct's, from the members their header defines.
-
-## Plan choices
-
-Not the user's; open to change (`plans/implemented/checker-c-rules.md`, 2026-12-02): where an item's place depends on what Cove cannot see, the warning comes at the first later item whose meaning depends on its place, a literal that would become a `Str` or a brace list, not at the cause; an item that brace elision puts in a 3-lane vector's hidden fourth lane is an error; a literal converted to `Str` that brace elision placed is printed with the designators of its place, `{.e.key = { "one", sizeof("one") - 1 }, 1, 2}`.
+- **Brace lists of C structs** are followed like a Cove struct's, from the members their header defines; the rules of brace lists are in [Brace lists](brace-lists.md).
 
 ## Known gaps
 
