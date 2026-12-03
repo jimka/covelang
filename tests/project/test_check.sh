@@ -115,6 +115,14 @@ fails "source/fresh.cove:2:12: error:" "$COVE" check --unsaved < <(unsaved_fresh
 printf '[[test]]\nvoid fresh() {\n    int x = 1 +;\n}\n' >test.buffer
 fails "source/fresh_test.cove:3:16: error:" "$COVE" check --tests --unsaved \
     < <(printf '%s source/fresh_test.cove\n' "$(wc -c <test.buffer)"; cat test.buffer)
+# An unsaved test file under a link to a directory outside the source root is found under the link's path, as a
+# saved one is.
+mkdir outside
+ln -s ../outside source/ext
+fails "source/ext/fresh_test.cove:3:16: error:" "$COVE" check --tests --unsaved \
+    < <(printf '%s source/ext/fresh_test.cove\n' "$(wc -c <test.buffer)"; cat test.buffer)
+rm source/ext
+rmdir outside
 rm -r build/debug-test  # the test build's caches, which the checks below do not expect yet
 fails "cove: error: '--unsaved' needs '<bytes> <path>' lines on stdin, each followed by that many bytes" \
     "$COVE" check --unsaved < <(printf '99 source/extra.cove\n0123456789')
