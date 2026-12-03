@@ -368,6 +368,11 @@ test -z "$(find build/debug-test -name '*.results')"
 # Nothing selected, and what cove test does not take.
 fails "no test matches 'nothing'" "$COVE" test --filter nothing
 fails "'test' takes no file" "$COVE" test source/limits_test.cove
+# A project's test file checked alone is an ordinary module: only a project has test files (spec 7.8).
+fails "source/limits_test.cove:20:3: error: [[test]] marks an exported function 'void name()' with a body, at \
+the file scope of a *_test.cove file in a project's source root (spec 7.8): 'source/limits_test.cove' is not a \
+test file, as the build is of a single file named on the command line, and only a project's build has test files" \
+    "$COVE" check source/limits_test.cove
 fails "'--' belongs to 'cove run'" "$COVE" test -- x
 fails "'--filter' belongs to 'cove test'" "$COVE" build --filter x
 fails "needs a positive number" "$COVE" test --timeout 0
@@ -431,7 +436,7 @@ case_fails() {
 case_fails "no *_test.cove files" other.cove 'int x;\n'
 case_fails "no [[test]] functions found" a_test.cove 'int x;\n'
 # A mark's error names the first condition its symbol fails (spec 7.8).
-marks="a *_test.cove file in the source root (spec 7.8)"
+marks="a *_test.cove file in a project's source root (spec 7.8)"
 case_fails "$marks: 't' takes parameters" a_test.cove '[[test]] void t(int x) { (void)x; }\n'
 case_fails "$marks: 't' takes parameters" a_test.cove '[[test]] void t(...) {}\n'
 case_fails "$marks: 't' is static" a_test.cove '[[test]] static void t() {}\n'
@@ -443,8 +448,10 @@ case_fails "$marks: 'x' is not a function" a_test.cove '[[test]] int x;\n[[test]
 case_fails "$marks: 'u' has no body" a_test.cove '[[test]] void u(void);\n[[test]] void t() {}\n'
 printf '[[test]] void f() {}\n' >case/source/util.cove
 printf 'import util;\n[[test]] void t() {}\n' >case/source/a_test.cove
+# A project's build gives no reason beyond the file's: the single file's reason is not its.
 (cd case && fails "source/util.cove:1:3: error: [[test]] marks an exported function 'void name()' with a body, at the \
-file scope of $marks: 'source/util.cove' is not a test file" "$COVE" test --cc "${CC:-cc}")
+file scope of $marks: 'source/util.cove' is not a test file" "$COVE" test --cc "${CC:-cc}" &&
+    [[ $stderr != *"single file"* ]])
 
 # A mark's error stops no later check, and cove check --tests still prints the index.
 printf 'struct S { int x; }\n[[test]] static void f(void) {}\n[[test]] void t() { struct S s = {}; (void)s.y; }\n' \

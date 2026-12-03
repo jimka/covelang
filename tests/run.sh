@@ -174,8 +174,8 @@ for script in tests/project/test_*.sh; do
     fi
 done
 
-# Whole files go in order into one directory per document, so a later one imports an earlier one; one with main is
-# built, any other is only emitted, both with -Werror.
+# Whole files go in order into one directory per document, so a later one imports an earlier one; a test file is
+# checked in a project's test build, one with main is built, any other is only emitted, all with -Werror.
 for doc in README.md docs/*.md docs/std/*.md; do
     tree="$TMP/doc-trees/$doc"
 
@@ -198,7 +198,13 @@ for doc in README.md docs/*.md docs/std/*.md; do
         mkdir -p "$(dirname "$file")"
         cp "$TMP/block$line" "$file"
 
-        if grep -q '^int main(' "$file"; then
+        # Only a project has test files (spec 7.8): a test file is checked in a project whose source root holds the
+        # document's files so far, in its test build.
+        if [[ $path == *_test.cove ]]; then
+            rm -rf "$TMP/doc-project" && mkdir -p "$TMP/doc-project/source" && cp -r "$tree/." "$TMP/doc-project/source"
+            printf '[project]\nname = "doc"\n' >"$TMP/doc-project/cove.project"
+            (cd "$TMP/doc-project" && "$COVE" check --tests -Werror) </dev/null >/dev/null 2>"$TMP/stderr"
+        elif grep -q '^int main(' "$file"; then
             "$COVE" build "$file" --root "$tree" -d "$TMP/doc-c" -o "$TMP/doc-exe" -Werror "${STRICT_C[@]}" </dev/null >/dev/null 2>"$TMP/stderr"
         else
             "$COVE" emit "$file" --root "$tree" -d "$TMP/doc-c" -Werror </dev/null >/dev/null 2>"$TMP/stderr"

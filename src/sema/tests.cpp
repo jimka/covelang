@@ -21,9 +21,6 @@ namespace cove {
 
 namespace {
 
-/** The end of a test file's module name, `scores_test` for `scores_test.cove` (spec 7.8). */
-constexpr std::string_view TEST_MODULE_SUFFIX = "_test";
-
 /** The attribute `[[name]]` of any declaration of a module's function or variable, or null. */
 const Attribute *test_attribute(const Symbol &sym, std::string_view name) {
     const Attribute *attr = nullptr;
@@ -40,13 +37,17 @@ const Attribute *test_attribute(const Symbol &sym, std::string_view name) {
 
 /**
  * Why `sym` cannot be a test, the first condition it fails, or "" when it can: a test is a function of a test file, at
- * file scope, exported, with a body, not generic, taking no parameters and returning void (spec 7.8).
+ * file scope, exported, with a body, not generic, taking no parameters and returning void (spec 7.8). Outside a
+ * project's build no file is a test file, which the problem says, as a `*_test.cove` file may look like one there.
  */
-std::string mark_problem(const Symbol &sym) {
+std::string mark_problem(const Program &program, const Symbol &sym) {
     std::string name = "'" + sym.name + "'";
 
-    if (!is_test_module(*sym.module)) {
-        return "'" + sym.module->file->path + "' is not a test file";
+    if (!sym.module->is_test_module) {
+        return "'" + sym.module->file->path + "' is not a test file" +
+               (program.project_build ? ""
+                                      : ", as the build is of a single file named on the command line, and only a "
+                                        "project's build has test files");
     }
 
     if (sym.kind != SymbolKind::Function) {
@@ -77,7 +78,7 @@ const Symbol *replaced_function(const ImplTable &impls, const Symbol &sym) {
 
     const Symbol *hidden = hiding_function(impls, *type->tag->sym, sym);
 
-    return hidden != nullptr && !is_test_module(*hidden->module) ? hidden : nullptr;
+    return hidden != nullptr && !hidden->module->is_test_module ? hidden : nullptr;
 }
 
 /** Report `sym` if a test build cannot hold it. Returns false after an error. */
@@ -88,7 +89,7 @@ bool check_test_build(const Program &program, const Symbol &sym) {
         return false;
     }
 
-    if (!is_test_module(*sym.module)) {
+    if (!sym.module->is_test_module) {
         return true;
     }
 
@@ -161,7 +162,7 @@ bool report_marks(const std::vector<Token> &tokens, const Marks &marks, const st
 
         if (found == marks.end() || !problem.empty()) {
             error(mark->loc, "[[" + std::string(mark->text) + "]] marks an exported function 'void name()' with a "
-                             "body, at the file scope of a *_test.cove file in the source root (spec 7.8)" +
+                             "body, at the file scope of a *_test.cove file in a project's source root (spec 7.8)" +
                                  (problem.empty() ? "" : ": " + problem));
             ok = false;
         }
@@ -203,7 +204,7 @@ bool accept_marks(const Symbol &sym, const std::string &problem, Marks &marks) {
 bool check_symbol(Program &program, const Symbol &sym, Marks &marks) {
     bool ok = !program.is_test_build() || check_test_build(program, sym);
 
-    if (accept_marks(sym, mark_problem(sym), marks) && program.is_test_build()) {
+    if (accept_marks(sym, mark_problem(program, sym), marks) && program.is_test_build()) {
         program.tests.push_back(&sym);
     }
 
@@ -324,10 +325,6 @@ std::string mock_refusal(const Program &program, const Module &module, const Nam
 
 } // namespace
 
-bool is_test_module(const Module &module) {
-    return module.in_source_root && module.name.ends_with(TEST_MODULE_SUFFIX);
-}
-
 std::string test_name(const Symbol &test) {
     return test.module->name + "::" + test.name;
 }
@@ -431,7 +428,7 @@ bool collect_tests(Program &program) {
         size_t first = program.tests.size();
 
         for (const auto &[name, sym] : module->scope.symbols) {
-            if (program.is_test_build() && sym->c_name == "main" && !is_test_module(*module)) {
+            if (program.is_test_build() && sym->c_name == "main" && !module->is_test_module) {
                 sym->c_name = module->mangle_prefix + "__main";
                 sym->was_main = true;
             }
@@ -446,7 +443,7 @@ bool collect_tests(Program &program) {
         ok = report_marks(module->tokens, marks, "") && ok;
         bool helper = imported_by_tests(program, *module);
 
-        if (ok && program.is_test_build() && is_test_module(*module) && program.tests.size() == first && !helper) {
+        if (ok && program.is_test_build() && module->is_test_module && program.tests.size() == first && !helper) {
             warning(Loc{.file = module->file.get(), .line = 1, .col = 1}, "this test file has no [[test]] function");
         }
 

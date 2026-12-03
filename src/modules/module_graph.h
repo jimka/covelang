@@ -63,7 +63,7 @@ struct Importable {
     /** The module's file, as diagnostics name it. */
     std::string file;
 
-    /** Whether it is a test file of the source root (spec 7.8), which an editor offers only in a test file. */
+    /** Whether it is a test file of a project's source root (spec 7.8), which an editor offers only in a test file. */
     bool test_file = false;
 };
 

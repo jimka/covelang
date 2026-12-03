@@ -175,6 +175,13 @@ struct Module {
     /** Found in the source root, not in COVE_PATH or the system directory (spec 2.6): strict C visibility applies. */
     bool in_source_root = false;
 
+    /**
+     * A test file (spec 7.8): a module of a project's source root whose name ends in `_test`, in every build of the
+     * project, never in a single file's build; set by add_module (test_module). is_test_file marks a test build's
+     * entries.
+     */
+    bool is_test_module = false;
+
     /** A test file of a test build (spec 7.8), which reaches every module's statics (spec 7.9); set by load_tests. */
     bool is_test_file = false;
 };
@@ -243,6 +250,12 @@ struct Program {
 
     /** Whether this is the program `cove test` builds. */
     bool is_test_build() const { return !test_modules.empty(); }
+
+    /**
+     * Built from a project's `source/`, not from a file named on the command line: only a project has test files
+     * (spec 7.8); set by the driver.
+     */
+    bool project_build = false;
 
     /**
      * Strongly connected components of the import graph, dependencies first. Modules in one component import each
