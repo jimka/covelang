@@ -144,7 +144,7 @@ expect "sum 64 "
 
 # R6, R7: nothing selected, and --bench outside cove test.
 fails "no bench matches 'nothing'" "$COVE" test --bench --filter nothing
-fails "'--filter', '--timeout' and '--bench' belong to 'cove test'" "$COVE" build --bench
+fails "'--bench' belongs to 'cove test'" "$COVE" build --bench
 
 # in_case FILE CONTENT: a project of its own whose only test file is source/FILE, holding CONTENT; prints its directory.
 in_case() {

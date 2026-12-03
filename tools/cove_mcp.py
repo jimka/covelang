@@ -123,7 +123,8 @@ def call_tool(kind: str, arguments: dict[str, Any]) -> dict[str, Any]:
     file's directory.
 
     Returns:
-        The tool's result: cove's stdout, followed by its stderr when it failed, with `isError` then set.
+        The tool's result: cove's stdout, followed by its stderr, which holds the diagnostics of a check with errors also
+        when cove answers, with `isError` set when it failed.
     """
     path = arguments.get("path", ".")
     cove, note = cove_for(path)
@@ -140,7 +141,7 @@ def call_tool(kind: str, arguments: dict[str, Any]) -> dict[str, Any]:
     except (OSError, subprocess.TimeoutExpired) as e:
         return {"content": [{"type": "text", "text": str(e)}], "isError": True}
 
-    text = (done.stdout if done.returncode == 0 else done.stdout + done.stderr) + note
+    text = done.stdout + done.stderr + note
 
     return {"content": [{"type": "text", "text": text}], "isError": done.returncode != 0}
 

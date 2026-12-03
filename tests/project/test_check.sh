@@ -182,12 +182,13 @@ fails "source/extra_test.cove:3:32: error: expected an expression, found ';'" "$
 fails "source/extra_test.cove:3:32" timeout 20 flock build/debug-test.lock "$COVE" check --tests
 [ "$status" -eq 1 ]
 
-# A single file: nothing beside it; its header cache is cove run's.
+# A single file: nothing beside it; its header cache is cove run's, beside the compiler's target (docs/build.md, Checking).
 mkdir loose
 printf 'import c "stdio.h";\n\nint main() {\n    return 0;\n}\n' >loose/one.cove
 (cd loose && XDG_CACHE_HOME="$PWD/../cache" "$COVE" check one.cove)
 [ "$(ls loose)" == one.cove ]
-[ "$(stamps cache | sed 's/ .*//')" == "cove/run/$(ls cache/cove/run)/c/cove-c-headers.cache" ]
+[ "$(stamps cache | sed 's/ .*//' | grep -v '^cove/target/')" == "cove/run/$(ls cache/cove/run)/c/cove-c-headers.cache" ]
+[ "$(ls cache/cove/target | wc -l)" -eq 1 ]
 cached=$(stamps cache | grep 'cove-c-headers.cache ')
 (cd loose && XDG_CACHE_HOME="$PWD/../cache" "$COVE" run one.cove)
 [ "$(stamps cache | grep 'cove-c-headers.cache ')" == "$cached" ]

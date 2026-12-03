@@ -32,7 +32,8 @@ std::vector<std::unordered_map<std::string, CAnswer>> probe_c_names(const Progra
  * Preprocess each module whose own preprocessor lines hold a conditional with the C compiler of `cmd` and the build's
  * flags, in one `-E` run over probe files in `c_dir`, through the answers `cove-c-kept.cache` keeps, and drop the lines
  * it skips (drop_skipped_lines), so that every later stage, libclang's reading included, sees the lines the build
- * compiles (spec 2.4); then report each `#include` those lines hold inside a body (report_misplaced_includes).
+ * compiles (spec 2.4); then report each `#include` those lines hold inside a body (report_misplaced_includes). Sets
+ * `program.preprocessed_files` to the files that run included, also when it fails.
  *
  * @returns false after reporting the compiler's errors at their places, why the compiler could not tell, or a
  * misplaced `#include`.
@@ -49,5 +50,14 @@ bool decide_conditionals(Program &program, const CcCommand &cmd, const std::stri
  */
 std::vector<EnumAnswer> probe_enum_types(Program &program, const CcCommand &cmd, const std::string &c_dir,
                                          const std::vector<EnumQuestion> &questions, std::set<std::string> &kept);
+
+/**
+ * The target triple `<cmd.cc> <cmd.cflags> -dumpmachine` prints, which picks target files (spec 2.7), kept in
+ * `<cache_dir>/<command_key(cmd)>` so that a later run with the same compiler and flags runs none; no cache for an
+ * empty `cache_dir`.
+ *
+ * @returns the triple, or "" with `problem` saying why when the compiler cannot be started or gives none.
+ */
+std::string c_target(const CcCommand &cmd, const std::string &cache_dir, std::string &problem);
 
 } // namespace cove

@@ -9,6 +9,7 @@
 #include <csignal>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -42,43 +43,65 @@ constexpr std::chrono::milliseconds STOP_POLL{10};
 /** Cursor home, then erase the screen (ECMA-48 CUP and ED 2), which keeps the scrollback. */
 constexpr const char *CLEAR_SCREEN = "\x1b[H\x1b[2J";
 
-/** The paths and content digests of cove.project and of the `.cove` and `.h` files under `roots`, dot-names skipped. */
-std::string watched_state(const std::vector<std::string> &roots) {
-    std::vector<std::string> files = {PROJECT_FILE};
+/** What the watcher watches: each file's path and its content's digest, or UNREADABLE. */
+using WatchedState = std::map<std::string, std::string>;
 
-    for (const std::string &root : roots) {
-        std::error_code ec;
-        fs::recursive_directory_iterator entry(root, fs::directory_options::skip_permission_denied, ec);
+/** The digest of a file that cannot be read, so that creating a file where a run looked for one changes the state. */
+constexpr const char *UNREADABLE = "-";
 
-        for (; !ec && entry != fs::recursive_directory_iterator(); entry.increment(ec)) {
-            std::string name = entry->path().filename().string();
+/**
+ * The state of cove.project, of the `.cove` and `.h` files under `source`, dot-names skipped, so that a new file there
+ * starts a run, and of `listed`, the files the last run read or looked for.
+ */
+WatchedState watched_state(const std::vector<std::string> &listed) {
+    std::vector<std::string> files = listed;
+    files.emplace_back(PROJECT_FILE);
+    std::error_code ec;
+    fs::recursive_directory_iterator entry("source", fs::directory_options::skip_permission_denied, ec);
 
-            if (name.starts_with('.')) {
-                entry.disable_recursion_pending();  // a dot-directory's files are skipped too
-            } else if (name.ends_with(".cove") || name.ends_with(".h")) {
-                files.push_back(entry->path().string());
-            }
+    for (; !ec && entry != fs::recursive_directory_iterator(); entry.increment(ec)) {
+        std::string name = entry->path().filename().string();
+
+        if (name.starts_with('.')) {
+            entry.disable_recursion_pending();  // a dot-directory's files are skipped too
+        } else if (name.ends_with(".cove") || name.ends_with(".h")) {
+            files.push_back(entry->path().string());
         }
     }
 
-    std::ranges::sort(files);
-    std::string state;
+    WatchedState state;
 
-    // A file that cannot be read counts as empty, so one unreadable header does not hide the changes of the others.
     for (const std::string &file : files) {
         std::string text;
-        read_file(file, text);
-        state += file + "\n" + text_digest(text) + "\n";
+        state[file] = read_file(file, text) ? text_digest(text) : UNREADABLE;
     }
 
     return state;
+}
+
+/** The lines of the watch list at `path` (WATCH_LIST), the files a run read or looked for; none if it cannot be read. */
+std::vector<std::string> read_watch_list(const std::string &path) {
+    std::string text;
+    std::vector<std::string> lines;
+
+    if (!read_file(path, text)) {
+        return lines;
+    }
+
+    for (size_t start = 0; start < text.size();) {
+        size_t end = std::min(text.find('\n', start), text.size());
+        lines.push_back(text.substr(start, end - start));
+        start = end + 1;
+    }
+
+    return lines;
 }
 
 /**
  * Start `argv` in `dir`, where cove was started, so that it takes relative paths, a relative `COVE_PATH` entry among
  * them, as the command alone would; cove stays in the project directory.
  *
- * @returns the child's pid, or -1 if it could not be started.
+ * @returns the child's pid, or -1 if it could not be started (start_failure says why).
  */
 pid_t start_in(const std::string &dir, const std::vector<std::string> &argv) {
     std::error_code ec;
@@ -114,7 +137,7 @@ pid_t start_program(const WatchCommand &command) {
     pid_t pid = start_in(command.start_dir, argv);
 
     if (pid < 0) {
-        error_general("cannot run '" + exe + "'");
+        error_general("cannot run '" + exe + "': " + start_failure());
     }
 
     return pid;
@@ -143,14 +166,14 @@ void stop_program(pid_t pid) {
 }
 
 /**
- * Wait until the watched files differ from `built` and two looks in a row agree, reporting the exit of `cove run`'s
- * program if it ends meanwhile.
+ * Wait until the watched files (watched_state of `listed`) differ from `built` and two looks in a row agree,
+ * reporting the exit of `cove run`'s program if it ends meanwhile.
  *
- * @param built - the state the last run started with; receives the new one.
+ * @param built - the state the last run read: the state before it of each file both it and the run before read.
  * @param program - the running program, or -1; set to -1 once it has exited.
  */
-void wait_for_change(const std::vector<std::string> &roots, std::string &built, pid_t &program) {
-    for (std::string seen = built;;) {
+void wait_for_change(const std::vector<std::string> &listed, const WatchedState &built, pid_t &program) {
+    for (WatchedState seen = built;;) {
         std::this_thread::sleep_for(POLL_INTERVAL);
         int wait_status = 0;
 
@@ -159,11 +182,9 @@ void wait_for_change(const std::vector<std::string> &roots, std::string &built, 
             program = -1;
         }
 
-        std::string now = watched_state(roots);
+        WatchedState now = watched_state(listed);
 
         if (now != built && now == seen) {
-            built = now;
-
             return;
         }
 
@@ -176,14 +197,20 @@ void wait_for_change(const std::vector<std::string> &roots, std::string &built, 
 bool watch_project(const WatchCommand &command) {
     std::vector<std::string> argv = {SELF_EXE};
     argv.insert(argv.end(), command.args.begin(), command.args.end());
-    std::string built = watched_state(command.roots);
+    std::string list = fs::absolute(WATCH_LIST).string();
+    std::vector<std::string> listed = read_watch_list(list);
 
     for (bool first = true;; first = false) {
+        WatchedState before = watched_state(listed);
+
         if (!first && isatty(STDOUT_FILENO) != 0) {
             std::cout << CLEAR_SCREEN << std::flush;
         }
 
+        // Only the run gets the variable, not cove run's program, which start_program starts.
+        setenv(WATCH_LIST_VARIABLE, list.c_str(), 1);
         pid_t run = start_in(command.start_dir, argv);
+        unsetenv(WATCH_LIST_VARIABLE);
         int wait_status = 0;
 
         if (run < 0 || waitpid(run, &wait_status, 0) < 0) {
@@ -199,7 +226,18 @@ bool watch_project(const WatchCommand &command) {
             report_waiting(status);
         }
 
-        wait_for_change(command.roots, built, program);
+        // A run that wrote no list, as after a crash, leaves the last one in force. An edit made during the run to a
+        // file the earlier list held still differs from its state before the run, so it starts the next one.
+        listed = read_watch_list(list);
+        WatchedState built = watched_state(listed);
+
+        for (const auto &[file, digest] : before) {
+            if (built.contains(file)) {
+                built[file] = digest;
+            }
+        }
+
+        wait_for_change(listed, built, program);
         stop_program(program);
     }
 }

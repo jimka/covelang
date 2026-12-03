@@ -354,7 +354,7 @@ private:
             error_general("cannot read '" + file + "'");
         } else if (!query.stopped.empty()) {
             error_general("no index holds '" + file + "': '" + query.stopped.front() + "' stopped before name "
-                          "resolution; run it to see why");
+                          "resolution; its errors are shown above");
         } else {
             error_general("'" + file + "' is in no build: " +
                           (checks.size() == 1 ? "'" + checks[0] + "' does not load it"

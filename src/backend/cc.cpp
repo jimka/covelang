@@ -5,6 +5,8 @@
 #include "backend/cc.h"
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -12,11 +14,12 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <map>
-#include <sstream>
+#include <string_view>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 
 #include "modules/imports.h"
 #include "support/diag.h"
@@ -34,31 +37,107 @@ constexpr int SIGNAL_EXIT_BASE = 128;
 /** Permissions of a file created for a child's output: rw-r--r--, before the umask, as a shell's `>` uses. */
 constexpr mode_t OUTPUT_FILE_MODE = 0644;
 
-/** In a forked child, send stdout and stderr to `path`; exit the child if the file cannot be opened. */
-void redirect_output(const std::string &path) {
-    int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, OUTPUT_FILE_MODE);
+/** The characters a backslash keeps inside `"…"` in a POSIX shell; before any other, it is kept itself. */
+constexpr std::string_view DOUBLE_QUOTED_ESCAPES = "\"\\$`\n";
 
-    if (fd < 0) {
-        std::perror(path.c_str());
-        _exit(EXEC_FAILED_STATUS);
+/** Why the last start_process that returned -1 could not start (start_failure). */
+std::string g_start_failure;
+
+/**
+ * Open `path` for a child's output, created or emptied and not inherited past exec; -1 with g_start_failure saying why
+ * when it cannot be written. An empty `path` is no file: -1 with nothing said.
+ */
+int open_output(const std::string &path) {
+    int fd = path.empty() ? -1 : open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, OUTPUT_FILE_MODE);
+
+    if (!path.empty() && fd < 0) {
+        g_start_failure = "cannot write '" + path + "': " + std::strerror(errno);
     }
 
-    dup2(fd, STDOUT_FILENO);
-    dup2(fd, STDERR_FILENO);
-    close(fd);
+    return fd;
 }
 
-/** Report that a compile or link ended with nonzero `status`, below 0 if the compiler could not start; returns false. */
+/** In a forked child, point stdout at `output` and stderr at `errors`, or at `output` when `errors` is -1. */
+void redirect_output(int output, int errors) {
+    if (output >= 0) {
+        dup2(output, STDOUT_FILENO);
+    }
+
+    if (errors >= 0 || output >= 0) {
+        dup2(errors >= 0 ? errors : output, STDERR_FILENO);
+    }
+}
+
+/**
+ * Report how a compile or link that ended with the nonzero wait status `status` ended, or for -1 that it could not
+ * start and why (start_failure); returns false.
+ */
 bool report_cc_failure(const CcCommand &cmd, int status) {
-    error_general("C compiler '" + join_path(cmd.cc, " ") + "' failed" + (status < 0 ? " to start" : ""));
+    std::string cc = "C compiler '" + join_path(cmd.cc, " ") + "'";
+    error_general(cc + (status == -1 ? " could not be started: " + start_failure()
+                                     : " failed (" + ending_text(status) + ")"));
 
     return false;
+}
+
+/** The file `execvp` runs for the command word `word`: the word itself with a `/`, else the first on PATH; or "". */
+std::string find_on_path(const std::string &word) {
+    if (word.find('/') != std::string::npos) {
+        return word;
+    }
+
+    const char *path = std::getenv("PATH");
+    std::string dirs = path != nullptr ? path : "";
+
+    // An empty entry, a trailing one included, is the current directory, as execvp takes it.
+    for (size_t start = 0; start <= dirs.size();) {
+        size_t end = std::min(dirs.find(':', start), dirs.size());
+        std::string dir = dirs.substr(start, end - start);
+        std::string file = (dir.empty() ? "." : dir) + "/" + word;
+
+        if (access(file.c_str(), X_OK) == 0) {
+            return file;
+        }
+
+        start = end + 1;
+    }
+
+    return "";
+}
+
+/** Run `argv` as start_process does and wait for it: its wait status, or -1 if it could not be started. */
+int run_and_wait(const std::vector<std::string> &argv, const std::string &output, const std::string &errors) {
+    pid_t pid = start_process(argv, output, 0, errors);
+    int status = 0;
+
+    if (pid < 0 || waitpid(pid, &status, 0) < 0) {
+        return -1;
+    }
+
+    return status;
+}
+
+/** Create an empty file with a unique name in the temporary directory, `cove-<what>-XXXXXX`; "" if it cannot. */
+std::string make_temp_file(const std::string &what) {
+    std::string path = (fs::temp_directory_path() / ("cove-" + what + "-XXXXXX")).string();
+    int fd = mkstemp(path.data());
+
+    if (fd < 0) {
+        return "";
+    }
+
+    close(fd);
+
+    return path;
 }
 
 /** A compile to run: its command and its object. */
 struct CompileJob {
     /** The compiler command, ending with the C file, its object and its dependency file. */
     std::vector<std::string> argv;
+
+    /** The C file it compiles. */
+    std::string c_file;
 
     /**
      * The object's path without `.o`: compiling writes `<base>.o` and `<base>.d`, and `<base>.log` receives the
@@ -67,40 +146,94 @@ struct CompileJob {
     std::string base;
 };
 
-/** A digest of the path and content of each file `depfile` lists, or "" if it or one of those files cannot be read. */
-std::string input_digest(const std::string &depfile) {
+/**
+ * The prerequisites of the first rule of the dependency file `depfile`, read as make reads gcc's and clang's `-MD`
+ * output: after the first `:`, up to the newline that ends the rule, which leaves out the rules `-MP` adds. A run of
+ * 2n+1 backslashes before a space or a tab is n backslashes and that character in the name, one of 2n is n backslashes
+ * that end it; a backslash before a newline separates; `\#` is `#`, `$$` is `$`; any other backslash is kept.
+ *
+ * @returns false when the file cannot be read or holds no `:`.
+ */
+bool depfile_inputs(const std::string &depfile, std::vector<std::string> &inputs) {
     std::unique_ptr<SourceFile> deps = load_source(depfile);
     size_t colon = deps == nullptr ? std::string::npos : deps->text.find(':');
 
     if (colon == std::string::npos) {
+        return false;
+    }
+
+    const std::string &text = deps->text;
+    std::string name;
+
+    auto end_name = [&]() {
+        if (!name.empty()) {
+            inputs.push_back(std::exchange(name, {}));
+        }
+    };
+
+    for (size_t i = colon + 1; i < text.size() && text[i] != '\n'; i++) {
+        size_t run = std::min(text.find_first_not_of('\\', i), text.size()) - i;  // the backslashes from `i`
+        char next = i + run < text.size() ? text[i + run] : '\0';
+
+        if (run > 0 && (next == ' ' || next == '\t')) {
+            name.append(run / 2, '\\');
+            i += run - 1 + run % 2;  // past an escaped blank, else at the blank that ends the name
+            name += run % 2 == 1 ? std::string(1, next) : "";
+        } else if (run == 1 && next == '#') {
+            name += '#';
+            i++;
+        } else if (run == 1 && next == '\n') {
+            end_name();
+            i++;
+        } else if (run > 0) {
+            name.append(run, '\\');
+            i += run - 1;
+        } else if (text.compare(i, 2, "$$") == 0) {
+            name += '$';
+            i++;
+        } else if (next == ' ' || next == '\t') {
+            end_name();
+        } else {
+            name += next;
+        }
+    }
+
+    end_name();
+
+    return true;
+}
+
+/**
+ * A digest of the path and content of each file `depfile` lists, or "" if it or one of those files cannot be read,
+ * `unreadable` then naming it.
+ */
+std::string input_digest(const std::string &depfile, std::string &unreadable) {
+    std::vector<std::string> inputs;
+
+    if (!depfile_inputs(depfile, inputs)) {
+        unreadable = depfile;
+
         return "";
     }
 
-    std::vector<std::string> inputs;
+    std::string digest = files_digest(inputs);
 
-    // The rule's prerequisites follow its first `:`, separated by whitespace and `\` line continuations.
-    for (const std::string &input : split_command(deps->text.substr(colon + 1))) {
-        // A `header:` rule that -MP adds after the first rule ends the list.
-        if (input.ends_with(':')) {
-            break;
-        }
-
-        if (input != "\\") {
-            inputs.push_back(input);
-        }
+    for (size_t i = 0; digest.empty() && unreadable.empty() && i < inputs.size(); i++) {
+        unreadable = load_source(inputs[i]) == nullptr ? inputs[i] : "";
     }
 
-    return files_digest(inputs);
+    return digest;
 }
 
 /** True if `<base>.o`, `.sum` or `.d` is missing, or the files the `.d` lists no longer match the digest in `.sum`. */
 bool object_is_stale(const std::string &base) {
     std::error_code ec;
     std::unique_ptr<SourceFile> recorded = load_source(base + ".sum");
+    std::string unreadable;
 
     // An empty record, written when a listed file could not be read, matches nothing. The headers are read last.
     return recorded == nullptr || recorded->text.empty() || !fs::exists(base + ".o", ec) ||
-           recorded->text != input_digest(base + ".d");
+           recorded->text != input_digest(base + ".d", unreadable);
 }
 
 /** True if `exe` is missing, or the record of the objects it was linked from is missing or differs from `linked`. */
@@ -127,7 +260,8 @@ bool remove_stale_objects(const std::string &record, const std::vector<std::stri
 /**
  * Run `jobs` with at most `max_running` at once. After a failure no new job starts, but the running ones finish.
  *
- * @returns 0 if every job succeeded, -1 if one could not be started, or else 1.
+ * @returns 0 if every job succeeded, else the wait status of the first that failed, or -1 if it could not be started
+ * (start_failure says why).
  */
 int run_parallel(const std::vector<CompileJob> &jobs, size_t max_running) {
     std::map<pid_t, std::string> running_logs;
@@ -144,6 +278,9 @@ int run_parallel(const std::vector<CompileJob> &jobs, size_t max_running) {
 
             if (pid >= 0) {
                 running_logs[pid] = log;
+            } else {
+                std::error_code ignored;
+                fs::remove(log, ignored);  // a file the start may have created
             }
 
             continue;
@@ -161,7 +298,7 @@ int run_parallel(const std::vector<CompileJob> &jobs, size_t max_running) {
             return -1;
         }
 
-        result = result == 0 && exit_status(status) != 0 ? 1 : result;
+        result = result == 0 ? status : result;
         std::string output = take_log(running_logs[pid]);
         running_logs.erase(pid);
 
@@ -190,7 +327,7 @@ std::vector<CompileJob> stale_compiles(const CcCommand &cmd, const std::vector<s
         objects.push_back(base + ".o");
 
         if (all || object_is_stale(base)) {
-            CompileJob &job = compiles.emplace_back(CompileJob{.argv = cmd.cc, .base = base});
+            CompileJob &job = compiles.emplace_back(CompileJob{.argv = cmd.cc, .c_file = c_file, .base = base});
             job.argv.insert(job.argv.end(), cmd.cflags.begin(), cmd.cflags.end());
             job.argv.insert(job.argv.end(), {"-c", c_file, "-o", base + ".o", "-MD", "-MF", base + ".d"});
         }
@@ -199,11 +336,53 @@ std::vector<CompileJob> stale_compiles(const CcCommand &cmd, const std::vector<s
     return compiles;
 }
 
-/** The compile and link commands, one per line, as stored in the stamp file that detects a change of either. */
+/**
+ * The compile and link commands, one per line, then the compiler's identity, as stored in the stamp file that detects
+ * a change of either or of the compiler, so that objects of two compilers are never linked together.
+ */
 std::string command_stamp(const CcCommand &cmd) {
     std::string cc = join_path(cmd.cc, " ");
 
-    return cc + " " + join_path(cmd.cflags, " ") + "\n" + cc + " " + join_path(cmd.ldflags, " ") + "\n";
+    return cc + " " + join_path(cmd.cflags, " ") + "\n" + cc + " " + join_path(cmd.ldflags, " ") + "\n" +
+           compiler_identity(cmd.cc);
+}
+
+/**
+ * In a forked child, replace it with the program of `args` (c_argv). With a `time_limit`, set up as start_process
+ * says: a pending alarm survives exec, so it ends the child even if cove dies, and the child writes no core file, so
+ * an expected abort costs no dump. Returns only when execvp fails, with `errno` saying why.
+ */
+void execute(const std::vector<char *> &args, unsigned time_limit) {
+    if (time_limit != 0) {
+        int empty = open("/dev/null", O_RDONLY);
+        rlimit core{};
+
+        dup2(empty, STDIN_FILENO);
+        close(empty);
+        alarm(time_limit);
+        getrlimit(RLIMIT_CORE, &core);
+        core.rlim_cur = 0;
+        setrlimit(RLIMIT_CORE, &core);
+    }
+
+    execvp(args[0], args.data());
+}
+
+/**
+ * What the child of start_process wrote to the read end `report` of its pipe, which this closes: the `errno` of its
+ * failed exec, else `failure` once a successful exec, or the child's end, closed the pipe with nothing written.
+ */
+int exec_failure(int report, int failure) {
+    int written = 0;
+    ssize_t got = read(report, &written, sizeof written);
+
+    while (got < 0 && errno == EINTR) {
+        got = read(report, &written, sizeof written);
+    }
+
+    close(report);
+
+    return got == static_cast<ssize_t>(sizeof written) ? written : failure;
 }
 
 /** The pointers execvp and fexecve take: each argument's text, then a null pointer. */
@@ -229,36 +408,70 @@ int exit_status(int wait_status) {
     return WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : -1;
 }
 
-pid_t start_process(const std::vector<std::string> &argv, const std::string &output, unsigned time_limit) {
+std::string ending_text(int status) {
+    return WIFSIGNALED(status) ? strsignal(WTERMSIG(status)) : "exit status " + std::to_string(WEXITSTATUS(status));
+}
+
+std::string compiler_identity(const std::vector<std::string> &words) {
+    std::string identity;
+
+    for (const std::string &word : words) {
+        identity += word + "\n" + files_digest({find_on_path(word)}) + "\n";
+    }
+
+    return identity;
+}
+
+pid_t start_process(const std::vector<std::string> &argv, const std::string &output, unsigned time_limit,
+                    const std::string &errors) {
     std::vector<char *> args = c_argv(argv);
-    std::fflush(nullptr);
-    pid_t pid = fork();
+    std::array<int, 2> exec_report{};  // the child writes errno here if it cannot exec; a successful exec closes it
+    std::array<int, 2> files = {open_output(output), open_output(errors)};
+    bool opened = (output.empty() || files[0] >= 0) && (errors.empty() || files[1] >= 0);
+    bool piped = opened && !argv.empty() && pipe2(exec_report.data(), O_CLOEXEC) == 0;
+    int failure = argv.empty() ? ENOENT : errno;
+    pid_t pid = -1;
+
+    if (piped) {
+        std::fflush(nullptr);
+        pid = fork();
+        failure = pid < 0 ? errno : 0;
+    }
 
     if (pid == 0) {
-        if (!output.empty()) {
-            redirect_output(output);
-        }
-
-        // A pending alarm survives exec, so it ends the child even if cove dies. The child writes no core file, so
-        // an expected abort costs no dump.
-        if (time_limit != 0) {
-            int empty = open("/dev/null", O_RDONLY);
-            rlimit core{};
-
-            dup2(empty, STDIN_FILENO);
-            close(empty);
-            alarm(time_limit);
-            getrlimit(RLIMIT_CORE, &core);
-            core.rlim_cur = 0;
-            setrlimit(RLIMIT_CORE, &core);
-        }
-
-        execvp(args[0], args.data());
-        std::perror(args[0]);
+        close(exec_report[0]);
+        redirect_output(files[0], files[1]);
+        execute(args, time_limit);
+        failure = errno;
+        [[maybe_unused]] ssize_t written = write(exec_report[1], &failure, sizeof failure);
         _exit(EXEC_FAILED_STATUS);
     }
 
-    return pid;
+    for (int fd : {files[0], files[1], piped ? exec_report[1] : -1}) {
+        if (fd >= 0) {
+            close(fd);
+        }
+    }
+
+    failure = piped ? exec_failure(exec_report[0], failure) : failure;
+
+    // A child whose exec failed has exited; it is reaped here, as no caller learns its pid.
+    if (pid > 0 && failure != 0) {
+        waitpid(pid, nullptr, 0);
+    }
+
+    // A file that cannot be written said why already (open_output).
+    if (opened && failure != 0) {
+        g_start_failure = std::strerror(failure);
+    }
+
+    errno = failure;
+
+    return failure == 0 ? pid : -1;
+}
+
+std::string start_failure() {
+    return g_start_failure;
 }
 
 std::string take_log(const std::string &log) {
@@ -269,15 +482,26 @@ std::string take_log(const std::string &log) {
     return file != nullptr ? file->text : "";
 }
 
-int run_process(const std::vector<std::string> &argv, const std::string &output) {
-    pid_t pid = start_process(argv, output);
-    int status = 0;
+int run_process(const std::vector<std::string> &argv, const std::string &output, const std::string &errors) {
+    int status = run_and_wait(argv, output, errors);
 
-    if (pid < 0 || waitpid(pid, &status, 0) < 0) {
-        return -1;
+    return status == -1 ? -1 : exit_status(status);
+}
+
+int run_captured(const std::vector<std::string> &argv, std::string &out, std::string &err) {
+    std::string out_file = make_temp_file("out");
+    std::string err_file = make_temp_file("err");
+    int status = out_file.empty() || err_file.empty() ? -1 : run_and_wait(argv, out_file, err_file);
+    out = out_file.empty() ? "" : take_log(out_file);
+    err = err_file.empty() ? "" : take_log(err_file);
+
+    if (out_file.empty() || err_file.empty()) {
+        err = "cannot create a temporary file for the output of '" + argv.at(0) + "'";
+    } else if (status == -1) {
+        err = "cannot run '" + argv.at(0) + "': " + start_failure();
     }
 
-    return exit_status(status);
+    return status;
 }
 
 void exec_program(const std::string &exe, const std::vector<std::string> &argv, const std::string &remove_dir) {
@@ -303,11 +527,39 @@ void exec_program(const std::string &exe, const std::vector<std::string> &argv, 
 }
 
 std::vector<std::string> split_command(const std::string &command) {
-    std::istringstream in(command);
     std::vector<std::string> words;
     std::string word;
+    bool in_word = false;  // a word has begun, which `''` begins too
+    char quote = 0;        // the quote that is open, if any
 
-    while (in >> word) {
+    for (size_t i = 0; i < command.size(); i++) {
+        char c = command[i];
+        bool escapes = c == '\\' && i + 1 < command.size() &&
+                       (quote == 0 || (quote == '"' && DOUBLE_QUOTED_ESCAPES.find(command[i + 1]) != std::string_view::npos));
+
+        if (escapes && command[i + 1] == '\n') {
+            i++;  // a line continuation
+        } else if (escapes) {
+            word += command[++i];
+            in_word = true;
+        } else if (c == quote) {
+            quote = 0;
+        } else if (quote == 0 && (c == '\'' || c == '"')) {
+            quote = c;
+            in_word = true;
+        } else if (quote == 0 && std::isspace(static_cast<unsigned char>(c)) != 0) {
+            if (in_word) {
+                words.push_back(std::exchange(word, {}));
+            }
+
+            in_word = false;
+        } else {
+            word += c;
+            in_word = true;
+        }
+    }
+
+    if (in_word) {
         words.push_back(word);
     }
 
@@ -318,28 +570,22 @@ bool pkg_config(const std::string &option, const std::string &package, std::vect
     const char *tool = std::getenv("PKG_CONFIG");
     std::vector<std::string> argv = split_command(tool != nullptr && *tool != '\0' ? tool : "pkg-config");
     argv.insert(argv.end(), {option, "--", package});
+    std::string out;
+    std::string err;
+    int status = run_captured(argv, out, err);
 
-    // mkstemp creates a file with a unique name for the output.
-    std::string output = (fs::temp_directory_path() / "cove-pkg-config-XXXXXX").string();
-    int fd = mkstemp(output.data());
-
-    if (fd < 0) {
-        error_general("cannot create a temporary file for pkg-config's output");
-
-        return false;
+    // Its warnings too, which a successful run may print.
+    if (status == -1) {
+        error_general(err);
+    } else {
+        std::fputs(err.c_str(), stderr);
     }
-
-    close(fd);
-    int status = run_process(argv, output);
-    std::string text = take_log(output);
 
     if (status != 0) {
-        std::fputs(text.c_str(), stderr);
-
         return false;
     }
 
-    std::vector<std::string> words = split_command(text);
+    std::vector<std::string> words = split_command(out);
     flags.insert(flags.end(), words.begin(), words.end());
 
     return true;
@@ -352,7 +598,7 @@ bool compile_and_link(const CcCommand &cmd, const std::vector<std::string> &c_fi
     argv.insert(argv.end(), {"-o", exe});
     argv.insert(argv.end(), cmd.ldflags.begin(), cmd.ldflags.end());
 
-    int status = run_process(argv);
+    int status = run_and_wait(argv, "", "");
 
     return status == 0 || report_cc_failure(cmd, status);
 }
@@ -403,10 +649,24 @@ bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> 
         return false;
     }
 
+    int errors = error_count();  // the warnings below are errors under -Werror
+
     for (const CompileJob &job : compiles) {
-        if (!write_file(job.base + ".sum", input_digest(job.base + ".d"))) {
+        std::string unreadable;
+        std::string digest = input_digest(job.base + ".d", unreadable);
+
+        if (digest.empty()) {
+            warning(Loc{}, "cannot read '" + unreadable + "', which '" + job.c_file + "' depends on, so it is compiled "
+                           "again on every build");
+        }
+
+        if (!write_file(job.base + ".sum", digest)) {
             return false;
         }
+    }
+
+    if (error_count() > errors) {
+        return false;
     }
 
     if (!relink) {

@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <sys/statvfs.h>
+#include <unistd.h>
 #include <vector>
 
 #include "backend/c_probe.h"
@@ -68,11 +69,11 @@ options:
   -d DIR            single file: directory for generated C (default: cove-out)
   -o FILE           single file: executable to write (default: the file's name without .cove)
   --cc CMD          C compiler (default: the project's cc, else $CC, else cc)
-  --cflag FLAG      extra C compiler flag; repeatable; --target=<triple> also picks target files (spec 2.7)
+  --cflag FLAG      extra C compiler flag; repeatable
   --c-visibility V  what a source module's C header makes visible: strict (default) or transitive (spec 2.4)
   --warn-c-names    warn at each use of a C name in the source's modules, listed names excepted
   --warn-unused-imports  warn at each import, list entry or { * } the source's modules do not use
-  -j N              compile N C files at once in a project or for 'run' on a file (default: one per core)
+  -j N              compile N C files at once in a project's build, run or test, or 'run' on a file (default: one per core)
   -Werror           make cove's warnings errors (for the C compiler's, use --cflag -Werror)
   --filter TEXT     test: only the tests whose module::name contains TEXT, or is exactly TEXT
   --timeout N       test: seconds each test may run (default: 10)
@@ -81,7 +82,7 @@ options:
   --index           check: also print the editor index of the checked program on stdout (docs/build.md)
   --extract K:B:E:FILE  check: print what extracting bytes B to E of FILE as K, variable or function, needs (docs/build.md)
   --unsaved         check, query: read unsaved files from stdin, '<bytes> <path>' then the text, and use them instead of the saved files
-  --watch           build, run, test, check in a project: run again whenever a source, std or cove.project file changes
+  --watch           build, run, test, check in a project: run again whenever cove.project, a source file or a file the last run read changes
 
 environment:
   COVE_PATH       directories searched for modules after the source root, separated by ':'
@@ -123,20 +124,14 @@ constexpr const char *COMPRESS_DEBUG_FLAG = "-Wl,--compress-debug-sections=zlib"
 /** Removes C's `assert`s, std's debug checks among them, for a profile without `asserts`. */
 constexpr const char *NDEBUG_FLAG = "-DNDEBUG";
 
-/** The architecture cove was built for: libclang's default target, so the default for target files (spec 2.7). */
-#if defined(__x86_64__)
-constexpr std::string_view HOST_ARCH = "x86_64";
-#elif defined(__aarch64__)
-constexpr std::string_view HOST_ARCH = "aarch64";
-#else
-constexpr std::string_view HOST_ARCH;
-#endif
+/** Apple's name of the 64-bit Arm architecture in a target triple, `arm64-apple-macos14`. */
+constexpr std::string_view ARM64 = "arm64";
 
-/** clang's flag that names the target triple, `--target=aarch64-linux-gnu`, as libclang reads it too. */
+/** LLVM's and gcc's name of that architecture, which names its target files (spec 2.7). */
+constexpr std::string_view AARCH64 = "aarch64";
+
+/** clang's flag that names the target triple, which libclang is given so that it reads the compiler's target. */
 constexpr std::string_view TARGET_FLAG = "--target=";
-
-/** The older spelling of TARGET_FLAG, with the triple as the next flag: `-target aarch64-linux-gnu`. */
-constexpr std::string_view LEGACY_TARGET_FLAG = "-target";
 
 /**
  * The directory for a single file's generated C: the default of `emit` and `build`, and inside `run`'s temporary
@@ -196,6 +191,15 @@ struct Options {
 
     /** The index in command_line where the program arguments start, past a `--` that ends the options. */
     size_t program_at = 0;
+
+    /** Each option given, as spelled, `--` included, in command-line order; check_mode_options judges each. */
+    std::vector<std::string> given;
+
+    /** The indexes in command_line of `cove query`'s kind and subject. */
+    std::vector<size_t> query_at;
+
+    /** From COVE_WATCH_LIST: where the run `--watch` started writes the files it read (write_watch_list), or "". */
+    std::string watch_list;
 };
 
 /** Store the value of an option that takes one, advancing `i`. Returns false if the value is missing or invalid. */
@@ -265,6 +269,10 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
     for (size_t i = 1; i < args.size(); i++) {
         const std::string &arg = args[i];
 
+        if (arg == "--" || (arg.size() > 1 && arg[0] == '-')) {
+            opts.given.push_back(arg);
+        }
+
         bool takes_value = arg == "--root" || arg == "-d" || arg == "-o" || arg == "--cc" || arg == "--cflag" ||
                            arg == "-j" || arg == "--c-visibility" || arg == "--filter" || arg == "--timeout" ||
                            arg == "--extract";
@@ -309,6 +317,7 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
             return false;
         } else if (opts.command == "query" && opts.query_subject.empty()) {
             (opts.query_kind.empty() ? opts.query_kind : opts.query_subject) = arg;
+            opts.query_at.push_back(i);
         } else if (opts.entry.empty()) {
             opts.entry = arg;
 
@@ -329,11 +338,101 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
     return true;
 }
 
-/** Reject the options that do not fit the mode. Returns false after reporting the first one. */
+/** Which mode of a command an option takes effect in: on a project, on a single file, or both. */
+enum class OptionMode : uint8_t { Any, Project, File };
+
+/** Where an option takes effect: its commands, in one mode or both, and why not in the other mode. */
+struct OptionUse {
+    /** The options, separated by spaces. */
+    std::string_view options;
+
+    /** The commands, separated by spaces, in the order the message that lists them names them. */
+    std::string_view commands;
+
+    /** The mode the commands take the options in. */
+    OptionMode mode;
+
+    /** Why the option does nothing in the other mode, for the message `needs a project` or `needs a source file`. */
+    std::string_view hint;
+};
+
+/** Every option, by each command and mode it takes effect in (docs/build.md, Options); check_mode_options judges. */
+constexpr std::array<OptionUse, 15> OPTION_USES = {{
+    {"--release", "deps emit check build run test query", OptionMode::Project, "a single file has no profiles"},
+    {"--no-debug-info", "build run test", OptionMode::Any, ""},
+    {"--root", "deps emit check build run query", OptionMode::File, "a project's sources are in source/"},
+    {"-d", "emit build", OptionMode::File, "a project's generated C goes to build/<profile>/c"},
+    {"-o", "build", OptionMode::File, "a project's executable is build/<profile>/<name>"},
+    {"--cc --cflag", "deps emit check build run test query", OptionMode::Any, ""},
+    {"--c-visibility --warn-c-names --warn-unused-imports -Werror", "emit check build run test query", OptionMode::Any,
+     ""},
+    {"-j", "run", OptionMode::Any, ""},
+    {"-j", "build test", OptionMode::Project, "a single file's 'cove build' is one compiler call"},
+    {"--filter --timeout --bench", "test", OptionMode::Any, ""},
+    {"--tests", "check", OptionMode::Project, "a single file has no test files"},
+    {"--index --extract", "check", OptionMode::Any, ""},
+    {"--unsaved", "check query", OptionMode::Any, ""},
+    {"--watch", "build run test check", OptionMode::Project, "a single file is not watched"},
+    {"--", "run", OptionMode::Any, ""},
+}};
+
+/** Whether `word` is one of the words of `list`, separated by spaces. */
+bool has_word(std::string_view list, const std::string &word) {
+    return std::ranges::count(cove::split_command(std::string(list)), word) > 0;
+}
+
+/** `items` as a sentence names them: `a`, `a and b`, `a, b and c`. */
+std::string join_list(const std::vector<std::string> &items) {
+    std::string text;
+
+    for (size_t i = 0; i < items.size(); i++) {
+        text += (i == 0 ? "" : i + 1 == items.size() ? " and " : ", ") + items[i];
+    }
+
+    return text;
+}
+
+/**
+ * Why `option` does nothing for `command` in this mode (OPTION_USES), or "": the commands it belongs to, or, when a
+ * row lists the command for the other mode, that it needs that mode and why.
+ */
+std::string option_misuse(const std::string &option, const std::string &command, bool project_mode) {
+    std::vector<std::string> commands;
+    const OptionUse *other_mode = nullptr;
+
+    for (const OptionUse &use : OPTION_USES) {
+        if (!has_word(use.options, option)) {
+            continue;
+        }
+
+        bool mode = use.mode == OptionMode::Any || (use.mode == OptionMode::Project) == project_mode;
+
+        if (has_word(use.commands, command) && mode) {
+            return "";
+        }
+
+        other_mode = has_word(use.commands, command) ? &use : other_mode;
+
+        for (const std::string &listed : cove::split_command(std::string(use.commands))) {
+            commands.push_back("'cove " + listed + "'");
+        }
+    }
+
+    if (other_mode != nullptr) {
+        return "'" + option + "' needs " + (other_mode->mode == OptionMode::Project ? "a project; " : "a source file; ") +
+               std::string(other_mode->hint);
+    }
+
+    return "'" + option + "' belongs to " + join_list(commands);
+}
+
+/**
+ * Reject a command line that does not fit the command and its mode: an option that does nothing there (OPTION_USES),
+ * a query without a kind and a subject, a file given to `test` or `clean`, and options that exclude each other.
+ * Returns false after reporting the first problem.
+ */
 bool check_mode_options(const Options &opts, bool project_mode) {
     std::string message;
-
-    bool is_test = opts.command == "test";
     bool query = opts.command == "query";
 
     if (query && opts.query_subject.empty()) {
@@ -341,41 +440,20 @@ bool check_mode_options(const Options &opts, bool project_mode) {
     } else if (query && std::ranges::find(cove::QUERY_KINDS, opts.query_kind) == cove::QUERY_KINDS.end()) {
         message = "unknown query kind '" + opts.query_kind +
                   "'; the kinds are def, show, refs, callers, callees, impls and outline";
-    } else if (is_test && !opts.entry.empty()) {
+    } else if (opts.command == "test" && !opts.entry.empty()) {
         message = "'test' takes no file; it tests the project's *_test.cove files, and --filter selects among them";
-    } else if (is_test && !opts.program_args.empty()) {
-        message = "'test' passes no arguments to tests; nothing may follow --";
-    } else if (!is_test && (!opts.filter.empty() || opts.timeout != 0 || opts.bench)) {
-        message = "'--filter', '--timeout' and '--bench' belong to 'cove test'";
-    } else if (opts.tests && opts.command != "check") {
-        message = "'--tests' belongs to 'cove check'";
-    } else if (opts.tests && !project_mode) {
-        message = "'--tests' needs a project; a single file has no test files";
-    } else if (opts.index != nullptr && opts.command != "check") {
-        message = "'--index' belongs to 'cove check'";
-    } else if (!opts.extract.empty() && opts.command != "check") {
-        message = "'--extract' belongs to 'cove check'";
-    } else if (!opts.extract.empty() && opts.index != nullptr) {
-        message = "'--extract' replaces '--index'";
-    } else if (opts.unsaved && opts.command != "check" && !query) {
-        message = "'--unsaved' belongs to 'cove check' and 'cove query'";
-    } else if (opts.watch && opts.command != "build" && opts.command != "run" && opts.command != "test" &&
-               opts.command != "check") {
-        message = "'--watch' belongs to 'build', 'run', 'test' and 'check'";
-    } else if (opts.watch && opts.unsaved) {
-        message = "'--watch' checks the saved files on each change; it takes no '--unsaved'";
-    } else if (opts.watch && !project_mode) {
-        message = "'--watch' needs a project; a single file is not watched";
     } else if (opts.command == "clean" && !opts.entry.empty()) {
         message = "'clean' takes no file; it removes the project's build directory";
-    } else if (!project_mode && opts.release) {
-        message = "'--release' needs a project; a single file has no profiles";
-    } else if (project_mode && !opts.output.empty()) {
-        message = "'-o' needs a source file; a project's executable is build/<profile>/<name>";
-    } else if (project_mode && !opts.out_dir.empty()) {
-        message = "'-d' needs a source file; a project's generated C goes to build/<profile>/c";
-    } else if (project_mode && !opts.root.empty()) {
-        message = "'--root' needs a source file; a project's sources are in source/";
+    }
+
+    for (size_t i = 0; message.empty() && i < opts.given.size(); i++) {
+        message = option_misuse(opts.given[i], opts.command, project_mode);
+    }
+
+    if (message.empty() && !opts.extract.empty() && opts.index != nullptr) {
+        message = "'--extract' replaces '--index'";
+    } else if (message.empty() && opts.watch && opts.unsaved) {
+        message = "'--watch' checks the saved files on each change; it takes no '--unsaved'";
     }
 
     if (!message.empty()) {
@@ -429,6 +507,57 @@ std::vector<std::string> user_cflags(const Options &opts, const cove::Project &p
 }
 
 /**
+ * The C compiler's command words: `--cc` wins over the project's cc, which wins over $CC, else `cc`, each split as a
+ * shell splits words.
+ *
+ * @param project - the project, or null for a single file.
+ */
+std::vector<std::string> compiler_words(const Options &opts, const cove::Project *project) {
+    const char *env_cc = std::getenv("CC");
+
+    std::string cc = !opts.cc.empty()                             ? opts.cc
+                     : project != nullptr && !project->cc.empty() ? project->cc
+                     : env_cc != nullptr && *env_cc != '\0'     ? env_cc
+                                                                  : "cc";
+
+    return cove::split_command(cc);
+}
+
+/**
+ * The cache home of the XDG base directory rules: `$XDG_CACHE_HOME`, else `$HOME/.cache`, each only if absolute; ""
+ * when neither is.
+ */
+std::string cache_home() {
+    for (const auto &[variable, dir] : {std::pair{"XDG_CACHE_HOME", ""}, {"HOME", ".cache"}}) {
+        const char *base = std::getenv(variable);
+
+        if (base != nullptr && fs::path(base).is_absolute()) {
+            return (fs::path(base) / dir).lexically_normal().string();
+        }
+    }
+
+    return "";
+}
+
+/**
+ * Where c_target keeps the C compiler's target triples, `<cache home>/cove/target`, created; "" when there is no cache
+ * home or the directory cannot be created or written, which, as for run_build_dir, turns the cache off.
+ */
+std::string target_cache_dir() {
+    std::string home = cache_home();
+    std::string dir = home + "/cove/target";
+    std::error_code ec;
+
+    if (home.empty()) {
+        return "";
+    }
+
+    fs::create_directories(dir, ec);
+
+    return !ec && access(dir.c_str(), W_OK) == 0 ? dir : "";
+}
+
+/**
  * Build the compiler command for generated C: `-std=c2x` and `-Wno-psabi`, then the project's flags, the profile's,
  * then the command line's.
  *
@@ -441,18 +570,12 @@ std::vector<std::string> user_cflags(const Options &opts, const cove::Project &p
  * @param program - the loaded program: each of its module_dirs is searched for C headers, and its link_items() are
  * linked before the project's libs, a package by its link flags, and a package's compile flags go before the user's.
  * @param cmd - receives the command.
- * @returns false after reporting that a package's flags could not be found.
+ * @returns false after reporting that a package's flags could not be found, or that they change the C compiler's
+ * target from the one whose target files the import pre-pass picked (spec 2.7).
  */
 bool make_cc_command(const Options &opts, const cove::Project &project, const cove::Profile &profile,
                      const std::string &c_dir, const cove::Program &program, cove::CcCommand &cmd) {
-    const char *env_cc = std::getenv("CC");
-
-    std::string cc = !opts.cc.empty()                         ? opts.cc
-                     : !project.cc.empty()                    ? project.cc
-                     : env_cc != nullptr && *env_cc != '\0' ? env_cc
-                                                              : "cc";
-
-    cmd = {.cc = cove::split_command(cc),
+    cmd = {.cc = compiler_words(opts, &project),
            .cflags = {C_STANDARD_FLAG, PSABI_FLAG, "-I", c_dir},
            .ldflags = project.ldflags};
     cmd.ldflags.insert(cmd.ldflags.end(), profile.ldflags.begin(), profile.ldflags.end());
@@ -479,6 +602,8 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
         cmd.cflags.emplace_back(NDEBUG_FLAG);
     }
 
+    size_t before_packages = cmd.cflags.size();
+
     for (const cove::LinkItem &item : program.link_items()) {
         if (item.is_package && !add_package_flags(item.name, project, cmd.cflags, cmd.ldflags)) {
             return false;
@@ -489,8 +614,23 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
         }
     }
 
+    bool package_cflags = cmd.cflags.size() > before_packages;
     std::vector<std::string> user = user_cflags(opts, project, profile);
     cmd.cflags.insert(cmd.cflags.end(), user.begin(), user.end());
+
+    // The packages' flags are known only after the pre-pass, which picked target files by the target without them.
+    std::string problem;
+    std::string triple = package_cflags && !program.target_triple.empty()
+                             ? cove::c_target(cmd, target_cache_dir(), problem)
+                             : program.target_triple;
+
+    if (!triple.empty() && triple != program.target_triple) {
+        cove::error_general("the compile flags of the program's packages change the C compiler's target from '" +
+                            program.target_triple + "' to '" + triple + "', but target files were picked for '" +
+                            program.target_triple + "'; give the target in cflags (spec 2.7)");
+
+        return false;
+    }
 
     for (const std::string &lib : project.libs) {
         cmd.ldflags.push_back("-l" + lib);
@@ -522,7 +662,15 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
 bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::string &c_dir,
                 std::vector<std::string> &c_files, bool check_only, std::ostream *index, const std::string &extract) {
     bool ok = true;
-    cove::CReader reader(program, cmd.cflags, c_dir);
+    std::vector<std::string> clang_flags;
+
+    // libclang reads the headers for the target the C compiler builds for.
+    if (!program.target_triple.empty()) {
+        clang_flags.push_back(std::string(TARGET_FLAG) + program.target_triple);
+    }
+
+    clang_flags.insert(clang_flags.end(), cmd.cflags.begin(), cmd.cflags.end());
+    cove::CReader reader(program, clang_flags, c_dir);
     program.c_reader = &reader;
 
     // libclang's answers are kept whatever the result, as the checks of an edited program ask them again.
@@ -550,9 +698,12 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
         ok = cove::parse_module_declarations(*module, oracle) && ok;
     }
 
-    if (!ok || !cove::collect_declarations(program) || !cove::collect_tests(program)) {
+    if (!ok || !cove::collect_declarations(program)) {
         return done(false);
     }
+
+    // Like the `__` errors, a mark's error stops no stage: the later stages' errors are reported too.
+    bool marked = cove::collect_tests(program);
 
     // The file-scope expressions, once every module's type names are known (spec 2.3).
     for (const auto &module : program.modules) {
@@ -578,7 +729,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     auto enum_types = [&](const std::vector<cove::EnumQuestion> &questions) {
         return cove::probe_enum_types(program, cmd, c_dir, questions, enum_answers);
     };
-    ok = resolved && cove::check_types(program, enum_types);
+    ok = resolved && cove::check_types(program, enum_types) && marked;
 
     // The names nothing the frontend reads declares go to the C compiler, once type checking has dropped those a
     // destructuring discards (spec 2.4, 6.3).
@@ -654,40 +805,47 @@ bool build(const Options &opts, cove::Program &program, const std::string &out_d
            (cove::compile_and_link(cmd, c_files, exe) && write_debug_names(program, exe));
 }
 
-/** Run an executable with the program arguments and return its exit status. */
+/**
+ * Run an executable with the program arguments and return its exit status, or EXIT_COMPILE_ERROR after reporting why
+ * it could not be started.
+ */
 int run_executable(const std::string &exe, const Options &opts) {
     std::vector<std::string> argv = {exe};
     argv.insert(argv.end(), opts.program_args.begin(), opts.program_args.end());
+    int status = cove::run_process(argv);
 
-    return cove::run_process(argv);
+    if (status == -1) {
+        cove::error_general("cannot run '" + exe + "': " + cove::start_failure());
+
+        return EXIT_COMPILE_ERROR;
+    }
+
+    return status;
 }
 
 /**
  * The directory where `cove run` builds `entry`, kept so that the next run compiles only what changed:
- * `<cache home>/cove/run/<digest of entry's absolute path>`, with its `bin` directory created, the cache home being
- * `$XDG_CACHE_HOME`, else `$HOME/.cache`, each only if absolute, as the XDG base directory rules say.
+ * `<cache home>/cove/run/<digest of entry's absolute path>`, with its `bin` directory created (cache_home).
  *
  * @param entry - the source file, as the command line names it.
- * @returns the directory, or "" when neither variable is absolute, the directory cannot be created or it is on a file
- * system mounted `noexec`, from which the program could not run.
+ * @returns the directory, or "" when there is no cache home, the directory cannot be created or it is on a file system
+ * mounted `noexec`, from which the program could not run.
  */
 std::string run_build_dir(const std::string &entry) {
-    for (const auto &[variable, dir] : {std::pair{"XDG_CACHE_HOME", ""}, {"HOME", ".cache"}}) {
-        const char *base = std::getenv(variable);
+    std::string home = cache_home();
 
-        if (base != nullptr && fs::path(base).is_absolute()) {
-            std::string name = cove::text_digest(fs::absolute(entry).lexically_normal().string());
-            fs::path path = fs::path(base) / dir / "cove" / "run" / name;
-            std::error_code ec;
-            fs::create_directories(path / "bin", ec);
-            struct statvfs mount{};
-            bool noexec = statvfs(path.c_str(), &mount) == 0 && (mount.f_flag & ST_NOEXEC) != 0;
-
-            return ec || noexec ? "" : path.string();
-        }
+    if (home.empty()) {
+        return "";
     }
 
-    return "";
+    std::string name = cove::text_digest(fs::absolute(entry).lexically_normal().string());
+    fs::path path = fs::path(home) / "cove" / "run" / name;
+    std::error_code ec;
+    fs::create_directories(path / "bin", ec);
+    struct statvfs mount{};
+    bool noexec = statvfs(path.c_str(), &mount) == 0 && (mount.f_flag & ST_NOEXEC) != 0;
+
+    return ec || noexec ? "" : path.string();
 }
 
 /** Create a new temporary directory with a `bin` directory, where `cove run` builds; "" after reporting it cannot. */
@@ -790,6 +948,64 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
 }
 
 /**
+ * Report each [[test]] and [[bench]] mark in the files of the source root that the test build `program` does not
+ * load, on the lines the C compiler keeps there (spec 7.8): only the files whose text holds a mark are loaded, with
+ * what they import, into a program of their own, and their `#if` lines decided as their own build would, with that
+ * program's command, in `<c_dir>/unloaded`.
+ *
+ * @returns false after reporting a mark, a file that does not lex, or that the files' imports do not load, so that
+ * Cove cannot tell whether their marks are compiled.
+ */
+bool check_unloaded_files(const Options &opts, const cove::Project &project, const cove::Profile &profile,
+                          cove::Program &program, const std::string &c_dir) {
+    bool ok = true;
+    std::vector<std::string> files = cove::marked_unloaded_files(program, ok);
+    cove::Program scan;
+    cove::CcCommand cmd;
+
+    if (files.empty()) {
+        return ok;
+    }
+
+    scan.target_triple = program.target_triple;
+    scan.target_arch = program.target_arch;
+    scan.target_problem = program.target_problem;
+    scan.strict_c_visibility = program.strict_c_visibility;
+
+    bool loaded = cove::load_files(files, "source", opts.library_dirs, scan);
+
+    // What the scan read or looked for is part of this run's watch list (write_watch_list).
+    program.looked_files.insert(program.looked_files.end(), scan.looked_files.begin(), scan.looked_files.end());
+
+    if (!loaded) {
+        std::vector<std::string> quoted;
+
+        for (const std::string &file : files) {
+            quoted.push_back("'" + file + "'");
+        }
+
+        cove::error_general("cove test cannot tell whether the [[test]] and [[bench]] marks of " + join_list(quoted) +
+                            " are compiled: the test build does not load these files, and their '#if' lines need "
+                            "their imports (spec 7.8)");
+
+        return false;
+    }
+
+    bool lexed = true;
+
+    for (const auto &module : scan.modules) {
+        lexed = cove::lex_module(*module) && lexed;
+    }
+
+    std::string scan_dir = c_dir + "/unloaded";
+    bool decided = lexed && make_cc_command(opts, project, profile, scan_dir, scan, cmd) &&
+                   cove::decide_conditionals(scan, cmd, scan_dir);
+    program.preprocessed_files.insert(scan.preprocessed_files.begin(), scan.preprocessed_files.end());
+
+    return decided && cove::report_unloaded_marks(scan, files) && ok;
+}
+
+/**
  * `cove test`: build the test files into one program in `build/<profile>-test`, then run the selected tests (spec 7.8).
  * `cove check --tests`: only the checks, which take no lock and write nothing but the C header and C names caches.
  *
@@ -804,9 +1020,15 @@ int test_project(const Options &opts, const cove::Project &project, cove::Progra
     bool check = opts.command == "check";  // `cove check --tests`: the test build's checks, with no lock and no output
     program.mocks.hooks = !opts.release;
 
-    if ((!check && !cove::lock_build(out)) ||
-        !make_cc_command(opts, project, profile, out + "/c", program, cmd) ||
-        !generate_c(program, cmd, out + "/c", c_files, check, opts.index, opts.extract)) {
+    if ((!check && !cove::lock_build(out)) || !make_cc_command(opts, project, profile, out + "/c", program, cmd)) {
+        return EXIT_COMPILE_ERROR;
+    }
+
+    // The marks of the files the build does not load are reported whatever the build found.
+    bool generated = generate_c(program, cmd, out + "/c", c_files, check, opts.index, opts.extract);
+    bool unloaded = check_unloaded_files(opts, project, profile, program, out + "/c");
+
+    if (!generated || !unloaded) {
         return EXIT_COMPILE_ERROR;
     }
 
@@ -835,24 +1057,13 @@ int test_project(const Options &opts, const cove::Project &project, cove::Progra
 }
 
 /**
- * The architecture the build targets, which picks target files (spec 2.7): the first part of the triple that the last
- * `--target=<triple>` or `-target <triple>` in `flags` names (`aarch64` for `aarch64-linux-gnu`), else HOST_ARCH.
- *
- * @param flags - the user's C flags, as user_cflags orders them.
- * @returns the architecture's name, or "" on a host HOST_ARCH does not name when no flag gives one.
+ * The architecture of the target triple `triple` (c_target), which picks target files (spec 2.7): its first part,
+ * `aarch64` for `aarch64-linux-gnu`, with ARM64 read as AARCH64; "" for an empty triple.
  */
-std::string target_arch(const std::vector<std::string> &flags) {
-    std::string triple;
+std::string triple_arch(const std::string &triple) {
+    std::string arch = triple.substr(0, triple.find('-'));
 
-    for (size_t i = 0; i < flags.size(); i++) {
-        if (flags[i].starts_with(TARGET_FLAG)) {
-            triple = flags[i].substr(TARGET_FLAG.size());
-        } else if (flags[i] == LEGACY_TARGET_FLAG && i + 1 < flags.size()) {
-            triple = flags[++i];
-        }
-    }
-
-    return triple.empty() ? std::string(HOST_ARCH) : triple.substr(0, triple.find('-'));
+    return arch == ARM64 ? std::string(AARCH64) : arch;
 }
 
 /**
@@ -864,8 +1075,17 @@ bool load(const Options &opts, const cove::Project *project, cove::Program &prog
     if (opts.command == "test" || opts.tests) {
         std::vector<std::string> files;
 
-        return cove::find_test_files("source", files, program.source_files) &&
-               cove::load_tests(files, "source", opts.library_dirs, program);
+        if (!cove::find_test_files("source", files, program.source_files)) {
+            return false;
+        }
+
+        if (files.empty()) {
+            cove::error_general("no *_test.cove files in source/");
+
+            return false;
+        }
+
+        return cove::load_tests(files, "source", opts.library_dirs, program);
     }
 
     return project != nullptr ? cove::load_program("source/main.cove", "source", opts.library_dirs, program)
@@ -873,14 +1093,14 @@ bool load(const Options &opts, const cove::Project *project, cove::Program &prog
 }
 
 /**
- * Run a command on a project or a single file: load the program, then print its module graph or build it.
+ * Run a command on a project or a single file into `program`: ask the C compiler for its target, load the program,
+ * then print its module graph or build it.
  *
  * @param project - the project in the current directory, or null for the single file `opts.entry`.
  * @param start_dir - where `cove run` runs a project's program.
  */
-int run_program(const Options &opts, const cove::Project *project, const fs::path &start_dir) {
+int run_loaded(const Options &opts, const cove::Project *project, const fs::path &start_dir, cove::Program &program) {
     cove::set_warnings_as_errors(opts.warnings_as_errors);
-    cove::Program program;
     int errors_before = cove::error_count();  // a query's first check may have counted some
 
     // The command line wins over the project; a single file has only the command line.
@@ -893,8 +1113,15 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
     program.warn_c_names = opts.warn_c_names || (project != nullptr && project->warn_c_names);
     program.warn_unused_imports = opts.warn_unused_imports || (project != nullptr && project->warn_unused_imports);
 
-    program.target_arch =
-        target_arch(project != nullptr ? user_cflags(opts, *project, selected_profile(opts, *project)) : opts.cflags);
+    // The target picks target files in the pre-pass, so it is asked with the user's flags, before the packages' are
+    // known (make_cc_command).
+    cove::CcCommand compiler{
+        .cc = compiler_words(opts, project),
+        .cflags = project != nullptr ? user_cflags(opts, *project, selected_profile(opts, *project)) : opts.cflags,
+        .ldflags = {}};
+
+    program.target_triple = cove::c_target(compiler, target_cache_dir(), program.target_problem);
+    program.target_arch = triple_arch(program.target_triple);
 
     // `cove check --unsaved` reads the editor's texts before anything is loaded, so that the modules take them.
     if ((opts.unsaved && !cove::read_unsaved(std::cin)) || !load(opts, project, program) ||
@@ -952,8 +1179,54 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
 }
 
 /**
+ * Write the file at `path` that `--watch` watches after this run (docs/build.md, Watching): the files `program` read
+ * or looked for, one per line, sorted: every module's file, each path the import pre-pass looked at, each file a C
+ * header parse or the `#if` decision's `-E` run read, and the files the test build scanned for marks.
+ *
+ * @returns false after reporting that the file could not be written.
+ */
+bool write_watch_list(const cove::Program &program, const std::string &path) {
+    std::set<std::string> files(program.looked_files.begin(), program.looked_files.end());
+    files.insert(program.preprocessed_files.begin(), program.preprocessed_files.end());
+
+    for (const auto &module : program.modules) {
+        if (module->file != nullptr) {
+            files.insert(module->file->path);
+        }
+    }
+
+    for (const auto &[key, context] : program.c_contexts) {
+        files.insert(context.files.begin(), context.files.end());
+    }
+
+    for (const auto &file : program.scanned_files) {
+        files.insert(file->path);
+    }
+
+    std::string text;
+
+    for (const std::string &file : files) {
+        text += file + "\n";
+    }
+
+    std::error_code ignored;
+    fs::create_directories(fs::path(path).parent_path(), ignored);
+
+    return cove::write_file(path, text);
+}
+
+/** run_loaded, then, for a run `--watch` started, write_watch_list. */
+int run_program(const Options &opts, const cove::Project *project, const fs::path &start_dir) {
+    cove::Program program;
+    int status = run_loaded(opts, project, start_dir, program);
+
+    return opts.watch_list.empty() || write_watch_list(program, opts.watch_list) ? status : EXIT_COMPILE_ERROR;
+}
+
+/**
  * The checks `cove query` runs, each whether it is the test build: the program's, for a project when
- * `source/main.cove` exists or it has no test files, and the project's test build when it has some. Run while quiet.
+ * `source/main.cove` exists, it has no test files or they cannot be found, and the project's test build when it has
+ * some or they cannot be found, which that build then reports. Run while quiet.
  *
  * @param project - the project in the current directory, or null for a single file.
  */
@@ -961,30 +1234,81 @@ std::vector<bool> query_builds(const cove::Project *project) {
     std::vector<std::string> test_files;
     std::vector<std::string> source_files;
     std::vector<bool> builds;
-    bool has_tests = project != nullptr && cove::find_test_files("source", test_files, source_files);
+    bool walked = project == nullptr || cove::find_test_files("source", test_files, source_files);
 
     // The program's check also with no test build, which then says what is missing.
-    if (project == nullptr || fs::exists("source/main.cove") || !has_tests) {
+    if (project == nullptr || !walked || test_files.empty() || cove::source_exists("source/main.cove")) {
         builds.push_back(false);
     }
 
-    if (has_tests) {
+    if (project != nullptr && (!walked || !test_files.empty())) {
         builds.push_back(true);
     }
 
     return builds;
 }
 
+/** The characters a word may hold to need no quotes in a shell; any other makes shell_word quote it. */
+constexpr std::string_view SHELL_PLAIN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./=:,+@%-";
+
+/** `word` as a POSIX shell reads it back: itself when it needs no quotes, else in `"…"` with `"\$` and `` ` `` escaped. */
+std::string shell_word(const std::string &word) {
+    if (!word.empty() && word.find_first_not_of(SHELL_PLAIN) == std::string::npos) {
+        return word;
+    }
+
+    std::string quoted = "\"";
+
+    for (char c : word) {
+        quoted += std::string_view("\"\\$`").find(c) != std::string_view::npos ? std::string("\\") + c : std::string(1, c);
+    }
+
+    return quoted + "\"";
+}
+
+/**
+ * The command a check of `cove query` stands for, as the user would run it: the query's command line with `query
+ * <kind> <subject>` replaced by `check`, and `--tests` added for the test build, each word quoted for the shell.
+ */
+std::string check_command(const Options &opts, bool tests) {
+    std::string command = "cove check";
+
+    for (size_t i = 1; i < opts.command_line.size(); i++) {
+        if (std::ranges::find(opts.query_at, i) == opts.query_at.end()) {
+            command += " " + shell_word(opts.command_line[i]);
+        }
+    }
+
+    return command + (tests ? " --tests" : "");
+}
+
+/** A check `cove query` ran (query_builds): what it held back and what it gave. */
+struct QueryBuild {
+    /** Its command, as the user would run it (check_command). */
+    std::string command;
+
+    /** The diagnostics it reported while quiet. */
+    std::string held;
+
+    /** How many errors it counted. */
+    int errors = 0;
+
+    /** Whether it wrote an index, which it does once name resolution has run. */
+    bool indexed = false;
+};
+
 /**
  * `cove query` (docs/build.md, Queries): run `query_builds`' checks quietly, each writing its index into one string,
- * then answer from it; when none gives an index, show the diagnostics of the first that reported any.
+ * then answer from it. The diagnostics of each check that counted an error go to stderr first, and a note after the
+ * answer names that check; when none gives an index, those diagnostics are the output.
  *
  * @param project - the project in the current directory, or null for the single file `opts.entry`.
  * @param start_dir - where cove was started, which a relative file in the subject is taken from.
  */
 int run_query(Options opts, const cove::Project *project, const fs::path &start_dir) {
     std::ostringstream index;
-    std::string stopped;  // the diagnostics of the first check that reported any
+    std::vector<QueryBuild> builds;
+    const Options query = opts;
 
     // Once for both checks, as load_source keeps the texts; unreadable text ends the query, as it ends a check.
     if (opts.unsaved && !cove::read_unsaved(std::cin)) {
@@ -993,54 +1317,66 @@ int run_query(Options opts, const cove::Project *project, const fs::path &start_
 
     opts.unsaved = false;
     cove::set_diagnostics_quiet(true);
-    std::vector<bool> builds = query_builds(project);
+    std::vector<bool> tests_builds = query_builds(project);
 
-    // After find_test_files, whose "no test files" is no error of the check.
-    int errors_before = cove::error_count();
+    // What query_builds' walk reported is reported again by the test build that repeats it.
     cove::take_held_diagnostics();
     opts.command = "check";
     opts.index = &index;
 
-    std::vector<std::string> checks;     // each build's command, as the user would run it
-    std::vector<std::string> unindexed;  // the builds whose check printed no index
-
-    // An error is reported once per file address, which the first check's freed files may pass on to the second's.
-    for (bool tests : builds) {
-        checks.push_back(tests ? "cove check --tests" : project != nullptr ? "cove check" : "cove check " + opts.entry);
+    // An error is reported once per place, so each check forgets the first's, to report and count its own.
+    for (bool tests : tests_builds) {
         opts.tests = tests;
         cove::forget_reported_errors();
         std::streampos before = index.tellp();
+        int errors = cove::error_count();
         run_program(opts, project, start_dir);
-        std::string held = cove::take_held_diagnostics();
-        stopped = stopped.empty() ? held : stopped;
-
-        if (index.tellp() == before) {
-            unindexed.push_back(checks.back());
-        }
+        builds.push_back({.command = check_command(query, tests), .held = cove::take_held_diagnostics(),
+                          .errors = cove::error_count() - errors, .indexed = index.tellp() != before});
     }
 
     cove::set_diagnostics_quiet(false);
+    std::vector<std::string> checks;
+    std::vector<std::string> stopped;
 
-    if (index.str().empty() && !stopped.empty()) {
-        std::cerr << stopped;
+    for (const QueryBuild &build : builds) {
+        checks.push_back(build.command);
 
-        return EXIT_COMPILE_ERROR;
+        if (!build.indexed) {
+            stopped.push_back(build.command);
+        }
+
+        // With no index, every build's diagnostics are the output (docs/build.md, Queries).
+        if (build.errors > 0 || index.str().empty()) {
+            std::cerr << build.held;
+        }
     }
 
     if (index.str().empty()) {
-        cove::error_general("the check stopped before name resolution, so there is nothing to query; run 'cove check' "
-                            "to see why");
+        bool held = std::ranges::any_of(builds, [](const QueryBuild &build) { return !build.held.empty(); });
+
+        if (!held) {
+            cove::error_general("'" + checks.front() + "' stopped before name resolution and reported nothing, so "
+                                "there is nothing to query");
+        }
 
         return EXIT_COMPILE_ERROR;
     }
 
-    if (!cove::answer_query({opts.query_kind, opts.query_subject, start_dir.string(), checks, unindexed}, index.str(),
+    if (!cove::answer_query({opts.query_kind, opts.query_subject, start_dir.string(), checks, stopped}, index.str(),
                             std::cout)) {
         return EXIT_COMPILE_ERROR;
     }
 
-    if (cove::error_count() > errors_before) {
-        std::cout << "note: the check found errors, so answers may be incomplete; run 'cove check' to see them\n";
+    for (const QueryBuild &build : builds) {
+        std::string errors = std::to_string(build.errors) + (build.errors == 1 ? " error" : " errors");
+
+        if (build.errors > 0) {
+            std::cout << "note: '" << build.command << "' "
+                      << (build.indexed ? "found " + errors + ", shown on stderr, so answers may be incomplete\n"
+                                        : "stopped before name resolution with " + errors +
+                                              ", shown on stderr, so no answer comes from it\n");
+        }
     }
 
     return 0;
@@ -1067,11 +1403,8 @@ cove::WatchCommand watch_command(const Options &opts, const fs::path &start_dir)
         args[0] = "build";
     }
 
-    std::vector<std::string> roots = {"source"};
-    roots.insert(roots.end(), opts.library_dirs.begin(), opts.library_dirs.end());
-
-    return {.args = args, .roots = roots, .program_dir = run ? profile_dir(opts) : "",
-            .program_args = opts.program_args, .start_dir = start_dir.string()};
+    return {.args = args, .program_dir = run ? profile_dir(opts) : "", .program_args = opts.program_args,
+            .start_dir = start_dir.string()};
 }
 
 /** Run a project command from the directory of the project found at or above the current one. */
@@ -1136,6 +1469,12 @@ int main(int argc, char **argv) {
 
     Options opts;
 
+    // For the run `--watch` started only: neither the programs nor the tests this run starts see it.
+    if (const char *list = std::getenv(cove::WATCH_LIST_VARIABLE); list != nullptr) {
+        opts.watch_list = list;
+        unsetenv(cove::WATCH_LIST_VARIABLE);
+    }
+
     bool known_command = !args.empty() && (args[0] == "deps" || args[0] == "emit" || args[0] == "build" ||
                                            args[0] == "run" || args[0] == "init" || args[0] == "clean" ||
                                            args[0] == "test" || args[0] == "check" || args[0] == "query");
@@ -1146,14 +1485,15 @@ int main(int argc, char **argv) {
         return EXIT_USAGE;
     }
 
-    if (opts.command == "init") {
-        return cove::init_project(opts.entry) ? 0 : EXIT_COMPILE_ERROR;
-    }
-
+    // Before init too, which no option belongs to.
     bool project_mode = opts.command == "clean" || opts.entry.empty();
 
     if (!check_mode_options(opts, project_mode)) {
         return EXIT_USAGE;
+    }
+
+    if (opts.command == "init") {
+        return cove::init_project(opts.entry) ? 0 : EXIT_COMPILE_ERROR;
     }
 
     opts.library_dirs = cove::library_dirs();

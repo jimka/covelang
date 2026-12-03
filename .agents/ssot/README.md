@@ -20,7 +20,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Temporary receivers](temporary-receivers.md): a method call on a receiver that is not an lvalue copies it into `(struct T[1]){ x }`.
 - [Module search](module-search.md): source root, then `COVE_PATH`, then the system directory; `std` only from the system directory; `link` libraries and `pkg` packages once each, importers first.
 - [pkg-config packages](pkg-config-packages.md): `import c "h" pkg "p";`; flags from `[pkg.<name>]`, else from pkg-config.
-- [Target files](target-files.md): Go-style `<path>.<arch>.cove` by the target triple's first part; 64-bit platforms only; no C code in std.
+- [Target files](target-files.md): Go-style `<path>.<arch>.cove` by the first part of the triple the C compiler gives for `-dumpmachine`; 64-bit platforms only; no C code in std.
 - [SIMD in std](simd-in-std.md): chosen at compile time only, no run-time detection; SSE2 and Neon in target files, portable code in 16-byte vectors, AVX2 under `#ifdef`; small leaf modules with a `portable` submodule; tests compare each implementation with the portable one.
 - [Module names](module-names.md): a namespace of their own, looked up only before `::`, where a module wins; a bare name never names a module.
 - [Import lists](import-lists.md): `import a::b { n as z };` renames, no `from … import`; a list may name C names, never renamed; a `__` C name only through `import c "h" { __foo };`.
@@ -57,7 +57,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Benchmarks](benchmarks.md): `[[bench]]` in test files, run by `cove test --bench` in the release profile through `std::bench`.
 - [Null-safe access](null-safe-access.md): `??` and `?.` on pointers only, chains as in C#, no implicit address.
 - [Scripts](scripts.md): through `cove run`, a first `#!` line skipped, no second executable name.
-- [Watch mode](watch.md): `--watch` on a project's build, run, test and check; contents polled every 250 ms; each run a new cove, one at a time; `run` restarts the program.
+- [Watch mode](watch.md): `--watch` on a project's build, run, test and check; contents polled every 250 ms, of `source/` and the files the last run read; each run a new cove, one at a time; `run` restarts the program.
 - [Editor support](editor-support.md): one VS Code extension with no dependencies, packaged as a local `.vsix`; debugging through `#line`, no debug adapter.
 - [Editor index](editor-index.md): editor features from `cove check --index`, no language server; the editor's unsaved text through `--unsaved`, checked as you type; answers wait for a check of the current text.
 - [Editor completion](editor-completion.md): from the index, only what the file can reach (`impl_in_scope`, what `m::name` resolves to); the receiver after `.` from the check; Cove `_` names only in their own file.

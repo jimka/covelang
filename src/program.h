@@ -258,8 +258,14 @@ struct Program {
     /** Every `.cove` file under the source root, which cove test scans for misplaced [[test]] marks; set by the driver. */
     std::vector<std::string> source_files;
 
-    /** The files that scan read, kept for the places of its errors. */
+    /** The files that scan read, kept for the places of its errors; set by marked_unloaded_files. */
     std::vector<std::unique_ptr<SourceFile>> scanned_files;
+
+    /** Every path the import pre-pass looked for a module at, found or not, target files included; set by it. */
+    std::vector<std::string> looked_files;
+
+    /** Every file the C compiler's `-E` run of decide_conditionals included, system headers among them; set by it. */
+    std::set<std::string> preprocessed_files;
 
     /** Whether this is the program `cove test` builds. */
     bool is_test_build() const { return !test_modules.empty(); }
@@ -326,6 +332,12 @@ struct Program {
 
     /** The architecture whose target files the import pre-pass picks (spec 2.7), set by the driver; empty picks none. */
     std::string target_arch;
+
+    /** The target triple the C compiler gives for `-dumpmachine` with the build's flags (c_target), set by the driver. */
+    std::string target_triple;
+
+    /** Why the C compiler gave no target triple, which an import of a module with a target file reports; or "". */
+    std::string target_problem;
 
     /**
      * The components the modules of `component` import, other than itself, each once, in the order the modules and

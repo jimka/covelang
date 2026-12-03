@@ -4,9 +4,10 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# --watch (docs/build.md, Watching): a run at once and after each change of contents, the watched set, and cove run's
-# program stopped and started again. Each watcher runs under timeout, which ends it after 300 s at the latest and, when
-# killed, passes the signal on to its whole process group: the watcher, its run and its program.
+# --watch (docs/build.md, Watching): a run at once and after each change of contents, the watched set, cove run's
+# program stopped and started again, and the list of what a run read. Each watcher runs under timeout, which ends it
+# after 300 s at the latest and, when killed, passes the signal on to its whole process group: the watcher, its run and
+# its program.
 
 watcher=
 
@@ -45,7 +46,7 @@ shows() {
     return 1
 }
 
-fails "'--watch' belongs to 'build', 'run', 'test' and 'check'" "$COVE" emit --watch
+fails "'--watch' belongs to 'cove build', 'cove run', 'cove test' and 'cove check'" "$COVE" emit --watch
 [ "$status" -eq 2 ]
 fails "'--watch' needs a project; a single file is not watched" "$COVE" build --watch source/main.cove
 [ "$status" -eq 2 ]
@@ -92,11 +93,40 @@ waits 6
 rm source/extra.cove
 waits 7
 
-# A COVE_PATH module, imported or not, and cove.project.
-echo '// edited' >>path/ab.cove
+# A COVE_PATH module the program imports, and cove.project; a module of that directory that none imports starts no run.
+sed -i '1i import extra;' source/main.cove
 waits 8
-echo '# edited' >>cove.project
+echo '// edited' >>path/extra.cove
 waits 9
+echo '// edited' >>path/ab.cove
+sleep 1.5
+[ "$(grep -c 'waiting for changes' log)" -eq 9 ]
+echo '# edited' >>cove.project
+waits 10
+
+# A header the C compiler finds through an -I flag, outside source/.
+mkdir inc
+echo 'int glue2(void);' >inc/glue2.h
+printf '[build]\ncflags = ["-Iinc"]\n' >>cove.project
+waits 11
+sed -i '1i import c "glue2.h";' source/main.cove
+waits 12
+echo 'int glue3(void);' >>inc/glue2.h
+waits 13
+
+# A module the run looked for and did not find: created in source/ or in a COVE_PATH directory, it starts a run.
+sed -i '1i import later;' source/main.cove
+waits 14
+grep -q 'waiting for changes (exit status 1)' log
+echo 'int later_value;' >source/later.cove
+waits 15
+sed -i 's/^import later;/import later2;/' source/main.cove
+waits 16
+echo 'int later2_value;' >path/later2.cove
+waits 17
+[ "$(grep -c 'waiting for changes (exit status 1)' log)" -eq 3 ]
+sed -i '/^import later2;/d; /^import c "glue2.h";/d; /^import extra;/d' source/main.cove
+waits 18
 [ "$(grep -c $'\x1b' log)" -eq 0 ]
 
 stop_watcher
@@ -117,10 +147,12 @@ stop_watcher
 cat >source/main.cove <<'COVE'
 import extra;
 import c "stdio.h";
+import c "stdlib.h";
 import c "unistd.h";
 
 int main(int argc, char **argv) {
     char dir[4096];
+    printf("watch list %s\n", getenv("COVE_WATCH_LIST") != nullptr ? "seen" : "unseen");
     extra::hello();
     printf("v1 %d %s %s\n", (int)getpid(), getcwd(dir, sizeof dir), argc > 1 ? argv[1] : "-");
     fflush(stdout);
@@ -134,6 +166,7 @@ COVE
 watcher=$!
 
 shows '^v1 '
+grep -qx 'watch list unseen' log
 first=$(awk '/^v1 /{print $2}' log)
 grep -qx -- "v1 $first $(pwd -P)/source/net --watch" log
 
@@ -144,3 +177,17 @@ if kill -0 "$first" 2>/dev/null; then echo "the first program still runs" >&2; e
 grep -q 'waiting for changes (exit status 0)' log
 
 stop_watcher
+
+# The list of what a run read, which each run writes where COVE_WATCH_LIST says: cove test's scan of a file it does not
+# test adds what that file imports, and a run whose '#if' decision fails keeps the headers that run included.
+printf '[[test]] void t() {}\n' >source/a_test.cove
+printf 'import extra;\n#if 0\n[[test]] void s() {}\n#endif\n' >source/scratch.cove
+COVE_WATCH_LIST=$PWD/list "$COVE" test >/dev/null
+grep -qx "$PWD/path/extra.cove" list
+rm source/a_test.cove source/scratch.cove
+mkdir guard
+echo '#error broken' >guard/guard.h
+cp source/main.cove main.saved
+{ echo 'import c "guard.h";'; cat main.saved; printf '#if 1\n#endif\n'; } >source/main.cove
+if COVE_WATCH_LIST=$PWD/list "$COVE" build --cflag -Iguard 2>/dev/null; then exit 1; fi
+grep -q 'guard/guard.h$' list
