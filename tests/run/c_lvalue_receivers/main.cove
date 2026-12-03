@@ -1,0 +1,33 @@
+// Method calls on C receivers (spec 3.4 step 6): a header's variable and a macro or macro call whose expansion C can
+// take the address of are passed by address, so the method changes them; a macro of a value, a call of a function
+// and a macro call that expands to one are copied.
+import std::io;
+import c "pairs.h";
+
+impl struct cpair {
+    void swap() {
+        int t = self.a;
+        self.a = self.b;
+        self.b = t;
+    }
+}
+
+impl int {
+    int twice() { return *self * 2; }
+}
+
+int main() {
+    first_pair.swap();
+    io::printf("%d %d\n", first_pair.a, first_pair.b);
+    FIRST.swap();
+    io::printf("%d %d\n", g_pairs[0].a, g_pairs[0].b);
+    io::printf("%d\n", ONE.twice());
+    PAIR_AT(1).swap();
+    io::printf("%d %d\n", g_pairs[1].a, g_pairs[1].b);
+    GET().swap();
+    io::printf("%d %d\n", make_pair().a, make_pair().b);
+    float<2> xy = first_vec.xy;
+    io::printf("%g %g\n", (double)xy[0], (double)xy[1]);
+
+    return 0;
+}

@@ -387,7 +387,7 @@ std::optional<uint64_t> integer_literal_value(const std::string &written) {
 /** Store a type in the arena, once per structure, so equal types are the same pointer (instances are keyed by it). */
 const SemType *TypeTable::make(SemType type) {
     auto key = std::make_tuple(type.kind, type.quals, type.builtin, type.base, type.params, type.variadic, type.tag,
-                               type.results, type.param, type.lanes, type.bits);
+                               type.results, type.param, type.lanes, type.bits, type.spelling);
     const SemType *&made = _interned[key];
 
     if (made == nullptr) {
@@ -409,13 +409,12 @@ TagInfo &TypeTable::make_tag(TagKind kind, const std::string &name, const TagDec
     return _tags.back();
 }
 
-/** The unknown type, made on first use. */
-const SemType *TypeTable::unknown() {
-    if (_unknown == nullptr) {
-        _unknown = make(SemType{});
-    }
+/** The unknown type of `spelling`, made on first use. */
+const SemType *TypeTable::unknown(const std::string &spelling) {
+    SemType type;
+    type.spelling = spelling;
 
-    return _unknown;
+    return make(std::move(type));
 }
 
 /** The unqualified type of a builtin, made on first use. */
@@ -687,6 +686,19 @@ TagInfo &TypeTable::c_tag(TagKind kind, const std::string &name) {
 TagInfo &TypeTable::anonymous_c_tag(TagKind kind, const std::string &typedef_name) {
     TagInfo &tag = make_tag(kind, "", nullptr);
     tag.name = typedef_name.empty() ? tag.name : typedef_name;
+
+    return tag;
+}
+
+/** A C tag of another definition: a new tag each call. */
+TagInfo &TypeTable::distinct_c_tag(TagKind kind, const std::string &name) {
+    return make_tag(kind, name, nullptr);
+}
+
+/** A C tag declared only: a new tag each call, without members. */
+TagInfo &TypeTable::declared_c_tag(TagKind kind, const std::string &name) {
+    TagInfo &tag = make_tag(kind, name, nullptr);
+    tag.c_declared_only = true;
 
     return tag;
 }
@@ -1044,9 +1056,10 @@ std::string spelled(const SemType *type, const std::string &inner) {
     }
 
     std::string lane = type->kind == SemKind::Vector ? std::string(builtin_spelling(type->base->builtin)) : "";
-    std::string base = type->kind == SemKind::Tag      ? tag_spelling(*type->tag)
-                       : type->kind == SemKind::Vector ? vector_spelling(lane, type->lanes)
-                                                       : builtin_text(type);
+    std::string base = type->kind == SemKind::Tag       ? tag_spelling(*type->tag)
+                       : type->kind == SemKind::Vector  ? vector_spelling(lane, type->lanes)
+                       : !type->spelling.empty()        ? type->spelling
+                                                        : builtin_text(type);
 
     return quals + base + (inner.empty() ? "" : " " + inner);
 }
@@ -1110,8 +1123,9 @@ std::string c_declaration(const SemType *type, const std::string &name) {
 }
 
 std::string c_type_spelling(const SemType *type) {
-    bool plain = type->quals == 0 &&
-                 (type->kind == SemKind::Builtin || type->kind == SemKind::Tag || type->kind == SemKind::Vector);
+    bool spelled_unknown = type->kind == SemKind::Unknown && !type->spelling.empty();
+    bool plain = type->quals == 0 && (type->kind == SemKind::Builtin || type->kind == SemKind::Tag ||
+                                      type->kind == SemKind::Vector || spelled_unknown);
 
     return plain ? spelled(type, "") : "typeof(" + spelled(type, "") + ")";
 }

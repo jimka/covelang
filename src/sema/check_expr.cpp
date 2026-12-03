@@ -64,7 +64,8 @@ bool names_cove_function(const Program &program, const Expr &expr) {
     if (expr.kind == ExprKind::Call) {
         const NamePath &callee = expr.lhs->name;
         const CName *macro = expr.lhs->kind == ExprKind::Name && callee.sym == nullptr ? callee.c_decl : nullptr;
-        bool standard = macro != nullptr && macro->is_macro && macro->system && macro->file == program.c_assert_file;
+        bool standard = macro != nullptr && macro->kind == CKind::Macro && macro->system &&
+                        macro->file == program.c_assert_file;
         bool evaluated = expr.args.size() == 1 && expr.args[0]->kind != ExprKind::MacroTokens;
 
         return standard && callee.segments.back().name == "assert" && evaluated;
@@ -113,7 +114,7 @@ const SemType *Checker::check_expr(Expr *expr) {
 
     if (expr->kind == ExprKind::Call) {
         note_call(expr);
-        check_mock(_program, *expr, _function);
+        check_mock(_program, *_module, *expr, _function);
         check_forwarding(expr);
     }
 
@@ -336,11 +337,19 @@ const SemType *Checker::assign_type(Expr *expr) {
 
 /**
  * `sizeof` and `alignof` have type `unsigned long`, the `size_t` of LP64, which every target Cove has (spec 2.7); a type
- * as a call argument has none. The operand is still checked.
+ * as a call argument has none. The operand is still checked, and a C tag the module's C file only declares is
+ * incomplete there (spec 2.4).
  */
 const SemType *Checker::sizeof_type(Expr *expr) {
     check_expr(expr->lhs);
     check_type_exprs(expr->type);
+    const SemType *measured = expr->kind == ExprKind::SizeofExpr ? expr->lhs->sem
+                              : expr->kind != ExprKind::TypeArg  ? lower_type(expr->type)
+                                                                 : nullptr;
+
+    if (measured != nullptr && measured->kind == SemKind::Tag && measured->tag->c_declared_only) {
+        error(expr->loc, incomplete_c_tag_message(*measured->tag));
+    }
 
     return expr->kind == ExprKind::TypeArg ? _types.unknown() : _types.builtin(BuiltinKind::UnsignedLong);
 }
@@ -380,7 +389,7 @@ const SemType *Checker::name_type(NamePath &path) {
         return enumerator_type(*path.local.enumerator);
     }
 
-    return path.c_decl != nullptr ? path.c_decl->type : _types.unknown();
+    return path.c_decl != nullptr ? view_in(spelling_module(path), path.c_decl->type) : _types.unknown();
 }
 
 /**
@@ -1033,18 +1042,26 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
         return incomplete;
     }
 
-    MemberLookup found = lookup_member(*target->tag, member->member.name);
+    TagInfo &tag = *target->tag;
+    MemberLookup found = lookup_member(tag, member->member.name);
+
+    if (found.outcome == MemberLookup::Outcome::Incomplete && tag.c_declared_only) {
+        error(member->member.loc, incomplete_c_tag_message(tag));
+
+        return found;
+    }
+
     report_member_lookup(member->member, target, found, member);
 
     // A field prints as written, as does its composed path.
     bool field = found.outcome == MemberLookup::Outcome::Field;
 
     for (const Field *composed : field ? found.path : std::vector<const Field *>{}) {
-        check_written_member(Ident{composed->name, member->member.loc}, target->tag, false);
+        check_written_member(Ident{composed->name, member->member.loc}, &tag, false);
     }
 
     if (found.prints_as_written()) {
-        check_written_member(member->member, target->tag, called);
+        check_written_member(member->member, &tag, called);
     }
 
     member->composed_path = dotted_path(found.path);
@@ -1155,6 +1172,24 @@ std::string quoted_list(const std::vector<std::string> &names) {
     return text;
 }
 
+} // namespace
+
+std::string incomplete_c_tag_message(const TagInfo &tag) {
+    std::vector<std::string> files;
+
+    for (const CPlace &place : tag.c_definitions) {
+        files.push_back(place.file.substr(place.file.rfind('/') + 1));
+    }
+
+    std::string defining = files.empty() ? "no header of the program defines it"
+                                         : quoted_list(files) + (files.size() == 1 ? " defines it" : " define it");
+
+    return "'" + tag.name + "' is incomplete here: this module's C file declares it but does not define it; " +
+           defining + " (spec 2.4)";
+}
+
+namespace {
+
 /** Report `name` missing from `record`, with the import hint when an impl out of scope defines it (spec 3.5). */
 void report_missing_member(const Ident &member, const std::string &record, const MemberLookup &found) {
     const std::string &name = member.name;
@@ -1244,7 +1279,7 @@ const SemType *Checker::member_type(Expr *expr) {
     MemberLookup found = find_member(expr, false);
 
     if (found.outcome == MemberLookup::Outcome::Field) {
-        return found.field->type;
+        return view(found.field->type);
     }
 
     if (found.outcome == MemberLookup::Outcome::Method) {

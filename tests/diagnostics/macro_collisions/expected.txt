@@ -7,7 +7,7 @@ above.cove:16:25: error: 'hidden_len' takes 1 argument, but 2 were given
 main.cove:12:9: error: 'limit' cannot be a field name in this module: 'names.h' defines it as a macro, which replaces it in the generated C (spec 2.4)
 main.cove:19:14: error: 'limit' cannot be a local, a parameter or a label in this module: 'names.h' defines it as a macro, which replaces it in the generated C (spec 2.4)
 main.cove:24:9: error: 'limit' cannot be a local, a parameter or a label in this module: 'names.h' defines it as a macro, which replaces it in the generated C (spec 2.4)
-main.cove:40:9: error: 'COVE_FLAG' cannot be a local, a parameter or a label in this module: the C compiler predefines it, or a '-D' flag defines it, as a macro, which replaces it in the generated C (spec 2.4)
+main.cove:40:9: error: 'COVE_FLAG' cannot be a local, a parameter or a label in this module: a '-D' flag defines it as a macro, which replaces it in the generated C (spec 2.4)
 main.cove:42:1: error: 'limit' cannot be a local, a parameter or a label in this module: 'names.h' defines it as a macro, which replaces it in the generated C (spec 2.4)
 undone.cove:16:56: error: 'limit' is a macro that the '#undef' on line 6 removes, and no declaration of it is visible here (spec 2.4)
 late.cove:12:18: warning: Cove cannot tell how 'twice' uses 'v': libclang, through which Cove reads C, does not expand 'twice' after this module's C file, so 'v' is left to the C compiler (spec 2.4)

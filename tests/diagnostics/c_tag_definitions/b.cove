@@ -1,0 +1,8 @@
+// The module whose C file reads b.h's struct node.
+import c "b.h";
+
+int second() {
+    struct node n = { 2 };
+
+    return n.y;
+}

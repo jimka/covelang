@@ -18,6 +18,7 @@ __attribute__((const)) int sensor_scale(int x);
 void sensor_fatal(void) __attribute__((noreturn));
 _Noreturn void sensor_stop(void);
 [[noreturn]] void sensor_halt(void);
+[[gnu::noreturn]] void sensor_park(void);
 #define SENSOR_READ(id) sensor_read(id)
 static inline int sensor_peek(int id) { return sensor_read(id) + 1; }
 C
@@ -32,6 +33,7 @@ int sensor_scale(int x) { return x; }
 void sensor_fatal(void) { exit(3); }
 void sensor_stop(void) { exit(3); }
 void sensor_halt(void) { exit(3); }
+void sensor_park(void) { exit(3); }
 C
 "${CC:-cc}" -std=c2x -c sensor/sensor.c -o sensor/sensor.o
 cat >cove.project <<'TOML'
@@ -729,6 +731,7 @@ static void mock_copy<T>() { test::unmock(lib::twice<T>); }
     test::unmock(sensor_fatal);
     test::unmock(sensor_stop);
     test::unmock(sensor_halt);
+    test::unmock(sensor_park);
     test::unmock(SENSOR_READ);
     test::unmock(__builtin_abs);
     test::unmock(local);
@@ -746,7 +749,7 @@ for name in pure_fn const_fn malloc_fn nonnull_fn unsequenced_fn reproducible_fn
     expect "cannot mock 'lib::$name': an attribute tells the C compiler"
 done
 
-for name in exit sensor_fatal sensor_stop sensor_halt; do
+for name in exit sensor_fatal sensor_stop sensor_halt sensor_park; do
     expect "cannot mock '$name': it does not return"
 done
 
@@ -795,6 +798,27 @@ static int nine([[maybe_unused]] int x) { return 9; }
 }
 COVE
 (cd spelled && "$COVE" test "${STRICT[@]}" | grep -q '^1 passed, 0 failed, 0 skipped$')
+
+# Whether a C function returns is clang's answer, which the user's warning flags do not change, for a function whose
+# parameter has a type Cove does not model too: its stand-in is spelled as libclang spells the type (spec 7.9).
+mkdir -p returns/source
+printf '[project]\nname = "returns"\n[build]\ncflags = ["-I../sensor"]\nldflags = ["../sensor/sensor.o"]\n' \
+    >returns/cove.project
+printf '#pragma once\nstatic inline void take_half(_Float16 h) { (void)h; }\n' >returns/source/half.h
+cat >returns/source/returns_test.cove <<'COVE'
+import std::test;
+import c "sensor.h";
+import c "half.h";
+
+static int nine([[maybe_unused]] int id) { return 9; }
+
+[[test]] void returning() {
+    test::mock(sensor_twice, nine);
+    test::equal<int>(sensor_twice(1), 9);
+    test::unmock(take_half);
+}
+COVE
+(cd returns && "$COVE" test --cflag -Werror --cflag -Wno-return-type | grep -q '^1 passed, 0 failed, 0 skipped$')
 
 # case_fails TEXT LIBRARY TEST: cove test fails with TEXT for source/lib.cove and source/lib_test.cove of these texts.
 case_fails() {

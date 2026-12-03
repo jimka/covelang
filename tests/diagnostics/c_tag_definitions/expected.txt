@@ -1,0 +1,2 @@
+c.cove:4:37: error: 'struct node' is incomplete here: this module's C file declares it but does not define it; 'a.h' and 'b.h' define it (spec 2.4)
+c.cove:4:46: error: 'struct node' is incomplete here: this module's C file declares it but does not define it; 'a.h' and 'b.h' define it (spec 2.4)

@@ -25,14 +25,19 @@ bool names_variable(const Expr *expr) {
         return (name.local.decl->group->storage & STORAGE_TYPEDEF) == 0;
     }
 
-    return name.local.param != nullptr || (name.sym != nullptr && name.sym->kind == SymbolKind::Variable);
+    const CName *c = name.sym == nullptr ? name.c_decl : nullptr;
+
+    return name.local.param != nullptr || (name.sym != nullptr && name.sym->kind == SymbolKind::Variable) ||
+           (c != nullptr && c->kind == CKind::Variable);
 }
 
 namespace {
 
 /**
  * C's lvalue rules for the expression kinds the AST has; a non-lvalue receiver is copied (spec 3.4 step 6). A vector's
- * lane has no address, as clang has it, and a swizzle of several lanes is a new vector, so both are copied (7.11).
+ * lane has no address, as clang has it, and a swizzle of several lanes is a new vector, so both are copied (7.11). A C
+ * variable is an lvalue, and a macro or a macro call is one when C takes the address of its expansion, as libclang
+ * answers (CName::addressable, Expr::addressable).
  */
 bool is_lvalue(const Expr *expr) {
     const Expr *lane = strip_parens(expr);
@@ -42,7 +47,13 @@ bool is_lvalue(const Expr *expr) {
     }
 
     if (expr->kind == ExprKind::Name) {
-        return names_variable(expr);
+        const CName *c = expr->name.sym == nullptr ? expr->name.c_decl : nullptr;
+
+        return names_variable(expr) || (c != nullptr && c->kind == CKind::Macro && c->addressable);
+    }
+
+    if (expr->kind == ExprKind::Call && expr->addressable) {
+        return true;
     }
 
     if (expr->kind == ExprKind::Paren) {
@@ -376,7 +387,7 @@ const SemType *Checker::member_call_type(Expr *call) {
         return result;
     }
 
-    member->sem = found.outcome == MemberLookup::Outcome::Field ? found.field->type : _types.unknown();
+    member->sem = found.outcome == MemberLookup::Outcome::Field ? view(found.field->type) : _types.unknown();
     check_call_arguments(call, member->sem, 0, {});
 
     return function_result(member->sem);

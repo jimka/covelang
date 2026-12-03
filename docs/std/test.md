@@ -212,7 +212,8 @@ mock that (spec 7.9)`:
 | a variable, an enumerator | `it is not a function` |
 | a C name with a macro of its name, also one optimization makes (`toupper` at `-O2`) | `it is a macro` |
 | a C name the file's headers do not declare: a local, a `__builtin_`, a name of a header the file does not import | `Cove sees no C function of that name (is its header imported here?)` |
-| a C function its header marks `noreturn`, `_Noreturn` or `[[noreturn]]` | `it does not return` |
+| a C function that clang reads as not returning, by any attribute or macro (`noreturn`, `_Noreturn`, `[[noreturn]]`, `[[gnu::noreturn]]`) | `it does not return` |
+| a C function that a call with a stand-in per parameter is an error for in C | `Cove cannot tell whether it returns: ` and C's error |
 | a Cove function with `...` or `...args` | `it takes a variable number of arguments` |
 | a Cove function or binding marked `noreturn`, or with `const`, `pure`, `malloc`, `noreturn`, `returns_nonnull`, `unsequenced`, `reproducible`, `leaf`, `alloc_size` or `assume_aligned`, any prefix, also spelled `__name__` | `an attribute tells the C compiler what it does` |
 | a generic with type arguments, inside a generic function | `a generic's copy is mocked only outside generic functions` |

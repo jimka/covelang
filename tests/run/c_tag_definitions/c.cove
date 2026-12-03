@@ -1,0 +1,36 @@
+// The module whose C file only declares struct node: it passes pointers to it on, also in several results, in an
+// instance of a generic struct, in a struct's positional initializer and to a trait's method, and gives it a method
+// and a trait impl, which main, whose C file defines it, calls (C23 6.2.7).
+import std::string;
+import c "c.h";
+
+struct Hold<T> {
+    T value;
+}
+
+struct Rec {
+    Hold<struct node *> held;
+    string::Str name;
+}
+
+trait Visit {
+    int visit(struct node *p) const;
+}
+
+trait Named {
+    int name_id() const;
+}
+
+impl struct node {
+    int id() const { return 7; }
+}
+
+impl Named for struct node {
+    int name_id() const { return 9; }
+}
+
+struct node *keep(struct node *p) { return p; }
+
+(struct node *, int) pair(struct node *p) { return p, 1; }
+
+Hold<struct node *> hold(struct node *p) { return (Hold<struct node *>){ p }; }

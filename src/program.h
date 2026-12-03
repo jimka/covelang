@@ -284,7 +284,7 @@ struct Program {
     /** Every name a C file of the program defines as a macro, its own lines' included. */
     std::unordered_set<std::string> c_macros;
 
-    /** In `macros`, the built-in and command-line macros, which every translation unit sees; set by CReader::read. */
+    /** In `macros`, the built-in and predefined macros, which every translation unit sees; set by CReader::read. */
     CDeclarations predefined_macros;
 
     /**

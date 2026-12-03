@@ -1,0 +1,7 @@
+// A C tag that a module's C file only declares is incomplete there, though two other modules' headers define it
+// (spec 2.4).
+import a;
+import b;
+import c;
+
+int main() { return 0; }

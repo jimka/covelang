@@ -108,8 +108,10 @@ const SemType *Checker::macro_call_type(Expr *call) {
     if (why.empty() && _program.c_reader != nullptr) {
         std::string text = call->lhs->name.segments.back().name + "(" + arguments + ")";
         std::string snippet = question.declarations + question.definitions + "void __cove_value__(void) {\n" +
-                              "    __typeof__((" + text + ")) *__cove_result__;\n}\n";
+                              "    __typeof__((" + text + ")) *__cove_result__;\n" + "    __typeof__(&(" + text +
+                              ")) *__cove_address__;\n}\n";
         answer = &_program.c_reader->ask(*_module, snippet, question.tags);
+        call->addressable = answer->addressable;
         why = answer->value == nullptr ? "with stand-ins for its arguments, C reports \"" + answer->problem + "\""
               : is_unknown(answer->value) ? "C gives it a type that Cove does not model"
                                           : "";
@@ -258,7 +260,7 @@ void Checker::check_designator(Expr *arg, const Expr *base) {
         }
 
         check_written_member(member, type->tag, false);
-        type = found.field->type;
+        type = view(found.field->type);
     }
 }
 
@@ -300,8 +302,9 @@ void Checker::check_written_member(const Ident &member, const TagInfo *owner, bo
 
     if (owner == nullptr) {
         std::string file = macro->file.substr(macro->file.rfind('/') + 1);
-        std::string defines = file.empty() ? "the C compiler predefines, or a '-D' flag defines,"
-                                           : "'" + file + "' defines";
+        std::string defines = macro->command_line ? "a '-D' flag defines"
+                              : file.empty()        ? "the C compiler predefines"
+                                                    : "'" + file + "' defines";
         warning(member.loc, "Cove cannot tell whether '" + member.name + "' is the member that " + defines +
                                 " as a macro, as for a C struct, or one the macro replaces in the generated C: the " +
                                 "type it is a member of is unknown (spec 2.4)");

@@ -1,0 +1,22 @@
+// The module whose C file only declares struct node and struct opaque, which only a.h, or no header, defines. Main,
+// whose C file reads a.h, calls keep and keep_node and reads a Box and a Hold first, which does not change what their
+// types mean here, whether they spell struct node or its typedef Node.
+import c "c.h";
+
+struct Box {
+    Node *n;
+}
+
+struct Hold<T> {
+    T value;
+}
+
+struct node *keep(struct node *p) { return p; }
+
+Node *keep_node(Node *p) { return p; }
+
+int through_box(const Box *b) { return b.n->x; }
+
+int through_hold(const Hold<Node *> *h) { return h.value->x + keep_node(h.value)->x; }
+
+int bad(struct node *p, struct opaque *q) { return p->x + (int)sizeof *q + keep(p)->x; }

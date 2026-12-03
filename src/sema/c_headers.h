@@ -17,6 +17,9 @@ namespace cove {
 
 struct Program;
 
+/** What a C name is, by the cursor libclang declares it with. */
+enum class CKind : uint8_t { Typedef, Function, Variable, Constant, Macro };
+
 /** A name a C header declares or defines as a macro, as name resolution binds it (NamePath::c_decl). */
 struct CName {
     /** The type a typedef denotes, or the type of a function, variable, enumeration constant or macro. */
@@ -25,11 +28,14 @@ struct CName {
     /** A function its header marks `[[nodiscard]]` or `__attribute__((warn_unused_result))` (spec 6.1). */
     bool must_use = false;
 
-    /** A function its header marks `noreturn`, `_Noreturn` or `[[noreturn]]`, which no test can mock (spec 7.9). */
-    bool noreturn = false;
+    /** What it is: a variable is an lvalue (spec 3.4 step 6), a macro an editor colours as one (cove check --index). */
+    CKind kind = CKind::Variable;
 
-    /** A macro, which an editor colours as one (cove check --index). */
-    bool is_macro = false;
+    /** A macro whose expansion C can take the address of, an lvalue receiver (spec 3.4 step 6). */
+    bool addressable = false;
+
+    /** A macro a `-D` flag defines, which every module's C file reads before its headers (spec 2.4). */
+    bool command_line = false;
 
     /** Declared in a system header, as libclang tells: the C implementation's own, as `<assert.h>`'s `assert`. */
     bool system = false;
@@ -81,6 +87,15 @@ struct CName {
     CPlace type_place{};
 };
 
+/** A tag with a name of its own that a C file declares: the TagInfo it means there (spec 2.4). */
+struct CTag {
+    /** As CName::directive. */
+    uint32_t directive = 0;
+
+    /** The definition the C file reads, or the tag it only declares (TagInfo::c_declared_only). */
+    TagInfo *tag = nullptr;
+};
+
 /**
  * What the frontend knows of the names some `import c` headers bring (spec 2.4), read through libclang. A name has
  * unknown type when it is missing here, as one starting with `__` (C23 7.1.3) that no `import c` line lists, or when
@@ -99,11 +114,8 @@ struct CDeclarations {
      */
     std::unordered_map<std::string, CName> macros;
 
-    /**
-     * The tags with a name of their own these headers declare, as TagInfo::name spells them, `struct tm`, each with
-     * its CName::directive (spec 2.4).
-     */
-    std::unordered_map<std::string, uint32_t> tags;
+    /** The tags with a name of their own these headers declare, by TagInfo::name, `struct tm` (spec 2.4). */
+    std::unordered_map<std::string, CTag> tags;
 
     /** True if `name` is one of these typedefs, values or macros, or `struct tm` one of these tags. */
     bool has(const std::string &name) const {
@@ -122,12 +134,13 @@ struct CDeclarations {
 enum ExtraEntry : uint8_t {
     OWN_DEFINES,   // the macros the module's own `#define` lines define, visible in the module only
     OWN_INCLUDES,  // the names of the files the module's own `#include` lines bring in first, in the module only
+    COMMAND_LINE,  // the macros the `-D` flags define, before the headers, visible in the module only
     EXTRA_ENTRIES,
 };
 
 /** What one parse of a module's C file gave (HeaderReader::parse). */
 struct Context {
-    std::vector<CDeclarations> names;                 // one per header line, then OWN_DEFINES and OWN_INCLUDES
+    std::vector<CDeclarations> names;                 // one per header line, then the ExtraEntry ones
     std::vector<CDeclarations> hidden;                // one per header line: what the files it brought first declare,
                                                       // which no line makes visible (strict visibility only)
     std::set<std::string> files;                      // every file its parse read, as libclang names it
@@ -153,9 +166,15 @@ struct CFileDeclaration {
 
 /**
  * `key`, a name or a tag as `struct tm`, in `module`'s C file: its own preprocessor lines' entries, then each header
- * line's names, then each line's hidden names (spec 2.4).
+ * line's names, then each line's hidden names, then the `-D` flags' macros (spec 2.4).
  */
 CFileDeclaration find_in_c_file(const Module &module, const std::string &key);
+
+/**
+ * The TagInfo `module`'s C file means by `struct name` (or union, enum), the definition it reads or the tag it only
+ * declares; null when its C file declares none (spec 2.4).
+ */
+TagInfo *c_tag_in(const Module &module, TagKind kind, const std::string &name);
 
 /** Where Cove prints a name, which decides the C entries it meets there (replacing_macro). */
 enum class MacroScope : uint8_t {
@@ -220,6 +239,7 @@ struct MacroAnswer {
     struct Declared {
         std::string name;
         const SemType *type = nullptr;
+        CKind kind = CKind::Variable;  // a variable or a function
     };
 
     /** `void __cove_stmt__(void) { <call>; }`: each variable or function the call declares in that block. */
@@ -231,11 +251,20 @@ struct MacroAnswer {
     /** `void __cove_value__(void) { __typeof__((<call>)) *__cove_result__; }`: the type of the call's value. */
     const SemType *value = nullptr;
 
-    /** When `value` is null: libclang's first error in the C written after the C file. */
+    /** `__typeof__(&(<call>)) *__cove_address__;` in `__cove_value__` is valid: C takes the call's address. */
+    bool addressable = false;
+
+    /**
+     * libclang's first error in the C written after the C file, the returns question's warning aside (falls_off); read
+     * where `value` is null, as a value question's address line has an error whenever the call is no lvalue.
+     */
     std::string problem;
 
     /** A role probe's answer (CReader::macro_roles): one role per argument. */
     std::vector<MacroRole> roles;
+
+    /** The returns question (CReader::returns): clang warns that control reaches the end of `__cove_returns__`. */
+    bool falls_off = false;
 };
 
 /** A call of `callee` with marker arguments whose pieces `shape` gives, `a` for one with tokens, `e` an empty one. */
@@ -291,6 +320,13 @@ public:
 
     /** The role of each argument of a call of `probe.callee`, written as is, in `module`'s C file (spec 2.4). */
     const std::vector<MacroRole> &macro_roles(const Module &module, const RoleProbe &probe);
+
+    /**
+     * Whether the C function `name` of type `function` can return, asked in `module`'s C file (spec 7.9): a call of it
+     * with a stand-in per parameter ends a function that returns `int`, and clang warns that control reaches the end
+     * exactly when the call can return (MacroAnswer::falls_off), whatever attribute or macro says it does not.
+     */
+    const MacroAnswer &returns(const Module &module, const std::string &name, const SemType *function);
 
     /** Write `cove-c-macros.cache` when this run asked a question it did not answer; false after reporting. */
     bool save();

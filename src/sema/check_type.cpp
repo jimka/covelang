@@ -158,9 +158,9 @@ const SemType *Checker::lower_named(NamePath &path) {
     }
 
     // A macro whose expansion is not a type, `VEC` or `ALIGNED`, names one Cove cannot see (spec 2.4).
-    bool typed = path.c_decl != nullptr && (!path.c_decl->is_macro || path.c_decl->names_type);
+    bool typed = path.c_decl != nullptr && (path.c_decl->kind != CKind::Macro || path.c_decl->names_type);
 
-    return typed ? path.c_decl->type : _types.unknown();
+    return typed ? view_in(spelling_module(path), path.c_decl->type) : _types.unknown();
 }
 
 /** The type arguments written after `path`, lowered (lower_type_args); empty unless they fit `path.sym`'s. */
@@ -327,7 +327,11 @@ std::string Checker::unusable_type_argument(const SemType *type, bool top_level)
     return reason;
 }
 
-/** Lower a `struct`/`union`/`enum` specifier to the one TagInfo of that tag. */
+/**
+ * Lower a `struct`/`union`/`enum` specifier to the one TagInfo of that tag: for a C tag, the one resolution bound,
+ * which the C file of the module that spells it means, else, for a tag no C file of it declares, the one Cove shares
+ * (spec 2.4).
+ */
 const SemType *Checker::lower_tag(const TagDecl *tag) {
     if (tag->name.sym != nullptr) {
         return _types.tag_type(_types.tag_for_symbol(*tag->name.sym));
@@ -341,18 +345,21 @@ const SemType *Checker::lower_tag(const TagDecl *tag) {
         return _types.tag_type(_types.tag_for_definition(*tag));
     }
 
-    return _types.tag_type(_types.c_tag(tag->kind, tag->name.spelling()));
+    TagInfo *c_tag = tag->name.c_tag;
+
+    return _types.tag_type(c_tag != nullptr ? *c_tag : _types.c_tag(tag->kind, tag->name.spelling()));
 }
 
 /**
- * The type a declaration declares, memoized; C23 `auto` takes its initializer's type, and a typedef's vector attribute
- * makes a vector of its type (spec 7.11), reported once since the result is memoized.
+ * The type a declaration declares, memoized, as the module being checked reads it (view); C23 `auto` takes its
+ * initializer's type, and a typedef's vector attribute makes a vector of its type (spec 7.11), reported once since the
+ * result is memoized.
  */
 const SemType *Checker::decl_type(const Decl *decl) {
     auto memo = _decl_types.find(decl);
 
     if (memo != _decl_types.end()) {
-        return memo->second;
+        return view(memo->second);
     }
 
     if (_decls_in_progress.count(decl) > 0) {
@@ -386,7 +393,54 @@ const SemType *Checker::decl_type(const Decl *decl) {
     _decls_in_progress.erase(decl);
     _decl_types[decl] = result;
 
-    return result;
+    return view(result);
+}
+
+const SemType *Checker::view(const SemType *type) {
+    return _module != nullptr ? view_in(_module, type) : type;
+}
+
+const SemType *Checker::view_in(const Module *module, const SemType *type) {
+    if (module == nullptr || type == nullptr) {
+        return type;
+    }
+
+    if (auto memo = _views.find({module, type}); memo != _views.end()) {
+        return memo->second;
+    }
+
+    TagInfo *tag = type->kind == SemKind::Tag ? type->tag : nullptr;
+    bool declared = tag != nullptr && tag->c_declared_only;
+    TagInfo *in_file = declared ? c_tag_in(*module, tag->kind, without_keyword(tag->name)) : nullptr;
+    bool instance = tag != nullptr && !tag->type_args.empty();
+    // A list's elements, an instance's arguments, else a function's parameters, then any base.
+    std::vector<const SemType *> parts;
+
+    for (const SemType *part : type->kind == SemKind::Results ? type->results : type_parts(type)) {
+        parts.push_back(view_in(module, part));
+    }
+
+    const SemType *base = type->base != nullptr ? parts.back() : nullptr;
+    std::vector<const SemType *> params(parts.begin(), parts.begin() + static_cast<ptrdiff_t>(type->params.size()));
+    const SemType *viewed = in_file != nullptr               ? _types.tag_type(*in_file)
+                            : instance                       ? _types.tag_type(_types.instance_tag(*tag->sym, parts))
+                            : type->kind == SemKind::Pointer  ? _types.pointer_to(base)
+                            : type->kind == SemKind::Array    ? _types.array_of(base)
+                            : type->kind == SemKind::Function ? _types.function(base, params, type->variadic)
+                            : type->kind == SemKind::Results  ? _types.results(parts)
+                                                              : _types.without_quals(type);
+
+    return _views[{module, type}] = _types.with_quals(viewed, type->quals);
+}
+
+const Module *Checker::spelling_module(const NamePath &path) const {
+    for (const auto &module : _program.modules) {
+        if (module->file.get() == path.loc().file) {
+            return module.get();
+        }
+    }
+
+    return nullptr;  // a name no module's file spells; none is, as resolution binds only written names
 }
 
 /** The type of a parameter after C's adjustment of arrays and functions to pointers. */
@@ -540,7 +594,7 @@ MemberLookup Checker::lookup_own_member(TagInfo &tag, const std::string &name) {
         }
     }
 
-    if (tag.sym != nullptr) {
+    if (tag.sym != nullptr || shared_impl_symbol(_impls, _types.tag_type(tag)) != nullptr) {
         return lookup_impl_member(_types.tag_type(tag), name);
     }
 
@@ -599,7 +653,7 @@ std::vector<ComposedStruct> Checker::next_depth(const std::vector<ComposedStruct
  * A C struct's member that a macro of the module's C file replaces is Incomplete: the macro is C (spec 2.4).
  */
 MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const std::string &name, const Symbol *hidden) {
-    if (tag.sym != nullptr) {
+    if (tag.sym != nullptr || shared_impl_symbol(_impls, _types.tag_type(tag)) != nullptr) {
         ImplLookup statics = lookup_type_impls(_types.tag_type(tag), name, ImplFunctionKind::Static);
 
         if (const Symbol *function = statics.any()) {
@@ -621,14 +675,15 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const std::string &name, c
 
 /**
  * Spec 3.4 steps 3–4 for the impl functions of kind `kind` of `type`, a struct, built-in or pointer type (spec 3.8): its
- * own impls, and for an instance also its generic's, where its own do not hide them (spec 8.6).
+ * own impls, then, where they do not hide them, its shared_impl_symbol's: an instance's generic's (spec 8.6), or a C
+ * struct's declared-only twin's (C23 6.2.7).
  */
 ImplLookup Checker::lookup_type_impls(const SemType *type, const std::string &name, ImplFunctionKind kind) {
     static const Symbol no_impls;  // in no impl table, so it has no impls
-    const Symbol *generic = type->kind == SemKind::Tag && !type->tag->type_args.empty() ? type->tag->sym : nullptr;
     const Symbol *own = impl_type_symbol(_impls, type);
 
-    return lookup_impl_function(_impls, own != nullptr ? *own : no_impls, name, *_module, kind, generic);
+    return lookup_impl_function(_impls, own != nullptr ? *own : no_impls, name, *_module, kind,
+                                shared_impl_symbol(_impls, type));
 }
 
 /** Spec 3.4 steps 3–4 for `x.m`: the method `m`, inherent first, then exactly one trait impl. */

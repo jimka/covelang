@@ -159,8 +159,14 @@ bool is_anonymous_member(const DeclGroup &group);
 /** `path`'s field names joined with `.`, as in `outer.base`. */
 std::string dotted_path(const std::vector<const Field *> &path);
 
-/** True if `expr` names a variable or parameter, so reading it again has no effect. */
+/** True if `expr` names a variable, a C one included, or a parameter, so reading it again has no effect. */
 bool names_variable(const Expr *expr);
+
+/**
+ * The error for a member, `sizeof` or `alignof` of `tag`, a C tag the module's C file declares only, naming each
+ * header that defines it by its last path component (spec 2.4).
+ */
+std::string incomplete_c_tag_message(const TagInfo &tag);
 
 /** True for a type the frontend cannot see into: null or the unknown type. */
 inline bool is_unknown(const SemType *type) {
@@ -246,6 +252,24 @@ private:
     const SemType *comma_type(Expr *expr);
     const SemType *call_type(Expr *expr);
     const SemType *macro_call_type(Expr *call);
+
+    /**
+     * `type` as the module being checked reads it (view_in), where a type from a declaration, a field or a struct's
+     * member enters the module's checks (decl_type, each found field's type, init_members), so within one module a
+     * type is one SemType.
+     */
+    const SemType *view(const SemType *type);
+
+    /**
+     * `type` as `module` reads it (spec 2.4): each C tag in it that another module's C file only declares is the
+     * definition `module`'s C file reads, as C has it in its translation unit, at any depth, an instance's arguments
+     * included. A C name's type is read so in the module that spells it (name_type, lower_named), whichever module's
+     * check lowers it first, as resolution binds `struct X` in it (NamePath::c_tag).
+     */
+    const SemType *view_in(const Module *module, const SemType *type);
+
+    /** The module whose file spells `path`, which name resolution bound there. */
+    const Module *spelling_module(const NamePath &path) const;
     bool check_macro_call(Expr *call);
     void check_designator(Expr *arg, const Expr *base);
     static const Expr *macro_argument_at(const Expr *call, size_t piece);
@@ -430,6 +454,7 @@ private:
     std::unordered_set<const Decl *> _constants_in_progress;
 
     std::unordered_map<const Decl *, const SemType *> _decl_types;
+    std::map<std::pair<const Module *, const SemType *>, const SemType *> _views;  // view's, by module and type
     std::unordered_set<const Decl *> _decls_in_progress;
     std::unordered_map<const Param *, const SemType *> _param_types;
 };

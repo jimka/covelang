@@ -845,22 +845,24 @@ private:
     }
 
     /**
-     * Place `struct X`, `union X` or `enum X` that no Cove declaration or local names (spec 2.4): a visible tag, as the
-     * header declares it, after own_line_problem for an own line's; one the module's C file declares but does not make
-     * visible, with a warning, or none when its name starts with `__`; one only other modules' C files declare, an
-     * error, since this module's C would name another, incomplete struct; one no header declares keeps C's meaning.
+     * Place `struct X`, `union X` or `enum X` that no Cove declaration or local names (spec 2.4), binding it to the tag
+     * the module's C file means (NamePath::c_tag): a visible tag, as the header declares it, after own_line_problem for
+     * an own line's; one the module's C file declares but does not make visible, with a warning, or none when its name
+     * starts with `__`; one only other modules' C files declare, an error, since this module's C would name another,
+     * incomplete struct; one no header declares keeps C's meaning.
      */
-    void check_c_tag(const NamePath &path, TagKind kind) {
+    void check_c_tag(NamePath &path, TagKind kind) {
         std::string key = c_tag_key(kind, path.segments[0].name);
+        path.c_tag = c_tag_in(_module, kind, path.segments[0].name);
         auto visible = _module.c_visible.tags.find(key);
         std::optional<NameProblem> problem;
 
         if (visible != _module.c_visible.tags.end()) {
-            if (visible->second != 0) {
+            if (visible->second.directive != 0) {
                 note_own_c_name(path, key);
             }
 
-            problem = own_line_problem(path, visible->second);
+            problem = own_line_problem(path, visible->second.directive);
         } else if (find_in_c_file(_module, key).entry != nullptr) {
             problem = is_reserved_c_name(key) ? std::nullopt : std::optional(NameProblem::NotVisible);
         } else if (declared_in_some_c_file(key)) {
@@ -1562,9 +1564,9 @@ private:
         resolve_expr(stmt->inc);
 
         // The names a macro call statement declares belong to its block, typed as libclang reads them (spec 2.4).
-        for (const auto &[name, type] : stmt->macro_answer != nullptr ? stmt->macro_answer->declares
-                                                                       : decltype(MacroAnswer::declares){}) {
-            CName &declared = _module.c_locals.emplace_back(CName{type});
+        for (const auto &[name, type, kind] : stmt->macro_answer != nullptr ? stmt->macro_answer->declares
+                                                                             : decltype(MacroAnswer::declares){}) {
+            CName &declared = _module.c_locals.emplace_back(CName{.type = type, .kind = kind});
             declared.file = _module.file->path;
             declared.line = stmt->loc.line;
             declared.col = stmt->loc.col;

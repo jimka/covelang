@@ -96,7 +96,7 @@ const std::set<std::string_view> VALUE_KINDS = {"variable", "parameter", "proper
 const char *c_kind(const CName &c, bool as_type) {
     bool function = c.type != nullptr && c.type->kind == SemKind::Function;
 
-    return as_type ? "type" : c.is_macro ? "macro" : function ? "function" : "variable";
+    return as_type ? "type" : c.kind == CKind::Macro ? "macro" : function ? "function" : "variable";
 }
 
 /**
@@ -517,16 +517,9 @@ private:
         add_symbols(_module->scope.symbols);
         add_symbols(_module->scope.imported);
 
-        for (const std::string &key : _module->c_visible.tags | std::views::keys) {
-            for (TagKind kind : {TagKind::Struct, TagKind::Union, TagKind::Enum}) {
-                std::string keyword = std::string(tag_keyword(kind)) + ' ';
-                const TagInfo *tag = key.starts_with(keyword) ? _program.types.find_c_tag(kind, key.substr(keyword.size()))
-                                                              : nullptr;
-
-                if (tag != nullptr) {
-                    add(kind, key.substr(keyword.size()), target_of(tag->c_place));
-                }
-            }
+        for (const CTag &c_tag : _module->c_visible.tags | std::views::values) {
+            const TagInfo &tag = *c_tag.tag;
+            add(tag.kind, without_keyword(tag.name), target_of(tag.c_place));
         }
     }
 
@@ -787,7 +780,9 @@ private:
      */
     std::pair<const char *, std::string> type_name_target(std::span<const Ident> segments, bool is_tag) {
         const CName *c = is_tag ? nullptr : c_typedef_name(*_module, segments);
-        TagInfo *tag = is_tag ? _program.types.find_c_tag(TagKind::Struct, segments.back().name) : nullptr;
+        TagInfo *in_file = is_tag ? c_tag_in(*_module, TagKind::Struct, segments.back().name) : nullptr;
+        TagInfo *tag = is_tag && in_file == nullptr ? _program.types.find_c_tag(TagKind::Struct, segments.back().name)
+                                                    : in_file;
         const Symbol *sym = c == nullptr && tag == nullptr ? lookup_module_level(*_module, segments) : nullptr;
 
         if (c != nullptr) {
@@ -932,7 +927,9 @@ private:
         for (const TagDecl &tag : _module->ast.all<TagDecl>()) {
             const NamePath &name = tag.name;
             bool bare = !tag.has_body && tag.has_name() && name.sym == nullptr && name.local == LocalRef{};
-            const TagInfo *c_tag = bare ? _program.types.find_c_tag(tag.kind, name.segments[0].name) : nullptr;
+            const TagInfo *c_tag = !bare                   ? nullptr
+                                   : name.c_tag != nullptr ? name.c_tag
+                                                           : _program.types.find_c_tag(tag.kind, name.segments[0].name);
 
             if (c_tag != nullptr) {
                 const char *kind = tag.kind == TagKind::Enum ? "enum" : "struct";
@@ -1070,7 +1067,7 @@ private:
         }
 
         // A macro's type is its use's, which no declaration of it gives: a `type` line at the use.
-        if (name.c_decl != nullptr && name.c_decl->is_macro) {
+        if (name.c_decl != nullptr && name.c_decl->kind == CKind::Macro) {
             type_line(name.segments.back(), type_target(nullptr, type));
         }
     }
@@ -1124,7 +1121,7 @@ private:
      */
     std::string c_target(const CName &c) {
         if (c.file.empty()) {
-            return c.is_macro && c.directive != 0 ? own_macro_target(c.directive - 1) : NO_TARGET;
+            return c.kind == CKind::Macro && c.directive != 0 ? own_macro_target(c.directive - 1) : NO_TARGET;
         }
 
         std::string to = target_of(c.file, c.line, c.col);
