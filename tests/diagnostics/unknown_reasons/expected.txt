@@ -24,7 +24,7 @@ main.cove:50:56: error: '.x' needs a struct or union, but the operand has type '
 main.cove:54:14: error: a branch of this '?:' is the pointer 'struct T *' and the other has type 'int', which is no null pointer constant (C23 6.5.15)
 main.cove:61:21: warning: Cove cannot tell the type of this operand, so '.x' is printed as written: the expansion of 'NAMES_RED' names 'red_local', a block-scope enumerator Cove does not declare to libclang (spec 2.4)
 main.cove:62:22: warning: Cove cannot tell the type of this operand, so '.x' is printed as written: the C type '_Float16' is one Cove does not model (spec 2.4)
-main.cove:63:24: warning: Cove cannot tell the type of this operand, so '.y' is printed as written: libclang reports "member reference base type 'int' is not a structure or union" for '.badcall(…)' on 'struct mm' with stand-ins for its arguments (spec 2.4)
+main.cove:63:13: error: the member 'badcall' is called here, but 'half.h' defines it as a function-like macro, which the C preprocessor expands at this call; to call the member, put it in parentheses, as in '(s.badcall)(…)', which the preprocessor does not expand, or write what the macro expands to (spec 2.4)
 main.cove:67:19: warning: Cove cannot tell the type of this operand, so '.x' is printed as written: the expansion of 'T_LOCAL' names 't', whose type depends on 'T' (spec 2.4)
 main.cove:72:17: error: '.x' needs a struct or union, but the operand has type '_BitInt(4)' (spec 4.1)
 main.cove:73:18: error: '.x' needs a struct or union, but the operand has type 'unsigned _BitInt(3)' (spec 4.1)

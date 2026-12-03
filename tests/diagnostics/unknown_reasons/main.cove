@@ -54,7 +54,7 @@ void branches(struct T *p, void *vp, int *ip, float *fp, const int *cip, bool c)
     (void)(c ? p : FIVE);
 }
 
-// A macro whose expansion names a local is typed there; a member a function-like macro replaces is typed by C.
+// A macro whose expansion names a local is typed there; a member a function-like macro replaces cannot be called.
 void expansions(struct mm m) {
     enum Local { red_local }
     half hl = 0;

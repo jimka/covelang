@@ -1,6 +1,6 @@
 // C's types for `_Generic` and `?:` (C23 6.5.1.1, 6.5.15): the association C selects, an lvalue when it is one, and a
-// pointer beside a null pointer constant; an object-like macro typed with the locals it names, and the call of a
-// member a function-like macro replaces (spec 2.4); prefixed character constants of the types C gives them.
+// pointer beside a null pointer constant; an object-like macro typed with the locals it names (spec 2.4); prefixed
+// character constants of the types C gives them.
 import std::io;
 import c "stddef.h";
 import c "members.h";
@@ -12,10 +12,6 @@ struct Q { int y; int x; }
 
 impl P {
     void set(int v) { self.x = v; }
-}
-
-static int take_int([[exact]] int v) {
-    return v;
 }
 
 static int take_wchar([[exact]] wchar_t c) {
@@ -42,8 +38,6 @@ int main(void) {
     io::printf("%d\n", HERE.x);
     P *cursor = &a;
     io::printf("%d\n", CUR.x);
-    struct pt q = { { 3, 4 } };
-    io::printf("%d\n", take_int(q.at(1)));
     io::printf("%d %d\n", take_wchar(L'a'), take_c16(u'é'));
 
     return 0;

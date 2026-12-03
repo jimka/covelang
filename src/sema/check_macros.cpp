@@ -248,48 +248,6 @@ const SemType *Checker::expansion_local_type(const NamePath &path, const std::st
 }
 
 /**
- * The type of `call`, a call of the member that the function-like macro `macro` replaces in the C struct or union
- * `record` (spec 2.4): what libclang gives `(*(struct P *)0).foo(…)` with a stand-in of each argument's Cove type, with
- * whether C takes its address; else C's reason, or an argument's unknown type.
- */
-const SemType *Checker::member_macro_call_type(Expr *call, TagInfo &record, const CName &macro) {
-    const std::string &name = call->lhs->member.name;
-    std::string what = "'." + name + "(…)' on '" + record.name + "'";
-    MacroQuestion question;
-    std::string arguments;
-
-    for (size_t i = 0; i < call->args.size(); i++) {
-        const Expr *arg = call->args[i];
-
-        if (is_unknown(arg->sem) || type_param_in(arg->sem) != nullptr) {
-            return blocked_call_type(arg->sem, what);
-        }
-
-        add_cove_tags(arg->sem, true, question);
-        std::string stand_in = "__cove_arg_" + std::to_string(i);
-        question.stand_ins += "typedef " + c_declaration(arg->sem, stand_in) + ";\n";
-        arguments += std::string(arguments.empty() ? "" : ", ") + "(*(" + stand_in + " *)0)";
-        question.for_constant = question.for_constant || !runtime_operand(arg);
-    }
-
-    if (_program.c_reader == nullptr || !macro.function_like) {
-        return _types.unknown();
-    }
-
-    std::string object = "(*(" + c_declaration(_types.pointer_to(_types.tag_type(record)), "") + ")0)";
-    question.for_constant = question.for_constant || !runtime_operand(call->lhs->lhs);  // the object's stand-in
-    std::string snippet = question.declarations + question.definitions + question.stand_ins +
-                          value_snippet(object + "." + name + "(" + arguments + ")");
-    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags, MacroScope::Code);
-    call->addressable = answer.addressable;
-    call->null_pointer = question.null_answer(answer.null_pointer);
-
-    return answer.value != nullptr ? answer.value
-                                   : _types.untold("libclang reports \"" + answer.problem + "\" for " + what +
-                                                   " with stand-ins for its arguments");
-}
-
-/**
  * The type of a string literal (spec 2.4), after checking each of its pieces: C23's, `char[]`, for unprefixed literals
  * alone (6.4.5); else the type libclang gives its C text
  * in the module's C file as it stands on the literal's line. A name piece must be an object-like macro or a name
@@ -488,10 +446,11 @@ void Checker::check_designator(Expr *arg, const Expr *base) {
 
 /**
  * Note `member`, a member name the module prints as written, and report it when a macro of its C file replaces it
- * (spec 2.4): for a Cove struct `owner`, unless the field's definition, in its module's types header, was already
- * reported; not for a C struct's, as a member macro is how C libraries rename members. For a member of `unknown`, a
- * type Cove cannot tell, `owner` null, a warning that Cove cannot tell whether the member is the macro's, which gives
- * the reason; nothing for the silent unknown.
+ * (spec 2.4): a function-like one where it is `called`, which replaces it whatever its type; else for a Cove struct
+ * `owner`, unless the field's definition, in its module's types header, was already reported; not for a C struct's, as
+ * a member macro is how C libraries rename members. For a member of `unknown`, a type Cove cannot tell, `owner` null,
+ * a warning that Cove cannot tell whether the member is the macro's, which gives the reason; nothing for the silent
+ * unknown.
  *
  * @returns true if it reported.
  */
@@ -500,24 +459,29 @@ bool Checker::check_written_member(const Ident &member, const TagInfo *owner, bo
     const Module *defining = owner != nullptr && owner->def != nullptr && owner->sym != nullptr ? owner->sym->module
                                                                                                 : nullptr;
 
-    if ((owner != nullptr && defining == nullptr) || (owner == nullptr && (unknown == nullptr || unknown->reason.empty()))) {
+    if (owner == nullptr && (unknown == nullptr || unknown->reason.empty())) {
         return false;
     }
 
     const CName *macro = replacing_macro(_program, *_module, member, MacroScope::Code, called);
     bool reported =
         defining != nullptr && replacing_macro(_program, *defining, member, MacroScope::Types, false) != nullptr;
+    bool call = called && macro != nullptr && macro->function_like;
 
-    if (macro == nullptr || (reported && !called)) {
+    if (macro == nullptr || (reported && !called) || (owner != nullptr && defining == nullptr && !call)) {
         return false;
     }
 
-    bool call = called && macro->function_like;
     std::string named = call ? "" : " cannot be named in this module";
 
-    // A header's macro may be a C struct's member macro, which C means, and the type that would tell is one Cove cannot
+    // A called function-like macro replaces the member of a C struct or of a type Cove cannot tell alike. Otherwise a
+    // header's macro may be a C struct's member macro, which C means, and the type that would tell is one Cove cannot
     // tell.
-    if (owner == nullptr) {
+    if (call && defining == nullptr) {
+        std::string fix = "; to call the member, put it in parentheses, as in '(s." + member.name + ")(…)', which the "
+                          "preprocessor does not expand, or write what the macro expands to";
+        error(member.loc, macro_collision_message("the member '" + member.name + "'", *macro, true, fix));
+    } else if (owner == nullptr) {
         std::string file = macro->file.substr(macro->file.rfind('/') + 1);
         std::string defines = macro->command_line ? "a '-D' flag defines"
                               : file.empty()        ? "the C compiler predefines"
