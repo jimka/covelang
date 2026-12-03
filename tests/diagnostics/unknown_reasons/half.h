@@ -19,3 +19,5 @@ enum { width = 4 };
 #define NOP ((void)0)
 #define LOCAL_N lone_n
 #define LOCAL_Z lone_z
+#define NAMES_RED red_local
+#define HALF_LOCAL hl

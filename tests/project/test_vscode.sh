@@ -867,20 +867,19 @@ const shadowed = parseIndex(proj, ['use\tsource/app.cove\t1\t8\t3\tnamespace\tso
     'cname\tsource/lib.cove\tcount\tfunction\tsource/lib.h\t1\t5', 'cdecl\tsource/lib.h\t1\t5'].join('\n'));
 const inShadowed = { index: shadowed, entry: shadowed.get(app), mapping: lineMapping(['import lib;'], ['import lib;']) };
 assert.strictEqual(scopeNames(inShadowed, app, { line: 1, character: 0 }).get('count')?.file, `${proj}/source/lib.h`);
-// The file's own `#define`s are offered on the lines they are in effect, as its `csee` lines say: a hoisted one from
-// the top, one in a body from its line to the `#undef` that ends it.
+// The macros of the file's own `#include` are offered on the lines after it, as its `csee` lines say.
 const own = `${process.cwd()}/own`;
 fs.mkdirSync(`${own}/source`, { recursive: true });
 fs.writeFileSync(`${own}/cove.project`, '[project]\nname = "own"\n');
+fs.writeFileSync(`${own}/source/early.h`, '#define EARLY 1\n');
 const ownFile = `${own}/source/main.cove`;
-fs.writeFileSync(ownFile, ['import std::libc::io;', '#define EARLY 1', 'int f(void) {', '#define LATE 2',
-    '    return EARLY + LATE;', '}', '#undef LATE', 'int main(void) { return EARLY - f(); }', ''].join('\n'));
+fs.writeFileSync(ownFile, ['import std::libc::io;', 'int f(void) {', '    return 0;', '}', '#include "early.h"',
+    'int main(void) { return EARLY - f(); }', ''].join('\n'));
 const owned = parseIndex(own, childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: own }).toString());
 const ownLines = owned.get(ownFile).lines;
 const inOwn = { index: owned, entry: owned.get(ownFile), mapping: lineMapping(ownLines, ownLines) };
-const ownAt = line => ['EARLY', 'LATE'].filter(name => scopeNames(inOwn, ownFile, { line: line - 1, character: 4 })
-    .has(name));
-assert.deepStrictEqual([ownAt(5), ownAt(8), ownAt(3)], [['EARLY', 'LATE'], ['EARLY'], ['EARLY']]);
+const ownAt = line => scopeNames(inOwn, ownFile, { line: line - 1, character: 4 }).has('EARLY');
+assert.deepStrictEqual([ownAt(3), ownAt(6)], [false, true]);
 // Against a real index of the text as typed, the receiver as the check gives it: a call's struct result, `?.`, an
 // array's element, `->` on a pointer and on a cast, promotion one depth at a time (Outer's depth-1 `deep` is a long,
 // not Base's depth-2 int), a `_` field of another file hidden, an impl on `int` offered for an `int` only, not for an
@@ -1303,11 +1302,12 @@ vscode.workspace.textDocuments = [];
 // each an item that says why it is not followed; what a body passes on, an item for the function and how.
 const hier = `${process.cwd()}/hier`;
 fs.mkdirSync(hier, { recursive: true });
-fs.writeFileSync(`${hier}/calls.cove`, ['#define CALL(f) f(1)\n#define BAD(f) (f)->x',
+fs.writeFileSync(`${hier}/macros.h`, '#define CALL(f) f(1)\n#define BAD(f) (f)->x\n#define CAT(x, y) x##y\n');
+fs.writeFileSync(`${hier}/calls.cove`, ['#include "macros.h"\n// CALL, BAD and CAT are macros.h\'s.',
     'static int\ntwice(int x) {\n    return 2 * x;\n}\n',
     'int (*g)(int) = twice;\n', 'int main() {\n    int (*fp)(int) = &twice;\n    int n = twice(1);\n\n' +
     '    n = n + fp(1) + CALL(fp) + CALL(twice) + BAD(twice);\n\n    return n + g(0);\n}\n',
-    '#define CAT(x, y) x##y\n\nint odd(void) {\n    return CAT(a, b).x;\n}\n'].join('\n'));
+    '// CAT pastes its arguments.\n\nint odd(void) {\n    return CAT(a, b).x;\n}\n'].join('\n'));
 const hierFile = `${hier}/calls.cove`;
 const hierStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
 hierStore.update(checkTarget(hierFile), childProcess.execFileSync(process.env.COVE, ['check', '--index', 'calls.cove'],
@@ -1344,10 +1344,11 @@ assert.ok(hierHover(22, 12).endsWith("Cove cannot tell this call's type: libclan
 // definition, the definition.
 const types = `${process.cwd()}/types`;
 fs.mkdirSync(types, { recursive: true });
+fs.writeFileSync(`${types}/same.h`, '#define SAME(x) (x)\n');
 fs.writeFileSync(`${types}/box.cove`, ['typedef struct box box_t;\n', 'struct box {\n    int w;\n}\n',
     'impl box_t * {\n    int width() const {\n        return (*self)->w;\n    }\n}\n', 'int area(int s);\n',
     'int main() {\n    box_t b = { 1 };\n\n    return area(b.w) - 1;\n}\n', 'int area(int s) {\n    return s * s;\n}\n',
-    '#define SAME(x) (x)\n\nint width_of(box_t b) {\n    return SAME(b).w;\n}\n'].join('\n'));
+    '#include "same.h"\n\nint width_of(box_t b) {\n    return SAME(b).w;\n}\n'].join('\n'));
 const boxFile = `${types}/box.cove`;
 require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(boxFile),
     childProcess.execFileSync(process.env.COVE, ['check', '--index', 'box.cove'], { cwd: types }).toString());
@@ -1524,7 +1525,8 @@ early.then(async () => {
         'struct Point {\n    int x;\n    int y;\n}\n',
         'impl Area for Point {\n    int area() const {\n        return self.x * self.y;\n    }\n}\n',
         'int twice(int v) {\n    return 2 * v;\n}\n', 'int thrice(int v) {\n    return 3 * v;\n}\n'].join('\n'));
-    const renMain = ['import geo { Point as P, twice };', 'import std::libc::io;', '', '#define AREA(p) (p).area()', '',
+    fs.writeFileSync(`${ren}/source/area.h`, '#define AREA(p) (p).area()\n');
+    const renMain = ['import geo { Point as P, twice };', 'import std::libc::io;', '', '#include "area.h"', '',
         'int main() {', '    P p = { .x = 2, .y = 3 };', '    int total = twice(p.x) + AREA(p);', '    {',
         '        int inner = total;', '        total = inner + geo::twice(1);', '    }', '    io::printf("%d\\n", total);',
         '    return p.area() - total;', '}', ''];
@@ -1558,7 +1560,7 @@ early.then(async () => {
             return error.message;
         }
     };
-    const areas = [['geo 2:9', 'geo 11:9', 'main 14:14'], ['main 4:21']];
+    const areas = [['geo 2:9', 'geo 11:9', 'main 14:14'], ['main 4:11']];
     for (const [at, newName, plain, confirmed] of [
         [['main', 8, 17], 'double_it', ['geo 16:5', 'main 1:26', 'main 8:17', 'main 11:30', 'geo_test 5:22'], []],
         [['geo', 2, 9], 'size', ...areas],
@@ -1566,7 +1568,7 @@ early.then(async () => {
         [['main', 14, 14], 'size', ...areas],
         [['main', 7, 5], 'Pt', ['main 1:23', 'main 7:5'], []],
         [['geo', 5, 8], 'Spot', ['geo 5:8', 'geo 10:15', 'main 1:14'], []],
-        [['main', 7, 7], 'pt', ['main 7:7', 'main 8:23', 'main 8:35', 'main 14:12'], ['main 4:14', 'main 4:18']],
+        [['main', 7, 7], 'pt', ['main 7:7', 'main 8:23', 'main 8:35', 'main 14:12'], []],
         [['main', 10, 13], 'rest', ['main 10:13', 'main 11:17'], []],
     ]) {
         assert.deepStrictEqual(await renamed(at, newName), [[...plain].sort(), [...confirmed].sort()],
@@ -1677,7 +1679,7 @@ early.then(async () => {
     assert.match(shown.get(`${ren}/source/geo.cove`)?.[0]?.message ?? '', /nosuch/);
     for (const name of ['n', 'member', 'nosuch']) {
         assert.deepStrictEqual(await renamed(['main', 7, 7], name), [['main 14:12', 'main 7:7', 'main 8:23',
-            'main 8:35'], ['main 4:14', 'main 4:18']], name);
+            'main 8:35'], []], name);
     }
     // An index of another target that holds the project's files and read them before a line was inserted at the top of
     // geo.cove (status 1, for `broken`): the edits are where the files have the names now, from the targets' indexes,
@@ -1951,9 +1953,11 @@ early.then(async () => {
         '', 'int uses() {', '    return none() + exported(1) + third(1);', '}', '', 'int (wrapped)(int v) {',
         '    return v;', '}', '', 'int retyped(int v) {', '    return v;', '}', '', 'int noted() {',
         '    return retyped(1 // one', '    );', '}', ''];
-    // `mix` has the C name it is spelled with, so MIX1's expansion reaches it (spec 2.4).
+    // `mix` has the C name it is spelled with, so the expansion of mix.h's MIX1 reaches it (spec 2.4); the word in the
+    // `#include "mix.h"` line, which cove does not read, is noted.
+    fs.writeFileSync(`${sig}/source/mix.h`, '#define MIX1(x) mix(x, 0, 0)\n');
     const sigMain = ['import geo { Point, Area, twice as dbl, mix, first, sum, scaled };', 'import std::libc::io;', '',
-        '#define MIX1(x) mix(x, 0, 0)', '', 'int next(int *n) {', '    return ++*n;', '}', '', 'int main() {',
+        '#include "mix.h"', '', 'int next(int *n) {', '    return ++*n;', '}', '', 'int main() {',
         '    Point p = { .x = 2, .y = 3 };', '    int n = 0;', '    int (*fp)(int) = dbl;',
         '    int t = dbl(1) + mix(1, mix(2, 3, 4), next(&n)) + MIX1(5) + first(n, next(&n));',
         '    t = t + p.area(2) + Area::area(&p, 3) + sum(2, 7, 8) + scaled<Point>(&p, 4);',
@@ -2008,7 +2012,7 @@ early.then(async () => {
         [['geo', 22, 23], 'int a, int b, int c', 'int c, int a, int b', ['geo 22 [[export("mix")]] int mix(int c, int a, int b) {',
             'geo_test 5     test::check(geo::mix(3, 1, 2) == 123);',
             `main 14 ${tLine.replace('mix(1, mix(2, 3, 4), next(&n))', 'mix(next(&n), 1, mix(4, 2, 3))')}`],
-            ['source/main.cove:4:17: a preprocessor line, which cove does not read\n' +
+            ['source/main.cove:4:11: a preprocessor line, which cove does not read\n' +
                 'source/geo.cove:22:23: exported to C with [[export]], so C callers keep the old parameters']],
         [['main', 14, 13], 'int v', 'int v, int k = 1', ['geo 16 int twice(int v, int k);',
             'geo 18 int twice(int v, int k) {', `main 14 ${tLine.replace('dbl(1)', 'dbl(1, 1)')}`],
@@ -2128,8 +2132,10 @@ early.then(async () => {
     const sigxFile = `${sigx}/source/main.cove`;
     fs.mkdirSync(`${sigx}/source`, { recursive: true });
     fs.writeFileSync(`${sigx}/cove.project`, '[project]\nname = "sigx"\n');
-    fs.writeFileSync(sigxFile, ['int third(int a) { return a; }', '#define BAD(x) (x)->nope', '#define VREAD (*(volatile int *)16)',
-        '#define SEVEN 7', 'int first(int a, int b) {', '    return a;', '}', '', 'int main() {', '    volatile int v = 1;', '    int n = 1;',
+    fs.writeFileSync(`${sigx}/source/sigx.h`, '#define BAD(x) (x)->nope\n#define VREAD (*(volatile int *)16)\n' +
+        '#define SEVEN 7\n');
+    fs.writeFileSync(sigxFile, ['int third(int a) { return a; }', '#include "sigx.h"', '// BAD, VREAD and SEVEN are',
+        '// sigx.h\'s.', 'int first(int a, int b) {', '    return a;', '}', '', 'int main() {', '    volatile int v = 1;', '    int n = 1;',
         '    int t = first(1, v) + first(2, n <<= 1);',
         '    t = t + first(3, VREAD) + first(4, sizeof(n)) + first(5, (int)n) + first(6, SEVEN) + first(7, BAD(n));', '    return t + third(1, 2);', '}',
         ''].join('\n'));

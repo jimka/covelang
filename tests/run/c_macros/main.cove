@@ -8,10 +8,6 @@ import c "time.h";
 import c "vec.h";
 import geo;
 
-#define GREETING "hello"
-#define WORLD "world"
-#define REASON "layout"
-
 struct Shape { float x; float y; }
 struct Circle { compose Shape base; float r; }
 typedef struct { int a; int b; } Pair;

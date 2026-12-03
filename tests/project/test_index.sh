@@ -505,12 +505,13 @@ done
 
 # Unused imports: an `unused` line for an unused entry of a used import's list, for an unused `{ * }`, and for
 # `std::libc::math`, which nothing names and which the file's own `import c` header `calc.h` does not rely on; none for
-# an import used through `m::`, an impl in its module or one it re-exports, a C name a macro of the file expands, or a C
+# an import used through `m::`, an impl in its module or one it re-exports, a C name a header's macro expands, or a C
 # name through `m::`; never for `import c`, nor for `export import` (in shapes.cove). With warn_unused_imports the same
 # findings as warnings; after a type error one `unused` line with the error count, and no warning.
 mkdir -p unused/source/shapes
 printf '[project]\nname = "unused"\n' >unused/cove.project
 printf 'int twice(int x);\n' >unused/source/calc.h
+printf '#define SAY(s) puts(s)\n' >unused/source/say.h
 printf 'export import shapes::circle;\n\nstruct Rect {\n    int w;\n}\n' >unused/source/shapes.cove
 printf 'struct Circle {\n    int r;\n}\n\nimpl Circle {\n    int area() const {\n        return self.r;\n    }\n}\n' \
     >unused/source/shapes/circle.cove
@@ -527,8 +528,7 @@ import std::libc::stdlib as cstd;
 import std::libc::math;
 import text { * };
 import c "calc.h";
-
-#define SAY(s) puts(s)
+import c "say.h";
 
 int main() {
     shapes::Circle c = { 2 };
@@ -577,8 +577,8 @@ out=$(cd unused2 && index)
 # needs it, as redundant imports do, and an import of that module unused when no bound needs the impl; a module import
 # whose header the file's own
 # `import c` header may rely on; a C struct tag, which keeps the import that brings it and no other, and a name no
-# C file declares, `__func__`, which keeps none; an entry renamed by `as`, used by its alias; a name the file
-# `#define`s, which keeps nothing, and a name in an attribute's arguments, which counts by its C name, the [[export]]
+# C file declares, `__func__`, which keeps none; an entry renamed by `as`, used by its alias;
+# a name in an attribute's arguments, which counts by its C name, the [[export]]
 # name of a function; a test file's `import std::test;` whose only mention is `[[test]]`; a
 # listed trait named in the middle of `T::Tr::f`, and a listed generic and typedef named only as an impl's head.
 mkdir -p unused3/source
@@ -641,12 +641,10 @@ cat >unused3/source/main.cove <<'COVE'
 import more;
 import util;
 
-#define TWICE(x) (2 * (x))
-
 int main() {
     [[gnu::cleanup(util_one)]] int x = 0;
 
-    return TWICE(x);
+    return x;
 }
 COVE
 [[ $(unused_lines) == 'unused|source/main.cove|1|1|' ]]
@@ -823,7 +821,7 @@ done
 
 # What the compiler knows, for the editor: how each use is used; members by type number, each `.`'s receiver, the
 # instance's types of a generic impl's methods, a bound's methods and composed members by rank; a declaration's lines
-# and its type's declaration; the type an impl is on, its static functions; a file's own `#define`; a macro call Cove
+# and its type's declaration; the type an impl is on, its static functions; a macro of the file's own `#include`; a macro call Cove
 # cannot type; the tags after `struct`; the module whose import makes a hidden C name visible; a generic's and a
 # parameter list's blocks.
 mkdir -p acc/source
@@ -831,6 +829,7 @@ printf '[project]\nname = "acc"\n' >acc/cove.project
 printf 'struct Point {\n    int x;\n}\n' >acc/source/a.cove
 printf 'struct Point {\n    int y;\n}\n' >acc/source/b.cove
 printf 'int low_value(void);\n' >acc/source/low.h
+printf '#define LIMIT 3\n#define CAT(x, y) x##y\n#define NO_TIME ((struct tm *)0)\n' >acc/source/acc.h
 printf 'import c "low.h";\n' >acc/source/low.cove
 printf 'import low;\n' >acc/source/mid.cove
 printf 'import mid;\n\nint far_value(void) {\n    return low_value();\n}\n' >acc/source/far.cove
@@ -901,8 +900,8 @@ import far;
 import shapes { Vec, Circle, Shape };
 import std::libc::time;
 
-#define LIMIT 3
-#define CAT(x, y) x##y
+#include "acc.h"
+// LIMIT, CAT and NO_TIME are acc.h's.
 
 static int
 twice(int x) {
@@ -926,7 +925,7 @@ int main() {
     return x + (t ? 1 : 0);
 }
 
-#define NO_TIME ((struct tm *)0)
+// An object-like macro of a type.
 
 struct tm *no_time(void) {
     return NO_TIME;
@@ -963,8 +962,8 @@ for line in 'use|source/main.cove|24|5|1|variable|source/main.cove|21|9|int|writ
     'callable|source/main.cove|23|11' \
     'use|source/main.cove|29|12|1|variable|source/main.cove|21|9|int|read|' \
     'use|source/main.cove|16|5|1|namespace|source/a.cove|1|1|||' \
-    'use|source/main.cove|27|64|5|macro|source/main.cove|7|9|int|read|' \
-    'use|source/main.cove|27|72|3|macro|source/main.cove|8|9||call|' \
+    'use|source/main.cove|27|64|5|macro|source/acc.h|1|9|int|read|' \
+    'use|source/main.cove|27|72|3|macro|source/acc.h|2|9||call|' \
     'span|source/main.cove|11|1|10|11|13' \
     'type|source/main.cove|19|12|source/shapes.cove|31|8' \
     'impl|source/shapes.cove|42|1||0|0|source/shapes.cove|38|8' \
@@ -1087,8 +1086,8 @@ grep -qxP 'use\|source/main.cove\|4\|25\|3\|macro\|source/tag.h\|1\|9\|[^|]*\|re
 # of a variable-length array; and parameter lists with each parameter's name place, not a function pointer
 # parameter's own parameter's, none for an unnamed one; what can be called through an array or a pointer, called through a subscript
 # and `*`; how each macro argument is used, as libclang reads the expansion, `macro` for a C name written as written
-# and for an expansion C rejects; the own `#define`s in effect, from the top for hoisted ones, placed at their names
-# after blanks and a comment; the same lines again from the header and answer caches.
+# and for an expansion C rejects; the macros of an own `#include`, in effect after its line; the same lines again from
+# the header and answer caches.
 mkdir -p facts/source
 printf '[project]\nname = "facts"\n' >facts/cove.project
 printf 'struct Fläche {\n    int a;\n}\n\nstruct Punkt {\n    int x;\n}\n' >facts/source/geometrie.cove
@@ -1096,6 +1095,7 @@ printf 'int a_value(void) {\n    return 1;\n}\n' >facts/source/a.cove
 printf 'int b_value(void) {\n    return 2;\n}\n' >facts/source/b.cove
 printf '/* Doubles x. */\nint twice(int x); // the twice\n\n/** A node. */\nstruct node {\n    int id; // its id\n};\n' \
     >facts/source/calc.h
+printf '#define WIDE 3\n#define NARROW 1\n' >facts/source/wide.h
 cat >facts/source/m.h <<'H'
 #define SET(a, v) ((a) = (v))
 #define CALL(f) (f)(1)
@@ -1125,8 +1125,8 @@ int x; /* c */
 int y;
 /** a */ /** b */
 int z;
-#  define  WIDE 3
-#/* x */define NARROW 1
+#include "wide.h"
+// WIDE and NARROW are wide.h's.
 
 [[nodiscard, export("area")]] int area_of(int side) {
     return side * side;
@@ -1195,7 +1195,7 @@ facts_lines=(
     'cdecl|source/calc.h|2|5'
     'cdecl|source/calc.h|5|8'
     'cdecl|source/calc.h|6|9'
-    'cdecl|source/main.cove|14|12'
+    'cdecl|source/wide.h|1|9'
     'module|source/geometrie.cove|geometrie'
     'module|source/main.cove|main'
     'list|source/main.cove|29|6|29|10|29|23|0|0'
@@ -1238,10 +1238,10 @@ facts_lines=(
     'use|source/main.cove|41|18|1|variable|source/main.cove|34|9|int|read|'
     'use|source/main.cove|42|10|3|function|source/m.h|7|5|int (int)|macro|'
     'use|source/main.cove|46|17|1|variable|source/main.cove|34|9|int|macro|'
-    'use|source/main.cove|45|30|4|macro|source/main.cove|14|12|int|read|'
-    'use|source/main.cove|45|37|6|macro|source/main.cove|15|16|int|read|'
-    'csee|source/main.cove|WIDE|macro|source/main.cove|14|12|0|0'
-    'csee|source/main.cove|NARROW|macro|source/main.cove|15|16|0|0'
+    'use|source/main.cove|45|30|4|macro|source/wide.h|1|9|int|read|'
+    'use|source/main.cove|45|37|6|macro|source/wide.h|2|9|int|read|'
+    'csee|source/main.cove|WIDE|macro|source/wide.h|1|9|14'
+    'csee|source/main.cove|NARROW|macro|source/wide.h|2|9|14'
 )
 # caches: the times the header and answer caches were written, which a warm run that reads them leaves alone.
 caches() {
@@ -1258,19 +1258,3 @@ for run in cold warm; do
 
     [[ $out != *'doc|source/main.cove|11|5|'* && $out != *'doc|source/main.cove|13|5|'* ]]
 done
-
-# Own lines in a body: a `#define` there counts from its line, until the `#undef` that ends it; a hoisted one from the
-# top (spec 2.4).
-cat >facts/source/main.cove <<'COVE'
-import std::libc::io;
-#define EARLY 1
-int f(void) {
-#define LATE 2
-    return EARLY + LATE;
-}
-#undef LATE
-int main(void) { return EARLY - f(); }
-COVE
-out=$(cd facts && index)
-grep -qxF 'csee|source/main.cove|EARLY|macro|source/main.cove|2|9|0|0' <<<"$out"
-grep -qxF 'csee|source/main.cove|LATE|macro|source/main.cove|4|9|4|7' <<<"$out"

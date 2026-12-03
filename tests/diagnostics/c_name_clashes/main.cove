@@ -3,7 +3,7 @@ import c "time.h";
 import c "events.h";
 import lib;
 import reader;
-#define twice(x) ((x) * 2)
+#include "twice.h"
 
 // A Cove declaration's C name against the C of each module whose generated C holds it, and of every module for a
 // function or variable with external linkage (spec 3.6).

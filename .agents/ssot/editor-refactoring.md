@@ -32,7 +32,7 @@ No extract function in impls (user decision, 2026-11-29, accepted the recommenda
 
 Named `helper`, then renamed (user decision, 2026-11-29, accepted the recommendation): the new function is named `helper`, or `helper2`, `helper3`… when the file holds that word, and VS Code's rename box opens on the call after the edit.
 
-A project's macros refused, a header's allowed (user decision, 2026-11-30): extract function refuses a selection that names a macro of the project, one a `#define` of its file or of a C header under the source root defines (by the place the header reader records), where control macros hiding a `return`, `break` or `goto` or a store into a local are written, since no query looks into a macro's body; macros from C headers outside the project (system headers, std, `COVE_PATH`, the system directory: `assert`, `EOF`) stay allowed, their bodies not looked into either.
+A project's macros refused, a header's allowed (user decision, 2026-11-30): extract function refuses a selection that names a macro of the project, one a C header under the source root defines (by the place the header reader records), where control macros hiding a `return`, `break` or `goto` or a store into a local are written, since no query looks into a macro's body; macros from C headers outside the project (system headers, std, `COVE_PATH`, the system directory: `assert`, `EOF`) stay allowed, their bodies not looked into either.
 
 An array parameter by pointer gets its real type (user decision, 2026-11-30, chosen over a refusal): a parameter declared as an array, of any number of dimensions, is the pointer C adjusts it to, so by pointer it becomes a pointer to that pointer, `int m[][2]` the parameter `int (**m)[2]`.
 

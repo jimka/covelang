@@ -1,4 +1,5 @@
 import std::libc::varargs;
+import c "twice.h";
 
 static int hidden = 1;
 
@@ -34,7 +35,6 @@ inline int fresh() {
 inline int secret() { return hidden; }
 
 // A static name used only in an unevaluated operand or a macro argument still keeps the body out of the header.
-#define TWICE(x) ((x) * 2)
 
 inline int size() { return (int)sizeof(hidden); }
 

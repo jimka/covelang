@@ -1,0 +1,19 @@
+// A Cove file defines no macros (spec 2.4): `#define`, `#undef`, `#pragma push_macro` and `#pragma pop_macro` are
+// errors wherever they stand, also on a line the build skips, and the other preprocessor lines stay available.
+import c "stdio.h";
+
+#define LIMIT 4
+#  define SPACED(x) (x)
+#undef EOF
+#pragma push_macro("EOF")
+#pragma pop_macro("EOF")
+#include <limits.h>
+
+int main(void) {
+#define INSIDE 1
+    return INT_MAX > 0 ? 0 : 1;
+}
+
+#ifdef COVE_NEVER_DEFINED
+#define SKIPPED 1
+#endif

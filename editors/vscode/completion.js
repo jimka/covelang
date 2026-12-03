@@ -233,16 +233,12 @@ function scopeNames(found, file, position) {
 }
 
 /**
- * The C names the file's own preprocessor lines bring that are in effect on the cursor's line, as its `csee` lines say:
- * on the lines after the one that brings each and before the one that ends it; none while either line was edited
- * since the check, as found's mapping tells.
+ * The C names the file's own `#include`s bring that are in effect on the cursor's line, as its `csee` lines say: on
+ * the lines after the one that brings each; none while that line was edited since the check, as found's mapping tells.
  */
 function ownCNames(found, file, position) {
     const { index, mapping } = found;
-    const fixed = line => line < 0 || line === Infinity; // the top, or no end
-    const now = line => (fixed(line) ? line : mapping.toCurrent(line));
-    const kept = line => fixed(line) || now(line) >= 0;
-    const inEffect = c => kept(c.from) && kept(c.until) && now(c.from) < position.line && position.line < now(c.until);
+    const inEffect = c => mapping.toCurrent(c.from) >= 0 && mapping.toCurrent(c.from) < position.line;
 
     return (index.csees.get(file) ?? []).filter(inEffect);
 }

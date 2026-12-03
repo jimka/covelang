@@ -27,7 +27,7 @@ const OUTLINE = { struct: 'Struct', enum: 'Enum', type: 'Class', interface: 'Int
 const FIELDS = { top: 12, decl: 12, use: 12, member: 10, export: 8, import: 8, scope: 3, passes: 3, test: 2,
     keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 7,
     type: 7, untyped: 5, tag: 7, hidden: 5, cname: 7, static: 9, unused: 5, importstmt: 18, importentry: 9,
-    exported: 5, doc: 8, cdecl: 4, module: 3, list: 10, item: 12, csee: 9, qualifier: 4, callable: 4 };
+    exported: 5, doc: 8, cdecl: 4, module: 3, list: 10, item: 12, csee: 8, qualifier: 4, callable: 4 };
 
 /** The markers of a comment's lines, which docOf takes off: an opening `/*` or `//`, a leading `*`, the closing one. */
 const MARKERS = /^(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g;
@@ -462,8 +462,7 @@ function semanticTokens(document, legend) {
  * open, close, receiver, comment, items }`, its brackets' places, whether its first item is a receiver and whether a
  * `//` comment is inside, and its items in order, `{ start, end, effect, name }`, `name` a parameter's name's place
  * or null; `csees`, from a file to the C names its own
- * preprocessor lines bring, `{ name, kind, file, line, character, from, until }`, offered on the lines after `from` and
- * before `until`, from 0, Infinity for none; `qualifiers`, the placeKeys of the segments before `::`; `callables`, the
+ * `#include`s bring, `{ name, kind, file, line, character, from }`, offered on the lines after `from`; `qualifiers`, the placeKeys of the segments before `::`; `callables`, the
  * placeKeys of the values that can be called by their type.
  */
 function parseIndex(cwd, text, texts = new Map()) {
@@ -550,8 +549,7 @@ function parseIndex(cwd, text, texts = new Map()) {
             receiver: f[8] === '1', comment: f[9] === '1' }),
         item: f => add(items, placeKey(placeAt(f, 1)), { number: Number(f[4]), start: spot(f[1], f[5], f[6]),
             end: spot(f[1], f[7], f[8]), effect: f[9], name: f[10] === '0' ? null : spot(f[1], f[10], f[11]) }),
-        csee: f => add(csees, fileOf(f[1]), { name: f[2], kind: f[3], ...placeAt(f, 4), from: f[7] - 1,
-            until: f[8] === '0' ? Infinity : f[8] - 1 }),
+        csee: f => add(csees, fileOf(f[1]), { name: f[2], kind: f[3], ...placeAt(f, 4), from: f[7] - 1 }),
         qualifier: f => qualifiers.add(placeKey(placeAt(f, 1))),
         callable: f => callables.add(placeKey(placeAt(f, 1))),
     };

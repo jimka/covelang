@@ -2,9 +2,7 @@
 // silent (spec 2.4).
 import c "half.h";
 import c "stdio.h";
-#define NAMES_RED red_local
-#define HALF_LOCAL hl
-// T_LOCAL is half.h's, as a generic body may not use the file's own lines (spec 8.4).
+// T_LOCAL, NAMES_RED and HALF_LOCAL are half.h's.
 
 struct Box<T> { T v; }
 struct Local { int x; }

@@ -160,7 +160,7 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
     std::string text = name + "(" + arguments + ")";
     std::string probe = statement ? "void __cove_stmt__(void) {\n    " + text + ";\n}\n" : value_snippet(text);
     std::string snippet = question.declarations + question.definitions + question.stand_ins + probe;
-    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags, call->loc.line);
+    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags, MacroScope::Code);
     call->macro_answer = &answer;
     call->addressable = blocking == nullptr && answer.addressable;
     call->null_pointer = blocking == nullptr ? question.null_answer(answer.null_pointer) : NullAnswer::CannotTell;
@@ -201,7 +201,7 @@ const SemType *Checker::expansion_type(Expr *expr) {
     }
 
     std::string snippet = question.declarations + question.definitions + value_snippet(name, locals);
-    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags, path.loc().line);
+    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags, MacroScope::Code);
     expr->macro_answer = &answer;
     expr->addressable = answer.addressable;
     expr->null_pointer = question.null_answer(answer.null_pointer);
@@ -280,7 +280,7 @@ const SemType *Checker::member_macro_call_type(Expr *call, TagInfo &record, cons
     question.for_constant = question.for_constant || !runtime_operand(call->lhs->lhs);  // the object's stand-in
     std::string snippet = question.declarations + question.definitions + question.stand_ins +
                           value_snippet(object + "." + name + "(" + arguments + ")");
-    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags, call->loc.line);
+    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags, MacroScope::Code);
     call->addressable = answer.addressable;
     call->null_pointer = question.null_answer(answer.null_pointer);
 
@@ -340,7 +340,7 @@ const SemType *Checker::string_literal_type(Expr *literal) {
     }
 
     std::string snippet = value_snippet(literal_text(*literal));
-    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, {}, literal->loc.line);
+    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, {}, MacroScope::Code);
 
     if (answer.value == nullptr && unbound == nullptr) {
         error(literal->loc, "C does not read these pieces as one string literal: libclang reports \"" +
@@ -498,8 +498,8 @@ void Checker::check_designator(Expr *arg, const Expr *base) {
  * Note `member`, a member name the module prints as written, and report it when a macro of its C file replaces it
  * (spec 2.4): for a Cove struct `owner`, unless the field's definition, in its module's types header, was already
  * reported; not for a C struct's, as a member macro is how C libraries rename members. For a member of `unknown`, a
- * type Cove cannot tell, `owner` null, an own `#define` of the file is an error, any other macro a warning that Cove
- * cannot tell whether the member is the macro's, which gives the reason; nothing for the silent unknown.
+ * type Cove cannot tell, `owner` null, a warning that Cove cannot tell whether the member is the macro's, which gives
+ * the reason; nothing for the silent unknown.
  *
  * @returns true if it reported.
  */
@@ -523,12 +523,9 @@ bool Checker::check_written_member(const Ident &member, const TagInfo *owner, bo
     bool call = called && macro->function_like;
     std::string named = call ? "" : " cannot be named in this module";
 
-    // The file wrote both the member and its own `#define`; a header's macro may be a C struct's member macro, which C
-    // means, and the type that would tell is one Cove cannot tell.
-    if (owner == nullptr && macro->file.empty() && macro->directive != 0) {
-        std::string subject = "'" + member.name + "', a member of a type Cove cannot tell," + named;
-        error(member.loc, macro_collision_message(*_module, subject, *macro, call));
-    } else if (owner == nullptr) {
+    // A header's macro may be a C struct's member macro, which C means, and the type that would tell is one Cove cannot
+    // tell.
+    if (owner == nullptr) {
         std::string file = macro->file.substr(macro->file.rfind('/') + 1);
         std::string defines = macro->command_line ? "a '-D' flag defines"
                               : file.empty()        ? "the C compiler predefines"
@@ -539,7 +536,7 @@ bool Checker::check_written_member(const Ident &member, const TagInfo *owner, bo
     } else {
         std::string name = (defining != _module ? defining->name + "::" : "") + owner->sym->name;
         std::string subject = "'" + member.name + "', a field of '" + name + "'," + named;
-        error(member.loc, macro_collision_message(*_module, subject, *macro, call, "; rename the field"));
+        error(member.loc, macro_collision_message(subject, *macro, call, "; rename the field"));
     }
 
     return true;
@@ -558,7 +555,7 @@ void Checker::note_unknown(const SemType *type, const std::string &use, const Lo
 const MacroAnswer *Checker::macro_value(const NamePath &path) {
     const std::string &name = path.segments.back().name;
 
-    return _program.c_reader != nullptr ? &_program.c_reader->ask(*_module, value_snippet(name), {}, path.loc().line)
+    return _program.c_reader != nullptr ? &_program.c_reader->ask(*_module, value_snippet(name), {}, MacroScope::Code)
                                         : nullptr;
 }
 

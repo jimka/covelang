@@ -102,38 +102,15 @@ std::string where_to_find(const Program &program, const Module &module, const Na
     return ": '" + file_name(program, *entry, finding) + "' declares it, which " + header + brought;
 }
 
-/** The message of a finding about a name of the module's own preprocessor line (spec 2.4). */
-std::string own_line_message(const Module &module, const NameFinding &finding) {
+/** The message of an OwnLineInHeader finding, a name of the module's own `#include` printed into a header (spec 2.4). */
+std::string own_line_message(const NameFinding &finding) {
     std::string key = finding_key(finding);
-    std::string head = "'" + key + "' comes from this file's preprocessor line on line " +
-                       std::to_string(finding.line) + ", which ";
+    std::string what = finding.printed == Printed::TypesHeader ? "type" : "declaration";
+    std::string fix = finding.printed == Printed::ModuleHeader ? "make it 'static', or " : "";
 
-    if (finding.problem == NameProblem::OwnLineInHeader) {
-        bool type = finding.printed == Printed::TypesHeader;
-        std::string what = type ? "type" : "declaration";
-        std::string fix = finding.printed == Printed::ModuleHeader ? "make it 'static', or " : "";
-
-        return head + "the modules that import this one do not see, but Cove prints this " + what +
-               " into the header they include; " + fix + "take '" + key + "' from an 'import c' header (spec 2.4)";
-    }
-
-    const Token &kept = *module.kept_in_place;
-    std::string word = "'#" + directive_name(kept.text) + "'";
-
-    std::string printed = finding.printed == Printed::CopyPrototype ? "the prototype of this call's copy"
-                                                                    : "this declaration";
-
-    return head + "stays in place below the " + word + " on line " + std::to_string(kept.loc.line) +
-           " inside Cove code, but Cove prints " + printed + " before the module's code; move the line above that " +
-           word + " (spec 2.4)";
-}
-
-/** The word of `module`'s own preprocessor line on `line`, `undef` for `#undef X`. */
-std::string directive_word(const Module &module, uint32_t line) {
-    auto on_line = [&](const Token &token) { return token.kind == TokenKind::Directive && token.loc.line == line; };
-    auto found = std::ranges::find_if(module.tokens, on_line);
-
-    return found != module.tokens.end() ? directive_name(found->text) : "";
+    return "'" + key + "' comes from this file's '#include' on line " + std::to_string(finding.line) + ", which the " +
+           "modules that import this one do not see, but Cove prints this " + what + " into the header they include; " +
+           fix + "take '" + key + "' from an 'import c' header (spec 2.4)";
 }
 
 /** After `name` was reported as not declared, a note naming the first import whose module declares it (spec 2.5). */
@@ -198,11 +175,10 @@ void report_finding(const Program &program, const Module &module, const NameFind
                               " (spec 2.4)");
         break;
     case NameProblem::OwnLineInHeader:
-    case NameProblem::OwnLineInPlace:
-        error(path.loc(), own_line_message(module, finding));
+        error(path.loc(), own_line_message(finding));
         break;
     case NameProblem::UndefinedMacro:
-        error(path.loc(), "'" + key + "' is a macro that the '#" + directive_word(module, finding.line) + "' on line " +
+        error(path.loc(), "'" + key + "' is a macro that the header of the '#include' on line " +
                               std::to_string(finding.line) + " removes, and no declaration of it is visible here " +
                               "(spec 2.4)");
         break;
@@ -282,7 +258,7 @@ void report_names(const Program &program) {
                                       : finding.field ? "'" + name + "' cannot be a field name in this module"
                                                       : "'" + name + "' cannot be a local, a parameter or a label " +
                                                             "in this module";
-                error(finding.local.loc, macro_collision_message(*module, subject, *finding.macro, finding.called));
+                error(finding.local.loc, macro_collision_message(subject, *finding.macro, finding.called));
             } else if (finding.problem == NameProblem::UntoldArgument) {
                 report_untold(*module, finding, index < answers.size() ? &answers[index] : nullptr);
             } else if (finding.problem == NameProblem::Unknown) {
@@ -296,27 +272,18 @@ void report_names(const Program &program) {
     }
 }
 
-void report_redefined_macro(const DeclGroup &line, const std::string &name, bool undefined) {
-    error(line.loc, "'" + name + "' is " + (undefined ? "undefined" : "defined again") + " on line " +
-                        std::to_string(line.loc.line) + ", but Cove prints a file's preprocessor lines at file scope " +
-                        "before its code, so each macro of the file has one meaning in it; give one of them another " +
-                        "name (spec 2.4)");
-}
-
 std::string unknown_shape_message(const std::string &name, const std::string &consequence) {
     return "Cove cannot tell which of the definitions of '" + name + "' is in effect here, so " + consequence +
            " (spec 2.4)";
 }
 
-std::string macro_collision_message(const Module &module, const std::string &subject, const CName &macro, bool called,
+std::string macro_collision_message(const std::string &subject, const CName &macro, bool called,
                                     const std::string &fix) {
     std::string kind = macro.function_like ? "function-like macro" : "macro";
     std::string file = macro.file.substr(macro.file.rfind('/') + 1);
-    std::string line = macro.directive != 0 ? std::to_string(module.directive_lines[macro.directive - 1].first) : "";
-    std::string defines = !file.empty()            ? "'" + file + "' defines it as a " + kind
-                          : macro.directive != 0 ? "its '#define' on line " + line + " defines it as a " + kind
-                          : macro.command_line   ? "a '-D' flag defines it as a " + kind
-                                                 : "the C compiler predefines it as a " + kind;
+    std::string defines = !file.empty()          ? "'" + file + "' defines it as a " + kind
+                          : macro.command_line ? "a '-D' flag defines it as a " + kind
+                                               : "the C compiler predefines it as a " + kind;
 
     return called ? subject + " is called here, but " + defines + ", which the C preprocessor expands at this call" +
                         fix + " (spec 2.4)"

@@ -14,7 +14,7 @@ Decided 2026-11-12 and 2026-11-21.
 - **Defaults the user accepted (2026-11-21):** generic impls move to part 2; typedefs are transparent in type arguments and qualifiers count; any conversion between a `T` and another type is an error in a generic body; generics are spec section 8 and open questions section 9; a new instance struct changes `cove_types.h` (since module-c-visibility, only the files that spell it); an inline copy that calls a generic stayed an error until part 2A (item 6).
 - **Copies are found while the C is printed** (spec 8.5): the backend's `Instances` registry substitutes the type arguments of the copy being printed, so there is no separate instantiation pass. A type argument may nest at most 32 levels, which ends a generic that instantiates itself with ever deeper arguments.
 - **An array is never a type argument**, nor part of one, since a copy's C name does not spell an array's size; a pointer to the element is.
-- **The `src/` budget** was set by the user to the size reached after simplifying and the audit fixes (2026-11-21): 1,428 inserted and 1,307 net lines. The macro gap (a using module's `#define`s apply to copies) stays a documented known gap, also by the user's decision.
+- **The `src/` budget** was set by the user to the size reached after simplifying and the audit fixes (2026-11-21): 1,428 inserted and 1,307 net lines. The macro gap (a using module's `#define`s apply to copies) stayed a documented known gap, also by the user's decision; since checked-macro-calls the guards close it, and since no-cove-macros a Cove file has no `#define`s.
 
 ## Known gaps
 

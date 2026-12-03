@@ -35,23 +35,17 @@ void report_names(const Program &program);
 const Module *finding_exposer(const Program &program, const Module &module, const NameFinding &finding);
 
 /**
- * Report a `#define` or, if `undefined`, an `#undef` of `name` on the hoisted preprocessor `line`, which an earlier
- * hoisted `#define` defines: at the top of the `.c`, a macro of the file has one meaning (spec 2.4).
- */
-void report_redefined_macro(const DeclGroup &line, const std::string &name, bool undefined);
-
-/**
  * The warning where Cove cannot tell which of several definitions of the macro `name` is in effect (CName::shape_unknown),
- * as after a `#pragma pop_macro`, so `consequence`.
+ * as after a header's `#pragma pop_macro`, so `consequence`.
  */
 std::string unknown_shape_message(const std::string &name, const std::string &consequence);
 
 /**
- * The error for a name that `macro`, a macro of `module`'s C file, replaces where `module` prints it (replacing_macro):
- * `subject`, which names it, then which file or line defines the macro and what it does there, at a call when
+ * The error for a name that `macro`, a macro of a module's C file, replaces where the module prints it
+ * (replacing_macro): `subject`, which names it, then what defines the macro and what it does there, at a call when
  * `called`, then `fix` (spec 2.4).
  */
-std::string macro_collision_message(const Module &module, const std::string &subject, const CName &macro, bool called,
+std::string macro_collision_message(const std::string &subject, const CName &macro, bool called,
                                     const std::string &fix = "");
 
 } // namespace cove

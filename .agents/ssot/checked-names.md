@@ -21,7 +21,7 @@ The user's ruling of 2026-12-01 (spec 2.4 rule 4): an `[[export]]` C name used i
 
 Not the user's; open to change.
 
-- A module's C file is its imports' and its own `import c` headers, then its own preprocessor lines, read by libclang as one in-memory file; its own `#define`s and the files its `#include`s bring first are visible in the module only, from their line on, with C's meaning also under strict visibility, and never exported.
+- A module's C file is its imports' and its own `import c` headers, then its own preprocessor lines, read by libclang as one in-memory file; the files its own `#include`s bring first are visible in the module only, from their line on, with C's meaning also under strict visibility, and never exported.
 - Lexing moves before the headers are read (`lex_module`), rather than scanning a file's text for its preprocessor lines.
 - A module's preprocessor lines are named by index in the header cache, never by line, so moving them keeps the cache.
 - An object-like macro whose `typedef NAME __cove_type_NAME;` probe is valid names a type.
@@ -36,4 +36,4 @@ Not the user's; open to change.
 
 ## Known gaps
 
-- Checked names: libclang is not gcc, so a declaration libclang sees and the compiler does not binds or is left to C, and only the build reports it; an unguarded header that a `.cove` file `#include`s is included twice in the probe, which then cannot tell; names inside a macro's replacement text are C's, resolved where it expands; a `.cove` file's own macro has no place for go to definition.
+- Checked names: libclang is not gcc, so a declaration libclang sees and the compiler does not binds or is left to C, and only the build reports it; an unguarded header that a `.cove` file `#include`s is included twice in the probe, which then cannot tell; names inside a macro's replacement text are C's, resolved where it expands.

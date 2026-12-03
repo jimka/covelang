@@ -9,14 +9,6 @@
 namespace cove {
 
 /**
- * Fill `module.kept_in_place`, the first preprocessor line that does not stand between file-scope declarations, other
- * than a `#pragma` or `#line`, and `module.directive_hoisted`, whether each preprocessor line is printed at the top of
- * the `.c`, from the tokens the build keeps (directive_places, spec 2.4): run before pass 1, whose parser reads a macro
- * call as the C that Cove prints there sees it (macro_at).
- */
-void find_hoisted_lines(Module &module);
-
-/**
  * Name resolution: bind every name in every module to what it denotes.
  *
  * Each name resolves to a local (NamePath::local), a module-level symbol (NamePath::sym; the backend prints its

@@ -61,92 +61,6 @@ std::vector<std::string> split_arguments(std::string_view text) {
     return pieces;
 }
 
-/**
- * Hoist `group`, a file-scope preprocessor line, to the top of the module's `.c`, and report a `#define` or `#undef` of
- * a name an earlier hoisted `#define` defines: there a macro of the file has one meaning (spec 2.4).
- *
- * @param defined - the names the module's hoisted `#define`s define so far.
- */
-void hoist(Module &module, const DeclGroup *group, std::unordered_set<std::string> &defined) {
-    module.hoisted.push_back(group);
-    std::string word = directive_name(group->directive);
-
-    if (word != "define" && word != "undef") {
-        return;
-    }
-
-    std::string name = macro_name(group->directive);
-
-    // An `#undef` of a header's macro, or of no macro, changes no meaning a hoisted `#define` of the file gave.
-    if (defined.contains(name)) {
-        report_redefined_macro(*group, name, word == "undef");
-    }
-
-    if (word == "define") {
-        defined.insert(name);
-    }
-}
-
-/**
- * Fill `module.hoisted` with the preprocessor lines find_hoisted_lines marks, in source order, which the `.c` prints at
- * the top (spec 2.4), and report one that gives a macro of the file a second meaning.
- */
-void find_hoisted_directives(Module &module) {
-    std::unordered_set<std::string> defined;
-
-    for (const DeclGroup *group : module.ast.items) {
-        auto at = std::ranges::find(module.directive_lines, group->loc.line, &std::pair<uint32_t, uint32_t>::first);
-        auto directive = static_cast<uint32_t>(at - module.directive_lines.begin());
-
-        if (group->kind == GroupKind::Directive && module.is_hoisted(directive)) {
-            hoist(module, group, defined);
-        }
-    }
-}
-
-} // namespace
-
-void find_hoisted_lines(Module &module) {
-    std::vector<DirectivePlace> places = directive_places(module.tokens);
-    auto stays = [](const std::string &word) { return word == "pragma" || word == "line"; };
-    auto moves = [](const std::string &word) {
-        return word == "define" || word == "undef" || word == "include" || word == "error" || word == "warning";
-    };
-    size_t index = 0;
-
-    for (const Token &token : module.tokens) {
-        bool file_scope = token.kind == TokenKind::Directive && places[index++] == DirectivePlace::FileScope;
-
-        if (module.kept_in_place == nullptr && token.kind == TokenKind::Directive && !file_scope &&
-            !stays(directive_name(token.text))) {
-            module.kept_in_place = &token;
-        }
-    }
-
-    std::unordered_set<std::string> hoisted_defines;
-    index = 0;
-
-    for (const Token &token : module.tokens) {
-        bool directive = token.kind == TokenKind::Directive;
-        bool file_scope = directive && places[index] == DirectivePlace::FileScope;
-        bool before = module.kept_in_place == nullptr || token.loc.offset < module.kept_in_place->loc.offset;
-        std::string word = directive ? directive_name(token.text) : "";
-        bool hoisted = file_scope && before && moves(word);
-        index += directive ? 1 : 0;
-
-        if (directive) {
-            module.directive_hoisted.push_back(hoisted);
-            module.directive_reported.push_back(hoisted && word == "undef" && hoisted_defines.contains(macro_name(token.text)));
-        }
-
-        if (hoisted && word == "define") {
-            hoisted_defines.insert(macro_name(token.text));
-        }
-    }
-}
-
-namespace {
-
 /** Resolves the names of one module. */
 class Resolver {
 public:
@@ -226,7 +140,7 @@ private:
             return _self_sym->kind == SymbolKind::Trait ? Printed::Nowhere : Printed::ImplSignature;
         }
 
-        return (group.storage & STORAGE_STATIC) != 0 ? Printed::Ahead : Printed::ModuleHeader;
+        return (group.storage & STORAGE_STATIC) != 0 ? Printed::InPlace : Printed::ModuleHeader;
     }
 
     /** Resolve a file-scope or impl group, then the body of each function it defines. */
@@ -745,7 +659,7 @@ private:
 
         const std::string &name = path.segments[0].name;
         const CDeclarations &hidden = through != nullptr ? through->c_exported_hidden : _module.c_visible_hidden;
-        MacroAt here = c->macros.contains(name) ? macro_here(name, loc) : MacroAt{};
+        MacroAt here = c->macros.contains(name) ? macro_here(name) : MacroAt{};
         path.c_decl = here.macro != nullptr ? here.macro : declaration_in({c, &hidden}, name, as_type);
 
         // An unqualified name's other findings are check_bound's.
@@ -778,7 +692,7 @@ private:
         while (!pending.empty()) {
             std::string name = std::move(pending.back());
             pending.pop_back();
-            const CName *reached = seen.insert(name).second ? macro_here(name, path.loc()).macro : nullptr;
+            const CName *reached = seen.insert(name).second ? macro_here(name).macro : nullptr;
 
             if (reached != nullptr && pastes_arguments(*reached)) {
                 record_unseen_paste(path, name);
@@ -830,21 +744,15 @@ private:
                _printed == Printed::TypesHeader;
     }
 
-    /** True where Cove prints the text being resolved at the top of the `.c`, after its hoisted lines (spec 2.4). */
-    bool printed_ahead() const { return _printed == Printed::Ahead || _printed == Printed::CopyPrototype; }
-
     /**
-     * The macro `name` of the module's C file where the name at `loc` is printed (macro_at, spec 2.4): on its line of
-     * the `.c`, at the top for a `static` declaration's types and a copy's prototype, and in a header as its headers
-     * define it; where it has none there, at the top or in a header, the definition of an own line above the name,
-     * which own_line_problem reports.
+     * The macro `name` of the module's C file where the text being resolved is printed (macro_at, spec 2.4): in the
+     * `.c` after its own lines, or in a header as its headers define it; where a header has none, the definition of an
+     * own `#include`, which own_line_problem reports.
      */
-    MacroAt macro_here(const std::string &name, const Loc &loc) const {
-        MacroAt at = macro_at(_program, _module, name, printed_in_header() ? MacroScope::Types : MacroScope::Code,
-                              printed_ahead() ? 0 : loc.line);
-        MacroAt own = (printed_in_header() || printed_ahead()) && at.macro == nullptr
-                          ? macro_at(_program, _module, name, MacroScope::Code, loc.line)
-                          : MacroAt{};
+    MacroAt macro_here(const std::string &name) const {
+        MacroAt at = macro_at(_program, _module, name, printed_in_header() ? MacroScope::Types : MacroScope::Code);
+        MacroAt own = printed_in_header() && at.macro == nullptr ? macro_at(_program, _module, name, MacroScope::Code)
+                                                                : MacroAt{};
 
         return own.macro != nullptr && own.macro->directive != 0 ? own : at;
     }
@@ -863,28 +771,11 @@ private:
         return nullptr;
     }
 
-    /** The line of the first own preprocessor line in place below `line` that defines the macro `name`; 0 for none. */
-    uint32_t defining_line_below(const std::string &name, uint32_t line) const {
-        const Context *context = _module.c_context;
-
-        for (uint32_t d = 0; context != nullptr && d < context->own_macros.size(); ++d) {
-            auto found = context->own_macros[d].macros.find(name);
-
-            if (_module.directive_lines[d].first > line && found != context->own_macros[d].macros.end() &&
-                found->second.directive == d + 1) {
-                return _module.directive_lines[d].first;
-            }
-        }
-
-        return 0;
-    }
-
     /**
      * Place an unqualified name that no local or Cove declaration gives, after bind_c_name (spec 2.4), by the first that
      * applies of: a name of an own preprocessor line used before it, or where the C that Cove prints there does not
-     * see it (own_line_problem), a finding; a macro that an own line removes there, or that only an own line below
-     * defines, with no declaration of it, a finding; a visible C name of the other kind, a finding; a visible C name,
-     * bound; one the module's C file declares but does not make visible, bound to that declaration with a warning, or
+     * see it (own_line_problem), a finding; a macro that an own line removes, with no declaration of it, a finding; a
+     * visible C name of the other kind, a finding; a visible C name, bound; one the module's C file declares but does not make visible, bound to that declaration with a warning, or
      * left to C when it starts with `__`; the C symbol of a function or variable the generated C declares, an
      * `[[export]]` name, bound to it (bind_export_name); else a finding, which the C compiler settles where the name is
      * (report_names).
@@ -906,8 +797,7 @@ private:
 
         bool visible = _module.c_visible.has(name);
         std::optional<NameProblem> own = c != nullptr ? own_line_problem(path, c->directive) : std::nullopt;
-        uint32_t removed_on = c == nullptr ? macro_here(name, path.loc()).removed_on : 0;
-        uint32_t below = c == nullptr && removed_on == 0 ? defining_line_below(name, path.loc().line) : 0;
+        uint32_t removed_on = c == nullptr ? macro_here(name).removed_on : 0;
         bool wrong_kind = c != nullptr ? c->kind == CKind::Macro && c->names_type != as_type
                                        : declaration_in({&_module.c_visible, &_module.c_visible_hidden}, name, !as_type) !=
                                              nullptr;
@@ -916,15 +806,14 @@ private:
         if (own) {
             path.c_decl = *own == NameProblem::TooEarly ? nullptr : c;
             add_finding(path, as_type, *own, {}, _module.directive_lines[c->directive - 1].first);
-        } else if (removed_on != 0 || below != 0) {
-            add_finding(path, as_type, removed_on != 0 ? NameProblem::UndefinedMacro : NameProblem::TooEarly, {},
-                        removed_on != 0 ? removed_on : below);
+        } else if (removed_on != 0) {
+            add_finding(path, as_type, NameProblem::UndefinedMacro, {}, removed_on);
         } else if (visible && wrong_kind) {
             add_finding(path, as_type, NameProblem::WrongKind);
         } else if (c != nullptr) {
             return;
         } else if (in_file.entry != nullptr && !is_reserved_c_name(name)) {
-            const CName *macro = macro_here(name, path.loc()).macro;
+            const CName *macro = macro_here(name).macro;
             const std::unordered_map<std::string, CName> &names = as_type ? in_file.entry->typedefs : in_file.entry->values;
             const CName *declared = macro != nullptr ? macro : names.contains(name) ? &names.at(name) : nullptr;
             bool right_kind = declared != nullptr && (declared->kind != CKind::Macro || declared->names_type == as_type);
@@ -953,9 +842,8 @@ private:
 
     /**
      * For a name an own preprocessor line of the module brings, `directive` (CName::directive): TooEarly when it is
-     * used before that line; OwnLineInHeader when Cove prints it into C other modules read; OwnLineInPlace when it is
-     * printed at the top of the `.c`, as a `static` declaration's types and a copy's prototype are, but the line stays
-     * in place (spec 2.4). Nothing for a name of a header.
+     * used before that line; OwnLineInHeader when Cove prints it into C other modules read (spec 2.4). Nothing for a
+     * name of a header.
      */
     std::optional<NameProblem> own_line_problem(const NamePath &path, uint32_t directive) const {
         if (directive == 0) {
@@ -966,13 +854,7 @@ private:
             return NameProblem::TooEarly;
         }
 
-        if (printed_in_header()) {
-            return NameProblem::OwnLineInHeader;
-        }
-
-        bool kept = printed_ahead() && !_module.is_hoisted(directive - 1);
-
-        return kept ? std::optional(NameProblem::OwnLineInPlace) : std::nullopt;
+        return printed_in_header() ? std::optional(NameProblem::OwnLineInHeader) : std::nullopt;
     }
 
     /**
@@ -1518,7 +1400,7 @@ private:
     void check_written_name(const Ident &name, bool called, bool field) {
         MacroScope scope = printed_in_header() ? MacroScope::Types : MacroScope::Code;
         _module.written_names.insert(name.name);
-        const CName *in_effect = macro_at(_program, _module, name.name, scope, name.loc.line).macro;
+        const CName *in_effect = macro_at(_program, _module, name.name, scope).macro;
 
         if (in_effect != nullptr && in_effect->shape_unknown && _printed != Printed::Nowhere) {
             warning(name.loc, unknown_shape_message(name.name, "it cannot tell whether '" + name.name +
@@ -1603,7 +1485,7 @@ private:
 
         if (expr->kind == ExprKind::Name) {
             resolve_value_name(expr->name);
-            resolve_call_type_args([&] { resolve_type_args(expr->name); });
+            resolve_type_args(expr->name);
 
             return;
         }
@@ -1617,11 +1499,9 @@ private:
         // method's type arguments do (spec 8.6).
         resolve_expr(expr->rhs);
 
-        resolve_call_type_args([&] {
-            for (Type *arg : expr->name.type_args) {
-                resolve_type(arg);
-            }
-        });
+        for (Type *arg : expr->name.type_args) {
+            resolve_type(arg);
+        }
 
         if (expr->kind == ExprKind::Call) {
             resolve_call_arguments(expr);
@@ -1669,17 +1549,6 @@ private:
         }
 
         return uses;
-    }
-
-    /**
-     * Run `resolve`, which resolves the type arguments of a call, where Cove prints them: in its copy's prototype, at
-     * the top of the `.c`, for a call in the `.c` (spec 2.4).
-     */
-    template <typename Resolve> void resolve_call_type_args(const Resolve &resolve) {
-        Printed outer = _printed;
-        _printed = outer == Printed::InPlace || outer == Printed::Ahead ? Printed::CopyPrototype : outer;
-        resolve();
-        _printed = outer;
     }
 
     /**
@@ -1765,7 +1634,7 @@ private:
 
                 if (const LocalRef *local = find_local(name)) {
                     path.expansion_locals.emplace_back(name, *local);
-                } else if (const CName *reached = macro_here(name, path.loc()).macro) {
+                } else if (const CName *reached = macro_here(name).macro) {
                     pending.push_back(reached);
                 }
             }
@@ -1803,9 +1672,8 @@ private:
         }
 
         RoleProbe probe{call->lhs->name.segments[0].name, std::string(call->args.size(), 'a')};
-        std::optional<uint32_t> line =
-            printed_in_header() ? std::nullopt : std::optional(printed_ahead() ? 0 : call->loc.line);
-        const std::vector<MacroRole> &roles = _program.c_reader->macro_roles(_module, probe, line);
+        MacroScope scope = printed_in_header() ? MacroScope::Types : MacroScope::Code;
+        const std::vector<MacroRole> &roles = _program.c_reader->macro_roles(_module, probe, scope);
 
         for (size_t i = 0; i < call->args.size() && i < roles.size(); i++) {
             call->args[i]->macro_role = named(call->args[i]) ? roles[i] : MacroRole{};
@@ -2004,11 +1872,6 @@ private:
 } // namespace
 
 bool resolve_names(Program &program) {
-    // A preprocessor line's error does not change what any name binds, so type checking still runs after one.
-    for (const auto &module : program.modules) {
-        find_hoisted_directives(*module);
-    }
-
     int errors_before = error_count();
 
     for (const auto &module : program.modules) {

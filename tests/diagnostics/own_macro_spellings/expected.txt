@@ -1,4 +1,0 @@
-main.cove:13:1: error: '#define TWICE' spells 'PAGE', but the generated C names the Cove declaration 'PAGE' 'main__PAGE', so the expansion does not reach it; pass it as an argument of a function-like macro (spec 2.4)
-main.cove:15:1: error: '#define SHOUT' spells 'shout', but the generated C names the Cove declaration 'shout' 'puts', so the expansion does not reach it; pass it as an argument of a function-like macro (spec 2.4)
-main.cove:17:1: error: '#define MAKE' spells 'Pair', but the generated C names the Cove declaration 'Pair' 'main__Pair', so the expansion does not reach it; pass it as an argument of a function-like macro (spec 2.4)
-main.cove:22:1: error: '#define QUOTED' spells 'PAGE', but the generated C names the Cove declaration 'PAGE' 'main__PAGE', so the expansion does not reach it; pass it as an argument of a function-like macro (spec 2.4)

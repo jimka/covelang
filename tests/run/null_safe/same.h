@@ -1,0 +1,1 @@
+#define SAME(n) (n)

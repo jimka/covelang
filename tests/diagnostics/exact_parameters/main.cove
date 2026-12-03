@@ -5,11 +5,7 @@ import c "stdint.h";
 import c "limits.h";
 import c "stddef.h";
 import c "colors.h";
-
-#define SIXTEEN (1 << 4)
-#define TWICE(x) ((x) * 2)
-#define HALF(x) ((_Float16)(x))
-#define TWICE_PAGE (PAGE * 2)
+import c "macros.h";
 
 enum Color { RED, GREEN }
 enum Small : unsigned char { ONE = 1 }

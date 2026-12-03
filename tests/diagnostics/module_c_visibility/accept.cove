@@ -1,12 +1,8 @@
-// Valid uses of a file's own preprocessor lines, which draw no diagnostic (spec 2.4): an #undef of a header's macro
-// and its redefinition, an #undef of a macro that hides the function it names, a local named like a function-like
-// macro, a method called like one, and a local named like a macro defined below it in place.
+// Valid uses of a header a file's own `#include` brings, which draw no diagnostic (spec 2.4): its #undef of a header's
+// macro and its redefinition, its #undef of a macro that hides the function it names, a local named like a
+// function-like macro, and a method called like one.
 import c "low.h";
-#undef LOW_LIMIT
-#define LOW_LIMIT 4
-#undef low_scaled
-#define twice(x) (2 * (x))
-#define scaled(x) (3 * (x))
+#include "accept.h"
 
 impl struct low_pt {
     int scaled(int v) const { return v * self.x; }
@@ -16,12 +12,6 @@ int use_scaled(struct low_pt p) { return p.scaled(2) + low_scaled(1); }
 
 int accepted() {
     int twice = LOW_LIMIT;
-    int ACCEPT_LATE = 1;
 
-    return twice + ACCEPT_LATE;
+    return twice;
 }
-
-int accepted_extra() {
-#define ACCEPT_INNER 1
-    return ACCEPT_INNER; }
-#define ACCEPT_LATE 3

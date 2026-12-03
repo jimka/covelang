@@ -1,7 +1,7 @@
 // A module's header, copies and types keep their module's meaning in a file whose C defines their names as macros
 // (spec 8.5): the backend gives those names their module's macros around them, undefined or defined again. A module's
-// own `.c` sees its own C file's macros, as its preprocessor lines change them, also below an `#undef` kept in place,
-// and those lines do not reach the copies of other modules' generics, their prototypes after the hoisted lines included.
+// own `.c` sees its own C file's macros, as the headers of its own `#include`s change them, and those headers do not
+// reach the copies of other modules' generics, their prototypes after the module's own lines included.
 import std::io;
 import lib;
 import cmp;
@@ -13,12 +13,9 @@ import boxes;
 import popped;
 import c "minmax.h";
 import c "rebox.h";
-#undef CAP
-#define CAP 1
+#include "recap.h"
 
 int main(void) {
-#undef PASTED
-#define PASTED 2
     int caps_of[4] = { 10, 20, 30, 40 };
     boxes::Box<int> box = {};
     io::printf("%d %d %d %d\n", (int)(sizeof box.items / sizeof box.items[0]), boxes::box_len<int>(&box),
@@ -33,10 +30,3 @@ int main(void) {
 int hundred(void) {
     return min;
 }
-
-void stop(void) {
-#define GUARDS_STOP 1
-}
-
-#undef min
-#undef max

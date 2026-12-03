@@ -29,15 +29,14 @@ namespace cove {
 /** What name resolution leaves for report_names to report (spec 2.4). */
 enum class NameProblem : uint8_t {
     Unknown,          // nothing the frontend sees declares it: the C compiler decides
-    TooEarly,         // used before the module's own preprocessor line that brings it
+    TooEarly,         // used before the module's own `#include` that brings it
     WrongKind,        // a C type used as a value, or a C value used as a type
     NotVisible,       // a warning: the module's C file declares it, but it is not visible there
     NotInCFile,       // a tag that only other modules' C files declare
-    OwnLineInHeader,  // a name of an own preprocessor line, printed into C other modules read
-    OwnLineInPlace,   // a name of an own line kept in place, printed before the module's code
+    OwnLineInHeader,  // a name of an own `#include`, printed into C other modules read
     MacroReplacesName,  // a local, parameter, label or field spelled like a macro of the module's C file
     UntoldArgument,     // a warning: libclang cannot tell how a call uses a name argument, left to the C compiler
-    UndefinedMacro,     // a macro that an `#undef` of the file removes, with no declaration of its name behind it
+    UndefinedMacro,     // a macro that a header of an own `#include` removes, with no declaration of its name behind it
 };
 
 /** What the C compiler says of a name the frontend could not find (probe_c_names). */
@@ -45,13 +44,11 @@ enum class CAnswer : uint8_t { Known, Unknown, CannotTell };
 
 /** Where the generated C prints what name resolution is resolving, which decides the C it sees (spec 2.4). */
 enum class Printed : uint8_t {
-    InPlace,        // a function body, a file-scope initializer, a `static_assert`: in the module's `.c`, in place
+    InPlace,        // the module's `.c`: a function body, an initializer, a `static_assert`, a `static` declaration's types
     Nowhere,        // a trait's declarations, which print no C (spec 3.3)
-    Ahead,          // the types of a `static` declaration: at the top of the module's `.c`
     ModuleHeader,   // the types of an exported declaration, in the module's header
     ImplSignature,  // an impl's head and its functions' signatures, in the module's header too
     TypesHeader,    // a type definition, in the types header of the module's import cycle
-    CopyPrototype,  // the type arguments of a generic function's call, in its copy's prototype: as Ahead
 };
 
 /** One name resolution could not place, in source order within its module. */
@@ -78,7 +75,7 @@ struct NameFinding {
     /** UntoldArgument: the call's callee. */
     const NamePath *callee = nullptr;
 
-    /** TooEarly, OwnLineInHeader, OwnLineInPlace and UndefinedMacro: the own preprocessor line its message names. */
+    /** TooEarly, OwnLineInHeader and UndefinedMacro: the own `#include` its message names. */
     uint32_t line = 0;
 };
 
@@ -123,21 +120,10 @@ struct Module {
     const Context *c_context = nullptr;
 
     /**
-     * Its file-scope preprocessor lines that its `.c` prints at the top, in source order, and the preprocessor line
-     * that stops them, null if none: the first line inside a body (spec 2.4). Set by find_hoisted_directives and
-     * find_hoisted_lines.
-     */
-    std::vector<const DeclGroup *> hoisted;
-    const Token *kept_in_place = nullptr;
-
-    /**
      * Each preprocessor line of `tokens`, in order: the first and last line it spans; set by lex_module, and by
      * drop_skipped_lines to the lines it keeps.
      */
     std::vector<std::pair<uint32_t, uint32_t>> directive_lines;
-
-    /** Beside directive_lines: the place of the word after each line's own name, `WIDE` of `#define WIDE 3`. */
-    std::vector<Loc> directive_names;
 
     /** Every comment of its file after its import section's last `;`, in order; set by lex_module. */
     std::vector<Comment> comments;
@@ -147,33 +133,6 @@ struct Module {
 
     /** Each run of lines the build skips, by its first and last line (spec 2.4); set by drop_skipped_lines. */
     std::vector<std::pair<uint32_t, uint32_t>> skipped;
-
-    /**
-     * Per preprocessor line of directive_lines: printed at the top of its `.c`, a `#define`, `#undef`, `#include`,
-     * `#error` or `#warning` at file scope before kept_in_place (spec 2.4). Set by find_hoisted_lines.
-     */
-    std::vector<bool> directive_hoisted;
-
-    /**
-     * Per preprocessor line: a hoisted `#undef` of a name a hoisted `#define` before it defines, an error already
-     * (report_redefined_macro), which macro_at leaves out. Set by find_hoisted_lines.
-     */
-    std::vector<bool> directive_reported;
-
-    /** True if the preprocessor line `directive`, an index into directive_lines, is hoisted (directive_hoisted). */
-    bool is_hoisted(uint32_t directive) const {
-        return directive < directive_hoisted.size() && directive_hoisted[directive];
-    }
-
-    /**
-     * True if the preprocessor line `directive` applies on `line` of the `.c`, 0 being its top after its hoisted lines:
-     * hoisted or above it, unless directive_reported (macro_at).
-     */
-    bool directive_applies(uint32_t directive, uint32_t line) const {
-        bool reported = directive < directive_reported.size() && directive_reported[directive];
-
-        return !reported && (is_hoisted(directive) || directive_lines[directive].first < line);
-    }
 
     /**
      * Every name its generated C spells as written: its locals, parameters, labels, fields, the member names it uses
@@ -194,7 +153,10 @@ struct Module {
     /** The C names this module sees: its own `import c` headers' and its direct imports' exported ones (spec 2.2). */
     CDeclarations c_visible;
 
-    /** The typedefs and values of c_visible and c_exported that a macro of their name hides, for an `#undef`. */
+    /**
+     * The typedefs and values of c_visible and c_exported that a macro of their name hides, for a header that removes
+     * the macro in the C file of a module that sees them (spec 2.4).
+     */
     CDeclarations c_visible_hidden;
     CDeclarations c_exported_hidden;
 
@@ -294,7 +256,7 @@ struct Program {
     /** The mocks of a test build (spec 7.9); empty in every other build. */
     Mocks mocks;
 
-    /** Every name a C file of the program defines as a macro, its own lines' included. */
+    /** Every name a C file of the program defines as a macro, its own `#include`s' included. */
     std::unordered_set<std::string> c_macros;
 
     /**

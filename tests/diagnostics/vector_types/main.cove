@@ -1,6 +1,7 @@
 // Vector types (spec 7.11): vector types whose lanes do not fit, an operation that needs a temporary outside a body, and
 // the checks on swizzles, writes, operators, conversions, subscripts, brace lists and bounds.
 import std::ops;
+import c "lanes.h";
 
 typedef float<2> Vec2;
 typedef float<3> Vec3;
@@ -90,8 +91,6 @@ void builtins(int n, ...args) {
     int offset = (int)__builtin_offsetof(bool<4>, x);
     float lane = __builtin_va_arg(args, float<5>)[0];
 }
-
-#define LANES 4
 
 /** A lane index a macro names is checked as a literal one is. */
 float past(Vec4 v) {

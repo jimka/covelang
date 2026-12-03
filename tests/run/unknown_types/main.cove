@@ -4,9 +4,7 @@ import std::io;
 import c "stddef.h";
 import c "stdlib.h";
 import c "time.h";
-
-#define FIRST(list) ((list)[0])
-#define MAKE_DIV() div(17, 5)
+import c "macros.h";
 
 struct Node { int value; struct Node *next; }
 

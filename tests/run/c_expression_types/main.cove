@@ -7,8 +7,6 @@ import c "members.h";
 import c "wchar.h";
 import c "uchar.h";
 
-#define HERE here
-
 struct P { int x; }
 struct Q { int y; int x; }
 

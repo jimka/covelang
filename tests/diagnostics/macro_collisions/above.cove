@@ -1,5 +1,6 @@
-// An `#undef` at file scope is printed at the top of the `.c`, so it removes the macro above its line too: a call there
-// is the function's, its arguments values, and a name with no declaration behind the macro is an error naming the line.
+// An `#include` is printed at the top of the `.c`, so a header of it that undefines a macro removes the macro above its
+// line too: a call there is the function's, its arguments values, and a name with no declaration behind the macro is
+// an error naming the line.
 import c "names.h";
 import c "hidden.h";
 import hid;
@@ -19,5 +20,4 @@ int counted(void) {
     return limit + hidden_len(missing) + width + height;
 }
 
-#undef limit
-#undef hidden_len
+#include "unhide.h"

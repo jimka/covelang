@@ -7,10 +7,10 @@ source "$(dirname "$0")/lib.sh"
 # What the frontend reads of C it cannot see on its own (docs/build.md, Checking): the C compiler decides which lines
 # `#if` keeps, once per change, and the generated C holds the kept lines without the conditionals.
 
-# The fixture's net/greet.cove defines GREETING under `#ifndef GREETING`.
+# The fixture's net/greet.cove includes greeting.h, which defines GREETING, under `#ifndef GREETING`.
 "$COVE" build
 prints "hello from greet" build/debug/app
-grep -q '^#define GREETING "hello"$' build/debug/c/net__greet.c
+grep -q '^#include "net/greeting.h"$' build/debug/c/net__greet.c
 ! grep -q '^#if' build/debug/c/net__greet.c
 [ -f build/debug/c/cove-c-kept.cache ]
 
@@ -22,7 +22,7 @@ touch -d '2001-01-01' build/debug/c/cove-c-kept.cache
 # The build's flags decide: with GREETING defined, the line goes, and the C compiler's definition stays.
 "$COVE" build --cflag '-DGREETING="hi"'
 prints "hi from greet" build/debug/app
-! grep -q 'GREETING "hello"' build/debug/c/net__greet.c
+! grep -q 'greeting.h' build/debug/c/net__greet.c
 
 # A header's edit that flips an `#if` decides it again, also with clang, whose `-E` output names pseudo-files.
 cp source/main.cove main.cove.saved

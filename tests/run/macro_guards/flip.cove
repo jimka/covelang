@@ -1,7 +1,8 @@
-// A module whose own lines, kept in place, give `max` and `BASE` other meanings after its code: the copies of cmp's
-// generics that it calls keep cmp's, also for `BASE`, which cmp's code reaches only through `PLUS`.
+// A module whose own `#include` gives `max` and `BASE` other meanings: the copies of cmp's generics that it calls keep
+// cmp's, also for `BASE`, which cmp's code reaches only through `PLUS`.
 import cmp;
 import c "minmax.h";
+#include "flip.h"
 
 int larger(int a, int b) {
     return cmp::biggest<int>(a, b);
@@ -10,12 +11,3 @@ int larger(int a, int b) {
 int added(int v) {
     return cmp::add<int>(v);
 }
-
-void stop(void) {
-#define FLIP_STOP 1
-}
-
-#undef max
-#define max(a, b) ((a) < (b) ? (a) : (b))
-#undef BASE
-#define BASE 100

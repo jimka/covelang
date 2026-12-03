@@ -1,10 +1,7 @@
 // Dropped arguments (spec 2.4), with NDEBUG: an argument a macro's expansion drops in this build, as assert's, or one
 // it only stringizes or leaves out, is neither resolved nor checked, since C never compiles it.
 import c "assert.h";
-
-#define NAME(x) #x
-#define FIRST_OF(a, b) (a)
-#define MAX(a, b) ((a) > (b) ? (a) : (b))
+import c "macros.h";
 
 struct Arena {
     char *_top;

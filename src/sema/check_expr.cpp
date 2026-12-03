@@ -587,7 +587,7 @@ const SemType *Checker::prefixed_character_type(const std::string &text) {
     const SemType *&type = _prefixed_types[{_module, prefix}];
 
     if (type == nullptr && _program.c_reader != nullptr) {
-        const MacroAnswer &answer = _program.c_reader->ask(*_module, value_snippet(prefix + "'\\0'"), {}, 0);
+        const MacroAnswer &answer = _program.c_reader->ask(*_module, value_snippet(prefix + "'\\0'"), {}, MacroScope::Code);
         type = answer.value != nullptr ? answer.value
                                        : _types.untold("libclang reports \"" + answer.problem + "\" for the type of " + prefix +
                                                        "'\\0'");
@@ -1108,7 +1108,7 @@ const SemType *Checker::call_type(Expr *expr) {
                                               : nullptr;
 
     if (replacing != nullptr && replacing->function_like) {
-        error(local->loc, macro_collision_message(*_module, "'" + local->name + "'", *replacing, true));
+        error(local->loc, macro_collision_message("'" + local->name + "'", *replacing, true));
     }
 
     // A macro's argument C looks nothing up in, a member name and an unknown type name have no type (spec 2.4).
@@ -1302,9 +1302,9 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
         return bound_member(member->member, target);
     }
 
-    // With nothing to look into, the member prints as written, which a macro of the file reaches: an own `#define` is
-    // an error and a header's a warning (check_written_member); else whether `.` prints as `.` or `->` depends on the
-    // type Cove cannot tell (spec 4.1), and `?.` takes it for one pointer level.
+    // With nothing to look into, the member prints as written, which a macro of the file reaches, a warning
+    // (check_written_member); else whether `.` prints as `.` or `->` depends on the type Cove cannot tell (spec 4.1),
+    // and `?.` takes it for one pointer level.
     if (is_unknown(target)) {
         const SemType *blind = is_unknown(object) ? object : target;
         bool reported = check_written_member(member->member, nullptr, called, blind);

@@ -218,22 +218,12 @@ void Lexer::skip_block_comment() {
 Token Lexer::lex_directive() {
     Loc loc = here();
     size_t begin = _pos;
-    int words = 0;  // identifiers read since `#` with only blanks and comments between: its own name, then the next
-    Loc name;
     advance();
 
     while (_pos < _text.size() && peek() != '\n') {
         char c = peek();
-        bool word = words < 2 && is_ident_start(c);
 
-        if (word) {
-            name = words++ == 1 ? here() : name;
-
-            while (is_ident_char(peek())) {
-                advance();
-            }
-        } else if (c == '"' || c == '\'') {
-            words = 2;
+        if (c == '"' || c == '\'') {
             advance();
 
             while (_pos < _text.size() && peek() != c && peek() != '\n') {
@@ -245,13 +235,8 @@ Token Lexer::lex_directive() {
                 advance();
             }
         } else if (!skip_comment_or_continuation()) {
-            words = c == ' ' || c == '\t' ? words : 2;
             advance();
         }
-    }
-
-    if (_records != nullptr) {
-        _records->directive_names.push_back(name);
     }
 
     size_t end = _pos;
@@ -405,11 +390,13 @@ std::string directive_name(std::string_view directive) {
     return std::string(word_at(directive, after_gap(directive, 1), false));
 }
 
-std::string macro_name(std::string_view directive) {
+std::string macro_directive(std::string_view directive) {
+    std::string word = directive_name(directive);
     size_t begin = after_gap(directive, 1);
-    size_t name = after_gap(directive, begin + word_at(directive, begin, false).size());
+    std::string_view next = word_at(directive, after_gap(directive, begin + word.size()), true);
+    bool saves = word == "pragma" && (next == "push_macro" || next == "pop_macro");
 
-    return std::string(word_at(directive, name, true));
+    return word == "define" || word == "undef" ? word : saves ? word + " " + std::string(next) : "";
 }
 
 bool is_conditional_directive(std::string_view directive) {

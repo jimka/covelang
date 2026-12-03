@@ -1,3 +1,0 @@
-struct late {
-    int v;
-};

@@ -1,7 +1,5 @@
-main.cove:42:12: warning: Cove cannot tell which of the definitions of 'V' is in effect here, so where a module that defines it otherwise reads this text, Cove gives it its last definition, 'V 2' (spec 2.4)
-main.cove:20:22: error: cannot tell whether argument 1 of 'take_long' converts to its [[exact]] parameter, since Cove does not know the argument's type (libclang reports "use of undeclared identifier 'B'" for the expansion of 'A' here); cast the argument to the type it should have (spec 7.13)
-main.cove:26:22: error: argument 1 of 'take_long' has type 'int', and its [[exact]] parameter of type 'long' takes no conversion (spec 7.13)
-main.cove:34:14: error: 'struct P' has no member named 'foo'
-main.cove:38:12: warning: Cove cannot tell which of the definitions of 'F' is in effect here, so it does not check this call's arguments (spec 2.4)
-main.cove:46:12: warning: Cove cannot tell which names 'CAT' forms with '##' in the expansion of 'BASE_OF', so a macro of this module's C file spelled so may reach the copy of 'pastes::spell<int>' (spec 8.5)
-main.cove:52:12: error: 'LIM' is a macro that the '#undef' on line 49 removes, and no declaration of it is visible here (spec 2.4)
+main.cove:34:12: warning: Cove cannot tell which of the definitions of 'V' is in effect here, so where a module that defines it otherwise reads this text, Cove gives it its last definition, 'V 2' (spec 2.4)
+main.cove:18:22: error: argument 1 of 'take_long' has type 'int', and its [[exact]] parameter of type 'long' takes no conversion (spec 7.13)
+main.cove:26:14: error: 'struct P' has no member named 'foo'
+main.cove:30:12: warning: Cove cannot tell which of the definitions of 'F' is in effect here, so it does not check this call's arguments (spec 2.4)
+main.cove:38:12: warning: Cove cannot tell which names 'CAT' forms with '##' in the expansion of 'BASE_OF', so a macro of this module's C file spelled so may reach the copy of 'pastes::spell<int>' (spec 8.5)

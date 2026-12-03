@@ -1,8 +1,10 @@
-// Each macro is typed where it takes effect, and again where an own line changes what its expansion reaches; a call
-// is read at its place; a C struct's member macro is typed by C at the use; a `#pragma pop_macro` may restore a
-// definition of another form; a copy's `##` is told from its call, or said to be unknown (spec 2.4, 8.5).
+// Each macro is typed where it takes effect, and again where the header of an own `#include` defines what its
+// expansion reaches, as `B` of `A`'s; a C struct's member macro is typed by C at the use; a header's
+// `#pragma pop_macro` may restore a definition of another form; a copy's `##` is told from its call, or said to be
+// unknown (spec 2.4, 8.5).
 import c "places.h";
 import pastes;
+#include "five.h"
 
 long take_long([[exact]] long x) {
     return x;
@@ -12,17 +14,7 @@ int take_int([[exact]] int x) {
     return x;
 }
 
-void stop(void) {
-#define STOP 1
-}
-
-long before(void) {
-    return take_long(A);
-}
-
-#define B five
-
-long after(void) {
+long typed(void) {
     return take_long(A);
 }
 
@@ -44,10 +36,4 @@ inline int restored(void) {
 
 int spelled(void) {
     return pastes::spell<int>(1) + pastes::wide<int>(2);
-}
-
-#undef LIM
-
-int removed(void) {
-    return LIM;
 }
