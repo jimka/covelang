@@ -1,0 +1,1 @@
+main.cove:2:24: error: 'alignas' cannot stand in a type name: C23 allows it only on a compound literal's type, which Cove does not support (spec 7.1)

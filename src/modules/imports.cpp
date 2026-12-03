@@ -50,8 +50,9 @@ private:
 
         advance();
 
+        // A '<' follows no module path: 'import c <stdio.h>' is a header written as C writes it.
         bool is_c_header = _tok.kind == TokenKind::Identifier && _tok.text == "c" &&
-                           peek().kind == TokenKind::StringLiteral;
+                           (peek().kind == TokenKind::StringLiteral || peek().is("<"));
 
         if (is_c_header) {
             if (import.is_export) {

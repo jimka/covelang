@@ -639,6 +639,7 @@ Cove is close to a superset of C23; the differences below are the only places va
 | `import` only at the top of a file | Not applicable to C code |
 | `==` and `!=` on two vectors give one `bool` (7.11) | GNU C that uses a vector `==` as a lane mask must write `(a <= b) & (a >= b)` |
 | `_BitInt(N)` takes a decimal literal width (7.10) | `_BitInt(BITS)` must be `_BitInt(24)` |
+| No `alignas` on a compound literal's type | `(alignas(16) int[4]){ … }` becomes a declared object, `alignas(16) int a[4] = { … };` |
 | A file's `#if` lines are decided before Cove reads the file (2.4) | Code on a line the build skips is not checked |
 | A function-like macro call where only a type may come must name one (2.4) | A file-scope call that expands to declarations or a definition goes into a header read with `import c` |
 | A local, parameter, label or field may not have the name of a macro of the module's C file (2.4) | Rename it, or `#undef` the macro |

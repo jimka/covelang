@@ -11,6 +11,7 @@ export import std::string { Str };
 import std::ops;
 import std::posix::stat;
 import std::posix::unistd;
+import std::posix::io as posix_io;
 import std::libc::io;
 import std::libc::stdlib;
 import std::libc::string as cstring;
@@ -365,7 +366,14 @@ void expect_abort(Str text) {
 
     // Where descriptor 2 stands once every stream is flushed, and which file it is: cove's runner checks that it is the
     // log, the one open file it gave stdout and stderr. A descriptor that cannot be sought is not that regular file.
+    // The stderr stream must write to descriptor 2, as an abort's text goes through it.
     fflush(nullptr);
+
+    if (posix_io::fileno(stderr) != STDERR_FILENO) {
+        misused("expect_abort cannot tell where the test's output stands: "
+                "the stderr stream does not write to descriptor 2");
+    }
+
     struct stat file = {};
     long offset = fstat(STDERR_FILENO, &file) == 0 ? lseek(STDERR_FILENO, 0, SEEK_CUR) : -1;
 

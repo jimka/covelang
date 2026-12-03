@@ -458,7 +458,7 @@ std::vector<std::string> marked_unloaded_files(Program &program, bool &ok) {
         std::unique_ptr<SourceFile> file = load_source(path);
 
         if (file == nullptr) {
-            error_general("cannot read '" + path + "'");
+            error_general(unreadable_source(path, path));
             ok = false;
 
             continue;

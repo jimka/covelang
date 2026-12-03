@@ -308,7 +308,7 @@ bool load_project(Project &project) {
     std::unique_ptr<SourceFile> file = load_source(PROJECT_FILE);
 
     if (file == nullptr) {
-        error_general(std::string("cannot read '") + PROJECT_FILE + "'");
+        error_general(unreadable_source(PROJECT_FILE, PROJECT_FILE));
 
         return false;
     }

@@ -980,7 +980,7 @@ struct syntax__Point {
 struct syntax__Point syntax__origin;
 ```
 
-**Why.** Each rule removes an ambiguity that Cove's other features would otherwise inherit. If `struct A { … } a;` were allowed, `struct A { … }` followed by `a = foo();` would read as a declaration. A `,` after a declarator is free for `int n, Error e = f();`, and one name per declaration also ends `int *a, b;`, where `b` is not a pointer. A tag you declare is a type name, so `Node n;` works, but naming a tag, as in `struct stat st;`, does not make it one, so `stat(…)` still calls the function. CR bytes are rejected because the lexer has no use for them.
+**Why.** Each rule removes an ambiguity that Cove's other features would otherwise inherit. If `struct A { … } a;` were allowed, `struct A { … }` followed by `a = foo();` would read as a declaration. A `,` after a declarator is free for `int n, Error e = f();`, and one name per declaration also ends `int *a, b;`, where `b` is not a pointer. A tag you declare is a type name, so `Node n;` works, but naming a tag, as in `struct stat st;`, does not make it one, so `stat(…)` still calls the function. CR bytes are rejected because the lexer has no use for them. A parameter's and a cast's alignment, which C23 forbids, are errors; a compound literal's, which C23 allows, is rejected rather than printed: keeping it would need two more fields on an expression and a visit in each stage that reads a compound literal's type, and clang 18 rejects the result anyway.
 
 **Cost.** None at run time. The cost is on porting: the rules reject some C, and [From C to Cove](from-c.md#c-that-cove-rejects) shows the replacement for each form.
 
@@ -1028,7 +1028,7 @@ void cove_assert__(const char *text, const char *file, int line, const char *fun
 - The Cove text as a string inside the condition, `assert(("i < self._len", cond))`: C's message would still print C's text beside it.
 - `assert` as a Cove keyword: `assert.h` stays the user's header, and `std::libc::assert` a plain import.
 - Recognizing `assert` by its header's name, `assert.h`, or as any system header's: a project's own `assert.h`, or a system directory's header whose `assert` logs and goes on, would be taken for C's; Cove asks libclang in which file `#include <assert.h>` defines `assert` with the build's flags, and takes only that file's.
-- `__func__` in macro expansions as the Cove name, by a `#define __func__` around each function: it defines a reserved identifier; `__func__` written in Cove code is rewritten, a macro's stays C.
+- `__func__` in macro expansions as the Cove name: the expansion spells `__func__`, so only a `#define` or a declaration of that reserved identifier could change what it names (C23 7.1.3), and a `static const char` name of Cove's is not one the expansion spells; `__func__` written in Cove code is rewritten, a macro's stays C.
 - The helper `static inline` in `cove_types.h`: that header comes before every C header of the program, so the `<stdio.h>` it needs would come first too, and a header that defines `_GNU_SOURCE` before its own includes would lose it.
 
 ## Tests

@@ -256,7 +256,7 @@ std::vector<std::string> syntax_errors(const CcCommand &cmd, const std::string &
     std::string cc = join_path(cmd.cc, " ");
 
     // A compiler that fails without an error, as by a signal, has not answered.
-    problem = status == -1                     ? "the C compiler '" + cc + "' could not be started"
+    problem = status == -1                     ? "the C compiler '" + cc + "' could not be started: " + err
               : status != 0 && errors.empty() ? "the C compiler '" + cc + "' failed (" + ending_text(status) + ")"
                                                : "";
 
@@ -442,7 +442,7 @@ bool run_kept_probe(const CcCommand &cmd, const std::string &c_dir, const std::v
     }
 
     bool unnamed = status == 0 && probes.size() < texts.size();
-    std::string why = status == -1                ? "could not be started"
+    std::string why = status == -1                ? "could not be started: " + err
                       : status != 0 && !reported ? "failed (" + ending_text(status) + ")"
                       : unnamed                  ? "writes no line marker that names its input file"
                                                  : "";
@@ -976,7 +976,7 @@ std::string c_target(const CcCommand &cmd, const std::string &cache_dir, std::st
     std::string cc = join_path(cmd.cc, " ");
 
     if (status == -1) {
-        problem = "the C compiler '" + cc + "' could not be started";
+        problem = "the C compiler '" + cc + "' could not be started: " + err;
     } else if (status != 0 || triple.empty()) {
         problem = "the C compiler '" + cc + " " + DUMP_MACHINE_FLAG + "' " +
                   (status != 0 ? "failed (" + ending_text(status) + ")" : "printed no target");

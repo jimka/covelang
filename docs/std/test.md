@@ -82,7 +82,7 @@ Helpers:
 | --- | --- |
 | `opaque<T>(x)` | `x`, read back through a `volatile`, so the optimizer cannot compute the result of a call on it at compile time |
 | `debug_checks()` | whether the build keeps `assert`: false with `NDEBUG`, as in a release build ([building programs](../build.md#coveproject)) |
-| `expect_abort(text)` | from here on the test passes only if it aborts and prints `text` after this call; `""` accepts any abort. Call it just before the statement that must abort. A text over 256 bytes, or a descriptor 2 that is not the file `cove test` opened, fails the test with that reason |
+| `expect_abort(text)` | from here on the test passes only if it aborts and prints `text` after this call; `""` accepts any abort. Call it just before the statement that must abort. A text over 256 bytes, a `stderr` stream that does not write to descriptor 2, or a descriptor 2 that is not the file `cove test` opened, fails the test with that reason |
 | `skip(reason)` | stops the test and reports it as skipped, with `reason`, or as failed if a check had failed |
 | `mock(f, fake)` | replaces `f` until `unmock(f)` or the test's end; under `--release`, skips the test ([Mocks](#mocks)). Costs a hook test per call of a mocked function, in debug test builds only |
 | `unmock(f)` | makes `f` itself again |
@@ -236,8 +236,6 @@ module's statics stay its own.
 - A reported line is the line where the call starts, so a call over several lines shows its first.
 - `expect_abort("")` accepts any abort, also another assert's or a sanitizer's. A test that skips or expects an abort
   ends without LeakSanitizer's check, which runs only at a normal exit.
-- `expect_abort` checks descriptor 2, not the `stderr` stream: after `stderr = fopen(…)`, what the abort writes through
-  `stderr` goes to that file, and the test fails with `aborted, but printed no "<text>" after expect_abort`.
 - A check called from C through a pointer counts but reports no place, as no Cove call wraps it.
 - A header or module that a test imports can change the C of the code under test, as `NDEBUG` defined by a header
   would, since the C headers of a program are shared.

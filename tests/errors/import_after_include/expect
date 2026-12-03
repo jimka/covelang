@@ -1,0 +1,1 @@
+main.cove:2:1: error: imports must come before all declarations and preprocessor lines (spec 2.1)

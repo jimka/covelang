@@ -53,7 +53,8 @@ TRIPLE=aarch64-linux-gnu env -u XDG_CACHE_HOME -u HOME "$COVE" deps "${fake[@]}"
 
 # A compiler that cannot answer: an import of a module with a target file cannot be resolved, one without is.
 fails "source/main.cove:1:1: error: Cove cannot tell which file is module 'group': 'source/group.aarch64.cove' is a \
-target file, and the target is unknown, as the C compiler 'cove-no-such-compiler' could not be started (spec 2.7)" \
+target file, and the target is unknown, as the C compiler 'cove-no-such-compiler' could not be started: No such file or \
+directory (spec 2.7)" \
     "$COVE" deps --cc cove-no-such-compiler
 rm source/group.aarch64.cove
 [[ $("$COVE" deps --cc cove-no-such-compiler) == *"group (source/group.cove)"* ]]
