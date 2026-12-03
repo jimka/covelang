@@ -1032,14 +1032,11 @@ std::string initializer_text(const Initializer *init) {
         const InitItem &item = init->items[i];
         out += i > 0 ? ", " : "";
 
-        // A literal converted to Str where brace elision put it takes the designators of that place (spec 7.7).
-        const std::string &placed = item.value->placed_at;
-
         for (const Designator &designator : item.designators) {
-            out += placed.empty() ? designator_text(designator) : "";
+            out += designator_text(designator);
         }
 
-        out += !placed.empty() ? placed + " = " : item.designators.empty() ? "" : " = ";
+        out += item.designators.empty() ? "" : " = ";
         bool positional = !item.value->is_list && item.designators.empty();
 
         if (init->spread_type != nullptr && positional && item.value->expr->sem->kind == SemKind::Vector) {

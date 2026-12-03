@@ -1,5 +1,6 @@
-// Where an item's place depends on what Cove cannot see, the later items pass to C as written, and the first whose
-// meaning depends on its place gets a warning; a 3-lane vector's hidden lane and a vector list's lanes (spec 5.5, 7.11).
+// Where Cove cannot tell whether an item needs braces, or an item's place depends on what Cove cannot see, the later
+// items pass to C as written, and the first whose meaning depends on its place gets a warning that says why; a vector
+// list's lanes (spec 5.5, 7.11).
 import std::string { Str };
 import c "half.h";
 
@@ -10,26 +11,33 @@ struct A { int n[sizeof(int)]; Str s; }
 struct H { half h; Str s; }
 struct V3 { float<3> v; int k; }
 struct V4 { In in; float<4> v; }
+struct Box<T> { T v; Str s; }
 
 void places(void) {
     W w = { 1, "lost" };
     Q q = { make_wide(), "lost" };
-    A a = { 1, 2, 3, 4, "lost" };
+    A a = { { 1, 2, 3, 4 }, "kept" };
     Str words[4] = { [sizeof(int) / 2] = "a", "lost" };
     Q fine = { { 1, 2 }, "kept" };
     H h = { 1, "kept" };
-    V3 v3 = { 1, 2, 3, 4, 5 };
-    V4 v4 = { 1, 2, { 1, 2, 3, 4, 5 } };
+    V3 v3 = { { 1, 2, 3 }, 5 };
+    V4 v4 = { { 1, 2 }, { 1, 2, 3, 4, 5 } };
     wide alone = { "lost" };
     H hd = { .h.x = 1, "lost" };
     A ad = { .n[1] = 1, "lost" };
-    Q elided = { make_half(), 2, "kept" };
+    Q half_item = { make_half(), 2, "kept" };
     half scalar = { 1 };
+    Q braced = { PAIR_INIT, "lost" };
+    Q fine_macro = { PAIR_INIT };
 }
 
-void zeroed<T>(void) {
+void zeroed<T>(T t) {
     T zero = { 0 };
     T named = { "lost" };
+    Box<T> kept = { t, "kept" };
+    Box<T> unsure = { 1, "lost" };
     (void)zero;
     (void)named;
+    (void)kept;
+    (void)unsure;
 }

@@ -46,13 +46,6 @@ bool swizzle_shaped(const std::string &name) {
     return !name.empty() && name.size() <= MAX_SWIZZLE_LETTERS && letters;
 }
 
-/** True for std::string's `Str` with any qualifiers: the struct a string literal converts to (spec 7.7). */
-bool is_std_str(const SemType *type) {
-    const Symbol *sym = type != nullptr && type->kind == SemKind::Tag ? type->tag->sym : nullptr;
-
-    return sym != nullptr && sym->name == "Str" && sym->module != nullptr && sym->module->name == "std::string";
-}
-
 /** The predefined identifiers of the enclosing function's name: C23's (6.4.2.2) and gcc's two. */
 constexpr std::array<std::string_view, 3> FUNCTION_NAMES = {"__func__", "__FUNCTION__", "__PRETTY_FUNCTION__"};
 
@@ -80,6 +73,12 @@ bool names_cove_function(const Program &program, const Expr &expr) {
 }
 
 } // namespace
+
+bool is_std_str(const SemType *type) {
+    const Symbol *sym = type != nullptr && type->kind == SemKind::Tag ? type->tag->sym : nullptr;
+
+    return sym != nullptr && sym->name == "Str" && sym->module != nullptr && sym->module->name == "std::string";
+}
 
 bool converts_to_str(const Expr *expr) {
     if (expr != nullptr && expr->kind == ExprKind::Paren) {
@@ -1183,7 +1182,7 @@ void Checker::check_forwarding(Expr *call) {
  * Convert `expr` to `target` when `target` is std::string's `Str` and `expr`, parentheses aside, is a string literal
  * whose type is an array of `char` (string_literal_type, converts_to_str), or a `?:` whose branches may be such
  * literals (spec 7.7). A converted literal records Str's symbol for the emitter, and it and each parenthesis and `?:`
- * around it take Str as their type, so a brace list keeps its place after the item (spec 5.5).
+ * around it take Str as their type.
  */
 void Checker::convert_literal_to_str(Expr *expr, const SemType *target) {
     if (expr == nullptr || !is_std_str(target)) {
