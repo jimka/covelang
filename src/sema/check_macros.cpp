@@ -290,8 +290,8 @@ const SemType *Checker::member_macro_call_type(Expr *call, TagInfo &record, cons
 }
 
 /**
- * The type of a string literal (spec 2.4), after checking each of its pieces: C23's for unprefixed and `u8` literals
- * alone (6.4.5), `char[]`, or `unsigned char[]` (`char8_t`) with a `u8` piece; else the type libclang gives its C text
+ * The type of a string literal (spec 2.4), after checking each of its pieces: C23's, `char[]`, for unprefixed literals
+ * alone (6.4.5); else the type libclang gives its C text
  * in the module's C file as it stands on the literal's line. A name piece must be an object-like macro or a name
  * nothing binds, which only the C compiler may know: one bound to a local, a Cove declaration, a predefined function
  * name, a C function, variable or constant or a function-like macro is an error; one that names a type, which
@@ -299,15 +299,8 @@ const SemType *Checker::member_macro_call_type(Expr *call, TagInfo &record, cons
  * nothing, whose unknown type, and its reason, the literal then has. The silent unknown after an error.
  */
 const SemType *Checker::string_literal_type(Expr *literal) {
-    bool c23 = true;    // every piece so far is an unprefixed or a `u8` literal
-    bool u8 = false;
+    bool c23 = !literal->args.empty() || literal->text.starts_with('"');  // every piece so far is unprefixed
     const SemType *unbound = nullptr;  // the type of the first piece that binds nothing, which only C may know
-    auto read_prefix = [&](const std::string &text) {
-        c23 = c23 && (text.starts_with('"') || text.starts_with("u8\""));
-        u8 = u8 || text.starts_with("u8\"");
-    };
-
-    read_prefix(literal->args.empty() ? literal->text : "\"");    // a one-token literal, else its pieces below
 
     for (Expr *piece : literal->args) {
         check_expr(piece);
@@ -315,7 +308,7 @@ const SemType *Checker::string_literal_type(Expr *literal) {
         const CName *c = name.c_decl;
 
         if (piece->kind == ExprKind::StringLiteral) {
-            read_prefix(piece->text);
+            c23 = c23 && piece->text.starts_with('"');
         } else if (c != nullptr && c->names_type) {
             return _types.unknown();
         } else if (name.sym != nullptr || name.local != LocalRef{} || piece->in_function != nullptr ||
@@ -330,9 +323,8 @@ const SemType *Checker::string_literal_type(Expr *literal) {
         }
     }
 
-    // libclang 18 types a `u8` literal as a `char` array, as C did before C23.
     if (c23) {
-        return _types.array_of(_types.builtin(u8 ? BuiltinKind::UnsignedChar : BuiltinKind::Char));
+        return _types.array_of(_types.builtin(BuiltinKind::Char));
     }
 
     if (_program.c_reader == nullptr) {

@@ -100,6 +100,13 @@ std::vector<DirectivePlace> directive_places(const std::vector<Token> &tokens);
 bool report_misplaced_includes(const Module &module);
 
 /**
+ * Report each `u8` string literal and character constant among the module's tokens, the lines the build keeps (spec
+ * 2.4): C23 gives a string literal `char8_t` elements where libclang 18 gives `char`, so Cove cannot give it one type
+ * for both compilers, and `u8` is no prefix of Cove's at all.
+ */
+void report_u8_literals(const Module &module);
+
+/**
  * Pass 1: parse the tokens lex_module gave into the module's top-level declarations, recording function bodies and
  * file-scope expressions as token ranges (parse_module_expressions).
  *

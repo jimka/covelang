@@ -21,8 +21,6 @@ int main() {
     printf("%s", __func__ "x");
     printf("x" helper);
     L"ab".x;
-    u8"ab".x;
-    ("a" u8"b").x;
     ("x" LATE).x;
 
     return 0;

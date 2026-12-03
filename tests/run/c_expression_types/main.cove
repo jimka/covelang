@@ -26,10 +26,6 @@ static int take_c16([[exact]] char16_t c) {
     return c;
 }
 
-static int take_uchar([[exact]] unsigned char c) {
-    return c;
-}
-
 int main(void) {
     P a = { 1 };
     P b = { 2 };
@@ -48,7 +44,7 @@ int main(void) {
     io::printf("%d\n", CUR.x);
     struct pt q = { { 3, 4 } };
     io::printf("%d\n", take_int(q.at(1)));
-    io::printf("%d %d %d\n", take_wchar(L'a'), take_c16(u'é'), take_uchar(u8'a'));
+    io::printf("%d %d\n", take_wchar(L'a'), take_c16(u'é'));
 
     return 0;
 }

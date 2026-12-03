@@ -247,6 +247,21 @@ bool report_misplaced_includes(const Module &module) {
     return misplaced.empty();
 }
 
+void report_u8_literals(const Module &module) {
+    for (const Token &token : module.tokens) {
+        bool literal = token.kind == TokenKind::StringLiteral || token.kind == TokenKind::CharLiteral;
+
+        if (literal && token.text.starts_with("u8")) {
+            error(token.loc, token.kind == TokenKind::StringLiteral
+                                 ? "a 'u8' string literal is not Cove, as C23 and clang 18 give it different types; "
+                                   "write a plain literal, \"…\", which gcc and clang encode in UTF-8, or a Str "
+                                   "with std (spec 2.4)"
+                                 : "a 'u8' character constant is not Cove, as 'u8' string literals are not; write "
+                                   "the unsigned char it is, '(unsigned char)'a'' (spec 2.4)");
+        }
+    }
+}
+
 /**
  * The tokens from `begin` up to `end`, indexes into the module's tokens, with one space where the source has
  * whitespace or a comment between two, as C's preprocessor keeps them for `#` (C23 6.10.4.2).

@@ -882,6 +882,7 @@ bool decide_conditionals(Program &program, const CcCommand &cmd, const std::stri
 
     for (const auto &module : program.modules) {
         ok = report_misplaced_includes(*module) && ok;
+        report_u8_literals(*module);
     }
 
     return ok;
