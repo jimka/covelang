@@ -675,6 +675,8 @@ std::string unqualified_base_text(const Type *base, int indent) {
 
         return (base->typeof_unqual ? "typeof_unqual(" : "typeof(") + operand + ")";
     }
+    case TypeKind::Macro:
+        return base->macro_text;  // as written, its arguments being C tokens (spec 2.4)
     case TypeKind::AtomicSpecifier:
         return "_Atomic(" + type_text(base->base, "") + ")";
     case TypeKind::Inferred:
@@ -727,6 +729,7 @@ std::string declarator_text(const Type *type, const std::string &inner) {
     case TypeKind::Named:
     case TypeKind::Tag:
     case TypeKind::Typeof:
+    case TypeKind::Macro:
     case TypeKind::AtomicSpecifier:
     case TypeKind::Inferred:
     case TypeKind::Results:
@@ -864,6 +867,11 @@ std::string storage_text(const DeclGroup &group, bool with_inline) {
 }
 
 std::string expr_text(const Expr *expr) {
+    // A macro's argument its expansion drops is never compiled, so it goes as written (spec 2.4).
+    if (expr->dropped) {
+        return expr->macro_arg_text;
+    }
+
     std::string mark = line_mark(expr->loc);  // before a leaf or prefix form, else before the operator
 
     switch (expr->kind) {

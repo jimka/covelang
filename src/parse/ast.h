@@ -22,6 +22,7 @@ namespace cove {
 
 struct Symbol;
 struct CName;
+struct MacroAnswer;
 struct Expr;
 struct Stmt;
 struct Type;
@@ -61,6 +62,7 @@ struct LocalRef {
     TagDecl *tag = nullptr;            // block-scope struct, union or enum definition
     Enumerator *enumerator = nullptr;  // constant of a block-scope enum
     const TypeParam *type_param = nullptr;  // a type parameter of the enclosing generic declaration (spec 8)
+    const CName *c_name = nullptr;     // a variable or function a macro call statement declares (spec 2.4)
 
     /** Equal when both name the same declaration; `LocalRef{}` names none. */
     bool operator==(const LocalRef &) const = default;
@@ -181,6 +183,8 @@ enum class TypeKind : uint8_t {
     Named,
     Tag,
     Typeof,
+    /** A call of a function-like macro that names a type, `VEC(int)` (spec 2.4); see Type::macro_text. */
+    Macro,
     AtomicSpecifier,
     /** No type specifier, only `auto`: C23 type inference. */
     Inferred,
@@ -253,6 +257,12 @@ struct Type {
     TagDecl *tag = nullptr;
 
     // Typeof: exactly one of the two operands is set.
+    /** Macro: the call as Parser::macro_call_text writes it, printed as written; `name` is the macro's name. */
+    std::string macro_text;
+
+    /** Macro: the type libclang gives the call (MacroAnswer::type). */
+    const SemType *macro_type = nullptr;
+
     Expr *typeof_expr = nullptr;
     Type *typeof_type = nullptr;
     bool typeof_unqual = false;
@@ -630,6 +640,16 @@ struct Expr {
     /** Parser: for a call, its last argument was written `...e`, forwarding the va_list e (spec 7.6). */
     bool forwards_va = false;
 
+    /**
+     * Parser: an argument of a function-like macro call that is not compiled as Cove, so it is neither resolved nor
+     * checked, and is printed as macro_arg_text (spec 2.4): one the macro's expansion in this build drops
+     * (CName::uses), an IntLiteral the parser skipped, or one of a statement that declares (Stmt::macro_answer).
+     */
+    bool dropped = false;
+
+    /** Parser: an argument of a function-like macro call, its tokens as C's `#` would spell them (tokens_text). */
+    std::string macro_arg_text;
+
     /** Type checking: for a forwarding call, the function whose va_list variant it calls (spec 7.6). */
     const Symbol *va_callee = nullptr;
 
@@ -709,6 +729,9 @@ struct Stmt {
     DeclGroup *decl = nullptr;
     Ident label;
     Loc end_loc;
+
+    /** Parsing: for an expression statement that is a macro call, libclang's answer, whose names it declares (2.4). */
+    const MacroAnswer *macro_answer = nullptr;
 
     /** Destructure: one declaration per value, in order, each with one declarator; null for `_`. `expr` is the call. */
     std::vector<DeclGroup *> elements;

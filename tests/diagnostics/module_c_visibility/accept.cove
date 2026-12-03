@@ -21,7 +21,7 @@ int accepted() {
     return twice + ACCEPT_LATE;
 }
 
-#if 1
-int accepted_extra() { return 1; }
-#endif
+int accepted_extra() {
+#define ACCEPT_INNER 1
+    return ACCEPT_INNER; }
 #define ACCEPT_LATE 3

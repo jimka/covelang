@@ -43,6 +43,9 @@ const BLOCK_FIELDS = 7;
 /** The fields of a binding line: `binding`, the file, a module name it binds and that module's file. */
 const BINDING_FIELDS = 4;
 
+/** The fields of a skip line: `skip`, the file, and the first and last line of a run the build skips. */
+const SKIP_FIELDS = 4;
+
 /** The fields of an unused line: `unused`, the file, the import's line and column, and the unused entry or ''. */
 const UNUSED_FIELDS = 5;
 
@@ -349,7 +352,8 @@ function semanticTokens(document, legend) {
  * impl's head as such a place, with its trait's place or null as `trait`; `tags`, from a type's spelling to its
  * declaration's place; `partial`, the Set of files with a function body that did not parse; `unused`, from a file to
  * the places of its unused imports, `{ line, character, name }`, name '' for a whole import and '*' for its `{ * }`;
- * `paused`, the error count of a check that judged no import, else 0.
+ * `paused`, the error count of a check that judged no import, else 0; `skips`, from a file to the runs of lines the
+ * build skips, `{ first, last }` from 0.
  */
 function parseIndex(cwd, text, texts = new Map()) {
     const read = new Map(); // file -> its lines as the check read them
@@ -363,7 +367,7 @@ function parseIndex(cwd, text, texts = new Map()) {
     const files = new Map();
     const [members, scopes, exports, passes, tests] = [new Map(), new Map(), new Map(), new Map(), new Set()];
     const [imports, bindings, blocks, keywords, links, partial] = [new Map(), new Map(), new Map(), [], [], new Set()];
-    const [impls, tags, unused] = [[], new Map(), new Map()];
+    const [impls, tags, unused, skips] = [[], new Map(), new Map(), new Map()];
     let paused = 0;
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
 
@@ -387,6 +391,8 @@ function parseIndex(cwd, text, texts = new Map()) {
         } else if (f.length === UNUSED_FIELDS && f[0] === 'unused') {
             const { file, line, character } = placeOf(f[1], f[2], f[3]);
             add(unused, file, { line, character, name: f[4] });
+        } else if (f.length === SKIP_FIELDS && f[0] === 'skip') {
+            add(skips, fileOf(f[1]), { first: f[2] - 1, last: f[3] - 1 });
         } else if (f.length === BINDING_FIELDS && f[0] === 'binding') {
             add(bindings, fileOf(f[1]), { name: f[2], file: fileOf(f[3]) });
         } else if (f.length === BLOCK_FIELDS && f[0] === 'block') {
@@ -420,7 +426,7 @@ function parseIndex(cwd, text, texts = new Map()) {
 
     blocks.forEach(list => list.sort((a, b) => a.line - b.line || a.start - b.start));
     Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords,
-        implements: links, impls, tags, partial, unused, paused });
+        implements: links, impls, tags, partial, unused, paused, skips });
 
     return files;
 }

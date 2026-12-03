@@ -1,0 +1,57 @@
+// Macro calls (spec 2.4): a call that names a type declares, as C reads it; a statement that is a call declares what
+// the macro's expansion declares; a call's value has the type C gives it, so '.' auto-derefs it. Complex numbers are
+// arithmetic types (spec 7.10).
+import c "shapes.h";
+import c "complex.h";
+import std::io;
+
+struct Node {
+    int value;
+    struct Node *next;
+}
+
+static VEC(int) *current;
+
+struct Holder {
+    VEC(int) *items;
+}
+
+int count(VEC(int) *v) {
+    return v.n;
+}
+
+// A Cove name spelled like a name a macro call statement declares stays apart from it.
+int hits = 7;
+
+int global_hits() {
+    return hits;
+}
+
+// Only the argument that spells the declared name is C tokens; the value is Cove, lowered.
+int start() {
+    return 4;
+}
+
+int main(void) {
+    VEC(int) v = { 3, nullptr };
+    VEC(int) *p = &v;
+    current = p;
+    Holder h = { p };
+    io::printf("%d %d %d %d\n", p.n, h.items.n, count(current), (int)sizeof(VEC(int)));
+
+    DECLARE_COUNTER(hits);
+    hits += 2;
+    STATEMENT(hits);
+    io::printf("%d %d\n", hits, global_hits());
+    DECLARE_INIT(begun, start() + hits);
+    io::printf("%d\n", begun);
+
+    Node n = { 5, nullptr };
+    Node *nodes[1] = { &n };
+    io::printf("%d %d\n", FIRST(nodes).value, MAX(n.value, 4));
+
+    double _Complex z = 3.0 + 4.0 * I;
+    io::printf("%.1f\n", cabs(z * 2.0));
+
+    return 0;
+}

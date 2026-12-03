@@ -1,0 +1,37 @@
+// Conditionals (spec 2.4): the C compiler decides which lines '#if' keeps, and Cove reads only those, so two
+// definitions in the branches of one '#ifdef' are one function, and the generated C holds no '#ifdef'.
+import std::io;
+
+#ifdef NEVER
+int pick() { return 1; }
+#else
+int pick() { return 2; }
+#endif
+
+// A stringized argument is not compiled, and keeps its spelling.
+#define NAME(x) #x
+
+#ifdef BIG
+#define LEN 64
+#else
+#define LEN 16
+#endif
+
+struct Slot {
+    int value;
+#ifndef NDEBUG
+    int checked;
+#endif
+}
+
+int main(void) {
+    Slot slot = { .value = 3 };
+    int sum = slot.value
+#if LEN > 32
+        + 100
+#endif
+        ;
+    io::printf("%d %d %d\n", pick(), LEN, sum);
+    io::printf("%s %s %s\n", NAME(f(x)), NAME(slot.value), NAME(a  +  b));
+    return 0;
+}

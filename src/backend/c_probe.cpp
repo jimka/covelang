@@ -14,6 +14,8 @@
 #include <sstream>
 
 #include "backend/emit_c.h"
+#include "parse/parser.h"
+#include "support/diag.h"
 #include "support/source.h"
 
 namespace fs = std::filesystem;
@@ -70,16 +72,11 @@ std::string find_on_path(const std::string &word) {
 }
 
 /**
- * The cache's key: the header cache's digest, which changes with any header or context, the compiler's command words
- * and the digest of each word's file, which change with an upgrade that may add builtins, and the flags, which may
- * define macros. Empty, which turns the cache off, when the header cache is off.
+ * What any answer of the compiler depends on besides its input: its command words and the digest of each word's file,
+ * which change with an upgrade that may add builtins, and the flags, which may define macros.
  */
-std::string cache_key(const Program &program, const CcCommand &cmd) {
-    if (program.c_headers_digest.empty()) {
-        return "";
-    }
-
-    std::string key = program.c_headers_digest + "\n";
+std::string command_key(const CcCommand &cmd) {
+    std::string key;
 
     for (const std::string &word : cmd.cc) {
         key += word + "\n" + files_digest({find_on_path(word)}) + "\n";
@@ -90,6 +87,56 @@ std::string cache_key(const Program &program, const CcCommand &cmd) {
     }
 
     return text_digest(key);
+}
+
+/**
+ * The names probe cache's key: the header cache's digest, which changes with any header or context, and command_key.
+ * Empty, which turns the cache off, when the header cache is off.
+ */
+std::string cache_key(const Program &program, const CcCommand &cmd) {
+    return program.c_headers_digest.empty() ? "" : text_digest(program.c_headers_digest + "\n" + command_key(cmd));
+}
+
+/**
+ * The lines of the cache file at `path` after its key: none when the file is missing, edited or cut short, or has
+ * another key. Its first line is the digest of the rest, its second the key.
+ */
+std::vector<std::string> read_cache(const std::string &path, const std::string &key) {
+    std::string text;
+    std::vector<std::string> lines;
+
+    if (key.empty() || !read_file(path, text)) {
+        return lines;
+    }
+
+    size_t end = std::min(text.find('\n'), text.size());
+    std::istringstream in(text.substr(std::min(end + 1, text.size())));
+    std::string line;
+
+    if (text.substr(0, end) != text_digest(text.substr(end)) || !std::getline(in, line) || line != key) {
+        return lines;
+    }
+
+    while (std::getline(in, line)) {
+        lines.push_back(line);
+    }
+
+    return lines;
+}
+
+/** Write the cache file at `path` that read_cache reads: the digest of the rest, `key`, then `lines`. */
+void write_cache(const std::string &path, const std::string &key, const std::vector<std::string> &lines) {
+    std::string text = "\n" + key + "\n";
+
+    for (const std::string &line : lines) {
+        text += line + "\n";
+    }
+
+    // A file that cannot be written is reported, as the header cache's is; a directory that cannot be made turns it
+    // off.
+    std::error_code ec;
+    fs::create_directories(fs::path(path).parent_path(), ec);
+    write_file(path, text_digest(text) + text);
 }
 
 /** The digest of a module's probe C without its `#line` lines, so that moving a preprocessor line keeps it. */
@@ -108,45 +155,17 @@ std::string c_digest(const std::string &prefix) {
 
 /**
  * The answers the cache file at `path` keeps under `key`, each by its module's c_digest and its query, `<digest> <slot>
- * <name>`: true for a known name. None when the file is missing, edited or cut short, or has another key.
+ * <name>`, from a line `<known|unknown> <digest> <slot> <name>`: true for a known name.
  */
 std::map<std::string, bool> read_answers(const std::string &path, const std::string &key) {
-    std::string text;
     std::map<std::string, bool> answers;
 
-    if (key.empty() || !read_file(path, text)) {
-        return answers;
-    }
-
-    // The first line is the digest of the rest, the second the key.
-    size_t end = std::min(text.find('\n'), text.size());
-    std::istringstream in(text.substr(end));
-    std::string word;
-
-    if (text.substr(0, end) != text_digest(in.str()) || !(in >> word) || word != key) {
-        return answers;
-    }
-
-    for (std::string digest, slot, name; in >> word >> digest >> slot >> name;) {
-        answers[digest + " " + slot + " " + name] = word == "known";
+    for (const std::string &line : read_cache(path, key)) {
+        size_t space = line.find(' ');
+        answers[line.substr(space + 1)] = line.substr(0, space) == "known";
     }
 
     return answers;
-}
-
-/** Write the cache file: the digest of the rest, `key`, then a line `<known|unknown> <digest> <slot> <name>` each. */
-void write_answers(const std::string &path, const std::string &key, const std::map<std::string, bool> &answers) {
-    std::string text = "\n" + key + "\n";
-
-    for (const auto &[asked, known] : answers) {
-        text += std::string(known ? "known " : "unknown ") + asked + "\n";
-    }
-
-    // A file that cannot be written is reported, as the header cache's is; a directory that cannot be made turns it
-    // off.
-    std::error_code ec;
-    fs::create_directories(fs::path(path).parent_path(), ec);
-    write_file(path, text_digest(text) + text);
 }
 
 /** The slot and the name of a query (c_query). */
@@ -288,6 +307,221 @@ void run_probe(const CcCommand &cmd, const std::string &c_dir, const std::vector
     }
 }
 
+
+/** The cache of decide_conditionals in the generated C's directory; see write_kept. */
+constexpr const char *KEPT_CACHE_FILE = "cove-c-kept.cache";
+
+/** The probe files of decide_conditionals and their log, `cove-kept-<pid>-<k>.c`, named like the names probe's. */
+constexpr std::string_view KEPT_NAME = "cove-kept-";
+
+/** The marker decide_conditionals writes after a module's preprocessor line `i`: `__cove_kept_<i>__`. */
+constexpr std::string_view KEPT_MARKER = "__cove_kept_";
+
+/** The first of `module`'s own preprocessor lines that is a conditional, which the C compiler decides; or null. */
+const Token *first_conditional(const Module &module) {
+    auto conditional = [](const Token &token) {
+        return token.kind == TokenKind::Directive && is_conditional_directive(token.text);
+    };
+    auto found = std::ranges::find_if(module.tokens, conditional);
+
+    return found != module.tokens.end() ? &*found : nullptr;
+}
+
+/**
+ * The probe decide_conditionals preprocesses for `module`: the prelude, the `import c` headers of its C file, then each
+ * of its own preprocessor lines at its place (directive_chunks) followed by its marker, so that the compiler reports an
+ * error there. The marker of a line is in the output when the lines after it are kept.
+ */
+std::string kept_probe(const Program &program, const Module &module) {
+    std::string text = std::string(C_PRELUDE) + headers_source(program.c_headers(module.component));
+    size_t index = 0;
+
+    for (const std::string &chunk : directive_chunks(module)) {
+        text += chunk + std::string(KEPT_MARKER) + std::to_string(index++) + "__\n";
+    }
+
+    return text;
+}
+
+/**
+ * Report the error of the compiler's output `line`, `<file>:<line>:<column>: error: <message>` or `fatal error:`, at
+ * its place; false for any other line.
+ */
+bool report_located_error(const std::string &line) {
+    size_t at = line.find(": error: ");
+    size_t fatal = line.find(": fatal error: ");
+    size_t end = std::min(at, fatal);
+    size_t column_colon = end == std::string::npos ? end : line.rfind(':', end - 1);
+    size_t line_colon = column_colon == std::string::npos || column_colon == 0 ? std::string::npos
+                                                                                : line.rfind(':', column_colon - 1);
+
+    if (line_colon == std::string::npos || line.starts_with(" ")) {
+        return false;
+    }
+
+    try {
+        auto number = static_cast<uint32_t>(std::stoul(line.substr(line_colon + 1)));
+        auto column = static_cast<uint32_t>(std::stoul(line.substr(column_colon + 1)));
+        error(line.substr(0, line_colon), number, column, line.substr(line.find(' ', line.find("error:")) + 1));
+    } catch (const std::logic_error &) {
+        return false;  // no number where the line and the column go
+    }
+
+    return true;
+}
+
+/**
+ * Preprocess `texts`, one probe per module of `modules`, in one run of the compiler of `cmd` in `c_dir`: set in
+ * `kept`, per module, whether the lines after each of its preprocessor lines are kept, and add to `files` each file the
+ * run included, both read from the output's line markers. False after reporting the compiler's errors at their places,
+ * else why it could not tell at `first`, the first conditional: also when the output does not name each probe by a
+ * line marker, as without them no marker can be told apart from another probe's, nor an included file listed.
+ */
+bool run_kept_probe(const CcCommand &cmd, const std::string &c_dir, const std::vector<std::string> &texts,
+                    const Loc &first, std::vector<std::vector<bool>> &kept, std::set<std::string> &files) {
+    std::vector<std::string> argv = cmd.cc;
+
+    // The `-M` flags only ask for a list of dependencies, which `-MP` without `-MD` refuses to make with `-E`; `-P`
+    // only drops the line markers, which the answers are read from.
+    for (size_t i = 0; i < cmd.cflags.size(); i++) {
+        const std::string &flag = cmd.cflags[i];
+        bool takes_file = flag == "-MF" || flag == "-MT" || flag == "-MQ";
+
+        if (!flag.starts_with("-M") && flag != "-P") {
+            argv.push_back(flag);
+        }
+
+        i += takes_file ? 1 : 0;
+    }
+
+    argv.insert(argv.end(), {"-E", "-w", "-fdiagnostics-color=never"});
+    std::string base = c_dir + "/" + std::string(KEPT_NAME) + std::to_string(getpid());
+    std::error_code ec;
+    fs::create_directories(c_dir, ec);
+
+    for (size_t k = 0; k < texts.size(); k++) {
+        argv.push_back(base + "-" + std::to_string(k) + ".c");
+        write_file(argv.back(), texts[k]);
+    }
+
+    int status = run_process(argv, base + ".log");
+    std::istringstream log(take_log(base + ".log"));
+    size_t current = texts.size();  // the probe whose output is being read, none before its line marker
+    std::set<size_t> probes;         // each probe a line marker named
+    bool reported = false;
+
+    for (std::string line; std::getline(log, line);) {
+        // A line marker, `# 1 "/usr/include/stdio.h" 1 3 4`, whose flag `1` enters an included file.
+        bool marker = line.starts_with("# ") && line.find('"') != std::string::npos;
+        std::string named = marker ? line.substr(line.find('"') + 1, line.rfind('"') - line.find('"') - 1) : "";
+        bool entered = marker && (line.substr(line.rfind('"') + 1) + " ").starts_with(" 1 ") && !named.starts_with("<");
+
+        if (named.starts_with(base + "-")) {
+            current = std::stoul(named.substr(base.size() + 1));
+            probes.insert(current);
+        } else if (entered) {
+            files.insert(named);
+        } else if (marker) {
+            continue;
+        } else if (line.starts_with(KEPT_MARKER) && current < texts.size()) {
+            kept[current].at(std::stoul(line.substr(KEPT_MARKER.size()))) = true;
+        } else {
+            reported = report_located_error(line) || reported;
+        }
+    }
+
+    for (size_t k = 0; k < texts.size(); k++) {
+        fs::remove(base + "-" + std::to_string(k) + ".c", ec);
+    }
+
+    std::string cc;
+
+    for (const std::string &word : cmd.cc) {
+        cc += (cc.empty() ? "" : " ") + word;
+    }
+
+    bool unnamed = status == 0 && probes.size() < texts.size();
+    std::string why = status == -1 || status == EXEC_FAILED_STATUS ? "could not be started"
+                      : status != 0 && !reported                   ? "failed with status " + std::to_string(status)
+                      : unnamed                                    ? "writes no line marker that names its input file"
+                                                                   : "";
+
+    if (!why.empty()) {
+        error(first, "Cove needs the C compiler to tell which lines '#if' keeps, and '" + cc + "' " + why +
+                         " (spec 2.4)");
+    }
+
+    return status == 0 && !unnamed;
+}
+
+/**
+ * Fill `kept` from the cache file at `path`, when it was written under `key`, the files it lists are as they were, and
+ * it holds the answer of each probe of `texts`, by its c_digest; false, `kept` unchanged, otherwise. Its lines are
+ * `file <path>` per file the last run included, `files <files_digest>`, then `kept <digest> <0 or 1 per line>`.
+ */
+bool read_kept(const std::string &path, const std::string &key, const std::vector<std::string> &texts,
+               std::vector<std::vector<bool>> &kept) {
+    std::vector<std::string> paths;
+    std::map<std::string, std::string> answers;
+    bool unchanged = false;
+
+    for (const std::string &line : read_cache(path, key)) {
+        std::string word = line.substr(0, line.find(' '));
+        std::string rest = line.substr(std::min(word.size() + 1, line.size()));
+
+        if (word == "file") {
+            paths.push_back(rest);
+        } else if (word == "files") {
+            unchanged = !rest.empty() && files_digest(paths) == rest;  // "" when a file cannot be read
+        } else if (word == "kept") {
+            answers[rest.substr(0, rest.find(' '))] = rest.substr(rest.find(' ') + 1);
+        }
+    }
+
+    std::vector<std::vector<bool>> read = kept;
+
+    for (size_t k = 0; k < texts.size(); k++) {
+        auto found = answers.find(c_digest(texts[k]));
+
+        if (!unchanged || found == answers.end() || found->second.size() != read[k].size()) {
+            return false;
+        }
+
+        for (size_t i = 0; i < read[k].size(); i++) {
+            read[k][i] = found->second[i] == '1';
+        }
+    }
+
+    kept = std::move(read);
+
+    return true;
+}
+
+/** Write the cache file that read_kept reads: the `files` of this run and the answer of each probe of `texts`. */
+void write_kept(const std::string &path, const std::string &key, const std::vector<std::string> &texts,
+                const std::vector<std::vector<bool>> &kept, const std::set<std::string> &files) {
+    std::vector<std::string> lines;
+    std::vector<std::string> paths(files.begin(), files.end());
+
+    for (const std::string &file : paths) {
+        lines.push_back("file " + file);
+    }
+
+    lines.push_back("files " + files_digest(paths));
+
+    for (size_t k = 0; k < texts.size(); k++) {
+        std::string flags;
+
+        for (bool flag : kept[k]) {
+            flags += flag ? '1' : '0';
+        }
+
+        lines.push_back("kept " + c_digest(texts[k]) + " " + flags);
+    }
+
+    write_cache(path, key, lines);
+}
+
 } // namespace
 
 std::vector<std::unordered_map<std::string, CAnswer>> probe_c_names(const Program &program, const CcCommand &cmd,
@@ -353,11 +587,57 @@ std::vector<std::unordered_map<std::string, CAnswer>> probe_c_names(const Progra
         }
     }
 
+    std::vector<std::string> lines;
+
+    for (const auto &[asked, known] : kept) {
+        lines.push_back(std::string(known ? "known " : "unknown ") + asked);
+    }
+
     if (!key.empty() && !files.empty()) {
-        write_answers(cache, key, kept);
+        write_cache(cache, key, lines);
     }
 
     return answers;
+}
+
+bool decide_conditionals(Program &program, const CcCommand &cmd, const std::string &c_dir) {
+    std::vector<Module *> modules;
+    std::vector<std::string> texts;
+    std::vector<std::vector<bool>> kept;
+
+    for (const auto &module : program.modules) {
+        if (first_conditional(*module) != nullptr) {
+            modules.push_back(module.get());
+            texts.push_back(kept_probe(program, *module));
+            kept.emplace_back(module->directive_lines.size(), false);
+        }
+    }
+
+    std::string cache = c_dir + "/" + KEPT_CACHE_FILE;
+    std::string key = command_key(cmd);
+    std::set<std::string> files;
+
+    // Every probe is asked again when one has no answer, so the cache lists the files of each answer it holds.
+    if (!modules.empty() && !read_kept(cache, key, texts, kept)) {
+        if (!run_kept_probe(cmd, c_dir, texts, first_conditional(*modules[0])->loc, kept, files)) {
+            return false;
+        }
+
+        write_kept(cache, key, texts, kept, files);
+    }
+
+    for (size_t k = 0; k < modules.size(); k++) {
+        drop_skipped_lines(*modules[k], kept[k]);
+    }
+
+    // From the lines the build keeps, before libclang reads such an `#include` at file scope (spec 2.4).
+    bool ok = true;
+
+    for (const auto &module : program.modules) {
+        ok = report_misplaced_includes(*module) && ok;
+    }
+
+    return ok;
 }
 
 } // namespace cove

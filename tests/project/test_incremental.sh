@@ -77,9 +77,12 @@ err=$("$COVE" build 2>&1 >/dev/null)
 [[ $err == *"unused variable"* ]]
 test -z "$(find build/debug/obj -name '*.log')"
 
-# A missing compiler fails every parallel compile the same way; its message is printed once.
-fails "C compiler 'no-such-cc' failed" "$COVE" build -j 2 --cc no-such-cc
-[ "$(grep -c 'No such file' <<<"$stderr")" -eq 1 ]
+# A missing compiler fails every parallel compile the same way; its message is printed once. The wrapper preprocesses,
+# so that Cove can decide the `#if` lines, and runs a compiler that is missing for the rest.
+printf '#!/bin/sh\ncase " $* " in *" -E "*) exec cc "$@" ;; esac\nexec no-such-cc "$@"\n' >half-cc
+chmod +x half-cc
+fails "C compiler '$PWD/half-cc' failed" "$COVE" build -j 2 --cc "$PWD/half-cc"
+[ "$(grep -c 'not found' <<<"$stderr")" -eq 1 ]
 
 # -MP adds a rule per header to the .d files, which must not make every build a full one.
 "$COVE" build --cflag -MP

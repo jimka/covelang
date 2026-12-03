@@ -46,31 +46,32 @@ source/main.cove:4:12: error: 'LIMIT' is used before the preprocessor line on li
 source/main.cove:13:13: error: 'local_t' is a type, not a value (spec 2.4)
 source/main.cove:13:23: error: 'LOCAL_INT' is a type, not a value (spec 2.4)
 source/main.cove:14:31: error: 'twise' is not declared (spec 2.4)"
+# One run decides the `#if 0`, which drops its call, and one asks about the names.
 [ "$(check)" == "$expected" ]
-[ "$(runs)" -eq 1 ]
+[ "$(runs)" -eq 2 ]
 [ -f build/debug/c/cove-c-probe.cache ]
 [ -z "$(find build -name 'cove-probe-*')" ]
 
-# The second check reads both caches, and runs no compiler: the cached skipped run still exempts its call, the
-# function-like macro its argument, and the type names are still types.
+# The second check reads the caches, and runs no compiler: the `#if 0` is still decided, the function-like macro still
+# exempts its argument, and the type names are still types.
 [ "$(check)" == "$expected" ]
-[ "$(runs)" -eq 1 ]
+[ "$(runs)" -eq 2 ]
 
-# Moving the preprocessor lines keeps both caches; a header's edit asks the compiler again.
+# Moving the preprocessor lines keeps the caches; a header's edit asks the compiler again, both questions.
 sed -i '1i\\' source/main.cove
 [ "$(check)" == "source/main.cove:15:80: error: 'local_get' takes 1 argument, but 2 were given
 source/main.cove:5:12: error: 'LIMIT' is used before the preprocessor line on line 8 that brings it (spec 2.4)
 source/main.cove:14:13: error: 'local_t' is a type, not a value (spec 2.4)
 source/main.cove:14:23: error: 'LOCAL_INT' is a type, not a value (spec 2.4)
 source/main.cove:15:31: error: 'twise' is not declared (spec 2.4)" ]
-[ "$(runs)" -eq 1 ]
+[ "$(runs)" -eq 2 ]
 printf 'int extra(void);\n' >>source/local.h
 check >/dev/null
-[ "$(runs)" -eq 2 ]
+[ "$(runs)" -eq 4 ]
 
 # New flags ask again too.
 "$COVE" check --cc "$PWD/counting-cc" --cflag -DCOVE_PROBE_TEST >/dev/null 2>&1 || true
-[ "$(runs)" -eq 3 ]
+[ "$(runs)" -eq 6 ]
 
 # The C compiler's own preprocessor decides what a use sees: with gcc, a branch for clang is skipped, though libclang
 # reads it, and a builtin only clang has is no error there.

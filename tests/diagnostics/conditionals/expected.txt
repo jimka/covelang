@@ -1,0 +1,1 @@
+main.cove:10:12: error: 'helper' is not declared (spec 2.4)

@@ -27,7 +27,7 @@ name = "app"
 [build]
 cc = "nosuchcc"
 END
-fails "C compiler 'nosuchcc' failed" "$COVE" build
+fails "'nosuchcc' could not be started" "$COVE" build
 "$COVE" build --cc cc
 
 cat >cove.project <<'END'

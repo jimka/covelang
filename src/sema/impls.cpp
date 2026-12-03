@@ -191,15 +191,20 @@ const OperatorTrait *find_operator_trait(const Symbol &trait) {
 }
 
 /**
- * Spec 8.8: `Eq` arithmetic types and pointers, `Ord` also but no function pointers, the others arithmetic builtins
- * and vectors. Vectors meet neither `Eq` nor `Ord`, since their `==` gives one `bool` and `<` a lane mask (spec 7.11).
+ * Spec 8.8: `Eq` arithmetic types and pointers, `Ord` also but no function pointers or complex types, the others
+ * arithmetic builtins and vectors. Vectors meet neither `Eq` nor `Ord`, since their `==` gives one `bool` and `<` a
+ * lane mask (spec 7.11).
  */
 bool satisfies_intrinsically(const SemType *type, std::string_view trait) {
     bool pointer = type->kind == SemKind::Pointer;
-    bool compared = trait == "Eq" || (trait == "Ord" && (!pointer || type->base->kind != SemKind::Function));
     bool arithmetic = (type->kind == SemKind::Builtin && is_arithmetic(type)) || type->kind == SemKind::Vector;
 
-    return compared ? is_arithmetic(type) || pointer : arithmetic;
+    // C has no `<` on function pointers or complex numbers.
+    if (trait == "Ord") {
+        return (is_arithmetic(type) && !is_complex(type)) || (pointer && type->base->kind != SemKind::Function);
+    }
+
+    return trait == "Eq" ? is_arithmetic(type) || pointer : arithmetic;
 }
 
 const ImplInfo *find_operator_impl(const ImplTable &table, const SemType *type, std::string_view trait) {

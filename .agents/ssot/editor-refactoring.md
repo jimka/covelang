@@ -8,7 +8,7 @@ Project only (user decision, 2026-11-29): refactorings (rename and the rest of t
 
 Unsaved buffers (user decision, 2026-11-29): editor features should work on unsaved buffers too, where possible, for faster feedback; rename works on unsaved buffers through `cove check --unsaved` ([editor-index.md](editor-index.md)) and leaves the files it edits unsaved.
 
-Preprocessor lines (user decision, 2026-11-29, accepted the recommendation): a whole-word occurrence of the old name in a preprocessor line is offered as an edit that needs confirmation in VS Code's rename preview, since cove does not read those lines and cannot tell the renamed name from a macro parameter spelled alike.
+Preprocessor lines (user decision, 2026-11-29, accepted the recommendation): a whole-word occurrence of the old name in a preprocessor line is offered as an edit that needs confirmation in VS Code's rename preview, since cove does not read those lines and cannot tell the renamed name from a macro parameter spelled alike. Plan choice of unseen-c-types: rename and change signature offer the words on the lines the build skips (the index's `skip` lines) the same way, as Cove reads none of them.
 
 Not checked (user decision, 2026-11-29, accepted the recommendation): when cove cannot check the proposed text (it cannot start, or rejects the command line as an older cove does), the edit opens in the preview with every entry needing confirmation, rather than being refused.
 

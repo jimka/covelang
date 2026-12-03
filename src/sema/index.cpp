@@ -520,8 +520,8 @@ private:
         }
 
         for (const Type &type : _module->ast.all<Type>()) {
-            if (type.kind == TypeKind::Named) {
-                path(type.name, nullptr, true);
+            if (type.kind == TypeKind::Named || type.kind == TypeKind::Macro) {
+                path(type.name, nullptr, type.kind == TypeKind::Named);
             }
         }
 
@@ -743,6 +743,13 @@ void write_index(Program &program, std::ostream &out, const std::vector<UnusedIm
             if (impl_in_scope(*from, *to)) {
                 out << "scope\t" << from->file->path << '\t' << to->file->path << '\n';
             }
+        }
+    }
+
+    // Each run of lines the build skips (spec 2.4), whose words rename offers as edits to confirm.
+    for (const auto &module : program.modules) {
+        for (const auto &[first, last] : module->skipped) {
+            out << "skip\t" << module->file->path << '\t' << first << '\t' << last << '\n';
         }
     }
 

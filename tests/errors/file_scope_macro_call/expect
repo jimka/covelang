@@ -1,0 +1,1 @@
+'DECLARE_FN(one)' does not name a type: it expands to declarations, which Cove reads only in a function body; put the call in a header and import it with 'import c' (spec 2.4)

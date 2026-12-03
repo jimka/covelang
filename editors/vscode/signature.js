@@ -411,7 +411,9 @@ function signatureEdits(plan, change) {
 
     const files = [...byFile].map(([file, lists]) => ({ file, ...rewriteFile(file, plan.fileOf(file), lists) }));
     const local = plan.indexes.flatMap(index => [...index.keys()]).filter(file => isLocal(file, plan.targets[0]));
-    const words = [...new Set(local)].flatMap(file => preprocessorWords(file, currentLines(file), plan.name, ''))
+    const skips = file => plan.indexes.flatMap(index => index.skips?.get(file) ?? []);
+    const words = [...new Set(local)]
+        .flatMap(file => preprocessorWords(file, currentLines(file), plan.name, '', skips(file)))
         .map(w => `${plan.at(w.file, w.line, w.start)}: ${NOTES.preprocessor}`);
 
     return { edits: files.flatMap(each => each.edits), notes: [...words, ...notes],

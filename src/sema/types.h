@@ -38,6 +38,7 @@ struct SemType {
     std::vector<const SemType *> results;    // Results: the element types (spec 6.2)
     const TypeParam *param = nullptr;        // Param
     uint8_t lanes = 0;                       // Vector: the lane count as written, 3 included; `base` is the lane type
+    uint32_t bits = 0;                       // Builtin BitInt and UnsignedBitInt: the N of `_BitInt(N)` (C23 6.2.5)
 };
 
 /** Where a C header declares something, as libclang's expansion location gives it; no file for none. */
@@ -92,6 +93,9 @@ public:
 
     /** The type of `nullptr`. */
     const SemType *nullptr_type();
+
+    /** `_BitInt(bits)`, or `unsigned _BitInt(bits)` when `is_unsigned` (C23 6.2.5). */
+    const SemType *bit_int(bool is_unsigned, uint32_t bits);
 
     /** `type` with `quals` added; `type` itself if there is nothing to add. */
     const SemType *with_quals(const SemType *type, uint8_t quals);
@@ -167,7 +171,7 @@ private:
     const SemType *_nullptr = nullptr;
     std::unordered_map<BuiltinKind, const SemType *> _builtins;
     std::map<std::tuple<SemKind, uint8_t, BuiltinKind, const SemType *, std::vector<const SemType *>, bool, TagInfo *,
-                        std::vector<const SemType *>, const TypeParam *, uint8_t>,
+                        std::vector<const SemType *>, const TypeParam *, uint8_t, uint32_t>,
              const SemType *>
         _interned;
     std::map<std::pair<const Symbol *, std::vector<const SemType *>>, TagInfo *> _instances;
@@ -176,6 +180,9 @@ private:
     std::map<std::pair<TagKind, std::string>, TagInfo *> _c_tags;
 };
 
+/** The C every generated translation unit starts with, through `cove_types.h` (spec 7.4). */
+extern const std::string_view C_PRELUDE;
+
 /** How a type is shown in diagnostics: `int`, `const char *`, `char[]`, `int (void)`, `struct Node`, `<unknown>`. */
 std::string describe_type(const SemType *type);
 
@@ -183,8 +190,10 @@ std::string describe_type(const SemType *type);
 std::vector<const SemType *> type_parts(const SemType *type);
 
 bool is_void(const SemType *type);
-bool is_integer(const SemType *type);     // integer builtins including bool and char, and enums
-bool is_arithmetic(const SemType *type);  // is_integer, plus float, double and long double
+bool is_integer(const SemType *type);     // integer builtins including bool, char and `_BitInt(N)`, and enums
+bool is_arithmetic(const SemType *type);  // is_integer, plus the real and complex floating types
+bool is_complex(const SemType *type);     // `float _Complex`, `double _Complex`, `long double _Complex`
+bool is_bit_int(const SemType *type);     // `_BitInt(N)` and `unsigned _BitInt(N)`
 bool is_record(const SemType *type);      // struct or union
 
 /**
@@ -251,6 +260,12 @@ std::string copy_c_name(const Symbol &generic, const std::vector<const SemType *
  * 7.11, 8.5).
  */
 std::string c_type_spelling(const SemType *type);
+
+/**
+ * A declaration of `name` with semantic type `type` as C spells it, for a question's definitions (CReader::ask): an
+ * array has one element, since semantic types keep no size.
+ */
+std::string c_declaration(const SemType *type, const std::string &name);
 
 /**
  * Type equality for trait signatures (spec 3.3), with the trait's `Self` already substituted: structural, with

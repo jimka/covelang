@@ -1,0 +1,9 @@
+// A file-scope macro call that is a value (spec 2.4) is an error that gives libclang's reason, not the advice for one that
+// declares: C reads the call alone at file scope as a declaration it has to repair.
+import c "values.h";
+
+HELP(1) x;
+
+int main(void) {
+    return 0;
+}

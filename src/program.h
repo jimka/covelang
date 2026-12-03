@@ -5,6 +5,7 @@
 #pragma once
 
 #include <algorithm>
+#include <deque>
 #include <map>
 #include <memory>
 #include <set>
@@ -98,46 +99,27 @@ struct Module {
     /** The `import c` lines of its C file in the order its generated C includes them (Program::c_headers). */
     std::vector<CHeaderLine> c_file_lines;
 
-    /** The parse of its C file, in Program::c_contexts; null when that file is empty. Set by read_c_headers. */
+    /** The parse of its C file, in Program::c_contexts; null when that file is empty. Set by CReader::read. */
     const Context *c_context = nullptr;
 
     /**
      * Its file-scope preprocessor lines that its `.c` prints at the top, in source order, and the preprocessor line
-     * that stops them, null if none: a conditional block holding Cove code, or a line inside a body (spec 2.4). Set
-     * by find_hoisted_directives.
+     * that stops them, null if none: the first line inside a body (spec 2.4). Set by find_hoisted_directives.
      */
     std::vector<const DeclGroup *> hoisted;
     const Token *kept_in_place = nullptr;
 
-    /** Each preprocessor line of the file, in order: the first and last line it spans; set by lex_module. */
+    /**
+     * Each preprocessor line of `tokens`, in order: the first and last line it spans; set by lex_module, and by
+     * drop_skipped_lines to the lines it keeps.
+     */
     std::vector<std::pair<uint32_t, uint32_t>> directive_lines;
 
-    /**
-     * Each `#include` of a C file inside a declaration or a body, a function, struct, union or enum body or an
-     * initializer, which Cove reads at file scope and so cannot read at its place (spec 2.4); set by lex_module.
-     * report_misplaced_includes reports each one the preprocessor does not skip, ahead of libclang's errors.
-     */
-    std::vector<Loc> misplaced_includes;
+    /** The tokens drop_skipped_lines removed: the lines the build skips and the decided conditionals (spec 2.4). */
+    std::vector<Token> skipped_tokens;
 
-    /**
-     * The runs of lines the preprocessor skips (spec 2.4): per run, the indexes into directive_lines of the
-     * preprocessor line that starts it and the one that ends it; set by read_c_headers.
-     */
-    std::vector<std::pair<size_t, size_t>> skipped;
-
-    /** True if the preprocessor skips `line`: it lies strictly between the two preprocessor lines of a skipped run. */
-    bool is_skipped(uint32_t line) const {
-        return is_skipped(line, skipped);
-    }
-
-    /** True if `line` lies strictly between the two preprocessor lines of one of `runs`, given as `skipped` is. */
-    bool is_skipped(uint32_t line, const std::vector<std::pair<size_t, size_t>> &runs) const {
-        auto inside = [&](const std::pair<size_t, size_t> &run) {
-            return line > directive_lines[run.first].second && line < directive_lines[run.second].first;
-        };
-
-        return std::ranges::any_of(runs, inside);
-    }
+    /** Each run of lines the build skips, by its first and last line (spec 2.4); set by drop_skipped_lines. */
+    std::vector<std::pair<uint32_t, uint32_t>> skipped;
 
     /** True if the preprocessor line `directive`, an index into directive_lines, is one of `hoisted`. */
     bool is_hoisted(uint32_t directive) const {
@@ -148,6 +130,9 @@ struct Module {
 
     /** The names name resolution could not place; report_names reports them. */
     std::vector<NameFinding> name_findings;
+
+    /** The variables and functions macro call statements declare (spec 2.4), which LocalRef::c_name points into. */
+    std::deque<CName> c_locals;
 
     Ast ast;
     ModuleScope scope;
@@ -242,7 +227,10 @@ struct Program {
     /** Every name a header defines as a macro: a C struct member by such a name is C, as `sa_handler` is in POSIX. */
     std::unordered_set<std::string> c_macros;
 
-    /** Every parse of a module's C file, by its key (HeaderReader::context); filled by read_c_headers. */
+    /** libclang's view of the C files for the check being run, which the checker asks; set by generate_c. */
+    CReader *c_reader = nullptr;
+
+    /** Every parse of a module's C file, by its key (HeaderReader::context); filled by CReader::read. */
     std::map<std::string, Context> c_contexts;
 
     /**

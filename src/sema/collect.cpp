@@ -588,6 +588,34 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
                          : std::ranges::any_of(found, is_type);
 }
 
+const CName *ModuleTypeOracle::function_macro(std::string_view name) const {
+    std::string text(name);
+    const CDeclarations *c = find_in_c_file(_module, text).entry;
+
+    if (c == nullptr || !c->macros.contains(text) || find_unqualified(_module.scope, text) != nullptr) {
+        return nullptr;
+    }
+
+    const CName &macro = c->macros.at(text);
+
+    return macro.function_like ? &macro : nullptr;
+}
+
+const MacroAnswer *ModuleTypeOracle::macro_call(std::string_view name, const std::string &text) const {
+    static const MacroAnswer EXPRESSION;  // no type and no declaration
+    const CName *macro = function_macro(name);
+
+    if (macro == nullptr) {
+        return nullptr;
+    }
+
+    return macro->parenthesized ? &EXPRESSION : &_reader.macro_call(_module, text);
+}
+
+bool ModuleTypeOracle::macro_declares_at_file_scope(std::string_view name, const std::string &text) const {
+    return function_macro(name) != nullptr && _reader.ask(_module, text + ";\n", {}).declares_at_file_scope;
+}
+
 bool ModuleTypeOracle::names_generic_function(std::string_view module, std::string_view name) const {
     auto is_generic_function = [](const Symbol *sym) { return sym->kind == SymbolKind::Function && sym->is_generic(); };
     std::string name_text(name);

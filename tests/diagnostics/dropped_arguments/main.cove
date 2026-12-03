@@ -1,0 +1,22 @@
+// Dropped arguments (spec 2.4), with NDEBUG: an argument a macro's expansion drops in this build, as assert's, or one
+// it only stringizes or leaves out, is neither resolved nor checked, since C never compiles it.
+import c "assert.h";
+
+#define NAME(x) #x
+#define FIRST_OF(a, b) (a)
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
+
+struct Arena {
+    char *_top;
+#ifndef NDEBUG
+    char *_last;
+#endif
+}
+
+int grow(Arena *arena, void *p) {
+    assert((char *)p == arena._last);
+    const char *name = NAME(any tokens at all);
+    int x = 1;
+
+    return FIRST_OF(1, nope) + MAX(x, 0) + (name != nullptr);
+}

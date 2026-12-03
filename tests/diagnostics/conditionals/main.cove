@@ -1,0 +1,11 @@
+// Conditionals (spec 2.4): code on lines the build skips is not checked, and a declaration there does not exist.
+#ifdef NEVER
+int helper() { return 1; }
+#endif
+
+int main(void) {
+#ifdef NEVER
+    nope(1, 2, 3);
+#endif
+    return helper();
+}

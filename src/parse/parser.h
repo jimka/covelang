@@ -30,6 +30,22 @@ public:
      * 8.3). It decides whether a `<` after the name starts type arguments.
      */
     virtual bool names_generic_function(std::string_view module, std::string_view name) const = 0;
+
+    /**
+     * The function-like macro `name`, unqualified, is in the module's C file and no module-level Cove declaration
+     * names, as C then expands its calls (spec 2.4); else null.
+     */
+    virtual const CName *function_macro(std::string_view name) const = 0;
+
+    /**
+     * libclang's answer for a call of `name` written as `text` (Parser::macro_call_text), when `name` is a
+     * function_macro: an empty one when its expansion is parenthesized, which is never a type or a declaration; null
+     * for any other name.
+     */
+    virtual const MacroAnswer *macro_call(std::string_view name, const std::string &text) const = 0;
+
+    /** Whether the call `text` of the function_macro `name`, alone at file scope, declares a variable or function. */
+    virtual bool macro_declares_at_file_scope(std::string_view name, const std::string &text) const = 0;
 };
 
 /**
@@ -37,6 +53,21 @@ public:
  * Module::directive_lines; false after a lexing error, already reported.
  */
 bool lex_module(Module &module);
+
+/**
+ * Remove from `module.tokens`, into Module::skipped_tokens, its conditional preprocessor lines and the lines the C
+ * compiler skips, as `kept` says per preprocessor line: whether the lines after it are kept (decide_conditionals).
+ * Module::directive_lines then holds the kept preprocessor lines, and Module::skipped each run of skipped lines.
+ */
+void drop_skipped_lines(Module &module, const std::vector<bool> &kept);
+
+/**
+ * Report each `#include` of a C file among the module's tokens, the lines the build keeps, that stands inside a
+ * declaration or a body (spec 2.4): Cove reads preprocessor lines at file scope, so cannot read one at its place.
+ * False if there was one; decide_conditionals calls it before the headers are read, as libclang reads such a line at
+ * file scope.
+ */
+bool report_misplaced_includes(const Module &module);
 
 /**
  * Pass 1: parse the tokens lex_module gave into the module's top-level declarations, recording function bodies as

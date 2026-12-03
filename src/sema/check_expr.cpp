@@ -19,21 +19,6 @@ std::string callee_name(const Ident &callee) {
     return callee.name.empty() ? "the function" : "'" + callee.name + "'";
 }
 
-/** The first type parameter `type` is or holds, through pointers, function types and instances; else null. */
-const SemType *type_param_in(const SemType *type) {
-    if (type == nullptr || type->kind == SemKind::Param) {
-        return type;
-    }
-
-    for (const SemType *part : type_parts(type)) {
-        if (const SemType *param = type_param_in(part)) {
-            return param;
-        }
-    }
-
-    return nullptr;
-}
-
 /** Lowercase copy of `text`, for case-insensitive literal suffixes. */
 std::string lowercase(const std::string &text) {
     std::string out = text;
@@ -66,6 +51,20 @@ bool is_std_str(const SemType *type) {
 }
 
 } // namespace
+
+const SemType *type_param_in(const SemType *type) {
+    if (type == nullptr || type->kind == SemKind::Param) {
+        return type;
+    }
+
+    for (const SemType *part : type_parts(type)) {
+        if (const SemType *param = type_param_in(part)) {
+            return param;
+        }
+    }
+
+    return nullptr;
+}
 
 /** Give `expr` its semantic type, memoized in `expr->sem`; null in, null out. */
 const SemType *Checker::check_expr(Expr *expr) {
@@ -214,12 +213,12 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
 /**
  * Check the arguments of `call` against `function`, the callee's type, after its first `skipped` parameters, `self`
  * (spec 3.4, 7.6): that none is a type, their number, and each one's conversion to its parameter. A callee of unknown
- * type, such as a function-like macro, takes any, and nothing is checked on a line the preprocessor skips (spec 2.4).
+ * type, such as a function-like macro, takes any.
  */
 void Checker::check_call_arguments(const Expr *call, const SemType *function, size_t skipped) {
     const SemType *pointer = _types.decayed(function);
 
-    if (!is_pointer(pointer) || pointer->base->kind != SemKind::Function || _module->is_skipped(call->loc.line)) {
+    if (!is_pointer(pointer) || pointer->base->kind != SemKind::Function) {
         return;
     }
 
@@ -677,6 +676,10 @@ const SemType *Checker::coalesce_type(Expr *expr) {
     const SemType *right = check_expr(expr->rhs);
     bool chain = expr->lhs->kind == ExprKind::Chain;
 
+    if (is_unknown(left)) {
+        note_untyped_call(expr->lhs, "'\?\?' takes it for a pointer", expr->loc);
+    }
+
     if (chain ? is_void(left) : !is_pointer(left) && !is_unknown(left)) {
         error(expr->loc, "'\?\?' needs a pointer on its left, or a '?.' chain that gives a value, but the left operand "
                          "has type '" + describe_type(left) + "' (spec 4.4)");
@@ -718,8 +721,20 @@ const SemType *Checker::call_type(Expr *expr) {
         report_replaced_name(*_module, callee->name.segments[0], true);
     }
 
+    // An argument the macro's expansion drops is not compiled, so it has no type (spec 2.4).
     for (Expr *arg : expr->args) {
-        check_expr(arg);
+        if (!arg->dropped) {
+            check_expr(arg);
+        }
+    }
+
+    // A function-like macro's call has the type C gives it, unless it is a statement, whose value nothing uses.
+    const CName *macro = callee->kind == ExprKind::Name ? callee->name.c_decl : nullptr;
+
+    if (macro != nullptr && macro->function_like) {
+        return _statement != nullptr && _statement->kind == StmtKind::Expr && _statement->expr == expr
+                   ? _types.unknown()
+                   : macro_call_type(expr);
     }
 
     if (reject_type_parameter(callee_type, nullptr, expr->lhs->loc, "a call")) {
@@ -894,6 +909,13 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
 
     if (!is_unknown(target) && target->kind == SemKind::Param && !target->param->bounds.empty()) {
         return bound_member(member->member, target);
+    }
+
+    // Whether `.` prints as `.` or `->` depends on the object's type (spec 4.1); `?.` takes it for one pointer level.
+    if (is_unknown(object) && member->op == ".") {
+        std::string use = member->null_safe ? "'?." + name + "' takes it for a pointer"
+                                            : "'." + name + "' is printed as written";
+        note_untyped_call(member->lhs, use, member->member.loc);
     }
 
     // With nothing to look into, the member prints as written, which a macro of the file reaches. Not one called: an

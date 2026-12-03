@@ -9,14 +9,16 @@ source "$(dirname "$0")/lib.sh"
 
 # outputs: each file under build/ with its time, but the caches, which a check may rewrite.
 outputs() {
-    stamps build | grep -v '^debug/c/cove-c-headers.cache ' | grep -v '^debug/c/cove-c-probe.cache '
+    stamps build | grep -v '^debug/c/cove-c-headers.cache ' | grep -v '^debug/c/cove-c-probe.cache ' |
+        grep -v '^debug/c/cove-c-kept.cache ' | grep -v '^debug/c/cove-c-macros.cache '
 }
 
 # No error: no output, status 0, and the build's caches are the only files written.
 out=$("$COVE" check 2>&1)
 [ -z "$out" ]
 [ -f build/debug/c/cove-c-headers.cache ]
-[ -z "$(find build -type f ! -name cove-c-headers.cache ! -name cove-c-probe.cache)" ]
+[ -z "$(find build -type f ! -name cove-c-headers.cache ! -name cove-c-probe.cache ! -name cove-c-kept.cache \
+    ! -name cove-c-macros.cache)" ]
 
 # After a build, a check leaves the build's files as they were, whatever it reports, and reuses its header cache.
 "$COVE" build >/dev/null
@@ -155,7 +157,8 @@ fails "source/extra_test.cove:3:32: error: expected an expression, found ';'" "$
 [ "$status" -eq 1 ]
 [ ! -e build/debug-test.lock ]
 [ -f build/debug-test/c/cove-c-headers.cache ]
-[ -z "$(find build/debug-test -type f ! -name cove-c-headers.cache ! -name cove-c-probe.cache)" ]
+[ -z "$(find build/debug-test -type f ! -name cove-c-headers.cache ! -name cove-c-probe.cache \
+    ! -name cove-c-kept.cache ! -name cove-c-macros.cache)" ]
 fails "source/extra_test.cove:3:32" timeout 20 flock build/debug-test.lock "$COVE" check --tests
 [ "$status" -eq 1 ]
 

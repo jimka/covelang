@@ -8,9 +8,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <filesystem>
+#include <functional>
+#include <iterator>
 #include <map>
 #include <ranges>
+#include <set>
 #include <sstream>
 #include <string_view>
 
@@ -28,6 +32,12 @@ constexpr const char *HEADERS_FILE = "cove-c-headers.c";
 /** The file in the generated C's directory that keeps what the last run read from the headers; see save_cache. */
 constexpr const char *CACHE_FILE = "cove-c-headers.cache";
 
+/** The file in the generated C's directory that keeps libclang's answers to questions; see save_answers. */
+constexpr const char *ANSWERS_FILE = "cove-c-macros.cache";
+
+/** The file name `#line` gives a question's C, after its C file and the prelude, so its errors are told apart. */
+constexpr std::string_view QUESTION_FILE = "cove-question";
+
 /** The running cove, whose content is part of the cache key, so another build of cove reads the headers anew. */
 constexpr const char *SELF_EXE = "/proc/self/exe";
 
@@ -39,6 +49,19 @@ constexpr std::string_view PROBE_PREFIX = "__cove_macro_";
 
 /** Prefix of the probe typedef type_macros declares for each macro: `__cove_type_u8`. */
 constexpr std::string_view TYPE_PROBE_PREFIX = "__cove_type_";
+
+/** Prefix of the probe string type_macros declares for the `k`th function-like macro: `__cove_uses_3`. */
+constexpr std::string_view USES_PROBE_PREFIX = "__cove_uses_";
+
+/** The marker type_macros passes as a function-like macro's argument `i`: `__cove_arg_0__`. */
+constexpr std::string_view ARGUMENT_MARKER = "__cove_arg_";
+
+/**
+ * What the uses probes start with: a macro that turns its arguments, macros expanded, into a string, whatever tokens
+ * they are (C23 6.10.4.2).
+ */
+constexpr std::string_view EXPANDED_MACROS = "#define __COVE_STRING(...) #__VA_ARGS__\n"
+                                             "#define __COVE_EXPANDED(...) __COVE_STRING(__VA_ARGS__)\n";
 
 /** C's builtin types as libclang names them after typedefs are resolved; any kind missing here is unknown. */
 constexpr auto BUILTIN_KINDS = std::to_array<std::pair<CXTypeKind, BuiltinKind>>({
@@ -103,9 +126,25 @@ public:
         _args.push_back("-w");
     }
 
+    ~HeaderReader() {
+        if (_question != nullptr) {
+            clang_disposeTranslationUnit(_question);
+        }
+
+        if (_question_index != nullptr) {
+            clang_disposeIndex(_question_index);
+        }
+    }
+
+    HeaderReader(const HeaderReader &) = delete;
+    HeaderReader &operator=(const HeaderReader &) = delete;
+
     bool read_exports(Module &module);
     bool load_cache();
     bool save_cache();
+    const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags);
+    void load_answers();
+    bool save_answers();
 
     /** Record one top-level cursor: a typedef, function, variable, tag (its nested names) or macro. */
     void read_declaration(CXCursor cursor);
@@ -115,15 +154,21 @@ public:
 
 private:
     std::vector<CHeaderLine> context(const Module &module, std::string &key) const;
+    std::string context_source(const Module &module, const std::vector<CHeaderLine> &lines,
+                               std::vector<unsigned> *starts) const;
+    CXTranslationUnit question_unit(const std::string &key, const std::string &source);
+    MacroAnswer read_answer(CXTranslationUnit unit);
+    std::string encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags);
+    MacroAnswer decoded(const std::string &text, const std::vector<TagInfo *> &cove_tags);
     std::string cache_key();
     void read_entries(std::istream &in);
     void read_tag_fields(std::istream &in, TagInfo &tag, const std::vector<const SemType *> &types);
     void write_entries(std::ostream &head, std::ostream &body);
-    const SemType *read_type(std::istream &in, const std::vector<TagInfo *> &tags,
+    const SemType *read_type(std::istream &in, const std::function<TagInfo *(const std::string &)> &tag,
                              const std::vector<const SemType *> &types);
-    size_t write_type(const SemType *type, std::ostream &out);
+    static size_t write_type(const SemType *type, std::ostream &out, std::unordered_map<const SemType *, size_t> &ids,
+                             const std::function<std::string(const TagInfo *)> &tag);
     bool parse(const Module &module, const std::vector<CHeaderLine> &lines, bool strict, Context &out);
-    void read_skipped_runs(CXTranslationUnit unit, Context &out) const;
     uint32_t directive_at(unsigned line) const;
     void type_macros(CXIndex index, CXTranslationUnit unit, const std::string &headers);
     const SemType *expansion_type(CXCursor probe);
@@ -156,7 +201,17 @@ private:
     bool _strict = false;                                    // the unit is read with strict visibility
     std::unordered_map<std::string, const SemType *> _macro_types;       // each typed macro of the file being read
     std::unordered_map<std::string, const SemType *> _macro_type_names;  // each of its macros naming a type
+    std::unordered_map<std::string, std::vector<bool>> _macro_uses;     // each function-like macro's CName::uses
     std::unordered_map<std::string, TagInfo *> _tags;               // by USR, which is the same in every unit
+    std::vector<TagInfo *> _tag_list{nullptr};  // the header cache's tags by index, read or written
+    std::unordered_map<std::string, MacroAnswer> _answers;  // this run's, by the question's digest
+    std::map<std::string, std::string> _encoded;  // each answer of this run as save_answers writes it, "" if not kept
+    std::unordered_map<std::string, std::string> _cached;  // the answers load_answers read, as save_answers wrote them
+    bool _asked = false;                          // this run asked a question the cache did not answer
+    CXIndex _question_index = nullptr;            // the parse of the last question's C file (question_unit)
+    CXTranslationUnit _question = nullptr;
+    std::string _question_key;                     // its context's key
+    std::vector<TagInfo *> _question_tags;         // the Cove tags of the question being read, which tag_of returns
 };
 
 /** `clang_visitChildren`'s callback: hand each child cursor to the HeaderReader in `reader`. */
@@ -183,19 +238,98 @@ CXChildVisitResult visit_attribute(CXCursor child, CXCursor /*parent*/, CXClient
 }
 
 /**
- * `clang_visitChildren`'s callback: append each object-like macro a file defines to the `std::vector<std::string>` in
- * `names`. A built-in, predefined or command-line macro has no file, so read_declaration never uses its type.
+ * `clang_visitChildren`'s callback: append each macro a file defines to the `std::vector<CXCursor>` in `macros`. A
+ * built-in, predefined or command-line macro has no file, so read_declaration never uses its type.
  */
-CXChildVisitResult visit_macro_name(CXCursor cursor, CXCursor /*parent*/, CXClientData names) {
+CXChildVisitResult visit_macro_name(CXCursor cursor, CXCursor /*parent*/, CXClientData macros) {
     CXFile file = nullptr;
     clang_getExpansionLocation(clang_getCursorLocation(cursor), &file, nullptr, nullptr, nullptr);
 
-    if (clang_getCursorKind(cursor) == CXCursor_MacroDefinition && clang_Cursor_isMacroFunctionLike(cursor) == 0 &&
-        file != nullptr) {
-        static_cast<std::vector<std::string> *>(names)->push_back(take(clang_getCursorSpelling(cursor)));
+    if (clang_getCursorKind(cursor) == CXCursor_MacroDefinition && file != nullptr) {
+        static_cast<std::vector<CXCursor> *>(macros)->push_back(cursor);
     }
 
     return CXChildVisit_Continue;
+}
+
+/** What a function-like macro's definition says before its expansion is read. */
+struct MacroShape {
+    size_t parameters = 0;       // its variadic part counted as one
+    bool parenthesized = false;  // CName::parenthesized
+};
+
+/**
+ * The shape of the function-like macro `cursor`, from its tokens: the name, `(`, the parameters to the first `)`, each
+ * an identifier or `...` between commas, then its replacement list.
+ */
+MacroShape macro_shape(CXCursor cursor) {
+    CXTranslationUnit unit = clang_Cursor_getTranslationUnit(cursor);
+    CXToken *tokens = nullptr;
+    unsigned count = 0;
+    clang_tokenize(unit, clang_getCursorExtent(cursor), &tokens, &count);
+    std::vector<std::string> text;
+
+    for (unsigned i = 0; i < count; i++) {
+        text.push_back(take(clang_getTokenSpelling(unit, tokens[i])));
+    }
+
+    clang_disposeTokens(unit, tokens, count);
+    MacroShape shape;
+    auto close_at = std::ranges::find(text, ")");
+    auto close = static_cast<size_t>(close_at - text.begin());
+    bool listed = close > 2 && close < text.size();  // after the name and `(`
+    shape.parameters = listed ? static_cast<size_t>(std::count(text.begin(), close_at, ",")) + 1 : 0;
+    int depth = 0;
+    size_t closes = text.size();  // where the group that opens the replacement list closes
+
+    for (size_t i = close + 1; i < text.size() && closes == text.size(); i++) {
+        depth += static_cast<int>(text[i] == "(") - static_cast<int>(text[i] == ")");
+        closes = depth == 0 ? i : closes;
+    }
+
+    // No C declaration and no type name starts with `(`, so such a macro's call is an expression (spec 2.4).
+    shape.parenthesized = close + 1 >= text.size() || (text[close + 1] == "(" && closes + 1 == text.size());
+
+    return shape;
+}
+
+/**
+ * Per parameter of a function-like macro, whether the text of its expansion with marker arguments, `expanded`, holds
+ * that parameter's marker as a whole identifier outside string and character literals (CName::uses).
+ */
+std::vector<bool> used_arguments(const std::string &expanded, size_t parameters) {
+    std::vector<bool> uses(parameters, false);
+    auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+
+    for (size_t i = 0; i < expanded.size();) {
+        if (expanded[i] == '"' || expanded[i] == '\'') {
+            size_t end = i + 1;
+
+            while (end < expanded.size() && expanded[end] != expanded[i]) {
+                end += expanded[end] == '\\' ? 2 : 1;
+            }
+
+            i = end + 1;
+        } else if (word_char(expanded[i])) {
+            size_t end = i;
+
+            while (end < expanded.size() && word_char(expanded[end])) {
+                end++;
+            }
+
+            std::string word = expanded.substr(i, end - i);
+
+            for (size_t k = 0; k < parameters; k++) {
+                uses[k] = uses[k] || word == std::string(ARGUMENT_MARKER) + std::to_string(k) + "__";
+            }
+
+            i = end;
+        } else {
+            i++;
+        }
+    }
+
+    return uses;
 }
 
 /**
@@ -206,7 +340,7 @@ CXChildVisitResult visit_probe(CXCursor cursor, CXCursor /*parent*/, CXClientDat
     CXCursorKind kind = clang_getCursorKind(cursor);
     std::string name = take(clang_getCursorSpelling(cursor));
 
-    if ((kind == CXCursor_VarDecl && name.starts_with(PROBE_PREFIX)) ||
+    if ((kind == CXCursor_VarDecl && (name.starts_with(PROBE_PREFIX) || name.starts_with(USES_PROBE_PREFIX))) ||
         (kind == CXCursor_TypedefDecl && name.starts_with(TYPE_PROBE_PREFIX))) {
         static_cast<std::vector<CXCursor> *>(probes)->push_back(cursor);
     }
@@ -379,7 +513,10 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
                                                                : _types.unknown();
         c = &(out.macros[name] = CName{type, false, false, true});
         c->function_like = clang_Cursor_isMacroFunctionLike(cursor) != 0;
+        c->parenthesized = c->function_like && macro_shape(cursor).parenthesized;
         c->names_type = named != _macro_type_names.end();
+        auto uses = _macro_uses.find(name);
+        c->uses = uses != _macro_uses.end() ? uses->second : std::vector<bool>{};
     }
 
     if (c == nullptr) {
@@ -434,19 +571,36 @@ void HeaderReader::attribute_files_strictly(CXTranslationUnit unit, const std::v
 }
 
 /**
- * Fill `_macro_types` with the type of each object-like macro of `unit` whose expansion is an expression, and
- * `_macro_type_names` with that of each whose expansion is a type (spec 2.4). The expansions are read by parsing
- * `headers`, the file `unit` was parsed from, again with two probes per macro a file defines after it:
- * `static __auto_type __cove_macro_EOF = (EOF);` and `typedef EOF __cove_type_EOF;`, of which at most one is valid.
+ * Fill `_macro_types` with the type of each object-like macro of `unit` whose expansion is an expression,
+ * `_macro_type_names` with that of each whose expansion is a type (spec 2.4), and `_macro_uses` with the arguments each
+ * function-like macro's expansion uses. The expansions are read by parsing `headers`, the file `unit` was parsed from,
+ * again with probes after it for each macro a file defines: `static __auto_type __cove_macro_EOF = (EOF);` and
+ * `typedef EOF __cove_type_EOF;`, of which at most one is valid, and for a function-like one a string of a call with
+ * marker arguments, expanded, `static const char __cove_uses_3[] = __COVE_EXPANDED(assert(__cove_arg_0__));`.
  */
 void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std::string &headers) {
-    std::vector<std::string> macros;  // in definition order; a redefined macro's second probe is a redefinition error
+    std::vector<CXCursor> macros;  // in definition order; a redefined macro's second probe is a redefinition error
     clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_macro_name, &macros);
-    std::string source = headers;
+    std::string source = headers + std::string(EXPANDED_MACROS);
+    std::vector<std::pair<std::string, size_t>> function_like;  // each with its parameters, by its uses probe's number
 
-    for (const std::string &name : macros) {
-        source += "static __auto_type " + std::string(PROBE_PREFIX) + name + " = (" + name + ");\n";
-        source += "typedef " + name + " " + std::string(TYPE_PROBE_PREFIX) + name + ";\n";
+    for (CXCursor macro : macros) {
+        std::string name = take(clang_getCursorSpelling(macro));
+        size_t parameters = clang_Cursor_isMacroFunctionLike(macro) != 0 ? macro_shape(macro).parameters : 0;
+        std::string arguments;
+
+        for (size_t i = 0; i < parameters; i++) {
+            arguments += (i > 0 ? ", " : "") + std::string(ARGUMENT_MARKER) + std::to_string(i) + "__";
+        }
+
+        if (clang_Cursor_isMacroFunctionLike(macro) == 0) {
+            source += "static __auto_type " + std::string(PROBE_PREFIX) + name + " = (" + name + ");\n";
+            source += "typedef " + name + " " + std::string(TYPE_PROBE_PREFIX) + name + ";\n";
+        } else if (parameters > 0) {
+            source += "static const char " + std::string(USES_PROBE_PREFIX) + std::to_string(function_like.size()) +
+                      "[] = __COVE_EXPANDED(" + name + "(" + arguments + "));\n";
+            function_like.emplace_back(name, parameters);
+        }
     }
 
     // Many probes are errors, such as each macro that is not a constant. None is reported, and none stops the parse:
@@ -455,6 +609,7 @@ void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std:
     CXTranslationUnit probes_unit = nullptr;
     _macro_types.clear();
     _macro_type_names.clear();
+    _macro_uses.clear();
 
     if (clang_parseTranslationUnit2(index, _path.c_str(), _args.data(), static_cast<int>(_args.size()), &file, 1,
                                     CXTranslationUnit_SkipFunctionBodies, &probes_unit) != CXError_Success) {
@@ -467,7 +622,14 @@ void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std:
     for (CXCursor probe : probes) {
         std::string name = take(clang_getCursorSpelling(probe));
 
-        if (clang_getCursorKind(probe) == CXCursor_TypedefDecl && clang_isInvalidDeclaration(probe) == 0) {
+        if (name.starts_with(USES_PROBE_PREFIX)) {
+            const auto &[macro, parameters] = function_like.at(std::stoul(name.substr(USES_PROBE_PREFIX.size())));
+            CXEvalResult value = clang_Cursor_Evaluate(probe);
+            bool text = value != nullptr && clang_EvalResult_getKind(value) == CXEval_StrLiteral;
+            _macro_uses[macro] = text ? used_arguments(clang_EvalResult_getAsStr(value), parameters)
+                                      : std::vector<bool>{};
+            clang_EvalResult_dispose(value);
+        } else if (clang_getCursorKind(probe) == CXCursor_TypedefDecl && clang_isInvalidDeclaration(probe) == 0) {
             const SemType *type = convert(clang_getTypedefDeclUnderlyingType(probe));
             _macro_type_names[name.substr(TYPE_PROBE_PREFIX.size())] = type;
         } else if (const SemType *type = expansion_type(probe)) {
@@ -536,6 +698,31 @@ const SemType *HeaderReader::convert_unqualified(CXType type) {
         return _types.tag_type(tag_of(clang_getTypeDeclaration(type)));
     }
 
+    // `double _Complex` by its element type; GNU's complex integers stay unknown.
+    if (type.kind == CXType_Complex) {
+        constexpr auto COMPLEX_KINDS = std::to_array<std::pair<CXTypeKind, BuiltinKind>>({
+            {CXType_Float, BuiltinKind::FloatComplex}, {CXType_Double, BuiltinKind::DoubleComplex},
+            {CXType_LongDouble, BuiltinKind::LongDoubleComplex},
+        });
+        CXTypeKind element = clang_getElementType(type).kind;
+        const auto *row = std::ranges::find(COMPLEX_KINDS, element, &std::pair<CXTypeKind, BuiltinKind>::first);
+
+        return row != COMPLEX_KINDS.end() ? _types.builtin(row->second) : _types.unknown();
+    }
+
+    // libclang 18 has no kind for a bit-precise type, which it spells `_BitInt(24)` or `unsigned _BitInt(24)`.
+    constexpr std::string_view UNSIGNED = "unsigned ";
+    constexpr std::string_view BIT_INT = "_BitInt(";
+    std::string spelling = take(clang_getTypeSpelling(clang_getUnqualifiedType(type)));  // convert adds them
+    bool is_unsigned = spelling.starts_with(UNSIGNED);
+    std::string bits = spelling.substr(is_unsigned ? UNSIGNED.size() : 0);
+
+    if (type.kind == CXType_Unexposed && bits.starts_with(BIT_INT) && bits.ends_with(")")) {
+        long long width = decimal_count(bits.substr(BIT_INT.size(), bits.size() - BIT_INT.size() - 1));
+
+        return width > 0 ? _types.bit_int(is_unsigned, static_cast<uint32_t>(width)) : _types.unknown();
+    }
+
     // gcc's `vector_size` and clang's `ext_vector_type` (spec 7.11).
     if (type.kind == CXType_Vector || type.kind == CXType_ExtVector) {
         const SemType *lane = _types.without_quals(convert(clang_getElementType(type)));
@@ -567,6 +754,15 @@ const SemType *HeaderReader::convert_function(CXType type) {
  * before may only declare it.
  */
 TagInfo &HeaderReader::tag_of(CXCursor declaration) {
+    std::string spelling = take(clang_getTypeSpelling(clang_getCursorType(declaration)));
+
+    // A Cove tag a question defines or declares is never a C tag (CReader::ask).
+    for (TagInfo *tag : _question_tags) {
+        if (c_type_spelling(_types.tag_type(*tag)) == spelling) {
+            return *tag;
+        }
+    }
+
     auto [entry, is_new] = _tags.try_emplace(take(clang_getCursorUSR(declaration)), nullptr);
 
     if (is_new) {
@@ -575,12 +771,11 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
                        : cursor_kind == CXCursor_EnumDecl ? TagKind::Enum
                                                           : TagKind::Struct;
         std::string name = take(clang_getCursorSpelling(declaration));
-        std::string spelled = take(clang_getTypeSpelling(clang_getCursorType(declaration)));
 
         // libclang spells a tag with a name of its own as `struct tm`, a typedef-named one as the typedef, `div_t`,
         // and an unnamed one as `struct (unnamed at …)`.
-        bool own_name = spelled == std::string(tag_keyword(kind)) + " " + name;
-        std::string typedef_name = spelled.find(' ') == std::string::npos ? spelled : "";
+        bool own_name = spelling == std::string(tag_keyword(kind)) + " " + name;
+        std::string typedef_name = spelling.find(' ') == std::string::npos ? spelling : "";
         entry->second = own_name ? &_types.c_tag(kind, name) : &_types.anonymous_c_tag(kind, typedef_name);
         entry->second->c_place = place_of(declaration);
     }
@@ -616,7 +811,8 @@ void HeaderReader::collect_fields(CXType record, std::vector<Field> &out) {
     }
 }
 
-/** The in-memory C file: per header, a `#line` naming its `import c`, then the `#include`. */
+} // namespace
+
 std::string headers_source(const std::vector<CHeaderLine> &lines) {
     std::string source;
 
@@ -628,8 +824,6 @@ std::string headers_source(const std::vector<CHeaderLine> &lines) {
 
     return source;
 }
-
-} // namespace
 
 std::vector<std::string> directive_chunks(const Module &module) {
     std::vector<std::string> chunks;
@@ -807,27 +1001,6 @@ bool drop_unlisted(const Module &module, CDeclarations &c, CDeclarations file) {
 }
 
 /**
- * Report each misplaced `#include` of `module` (Module::misplaced_includes) that the preprocessor does not skip by
- * `skipped`, its parse's runs: Cove reads preprocessor lines at file scope, so cannot read one at its place (spec 2.4).
- *
- * @returns true if there was none.
- */
-bool report_misplaced_includes(const Module &module, const std::vector<std::pair<size_t, size_t>> &skipped) {
-    bool ok = true;
-
-    for (const Loc &loc : module.misplaced_includes) {
-        if (!module.is_skipped(loc.line, skipped)) {
-            error(loc, "an #include inside a declaration or a body cannot be read where it stands; define the list as a "
-                       "macro in a header, as in '#define OPS(X) X(1) X(2)', and expand it here, as in 'OPS(CASE)' "
-                       "(spec 2.4)");
-            ok = false;
-        }
-    }
-
-    return ok;
-}
-
-/**
  * Fill `module.c_exported` with what its own headers bring (spec 2.5), read after the headers of every module it
  * imports, directly or not, which keep what they bring; a name starting with `__` only when its lines list it (spec
  * 2.4). False after reporting libclang's errors or a listed name that none of its own headers brings.
@@ -851,13 +1024,10 @@ bool HeaderReader::read_exports(Module &module) {
         if (!parse(module, lines, key.starts_with("\n"), entry->second)) {
             return false;
         }
-    } else if (!report_misplaced_includes(module, entry->second.skipped)) {
-        return false;
     }
 
     module.c_context = &entry->second;
     const std::vector<CDeclarations> &names = entry->second.names;
-    module.skipped = entry->second.skipped;
 
     // What its own lines bring is visible in the module alone, before what anything else brings (spec 2.4).
     for (size_t own : {OWN_DEFINES, OWN_INCLUDES}) {
@@ -914,16 +1084,24 @@ std::vector<CHeaderLine> HeaderReader::context(const Module &module, std::string
 }
 
 /**
+ * The text libclang reads as `module`'s C file: per header of `lines` a `#line` and its `#include`, then its own
+ * preprocessor lines (directives_source), whose starts go to `starts` when it is not null.
+ */
+std::string HeaderReader::context_source(const Module &module, const std::vector<CHeaderLine> &lines,
+                                         std::vector<unsigned> *starts) const {
+    return headers_source(lines) +
+           directives_source(module, static_cast<unsigned>(lines.size() * LINES_PER_HEADER) + 1, starts);
+}
+
+/**
  * Parse `module`'s C file, `lines` then its own preprocessor lines, each declaration into the entries of `out` its
- * file belongs to, with strict visibility if `strict`, and its skipped runs; false after reporting the module's
- * misplaced `#include`s, or else libclang's errors, which reading one at file scope may cause. Its object-like macros
- * are typed first.
+ * file belongs to, with strict visibility if `strict`; false after reporting libclang's errors.
+ * Its object-like macros are typed first.
  */
 bool HeaderReader::parse(const Module &module, const std::vector<CHeaderLine> &lines, bool strict, Context &out) {
     _headers = lines.size();
     _starts.clear();
-    std::string source = headers_source(lines) +
-                         directives_source(module, static_cast<unsigned>(_headers * LINES_PER_HEADER) + 1, &_starts);
+    std::string source = context_source(module, lines, &_starts);
     CXUnsavedFile file{_path.c_str(), source.data(), source.size()};
     CXIndex index = clang_createIndex(0, 0);
     CXTranslationUnit unit = nullptr;
@@ -939,8 +1117,7 @@ bool HeaderReader::parse(const Module &module, const std::vector<CHeaderLine> &l
 
     if (ok) {
         _own_file = clang_getFile(unit, _path.c_str());
-        read_skipped_runs(unit, out);
-        ok = report_misplaced_includes(module, out.skipped) && report_header_errors(unit);
+        ok = report_header_errors(unit);
     }
 
     if (ok) {
@@ -975,21 +1152,6 @@ bool HeaderReader::parse(const Module &module, const std::vector<CHeaderLine> &l
     clang_disposeIndex(index);
 
     return ok;
-}
-
-/** Record in `out` each run of the module's own lines that the preprocessor skips, by its first and last line. */
-void HeaderReader::read_skipped_runs(CXTranslationUnit unit, Context &out) const {
-    CXSourceRangeList *ranges = clang_getSkippedRanges(unit, _own_file);
-
-    for (unsigned i = 0; i < ranges->count; ++i) {
-        unsigned first = 0;
-        unsigned last = 0;
-        clang_getFileLocation(clang_getRangeStart(ranges->ranges[i]), nullptr, &first, nullptr, nullptr);
-        clang_getFileLocation(clang_getRangeEnd(ranges->ranges[i]), nullptr, &last, nullptr, nullptr);
-        out.skipped.emplace_back(directive_at(first), directive_at(last));
-    }
-
-    clang_disposeSourceRangeList(ranges);
 }
 
 /**
@@ -1073,8 +1235,9 @@ bool HeaderReader::load_cache() {
 
 /** Read the cache file's lines after its files (write_entries): the C tags, types, members, names, tags and macros. */
 void HeaderReader::read_entries(std::istream &in) {
-    std::vector<TagInfo *> tags{nullptr};  // by the index save_cache gave them; 0 is none
+    std::vector<TagInfo *> &tags = _tag_list;  // by the index save_cache gave them; 0 is none
     std::vector<const SemType *> types{nullptr};
+    auto tag_at = [&](const std::string &field) { return tags.at(std::stoul(field)); };
     Context *context = nullptr;  // the context whose names follow
     std::string word;
 
@@ -1086,6 +1249,8 @@ void HeaderReader::read_entries(std::istream &in) {
         int noreturn = 0;
         int function_like = 0;
         int names_type = 0;
+        int parenthesized = 0;
+        std::string uses;
         std::string name;
 
         if (word == "tag") {
@@ -1100,8 +1265,14 @@ void HeaderReader::read_entries(std::istream &in) {
             tags.push_back(own.empty() || own == "<anonymous>"
                                ? &_types.anonymous_c_tag(kind, own.empty() ? name : "")
                                : &_types.c_tag(kind, own));
+            _tag_ids.emplace(tags.back(), tags.size() - 1);
+        } else if (word == "usr") {
+            in >> index;
+            in.get();  // the space before the USR
+            std::getline(in, name);
+            _tags.emplace(name, tags.at(index));
         } else if (word == "type") {
-            types.push_back(read_type(in, tags, types));
+            types.push_back(read_type(in, tag_at, types));
         } else if (word == "place") {
             in >> index;
             CPlace &place = tags.at(index)->c_place;
@@ -1123,14 +1294,11 @@ void HeaderReader::read_entries(std::istream &in) {
             in.get();  // the space before the tag, which holds one
             std::getline(in, name);
             context->entry(index).tags.emplace(name, directive);
-        } else if (word == "skip") {
-            in >> index >> count;
-            context->skipped.emplace_back(index, count);
         } else if (word == "cmacro") {
             in >> name;
             _program.c_macros.insert(name);
         } else {
-            in >> index >> type >> must_use >> noreturn >> function_like >> names_type;
+            in >> index >> type >> must_use >> noreturn >> function_like >> names_type >> parenthesized >> uses;
             CDeclarations &c = context->entry(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
             CName entry{types.at(type), must_use != 0, noreturn != 0, word == "macro"};
@@ -1138,6 +1306,14 @@ void HeaderReader::read_entries(std::istream &in) {
             CName &read = names[name] = std::move(entry);
             read.function_like = function_like != 0;
             read.names_type = names_type != 0;
+            read.parenthesized = parenthesized != 0;
+
+            // `-` for none, else a 0 or 1 per parameter (CName::uses).
+            for (char flag : uses) {
+                if (flag != '-') {
+                    read.uses.push_back(flag == '1');
+                }
+            }
             in >> read.line >> read.col;
             in.get();  // the space before the file, which may contain spaces
             std::getline(in, read.file);
@@ -1161,17 +1337,18 @@ void HeaderReader::read_tag_fields(std::istream &in, TagInfo &tag, const std::ve
     }
 }
 
-/** Read the rest of a `type` line (write_type) and make its type from the `tags` and `types` read before it. */
-const SemType *HeaderReader::read_type(std::istream &in, const std::vector<TagInfo *> &tags,
+/** Read the rest of a `type` line (write_type) and make its type from `types`, read before it, and its tag field. */
+const SemType *HeaderReader::read_type(std::istream &in, const std::function<TagInfo *(const std::string &)> &tag_at,
                                        const std::vector<const SemType *> &types) {
     int kind = 0;
     int quals = 0;
     int builtin = 0;
     int variadic = 0;
-    size_t tag = 0;
+    std::string tag;
     size_t base = 0;
     size_t count = 0;
     int lanes = 0;
+    uint32_t bits = 0;
     in >> kind >> quals >> builtin >> variadic >> tag >> base >> count;
     std::vector<const SemType *> params(count);
 
@@ -1181,14 +1358,18 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::vector<TagIn
         param = types.at(index);
     }
 
-    in >> lanes;
+    in >> lanes >> bits;
 
     auto sem = static_cast<SemKind>(kind);
-    const SemType *type = sem == SemKind::Builtin    ? _types.builtin(static_cast<BuiltinKind>(builtin))
+    auto builtin_kind = static_cast<BuiltinKind>(builtin);
+    bool bit_int = builtin_kind == BuiltinKind::BitInt || builtin_kind == BuiltinKind::UnsignedBitInt;
+    const SemType *type = sem == SemKind::Builtin && bit_int
+                              ? _types.bit_int(builtin_kind == BuiltinKind::UnsignedBitInt, bits)
+                          : sem == SemKind::Builtin  ? _types.builtin(builtin_kind)
                           : sem == SemKind::Pointer  ? _types.pointer_to(types.at(base))
                           : sem == SemKind::Array    ? _types.array_of(types.at(base))
                           : sem == SemKind::Function ? _types.function(types.at(base), std::move(params), variadic != 0)
-                          : sem == SemKind::Tag      ? _types.tag_type(*tags.at(tag))
+                          : sem == SemKind::Tag      ? _types.tag_type(*tag_at(tag))
                           : sem == SemKind::Nullptr  ? _types.nullptr_type()
                           : sem == SemKind::Vector   ? _types.vector(types.at(base), static_cast<uint8_t>(lanes))
                                                      : _types.unknown();
@@ -1197,32 +1378,35 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::vector<TagIn
 }
 
 /**
- * The index of `type` in the cache file. On its first use, append to `out` the `type` lines of its parts, then its own:
- * kind, qualifiers, builtin, variadic flag, tag, base, the number and indexes of its parameters, and its lanes.
+ * The index of `type` in `ids`, numbered as they are written. On its first use, append to `out` the `type` lines of
+ * its parts, then its own: kind, qualifiers, builtin, variadic flag, the field `tag` writes for its tag, base, the
+ * number and indexes of its parameters, its lanes and its `_BitInt` width.
  */
-size_t HeaderReader::write_type(const SemType *type, std::ostream &out) {
-    if (auto found = _type_ids.find(type); found != _type_ids.end()) {
+size_t HeaderReader::write_type(const SemType *type, std::ostream &out,
+                                std::unordered_map<const SemType *, size_t> &ids,
+                                const std::function<std::string(const TagInfo *)> &tag) {
+    if (auto found = ids.find(type); found != ids.end()) {
         return found->second;
     }
 
     std::vector<size_t> params;
 
     for (const SemType *param : type->params) {
-        params.push_back(write_type(param, out));
+        params.push_back(write_type(param, out, ids, tag));
     }
 
-    size_t base = write_type(type->base, out);
+    size_t base = write_type(type->base, out, ids, tag);
     out << "type " << static_cast<int>(type->kind) << ' ' << static_cast<int>(type->quals) << ' '
-        << static_cast<int>(type->builtin) << ' ' << static_cast<int>(type->variadic) << ' ' << _tag_ids.at(type->tag)
-        << ' ' << base << ' ' << params.size();
+        << static_cast<int>(type->builtin) << ' ' << static_cast<int>(type->variadic) << ' ' << tag(type->tag) << ' '
+        << base << ' ' << params.size();
 
     for (size_t param : params) {
         out << ' ' << param;
     }
 
-    out << ' ' << static_cast<int>(type->lanes) << '\n';
-    size_t index = _type_ids.size();
-    _type_ids.emplace(type, index);
+    out << ' ' << static_cast<int>(type->lanes) << ' ' << type->bits << '\n';
+    size_t index = ids.size();
+    ids.emplace(type, index);
 
     return index;
 }
@@ -1267,17 +1451,21 @@ bool HeaderReader::save_cache() {
  */
 void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
     // Two USRs may share one tag (c_tag shares by kind and name), which is written once.
-    std::vector<const TagInfo *> tags;  // in index order; _tag_ids' own order follows addresses, which change per run
+    std::vector<TagInfo *> &tags = _tag_list;  // in index order; _tag_ids' own order follows addresses
+    auto tag_index = [this](const TagInfo *tag) { return std::to_string(_tag_ids.at(tag)); };
 
     for (const auto &[usr, tag] : _tags) {
         if (_tag_ids.emplace(tag, _tag_ids.size()).second) {
             tags.push_back(tag);
             head << "tag " << static_cast<int>(tag->kind) << ' ' << tag->name << '\n';
         }
+
+        // A question's parse finds a header's tag by its USR, also after a run that read this file.
+        body << "usr " << _tag_ids.at(tag) << ' ' << usr << '\n';
     }
 
     // A member's line ends in its file, which may contain spaces, so each member has a line of its own.
-    for (const TagInfo *tag : tags) {
+    for (const TagInfo *tag : tags | std::views::drop(1)) {
         if (!tag->c_place.file.empty()) {
             body << "place " << _tag_ids.at(tag) << ' ' << tag->c_place.line << ' ' << tag->c_place.col << ' '
                  << tag->c_place.file << '\n';
@@ -1287,8 +1475,8 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
             body << "fields " << _tag_ids.at(tag) << ' ' << tag->fields.size() << '\n';
 
             for (const Field &field : tag->fields) {
-                body << write_type(field.type, head) << ' ' << field.c_place.line << ' ' << field.c_place.col << ' '
-                     << field.name << ' ' << field.c_place.file << '\n';
+                body << write_type(field.type, head, _type_ids, tag_index) << ' ' << field.c_place.line << ' '
+                     << field.c_place.col << ' ' << field.name << ' ' << field.c_place.file << '\n';
             }
         }
     }
@@ -1303,10 +1491,17 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
             for (const auto &[word, names] : {std::pair{"typedef", &entry.typedefs}, {"value", &entry.values},
                                               {"macro", &entry.macros}}) {
                 for (const auto &[name, c] : *names) {
-                    body << word << ' ' << index << ' ' << write_type(c.type, head) << ' '
+                    std::string uses = c.uses.empty() ? "-" : "";
+
+                    for (bool used : c.uses) {
+                        uses += used ? '1' : '0';
+                    }
+
+                    body << word << ' ' << index << ' ' << write_type(c.type, head, _type_ids, tag_index) << ' '
                          << static_cast<int>(c.must_use) << ' ' << static_cast<int>(c.noreturn) << ' '
                          << static_cast<int>(c.function_like) << ' ' << static_cast<int>(c.names_type) << ' '
-                         << c.directive << ' ' << name << ' ' << c.line << ' ' << c.col << ' ' << c.file << '\n';
+                         << static_cast<int>(c.parenthesized) << ' ' << uses
+                         << ' ' << c.directive << ' ' << name << ' ' << c.line << ' ' << c.col << ' ' << c.file << '\n';
                 }
             }
 
@@ -1314,15 +1509,291 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                 body << "ctag " << index << ' ' << directive << ' ' << tag << '\n';
             }
         }
-
-        for (const auto &[start, end] : context.skipped) {
-            body << "skip " << start << ' ' << end << '\n';
-        }
     }
 
     for (const std::string &macro : _program.c_macros) {
         body << "cmacro " << macro << '\n';
     }
+}
+
+/** `clang_visitChildren`'s callback: append each child cursor to the `std::vector<CXCursor>` in `children`. */
+CXChildVisitResult visit_child(CXCursor cursor, CXCursor /*parent*/, CXClientData children) {
+    static_cast<std::vector<CXCursor> *>(children)->push_back(cursor);
+
+    return CXChildVisit_Continue;
+}
+
+/** The children of `cursor` of kind `kind`. */
+std::vector<CXCursor> children_of(CXCursor cursor, CXCursorKind kind) {
+    std::vector<CXCursor> children;
+    clang_visitChildren(cursor, visit_child, &children);
+    std::erase_if(children, [kind](CXCursor child) { return clang_getCursorKind(child) != kind; });
+
+    return children;
+}
+
+/**
+ * The parse of a question's C, `source`, for the C file of `key`: the last parse again when it was of that C file,
+ * whose headers its precompiled preamble keeps, else a new one; null when libclang cannot parse it.
+ */
+CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std::string &source) {
+    CXUnsavedFile file{_path.c_str(), source.data(), source.size()};
+
+    if (_question != nullptr && key == _question_key &&
+        clang_reparseTranslationUnit(_question, 1, &file, clang_defaultReparseOptions(_question)) == 0) {
+        return _question;
+    }
+
+    // A reparse that failed leaves a unit only disposal may use.
+    if (_question != nullptr) {
+        clang_disposeTranslationUnit(_question);
+        _question = nullptr;
+    }
+
+    _question_index = _question_index != nullptr ? _question_index : clang_createIndex(0, 0);
+    _question_key = key;
+    unsigned options = CXTranslationUnit_PrecompiledPreamble | CXTranslationUnit_SkipFunctionBodies |
+                       CXTranslationUnit_LimitSkipFunctionBodiesToPreamble;
+
+    if (clang_parseTranslationUnit2(_question_index, _path.c_str(), _args.data(), static_cast<int>(_args.size()),
+                                    &file, 1, options, &_question) != CXError_Success) {
+        _question = nullptr;
+    }
+
+    return _question;
+}
+
+/** Read the probes of a question's parse into an answer (MacroAnswer), with libclang's first error in the question. */
+MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit) {
+    MacroAnswer answer;
+
+    for (CXCursor top : children_of(clang_getTranslationUnitCursor(unit), CXCursor_TypedefDecl)) {
+        if (take(clang_getCursorSpelling(top)) == "__cove_type__" && clang_isInvalidDeclaration(top) == 0) {
+            answer.type = convert(clang_getTypedefDeclUnderlyingType(top));
+        }
+    }
+
+    for (CXCursor top : children_of(clang_getTranslationUnitCursor(unit), CXCursor_FunctionDecl)) {
+        std::string probe = take(clang_getCursorSpelling(top));
+
+        for (CXCursor body : probe == "__cove_stmt__" || probe == "__cove_value__"
+                                 ? children_of(top, CXCursor_CompoundStmt)
+                                 : std::vector<CXCursor>{}) {
+            for (CXCursor statement : children_of(body, CXCursor_DeclStmt)) {
+                std::vector<CXCursor> declared = children_of(statement, CXCursor_VarDecl);
+                std::ranges::copy(children_of(statement, CXCursor_FunctionDecl), std::back_inserter(declared));
+
+                // Every token of the expansion has the call's start as its expansion location, and one an argument
+                // gave has its own place in the call as its file location.
+                CXFile call_file = nullptr;
+                unsigned call = 0;
+                clang_getExpansionLocation(clang_getRangeStart(clang_getCursorExtent(statement)), &call_file, nullptr,
+                                           nullptr, &call);
+
+                for (CXCursor decl : declared) {
+                    bool valid = clang_isInvalidDeclaration(decl) == 0;
+                    const SemType *type = valid ? convert(clang_getCursorType(decl)) : _types.unknown();
+                    CXFile name_file = nullptr;
+                    unsigned name = 0;
+                    clang_getFileLocation(clang_getCursorLocation(decl), &name_file, nullptr, nullptr, &name);
+                    bool in_call = clang_File_isEqual(name_file, call_file) != 0 && name > call;
+
+                    if (probe == "__cove_stmt__") {
+                        answer.declares.push_back({take(clang_getCursorSpelling(decl)), type,
+                                                   in_call ? name - call : std::string::npos});
+                    } else if (valid) {
+                        answer.value = convert(clang_getPointeeType(clang_getCursorType(decl)));
+                    }
+                }
+            }
+        }
+    }
+
+    std::set<unsigned> error_lines;  // of the question
+
+    for (unsigned i = 0; i < clang_getNumDiagnostics(unit); ++i) {
+        CXDiagnostic diagnostic = clang_getDiagnostic(unit, i);
+        CXString file;
+        unsigned line = 0;
+        clang_getPresumedLocation(clang_getDiagnosticLocation(diagnostic), &file, &line, nullptr);
+
+        if (clang_getDiagnosticSeverity(diagnostic) >= CXDiagnostic_Error && take(file) == QUESTION_FILE) {
+            answer.problem = answer.problem.empty() ? take(clang_getDiagnosticSpelling(diagnostic)) : answer.problem;
+            error_lines.insert(line);
+        }
+
+        clang_disposeDiagnostic(diagnostic);
+    }
+
+    CXCursor root = clang_getTranslationUnitCursor(unit);
+    std::vector<CXCursor> tops = children_of(root, CXCursor_VarDecl);
+    std::ranges::copy(children_of(root, CXCursor_FunctionDecl), std::back_inserter(tops));
+
+    // A declaration of the question's own C other than a probe is the call's at file scope, unless libclang made it up
+    // to recover from an error on its line, as from `f(1);`, which it reads as a declaration without a type.
+    for (CXCursor top : tops) {
+        CXString file;
+        unsigned line = 0;
+        clang_getPresumedLocation(clang_getCursorLocation(top), &file, &line, nullptr);
+        bool own = take(file) == QUESTION_FILE && !take(clang_getCursorSpelling(top)).starts_with("__cove_") &&
+                   clang_isInvalidDeclaration(top) == 0 && !error_lines.contains(line);
+        answer.declares_at_file_scope = answer.declares_at_file_scope || own;
+    }
+
+    return answer;
+}
+
+const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &snippet,
+                                     const std::vector<TagInfo *> &cove_tags) {
+    std::string key;
+    std::vector<CHeaderLine> lines = context(module, key);
+    std::string digest = text_digest(key + "\n" + snippet);
+    auto [answer, is_new] = _answers.try_emplace(digest);
+
+    if (!is_new) {
+        return answer->second;
+    }
+
+    if (auto cached = _cached.find(digest); cached != _cached.end()) {
+        answer->second = decoded(cached->second, cove_tags);
+        _encoded[digest] = cached->second;
+
+        return answer->second;
+    }
+
+    // After the headers, so that the preamble holds them alone.
+    std::string source = context_source(module, lines, nullptr) + std::string(C_PRELUDE) + "\n#line 1 \"" +
+                         std::string(QUESTION_FILE) + "\"\n" + snippet;
+    CXTranslationUnit unit = question_unit(key, source);
+    _question_tags = cove_tags;
+    MacroAnswer unread;
+    unread.problem = "libclang cannot read the C headers";
+    answer->second = unit != nullptr ? read_answer(unit) : unread;
+    _encoded[digest] = unit != nullptr ? encoded(answer->second, cove_tags) : "";
+    _asked = true;
+    _question_tags.clear();
+
+    return answer->second;
+}
+
+/**
+ * An answer as save_answers writes it: its types (write_type), their tags by the header cache's index or as `c<k>` for
+ * the `k`th of `cove_tags`, then `result <type> <value> <declares_at_file_scope>`, a `declared <type> <at> <name>` line
+ * per name, `at` `-` when the expansion spells the name, and a `problem` line; "" for one whose types hold another tag,
+ * which only this run's parses know.
+ */
+std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags) {
+    std::ostringstream out;
+    std::unordered_map<const SemType *, size_t> ids{{nullptr, 0}};
+    bool kept = true;
+    auto tag_field = [&](const TagInfo *tag) {
+        auto cove = std::ranges::find(cove_tags, tag);
+        auto header = _tag_ids.find(tag);
+        kept = kept && (cove != cove_tags.end() || header != _tag_ids.end());
+
+        return cove != cove_tags.end() ? "c" + std::to_string(cove - cove_tags.begin())
+               : header != _tag_ids.end() ? std::to_string(header->second)
+                                          : "0";
+    };
+    size_t type = write_type(answer.type, out, ids, tag_field);
+    size_t value = write_type(answer.value, out, ids, tag_field);
+    std::vector<size_t> declared;
+
+    for (const MacroAnswer::Declared &name : answer.declares) {
+        declared.push_back(write_type(name.type, out, ids, tag_field));
+    }
+
+    out << "result " << type << ' ' << value << ' ' << static_cast<int>(answer.declares_at_file_scope) << '\n';
+
+    for (size_t i = 0; i < declared.size(); i++) {
+        const MacroAnswer::Declared &name = answer.declares[i];
+        std::string at = name.at == std::string::npos ? "-" : std::to_string(name.at);
+        out << "declared " << declared[i] << ' ' << at << ' ' << name.name << '\n';
+    }
+
+    out << "problem " << answer.problem << '\n';
+
+    return kept ? out.str() : "";
+}
+
+/** The answer that `text`, from encoded, holds for a question whose Cove tags are `cove_tags`. */
+MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<TagInfo *> &cove_tags) {
+    std::istringstream in(text);
+    std::vector<const SemType *> types{nullptr};
+    MacroAnswer answer;
+    auto tag_at = [&](const std::string &field) {
+        return field.starts_with("c") ? cove_tags.at(std::stoul(field.substr(1))) : _tag_list.at(std::stoul(field));
+    };
+
+    for (std::string word; in >> word;) {
+        size_t type = 0;
+        size_t value = 0;
+
+        if (word == "type") {
+            types.push_back(read_type(in, tag_at, types));
+        } else if (word == "result") {
+            in >> type >> value >> answer.declares_at_file_scope;
+            answer.type = types.at(type);
+            answer.value = types.at(value);
+        } else if (word == "declared") {
+            std::string at;
+            in >> type >> at;
+            in.get();  // the space before the name
+            std::string name;
+            std::getline(in, name);
+            answer.declares.push_back({name, types.at(type), at == "-" ? std::string::npos : std::stoul(at)});
+        } else if (word == "problem") {
+            in.get();  // the space before the problem, which holds spaces
+            std::getline(in, answer.problem);
+        }
+    }
+
+    return answer;
+}
+
+/**
+ * Read `cove-c-macros.cache` into `_cached`, when its first line is the digest of the rest and its second line the
+ * header cache's digest, which its tags' indexes and its questions' C files depend on: per answer, a line `answer
+ * <digest>`, then encoded's lines.
+ */
+void HeaderReader::load_answers() {
+    std::string text;
+
+    if (_program.c_headers_digest.empty() || !read_file(_c_dir + "/" + ANSWERS_FILE, text)) {
+        return;
+    }
+
+    size_t end = std::min(text.find('\n'), text.size());
+    std::istringstream in(text.substr(std::min(end + 1, text.size())));
+    std::string line;
+
+    if (text.substr(0, end) != text_digest(text.substr(end)) || !std::getline(in, line) ||
+        line != _program.c_headers_digest) {
+        return;
+    }
+
+    for (std::string digest; std::getline(in, line);) {
+        if (line.starts_with("answer ")) {
+            digest = line.substr(std::string_view("answer ").size());
+        } else {
+            _cached[digest] += line + "\n";
+        }
+    }
+}
+
+/** Write the answers this run used to `cove-c-macros.cache` (load_answers), when it asked a new question. */
+bool HeaderReader::save_answers() {
+    if (!_asked || _program.c_headers_digest.empty()) {
+        return true;
+    }
+
+    std::string text = "\n" + _program.c_headers_digest + "\n";
+
+    for (const auto &[digest, lines] : _encoded) {
+        text += lines.empty() ? "" : "answer " + digest + "\n" + lines;
+    }
+
+    return write_file(_c_dir + "/" + ANSWERS_FILE, text_digest(text) + text);
 }
 
 } // namespace
@@ -1356,8 +1827,35 @@ bool is_reserved_c_name(const std::string &key) {
     return key.substr(key.find(' ') + 1).starts_with("__");  // `struct __x` holds one space, a plain name none
 }
 
-bool read_c_headers(Program &program, const std::vector<std::string> &cflags, const std::string &c_dir) {
-    HeaderReader reader(program, cflags, c_dir);
+/** The reader of a check's C files, which CReader keeps for the questions after the headers. */
+struct CReader::State {
+    HeaderReader reader;
+
+    State(Program &program, const std::vector<std::string> &cflags, const std::string &c_dir)
+        : reader(program, cflags, c_dir) {}
+};
+
+CReader::CReader(Program &program, const std::vector<std::string> &cflags, const std::string &c_dir)
+    : _state(std::make_unique<State>(program, cflags, c_dir)), _program(program) {}
+
+CReader::~CReader() = default;
+
+const MacroAnswer &CReader::ask(const Module &module, const std::string &snippet,
+                                const std::vector<TagInfo *> &cove_tags) {
+    return _state->reader.ask(module, snippet, cove_tags);
+}
+
+const MacroAnswer &CReader::macro_call(const Module &module, const std::string &text) {
+    return ask(module, "typedef " + text + " __cove_type__;\nvoid __cove_stmt__(void) {\n    " + text + ";\n}\n", {});
+}
+
+bool CReader::save() {
+    return _state->reader.save_answers();
+}
+
+bool CReader::read() {
+    Program &program = _program;
+    HeaderReader &reader = _state->reader;
     bool cached = reader.load_cache();
 
     for (const auto &module : program.modules) {
@@ -1407,7 +1905,10 @@ bool read_c_headers(Program &program, const std::vector<std::string> &cflags, co
         drop_macros(module->c_visible);
     }
 
-    return cached || reader.save_cache();
+    bool saved = cached || reader.save_cache();
+    reader.load_answers();
+
+    return saved;
 }
 
 } // namespace cove

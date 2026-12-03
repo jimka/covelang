@@ -1,0 +1,16 @@
+// Dropped arguments (spec 2.4), without NDEBUG: assert's argument is compiled, so it is checked.
+import c "assert.h";
+
+struct Arena {
+    char *_top;
+#ifndef NDEBUG
+    char *_last;
+#endif
+}
+
+int grow(Arena *arena, void *p) {
+    assert((char *)p == arena._last);
+    assert(arena._lsat > 0);
+
+    return 0;
+}

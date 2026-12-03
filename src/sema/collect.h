@@ -27,13 +27,17 @@ bool collect_declarations(Program &program);
  */
 class ModuleTypeOracle : public TypeOracle {
 public:
-    explicit ModuleTypeOracle(const Module &module) : _module(module) {}
+    ModuleTypeOracle(const Module &module, CReader &reader) : _module(module), _reader(reader) {}
 
     bool names_type(std::string_view module, std::string_view name) const override;
     bool names_generic_function(std::string_view module, std::string_view name) const override;
+    const CName *function_macro(std::string_view name) const override;
+    const MacroAnswer *macro_call(std::string_view name, const std::string &text) const override;
+    bool macro_declares_at_file_scope(std::string_view name, const std::string &text) const override;
 
 private:
     const Module &_module;
+    CReader &_reader;
 };
 
 } // namespace cove

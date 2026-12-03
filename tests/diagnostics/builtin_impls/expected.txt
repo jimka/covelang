@@ -1,25 +1,26 @@
-main.cove:7:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int', to vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)
-main.cove:8:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int', to vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)
-main.cove:9:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int', to vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)
-main.cove:10:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int', to vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)
-main.cove:11:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int', to vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)
-main.cove:12:1: error: 'int' takes no impl of 'Ord' from std::ops: C defines its operators (spec 3.8, 8.8)
-main.cove:13:1: error: 'const char *' takes no impl of 'Eq' from std::ops: C defines its operators (spec 3.8, 8.8)
-main.cove:15:26: error: 'unsigned long' already has a function named 'f' (spec 3.2)
-main.cove:14:19: note: previous definition is here
-main.cove:17:1: error: 'div_t' already implements trait 'Show' (spec 3.3)
-main.cove:16:1: note: previous impl is here
-main.cove:20:1: error: 'int' is not generic, so its impl takes no type parameters (spec 8.6)
-main.cove:21:12: error: module 'show' has no declaration named 'Nope'
-main.cove:22:15: error: module 'show' has no declaration named 'Gone'
-main.cove:23:6: error: 'Gone' is not a struct; impl blocks attach functions to structs (spec 3)
-main.cove:24:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int', to vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)
-main.cove:29:6: error: 'struct Hold<struct Q_end *>' has the C name form 'main__Hold__main__Q_end_ptr' of 'struct Hold<struct Q> *', so their impls' functions would share C names (spec 8.5)
-main.cove:28:6: note: 'struct Hold<struct Q> *' gets it in this impl
-main.cove:32:1: error: 'float<4>' takes no impl of 'Add' from std::ops: C defines its operators (spec 3.8, 8.8)
-main.cove:34:12: error: a vector has 3 lanes or a power of two lanes, at most 64 bytes in all, so 'float<5>' does not fit (spec 7.11)
-main.cove:34:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int', to vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)
-main.cove:35:12: error: a vector's lane count is a decimal integer literal, as in 'float<4>' (spec 7.11)
-main.cove:35:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int', to vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)
+main.cove:7:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int' but '_BitInt' and '_Complex' ones, to vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)
+main.cove:8:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int' but '_BitInt' and '_Complex' ones, to vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)
+main.cove:9:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int' but '_BitInt' and '_Complex' ones, to vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)
+main.cove:10:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int' but '_BitInt' and '_Complex' ones, to vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)
+main.cove:11:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int' but '_BitInt' and '_Complex' ones, to vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)
+main.cove:12:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int' but '_BitInt' and '_Complex' ones, to vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)
+main.cove:13:1: error: 'int' takes no impl of 'Ord' from std::ops: C defines its operators (spec 3.8, 8.8)
+main.cove:14:1: error: 'const char *' takes no impl of 'Eq' from std::ops: C defines its operators (spec 3.8, 8.8)
+main.cove:16:26: error: 'unsigned long' already has a function named 'f' (spec 3.2)
+main.cove:15:19: note: previous definition is here
+main.cove:18:1: error: 'div_t' already implements trait 'Show' (spec 3.3)
+main.cove:17:1: note: previous impl is here
+main.cove:21:1: error: 'int' is not generic, so its impl takes no type parameters (spec 8.6)
+main.cove:22:12: error: module 'show' has no declaration named 'Nope'
+main.cove:23:15: error: module 'show' has no declaration named 'Gone'
+main.cove:24:6: error: 'Gone' is not a struct; impl blocks attach functions to structs (spec 3)
+main.cove:25:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int' but '_BitInt' and '_Complex' ones, to vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)
+main.cove:30:6: error: 'struct Hold<struct Q_end *>' has the C name form 'main__Hold__main__Q_end_ptr' of 'struct Hold<struct Q> *', so their impls' functions would share C names (spec 8.5)
+main.cove:29:6: note: 'struct Hold<struct Q> *' gets it in this impl
+main.cove:33:1: error: 'float<4>' takes no impl of 'Add' from std::ops: C defines its operators (spec 3.8, 8.8)
+main.cove:35:12: error: a vector has 3 lanes or a power of two lanes, at most 64 bytes in all, so 'float<5>' does not fit (spec 7.11)
+main.cove:35:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int' but '_BitInt' and '_Complex' ones, to vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)
+main.cove:36:12: error: a vector's lane count is a decimal integer literal, as in 'float<4>' (spec 7.11)
+main.cove:36:1: error: impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int' but '_BitInt' and '_Complex' ones, to vector types, and to unqualified pointer types such as 'const char *' (spec 3.8, 7.11)
 show.cove:4:1: error: 'unsigned long' already implements trait 'Show' (spec 3.3)
-main.cove:19:1: note: previous impl is here
+main.cove:20:1: note: previous impl is here

@@ -502,7 +502,8 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
 }
 
 /**
- * Lex every module, read the C headers with each module's preprocessor lines, then parse, collect, resolve and
+ * Lex every module, drop the lines the C compiler's `#if`s skip, read the C headers with each module's preprocessor
+ * lines, then parse, collect, resolve and
  * type-check every module, then report the names resolution could not place, asking the C compiler about those no
  * header declares, then find the unused imports for the warning or the index that asks, then print the C and write it
  * into `c_dir`. Each stage runs only if the previous one succeeded, except that `check_only` goes on past function
@@ -519,27 +520,37 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
 bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::string &c_dir,
                 std::vector<std::string> &c_files, bool check_only, std::ostream *index, const std::string &extract) {
     bool ok = true;
+    cove::CReader reader(program, cmd.cflags, c_dir);
+    program.c_reader = &reader;
+
+    // libclang's answers are kept whatever the result, as the checks of an edited program ask them again.
+    auto done = [&](bool result) {
+        program.c_reader = nullptr;
+
+        return reader.save() && result;
+    };
 
     // Before the headers, which are read with each module's own preprocessor lines.
     for (const auto &module : program.modules) {
         ok = cove::lex_module(*module) && ok;
     }
 
-    if (!ok || !cove::read_c_headers(program, cmd.cflags, c_dir)) {
-        return false;
+    // The C compiler decides the lines `#if` keeps before anything reads them, libclang included (spec 2.4).
+    if (!ok || !cove::decide_conditionals(program, cmd, c_dir) || !reader.read()) {
+        return done(false);
     }
 
     for (const auto &module : program.modules) {
-        cove::ModuleTypeOracle oracle(*module);
+        cove::ModuleTypeOracle oracle(*module, reader);
         ok = cove::parse_module_declarations(*module, oracle) && ok;
     }
 
     if (!ok || !cove::collect_declarations(program) || !cove::collect_tests(program)) {
-        return false;
+        return done(false);
     }
 
     for (const auto &module : program.modules) {
-        cove::ModuleTypeOracle oracle(*module);
+        cove::ModuleTypeOracle oracle(*module, reader);
         ok = cove::parse_module_bodies(*module, oracle, check_only) && ok;
     }
 
@@ -586,7 +597,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
         cove::write_index(program, *index, clean ? &unused : nullptr);
     }
 
-    return ok && cove::emit_program(program, check_only ? "" : c_dir, c_files);
+    return done(ok && cove::emit_program(program, check_only ? "" : c_dir, c_files));
 }
 
 /** Generate C into `out_dir` and, if `exe` is not empty, compile it. */

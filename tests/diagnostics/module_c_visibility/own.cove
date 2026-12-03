@@ -46,9 +46,9 @@ void clash() {
 
 #undef OWN_SIZE
 
-#if 1
-int extra() { return 1; }
-#endif
+int extra() {
+#define OWN_INNER 1
+    return OWN_INNER; }
 #define OWN_LATE 2
 static int late[OWN_LATE];
 
@@ -93,7 +93,8 @@ struct Ops { int (*own_twice)(int); }
 int call_ops(struct Ops ops) { return ops.own_twice(3); }
 
 #define own_pick(x) (x)
-#define own_id(x) (x)
+// It pastes its argument into a name, so C cannot type a call with stand-ins (spec 2.4).
+#define own_ref(name) own_##name
 
 trait PickA {
     int own_pick(int v);
@@ -113,10 +114,10 @@ impl PickB for Picker {
     int own_pick(int v) { return v; }
 }
 
-int pick(Picker p, Picker *q) {
-    Picker r = { .OWN_LEN = 1 };
-    typeof(own_id(r)) u = { .v.OWN_LEN = 1 };
+int pick(Picker p, Picker *own_q) {
+    Picker own_r = { .OWN_LEN = 1 };
+    typeof(own_ref(r)) u = { .v.OWN_LEN = 1 };
     (void)u;
 
-    return p.own_pick(1) + p.own_twice(2) + r.v + own_id(q)->OWN_LEN + own_id(q)->own_twice(4);
+    return p.own_pick(1) + p.own_twice(2) + own_r.v + own_ref(q)->OWN_LEN + own_ref(q)->own_twice(4);
 }

@@ -102,12 +102,12 @@ waits 9
 stop_watcher
 
 # Only the arguments taken as the flag leave the runs' command line, each of them, so that no run watches too: a
-# `--watch` that is an option's value stays.
+# `--watch` that is an option's value stays, and the C compiler, deciding the fixture's `#if` lines, rejects it.
 : >log
 timeout 300 "$COVE" check --watch --watch --cflag --watch </dev/null >log 2>&1 &
 watcher=$!
 waits 1
-grep -q 'waiting for changes (exit status 0)' log
+grep -q 'waiting for changes (exit status' log
 if pgrep -f -- 'check --watch --cflag --watch$' >/dev/null; then echo "a run watches too" >&2; exit 1; fi
 stop_watcher
 

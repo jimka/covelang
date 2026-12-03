@@ -20,6 +20,17 @@
 
 namespace cove {
 
+/** The first type parameter `type` is or holds, through pointers, function types and instances; else null. */
+const SemType *type_param_in(const SemType *type);
+
+/** The C a value question about a macro call writes before its probe (Checker::macro_call_type, spec 2.4). */
+struct MacroQuestion {
+    std::vector<TagInfo *> tags;     // the Cove tags its arguments reach, as CReader::ask takes them
+    std::vector<TagInfo *> defined;  // those it defines, which they hold by value
+    std::string declarations;        // `struct main__Node;` per tag
+    std::string definitions;         // `struct main__Node { … };` per defined tag, inner ones first
+};
+
 /** The outcome of looking up member `m` in a struct or union (spec 3.4 steps 2–5, 4.1 rule 3, 5.2). */
 struct MemberLookup {
     enum class Outcome : uint8_t {
@@ -203,6 +214,12 @@ private:
     bool reject_lane_group_operation(const Expr *operand, const std::string &op);
     const SemType *comma_type(Expr *expr);
     const SemType *call_type(Expr *expr);
+    const SemType *macro_call_type(Expr *call);
+    std::string question_argument(Expr *arg, MacroQuestion &question, std::string &why);
+    void add_cove_tags(const SemType *type, bool by_value, MacroQuestion &question);
+
+    /** Warn that Cove cannot tell the type of `operand`, a call in _untyped_calls, and what `use` at `loc` does then. */
+    void note_untyped_call(const Expr *operand, const std::string &use, const Loc &loc);
     const SemType *function_result(const SemType *callee);
     static void check_forwarding(Expr *call);
     const SemType *index_type(Expr *expr);
@@ -231,6 +248,7 @@ private:
     const SemType *lower_type(Type *type);
     const SemType *lower_base(Type *base);
     const SemType *lower_vector(Type *type);
+    const SemType *lower_bit_int(const Type &base);
     const SemType *lower_named(NamePath &path);
     const SemType *lower_tag(const TagDecl *tag);
     std::vector<const SemType *> type_arguments(NamePath &path);
@@ -340,6 +358,9 @@ private:
 
     /** The statement being checked; `?.` and `??` record their temporaries on it (spec 7.4). Null outside bodies. */
     Stmt *_statement = nullptr;
+
+    /** Each macro call whose value Cove cannot type, with the reason (spec 2.4). */
+    std::unordered_map<const Expr *, std::string> _untyped_calls;
 
     /** How many misplaced multi-value calls were reported, so a later error about the same value can be skipped. */
     int _misplaced_calls = 0;

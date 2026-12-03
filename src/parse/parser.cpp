@@ -127,9 +127,78 @@ bool lex_module(Module &module) {
         }
     }
 
-    module.misplaced_includes = misplaced_includes(module.tokens);
-
     return true;
+}
+
+void drop_skipped_lines(Module &module, const std::vector<bool> &kept) {
+    const std::vector<std::pair<uint32_t, uint32_t>> &lines = module.directive_lines;
+
+    // A run starts after a line that is read and turns the lines after it off, and ends before the next line that
+    // turns them on again.
+    for (size_t k = 0; k < kept.size(); k++) {
+        size_t end = k + 1;
+
+        while (end < kept.size() && !kept[end]) {
+            end++;
+        }
+
+        uint32_t last = end < kept.size() ? lines[end].first - 1 : module.tokens.back().loc.line;
+
+        if (!kept[k] && (k == 0 || kept[k - 1]) && lines[k].second < last) {
+            module.skipped.emplace_back(lines[k].second + 1, last);
+        }
+    }
+
+    std::vector<Token> tokens;
+    std::vector<std::pair<uint32_t, uint32_t>> kept_lines;
+    bool active = true;  // the lines after the last preprocessor line met are kept
+    size_t index = 0;
+
+    for (const Token &token : module.tokens) {
+        bool directive = token.kind == TokenKind::Directive;
+        bool keep = token.kind == TokenKind::Eof || (active && !(directive && is_conditional_directive(token.text)));
+
+        if (directive && keep) {
+            kept_lines.push_back(lines[index]);
+        }
+
+        if (directive) {
+            active = kept[index++];
+        }
+
+        (keep ? tokens : module.skipped_tokens).push_back(token);
+    }
+
+    module.tokens = std::move(tokens);
+    module.directive_lines = std::move(kept_lines);
+}
+
+bool report_misplaced_includes(const Module &module) {
+    std::vector<Loc> misplaced = misplaced_includes(module.tokens);
+
+    for (const Loc &loc : misplaced) {
+        error(loc, "an #include inside a declaration or a body cannot be read where it stands; define the list as a "
+                   "macro in a header, as in '#define OPS(X) X(1) X(2)', and expand it here, as in 'OPS(CASE)' "
+                   "(spec 2.4)");
+    }
+
+    return misplaced.empty();
+}
+
+/**
+ * The tokens from `begin` up to `end`, indexes into the module's tokens, with one space where the source has
+ * whitespace or a comment between two, as C's preprocessor keeps them for `#` (C23 6.10.4.2).
+ */
+std::string Parser::tokens_text(size_t begin, size_t end) const {
+    std::string text;
+
+    for (size_t i = begin; i < end; i++) {
+        const Token &before = _tokens[i > begin ? i - 1 : i];
+        bool apart = i > begin && _tokens[i].loc.offset > before.loc.offset + before.text.size();
+        text += (apart ? " " : "") + std::string(_tokens[i].text);
+    }
+
+    return text;
 }
 
 bool parse_module_declarations(Module &module, const TypeOracle &oracle) {
@@ -392,7 +461,71 @@ bool Parser::at_type_name_start(size_t ahead) const {
         return contains(TYPE_START_KEYWORDS, tok.text) || at_self_type(ahead);
     }
 
-    return path_names_type(ahead) && !at_generic_head(ahead);
+    return (path_names_type(ahead) && !at_generic_head(ahead)) || at_macro_type(ahead);
+}
+
+/**
+ * The macro call `ahead` tokens on, a name and `(`, as a question writes it: the name, `(`, the tokens up to the
+ * matching `)` (tokens_text), `)`; empty when the parentheses do not close.
+ */
+std::string Parser::macro_call_text(size_t ahead) const {
+    size_t open = _pos + ahead + 1;
+    int depth = 0;
+
+    for (size_t i = open; i < _tokens.size() && _tokens[i].kind != TokenKind::Eof; i++) {
+        depth += static_cast<int>(_tokens[i].is("(")) - static_cast<int>(_tokens[i].is(")"));
+
+        if (depth == 0) {
+            return std::string(peek(ahead).text) + "(" + tokens_text(open + 1, i) + ")";
+        }
+    }
+
+    return "";
+}
+
+/**
+ * Per argument of the macro call whose name is the token at index `name`, the offset in the call's text
+ * (macro_call_text) of the `,` or `)` that ends it.
+ */
+std::vector<size_t> Parser::macro_argument_ends(size_t name) const {
+    std::vector<size_t> ends;
+    size_t offset = _tokens[name].text.size() + 1;  // after the name and `(`
+    int depth = 0;
+
+    for (size_t i = name + 2; i < _tokens.size() && _tokens[i].kind != TokenKind::Eof; i++) {
+        const Token &before = _tokens[i - 1];
+        depth += static_cast<int>(_tokens[i].is("(")) - static_cast<int>(_tokens[i].is(")"));
+
+        // The `)` follows the last argument's text without a space.
+        if (depth < 0) {
+            ends.push_back(offset);
+            break;
+        }
+
+        offset += i > name + 2 && _tokens[i].loc.offset > before.loc.offset + before.text.size() ? 1 : 0;
+
+        if (depth == 0 && _tokens[i].is(",")) {
+            ends.push_back(offset);
+        }
+
+        offset += _tokens[i].text.size();
+    }
+
+    return ends;
+}
+
+/** libclang's answer for the call of an unqualified function-like macro `ahead` tokens on (spec 2.4); else null. */
+const MacroAnswer *Parser::macro_answer(size_t ahead) const {
+    std::string text = path_length(ahead) == 1 && at("(", ahead + 1) ? macro_call_text(ahead) : "";
+
+    return text.empty() ? nullptr : _oracle.macro_call(peek(ahead).text, text);
+}
+
+/** True at a call of a function-like macro that names a type, `VEC(int)` (spec 2.4). */
+bool Parser::at_macro_type(size_t ahead) const {
+    const MacroAnswer *answer = macro_answer(ahead);
+
+    return answer != nullptr && answer->type != nullptr;
 }
 
 /**
@@ -440,6 +573,10 @@ bool Parser::at_declaration_start(bool &force_type_name, size_t ahead) const {
 
     if (path_names_type(i)) {
         return !at_generic_head(i);
+    }
+
+    if (at_macro_type(i)) {
+        return true;
     }
 
     force_type_name = at_identifier(i + path_length(i));

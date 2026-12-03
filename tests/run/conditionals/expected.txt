@@ -1,0 +1,2 @@
+2 16 3
+f(x) slot.value a + b
