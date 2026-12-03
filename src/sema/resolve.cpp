@@ -1880,6 +1880,8 @@ bool resolve_names(Program &program) {
         Resolver(*module, program, warn).run();
     }
 
+    stop_since(errors_before);  // any error stops name resolution
+
     return error_count() == errors_before;
 }
 

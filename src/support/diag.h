@@ -49,6 +49,29 @@ void error_general(const std::string &message);
 /** Report an error and throw FatalError. */
 [[noreturn]] void fatal(const Loc &loc, const std::string &message);
 
+/**
+ * Report an error that stops its stage without throwing, as a name bound twice does: like a fatal one, it is the
+ * stopping error unless one is kept already (stopping_error).
+ */
+void error_stopping(const Loc &loc, const std::string &message);
+
+/**
+ * Keep the first error counted since error_count() was `count`, if any, as the stopping error unless one counted
+ * before it is kept already: for a stage that stops at any error, where it decides so.
+ */
+void stop_since(int count);
+
+/** Forget the stopping error, as the check goes on past it: the bodies `cove check` recovers from. */
+void forget_stopping_error();
+
+/**
+ * The error that stopped the check, as `<path>:<line>:<col>: <message>` or, without a place, `<message>`: the first,
+ * in the order they were counted, of the fatal, general and error_stopping errors and those stop_since took, since the
+ * start or forget_stopping_error; empty for none. An error that stops nothing, as a name holding `__` in a declaration,
+ * is never it.
+ */
+const std::string &stopping_error();
+
 /** Number of errors reported so far. */
 int error_count();
 

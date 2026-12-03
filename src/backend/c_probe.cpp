@@ -864,7 +864,11 @@ bool decide_conditionals(Program &program, const CcCommand &cmd, const std::stri
 
     // Every probe is asked again when one has no answer, so the cache lists the files of each answer it holds.
     if (!modules.empty() && !read_kept(cache, key, texts, kept, files)) {
+        int errors_before = error_count();  // the probe reports errors only when it fails, so each stops it
+
         if (!run_kept_probe(cmd, c_dir, texts, first_conditional(*modules[0])->loc, kept, files)) {
+            stop_since(errors_before);
+
             return false;
         }
 

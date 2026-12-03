@@ -239,9 +239,9 @@ bool report_misplaced_includes(const Module &module) {
     std::vector<Loc> misplaced = misplaced_includes(module.tokens);
 
     for (const Loc &loc : misplaced) {
-        error(loc, "an #include inside a declaration or a body cannot be read where it stands; define the list as a "
-                   "macro in a header, as in '#define OPS(X) X(1) X(2)', and expand it here, as in 'OPS(CASE)' "
-                   "(spec 2.4)");
+        error_stopping(loc, "an #include inside a declaration or a body cannot be read where it stands; define the "
+                            "list as a macro in a header, as in '#define OPS(X) X(1) X(2)', and expand it here, as in "
+                            "'OPS(CASE)' (spec 2.4)");
     }
 
     return misplaced.empty();
@@ -326,8 +326,8 @@ bool parse_module_expressions(Module &module, const TypeOracle &oracle) {
         std::string read = early.macro ? "a call of the C macro" : early.answer ? "a type" : "a name";
         std::string made = early.macro ? "a Cove name" : now ? "a type" : "a value";
         std::string name = (early.module.empty() ? "" : early.module + "::") + early.name;
-        error(early.loc, "Cove read '" + name + "' here as " + read + ", as it reads this declaration before the "
-                         "module's declarations and imports, which make it " + made + " (spec 2.3)");
+        error_stopping(early.loc, "Cove read '" + name + "' here as " + read + ", as it reads this declaration before "
+                                  "the module's declarations and imports, which make it " + made + " (spec 2.3)");
         ok = false;
     }
 

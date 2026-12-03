@@ -406,7 +406,7 @@ private:
 /** Record a file-level binding in `bindings`, where each was introduced; binding a name twice is an error. */
 bool bind_name(std::unordered_map<std::string, Loc> &bindings, const std::string &name, const Loc &loc) {
     if (auto it = bindings.find(name); it != bindings.end()) {
-        error(loc, "'" + name + "' is already bound by another import in this file");
+        error_stopping(loc, "'" + name + "' is already bound by another import in this file");
         note(it->second, "previous binding is here");
 
         return false;
@@ -615,6 +615,7 @@ bool collect_declarations(Program &program) {
 
     collect_impls(program);
     claim_symbol_names(program);
+    stop_since(errors_before);  // any error stops collection
 
     return error_count() == errors_before;
 }
