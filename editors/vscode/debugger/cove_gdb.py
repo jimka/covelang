@@ -5,11 +5,15 @@
 """
 gdb support for Cove programs: Cove names in backtraces, and the values of std's Str, String, Vec, SmallVec and Error.
 
-Load it with `source cove_gdb.py`; the VS Code extension adds that command to every cppdbg launch. Frames and the
-containers' printers go by the names file the build writes beside the executable (`<executable>.cove-names`); a name
-it does not list keeps its C name. The printers read the fields of lib/std/string.cove, vec.cove and error.cove, so a
-change to those layouts changes this file too.
+Load it with `source cove_gdb.py`; the VS Code extension adds that command to every cppdbg launch. Every build writes
+a names file beside the executable (`<executable>.cove-names`), which lists each function and copy it prints under its
+own C name. A frame goes by the names file beside the object that holds its code, a shared library's or the
+executable's, and the containers' printers by the executable's; a name the file does not list, and every name of an
+object without one, keeps its C name. The printers read the fields of lib/std/string.cove, vec.cove and error.cove, so
+a change to those layouts changes this file too. It needs Python 3.9 or later: no annotation is evaluated at load.
 """
+
+from __future__ import annotations
 
 import functools
 import os
@@ -21,9 +25,9 @@ import gdb.printing
 import gdb.types
 from gdb.FrameDecorator import FrameDecorator
 
-# The suffixes of the copies the backend prints (inline, always-inline, va_list variant), which the names file leaves
-# out: a copy is listed under its function's C name.
-COPY_SUFFIX: re.Pattern[str] = re.compile(r"__(?:inline|always_inline|va)__$")
+# A C name followed by a compiler clone's suffix, such as `.constprop.0` or `.cold`; group 1 is the name. No C
+# identifier holds a `.`, so the suffix is taken off before the lookup, as the profile converter does.
+CLONE: re.Pattern[str] = re.compile(r"^([A-Za-z_]\w*)\.")
 # The Cove names of the instances whose values ElementsPrinter shows.
 ELEMENTS: tuple[str, ...] = ("std::vec::Vec<", "std::vec::SmallVec<")
 # How many bytes of a string a value shows: enough to recognize it, little enough to read even from a broken value.
@@ -34,12 +38,12 @@ CHILDREN_MAX: int = 1000
 DOMAINS: dict[int, str] = {1: "ERRNO", 2: "STD"}
 
 
-def names_of(executable: str | None) -> dict[str, dict[str, str]]:
+def names_of(objfile: str | None) -> dict[str, dict[str, str]]:
     """
-    The `function` and `type` maps of an executable's names file, each from a C name to its Cove name, read again when
-    the file's modification time changes; both are empty without one.
+    The `function` and `type` maps of the names file beside an executable or shared library, each from a C name to its
+    Cove name, read again when the file's modification time changes; both are empty without one.
     """
-    path = f"{executable}.cove-names" if executable else ""
+    path = f"{objfile}.cove-names" if objfile else ""
 
     try:
         return read_names(path, os.stat(path).st_mtime_ns)
@@ -56,18 +60,10 @@ def read_names(path: str, _stamp: int) -> dict[str, dict[str, str]]:
 
     with open(path, encoding="utf-8") as lines:
         for line in lines:
-            kind, c_name, cove = line.rstrip("\n").split("\t")
+            kind, c_name, cove, _line = line.rstrip("\n").split("\t")
             maps[kind][c_name] = cove
 
     return maps
-
-
-def cove_name(name: str, names: dict[str, str]) -> str:
-    """
-    The Cove name `names` gives a C function or one of its copies, `std::vec::Vec<int>::push` for
-    `std__vec__Vec__push__int`; else the C name, which is the true symbol.
-    """
-    return names.get(COPY_SUFFIX.sub("", name), name)
 
 
 def quoted(pointer: gdb.Value, length: int) -> str:
@@ -161,9 +157,16 @@ class ElementsPrinter:
 
     def to_string(self) -> str:
         """
-        The length and capacity.
+        The length and capacity: a SmallVec's inline capacity, the length of `_small`, while its elements are inline.
+        A SmallVec has no `_data`; its `_small` is a member of an anonymous union, which `fields()` does not name.
         """
-        return f"len {int(self.value['_len'])}, cap {int(self.value['_cap'])}"
+        length = int(self.value["_len"])
+        names = [field.name for field in self.value.type.strip_typedefs().fields()]
+
+        if "_data" not in names and int(self.value["_cap"]) == 0:
+            return f"len {length}, cap {self.value['_small'].type.range()[1] + 1}, inline"
+
+        return f"len {length}, cap {int(self.value['_cap'])}"
 
     def children(self) -> Iterator[tuple[str, gdb.Value]]:
         """
@@ -202,6 +205,20 @@ class ErrorPrinter:
         return "success" if code == 0 else f"code {code}, domain {DOMAINS.get(domain, domain)}"
 
 
+def linkage_name(frame: gdb.Frame) -> str | None:
+    """
+    The C name of a frame's function as the object spells it. Without debug information gdb names a frame by its
+    symbol, which it reads as Ada would, `geo.sum` for `geo__sum`, unless `print demangle` is off.
+    """
+    demangle = gdb.parameter("print demangle")
+    gdb.execute("set print demangle off", to_string=True)
+
+    try:
+        return frame.name()
+    finally:
+        gdb.execute(f"set print demangle {'on' if demangle else 'off'}", to_string=True)
+
+
 class CoveFrame(FrameDecorator):
     """
     A frame shown with the Cove name of its function.
@@ -209,12 +226,23 @@ class CoveFrame(FrameDecorator):
 
     def function(self) -> str | int | None:
         """
-        The Cove name of the frame's function, or what gdb gives when the names file does not list it.
+        The Cove name of the frame's function, from the names file beside the object that holds the frame's code, by
+        its linkage name with a compiler clone's suffix taken off, or what gdb gives when that file does not list it.
         """
         name = super().function()
-        names = names_of(gdb.current_progspace().filename)["function"]
 
-        return cove_name(name, names) if isinstance(name, str) else name
+        if not isinstance(name, str):
+            return name
+
+        symbol = linkage_name(self.inferior_frame()) or name
+
+        if clone := CLONE.match(symbol):
+            symbol = clone[1]
+
+        # solib_name is None for an address of the executable itself.
+        objfile = gdb.solib_name(self.inferior_frame().pc()) or gdb.current_progspace().filename
+
+        return names_of(objfile)["function"].get(symbol, name)
 
     def filename(self) -> str | None:
         """

@@ -431,7 +431,7 @@ void emit_instance_definition(CWriter &out, Instances &instances, const TagInfo 
     std::string attrs = attributes_text(def.attrs);
 
     std::string name = instance.sym->module->name + "::" + without_keyword(instance.name);
-    instances.debug_names.push_back({"type", Instances::struct_name(instance), name});
+    instances.debug_names.push_back({"type", Instances::struct_name(instance), name, std::to_string(def.loc.line)});
     out.sync(def.loc);
     out.write("struct " + (attrs.empty() ? "" : attrs + " ") + Instances::struct_name(instance) + " {\n" +
               members_text(&def, 1) + "};\n");
@@ -851,7 +851,8 @@ void emit_header_copies(CWriter &out, const Program &program, const Module &modu
         for (bool always : {false, true}) {
             if (exported_function && (always ? sym->definition->forced_copy : sym->is_exported_inline())) {
                 CWriter copy;
-                emit_function_definition(copy, *sym->definition, inline_copy_head(*sym->definition, always));
+                emit_function_definition(copy, *sym->definition, inline_copy_head(*sym->definition, always),
+                                         inline_copy_name(*sym, always));
                 out.write(guarded(program, {&module, MacroScope::Code, sym->definition->group->loc.line}, nullptr, copy.text()));
                 out.forget();
             }
@@ -919,7 +920,7 @@ GenericCopies emit_generic_copies(const Program &program, const Module &module, 
         CWriter definition;
         prototype.sync(generic.group->loc);
         prototype.write((results.empty() ? "" : results + "\n") + head + ";\n");
-        emit_function_definition(definition, generic, head);
+        emit_function_definition(definition, generic, head, copy.c_name);
         prototypes.write("#ifndef " + guard + "\n" + guarded(program, {&owner, MacroScope::Code, line}, in_source ? &top : nullptr, prototype.text()) +
                          "#endif\n");
         prototypes.forget();
@@ -978,6 +979,7 @@ void emit_va_wrapper(CWriter &out, const Decl &function, const std::string &head
     std::string body =
         function.returns_void ? call + "; " + end : result + " = " + call + "; " + end + " return cove_r__;";
 
+    note_function_name(function, function.sym->c_name);
     out.sync(function.group->loc);
     out.write(head + " { " + start + body + " }\n");
 }
@@ -996,15 +998,16 @@ void emit_definition(CWriter &out, const Decl &decl) {
     if (decl.has_va_param()) {
         emit_va_wrapper(out, decl, head);
         bool internal = decl.sym->is_static && !decl.sym->is_reached;
-        emit_function_definition(out, decl, va_variant_head(decl, internal ? "static " : ""));
+        std::string variant = va_variant_head(decl, internal ? "static " : "");
+        emit_function_definition(out, decl, variant, va_variant_name(*decl.sym));
 
         return;  // no copies: is_exported_inline is false, and [[inline]] refuses a variadic callee
     }
 
-    emit_function_definition(out, decl, head);
+    emit_function_definition(out, decl, head, decl_name(decl));
 
     if (decl.sym != nullptr && decl.sym->is_static && decl.forced_copy) {
-        emit_function_definition(out, decl, inline_copy_head(decl, true));
+        emit_function_definition(out, decl, inline_copy_head(decl, true), inline_copy_name(*decl.sym, true));
     }
 }
 

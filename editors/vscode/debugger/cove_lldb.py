@@ -8,8 +8,11 @@ LLDB support for Cove programs: the values of std's Str, String, Vec, SmallVec a
 Load it with `command script import cove_lldb.py`; the VS Code extension adds that command to every CodeLLDB launch.
 The containers are found by the names file the build writes beside the executable (`<executable>.cove-names`); frames
 keep their C names, as LLDB has no hook that renames a frame. The summaries read the fields of lib/std/string.cove,
-vec.cove and error.cove, so a change to those layouts changes this file too.
+vec.cove and error.cove, so a change to those layouts changes this file too. It needs Python 3.9 or later: no
+annotation is evaluated at load.
 """
+
+from __future__ import annotations
 
 import functools
 import os
@@ -51,7 +54,7 @@ def read_names(path: str, _stamp: int) -> dict[str, dict[str, str]]:
 
     with open(path, encoding="utf-8") as lines:
         for line in lines:
-            kind, c_name, cove = line.rstrip("\n").split("\t")
+            kind, c_name, cove, _line = line.rstrip("\n").split("\t")
             maps[kind][c_name] = cove
 
     return maps
@@ -126,9 +129,14 @@ def string_summary(value: lldb.SBValue, _: dict) -> str:
 
 def elements_summary(value: lldb.SBValue, _: dict) -> str:
     """
-    std::vec::Vec and SmallVec: their length and capacity.
+    std::vec::Vec and SmallVec: their length and capacity, a SmallVec's inline capacity, the length of `_small`, while
+    its elements are inline.
     """
     raw = value.GetNonSyntheticValue()
+    small = raw.GetChildMemberWithName("_small")
+
+    if small.IsValid() and field(raw, "_cap") == 0:
+        return f"len {field(raw, '_len')}, cap {small.GetNumChildren()}, inline"
 
     return f"len {field(raw, '_len')}, cap {field(raw, '_cap')}"
 

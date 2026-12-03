@@ -100,7 +100,7 @@ lines=(
     "^sum $measured\$"
     "^xor $measured  [0-9.e+-]+x sum\$"
     '^ok   sum_test::removed \([0-9]+ ms\)$'
-    '^removed +no time: the compiler removed the work; pass its inputs and results to bench::keep$'
+    '^removed +no time: 2\^40 iterations took under 10 ms, so the compiler removed the work or the loop ignores n; pass its inputs and results to bench::keep$'
     '^skip sum_test::mocks \([0-9]+ ms\)$'
     '^skipped: mocks are off under --release$'
     '^3 passed, 0 failed, 1 skipped$'
@@ -215,6 +215,69 @@ static unsigned char data[64];
 }
 COVE
 out=$(cd case && "$COVE" test --bench)
-none=$'\n''none +no time: the compiler removed the work'
+none=$'\n''none +no time: 2\^40 iterations took under 10 ms, so the compiler removed the work'
 work=$'\n''work '"$measured"$'\n'
 [[ $out =~ $none && $out =~ $work ]] || { printf 'no match in:\n%s\n' "$out" >&2; exit 1; }
+
+# spin_case NAME BODY: a project whose one benchmark, NAME, holds BODY, with spin(ns), which busy-waits ns on the clock.
+spin_case() {
+    in_case a_test.cove '' >/dev/null
+    cat >case/source/a_test.cove <<COVE
+import std::bench;
+import std::libc::time;
+import std::types;
+
+static int64_t now_ns() {
+    struct timespec t = {};
+    (void)timespec_get(&t, TIME_UTC);
+
+    return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
+static void spin(int64_t ns) {
+    int64_t end = now_ns() + ns;
+
+    while (now_ns() < end) {
+    }
+}
+
+[[bench]] void $1() {
+$2
+}
+COVE
+}
+
+# R13: a first iteration of 20 ms fixes the count at 1, whose median sample is too short to time; no "no time".
+spin_case cold '    static bool warm = false;
+    bench::Bench b = bench::start("cold");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t i = 0; i < n; i++) {
+            if (!warm) {
+                spin(20000000);
+                warm = true;
+            }
+
+            bench::keep(&i);
+        }
+    }'
+out=$(cd case && "$COVE" test --bench)
+cold=$'\n''cold +too short to time: a median sample of count 1 took [0-9]+ ns, though a calibration sample of that count took 10 ms or more'$'\n'
+[[ $out =~ $cold ]] || { printf 'no match in:\n%s\n' "$out" >&2; exit 1; }
+
+# R14: each variant of a comparison calibrates its own count, so one 10^6 times faster than the other is measured too.
+spin_case slow_against_fast '    bench::Bench b = bench::compare("slow", "fast");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t i = 0; i < n; i++) {
+            if (b.variant() == 0) {
+                spin(1000000);
+            }
+
+            bench::keep(&i);
+        }
+    }'
+out=$(cd case && "$COVE" test --bench)
+slow=$'\n''slow '"$measured"$'\n'
+fast=$'\n''fast '"$measured"'  [0-9.e+-]+x slow'$'\n'
+[[ $out =~ $slow && $out =~ $fast ]] || { printf 'no match in:\n%s\n' "$out" >&2; exit 1; }

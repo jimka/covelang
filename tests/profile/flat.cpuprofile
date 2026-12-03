@@ -12,7 +12,7 @@
             "hitCount": 0,
             "children": [
                 2,
-                3
+                4
             ]
         },
         {
@@ -21,16 +21,29 @@
                 "functionName": "geo::Vec::weight",
                 "scriptId": "1",
                 "url": "file:///work/hello/source/geo.cove",
-                "lineNumber": 10,
+                "lineNumber": 9,
                 "columnNumber": 0
             },
-            "hitCount": 1,
+            "hitCount": 0,
             "children": [
-                4
+                3,
+                5
             ]
         },
         {
             "id": 3,
+            "callFrame": {
+                "functionName": "geo::Vec::weight:11",
+                "scriptId": "1",
+                "url": "file:///work/hello/source/geo.cove",
+                "lineNumber": 10,
+                "columnNumber": 0
+            },
+            "hitCount": 1,
+            "children": []
+        },
+        {
+            "id": 4,
             "callFrame": {
                 "functionName": "[unknown]",
                 "scriptId": "0",
@@ -42,7 +55,7 @@
             "children": []
         },
         {
-            "id": 4,
+            "id": 5,
             "callFrame": {
                 "functionName": "geo::Vec::weight:12",
                 "scriptId": "1",
@@ -57,9 +70,9 @@
     "startTime": 9999999999000,
     "endTime": 10000000002000,
     "samples": [
-        2,
         3,
-        4
+        4,
+        5
     ],
     "timeDeltas": [
         0,

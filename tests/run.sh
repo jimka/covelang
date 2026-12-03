@@ -13,8 +13,9 @@
 #                 running every test, and only release, which has no asserts, skipping some
 #   tests/project/test_<name>.sh  a bash script run with `bash -e` and $COVE set, in a fresh copy of tests/project/fixture
 #   tests/profile/  with python3, tools/perf2cpuprofile.py must turn perf-script.txt into expected.cpuprofile and
-#                   flat-script.txt (perf record without --call-graph) into flat.cpuprofile, and find no samples in
-#                   no input or in default-script.txt (perf script without -F)
+#                   flat-script.txt (perf record without --call-graph) into flat.cpuprofile, with hello.cove-names
+#                   beside the recorded executable's path; keep C names and say so without that file, or without
+#                   dso fields; and find no samples in no input or in default-script.txt (perf script without -F)
 #   README.md, docs/*.md, docs/std/*.md  every fence names its language, and each whole-file ```cove block compiles
 #   mkdocs.yml   with MKDOCS set, `mkdocs build --strict` must succeed (make test sets it once `make docs` has run)
 
@@ -212,20 +213,42 @@ for doc in README.md docs/*.md docs/std/*.md; do
 done
 
 # The profile converter (docs/profiling.md) on a recorded `perf script` text, so it needs no perf; with python3 only,
-# as the converter is Python.
+# as the converter is Python. The recorded executable's path becomes $TMP/bin/hello, beside which its names file is.
 if command -v python3 >/dev/null; then
-    if python3 tools/perf2cpuprofile.py <tests/profile/perf-script.txt >"$TMP/profile" 2>"$TMP/stderr" &&
+    mkdir -p "$TMP/bin"
+    cp tests/profile/hello.cove-names "$TMP/bin/hello.cove-names"
+    recorded='s|(/work/hello/build/release/hello)$|('"$TMP"'/bin/hello)|'
+
+    if sed "$recorded" tests/profile/perf-script.txt | python3 tools/perf2cpuprofile.py >"$TMP/profile" 2>"$TMP/stderr" &&
         diff <(python3 -m json.tool "$TMP/profile") tests/profile/expected.cpuprofile >>"$TMP/stderr"; then
         pass=$((pass + 1))
     else
         report_failure profile/convert
     fi
 
-    if python3 tools/perf2cpuprofile.py <tests/profile/flat-script.txt >"$TMP/profile" 2>"$TMP/stderr" &&
+    if sed "$recorded" tests/profile/flat-script.txt | python3 tools/perf2cpuprofile.py >"$TMP/profile" 2>"$TMP/stderr" &&
         diff <(python3 -m json.tool "$TMP/profile") tests/profile/flat.cpuprofile >>"$TMP/stderr"; then
         pass=$((pass + 1))
     else
         report_failure profile/flat
+    fi
+
+    # Without a names file beside the executable, and without the dso field, frames keep their C names, and a note says
+    # why.
+    if python3 tools/perf2cpuprofile.py <tests/profile/perf-script.txt >"$TMP/profile" 2>"$TMP/stderr" &&
+        grep -qF '"functionName":"geo__Vec__weight"' "$TMP/profile" &&
+        grep -qxF '/work/hello/build/release/hello: no names file /work/hello/build/release/hello.cove-names, so its functions keep their C names' "$TMP/stderr"; then
+        pass=$((pass + 1))
+    else
+        report_failure profile/unnamed
+    fi
+
+    if sed 's/ ([^()]*)$//' tests/profile/perf-script.txt | python3 tools/perf2cpuprofile.py >"$TMP/profile" 2>"$TMP/stderr" &&
+        grep -qF '"functionName":"geo__Vec__weight"' "$TMP/profile" &&
+        grep -qxF 'no frame names its executable: run perf script with -F time,ip,sym,dso,srcline --full-source-path' "$TMP/stderr"; then
+        pass=$((pass + 1))
+    else
+        report_failure profile/no-dso
     fi
 
     if ! python3 tools/perf2cpuprofile.py </dev/null >/dev/null 2>"$TMP/stderr" && grep -q 'no samples' "$TMP/stderr"; then

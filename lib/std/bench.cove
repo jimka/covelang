@@ -15,7 +15,7 @@ enum {
     VARIANTS_MAX = 2,           // the most variants one `Bench` measures: two, for `compare`
     SAMPLE_NS = 10000000,       // 10 ms: far above the clock's resolution, and a comparison still takes about 0.5 s
     ITERATION_BITS = 40,        // calibration stops at 2^40 iterations, which no real loop runs in 10 ms
-    REMOVED_NS = 1000,          // a sample under 1 us, 10^4 times shorter than SAMPLE_NS, timed the clock, not work
+    SHORT_NS = 1000,            // a median sample under 1 us, 10^4 times below SAMPLE_NS, times the clock, not work
 };
 
 /** A measurement of one variant, or a comparison of two; made by start or compare. */
@@ -23,9 +23,10 @@ struct Bench {
     const char *_names[VARIANTS_MAX];       // each variant's name, as printed
     int _variants;              // the variants measured: 1, or 2 for a comparison
     int _variant;               // the variant of the running sample; -1 before the first
-    bool _calibrating;          // true while `next` is still choosing `_n`, before the measured samples
+    int _calibrated;            // variants whose count calibration has chosen, which run one after another
+    bool _capped[VARIANTS_MAX]; // whether each variant's calibration ended at 2^40 iterations, not at 10 ms
     int _taken;                 // samples measured so far, of `SAMPLES * _variants`
-    size_t _n;                  // iterations per sample
+    size_t _n[VARIANTS_MAX];    // each variant's iterations per sample
     int64_t _start;             // when the running sample started, in ns
     double _times[VARIANTS_MAX][SAMPLES];   // ns per iteration of each measured sample
 }
@@ -62,18 +63,29 @@ static (double, double) median_and_spread(double *times) {
 }
 
 /**
- * Print one line per variant: its median and spread, the second's as a multiple of the first's, or "no time" for a
- * variant whose median sample took under REMOVED_NS, as every sample does once calibration reached its cap.
+ * Print one line per variant, by why its calibration ended: "no time" for one that reached the cap, whose loop does
+ * not grow with its count; "too short to time" for one whose median sample took under SHORT_NS, though a calibration
+ * sample of that count took SAMPLE_NS or more, as a slow first iteration gives; else its median and spread, the
+ * second's as a multiple of the first's when the first has a time.
  */
 static void print_result(Bench *b) {
     double first = 0;
 
     for (int v = 0; v < b._variants; v++) {
         double median, double spread = median_and_spread(b._times[v]);
+        double sample = median * (double)b._n[v];
 
-        if (median * (double)b._n < REMOVED_NS) {
-            printf("%-24s no time: the compiler removed the work; pass its inputs and results to bench::keep\n",
+        if (b._capped[v]) {
+            printf("%-24s no time: 2^40 iterations took under 10 ms, so the compiler removed the work or the loop "
+                   "ignores n; pass its inputs and results to bench::keep\n",
                    b._names[v]);
+            continue;
+        }
+
+        if (sample < SHORT_NS) {
+            printf("%-24s too short to time: a median sample of count %zu took %.0f ns, though a calibration sample of "
+                   "that count took 10 ms or more\n",
+                   b._names[v], b._n[v], sample);
             continue;
         }
 
@@ -91,12 +103,15 @@ static void print_result(Bench *b) {
 
 /** A measurement of one variant, printed under name. */
 Bench start(const char *name) {
-    return (Bench){ ._names = { name }, ._variants = 1, ._variant = -1, ._calibrating = true, ._n = 1 };
+    return (Bench){ ._names = { name }, ._variants = 1, ._variant = -1, ._n = { 1, 1 } };
 }
 
-/** A comparison of two variants, measured in turns, sample by sample; the second printed as a multiple of the first. */
+/**
+ * A comparison of two variants, each calibrated to its own count, one after the other, then measured in turns, sample
+ * by sample; the second printed as a multiple of the first.
+ */
 Bench compare(const char *first, const char *second) {
-    return (Bench){ ._names = { first, second }, ._variants = 2, ._variant = -1, ._calibrating = true, ._n = 1 };
+    return (Bench){ ._names = { first, second }, ._variants = 2, ._variant = -1, ._n = { 1, 1 } };
 }
 
 impl Bench {
@@ -112,16 +127,19 @@ impl Bench {
             return 0;    // printed already: a call after the end does nothing
         }
 
-        if (self._variant >= 0) {
+        int v = self._variant;
+
+        if (v >= 0) {
             int64_t elapsed = end - self._start;
 
-            if (!self._calibrating) {
-                self._times[self._variant][self._taken / self._variants] = (double)elapsed / (double)self._n;
+            if (self._calibrated == self._variants) {
+                self._times[v][self._taken / self._variants] = (double)elapsed / (double)self._n[v];
                 self._taken++;
-            } else if (elapsed >= SAMPLE_NS || self._n >> ITERATION_BITS != 0) {
-                self._calibrating = false;
+            } else if (elapsed >= SAMPLE_NS || self._n[v] >> ITERATION_BITS != 0) {
+                self._capped[v] = elapsed < SAMPLE_NS;
+                self._calibrated++;
             } else {
-                self._n *= 2;
+                self._n[v] *= 2;
             }
         }
 
@@ -131,10 +149,11 @@ impl Bench {
             return 0;
         }
 
-        self._variant = (self._variant + 1) % self._variants;
+        // Each variant calibrates in turn, then the measured samples alternate from variant 0.
+        self._variant = self._calibrated < self._variants ? self._calibrated : (v + 1) % self._variants;
         self._start = now_ns();
 
-        return self._n;
+        return self._n[self._variant];
     }
 
     /** The variant the running sample is for: 0, or 1 for the second of a comparison. */

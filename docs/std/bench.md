@@ -85,19 +85,25 @@ of a comparison adds its median as a multiple of the first's: here `memchr` take
 
 ## How it measures
 
-- **Calibration.** The first sample runs one iteration, and the count doubles after every sample until one takes at
-  least 10 ms. Those samples are thrown away, which also warms up the caches and the processor's clock; the count is
-  then fixed. A body of 38 ns ends at 524,288 iterations, about 20 ms per sample; one of 50 ms stays at one.
+- **Calibration.** Each variant calibrates its own count. Its first sample runs one iteration, and the count doubles
+  after every sample until one takes at least 10 ms. Those samples are thrown away, which also warms up the caches and
+  the processor's clock; the count is then fixed. A body of 38 ns ends at 524,288 iterations, about 20 ms per sample;
+  one of 50 ms stays at one. In a comparison the first variant calibrates, then the second.
 - **Samples.** Then 21 samples are taken per variant, each running the fixed count. A variant's result is the median
   of its 21 times per iteration, and its spread half the distance between the first and third quartiles as a
   percentage of the median. A single slow sample, from an interrupt or a page fault, moves neither.
-- **Comparisons.** The two variants take turns from the first sample on, so drift in the machine's speed reaches both
-  alike, and both run the same count: the first variant to reach 10 ms fixes it, so the faster one takes shorter
-  samples.
-- **Work the compiler removed.** A variant whose median sample took under 1 µs, 10,000 times less than the others,
-  timed the clock rather than its loop, and prints `no time: the compiler removed the work; pass its inputs and results
-  to bench::keep` in place of its numbers; in a comparison, the other variant then prints no multiple of it. That
-  covers a count that reaches 2^40 without a sample of 10 ms, where calibration stops.
+- **Comparisons.** Once both variants are calibrated, they take turns, sample by sample, so drift in the machine's
+  speed reaches both alike, each running its own count: a variant 10^6 times faster than the other still takes samples
+  of 10 ms.
+- **Work the compiler removed.** Calibration stops at 2^40 iterations. A variant whose count reaches it without a
+  sample of 10 ms has a loop whose time does not grow with its count, and prints `no time: 2^40 iterations took under
+  10 ms, so the compiler removed the work or the loop ignores n; pass its inputs and results to bench::keep` in place
+  of its numbers.
+- **Samples too short to time.** A variant whose median sample took under 1 µs, though a calibration sample of the
+  same count took 10 ms or more, times the clock rather than its loop, and prints `too short to time: a median sample
+  of count <n> took <t> ns, though a calibration sample of that count took 10 ms or more`. A slow first iteration does
+  that: its one-iteration sample ends calibration at a count of 1.
+- In a comparison whose first variant has no time or is too short to time, the second prints no multiple of it.
 - **The clock** is C11's `timespec_get` with `TIME_UTC`, which has nanosecond resolution. Under `-std=c2x` glibc
   hides `clock_gettime` and `CLOCK_MONOTONIC`.
 

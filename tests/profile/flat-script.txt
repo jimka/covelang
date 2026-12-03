@@ -1,5 +1,5 @@
-9999999.999000:      55d0c0de1460 geo__Vec__weight
+9999999.999000:      55d0c0de1460 geo__Vec__weight (/work/hello/build/release/hello)
   /work/hello/source/geo.cove:11
-10000000.000000:  ffffffff88000be0 [unknown]
-10000000.001000:      55d0c0de1472 geo__Vec__weight
+10000000.000000:  ffffffff88000be0 [unknown] ([unknown])
+10000000.001000:      55d0c0de1472 geo__Vec__weight (/work/hello/build/release/hello)
   /work/hello/source/geo.cove:12

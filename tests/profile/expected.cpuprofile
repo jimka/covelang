@@ -45,19 +45,19 @@
         {
             "id": 4,
             "callFrame": {
-                "functionName": "main",
+                "functionName": "main::main",
                 "scriptId": "1",
                 "url": "file:///work/hello/source/main.cove",
-                "lineNumber": 28,
+                "lineNumber": 26,
                 "columnNumber": 0
             },
             "hitCount": 0,
             "children": [
                 5,
-                13,
-                16,
-                18,
-                23
+                15,
+                19,
+                21,
+                26
             ]
         },
         {
@@ -66,15 +66,15 @@
                 "functionName": "main::spin",
                 "scriptId": "1",
                 "url": "file:///work/hello/source/main.cove",
-                "lineNumber": 14,
+                "lineNumber": 13,
                 "columnNumber": 0
             },
             "hitCount": 0,
             "children": [
                 6,
-                8,
-                11,
-                12
+                9,
+                12,
+                14
             ]
         },
         {
@@ -83,16 +83,29 @@
                 "functionName": "geo::Vec::weight",
                 "scriptId": "2",
                 "url": "file:///work/hello/source/geo.cove",
-                "lineNumber": 10,
+                "lineNumber": 9,
                 "columnNumber": 0
             },
-            "hitCount": 1,
+            "hitCount": 0,
             "children": [
-                7
+                7,
+                8
             ]
         },
         {
             "id": 7,
+            "callFrame": {
+                "functionName": "geo::Vec::weight:11",
+                "scriptId": "2",
+                "url": "file:///work/hello/source/geo.cove",
+                "lineNumber": 10,
+                "columnNumber": 0
+            },
+            "hitCount": 1,
+            "children": []
+        },
+        {
+            "id": 8,
             "callFrame": {
                 "functionName": "geo::Vec::weight:12",
                 "scriptId": "2",
@@ -104,26 +117,12 @@
             "children": []
         },
         {
-            "id": 8,
-            "callFrame": {
-                "functionName": "geo::sum",
-                "scriptId": "2",
-                "url": "file:///work/hello/source/geo.cove",
-                "lineNumber": 28,
-                "columnNumber": 0
-            },
-            "hitCount": 0,
-            "children": [
-                9
-            ]
-        },
-        {
             "id": 9,
             "callFrame": {
                 "functionName": "geo::sum",
                 "scriptId": "2",
                 "url": "file:///work/hello/source/geo.cove",
-                "lineNumber": 28,
+                "lineNumber": 27,
                 "columnNumber": 0
             },
             "hitCount": 0,
@@ -133,6 +132,20 @@
         },
         {
             "id": 10,
+            "callFrame": {
+                "functionName": "geo::sum",
+                "scriptId": "2",
+                "url": "file:///work/hello/source/geo.cove",
+                "lineNumber": 27,
+                "columnNumber": 0
+            },
+            "hitCount": 0,
+            "children": [
+                11
+            ]
+        },
+        {
+            "id": 11,
             "callFrame": {
                 "functionName": "geo::sum:32",
                 "scriptId": "2",
@@ -144,9 +157,23 @@
             "children": []
         },
         {
-            "id": 11,
+            "id": 12,
             "callFrame": {
                 "functionName": "geo::twice",
+                "scriptId": "2",
+                "url": "file:///work/hello/source/geo.cove",
+                "lineNumber": 24,
+                "columnNumber": 0
+            },
+            "hitCount": 0,
+            "children": [
+                13
+            ]
+        },
+        {
+            "id": 13,
+            "callFrame": {
+                "functionName": "geo::twice:26",
                 "scriptId": "2",
                 "url": "file:///work/hello/source/geo.cove",
                 "lineNumber": 25,
@@ -156,9 +183,9 @@
             "children": []
         },
         {
-            "id": 12,
+            "id": 14,
             "callFrame": {
-                "functionName": "geo::pick::double",
+                "functionName": "geo::pick<double>",
                 "scriptId": "2",
                 "url": "file:///work/hello/source/geo.cove",
                 "lineNumber": 19,
@@ -168,52 +195,26 @@
             "children": []
         },
         {
-            "id": 13,
-            "callFrame": {
-                "functionName": "geo::fib",
-                "scriptId": "2",
-                "url": "file:///work/hello/source/geo.cove",
-                "lineNumber": 37,
-                "columnNumber": 0
-            },
-            "hitCount": 0,
-            "children": [
-                14
-            ]
-        },
-        {
-            "id": 14,
-            "callFrame": {
-                "functionName": "geo::fib",
-                "scriptId": "2",
-                "url": "file:///work/hello/source/geo.cove",
-                "lineNumber": 37,
-                "columnNumber": 0
-            },
-            "hitCount": 0,
-            "children": [
-                15
-            ]
-        },
-        {
             "id": 15,
             "callFrame": {
                 "functionName": "geo::fib",
                 "scriptId": "2",
                 "url": "file:///work/hello/source/geo.cove",
-                "lineNumber": 37,
+                "lineNumber": 36,
                 "columnNumber": 0
             },
-            "hitCount": 1,
-            "children": []
+            "hitCount": 0,
+            "children": [
+                16
+            ]
         },
         {
             "id": 16,
             "callFrame": {
-                "functionName": "std::string::String::append_growing",
-                "scriptId": "3",
-                "url": "file:///usr/local/lib/cove/std/string.cove",
-                "lineNumber": 160,
+                "functionName": "geo::fib",
+                "scriptId": "2",
+                "url": "file:///work/hello/source/geo.cove",
+                "lineNumber": 36,
                 "columnNumber": 0
             },
             "hitCount": 0,
@@ -223,6 +224,46 @@
         },
         {
             "id": 17,
+            "callFrame": {
+                "functionName": "geo::fib",
+                "scriptId": "2",
+                "url": "file:///work/hello/source/geo.cove",
+                "lineNumber": 36,
+                "columnNumber": 0
+            },
+            "hitCount": 0,
+            "children": [
+                18
+            ]
+        },
+        {
+            "id": 18,
+            "callFrame": {
+                "functionName": "geo::fib:38",
+                "scriptId": "2",
+                "url": "file:///work/hello/source/geo.cove",
+                "lineNumber": 37,
+                "columnNumber": 0
+            },
+            "hitCount": 1,
+            "children": []
+        },
+        {
+            "id": 19,
+            "callFrame": {
+                "functionName": "std::string::String::append_growing",
+                "scriptId": "3",
+                "url": "file:///usr/local/lib/cove/std/string.cove",
+                "lineNumber": 154,
+                "columnNumber": 0
+            },
+            "hitCount": 0,
+            "children": [
+                20
+            ]
+        },
+        {
+            "id": 20,
             "callFrame": {
                 "functionName": "__memcpy_avx512_unaligned_erms",
                 "scriptId": "0",
@@ -234,7 +275,7 @@
             "children": []
         },
         {
-            "id": 18,
+            "id": 21,
             "callFrame": {
                 "functionName": "__GI___qsort_r",
                 "scriptId": "0",
@@ -244,11 +285,11 @@
             },
             "hitCount": 0,
             "children": [
-                19
+                22
             ]
         },
         {
-            "id": 19,
+            "id": 22,
             "callFrame": {
                 "functionName": "msort_with_tmp",
                 "scriptId": "0",
@@ -258,12 +299,12 @@
             },
             "hitCount": 0,
             "children": [
-                20,
-                21
+                23,
+                24
             ]
         },
         {
-            "id": 20,
+            "id": 23,
             "callFrame": {
                 "functionName": "[unknown]",
                 "scriptId": "0",
@@ -275,21 +316,21 @@
             "children": []
         },
         {
-            "id": 21,
+            "id": 24,
             "callFrame": {
                 "functionName": "main::compare",
                 "scriptId": "1",
                 "url": "file:///work/hello/source/main.cove",
-                "lineNumber": 7,
+                "lineNumber": 6,
                 "columnNumber": 0
             },
             "hitCount": 0,
             "children": [
-                22
+                25
             ]
         },
         {
-            "id": 22,
+            "id": 25,
             "callFrame": {
                 "functionName": "zlib_crc",
                 "scriptId": "0",
@@ -301,9 +342,23 @@
             "children": []
         },
         {
-            "id": 23,
+            "id": 26,
             "callFrame": {
                 "functionName": "clib__helper",
+                "scriptId": "4",
+                "url": "file:///work/hello/clib/helper.c",
+                "lineNumber": -1,
+                "columnNumber": 0
+            },
+            "hitCount": 0,
+            "children": [
+                27
+            ]
+        },
+        {
+            "id": 27,
+            "callFrame": {
+                "functionName": "clib__helper:12",
                 "scriptId": "4",
                 "url": "file:///work/hello/clib/helper.c",
                 "lineNumber": 11,
@@ -316,17 +371,17 @@
     "startTime": 100000000,
     "endTime": 100011000,
     "samples": [
-        6,
         7,
-        10,
+        8,
         11,
-        11,
-        12,
-        15,
-        17,
+        13,
+        13,
+        14,
+        18,
         20,
-        22,
-        23
+        23,
+        25,
+        27
     ],
     "timeDeltas": [
         0,

@@ -31,7 +31,9 @@ function registerDebugSetup(context) {
 
 /**
  * A cppdbg launch configuration that also turns on gdb's pretty-printers and frame filters and loads the gdb script.
- * An empty configuration, which asks the C/C++ extension to make one, and one for another debugger stay as they are.
+ * A gdb that cannot load the script, one built without Python for instance, stops the launch with its own message,
+ * where an ignored failure would look like a program without a names file. An empty configuration, which asks the
+ * C/C++ extension to make one, and one for another debugger stay as they are.
  *
  * @param config - the launch configuration.
  * @param script - the absolute path of cove_gdb.py.
@@ -46,7 +48,7 @@ function withGdbScript(config, script) {
         ...(config.setupCommands ?? []),
         { text: '-enable-pretty-printing', ignoreFailures: true },
         { text: '-enable-frame-filters', ignoreFailures: true },
-        { text: `-interpreter-exec console "source ${script}"`, ignoreFailures: true },
+        { text: `-interpreter-exec console "source ${script}"`, ignoreFailures: false },
     ];
 
     return config;

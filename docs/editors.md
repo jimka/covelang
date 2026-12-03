@@ -338,7 +338,7 @@ Click in the gutter of a `.cove` file to set a breakpoint, as in C. A launch con
 }
 ```
 
-The extension adds the commands that load its debugger scripts to every such configuration, so you write nothing else. In conditions and the Watch view, `.` works as in Cove: `self.x == 3`, `shape.size` through a pointer.
+The extension adds the commands that load its debugger scripts to every such configuration, so you write nothing else. The scripts need a gdb or LLDB with Python 3.9 or later. A gdb that cannot load its script, one built without Python for instance, stops the launch with gdb's own message. In conditions and the Watch view, `.` works as in Cove: `self.x == 3`, `shape.size` through a pointer.
 
 ## What the debugger shows
 
@@ -349,12 +349,13 @@ std's types show their contents instead of their fields:
 | `Str` | `"hello" (len 5)` |
 | `String`, short enough to stay inline | `"short" (len 5, inline)` |
 | `String` on the heap | `"a longer text…" (len 40, cap 55)` |
-| `Vec<T>`, `SmallVec<T, C>` | `len 6, cap 8`, and the elements, which you can open |
+| `Vec<T>`, `SmallVec<T, C>` on the heap | `len 6, cap 8`, and the elements, which you can open |
+| `SmallVec<T, C>` with its elements inline | `len 1, cap 4, inline`, and the elements |
 | `Error` | `success`, or `code 2, domain ERRNO` |
 
 A string shows at most 200 bytes and a container its first 1,000 elements. A `Pool<T>` shows its slots through the `Vec` it holds.
 
-The scripts learn Cove's names from the file a build with debug information writes beside the executable, `<executable>.cove-names` ([`debug_info`](build.md#coveproject)): the Cove name of each C function the program defines and of each instance's struct. A container is found by it, so a `Vec` of a struct named `ret` shows its elements and the results struct of `Vec<int>::pop` its fields. With gdb, the call stack shows the Cove names: `geo::Shape::area` for the C function `geo__Shape__area`, `std::string::String::append` for its inline copy, and a copy of a generic function with its type arguments, `std::vec::Vec<int>::push`. A function the file does not list keeps its C name, which is its true symbol: a C program's `a__b` shows as `a__b`, and so does every frame of a binary whose names file was deleted or not copied with it. CodeLLDB shows the C names in the call stack, as LLDB has no hook that renames a frame.
+The scripts learn Cove's names from the file every build writes beside the executable, `<executable>.cove-names` ([`debug_info`](build.md#coveproject)): the Cove name of each C function the program defines, each copy listed under its own C name, and of each instance's struct. A container is found by it, so a `Vec` of a struct named `ret` shows its elements and the results struct of `Vec<int>::pop` its fields. With gdb, the call stack shows the Cove names: `geo::Shape::area` for the C function `geo__Shape__area`, `std::string::String::append` for its inline copy, and a copy of a generic function with its type arguments, `std::vec::Vec<int>::push`. gdb looks a frame up in the names file beside the object that holds its code, the executable or a shared library, so a build without debug information shows them too, and a compiler's clone such as `geo__sum.constprop.0` shows as its function, `geo::sum`. A function the file does not list keeps its C name, which is its true symbol: a C program's `a__b` shows as `a__b`, and so does every frame of a binary whose names file was deleted or not copied with it. CodeLLDB shows the C names in the call stack, as LLDB has no hook that renames a frame.
 
 ## gdb and LLDB on the command line
 

@@ -1,6 +1,6 @@
 # Profiling Cove Programs
 
-Cove has no profiler of its own and needs none. Every build carries debug information that names `.cove` files and lines ([cove.project](build.md#coveproject)), Linux perf samples the program, `cove-perf2cpuprofile` turns perf's text into a `.cpuprofile` file, and VS Code shows it: a table of functions with Cove names, and a time above each sampled line of your source.
+Cove has no profiler of its own and needs none. Every build carries debug information that names `.cove` files and lines ([cove.project](build.md#coveproject)), Linux perf samples the program, `cove-perf2cpuprofile` turns perf's text into a `.cpuprofile` file, and VS Code shows it: a table of functions with the Cove names that the build's names file gives, and a time above each sampled line of your source.
 
 ## What you need
 
@@ -22,7 +22,7 @@ In a project directory:
 ```sh
 cove build --release
 perf record -F 997 --call-graph dwarf -o build/perf.data -- build/release/hello
-perf script -F time,ip,sym,srcline --full-source-path -i build/perf.data | cove-perf2cpuprofile > build/hello.cpuprofile
+perf script -F time,ip,sym,dso,srcline --full-source-path -i build/perf.data | cove-perf2cpuprofile > build/hello.cpuprofile
 code build/hello.cpuprofile
 ```
 
@@ -32,28 +32,30 @@ code build/hello.cpuprofile
 - The program's arguments follow the program, after `--`.
 - Record the executable, not `cove run`, which would record the compilers too.
 - The files go in `build/`, which the `.gitignore` of `cove init` ignores.
-- Convert before you edit the source: the lines are those of the recorded build.
+- `dso` names the executable or library of each frame, beside which the converter reads the names file.
+- Convert before you edit the source or rebuild: perf reads the lines from the executable, and the converter the names file beside it, both as the recorded build left them.
 
 ## Reading it in VS Code
 
-The viewer opens as a table of functions with their own ("self") and total time. Clicking a row opens its file at its line, and VS Code then shows times above the sampled lines of that file (`Clear` removes them). Each function's row stands at its first sampled line and holds that line's own time, and each other line a sample ended on is a row `name:line` below it. A flame chart needs the extension *Flame Chart Visualizer for JavaScript Profiles* (`ms-vscode.vscode-js-profile-flame`).
+The viewer opens as a table of functions with their own ("self") and total time. Clicking a row opens its file at its line, and VS Code then shows times above the sampled lines of that file (`Clear` removes them). A Cove function's row stands at its definition line and holds that line's own time, and each other line a sample ended on is a row `name:line` below it. A C function's row has no line: each line its samples ended on is a row below it. A flame chart needs the extension *Flame Chart Visualizer for JavaScript Profiles* (`ms-vscode.vscode-js-profile-flame`).
 
 The times are the run's length shared out in proportion to the samples, as `perf report` counts them. The samples of every thread go into one tree.
 
-Functions of `.cove` files show Cove's names; other functions keep their C names:
+Each frame's names come from the names file beside the executable or library that holds its code, `<executable>.cove-names`, which every build of a Cove executable writes ([cove.project](build.md#coveproject)). It lists each function and copy under its C name with its Cove name and definition line. A name the file does not list, and every name of a library without one, keeps its C name:
 
-| Symbol in the executable | Frame's file | Shown as | Why |
-|---|---|---|---|
-| `geo__Vec__weight` | `geo.cove` | `geo::Vec::weight` | a method of `impl Vec` in module `geo` |
-| `geo__twice__inline__`, `geo__twice__always_inline__` | `geo.cove` | `geo::twice` | inline copies merge with their function ([spec 7.5](spec.md#75-inlining)) |
-| `geo__sum` above `geo__sum__va__` | `geo.cove` | `geo::sum`, twice in a row | a named variadic function's wrapper, then the variant that holds its body ([spec 7.6](spec.md#76-named-variadic-parameters)) |
-| `box__max__int`, `box__Stack__push__int` | `box.cove` | `box::max::int`, `box::Stack::push::int` | a generic's copy |
-| `geo__sum.constprop.0` | `geo.cove` | `geo::sum` | a compiler's clone merges with its function |
-| `__GI___qsort_r` | `./stdlib/qsort.c` | `__GI___qsort_r` | C |
-| `clib__helper` | `/work/hello/clib/helper.c` | `clib__helper` | C, even with `__` |
-| `geo__fib` | none (built with `--no-debug-info`) | `geo__fib` | no file tells Cove from C |
+| Symbol in the executable | Shown as | Why |
+|---|---|---|
+| `geo__Vec__weight` | `geo::Vec::weight` | a method of `impl Vec` in module `geo` |
+| `geo__twice__inline__`, `geo__twice__always_inline__` | `geo::twice` | inline copies merge with their function ([spec 7.5](spec.md#75-inlining)) |
+| `geo__sum` above `geo__sum__va__` | `geo::sum`, twice in a row | a named variadic function's wrapper, then the variant that holds its body ([spec 7.6](spec.md#76-named-variadic-parameters)) |
+| `box__max__int`, `box__Stack__push__int` | `box::max<int>`, `box::Stack<int>::push` | a generic's copy, with its type arguments |
+| `main` | `main::main` | the program's `main` in module `main` |
+| `geo__sum.constprop.0` | `geo::sum` | a compiler's clone merges with its function |
+| `__GI___qsort_r` | `__GI___qsort_r` | C, in a library without a names file |
+| `clib__helper` | `clib__helper` | a C function of the project, which the names file does not list |
+| `geo__fib`, built with `--no-debug-info` | `geo::fib`, with no line | the names file lists it; without debug information perf finds no line |
 
-The C name of a generic's copy does not say where the module path ends, so its type arguments read as more `::` parts. `[unknown]` is time in the kernel, which perf does not name for an unprivileged user.
+`[unknown]` is time in the kernel, which perf does not name for an unprivileged user.
 
 ## Optimized code, debug builds and sanitizers
 
@@ -73,6 +75,7 @@ The C name of a generic's copy does not say where the module path ends, so its t
 
 - `perf script` looks up each address's line through addr2line, which is slow on executables with much debug information: a small Cove program converts 3,832 samples in 0.14 s, but 223 samples of a 33 MB executable took 11 s. A shorter run or a lower `-F` helps.
 - DWARF unwinding copies 8 KB of stack per sample, so `perf.data` grows by about 8 MB a second at `-F 997`, and a stack deeper than that copy is cut short; `--call-graph dwarf,65528` copies the most perf allows.
-- A function's row stands at its first sampled line, not at its definition. A line that only calls other functions gets no time of its own.
-- Without debug information (`--no-debug-info`, `debug_info = false`), frames keep their C names and have no lines; so do C libraries without debug information.
+- A C function's row has no line, since perf prints no definition line and the names file lists only Cove's functions. A line that only calls other functions gets no time of its own.
+- The converter says on standard error what it could not do: `no frame names its executable` when `perf script` ran without the `dso` field, and `<executable>: no names file …` for an executable with Cove frames but no names file beside it, whose functions then keep their C names.
+- Without debug information (`--no-debug-info`, `debug_info = false`), frames keep their Cove names but have no lines; C libraries without debug information have neither.
 - `perf report --stdio --sort sym,srcline` gives the same lines as text, with C names.

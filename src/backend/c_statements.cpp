@@ -514,12 +514,15 @@ std::string cove_function_name(const Symbol &function) {
 
 } // namespace
 
-void emit_function_definition(CWriter &out, const Decl &function, const std::string &head) {
+void note_function_name(const Decl &function, const std::string &c_name) {
     if (function.sym != nullptr) {
-        active_instances().debug_names.push_back(
-            {"function", ordinary_copy_name(*function.sym), cove_function_name(*function.sym)});
+        active_instances().debug_names.push_back({"function", c_name, cove_function_name(*function.sym),
+                                                  std::to_string(function.group->loc.line)});
     }
+}
 
+void emit_function_definition(CWriter &out, const Decl &function, const std::string &head, const std::string &c_name) {
+    note_function_name(function, c_name);
     out.sync(function.group->loc);
     out.write(head + " ");
 

@@ -2279,6 +2279,16 @@ static void helper(Point *p, int *total) {
 END
 fi
 
+# The debugger scripts and the profile converter parse as Python 3.9, their stated minimum, and the debugger scripts
+# evaluate no annotation at load, where 3.9 cannot read `str | None`.
+python3 - "$ext/debugger/cove_gdb.py" "$ext/debugger/cove_lldb.py" "$repo/tools/perf2cpuprofile.py" <<'END'
+import ast, sys
+for path in sys.argv[1:]:
+    text = open(path).read()
+    ast.parse(text, path, feature_version=(3, 9))
+    assert path.endswith("perf2cpuprofile.py") or "from __future__ import annotations" in text.splitlines(), path
+END
+
 # The values of std's types and the Cove names of frames, through the debugger scripts. Each part needs its debugger.
 cat >printers.cove <<'END'
 import std::string { Str, String };
@@ -2356,7 +2366,7 @@ if command -v gdb >/dev/null; then
     grep -qF '= "short" (len 5, inline)' gdb.out
     grep -qF '= "a string that is too long to stay inline" (len 40, cap ' gdb.out
     grep -qF '= len 6, cap 8 = {0, 10, 20, 30, 40, 50}' gdb.out
-    grep -qF '= len 1, cap 0 = {7}' gdb.out
+    grep -qF '= len 1, cap 4, inline = {7}' gdb.out
     grep -qF '= len 6, cap 8 = {0, 1, 2, 3, 4, 5}' gdb.out
     grep -qF '= success' gdb.out
     grep -qF '= code 2, domain ERRNO' gdb.out
@@ -2364,6 +2374,20 @@ if command -v gdb >/dev/null; then
     gdb -batch -nx -ex 'set debuginfod enabled off' -ex "source $ext/debugger/cove_gdb.py" -ex 'break a__b' -ex run \
         -ex 'bt 1' ./plain >plain.out 2>&1
     grep -q '^#0  a__b (' plain.out
+
+    # Without debug information gdb names a frame by its symbol, which it reads as Ada would (`clones.scale.constprop`
+    # for `clones__scale.constprop.0`); the frame still shows the Cove name of the function gcc's clone copies.
+    if command -v gcc >/dev/null; then
+        printf '%s\n' 'import std::io;' '' '[[gnu::noinline]] static int scale(int x, int k) {' \
+            '    io::printf("%d\n", x * k);' '' '    return x * k;' '}' '' 'int main(int argc, char **argv) {' \
+            '    (void)argv;' '' '    return scale(argc, 3) + scale(argc + 1, 3) - 9;' '}' >clones.cove
+        "$COVE" build clones.cove -o clones --cc gcc --no-debug-info --cflag -O2
+        clone=$(nm clones | sed -n 's/^[0-9a-f]* t \(clones__scale\.constprop\.[0-9]*\)$/\1/p')
+        test -n "$clone"
+        gdb -batch -nx -ex 'set debuginfod enabled off' -ex "source $ext/debugger/cove_gdb.py" -ex "break $clone" -ex run \
+            -ex 'bt 1' ./clones >clones.out 2>&1
+        grep -q '^#0  0x[0-9a-f]* in clones::scale ()' clones.out
+    fi
 fi
 
 if command -v lldb >/dev/null; then
@@ -2373,7 +2397,7 @@ if command -v lldb >/dev/null; then
     grep -qF 'small = "short" (len 5, inline)' lldb.out
     grep -qF 'big = "a string that is too long to stay inline" (len 40, cap ' lldb.out
     grep -qF 'numbers = len 6, cap 8 {' lldb.out
-    grep -qF 'few = len 1, cap 0 {' lldb.out
+    grep -qF 'few = len 1, cap 4, inline {' lldb.out
     grep -qF '[5] = 50' lldb.out
     grep -qF 'ok = success' lldb.out
     grep -qF 'bad = code 2, domain ERRNO' lldb.out

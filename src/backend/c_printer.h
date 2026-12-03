@@ -99,12 +99,6 @@ constexpr const char *ALWAYS_INLINE_SUFFIX = "__always_inline__";
 std::string inline_copy_name(const Symbol &function, bool always);
 
 /**
- * The C name of `function`'s definition being printed, or of the generic copy being printed, an always-inline copy's
- * being its ordinary copy's: what a mock's hook and the names file go by.
- */
-std::string ordinary_copy_name(const Symbol &function);
-
-/**
  * `[[attrs]] <specifiers>[_Noreturn ]<result> <name>(<params>)`: a function's head under `name`, with its group's and
  * declarator's C attributes and the specifiers after the attributes.
  */
@@ -174,7 +168,13 @@ std::string temporary_declarations(const std::vector<const Expr *> &exprs);
 /** A non-function declaration group (or static assertion / directive) as C, ending in `;`. */
 std::string group_text(const DeclGroup &group, int indent);
 
-/** Emit a function definition under `head`, everything before its body, with `#line` mapping for its body. */
-void emit_function_definition(CWriter &out, const Decl &function, const std::string &head);
+/**
+ * Emit a function definition under `head`, everything before its body, with `#line` mapping for its body, and list it
+ * in the names file under `c_name`, the C name `head` prints.
+ */
+void emit_function_definition(CWriter &out, const Decl &function, const std::string &head, const std::string &c_name);
+
+/** List the definition of `function` printed as `c_name` in the names file, with its Cove name and definition line. */
+void note_function_name(const Decl &function, const std::string &c_name);
 
 } // namespace cove
