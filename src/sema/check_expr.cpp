@@ -941,6 +941,11 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     const std::string &name = member->member.name;
     int depth = 0;
 
+    // A member name not yet typed, which the parser reported: nothing to look up.
+    if (name.empty()) {
+        return MemberLookup{.outcome = MemberLookup::Outcome::Incomplete};
+    }
+
     for (const SemType *level = object; called && member->op == "." && level->kind == SemKind::Pointer;
          level = level->base, depth++) {
         MemberLookup found = lookup_impl_member(level, name);

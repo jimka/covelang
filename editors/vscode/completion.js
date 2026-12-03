@@ -12,7 +12,7 @@
 
 const vscode = require('vscode');
 const { readLines } = require('./check');
-const { entryOf, declarationOf, commentOf } = require('./index');
+const { entryOf, declarationOf, commentOf, ready } = require('./index');
 
 /** VS Code's item kind for each kind a member or a module's declaration has. */
 const ITEM_KINDS = { property: 'Field', composed: 'Field', method: 'Method', struct: 'Struct', enum: 'Enum',
@@ -57,7 +57,8 @@ const docs = new WeakMap();
  */
 function registerCompletion(context) {
     const selector = { language: 'cove', scheme: 'file' };
-    const provider = { provideCompletionItems: complete, resolveCompletionItem: resolve };
+    const provider = { provideCompletionItems: (document, position) => ready(document, false,
+        () => complete(document, position)), resolveCompletionItem: resolve };
     context.subscriptions.push(vscode.languages.registerCompletionItemProvider(selector, provider, '.', ':'));
 }
 

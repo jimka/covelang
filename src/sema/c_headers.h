@@ -5,6 +5,7 @@
 #pragma once
 
 #include <memory>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -122,6 +123,7 @@ struct Context {
     std::vector<CDeclarations> names;                 // one per header line, then OWN_DEFINES and OWN_INCLUDES
     std::vector<CDeclarations> hidden;                // one per header line: what the files it brought first declare,
                                                       // which no line makes visible (strict visibility only)
+    std::set<std::string> files;                      // every file its parse read, as libclang names it
 
     /** The entry the cache's index names: `names`, then `hidden` from names.size() on. */
     CDeclarations &entry(size_t index) {

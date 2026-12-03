@@ -40,6 +40,9 @@ void note(const Loc &loc, const std::string &message);
 /** Report an error at a position in a file Cove does not read itself, such as a C header; no excerpt is printed. */
 void error(const std::string &path, uint32_t line, uint32_t col, const std::string &message);
 
+/** Report a warning at a position in a file Cove does not read itself, as that error does; the same warning once. */
+void warning(const std::string &path, uint32_t line, uint32_t col, const std::string &message);
+
 /** Report an error that has no source location, such as a bad command-line argument. */
 void error_general(const std::string &message);
 

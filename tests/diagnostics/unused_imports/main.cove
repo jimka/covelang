@@ -10,6 +10,7 @@ import vecs;
 import points;
 import marks;
 import cells;
+import calls;
 
 int main() {
     struct tm *t = nullptr;
@@ -24,5 +25,5 @@ int main() {
     int cell = VECS_EMPTY(cell).n + point.n + mark.n;
     (void)cell;
 
-    return one() + text::size() - 3 + (int)layout::offset() + exported_three() - 3;
+    return one() + text::size() - 3 + (int)layout::offset() + exported_three() - 3 + calls::call_deep();
 }

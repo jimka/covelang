@@ -78,6 +78,31 @@ bool read_unsaved(std::istream &in) {
     return true;
 }
 
+std::vector<std::string> unsaved_paths() {
+    std::vector<std::string> paths;
+
+    for (const auto &[path, text] : g_unsaved) {
+        paths.push_back(path);
+    }
+
+    std::ranges::sort(paths);
+
+    return paths;
+}
+
+const std::string *unsaved_text(const std::string &path) {
+    // The map is empty unless `cove check --unsaved` filled it, and then no path needs to be made canonical.
+    auto unsaved = g_unsaved.empty() ? g_unsaved.end() : g_unsaved.find(canonical_path(path));
+
+    return unsaved != g_unsaved.end() ? &unsaved->second : nullptr;
+}
+
+bool source_exists(const std::string &path) {
+    std::error_code ec;
+
+    return std::filesystem::is_regular_file(path, ec) || unsaved_text(path) != nullptr;
+}
+
 std::string_view SourceFile::line_text(uint32_t line) const {
     if (line == 0 || line > line_starts.size()) {
         return {};
@@ -97,11 +122,8 @@ std::unique_ptr<SourceFile> load_source(const std::string &path) {
     auto file = std::make_unique<SourceFile>();
     file->path = path;
 
-    // The map is empty unless `cove check --unsaved` filled it, and then no path needs to be made canonical.
-    auto unsaved = g_unsaved.empty() ? g_unsaved.end() : g_unsaved.find(canonical_path(path));
-
-    if (unsaved != g_unsaved.end()) {
-        file->text = unsaved->second;
+    if (const std::string *unsaved = unsaved_text(path)) {
+        file->text = *unsaved;
     } else if (!read_file(path, file->text)) {
         return nullptr;
     }

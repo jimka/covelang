@@ -115,6 +115,7 @@ tag|struct Point|source/geo.cove|2|8
 scope|source/main.cove|source/main.cove
 scope|source/main.cove|source/geo.cove
 scope|source/geo.cove|source/geo.cove
+header|source/calc.h
 INDEX
 )
 
@@ -130,14 +131,40 @@ fails "has no member named 'nosuch'" "$COVE" check --index
 [[ $(index 2>/dev/null) == *"use|source/main.cove|6|19|3|method|source/geo.cove|12|9|"* ]]
 sed -i 's/ + p.nosuch;/;/' source/main.cove
 
-# A syntax error in another function's body (cove check's recovery): the other bodies keep their records.
-printf '\nint broken() { return 1 +; }\n' >>source/geo.cove
+# Syntax errors in two other functions' bodies (cove check's recovery): the other bodies keep their records, and a
+# partial line names each broken body at its function's name.
+printf '\nint broken() { return 1 +; }\nint broken_too() {\n    int x = 1 y = 2;\n}\n' >>source/geo.cove
 out=$(index 2>/dev/null)
 [[ $out == *"top|source/geo.cove|23|5|6|function|source/geo.cove|23|5|"* ]]
 [[ $out == *"use|source/main.cove|6|19|3|method|source/geo.cove|12|9|"* ]]
-[[ $out == *"partial|source/geo.cove"* ]]
-sed -i '$d' source/geo.cove
-sed -i '$d' source/geo.cove
+[ "$(grep -c '^partial|' <<<"$out")" -eq 2 ]
+[[ $out == *"partial|source/geo.cove|23|5"* && $out == *"partial|source/geo.cove|24|5"* ]]
+sed -i '22,$d' source/geo.cove
+
+# The syntax errors of a statement being typed are reported, and the body parses on, with no partial line: a member
+# name missing after `.`, a `;` missing at a line's end, and a name missing after `::`.
+cp source/main.cove main.saved
+cat >source/main.cove <<'COVE'
+import geo { Point };
+import c "calc.h";
+
+int main() {
+    Point p = { .x = 2, .y = LIMIT };
+    p.
+    int total = twice(p.x)
+    total = total + 1;
+    Point::
+}
+COVE
+fails "expected a member name, found 'int'" "$COVE" check --index
+[[ $stderr == *"expected ';' after declaration, found 'total'"* && $stderr == *"expected a name after '::', found '}'"* ]]
+[ "$(grep -c ': error: ' <<<"$stderr")" -eq 3 ]
+out=$(index 2>/dev/null)
+[[ $out != *"partial|"* ]]
+[[ $out == *"use|source/main.cove|6|5|1|variable|source/main.cove|5|11|struct Point"* ]]
+[[ $out == *"use|source/main.cove|8|13|5|variable|source/main.cove|7|9|int"* ]]
+[[ $out == *"use|source/main.cove|9|5|5|struct|source/geo.cove|2|8|"* ]]
+mv main.saved source/main.cove
 
 # --unsaved: the index describes stdin's text of geo.cove, a line lower than the saved file, which stays as it was.
 cp source/geo.cove geo.saved

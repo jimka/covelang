@@ -1,0 +1,6 @@
+// A module that imports linked, whose variable calls.cove reads through its mangled C name only.
+import linked;
+
+int mid_count(void) {
+    return linked::count;
+}

@@ -195,6 +195,10 @@ int main() {
     o.inner.x = 5;
     v[0] = 5.0f;
     assert(twice(n) > 1);
+    {
+        int n = twice(n);
+        b += n;
+    }
     b = TWICE(n - 1);
     [[inline]] b = twice(a + 7);
     return a + b + s + *q + fp(1) + (int)v[1];
@@ -232,6 +236,8 @@ prints "$changed" more 'v[0]' 0 1
 prints "$macro" more 'twice(n) > 1' 0 8
 prints "$macro" more 'n - 1'
 prints "$inlined" more 'a + 7'
+prints "refuse|The expression names 'n', which its own declaration declares: before the declaration, the name would mean \
+another." more 'int n = twice(n)' 8 8
 
 # Extract function's other refusals and parameters, in a file checked alone: declarations kept as written without
 # storage classes, a local whose address the function takes, stores through a destructuring, a member and a vector's
@@ -290,6 +296,7 @@ int run(const Count limit, register int step, ...args) {
     v[0] = 5.0f;
     int color = RED;
     int seen = it;
+    step--;
     (void)args;
     for (int i = 0; i < 2; i++) {
         if (i == 1) {
@@ -334,6 +341,8 @@ int more() {
     const
         int tall = 3;
     char note[] = "hi";
+    register int r = 0;
+    r += 1;
     enum { LIMIT = 5 };
     (void)sizeof note;
     fill(person.name);
@@ -398,6 +407,9 @@ use|$(($(within '+ flag') + 2))|flag
 use|$(($(within 'sizeof arr') + 7))|arr" fns "$(within 'fill(person')" "$(within 'return person')"
 prints "refuse|'it' is declared with auto; write its type first." alone 'int seen = it;'
 prints "refuse|'note' is an array sized by its initializer; write its size first." alone '(void)sizeof note;'
+register="is declared 'register', so its address cannot be taken: it would go to the new function by pointer."
+prints "refuse|'r' $register" alone 'r += 1;'
+prints "refuse|'step' $register" alone 'step--;'
 prints "refuse|'LIMIT' is declared in the selection and used after it; declare it before the selection." \
     alone 'enum { LIMIT = 5 };'
 prints "refuse|'args' cannot be passed to another function." alone '(void)args;'

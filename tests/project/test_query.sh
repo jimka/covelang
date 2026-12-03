@@ -164,6 +164,9 @@ prints "$main_outline" bash -c 'cd source && "$COVE" query outline main.cove'
 # A single file.
 printf 'int twice(int x) {\n    return 2 * x;\n}\n\nint main() {\n    return twice(0);\n}\n' >one.cove
 prints 'one.cove:5:5: function main: calls on line 6' q callers twice one.cove
+# A file the single file's check does not load names that one check.
+fails "cove: error: 'source/main.cove' is in no build: 'cove check one.cove' does not load it" q outline \
+    source/main.cove one.cove
 
 # Calls on several lines, and show's cap of 50 source lines with the line where the rest ends.
 { printf 'int twice(int x) {\n    return 2 * x;\n}\n\nint main() {\n    int n = twice(1);\n'
@@ -194,6 +197,28 @@ fails "unknown query kind 'frob'" q frob twice
 [ "$status" -eq 2 ]
 fails "'--tests' belongs to 'cove check'" q def twice --tests
 [ "$status" -eq 2 ]
+
+# A file no build loads is said to be, for a file subject and a place in it, rather than answered as empty; while a
+# build's check stops, that it may be its; a file that does not exist, that it cannot be read.
+echo 'int old() { return 1; }' >source/old.cove
+unloaded="cove: error: 'source/old.cove' is in no build: neither 'cove check' nor 'cove check --tests' loads it"
+fails "$unloaded" q outline source/old.cove
+[ "$status" -eq 1 ]
+fails "$unloaded" q def source/old.cove:1:5
+echo 'struct Broken {' >source/broken_test.cove
+fails "cove: error: no index holds 'source/old.cove': 'cove check --tests' stopped before name resolution; run it to \
+see why" q outline source/old.cove
+rm source/old.cove source/broken_test.cove
+fails "cove: error: cannot read 'source/none.cove'" q outline source/none.cove
+
+# A body that does not parse is named after the answer, before the note for a check with errors.
+callers_twice=$(q callers twice)
+cp source/geo.cove geo.saved
+printf '\nint broken() { return 1 +; }\n' >>source/geo.cove
+prints "$callers_twice
+note: source/geo.cove:37:5: the body of 'broken' does not parse, so its calls and uses are left out
+note: the check found errors, so answers may be incomplete; run 'cove check' to see them" q callers twice
+cp geo.saved source/geo.cove
 
 # A check with errors still answers, quietly, with a note; one that stops before name resolution does not.
 echo 'int wrong(Point q) { return q.z; }' >>source/main.cove
@@ -274,11 +299,32 @@ PY
         answer.txt >text.txt
     prints 'one.cove:5:5: function main: calls on line 6
 one.cove:1:5: function twice: int twice(int x)' cat text.txt
+
+    # A relative COVE is the one of the checkout holding the path, the nearest directory with a `.git` entry, when it
+    # has one built; else the server's, with a note naming it.
+    here=$(pwd -P)
+    mkdir -p server/bin checkout/bin
+    ln -s "$COVE" server/bin/cove
+    touch checkout/.git
+    cp one.cove checkout/
+    text() {
+        (cd server && COVE=bin/cove timeout 120 python3 "$repo/tools/cove_mcp.py") |
+            python3 -c 'import json, sys; print(json.loads(sys.stdin.readline())["result"]["content"][0]["text"], end="")'
+    }
+    call cove_callers "{\"subject\":\"twice\",\"path\":\"$here/checkout/one.cove\"}" | text >text.txt
+    prints "one.cove:5:5: function main: calls on line 6
+note: answered by $here/server/bin/cove and its std, as $here/checkout has none built" cat text.txt
+    ln -s "$COVE" checkout/bin/cove
+    call cove_callers "{\"subject\":\"twice\",\"path\":\"$here/checkout/one.cove\"}" | text >text.txt
+    prints 'one.cove:5:5: function main: calls on line 6' cat text.txt
 fi
 
 # A library with tests: only the test build is checked.
 rm source/main.cove
 prints 'source/geo_test.cove:7:19: in sums: test::check(p.sum() == 3);' q refs Point::sum
+echo 'int old() { return 1; }' >source/old.cove
+fails "cove: error: 'source/old.cove' is in no build: 'cove check --tests' does not load it" q outline source/old.cove
+rm source/old.cove
 
 # With neither an entry file nor test files, the program's check says what is missing, as cove check does.
 rm source/geo_test.cove

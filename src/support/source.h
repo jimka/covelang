@@ -58,6 +58,15 @@ bool read_file(const std::string &path, std::string &text);
  */
 bool read_unsaved(std::istream &in);
 
+/** The paths read_unsaved read a text for, canonical, sorted. */
+std::vector<std::string> unsaved_paths();
+
+/** The text read_unsaved read for `path`, compared canonically; null when it read none. */
+const std::string *unsaved_text(const std::string &path);
+
+/** Whether `path` is a regular file or has a text read_unsaved read, as module search and test discovery ask. */
+bool source_exists(const std::string &path);
+
 /**
  * Write `text` to a file, replacing its contents. A file that already holds `text` is left untouched.
  *

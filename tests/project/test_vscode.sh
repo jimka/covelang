@@ -51,11 +51,13 @@ const Module = require('module');
 const load = Module._load;
 const warnings = [];
 let covePath = process.env.COVE; // the setting cove.path
+let participantsTimeout = 60000; // the setting files.participants.timeout
 let saved = null; // the save handler check.js registers
 let changes = null; // the change handler check.js registers
 let checked = null; // a promise of the end of the last check started
 let completer = null; // the completion provider completion.js registers
 let hoverer = null; // the hover provider index.js registers
+let definer = null; // the definition provider index.js registers
 let referencer = null; // the reference provider index.js registers
 const navigators = {}; // the providers navigation.js registers, by what they provide
 let fixer = null; // the code action provider imports.js registers
@@ -71,6 +73,10 @@ let boxAnswer; // what the next input box returns, or a function giving it
 const dialogs = []; // each modal warning's question and detail
 let dialogAnswer; // what the next modal warning returns
 const errors = []; // each error message shown
+const infos = []; // each information message shown
+let closed = null; // the close handler check.js registers
+let didRename = null; // the after-rename handler module.js registers
+let projectFiles = []; // what findFiles answers, as the workspace's cove.project files
 const appliedEdits = []; // each WorkspaceEdit applied
 const shown = new Map(); // the diagnostics shown, by file
 const spawned = []; // the arguments of each check started
@@ -138,7 +144,7 @@ const vscode = {
         registerCompletionItemProvider: (selector, provider) => { completer = provider; },
         createDiagnosticCollection: () => ({ set: (uri, list) => shown.set(uri.fsPath, list),
             delete: uri => shown.delete(uri.fsPath), dispose() {} }),
-        registerDefinitionProvider() {},
+        registerDefinitionProvider: (selector, provider) => { definer = provider; },
         registerHoverProvider: (selector, provider) => { hoverer = provider; },
         registerReferenceProvider: (selector, provider) => { referencer = provider; },
         registerDocumentSymbolProvider() {},
@@ -166,6 +172,7 @@ const vscode = {
         showWarningMessage: (message, options) => (options?.modal
             ? (dialogs.push({ message, detail: options.detail }), Promise.resolve(dialogAnswer)) : warnings.push(message)),
         showErrorMessage: message => errors.push(message),
+        showInformationMessage: message => infos.push(message),
         showInputBox: options => (boxes.push(options),
             Promise.resolve(typeof boxAnswer === 'function' ? boxAnswer() : boxAnswer)),
         createStatusBarItem: () => (statusItem = { shown: false, show() { this.shown = true; },
@@ -175,13 +182,16 @@ const vscode = {
     },
     workspace: {
         isTrusted: true,
-        getConfiguration: () => ({ get: key => ({ checkOnSave: true, path: covePath })[key] }),
+        getConfiguration: () => ({ get: key => ({ checkOnSave: true, path: covePath,
+            'participants.timeout': participantsTimeout })[key] }),
         onDidSaveTextDocument: handler => { saved = handler; },
         onDidChangeTextDocument: handler => { changes = handler; },
         onDidOpenTextDocument() {},
-        onDidCloseTextDocument() {},
+        onDidCloseTextDocument: handler => { closed = handler; },
         onDidGrantWorkspaceTrust() {},
         onWillRenameFiles: handler => { willRename = handler; },
+        onDidRenameFiles: handler => { didRename = handler; },
+        findFiles: () => Promise.resolve(projectFiles.map(fsPath => ({ fsPath }))),
         applyEdit: edit => (appliedEdits.push(edit), Promise.resolve(true)),
         textDocuments: [],
     },
@@ -199,7 +209,8 @@ const spawn = (...args) => {
 };
 Module._load = (request, ...rest) =>
     request === 'vscode' ? vscode : request === 'child_process' ? { ...childProcess, spawn } : load(request, ...rest);
-const { registerCheckOnSave, checkTarget, parseDiagnostics, CHECK_DELAY_MS } = require(`${process.env.EXT}/check.js`);
+const { registerCheckOnSave, checkTarget, targetsOf, parseDiagnostics, CHECK_DELAY_MS } =
+    require(`${process.env.EXT}/check.js`);
 const proj = `${process.cwd()}/proj`;
 const lib = `${process.cwd()}/lib`;
 const loose = fs.mkdtempSync(`${os.tmpdir()}/cove-loose-`);
@@ -358,6 +369,166 @@ const early = (async () => {
     await now;
     assert.ok(index.has(checkTarget(typed)));
     vscode.workspace.textDocuments = [];
+
+    // Answers wait for an index of the text as it is: a hover on a line typed since the last check runs one check
+    // first and answers from its index; a definition asked while the slot's check runs awaits that check and starts
+    // none of its own.
+    const settling = `${process.cwd()}/settling`;
+    fs.mkdirSync(`${settling}/source`, { recursive: true });
+    fs.writeFileSync(`${settling}/cove.project`, '[project]\nname = "settling"\n');
+    const settledText = 'int twice(int x) {\n    return 2 * x;\n}\n\nint main() {\n    return twice(0);\n}\n';
+    const settledFile = `${settling}/source/main.cove`;
+    fs.writeFileSync(settledFile, settledText);
+    index = registerIndex({ subscriptions: [] });
+    const settler = registerCheckOnSave({ subscriptions: [] }, index);
+    index.useSettle(settler.settle);
+    await settler.checkNow(checkTarget(settledFile));
+    const typedDoc = document(settledFile, settledText.replace('    return twice(0);',
+        '    int y = twice(1);\n\n    return twice(y) - 2;'));
+    vscode.workspace.textDocuments = [typedDoc];
+    count = spawned.length;
+    const typedHover = await hoverer.provideHover(typedDoc, { line: 5, character: 13 });
+    assert.deepStrictEqual([spawned.length, /int twice\(int x\)/.test(typedHover.contents.value)], [count + 1, true]);
+    const running = settler.checkNow(checkTarget(settledFile));
+    const defined = await definer.provideDefinition(typedDoc, { line: 7, character: 12 });
+    await running;
+    assert.deepStrictEqual([spawned.length, defined.range.start], [count + 2, { line: 0, character: 4 }]);
+    // Two requests at once share one check, and both answer from its index.
+    const twiceTyped = document(settledFile, settledText.replace('twice(0)', 'twice(0) + twice(2)'));
+    vscode.workspace.textDocuments = [twiceTyped];
+    const [first, second] = await Promise.all([hoverer.provideHover(twiceTyped, { line: 5, character: 24 }),
+        definer.provideDefinition(twiceTyped, { line: 5, character: 24 })]);
+    assert.deepStrictEqual([spawned.length, Boolean(first), second?.range.start], [count + 3, true,
+        { line: 0, character: 4 }]);
+    // A body that does not parse keeps the earlier index: the check that read the text settles it, so further
+    // requests on the same text start none.
+    const brokenDoc = document(settledFile, settledText.replace('    return twice(0);', '    int x = 1 y = 2;'));
+    vscode.workspace.textDocuments = [brokenDoc];
+    await hoverer.provideHover(brokenDoc, { line: 0, character: 5 });
+    await hoverer.provideHover(brokenDoc, { line: 0, character: 5 });
+    await definer.provideDefinition(brokenDoc, { line: 0, character: 5 });
+    assert.deepStrictEqual([spawned.length, index.indexOf(checkTarget(settledFile)).kept?.bodies.length], [count + 4, 1]);
+    // A save while a request waits replaces the request's check; the request answers once the save's check ends,
+    // from its index.
+    const savedText = settledText.replace('    return twice(0);', '    int z = twice(3);\n\n    return z - 6;');
+    vscode.workspace.textDocuments = [document(settledFile, savedText)];
+    const waiting = hoverer.provideHover(document(settledFile, savedText), { line: 5, character: 13 });
+    fs.writeFileSync(settledFile, savedText);
+    const savedDoc = { ...document(settledFile), isDirty: false, getText: () => savedText };
+    vscode.workspace.textDocuments = [savedDoc];
+    saved(savedDoc);
+    assert.match((await waiting)?.contents.value ?? '', /int twice\(int x\)/);
+    index.useSettle(null);
+
+    // A check sends, besides the unsaved Cove documents, each unsaved C header and each open Cove document that is
+    // not on disk; a header's change, after the pause, and its save check each target whose index lists it; a Cove
+    // document closed unsaved checks its targets again.
+    const held = `${process.cwd()}/held`;
+    fs.mkdirSync(`${held}/source`, { recursive: true });
+    fs.writeFileSync(`${held}/cove.project`, '[project]\nname = "held"\n');
+    fs.writeFileSync(`${held}/source/calc.h`, 'int twice(int);\n');
+    fs.writeFileSync(`${held}/source/main.cove`, 'import c "calc.h";\n\nint main() {\n    return twice(0);\n}\n');
+    const header = { languageId: 'c', uri: { scheme: 'file', fsPath: `${held}/source/calc.h` }, isDirty: true,
+        getText: () => 'int twice(int);\nint thrice(int);\n' };
+    const fresh = { languageId: 'cove', uri: { scheme: 'file', fsPath: `${held}/source/fresh.cove` }, isDirty: false,
+        getText: () => 'int zero(void) {\n    return 0;\n}\n' };
+    vscode.workspace.textDocuments = [header, fresh, document(`${held}/source/main.cove`)];
+    index = registerIndex({ subscriptions: [] });
+    const heldChecks = registerCheckOnSave({ subscriptions: [] }, index);
+    await checked;
+    const heldTarget = checkTarget(`${held}/source/main.cove`);
+    const sentText = written.at(-1);
+    assert.ok(sentText.includes(`${held}/source/calc.h\nint twice(int);\nint thrice(int);\n`), sentText);
+    assert.ok(sentText.includes(`${held}/source/fresh.cove\nint zero(void)`) && !sentText.includes('import c'), sentText);
+    assert.deepStrictEqual(index.readersOf(`${held}/source/calc.h`), [heldTarget]);
+    count = spawned.length;
+    changes({ document: header, contentChanges: [{ text: 'x' }] });
+    assert.strictEqual(spawned.length, count);
+    await pause(CHECK_DELAY_MS + margin);
+    await checked;
+    assert.strictEqual(spawned.length, count + 1);
+    saved(header);
+    await checked;
+    assert.strictEqual(spawned.length, count + 2);
+    const closing = document(`${held}/source/main.cove`, 'int main() {\n    return 1;\n}\n');
+    closed(closing);
+    assert.ok(!index.has(heldTarget));
+    await checked;
+    assert.deepStrictEqual([spawned.length, index.has(heldTarget)], [count + 3, true]);
+    closed(document(`${held}/source/main.cove`));
+    assert.strictEqual(spawned.length, count + 3);
+    await heldChecks.checkNow(heldTarget);
+    // In a project with both builds, which share one slot, a header's save checks each build that read it, one after
+    // the other, so that neither stops the other's check.
+    fs.writeFileSync(`${held}/source/held_test.cove`, 'import c "calc.h";\n\n[[test]] void zero() {\n' +
+        '    (void)twice(0);\n}\n');
+    const heldTests = checkTarget(`${held}/source/held_test.cove`);
+    await heldChecks.checkNow(heldTests);
+    assert.deepStrictEqual(index.readersOf(`${held}/source/calc.h`), [heldTarget, heldTests]);
+    count = spawned.length;
+    const updated = [];
+    const update = index.update;
+    index.update = (target, ...rest) => (updated.push(target.args.join(' ')), update(target, ...rest));
+    saved(header);
+    await checked;
+    await checked;
+    await new Promise(setImmediate);
+    index.update = update;
+    assert.deepStrictEqual([spawned.length, updated], [count + 2, ['check --index', 'check --tests --index']]);
+    // A header's save and a test file's save at once: the test build's check stops the program's, which then runs
+    // again, so that both builds read the header.
+    updated.length = 0;
+    index.update = (target, ...rest) => (updated.push(target.args.join(' ')), update(target, ...rest));
+    saved(header);
+    saved(document(`${held}/source/held_test.cove`));
+    for (let waited = 0; waited < 100 && !(updated.includes('check --index') && updated.includes('check --tests --index'));
+        waited++) {
+        await pause(100);
+    }
+    await pause(margin);
+    index.update = update;
+    assert.ok(updated.includes('check --index') && updated.includes('check --tests --index'), updated.join(', '));
+
+    // Each file shows the diagnostics of every build's last check, each once: the test build's error in a file both
+    // builds hold stays after the program's check, which does not report it, and the error both report shows once.
+    const merged = `${process.cwd()}/merged`;
+    fs.mkdirSync(`${merged}/source`, { recursive: true });
+    fs.writeFileSync(`${merged}/cove.project`, '[project]\nname = "merged"\n');
+    fs.writeFileSync(`${merged}/source/main.cove`, 'int main() {\n    return 0;\n}\n');
+    fs.writeFileSync(`${merged}/source/geo_test.cove`, 'int x;\nint y;\n');
+    covePath = `${process.cwd()}/two-builds-cove`;
+    fs.writeFileSync(covePath, '#!/bin/sh\ncat >/dev/null\ncase "$*" in *--tests*) echo "source/geo_test.cove:1:5: ' +
+        'error: tests only" >&2;; esac\necho "source/geo_test.cove:2:5: error: both" >&2\nexit 1\n', { mode: 0o755 });
+    vscode.workspace.textDocuments = [];
+    index = registerIndex({ subscriptions: [] });
+    const mergedChecks = registerCheckOnSave({ subscriptions: [] }, index);
+    const [mergedProgram, mergedTests] = targetsOf(`${merged}/source/main.cove`);
+    const mergedShown = () => shown.get(`${merged}/source/geo_test.cove`)?.map(d => d.message);
+    await mergedChecks.checkNow(mergedTests);
+    await mergedChecks.checkNow(mergedProgram);
+    assert.deepStrictEqual(mergedShown(), ['tests only', 'both']);
+    await mergedChecks.checkNow(mergedProgram);
+    assert.deepStrictEqual(mergedShown(), ['tests only', 'both']);
+    covePath = process.env.COVE;
+    vscode.workspace.textDocuments = [];
+
+    // Go to Symbol in Workspace checks first each project of the workspace with no index, so that one none of whose
+    // files was opened is listed; a second query checks nothing.
+    const unopened = `${process.cwd()}/unopened`;
+    fs.mkdirSync(`${unopened}/source`, { recursive: true });
+    fs.writeFileSync(`${unopened}/cove.project`, '[project]\nname = "unopened"\n');
+    fs.writeFileSync(`${unopened}/source/main.cove`, 'int unopened_fn(void) {\n    return 0;\n}\n\nint main() {\n' +
+        '    return unopened_fn();\n}\n');
+    projectFiles = [`${unopened}/cove.project`];
+    index = registerIndex({ subscriptions: [] });
+    const unopenedChecks = registerCheckOnSave({ subscriptions: [] }, index);
+    require(`${process.env.EXT}/navigation.js`).registerNavigation({ subscriptions: [] }, index, unopenedChecks.checkNow);
+    count = spawned.length;
+    const listed = await navigators.symbols.provideWorkspaceSymbols('unopened');
+    assert.deepStrictEqual([listed.map(symbol => symbol.name), spawned.length], [['unopened_fn'], count + 1]);
+    await navigators.symbols.provideWorkspaceSymbols('unopened');
+    assert.strictEqual(spawned.length, count + 1);
+    projectFiles = [];
 })().catch(error => {
     console.error(error);
     process.exit(1);
@@ -375,13 +546,15 @@ const top = 'top\tsource/main.cove\t1\t5\t3\tmethod\tsource/main.cove\t1\t5\tint
 const [ten, eleven] = [top, `${top}\tP`].map(line => parseIndex(proj, line).get(`${proj}/source/main.cove`).records[0]);
 assert.deepStrictEqual([eleven.detail, eleven.container, ten.container], ['int (const struct P *)', 'P', '']);
 // With the text the check read, columns come from that text, which the entry keeps as its lines; a partial line names
-// a file with a body that did not parse.
+// a function whose body did not parse, by the place of its name; a header line a file the headers' reading read.
 const checkedText = 'int main() {\n    int \u00e9\u00e9 = x;\n}\n';
-const fromText = parseIndex(proj, 'use\tsource/main.cove\t2\t14\t1\tvariable\t\t0\t0\t\npartial\tsource/main.cove\n',
-    new Map([[`${proj}/source/main.cove`, checkedText]]));
+const fromText = parseIndex(proj, 'use\tsource/main.cove\t2\t14\t1\tvariable\t\t0\t0\t\npartial\tsource/main.cove\t1\t5\n' +
+    'header\tsource/calc.h\n', new Map([[`${proj}/source/main.cove`, checkedText]]));
 const textEntry = fromText.get(`${proj}/source/main.cove`);
 assert.deepStrictEqual([textEntry.records[0].start, textEntry.lines], [11, checkedText.split('\n')]);
-assert.deepStrictEqual([...fromText.partial], [`${proj}/source/main.cove`]);
+assert.deepStrictEqual([...fromText.partial], [[`${proj}/source/main.cove`,
+    [{ file: `${proj}/source/main.cove`, line: 0, character: 4, name: 'main', container: '' }]]]);
+assert.deepStrictEqual([...fromText.headers], [`${proj}/source/calc.h`]);
 assert.strictEqual(index.partial.size, 0);
 // A skip line gives its file a run of lines the build skips, counted from 0, and rename offers each whole word on such
 // a line as an edit to confirm, as on a preprocessor line.
@@ -391,18 +564,91 @@ const skipLines = ['int old = 1;', '#ifdef NEVER', 'old(1);', '#endif', 'old(2);
 const { preprocessorWords } = require(`${process.env.EXT}/rename.js`);
 const skipWords = preprocessorWords('f', skipLines, 'old', 'new', [{ first: 2, last: 2 }]);
 assert.deepStrictEqual(skipWords.map(w => [w.line, w.start, w.text]), [[2, 0, 'new']]);
-// An index with a partial line replaces none: a target without an index takes it, one with an index keeps that one;
-// either way the target's check has ended.
+// An index with a partial line replaces none: a target without an index takes it, one with an index keeps that one,
+// marked kept with the broken bodies' places, which the status item and the hover name; a check that printed no index
+// keeps it too, marked stopped; either way the target's check has ended. A replaced index starts unmarked.
 const keptFile = `${proj}/other/kept.cove`;
 const keptStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
-const keptKind = () => entryOf({ uri: { fsPath: keptFile }, getText: () => '' }).entry.records[0].kind;
+const keptItem = statusItem;
+fs.mkdirSync(path.dirname(keptFile), { recursive: true });
+fs.writeFileSync(keptFile, 'S');
+const keptDocument = { languageId: 'cove', uri: { fsPath: keptFile }, getText: () => 'S' };
+const keptEntry = () => entryOf(keptDocument);
+const keptKind = () => keptEntry().entry.records[0].kind;
 const keptLine = kind => `top\tkept.cove\t1\t1\t1\t${kind}\tkept.cove\t1\t1\t\n`;
-keptStore.update(checkTarget(keptFile), `${keptLine('struct')}partial\tkept.cove\n`);
-assert.ok(keptKind() === 'struct' && keptStore.has(checkTarget(keptFile)));
+keptStore.update(checkTarget(keptFile), `${keptLine('struct')}partial\tkept.cove\t1\t1\n`);
+assert.ok(keptKind() === 'struct' && keptStore.has(checkTarget(keptFile)) && keptEntry().index.kept.earlier === false);
 keptStore.update(checkTarget(keptFile), keptLine('function'));
 keptStore.outdate(keptFile);
-keptStore.update(checkTarget(keptFile), `${keptLine('variable')}partial\tkept.cove\n`);
+assert.deepStrictEqual(keptStore.staleTargets(), [checkTarget(keptFile)]);
+vscode.window.activeTextEditor = { document: keptDocument };
+keptStore.update(checkTarget(keptFile), `${keptLine('variable')}partial\tkept.cove\t1\t1\n`);
 assert.ok(keptKind() === 'function' && keptStore.has(checkTarget(keptFile)));
+assert.deepStrictEqual([keptEntry().index.kept, keptStore.staleTargets()],
+    [{ bodies: [{ file: keptFile, line: 0, character: 0, name: 'S', container: '' }], stopped: false, earlier: true },
+    []]);
+assert.deepStrictEqual([keptItem.shown, keptItem.text, keptItem.tooltip], [true, '$(history) Cove: earlier index',
+    "kept.cove:1: the body of 'S' does not parse, so the editor answers from an earlier check"]);
+const keptHover = hoverer.provideHover(keptDocument, { line: 0, character: 0 });
+assert.ok(keptHover.contents.value.endsWith('\n\n*From an earlier check: kept.cove:1 does not parse.*'));
+keptStore.update(checkTarget(keptFile), '');
+assert.deepStrictEqual([keptEntry().index.kept.stopped, keptItem.tooltip.startsWith('The last check stopped before ' +
+    'name resolution')], [true, true]);
+assert.match(hoverer.provideHover(keptDocument, { line: 0, character: 0 }).contents.value,
+    /\*From an earlier check: the last check stopped before name resolution\.\*$/);
+keptStore.update(checkTarget(keptFile), `${keptLine('struct')}header\t/usr/include/x.h\n`);
+assert.deepStrictEqual([keptEntry().index.kept, keptItem.shown], [undefined, false]);
+// A build's first check that stops has no earlier index: the item says the index is incomplete, not earlier.
+const firstFile = `${proj}/other/first.cove`;
+vscode.window.activeTextEditor = { document: { ...keptDocument, uri: { fsPath: firstFile } } };
+keptStore.update(checkTarget(firstFile), '');
+assert.deepStrictEqual([keptItem.shown, keptItem.text, keptItem.tooltip.endsWith('so the editor has no index')], [true,
+    '$(warning) Cove: incomplete index', true]);
+// A second check that stops keeps no index whose own check stopped: it stores its own, no earlier check's either.
+keptStore.update(checkTarget(firstFile), '');
+assert.deepStrictEqual([keptItem.text, keptStore.indexOf(checkTarget(firstFile)).kept.earlier],
+    ['$(warning) Cove: incomplete index', false]);
+// An index is kept only if it has every body the new check left out, and the texts name the bodies each left out.
+const pairFile = `${proj}/other/pair.cove`;
+fs.writeFileSync(pairFile, 'A\nB');
+const pairDocument = { languageId: 'cove', uri: { fsPath: pairFile }, getText: () => 'A\nB' };
+const pairLines = (...left) => 'top\tpair.cove\t1\t1\t1\tfunction\tpair.cove\t1\t1\t\n' +
+    left.map(line => `partial\tpair.cove\t${line}\t1\n`).join('');
+const pairHover = () => hoverer.provideHover(pairDocument, { line: 0, character: 0 }).contents.value;
+const pairState = () => [keptItem.text, keptItem.tooltip, /\*From an earlier check.*\*$|$/.exec(pairHover())[0]];
+vscode.window.activeTextEditor = { document: pairDocument };
+keptStore.update(checkTarget(pairFile), pairLines(1));
+keptStore.update(checkTarget(pairFile), '');
+assert.deepStrictEqual(pairState(), ['$(history) Cove: earlier index', 'The last check stopped before name ' +
+    'resolution, as after a syntax error outside a function body, so the editor answers from an earlier check, ' +
+    "which left out the body of 'A' in pair.cove", "*From an earlier check, which left out the body of 'A' in " +
+    'pair.cove: the last check stopped before name resolution.*']);
+keptStore.update(checkTarget(pairFile), pairLines(2));
+assert.deepStrictEqual(pairState().slice(0, 2), ['$(history) Cove: earlier index', "pair.cove:2: the body of 'B' " +
+    "does not parse, so the editor answers from an earlier check, which left out the body of 'A' in pair.cove"]);
+keptStore.update(checkTarget(pairFile), pairLines(1));
+assert.deepStrictEqual(pairState(), ['$(warning) Cove: incomplete index', "pair.cove:1: the body of 'A' does not " +
+    'parse, so the editor knows none of its names yet', '']);
+// Two impls' functions of one name in one file are two bodies, told apart by their impls, the container of the `top`
+// record at their place.
+const implsFile = `${proj}/other/impls.cove`;
+fs.writeFileSync(implsFile, 'make\nmake');
+const implLines = (...left) => [1, 2].map(line => `top\timpls.cove\t${line}\t1\t4\tfunction\timpls.cove\t${line}\t1\t` +
+    `\t${line === 1 ? 'A' : 'B'}\n`).join('') + left.map(line => `partial\timpls.cove\t${line}\t1\n`).join('');
+keptStore.update(checkTarget(implsFile), implLines(1));
+keptStore.update(checkTarget(implsFile), implLines(2));
+assert.deepStrictEqual([keptStore.indexOf(checkTarget(implsFile)).kept.earlier,
+    keptStore.indexOf(checkTarget(implsFile)).own.bodies.map(b => b.container)], [true, ['A']]);
+fs.rmSync(implsFile);
+fs.rmSync(pairFile);
+vscode.window.activeTextEditor = { document: keptDocument };
+fs.rmSync(keptFile);
+assert.deepStrictEqual([keptStore.readersOf('/usr/include/x.h'), keptStore.readersOf('/usr/include/y.h')],
+    [[checkTarget(keptFile)], []]);
+// Current: an index that is not stale, and has read the file as it is now or does not hold it.
+assert.deepStrictEqual([keptStore.isCurrent(checkTarget(keptFile), keptFile),
+    keptStore.isCurrent(checkTarget(keptFile), `${proj}/other/none.cove`)], [false, true]);
+vscode.window.activeTextEditor = undefined;
 const moved = lineMapping(['a', 'b', 'c', 'd'], ['a', 'x', 'y', 'c', 'd']);
 assert.deepStrictEqual([0, 1, 2, 3].map(moved.toCurrent), [0, -1, 3, 4]);
 assert.deepStrictEqual([0, 1, 2, 3, 4].map(moved.toSaved), [0, -1, -1, 2, 3]);
@@ -447,7 +693,6 @@ fs.writeFileSync(`${geo}/source/main.cove`, 'import geo { Point };\n\nint main()
     '    return p.sum() + geo::Area::area(&p) - 11;\n}\n');
 fs.writeFileSync(`${geo}/source/geo_test.cove`, 'import std::test;\nimport geo { Point };\n\n[[test]] void sums() {\n' +
     '    Point p = { 1, 2 };\n    test::check(p.sum() == 3);\n}\n');
-const { targetsOf } = require(`${process.env.EXT}/check.js`);
 const program = cwd => ({ key: cwd, cwd, args: ['check', '--index'] });
 const tests = cwd => ({ key: cwd, cwd, args: ['check', '--tests', '--index'] });
 assert.deepStrictEqual(targetsOf(`${geo}/source/geo.cove`), [program(geo), tests(geo)]);
@@ -455,6 +700,33 @@ assert.deepStrictEqual(targetsOf(`${geo}/source/geo_test.cove`), [tests(geo), pr
 assert.deepStrictEqual(targetsOf(`${lib}/source/twice.cove`), [tests(lib)]);
 assert.deepStrictEqual(targetsOf(`${proj}/source/main.cove`), [program(proj)]);
 assert.deepStrictEqual(targetsOf(`${proj}/other/c.cove`), [checkTarget(`${proj}/other/c.cove`)]);
+// A test file under a directory whose name starts with `.` is none, as cove test skips it.
+const dotted = `${process.cwd()}/dotted`;
+fs.mkdirSync(`${dotted}/source/.old`, { recursive: true });
+fs.writeFileSync(`${dotted}/cove.project`, '[project]\nname = "dotted"\n');
+fs.writeFileSync(`${dotted}/source/main.cove`, 'int main() {\n    return 0;\n}\n');
+fs.writeFileSync(`${dotted}/source/.old/main_test.cove`, '');
+assert.deepStrictEqual(targetsOf(`${dotted}/source/main.cove`), [program(dotted)]);
+// A file under source/ that no build loads, with every index of its targets current: the status item says so.
+fs.writeFileSync(`${dotted}/source/old.cove`, 'int old(void) {\n    return 0;\n}\n');
+const dottedStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+const dottedItem = statusItem;
+const oldDocument = { languageId: 'cove', uri: { fsPath: `${dotted}/source/old.cove` }, getText: () => '' };
+vscode.window.activeTextEditor = { document: oldDocument };
+dottedStore.update(program(dotted), childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: dotted })
+    .toString());
+assert.deepStrictEqual([dottedItem.shown, dottedItem.text, dottedItem.tooltip], [true,
+    '$(circle-slash) Cove: not in any build', 'No build of this project loads this file, so no check reads it']);
+// An index a check kept, as one that stopped, may be of a check before the file was loaded, so it does not tell: the
+// item says that the last check stopped instead.
+dottedStore.update(program(dotted), '');
+assert.deepStrictEqual([dottedItem.shown, dottedItem.text], [true, '$(history) Cove: earlier index']);
+assert.match(dottedItem.tooltip, /^The last check stopped before name resolution/);
+vscode.window.activeTextEditor = { document: { ...oldDocument, uri: { fsPath: `${dotted}/source/main.cove` } } };
+dottedStore.update(program(dotted), childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: dotted })
+    .toString());
+assert.ok(!dottedItem.shown);
+vscode.window.activeTextEditor = undefined;
 // An index is current after its update, stale once a file it holds is saved, until the next update; a file it does not
 // hold leaves it current.
 const geoStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
@@ -962,8 +1234,10 @@ assert.deepStrictEqual(unusedIndex.unused.get(`${proj}/source/main.cove`), [{ li
 assert.deepStrictEqual([unusedIndex.paused, parseIndex(proj, 'unused\tsource/main.cove\t2\t1\ttwo\n').paused], [2, 0]);
 // After a check, the open file's findings are faded hints with a quick fix each, and "Remove all unused imports"
 // removes the three; after a check with an error none show and the status bar says so, with the count; after a check
-// that printed no index, which keeps the earlier one, it says "errors"; a file without imports hides it.
+// that printed no index, which keeps the earlier one, none show and index.js's item says why instead; a file without
+// imports hides it.
 const unusedStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+const unusedIndexItem = statusItem; // index.js's, which says why an index is kept
 registerUnusedImports({ subscriptions: [] }, unusedStore);
 const unusedFile = `${proj}/source/unused.cove`;
 const unusedDoc = { uri: { fsPath: unusedFile, scheme: 'file' }, languageId: 'cove', getText: () => unusedMain.join('\n') };
@@ -989,8 +1263,7 @@ assert.deepStrictEqual([shown.get(unusedFile), statusItem.shown, statusItem.text
 unusedCheck('unused\tsource/unused.cove\t6\t1\t\n');
 assert.deepStrictEqual([shown.get(unusedFile).length, statusItem.shown], [1, false]);
 unusedStore.update(checkTarget(unusedFile), '');
-assert.deepStrictEqual([shown.get(unusedFile), statusItem.shown, statusItem.text], [[], true,
-    '$(eye-closed) Unused imports paused: errors']);
+assert.deepStrictEqual([shown.get(unusedFile), statusItem.shown, unusedIndexItem.shown], [[], false, true]);
 vscode.window.activeTextEditor = { document: { uri: { fsPath: `${proj}/source/main.cove` }, getText: () => 'int x;' } };
 unusedStore.update(checkTarget(unusedFile), '');
 assert.ok(!statusItem.shown);
@@ -1054,6 +1327,47 @@ early.then(async () => {
         assert.deepStrictEqual(await renamed(at, newName), [[...plain].sort(), [...confirmed].sort()],
             `${at.join(':')} to ${newName}`);
     }
+    // A Cove file under source/ that no build loads is not searched, which a message after the edits says.
+    fs.writeFileSync(`${ren}/source/old.cove`, 'int old(void) {\n    return twice(1);\n}\n');
+    await renamed(['main', 8, 17], 'double_it');
+    assert.strictEqual(infos.at(-1), 'Not searched, as no build loads them: source/old.cove');
+    fs.rmSync(`${ren}/source/old.cove`);
+    // A directory that cannot be read, or a link that leads nowhere, is not searched either, and named apart, rather
+    // than failing the refactoring; a dot-directory is no source. A link to a directory outside the root is followed,
+    // one inside it or to a directory walked already is not, and a file counts by its real path, as an index may
+    // name it through a link or not.
+    const walked = `${process.cwd()}/walked`;
+    const outside = `${process.cwd()}/outside`;
+    fs.mkdirSync(`${walked}/locked`, { recursive: true });
+    fs.mkdirSync(`${walked}/.hidden`);
+    fs.mkdirSync(`${walked}/sub`);
+    fs.mkdirSync(outside);
+    fs.writeFileSync(`${walked}/.hidden/x.cove`, '');
+    fs.writeFileSync(`${walked}/a.cove`, '');
+    fs.writeFileSync(`${walked}/sub/c.cove`, '');
+    fs.writeFileSync(`${outside}/b.cove`, '');
+    fs.writeFileSync(`${outside}/held.cove`, '');
+    fs.symlinkSync(`${walked}/sub`, `${walked}/again`);
+    fs.symlinkSync(walked, `${walked}/loop`);
+    fs.symlinkSync(outside, `${walked}/ext`);
+    fs.symlinkSync(outside, `${outside}/back`);
+    fs.symlinkSync(`${walked}/none`, `${walked}/broken`);
+    fs.symlinkSync(`${walked}/self`, `${walked}/self`);
+    fs.chmodSync(`${walked}/locked`, 0);
+    const { unsearched, reportUnsearched } = require(`${process.env.EXT}/refactor.js`);
+    const holding = new Map([[`${outside}/held.cove`, {}]]);
+    const walkedTarget = { key: `${walked}/a.cove`, cwd: walked };
+    const notSearched = unsearched([holding], walkedTarget);
+    fs.chmodSync(`${walked}/locked`, 0o755);
+    assert.deepStrictEqual(notSearched, { files: ['walked/a.cove', 'walked/ext/b.cove', 'walked/sub/c.cove'],
+        unread: ['walked/broken', `walked/locked${path.sep}`, 'walked/self'] });
+    reportUnsearched([holding], walkedTarget);
+    assert.deepStrictEqual(infos.slice(-2), ['Not searched, as no build loads them: walked/a.cove, ' +
+        'walked/ext/b.cove, walked/sub/c.cove', 'Not searched, as they cannot be read: walked/broken, walked/self']);
+    // Messages compare with the old and the new name written alike, whatever quotes and apostrophes surround them.
+    const alike = require(`${process.env.EXT}/rename.js`).namesAlike('count', 'total');
+    assert.strictEqual(alike("a vector's lanes are 'count'"), alike("a vector's lanes are 'total'"));
+    assert.notStrictEqual(alike("'counts' is not declared"), alike("'totals' is not declared"));
     const words = await renamer.provideRenameEdits(...renAt('geo', 2, 9), 'size');
     assert.strictEqual(words.replaced.find(e => e.meta).meta.label, 'In a preprocessor line, which cove does not read');
     const prepared = await renamer.prepareRename(...renAt('main', 8, 17));
@@ -1061,6 +1375,7 @@ early.then(async () => {
     assert.strictEqual((await renamer.provideRenameEdits(...renAt('main', 8, 17), 'twice')).replaced.length, 0);
     for (const [at, newName, ...texts] of [
         [['main', 10, 13], 'total', 'main.cove', 'would name'],
+        [['main', 7, 7], 'total', "main.cove:8: 'total' is already declared in this block, on line 7 (C23 6.7)"],
         [['main', 8, 9], 'inner', 'main.cove', 'would name'],
         [['geo', 16, 5], 'thrice', "redefinition of 'thrice'"],
         [['geo', 6, 9], 'area', 'has the same name as a field'],
@@ -1302,6 +1617,16 @@ early.then(async () => {
     assert.deepStrictEqual(spawned.slice(spawnedBefore), ['check --index --unsaved', 'check --tests --index --unsaved']);
     vscode.workspace.textDocuments = [];
     delete process.env.COVE_PATH;
+    // With files.participants.timeout at 0 VS Code asks no extension before a move, which a warning after a move of a
+    // Cove file or a folder says; a move of any other file, or with the setting left, warns nothing.
+    const moved = to => ({ files: [{ oldUri: { fsPath: `${src}/x` }, newUri: { fsPath: to } }] });
+    const warned = warnings.length;
+    participantsTimeout = 0;
+    [moved(`${src}/lib.cove`), moved(src), moved(`${mv}/cove.project`)].forEach(didRename);
+    participantsTimeout = 60000;
+    didRename(moved(`${src}/lib.cove`));
+    assert.deepStrictEqual(warnings.slice(warned), Array(2).fill('Imports were not updated: files.participants.timeout ' +
+        'is 0, so VS Code did not ask the Cove extension'));
 }).then(async () => {
     // Change signature (signature.js): the scanner, the parameter rule and the box's parser on their own; then,
     // against real indexes of both builds of the project `sig`, the lines each change leaves, as `file line text` from
@@ -1544,6 +1869,28 @@ early.then(async () => {
     assert.deepStrictEqual([action.title, action.kind, action.command.command, action.command.arguments],
         ["Change signature of 'mix'…", 'refactor.rewrite', 'cove.changeSignature', [{ line: 21, character: 4 }]]);
     assert.deepStrictEqual([actions('main', 16, 9), actions('main', 11, 11)], [[], []]);
+    // A project whose check fails, by a call of `third` with an argument too many: the extension refuses a change of
+    // `third`, naming the call; removing an argument that stores, as `n <<= 1`, or reads a volatile object is noted.
+    const sigx = `${process.cwd()}/sigx`;
+    const sigxFile = `${sigx}/source/main.cove`;
+    fs.mkdirSync(`${sigx}/source`, { recursive: true });
+    fs.writeFileSync(`${sigx}/cove.project`, '[project]\nname = "sigx"\n');
+    fs.writeFileSync(sigxFile, ['int third(int a) {', '    return a;', '}', '', 'int first(int a, int b) {',
+        '    return a;', '}', '', 'int main() {', '    volatile int v = 1;', '    int n = 1;',
+        '    int t = first(1, v) + first(2, n <<= 1);', '', '    return t + third(1, 2);', '}', ''].join('\n'));
+    await sigCheck(checkTarget(sigxFile));
+    const sigxChange = async (line, column, box) => {
+        const before = [dialogs.length, errors.length];
+        [boxAnswer, dialogAnswer] = [box, undefined];
+        vscode.window.activeTextEditor = { document: { uri: { fsPath: sigxFile }, getText: () => fs.readFileSync(sigxFile,
+            'utf8') }, selection: { active: { line: line - 1, character: column - 1 } } };
+        await commands['cove.changeSignature']();
+        return [dialogs.slice(before[0]).map(d => d.detail), errors.slice(before[1])];
+    };
+    assert.deepStrictEqual(await sigxChange(1, 5, 'int a, int b = 0'), [[],
+        ["The call at source/main.cove:14:16 passes 2 arguments, where 'third' takes 1."]]);
+    assert.deepStrictEqual(await sigxChange(5, 5, 'int a'), [["source/main.cove:12:22: removes the argument 'v', which " +
+        "may have side effects\nsource/main.cove:12:36: removes the argument 'n <<= 1', which may have side effects"], []]);
 }).then(async () => {
     // Extract variable (extract.js): the code action on a selection, the word rule of the fresh name; then, against
     // the real cove and the project `ext` of test_extract.sh, the edit of a whole expression and the rename box after

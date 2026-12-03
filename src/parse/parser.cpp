@@ -306,10 +306,21 @@ void Parser::parse_function_body(Decl *function, const ImplDecl *impl) {
 }
 
 const Token &Parser::peek(size_t ahead) const {
+    if (ahead == 0 && _pos == _line_end) {
+        return _line_end_token;
+    }
+
     return _tokens[std::min(_pos + ahead, _tokens.size() - 1)];
 }
 
 const Token &Parser::advance() {
+    // The `;` a line's end stands for is consumed without moving past the token after it.
+    if (_pos == _line_end) {
+        _line_end = SIZE_MAX;
+
+        return _line_end_token;
+    }
+
     const Token &tok = _tokens[_pos];
 
     if (_pos + 1 < _tokens.size()) {
@@ -344,6 +355,59 @@ const Token &Parser::expect(std::string_view spelling, std::string_view context)
     }
 
     return advance();
+}
+
+/**
+ * Consume `;`. One missing before a token that starts a later line than the last one consumed, as at the end of a line
+ * being typed, is reported and parsing goes on as if it were there; quietly when an error was reported at that token.
+ */
+void Parser::expect_semicolon(std::string_view context) {
+    // The error at this token is reported already, one per place.
+    if (_missing_at == _pos && !at(";")) {
+        return;
+    }
+
+    if (at(";") || peek().loc.line <= previous_loc().line) {
+        expect(";", context);
+
+        return;
+    }
+
+    report_missing("';' " + std::string(context));
+}
+
+/** The place of the last token consumed; the first token's before any. */
+const Loc &Parser::previous_loc() const {
+    return _tokens[_pos == 0 ? 0 : _pos - 1].loc;
+}
+
+/**
+ * After a name reported missing, end the statement at the line's end when the next token starts a later line and could
+ * go on with the expression, as `(`, `*` or `++` of a statement there would: the parser then reads a `;` before it, so
+ * that line parses on its own. A token that closes or separates, as `)`, `,` or `}`, is left to what encloses the
+ * expression.
+ */
+void Parser::end_line_at_missing() {
+    constexpr auto CLOSERS = std::to_array<std::string_view>({")", "]", "}", ";", ",", ":"});
+    bool closes = std::ranges::any_of(CLOSERS, [this](std::string_view closer) { return at(closer); });
+    int open = 0;  // the brackets the statement opened before the missing name and has not closed, which hold it
+
+    for (size_t i = _statement_start; i < _pos; i++) {
+        const Token &token = _tokens[i];
+        bool opens = token.is("(") || token.is("[") || token.is("{");
+        open += opens ? 1 : token.is(")") || token.is("]") || token.is("}") ? -1 : 0;
+    }
+
+    if (peek().loc.line > previous_loc().line && !closes && open == 0) {
+        _line_end_token = Token{TokenKind::Punct, ";", peek().loc};
+        _line_end = _pos;
+    }
+}
+
+/** Report `expected <what>, found …` at the next token, which parsing goes on at, as if what it misses were there. */
+void Parser::report_missing(const std::string &what) {
+    error(peek().loc, "expected " + what + ", found " + describe(peek()));
+    _missing_at = _pos;
 }
 
 Ident Parser::expect_identifier(std::string_view what) {
@@ -459,6 +523,11 @@ bool Parser::path_names_type(size_t ahead) const {
     constexpr size_t QUALIFIED_LENGTH = 3;   // `module :: name`
 
     size_t length = path_length(ahead);
+
+    // A path that goes on with `::` but no name yet is being typed further, and names no type (parse_name_path).
+    if (at("::", ahead + length)) {
+        return false;
+    }
 
     if (length == QUALIFIED_LENGTH) {
         return _oracle.names_type(peek(ahead).text, peek(ahead + 2).text);
@@ -704,6 +773,14 @@ NamePath Parser::parse_name_path() {
     while (at("::") && at_identifier(1)) {
         advance();
         path.segments.push_back(expect_identifier("a name"));
+    }
+
+    // A name not yet typed after `::` in a body: the path ends with an empty segment, which no stage looks up.
+    if (_in_body && at("::")) {
+        Loc colons = advance().loc;
+        report_missing("a name after '::'");
+        end_line_at_missing();
+        path.segments.push_back(Ident{"", colons});
     }
 
     return path;

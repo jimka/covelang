@@ -236,6 +236,23 @@ std::pair<const Decl *, const ImplDecl *> enclosing_function(const Module &modul
     return {};
 }
 
+/** The first name under `e` that names a variable `group` declares, as `n` in `int n = f(n);`; else empty. */
+std::string_view own_declared_name(const Expr *e, const DeclGroup &group) {
+    const Decl *named = e->kind == ExprKind::Name ? e->name.local.decl : nullptr;
+
+    if (named != nullptr && std::ranges::find(group.decls, named) != group.decls.end()) {
+        return e->name.segments.back().name;
+    }
+
+    for (auto [operand, edge] : operands(e)) {
+        if (std::string_view name = own_declared_name(operand, group); !name.empty()) {
+            return name;
+        }
+    }
+
+    return {};
+}
+
 /** Print the refusal line. */
 void refuse(std::ostream &out, std::string_view message) {
     out << "refuse\t" << message << '\n';
@@ -248,8 +265,11 @@ void refuse(std::ostream &out, std::string_view message) {
  * @param holder - the statement one of whose own expressions holds the selection.
  * @param path - the statements around `before`, innermost last.
  */
-std::string_view variable_refusal(const Found &found, const Stmt *holder, const std::vector<const Stmt *> &path) {
+std::string variable_refusal(const Found &found, const Stmt *holder, const std::vector<const Stmt *> &path) {
     const Expr *e = found.expr;
+    std::string_view own = holder->decl != nullptr ? own_declared_name(e, *holder->decl) : "";
+    std::string own_message = "The expression names '" + std::string(own) + "', which its own declaration declares: "
+                              "before the declaration, the name would mean another.";
     SemKind kind = e->sem != nullptr ? e->sem->kind : SemKind::Unknown;
     bool loop = holder->kind == StmtKind::While || holder->kind == StmtKind::DoWhile || holder->kind == StmtKind::For;
     uint8_t storage = holder->decl != nullptr ? holder->decl->storage : 0;
@@ -279,10 +299,11 @@ std::string_view variable_refusal(const Found &found, const Stmt *holder, const 
              {find_attribute(holder->attrs, "inline") != nullptr,
               "The statement is marked '[[inline]]': extracting from it could change which calls are inlined "
               "(spec 7.5)."},
+             {!own.empty(), own_message},
              {!braced, "Put the statement in braces first."},
          }) {
         if (holds) {
-            return message;
+            return std::string(message);
         }
     }
 
@@ -319,8 +340,8 @@ void write_variable(const Module &module, uint32_t begin, uint32_t end, std::ost
     bool first_clause = holder != nullptr && held.back()->kind == StmtKind::For && held.back()->init == holder;
     const Stmt *before = first_clause ? held.back() : holder;
     held.resize(held.size() - (first_clause ? 1 : 0));
-    std::string_view refusal = found.expr == nullptr ? "Select a whole expression of a statement."
-                                                     : variable_refusal(found, holder, held);
+    std::string refusal = found.expr == nullptr ? "Select a whole expression of a statement."
+                                                : variable_refusal(found, holder, held);
 
     if (!refusal.empty()) {
         refuse(out, refusal);
@@ -585,11 +606,11 @@ void mark_pointers(const Module &module, uint32_t begin, uint32_t end, Moved &mo
     const Stmt *body = moved.function->body;
 
     for (const Expr &e : module.ast.all<Expr>()) {
-        bool stored = e.kind == ExprKind::Assign || e.kind == ExprKind::PostIncDec ||
-                      (e.kind == ExprKind::Unary && (e.op == "++" || e.op == "--"));
         bool in_body = body->loc.offset < e.loc.offset && e.loc.offset < body->end_loc.offset;
 
-        if ((selected(e.loc) && stored) || (in_body && e.kind == ExprKind::Unary && e.op == "&")) {
+        if (selected(e.loc) && written_operand(e) != nullptr) {
+            mark(written_operand(e));
+        } else if (in_body && e.kind == ExprKind::Unary && e.op == "&") {
             mark(e.lhs);
         } else if (in_body && e.kind == ExprKind::Call && e.receiver == ReceiverKind::Address) {
             mark(e.lhs->lhs);
@@ -673,6 +694,20 @@ void write_function(const Module &module, const std::string &root, uint32_t begi
     }
 
     mark_pointers(module, begin, end, moved);
+
+    // C takes no address of a `register` object (C23 6.5.3.2).
+    for (const Local &local : moved.locals) {
+        bool declared_register = local.ref.decl != nullptr ? (local.ref.decl->group->storage & STORAGE_REGISTER) != 0
+                                                           : local.ref.param != nullptr && local.ref.param->is_register;
+
+        if (local.pointer && declared_register) {
+            refuse(out, "'" + std::string(local.name) + "' is declared 'register', so its address cannot be taken: it "
+                                                        "would go to the new function by pointer.");
+
+            return;
+        }
+    }
+
     out << "function\t" << moved.function->group->loc.offset << '\t' << moved.function->body->end_loc.offset << '\t'
         << moved.statements.front()->loc.offset << '\t' << moved.next << '\n';
     std::vector<std::pair<uint32_t, std::string_view>> uses;

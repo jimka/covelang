@@ -8,8 +8,11 @@
 // impl lines, type definitions from its tag lines, and a call's caller from the function block that holds it.
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
 const vscode = require('vscode');
-const { indexes, OUTLINE, recordAt, locationOf, related, currentPlaces, placeKey, recordsOf } = require('./index');
+const { targetsOf } = require('./check');
+const { indexes, OUTLINE, recordAt, locationOf, related, currentPlaces, placeKey, recordsOf, ready } = require('./index');
 const { unqualified, elementType, returnType } = require('./completion');
 
 /** The kinds of block that are a function's definition, from its name to its `}`. */
@@ -19,21 +22,44 @@ const FUNCTION_BLOCKS = new Set(['function', 'method', 'impl']);
 const CALLABLE = new Set(['function', 'method']);
 
 /**
- * Register the five providers.
+ * Register the five providers, each answering once the indexes it reads have read the text as it is now (ready).
  *
  * @param context - the extension's context.
+ * @param store - index.js's store.
+ * @param checkNow - check.js's, which checks a target at once; without it, workspace symbols check no project.
  */
-function registerNavigation(context) {
+function registerNavigation(context, store, checkNow) {
     const selector = { language: 'cove', scheme: 'file' };
-    const calls = { prepareCallHierarchy: prepare, provideCallHierarchyIncomingCalls: incoming,
-        provideCallHierarchyOutgoingCalls: outgoing };
+    // A call hierarchy item's document: the file of its function's declaration.
+    const itemDocument = item => ({ uri: item.uri, languageId: 'cove' });
+    const calls = {
+        prepareCallHierarchy: (document, position) => ready(document, false, () => prepare(document, position)),
+        provideCallHierarchyIncomingCalls: item => ready(itemDocument(item), true, () => incoming(item)),
+        provideCallHierarchyOutgoingCalls: item => ready(itemDocument(item), true, () => outgoing(item)),
+    };
+    const at = provide => (document, position) => ready(document, false, () => provide(document, position));
+    const symbols = query => (checkNow ? checkProjects(store, checkNow).then(() => workspaceSymbols(query))
+        : workspaceSymbols(query));
 
     context.subscriptions.push(
-        vscode.languages.registerDocumentHighlightProvider(selector, { provideDocumentHighlights: highlights }),
-        vscode.languages.registerImplementationProvider(selector, { provideImplementation: implementation }),
-        vscode.languages.registerTypeDefinitionProvider(selector, { provideTypeDefinition: typeDefinition }),
+        vscode.languages.registerDocumentHighlightProvider(selector, { provideDocumentHighlights: at(highlights) }),
+        vscode.languages.registerImplementationProvider(selector, { provideImplementation: at(implementation) }),
+        vscode.languages.registerTypeDefinitionProvider(selector, { provideTypeDefinition: at(typeDefinition) }),
         vscode.languages.registerCallHierarchyProvider(selector, calls),
-        vscode.languages.registerWorkspaceSymbolProvider({ provideWorkspaceSymbols: workspaceSymbols }));
+        vscode.languages.registerWorkspaceSymbolProvider({ provideWorkspaceSymbols: symbols }));
+}
+
+/** Check, one after another, each target of each project of the workspace that has no index, as one none opened. */
+async function checkProjects(store, checkNow) {
+    const projects = await vscode.workspace.findFiles('**/cove.project', '{**/build/**,**/.worktrees/**}');
+
+    for (const source of projects.map(project => path.join(path.dirname(project.fsPath), 'source'))) {
+        for (const target of fs.existsSync(source) ? targetsOf(path.join(source, 'main.cove')) : []) {
+            if (!store.indexOf(target)) {
+                await checkNow(target);
+            }
+        }
+    }
 }
 
 /**

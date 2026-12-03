@@ -51,7 +51,7 @@ TOOLS: dict[str, str] = {f"cove_{kind}": kind for kind in KINDS}
 
 def cove_path() -> str:
     """
-    The cove to run: `$COVE`, a path made absolute against the directory the server starts in, since each call runs
+    The server's cove: `$COVE`, a path made absolute against the directory the server starts in, since each call runs
     cove in another; else the cove beside this script, where `make install` puts both; else cove on PATH.
     """
     cove = os.environ.get("COVE", "")
@@ -64,6 +64,43 @@ def cove_path() -> str:
 
 
 COVE: str = cove_path()
+
+
+def checkout_of(path: str) -> Optional[str]:
+    """
+    The checkout holding `path`: the nearest directory at or above it with a `.git` entry, a worktree's file included.
+    """
+    directory = os.path.abspath(path if os.path.isdir(path) else os.path.dirname(os.path.abspath(path)))
+
+    while not os.path.exists(os.path.join(directory, ".git")):
+        if directory == os.path.dirname(directory):
+            return None
+
+        directory = os.path.dirname(directory)
+
+    return directory
+
+
+def cove_for(path: str) -> tuple[str, str]:
+    """
+    The cove a call on `path` runs: a relative `$COVE` names one in each checkout, so the checkout holding `path` runs
+    its own, with its std, when it has one built; else the server's cove, with a note saying whose the answer is.
+
+    Returns:
+        The cove, and the note to end the answer with, '' for none.
+    """
+    cove = os.environ.get("COVE", "")
+    checkout = checkout_of(path) if cove and os.sep in cove and not os.path.isabs(cove) else None
+
+    if checkout is None:
+        return COVE, ""
+
+    own = os.path.join(checkout, cove)
+
+    if os.access(own, os.X_OK):
+        return own, ""
+
+    return COVE, f"note: answered by {COVE} and its std, as {checkout} has none built\n"
 
 
 def tools() -> list[dict[str, Any]]:
@@ -80,13 +117,15 @@ def tools() -> list[dict[str, Any]]:
 
 def call_tool(kind: str, arguments: dict[str, Any]) -> dict[str, Any]:
     """
-    Run `cove query` in the directory `path` names, or on the file it names, from the file's directory.
+    Run `cove query`, with the cove cove_for gives, in the directory `path` names, or on the file it names, from the
+    file's directory.
 
     Returns:
         The tool's result: cove's stdout, followed by its stderr when it failed, with `isError` then set.
     """
     path = arguments.get("path", ".")
-    args = [COVE, "query", kind, arguments.get("subject", "")]
+    cove, note = cove_for(path)
+    args = [cove, "query", kind, arguments.get("subject", "")]
 
     if os.path.isfile(path):
         path, file = os.path.split(os.path.abspath(path))
@@ -99,7 +138,7 @@ def call_tool(kind: str, arguments: dict[str, Any]) -> dict[str, Any]:
     except (OSError, subprocess.TimeoutExpired) as e:
         return {"content": [{"type": "text", "text": str(e)}], "isError": True}
 
-    text = done.stdout if done.returncode == 0 else done.stdout + done.stderr
+    text = (done.stdout if done.returncode == 0 else done.stdout + done.stderr) + note
 
     return {"content": [{"type": "text", "text": text}], "isError": done.returncode != 0}
 

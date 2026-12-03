@@ -1,0 +1,4 @@
+[[export("deep_fn")]]
+int depth(void) {
+    return 0;
+}

@@ -26,6 +26,7 @@
 #include "backend/cc.h"
 #include "sema/tests.h"
 #include "support/diag.h"
+#include "support/source.h"
 
 namespace fs = std::filesystem;
 
@@ -312,6 +313,31 @@ void kill_overdue(std::map<pid_t, RunningTest> &running, unsigned timeout) {
     }
 }
 
+/**
+ * Add each file `--unsaved` gave a text for that the walk of `root`, whose canonical path is `inside`, would have found
+ * had it been saved, spelled from `root` as the walk spells its files: a `.cove` file to `all`, a test file to `tests`
+ * too, none under a dot-name.
+ */
+void add_unsaved_files(const std::string &root, const fs::path &inside, std::vector<std::string> &tests,
+                       std::vector<std::string> &all) {
+    for (const std::string &unsaved : unsaved_paths()) {
+        fs::path relative = fs::path(unsaved).lexically_relative(inside);
+        auto dotted = [](const fs::path &part) { return part.string().starts_with('.'); };
+        std::string path = (fs::path(root) / relative).string();
+
+        if (relative.empty() || std::ranges::any_of(relative, dotted) || !path.ends_with(".cove") ||
+            std::ranges::find(all, path) != all.end()) {
+            continue;
+        }
+
+        all.push_back(path);
+
+        if (path.ends_with(TEST_FILE_SUFFIX)) {
+            tests.push_back(path);
+        }
+    }
+}
+
 } // namespace
 
 bool find_test_files(const std::string &root, std::vector<std::string> &tests, std::vector<std::string> &all) {
@@ -353,6 +379,8 @@ bool find_test_files(const std::string &root, std::vector<std::string> &tests, s
             tests.push_back(path);
         }
     }
+
+    add_unsaved_files(root, inside, tests, all);
 
     if (ec || tests.empty()) {
         error_general(ec ? "cannot read '" + root + "': " + ec.message() : "no *_test.cove files in " + root + "/");

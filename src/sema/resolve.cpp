@@ -377,6 +377,10 @@ private:
 
     /** Resolve a type name used without a keyword: a typedef, or a struct tag used as a type name (spec 7.1). */
     void resolve_type_name(NamePath &path) {
+        if (path.segments.back().name.empty()) {
+            return;  // as in resolve_value_name
+        }
+
         // `Self` is the impl's struct, or in a trait the trait itself, which has no C spelling (spec 3.1).
         // In a generic impl or an impl on one instance, `Self` takes the head's type arguments, and none written; in a
         // trait none either, which resolve_type_args, skipping a trait's names, would not report (spec 8.3).
@@ -906,6 +910,11 @@ private:
     }
 
     void resolve_value_name(NamePath &path) {
+        // A name not yet typed after `::`, which the parser reported (parse_name_path): left unbound, with no finding.
+        if (path.segments.back().name.empty()) {
+            return;
+        }
+
         if (!path.is_qualified()) {
             note_deferred_use(path.segments[0].name);
 
@@ -1243,7 +1252,35 @@ private:
             check_written_name(name, type != nullptr && type->kind == TypeKind::Function, false);
         }
 
-        _locals.back().names[name.name] = ref;
+        auto [earlier, added] = _locals.back().names.try_emplace(name.name, ref);
+
+        // On a clash the first binding stays; any other later declaration binds the name, as in C.
+        if (!added && redeclares(earlier->second, ref)) {
+            uint32_t line = earlier->second.decl != nullptr ? earlier->second.decl->name.loc.line
+                                                            : earlier->second.enumerator->name.loc.line;
+            error(name.loc, "'" + name.name + "' is already declared in this block, on line " + std::to_string(line) +
+                                " (C23 6.7)");
+        } else if (!added) {
+            earlier->second = ref;
+        }
+    }
+
+    /**
+     * Whether two declarations of one name in one block break C23 6.7's constraint: both are ordinary identifiers, a
+     * variable, function, typedef or enumeration constant, and not both declarations with linkage, an `extern` or a
+     * function's, nor both typedefs, which C allows when they name the same type and the C compiler judges.
+     */
+    static bool redeclares(const LocalRef &earlier, const LocalRef &later) {
+        auto ordinary = [](const LocalRef &ref) { return ref.decl != nullptr || ref.enumerator != nullptr; };
+        auto storage = [](const LocalRef &ref) { return ref.decl != nullptr ? ref.decl->group->storage : 0; };
+        auto linked = [&](const LocalRef &ref) {
+            bool function = ref.decl != nullptr && ref.decl->type->kind == TypeKind::Function;
+
+            return (storage(ref) & STORAGE_EXTERN) != 0 || (function && (storage(ref) & STORAGE_TYPEDEF) == 0);
+        };
+        bool typedefs = (storage(earlier) & storage(later) & STORAGE_TYPEDEF) != 0;
+
+        return ordinary(earlier) && ordinary(later) && !(linked(earlier) && linked(later)) && !typedefs;
     }
 
     /**

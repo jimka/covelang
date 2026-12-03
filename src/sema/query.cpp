@@ -40,6 +40,12 @@ constexpr size_t LINK_FIELDS = 7;
 /** The fields of a `member` line. */
 constexpr size_t MEMBER_FIELDS = 8;
 
+/** The fields of a `partial` line: `partial`, the file, and the line and column of a function whose body did not parse. */
+constexpr size_t PARTIAL_FIELDS = 4;
+
+/** The fields of a `scope` line: `scope`, a module's file, and a module's whose impls it can call, itself included. */
+constexpr size_t SCOPE_FIELDS = 3;
+
 /**
  * The source lines `show` prints of one declaration: about one screen, which keeps an answer under about 1,000 tokens;
  * its doc comment and signature come first, and a last line says where the rest ends.
@@ -79,6 +85,8 @@ struct Index {
     std::map<Place, Place> implements;          // impl function -> trait function
     std::set<std::pair<Place, Place>> impls;    // impl head, its trait (an empty file for an inherent impl)
     std::map<Place, std::string> member_types;  // a field's place -> the type it is a member of
+    std::set<Place> partial;                    // the name of each function whose body did not parse
+    std::set<std::string> modules;              // the file of each module a build loaded
 };
 
 /** Store `text` as a number in `value`; false, leaving it alone, unless `text` is all digits. */
@@ -154,6 +162,10 @@ Index parse_index(const std::string &text) {
             index.impls.emplace(place_of(f, 1), place_of(f, 4));
         } else if (f.size() == MEMBER_FIELDS && f[0] == "member" && f[3] == "property") {
             index.member_types.emplace(place_of(f, 4), f[1]);
+        } else if (f.size() == PARTIAL_FIELDS && f[0] == "partial") {
+            index.partial.insert(place_of(f, 1));
+        } else if (f.size() == SCOPE_FIELDS && f[0] == "scope") {
+            index.modules.insert(f[1]);
         }
     }
 
@@ -204,6 +216,14 @@ public:
                                                    {"refs", &Querier::refs},       {"callers", &Querier::callers},
                                                    {"callees", &Querier::callees}, {"impls", &Querier::impls}};
         std::vector<Record> subjects;
+        std::optional<Place> place = parse_place(query.subject);
+        std::string file = query.kind == "outline" ? query.subject : place ? place->file : "";
+
+        if (!file.empty() && !loaded(file)) {
+            report_unloaded(file, query);
+
+            return false;
+        }
 
         if (query.kind == "outline") {
             outline(query.subject);
@@ -211,6 +231,12 @@ public:
             (this->*kinds.at(query.kind))(subjects);
         } else {
             return false;
+        }
+
+        // What the answer could not read: the calls and uses inside a body that does not parse.
+        for (const Place &body : _index.partial) {
+            _out << "note: " << format(body) << ": the body of '" << name(record(body)) << "' does not parse, so its "
+                 << "calls and uses are left out\n";
         }
 
         return true;
@@ -256,6 +282,32 @@ private:
     /** Whether the subject's `file`, relative to the base directory, is an index's `indexed` file. */
     bool same_file(const std::string &file, const std::string &indexed) {
         return canonical(fs::path(_base_dir) / file) == canonical(indexed);
+    }
+
+    /**
+     * Why no index holds the Cove file `file`: it cannot be read; a check stopped, which may have loaded it; or no
+     * build loads it, as no import reaches it, or a target file of another architecture stands for it (spec 2.7).
+     */
+    void report_unloaded(const std::string &file, const Query &query) {
+        const std::vector<std::string> &checks = query.checks;
+
+        if (source((fs::path(_base_dir) / file).string()) == nullptr) {
+            error_general("cannot read '" + file + "'");
+        } else if (!query.stopped.empty()) {
+            error_general("no index holds '" + file + "': '" + query.stopped.front() + "' stopped before name "
+                          "resolution; run it to see why");
+        } else {
+            error_general("'" + file + "' is in no build: " +
+                          (checks.size() == 1 ? "'" + checks[0] + "' does not load it"
+                                              : "neither '" + checks.at(0) + "' nor '" + checks.at(1) + "' loads it"));
+        }
+    }
+
+    /** Whether a subject's Cove `file` is a module a build loaded; any other file is not judged here. */
+    bool loaded(const std::string &file) {
+        auto same = [&](const std::string &module) { return same_file(file, module); };
+
+        return !file.ends_with(".cove") || std::ranges::any_of(_index.modules, same);
     }
 
     /** The record at `place`, else one standing for it, with `hint`'s kind and length, as for a C declaration. */

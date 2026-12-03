@@ -698,6 +698,9 @@ struct Expr {
     /** Parser: for Member, written `?.`, a `.` that first tests each pointer level for null (spec 4.4). */
     bool null_safe = false;
 
+    /** Parser: for Member, the place of its `.`, `->` or `?.`, which is also the member's when its name is missing. */
+    Loc op_loc;
+
     /**
      * Parser: the expression is the left operand of `??`, the operand of `&`, or a value thrown away (`Parser::throw_away`),
      * where a chain may give a value that is not a pointer (spec 4.4). Only a Chain reads it.
@@ -814,6 +817,9 @@ bool is_discard(const Expr *expr);
  * new vector, so neither is an lvalue (spec 7.11); null if there is none.
  */
 const Expr *lane_group_of(const Expr *expr);
+
+/** The operand `e` stores into: an assignment's left side, the operand of `++` or `--`; else null. */
+const Expr *written_operand(const Expr &e);
 
 /** Owns all AST nodes of one module and lists its top-level declarations in source order. */
 class Ast {

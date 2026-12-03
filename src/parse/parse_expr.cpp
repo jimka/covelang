@@ -328,10 +328,19 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
                 fail_here(std::string(NULL_SAFE_PLACEMENT));
             }
 
-            std::string op(advance().text);
-            member->op = member->null_safe ? "." : op;
+            const Token &op = advance();
+            member->op = member->null_safe ? "." : std::string(op.text);
+            member->op_loc = op.loc;
             member->lhs = expr;
-            member->member = expect_identifier("a member name");
+
+            // A member name not yet typed: an empty name at the operator, which no stage looks up.
+            if (at_identifier()) {
+                member->member = expect_identifier("a member name");
+            } else {
+                report_missing("a member name");
+                end_line_at_missing();
+                member->member = Ident{"", op.loc};
+            }
 
             if (member->op == "." && at_call_type_args()) {
                 member->name.type_args = parse_type_args();

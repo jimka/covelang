@@ -11,6 +11,7 @@ namespace cove {
 /** Parse a declaration, preprocessor line or statement inside a block. */
 Stmt *Parser::parse_block_item() {
     Loc loc = peek().loc;
+    StatementStart start(_statement_start, _pos);
 
     if (peek().kind == TokenKind::Directive) {
         Stmt *stmt = _ast.make<Stmt>(StmtKind::Decl, loc);
@@ -119,7 +120,7 @@ void Parser::parse_destructuring_element(Stmt *stmt) {
 
         if (accept("=")) {
             stmt->expr = parse_assignment();
-            expect(";", "after the destructuring declaration");
+            expect_semicolon("after the destructuring declaration");
         }
 
         return;
@@ -188,6 +189,7 @@ void Parser::check_destructuring_element(const DeclGroup &element) const {
 }
 
 Stmt *Parser::parse_statement() {
+    StatementStart start(_statement_start, _pos);
     Attributes attrs = parse_attributes();
     Stmt *stmt = parse_unlabeled_statement();
     stmt->attrs = std::move(attrs);
@@ -311,7 +313,7 @@ Stmt *Parser::parse_do_while() {
     stmt->body = parse_statement();
     stmt->end_loc = expect("while", "after the do-while body").loc;
     stmt->expr = parse_parenthesized_condition();
-    expect(";", "after do-while");
+    expect_semicolon("after do-while");
 
     return stmt;
 }
@@ -386,7 +388,7 @@ Stmt *Parser::parse_jump() {
         }
     }
 
-    expect(";", "after '" + std::string(keyword.text) + "'");
+    expect_semicolon("after '" + std::string(keyword.text) + "'");
 
     return stmt;
 }
@@ -413,7 +415,7 @@ Stmt *Parser::parse_expression_statement() {
     Stmt *stmt = _ast.make<Stmt>(StmtKind::Expr, peek().loc);
     stmt->expr = parse_expression();
     throw_away(stmt->expr);
-    expect(";", "after expression");
+    expect_semicolon("after expression");
 
     return stmt;
 }

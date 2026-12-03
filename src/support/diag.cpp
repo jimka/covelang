@@ -28,6 +28,9 @@ std::string g_held;
 /** Each error reported, by place and message: one that several lookups reach, such as a name a typedef lacks, once. */
 std::set<std::tuple<const SourceFile *, uint32_t, std::string>> g_reported;
 
+/** Each warning reported at a path Cove does not read, by place and message: one that several runs reach, once. */
+std::set<std::tuple<std::string, uint32_t, uint32_t, std::string>> g_reported_at_paths;
+
 /** Whether the last diagnostic other than a note was a repeated error, whose notes are left out with it. */
 bool g_repeated = false;
 
@@ -90,6 +93,18 @@ void error(const std::string &path, uint32_t line, uint32_t col, const std::stri
     emit(path + ":" + std::to_string(line) + ":" + std::to_string(col) + ": error: " + message + "\n");
 }
 
+void warning(const std::string &path, uint32_t line, uint32_t col, const std::string &message) {
+    g_repeated = !g_reported_at_paths.emplace(path, line, col, message).second;
+
+    if (g_repeated) {
+        return;
+    }
+
+    std::string place = path + ":" + std::to_string(line) + ":" + std::to_string(col) + ": ";
+    g_error_count += g_warnings_as_errors ? 1 : 0;
+    emit(place + (g_warnings_as_errors ? "error: " + message + " [-Werror]\n" : "warning: " + message + "\n"));
+}
+
 void set_warnings_as_errors(bool enabled) {
     g_warnings_as_errors = enabled;
 }
@@ -100,6 +115,7 @@ void set_diagnostics_quiet(bool quiet) {
 
 void forget_reported_errors() {
     g_reported.clear();
+    g_reported_at_paths.clear();
 }
 
 std::string take_held_diagnostics() {

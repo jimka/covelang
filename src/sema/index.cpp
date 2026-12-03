@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <sstream>
 
@@ -263,18 +264,18 @@ private:
      * Write a `block` line for each scope a body opens (C23 6.2.1): a function definition's, from its name to its `}`,
      * which holds its parameters and type parameters, then each compound statement's and each `for`'s. A body that did
      * not parse, which `cove check` goes on past, gives no line for its function or for a statement the error falls in,
-     * which has no end, while the statements it finished before the error keep theirs. A `partial` line after them
-     * marks a file with such a body, so that an editor can keep an earlier index.
+     * which has no end, while the statements it finished before the error keep theirs. A `partial` line marks each such
+     * body at its function's name, so that an editor can keep an earlier index and say which body does not parse.
      */
     void blocks() {
-        bool partial = false;
-
         for (const Decl &decl : _module->ast.all<Decl>()) {
             bool in_impl = decl.sym != nullptr && decl.sym->impl != nullptr;
-            partial = partial || (decl.has_body && decl.body == nullptr);
 
             if (decl.body != nullptr) {
                 block(decl.name.loc, decl.body->end_loc, decl.has_self ? "method" : in_impl ? "impl" : "function");
+            } else if (decl.has_body) {
+                _out << "partial\t" << _module->file->path << '\t' << decl.name.loc.line << '\t' << decl.name.loc.col
+                     << '\n';
             }
         }
 
@@ -282,10 +283,6 @@ private:
             if (stmt.kind == StmtKind::Compound || stmt.kind == StmtKind::For) {
                 block(stmt.loc, stmt.end_loc, "block");
             }
-        }
-
-        if (partial) {
-            _out << "partial\t" << _module->file->path << '\n';
         }
     }
 
@@ -744,6 +741,17 @@ void write_index(Program &program, std::ostream &out, const std::vector<UnusedIm
                 out << "scope\t" << from->file->path << '\t' << to->file->path << '\n';
             }
         }
+    }
+
+    // Each file the headers' reading read, so that an editor checks again when one of them changes.
+    std::set<std::string> headers;
+
+    for (const Context &context : program.c_contexts | std::views::values) {
+        headers.insert(context.files.begin(), context.files.end());
+    }
+
+    for (const std::string &header : headers) {
+        out << "header\t" << header << '\n';
     }
 
     // Each run of lines the build skips (spec 2.4), whose words rename offers as edits to confirm.

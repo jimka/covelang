@@ -27,6 +27,11 @@ namespace {
 /** The file in the generated C's directory that keeps the C compiler's answers; see write_answers. */
 constexpr const char *CACHE_FILE = "cove-c-probe.cache";
 
+/** The warning at an unsaved header that the C compiler reads, whose answers about the program Cove takes. */
+constexpr const char *UNSAVED_HEADER = "Cove reads this header's unsaved text, but the C compiler, which Cove asks about "
+                                       "'#if' lines and names it cannot find, reads it as saved; save it to have those "
+                                       "answers follow (spec 2.4)";
+
 /**
  * The name `#line` gives the probe of query `i` of probe file `k`: `cove-probe-<k>-<i>`. The files and the log take the
  * process's id too, `cove-probe-<pid>-<k>.c`, as a check takes no lock and another may run in the same directory.
@@ -69,6 +74,18 @@ std::string find_on_path(const std::string &word) {
     }
 
     return "";
+}
+
+/**
+ * Warn at line 1 of each file of `files`, a run's or the files a module's C file reads, that has a text `--unsaved`
+ * gave: the C compiler, whose answers this run takes, reads the file as saved (spec 2.4).
+ */
+void warn_unsaved_headers(const std::set<std::string> &files) {
+    for (const std::string &file : files) {
+        if (!file.ends_with(".cove") && unsaved_text(file) != nullptr) {
+            warning(file, 1, 1, UNSAVED_HEADER);
+        }
+    }
 }
 
 /**
@@ -455,12 +472,13 @@ bool run_kept_probe(const CcCommand &cmd, const std::string &c_dir, const std::v
 }
 
 /**
- * Fill `kept` from the cache file at `path`, when it was written under `key`, the files it lists are as they were, and
- * it holds the answer of each probe of `texts`, by its c_digest; false, `kept` unchanged, otherwise. Its lines are
- * `file <path>` per file the last run included, `files <files_digest>`, then `kept <digest> <0 or 1 per line>`.
+ * Fill `kept` from the cache file at `path`, and `files` with the files it lists, when it was written under `key`,
+ * those files are as they were, and it holds the answer of each probe of `texts`, by its c_digest; false, both
+ * unchanged, otherwise. Its lines are `file <path>` per file the last run included, `files <files_digest>`, then
+ * `kept <digest> <0 or 1 per line>`.
  */
 bool read_kept(const std::string &path, const std::string &key, const std::vector<std::string> &texts,
-               std::vector<std::vector<bool>> &kept) {
+               std::vector<std::vector<bool>> &kept, std::set<std::string> &files) {
     std::vector<std::string> paths;
     std::map<std::string, std::string> answers;
     bool unchanged = false;
@@ -493,6 +511,7 @@ bool read_kept(const std::string &path, const std::string &key, const std::vecto
     }
 
     kept = std::move(read);
+    files.insert(paths.begin(), paths.end());
 
     return true;
 }
@@ -540,6 +559,11 @@ std::vector<std::unordered_map<std::string, CAnswer>> probe_c_names(const Progra
     for (size_t m = 0; m < names.size(); m++) {
         std::vector<std::string> chunks = names[m].empty() ? std::vector<std::string>{}
                                                            : directive_chunks(*program.modules[m]);
+
+        if (!names[m].empty() && program.modules[m]->c_context != nullptr) {
+            warn_unsaved_headers(program.modules[m]->c_context->files);
+        }
+
         std::string own;
         std::string prefix = c_file_prefix(*program.modules[m]);
 
@@ -618,7 +642,7 @@ bool decide_conditionals(Program &program, const CcCommand &cmd, const std::stri
     std::set<std::string> files;
 
     // Every probe is asked again when one has no answer, so the cache lists the files of each answer it holds.
-    if (!modules.empty() && !read_kept(cache, key, texts, kept)) {
+    if (!modules.empty() && !read_kept(cache, key, texts, kept, files)) {
         if (!run_kept_probe(cmd, c_dir, texts, first_conditional(*modules[0])->loc, kept, files)) {
             return false;
         }
@@ -629,6 +653,8 @@ bool decide_conditionals(Program &program, const CcCommand &cmd, const std::stri
     for (size_t k = 0; k < modules.size(); k++) {
         drop_skipped_lines(*modules[k], kept[k]);
     }
+
+    warn_unsaved_headers(files);
 
     // From the lines the build keeps, before libclang reads such an `#include` at file scope (spec 2.4).
     bool ok = true;

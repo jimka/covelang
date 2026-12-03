@@ -36,12 +36,13 @@ function registerUnusedImports(context, index) {
         }
     };
 
-    // Shown while the active Cove file has an import and its index is paused: the error count, or true when unknown.
+    // Shown while the active Cove file has an import and its index is paused, with the error count; not while the
+    // index is kept, which index.js's item says, with why.
     const showPause = () => {
         const document = vscode.window.activeTextEditor?.document;
-        const paused = document && /^\s*import\b/m.test(document.getText()) && entryOf(document)?.index.paused;
-        const errors = paused === true ? 'errors' : `${paused} error${paused === 1 ? '' : 's'}`;
-        item.text = `$(eye-closed) Unused imports paused: ${errors}`;
+        const index = document && entryOf(document)?.index;
+        const paused = /^\s*import\b/m.test(document?.getText() ?? '') && !index?.kept && index?.paused;
+        item.text = `$(eye-closed) Unused imports paused: ${paused} error${paused === 1 ? '' : 's'}`;
 
         if (paused) {
             item.show();
@@ -65,10 +66,11 @@ function registerUnusedImports(context, index) {
             { provideCodeActions: actionsFor }, { providedCodeActionKinds: kinds }));
 }
 
-/** The findings of a document, from its index's `unused` lines on lines not edited since; none while it is paused. */
+/** The findings of a document, from its index's `unused` lines on lines not edited since; none while paused or kept. */
 function unusedIn(document) {
     const found = entryOf(document);
-    const places = found && !found.index.paused ? found.index.unused.get(document.uri.fsPath) ?? [] : [];
+    const places = found && !found.index.paused && !found.index.kept ? found.index.unused.get(document.uri.fsPath) ?? []
+        : [];
     const now = places.map(place => ({ ...place, line: found.mapping.toCurrent(place.line) }));
 
     return findingsIn(document.getText().split('\n'), now.filter(place => place.line >= 0));

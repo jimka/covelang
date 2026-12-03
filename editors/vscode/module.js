@@ -13,7 +13,7 @@ const path = require('path');
 const vscode = require('vscode');
 const { checkTarget, targetsOf } = require('./check');
 const { placeKey } = require('./index');
-const { localRoot, isLocal, nameError, currentIndexes, workspaceEdit } = require('./refactor');
+const { localRoot, isLocal, nameError, currentIndexes, workspaceEdit, reportUnsearched } = require('./refactor');
 
 /** An identifier as cove's lexer reads one, as refactor.js's IDENTIFIER. */
 const NAME = '[A-Za-z_\\u{80}-\\u{10FFFF}][\\w\\u{80}-\\u{10FFFF}]*';
@@ -37,7 +37,22 @@ const ENTRY = "'main' is the program's entry, source/main.cove.";
 function registerModuleMoves(context, store, checkNow) {
     // VS Code takes the promise only during the event, so it is passed at once.
     context.subscriptions.push(vscode.workspace.onWillRenameFiles(event =>
-        event.waitUntil(moveEdit(store, checkNow, event.files))));
+        event.waitUntil(moveEdit(store, checkNow, event.files))), vscode.workspace.onDidRenameFiles(warnUnasked));
+}
+
+/**
+ * Warn after a move of a Cove file or a folder when `files.participants.timeout` is 0, with which VS Code runs no
+ * handler of the rename event, so that the imports stayed as they were.
+ */
+function warnUnasked({ files }) {
+    const timeout = vscode.workspace.getConfiguration('files').get('participants.timeout');
+    const moved = ({ newUri }) => newUri.fsPath.endsWith('.cove') || fs.statSync(newUri.fsPath, { throwIfNoEntry: false })
+        ?.isDirectory();
+
+    if (timeout === 0 && files.some(moved)) {
+        vscode.window.showWarningMessage('Imports were not updated: files.participants.timeout is 0, so VS Code did ' +
+            'not ask the Cove extension');
+    }
 }
 
 /** A module path's last segment. */
@@ -319,8 +334,10 @@ async function moveEdit(store, checkNow, files) {
 
     try {
         const indexes = await currentIndexes(store, checkNow, targetsOf(first[0]));
+        const edit = workspaceEdit(moveEdits(indexes, movesOf(pairs, root, indexes[0].keywords), target), [], '');
+        reportUnsearched(indexes, target);
 
-        return workspaceEdit(moveEdits(indexes, movesOf(pairs, root, indexes[0].keywords), target), [], '');
+        return edit;
     } catch (error) {
         vscode.window.showWarningMessage(`Imports were not updated: ${error.message}`);
 
