@@ -16,6 +16,7 @@
 #include <unordered_map>
 
 #include "lex/lexer.h"
+#include "modules/module_graph.h"
 #include "sema/impls.h"
 #include "sema/lookup.h"
 #include "sema/names.h"
@@ -1634,6 +1635,11 @@ void write_index(Program &program, std::ostream &out, const std::vector<UnusedIm
         for (const auto &[first, last] : module->skipped) {
             out << "skip\t" << module->file->path << '\t' << first << '\t' << last << '\n';
         }
+    }
+
+    // Each module an import could name, so that an editor completes import paths (spec 2.6).
+    for (const auto &[name, module] : importable_modules(program)) {
+        out << "importable\t" << module.file << '\t' << name << '\t' << (module.test_file ? 1 : 0) << '\n';
     }
 
     if (unused == nullptr) {

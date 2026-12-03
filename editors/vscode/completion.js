@@ -2,23 +2,27 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// Completion from the index of a check of the text as it is (docs/build.md, The editor index): after `.`, `->` and
-// `?.` the members of the receiver's type, which the check gives at that operator; after `struct`, `union` and `enum`
-// the tags of that keyword the file sees; after `m::` the declarations of a module, after `T::` the static functions
-// of a type; and elsewhere the names in scope; in lines the build skips, nothing. Only what the file can reach is
-// offered: methods and static functions of impls in its scope (spec 3.5), as the index's scope lines say, after `m::`
-// what `m::name` reaches (spec 2.5), as its export lines say, and elsewhere the locals of the blocks that hold the
-// cursor and the names the file sees, as its block, export, cname, import and binding lines say.
+// Completion from the index of a check of the text as it is (docs/build.md, The editor index): after `import ` the
+// next segment of the modules an import could name, as the index's importable lines say, and inside an import's `{ }`
+// the names that list can name; after `.`, `->` and `?.` the members of the receiver's type, which the check gives at
+// that operator; after `struct`, `union` and `enum` the tags of that keyword the file sees; after `m::` the
+// declarations of a module, after `T::` the static functions of a type; and elsewhere the names in scope; in lines the
+// build skips, nothing. Only what the file can reach is offered: methods and static functions of impls in its scope
+// (spec 3.5), as the index's scope lines say, after `m::` what `m::name` reaches (spec 2.5), as its export lines say,
+// and elsewhere the locals of the blocks that hold the cursor and the names the file sees, as its block, export,
+// cname, import and binding lines say.
 'use strict';
 
 const vscode = require('vscode');
-const { readLines } = require('./check');
-const { entryOf, declarationOf, docOf, spanOf, placeKey, ready } = require('./index');
+const { checkTarget, checkWith, keyOf, readLines, targetsOf } = require('./check');
+const { entryOf, declarationOf, docOf, spanOf, placeKey, ready, indexes, parseIndex } = require('./index');
+const { importsOf } = require('./module');
 
 /** VS Code's item kind for each kind a member or a module's declaration has. */
 const ITEM_KINDS = { property: 'Field', composed: 'Field', method: 'Method', struct: 'Struct', enum: 'Enum',
     type: 'Class', interface: 'Interface', function: 'Function', variable: 'Variable', enumMember: 'EnumMember',
-    macro: 'Constant', parameter: 'Variable', typeParameter: 'TypeParameter', namespace: 'Module', keyword: 'Keyword' };
+    macro: 'Constant', parameter: 'Variable', typeParameter: 'TypeParameter', namespace: 'Module', keyword: 'Keyword',
+    module: 'Module', folder: 'Folder' };
 
 /** The kinds of `decl` record a block can declare: a body's declarations and a function's parameters. */
 const LOCAL_KINDS = new Set(['variable', 'parameter', 'typeParameter', 'type', 'struct', 'enum', 'enumMember',
@@ -40,6 +44,21 @@ const TYPE_KINDS = new Set(['struct', 'enum', 'type', 'typeParameter']);
 /** The kinds of block that are a function's definition, which holds its parameters. */
 const FUNCTION_BLOCKS = new Set(['function', 'method', 'impl']);
 
+/** An import path being typed: `import` or `export import`, the segments typed with their `::` (group 1), a word. */
+const IMPORT_PATH = /^\s*(?:export\s+)?import\s+((?:[A-Za-z_]\w*\s*::\s*)*)\w*$/;
+
+/** A line starting an import of a module, its path (group 1) followed by `;`, `{` or `as`. */
+const IMPORT_NAMED = /^\s*(?:export\s+)?import\s+([A-Za-z_]\w*(?:\s*::\s*[A-Za-z_]\w*)*)\s*(?:[;{]|as\b)/;
+
+/** A line starting an import statement, of a module or a C header. */
+const IMPORT_HEAD = /^\s*(?:export\s+)?import\b/;
+
+/** An import list being typed up to the cursor: the path (group 1), then after an optional `as`, the entries (group 2). */
+const IMPORT_LIST = /^\s*(?:export\s+)?import\s+([A-Za-z_]\w*(?:\s*::\s*[A-Za-z_]\w*)*)(?:\s+as\s+\w+)?\s*\{([^{}]*)$/;
+
+/** Each answering index's checks without a list, by `<file>\0<path>`: promises of an index or null. */
+const listChecks = new WeakMap();
+
 /** Each item's reader of its declaration's doc comment, which `resolve` calls when VS Code shows the item's details. */
 const docs = new WeakMap();
 
@@ -57,9 +76,11 @@ function registerCompletion(context) {
 }
 
 /**
- * The items at a position: nothing in a line the build skips; the receiver's members after `.`, `->` or `?.`; the
- * tags of a keyword after `struct`, `union` or `enum`; after `m::` what it reaches, or after `T::` the static
- * functions of `T`; none after another `:` (a label, `case`) or in a number, else the names in scope.
+ * The items at a position: inside an import's `{ }` the names its list can name, a promise of them; after `import `
+ * the next segments of import paths, from the index holding the file, else from its target's; nothing in a line the
+ * build skips; the receiver's members after `.`, `->` or `?.`; the tags of a keyword after `struct`, `union` or
+ * `enum`; after `m::` what it reaches, or after `T::` the static functions of `T`; none after another `:` (a label,
+ * `case`) or in a number, else the names in scope.
  */
 function complete(document, position) {
     const found = entryOf(document);
@@ -67,6 +88,18 @@ function complete(document, position) {
     const tag = before.match(/\b(struct|union|enum)\s+\w*$/);
     const module = before.match(/\b([A-Za-z_]\w*)::\w*$/);
     const file = document.uri.fsPath;
+    const answering = () => found?.index ?? indexes.get(keyOf(checkTarget(file)));
+    const list = listAt(document, position);
+    const path = before.match(IMPORT_PATH);
+
+    if (list) {
+        return listItems(answering(), document, list);
+    }
+
+    if (path) {
+        return importItems(answering(), found, document, position, path[1].replace(/\s+/g, ''));
+    }
+
     const saved = found?.mapping.toSaved(position.line);
     const skipped = (found?.index.skips.get(file) ?? []).some(run => run.first <= saved && saved <= run.last);
     const bound = module && (found.index.bindings.get(file) ?? []).some(b => b.name === module[1]);
@@ -75,18 +108,161 @@ function complete(document, position) {
     const scope = () => (/(?::|\b\d)\w*$/.test(before) ? null : scopeNames(found, file, position));
     const names = !found || skipped ? null : /(?:\.|->)\w*$/.test(before) ? membersAt(found, file, position, before)
         : tag ? tagNames(found, file, tag[1]) : module ? qualified() : scope();
-    const texts = new Map();
-    const read = path => texts.get(path) ?? texts.set(path, readLines(path)).get(path);
-    const linesOf = path => found.index.get(path)?.lines ?? read(path);
     // A space after a chosen name only where nothing follows it on the line, past the rest of the word at the cursor.
     const atEnd = !document.lineAt(position.line).text.slice(position.character).replace(/^\w*/, '');
 
-    const span = m => (m.file && m.character !== undefined ? spanOf(found.index, m) : { first: m.line,
+    return names ? itemsFrom(found.index, names, atEnd ? ' ' : '') : undefined;
+}
+
+/**
+ * The items of `names`, a Map of members by name, each with its declaration's lines and doc comment as `index` gives
+ * them, the lines of a file the index does not hold read from disk.
+ *
+ * @param space - what `item` inserts after a type or a spaced keyword.
+ */
+function itemsFrom(index, names, space) {
+    const texts = new Map();
+    const read = path => texts.get(path) ?? texts.set(path, readLines(path)).get(path);
+    const linesOf = path => index.get(path)?.lines ?? read(path);
+
+    const span = m => (m.file && m.character !== undefined ? spanOf(index, m) : { first: m.line,
         signature: m.line });
 
-    const doc = m => (m.file && m.character !== undefined ? found.index.docs.get(placeKey(m)) : undefined);
+    const doc = m => (m.file && m.character !== undefined ? index.docs.get(placeKey(m)) : undefined);
 
-    return names ? [...names.values()].map(m => item(m, linesOf, span(m), doc(m), atEnd ? ' ' : '')) : undefined;
+    return [...names.values()].map(m => item(m, linesOf, span(m), doc(m), space));
+}
+
+/**
+ * The items after `import ` or `export import ` and the segments `prefix`: the next segment of each module the
+ * index's `importable` lines name under `prefix`, a module that ends there bare with its file as detail, a folder of
+ * modules with `::`, both for a name that is both, alphabetically. The document's own module and each module another
+ * import statement of the document names are left out, the statements by the index's `importstmt` places on lines
+ * unchanged since, or from the text when no index holds the document, the one on the cursor's line not counting, and
+ * a test file of the source root, unless the document is one (spec 7.8).
+ *
+ * @param index - the index answering, or undefined.
+ * @param found - the document's entry, or null.
+ * @param position - the cursor, whose line holds the statement being typed.
+ * @param prefix - the segments typed, each with its `::`, spaces taken out.
+ * @returns the items, or undefined with no index.
+ */
+function importItems(index, found, document, position, prefix) {
+    const file = document.uri.fsPath;
+    const now = line => found.mapping.toCurrent(line);
+    const other = im => [now(im.line), now(im.endLine)].every(line => line >= 0 && line !== position.line);
+    // With no index holding the file, its other statements are read from its text, a path on its `import` line.
+    const written = () => document.getText().split('\n').filter((_, n) => n !== position.line)
+        .map(text => text.match(IMPORT_NAMED)?.[1].replace(/\s+/g, '')).filter(Boolean);
+    const taken = new Set(found ? importsOf(found.index, file).filter(other).map(im => im.path) : written());
+    // A test file of the source root (spec 7.8), which alone is offered the others: by the mark of its own line, else,
+    // as for a new file, by its module name, since every file is in its own check's source root.
+    const testFile = index?.importable.find(m => m.file === file)?.test ?? /(?:^|\/)[^./]*_test\.[^/]*$/.test(file);
+    const items = new Map();
+
+    for (const m of index?.importable ?? []) {
+        const [next, ...rest] = m.name.slice(prefix.length).split('::');
+        const key = rest.length ? `${next}::` : next;
+        const offered = m.file !== file && !taken.has(m.name) && (!m.test || testFile);
+
+        if (m.name.startsWith(prefix) && offered && !items.has(key)) {
+            items.set(key, rest.length ? { name: next, kind: 'folder', file: '', rank: 0 }
+                : { name: next, kind: 'module', file: '', type: m.file, rank: 0 });
+        }
+    }
+
+    return index ? itemsFrom(index, items, '') : undefined;
+}
+
+/**
+ * The import list the cursor is in, read from the document's text, since the statement being typed is in no index:
+ * from the nearest line at or above the cursor that starts an import, which up to the cursor must be an import of a
+ * module, an optional `as`, `{` and entries, to the first `}` after the cursor, unless a `{` or a line starting
+ * another import comes first; null when the cursor is in no list.
+ *
+ * @returns `{ path, head, end, statement, listed, star, renaming }`: the path with `::` and no spaces; the statement's
+ * first and last line; its text without the list, `import a::b;`; the names of the other entries, each before `as`;
+ * whether no other entry is listed; whether the cursor's entry has an `as`.
+ */
+function listAt(document, position) {
+    const lines = document.getText().split('\n');
+    let head = position.line;
+
+    while (head >= 0 && !IMPORT_HEAD.test(lines[head])) {
+        head--;
+    }
+
+    const before = [...lines.slice(Math.max(head, 0), position.line),
+        lines[position.line].slice(0, position.character)].join('\n');
+
+    const m = head >= 0 ? before.match(IMPORT_LIST) : null;
+
+    if (!m) {
+        return null;
+    }
+
+    const rest = [lines[position.line].slice(position.character), ...lines.slice(position.line + 1)];
+    const stop = rest.findIndex((text, n) => /[{}]/.test(text) || (n > 0 && IMPORT_HEAD.test(text)));
+    const closed = stop >= 0 && /^[^{]*\}/.test(rest[stop]) && !(stop > 0 && IMPORT_HEAD.test(rest[stop]));
+    const after = closed ? [...rest.slice(0, stop), rest[stop].slice(0, rest[stop].indexOf('}'))].join('\n') : rest[0];
+    const pieces = (m[2] + after).split(',');
+    const at = m[2].split(',').length - 1;
+    const others = pieces.filter((_, n) => n !== at);
+
+    return { path: m[1].replace(/\s+/g, ''), head, end: position.line + (closed ? stop : 0),
+        statement: `${before.slice(0, before.length - m[2].length - 1).replace(/\s+/g, ' ').trim()};`,
+        listed: others.map(p => p.match(/^\s*([A-Za-z_]\w*|\*)/)?.[1]).filter(Boolean),
+        star: others.every(p => !p.trim()), renaming: !/^\s*\w*$/.test(m[2].split(',').at(-1)) };
+}
+
+/**
+ * The index of a check of the build whose index is `index`, else of `document`'s own target, with the list's statement
+ * written without its list, its lines from the statement's head to its end replaced by the statement and empty lines,
+ * so that every other line keeps its number; kept per `index`, the document's file and the statement's path, so that
+ * it runs once until a check prints a new index. A check that printed no index is not kept, as its cause, an error
+ * elsewhere in the text or a cove that cannot start, may be gone at the next request.
+ *
+ * @returns a promise of the parsed index, or of null when the check printed none or could not start.
+ */
+function withoutList(index, document, list) {
+    const checks = listChecks.get(index) ?? listChecks.set(index, new Map()).get(index);
+    const key = `${document.uri.fsPath}\0${list.path}`;
+
+    if (!checks.has(key)) {
+        const lines = document.getText().split('\n');
+        lines.splice(list.head, list.end - list.head + 1, list.statement, ...Array(list.end - list.head).fill(''));
+        const file = document.uri.fsPath;
+        const target = targetsOf(file).find(t => indexes.get(keyOf(t)) === index) ?? checkTarget(file);
+        const forget = () => (checks.delete(key), null); // a check that printed no index is not kept
+
+        checks.set(key, checkWith(target, new Map([[file, lines.join('\n')]]))
+            .then(run => (run.stdout ? parseIndex(target.cwd, run.stdout, run.texts) : forget()), forget));
+    }
+
+    return checks.get(key);
+}
+
+/**
+ * The items inside an import list: what `m::name` reaches for its module (reachedNames), without the names containing
+ * `__`, which a list cannot hold, and those the list holds, with `*` while it holds no other entry, each inserted
+ * bare; none after `as`. They come from `index` when its `module` lines name the module's file, else from a check of
+ * the text without the list (withoutList) when that check loads it, none in a workspace that is not trusted.
+ *
+ * @param index - the index answering, or undefined.
+ * @param list - the list at the cursor, from listAt.
+ * @returns a promise of the items.
+ */
+async function listItems(index, document, list) {
+    const fileIn = i => i.importable.find(m => m.name === list.path)?.file;
+    const loaded = i => (i?.modules.has(fileIn(i)) ? i : null); // an index whose check loaded the module's file
+    const source = list.renaming || !index ? null : loaded(index)
+        ?? (vscode.workspace.isTrusted ? loaded(await withoutList(index, document, list)) : null);
+    const reached = source ? [...reachedNames(source, document.uri.fsPath, fileIn(source)).values()] : [];
+    const offered = reached.filter(e => !e.name.includes('__') && !list.listed.includes(e.name));
+    const star = list.star ? [{ name: '*', kind: 'keyword', file: '', rank: 0 }] : [];
+    const names = new Map([...offered, ...star].map(e => [e.name, e]));
+
+    return source ? itemsFrom(source, names, '').map(i => Object.assign(i, { insertText: i.label })) : [];
 }
 
 /**
@@ -141,21 +317,32 @@ function staticNames(found, file, character, line) {
 }
 
 /**
- * What `m::name` reaches for a module the document binds as `name` (spec 2.5), by name: the module's export lines, then
- * what it inherits from each module it passes on whole, the first of a name winning, with the names it cannot reach
- * (`none`) taken out; statics only in a test file, and Cove names starting with `_` only in the file that declares
- * them, while C names, a listed `__foo` among them, stay as the compiler resolves them. Each is ranked by how far its
- * module is through the `passes` lines, the module's own first, a module reached otherwise after them, C names last.
+ * What `m::name` reaches for a module the document binds as `name` (spec 2.5), by name, as reachedNames gives it.
  *
  * @param file - the document's file.
  */
 function moduleNames(found, file, name) {
     const binding = (found.index.bindings.get(file) ?? []).find(b => b.name === name);
-    const reached = binding ? [...exportsOf(found.index, binding.file, new Map()).values()] : [];
-    const shown = e => (!e.isStatic || found.index.tests.has(file)) && !isPrivate(found.index, e, file);
-    const depth = new Map(binding ? [[binding.file, 0]] : []);
-    depth.forEach((d, m) => (found.index.passes.get(m) ?? []).forEach(p => depth.has(p) || depth.set(p, d + 1)));
-    const rank = e => (isC(found.index, e) ? depth.size + 1 : depth.get(e.file) ?? depth.size);
+
+    return binding ? reachedNames(found.index, file, binding.file) : new Map();
+}
+
+/**
+ * What `m::name` reaches for the module of `moduleFile` from `file` (spec 2.5), by name: the module's export lines,
+ * then what it inherits from each module it passes on whole, the first of a name winning, with the names it cannot
+ * reach (`none`) taken out; statics only in a test file, and Cove names starting with `_` only in the file that
+ * declares them, while C names, a listed `__foo` among them, stay as the compiler resolves them. Each is ranked by how
+ * far its module is through the `passes` lines, the module's own first, a module reached otherwise after them, C
+ * names last.
+ *
+ * @param file - the document's file.
+ */
+function reachedNames(index, file, moduleFile) {
+    const reached = [...exportsOf(index, moduleFile, new Map()).values()];
+    const shown = e => (!e.isStatic || index.tests.has(file)) && !isPrivate(index, e, file);
+    const depth = new Map([[moduleFile, 0]]);
+    depth.forEach((d, m) => (index.passes.get(m) ?? []).forEach(p => depth.has(p) || depth.set(p, d + 1)));
+    const rank = e => (isC(index, e) ? depth.size + 1 : depth.get(e.file) ?? depth.size);
 
     return new Map(reached.filter(shown).map(e => [e.name, { ...e, rank: rank(e) }]));
 }
@@ -265,15 +452,14 @@ function exportsOf(index, module, done) {
 }
 
 /**
- * A completion item: a field and a local show their type, anything else its declaration's lines, `span`, read through
- * `linesOf`. It sorts by
- * its rank, then functions before other names, then by name, as VS Code orders equally good matches by `sortText`.
- * Choosing it inserts a module name with `::` and opens completion again, a function or method with its brackets, the
- * cursor inside when it takes arguments, a type with `space`, a generic one or a generic function with `<>` and a stop
- * per type parameter first, a keyword always followed by more with `space` (`member.spaced`), and anything else as
- * named; `space` is a space where nothing follows on the line, else empty. An item whose declaration has a file gets
- * that declaration's doc comment, at `doc` (parseIndex's `docs`), as its documentation when VS Code resolves it
- * (`resolve`).
+ * A completion item: a field and a local show their type, an import path's module its file, anything else its
+ * declaration's lines, `span`, read through `linesOf`. It sorts by its rank, then functions before other names, then
+ * by name, as VS Code orders equally good matches by `sortText`. Choosing it inserts a module name or an import path's
+ * folder with `::` and opens completion again, a function or method with its brackets, the cursor inside when it
+ * takes arguments, a type with `space`, a generic one or a generic function with `<>` and a stop per type parameter
+ * first, a keyword always followed by more with `space` (`member.spaced`), and anything else as named; `space` is a
+ * space where nothing follows on the line, else empty. An item whose declaration has a file gets that declaration's
+ * doc comment, at `doc` (parseIndex's `docs`), as its documentation when VS Code resolves it (`resolve`).
  */
 function item(member, linesOf, span, doc, space) {
     const result = new vscode.CompletionItem(member.name, vscode.CompletionItemKind[ITEM_KINDS[member.kind]]);
@@ -286,16 +472,17 @@ function item(member, linesOf, span, doc, space) {
         docs.set(result, () => docOf(linesOf(member.file), doc));
     }
 
-    if (member.kind === 'namespace') {
+    if (member.kind === 'namespace' || member.kind === 'folder') {
         result.insertText = `${member.name}::`;
         result.command = { command: 'editor.action.triggerSuggest', title: 'Complete' };
 
         return result;
     }
 
-    // A generic's type parameters, from its declaration's line, each a stop named after it, bounds left out.
+    // A generic's type parameters, from its declaration's line, each a stop named after it, bounds left out; none
+    // without a declaration's line, as for `*` in an import list, which is no name a pattern can hold.
     const escape = text => text.replace(/[$}\\]/g, '\\$&');
-    const params = line.match(new RegExp(`\\b${member.name}\\s*<([^>]*)>`))?.[1].split(',') ?? [];
+    const params = line ? line.match(new RegExp(`\\b${member.name}\\s*<([^>]*)>`))?.[1].split(',') ?? [] : [];
     const stops = params.map((p, i) => `\${${i + 1}:${escape(p.split(':')[0].trim())}}`).join(', ');
     const generic = params.length > 0;
     const name = escape(member.name);
@@ -327,4 +514,4 @@ function resolve(item) {
     return item;
 }
 
-module.exports = { registerCompletion, membersAt, moduleNames, scopeNames };
+module.exports = { registerCompletion, membersAt, moduleNames, scopeNames, listAt };

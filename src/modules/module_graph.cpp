@@ -9,7 +9,9 @@
 #include <filesystem>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <ranges>
+#include <set>
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
@@ -34,6 +36,9 @@ constexpr std::string_view STD_SEGMENT = "std";
 /** Linux's link to the running executable; the default system directory is found relative to it. */
 constexpr const char *SELF_EXE = "/proc/self/exe";
 
+/** The end of a test file's module name (spec 7.8), as find_test_files' `_test.cove`. */
+constexpr std::string_view TEST_MODULE_SUFFIX = "_test";
+
 /** True if `segment` can name a module: an identifier that is not a keyword and has no `__` (spec 3.6). */
 bool is_valid_module_segment(const std::string &segment) {
     if (segment.empty() || is_keyword(segment) || segment.find("__") != std::string::npos) {
@@ -44,6 +49,188 @@ bool is_valid_module_segment(const std::string &segment) {
 
     return std::isdigit(static_cast<unsigned char>(segment[0])) == 0 &&
            std::all_of(segment.begin(), segment.end(), ident_char);
+}
+
+/**
+ * The file of the module at `stem` (`net/http`) in `dir`: its target file for the architecture `arch`
+ * (`net/http.x86_64.cove`) if that exists, else `net/http.cove`, which may not exist either (spec 2.7).
+ *
+ * @param arch - the build's architecture; empty while the target is unknown.
+ * @param tested - receives each path tested; null for none.
+ */
+fs::path module_file(const fs::path &dir, const std::string &stem, const std::string &arch,
+                     std::vector<std::string> *tested) {
+    if (!arch.empty()) {
+        fs::path target_file = (dir / (stem + "." + arch + std::string(SOURCE_EXTENSION))).lexically_normal();
+
+        if (tested != nullptr) {
+            tested->push_back(target_file.string());
+        }
+
+        if (source_exists(target_file.string())) {
+            return target_file;
+        }
+    }
+
+    fs::path file = (dir / (stem + std::string(SOURCE_EXTENSION))).lexically_normal();
+
+    if (tested != nullptr) {
+        tested->push_back(file.string());
+    }
+
+    return file;
+}
+
+/**
+ * While `program`'s target is unknown (Program::target_problem), a target file of the module at `stem` in `dir`,
+ * `<leaf>.<arch>.cove` with no `.` in `<arch>`, the first by name; else "".
+ */
+std::string unknown_target_file(const Program &program, const fs::path &dir, const std::string &stem) {
+    fs::path parent = (dir / stem).parent_path();
+    std::string leaf = fs::path(stem).filename().string() + ".";
+    std::string found;
+    std::error_code ec;
+
+    if (!program.target_arch.empty() || program.target_problem.empty()) {
+        return found;
+    }
+
+    for (fs::directory_iterator entry(parent, ec); !ec && entry != fs::directory_iterator(); entry.increment(ec)) {
+        std::string name = entry->path().filename().string();
+        bool shaped = name.size() > leaf.size() + SOURCE_EXTENSION.size() && name.starts_with(leaf) &&
+                      name.ends_with(SOURCE_EXTENSION);
+        std::string arch = shaped ? name.substr(leaf.size(), name.size() - leaf.size() - SOURCE_EXTENSION.size()) : "";
+        std::string file = (parent / name).lexically_normal().string();
+
+        if (!arch.empty() && arch.find('.') == std::string::npos && (found.empty() || file < found)) {
+            found = file;
+        }
+    }
+
+    return found;
+}
+
+/** What module search finds for one module path (spec 2.6, 2.7). */
+struct Located {
+    /** The module's file; empty when none is found. */
+    fs::path file;
+
+    /** The index in the search directories of the one holding the file. */
+    size_t dir = 0;
+
+    /** A target file that leaves the module's file unknown, while the target is unknown; else empty. */
+    std::string unknown_target;
+
+    /** Each file tried, quoted and separated by commas, for the "cannot find" error. */
+    std::string looked;
+};
+
+/**
+ * Search `dirs` for the module at `path`, whose segments are valid: the first directory, only the last one, the system
+ * directory, for `std::…`, where a target file leaves the file unknown or where the module's file exists.
+ *
+ * @param dirs - the source root, then the library directories, in search order.
+ * @param tested - receives each path module_file tests; null for none.
+ */
+Located locate(const Program &program, const std::vector<fs::path> &dirs, const std::vector<std::string> &path,
+               std::vector<std::string> *tested) {
+    Located found;
+    std::string stem = join_path(path, "/");
+
+    // A std module comes only from the system directory, the last one searched (spec 2.6).
+    for (size_t i = path.front() == STD_SEGMENT ? dirs.size() - 1 : 0; i < dirs.size(); i++) {
+        found.unknown_target = unknown_target_file(program, dirs[i], stem);
+
+        if (!found.unknown_target.empty()) {
+            return found;
+        }
+
+        fs::path file = module_file(dirs[i], stem, program.target_arch, tested);
+
+        if (source_exists(file.string())) {
+            found.file = file;
+            found.dir = i;
+
+            return found;
+        }
+
+        found.looked += (found.looked.empty() ? "'" : ", '") + file.string() + "'";
+    }
+
+    return found;
+}
+
+/**
+ * Add the module path of the file at `relative` under a search directory to `paths`, if it ends in `.cove`: a target
+ * file of the architecture `arch` gives its module's path (spec 2.7).
+ */
+void add_candidate(fs::path relative, const std::string &arch, std::set<std::vector<std::string>> &paths) {
+    if (relative.extension().string() != SOURCE_EXTENSION) {
+        return;
+    }
+
+    relative.replace_extension();
+
+    if (!arch.empty() && relative.extension().string() == "." + arch) {
+        relative.replace_extension();
+    }
+
+    std::vector<std::string> path;
+
+    for (const fs::path &part : relative) {
+        path.push_back(part.string());
+    }
+
+    paths.insert(std::move(path));
+}
+
+/**
+ * The module paths of the `.cove` files under each of `dirs`, walked, and unsaved (read_unsaved), for the architecture
+ * `arch`, an unsaved one below each directory the walk enters. Links are followed, as module search follows them, so a
+ * directory two paths reach gives its modules, unsaved ones included, under both; a directory whose name cannot be a
+ * module segment is not entered, since no module is under it, nor one that already holds the entry, by its canonical
+ * path, so that a link back to a parent ends.
+ */
+std::set<std::vector<std::string>> module_candidates(const std::vector<fs::path> &dirs, const std::string &arch) {
+    std::set<std::vector<std::string>> paths;
+    auto options = fs::directory_options::follow_directory_symlink | fs::directory_options::skip_permission_denied;
+    std::vector<std::string> unsaved = unsaved_paths();  // canonical paths
+
+    // Each unsaved file under the canonical directory `held`, which the walk reaches as `relative`.
+    auto add_unsaved = [&](const fs::path &held, const fs::path &relative) {
+        for (const std::string &file : unsaved) {
+            fs::path under = fs::path(file).lexically_relative(held);
+
+            if (!under.empty() && *under.begin() != "..") {
+                add_candidate(relative / under, arch, paths);
+            }
+        }
+    };
+
+    for (const fs::path &dir : dirs) {
+        std::error_code ec;
+        std::error_code ignored;  // a broken link is neither a directory nor a file
+        fs::path inside = fs::weakly_canonical(dir, ignored);
+        std::vector<fs::path> holding = {inside};  // the canonical paths of the directories that hold the entry
+        add_unsaved(inside, {});
+
+        for (fs::recursive_directory_iterator entry(dir, options, ec), end; !ec && entry != end; entry.increment(ec)) {
+            holding.resize(static_cast<size_t>(entry.depth()) + 1);
+
+            if (!entry->is_directory(ignored)) {
+                add_candidate(entry->path().lexically_relative(dir), arch, paths);
+            } else if (fs::path target = fs::canonical(entry->path(), ignored);
+                       !is_valid_module_segment(entry->path().filename().string()) ||
+                       std::ranges::find(holding, target) != holding.end()) {
+                entry.disable_recursion_pending();
+            } else {
+                holding.push_back(target);
+                add_unsaved(target, entry->path().lexically_relative(dir));
+            }
+        }
+    }
+
+    return paths;
 }
 
 /** Discovers modules breadth-first from the entry file. */
@@ -225,59 +412,6 @@ private:
         return target;
     }
 
-    /**
-     * The file of the module at `stem` (`net/http`) in `dir`: its target file for the build's architecture
-     * (`net/http.x86_64.cove`) if that exists, else `net/http.cove`, which may not exist either (spec 2.7). Each path
-     * tested goes into `Program::looked_files`.
-     */
-    fs::path module_file(const fs::path &dir, const std::string &stem) {
-        const std::string &arch = _program.target_arch;
-
-        if (!arch.empty()) {
-            fs::path target_file = (dir / (stem + "." + arch + std::string(SOURCE_EXTENSION))).lexically_normal();
-            _program.looked_files.push_back(target_file.string());
-
-            if (source_exists(target_file.string())) {
-                return target_file;
-            }
-        }
-
-        fs::path file = (dir / (stem + std::string(SOURCE_EXTENSION))).lexically_normal();
-        _program.looked_files.push_back(file.string());
-
-        return file;
-    }
-
-    /**
-     * While the target is unknown (Program::target_problem), a target file of the module at `stem` in `dir`,
-     * `<leaf>.<arch>.cove` with no `.` in `<arch>`, the first by name; else "".
-     */
-    std::string unknown_target_file(const fs::path &dir, const std::string &stem) const {
-        fs::path parent = (dir / stem).parent_path();
-        std::string leaf = fs::path(stem).filename().string() + ".";
-        std::string found;
-        std::error_code ec;
-
-        if (!_program.target_arch.empty() || _program.target_problem.empty()) {
-            return found;
-        }
-
-        for (fs::directory_iterator entry(parent, ec); !ec && entry != fs::directory_iterator(); entry.increment(ec)) {
-            std::string name = entry->path().filename().string();
-            bool shaped = name.size() > leaf.size() + SOURCE_EXTENSION.size() && name.starts_with(leaf) &&
-                          name.ends_with(SOURCE_EXTENSION);
-            std::string arch =
-                shaped ? name.substr(leaf.size(), name.size() - leaf.size() - SOURCE_EXTENSION.size()) : "";
-            std::string file = (parent / name).lexically_normal().string();
-
-            if (!arch.empty() && arch.find('.') == std::string::npos && (found.empty() || file < found)) {
-                found = file;
-            }
-        }
-
-        return found;
-    }
-
     Module *find_or_add(const Import &import) {
         std::string name = import.module_name();
 
@@ -293,39 +427,29 @@ private:
             }
         }
 
-        std::string stem = join_path(import.path, "/");
+        Located found = locate(_program, _dirs, import.path, &_program.looked_files);
 
-        // A std module comes only from the system directory, the last one searched (spec 2.6).
-        size_t first = import.path.front() == STD_SEGMENT ? _dirs.size() - 1 : 0;
-        std::string looked;
+        if (!found.unknown_target.empty()) {
+            error(import.loc, "Cove cannot tell which file is module '" + name + "': '" + found.unknown_target +
+                                  "' is a target file, and the target is unknown, as " + _program.target_problem +
+                                  " (spec 2.7)");
 
-        for (size_t i = first; i < _dirs.size(); i++) {
-            if (std::string target = unknown_target_file(_dirs[i], stem); !target.empty()) {
-                error(import.loc, "Cove cannot tell which file is module '" + name + "': '" + target +
-                                      "' is a target file, and the target is unknown, as " + _program.target_problem +
-                                      " (spec 2.7)");
-
-                return nullptr;
-            }
-
-            fs::path file = module_file(_dirs[i], stem);
-
-            if (source_exists(file.string())) {
-                std::string dir = _dirs[i].string();
-
-                if (std::ranges::find(_program.module_dirs, dir) == _program.module_dirs.end()) {
-                    _program.module_dirs.push_back(dir);
-                }
-
-                return add_module(import.path, file, i == 0);  // _dirs[0] is the source root
-            }
-
-            looked += (looked.empty() ? "'" : ", '") + file.string() + "'";
+            return nullptr;
         }
 
-        error(import.loc, "cannot find module '" + name + "' (looked for " + looked + ")");
+        if (found.file.empty()) {
+            error(import.loc, "cannot find module '" + name + "' (looked for " + found.looked + ")");
 
-        return nullptr;
+            return nullptr;
+        }
+
+        std::string dir = _dirs[found.dir].string();
+
+        if (std::ranges::find(_program.module_dirs, dir) == _program.module_dirs.end()) {
+            _program.module_dirs.push_back(dir);
+        }
+
+        return add_module(import.path, found.file, found.dir == 0);  // _dirs[0] is the source root
     }
 
     Program &_program;
@@ -426,8 +550,8 @@ void add_reexports(Module &module, const Module &from) {
 }
 
 /**
- * The directories searched for modules, the source root `root` first, then `library_dirs`; records the root as the
- * first of `program.module_dirs`.
+ * The directories searched for modules, the source root `root` first, then `library_dirs`; records them as
+ * `program.search_dirs`, and the root as the first of `program.module_dirs`.
  */
 std::vector<fs::path> search_dirs(const std::string &root, const std::vector<std::string> &library_dirs,
                                   Program &program) {
@@ -438,10 +562,10 @@ std::vector<fs::path> search_dirs(const std::string &root, const std::vector<std
     }
 
     program.module_dirs = {root_path.string()};
-    std::vector<fs::path> dirs{root_path};
-    dirs.insert(dirs.end(), library_dirs.begin(), library_dirs.end());
+    program.search_dirs = {root_path.string()};
+    program.search_dirs.insert(program.search_dirs.end(), library_dirs.begin(), library_dirs.end());
 
-    return dirs;
+    return {program.search_dirs.begin(), program.search_dirs.end()};
 }
 
 /** Compute the build order of the loaded modules, each module's component in it and its re-exports (spec 2.2, 2.3). */
@@ -632,6 +756,31 @@ bool load_files(const std::vector<std::string> &files, const std::string &root,
     finish_graph(program);
 
     return true;
+}
+
+std::map<std::string, Importable> importable_modules(const Program &program) {
+    std::vector<fs::path> dirs(program.search_dirs.begin(), program.search_dirs.end());
+    std::map<std::string, Importable> found;
+
+    // The first file of a name wins: a loaded module is what an import of its name binds (find_or_add).
+    auto add = [&](const std::string &name, const std::string &file, bool in_root) {
+        found.emplace(name, Importable{.file = file, .test_file = in_root && name.ends_with(TEST_MODULE_SUFFIX)});
+    };
+
+    for (const auto &module : program.modules) {
+        add(module->name, module->file->path, module->in_source_root);
+    }
+
+    for (const std::vector<std::string> &path : module_candidates(dirs, program.target_arch)) {
+        Located at = std::ranges::all_of(path, is_valid_module_segment) ? locate(program, dirs, path, nullptr)
+                                                                         : Located{};
+
+        if (!at.file.empty()) {
+            add(join_path(path, "::"), at.file.string(), at.dir == 0);
+        }
+    }
+
+    return found;
 }
 
 void print_module_graph(const Program &program, std::ostream &out) {
