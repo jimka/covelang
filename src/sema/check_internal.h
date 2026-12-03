@@ -211,7 +211,8 @@ private:
     static bool reject_type_parameter(const SemType *operand, const SemType *other, const Loc &loc,
                                       const std::string &what);
     static void check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc);
-    void check_argument_conversions(const SemType *function, const std::vector<Expr *> &args, size_t skipped);
+    void check_call_arguments(const Expr *call, const SemType *function, size_t skipped);
+    static void report_argument_count(const Expr *call, size_t needed, size_t given, bool at_least);
     const SemType *generic_type(Expr *expr);
     const SemType *integer_literal_type(const std::string &text);
     const SemType *float_literal_type(const std::string &text);

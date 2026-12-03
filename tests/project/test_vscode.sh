@@ -1366,7 +1366,7 @@ early.then(async () => {
         'int scaled<T: Area>(const T *shape, int by) {', '    return shape.area(by);', '}', '', 'int nameless(int);', '',
         'int nameless(int v) {', '    return v;', '}', '', '[[export("geo_exported")]]', 'int exported(int v) {',
         '    return v;', '}', '', 'int none(void) {', '    return 1;', '}', '', 'int third(int a) {', '    return a;', '}',
-        '', 'int uses() {', '    return none() + exported(1) + third(1, 2);', '}', '', 'int (wrapped)(int v) {',
+        '', 'int uses() {', '    return none() + exported(1) + third(1);', '}', '', 'int (wrapped)(int v) {',
         '    return v;', '}', '', 'int retyped(int v) {', '    return v;', '}', '', 'int noted() {',
         '    return retyped(1 // one', '    );', '}', ''];
     const sigMain = ['import geo { Point, Area, twice as dbl, mix, first, sum, scaled };', 'import std::libc::io;', '',
@@ -1442,9 +1442,9 @@ early.then(async () => {
             ["source/main.cove:14:74: removes the argument 'next(&n)', which may have side effects"]],
         // `(void)` is no parameters; a declaration with `[[export]]` on the line above is listed.
         [['geo', 49, 5], '', 'int k = 2', ['geo 49 int none(int k) {',
-            'geo 58     return none(2) + exported(1) + third(1, 2);'], []],
+            'geo 58     return none(2) + exported(1) + third(1);'], []],
         [['geo', 45, 5], 'int v', 'int v, int w = 0', ['geo 45 int exported(int v, int w) {',
-            'geo 58     return none() + exported(1, 0) + third(1, 2);'],
+            'geo 58     return none() + exported(1, 0) + third(1);'],
             ['source/geo.cove:45:5: exported to C with [[export]], so C callers keep the old parameters']],
         // A call holding a `//` comment that the change leaves as it is stays as it is in the checked text too.
         [['geo', 65, 5], 'int v', 'long v', ['geo 65 int retyped(long v) {'], []],
@@ -1486,7 +1486,6 @@ early.then(async () => {
         [['main', 4, 2], 'int a', 'Nothing cove indexed is here'],
         [['geo', 38, 5], 'int a', "Parameter 1 of 'nameless' has no name; name it first."],
         [['geo', 61, 6], 'int a', "No parameter list follows 'wrapped' at source/geo.cove:61:6."],
-        [['geo', 53, 5], 'int a, int b = 0', "The call at source/geo.cove:58:35 passes 2 arguments, where 'third' takes 1."],
         [['geo', 22, 5], 'int a, int b, int c, int d = 1 +', /source\/(main\.cove:14|geo_test\.cove:5):/],
     ]) {
         const result = await changed(...at, box);

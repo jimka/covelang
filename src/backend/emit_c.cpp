@@ -480,6 +480,21 @@ std::vector<std::string> hoisted_includes(const Program &program) {
     return includes;
 }
 
+/** The `#include` lines of cove_types.h: every `import c` header, then the hoisted ones. */
+std::string c_includes(const Program &program) {
+    std::string lines;
+
+    for (const Import *import : program.c_headers()) {
+        lines += "#include \"" + import->header + "\"\n";
+    }
+
+    for (const std::string &include : hoisted_includes(program)) {
+        lines += include + "\n";
+    }
+
+    return lines;
+}
+
 /** The definition of an instance of a generic struct: the generic's members with its type arguments (spec 8.5). */
 void emit_instance_definition(CWriter &out, Instances &instances, const TagInfo &instance) {
     const TagDecl &def = *instance.def;
@@ -497,15 +512,7 @@ std::string emit_types_header(const Program &program, const std::vector<TypeDefi
     out.write("#ifndef COVE_TYPES_H\n#define COVE_TYPES_H\n\n");
     out.write(PRELUDE);
     out.write("\n");
-
-    for (const Import *import : program.c_headers()) {
-        out.write("#include \"" + import->header + "\"\n");
-    }
-
-    for (const std::string &include : hoisted_includes(program)) {
-        out.write(include + "\n");
-    }
-
+    out.write(c_includes(program));
     out.write("\n");
 
     for (const auto &module : program.modules) {
@@ -972,6 +979,10 @@ std::string emit_test_main(const Program &program) {
 }
 
 } // namespace
+
+std::string c_file_prefix(const Program &program) {
+    return std::string(PRELUDE) + c_includes(program);
+}
 
 bool emit_program(Program &program, const std::string &out_dir, std::vector<std::string> &c_files) {
     int errors_before = error_count();

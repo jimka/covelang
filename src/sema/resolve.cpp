@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "sema/lookup.h"
 #include "sema/tests.h"
@@ -25,8 +26,11 @@ bool is_local_type(const LocalRef &ref) {
 /** Resolves the names of one module. */
 class Resolver {
 public:
-    Resolver(Module &module, const ImplTable &impls, TypeTable &types, bool warn_c_names)
-        : _module(module), _scope(module.scope), _impls(impls), _types(types), _warn_c_names(warn_c_names) {}
+    /** @param c_names - Program::c_names, the names some C file of the program declares. */
+    Resolver(Module &module, const ImplTable &impls, TypeTable &types, const std::unordered_set<std::string> &c_names,
+             bool warn_c_names)
+        : _module(module), _scope(module.scope), _impls(impls), _types(types), _c_names(c_names),
+          _warn_c_names(warn_c_names) {}
 
     void run() {
         for (DeclGroup *group : _module.ast.items) {
@@ -261,6 +265,7 @@ private:
 
         if (sym == nullptr) {
             bind_c_name(path, true);
+            check_bound(path, true);
 
             return;
         }
@@ -453,8 +458,8 @@ private:
 
     /**
      * Look up a name at file scope: the module's own symbols, then selective imports, or `module::name` through a
-     * module binding (spec 2.5). A bare name never refers to a module. Returns null for unknown unqualified names
-     * (assumed to be from C), for `m::name` naming a C name m exports, and after errors.
+     * module binding (spec 2.5). A bare name never refers to a module. Returns null for unknown unqualified names,
+     * which bind_c_name and check_bound place, for `m::name` naming a C name m exports, and after errors.
      */
     Symbol *lookup_file_scope(const NamePath &path) {
         if (!path.is_qualified()) {
@@ -525,7 +530,7 @@ private:
      * Bind a name that file-scope lookup did not find to the C declaration or macro it names, if any (spec 2.4, 2.5);
      * `m::` is dropped, so the name prints as C spells it.
      *
-     * @param as_type - look in the typedefs, else in the macros and values.
+     * @param as_type - look in the macros, then the typedefs; else in the macros, then the values.
      * @returns false for a qualified name that names no C declaration either; lookup has already reported it.
      */
     bool bind_c_name(NamePath &path, bool as_type) {
@@ -550,10 +555,10 @@ private:
             note_deferred_use(path.segments[0].name);  // `m::name` prints bare, as C spells it
         }
 
-        // A macro hides a declaration of its name, so a value name may name one; a type name never does (spec 2.4).
+        // A macro hides a declaration of its name, in either position (spec 2.4).
         const std::string &name = path.segments[0].name;
-        const std::unordered_map<std::string, CName> &names = as_type                  ? c->typedefs
-                                                              : c->macros.contains(name) ? c->macros
+        const std::unordered_map<std::string, CName> &names = c->macros.contains(name) ? c->macros
+                                                              : as_type                  ? c->typedefs
                                                                                          : c->values;
         auto found = names.find(name);
         path.c_decl = found != names.end() ? &found->second : nullptr;
@@ -563,6 +568,88 @@ private:
         }
 
         return true;
+    }
+
+    /**
+     * Place an unqualified name that no local or Cove declaration gives, after bind_c_name (spec 2.4): the first that
+     * applies of a C name used before its own preprocessor line, or of the other kind, a finding; a C name, bound; a
+     * macro's argument (until checked-macro-calls) or a name an earlier statement may declare (until unseen-c-types),
+     * unchecked; one some C file of the program, or a module's header as an `[[export]]` name, declares, left to C;
+     * else a finding, which the C compiler settles where the name is, so that its preprocessor decides the lines it
+     * skips (report_names).
+     */
+    void check_bound(NamePath &path, bool as_type) {
+        const std::string &name = path.segments[0].name;
+        const CName *c = path.c_decl;
+        uint32_t line = path.loc().line;
+        auto declares = [&](const BlockScope &scope) { return scope.c_declared.contains(name); };
+
+        // `m::name` keeps its own errors, also once bind_c_name dropped `m::` (spec 2.5).
+        if (path.is_qualified() || !path.c_module.name.empty() || _scope.ambiguous_imports.contains(name)) {
+            return;
+        }
+
+        if (c != nullptr && c->directive != 0 && line < _module.directive_lines[c->directive - 1].first) {
+            path.c_decl = nullptr;
+            _module.name_findings.push_back({&path, as_type, NameProblem::TooEarly});
+        } else if (_module.c_visible.has(name) && _module.c_visible.names_type(name) != as_type) {
+            _module.name_findings.push_back({&path, as_type, NameProblem::WrongKind});
+        } else if (c == nullptr && &path != _macro_argument &&
+                   std::ranges::none_of(_locals, declares) && !_c_names.contains(name) && !declares_export(name)) {
+            _module.name_findings.push_back({&path, as_type, NameProblem::Unknown});
+        }
+    }
+
+    /** True if the generated C declares `name` as an `[[export]]` name, the module's own or an import's (spec 3.6). */
+    bool declares_export(const std::string &name) const {
+        auto through = [&](const Import &import) {
+            return import.target != nullptr && declares_export_name(_module, *import.target, name);
+        };
+
+        return declares_export_name(_module, _module, name) || std::ranges::any_of(_module.imports.imports, through);
+    }
+
+    /** The name an argument is, or starts its `.` and `[]` chain with, as a member designator does: `b`, `base.x`. */
+    static const NamePath *designator_head(const Expr *arg) {
+        while ((arg->kind == ExprKind::Member && arg->op == ".") || arg->kind == ExprKind::Index) {
+            arg = arg->lhs;
+        }
+
+        return arg->kind == ExprKind::Name ? &arg->name : nullptr;
+    }
+
+    /** True for a name that names no type Cove can see: one not bound, or bound to a macro not naming a type. */
+    static bool is_untyped(const Expr *expr) {
+        const Expr *name = expr->kind == ExprKind::Call ? expr->lhs : expr;
+        const NamePath *path = name->kind == ExprKind::Name ? &name->name : nullptr;
+        const CName *c = path != nullptr ? path->c_decl : nullptr;
+
+        return path != nullptr && path->sym == nullptr && path->local == LocalRef{} &&
+               (c == nullptr || (c->is_macro && !c->names_type));
+    }
+
+    /**
+     * After an expression statement that reads as `X * name` or `X * name = value`, `name` behind any number of `*`
+     * and `X` untyped, which may be a declaration whose type the frontend cannot see (`VEC(int) *p = make();`): `name`
+     * is not checked from here on in the block, nor here (until unseen-c-types).
+     */
+    void note_possible_declaration(const Expr *expr) {
+        const Expr *product = expr->kind == ExprKind::Assign && expr->op == "=" ? expr->lhs : expr;
+
+        if (product->kind != ExprKind::Binary || product->op != "*" || !is_untyped(product->lhs)) {
+            return;
+        }
+
+        const Expr *declared = product->rhs;
+
+        while (declared->kind == ExprKind::Unary && declared->op == "*") {
+            declared = declared->lhs;
+        }
+
+        if (declared->kind == ExprKind::Name && !declared->name.is_qualified()) {
+            _locals.back().c_declared.insert(declared->name.segments[0].name);
+            std::erase_if(_module.name_findings, [&](const NameFinding &f) { return f.path == &declared->name; });
+        }
     }
 
     /**
@@ -608,6 +695,8 @@ private:
             if (!bind_c_name(path, false)) {
                 note_hidden_by_module(path);
             }
+
+            check_bound(path, false);
 
             return;
         }
@@ -997,11 +1086,22 @@ private:
             resolve_type(arg);
         }
 
+        // A function-like macro may take an argument that is no expression, as offsetof's member (until
+        // checked-macro-calls); so may a name nothing binds.
+        const NamePath *callee = expr->kind == ExprKind::Call && expr->lhs->kind == ExprKind::Name ? &expr->lhs->name
+                                                                                                   : nullptr;
+        bool macro_call = callee != nullptr && callee->sym == nullptr && callee->local == LocalRef{} &&
+                          (callee->c_decl == nullptr || callee->c_decl->function_like);
+        const NamePath *outer = _macro_argument;
+
         for (Expr *arg : expr->args) {
             _names_target = arg == expr->args.front() && mock_function(*expr) != nullptr;
+            _macro_argument = macro_call ? designator_head(arg) : outer;
             resolve_expr(arg);
             _names_target = false;
         }
+
+        _macro_argument = outer;
 
         for (GenericAssoc &assoc : expr->assocs) {
             resolve_type(assoc.type);
@@ -1050,6 +1150,10 @@ private:
         resolve_expr(stmt->expr);
         resolve_expr(stmt->inc);
 
+        if (stmt->kind == StmtKind::Expr && stmt->expr != nullptr) {
+            note_possible_declaration(stmt->expr);
+        }
+
         // A destructuring declaration's call runs before its names exist (spec 6.3), so it is resolved first.
         for (DeclGroup *element : stmt->elements) {
             if (element != nullptr) {
@@ -1073,6 +1177,7 @@ private:
     ModuleScope &_scope;
     const ImplTable &_impls;
     TypeTable &_types;
+    const std::unordered_set<std::string> &_c_names;
 
     /** Warn at each use of a C name that is not quiet (warn_c_names). */
     bool _warn_c_names;
@@ -1093,6 +1198,9 @@ private:
 
         /** The names this block's `defer`s use, each with the line of the first `defer` using it (spec 7.12). */
         std::unordered_map<std::string, uint32_t> deferred;
+
+        /** The names an earlier statement of this block may declare with a type Cove cannot see (spec 2.4). */
+        std::unordered_set<std::string> c_declared;
     };
 
     /** A deferred statement being resolved: the scope depth it starts at, its line, and the names it uses from outside. */
@@ -1110,6 +1218,9 @@ private:
 
     /** Resolving the first argument of std::test's mock or unmock, whose `T::m` may name a method (spec 7.9). */
     bool _names_target = false;
+
+    /** The name heading the macro argument being resolved, which is not checked (check_bound); null when none. */
+    const NamePath *_macro_argument = nullptr;
 };
 
 } // namespace
@@ -1120,7 +1231,7 @@ bool resolve_names(Program &program) {
     for (const auto &module : program.modules) {
         // Only the user's own modules are checked, test files excepted (warn_c_names).
         bool warn = program.warn_c_names && module->in_source_root && !module->is_test_file;
-        Resolver(*module, program.impls, program.types, warn).run();
+        Resolver(*module, program.impls, program.types, program.c_names, warn).run();
     }
 
     return error_count() == errors_before;

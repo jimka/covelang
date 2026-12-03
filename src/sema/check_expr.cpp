@@ -13,6 +13,11 @@ namespace cove {
 
 namespace {
 
+/** A callee as an argument diagnostic names it: `'f'` as written, or `the function` when it has no name, `(*fp)()`. */
+std::string callee_name(const Ident &callee) {
+    return callee.name.empty() ? "the function" : "'" + callee.name + "'";
+}
+
 /** The first type parameter `type` is or holds, through pointers, function types and instances; else null. */
 const SemType *type_param_in(const SemType *type) {
     if (type == nullptr || type->kind == SemKind::Param) {
@@ -205,19 +210,57 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
     }
 }
 
-/** Check each argument of a call against the parameter of `function` it passes to, after `skipped` parameters. */
-void Checker::check_argument_conversions(const SemType *function, const std::vector<Expr *> &args, size_t skipped) {
+/**
+ * Check the arguments of `call` against `function`, the callee's type, after its first `skipped` parameters, `self`
+ * (spec 3.4, 7.6): that none is a type, their number, and each one's conversion to its parameter. A callee of unknown
+ * type, such as a function-like macro, takes any, and nothing is checked on a line the preprocessor skips (spec 2.4).
+ */
+void Checker::check_call_arguments(const Expr *call, const SemType *function, size_t skipped) {
     const SemType *pointer = _types.decayed(function);
 
-    if (!is_pointer(pointer) || pointer->base->kind != SemKind::Function) {
+    if (!is_pointer(pointer) || pointer->base->kind != SemKind::Function || _module->is_skipped(call->loc.line)) {
         return;
     }
 
+    const std::vector<Expr *> &args = call->args;
     const std::vector<const SemType *> &params = pointer->base->params;
+    auto type_arg = std::ranges::find(args, ExprKind::TypeArg, &Expr::kind);
+
+    if (type_arg != args.end()) {
+        error((*type_arg)->loc, "a type cannot be an argument of " + callee_name(callee_ident(call)) + ", which is a " +
+                                    "function; only a function-like macro takes one (spec 2.4)");
+
+        return;
+    }
+
+    // A forwarded va_list stands for the arguments of `...`; check_forwarding reports one passed to a callee without.
+    bool variadic = pointer->base->variadic;
+    bool at_least = variadic && !call->forwards_va;
+    size_t needed = params.size() - std::min(skipped, params.size());
+    size_t given = args.size() - (call->forwards_va ? 1 : 0);
+
+    if ((variadic || !call->forwards_va) && (given < needed || (given > needed && !at_least))) {
+        report_argument_count(call, needed, given, at_least);
+    }
 
     for (size_t i = 0; i < args.size() && i + skipped < params.size(); i++) {
         check_type_parameter_conversion(params[i + skipped], args[i]->sem, args[i]->loc);
     }
+}
+
+/**
+ * Report that `call` passes `given` arguments where its callee takes `needed`, or with `at_least` that many or more:
+ * at the first argument too many, else at the callee.
+ */
+void Checker::report_argument_count(const Expr *call, size_t needed, size_t given, bool at_least) {
+    Ident callee = callee_ident(call);
+    std::string count = std::to_string(needed) + (needed == 1 ? " argument" : " arguments");
+    std::string takes = (at_least ? "at least " : "") + (needed == 0 ? "no arguments" : count);
+    std::string forwarded = call->forwards_va ? " before the forwarded va_list" : "";
+    std::string message = callee_name(callee) + " takes " + takes + forwarded + ", but " + std::to_string(given) +
+                          (given == 1 ? " was" : " were") + " given";
+
+    error(given > needed ? call->args[needed]->loc : callee.loc, message + (call->forwards_va ? " (spec 7.6)" : ""));
 }
 
 /** An assignment has the unqualified type of its left operand. */
@@ -677,7 +720,7 @@ const SemType *Checker::call_type(Expr *expr) {
         return _types.unknown();
     }
 
-    check_argument_conversions(callee_type, expr->args, 0);
+    check_call_arguments(expr, callee_type, 0);
 
     return function_result(callee_type);
 }

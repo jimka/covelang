@@ -47,25 +47,28 @@ before=$(stamps build/debug/obj)
 test -f build/release/obj/main.o
 test "$(stamps build/debug/obj)" = "$before"
 
-echo '#error broken' >>source/net/greet.cove
+# An error only the C compiler finds: a call of a function its attribute forbids calling.
+printf '[[gnu::error("broken")]] void forbidden(void);\n\nvoid calls_forbidden() {\n    forbidden();\n}\n' \
+    >>source/net/greet.cove
 fails "C compiler 'cc' failed" "$COVE" build --cc cc
 [[ $stderr == *broken* ]]
 test ! -e build/debug/app
 test -z "$(find build/debug/obj -name '*.log')"
-sed -i '/#error/d' source/net/greet.cove
+sed -i '/forbidden/,$d' source/net/greet.cove
 "$COVE" build
 
 # A failed build with new flags must not leave objects that a build with the old flags would keep.
-printf '#ifdef BREAK\n#error broken\n#endif\n' >>source/main.cove
+printf '#ifdef BREAK\n[[gnu::error("broken")]] void breaks(void);\n\nvoid calls_breaks() {\n    breaks();\n}\n#endif\n' \
+    >>source/main.cove
 fails "broken" "$COVE" build -j 2 --cflag -DBREAK
 test "$(rebuilt "$COVE" build)" = "$both"
 
 # An object compiled in a failed build has no record, so reverting its edit compiles it again.
 sed -i 's/from edited/from reverted/' source/net/greet.cove
-echo '#error stop' >>source/main.cove
+printf '[[gnu::error("stop")]] void stops(void);\n\nvoid calls_stops() {\n    stops();\n}\n' >>source/main.cove
 fails "stop" "$COVE" build -j 2
 sed -i 's/from reverted/from edited/' source/net/greet.cove
-sed -i '/#error stop/d' source/main.cove
+sed -i '/void stops/,$d' source/main.cove
 prints "hello from edited" "$COVE" run
 
 printf '[project]\nname = "app"\n[build]\ncflags = ["-Wall"]\n' >cove.project

@@ -1,0 +1,7 @@
+#ifndef COVE_IS_NEW_ENOUGH
+#error "needs a newer cove"
+#endif
+
+int main(void) {
+    return 0;
+}

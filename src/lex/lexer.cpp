@@ -317,6 +317,17 @@ Token Lexer::lex_punct() {
     fatal(loc, std::string("unexpected character '") + peek() + "'");
 }
 
+bool is_include_directive(std::string_view directive) {
+    size_t name_begin = directive.find_first_not_of(" \t", 1);
+
+    return name_begin != std::string_view::npos && directive.substr(name_begin, 7) == "include";
+}
+
+bool includes_cove_file(std::string_view directive) {
+    return is_include_directive(directive) &&
+           (directive.find(".cove\"") != std::string_view::npos || directive.find(".cove>") != std::string_view::npos);
+}
+
 void check_declared_name(std::string_view name, const Loc &loc) {
     if (name.find("__") != std::string_view::npos) {
         error(loc, "identifier '" + std::string(name) + "' contains '__', which Cove reserves for mangled symbol "

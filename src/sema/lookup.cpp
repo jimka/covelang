@@ -242,6 +242,26 @@ std::vector<Symbol *> exported_declarations(const Module &target, const std::str
     return found;
 }
 
+bool declares_export_name(const Module &module, const Module &target, const std::string &name) {
+    auto declares = [&](const Symbol &sym) {
+        bool declared = sym.kind == SymbolKind::Function || sym.kind == SymbolKind::Variable;
+
+        return declared && sym.c_name == name && (!sym.is_static || &target == &module);
+    };
+    std::vector<const Module *> reached{&target};
+    reached.insert(reached.end(), target.reexports.begin(), target.reexports.end());
+
+    for (const Module *each : reached) {
+        bool own = std::ranges::any_of(each->scope.symbols, [&](const auto &entry) { return declares(*entry.second); });
+
+        if (own || std::ranges::any_of(each->scope.impl_functions, [&](const auto &sym) { return declares(*sym); })) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 Symbol *lookup_exported(const Module &from, const Module &target, const std::string &name, const Loc &loc) {
     std::vector<Symbol *> found = exported_declarations(target, name);
 

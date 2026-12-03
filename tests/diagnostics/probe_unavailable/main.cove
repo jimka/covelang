@@ -1,0 +1,4 @@
+// No C compiler can be asked whether twise is declared, so Cove says that it cannot tell.
+int main(void) {
+    return twise(3);
+}

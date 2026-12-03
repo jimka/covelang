@@ -64,7 +64,8 @@ ldflags = ["-L../c"]
 - **Visibility.** In your own modules a header makes visible what it declares itself, not what the headers it includes declare, so `import c "stdio.h";` gives `printf` and `FILE` but not `size_t`. Import `stddef.h`, or `std::libc`, for that. `c_visibility = "transitive"` in `cove.project` gives C's meaning back. A module's headers are visible in the modules that import it directly.
 - **Names starting with `__`** are left out, since C reserves them for the implementation. List one to expose it: `import c "lw.h" { __lw_word };`.
 - **Qualified C names.** With `import std::libc;`, `libc::remove(path)` reaches C's `remove` even where a Cove function of that name hides it.
-- **Macros** are used as in C. An object-like macro that stands for a value has that value's type, so `INT_MAX` is an `int` and `stdout` a `FILE *`, and `.` auto-derefs it. Macros that take a type or expand to a string work too: `va_arg(args, int)`, `offsetof(Circle, base.x)`, `printf("%" PRId64 "\n", n)`. A function-like macro's result has no Cove type, so `.` on it is plain C.
+- **Macros** are used as in C. An object-like macro that stands for a value has that value's type, so `INT_MAX` is an `int` and `stdout` a `FILE *`, and `.` auto-derefs it. Macros that take a type or expand to a string work too: `va_arg(args, int)`, `offsetof(Circle, base.x)`, `printf("%" PRId64 "\n", n)`. A function-like macro's result has no Cove type, so `.` on it is plain C. A file's own `#define`s and the headers its `#include`s bring are typed and checked like an `import c` header's names, in that file only, and a macro that expands to a type, `#define u8 unsigned char`, is a type name.
+- **Names and calls are checked.** A name nothing declares, and a call with the wrong number of arguments, are errors from `cove check`, before the C compiler sees them; a builtin such as `__builtin_expect` is accepted, since the C compiler is asked about names no header declares. Two cases are left to the C compiler for now: a whole argument of a function-like macro, such as the member in `offsetof(struct Pair, b)`, and a variable declared with a type a function-like macro gives, as `p` after `VEC(int) *p = make();` ([spec 2.4](spec.md#24-c-headers-and-the-preprocessor)).
 - **Libraries.** `import c "zlib.h" link "z";` also links the library, so a module holding that line is all its users need to import. `import c "png.h" pkg "libpng";` takes the compile and link flags from pkg-config, or from a `[pkg.libpng]` table in `cove.project` ([packages](build.md#packages)). A module that holds only such a line is a binding module for a C library.
 - **Methods on C structs.** An `impl` block can attach to a struct from a header, and `compose` can take one ([the tour](tour.md#7-working-with-c), [spec 3.7](spec.md#37-impls-on-c-structs)).
 - **Finding the C you still use.** `warn_c_names = true` in `cove.project`, or `--warn-c-names`, warns at each C name your modules use, their own headers' names included, except those a module passes on by a list, such as std::io's `FILE` ([cove.project](build.md#coveproject)).
@@ -128,6 +129,7 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | A file with CRLF line endings | Convert it to LF | [spec 7.1](spec.md#71-differences-from-c23) |
 | A typedef and a struct tag with the same name but different types | Rename one | [spec 7.1](spec.md#71-differences-from-c23) |
 | `#include "geo.cove"` | `import geo;` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
+| An `#include` inside a function, struct, union or enum body, or an initializer, such as an X-macro list | A list macro in a header, expanded in the body | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 
 [Spec 7.1](spec.md#71-differences-from-c23) lists every change to C, and [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) the `#include` rule.
 
@@ -138,6 +140,8 @@ Most C is valid Cove. The exceptions are few, and [the rationale](rationale.md#s
 | `#include "geo.h"` | `import geo;` | [Modules](rationale.md#modules) |
 | `#include "geo.h"` and geo's names used without a prefix | `import geo { * };` | [Modules](rationale.md#modules) |
 | `#include <stdio.h>` | `import c "stdio.h";` | [C headers](rationale.md#c-headers) |
+| An undeclared name or a wrong argument count, found by the C compiler at the build | Found by `cove check`, and shown in the editor as you type | [Checked names and calls](rationale.md#checked-names-and-calls) |
+| An X-macro list, `#include "ops.def"` inside a body with `X` defined around it | A list macro in a header, `#define OPS(X) X(1) X(2)`, expanded in the body as `OPS(CASE)`; an `#include` inside a body is an error | [Checked names and calls](rationale.md#checked-names-and-calls) |
 | `#include <stdio.h>`, `<stdlib.h>`, `<string.h>` … | `import std::libc;` | [The standard library](rationale.md#the-standard-library) |
 | `#include <string.h>` alone | `import std::libc::string;` | [The standard library](rationale.md#the-standard-library) |
 | `#include <stdint.h>` and `<limits.h>` for `int32_t` and `INT32_MAX` | `import std::types;` | [The standard library](rationale.md#the-standard-library) |

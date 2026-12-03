@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <memory>
 #include <set>
 #include <string>
@@ -19,6 +20,20 @@
 #include "sema/types.h"
 
 namespace cove {
+
+/** What name resolution leaves for report_names to report (spec 2.4). */
+enum class NameProblem : uint8_t {
+    Unknown,    // nothing the frontend sees declares it: the C compiler decides
+    TooEarly,   // used before the module's own preprocessor line that brings it
+    WrongKind,  // a C type used as a value, or a C value used as a type
+};
+
+/** One name resolution could not place, in source order within its module. */
+struct NameFinding {
+    const NamePath *path = nullptr;
+    bool as_type = false;
+    NameProblem problem = NameProblem::Unknown;
+};
 
 /** One `.cove` file and everything the pipeline derives from it. Modules are owned by Program and never move. */
 struct Module {
@@ -42,6 +57,39 @@ struct Module {
 
     /** Tokens after the import section. */
     std::vector<Token> tokens;
+
+    /** Each preprocessor line of the file, in order: the first and last line it spans; set by lex_module. */
+    std::vector<std::pair<uint32_t, uint32_t>> directive_lines;
+
+    /**
+     * Each `#include` of a C file inside a declaration or a body, a function, struct, union or enum body or an
+     * initializer, which Cove reads at file scope and so cannot read at its place (spec 2.4); set by lex_module.
+     * report_misplaced_includes reports each one the preprocessor does not skip, ahead of libclang's errors.
+     */
+    std::vector<Loc> misplaced_includes;
+
+    /**
+     * The runs of lines the preprocessor skips (spec 2.4): per run, the indexes into directive_lines of the
+     * preprocessor line that starts it and the one that ends it; set by read_c_headers.
+     */
+    std::vector<std::pair<size_t, size_t>> skipped;
+
+    /** True if the preprocessor skips `line`: it lies strictly between the two preprocessor lines of a skipped run. */
+    bool is_skipped(uint32_t line) const {
+        return is_skipped(line, skipped);
+    }
+
+    /** True if `line` lies strictly between the two preprocessor lines of one of `runs`, given as `skipped` is. */
+    bool is_skipped(uint32_t line, const std::vector<std::pair<size_t, size_t>> &runs) const {
+        auto inside = [&](const std::pair<size_t, size_t> &run) {
+            return line > directive_lines[run.first].second && line < directive_lines[run.second].first;
+        };
+
+        return std::ranges::any_of(runs, inside);
+    }
+
+    /** The names name resolution could not place; report_names reports them. */
+    std::vector<NameFinding> name_findings;
 
     Ast ast;
     ModuleScope scope;
@@ -135,6 +183,21 @@ struct Program {
 
     /** Every name a header defines as a macro: a C struct member by such a name is C, as `sa_handler` is in POSIX. */
     std::unordered_set<std::string> c_macros;
+
+    /**
+     * Every name a C file of the program declares or defines: what the generated C may use, since cove_types.h includes
+     * every header in every module's C (spec 2.4). A module's own `#define`s and built-in macros are left out.
+     */
+    std::unordered_set<std::string> c_names;
+
+    /** The names in c_names that a typedef declares or a macro naming a type defines, which parse as type names. */
+    std::unordered_set<std::string> c_type_names;
+
+    /**
+     * The first line of `cove-c-headers.cache` as this run read or wrote it, which the C names probe's cache depends
+     * on; `none` when no module has a C file to read, empty when the header cache is off.
+     */
+    std::string c_headers_digest;
 
     /** Read the source root's `import c` headers with strict visibility (spec 2.4): the default, set by the driver. */
     bool strict_c_visibility = false;

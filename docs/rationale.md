@@ -406,11 +406,49 @@ int main(void) {
 
 **Why.** The point of Cove is that C libraries keep working, so a header has to be usable as it is. Cove reads it with libclang and the C compiler's flags, instead of guessing from the text, which gives the types that `.` and must-use need. A macro that stands for a value has that value's type, so `stdout.x` is `stdout->x`. In your own modules a header makes visible only what it declares, not what it includes (`stdio.h` does not bring `size_t`), so the imports of a file say what it uses. `c_visibility = "transitive"` gives C's meaning back.
 
-**Cost.** Reading headers is compile time: about 37 ms for `std::libc`, kept in a cache that the next build reads instead. The generated C still includes every header, and the C compiler sees what it always saw.
+**Cost.** Reading headers is compile time: about 37 ms for `std::libc`, kept in a cache that the next build reads instead. A module with preprocessor lines of its own is read with them, as one more C file when the cache cannot be used. The generated C still includes every header, and the C compiler sees what it always saw.
 
 **Not chosen.**
 
 - Reading every header of the program as one C file: C libraries declare shared typedefs in several headers under guards, so only the first header read would declare them, and the others' modules would not see them.
+
+## Checked names and calls
+
+`cove check` reports a name that nothing declares and a call with the wrong number of arguments, so the editor shows them as you type, rather than the C compiler at the build. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor), [spec 3.4](spec.md#34-calls), [spec 7.6](spec.md#76-named-variadic-parameters).
+
+```cove
+// geo.cove holds int twice(int x)
+import geo;
+import c "stdio.h";
+#define LIMIT 3
+
+int main() {
+    printf("%d\n", twise(LIMIT));       // 'twise' is not declared
+    return geo::twice(1, 2);            // 'geo::twice' takes 1 argument, but 2 were given
+}
+```
+```c
+// generated C, abridged, as the C compiler saw it before
+#define LIMIT 3
+int main(void) {
+    printf("%d\n", twise(LIMIT));       // error: implicit declaration of function 'twise'
+    return geo__twice(1, 2);            // error: too many arguments to function 'geo__twice'
+}
+```
+
+**Why.** A diagnostic is worth most where the code is written. Cove used to take any name it could not find for a C name and leave it to the C compiler, because it could not see everything C sees: a file's own `#define`s and `#include`s, the lines its `#if`s skip, and what only the C compiler knows, its builtins and predefined names. Each of those is now information Cove has: a file's preprocessor lines are read with its headers, and a name nothing Cove reads declares is asked of the C compiler the build uses, at its place among those lines, so the compiler that will compile it decides what it sees and which `#if` branch holds it; that compiler is the authority on what C accepts. So `__builtin_expect` and `__func__` stay valid without a list of builtins to keep up to date, and a typo is an error. The argument count comes from the prototype every call form already has.
+
+An `#include` inside a body is an error for the same reason: Cove reads a file's preprocessor lines at file scope, and such an include declares its names at its place alone, so Cove could neither read it nor check the names after it, which its macros reach. A list macro in a header, `#define OPS(X) X(1) X(2)` expanded as `OPS(CASE)`, gives the body the same lines with nothing to include there, and a C file that relies on the include stays C ([From C to Cove](from-c.md#adopting-cove-file-by-file)).
+
+**Cost.** The preprocessor lines are read with the headers, so they are cached the same way. A name that no header declares costs one run of the C compiler with `-fsyntax-only`, for every such name of the check at once, about 15 ms per module with `stdio.h` and `math.h`; its answers are kept in `cove-c-probe.cache`, so the next check runs no compiler. A program whose names Cove all finds never runs it.
+
+**Not chosen.**
+
+- A list of the compilers' builtins and predefined names: gcc publishes none, gcc and clang differ, and each release adds some.
+- Scanning a file's text for its `#define`s and `#include`s: it would repeat the lexer's rules for comments, strings and continued lines, and could not tell which lines an `#if` skips.
+- Taking the lines libclang skips as those the C compiler skips, for names: they differ wherever an `#if` tests the compiler, as `#ifdef __clang__` does. Argument counts and an `#include` inside a body still go by libclang's, for now.
+- A run of the C compiler per name: a check of a program that uses std would start a process for each builtin std uses.
+- Accepting an `#include` inside a body and leaving the names after it to the C compiler: the rest of the file would go unchecked without a word. Accepting it later stays compatible, should Cove learn to read it at its place.
 
 ## Target files
 

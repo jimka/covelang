@@ -108,6 +108,12 @@ private:
  */
 std::vector<Token> tokenize(const SourceFile &file, uint32_t start_offset);
 
+/** True for an `#include` line. */
+bool is_include_directive(std::string_view directive);
+
+/** True for a preprocessor line that `#include`s a `.cove` file, which is an error (spec 2.4). */
+bool includes_cove_file(std::string_view directive);
+
 /** Report `name`, declared in Cove at `loc`, if it contains `__`, which mangled names use (spec 3.6). */
 void check_declared_name(std::string_view name, const Loc &loc);
 
