@@ -1,5 +1,5 @@
 // Macro calls (spec 2.4): a call that names a type declares, as C reads it; a statement that is a call declares what
-// the macro's expansion declares; a call's value has the type C gives it, so '.' auto-derefs it. Complex numbers are
+// the macro's expansion declares, which its arguments see where C binds them; a call's value has the type C gives it, so '.' auto-derefs it. Complex numbers are
 // arithmetic types (spec 7.10).
 import c "shapes.h";
 import c "complex.h";
@@ -27,6 +27,11 @@ int global_hits() {
     return hits;
 }
 
+// The outer `short` as is: an argument naming the call's declared `int` instead would be an error.
+int as_short([[exact]] short s) {
+    return s;
+}
+
 // Only the argument that spells the declared name is C tokens; the value is Cove, lowered.
 int start() {
     return 4;
@@ -45,6 +50,14 @@ int main(void) {
     io::printf("%d %d\n", hits, global_hits());
     DECLARE_INIT(begun, start() + hits);
     io::printf("%d\n", begun);
+
+    // A value argument sees a name the call declares where C does: after its declarator, not before.
+    DECLARE_INIT(sized, (int)sizeof sized);
+    short outer = 7;
+    {
+        DECLARE_AFTER(as_short(outer), outer);
+        io::printf("%d %d\n", sized, tmp);
+    }
 
     Node n = { 5, nullptr };
     Node *nodes[1] = { &n };

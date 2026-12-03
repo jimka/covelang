@@ -1,0 +1,9 @@
+// A later header's redefinition is the macro the headers leave: an object-like one replaces a local of its name.
+import c "redef_a.h";
+import c "redef_b.h";
+
+int redefined(void) {
+    int X = 0;
+
+    return X;
+}

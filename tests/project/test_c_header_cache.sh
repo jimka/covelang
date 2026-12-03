@@ -196,3 +196,23 @@ warm=$(cd returns && "$COVE" test 2>&1 || true)
 test "$cold" = "$warm"
 grep -q "cannot mock 'park': it does not return" <<<"$warm"
 [[ $warm != *"take_half"* ]]
+
+# The records of each macro by the place it takes effect from, own lines' and their removals, the macro calls and
+# declared names asked at their places, and the members macros replace, are read back from the caches as they were
+# written: a warm run prints, and reports, what a cold one does (spec 2.4).
+for test in macro_places macro_calls; do
+    cp -r "$(dirname "$0")/../run/$test" "run_$test"
+    cold=$("$COVE" run "run_$test/main.cove")
+    warm=$("$COVE" run "run_$test/main.cove")
+    test "$cold" = "$(cat "run_$test/expected.txt")"
+    test "$warm" = "$cold"
+done
+cp -r "$(dirname "$0")/../diagnostics/macro_places" places
+cp -r "$(dirname "$0")/../diagnostics/macro_collisions" collisions
+for dir in places collisions; do
+    cold=$("$COVE" emit "$dir/main.cove" -d "$dir/c" $(cat "$dir/flags" 2>/dev/null) 2>&1 >/dev/null || true)
+    test -s "$dir/c/cove-c-headers.cache"
+    warm=$("$COVE" emit "$dir/main.cove" -d "$dir/c" $(cat "$dir/flags" 2>/dev/null) 2>&1 >/dev/null || true)
+    test "$cold" = "$warm"
+    test "$(grep -E '^[^ ]+:[0-9]+:[0-9]+: (error|warning|note): ' <<<"$warm")" = "$(sed "s|^|$dir/|" "$dir/expected.txt")"
+done

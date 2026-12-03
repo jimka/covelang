@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <iterator>
@@ -436,23 +437,118 @@ void emit_instance_definition(CWriter &out, Instances &instances, const TagInfo 
               members_text(&def, 1) + "};\n");
 }
 
-/**
- * `text`, which other translation units read and `module` prints from its `line` where `scope` says, with each of its
- * foreign macros undefined around it and restored after (spec 2.4), so that it means in every translation unit what
- * its module's checks checked.
- */
-std::string guarded(const Program &program, const Module &module, MacroScope scope, uint32_t line,
-                    const std::string &text) {
-    std::vector<std::string> names = foreign_macros(program, module, scope, line);
-    std::string push;
-    std::string pop;
+/** Where a module's text is printed, which decides the macros it means there (macro_at). */
+struct MacroPlace {
+    const Module *module = nullptr;
+    MacroScope scope = MacroScope::Types;
+    uint32_t line = 0;
+};
 
-    for (const std::string &name : names) {
-        push += "#pragma push_macro(\"" + name + "\")\n#undef " + name + "\n";
-        pop += "#pragma pop_macro(\"" + name + "\")\n";
+/** True if two records of a macro are one definition, as two C files read it: the same text from the same place. */
+bool same_definition(const CName *a, const CName *b) {
+    return a == b || (a != nullptr && b != nullptr && a->definition == b->definition && a->file == b->file &&
+                      a->line == b->line);
+}
+
+/**
+ * The modules whose C files hold `module`'s headers, after their own imports' (Program::c_headers): `module` and those
+ * whose components reach its component through Program::dependencies, which include its header, its types header or
+ * its instances after their imports' headers.
+ */
+std::vector<const Module *> header_readers(const Program &program, const Module &module) {
+    std::vector<const Module *> readers;
+
+    for (const auto &reader : program.modules) {
+        std::vector<size_t> pending{reader->component};
+        std::set<size_t> seen;
+
+        while (!pending.empty() && !seen.contains(module.component)) {
+            size_t component = pending.back();
+            pending.pop_back();
+
+            if (seen.insert(component).second) {
+                std::ranges::copy(program.dependencies(component), std::back_inserter(pending));
+            }
+        }
+
+        if (seen.contains(module.component)) {
+            readers.push_back(reader.get());
+        }
     }
 
-    return push + text + pop;
+    return readers;
+}
+
+/**
+ * The lines that give each name of `piece.module`'s written_names that a macro of some C file defines the macro its
+ * C file has at `piece` (macro_at, spec 8.5), around text printed there and read at `readers`, each place a module's C
+ * file stands at where it reads the text: where a reader's macro there is another definition, `#undef` it, then
+ * `#define` it again with the piece's definition, if it has one; push each first, and pop each in `restore`. A name
+ * whose definition is a predefined macro, the same in every translation unit, is left alone.
+ */
+std::string module_macros(const Program &program, const MacroPlace &piece, const std::vector<MacroPlace> &readers,
+                          std::string &restore) {
+    std::string lines;
+
+    for (const std::string &name : piece.module->written_names) {
+        const CName *macro = program.c_macros.contains(name)
+                                 ? macro_at(program, *piece.module, name, piece.scope, piece.line).macro
+                                 : nullptr;
+        auto predefined = program.predefined_macros.macros.find(name);
+        auto agrees = [&](const MacroPlace &reader) {
+            return same_definition(macro, macro_at(program, *reader.module, name, reader.scope, reader.line).macro);
+        };
+        bool left = !program.c_macros.contains(name) || std::ranges::all_of(readers, agrees) ||
+                    (predefined != program.predefined_macros.macros.end() && macro == &predefined->second);
+
+        if (left) {
+            continue;
+        }
+
+        lines += "#pragma push_macro(\"" + name + "\")\n#undef " + name + "\n" +
+                 (macro != nullptr ? "#define " + macro->definition + "\n" : "");
+        restore += "#pragma pop_macro(\"" + name + "\")\n";
+    }
+
+    return lines;
+}
+
+/**
+ * An `#undef` of each name `module` spells that another C file defines as a macro and its headers do not, which its
+ * `.c` prints after its includes, before its own preprocessor lines (spec 2.4): the headers of the modules a copy needs
+ * (copy_includes) may define more than its own.
+ */
+std::string undefined_macros(const Program &program, const Module &module) {
+    std::string lines;
+
+    for (const std::string &name : module.written_names) {
+        bool foreign = program.c_macros.contains(name) &&
+                       macro_at(program, module, name, MacroScope::Types, 0).macro == nullptr;
+        lines += foreign ? "#undef " + name + "\n" : "";
+    }
+
+    return lines;
+}
+
+/**
+ * `text`, which `piece.module` prints at `piece`, read at `reader`, or, for a header's piece, whose readers are not
+ * known when it is printed, after the headers of each module that holds the piece's module's headers (header_readers),
+ * with the macros of the names it spells as its module has them there (module_macros), and those of the translation
+ * unit restored after (spec 8.5), so that it means in every translation unit what its module's checks checked.
+ */
+std::string guarded(const Program &program, const MacroPlace &piece, const MacroPlace *reader,
+                    const std::string &text) {
+    std::vector<MacroPlace> readers = reader != nullptr ? std::vector{*reader} : std::vector<MacroPlace>{};
+
+    for (const Module *module :
+         reader == nullptr ? header_readers(program, *piece.module) : std::vector<const Module *>{}) {
+        readers.push_back({module, MacroScope::Types, 0});
+    }
+
+    std::string restore;
+    std::string save = module_macros(program, piece, readers, restore);
+
+    return save + text + restore;
 }
 
 /** A generated file whose instance definitions are known only once every module is printed (spec 8.5). */
@@ -477,7 +573,7 @@ struct InstanceDefinitions {
                 emit_instance_definition(out, instances, *definition.instance);
                 std::string guard = Instances::struct_name(*definition.instance) + "__instance__";
                 const Module &owner = *definition.instance->sym->module;
-                std::string body = guarded(program, owner, MacroScope::Types, 0, out.text());
+                std::string body = guarded(program, {&owner, MacroScope::Types, 0}, nullptr, out.text());
                 order.push_back(definition.instance);
                 text[definition.instance] = "#ifndef " + guard + "\n#define " + guard + "\n" + body + "#endif\n";
                 spells[definition.instance] = instances.file_structs();
@@ -548,7 +644,7 @@ std::string emit_cycle_types_header(const Program &program, size_t component, co
             CWriter out;
             out.sync(definition.group->loc);
             out.write(group_text(*definition.group, 0) + "\n");
-            groups[definition.group] = guarded(program, *definition.module, MacroScope::Types, 0, out.text());
+            groups[definition.group] = guarded(program, {definition.module, MacroScope::Types, 0}, nullptr, out.text());
         }
     }
 
@@ -756,19 +852,12 @@ void emit_header_copies(CWriter &out, const Program &program, const Module &modu
             if (exported_function && (always ? sym->definition->forced_copy : sym->is_exported_inline())) {
                 CWriter copy;
                 emit_function_definition(copy, *sym->definition, inline_copy_head(*sym->definition, always));
-                out.write(guarded(program, module, MacroScope::Code, sym->definition->group->loc.line, copy.text()));
+                out.write(guarded(program, {&module, MacroScope::Code, sym->definition->group->loc.line}, nullptr, copy.text()));
                 out.forget();
             }
         }
     }
 }
-
-/** A copy's guarded definition, with its generic's module and the group that defines the generic (spec 8.5). */
-struct CopyDefinition {
-    const Module *owner = nullptr;
-    const DeclGroup *generic = nullptr;
-    std::string text;
-};
 
 /** The copies of generic functions a module's printed code calls (spec 8.5), as emit_generic_copies prints them. */
 struct GenericCopies {
@@ -776,7 +865,7 @@ struct GenericCopies {
     std::string includes;
     std::string prototypes;  // of every copy
     std::string adapters;    // the adapters of fakes with several results, which call fakes and copies (spec 7.9)
-    std::vector<CopyDefinition> definitions;  // in the order printing found them
+    std::string definitions;  // each guarded, in the order printing found them
 };
 
 /**
@@ -806,11 +895,14 @@ std::string copy_includes(const Module &module, const Instances &instances) {
 /**
  * Print every copy the code printed since start_module calls, and the copies those call, each prototype, after its
  * results struct (spec 7.4), and definition guarded so a translation unit has each once though a header it includes
- * defines it too (spec 7.5, 8.5).
+ * defines it too (spec 7.5, 8.5). `in_source` for the module's `.c`, where the prototypes follow its hoisted lines
+ * and the definitions its code, which guarded compares; else its header, whose readers are not known.
  */
-GenericCopies emit_generic_copies(const Program &program, const Module &module, Instances &instances) {
+GenericCopies emit_generic_copies(const Program &program, const Module &module, Instances &instances, bool in_source) {
     CWriter prototypes;
-    std::vector<CopyDefinition> definitions;
+    std::string definitions;
+    MacroPlace top{&module, MacroScope::Code, 0};
+    MacroPlace end{&module, MacroScope::Code, UINT32_MAX};  // after every own line
 
     // Printing a copy may add more, so this loop reads the list afresh each time, and copies the entry it prints.
     for (size_t i = 0; i < instances.functions().size(); i++) {
@@ -828,12 +920,11 @@ GenericCopies emit_generic_copies(const Program &program, const Module &module, 
         prototype.sync(generic.group->loc);
         prototype.write((results.empty() ? "" : results + "\n") + head + ";\n");
         emit_function_definition(definition, generic, head);
-        prototypes.write("#ifndef " + guard + "\n" + guarded(program, owner, MacroScope::Code, line, prototype.text()) +
+        prototypes.write("#ifndef " + guard + "\n" + guarded(program, {&owner, MacroScope::Code, line}, in_source ? &top : nullptr, prototype.text()) +
                          "#endif\n");
         prototypes.forget();
-        definitions.push_back({&owner, generic.group,
-                               "#ifndef " + guard + "\n#define " + guard + "\n" +
-                                   guarded(program, owner, MacroScope::Code, line, definition.text()) + "#endif\n"});
+        definitions += "#ifndef " + guard + "\n#define " + guard + "\n" +
+                       guarded(program, {&owner, MacroScope::Code, line}, in_source ? &end : nullptr, definition.text()) + "#endif\n";
     }
 
     return {copy_includes(module, instances), prototypes.text(), instances.adapters, definitions};
@@ -854,16 +945,10 @@ PendingFile emit_module_header(const Program &program, const Module &module, Ins
     std::string stdarg = emit_declarations(declarations, module, false) ? "#include <stdarg.h>\n" : "";
     CWriter copies;
     emit_header_copies(copies, program, module);
-    GenericCopies generic = emit_generic_copies(program, module, instances);
-    std::string body = "\n" + stdarg + guarded(program, module, MacroScope::Types, 0, declarations.text());
+    GenericCopies generic = emit_generic_copies(program, module, instances, false);
+    std::string body = "\n" + stdarg + guarded(program, {&module, MacroScope::Types, 0}, nullptr, declarations.text());
     body += copies.text().empty() ? "" : "\n" + generic.includes + generic.prototypes + generic.adapters;
-    body += copies.text();
-
-    for (const CopyDefinition &definition : generic.definitions) {
-        body += definition.text;
-    }
-
-    body += "\n#endif\n";
+    body += copies.text() + generic.definitions + "\n#endif\n";
 
     return {head, instances.file_structs(), body};
 }
@@ -924,11 +1009,10 @@ void emit_definition(CWriter &out, const Decl &decl) {
 }
 
 /**
- * Emit one top-level declaration group into the module's .c file, unless a header already covers it, and call `place`
- * where each generic function of it stands, which prints only its copies (spec 8.5, 8.6).
+ * Emit one top-level declaration group into the module's .c file, unless a header already covers it; a generic
+ * function prints only its copies (spec 8.5, 8.6).
  */
-void emit_top_level_group(CWriter &out, const DeclGroup &group,
-                          const std::function<void(const DeclGroup &)> &place) {
+void emit_top_level_group(CWriter &out, const DeclGroup &group) {
     // Impl blocks hold function definitions, traits only declarations; preprocessor lines in either stay in place.
     if (group.kind == GroupKind::Impl || group.kind == GroupKind::Trait) {
         const std::vector<DeclGroup *> &items = group.kind == GroupKind::Impl ? group.impl->items : group.trait->items;
@@ -941,8 +1025,6 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group,
             } else if (group.kind == GroupKind::Impl && item->kind == GroupKind::Declarations &&
                        !item->decls.front()->sym->is_generic()) {
                 emit_definition(out, *item->decls.front());
-            } else if (group.kind == GroupKind::Impl && item->kind == GroupKind::Declarations) {
-                place(*item);
             }
         }
 
@@ -956,10 +1038,6 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group,
         out.forget();
 
         return;
-    }
-
-    if (!is_type_group(&group) && !group.decls.empty() && !group.decls.front()->type_params.empty()) {
-        place(group);
     }
 
     if (is_type_group(&group) || group.decls.empty() || !group.decls.front()->type_params.empty()) {
@@ -986,36 +1064,16 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group,
     out.write(group_text(group, 0) + "\n");
 }
 
-/** The lines that save the macros of a set of names, and those that restore them (saved_macros). */
-struct MacroSave {
-    std::string save;
-    std::string restore;
-};
-
-/** `#pragma push_macro` and `#pragma pop_macro` lines for each of `names` that some C file of the program defines. */
-MacroSave saved_macros(const Program &program, const std::set<std::string> &names) {
-    MacroSave lines;
-
-    for (const std::string &name : names) {
-        if (program.c_macros.contains(name)) {
-            lines.save += "#pragma push_macro(\"" + name + "\")\n";
-            lines.restore += "#pragma pop_macro(\"" + name + "\")\n";
-        }
-    }
-
-    return lines;
-}
-
 /** The generated main of a test build; no module's file is named so, as a module name never holds `-`. */
 constexpr const char *TEST_MAIN_FILE = "cove-test-main.c";
 
 /**
  * The module's .c file, empty if it holds no code: no definition, `static_assert`, preprocessor line or copy of a
- * generic function (spec 8.5). After the includes and the instances it spells come its hoisted preprocessor lines,
- * so its static declarations may use them (spec 2.4), then its declarations and the prototypes of the copies it uses,
- * then its code. The copies follow the code, so printing that finds them, and see every declaration of the file: those
- * of its own generics with the macros restored as they stood at each generic's place, those of other modules' generics
- * as their modules' checks saw them. The includes at the top come last, since copies decide them.
+ * generic function (spec 8.5). After the includes and the instances it spells, an `#undef` of the names it spells that
+ * its headers do not define (undefined_macros), then its hoisted preprocessor lines, so its static declarations may
+ * use them (spec 2.4), then its declarations and the prototypes of the copies it uses, then its code. The copies follow the code, so printing
+ * that finds them, and see every declaration of the file, each guarded with its generic's macros at its place. The
+ * includes at the top come last, since copies decide them.
  */
 PendingFile emit_module_source(const Program &program, const Module &module, Instances &instances) {
     instances.start_module();
@@ -1031,32 +1089,6 @@ PendingFile emit_module_source(const Program &program, const Module &module, Ins
     std::string stdarg = emit_declarations(declarations, module, true) ? "#include <stdarg.h>\n" : "";
     CWriter code;
 
-    // A copy of the module's own generic means the macros as they stand at its generic's place, after the own lines in
-    // place above it (spec 8.5): the macros of the names the module spells are saved there, when such a line follows,
-    // and restored for its copies after the code, which every declaration of the file precedes.
-    std::vector<uint32_t> in_place;  // the lines of the module's `#define`s and `#undef`s that stay in place
-
-    for (const auto &lines : module.macro_lines | std::views::values) {
-        for (const auto &[line, moved, undoes] : lines) {
-            if (!moved) {
-                in_place.push_back(line);
-            }
-        }
-    }
-
-    std::ranges::sort(in_place);
-    auto state_at = [&](const DeclGroup &generic) {  // how many of those lines come before it
-        return static_cast<size_t>(std::ranges::lower_bound(in_place, generic.loc.line) - in_place.begin());
-    };
-    MacroSave own_names = saved_macros(program, module.written_names);
-    std::set<size_t, std::greater<>> saved_states;  // last first
-    auto place = [&](const DeclGroup &generic) {
-        if (state_at(generic) < in_place.size() && saved_states.insert(state_at(generic)).second) {
-            code.write(own_names.save);
-            code.forget();
-        }
-    };
-
     for (const DeclGroup *group : module.ast.items) {
         if (std::ranges::count(module.hoisted, group) > 0) {
             continue;
@@ -1066,11 +1098,11 @@ PendingFile emit_module_source(const Program &program, const Module &module, Ins
             code.sync(group->loc);
             code.write(group_text(*group, 0) + "\n");
         } else {
-            emit_top_level_group(code, *group, place);
+            emit_top_level_group(code, *group);
         }
     }
 
-    GenericCopies copies = emit_generic_copies(program, module, instances);
+    GenericCopies copies = emit_generic_copies(program, module, instances, true);
 
     if (hoisted.text().empty() && code.text().empty() && copies.definitions.empty()) {
         return {};
@@ -1080,44 +1112,11 @@ PendingFile emit_module_source(const Program &program, const Module &module, Ins
                        MODULE_HEADER_SUFFIX + "\"\n" + copies.includes + "\n";
 
     // Before its own lines, the C the `.c` reads is what its headers define: other modules' headers may define more.
-    std::string undefined;
-
-    for (const std::string &name : foreign_macros(program, module, MacroScope::Types, 0)) {
-        undefined += "#undef " + name + "\n";
-    }
-
-    // The copies of other modules' generics mean what their modules checked, so the module's own lines do not reach
-    // them: the macros of the names their modules spell are saved before those lines and restored before their
-    // definitions, after the code. Their prototypes, which may name a type the module's own lines bring, follow those
-    // lines, guarded as their definitions are.
-    std::set<std::string> spelled;
-
-    for (const FunctionCopy &copy : instances.functions()) {
-        if (copy.generic->module != &module) {
-            spelled.insert(copy.generic->module->written_names.begin(), copy.generic->module->written_names.end());
-        }
-    }
-
-    MacroSave foreign_names = saved_macros(program, spelled);
-
-    // The copies of the module's own generics whose place no own line in place follows see the macros as the code
-    // leaves them; the others come after the macros of their place are restored, the last place first.
-    std::map<size_t, std::string, std::greater<>> own;
-    std::string foreign;
-
-    for (const CopyDefinition &copy : copies.definitions) {
-        (copy.owner == &module ? own[state_at(*copy.generic)] : foreign) += copy.text;
-    }
-
-    std::string own_copies = own[in_place.size()];
-
-    for (size_t state : saved_states) {
-        own_copies += own_names.restore + own[state];
-    }
+    std::string own_headers = undefined_macros(program, module);
 
     return {head, instances.file_structs(),
-            foreign_names.save + undefined + hoisted.text() + stdarg + declarations.text() + copies.prototypes +
-                copies.adapters + code.text() + own_copies + foreign_names.restore + foreign};
+            own_headers + hoisted.text() + stdarg + declarations.text() + copies.prototypes + copies.adapters +
+                code.text() + copies.definitions};
 }
 
 /**

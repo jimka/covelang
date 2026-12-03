@@ -110,7 +110,7 @@ const SemType *Checker::macro_call_type(Expr *call) {
         std::string snippet = question.declarations + question.definitions + "void __cove_value__(void) {\n" +
                               "    __typeof__((" + text + ")) *__cove_result__;\n" + "    __typeof__(&(" + text +
                               ")) *__cove_address__;\n}\n";
-        answer = &_program.c_reader->ask(*_module, snippet, question.tags);
+        answer = &_program.c_reader->ask(*_module, snippet, question.tags, call->loc.line);
         call->addressable = answer->addressable;
         why = answer->value == nullptr ? "with stand-ins for its arguments, C reports \"" + answer->problem + "\""
               : is_unknown(answer->value) ? "C gives it a type that Cove does not model"
@@ -139,6 +139,12 @@ bool Checker::check_macro_call(Expr *call) {
 
     for (const Expr *arg : call->args) {
         given += arg->macro_span;
+    }
+
+    if (macro != nullptr && macro->kind == CKind::Macro && macro->shape_unknown) {
+        warning(call->lhs->loc, unknown_shape_message(callee_ident(call).name, "it does not check this call's arguments"));
+
+        return true;
     }
 
     if (macro != nullptr && macro->function_like && call->preprocessor_split &&
@@ -239,7 +245,7 @@ void Checker::check_designator(Expr *arg, const Expr *base) {
             return;
         }
 
-        MemberLookup found = lookup_member(*type->tag, member.name);
+        MemberLookup found = lookup_member(*type->tag, member, false);
         bool field = found.outcome == MemberLookup::Outcome::Field;
 
         if (field && !found.path.empty()) {

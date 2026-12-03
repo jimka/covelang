@@ -1,0 +1,53 @@
+// Each macro is typed where it takes effect, and again where an own line changes what its expansion reaches; a call
+// is read at its place; a C struct's member macro is typed by C at the use; a `#pragma pop_macro` may restore a
+// definition of another form; a copy's `##` is told from its call, or said to be unknown (spec 2.4, 8.5).
+import c "places.h";
+import pastes;
+
+long take_long([[exact]] long x) {
+    return x;
+}
+
+int take_int([[exact]] int x) {
+    return x;
+}
+
+void stop(void) {
+#define STOP 1
+}
+
+long before(void) {
+    return take_long(A);
+}
+
+#define B five
+
+long after(void) {
+    return take_long(A);
+}
+
+int later(void) {
+    return take_int(LATER);
+}
+
+int member(struct P *p) {
+    return p.foo;
+}
+
+int popped(void) {
+    return F(1);
+}
+
+inline int restored(void) {
+    return V;
+}
+
+int spelled(void) {
+    return pastes::spell<int>(1) + pastes::wide<int>(2);
+}
+
+#undef LIM
+
+int removed(void) {
+    return LIM;
+}

@@ -48,6 +48,7 @@ enum class Printed : uint8_t {
     ModuleHeader,   // the types of an exported declaration, in the module's header
     ImplSignature,  // an impl's head and its functions' signatures, in the module's header too
     TypesHeader,    // a type definition, in the types header of the module's import cycle
+    CopyPrototype,  // the type arguments of a generic function's call, in its copy's prototype: as Ahead
 };
 
 /** One name resolution could not place, in source order within its module. */
@@ -73,6 +74,9 @@ struct NameFinding {
 
     /** UntoldArgument: the call's callee. */
     const NamePath *callee = nullptr;
+
+    /** TooEarly, OwnLineInHeader, OwnLineInPlace and UndefinedMacro: the own preprocessor line its message names. */
+    uint32_t line = 0;
 };
 
 struct Module;
@@ -118,7 +122,7 @@ struct Module {
     /**
      * Its file-scope preprocessor lines that its `.c` prints at the top, in source order, and the preprocessor line
      * that stops them, null if none: the first line inside a body (spec 2.4). Set by find_hoisted_directives and
-     * find_macro_lines.
+     * find_hoisted_lines.
      */
     std::vector<const DeclGroup *> hoisted;
     const Token *kept_in_place = nullptr;
@@ -135,37 +139,31 @@ struct Module {
     /** Each run of lines the build skips, by its first and last line (spec 2.4); set by drop_skipped_lines. */
     std::vector<std::pair<uint32_t, uint32_t>> skipped;
 
-    /** True if the preprocessor line `directive`, an index into directive_lines, is one of `hoisted`. */
-    bool is_hoisted(uint32_t directive) const {
-        uint32_t line = directive_lines[directive].first;
+    /**
+     * Per preprocessor line of directive_lines: printed at the top of its `.c`, a `#define`, `#undef`, `#include`,
+     * `#error` or `#warning` at file scope before kept_in_place (spec 2.4). Set by find_hoisted_lines.
+     */
+    std::vector<bool> directive_hoisted;
 
-        return std::ranges::any_of(hoisted, [&](const DeclGroup *group) { return group->loc.line == line; });
+    /**
+     * Per preprocessor line: a hoisted `#undef` of a name a hoisted `#define` before it defines, an error already
+     * (report_redefined_macro), which macro_at leaves out. Set by find_hoisted_lines.
+     */
+    std::vector<bool> directive_reported;
+
+    /** True if the preprocessor line `directive`, an index into directive_lines, is hoisted (directive_hoisted). */
+    bool is_hoisted(uint32_t directive) const {
+        return directive < directive_hoisted.size() && directive_hoisted[directive];
     }
 
     /**
-     * Its `#define` and `#undef` lines, by macro name, in source order: each line, whether it is hoisted to the top of
-     * the `.c`, where it applies to every line of the `.c`, and whether it is an `#undef`. A hoisted `#undef` that
-     * report_redefined_macro reports is left out (spec 2.4).
+     * True if the preprocessor line `directive` applies on `line` of the `.c`, 0 being its top after its hoisted lines:
+     * hoisted or above it, unless directive_reported (macro_at).
      */
-    std::unordered_map<std::string, std::vector<std::tuple<uint32_t, bool, bool>>> macro_lines;
+    bool directive_applies(uint32_t directive, uint32_t line) const {
+        bool reported = directive < directive_reported.size() && directive_reported[directive];
 
-    /**
-     * The line of the `#undef` of the module that removes `macro` on `line` of its `.c`, the last of its macro_lines
-     * that applies there, hoisted ones first; 0 when that is a `#define` or there is none.
-     */
-    uint32_t undefining_line(const std::string &macro, uint32_t line) const {
-        auto found = macro_lines.find(macro);
-        uint32_t undefined = 0;
-
-        if (found == macro_lines.end()) {
-            return 0;
-        }
-
-        for (const auto &[at, moved, undefines] : found->second) {
-            undefined = moved || at < line ? (undefines ? at : 0) : undefined;
-        }
-
-        return undefined;
+        return !reported && (is_hoisted(directive) || directive_lines[directive].first < line);
     }
 
     /**

@@ -543,7 +543,7 @@ unsigned long pair__where(void) {
 }
 ```
 
-In a module whose C file has no `limit` macro, `inline int scaled(int limit)` is printed into its header with the macro undefined around it, for a module whose C file defines one:
+In a module whose C file has no `limit` macro, `inline int scaled(int limit)` is printed into its header with the macro undefined around it, for a module whose C file defines one (Macros by place, below, also defines again a macro the module has where another module's C file defines it otherwise):
 
 ```c
 #pragma push_macro("limit")
@@ -562,6 +562,59 @@ int lib__scaled(int limit);
 - libclang's cursors over declared markers: a reference is lost where the expansion is invalid with the marker's declaration, and libclang gives no record of how a name was looked up, so its diagnostics, whose texts are libclang 18's, are read.
 - Counting arguments from Cove's parse: it loses empty arguments and splits at no comma inside braces, as the preprocessor does.
 - Renaming colliding locals in the generated C: it silences what should be reported, and debuggers would show other names.
+
+## Macros by place
+
+A macro means, at each place Cove prints a name, the definition C has there: the one the headers leave, an own `#define` from its line, none below an own `#undef`. Each definition is typed where it takes effect, and the code other modules read gets its module's definitions back around it. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor), [spec 8.5](spec.md#85-lowering).
+
+```cove
+// with lim.h: #define LIM 8
+import c "lim.h";
+#define SIZE 16
+
+int main() {
+#define INSIDE 1
+    int a = SIZE;                // 16
+    return a + LIM + INSIDE;
+}
+#undef SIZE
+#define SIZE 3000
+int g(void) { return SIZE; }     // 3000
+#undef LIM
+int h(void) { return LIM; }      // 'LIM' is a macro that the '#undef' on line 13 removes
+```
+```c
+// generated C, abridged: the lines before the first one in a body move to the top, the others stay in place
+#define SIZE 16
+int main(void) {
+#define INSIDE 1
+    int a = SIZE;
+    return a + LIM + INSIDE;
+}
+#undef SIZE
+#define SIZE 3000
+int g(void) { return SIZE; }
+```
+
+A copy of another module's generic gets that module's macros of the names it spells, defined again around it:
+
+```c
+#pragma push_macro("CAP")
+#undef CAP
+#define CAP 4
+static int caps__pick__int(int (*a)[CAP]);
+#pragma pop_macro("CAP")
+```
+
+**Why.** C's meaning of a macro is per place: a `#define` takes effect from its line, an `#undef` ends it, and a later header may define a name again. Cove kept one record per name, typed once after the whole file, and each consumer rebuilt the place from a different input, so the same name could be the macro for one question and not for another: `SIZE` above an in-place `#undef SIZE` was reported as used before its line, a call above an `#undef` was read past it, and a copy's prototype met the using module's macro, since a guard could only undefine. One record per definition and place, and one lookup of it, `macro_at`, answer every question alike, and with the definition's text a guard can write each piece's macros back.
+
+**Cost.** One more batch of probes in the parse that types macros, after each own line that changes a macro: the macro and those whose expansion reaches it, or every macro after an own `#include`. A macro call question is asked per distinct place, and the own lines are outside the precompiled preamble, so a question at another place reuses the headers. The guards grow by a `#define` per macro the piece spells that a C file reading it defines otherwise, and only there, so text every reader's compiler reads as its module does keeps that compiler's definitions.
+
+**Not chosen.**
+
+- Probing a macro only at its own `#define`: a header's macro could not see an own line that defines what it uses.
+- Asking a question per use of an object-like macro: a parse per place for every use.
+- Listing the names a copy reaches through `##` from the configured compiler's `-E`: its output is fully expanded, so a formed name that is a macro is already replaced there, and the names met on the way are not printed. C23 defines `##` on a call's arguments as written, so Cove computes them from the call, and warns where only another expansion gives them.
 
 ## Target files
 

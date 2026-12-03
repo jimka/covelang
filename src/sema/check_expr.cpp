@@ -354,6 +354,31 @@ const SemType *Checker::sizeof_type(Expr *expr) {
     return expr->kind == ExprKind::TypeArg ? _types.unknown() : _types.builtin(BuiltinKind::UnsignedLong);
 }
 
+/**
+ * Warn at `path`, a use of a generic function, or of another module's exported `inline` function, which gives this
+ * module a copy of its body, when that body reaches a `##` whose operands only another macro's expansion gives
+ * (Decl::unseen_paste): Cove cannot tell which names it forms, which the copy's guards would cover (spec 8.5).
+ */
+void Checker::warn_unseen_paste(const NamePath &path) {
+    const Symbol &function = *path.sym;
+    const Decl *body = function.definition;
+    bool copied = function.is_generic() || (function.is_exported_inline() && function.module != _module);
+
+    if (body == nullptr || !copied || body->unseen_paste.name.empty()) {
+        return;
+    }
+
+    std::string copy = function.module->name + "::" + function.name;
+
+    for (size_t i = 0; i < path.type_args.size(); i++) {
+        copy += (i == 0 ? "<" : ", ") + describe_type(lower_type(path.type_args[i])) + (i + 1 == path.type_args.size() ? ">" : "");
+    }
+
+    warning(path.loc(), "Cove cannot tell which names '" + body->unseen_paste.name + "' forms with '##' in the " +
+                            "expansion of '" + body->unseen_paste_via + "', so a macro of this module's C file " +
+                            "spelled so may reach the copy of '" + copy + "' (spec 8.5)");
+}
+
 /** The type of a name from its resolved binding: Cove, local or C header (spec 2.4); unknown for anything else. */
 const SemType *Checker::name_type(NamePath &path) {
     note_static_use(path);
@@ -363,6 +388,8 @@ const SemType *Checker::name_type(NamePath &path) {
         case SymbolKind::Variable:
             return decl_type(path.sym->definition != nullptr ? path.sym->definition : path.sym->decl);
         case SymbolKind::Function:
+            warn_unseen_paste(path);
+
             return path.sym->is_generic() ? generic_function_type(path) : decl_type(path.sym->decl);
         case SymbolKind::EnumConstant:
             return enumerator_type(*path.sym->enumerator);
@@ -811,7 +838,9 @@ const SemType *Checker::call_type(Expr *expr) {
     auto by_role = [](const Expr *arg) { return arg->macro_role.kind != MacroRole::Value; };
     bool roles = std::ranges::any_of(expr->args, by_role);
 
-    if (((macro != nullptr && macro->function_like && expr->preprocessor_split) || roles) && !check_macro_call(expr)) {
+    bool split = macro != nullptr && ((macro->function_like && expr->preprocessor_split) || macro->shape_unknown);
+
+    if ((split || roles) && !check_macro_call(expr)) {
         return _types.unknown();
     }
 
@@ -1043,7 +1072,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     }
 
     TagInfo &tag = *target->tag;
-    MemberLookup found = lookup_member(tag, member->member.name);
+    MemberLookup found = lookup_member(tag, member->member, called);
 
     if (found.outcome == MemberLookup::Outcome::Incomplete && tag.c_declared_only) {
         error(member->member.loc, incomplete_c_tag_message(tag));

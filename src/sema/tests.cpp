@@ -293,7 +293,8 @@ std::string c_mock_refusal(const Program &program, const Module &module, const N
         return "";
     }
 
-    const MacroAnswer &answer = program.c_reader->returns(module, target.segments.back().name, c->type);
+    const MacroAnswer &answer =
+        program.c_reader->returns(module, target.segments.back().name, c->type, target.loc().line);
 
     std::string problem = "with stand-ins for its arguments, C reports \"" + answer.problem + "\"";
 

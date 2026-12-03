@@ -335,6 +335,19 @@ std::string directive_name(std::string_view directive) {
     return begin == std::string_view::npos ? "" : std::string(directive.substr(begin, end - begin));
 }
 
+std::string macro_name(std::string_view directive) {
+    std::string word = directive_name(directive);
+    size_t begin = directive.find_first_not_of(" \t", directive.find(word) + word.size());
+    size_t end = begin;
+
+    while (end < directive.size() && (std::isalnum(static_cast<unsigned char>(directive[end])) != 0 ||
+                                      directive[end] == '_')) {
+        end++;
+    }
+
+    return begin == std::string_view::npos ? "" : std::string(directive.substr(begin, end - begin));
+}
+
 bool is_conditional_directive(std::string_view directive) {
     constexpr std::array<std::string_view, 8> CONDITIONALS = {"if",      "ifdef",   "ifndef", "elif",
                                                               "elifdef", "elifndef", "else",  "endif"};

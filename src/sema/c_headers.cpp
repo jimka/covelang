@@ -49,14 +49,23 @@ constexpr const char *SELF_EXE = "/proc/self/exe";
 /** Lines headers_source writes per header, `#line` and `#include`; visit_inclusion maps a line back to its header. */
 constexpr size_t LINES_PER_HEADER = 2;
 
-/** Prefix of the probe variable type_macros declares for each macro: `__cove_macro_EOF`. */
+/** Prefix of the marker macro context_source defines after the headers and each own line: `__cove_point_0__`. */
+constexpr std::string_view POINT_PREFIX = "__cove_point_";
+
+/** Prefix of the probe variable read_macros declares for each macro at a point: `__cove_macro_0_EOF`. */
 constexpr std::string_view PROBE_PREFIX = "__cove_macro_";
 
-/** Prefix of the probe variable type_macros declares for each macro to ask whether C takes its address. */
+/** Prefix of the probe variable read_macros declares for each macro at a point to ask whether C takes its address. */
 constexpr std::string_view ADDRESS_PROBE_PREFIX = "__cove_addr_";
 
-/** Prefix of the probe typedef type_macros declares for each macro: `__cove_type_u8`. */
+/** Prefix of the probe typedef read_macros declares for each macro at a point: `__cove_type_0_u8`. */
 constexpr std::string_view TYPE_PROBE_PREFIX = "__cove_type_";
+
+/** Prefix of the variable read_macros declares for a macro a point does not define: `__cove_gone_3_SIZE`. */
+constexpr std::string_view GONE_PROBE_PREFIX = "__cove_gone_";
+
+/** The file name `#line` gives a probe batch after its role probes, so that read_roles reads no error of it. */
+constexpr std::string_view BATCH_FILE = "cove-batch";
 
 /** The marker a role probe passes as a macro's argument `i`: `__cove_arg_0__` (role_probes). */
 constexpr std::string_view ARGUMENT_MARKER = "__cove_arg_";
@@ -64,7 +73,7 @@ constexpr std::string_view ARGUMENT_MARKER = "__cove_arg_";
 /** The struct a role probe gives marker `k` as its type, `struct __cove_of_0`, whose members it names (role_probes). */
 constexpr std::string_view MARKER_STRUCT = "__cove_of_";
 
-/** The file name `#line` gives the header probe parse's role probes, after the value probes (type_macros). */
+/** The file name `#line` gives the role probes of the header probe parse's batches (read_macros). */
 constexpr std::string_view ROLES_FILE = "cove-roles";
 
 /** The lines of a role probe's text before its first probe: the marker structs (role_probes). */
@@ -188,6 +197,64 @@ std::string command_line_source(const std::vector<std::string> &cflags) {
     return source.empty() ? "" : "#line 1 \"<command line>\"\n" + source;
 }
 
+/** What a macro's definition says before its expansion is read. */
+struct MacroShape {
+    bool function_like = false;  // CName::function_like
+    size_t parameters = 0;       // its variadic part counted as one
+    bool variadic = false;       // CName::variadic
+    bool parenthesized = false;  // CName::parenthesized
+    bool balanced = true;        // each `(`, `[` and `{` of its replacement list closes, in order, and none first
+    std::vector<std::string> uses;  // CName::uses
+    std::vector<std::pair<std::string, std::string>> pastes;  // CName::pastes
+    std::string definition;      // CName::definition
+};
+
+/** What the probes of one point of a C file say of one macro (read_macros). */
+struct MacroProbes {
+    const SemType *type = nullptr;       // its expansion's, when that is an expression
+    std::optional<WideInt> constant;     // the expansion's value, when it is an integer constant (spec 7.13)
+    bool addressable = false;            // C takes the address of its expansion (spec 3.4 step 6)
+    const SemType *type_name = nullptr;  // the type its expansion names, when it is a type (spec 2.4)
+    std::vector<MacroRole> roles;        // a function-like one's: the roles of its canonical call's arguments
+};
+
+/** A macro definition of a C file, in the order its preprocessing record lists them (read_macros). */
+struct MacroDefinition {
+    CXCursor cursor;
+    std::string name;
+    size_t point = 0;  // the point markers before it: 0 for the command line and the headers, d + 1 for own line d
+    MacroShape shape;
+};
+
+/**
+ * A macro a point probes (read_macros): its last definition before the point, and whether it has several of different
+ * text, of which the one in effect is to be told; identical ones mean the same, and the last stands for them.
+ */
+struct ProbedMacro {
+    std::string name;
+    size_t last = 0;  // an index of the definitions
+    bool several = false;
+};
+
+/** A point and a macro name, `(3, "SIZE")`, by which a probe batch's results are kept. */
+using PointName = std::pair<size_t, std::string>;
+
+/** The probe parse's text, its role probes in order with the point and macro of each, and its expansion probes. */
+struct ProbeText {
+    std::string text;
+    std::vector<RoleProbe> calls;
+    std::vector<PointName> call_places;
+    std::map<unsigned, PointName> expansions;  // by the physical line that expands the macro
+};
+
+/** What a probe parse said: each point's probes of each macro, the macros a point no longer defines, and the
+ *  definition the expansion of a macro with several definitions references, by its index. */
+struct PointProbes {
+    std::map<PointName, MacroProbes> probes;
+    std::set<PointName> gone;
+    std::map<PointName, size_t> referenced;
+};
+
 /** Each file of a parse: the indexes of the header lines its declarations belong to. */
 using FileLines = std::unordered_map<CXFile, std::vector<size_t>>;
 
@@ -241,7 +308,7 @@ public:
     bool load_cache();
     bool save_cache();
     const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags,
-                           const RoleProbe *probe, bool warnings = false);
+                           std::optional<uint32_t> line, const RoleProbe *probe, bool warnings = false);
     void load_answers();
     bool save_answers();
 
@@ -255,6 +322,8 @@ private:
     std::vector<CHeaderLine> context(const Module &module, std::string &key) const;
     std::string context_source(const Module &module, const std::vector<CHeaderLine> &lines,
                                std::vector<unsigned> *starts) const;
+    std::string question_source(const Module &module, const std::vector<CHeaderLine> &lines,
+                                const std::string &applying) const;
     CXTranslationUnit question_unit(const std::string &key, const std::string &source, bool warnings);
     MacroAnswer read_answer(CXTranslationUnit unit, const RoleProbe *probe);
     std::string encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags);
@@ -271,10 +340,16 @@ private:
     void name_unsaved_headers(const std::vector<std::string> &cflags);
     std::vector<CXUnsavedFile> unsaved_c_files(const CXUnsavedFile &main) const;
     uint32_t directive_at(unsigned line) const;
-    void type_macros(CXIndex index, CXTranslationUnit unit, const std::string &headers);
+    void read_macros(CXIndex index, CXTranslationUnit unit, const std::string &source, const Module &module);
+    void read_probes(CXTranslationUnit unit, const ProbeText &text, const std::vector<MacroDefinition> &definitions,
+                     PointProbes &out);
+    void place_macros(const std::vector<MacroDefinition> &definitions,
+                      const std::vector<std::vector<ProbedMacro>> &batches, const PointProbes &probes);
+    std::vector<CDeclarations *> entries_of(CXFile file, unsigned line, const std::string &name, uint32_t &directive);
     const SemType *expansion_type(CXCursor probe);
     void attribute_files_strictly(CXTranslationUnit unit, const std::vector<CHeaderLine> &lines);
-    void record(CXCursor cursor, CXCursorKind kind, const std::string &name, CDeclarations &out, uint32_t directive);
+    void record(CXCursor cursor, CXCursorKind kind, const std::string &name, CDeclarations &out, uint32_t directive,
+                const MacroProbes *probes = nullptr, const MacroShape *shape = nullptr);
     const SemType *convert(CXType type);
     const SemType *convert_unqualified(CXType type);
     const SemType *convert_function(CXType type);
@@ -299,18 +374,13 @@ private:
     std::unordered_map<const SemType *, size_t> _type_ids{{nullptr, 0}};  // save_cache: each type's index
     Context *_out = nullptr;  // the entries of the file being read
     size_t _headers = 0;      // its number of header lines
-    std::vector<unsigned> _starts;  // the line where each of its own preprocessor lines starts (directives_source)
+    std::vector<unsigned> _starts;  // the line where each of its own preprocessor lines starts (context_source)
     CXFile _own_file = nullptr;     // the in-memory file, which holds its own `#define`s
     FileLines _lines_of;            // each file of the unit: the entry of the line whose `#include` first brought it
     FileLines _private_lines_of;    // each file: the lines whose header reaches it through private files
     std::unordered_map<CXFile, uint32_t> _own_directive_of;  // each file an own `#include` first brought: its index
     bool _strict = false;                                    // the unit is read with strict visibility
     bool _assert_read = false;  // Program::c_assert_file is set (record)
-    std::unordered_map<std::string, const SemType *> _macro_types;       // each typed macro of the file being read
-    std::unordered_map<std::string, WideInt> _macro_constants;           // each of its integer constant macros' value
-    std::unordered_set<std::string> _macro_addressable;                  // each of its macros C takes the address of
-    std::unordered_map<std::string, const SemType *> _macro_type_names;  // each of its macros naming a type
-    std::unordered_map<std::string, std::vector<MacroRole>> _macro_roles;  // each function-like macro's CName::roles
     std::unordered_map<std::string, TagInfo *> _tags;  // by USR, the same in every unit, and a definition's place
     std::unordered_map<std::string, std::vector<CPlace>> _definitions;  // each USR's definitions read (tag_of)
     std::vector<TagInfo *> _tag_list{nullptr};  // the header cache's tags by index, read or written
@@ -364,22 +434,12 @@ CXChildVisitResult visit_macro_name(CXCursor cursor, CXCursor /*parent*/, CXClie
     return CXChildVisit_Continue;
 }
 
-/** What a macro's definition says before its expansion is read. */
-struct MacroShape {
-    bool function_like = false;  // CName::function_like
-    size_t parameters = 0;       // its variadic part counted as one
-    bool variadic = false;       // CName::variadic
-    bool parenthesized = false;  // CName::parenthesized
-    bool balanced = true;        // each `(`, `[` and `{` of its replacement list closes, in order, and none first
-    std::vector<std::string> uses;  // CName::uses
-};
-
 /**
  * The shape of the macro `cursor`, from its tokens: function-like when a `(` follows its name directly, then the
  * parameters to the first `)`, each an identifier or `...` between commas, then its replacement list, whose
- * identifiers other than the parameters are its uses. Its tokens say so where libclang's
- * clang_Cursor_isMacroFunctionLike answers for the end of the file, after an `#undef` of the module; a macro without a
- * file, a built-in or predefined one, has no tokens, and that answer.
+ * identifiers other than the parameters are its uses, and whose `##` operators paste the operands around them; its
+ * definition is the file's text from its name to its last token. A macro without a file, a built-in or predefined one,
+ * has no tokens, and libclang's clang_Cursor_isMacroFunctionLike answers for it.
  */
 MacroShape macro_shape(CXCursor cursor) {
     CXTranslationUnit unit = clang_Cursor_getTranslationUnit(cursor);
@@ -388,15 +448,31 @@ MacroShape macro_shape(CXCursor cursor) {
     clang_tokenize(unit, clang_getCursorExtent(cursor), &tokens, &count);
     std::vector<std::string> text;
     std::vector<unsigned> offsets;
+    CXFile file = nullptr;
 
     for (unsigned i = 0; i < count; i++) {
         text.push_back(take(clang_getTokenSpelling(unit, tokens[i])));
         offsets.push_back(0);
-        clang_getSpellingLocation(clang_getTokenLocation(unit, tokens[i]), nullptr, nullptr, nullptr, &offsets.back());
+        clang_getSpellingLocation(clang_getTokenLocation(unit, tokens[i]), &file, nullptr, nullptr, &offsets.back());
     }
 
     clang_disposeTokens(unit, tokens, count);
     MacroShape shape;
+    size_t size = 0;
+    const char *contents = count > 0 && file != nullptr ? clang_getFileContents(unit, file, &size) : nullptr;
+    size_t end = count > 0 ? offsets.back() + text.back().size() : 0;
+    std::string written = contents == nullptr ? "" : std::string(contents + offsets[0], end - offsets[0]);
+
+    // On one line, as C reads it: a backslash-newline joins its lines (C23 5.1.1.2), and any other newline is in a
+    // comment; a carriage return before a newline is whitespace.
+    std::erase(written, '\r');
+
+    for (size_t i = 0; i < written.size(); i++) {
+        bool joined = written[i] == '\\' && i + 1 < written.size() && written[i + 1] == '\n';
+        shape.definition += joined ? "" : written[i] == '\n' ? " " : std::string(1, written[i]);
+        i += joined ? 1 : 0;
+    }
+
     shape.function_like = count == 0 ? clang_Cursor_isMacroFunctionLike(cursor) != 0
                                      : count > 1 && text[1] == "(" && offsets[1] == offsets[0] + text[0].size();
     auto close_at = shape.function_like ? std::ranges::find(text, ")") : text.begin();
@@ -405,34 +481,46 @@ MacroShape macro_shape(CXCursor cursor) {
     auto identifier = [](const std::string &token) {
         return std::isalpha(static_cast<unsigned char>(token[0])) != 0 || token[0] == '_';
     };
+    bool listed = shape.function_like && close > 2 && close < text.size();  // after the name and `(`
+    shape.parameters = listed ? static_cast<size_t>(std::count(text.begin(), close_at, ",")) + 1 : 0;
+    shape.variadic = listed && text[close - 1] == "...";  // `...` or GNU's `args...`
+
+    // A `##` operand that is a parameter is the argument as written, `#<index>` (C23 6.10.5.3).
+    auto operand = [&](size_t i) {
+        auto named = std::ranges::find(parameters, text[i]);
+        bool rest = text[i] == "__VA_ARGS__" && shape.variadic;
+        size_t index = rest ? shape.parameters - 1 : static_cast<size_t>(std::count(parameters.begin(), named, ","));
+
+        return named != parameters.end() || rest ? "#" + std::to_string(index) : text[i];
+    };
+    std::string open;  // the brackets of the replacement list still open, innermost last
 
     for (size_t i = close + 1; i < text.size(); i++) {
+        size_t closes = text[i].size() == 1 ? std::string_view(")]}").find(text[i][0]) : std::string_view::npos;
+
         if (identifier(text[i]) && std::ranges::find(parameters, text[i]) == parameters.end()) {
             shape.uses.push_back(text[i]);
         }
-    }
 
-    if (!shape.function_like) {
-        return shape;
-    }
-
-    bool listed = close > 2 && close < text.size();  // after the name and `(`
-    shape.parameters = listed ? static_cast<size_t>(std::count(text.begin(), close_at, ",")) + 1 : 0;
-    shape.variadic = listed && text[close - 1] == "...";  // `...` or GNU's `args...`
-    std::string open;  // the brackets of the replacement list still open, innermost last
-
-    for (size_t i = close + 1; i < text.size() && shape.balanced; i++) {
-        size_t closes = text[i].size() == 1 ? std::string_view(")]}").find(text[i][0]) : std::string_view::npos;
+        if (text[i] == "##" && i > close + 1 && i + 1 < text.size()) {
+            bool chained = i >= close + 3 && text[i - 2] == "##";  // `a ## b ## c`: b's `##` pastes onto a's result
+            shape.pastes.emplace_back(chained ? "##" : operand(i - 1), operand(i + 1));
+        }
 
         if (text[i] == "(" || text[i] == "[" || text[i] == "{") {
             open += text[i];
-        } else if (closes != std::string_view::npos) {
+        } else if (closes != std::string_view::npos && shape.balanced) {
             shape.balanced = !open.empty() && open.back() == "([{"[closes];
             open = shape.balanced ? open.substr(0, open.size() - 1) : open;
         }
     }
 
     shape.balanced = shape.balanced && open.empty();
+
+    if (!shape.function_like) {
+        return shape;
+    }
+
     int depth = 0;
     size_t closes = text.size();  // where the group that opens the replacement list closes
 
@@ -448,15 +536,17 @@ MacroShape macro_shape(CXCursor cursor) {
 }
 
 /**
- * `clang_visitChildren`'s callback: append each probe variable, address probe and probe typedef to the
+ * `clang_visitChildren`'s callback: append each probe variable, address probe, probe typedef and gone probe to the
  * `std::vector<CXCursor>` in `probes`.
  */
 CXChildVisitResult visit_probe(CXCursor cursor, CXCursor /*parent*/, CXClientData probes) {
     CXCursorKind kind = clang_getCursorKind(cursor);
     std::string name = take(clang_getCursorSpelling(cursor));
 
-    if ((kind == CXCursor_VarDecl && (name.starts_with(PROBE_PREFIX) || name.starts_with(ADDRESS_PROBE_PREFIX))) ||
-        (kind == CXCursor_TypedefDecl && name.starts_with(TYPE_PROBE_PREFIX))) {
+    bool variable = name.starts_with(PROBE_PREFIX) || name.starts_with(ADDRESS_PROBE_PREFIX) ||
+                    name.starts_with(GONE_PROBE_PREFIX);
+
+    if ((kind == CXCursor_VarDecl && variable) || (kind == CXCursor_TypedefDecl && name.starts_with(TYPE_PROBE_PREFIX))) {
         static_cast<std::vector<CXCursor> *>(probes)->push_back(cursor);
     }
 
@@ -604,6 +694,36 @@ std::vector<std::string> read_uses_word(const std::string &word) {
     }
 
     return uses;
+}
+
+/** `pastes`, CName::pastes, as the header cache writes it: each operand as its length, `:` and its text; `-` for none. */
+std::string pastes_word(const std::vector<std::pair<std::string, std::string>> &pastes) {
+    std::string word;
+
+    for (const auto &[left, right] : pastes) {
+        word += std::to_string(left.size()) + ":" + left + std::to_string(right.size()) + ":" + right;
+    }
+
+    return word.empty() ? "-" : word;
+}
+
+/** The pastes pastes_word wrote as `word`. */
+std::vector<std::pair<std::string, std::string>> read_pastes_word(const std::string &word) {
+    std::vector<std::pair<std::string, std::string>> pastes;
+    std::vector<std::string> operands;
+
+    for (size_t at = 0; word != "-" && at < word.size();) {
+        size_t colon = word.find(':', at);
+        size_t size = std::stoul(word.substr(at, colon - at));
+        operands.push_back(word.substr(colon + 1, size));
+        at = colon + 1 + size;
+    }
+
+    for (size_t i = 0; i + 1 < operands.size(); i += 2) {
+        pastes.emplace_back(operands[i], operands[i + 1]);
+    }
+
+    return pastes;
 }
 
 /**
@@ -761,7 +881,7 @@ void HeaderReader::note_inclusion(CXFile file, unsigned line) {
     }
 }
 
-/** The index of the module's own preprocessor line that `line` of the in-memory file belongs to (directives_source). */
+/** The index of the module's own preprocessor line that `line` of the in-memory file belongs to (context_source). */
 uint32_t HeaderReader::directive_at(unsigned line) const {
     auto after = std::ranges::upper_bound(_starts, line);
 
@@ -775,31 +895,19 @@ void HeaderReader::read_declaration(CXCursor cursor) {
     unsigned line = 0;
     clang_getExpansionLocation(clang_getCursorLocation(cursor), &file, &line, nullptr, nullptr);
 
-    // A name reserved for the implementation (C23 7.1.3), such as `__off_t`, is recorded for the line that first
-    // brought its file, also with strict visibility: drop_unlisted leaves it out unless the module lists it, and a
-    // listed name may come from any header its own headers include (spec 2.4).
-    const FileLines &lines_of = _strict && !name.starts_with("__") ? _private_lines_of : _lines_of;
-    auto lines = lines_of.find(file);
-    auto first = _lines_of.find(file);
-    auto own = _own_directive_of.find(file);
-    std::vector<CDeclarations *> entries;  // where the declaration goes
-    uint32_t directive = 0;               // 1 + the index of the module's own line that brings it (CName::directive)
-
-    if (file != nullptr && file == _own_file && line <= _command_lines) {
-        entries = {&_out->names.at(_headers + COMMAND_LINE)};
-    } else if (file != nullptr && file == _own_file) {
-        entries = {&_out->names.at(_headers + OWN_DEFINES)};
-        directive = directive_at(line) + 1;
-    } else if (own != _own_directive_of.end()) {
-        entries = {&_out->names.at(_headers + OWN_INCLUDES)};
-        directive = own->second + 1;
-    } else if (lines != lines_of.end()) {
-        for (size_t entry : lines->second) {
-            entries.push_back(&_out->names.at(entry));
+    // A macro of a file is recorded by the places it takes effect from (read_macros); a built-in or predefined one,
+    // which every module's C sees, here.
+    if (kind == CXCursor_MacroDefinition) {
+        if (file == nullptr) {
+            _program.c_macros.insert(name);
+            record(cursor, kind, name, _program.predefined_macros, 0);
         }
-    } else if (first != _lines_of.end()) {
-        entries = {&_out->hidden.at(first->second.front())};  // strict visibility: a file no line makes visible
+
+        return;
     }
+
+    uint32_t directive = 0;  // 1 + the index of the module's own line that brings it (CName::directive)
+    std::vector<CDeclarations *> entries = entries_of(file, line, name, directive);
 
     if (kind == CXCursor_StructDecl || kind == CXCursor_UnionDecl || kind == CXCursor_EnumDecl) {
         // A struct that nothing else names, such as `struct tm` before any function uses it, still gets its members.
@@ -818,15 +926,40 @@ void HeaderReader::read_declaration(CXCursor cursor) {
             record(cursor, kind, name, *entry, directive);
         }
     }
+}
 
-    // A built-in macro: every module's C sees it.
-    if (kind == CXCursor_MacroDefinition && entries.empty()) {
-        _program.c_macros.insert(name);
+/**
+ * The entries of the file being read that a declaration of `name` in `file`, on `line`, belongs to, with in `directive`
+ * 1 + the index of the module's own preprocessor line that brings it, or 0 (CName::directive).
+ */
+std::vector<CDeclarations *> HeaderReader::entries_of(CXFile file, unsigned line, const std::string &name,
+                                                      uint32_t &directive) {
+    // A name reserved for the implementation (C23 7.1.3), such as `__off_t`, is recorded for the line that first
+    // brought its file, also with strict visibility: drop_unlisted leaves it out unless the module lists it, and a
+    // listed name may come from any header its own headers include (spec 2.4).
+    const FileLines &lines_of = _strict && !name.starts_with("__") ? _private_lines_of : _lines_of;
+    auto lines = lines_of.find(file);
+    auto first = _lines_of.find(file);
+    auto own = _own_directive_of.find(file);
+    std::vector<CDeclarations *> entries;
+
+    if (file != nullptr && file == _own_file && line <= _command_lines) {
+        entries = {&_out->names.at(_headers + COMMAND_LINE)};
+    } else if (file != nullptr && file == _own_file) {
+        entries = {&_out->names.at(_headers + OWN_DEFINES)};
+        directive = directive_at(line) + 1;
+    } else if (own != _own_directive_of.end()) {
+        entries = {&_out->names.at(_headers + OWN_INCLUDES)};
+        directive = own->second + 1;
+    } else if (lines != lines_of.end()) {
+        for (size_t entry : lines->second) {
+            entries.push_back(&_out->names.at(entry));
+        }
+    } else if (first != _lines_of.end()) {
+        entries = {&_out->hidden.at(first->second.front())};  // strict visibility: a file no line makes visible
     }
 
-    if (kind == CXCursor_MacroDefinition && file == nullptr) {
-        record(cursor, kind, name, _program.predefined_macros, 0);
-    }
+    return entries;
 }
 
 /**
@@ -834,9 +967,11 @@ void HeaderReader::read_declaration(CXCursor cursor) {
  * macro `assert` of a system header, set `Program::c_assert_file` too, which parses `#include <assert.h>` (assert_file).
  *
  * @param directive - 1 + the index of the module's own preprocessor line that brings it, or 0 (CName::directive).
+ * @param probes - a macro's: what the probes at the place it is recorded for say of it; none for a predefined one.
+ * @param known - a macro's shape, when read already (macro_shape).
  */
 void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string &name, CDeclarations &out,
-                          uint32_t directive) {
+                          uint32_t directive, const MacroProbes *probes, const MacroShape *known) {
     CName *c = nullptr;
 
     if (kind == CXCursor_TypedefDecl) {
@@ -855,24 +990,23 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
             c->enum_type = convert(clang_getCursorType(clang_getCursorSemanticParent(cursor)));
         }
     } else if (kind == CXCursor_MacroDefinition) {
-        auto typed = _macro_types.find(name);
-        auto named = _macro_type_names.find(name);
-        const SemType *type = named != _macro_type_names.end() ? named->second
-                              : typed != _macro_types.end()    ? typed->second
-                                                               : _types.unknown();
-        bool addressable = _macro_addressable.contains(name);
-        c = &(out.macros[name] = CName{.type = type, .kind = CKind::Macro, .addressable = addressable});
-        MacroShape shape = macro_shape(cursor);
+        const MacroProbes none;
+        const MacroProbes &found = probes != nullptr ? *probes : none;
+        const SemType *type = found.type_name != nullptr ? found.type_name
+                              : found.type != nullptr    ? found.type
+                                                         : _types.unknown();
+        c = &(out.macros[name] = CName{.type = type, .kind = CKind::Macro, .addressable = found.addressable});
+        MacroShape shape = known != nullptr ? *known : macro_shape(cursor);
         c->function_like = shape.function_like;
         c->params = static_cast<uint8_t>(shape.parameters - (shape.variadic ? 1 : 0));
         c->variadic = shape.variadic;
         c->parenthesized = shape.parenthesized;
-        c->names_type = named != _macro_type_names.end();
+        c->names_type = found.type_name != nullptr;
         c->uses = std::move(shape.uses);
-        auto constant = _macro_constants.find(name);
-        c->constant = constant != _macro_constants.end() ? std::optional(constant->second) : std::nullopt;
-        auto roles = _macro_roles.find(name);
-        c->roles = roles != _macro_roles.end() ? roles->second : std::vector<MacroRole>{};
+        c->constant = found.constant;
+        c->roles = found.roles;
+        c->definition = std::move(shape.definition);
+        c->pastes = std::move(shape.pastes);
     }
 
     if (c == nullptr) {
@@ -969,96 +1103,368 @@ void HeaderReader::attribute_files_strictly(CXTranslationUnit unit, const std::v
     }
 }
 
+/** `clang_visitChildren`'s callback: append each child cursor to the `std::vector<CXCursor>` in `children`. */
+CXChildVisitResult visit_child(CXCursor cursor, CXCursor /*parent*/, CXClientData children) {
+    static_cast<std::vector<CXCursor> *>(children)->push_back(cursor);
+
+    return CXChildVisit_Continue;
+}
+
+/** The children of `cursor` of kind `kind`. */
+std::vector<CXCursor> children_of(CXCursor cursor, CXCursorKind kind) {
+    std::vector<CXCursor> children;
+    clang_visitChildren(cursor, visit_child, &children);
+    std::erase_if(children, [kind](CXCursor child) { return clang_getCursorKind(child) != kind; });
+
+    return children;
+}
+
+/** The marker context_source writes after the headers, `point` 0, and after the own preprocessor line `point - 1`. */
+std::string point_marker(size_t point) {
+    return "#define " + std::string(POINT_PREFIX) + std::to_string(point) + "__\n";
+}
+
+/** The point and macro of the probe `name`, which starts with `prefix`: `__cove_macro_3_SIZE` gives 3 and `SIZE`. */
+PointName probe_place(const std::string &name, std::string_view prefix) {
+    size_t end = name.find('_', prefix.size());
+
+    return {std::stoul(name.substr(prefix.size(), end - prefix.size())), name.substr(end + 1)};
+}
+
+/** The macro an own preprocessor line defines, removes or restores: `#define X`, `#undef X`, `#pragma pop_macro("X")`. */
+std::string changed_macro(std::string_view line) {
+    std::string word = directive_name(line);
+    size_t open = word == "pragma" && line.find("pop_macro") != std::string_view::npos ? line.find('"') : line.npos;
+    size_t close = open != line.npos ? line.find('"', open + 1) : line.npos;
+
+    return word == "define" || word == "undef" ? macro_name(line)
+           : close != line.npos                ? std::string(line.substr(open + 1, close - open - 1))
+                                               : "";
+}
+
 /**
- * Fill `_macro_types` with the type of each object-like macro of `unit` whose expansion is an expression,
- * `_macro_constants` with the value of each that is an integer constant (spec 7.13), `_macro_addressable` with each
- * whose expansion C can take the address of (spec 3.4 step 6), `_macro_type_names` with the type of each whose
- * expansion is a type (spec 2.4), and `_macro_roles` with the roles of the arguments of a call of each function-like
- * macro's canonical shape, one piece per parameter (read_roles). The expansions are read by parsing `headers`, the file
- * `unit` was parsed from, again with probes after it for each macro a file defines: `static __auto_type
- * __cove_macro_EOF = (EOF);`, `static __typeof__(&(EOF)) __cove_addr_EOF;`, which C's `&` makes valid exactly for a
- * function designator or an lvalue that is no bit-field (C23 6.5.3.2), and `typedef EOF __cove_type_EOF;`; and for a
- * function-like one with parameters, unless its name starts with `__` or its replacement list does not balance its
- * brackets, which would swallow the probes after it, a role probe (role_probes).
+ * The macros each point of the C file of `module` probes (spec 2.4), each by its last definition before the point:
+ * at point 0, every macro of the command line and the headers; after an own `#include`, every macro defined so far;
+ * after an own `#define`, `#undef` or `#pragma pop_macro` of a macro, that macro and each whose expansion reaches it
+ * through the CName::uses of the definitions so far; after any other line, none. `points` is the number of points.
  */
-void HeaderReader::type_macros(CXIndex index, CXTranslationUnit unit, const std::string &headers) {
-    std::vector<CXCursor> macros;  // in definition order; a redefined macro's second probe is a redefinition error
-    clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_macro_name, &macros);
-    std::string source = headers;
-    std::vector<RoleProbe> calls;  // the role probes, in order
-    size_t pieces = 0;             // the largest piece count among them
+std::vector<std::vector<ProbedMacro>> probed_macros(const std::vector<MacroDefinition> &definitions,
+                                                    const Module &module, size_t points) {
+    std::vector<std::string_view> lines;  // the text of each own preprocessor line
+    std::map<std::string, std::pair<size_t, bool>> seen;  // each macro defined so far: its last definition, and whether
+                                                          // an earlier one has other text, so the one in effect is
+                                                          // to be told (probe_text)
+    std::unordered_map<std::string, std::set<std::string>> users;  // each name: the macros whose expansion uses it
+    std::vector<std::vector<ProbedMacro>> batches(points);
+    size_t next = 0;
 
-    for (CXCursor macro : macros) {
-        std::string name = take(clang_getCursorSpelling(macro));
-        MacroShape shape = macro_shape(macro);
-
-        if (!shape.function_like) {
-            source += "static __auto_type " + std::string(PROBE_PREFIX) + name + " = (" + name + ");\n";
-            source += "static __typeof__(&(" + name + ")) " + std::string(ADDRESS_PROBE_PREFIX) + name + ";\n";
-            source += "typedef " + name + " " + std::string(TYPE_PROBE_PREFIX) + name + ";\n";
-        } else if (shape.parameters > 0 && shape.balanced && !name.starts_with("__")) {
-            calls.push_back({name, std::string(shape.parameters, 'a')});
-            pieces = std::max(pieces, shape.parameters);
+    for (const Token &token : module.tokens) {
+        if (token.kind == TokenKind::Directive) {
+            lines.push_back(token.text);
         }
     }
 
-    source += "#line 1 \"" + std::string(ROLES_FILE) + "\"\n" + marker_structs(pieces);
+    for (size_t point = 0; point < points; ++point) {
+        for (; next < definitions.size() && definitions[next].point <= point; ++next) {
+            auto &[last, several] = seen.try_emplace(definitions[next].name, next, false).first->second;
+            several = several || definitions[last].shape.definition != definitions[next].shape.definition;
+            last = next;
 
-    for (size_t i = 0; i < calls.size(); i++) {
-        source += role_probes(calls[i], i);
+            // Only an own `#define`, `#undef` or `#pragma pop_macro` needs the macros that reach a name.
+            for (size_t i = 0; points > 1 && i < definitions[next].shape.uses.size(); i++) {
+                users[definitions[next].shape.uses[i]].insert(definitions[next].name);
+            }
+        }
+
+        std::string_view line = point > 0 && point <= lines.size() ? lines[point - 1] : "";
+        bool every = point == 0 || directive_name(line) == "include";
+        std::vector<std::string> pending{every ? "" : changed_macro(line)};
+        std::set<std::string> names;
+
+        for (auto macro = seen.begin(); every && macro != seen.end(); ++macro) {
+            batches[point].push_back({macro->first, macro->second.first, macro->second.second});
+        }
+
+        while (!pending.empty()) {
+            std::string name = std::move(pending.back());
+            pending.pop_back();
+
+            if (!name.empty() && names.insert(name).second) {
+                pending.insert(pending.end(), users[name].begin(), users[name].end());
+            }
+        }
+
+        for (const std::string &name : names) {
+            if (auto found = seen.find(name); found != seen.end()) {
+                batches[point].push_back({name, found->second.first, found->second.second});
+            }
+        }
     }
 
-    // Many probes are errors, such as each macro that is not a constant. None is reported, and none stops the parse.
-    // The role probes are function bodies, so the parse reads bodies; every error is reported, each once.
-    CXUnsavedFile file{_path.c_str(), source.data(), source.size()};
-    CXTranslationUnit probes_unit = nullptr;
-    std::vector<const char *> args = _args;
-    args.insert(args.end(), ROLE_FLAGS.begin(), ROLE_FLAGS.end());
-    _macro_types.clear();
-    _macro_constants.clear();
-    _macro_addressable.clear();
-    _macro_type_names.clear();
-    _macro_roles.clear();
+    return batches;
+}
 
-    std::vector<CXUnsavedFile> files = unsaved_c_files(file);
+/** True for a function-like macro that a point's batch gives a role probe (probe_text). */
+bool role_probed(const ProbedMacro &macro, const MacroShape &shape) {
+    return shape.function_like && shape.parameters > 0 && shape.balanced && !macro.name.starts_with("__");
+}
 
-    if (clang_parseTranslationUnit2(index, _path.c_str(), args.data(), static_cast<int>(args.size()), files.data(),
-                                    static_cast<unsigned>(files.size()), CXTranslationUnit_None,
-                                    &probes_unit) != CXError_Success) {
-        return;  // every macro keeps the unknown type
+/**
+ * The C file `source` with a batch of probes after each point marker, for each macro of the point's `batches`, under
+ * `#ifdef`: for an object-like one, `static __auto_type __cove_macro_0_EOF = (EOF);`, `static __typeof__(&(EOF))
+ * __cove_addr_0_EOF;`, which C's `&` makes valid exactly for a function designator or an lvalue that is no bit-field
+ * (C23 6.5.3.2), and `typedef EOF __cove_type_0_EOF;`; for a function-like one with parameters whose name does not start
+ * with `__`, a role probe (role_probes), numbered across the batches, after the marker structs. A replacement list that
+ * does not balance its brackets gets neither, as it would swallow the probes after it. Under `#else`, a gone probe,
+ * `static int __cove_gone_0_EOF;`. A macro with several definitions is expanded in the last one's form, by its value
+ * probe or, for a function-like one, a call with empty arguments in a function after the batch, whose expansion tells
+ * the definition in effect (read_probes).
+ */
+ProbeText probe_text(const std::string &source, const std::vector<MacroDefinition> &definitions,
+                     const std::vector<std::vector<ProbedMacro>> &batches) {
+    ProbeText probe;
+    size_t pieces = 0;   // the largest piece count among the role probes
+    unsigned lines = 1;  // the physical line after the text counted so far
+    size_t counted = 0;  // the size of that text
+    size_t at = 0;       // where the rest of `source` starts
+    std::string reset = "#line 1 \"" + std::string(BATCH_FILE) + "\"\n";
+    auto append = [&](const std::string &text) { probe.text += text; };
+    auto next_line = [&] {  // the physical line the text appended next starts on
+        lines += static_cast<unsigned>(std::count(probe.text.begin() + static_cast<ptrdiff_t>(counted), probe.text.end(), '\n'));
+        counted = probe.text.size();
+
+        return lines;
+    };
+
+    for (const ProbedMacro &macro : batches | std::views::join) {
+        const MacroShape &shape = definitions[macro.last].shape;
+        pieces = role_probed(macro, shape) ? std::max(pieces, shape.parameters) : pieces;
     }
 
+    for (size_t point = 0; point < batches.size(); ++point) {
+        std::string marker = point_marker(point);
+        size_t end = source.find(marker, at) + marker.size();
+        append(source.substr(at, end - at));
+        at = end;
+        std::vector<const ProbedMacro *> calls;  // the function-like macros with several definitions, after the batch
+
+        if (point == 0) {
+            append("#line 1 \"" + std::string(ROLES_FILE) + "\"\n" + marker_structs(pieces) + reset);
+        }
+
+        for (const ProbedMacro &macro : batches[point]) {
+            const MacroShape &shape = definitions[macro.last].shape;
+            std::string tag = std::to_string(point) + "_" + macro.name;
+            append("#ifdef " + macro.name + "\n");
+
+            if (!shape.function_like && shape.balanced) {
+                if (macro.several) {
+                    probe.expansions.emplace(next_line(), PointName{point, macro.name});
+                }
+
+                append("static __auto_type " + std::string(PROBE_PREFIX) + tag + " = (" + macro.name + ");\n");
+                append("static __typeof__(&(" + macro.name + ")) " + std::string(ADDRESS_PROBE_PREFIX) + tag + ";\n");
+                append("typedef " + macro.name + " " + std::string(TYPE_PROBE_PREFIX) + tag + ";\n");
+            } else if (role_probed(macro, shape)) {
+                size_t index = probe.calls.size();
+                probe.calls.push_back({macro.name, std::string(shape.parameters, 'a')});
+                probe.call_places.emplace_back(point, macro.name);
+                append("#line " + std::to_string(ROLE_PROBES_START + index * ROLE_VIEWS) + " \"" +
+                       std::string(ROLES_FILE) + "\"\n" + role_probes(probe.calls.back(), index) + reset);
+            }
+
+            append("#else\nstatic int " + std::string(GONE_PROBE_PREFIX) + tag + ";\n#endif\n");
+
+            if (macro.several && shape.function_like && shape.balanced) {
+                calls.push_back(&macro);
+            }
+        }
+
+        for (const ProbedMacro *macro : calls) {
+            size_t parameters = definitions[macro->last].shape.parameters;
+            probe.expansions.emplace(next_line() + 1, PointName{point, macro->name});  // after its `#ifdef`
+            append("#ifdef " + macro->name + "\nvoid __cove_call_" + std::to_string(point) + "_" + macro->name +
+                   "(void) { " + macro->name + "(" + std::string(parameters > 0 ? parameters - 1 : 0, ',') +
+                   "); }\n#endif\n");
+        }
+    }
+
+    append(source.substr(at));
+
+    return probe;
+}
+
+/**
+ * Read the probe parse `unit` of `text` (probe_text) into `out`: the types, constants, addresses and type names of
+ * the value probes, the roles of the role probes (read_roles), the gone probes, and for each expansion probe the
+ * definition its expansion references, by its index in `definitions`, the parse's own definitions in the same order.
+ */
+void HeaderReader::read_probes(CXTranslationUnit unit, const ProbeText &text,
+                               const std::vector<MacroDefinition> &definitions, PointProbes &out) {
     std::vector<CXCursor> probes;
-    clang_visitChildren(clang_getTranslationUnitCursor(probes_unit), visit_probe, &probes);
+    clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_probe, &probes);
 
     for (CXCursor probe : probes) {
         std::string name = take(clang_getCursorSpelling(probe));
+        bool valid = clang_isInvalidDeclaration(probe) == 0;
 
-        if (clang_getCursorKind(probe) == CXCursor_TypedefDecl && clang_isInvalidDeclaration(probe) == 0) {
-            const SemType *type = convert(clang_getTypedefDeclUnderlyingType(probe));
-            _macro_type_names[name.substr(TYPE_PROBE_PREFIX.size())] = type;
-        } else if (name.starts_with(ADDRESS_PROBE_PREFIX)) {
-            if (clang_isInvalidDeclaration(probe) == 0) {
-                _macro_addressable.insert(name.substr(ADDRESS_PROBE_PREFIX.size()));
-            }
-        } else if (const SemType *type = expansion_type(probe)) {
-            std::string macro = name.substr(PROBE_PREFIX.size());
-            _macro_types[macro] = type;
-            std::optional<WideInt> value = is_integer(type) ? probe_value(probe) : std::nullopt;
-
-            if (value.has_value()) {
-                _macro_constants[macro] = *value;
-            }
+        if (name.starts_with(GONE_PROBE_PREFIX)) {
+            out.gone.insert(probe_place(name, GONE_PROBE_PREFIX));
+        } else if (clang_getCursorKind(probe) == CXCursor_TypedefDecl && valid) {
+            out.probes[probe_place(name, TYPE_PROBE_PREFIX)].type_name = convert(clang_getTypedefDeclUnderlyingType(probe));
+        } else if (name.starts_with(ADDRESS_PROBE_PREFIX) && valid) {
+            out.probes[probe_place(name, ADDRESS_PROBE_PREFIX)].addressable = true;
+        } else if (const SemType *type = name.starts_with(PROBE_PREFIX) ? expansion_type(probe) : nullptr) {
+            MacroProbes &found = out.probes[probe_place(name, PROBE_PREFIX)];
+            found.type = type;
+            found.constant = is_integer(type) ? probe_value(probe) : std::nullopt;
         }
     }
 
-    std::vector<std::vector<MacroRole>> roles = read_roles(probes_unit, ROLES_FILE, calls);
+    std::vector<std::vector<MacroRole>> roles = read_roles(unit, ROLES_FILE, text.calls);
 
-    for (size_t i = 0; i < calls.size(); i++) {
-        _macro_roles[calls[i].callee] = std::move(roles[i]);
+    for (size_t i = 0; i < text.calls.size(); i++) {
+        out.probes[text.call_places[i]].roles = std::move(roles[i]);
     }
 
-    clang_disposeTranslationUnit(probes_unit);
+    std::vector<CXCursor> made;  // the parse's own definitions, which `definitions` lists in its order
+    clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_macro_name, &made);
+    std::erase_if(made, [](CXCursor macro) { return take(clang_getCursorSpelling(macro)).starts_with(POINT_PREFIX); });
+
+    CXFile own = clang_getFile(unit, _path.c_str());
+
+    for (CXCursor expansion : text.expansions.empty() || made.size() != definitions.size()
+                                  ? std::vector<CXCursor>{}
+                                  : children_of(clang_getTranslationUnitCursor(unit), CXCursor_MacroExpansion)) {
+        CXFile file = nullptr;
+        unsigned line = 0;
+        clang_getFileLocation(clang_getCursorLocation(expansion), &file, &line, nullptr, nullptr);
+        auto probe = file == own ? text.expansions.find(line) : text.expansions.end();
+
+        if (probe == text.expansions.end() || take(clang_getCursorSpelling(expansion)) != probe->second.second) {
+            continue;
+        }
+
+        CXCursor definition = clang_getCursorReferenced(expansion);
+        auto found = std::ranges::find_if(made, [&](CXCursor macro) { return clang_equalCursors(macro, definition) != 0; });
+
+        if (found != made.end()) {
+            out.referenced[probe->second] = static_cast<size_t>(found - made.begin());
+        }
+    }
+}
+
+/** True if two records of a macro's one definition say the same of it: its type, value, address, roles. */
+bool same_probes(const CName &a, const CName &b) {
+    return a.type == b.type && a.constant == b.constant && a.addressable == b.addressable &&
+           a.names_type == b.names_type && a.roles == b.roles && a.shape_unknown == b.shape_unknown;
+}
+
+/**
+ * Record each macro the points of the file being read define, by the definition in effect there, typed by the probes
+ * there (spec 2.4): at point 0 in the entries of its file (entries_of); at point d + 1 in `own_macros[d]` when its
+ * record changes there, and in OWN_DEFINES or OWN_INCLUDES when own line d defines it. A macro that point d + 1 no
+ * longer defines, which the points before it did, goes into `own_removed[d]`. The definition in effect is the only one
+ * before the point, or the one the expansion of a macro with several references; where none does, as after a `#pragma
+ * pop_macro` that restores a definition of another form or parameter count, the last one stands in, `shape_unknown`.
+ */
+void HeaderReader::place_macros(const std::vector<MacroDefinition> &definitions,
+                                const std::vector<std::vector<ProbedMacro>> &batches, const PointProbes &probes) {
+    std::unordered_map<std::string, std::pair<size_t, const CName *>> live;  // each macro defined so far: definition,
+                                                                           // the record in effect
+
+    for (size_t point = 0; point < batches.size(); ++point) {
+        for (const ProbedMacro &macro : batches[point]) {
+            PointName key{point, macro.name};
+            auto referenced = probes.referenced.find(key);
+            auto found = probes.probes.find(key);
+
+            if (probes.gone.contains(key)) {
+                if (point > 0 && live.erase(macro.name) > 0) {
+                    _out->own_removed[point - 1].push_back(macro.name);
+                }
+
+                continue;
+            }
+
+            bool told = !macro.several || (referenced != probes.referenced.end() &&
+                                           definitions[referenced->second].name == macro.name);
+            size_t index = macro.several && told ? referenced->second : macro.last;
+            const MacroDefinition &definition = definitions[index];
+            CDeclarations made;
+            record(definition.cursor, CXCursor_MacroDefinition, macro.name, made, static_cast<uint32_t>(definition.point),
+                   found != probes.probes.end() ? &found->second : nullptr, &definition.shape);
+            CName &c = made.macros.at(macro.name);
+            c.shape_unknown = !told;
+            CXFile file = nullptr;
+            unsigned line = 0;
+            clang_getExpansionLocation(clang_getCursorLocation(definition.cursor), &file, &line, nullptr, nullptr);
+            uint32_t directive = 0;
+            auto before = live.find(macro.name);
+            bool changed = before == live.end() || before->second.first != index || !same_probes(*before->second.second, c);
+            std::vector<CDeclarations *> entries = point == 0 ? entries_of(file, line, macro.name, directive)
+                                                   : changed  ? std::vector{&_out->own_macros[point - 1]}
+                                                              : std::vector<CDeclarations *>{};
+
+            if (point > 0 && definition.point == point) {
+                _out->names.at(_headers + (file == _own_file ? OWN_DEFINES : OWN_INCLUDES)).macros[macro.name] = c;
+            }
+
+            for (size_t i = entries.size(); i-- > 0;) {  // the first last, which takes the record
+                CName &placed = entries[i]->macros[macro.name] = i > 0 ? c : std::move(c);
+                live.insert_or_assign(macro.name, std::pair{index, &placed});
+            }
+        }
+    }
+}
+
+/**
+ * Record the macros of `unit`, the parse of `module`'s C file `source` (context_source), by the places they take effect
+ * from (spec 2.4). `source` is parsed again with a batch of probes after each point marker (probe_text) for the macros
+ * the point may change (probed_macros), which types their expansions there: each record holds what the probes at its
+ * point say (place_macros).
+ */
+void HeaderReader::read_macros(CXIndex index, CXTranslationUnit unit, const std::string &source, const Module &module) {
+    std::vector<CXCursor> cursors;  // the definitions and the point markers, in the order the file makes them
+    clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_macro_name, &cursors);
+    std::vector<MacroDefinition> definitions;
+    size_t points = 0;
+
+    for (CXCursor cursor : cursors) {
+        std::string name = take(clang_getCursorSpelling(cursor));
+
+        if (name.starts_with(POINT_PREFIX)) {
+            points++;
+            continue;
+        }
+
+        _program.c_macros.insert(name);
+        definitions.push_back({cursor, name, points, macro_shape(cursor)});
+    }
+
+    std::vector<std::vector<ProbedMacro>> batches = probed_macros(definitions, module, points);
+    ProbeText text = probe_text(source, definitions, batches);
+    _out->own_macros.assign(points > 0 ? points - 1 : 0, {});
+    _out->own_removed.assign(points > 0 ? points - 1 : 0, {});
+
+    // Many probes are errors, such as each macro that is not a constant. None is reported, and none stops the parse.
+    // The role probes are function bodies, so the parse reads bodies; every error is reported, each once. Only an
+    // expansion probe needs the preprocessing record.
+    CXUnsavedFile file{_path.c_str(), text.text.data(), text.text.size()};
+    CXTranslationUnit probes_unit = nullptr;
+    std::vector<const char *> args = _args;
+    args.insert(args.end(), ROLE_FLAGS.begin(), ROLE_FLAGS.end());
+    std::vector<CXUnsavedFile> files = unsaved_c_files(file);
+    unsigned options = text.expansions.empty() ? CXTranslationUnit_None : CXTranslationUnit_DetailedPreprocessingRecord;
+    PointProbes probes;
+
+    if (clang_parseTranslationUnit2(index, _path.c_str(), args.data(), static_cast<int>(args.size()), files.data(),
+                                    static_cast<unsigned>(files.size()), options, &probes_unit) == CXError_Success) {
+        read_probes(probes_unit, text, definitions, probes);
+        clang_disposeTranslationUnit(probes_unit);
+    }
+
+    place_macros(definitions, batches, probes);
 }
 
 /**
@@ -1283,22 +1689,6 @@ std::vector<std::string> directive_chunks(const Module &module) {
     }
 
     return chunks;
-}
-
-std::string directives_source(const Module &module, unsigned first_line, std::vector<unsigned> *starts) {
-    std::string source;
-    unsigned line = first_line;  // where the next chunk's `#line` goes
-
-    for (const std::string &chunk : directive_chunks(module)) {
-        if (starts != nullptr) {
-            starts->push_back(line + 1);
-        }
-
-        source += chunk;
-        line += static_cast<unsigned>(std::ranges::count(chunk, '\n'));
-    }
-
-    return source;
 }
 
 namespace {
@@ -1538,13 +1928,42 @@ std::vector<CHeaderLine> HeaderReader::context(const Module &module, std::string
 
 /**
  * The text libclang reads as `module`'s C file: the command-line lines, then per header of `lines` a `#line` and its
- * `#include`, then its own preprocessor lines (directives_source), whose starts go to `starts` when it is not null.
+ * `#include`, then its own preprocessor lines (directive_chunks), whose starts go to `starts` when it is not null, with
+ * a point marker after the headers and after each own line (read_macros).
  */
 std::string HeaderReader::context_source(const Module &module, const std::vector<CHeaderLine> &lines,
                                          std::vector<unsigned> *starts) const {
-    auto first_line = static_cast<unsigned>(_command_lines + lines.size() * LINES_PER_HEADER) + 1;
+    std::string source = _command_line + headers_source(lines) + point_marker(0);
+    auto line = static_cast<unsigned>(_command_lines + lines.size() * LINES_PER_HEADER) + 2;  // the next chunk's
+    std::vector<std::string> chunks = directive_chunks(module);
 
-    return _command_line + headers_source(lines) + directives_source(module, first_line, starts);
+    for (size_t d = 0; d < chunks.size(); ++d) {
+        if (starts != nullptr) {
+            starts->push_back(line + 1);  // after the chunk's `#line`
+        }
+
+        source += chunks[d] + point_marker(d + 1);
+        line += static_cast<unsigned>(std::ranges::count(chunks[d], '\n')) + 1;
+    }
+
+    return source;
+}
+
+/**
+ * The text libclang reads for a question in `module`'s C file: the command-line lines, the headers of `lines`, the
+ * prelude, which ends the precompiled preamble there, so that a question at another place reuses it, then each own
+ * preprocessor line that `applying` marks `1`.
+ */
+std::string HeaderReader::question_source(const Module &module, const std::vector<CHeaderLine> &lines,
+                                          const std::string &applying) const {
+    std::string source = _command_line + headers_source(lines) + std::string(C_PRELUDE) + "\n";
+    std::vector<std::string> chunks = directive_chunks(module);
+
+    for (size_t d = 0; d < chunks.size() && d < applying.size(); ++d) {
+        source += applying[d] == '1' ? chunks[d] : "";
+    }
+
+    return source;
 }
 
 /**
@@ -1588,8 +2007,8 @@ std::vector<CXUnsavedFile> HeaderReader::unsaved_c_files(const CXUnsavedFile &ma
 
 /**
  * Parse `module`'s C file, `lines` then its own preprocessor lines, each declaration into the entries of `out` its
- * file belongs to, with strict visibility if `strict`; false after reporting libclang's errors.
- * Its object-like macros are typed first.
+ * file belongs to, with strict visibility if `strict`, and each macro by its places (read_macros); false after
+ * reporting libclang's errors.
  */
 bool HeaderReader::parse(const Module &module, const std::vector<CHeaderLine> &lines, bool strict, Context &out) {
     _headers = lines.size();
@@ -1632,9 +2051,8 @@ bool HeaderReader::parse(const Module &module, const std::vector<CHeaderLine> &l
             attribute_files_strictly(unit, lines);
         }
 
-        // Before the declarations, so record gives each macro its type.
-        type_macros(index, unit, source);
         clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_declaration, this);
+        read_macros(index, unit, source, module);
     }
 
     if (unit != nullptr) {
@@ -1753,8 +2171,10 @@ void HeaderReader::read_entries(std::istream &in) {
         int c_kind = 0;
         int addressable = 0;
         int command_line = 0;
+        int shape_unknown = 0;
         std::string roles;
         std::string uses;
+        std::string pastes;
         std::string name;
 
         if (word == "tag") {
@@ -1795,11 +2215,17 @@ void HeaderReader::read_entries(std::istream &in) {
             in.get();  // the space before the file, which may contain spaces
             std::getline(in, place.file);
         } else if (word == "context") {
-            in >> count;
+            size_t own = 0;
+            in >> count >> own;
             // Contexts come in `_contexts` order, so the next one is the first the program does not have yet.
             context = &_program.c_contexts[_contexts.at(_program.c_contexts.size())];
             context->names.resize(count);
             context->hidden.resize(count - EXTRA_ENTRIES);
+            context->own_macros.resize(own);
+            context->own_removed.resize(own);
+        } else if (word == "cremoved") {
+            in >> index >> name;
+            context->own_removed.at(index).push_back(name);
         } else if (word == "cfile") {
             in.get();  // the space before the path, which may contain spaces
             std::getline(in, name);
@@ -1824,7 +2250,7 @@ void HeaderReader::read_entries(std::istream &in) {
             macro.function_like = function_like != 0;
         } else {
             in >> index >> type >> must_use >> function_like >> names_type >> parenthesized >> params >>
-                variadic >> system >> c_kind >> addressable >> command_line >> roles >> uses;
+                variadic >> system >> c_kind >> addressable >> command_line >> shape_unknown >> roles >> uses >> pastes;
             CDeclarations &c = context->entry(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
             CName entry{types.at(type), must_use != 0, static_cast<CKind>(c_kind), addressable != 0};
@@ -1840,13 +2266,16 @@ void HeaderReader::read_entries(std::istream &in) {
             read.variadic = variadic != 0;
             read.system = system != 0;
             read.command_line = command_line != 0;
+            read.shape_unknown = shape_unknown != 0;
             read.roles = read_role_word(roles);
             read.uses = read_uses_word(uses);
+            read.pastes = read_pastes_word(pastes);
             in >> read.first_line >> read.last_line >> read.type_place.line >> read.type_place.col >> read.line >>
                 read.col;
             in.get();  // the space before the file, which may contain spaces
             std::getline(in, read.file);
             std::getline(in, read.type_place.file);  // a line of its own, as it may contain spaces too
+            std::getline(in, read.definition);       // and one for a macro's definition
         }
     }
 }
@@ -2028,13 +2457,19 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
 
     for (const std::string &key : _contexts) {
         Context &context = _program.c_contexts.at(key);
-        body << "context " << context.names.size() << '\n';
+        body << "context " << context.names.size() << ' ' << context.own_macros.size() << '\n';
 
         for (const std::string &file : context.files) {
             body << "cfile " << file << '\n';
         }
 
-        for (size_t index = 0; index < context.names.size() + context.hidden.size(); ++index) {
+        for (size_t own = 0; own < context.own_removed.size(); ++own) {
+            for (const std::string &name : context.own_removed[own]) {
+                body << "cremoved " << own << ' ' << name << '\n';
+            }
+        }
+
+        for (size_t index = 0; index < context.entries(); ++index) {
             const CDeclarations &entry = context.entry(index);
 
             for (const auto &[word, names] : {std::pair{"typedef", &entry.typedefs}, {"value", &entry.values},
@@ -2046,11 +2481,12 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
                          << static_cast<int>(c.params) << ' ' << static_cast<int>(c.variadic) << ' '
                          << static_cast<int>(c.system) << ' ' << static_cast<int>(c.kind) << ' '
                          << static_cast<int>(c.addressable) << ' ' << static_cast<int>(c.command_line) << ' '
-                         << role_word(c.roles) << ' ' << uses_word(c.uses) << ' ' << c.directive << ' '
+                         << static_cast<int>(c.shape_unknown) << ' ' << role_word(c.roles) << ' ' << uses_word(c.uses)
+                         << ' ' << pastes_word(c.pastes) << ' ' << c.directive << ' '
                          << constant_text(c.constant) << ' ' << write_type(c.enum_type, head, _type_ids, tag_index)
                          << ' ' << name << ' ' << c.first_line << ' ' << c.last_line << ' ' << c.type_place.line << ' '
                          << c.type_place.col << ' ' << c.line << ' ' << c.col << ' ' << c.file << '\n'
-                         << c.type_place.file << '\n';
+                         << c.type_place.file << '\n' << c.definition << '\n';
                 }
             }
 
@@ -2072,22 +2508,6 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
     for (const auto &[name, macro] : _program.predefined_macros.macros) {
         body << "pmacro " << static_cast<int>(macro.function_like) << ' ' << name << '\n';
     }
-}
-
-/** `clang_visitChildren`'s callback: append each child cursor to the `std::vector<CXCursor>` in `children`. */
-CXChildVisitResult visit_child(CXCursor cursor, CXCursor /*parent*/, CXClientData children) {
-    static_cast<std::vector<CXCursor> *>(children)->push_back(cursor);
-
-    return CXChildVisit_Continue;
-}
-
-/** The children of `cursor` of kind `kind`. */
-std::vector<CXCursor> children_of(CXCursor cursor, CXCursorKind kind) {
-    std::vector<CXCursor> children;
-    clang_visitChildren(cursor, visit_child, &children);
-    std::erase_if(children, [kind](CXCursor child) { return clang_getCursorKind(child) != kind; });
-
-    return children;
 }
 
 /** `clang_getInclusions`'s callback: append each included file to the `std::vector<CXFile>` in `files`. */
@@ -2175,6 +2595,57 @@ CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std:
     return _question;
 }
 
+/** `clang_visitChildren`'s callback: append each reference to a declaration, at any depth, to the vector in `found`. */
+CXChildVisitResult visit_reference(CXCursor cursor, CXCursor /*parent*/, CXClientData found) {
+    if (clang_getCursorKind(cursor) == CXCursor_DeclRefExpr) {
+        static_cast<std::vector<CXCursor> *>(found)->push_back(cursor);
+    }
+
+    return CXChildVisit_Recurse;
+}
+
+/**
+ * The occurrences of `name` among the identifiers of `body`, the block of a question's `__cove_stmt__` that holds a
+ * macro call, from 0, that C binds to `decl`, a declaration the call makes there (MacroAnswer::Declared::uses): those
+ * whose spelling a reference to `decl` has, as `n` in `sizeof n` of `DECLARE_INIT(n, sizeof n)`.
+ */
+std::vector<uint16_t> declared_uses(CXTranslationUnit unit, CXCursor body, CXCursor decl, const std::string &name) {
+    std::vector<CXCursor> references;
+    clang_visitChildren(body, visit_reference, &references);
+    std::set<unsigned> spelled;  // the offsets where the references to `decl` are spelled
+
+    for (CXCursor reference : references) {
+        unsigned offset = 0;
+        clang_getSpellingLocation(clang_getCursorLocation(reference), nullptr, nullptr, nullptr, &offset);
+
+        if (clang_equalCursors(clang_getCursorReferenced(reference), decl) != 0) {
+            spelled.insert(offset);
+        }
+    }
+
+    CXToken *tokens = nullptr;
+    unsigned count = 0;
+    clang_tokenize(unit, clang_getCursorExtent(body), &tokens, &count);
+    std::vector<uint16_t> uses;
+    uint16_t occurrence = 0;
+
+    for (unsigned i = 0; i < count; i++) {
+        unsigned offset = 0;
+        clang_getSpellingLocation(clang_getTokenLocation(unit, tokens[i]), nullptr, nullptr, nullptr, &offset);
+        bool named = clang_getTokenKind(tokens[i]) == CXToken_Identifier && take(clang_getTokenSpelling(unit, tokens[i])) == name;
+
+        if (named && spelled.contains(offset)) {
+            uses.push_back(occurrence);
+        }
+
+        occurrence += named ? 1 : 0;
+    }
+
+    clang_disposeTokens(unit, tokens, count);
+
+    return uses;
+}
+
 /**
  * Read the probes of a question's parse into an answer (MacroAnswer), with libclang's first error in the question, and
  * the roles of the pieces of `roles` when it is not null (read_roles). The warning FALLS_OFF, matched by its fixed text
@@ -2209,7 +2680,7 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
                     if (probe == "__cove_stmt__") {
                         CKind kind = clang_getCursorKind(decl) == CXCursor_FunctionDecl ? CKind::Function
                                                                                         : CKind::Variable;
-                        answer.declares.push_back({name, type, kind});
+                        answer.declares.push_back({name, type, kind, declared_uses(unit, body, decl, name)});
                     } else if (valid && name == "__cove_result__") {
                         answer.value = convert(clang_getPointeeType(clang_getCursorType(decl)));
                     } else if (valid && name == "__cove_address__") {
@@ -2259,10 +2730,17 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
 }
 
 const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &snippet,
-                                     const std::vector<TagInfo *> &cove_tags, const RoleProbe *probe, bool warnings) {
+                                     const std::vector<TagInfo *> &cove_tags, std::optional<uint32_t> line,
+                                     const RoleProbe *probe, bool warnings) {
     std::string key;
     std::vector<CHeaderLine> lines = context(module, key);
-    std::string digest = text_digest(key + "\n" + snippet);
+    std::string applying;  // per own preprocessor line, `1` when it applies at `line` (macro_at)
+
+    for (uint32_t d = 0; d < module.directive_lines.size(); ++d) {
+        applying += line && module.directive_applies(d, *line) ? '1' : '0';
+    }
+
+    std::string digest = text_digest(key + "\n" + applying + "\n" + snippet);
     auto [answer, is_new] = _answers.try_emplace(digest);
 
     if (!is_new) {
@@ -2276,9 +2754,8 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
         return answer->second;
     }
 
-    // After the headers, so that the preamble holds them alone.
-    std::string source = context_source(module, lines, nullptr) + std::string(C_PRELUDE) + "\n#line 1 \"" +
-                         std::string(QUESTION_FILE) + "\"\n" + snippet;
+    std::string source = question_source(module, lines, applying) + "#line 1 \"" + std::string(QUESTION_FILE) +
+                         "\"\n" + snippet;
     CXTranslationUnit unit = question_unit(key, source, warnings);
     _question_tags = cove_tags;
     MacroAnswer unread;
@@ -2294,8 +2771,8 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
 /**
  * An answer as save_answers writes it: its types (write_type), their tags by the header cache's index or as `c<k>` for
  * the `k`th of `cove_tags`, then `result <type> <value> <declares_at_file_scope> <addressable> <falls_off>`, a
- * `declared <type> <kind> <name>` line per name, a `roles` line (role_word) and a `problem` line; "" for one whose
- * types hold another tag, which only this run's parses know.
+ * `declared <type> <kind> <uses> <name>` line per name (uses_word), a `roles` line (role_word) and a `problem`
+ * line; "" for one whose types hold another tag, which only this run's parses know.
  */
 std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags) {
     std::ostringstream out;
@@ -2322,8 +2799,10 @@ std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<T
         << static_cast<int>(answer.addressable) << ' ' << static_cast<int>(answer.falls_off) << '\n';
 
     for (size_t i = 0; i < declared.size(); i++) {
-        out << "declared " << declared[i] << ' ' << static_cast<int>(answer.declares[i].kind) << ' '
-            << answer.declares[i].name << '\n';
+        std::vector<std::string> uses;
+        std::ranges::transform(answer.declares[i].uses, std::back_inserter(uses), [](uint16_t k) { return std::to_string(k); });
+        out << "declared " << declared[i] << ' ' << static_cast<int>(answer.declares[i].kind) << ' ' << uses_word(uses)
+            << ' ' << answer.declares[i].name << '\n';
     }
 
     out << "roles " << role_word(answer.roles) << '\n';
@@ -2353,11 +2832,16 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
             answer.value = types.at(value);
         } else if (word == "declared") {
             int kind = 0;
-            in >> type >> kind;
+            std::string uses;
+            in >> type >> kind >> uses;
             in.get();  // the space before the name
             std::string name;
             std::getline(in, name);
-            answer.declares.push_back({name, types.at(type), static_cast<CKind>(kind)});
+            answer.declares.push_back({name, types.at(type), static_cast<CKind>(kind), {}});
+
+            for (const std::string &use : read_uses_word(uses)) {
+                answer.declares.back().uses.push_back(static_cast<uint16_t>(std::stoul(use)));
+            }
         } else if (word == "roles") {
             in >> word;
             answer.roles = read_role_word(word);
@@ -2452,58 +2936,129 @@ TagInfo *c_tag_in(const Module &module, TagKind kind, const std::string &name) {
     return entry != nullptr ? entry->tags.at(key).tag : nullptr;
 }
 
-const CName *replacing_macro(const Program &program, const Module &module, const Ident &name, MacroScope scope,
-                             bool called) {
+MacroAt macro_at(const Program &program, const Module &module, const std::string &name, MacroScope scope,
+                 uint32_t line) {
     const Context *context = module.c_context;
     size_t headers = module.c_file_lines.size();
-    const CName *macro = nullptr;
-
-    // An own line in place reaches only the lines below it; above it, a header's macro of the name still applies.
-    auto search = [&](const CDeclarations &entry) {
-        auto found = entry.macros.find(name.name);
-        uint32_t directive = found != entry.macros.end() ? found->second.directive : 0;
-        bool reaches = directive == 0 || module.is_hoisted(directive - 1) ||
-                       name.loc.line > module.directive_lines[directive - 1].first;
-        macro = macro == nullptr && found != entry.macros.end() && reaches ? &found->second : macro;
+    MacroAt at;
+    auto take_first = [&](const CDeclarations &entry) {
+        auto found = entry.macros.find(name);
+        at.macro = at.macro == nullptr && found != entry.macros.end() ? &found->second : at.macro;
     };
 
-    // The `.c` prints the module's own lines, `#undef`s included, before its code; the types header only its headers.
-    if (scope == MacroScope::Code && module.undefining_line(name.name, name.loc.line) != 0) {
-        return nullptr;
-    }
-
-    if (context != nullptr && scope == MacroScope::Code) {
-        search(context->names[headers + OWN_DEFINES]);
-        search(context->names[headers + OWN_INCLUDES]);
-    }
-
+    // The headers leave a macro in one entry, or with strict visibility in each that sees its file, the same.
     for (size_t i = 0; context != nullptr && i < headers; ++i) {
-        search(context->names[i]);
-        search(context->hidden[i]);
+        take_first(context->names[i]);
+        take_first(context->hidden[i]);
     }
 
     if (context != nullptr) {
-        search(context->names[headers + COMMAND_LINE]);
+        take_first(context->names[headers + COMMAND_LINE]);
     }
 
-    search(program.predefined_macros);
+    take_first(program.predefined_macros);
+
+    for (uint32_t d = 0; context != nullptr && scope == MacroScope::Code && d < context->own_macros.size(); ++d) {
+        auto found = context->own_macros[d].macros.find(name);
+
+        if (!module.directive_applies(d, line)) {
+            continue;
+        }
+
+        if (found != context->own_macros[d].macros.end()) {
+            at = {&found->second, 0};
+        } else if (std::ranges::find(context->own_removed[d], name) != context->own_removed[d].end()) {
+            at = {nullptr, module.directive_lines[d].first};
+        }
+    }
+
+    return at;
+}
+
+const CName *replacing_macro(const Program &program, const Module &module, const Ident &name, MacroScope scope,
+                             bool called) {
+    const CName *macro = macro_at(program, module, name.name, scope, name.loc.line).macro;
 
     return macro != nullptr && (!macro->function_like || called) ? macro : nullptr;
 }
 
-std::vector<std::string> foreign_macros(const Program &program, const Module &module, MacroScope scope, uint32_t line) {
-    std::vector<std::string> names;
+namespace {
 
-    for (const std::string &name : module.written_names) {
-        Ident at{name, {}};
-        at.loc.line = line;
+/** True for a character of an identifier or a number. */
+bool word_char(char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+}
 
-        if (program.c_macros.contains(name) && replacing_macro(program, module, at, scope, true) == nullptr) {
-            names.push_back(name);
-        }
+/** The first token of `text`, a macro argument as written: a run of identifier characters, else one character. */
+std::string first_token(std::string_view text) {
+    size_t begin = text.find_first_not_of(" \t\n");
+    size_t end = begin;
+
+    while (end < text.size() && word_char(text[end])) {
+        end++;
     }
 
-    return names;
+    return begin == text.npos ? "" : std::string(text.substr(begin, std::max(end, begin + 1) - begin));
+}
+
+/** The last token of `text`, as first_token reads one. */
+std::string last_token(std::string_view text) {
+    size_t end = text.find_last_not_of(" \t\n");
+    size_t begin = end;
+
+    while (begin != text.npos && begin > 0 && word_char(text[end]) && word_char(text[begin - 1])) {
+        begin--;
+    }
+
+    return end == text.npos ? "" : std::string(text.substr(begin, end - begin + 1));
+}
+
+/** The text a `##` operand of `macro` stands for in a call with `pieces`: an argument, the variadic ones joined, or itself. */
+std::string operand_text(const CName &macro, const std::string &operand, const std::vector<std::string> &pieces) {
+    bool parameter = operand.size() > 1 && operand[0] == '#' &&
+                     std::ranges::all_of(operand.substr(1), [](char c) { return std::isdigit(c) != 0; });
+    size_t index = parameter ? std::stoul(operand.substr(1)) : 0;
+    std::string text;
+
+    for (size_t i = index; parameter && i < pieces.size() && (i == index || (macro.variadic && index == macro.params)); i++) {
+        text += (i > index ? "," : "") + pieces[i];
+    }
+
+    return parameter ? text : operand;
+}
+
+} // namespace
+
+std::vector<std::string> pasted_names(const CName &macro, const std::vector<std::string> &pieces) {
+    std::vector<std::string> formed;  // the token each chain of `##` forms, its last one
+
+    for (size_t i = 0; i < macro.pastes.size(); i++) {
+        const auto &[left, right] = macro.pastes[i];
+        std::string before = i > 0 ? operand_text(macro, macro.pastes[i - 1].second, pieces) : "";
+        bool one_token = before.find_first_not_of(" \t\n") == std::string::npos || first_token(before) == last_token(before);
+
+        // `a ## b ## c` pastes c onto what a ## b formed, unless b's argument holds several tokens.
+        if (left == "##" && one_token && !formed.empty()) {
+            std::string joined = formed.back() + first_token(operand_text(macro, right, pieces));
+            formed.back() = joined;
+            continue;
+        }
+
+        std::string lhs = left == "##" ? last_token(before) : last_token(operand_text(macro, left, pieces));
+        formed.push_back(lhs + first_token(operand_text(macro, right, pieces)));
+    }
+
+    std::erase_if(formed, [](const std::string &token) {
+        return token.empty() || std::isdigit(static_cast<unsigned char>(token[0])) != 0 || !std::ranges::all_of(token, word_char);
+    });
+
+    return formed;
+}
+
+bool pastes_arguments(const CName &macro) {
+    auto parameter = [](const std::string &operand) { return operand.size() > 1 && operand[0] == '#'; };
+
+    return std::ranges::any_of(macro.pastes, [&](const auto &paste) { return parameter(paste.first) || parameter(paste.second); });
 }
 
 void close_written_names(Program &program) {
@@ -2516,11 +3071,17 @@ void close_written_names(Program &program) {
             pending.pop_back();
 
             // Every definition of the name the module's C file has, its own lines' and the hidden ones' included.
-            for (size_t index = 0; index < context->names.size() + context->hidden.size(); ++index) {
+            for (size_t index = 0; index < context->entries(); ++index) {
                 auto macro = context->entry(index).macros.find(name);
 
-                for (const std::string &use : macro != context->entry(index).macros.end() ? macro->second.uses
-                                                                                           : std::vector<std::string>{}) {
+                const CName *found = macro != context->entry(index).macros.end() ? &macro->second : nullptr;
+                std::vector<std::string> reached = found != nullptr ? found->uses : std::vector<std::string>{};
+
+                if (found != nullptr && !pastes_arguments(*found)) {
+                    std::ranges::copy(pasted_names(*found, {}), std::back_inserter(reached));
+                }
+
+                for (const std::string &use : reached) {
                     if (module->written_names.insert(use).second) {
                         pending.push_back(use);
                     }
@@ -2548,19 +3109,23 @@ CReader::CReader(Program &program, const std::vector<std::string> &cflags, const
 CReader::~CReader() = default;
 
 const MacroAnswer &CReader::ask(const Module &module, const std::string &snippet,
-                                const std::vector<TagInfo *> &cove_tags, const RoleProbe *probe) {
-    return _state->reader.ask(module, snippet, cove_tags, probe);
+                                const std::vector<TagInfo *> &cove_tags, std::optional<uint32_t> line,
+                                const RoleProbe *probe) {
+    return _state->reader.ask(module, snippet, cove_tags, line, probe);
 }
 
-const std::vector<MacroRole> &CReader::macro_roles(const Module &module, const RoleProbe &probe) {
-    return ask(module, marker_structs(probe.shape.size()) + role_probes(probe, 0), {}, &probe).roles;
+const std::vector<MacroRole> &CReader::macro_roles(const Module &module, const RoleProbe &probe,
+                                                   std::optional<uint32_t> line) {
+    return ask(module, marker_structs(probe.shape.size()) + role_probes(probe, 0), {}, line, &probe).roles;
 }
 
-const MacroAnswer &CReader::macro_call(const Module &module, const std::string &text) {
-    return ask(module, "typedef " + text + " __cove_type__;\nvoid __cove_stmt__(void) {\n    " + text + ";\n}\n", {});
+const MacroAnswer &CReader::macro_call(const Module &module, const std::string &text, std::optional<uint32_t> line) {
+    return ask(module, "typedef " + text + " __cove_type__;\nvoid __cove_stmt__(void) {\n    " + text + ";\n}\n", {},
+               line);
 }
 
-const MacroAnswer &CReader::returns(const Module &module, const std::string &name, const SemType *function) {
+const MacroAnswer &CReader::returns(const Module &module, const std::string &name, const SemType *function,
+                                    std::optional<uint32_t> line) {
     std::string arguments;
 
     for (const SemType *param : function->params) {
@@ -2569,7 +3134,7 @@ const MacroAnswer &CReader::returns(const Module &module, const std::string &nam
     }
 
     return _state->reader.ask(module, "int __cove_returns__(void) {\n    " + name + "(" + arguments + ");\n}\n", {},
-                              nullptr, true);
+                              line, nullptr, true);
 }
 
 bool CReader::save() {
@@ -2591,7 +3156,7 @@ bool CReader::read() {
 
     // Every macro of every module's C file, its own lines' too (mock_refusal, the checker's member rule).
     for (Context &context : program.c_contexts | std::views::values) {
-        for (size_t index = 0; index < context.names.size() + context.hidden.size(); ++index) {
+        for (size_t index = 0; index < context.entries(); ++index) {
             for (const auto &entry : context.entry(index).macros) {
                 program.c_macros.insert(entry.first);
             }

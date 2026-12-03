@@ -1,5 +1,6 @@
-// An `#undef` kept in place, below a body's preprocessor line: a call above it is the macro's, which libclang, reading
-// the whole C file, no longer expands; the macro is still function-like, so a local of its name is valid.
+// An `#undef` kept in place, below a body's preprocessor line: a call above it is the macro's, which libclang reads at
+// its place, typed with its arguments' roles; the macro is function-like, so a local of its name is valid, and below
+// the `#undef` no macro replaces it.
 import c "names.h";
 
 int kept(void) {
@@ -17,3 +18,9 @@ void stop(void) {
 }
 
 #undef twice
+
+int after(void) {
+    int twice = 2;
+
+    return twice;
+}

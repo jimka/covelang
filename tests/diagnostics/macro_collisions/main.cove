@@ -3,6 +3,7 @@
 import box;
 import undone;
 import late;
+import redef;
 import above;
 import c "names.h";
 import c "sys/stat.h";

@@ -1,0 +1,16 @@
+// A generic call's type argument is printed with its copy's prototype, before the module's code, so an `#include`
+// kept in place below a body's preprocessor line does not reach it (spec 2.4).
+import cmp;
+
+void stop(void) {
+#define STOP 1
+}
+
+#include "late.h"
+
+int main(void) {
+    struct late a = { 1 };
+    struct late b = { 2 };
+
+    return cmp::first<struct late>(a, b).v;
+}

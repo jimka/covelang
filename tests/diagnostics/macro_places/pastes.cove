@@ -1,0 +1,15 @@
+// A module whose generics spell a macro that reaches `##` only through another macro's expansion, and one that pastes
+// its own argument into a number.
+import c "pastes.h";
+
+int spell<T>(T x) {
+    (void)x;
+
+    return BASE_OF;
+}
+
+unsigned long wide<T>(T x) {
+    (void)x;
+
+    return WIDE(1);
+}
