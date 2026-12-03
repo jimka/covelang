@@ -1,0 +1,9 @@
+static void after(int v [[exact]]) {
+    (void)v;
+}
+
+int main(void) {
+    after(1);
+
+    return 0;
+}

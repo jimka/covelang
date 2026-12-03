@@ -74,6 +74,7 @@ $ cove run counter.cove
 - Generics: `struct Stack<T>`, `max<T>(…)` and `impl<T> Stack<T>`, one copy per type, with no `void *`, and trait bounds such as `T: ops::Ord`, whose operators work on structs through an impl ([why](docs/rationale.md#generics)).
 - Syntax changes: a few C forms are rejected so the rest parses without guessing ([why](docs/rationale.md#syntax-changes)).
 - Tests: `[[test]]` functions beside the code, run by `cove test` ([why](docs/rationale.md#tests)), and benchmarks beside them, run by `cove test --bench` ([why](docs/rationale.md#benchmarks)), with no framework and no cost to a normal build, mocks of any function, C ones included, and access to statics ([why](docs/rationale.md#mocks)).
+- Exact parameters: `[[exact]]` makes a call that would convert an argument an error, so `test::equal<int>` of a `size_t` does not compile, while `test::equal<uint8_t>(b, UINT8_MAX)` does ([why](docs/rationale.md#exact-parameters)).
 - Scripts: a file whose first line is `#!/usr/bin/env -S cove run` runs as `./tool`, and runs again without the C compiler until it changes ([why](docs/rationale.md#scripts)).
 - Watching: `cove run --watch` builds and restarts the program, and `cove test --watch` runs the tests, each time a source file changes ([how](docs/build.md#watching)).
 - Queries: `cove query callers Point::sum` answers where a name is declared, who uses or calls it, what it calls and what implements it in a few lines, for AI agents that would otherwise grep and read files ([how](docs/build.md#queries)).

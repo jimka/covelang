@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <optional>
 
 #include "sema/check_internal.h"
 #include "sema/names.h"
@@ -114,7 +115,6 @@ const SemType *Checker::check_expr(Expr *expr) {
         note_call(expr);
         check_mock(_program, *expr, _function);
         check_forwarding(expr);
-        convert_literal_arguments(expr);
     }
 
     return expr->sem;
@@ -244,10 +244,12 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
 
 /**
  * Check the arguments of `call` against `function`, the callee's type, after its first `skipped` parameters, `self`
- * (spec 3.4, 7.6): that none is a type, their number, and each one's conversion to its parameter. A callee of unknown
- * type, such as a function-like macro, takes any.
+ * (spec 3.4, 7.6): that none is a type, their number, and where each meets its parameter, its conversion: a string
+ * literal becomes a `Str` (spec 7.7), then an [[exact]] parameter of `declarations` takes no conversion (spec 7.13) and
+ * any other converts as spec 8.4 and 7.11 allow. A callee of unknown type, such as a function-like macro, takes any.
  */
-void Checker::check_call_arguments(const Expr *call, const SemType *function, size_t skipped) {
+void Checker::check_call_arguments(const Expr *call, const SemType *function, size_t skipped,
+                                   const ExactDeclarations &declarations) {
     const SemType *pointer = _types.decayed(function);
 
     if (!is_pointer(pointer) || pointer->base->kind != SemKind::Function) {
@@ -275,8 +277,16 @@ void Checker::check_call_arguments(const Expr *call, const SemType *function, si
         report_argument_count(call, needed, given, at_least);
     }
 
+    const Decl *named = declarations[0] != nullptr ? declarations[0] : declarations[1];
+
     for (size_t i = 0; i < args.size() && i + skipped < params.size(); i++) {
-        check_type_parameter_conversion(params[i + skipped], args[i]->sem, args[i]->loc);
+        convert_literal_to_str(args[i], params[i + skipped]);
+
+        if (exact_parameter(declarations, i + skipped)) {
+            check_exact_argument(args[i], params[i + skipped], i + 1, named->name.name);
+        } else {
+            check_type_parameter_conversion(params[i + skipped], args[i]->sem, args[i]->loc);
+        }
     }
 }
 
@@ -325,13 +335,14 @@ const SemType *Checker::assign_type(Expr *expr) {
 }
 
 /**
- * `sizeof`, `alignof` and a type argument have unknown type (`size_t` is a C typedef); the operand is still checked.
+ * `sizeof` and `alignof` have type `unsigned long`, the `size_t` of LP64, which every target Cove has (spec 2.7); a type
+ * as a call argument has none. The operand is still checked.
  */
 const SemType *Checker::sizeof_type(Expr *expr) {
     check_expr(expr->lhs);
     check_type_exprs(expr->type);
 
-    return _types.unknown();
+    return expr->kind == ExprKind::TypeArg ? _types.unknown() : _types.builtin(BuiltinKind::UnsignedLong);
 }
 
 /** The type of a name from its resolved binding: Cove, local or C header (spec 2.4); unknown for anything else. */
@@ -345,7 +356,7 @@ const SemType *Checker::name_type(NamePath &path) {
         case SymbolKind::Function:
             return path.sym->is_generic() ? generic_function_type(path) : decl_type(path.sym->decl);
         case SymbolKind::EnumConstant:
-            return _types.builtin(BuiltinKind::Int);
+            return enumerator_type(*path.sym->enumerator);
         case SymbolKind::Typedef:
         case SymbolKind::Tag:
             return _types.unknown();
@@ -366,7 +377,7 @@ const SemType *Checker::name_type(NamePath &path) {
     }
 
     if (path.local.enumerator != nullptr) {
-        return _types.builtin(BuiltinKind::Int);
+        return enumerator_type(*path.local.enumerator);
     }
 
     return path.c_decl != nullptr ? path.c_decl->type : _types.unknown();
@@ -390,17 +401,23 @@ const SemType *Checker::generic_function_type(NamePath &path) {
     return _types.substitute(decl_type(path.sym->decl), bind_function_type_args(*path.sym, args));
 }
 
-/** The type of an integer literal from its suffix; unknown for `_BitInt` literals. */
+/**
+ * The type of an integer literal (C23 6.4.4.1): the first of `int`, `unsigned int`, `long`, `unsigned long`, `long
+ * long` and `unsigned long long` that holds its value, skipping those of lower rank than its `l` or `ll` suffix, the
+ * signed ones for a `u` suffix, and the unsigned ones for a decimal literal without `u`. Unknown for a `_BitInt` literal
+ * and for one no standard type holds.
+ */
 const SemType *Checker::integer_literal_type(const std::string &text) {
     std::string lower = lowercase(text);
+    std::optional<uint64_t> value = integer_literal_value(text);
 
     // `5wb` and `5uwb` are _BitInt literals, which this checker does not model.
-    if (lower.ends_with("wb")) {
+    if (lower.ends_with("wb") || !value.has_value()) {
         return _types.unknown();
     }
 
     size_t end = lower.size();
-    int longs = 0;
+    size_t longs = 0;
     bool is_unsigned = false;
 
     while (end > 0 && (lower[end - 1] == 'u' || lower[end - 1] == 'l')) {
@@ -409,15 +426,23 @@ const SemType *Checker::integer_literal_type(const std::string &text) {
         end--;
     }
 
-    if (longs == 0) {
-        return _types.builtin(is_unsigned ? BuiltinKind::UnsignedInt : BuiltinKind::Int);
+    constexpr std::array<BuiltinKind, 6> CANDIDATES = {
+        BuiltinKind::Int,  BuiltinKind::UnsignedInt,  BuiltinKind::Long,
+        BuiltinKind::UnsignedLong, BuiltinKind::LongLong, BuiltinKind::UnsignedLongLong,
+    };
+    bool decimal = lower.size() < 2 || lower[0] != '0';
+
+    // CANDIDATES holds two types per rank, so a suffix of `longs` l's starts at 2 * longs.
+    for (size_t i = 2 * longs; i < CANDIDATES.size(); i++) {
+        const SemType *type = _types.builtin(CANDIDATES.at(i));
+        bool kind_allowed = is_unsigned_builtin(CANDIDATES.at(i)) ? is_unsigned || !decimal : !is_unsigned;
+
+        if (kind_allowed && holds_integer(type, static_cast<WideInt>(*value))) {
+            return type;
+        }
     }
 
-    if (longs == 1) {
-        return _types.builtin(is_unsigned ? BuiltinKind::UnsignedLong : BuiltinKind::Long);
-    }
-
-    return _types.builtin(is_unsigned ? BuiltinKind::UnsignedLongLong : BuiltinKind::LongLong);
+    return _types.unknown();
 }
 
 /** The type of a floating literal from its suffix; unknown for decimal-float suffixes. */
@@ -503,6 +528,11 @@ const SemType *Checker::additive_type(const std::string &op, const SemType *lhs,
         }
 
         return _types.common_arithmetic(left, right);
+    }
+
+    // A pointer difference is a `long`, the `ptrdiff_t` of LP64, which every target Cove has (spec 2.7).
+    if (is_pointer(left) && is_pointer(right)) {
+        return _types.builtin(BuiltinKind::Long);
     }
 
     if (is_pointer(left) || is_pointer(right)) {
@@ -786,7 +816,7 @@ const SemType *Checker::call_type(Expr *expr) {
         return _types.unknown();
     }
 
-    check_call_arguments(expr, callee_type, 0);
+    check_call_arguments(expr, callee_type, 0, declarations_of(called_function(expr)));
 
     return function_result(callee_type);
 }
@@ -847,23 +877,6 @@ void Checker::convert_literal_to_str(Expr *expr, const SemType *target) {
     }
 }
 
-/** Convert each string literal argument of `call` whose parameter in the callee's prototype is `Str` (spec 7.7). */
-void Checker::convert_literal_arguments(Expr *call) {
-    const SemType *callee = is_unknown(call->lhs->sem) ? nullptr : _types.decayed(call->lhs->sem);
-
-    if (callee == nullptr || !is_pointer(callee) || callee->base->kind != SemKind::Function) {
-        return;
-    }
-
-    // `x.m(a)` passes x as the generated first parameter `self` (spec 3.1); `Tr::m(p, a)` passes p as written.
-    size_t first = call->method != nullptr && call->lhs->kind == ExprKind::Member ? 1 : 0;
-    const std::vector<const SemType *> &params = callee->base->params;
-
-    for (size_t i = 0; i < call->args.size() && first + i < params.size(); i++) {
-        convert_literal_to_str(call->args[i], params[first + i]);
-    }
-}
-
 /** The element type of `a[i]` (or `i[a]`) when one operand is a pointer or array. */
 const SemType *Checker::index_type(Expr *expr) {
     const SemType *lhs = check_expr(expr->lhs);
@@ -873,14 +886,14 @@ const SemType *Checker::index_type(Expr *expr) {
         return _types.unknown();
     }
 
-    // A vector's lane; a literal past the last lane would read a 3-lane vector's hidden fourth one (spec 7.11).
+    // A vector's lane; a constant past the last lane would read a 3-lane vector's hidden fourth one (spec 7.11).
     if (lhs->kind == SemKind::Vector) {
-        bool literal = expr->rhs->kind == ExprKind::IntLiteral;
-        unsigned long long lane = literal ? std::strtoull(expr->rhs->text.c_str(), nullptr, 0) : 0;
+        ConstantValue lane = constant_value(expr->rhs);
 
-        if (lane >= lhs->lanes) {
-            error(expr->rhs->loc, "lane " + std::to_string(lane) + " is past the last lane of '" + describe_type(lhs) +
-                                      "', which has " + std::to_string(lhs->lanes) + " (spec 7.11)");
+        if (lane.state == ConstantValue::State::Known && lane.value >= lhs->lanes) {
+            error(expr->rhs->loc, "lane " + std::to_string(static_cast<unsigned long long>(lane.value)) +
+                                      " is past the last lane of '" + describe_type(lhs) + "', which has " +
+                                      std::to_string(lhs->lanes) + " (spec 7.11)");
         }
 
         return lhs->base;

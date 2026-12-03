@@ -1,0 +1,561 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// The values of integer constant expressions (C23 6.6), where the checker can know them exactly (spec 7.13): literals,
+// enumerators, `constexpr` objects, C names with a value, and arithmetic over those. They judge the arguments of
+// `[[exact]]` parameters, index designators (spec 5.5) and vector lanes (spec 7.11).
+
+#include <charconv>
+#include <limits>
+#include <string_view>
+
+#include "sema/check_internal.h"
+
+namespace cove {
+
+namespace {
+
+using State = ConstantValue::State;
+
+/** The magnitude of a WideInt, which also holds the bits of an unsigned 128-bit value. */
+__extension__ typedef unsigned __int128 WideBits;
+
+/** The width beyond which an integer type holds every WideInt that is not negative: `__int128`'s, the widest. */
+constexpr uint32_t WIDE_BITS = 128;
+
+/** A known value of type `type`. */
+ConstantValue known(WideInt value, const SemType *type) {
+    return ConstantValue{.state = State::Known, .value = value, .type = type};
+}
+
+/** A constant without a value Cove can give, for `why`: Undefined, Implementation or Unevaluated. */
+ConstantValue without_value(State why) {
+    return ConstantValue{.state = why};
+}
+
+/** `bits` modulo 2 to `width`, an unsigned type's (C23 6.3.1.3). */
+WideBits wrapped_bits(WideBits bits, uint32_t width) {
+    return width >= WIDE_BITS ? bits : bits & ((WideBits{1} << width) - 1);
+}
+
+/**
+ * `bits`, a value's bits modulo 2 to the 128, converted to `type` (C23 6.3.1.2, 6.3.1.3): `bool` gives `bits != 0`, an
+ * unsigned type wraps them modulo 2 to its width, a signed type keeps the value `value` when it holds it, and is
+ * Implementation otherwise, as C leaves that conversion to the implementation.
+ *
+ * @param as - the integer type the conversion follows: `type` itself, or an enum's fixed underlying type; null for an
+ *     enum without one, whose compatible type is the implementation's, so that only 0 to INT_MAX is the same on all.
+ */
+ConstantValue fit_bits(TypeTable &types, WideInt value, WideBits bits, const SemType *type, const SemType *as) {
+    if (as == nullptr || !is_unsigned_builtin(as->builtin)) {
+        const SemType *signed_type = as != nullptr ? as : types.builtin(BuiltinKind::Int);
+        bool held = holds_integer(signed_type, value) && (as != nullptr || value >= 0);
+
+        return held ? known(value, type) : without_value(State::Implementation);
+    }
+
+    if (as->builtin == BuiltinKind::Bool) {
+        return known(bits != 0 ? 1 : 0, type);
+    }
+
+    uint32_t width = integer_width(as);
+    WideBits wrapped = wrapped_bits(bits, width);
+
+    // A 128-bit value at or above 2 to the 127 is one that WideInt cannot hold.
+    return width < WIDE_BITS || wrapped >> (WIDE_BITS - 1) == 0 ? known(static_cast<WideInt>(wrapped), type)
+                                                                 : without_value(State::Unevaluated);
+}
+
+/** `value` converted to `type`, as fit_bits converts it. */
+ConstantValue fit(TypeTable &types, WideInt value, const SemType *type, const SemType *as) {
+    return fit_bits(types, value, static_cast<WideBits>(value), type, as);
+}
+
+/**
+ * `a << b` or `a >> b` in `type`, `a`'s promoted type (C23 6.5.7): Undefined for a count that is negative or not below
+ * the width, a left shift of a negative value, and one whose result a signed `type` does not hold; Implementation for
+ * a right shift of a negative value.
+ */
+ConstantValue shift(TypeTable &types, const std::string &op, WideInt a, WideInt b, const SemType *type) {
+    uint32_t width = integer_width(type);
+
+    if (b < 0 || b >= width || a < 0) {
+        return without_value(b >= 0 && b < width && op == ">>" ? State::Implementation : State::Undefined);
+    }
+
+    auto count = static_cast<uint32_t>(b);
+
+    if (op == ">>") {
+        return known(a >> count, type);
+    }
+
+    // An unsigned result wraps; a signed one must hold `a` times 2 to the count, below its sign bit.
+    if (!is_unsigned_builtin(type->builtin) && (a >> (width - 1 - count)) != 0) {
+        return without_value(State::Undefined);
+    }
+
+    WideBits bits = static_cast<WideBits>(a) << count;
+
+    return fit_bits(types, static_cast<WideInt>(bits), bits, type, type);
+}
+
+/**
+ * `a op b` for `op` one of `* / % + - & ^ |`, both converted to `type`, then the result fitted to it: an unsigned one
+ * wraps, computed on the bits, which for an unsigned `type` `a` and `b` are, and a signed one `type` does not hold, or
+ * a division by zero, is Undefined.
+ */
+ConstantValue arithmetic(TypeTable &types, const std::string &op, WideInt a, WideInt b, const SemType *type) {
+    bool is_unsigned = is_unsigned_builtin(type->builtin);
+    auto x = static_cast<WideBits>(a);
+    auto y = static_cast<WideBits>(b);
+    WideInt result = 0;
+    bool overflow = false;
+
+    if (op == "*") {
+        overflow = __builtin_mul_overflow(a, b, &result);
+        x *= y;
+    } else if (op == "+") {
+        overflow = __builtin_add_overflow(a, b, &result);
+        x += y;
+    } else if (op == "-") {
+        overflow = __builtin_sub_overflow(a, b, &result);
+        x -= y;
+    } else if ((op == "/" || op == "%") && is_unsigned) {
+        if (y == 0) {
+            return without_value(State::Undefined);
+        }
+
+        x = op == "/" ? x / y : x % y;
+    } else if (op == "/" || op == "%") {
+        // A quotient a signed type does not hold, as INT_MIN / -1, is undefined, for `%` too (C23 6.5.5).
+        bool unheld = b == -1 && (a == std::numeric_limits<WideInt>::min() || !holds_integer(type, -a));
+
+        if (b == 0 || unheld) {
+            return without_value(State::Undefined);
+        }
+
+        result = op == "/" ? a / b : a % b;
+        x = static_cast<WideBits>(result);
+    } else {
+        result = op == "&" ? a & b : op == "^" ? a ^ b : a | b;
+        x = static_cast<WideBits>(result);
+    }
+
+    if (is_unsigned) {
+        return fit_bits(types, static_cast<WideInt>(x), x, type, type);
+    }
+
+    ConstantValue value = overflow ? without_value(State::Undefined) : fit(types, result, type, type);
+
+    // A signed result the type does not hold is an overflow, which C leaves undefined.
+    return value.state == State::Implementation ? without_value(State::Undefined) : value;
+}
+
+/**
+ * `a op b` for `op` a comparison, `a` and `b` converted to their common type: 0 or 1. For an unsigned type they are its
+ * bits, so they compare as unsigned.
+ */
+std::optional<bool> comparison(const std::string &op, WideInt a, WideInt b, bool is_unsigned) {
+    auto less = [&](WideInt x, WideInt y) {
+        return is_unsigned ? static_cast<WideBits>(x) < static_cast<WideBits>(y) : x < y;
+    };
+
+    if (op == "==" || op == "!=") {
+        return (a == b) == (op == "==");
+    }
+
+    if (op == "<" || op == ">=") {
+        return less(a, b) == (op == "<");
+    }
+
+    if (op == ">" || op == "<=") {
+        return less(b, a) == (op == ">");
+    }
+
+    return std::nullopt;
+}
+
+/** C23's simple escape sequences (6.4.4.5) after the backslash, each followed by the byte it stands for. */
+constexpr std::string_view SIMPLE_ESCAPES = "n\nt\tr\ra\ab\bf\fv\v\\\\''\"\"??";
+
+/** The most digits an octal escape sequence has (C23 6.4.4.5). */
+constexpr size_t OCTAL_ESCAPE_DIGITS = 3;
+
+/** The base of an octal escape sequence's digits, and of a hexadecimal one's. */
+constexpr int OCTAL = 8;
+constexpr int HEXADECIMAL = 16;
+
+} // namespace
+
+std::optional<unsigned char> single_character(const std::string &text) {
+    // The two quotes and at least one byte between them; a prefix, as in `u8'a'`, starts with no quote.
+    constexpr size_t SHORTEST = 3;
+
+    if (text.size() < SHORTEST || text.front() != '\'' || text.back() != '\'') {
+        return std::nullopt;
+    }
+
+    std::string_view body(text.data() + 1, text.size() - 2);
+
+    if (body[0] != '\\') {
+        return body.size() == 1 ? std::optional(static_cast<unsigned char>(body[0])) : std::nullopt;
+    }
+
+    size_t simple = body.size() == 2 ? SIMPLE_ESCAPES.find(body[1]) : std::string_view::npos;
+
+    // A simple escape's letter is at an even place of SIMPLE_ESCAPES, its byte after it.
+    if (simple != std::string_view::npos && simple % 2 == 0) {
+        return static_cast<unsigned char>(SIMPLE_ESCAPES[simple + 1]);
+    }
+
+    // `\x41` has its digits after `\x`, two bytes, `\101` after `\`, one.
+    bool hex = body.size() > 2 && body[1] == 'x';
+    std::string_view digits = body.substr(hex ? 2 : 1);
+    unsigned value = 0;
+    auto [end, status] = std::from_chars(digits.data(), digits.data() + digits.size(), value, hex ? HEXADECIMAL : OCTAL);
+    bool whole = status == std::errc{} && end == digits.data() + digits.size() && !digits.empty();
+
+    if (!whole || (!hex && digits.size() > OCTAL_ESCAPE_DIGITS) || value > UINT8_MAX) {
+        return std::nullopt;
+    }
+
+    return static_cast<unsigned char>(value);
+}
+
+/**
+ * The value of an integer constant expression as C23 6.6 defines it, by the rows of spec 7.13: Known with its value and
+ * type, None when it is no constant Cove evaluates, else why it has no value Cove can give (ConstantValue::State). An
+ * operand that is None makes the whole None, else the first operand without a value gives the whole its reason.
+ */
+ConstantValue Checker::constant_value(const Expr *expr) {
+    if (expr == nullptr) {
+        return {};
+    }
+
+    if (expr->kind == ExprKind::Paren) {
+        return constant_value(expr->lhs);
+    }
+
+    if (expr->kind == ExprKind::IntLiteral) {
+        std::optional<uint64_t> value = integer_literal_value(expr->text);
+        const SemType *type = integer_literal_type(expr->text);
+
+        return value.has_value() && !is_unknown(type) ? known(*value, type) : ConstantValue{};
+    }
+
+    if (expr->kind == ExprKind::BoolLiteral) {
+        return known(expr->text == "true" ? 1 : 0, _types.builtin(BuiltinKind::Bool));
+    }
+
+    // A character constant's value depends on char's sign above 127 (C23 6.4.4.5).
+    std::optional<unsigned char> byte = expr->kind == ExprKind::CharLiteral ? single_character(expr->text)
+                                                                             : std::nullopt;
+
+    if (byte.has_value()) {
+        return *byte <= INT8_MAX ? known(*byte, _types.builtin(BuiltinKind::Int)) : ConstantValue{};
+    }
+
+    if (expr->kind == ExprKind::Name) {
+        return named_constant(expr->name);
+    }
+
+    if (expr->kind == ExprKind::Cast) {
+        return cast_constant(expr);
+    }
+
+    if (expr->kind == ExprKind::Unary) {
+        return unary_constant(expr);
+    }
+
+    return expr->kind == ExprKind::Binary ? binary_constant(expr) : ConstantValue{};
+}
+
+/**
+ * The value of the name `path` binds (spec 7.13): an enumerator's, a `constexpr` object's initializer converted to its
+ * type, a C name's that libclang gave; None for anything else, and for a `constexpr` object while its own initializer
+ * is being evaluated.
+ */
+ConstantValue Checker::named_constant(const NamePath &path) {
+    const Enumerator *enumerator = path.sym != nullptr ? path.sym->enumerator : path.local.enumerator;
+
+    if (enumerator != nullptr) {
+        return enumerator_value(*enumerator);
+    }
+
+    const Decl *decl = path.sym != nullptr && path.sym->kind == SymbolKind::Variable
+                           ? (path.sym->definition != nullptr ? path.sym->definition : path.sym->decl)
+                           : path.local.decl;
+    bool constexpr_object = decl != nullptr && decl->group != nullptr &&
+                            (decl->group->storage & STORAGE_CONSTEXPR) != 0 && decl->init != nullptr &&
+                            !decl->init->is_list;
+
+    if (constexpr_object && _constants_in_progress.insert(decl).second) {
+        ConstantValue value = constant_value(decl->init->expr);
+        _constants_in_progress.erase(decl);
+        const SemType *type = _types.without_quals(decl_type(decl));
+
+        if (!is_integer(type) || value.state != State::Known) {
+            return is_integer(type) ? value : ConstantValue{};
+        }
+
+        return fit(_types, value.value, type, integer_type_of(type));
+    }
+
+    const CName *c = path.c_decl;
+
+    return c != nullptr && c->constant.has_value() ? known(*c->constant, _types.without_quals(c->type))
+                                                   : ConstantValue{};
+}
+
+/**
+ * `(T)e` with `T` an integer type: `e`'s value converted to T (C23 6.3.1.3). None for any other type, and for an `e`
+ * whose value Cove does not evaluate, as the cast gives the result its type, which then decides; an `e` without a value
+ * in C keeps its reason.
+ */
+ConstantValue Checker::cast_constant(const Expr *expr) {
+    const SemType *type = _types.without_quals(lower_type(expr->type));
+    ConstantValue value = constant_value(expr->lhs);
+
+    if (!is_integer(type) || value.state != State::Known) {
+        bool kept = is_integer(type) && (value.state == State::Undefined || value.state == State::Implementation);
+
+        return kept ? value : ConstantValue{};
+    }
+
+    ConstantValue cast = fit(_types, value.value, type, integer_type_of(type));
+
+    // A result WideInt cannot hold, as `(unsigned __int128)-1`, has the cast's type, which then decides.
+    return cast.state == State::Unevaluated ? ConstantValue{} : cast;
+}
+
+/** `+e`, `-e` or `~e` on e's promoted type, `!e` on whether e is 0 (C23 6.5.3.3); None for any other prefix. */
+ConstantValue Checker::unary_constant(const Expr *expr) {
+    const std::string &op = expr->op;
+
+    if (op != "+" && op != "-" && op != "~" && op != "!") {
+        return {};
+    }
+
+    // `!e` asks only whether e is 0 (C23 6.5.3.3), so it takes e's value as it is, whatever type e computes as.
+    ConstantValue operand = op == "!" ? constant_value(expr->lhs) : computing(constant_value(expr->lhs));
+
+    if (operand.state != State::Known) {
+        return operand;
+    }
+
+    if (op == "!") {
+        return known(operand.value == 0 ? 1 : 0, _types.builtin(BuiltinKind::Int));
+    }
+
+    const SemType *type = _types.promoted(operand.type);
+    WideInt value = fit(_types, operand.value, type, type).value;
+
+    // `-e` is `0 - e` and `~e` is `e ^ -1`, in the promoted type: an unsigned one wraps, a signed `-` may overflow.
+    if (op == "+") {
+        return known(value, type);
+    }
+
+    return op == "-" ? arithmetic(_types, "-", 0, value, type) : arithmetic(_types, "^", value, -1, type);
+}
+
+/**
+ * `a && b` or `a || b`, on whether each value is 0, whatever type it computes as (C23 6.5.13, 6.5.14): `0 && e` and
+ * `1 || e` do not evaluate `e`, which may then lack a value (C23 6.6), but not be no constant.
+ */
+ConstantValue Checker::logical_constant(const Expr *expr) {
+    ConstantValue a = constant_value(expr->lhs);
+    ConstantValue b = constant_value(expr->rhs);
+    bool is_and = expr->op == "&&";
+
+    bool decided = a.state == State::Known && (is_and ? a.value == 0 : a.value != 0);
+
+    if (decided && b.state != State::None) {
+        return known(is_and ? 0 : 1, _types.builtin(BuiltinKind::Int));
+    }
+
+    if (a.state != State::Known || b.state != State::Known) {
+        return a.state == State::None || b.state == State::None ? ConstantValue{} : a.state != State::Known ? a : b;
+    }
+
+    bool result = is_and ? a.value != 0 && b.value != 0 : a.value != 0 || b.value != 0;
+
+    return known(result ? 1 : 0, _types.builtin(BuiltinKind::Int));
+}
+
+/**
+ * `a op b` on the usual arithmetic type of both, or `a`'s promoted type for a shift (C23 6.5.5 to 6.5.14), `&&` and
+ * `||` by logical_constant; None for a floating operand or any other operator.
+ */
+ConstantValue Checker::binary_constant(const Expr *expr) {
+    const std::string &op = expr->op;
+
+    if (op == "&&" || op == "||") {
+        return logical_constant(expr);
+    }
+
+    ConstantValue a = computing(constant_value(expr->lhs));
+    ConstantValue b = computing(constant_value(expr->rhs));
+
+    if (a.state != State::Known || b.state != State::Known) {
+        return a.state == State::None || b.state == State::None ? ConstantValue{} : a.state != State::Known ? a : b;
+    }
+
+    if (op == "<<" || op == ">>") {
+        const SemType *type = _types.promoted(a.type);
+
+        return shift(_types, op, fit(_types, a.value, type, type).value, b.value, type);
+    }
+
+    const SemType *type = _types.common_arithmetic(a.type, b.type);
+
+    if (!is_integer(type)) {
+        return {};
+    }
+
+    // Each operand is first converted to the common type, so `-1 < 0u` compares 4294967295 with 0. An unsigned type's
+    // operands are its bits, which also stand for values from 2 to the 127 up; a signed type holds both values.
+    bool is_unsigned = is_unsigned_builtin(type->builtin);
+    auto converted = [&](WideInt value) {
+        auto bits = wrapped_bits(static_cast<WideBits>(value), integer_width(type));
+
+        return is_unsigned ? static_cast<WideInt>(bits) : value;
+    };
+    WideInt left = converted(a.value);
+    WideInt right = converted(b.value);
+    std::optional<bool> compared = comparison(op, left, right, is_unsigned);
+
+    if (compared.has_value()) {
+        return known(*compared ? 1 : 0, _types.builtin(BuiltinKind::Int));
+    }
+
+    return arithmetic(_types, op, left, right, type);
+}
+
+/**
+ * `value` with its type replaced by the integer type C computes with (integer_type_of), for the operand of an
+ * arithmetic, bitwise, shift or comparison operator: an enum's fixed underlying type; Implementation for a Cove enum
+ * without one, whose compatible type the implementation chooses, and Unevaluated for a C enum, whose underlying type
+ * Cove does not keep, and for a type wider than WideInt.
+ */
+ConstantValue Checker::computing(ConstantValue value) {
+    if (value.state != State::Known) {
+        return value;
+    }
+
+    bool c_enum = value.type->kind == SemKind::Tag && value.type->tag->def == nullptr;
+    value.type = integer_type_of(value.type);
+
+    // Arithmetic on a `_BitInt(N)` wider than WideInt is beyond what Cove computes.
+    if (value.type != nullptr && integer_width(value.type) > WIDE_BITS) {
+        return without_value(State::Unevaluated);
+    }
+
+    return value.type != nullptr ? value : without_value(c_enum ? State::Unevaluated : State::Implementation);
+}
+
+/**
+ * The integer type a value of `type` converts and computes as (C23 6.7.2.2): an integer builtin itself, a Cove enum's
+ * fixed underlying type; null for any other enum, whose compatible type the implementation chooses.
+ */
+const SemType *Checker::integer_type_of(const SemType *type) {
+    if (type->kind == SemKind::Builtin) {
+        return type;
+    }
+
+    const TagDecl *def = type->kind == SemKind::Tag ? type->tag->def : nullptr;
+
+    return def != nullptr && def->enum_base != nullptr ? _types.without_quals(lower_type(def->enum_base)) : nullptr;
+}
+
+/**
+ * The values of `tag`'s enumerators in order (spec 7.13), built once: one with `= e` takes `e`'s, which may name an
+ * enumerator before it, the first without takes 0, and each later one the previous plus 1. A value C requires but Cove
+ * does not evaluate, as `sizeof(int)`, is Unevaluated, and the implicit values after one without a value keep its
+ * reason.
+ */
+const std::vector<ConstantValue> &Checker::enum_values(const TagDecl &tag) {
+    auto found = _enum_values.find(&tag);
+
+    if (found != _enum_values.end()) {
+        return found->second;  // complete, or partly built while an enumerator's value names an earlier one
+    }
+
+    std::vector<ConstantValue> &values = _enum_values[&tag];
+
+    for (const Enumerator &enumerator : tag.enumerators) {
+        ConstantValue value = known(0, nullptr);
+
+        if (enumerator.value != nullptr) {
+            value = constant_value(enumerator.value);
+            value = value.state == State::None ? without_value(State::Unevaluated) : value;
+        } else if (!values.empty()) {
+            value = values.back().state == State::Known ? known(values.back().value + 1, nullptr) : values.back();
+        }
+
+        values.push_back(value);
+    }
+
+    return values;
+}
+
+/**
+ * The type of an enum's constants (C23 6.7.2.2): the enum's for one with a fixed underlying type, else `int` when every
+ * value is known and fits it, the enum's when a known value does not; null when an unknown value leaves it open.
+ */
+const SemType *Checker::enum_constants_type(const TagDecl &tag) {
+    const SemType *enum_type = lower_tag(&tag);
+    const SemType *int_type = _types.builtin(BuiltinKind::Int);
+
+    if (tag.enum_base != nullptr) {
+        return enum_type;
+    }
+
+    const std::vector<ConstantValue> &values = enum_values(tag);
+    auto fits = [&](const ConstantValue &value) {
+        return value.state == State::Known && holds_integer(int_type, value.value);
+    };
+    auto too_big = [&](const ConstantValue &value) { return value.state == State::Known && !fits(value); };
+
+    if (values.size() == tag.enumerators.size() && std::ranges::all_of(values, fits)) {
+        return int_type;
+    }
+
+    return std::ranges::any_of(values, too_big) ? enum_type : nullptr;
+}
+
+const SemType *Checker::enumerator_type(const Enumerator &enumerator) {
+    const SemType *type = enum_constants_type(*enumerator.owner);
+
+    return type != nullptr ? type : _types.builtin(BuiltinKind::Int);
+}
+
+/**
+ * The value of `enumerator` with its type (spec 7.13): None when it comes after the enumerator whose value is being
+ * built; its value's reason when it has none; Unevaluated when its enum's type is not known. While its enum is being
+ * built, its type is `int` when it fits, as C23 6.7.2.2 gives it there, or its enum's fixed one.
+ */
+ConstantValue Checker::enumerator_value(const Enumerator &enumerator) {
+    const TagDecl &tag = *enumerator.owner;
+    const std::vector<ConstantValue> &values = enum_values(tag);
+    auto index = static_cast<size_t>(&enumerator - tag.enumerators.data());
+
+    if (index >= values.size()) {
+        return {};
+    }
+
+    ConstantValue value = values[index];
+    bool building = values.size() < tag.enumerators.size();
+    const SemType *int_type = _types.builtin(BuiltinKind::Int);
+    const SemType *type = building && tag.enum_base == nullptr
+                              ? (value.state == State::Known && holds_integer(int_type, value.value) ? int_type : nullptr)
+                              : enum_constants_type(tag);
+
+    if (value.state != State::Known) {
+        return value;
+    }
+
+    return type != nullptr ? known(value.value, type) : without_value(State::Unevaluated);
+}
+
+} // namespace cove

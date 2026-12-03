@@ -483,7 +483,7 @@ struct Line {
     }
 
     test::equal<float>((*lanes.at(99))[0], 99.0f);
-    test::equal<int>(lines.at(99).bytes[0], 99);
+    test::equal<char>(lines.at(99).bytes[0], 99);
     lanes.free();
     lines.free();
 }

@@ -72,7 +72,7 @@ Each check is `[[discardable]]`, so it is a plain statement. A check fails the t
 | `require(ok)` | `ok` | counts a failure and stops the test | inline; one branch |
 | `checkf(ok, format, …)` | `ok` | counts a failure and prints the `printf` text under it, such as the row of a table that failed | a call |
 | `succeeded(e)` | `!e.failed()` | prints `error::message(e)` and stops the test | a call |
-| `equal<T>(got, expected)` | `got == expected` | prints both values | a call, inline where the C compiler chooses; the printing is out of line |
+| `equal<T>(got, expected)` | `got == expected`; its arguments take no conversion ([Conversions](#conversions)) | prints both values | a call, inline where the C compiler chooses; the printing is out of line |
 | `equal_text(got, expected)` | the bytes of the two `Str`s are equal | prints both texts in quotes, cut after 128 bytes, with their lengths; a literal converts to `Str` (spec 7.7) | a call |
 | `equal_c_text(got, expected)` | the two C strings are equal, or both are null | as `equal_text`, with `(null)` for a null pointer | a call |
 
@@ -108,19 +108,31 @@ type, `long double` and `bool` included, and for `void *` and `const void *`. A 
 
 ## Conversions
 
-In a test build a narrowing conversion in a test file's own code is an error (spec 7.8), so a value is compared as the
-type it has: `equal<int>(4294967296UL, 0)` would otherwise pass, the argument converted to `int` before the compare.
+The parameters of `equal`, `equal_text` and `equal_c_text` are `[[exact]]` (spec 7.13), so a check compares its values
+as they are: an argument that C would convert first is a Cove error at that argument, where `equal<int>(4294967296UL,
+0)` would otherwise pass, the argument converted to `int` before the compare. A constant is judged by its value, so
+`equal<size_t>(v.len(), 5)` compiles.
 
-| In a test file | Result |
-| --- | --- |
-| `test::equal<int>(opaque_ulong, 0)`, `test::equal<int>(3.9, 3)` | a C compile error at the test's line |
-| `test::equal<size_t>(v.len(), 5)` | compiles |
-| `test::equal<int>(v.len(), 5)` | error: write `equal<size_t>` |
-| `test::equal<bool>(2, true)` | passes: any scalar converts to `bool` (a known gap) |
-| `test::equal<unsigned>(-1, 4294967295U)` | passes: signedness is not checked (a known gap) |
+| In a test | Result | Fix |
+| --- | --- | --- |
+| `equal<int>(n, 5)` for a `size_t n` | error: `unsigned long` converts to `int` | `equal<size_t>(n, 5)` |
+| `equal<size_t>(n, 5)` | compiles: 5 fits | |
+| `equal<uint8_t>(b, 300)` | error: `unsigned char` does not hold 300 | the value the test means |
+| `equal<uint8_t>(b, UINT8_MAX)` | compiles: the macro's value, 255, fits | |
+| `equal<unsigned>(u, -1)` | error: `unsigned` does not hold -1 | `equal<unsigned>(u, UINT_MAX)` |
+| `equal<bool>(f, 2)` | error: `bool` holds 0 and 1 | `equal<bool>(f, true)` |
+| `equal<float>(x, 0.1)` | error: 0.1 is no `float` | `equal<float>(x, 0.1f)` |
+| `equal<char>(c, 'a')` | compiles: a character constant is a `char`'s | |
+| `equal<const void *>(p, q)` | compiles: an object pointer keeps its address | |
+| `equal_c_text(s, NULL)` | error: `NULL` is a `void *` | `equal_c_text(s, nullptr)` |
+| `check(i == 1)` | compiles: `check`'s condition converts to `bool` as `if`'s does | |
 
-The rule covers the test file's own functions, not the copies of generic and `inline` functions it uses or the headers
-it `#include`s, which compile as in any build, nor modules that are not test files.
+A constant without a value is an error that says why: C leaves it undefined (`INT_MAX + 1`), C leaves it to the
+implementation (`(char)200`), or Cove cannot tell, as for a macro call it cannot type or an enumerator `= sizeof(int)`,
+which a cast to the type the argument should have answers.
+
+The rule holds in every module and copy, generic and `inline` ones included, wherever a check is called. Test code
+otherwise converts as C does: `int narrow = n;` in a test compiles as it would anywhere else.
 
 ## Mocks
 

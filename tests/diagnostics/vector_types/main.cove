@@ -90,3 +90,10 @@ void builtins(int n, ...args) {
     int offset = (int)__builtin_offsetof(bool<4>, x);
     float lane = __builtin_va_arg(args, float<5>)[0];
 }
+
+#define LANES 4
+
+/** A lane index a macro names is checked as a literal one is. */
+float past(Vec4 v) {
+    return v[LANES];
+}

@@ -27,7 +27,7 @@ import std::test;
     test::equal<char>(ascii::to_upper('q'), 'Q');
     test::equal<char>(ascii::to_upper('1'), '1');
     test::equal<char>(ascii::to_lower('Q'), 'q');
-    test::equal<char>(ascii::to_lower((char)0xC3), (char)0xC3);
+    test::equal<char>(ascii::to_lower('\xC3'), '\xC3');
 }
 
 [[test]] void equals_ignore_case() {

@@ -115,6 +115,11 @@ void check_calls() {
     io::printf("utf8 %d %d\n", ok, text.starts_with("Gr"));
 }
 
+/** A literal passed to a bound's method converts to the trait's Str parameter (spec 7.7, 8.7). */
+static void add_by_bound<T: Adder>(T t) {
+    t.add_twice("w");
+}
+
 void check_call_forms() {
     Counter c = {};
     Counter *cp = &c;
@@ -127,6 +132,7 @@ void check_call_forms() {
     c.add_twice("z");
     io::printf("methods %zu\n", c.total);
     io::printf("field fp %zu double paren %zu\n", ops.measure("abcdef"), dp.len);
+    add_by_bound<Counter>(c);
 }
 
 void check_returns() {

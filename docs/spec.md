@@ -267,7 +267,7 @@ int n = c.get();              // Counter__get(&c)
 
 `trait Tr { <function declarations> }` declares a set of required methods and static functions.
 
-- `impl Tr for T { ... }` must define every function the trait declares, with matching signatures (`Self` replaced by `T`) and constness, and nothing else.
+- `impl Tr for T { ... }` must define every function the trait declares, with matching signatures (`Self` replaced by `T`) and constness, and nothing else. Each impl function also marks the same parameters `[[exact]]` as the trait's declaration (7.13).
 - Each type may implement a given trait at most once in the whole program.
 - A trait function may have type parameters of its own, `U apply<U>(U (*f)(int));`; the impl's function must have as many, with the same bounds at each position (8.7).
 - Traits are checked at compile time only, and also serve as bounds on type parameters (8.7). v0 has no default method bodies or trait objects.
@@ -637,7 +637,7 @@ Cove is close to a superset of C23; the differences below are the only places va
 | A file's `#if` lines are decided before Cove reads the file (2.4) | Code on a line the build skips is not checked |
 | A function-like macro call where only a type may come must name one (2.4) | A file-scope call that expands to declarations or a definition goes into a header read with `import c` |
 | A local, parameter, label or field may not have the name of a macro of the module's C file (2.4) | Rename it, or `#undef` the macro |
-| An attribute without a prefix is one of C23's, also spelled `__name__`, or one of Cove's (`export`, `discardable`, `inline`, `test`, `bench`) | C code with a compiler's attribute written without its prefix, such as `[[noinline]]`, must write the prefix (`[[gnu::noinline]]`); C compilers ignore it without one anyway |
+| An attribute without a prefix is one of C23's, also spelled `__name__`, or one of Cove's (`export`, `discardable`, `inline`, `test`, `bench`, `exact`) | C code with a compiler's attribute written without its prefix, such as `[[noinline]]`, must write the prefix (`[[gnu::noinline]]`); C compilers ignore it without one anyway |
 
 ### 7.2 Definitions end at the closing brace
 
@@ -886,7 +886,7 @@ A test is a function marked `[[test]]` in a test file: a module of the source ro
 - `[[test]]` and `[[bench]]` are consumed by Cove and change nothing about the function.
 - A test build has a `main` of its own. A `main` in a test file is an error; a `main` in another module is renamed `<prefix>__main` in the test build, and returns 0 when its body reaches its `}`, so a test can call it (7.9).
 - In a test build a test file takes no `[[export]]`, and no function of its impls on one instance may hide a function of a module that is not a test file (8.6): either would change the code under test for every test. Impls on the test file's own types, and functions that hide nothing, are allowed.
-- In a test build a narrowing conversion in a test file's own code is an error of the C compiler (`-Wconversion` without `-Wsign-conversion`). Copies of generic and `inline` functions, and the headers a test file `#include`s, are compiled as in any build.
+- `std::test`'s `equal`, `equal_text` and `equal_c_text` take their arguments as they are: their parameters are `[[exact]]` (7.13). Test code otherwise converts as C does.
 - A test file may mock functions and reach other modules' statics (7.9).
 - A helper module for tests is a test file without tests. When another test file imports it, it gets no warning for having no test, and the rules of a test file apply to it as to any.
 - **Checks:** every call whose result is `std::test`'s `Outcome`, whatever the callee (a function of `std::test` named directly or in parentheses, a pointer to one, or a function of the test's own that returns one), passes that result through `std::test::report`, with the call's file, line and the text of that line. `report` prints a failure that no report has printed yet, so a failed check inside a function of the test's own is printed once, at the check, and stops the test if the result is `FATAL`. The enum and `report` are a language item, recognized by module and name as `Str` is (7.7). Calls in `std::test`'s own file, and of `report`, are left alone.
@@ -983,7 +983,7 @@ typedef float V8f [[gnu::vector_size(32)]];       // C's form: 32 bytes, 8 lanes
     The two operands must have the same lane count, and the result has the left one's type. The lane mask of 8-byte lanes has `long` lanes, of 4-byte lanes `int`, of 2-byte `short` and of 1-byte `signed char`. For a lane mask of equality, write `(a <= b) & (a >= b)`. `&&`, `||`, `!` and conditions keep C's rules.
 
 - **Conversions.** A vector converts implicitly only to a vector of the same lane count: `Vec4 v = p;` with `Vec3 p` is an error. The rule holds through pointers too: `Vec4 *q = &p;` is an error. A cast keeps C's meaning and reinterprets the bits: `(IVec4)v` gives the bit patterns of `v`'s floats.
-- **Subscripts.** `v[i]` is one lane, as in C. An integer literal at or past the lane count is an error, so `p[3]` on a `Vec3` is.
+- **Subscripts.** `v[i]` is one lane, as in C. An integer constant whose value Cove knows (7.13) at or past the lane count is an error, so `p[3]` on a `Vec3` is, and so is `p[N]` with `#define N 3`.
 - **Swizzles.** On a vector of up to 4 lanes, `.` followed by 1 to 4 of the letters `x`, `y`, `z` and `w`, lanes 0 to 3, names lanes:
 
     | `Vec4 v`, `Vec2 w` | Meaning |
@@ -1064,6 +1064,53 @@ int first_byte(const char *path) {
     In a function `f` returning `(int, Error)`, `return n, err;` becomes `{ int cove_v0__ = n; struct num__Error cove_v1__ = err; free(p); return (struct num__f__ret){ cove_v0__, cove_v1__ }; }` and `return parse(s);` becomes `{ auto cove_r__ = num__parse(s); free(p); return (struct num__f__ret){ cove_r__._0, cove_r__._1 }; }`.
 
     Every path to one of those places has passed the `defer`, because no jump may enter its scope past it, so the copies need no flag at run time. `return e;` initializes a temporary of the declared return type, and initialization converts as if by assignment (C23 6.7.10), which is the conversion `return` makes (C23 6.8.6.4), so the value is computed and converted before the copies; `return` of the temporary then converts nothing. A copy names what the deferred statement names: every copy lies inside the defer's block after the `defer`, where C's scopes (C23 6.2.1) give each name the declaration it had at the `defer` unless a declaration after the `defer` hides it, which the Names rule forbids. A label in a copy would repeat in the function (C23 6.8.1), and a `static` in a copy would be a second object, so both are forbidden. Each copy that declares temporaries of 7.4 is braced, so two copies in one block never declare one name twice. Each copy carries the deferred statement's own `#line`s, so a debugger shows the `defer` line at each exit and a breakpoint there stops at every copy.
+
+### 7.13 Exact parameters
+
+A parameter declared `[[exact]] T v` takes no implicit conversion: its argument must already have type `T`, or be a constant that `T` holds exactly. An argument that would convert, as C converts an argument by assignment (C23 6.5.2.2), is an error at that argument. Cove consumes the attribute, and the generated C is the same as without it. `std::test`'s `equal`, `equal_text` and `equal_c_text` mark both their parameters (7.8).
+
+```cove
+bool same([[exact]] long a, [[exact]] long b);
+```
+
+Parentheses around an argument are looked through, and each branch of a `?:` is judged on its own, since the result is one of the branches' values, once the `?:` has converted it to its own type (C23 6.5.15). That conversion must keep the branch's value: a constant branch must be one the `?:`'s type holds, and another branch of a type whose every value it holds, so `f ? 1u : -1` is an error, as its `-1` becomes 4294967295. An enum branch counts as its fixed underlying type there; beside a branch of another type, an enum without one gives the `?:` a type the implementation chooses, which is an error. Each expression left, a leaf, passes when one of these holds:
+
+1. **A constant of the parameter's own kind:** a character constant that holds one character or one escape sequence, such as `'a'` or `'\xC3'`, for a `char` parameter; `nullptr` for a pointer; an enumerator of the parameter's enum, a Cove one or a header's.
+2. **A constant the parameter's type holds exactly,** for a parameter of an arithmetic built-in type (an integer type, `bool`, `char`, `_BitInt(N)` or a real floating type, not an enum): an integer constant whose value Cove knows (below), or a floating literal, under unary `+` and `-`, for a floating parameter. "Exactly" means on every 64-bit target: `char` holds only 0 to 127, as its sign differs by target, and `long double` holds what `double` holds. A `float` literal fits every real floating type, and a `double` one fits `double`, `long double`, and `float` when its value is a `float`'s; a `long double` literal is judged by its type, so it converts to `double`.
+3. **The same type:** the leaf's type after lvalue conversion, without top-level qualifiers and with an array or function decayed to a pointer, is the parameter's without top-level qualifiers. Typedefs are seen through, so `size_t` is `unsigned long`; an enum is a type of its own, not its underlying type. Qualifiers below the top level and a function pointer's parameter types are not compared, as the C compiler checks them.
+4. **An object pointer for a `void *`:** the leaf points to an object type and the parameter to `void`, a conversion that keeps the address (C23 6.3.2.3).
+
+Anything else converts and is an error. A leaf or parameter that is a type parameter gets 8.4's error instead. A leaf whose type Cove does not know, such as a function-like macro call it cannot type (2.4), a decimal literal above `LONG_MAX` or a `_BitInt` literal, and a parameter whose type it does not know, get an error that says Cove cannot tell, which a cast of the argument answers.
+
+**Constants.** Cove knows the value of an integer constant expression (C23 6.6) made of:
+
+- integer literals, with the type of C23 6.4.4.1: the first of their suffix's list that holds the value, so `4294967296` is a `long` and `0xFFFFFFFF` an `unsigned int`;
+- `true` and `false`, and character constants of one byte from 0 to 127 without a prefix;
+- enumerators of Cove's enums: an enumerator with `= e` takes `e`'s value, which may name an enumerator before it, the first without takes 0 and each later one the previous plus 1. Their type is that of C23 6.7.2.2: the enum's when it has a fixed underlying type, else `int` when every value fits `int`, else the enum's;
+- `constexpr` objects of integer type, at file or block scope, with their initializer's value;
+- C names with a value: object-like macros, of a header or of the module's own `#define`s, and a header's enumeration constants, as libclang evaluates them;
+- `+`, `-`, `~` and `!`, the binary arithmetic, bitwise, shift, comparison and logical operators, and casts to integer types, over those, as C computes them: unsigned results wrap, operands convert to their common type first, and `0 && e` and `1 || e` are 0 and 1 whatever `e`'s value, as C evaluates no `e`. `!`, `&&` and `||` depend only on whether a value is 0, so they have a value even where arithmetic on the same constant has none (below): `!E` and `E || 0` are 0 and 1 for a nonzero enumerator `E` of an enum without a fixed underlying type. A cast of an operand whose value Cove does not evaluate gives a result judged by the cast's type, so `(size_t)N` answers the cannot-tell error below; a cast of a constant without a value in C keeps that error.
+
+Any other expression, such as `sizeof`, a variable, a call, a `?:` inside arithmetic or a macro defined only on the command line, is no constant Cove evaluates, and is judged by its type. A constant without a value Cove can give is an error that says why: C leaves its value undefined (signed overflow, division by zero, a shift by a negative count or by the width or more, a left shift of a negative value); C leaves it to the implementation (a conversion to a signed type that does not hold the value, a right shift of a negative value, arithmetic on an enum without a fixed underlying type, whose type the implementation chooses); or Cove cannot tell, as it does not evaluate what the value depends on (an enumerator `= sizeof(int)`, the enumerators after it, arithmetic on a constant of a header enum's type, a 128-bit value from 2 to the 127 up, arithmetic on a `_BitInt(N)` wider than 128 bits), which a cast answers.
+
+**Which calls are checked.** `[[exact]]` is read from the called function's first declaration and its definition. Every call Cove resolves to a function checks it: a direct call, a call of a generic function's copy with the parameter types after substitution, a method call, `T::f(…)`, `Tr::m(p, …)`, and a call through a bound (8.7), which reads the trait's declaration. A trait function and each impl of it mark the same parameters (3.3). A call through a function pointer is not checked, `(*f)(…)` and `(&f)(…)` included, since a pointer's type carries no attribute, as C's `[[nodiscard]]` is not part of a type. The rule applies in every build and module; a generic body is checked once with its type parameters opaque (8.4), so its copies need no check of their own.
+
+**Where it may be written.** `[[exact]]` goes only before a parameter's type and its other specifiers, as in `[[exact]] int v` or `[[exact]] const char *s`, of a function declared at file scope, in an impl or in a trait. Anywhere else it is an error: after a parameter's name or a specifier, as in `int [[exact]] v`, on a declaration, and on a parameter of a function pointer, a typedef of a function type, a type name or a block-scope function declaration, whose calls the rule cannot see.
+
+| Call, with `static bool same<T: ops::Eq>([[exact]] T got, [[exact]] T expected)` | Result |
+| --- | --- |
+| `same<int>(i, 5)`, `same<size_t>(n, 5)` | passes: the same type, and 5 fits |
+| `same<int>(n, 5)` for a `size_t n` | error: `unsigned long` converts to `int` |
+| `same<long>(l, i)` for an `int i` | error: `int` converts to `long`, whether or not the value is kept |
+| `same<uint8_t>(b, b + 1)` | error: `b + 1` is an `int` and no constant |
+| `same<uint8_t>(b, UINT8_MAX)` / `same<uint8_t>(b, UINT8_MAX + 1)` | passes / error: the macro's value is 255, and 256 does not fit |
+| `same<int>(i, HUGE)` / `same<long>(l, HUGE)` with `enum Big { HUGE = 3000000000 }` | error / passes: 3000000000 fits `long`, not `int` |
+| `same<unsigned>(u, -1)` | error: `unsigned` does not hold -1 |
+| `same<int>(i, INT_MAX + 1)` | error: signed overflow has no value in C |
+| `same<long>(l, f ? 1u : -1)` | error: the `?:` converts `-1` to `unsigned int` |
+| `same<bool>(f, i != 0)` | error: a comparison is an `int`; write `check(i != 0)` |
+| `same<float>(x, 0.1)` | error: 0.1 is not exact in a `float`; write `0.1f` |
+| `same<const void *>(p, s)` for an `int *p` and a `char *s` | passes: object pointers keep their address |
 
 ## 8. Generics
 

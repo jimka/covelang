@@ -52,6 +52,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Line mapping](line-mapping.md): `#line` directives map the generated C back to Cove lines, forwards only; known gaps only.
 - [Profiling](profiling.md): no compiler work; perf, then `tools/perf2cpuprofile.py` for VS Code's viewer.
 - [Tests](tests.md): `cove test` runs `[[test]]` functions of `*_test.cove` files, each judged from the results file its processes append to; mocks off under `--release`; every static reachable from test files; `main` renamed in a test build.
+- [Exact parameters](exact-parameters.md): `[[exact]]` on a parameter: its argument has its type, a constant fits by value (literals, enumerators, `constexpr`, macros, their arithmetic); `std::test`'s three value checks use it; calls through pointers unchecked.
 - [Benchmarks](benchmarks.md): `[[bench]]` in test files, run by `cove test --bench` in the release profile through `std::bench`.
 - [Null-safe access](null-safe-access.md): `??` and `?.` on pointers only, chains as in C#, no implicit address.
 - [Scripts](scripts.md): through `cove run`, a first `#!` line skipped, no second executable name.

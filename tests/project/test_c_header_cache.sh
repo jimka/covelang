@@ -153,3 +153,17 @@ test ! -e rel
 printf 'static inline int solo_get(void) { return 0; }\n' >solo/solo.h
 err=$(env -u XDG_CACHE_HOME HOME=/dev/null "$COVE" run solo/main.cove 2>&1 >/dev/null)
 test -z "$err"
+
+# A macro's value and an enumeration constant's enum (spec 7.13) are read back from the cache as they were written: a
+# warm run reports what a cold one does.
+mkdir -p exact
+printf '#define LIMIT 256\nenum c_color { C_RED, C_GREEN };\n' >exact/exact.h
+printf '%s\n' 'import c "exact.h";' 'static void paint([[exact]] enum c_color c) { (void)c; }' \
+    'static void byte([[exact]] unsigned char b) { (void)b; }' \
+    'int main() { paint(C_RED); byte(LIMIT); return 0; }' >exact/main.cove
+cold=$("$COVE" emit exact/main.cove -d exact/c 2>&1 >/dev/null || true)
+test -s exact/c/cove-c-headers.cache
+warm=$("$COVE" emit exact/main.cove -d exact/c 2>&1 >/dev/null || true)
+test "$cold" = "$warm"
+grep -q "argument 1 of 'byte' is the constant 256" <<<"$warm"
+test "$(grep -c 'error' <<<"$warm")" = 1

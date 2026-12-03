@@ -250,6 +250,7 @@ private:
             Symbol *sym = add_symbol(SymbolKind::EnumConstant, enumerator.name, c_name_for(enumerator.name.name, {}, {}, false));
             sym->type_group = group;
             enumerator.sym = sym;
+            sym->enumerator = &enumerator;
         }
     }
 

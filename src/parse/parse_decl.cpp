@@ -710,7 +710,9 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
         uint8_t qual = qualifier_bit(peek());
 
         if (at_attribute_start()) {
-            append(spec.attrs, parse_attributes());
+            // `[[exact]]` comes before a parameter's type, ahead of its other specifiers (spec 7.13).
+            bool first = specifiers == 0 && explicit_type == nullptr && quals == 0 && spec.storage == 0;
+            append(spec.attrs, parse_attributes(ctx == DeclContext::Param && first));
         } else if (parse_storage_or_function_specifier(spec)) {
             continue;
         } else if (qual != 0 && !(at("_Atomic") && at("(", 1))) {
@@ -1082,6 +1084,7 @@ void Parser::parse_enum_body(TagDecl *tag) {
 
     while (!at("}")) {
         Enumerator enumerator;
+        enumerator.owner = tag;
         enumerator.name = expect_declared_name("an enumerator name");
         enumerator.attrs = parse_attributes();
 

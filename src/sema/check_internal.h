@@ -4,7 +4,9 @@
 
 #pragma once
 
+#include <array>
 #include <deque>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -16,9 +18,38 @@
 // Private to the type checker: the Checker class shared by check.cpp (traversal, statements, must-use),
 // check_expr.cpp (expression types, auto-deref), check_type.cpp (semantic types, member lookup), check_impl.cpp
 // (trait conformance, method calls), check_compose.cpp (composed fields, designated initializers) and
-// check_results.cpp (multiple return values) and check_inline.cpp (inlining).
+// check_results.cpp (multiple return values), check_inline.cpp (inlining), check_constant.cpp (the values of integer
+// constants) and check_exact.cpp ([[exact]] parameters).
 
 namespace cove {
+
+/**
+ * An integer constant expression's value as the checker knows it (spec 7.13): Known, None for an expression that is no
+ * constant Cove evaluates, or why a constant has no value Cove can give: C leaves it undefined (Undefined), C leaves it
+ * to the implementation, which may choose differently from another (Implementation), or Cove does not evaluate what it
+ * depends on (Unevaluated).
+ */
+struct ConstantValue {
+    enum class State : uint8_t { None, Known, Undefined, Implementation, Unevaluated };
+    State state = State::None;
+    WideInt value = 0;              // Known
+    const SemType *type = nullptr;  // Known: its C type, an integer builtin or an enum
+};
+
+/**
+ * The byte of a character constant without a prefix that holds one byte or one escape sequence, `'a'`, `'\n'` or
+ * `'\xC3'` (C23 6.4.4.5); nullopt for any other, as `'ab'`, `'é'` or `u8'a'`.
+ */
+std::optional<unsigned char> single_character(const std::string &text);
+
+/** The declarations of a called function that may mark its parameters [[exact]]: its first one and its definition. */
+using ExactDeclarations = std::array<const Decl *, 2>;
+
+/** `function`'s first declaration and its definition, or two nulls for a callee that is no Cove function (spec 7.13). */
+ExactDeclarations declarations_of(const Symbol *function);
+
+/** Whether parameter `index` of the called function, a method's `self` being 0, is [[exact]] in either declaration. */
+bool exact_parameter(const ExactDeclarations &declarations, size_t index);
 
 /** The first type parameter `type` is or holds, through pointers, function types and instances; else null. */
 const SemType *type_param_in(const SemType *type);
@@ -168,7 +199,7 @@ private:
     void check_definitions(DeclGroup *group);
     void check_group(DeclGroup *group);
     void check_type_exprs(Type *type);     // mirrors Resolver::resolve_type
-    void check_derived_exprs(Type *type);  // mirrors Resolver::resolve_derived (array sizes, parameter types)
+    void check_derived_exprs(Type *type, bool declares_function = false);  // mirrors Resolver::resolve_derived
     void check_base_exprs(Type *type);     // mirrors Resolver::resolve_base
     void check_tag(TagDecl *tag);          // member groups and enumerator values
     void check_initializer(Initializer *init, const SemType *target);
@@ -240,13 +271,33 @@ private:
     static bool reject_type_parameter(const SemType *operand, const SemType *other, const Loc &loc,
                                       const std::string &what);
     static void check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc);
-    void check_call_arguments(const Expr *call, const SemType *function, size_t skipped);
+    void check_call_arguments(const Expr *call, const SemType *function, size_t skipped,
+                              const ExactDeclarations &declarations);
     static void report_argument_count(const Expr *call, size_t needed, size_t given, bool at_least);
     const SemType *generic_type(Expr *expr);
     const SemType *integer_literal_type(const std::string &text);
     const SemType *float_literal_type(const std::string &text);
     void convert_literal_to_str(Expr *expr, const SemType *target);
-    void convert_literal_arguments(Expr *call);
+
+    // check_exact.cpp: [[exact]] parameters (spec 7.13)
+    void check_exact_argument(const Expr *arg, const SemType *param, size_t position, const std::string &callee);
+    void check_exact_branches(const Expr *leaf, const SemType *param, size_t position, const std::string &callee);
+    bool fits_as_constant(const Expr *leaf, const SemType *to, const std::string &argument);
+
+    // check_constant.cpp: the values of integer constants (spec 7.13)
+    ConstantValue constant_value(const Expr *expr);
+    ConstantValue named_constant(const NamePath &path);
+    ConstantValue cast_constant(const Expr *expr);
+    ConstantValue unary_constant(const Expr *expr);
+    ConstantValue binary_constant(const Expr *expr);
+    ConstantValue logical_constant(const Expr *expr);
+    ConstantValue computing(ConstantValue value);
+    const SemType *integer_type_of(const SemType *type);
+    const std::vector<ConstantValue> &enum_values(const TagDecl &tag);
+    const SemType *enum_constants_type(const TagDecl &tag);
+    /** The type an enumerator has outside its enum's list (C23 6.7.2.2), `int` when Cove cannot tell it (spec 7.13). */
+    const SemType *enumerator_type(const Enumerator &enumerator);
+    ConstantValue enumerator_value(const Enumerator &enumerator);
 
     // check_type.cpp
     const SemType *lower_type(Type *type);
@@ -374,6 +425,12 @@ private:
 
     /** The fields swizzle_member returns, one per swizzle checked; a deque keeps them in place (spec 7.11). */
     std::deque<Field> _swizzles;
+
+    /** Each enum's enumerator values, in order, filled by enum_values; partly built while one is evaluated. */
+    std::unordered_map<const TagDecl *, std::vector<ConstantValue>> _enum_values;
+
+    /** The `constexpr` objects whose initializers are being evaluated, so a cycle gives None (spec 7.13). */
+    std::unordered_set<const Decl *> _constants_in_progress;
 
     std::unordered_map<const Decl *, const SemType *> _decl_types;
     std::unordered_set<const Decl *> _decls_in_progress;

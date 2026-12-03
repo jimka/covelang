@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
+#include <string_view>
 
 namespace cove {
 
@@ -67,22 +69,6 @@ FloatRank float_rank(BuiltinKind kind) {
     }
 
     return kind == BuiltinKind::LongDouble ? FloatRank::LongDouble : FloatRank::NotFloating;
-}
-
-/** True for unsigned integer builtins and `bool`. */
-bool is_unsigned_builtin(BuiltinKind kind) {
-    return kind == BuiltinKind::Bool || kind == BuiltinKind::UnsignedChar || kind == BuiltinKind::UnsignedShort ||
-           kind == BuiltinKind::UnsignedInt || kind == BuiltinKind::UnsignedLong ||
-           kind == BuiltinKind::UnsignedLongLong || kind == BuiltinKind::UnsignedInt128 ||
-           kind == BuiltinKind::UnsignedBitInt;
-}
-
-/** The width of an integer type in bits, its sign bit included (C23 6.2.6.2), on LP64 for the standard ones. */
-uint32_t integer_width(const SemType *type) {
-    // By IntegerRank: LP64's sizes, the C ABI of every 64-bit platform Cove targets (spec 2.7), as lane_size's.
-    constexpr std::array<uint32_t, 7> WIDTHS = {1, 8, 16, 32, 64, 64, 128};
-
-    return is_bit_int(type) ? type->bits : WIDTHS.at(static_cast<size_t>(integer_rank(type->builtin)));
 }
 
 /**
@@ -230,6 +216,20 @@ bool results_types_match(const SemType *a, const SemType *b) {
 
 } // namespace
 
+bool is_unsigned_builtin(BuiltinKind kind) {
+    return kind == BuiltinKind::Bool || kind == BuiltinKind::UnsignedChar || kind == BuiltinKind::UnsignedShort ||
+           kind == BuiltinKind::UnsignedInt || kind == BuiltinKind::UnsignedLong ||
+           kind == BuiltinKind::UnsignedLongLong || kind == BuiltinKind::UnsignedInt128 ||
+           kind == BuiltinKind::UnsignedBitInt;
+}
+
+uint32_t integer_width(const SemType *type) {
+    // By IntegerRank: LP64's sizes, the C ABI of every 64-bit platform Cove targets (spec 2.7), as lane_size's.
+    constexpr std::array<uint32_t, 7> WIDTHS = {1, 8, 16, 32, 64, 64, 128};
+
+    return is_bit_int(type) ? type->bits : WIDTHS.at(static_cast<size_t>(integer_rank(type->builtin)));
+}
+
 /**
  * The bytes of one lane of builtin `kind`, or 0 if it is no lane type (spec 7.11). The sizes are LP64's, the C ABI of
  * every 64-bit platform Cove targets; the frontend needs them only to count `vector_size`'s lanes and apply the limit.
@@ -245,6 +245,143 @@ size_t lane_size(BuiltinKind kind) {
     const auto *row = std::ranges::find(SIZES, kind, &std::pair<BuiltinKind, size_t>::first);
 
     return row != SIZES.end() ? row->second : 0;
+}
+
+namespace {
+
+/** The largest `char` every 64-bit target holds: CHAR_MAX where `char` is signed, the smaller of the two (spec 7.13). */
+constexpr WideInt PORTABLE_CHAR_MAX = 127;
+
+/** FLT_MANT_DIG of IEEE binary32, the `float` of every target Cove has. */
+constexpr int FLOAT_SIGNIFICAND_BITS = 24;
+
+/**
+ * DBL_MANT_DIG of IEEE binary64, and the least significand a 64-bit target's `long double` has (64 bits on x86-64, 113
+ * on AArch64 Linux, 53 on Apple), so it serves both.
+ */
+constexpr int DOUBLE_SIGNIFICAND_BITS = 53;
+
+/** The magnitude of a WideInt, which holds that of the most negative value too. */
+__extension__ typedef unsigned __int128 WideMagnitude;
+
+/** The bits `value` needs, as std::bit_width counts them, which takes no 128-bit type. */
+int wide_bit_width(WideMagnitude value) {
+    int bits = 0;
+
+    for (; value != 0; value >>= 1) {
+        bits++;
+    }
+
+    return bits;
+}
+
+} // namespace
+
+bool holds_integer(const SemType *type, WideInt value) {
+    if (type->kind != SemKind::Builtin) {
+        return false;
+    }
+
+    // The value's significant bits, its trailing zeros dropped, fit a significand when every bit up to the lowest set
+    // one does; even a 128-bit magnitude is below FLT_MAX, so the exponent always fits.
+    if (is_floating(type)) {
+        WideMagnitude magnitude = value < 0 ? -static_cast<WideMagnitude>(value) : static_cast<WideMagnitude>(value);
+
+        while (magnitude != 0 && (magnitude & 1) == 0) {
+            magnitude >>= 1;
+        }
+
+        int significand = type->builtin == BuiltinKind::Float ? FLOAT_SIGNIFICAND_BITS : DOUBLE_SIGNIFICAND_BITS;
+
+        return wide_bit_width(magnitude) <= significand;
+    }
+
+    if (type->builtin == BuiltinKind::Char) {
+        return value >= 0 && value <= PORTABLE_CHAR_MAX;
+    }
+
+    bool is_unsigned = is_unsigned_builtin(type->builtin);
+
+    if (!is_integer(type) || (value < 0 && is_unsigned)) {
+        return false;
+    }
+
+    // A negative value -m needs the bits of m - 1, `~value`, beside the sign bit.
+    WideMagnitude bits = static_cast<WideMagnitude>(value < 0 ? ~value : value);
+
+    return static_cast<uint32_t>(wide_bit_width(bits)) <= integer_width(type) - (is_unsigned ? 0 : 1);
+}
+
+bool holds_every_value(const SemType *to, const SemType *from) {
+    bool floating = is_floating(to) && is_floating(from) && float_rank(from->builtin) <= float_rank(to->builtin);
+
+    if (same_type(to, from) || floating) {
+        return true;
+    }
+
+    // The widest range computed here, that of a 126-bit unsigned type, keeps its maximum below WideInt's.
+    constexpr uint32_t WIDEST_RANGE = 126;
+    bool is_unsigned = from->kind == SemKind::Builtin && is_unsigned_builtin(from->builtin);
+
+    if (!is_integer(from) || from->kind != SemKind::Builtin || integer_width(from) > WIDEST_RANGE) {
+        return false;
+    }
+
+    WideInt max = (WideInt{1} << (integer_width(from) - (is_unsigned ? 0 : 1))) - 1;
+    WideInt min = is_unsigned ? 0 : -max - 1;
+
+    if (from->builtin == BuiltinKind::Char) {
+        min = INT8_MIN;
+        max = UINT8_MAX;
+    }
+
+    return holds_integer(to, min) && holds_integer(to, max);
+}
+
+std::string decimal_text(WideInt value) {
+    constexpr int DECIMAL = 10;
+    std::string digits;
+
+    for (WideInt rest = value; rest != 0 || digits.empty(); rest /= DECIMAL) {
+        WideInt digit = rest % DECIMAL;
+        digits.insert(digits.begin(), static_cast<char>('0' + (digit < 0 ? -digit : digit)));
+    }
+
+    return (value < 0 ? "-" : "") + digits;
+}
+
+std::optional<uint64_t> integer_literal_value(const std::string &written) {
+    std::string digits = written;
+    std::erase(digits, '\'');  // C23's digit separators
+    std::string_view text = digits;
+
+    while (!text.empty() && std::string_view("uUlL").find(text.back()) != std::string_view::npos) {
+        text.remove_suffix(1);
+    }
+
+    // C's integer literal prefixes (C23 6.4.4.1): `0x` hexadecimal, `0b` binary, a leading `0` octal.
+    constexpr size_t PREFIX_LENGTH = 2;  // `0x` and `0b` are two characters
+    constexpr int DECIMAL = 10;
+    constexpr int HEXADECIMAL = 16;
+    constexpr int BINARY = 2;
+    constexpr int OCTAL = 8;
+
+    int base = DECIMAL;
+    bool has_letter_prefix = text.size() > PREFIX_LENGTH && text[0] == '0' &&
+                             std::string_view("xXbB").find(text[1]) != std::string_view::npos;
+
+    if (has_letter_prefix) {
+        base = text[1] == 'x' || text[1] == 'X' ? HEXADECIMAL : BINARY;
+        text.remove_prefix(PREFIX_LENGTH);
+    } else if (text.size() > 1 && text[0] == '0') {
+        base = OCTAL;
+    }
+
+    uint64_t value = 0;
+    auto [end, status] = std::from_chars(text.data(), text.data() + text.size(), value, base);
+    bool parsed = status == std::errc{} && end == text.data() + text.size() && !text.empty();
+
+    return parsed ? std::optional<uint64_t>(value) : std::nullopt;
 }
 
 /** Store a type in the arena, once per structure, so equal types are the same pointer (instances are keyed by it). */

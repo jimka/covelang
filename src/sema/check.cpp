@@ -4,6 +4,8 @@
 
 #include "sema/check.h"
 
+#include <algorithm>
+
 #include "sema/check_internal.h"
 #include "support/diag.h"
 
@@ -79,7 +81,9 @@ void Checker::check_group(DeclGroup *group) {
     check_expr(group->align_expr);
 
     for (Decl *decl : group->decls) {
-        check_derived_exprs(decl->type);
+        // Only the parameters of a function declared at file scope, in an impl or in a trait may be [[exact]].
+        check_derived_exprs(decl->type,
+                            decl->is_function() && (group->storage & STORAGE_TYPEDEF) == 0 && _function == nullptr);
         check_expr(decl->bit_width);
         // Also reports a vector typedef's problems when nothing uses it (spec 7.11).
         decl->sem = decl_type(decl);
@@ -98,18 +102,27 @@ void Checker::check_type_exprs(Type *type) {
     check_base_exprs(innermost(type));
 }
 
-/** Check the expressions inside the layers a declarator added: array sizes and parameter types. */
-void Checker::check_derived_exprs(Type *type) {
-    while (type != nullptr && is_derived(type->kind)) {
+/**
+ * Check the expressions inside the layers a declarator added: array sizes and parameter types. A parameter marked
+ * [[exact]] is an error but in the first layer of a function's own declaration, `declares_function` (spec 7.13), as
+ * the rule sees only the calls of a declared function.
+ */
+void Checker::check_derived_exprs(Type *type, bool declares_function) {
+    for (bool own = declares_function; type != nullptr && is_derived(type->kind); type = type->base, own = false) {
         if (type->kind == TypeKind::Array) {
             check_expr(type->array_size);
         } else if (type->kind == TypeKind::Function) {
             for (Param &param : type->params) {
                 check_type_exprs(param.type);
+                const Attribute *exact = own ? nullptr : find_attribute(param.attrs, "exact");
+
+                if (exact != nullptr) {
+                    error(exact->loc, "'[[exact]]' marks a parameter of a function declared at file scope, in an "
+                                      "impl or in a trait; a function pointer, a typedef or a block-scope declaration "
+                                      "takes none (spec 7.13)");
+                }
             }
         }
-
-        type = type->base;
     }
 }
 
@@ -345,6 +358,20 @@ const Symbol *Checker::called_function(const Expr *call) {
                           callee->name.sym->kind == SymbolKind::Function;
 
     return names_function ? callee->name.sym : nullptr;
+}
+
+ExactDeclarations declarations_of(const Symbol *function) {
+    return function != nullptr ? ExactDeclarations{function->decl, function->definition} : ExactDeclarations{};
+}
+
+bool exact_parameter(const ExactDeclarations &declarations, size_t index) {
+    auto marks = [index](const Decl *decl) {
+        bool has = decl != nullptr && decl->is_function() && index < decl->type->params.size();
+
+        return has && find_attribute(decl->type->params[index].attrs, "exact") != nullptr;
+    };
+
+    return std::ranges::any_of(declarations, marks);
 }
 
 /** True if the function's declaration or definition carries `[[discardable]]`, on the group or the declarator. */

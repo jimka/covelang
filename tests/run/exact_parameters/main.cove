@@ -1,0 +1,44 @@
+// [[exact]] parameters (spec 7.13): calls whose arguments take no conversion compile, and the generated C has no
+// attribute of Cove's, which the strict C flags would reject.
+import std::io;
+import std::libc::stdint;
+
+#define LIMIT 200
+
+enum Color { RED, GREEN, BLUE }
+
+static constexpr int STEP = 3;
+
+/** Whether two bytes are equal. */
+static bool same_byte([[exact]] uint8_t got, [[exact]] uint8_t expected) {
+    return got == expected;
+}
+
+/** Whether two addresses are equal. */
+static bool same_address([[exact]] const void *got, [[exact]] const void *expected) {
+    return got == expected;
+}
+
+/** The name of a colour. */
+static const char *name([[exact]] enum Color c) {
+    return c == RED ? "red" : c == GREEN ? "green" : "blue";
+}
+
+/** Twice a long. */
+static long twice([[exact]] long v) {
+    return 2 * v;
+}
+
+int main(void) {
+    uint8_t b = 200;
+    long l = 21;
+    bool odd = l % 2 != 0;
+    int i = 0;
+
+    io::printf("%d %d %d\n", same_byte(b, 200), same_byte(b, b), same_byte(b, LIMIT));
+    io::printf("%d %d\n", same_byte(b, odd ? b : 0), same_address(&i, &i));
+    io::printf("%s %s\n", name(GREEN), name(BLUE));
+    io::printf("%ld %ld %ld\n", twice(l), twice(STEP), twice(4294967296));
+
+    return 0;
+}

@@ -16,7 +16,6 @@
 
 #include "backend/c_printer.h"
 #include "backend/instances.h"
-#include "lex/lexer.h"
 #include "sema/tests.h"
 #include "support/diag.h"
 
@@ -1005,16 +1004,6 @@ MacroSave saved_macros(const Program &program, const std::set<std::string> &name
     return lines;
 }
 
-/**
- * Around a test file's own code in a test build (spec 7.8): a narrowing conversion is an error, so that equal<int> of a
- * long cannot pass by converting it. gcc and clang both read these; -Wsign-conversion is left off, as `5` for a size_t
- * would need a cast. An `#include` of the test file is printed outside them, as a header is no test code.
- */
-constexpr std::string_view TEST_CODE_START = "#pragma GCC diagnostic push\n"
-                                             "#pragma GCC diagnostic error \"-Wconversion\"\n"
-                                             "#pragma GCC diagnostic ignored \"-Wsign-conversion\"\n";
-constexpr std::string_view TEST_CODE_END = "#pragma GCC diagnostic pop\n";
-
 /** The generated main of a test build; no module's file is named so, as a module name never holds `-`. */
 constexpr const char *TEST_MAIN_FILE = "cove-test-main.c";
 
@@ -1025,10 +1014,8 @@ constexpr const char *TEST_MAIN_FILE = "cove-test-main.c";
  * then its code. The copies follow the code, so printing that finds them, and see every declaration of the file: those
  * of its own generics with the macros restored as they stood at each generic's place, those of other modules' generics
  * as their modules' checks saw them. The includes at the top come last, since copies decide them.
- *
- * @param is_test_code - a test file of a test build: its own code makes a narrowing conversion an error (spec 7.8).
  */
-PendingFile emit_module_source(const Program &program, const Module &module, Instances &instances, bool is_test_code) {
+PendingFile emit_module_source(const Program &program, const Module &module, Instances &instances) {
     instances.start_module();
     CWriter hoisted;
 
@@ -1041,7 +1028,6 @@ PendingFile emit_module_source(const Program &program, const Module &module, Ins
     CWriter declarations;
     std::string stdarg = emit_declarations(declarations, module, true) ? "#include <stdarg.h>\n" : "";
     CWriter code;
-    code.write(is_test_code ? TEST_CODE_START : "");
 
     // A copy of the module's own generic means the macros as they stand at its generic's place, after the own lines in
     // place above it (spec 8.5): the macros of the names the module spells are saved there, when such a line follows,
@@ -1074,21 +1060,14 @@ PendingFile emit_module_source(const Program &program, const Module &module, Ins
             continue;
         }
 
-        bool header = is_test_code && group->kind == GroupKind::Directive && is_include_directive(group->directive);
-        code.write(header ? TEST_CODE_END : "");
-
         if (group->kind == GroupKind::StaticAssert) {
             code.sync(group->loc);
             code.write(group_text(*group, 0) + "\n");
         } else {
             emit_top_level_group(code, *group, place);
         }
-
-        code.write(header ? TEST_CODE_START : "");
     }
 
-    // The copies stay outside: production generics must compile as they do in a normal build.
-    code.write(is_test_code ? TEST_CODE_END : "");
     GenericCopies copies = emit_generic_copies(program, module, instances);
 
     if (hoisted.text().empty() && code.text().empty() && copies.definitions.empty()) {
@@ -1203,8 +1182,7 @@ bool emit_program(Program &program, const std::string &out_dir, std::vector<std:
     std::vector<std::pair<PendingFile, PendingFile>> modules;  // per module, its header and its .c
 
     for (const auto &module : program.modules) {
-        PendingFile source =
-            emit_module_source(program, *module, instances, program.is_test_build() && is_test_module(*module));
+        PendingFile source = emit_module_source(program, *module, instances);
         modules.emplace_back(emit_module_header(program, *module, instances), std::move(source));
     }
 
