@@ -1,5 +1,5 @@
-# Builds the container images of the Dockerfile and runs the test suite in them; a version tag also publishes them
-# to ghcr.io/jimka/cove (docs/build.md, Container images).
+# Builds the container image of the Dockerfile and runs the test suite in it; a version tag also publishes it to
+# ghcr.io/jimka/cove (docs/build.md, Container images).
 name: CI
 
 on:
@@ -50,15 +50,5 @@ jobs:
           tags: |
             ghcr.io/jimka/cove:${{ steps.version.outputs.version }}
             ghcr.io/jimka/cove:latest
-          labels: org.opencontainers.image.version=${{ steps.version.outputs.version }}
-          cache-from: type=gha
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          target: cove-clang
-          push: true
-          tags: |
-            ghcr.io/jimka/cove:${{ steps.version.outputs.version }}-clang
-            ghcr.io/jimka/cove:clang
           labels: org.opencontainers.image.version=${{ steps.version.outputs.version }}
           cache-from: type=gha

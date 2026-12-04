@@ -33,8 +33,8 @@ touch build/kept
 fails "'--release' belongs to 'cove deps', 'cove emit', 'cove check', 'cove build', 'cove run', 'cove test' and \
 'cove query'" "$COVE" clean --release
 [ "$status" -eq 2 ]
-fails "'--cc' belongs to 'cove deps', 'cove emit', 'cove check', 'cove build', 'cove run', 'cove test' and 'cove \
-query'" "$COVE" init --cc gcc fresh
+fails "cove: error: the option '--cc' is gone: Cove builds with '" "$COVE" init --cc gcc fresh
+[[ $stderr == *"', the clang of the LLVM installation its libclang comes from (docs/build.md)"* ]]
 [ "$status" -eq 2 ]
 test -e build/kept
 test ! -e fresh

@@ -15,7 +15,7 @@ prints "hello from greet" "$COVE" run --release
 
 # The flag follows the -I options and precedes the profile's cflags in the compile command and -lm in the link.
 grep -q -- ' -I source -g -gdwarf-4 -gno-column-info -flto=auto -DNDEBUG -O2$' build/release/obj/command
-grep -q -- ' -flto=auto -g -gdwarf-4 -gno-column-info -Wl,--compress-debug-sections=zlib -lm$' build/release/obj/command
+grep -q -- ' -flto=auto -Wl,--compress-debug-sections=zlib -lm$' build/release/obj/command
 prints "hello from greet" "$COVE" run
 [ "$(lto_lines debug)" -eq 0 ]
 
@@ -30,7 +30,7 @@ END
 "$COVE" build --release
 [ "$(lto_lines release)" -eq 2 ]
 grep -q -- ' -flto=auto -DNDEBUG -O1$' build/release/obj/command
-grep -q -- ' -flto=auto -g -gdwarf-4 -gno-column-info -Wl,--compress-debug-sections=zlib -L\. -Lsource -lm$' build/release/obj/command
+grep -q -- ' -flto=auto -Wl,--compress-debug-sections=zlib -L\. -Lsource -lm$' build/release/obj/command
 
 # lto = false removes it, and the changed commands compile both objects again.
 echo 'lto = false' >>cove.project

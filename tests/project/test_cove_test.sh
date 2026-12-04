@@ -271,7 +271,6 @@ COVE
 STRICT=(--cflag -pedantic-errors --cflag -Werror --cflag -Wall --cflag -Wextra --cflag -Wstrict-prototypes
     --cflag -Wmissing-prototypes --cflag -Wmissing-declarations --cflag -Wold-style-definition
     --cflag -Wredundant-decls --cflag -Wcast-qual --cflag -Wwrite-strings --cflag -Wundef --cflag -Wformat=2)
-probe='int main(void) { double d = 1; auto p = &d; return (int)*p - 1; }'
 
 # expect TEXT: the last run's output contains TEXT.
 expect() {
@@ -284,58 +283,54 @@ verdict() {
         { printf 'no "FAIL %s: %s" in:\n%.4000s\n' "$1" "$2" "$out" >&2; return 1; }
 }
 
-for cc in gcc clang; do
-    echo "$probe" | "$cc" -std=c2x -pedantic-errors -Werror -fsyntax-only -x c - 2>/dev/null || continue
-
-    for profile in "" --release; do
-        # $profile is unquoted on purpose: it is one option or none.
-        out=$(timeout 60 "$COVE" test $profile --timeout 1 --cc "$cc" "${STRICT[@]}" </dev/null | cut -c1-300 | uniq)
-        expect "6 passed, 28 failed, 1 skipped"
-        expect "source/runner/bad_test.cove:11: check failed: test::check(test::opaque<int>(1) == 2);"
-        expect "case 7"
-        expect "       got: 250"
-        expect "  expected: 100"
-        expect 'got: "a"b" (3 bytes)'
-        expect "// ??/ in a comment"
-        expect "got: (null)"
-        expect "  error: out of memory"
-        expect "before the crash"
-        verdict crashes "Segmentation fault"
-        verdict aborts "Aborted"
-        verdict exits_early "exit status 0 before the test returned"
-        verdict fakes_a_pass "exit status 96 before the test returned"
-        verdict no_abort "expected an abort, but the test returned"
-        verdict aborts_otherwise 'aborted, but printed no "the expected abort" after expect_abort'
-        verdict prints_before_expecting 'aborted, but printed no "the expected abort" after expect_abort'
-        verdict crashes_instead "expected an abort, got Segmentation fault"
-        verdict fails_then_aborts "a check failed"
-        verdict skips_after_a_failure "a check failed"
-        verdict checks_in_a_child "a check failed"
-        expect "source/runner/bad_test.cove:74: check failed: test::check(test::opaque<int>(1) == 2);"
-        verdict checks_through_a_pointer "a check failed"
-        expect "source/runner/bad_test.cove:84: check failed: (void)f(test::opaque<int>(1) == 2);"
-        verdict requires_in_parentheses "a check failed"
-        expect "source/runner/bad_test.cove:88: check failed: (test::require)(test::opaque<int>(1) == 2);"
-        verdict exits_after_returning "exit status 3 after the test returned"
-        verdict exits_instead "expected an abort, got exit status 3"
-        verdict expects_too_much "expect_abort's text is longer than 256 bytes"
-        verdict points_stderr_elsewhere \
-            "expect_abort cannot tell where the test's output stands: descriptor 2 is not the log cove's runner opened"
-        verdict reopens_stderr \
-            "expect_abort cannot tell where the test's output stands: descriptor 2 is not the log cove's runner opened"
-        verdict reassigns_stderr \
-            "expect_abort cannot tell where the test's output stands: the stderr stream does not write to descriptor 2"
-        verdict checks_in_a_helper "a check failed"
-        test "$(grep -c 'bad_test.cove:92: check failed: static test::Outcome positive' <<<"$out")" = 1
-        test "$(grep -c 'bad_test.cove:94: check failed' <<<"$out")" = 0
-        verdict cancels_alarm "timed out after 1 s"
-        verdict ignores_alarm "timed out after 1 s"
-        verdict prints_forever "printed more than 1 MiB"
-        expect "skipped: not here"
-        [[ $out != *"after a require in parentheses"* ]]
-        [[ $out != *"after require"* ]]
-        [[ $out != *"after succeeded"* ]]
-    done
+for profile in "" --release; do
+    # $profile is unquoted on purpose: it is one option or none.
+    out=$(timeout 60 "$COVE" test $profile --timeout 1 "${STRICT[@]}" </dev/null | cut -c1-300 | uniq)
+    expect "6 passed, 28 failed, 1 skipped"
+    expect "source/runner/bad_test.cove:11: check failed: test::check(test::opaque<int>(1) == 2);"
+    expect "case 7"
+    expect "       got: 250"
+    expect "  expected: 100"
+    expect 'got: "a"b" (3 bytes)'
+    expect "// ??/ in a comment"
+    expect "got: (null)"
+    expect "  error: out of memory"
+    expect "before the crash"
+    verdict crashes "Segmentation fault"
+    verdict aborts "Aborted"
+    verdict exits_early "exit status 0 before the test returned"
+    verdict fakes_a_pass "exit status 96 before the test returned"
+    verdict no_abort "expected an abort, but the test returned"
+    verdict aborts_otherwise 'aborted, but printed no "the expected abort" after expect_abort'
+    verdict prints_before_expecting 'aborted, but printed no "the expected abort" after expect_abort'
+    verdict crashes_instead "expected an abort, got Segmentation fault"
+    verdict fails_then_aborts "a check failed"
+    verdict skips_after_a_failure "a check failed"
+    verdict checks_in_a_child "a check failed"
+    expect "source/runner/bad_test.cove:74: check failed: test::check(test::opaque<int>(1) == 2);"
+    verdict checks_through_a_pointer "a check failed"
+    expect "source/runner/bad_test.cove:84: check failed: (void)f(test::opaque<int>(1) == 2);"
+    verdict requires_in_parentheses "a check failed"
+    expect "source/runner/bad_test.cove:88: check failed: (test::require)(test::opaque<int>(1) == 2);"
+    verdict exits_after_returning "exit status 3 after the test returned"
+    verdict exits_instead "expected an abort, got exit status 3"
+    verdict expects_too_much "expect_abort's text is longer than 256 bytes"
+    verdict points_stderr_elsewhere \
+        "expect_abort cannot tell where the test's output stands: descriptor 2 is not the log cove's runner opened"
+    verdict reopens_stderr \
+        "expect_abort cannot tell where the test's output stands: descriptor 2 is not the log cove's runner opened"
+    verdict reassigns_stderr \
+        "expect_abort cannot tell where the test's output stands: the stderr stream does not write to descriptor 2"
+    verdict checks_in_a_helper "a check failed"
+    test "$(grep -c 'bad_test.cove:92: check failed: static test::Outcome positive' <<<"$out")" = 1
+    test "$(grep -c 'bad_test.cove:94: check failed' <<<"$out")" = 0
+    verdict cancels_alarm "timed out after 1 s"
+    verdict ignores_alarm "timed out after 1 s"
+    verdict prints_forever "printed more than 1 MiB"
+    expect "skipped: not here"
+    [[ $out != *"after a require in parentheses"* ]]
+    [[ $out != *"after require"* ]]
+    [[ $out != *"after succeeded"* ]]
 done
 
 # The exit status, and one test: an exact name wins over the longer ones that contain it, as skips_after_a_failure
@@ -430,7 +425,7 @@ case_fails() {
     cp source/limits.cove case/source/
     printf '[project]\nname = "case"\n' >case/cove.project
     printf '%b' "$3" >"case/source/$2"
-    (cd case && fails "$1" "$COVE" test --cc "${CC:-cc}")
+    (cd case && fails "$1" "$COVE" test)
 }
 
 case_fails "no *_test.cove files" other.cove 'int x;\n'
@@ -450,14 +445,14 @@ printf '[[test]] void f() {}\n' >case/source/util.cove
 printf 'import util;\n[[test]] void t() {}\n' >case/source/a_test.cove
 # A project's build gives no reason beyond the file's: the single file's reason is not its.
 (cd case && fails "source/util.cove:1:3: error: [[test]] marks an exported function 'void name()' with a body, at the \
-file scope of $marks: 'source/util.cove' is not a test file" "$COVE" test --cc "${CC:-cc}" &&
+file scope of $marks: 'source/util.cove' is not a test file" "$COVE" test &&
     [[ $stderr != *"single file"* ]])
 
 # A mark's error stops no later check, and cove check --tests still prints the index.
 printf 'struct S { int x; }\n[[test]] static void f(void) {}\n[[test]] void t() { struct S s = {}; (void)s.y; }\n' \
     >case/source/a_test.cove
 rm case/source/util.cove
-err=$(cd case && "$COVE" test --cc "${CC:-cc}" 2>&1 >/dev/null) && exit 1
+err=$(cd case && "$COVE" test 2>&1 >/dev/null) && exit 1
 [[ $err == *"$marks: 'f' is static"* && $err == *"a_test.cove:3:"*"no member named 'y'"* ]]
 out=$(cd case && "$COVE" check --tests --index 2>/dev/null) || true
 [[ $out == *"source/a_test.cove"* ]]
@@ -486,14 +481,14 @@ printf '%s\n' 'import std::test;' 'import std::libc::stdint;' 'import std::vec {
     '    test::equal<uint8_t>(test::opaque<uint8_t>(255), UINT8_MAX);' '    Vec<int> v = {};' \
     '    test::succeeded(v.push(narrow));' '    test::equal<size_t>(v.len(), 1);' \
     '    test::equal<const void *>(&narrow, &narrow);' '    v.free();' '}' >case/source/a_test.cove
-(cd case && "$COVE" test --cc "${CC:-cc}" | grep -q '^1 passed, 0 failed, 0 skipped$')
+(cd case && "$COVE" test | grep -q '^1 passed, 0 failed, 0 skipped$')
 case_fails "does not" a_test.cove \
     'import std::test;\n[[test]] void t() { char *p = nullptr; test::equal<char *>(p, p); }\n'
 
 # An attribute without a prefix is C23's or Cove's.
 case_fails "unknown attribute 'tset'" a_test.cove '[[tset]] void u() {}\n[[test]] void t() {}\n'
 printf '[[__maybe_unused__]] static int x;\n[[test]] void t() {}\n' >case/source/a_test.cove
-(cd case && "$COVE" test --cc "${CC:-cc}" | grep -q '^1 passed, 0 failed, 0 skipped$')
+(cd case && "$COVE" test | grep -q '^1 passed, 0 failed, 0 skipped$')
 
 # Every [[test]] and [[bench]] mark that no valid test takes is an error at the mark.
 valid='\n[[test]] void t() {}\n'
@@ -505,11 +500,11 @@ case_fails "[[bench]] marks" a_test.cove "trait T { [[bench]] void m(); }$valid"
 # the C compiler keeps there with the file's own imports, and a file that does not lex fails the run.
 printf '[[test]] void t() {}\n' >case/source/a_test.cove
 printf '[[test]] void t() {}\n' >case/source/a_tests.cove
-err=$(cd case && "$COVE" test --cc "${CC:-cc}" 2>&1 >/dev/null) && exit 1
+err=$(cd case && "$COVE" test 2>&1 >/dev/null) && exit 1
 [[ $err == *"source/a_tests.cove:1:3: error: [[test]] marks"*"$marks: 'source/a_tests.cove' is not a test file"* ]]
 rm case/source/a_tests.cove
 printf '"unterminated\n' >case/source/draft.cove
-(cd case && fails "unterminated string literal" "$COVE" test --cc "${CC:-cc}")
+(cd case && fails "unterminated string literal" "$COVE" test)
 rm case/source/draft.cove
 
 # scratch_test CONTENT [OPTIONS]: cove test, with OPTIONS, when source/scratch.cove, which no test imports, holds
@@ -517,7 +512,7 @@ rm case/source/draft.cove
 scratch_test() {
     printf '%b' "$1" >case/source/scratch.cove
     shift
-    (cd case && "$COVE" test --cc "${CC:-cc}" "$@" 2>&1 >/dev/null)
+    (cd case && "$COVE" test "$@" 2>&1 >/dev/null)
 }
 skipped='#if 0\n[[test]] void t() {}\n#endif\n'
 scratch_test "$skipped"
@@ -540,14 +535,14 @@ rm case/source/draft.cove
 printf '#if 1\n#error shared\n#endif\nint shared_value;\n' >case/source/shared.cove
 printf 'import shared;\n[[test]] void t() {}\n' >case/source/a_test.cove
 if out=$(scratch_test 'import shared;\n[[test]] void s() {}\n'); then exit 1; fi
-[ "$(grep -c 'error: #error shared' <<<"$out")" -eq 1 ]
+[ "$(grep -c 'error: shared' <<<"$out")" -eq 1 ]
 rm case/source/scratch.cove case/source/shared.cove
 printf '[[test]] void t() {}\n' >case/source/a_test.cove
 
 # A test whose log cannot be written is not started, and cove test says why.
 mkdir -p case/build/debug-test/case.0.log
 (cd case && fails "cannot start test 'a_test::t': cannot write 'build/debug-test/case.0.log': Is a directory" \
-    "$COVE" test --cc "${CC:-cc}")
+    "$COVE" test)
 rmdir case/build/debug-test/case.0.log
 
 # A helper module for tests is a test file without tests: no warning while a test file imports it, and the rules of
@@ -555,13 +550,13 @@ rmdir case/build/debug-test/case.0.log
 printf 'int seven() { return 7; }\n' >case/source/fixtures_test.cove
 printf 'import std::test;\nimport fixtures_test;\n[[test]] void t() { test::equal<int>(fixtures_test::seven(), 7); }\n' \
     >case/source/a_test.cove
-(cd case && "$COVE" test --cc "${CC:-cc}" >run 2>&1 && grep -q '^1 passed, 0 failed, 0 skipped$' run)
+(cd case && "$COVE" test >run 2>&1 && grep -q '^1 passed, 0 failed, 0 skipped$' run)
 test "$(grep -c 'has no \[\[test\]\] function' case/run)" = 0
 printf '[[export("seven")]] int seven() { return 7; }\n' >case/source/fixtures_test.cove
-(cd case && fails "takes no [[export]]" "$COVE" test --cc "${CC:-cc}")
+(cd case && fails "takes no [[export]]" "$COVE" test)
 printf '[[test]] void t() {}\n' >case/source/a_test.cove
 printf 'int seven() { return 7; }\n' >case/source/fixtures_test.cove
-(cd case && "$COVE" test --cc "${CC:-cc}" 2>&1 | grep -q "fixtures_test.cove:1:1: warning: this test file has no \[\[test\]\] function")
+(cd case && "$COVE" test 2>&1 | grep -q "fixtures_test.cove:1:1: warning: this test file has no \[\[test\]\] function")
 
 # Test files in a linked directory are found; a link to a directory inside the source root is not followed, and one
 # directory reached through two links is an error.
@@ -572,29 +567,33 @@ printf 'import std::test;\n[[test]] void t() { test::check(true); }\n' >case/sou
 cp case/source/runner/a_test.cove case/ext/linked_test.cove
 ln -s ../ext case/source/ext
 ln -s runner case/source/again
-(cd case && "$COVE" test --cc "${CC:-cc}" >run)
+(cd case && "$COVE" test >run)
 grep -q '^ok   ext::linked_test::t ' case/run
 grep -q '^2 passed, 0 failed, 0 skipped$' case/run
 ln -s ../ext case/source/ext2
-(cd case && fails "/case/ext' a second time; link a directory once" "$COVE" test --cc "${CC:-cc}")
+(cd case && fails "/case/ext' a second time; link a directory once" "$COVE" test)
 rm case/source/ext2
 mkdir case/ext/sub
 ln -s ../ext/sub case/source/sub
-(cd case && fails "/case/ext/sub' a second time; link a directory once" "$COVE" test --cc "${CC:-cc}")
+(cd case && fails "/case/ext/sub' a second time; link a directory once" "$COVE" test)
 
-# UBSan's first report ends the test, unless the user's own UBSAN_OPTIONS say otherwise.
-if echo 'int main(void) { return 0; }' | "${CC:-cc}" -fsanitize=undefined -x c - -o ubsan-probe 2>/dev/null; then
-    rm -rf case
-    mkdir -p case/source
-    printf '[project]\nname = "case"\n[profile.debug]\ncflags = ["-fsanitize=undefined"]\nldflags = ["-fsanitize=undefined"]\n' \
-        >case/cove.project
+# UBSan's first report ends the test, unless the user's own UBSAN_OPTIONS say otherwise; where clang has its runtime,
+# which a build of the project's program tells.
+rm -rf case
+mkdir -p case/source
+printf '[project]\nname = "case"\n[profile.debug]\ncflags = ["-fsanitize=undefined"]\nldflags = ["-fsanitize=undefined"]\n' \
+    >case/cove.project
+printf 'int main() {\n    return 0;\n}\n' >case/source/main.cove
+
+if (cd case && "$COVE" build >/dev/null 2>&1); then
+    rm case/source/main.cove
     printf 'import std::test;\nimport c "limits.h";\n[[test]] void t() {\n    int x = test::opaque<int>(INT_MAX);\n    test::equal<int>(x + 1, 0);\n}\n' \
         >case/source/a_test.cove
-    (cd case && fails "" "$COVE" test --cc "${CC:-cc}")
-    (cd case && "$COVE" test --cc "${CC:-cc}" >run) || true
+    (cd case && fails "" "$COVE" test)
+    (cd case && "$COVE" test >run) || true
     grep -q 'FAIL a_test::t (.*): exit status 1 before the test returned' case/run
     grep -q 'runtime error' case/run
-    (cd case && UBSAN_OPTIONS=halt_on_error=0 "$COVE" test --cc "${CC:-cc}" >run) || true
+    (cd case && UBSAN_OPTIONS=halt_on_error=0 "$COVE" test >run) || true
     grep -q 'FAIL a_test::t (.*): a check failed' case/run
 fi
 
@@ -606,9 +605,9 @@ printf '[project]\nname = "case"\n' >case/cove.project
 printf 'static inline int narrow(long x) { return x; }\n' >case/source/narrow.h
 printf 'import std::test;\nimport c "narrow.h";\nstatic int one() {\n    return 1;\n}\n[[test]] void t() { test::equal<int>(narrow(1), one()); }\n' \
     >case/source/a_test.cove
-(cd case && "$COVE" test --cc "${CC:-cc}" | grep -q '^1 passed, 0 failed, 0 skipped$')
+(cd case && "$COVE" test | grep -q '^1 passed, 0 failed, 0 skipped$')
 printf '[[test]] void u() { test::equal<int>(test::opaque<unsigned long>(4294967296UL), 0); }\n' >>case/source/a_test.cove
-(cd case && fails "takes no conversion" "$COVE" test --cc "${CC:-cc}")
+(cd case && fails "takes no conversion" "$COVE" test)
 
 # A constructor that points descriptor 2 at another file before main: the runner, which made the log, sees that the
 # file of expect_abort's offset is not the log, so an "x" printed before the call cannot pass.
@@ -632,7 +631,7 @@ import c "stdlib.h";
     abort();
 }
 COVE
-(cd case && "$COVE" test --cc "${CC:-cc}" >run) || true
+(cd case && "$COVE" test >run) || true
 grep -q "^FAIL a_test::t (.*): expect_abort cannot tell where the test's output stands: descriptor 2 is not the log" case/run
 
 # A test that removes its log before it aborts: the runner says it cannot read the log, not that nothing was printed.
@@ -650,7 +649,7 @@ import c "stdlib.h";
     abort();
 }
 COVE
-(cd case && "$COVE" test --cc "${CC:-cc}" >run) || true
+(cd case && "$COVE" test >run) || true
 grep -q "^FAIL a_test::t (.*): cannot read the test's log '.*case.0.log': No such file or directory$" case/run
 
 # [[test]] in a file that is no test file is an error in a normal build too.

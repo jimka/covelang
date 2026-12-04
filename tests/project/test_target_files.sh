@@ -4,30 +4,11 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# Target files (spec 2.7). The C compiler's answer to -dumpmachine with the build's flags picks the architecture. The
-# host's compiler answers for the host; target-cc stands for a compiler of another target, answering with the triple of
-# its last --target= flag, and compiles as cc does, without those flags, which gcc rejects.
+# Target files (spec 2.7). The triple libclang parses C for with the build's flags picks the architecture: the host's
+# without a --target= flag, and another with one.
 host=$(uname -m)
 other=$([ "$host" = x86_64 ] && echo aarch64 || echo x86_64)
-cat >target-cc <<'SH'
-#!/bin/sh
-triple=$(cc -dumpmachine)
-for arg; do
-    case $arg in --target=*) triple=${arg#--target=} ;; esac
-done
-for arg; do
-    shift
-    case $arg in
-    -dumpmachine) echo "$triple"; exit 0 ;;
-    --target=*) ;;
-    *) set -- "$@" "$arg" ;;
-    esac
-done
-exec cc "$@"
-SH
-chmod +x target-cc
-tcc=(--cc "$PWD/target-cc")
-foreign=("${tcc[@]}" --cflag "--target=$other-linux-gnu")
+foreign=(--cflag "--target=$other-linux-gnu")
 
 # exits CODE CMD...: CMD must exit with status CODE.
 exits() {
@@ -51,23 +32,23 @@ exits 16 "$COVE" run
 deps=$("$COVE" deps)
 [[ $deps == *"group (source/group.$host.cove)"* && $deps == *"main (source/main.cove)"* ]]
 
-# The compiler's answer picks another architecture; it sees the flags in order, the command line's after the
+# libclang's answer picks another architecture; it sees the flags in order, the command line's after the
 # project's.
 [[ $("$COVE" deps "${foreign[@]}") == *"group (source/group.cove)"* ]]
 [[ $("$COVE" deps "${foreign[@]}" --cflag "--target=$host-linux-gnu") == *"group (source/group.$host.cove)"* ]]
 cp cove.project cove.project.saved
 printf '[build]\ncflags = ["--target=%s-linux-gnu"]\n' "$other" >>cove.project
-[[ $("$COVE" deps "${tcc[@]}") == *"group (source/group.cove)"* ]]
-[[ $("$COVE" deps "${tcc[@]}" --cflag "--target=$host-linux-gnu") == *"group (source/group.$host.cove)"* ]]
+[[ $("$COVE" deps) == *"group (source/group.cove)"* ]]
+[[ $("$COVE" deps --cflag "--target=$host-linux-gnu") == *"group (source/group.$host.cove)"* ]]
 
 # The selected profile's cflags come after [build] cflags, and --release selects the release profile's.
 cp cove.project.saved cove.project
 printf '[profile.release]\ncflags = ["--target=%s-linux-gnu"]\n' "$other" >>cove.project
-[[ $("$COVE" deps "${tcc[@]}") == *"group (source/group.$host.cove)"* ]]
-[[ $("$COVE" deps "${tcc[@]}" --release) == *"group (source/group.cove)"* ]]
+[[ $("$COVE" deps) == *"group (source/group.$host.cove)"* ]]
+[[ $("$COVE" deps --release) == *"group (source/group.cove)"* ]]
 printf '[build]\ncflags = ["--target=%s-linux-gnu"]\n[profile.debug]\ncflags = ["--target=%s-linux-gnu"]\n' \
     "$other" "$host" >>cove.project
-[[ $("$COVE" deps "${tcc[@]}") == *"group (source/group.$host.cove)"* ]]
+[[ $("$COVE" deps) == *"group (source/group.$host.cove)"* ]]
 mv cove.project.saved cove.project
 
 # A single file has only its --cflags.

@@ -12,7 +12,7 @@ int compare_ints(const void *a, const void *b) {
     return (l > r) - (l < r);
 }
 
-void say(const char *format, ...) {
+[[gnu::format(printf, 1, 2)]] void say(const char *format, ...) {
     va_list args;
     va_start(args, format);
     vprintf(format, args);

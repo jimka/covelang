@@ -10,7 +10,7 @@ This document explains why Cove's features are shaped as they are: what each one
 - **A fixed list of C.** A Cove file holds the C that spec 7.1 lists, and every other form is an error that names the form to write ([spec 7.1](spec.md#71-supported-c)); [From C to Cove](from-c.md#c-that-cove-rejects) lists them.
 - **You pay only for what you use.** A feature you do not write costs nothing, in run time or in code size, and a library module you do not import adds nothing to the build.
 
-Compiling to C, instead of to machine code, gives Cove three things. Any C compiler's optimizer works on the result, so the code is as fast as the C compiler makes it. `#line` directives point debuggers and compiler errors back at the `.cove` source. And there is no new toolchain to trust: gcc 13 or clang 18 builds the output, and your build system can too ([From C to Cove](from-c.md#adopting-cove-file-by-file)).
+Compiling to C, instead of to machine code, gives Cove three things. Any C compiler's optimizer works on the result, so the code is as fast as the C compiler makes it. `#line` directives point debuggers and compiler errors back at the `.cove` source. And there is no new toolchain to trust: clang builds the output, and your build system can too ([From C to Cove](from-c.md#adopting-cove-file-by-file)).
 
 ## Modules
 
@@ -255,7 +255,7 @@ int config__max_of(struct config__Config *cfg) {
 
 **Why.** Following pointers that may be null is everyday C: a configuration with optional parts, a list whose next node may be missing, a lookup that may fail. The C repeats each step, `cfg && cfg->limits ? cfg->limits->max : 64`, and a step that is a call either runs twice or needs a variable declared before the statement. `?.` says once where a null pointer is expected, and `??` gives the default. Both are explicit: `.` still never tests, so code that knows its pointers are valid pays nothing. A chain that ends at an `int` has no `int` to give when a test fails, so it takes `?? default`, or `&` for an address, which can be null.
 
-**Cost.** The tests you would write by hand, and one temporary per tested value, which the C compiler keeps in a register. Each operand runs once. The generated C needs C23 `typeof_unqual`: gcc 13 or clang 16.
+**Cost.** The tests you would write by hand, and one temporary per tested value, which the C compiler keeps in a register. Each operand runs once. The generated C needs C23 `typeof_unqual`, which clang 20 has.
 
 **Not chosen.**
 
@@ -360,7 +360,7 @@ int main(void) {
 
 **Why.** C returns one value, so a second one goes through an out-parameter, and the call site no longer says what is an input and what is an output. A struct return is the C way to return two values, and a small one is passed in registers on common ABIs (a large one through a hidden pointer, as in hand-written C). Cove writes that struct for you and takes it apart at the call. Each function gets a struct of its own, so there is no shared tuple type to name, and C code can call the function and read `_0` and `_1`. The temporaries convert each value to its declared type, so the meaning is C23's own ([spec 7.4](spec.md#74-lowering)). Generic functions and the functions of generic impls may return several values too, each copy through a struct of its own, so a container's growth path can take and return its buffer and capacity as values, `(T *, size_t) grow<T>(T *data, size_t cap)`, which the C compiler keeps in registers on common ABIs, where a function that takes the container's address makes it keep them in memory.
 
-**Cost.** One struct return, as in hand-written C, and no allocation. The generated C needs `auto`, from C23: gcc 13 or clang 18.
+**Cost.** One struct return, as in hand-written C, and no allocation. The generated C needs `auto`, from C23, which clang 20 has.
 
 **Not chosen.**
 
@@ -422,7 +422,7 @@ long cleanup__sum_squares(int n) {
 - Go's function-scoped `defer`: a `defer` in a loop would need a run-time list.
 - `[[gnu::cleanup(f)]]`: one function on one variable, and not standard C.
 - A goto-cleanup chain in the generated C: a `defer` reached only on some paths needs a run-time flag.
-- Printing C2y's `_Defer`: gcc 13 and clang 18 lack it.
+- Printing C2y's `_Defer`: clang 20 lacks it.
 - Renaming later declarations instead of rejecting them: it would change the C names a debugger shows, and could not rename a C function such as `free` hidden by a local.
 - Labels inside a deferred statement: each copy would repeat them.
 - `errdefer`: left open ([spec 9](spec.md#9-open-questions)).
@@ -466,6 +466,7 @@ What libclang reports is kept, so no later decision guesses from text. Each C na
 - One types header shared by every module: every module's C would see every header and every header's macros, so a name a module cannot see would still compile, and a macro of one module's header would replace a name in another's code.
 - Reading `noreturn` from the declaration libclang prints: libclang 18 prints `[[noreturn]]` as `[[_Noreturn]]` and shows `[[gnu::noreturn]]` nowhere.
 - One tag per name for the whole program: a module whose C file only declares a tag would use members its C never sees, and with two definitions Cove would have to guess which one.
+- Supporting gcc as well: two C implementations answer differently (research/c-oracle.md, §3.3), and every answer would need the build's compiler to confirm it.
 
 ## Checked names and calls
 
@@ -490,19 +491,18 @@ int main(void) {
 }
 ```
 
-**Why.** A diagnostic is worth most where the code is written. Cove used to take any name it could not find for a C name and leave it to the C compiler, because it could not see everything C sees: a file's own `#include`s, the lines its `#if`s skip, and what only the C compiler knows, its builtins and predefined names. Each of those is now information Cove has: a file holds no `#include` (spec 7.1), the build's compiler decides its `#if`s, and a name nothing Cove reads declares is asked of that compiler after the module's C file; that compiler is the authority on what C accepts. So `__builtin_expect` and `__func__` stay valid without a list of builtins to keep up to date, and a typo is an error. The argument count comes from the prototype every call form already has.
+**Why.** A diagnostic is worth most where the code is written. Cove used to take any name it could not find for a C name and leave it to the C compiler, because it could not see everything C sees: a file's own `#include`s, the lines its `#if`s skip, and what only the C compiler knows, its builtins and predefined names. Each of those is now information Cove has: a file holds no `#include` (spec 7.1), libclang, the front end of the clang the build compiles with, decides its `#if`s, and a name nothing Cove reads declares is asked of libclang after the module's C file; that compiler is the authority on what C accepts. So `__builtin_expect` and `__func__` stay valid without a list of builtins to keep up to date, and a typo is an error. The argument count comes from the prototype every call form already has.
 
-**Cost.** A name that no header declares costs one run of the C compiler with `-fsyntax-only`, for every such name of the check at once, about 15 ms per module with `stdio.h` and `math.h`; its answers are kept in `cove-c-probe.cache`, so the next check runs no compiler. A program whose names Cove all finds never runs it.
+**Cost.** A name that no header declares costs one libclang question, a parse of the module's C file with the question after it, and its answer is kept in `cove-c-macros.cache`, so the next check asks nothing. A program whose names Cove all finds never asks.
 
 **Not chosen.**
 
-- A list of the compilers' builtins and predefined names: gcc publishes none, gcc and clang differ, and each release adds some.
-- Taking the lines libclang skips as those the C compiler skips: they differ wherever an `#if` tests the compiler, as `#ifdef __clang__` does. Since the build's compiler decides every `#if` before anything reads the file, names and argument counts follow it.
+- A list of the compiler's builtins and predefined names: each release adds some.
 - A run of the C compiler per name: a check of a program that uses std would start a process for each builtin std uses.
 
 ## Conditional code
 
-The C compiler decides which lines a file's `#if`s keep, before Cove reads the file, and Cove reads, checks and prints only those. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor).
+libclang, the front end of the C compiler, decides which lines a file's `#if`s keep, before Cove reads the file, and Cove reads, checks and prints only those. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor).
 
 ```cove
 // pick.cove
@@ -519,13 +519,13 @@ int pick__pick(void) {
 }
 ```
 
-**Why.** Cove used to read every line, also the branch the build skips, so the two `pick`s were defined twice, and code only one build compiles was checked in every build. Which lines a build keeps depends on its compiler and flags (`#ifdef __clang__`, `-DFAST`) and on its headers' macros, which only that compiler's preprocessor knows exactly, so it is asked. Every stage after it, libclang's reading of the file's own lines included, sees one file, the one the build compiles. An argument a macro drops in this build, as `assert`'s under `NDEBUG`, is not compiled either, so a release build does not check `assert(p == self._last)` for a field it no longer declares; how the macro's expansion uses each argument is read once per macro with the other macro probes (Checked macro calls, below).
+**Why.** Cove used to read every line, also the branch the build skips, so the two `pick`s were defined twice, and code only one build compiles was checked in every build. Which lines a build keeps depends on its compiler and flags (`#ifdef __clang__`, `-DFAST`) and on its headers' macros, which only that compiler's preprocessor knows exactly, so libclang, its own preprocessor, is asked. Every stage after it, libclang's reading of the file's own lines included, sees one file, the one the build compiles. An argument a macro drops in this build, as `assert`'s under `NDEBUG`, is not compiled either, so a release build does not check `assert(p == self._last)` for a field it no longer declares; how the macro's expansion uses each argument is read once per macro with the other macro probes (Checked macro calls, below).
 
 **Cost.** One run of the compiler with `-E` for every module with a conditional, kept in `cove-c-kept.cache` until the file's preprocessor lines, a file they include, the compiler or the flags change; a program with no conditional of its own never runs it. A build cannot go on without that compiler.
 
 **Not chosen.**
 
-- libclang's own decisions: libclang is clang, so `#ifdef __clang__` and `#if __GNUC__ >= 13` read differently from gcc, and code gcc compiles would silently go.
+- A run of the C compiler with `-E`: a process for every check, where libclang, the compiler's own front end, gives the same answer.
 - Evaluating `#if` in Cove: it repeats the preprocessor and still needs every header's macros.
 - Keeping the conditionals in the generated C: an exported `inline` body could then be checked one way and compiled another in a module that reads the condition otherwise.
 
@@ -604,7 +604,7 @@ int lib__scaled(int limit);
 **Not chosen.**
 
 - Reading roles from the expansion's text: it repeats C's grammar by guessing from neighbouring tokens.
-- libclang's cursors over declared markers: a reference is lost where the expansion is invalid with the marker's declaration, and libclang gives no record of how a name was looked up, so its diagnostics, whose texts are libclang 18's, are read.
+- libclang's cursors over declared markers: a reference is lost where the expansion is invalid with the marker's declaration, and libclang gives no record of how a name was looked up, so its diagnostics, whose texts are libclang 20's, are read.
 - Counting arguments from Cove's parse: it loses empty arguments and splits at no comma inside braces, as the preprocessor does.
 - Renaming colliding locals in the generated C: it silences what should be reported, and debuggers would show other names.
 
@@ -928,13 +928,13 @@ bool vectors__same_xy(vectors__Vec4 a, vectors__Vec4 b) {
 }
 bool vectors__same(vectors__Vec4 a, vectors__Vec4 b) {
     { [[maybe_unused]] typeof(int __attribute__((vector_size(4 * sizeof(int))))) t;
-      return ((t = (a == b)), (bool)COVE_VECTOR_TEST((t[0] & t[1] & t[2] & t[3]) != 0, ~(int128_t)t == 0)); }
+      return ((t = (a == b)), (bool)((t[0] & t[1] & t[2] & t[3]) != 0)); }
 }
 ```
 
-**Why.** Game math wants `a + b` on 2, 3 and 4 lanes and SIMD code wants it on 16 or 32; gcc and clang already compile their `vector_size` extension to SSE, AVX or NEON, so Cove types it rather than wrapping a library. A swizzle as a compound literal of lane reads compiles to the same single shuffle as `__builtin_shufflevector`, with no power-of-two limit. `==` gives one `bool` because `if (pos == target)` is what game code means, while the ordering comparisons keep SIMD's masks. A 3-lane vector takes 16 bytes because a register holds 4 lanes, and packed storage measured no slower. The lane count follows the type, so a vector needs no typedef and reads like the generic types beside it (`Stack<int>`, `Pair<float<2>>`), and `<` followed by a number was free after a type, since no type argument starts with a number and no C expression puts a type before `<`.
+**Why.** Game math wants `a + b` on 2, 3 and 4 lanes and SIMD code wants it on 16 or 32; clang already compiles the `vector_size` extension to SSE, AVX or NEON, so Cove types it rather than wrapping a library. A swizzle as a compound literal of lane reads compiles to the same single shuffle as `__builtin_shufflevector`, with no power-of-two limit. `==` gives one `bool` because `if (pos == target)` is what game code means, while the ordering comparisons keep SIMD's masks. A 3-lane vector takes 16 bytes because a register holds 4 lanes, and packed storage measured no slower. The lane count follows the type, so a vector needs no typedef and reads like the generic types beside it (`Stack<int>`, `Pair<float<2>>`), and `<` followed by a number was free after a type, since no type argument starts with a number and no C expression puts a type before `<`.
 
-**Cost.** None at run time beyond C's: the operators are the C compiler's. A value a lowering reads more than once costs a local the compiler keeps in a register. `==` costs a reduction over the mask: a few instructions for a mask of up to 16 bytes and 4 or more lanes, which gcc reads as one integer and clang turns into one mask move; with gcc, a wider mask costs a read per lane.
+**Cost.** None at run time beyond C's: the operators are the C compiler's. A value a lowering reads more than once costs a local the compiler keeps in a register. `==` costs a reduction over the mask, which clang turns into one mask move for a mask of up to 16 bytes.
 
 **Not chosen.**
 
@@ -944,8 +944,7 @@ bool vectors__same(vectors__Vec4 a, vectors__Vec4 b) {
 - `==` as C's mask: `if (a == b)` would not compile.
 - A statement expression `({ … })` for values read twice: not C23, as for `??`.
 - A generated typedef per vector type without one: a registry like the struct instances' for something `typeof` already spells.
-- One test for every compiler: reading the mask whole costs clang up to three instructions where it already turns the lane test into one mask move, as for `(b & 0x80) == 0`, and the lane test costs gcc a store per lane.
-- Reading a mask over 16 bytes in 8- or 16-byte pieces: gcc without AVX then compares the vectors one lane at a time, which is worse than the lane test.
+- Reading the mask whole as one integer: it costs clang up to three instructions where it already turns the lane test into one mask move, as for `(b & 0x80) == 0`.
 
 ## Generics
 
@@ -1103,7 +1102,7 @@ struct syntax__Point {
 struct syntax__Point syntax__origin;
 ```
 
-**Why.** Each rule removes an ambiguity that Cove's other features would otherwise inherit. If `struct A { … } a;` were allowed, `struct A { … }` followed by `a = foo();` would read as a declaration. A `,` after a declarator is free for `int n, Error e = f();`, and one name per declaration also ends `int *a, b;`, where `b` is not a pointer. A tag you declare is a type name, so `Node n;` works, but naming a tag, as in `struct stat st;`, does not make it one, so `stat(…)` still calls the function. CR bytes are rejected because the lexer has no use for them. A parameter's and a cast's alignment, which C23 forbids, are errors; a compound literal's, which C23 allows, is rejected rather than printed: keeping it would need two more fields on an expression and a visit in each stage that reads a compound literal's type, and clang 18 rejects the result anyway. A `u8` string literal is rejected because C23 gives its elements `char8_t`, an `unsigned char`, where clang 18 gives `char`, so its type, and whether it converts to a `Str`, would depend on the compiler; gcc and clang encode a plain literal in UTF-8, so it holds the same bytes. A `u8` character constant goes with it, so that `u8` is no prefix of Cove's; `(unsigned char)'a'` has its type and value. A member call that a header's function-like macro replaces, `q.at(1)` with `#define at(i) v[i]`, is rejected because the preprocessor makes it another member before C reads it, which the call does not show; `(q.at)(1)` calls a member the macro hides, as in C; an object-like member macro, as glibc's `st_mtime`, renames a member, the way C libraries keep old names, and stays.
+**Why.** Each rule removes an ambiguity that Cove's other features would otherwise inherit. If `struct A { … } a;` were allowed, `struct A { … }` followed by `a = foo();` would read as a declaration. A `,` after a declarator is free for `int n, Error e = f();`, and one name per declaration also ends `int *a, b;`, where `b` is not a pointer. A tag you declare is a type name, so `Node n;` works, but naming a tag, as in `struct stat st;`, does not make it one, so `stat(…)` still calls the function. CR bytes are rejected because the lexer has no use for them. A parameter's and a cast's alignment, which C23 forbids, are errors; a compound literal's, which C23 allows, is rejected rather than printed: keeping it would need two more fields on an expression and a visit in each stage that reads a compound literal's type, and clang rejects the result anyway. A `u8` literal was rejected while clang 18, which gives a `u8` string's elements `char` where C23 gives `char8_t`, an `unsigned char`, was one of the compilers, as its type, and whether it converts to a `Str`, would have depended on the compiler; with clang 20 alone, which follows C23, it has C23's meaning. A member call that a header's function-like macro replaces, `q.at(1)` with `#define at(i) v[i]`, is rejected because the preprocessor makes it another member before C reads it, which the call does not show; `(q.at)(1)` calls a member the macro hides, as in C; an object-like member macro, as glibc's `st_mtime`, renames a member, the way C libraries keep old names, and stays.
 
 **Cost.** None at run time. The cost is on porting: the rules reject some C, and [From C to Cove](from-c.md#c-that-cove-rejects) shows the replacement for each form.
 
@@ -1334,9 +1333,9 @@ bool lengths__five(long l) {
 }
 ```
 
-**Why.** A compare after a silent conversion can pass by accident: `equal<int>(n, 0)` for a `size_t n` of 4294967296 compares 0 with 0. The checker already sees every argument meet its parameter, so it can refuse the conversion there, for every call, in every module and copy, where the C compiler's warnings see only the code they are asked to warn about. The attribute records the information where it exists, at the parameter, so a test's own helper can opt in as std's checks do. A constant says its value, and its type is an accident of spelling (C has no literal of type `uint8_t`) or of a header (`UINT8_MAX` is an `int`), so a constant is judged by its value. An enum's arithmetic follows its underlying type, `w + 0` an `unsigned long` for `enum Wide : unsigned long`, and only the compiler the build uses knows that type for an enum without a fixed one, since gcc and clang differ beyond 64 bits and flags such as `-fshort-enums` change it, so Cove asks it, as it asks about `#if` lines ([spec 7.4](spec.md#74-lowering)).
+**Why.** A compare after a silent conversion can pass by accident: `equal<int>(n, 0)` for a `size_t n` of 4294967296 compares 0 with 0. The checker already sees every argument meet its parameter, so it can refuse the conversion there, for every call, in every module and copy, where the C compiler's warnings see only the code they are asked to warn about. The attribute records the information where it exists, at the parameter, so a test's own helper can opt in as std's checks do. A constant says its value, and its type is an accident of spelling (C has no literal of type `uint8_t`) or of a header (`UINT8_MAX` is an `int`), so a constant is judged by its value. An enum's arithmetic follows its underlying type, `w + 0` an `unsigned long` for `enum Wide : unsigned long`, and only the compiler the build uses knows that type for an enum without a fixed one, since flags such as `-fshort-enums` change it, so Cove asks libclang, its front end, as it asks about `#if` lines ([spec 7.4](spec.md#74-lowering)).
 
-**Cost.** None at run time: the attribute changes no C. At compile time, one comparison per marked argument, and one libclang evaluation per object-like macro of integer type, kept in the header cache; and one `-fsyntax-only` run of the C compiler when the program's enums or headers change, one more for each step of enums whose values need another enum's type, kept in `cove-c-enums.cache`.
+**Cost.** None at run time: the attribute changes no C. At compile time, one comparison per marked argument, and one libclang evaluation per object-like macro of integer type, kept in the header cache; and one libclang question per Cove enum without a fixed type, asked when its type is first needed and kept in `cove-c-macros.cache`; a header enum's type is read with its declaration.
 
 **Not chosen.**
 
@@ -1345,11 +1344,9 @@ bool lengths__five(long l) {
 - A rule on every parameter of type `T` in a generic: it would change every generic call, `v.push(i)` on a `Vec<long>` included.
 - Allowing conversions that keep every value, as `int` to `long`: the check would then depend on which values can reach it, and `equal<long>(l, i)` reads as a compare of two `long`s.
 - Judging named constants by type: `equal<uint8_t>(b, UINT8_MAX)` would be an error.
-- Asking the C compiler for constant values through `constexpr` compound literals: clang 18 lacks C23's `constexpr` objects, and the answer would be a C error rather than a Cove one at the argument.
-- `int` for every enum without a fixed type: `paint(f ? k : RED)` would convert, where gcc and clang give the `?:` `unsigned int`, and `take_ulong(w + 0)` would be an error naming `int`.
-- libclang's `clang_getEnumDeclIntegerType`: it gives clang's choice, not the configured compiler's, which differs beyond 64 bits, and cannot say whether a type was written or chosen.
+- Asking the C compiler for constant values through `constexpr` compound literals: the answer would be a C error rather than a Cove one at the argument.
+- `int` for every enum without a fixed type: `paint(f ? k : RED)` would convert, where clang gives the `?:` `unsigned int`, and `take_ulong(w + 0)` would be an error naming `int`.
 - Cannot tell for every enum without a fixed type: the common `enum Color { RED, GREEN }` would make every arithmetic on its values one Cove cannot judge.
-- C23's types for enumeration constants where the compiler gives others: clang before 20 types `SMALL` of `enum Big { SMALL = 1, HUGE = 3000000000 }` as `int`, so `auto s = SMALL;` would be a false error under clang, or a missed one under gcc.
 
 ## Scripts
 

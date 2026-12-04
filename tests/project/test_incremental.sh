@@ -50,21 +50,12 @@ test "$(stamps build/debug/obj)" = "$before"
 # An error only the C compiler finds: a call of a function its attribute forbids calling.
 printf '[[gnu::error("broken")]] void forbidden(void);\n\nvoid calls_forbidden() {\n    forbidden();\n}\n' \
     >>source/net/greet.cove
-fails "C compiler 'cc' failed" "$COVE" build --cc cc
+fails "/clang' failed (exit status 1)" "$COVE" build
 [[ $stderr == *broken* ]]
 test ! -e build/debug/app
 test -z "$(find build/debug/obj -name '*.log')"
 sed -i '/forbidden/,$d' source/net/greet.cove
 "$COVE" build
-
-# A compiler that cannot start, and one a signal ends, are told apart from one that fails. A file with no `#if` needs
-# no compiler before its compile.
-printf 'int main() {\n    return 0;\n}\n' >plain.cove
-fails "C compiler 'cove-no-such-cc' could not be started: No such file or directory" "$COVE" build plain.cove \
-    --cc cove-no-such-cc
-printf '#!/bin/sh\ncase " $* " in *" -c "*) kill -9 $$ ;; esac\nexec cc "$@"\n' >kill-cc
-chmod +x kill-cc
-fails "C compiler '$PWD/kill-cc' failed (Killed)" "$COVE" build --cc "$PWD/kill-cc"
 
 # A program that cannot be started, and a compile whose log cannot be written, say why; root writes anywhere.
 "$COVE" build
@@ -75,8 +66,7 @@ chmod +x build/debug/app
 if [ "$(id -u)" != 0 ]; then
     sed -i 's/from edited/from locked/' source/net/greet.cove
     chmod a-w build/debug/obj
-    fails "C compiler 'cc' could not be started: cannot write 'build/debug/obj/net__greet.log': Permission denied" \
-        "$COVE" build
+    fails "could not be started: cannot write 'build/debug/obj/net__greet.log': Permission denied" "$COVE" build
     chmod u+w build/debug/obj
     sed -i 's/from locked/from edited/' source/net/greet.cove
 fi
@@ -101,21 +91,10 @@ err=$("$COVE" build 2>&1 >/dev/null)
 [[ $err == *"unused variable"* ]]
 test -z "$(find build/debug/obj -name '*.log')"
 
-# A missing compiler fails every parallel compile the same way; its message is printed once. The wrapper preprocesses
-# and names its target, so that Cove can decide the `#if` lines, and runs a compiler that is missing for the rest, which
-# the wrapper's shell reports with exit status 127: a compiler that ran and failed.
-printf '#!/bin/sh\ncase " $* " in *" -E "*|*" -dumpmachine "*) exec cc "$@" ;; esac\nexec no-such-cc "$@"\n' >half-cc
-chmod +x half-cc
-fails "C compiler '$PWD/half-cc' failed (exit status 127)" "$COVE" build -j 2 --cc "$PWD/half-cc"
-[ "$(grep -c 'not found' <<<"$stderr")" -eq 1 ]
-
-# The stamp names the compiler's files: an edit of the wrapper compiles every object again.
-printf '#!/bin/sh\nexec cc "$@"\n' >wrap-cc
-chmod +x wrap-cc
-"$COVE" build --cc "$PWD/wrap-cc"
-test -z "$(rebuilt "$COVE" build --cc "$PWD/wrap-cc")"
-echo '# edited' >>wrap-cc
-test "$(rebuilt "$COVE" build --cc "$PWD/wrap-cc")" = "$both"
+# A flag clang does not know fails every parallel compile the same way; its message is printed once. libclang still
+# parses with it, so Cove decides the `#if` lines first.
+fails "/clang' failed (exit status 1)" "$COVE" build -j 2 --cflag -fno-such-flag
+[ "$(grep -c 'unknown argument' <<<"$stderr")" -eq 1 ]
 
 # -MP adds a rule per header to the .d files, which must not make every build a full one.
 "$COVE" build --cflag -MP
@@ -141,20 +120,14 @@ prints "hello from single" ./single
 [ "$(comm -13 <(echo "$before") <(stamps out/obj) | grep -c '\.o ')" -eq 1 ]
 sed -i 's/from single/from edited/' source/net/greet.cove
 
-# A header the dependency file lists that is gone once its object compiled is a warning: that object is compiled again
-# on every build. The wrapper removes it after compiling main.c.
-cp source/main.cove main.saved
-sed -i '1i import c "gone.h";' source/main.cove
-echo '#define GONE 1' >source/gone.h
-printf '#!/bin/sh\ncc "$@" || exit\ncase " $* " in *"/main.c "*) rm -f source/gone.h ;; esac\n' >rm-cc
-chmod +x rm-cc
-err=$("$COVE" build --cc "$PWD/rm-cc" 2>&1 >/dev/null)
+# A header the dependency file lists that cannot be read once its object compiled is a warning: that object is compiled
+# again on every build. clang lists the missing file that -fdepfile-entry names.
+gone=(--cflag -Xclang --cflag -fdepfile-entry=source/gone.h)
+err=$("$COVE" build "${gone[@]}" 2>&1 >/dev/null)
 [[ $err == *"warning: cannot read 'source/gone.h', which 'build/debug/c/main.c' depends on, so it is compiled again \
 on every build"* ]]
-echo '#define GONE 1' >source/gone.h
-fails "error: cannot read 'source/gone.h'" "$COVE" build --cc "$PWD/rm-cc" -Werror
+fails "error: cannot read 'source/gone.h'" "$COVE" build "${gone[@]}" -Werror
 test ! -e build/debug/app
-cp main.saved source/main.cove
 
 # Dependency files name paths as make reads them: a project directory with a space, and headers whose directories hold
 # a space, a '#', a '$' and a ':', which ends no rule, so that a second build compiles nothing.

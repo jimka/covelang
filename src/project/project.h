@@ -38,12 +38,11 @@ struct Package {
 };
 
 /**
- * The settings in cove.project, with their defaults. `cc` and `c_visibility` are empty when not set; `libs` are linked
- * as -l<name>.
+ * The settings in cove.project, with their defaults. `c_visibility` is empty when not set; `libs` are linked as
+ * -l<name>.
  */
 struct Project {
     std::string name;
-    std::string cc;
     std::string c_visibility;
     bool warn_c_names = false;
     bool warn_unused_imports = false;

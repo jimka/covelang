@@ -4,8 +4,8 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# What the frontend reads of C it cannot see on its own (docs/build.md, Checking): the C compiler decides which lines
-# `#if` keeps, once per change, and the generated C holds the kept lines without the conditionals.
+# What the frontend reads of C it cannot see on its own (docs/build.md, Checking): libclang decides which lines `#if`
+# keeps, once per change, and the generated C holds the kept lines without the conditionals.
 
 # The fixture's net/greet.cove declares `loud` under `#ifndef QUIET_GREET`, and its greeting.h defines GREETING under
 # `#ifndef GREETING`.
@@ -15,7 +15,7 @@ grep -q 'loud' build/debug/c/net__greet.c
 ! grep -q '^#if' build/debug/c/net__greet.c
 [ -f build/debug/c/cove-c-kept.cache ]
 
-# An unchanged program is decided from the cache: no `-E` run rewrites it.
+# An unchanged program is decided from the cache: no parse rewrites it.
 touch -d '2001-01-01' build/debug/c/cove-c-kept.cache
 "$COVE" check
 [ "$(stat -c %Y build/debug/c/cove-c-kept.cache)" = "$(date -d '2001-01-01' +%s)" ]
@@ -25,7 +25,7 @@ touch -d '2001-01-01' build/debug/c/cove-c-kept.cache
 prints "hi from greet" build/debug/app
 ! grep -q 'loud' build/debug/c/net__greet.c
 
-# A header's edit that flips an `#if` decides it again, also with clang, whose `-E` output names pseudo-files.
+# A header's edit that flips an `#if` decides it again.
 cp source/main.cove main.cove.saved
 cat >source/main.cove <<'COVE'
 import c "flags.h";
@@ -40,17 +40,14 @@ int main() {
     return 0;
 }
 COVE
-for cc in cc $(command -v clang); do
-    printf '#define FAST 1\n' >source/flags.h
-    "$COVE" build --cc "$cc"
-    prints "fast" build/debug/app
-    : >source/flags.h
-    "$COVE" build --cc "$cc"
-    prints "slow" build/debug/app
-done
+printf '#define FAST 1\n' >source/flags.h
+"$COVE" build
+prints "fast" build/debug/app
+: >source/flags.h
+"$COVE" build
+prints "slow" build/debug/app
 
-# `-P` among the flags leaves out no line marker the `-E` run reads, which tell its two modules' answers apart, and a
-# compiler that writes none cannot tell, each time: its answer is not kept.
+# Each module's conditionals are decided after its own headers, with `-P` among the flags too.
 cat >source/main.cove <<'COVE'
 import c "flags.h";
 import c "stdio.h";
@@ -67,12 +64,6 @@ COVE
 printf '#define FAST 1\n' >source/flags.h
 "$COVE" build --cflag -P
 prints $'fast\nhello from greet' build/debug/app
-printf '#!/bin/sh\nexec cc -P "$@"\n' >nomarks
-chmod +x nomarks
-for run in 1 2; do
-    fails "Cove needs the C compiler to tell which lines '#if' keeps, and './nomarks' writes no line marker that names" \
-        "$COVE" build --cc ./nomarks
-done
 mv main.cove.saved source/main.cove
 
 # The editor index names each run of lines the build skips by its first and last line.
@@ -113,3 +104,11 @@ touch -d '2001-01-01' build/debug/c/cove-c-macros.cache
 
 # A macro that names a type is a name the index records, to its definition.
 "$COVE" check --index 2>/dev/null | grep -q $'^use\tsource/main.cove\t4\t5\t3\t'
+
+# A function body's '#pragma' decides no line, so the '#if' question leaves it out, which at file scope clang would
+# reject, as a loop hint or, under -fopenmp, an OpenMP directive.
+printf 'int main(void) {\n#ifdef NEVER\n    return 1;\n#endif\n    int s = 0;\n#pragma omp parallel for\n' >source/main.cove
+printf '    for (int i = 0; i < 4; i++) {\n        s += i;\n    }\n#pragma clang loop unroll(disable)\n' >>source/main.cove
+printf '    for (int i = 0; i < 4; i++) {\n        s += i;\n    }\n    return s - 12;\n}\n' >>source/main.cove
+"$COVE" check --cflag -fopenmp
+"$COVE" run

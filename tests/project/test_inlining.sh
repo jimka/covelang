@@ -26,35 +26,30 @@ test "$(rebuilt "$COVE" build)" = calc.o
 # The original keeps every specifier it was written with, so the C compiler still rejects one that C forbids on a
 # function definition, inline or not; Cove rejects `alignas` on a function itself (spec 7.1).
 printf 'alignas(16) inline int twice(int x) { return 2 * x; }\nint add(int a, int b) { return a + b; }\n' >source/calc.cove
-fails "'alignas' cannot apply to a function" "$COVE" build --cc cc
+fails "'alignas' cannot apply to a function" "$COVE" build
 for specifier in constexpr thread_local; do
     printf '%s inline int twice(int x) { return 2 * x; }\nint add(int a, int b) { return a + b; }\n' "$specifier" >source/calc.cove
-    fails "source/calc.cove:1:" "$COVE" build --cc cc
-    [[ $stderr == *"C compiler 'cc' failed"* ]]
+    fails "source/calc.cove:1:" "$COVE" build
+    [[ $stderr == *"/clang' failed"* ]]
 done
 
-# [[inline]] forces a generic's call through an always-inline copy of its own, which gcc and clang leave no function of
-# at any level, beside the ordinary copy, which an unmarked call still calls at -O0 (spec 7.5). The run test's modules.
+# [[inline]] forces a generic's call through an always-inline copy of its own, which clang leaves no function of at
+# any level, beside the ordinary copy, which an unmarked call still calls at -O0 (spec 7.5). The run test's modules.
 run=$(dirname "$0")/../run/inlining
 cp "$run/main.cove" "$run/calc.cove" "$run/ring.cove" source/
-probe='int main(void) { double d = 1; auto p = &d; return (int)*p - 1; }'
 
-for cc in gcc clang; do
-    echo "$probe" | "$cc" -std=c2x -pedantic-errors -Werror -fsyntax-only -x c - 2>/dev/null || continue
+for level in -O0 -O2; do
+    rm -rf build
+    prints "$(cat "$run/expected.txt")" "$COVE" run --cflag "$level" --cflag -pedantic-errors \
+        --cflag -Werror --cflag -Wall --cflag -Wextra
+    nm build/debug/obj/*.o >symbols
+    # Only text symbols: a forced function's static const local is data with the function's name in it.
+    test "$(grep -c ' [tT] .*__always_inline__' symbols)" = 0
 
-    for level in -O0 -O2; do
-        rm -rf build
-        prints "$(cat "$run/expected.txt")" "$COVE" run --cc "$cc" --cflag "$level" --cflag -pedantic-errors \
-            --cflag -Werror --cflag -Wall --cflag -Wextra
-        nm build/debug/obj/*.o >symbols
-        # Only text symbols: a forced function's static const local is data with the function's name in it.
-        test "$(grep -c ' [tT] .*__always_inline__' symbols)" = 0
-
-        if [ "$level" = -O0 ]; then
-            grep -q ' calc__picked__int$' symbols
-            grep -q ' calc__Cell__put__int$' symbols
-        fi
-    done
+    if [ "$level" = -O0 ]; then
+        grep -q ' calc__picked__int$' symbols
+        grep -q ' calc__Cell__put__int$' symbols
+    fi
 done
 
 # The C, which needs no C compiler: magnitude's inline copy forces picked, so calc's header holds that copy, guarded.

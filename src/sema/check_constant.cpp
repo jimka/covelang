@@ -678,39 +678,18 @@ const SemType *Checker::enum_constants_type(const TagDecl &tag) {
 }
 
 const SemType *Checker::enumerator_type(const Enumerator &enumerator) {
-    const SemType *type = constant_type(enumerator);
+    const SemType *type = enum_constants_type(*enumerator.owner);
     const SemType *underlying = lower_tag(enumerator.owner)->tag->underlying;  // why Cove cannot tell it, if it cannot
 
     return type != nullptr ? type : is_unknown(underlying) ? underlying : _types.unknown();
 }
 
 /**
- * The type of the Cove enumerator `enumerator` once its enum is complete: the C compiler's answer when it was asked
- * (TagInfo::constant_types, spec 7.4), else its enum's constants' type; null while that is open.
- */
-const SemType *Checker::constant_type(const Enumerator &enumerator) {
-    const TagInfo &tag = *lower_tag(enumerator.owner)->tag;
-    auto asked = tag.constant_types.find(enumerator.name.name);
-
-    return asked != tag.constant_types.end() ? asked->second : enum_constants_type(*enumerator.owner);
-}
-
-/**
- * The type of the C name `path` binds as a value: an enumeration constant's the C compiler gave, when it was asked
- * (TagInfo::constant_types, spec 7.4), else the one its header gives (CName::type), as the spelling module reads it.
+ * The type of the C name `path` binds as a value, as the spelling module reads it: an enumeration constant's is C23's
+ * (CName::type, spec 7.4), as the headers give any other.
  */
 const SemType *Checker::c_value_type(const NamePath &path) {
-    const CName &c = *path.c_decl;
-    const SemType *type = view_in(spelling_module(path), c.type);
-
-    if (c.enum_type == nullptr || c.enum_type->kind != SemKind::Tag) {
-        return type;
-    }
-
-    const auto &asked = c.enum_type->tag->constant_types;
-    auto found = asked.find(path.segments.back().name);
-
-    return found != asked.end() ? found->second : type;
+    return view_in(spelling_module(path), path.c_decl->type);
 }
 
 /**
@@ -732,7 +711,7 @@ ConstantValue Checker::enumerator_value(const Enumerator &enumerator) {
     const SemType *int_type = _types.builtin(BuiltinKind::Int);
     const SemType *type = building && tag.enum_base == nullptr
                               ? (value.state == State::Known && holds_integer(int_type, value.value) ? int_type : nullptr)
-                              : constant_type(enumerator);
+                              : enum_constants_type(tag);
 
     if (value.state != State::Known) {
         return value;
@@ -742,211 +721,79 @@ ConstantValue Checker::enumerator_value(const Enumerator &enumerator) {
 }
 
 void Checker::decide_enum_types(const EnumTypeAnswers &answers) {
-    HeaderConstants constants = header_constants();
-    OpenEnums open;
-    FixedEnums fixed;
-    std::vector<Expr *> typed;  // the expressions typed in the current round (_round_exprs)
-
-    // The header enums first, as lower_tag below adds Cove ones to the deque.
-    for (TagInfo &tag : _types.tags()) {
-        if (tag.kind == TagKind::Enum && tag.def == nullptr) {
-            open.emplace_back(&tag, nullptr);
-        }
-    }
+    _answers = answers;
 
     for (const auto &module : _program.modules) {
-        _module = module.get();
-
         for (const TagDecl &decl : module->ast.all<TagDecl>()) {
-            TagInfo *tag = decl.kind == TagKind::Enum && decl.has_body ? lower_tag(&decl)->tag : nullptr;
-
-            if (tag != nullptr && decl.enum_base != nullptr) {
-                fixed.emplace_back(&decl, module.get());
-            } else if (tag != nullptr) {
-                open.emplace_back(tag, module.get());
+            if (decl.kind == TagKind::Enum && decl.has_body) {
+                _module = module.get();
+                _open_enums.emplace(lower_tag(&decl)->tag, module.get());
             }
         }
     }
 
-    _round_exprs = &typed;
-    ask_in_rounds(open, fixed, constants, answers);
-    _round_exprs = nullptr;
+    // Each in module order, unless an earlier one's values or fixed type needed it first.
+    _types.decide_enum = [this](TagInfo &tag) { decide_enum(tag); };
 
-    // A Cove enum still open has a value Cove gives none, so no question asks its type (spec 7.4).
-    for (const auto &[tag, module] : open) {
-        if (module == nullptr) {
-            continue;
+    for (const auto &module : _program.modules) {
+        for (const TagDecl &decl : module->ast.all<TagDecl>()) {
+            if (decl.kind == TagKind::Enum && decl.has_body) {
+                _module = module.get();
+                lower_tag(&decl);
+            }
         }
+    }
 
-        _module = module;
-        const std::vector<ConstantValue> &values = enum_values(*tag->def);
-        auto open_value = std::ranges::find_if(values, [](const ConstantValue &v) { return v.state != State::Known; });
+    _types.decide_enum = nullptr;
+}
+
+void Checker::decide_enum(TagInfo &tag) {
+    auto open = _open_enums.find(&tag);
+
+    if (open == _open_enums.end()) {
+        return;
+    }
+
+    // Erased first, so that a cycle through a `typeof`, which C rejects, finds it decided, with the silent unknown.
+    const Module *module = open->second;
+    _open_enums.erase(open);
+    const Module *outer = std::exchange(_module, module);
+    const TagDecl &decl = *tag.def;
+
+    // C23 6.7.2.2 allows a fixed type that is an integer type but not bit-precise, and clang reports any other.
+    if (decl.enum_base != nullptr) {
+        const SemType *base = _types.without_quals(lower_type(decl.enum_base));
+        bool integer = base->kind == SemKind::Builtin && is_integer(base) && !is_bit_int(base);
+        tag.underlying = integer ? base : _types.unknown();
+        _module = outer;
+
+        return;
+    }
+
+    const std::vector<ConstantValue> &values = enum_values(decl);
+    auto open_value = std::ranges::find_if(values, [](const ConstantValue &v) { return v.state != State::Known; });
+    EnumQuestion question{.tag = &tag, .module = module, .values = {}};
+
+    for (const ConstantValue &value : values) {
+        question.values.push_back(value.value);
+    }
+
+    if (open_value != values.end()) {
         auto index = static_cast<size_t>(open_value - values.begin());
-
-        if (open_value != values.end()) {
-            std::string value = "the value of '" + tag->def->enumerators[index].name.name + "'";
-            std::string why = open_value->state == State::Undefined        ? "C leaves " + value + " undefined"
-                              : open_value->state == State::Implementation ? "the implementation chooses " + value
-                                                                           : "Cove does not evaluate " + value;
-            tag->underlying = _types.untold(why + ", so it cannot ask the C compiler the underlying type of '" +
-                                            tag->name + "'");
-        }
-    }
-}
-
-/**
- * Ask the C compiler about the `open` enums in rounds, each round every one whose question is complete, as its answers
- * may complete other enums' values, until a round asks nothing; drop each enum answered from `open`. Each round first
- * lowers the `fixed` types still unknown, which a `typeof` may make depend on an answer, and forgets at its end what it
- * computed with the types still open: values, declared types and expressions' types.
- */
-void Checker::ask_in_rounds(OpenEnums &open, const FixedEnums &fixed, const HeaderConstants &constants,
-                            const EnumTypeAnswers &answers) {
-    for (bool asked = true; asked;) {
-        std::vector<EnumQuestion> questions;
-
-        for (const auto &[decl, module] : fixed) {
-            _module = module;
-            TagInfo &tag = *lower_tag(decl)->tag;
-            const SemType *base = !is_integer(tag.underlying) ? _types.without_quals(lower_type(decl->enum_base)) : nullptr;
-
-            // C23 6.7.2.2 allows an integer type that is not bit-precise, and the C compiler reports any other.
-            if (base != nullptr && base->kind == SemKind::Builtin && is_integer(base) && !is_bit_int(base)) {
-                tag.underlying = base;
-            }
-        }
-
-        for (const auto &[tag, module] : open) {
-            _module = module != nullptr ? module : _module;
-            std::optional<EnumQuestion> question = enum_question(*tag, constants);
-
-            if (question.has_value()) {
-                questions.push_back(std::move(*question));
-            }
-        }
-
-        std::vector<EnumAnswer> given = questions.empty() ? std::vector<EnumAnswer>{} : answers(questions);
-
-        for (size_t q = 0; q < questions.size(); q++) {
-            TagInfo &tag = *questions[q].tag;
-            tag.underlying = given[q].underlying;
-
-            for (size_t j = 0; j < questions[q].constants.size(); j++) {
-                tag.constant_types[questions[q].constants[j]] = given[q].constant_types[j];
-            }
-
-            std::erase_if(open, [&](const auto &entry) { return entry.first == &tag; });
-        }
-
-        for (Expr *expr : *_round_exprs) {
-            expr->sem = nullptr;
-            expr->auto_derefs = 0;
-        }
-
-        _round_exprs->clear();
-        _enum_values.clear();
-        _decl_types.clear();
-        asked = !questions.empty();
-    }
-}
-
-/**
- * The question that asks the C compiler `tag`'s underlying type and the types of its constants that could differ from
- * C23's (spec 7.4): a header enum's at once, a Cove enum's once every value is known; nullopt before. A Cove enum whose
- * value uses an asked header constant waits for the answer, as the constant has the open enum's type until then.
- */
-std::optional<EnumQuestion> Checker::enum_question(TagInfo &tag, const HeaderConstants &header_constants) {
-    EnumQuestion question{.tag = &tag, .values = {}, .constants = {}, .spelling = tag.name};
-    NamedConstants constants;
-
-    if (tag.def != nullptr) {
-        const std::vector<ConstantValue> &values = enum_values(*tag.def);
-
-        for (size_t i = 0; i < values.size(); i++) {
-            if (values[i].state != State::Known) {
-                return std::nullopt;
-            }
-
-            question.values.push_back(values[i].value);
-            constants.emplace(tag.def->enumerators[i].name.name, values[i].value);
-        }
-    } else if (auto found = header_constants.find(&tag); found != header_constants.end()) {
-        constants = found->second;
+        std::string value = "the value of '" + decl.enumerators[index].name.name + "'";
+        std::string why = open_value->state == State::Undefined        ? "C leaves " + value + " undefined"
+                          : open_value->state == State::Implementation ? "the implementation chooses " + value
+                                                                       : "Cove does not evaluate " + value;
+        tag.underlying = _types.untold(why + ", so it cannot ask libclang the underlying type of '" + tag.name + "'");
+    } else {
+        // clang warns of an enum whose values no integer type holds, and gives it one, which truncates them.
+        const SemType *type = _answers(question);
+        auto held = [&](WideInt v) { return holds_integer(type, v); };
+        bool holds = !is_integer(type) || std::ranges::all_of(question.values, held);
+        tag.underlying = holds ? type : _types.too_large_enum(tag.name);
     }
 
-    const SemType *int_type = _types.builtin(BuiltinKind::Int);
-    auto fits = [&](const auto &constant) {
-        return constant.second.has_value() && holds_integer(int_type, *constant.second);
-    };
-
-    // `enum <anonymous>`, the name TypeTable::make_tag gives a tag without one: a constant outside `int` names it, else
-    // a member of it in a named record its header defines.
-    if (tag.def == nullptr && tag.name.ends_with(" <anonymous>")) {
-        auto outside = std::ranges::find_if(constants, [&](const auto &c) { return c.second && !fits(c); });
-        question.spelling = outside != constants.end() ? "__typeof__(" + outside->first + ")" : member_spelling(tag);
-    }
-
-    // When every value fits `int`, every compiler gives each constant `int`.
-    if (std::ranges::all_of(constants, fits)) {
-        return question;
-    }
-
-    for (const auto &constant : constants) {
-        // C23 6.7.2.2 gives such a constant the enum's type though `int` holds it, and clang before 20 `int`.
-        if (fits(constant) || !constant.second.has_value()) {
-            question.constants.push_back(constant.first);
-        }
-
-        // A header enum's constant has the enum's type, C23's answer: until the compiler's arrives for one asked, and
-        // for one outside `int`, which libclang gives the enum's underlying type, as clang 18 does, which C cannot
-        // tell from it.
-        if (tag.def == nullptr) {
-            tag.constant_types[constant.first] = _types.tag_type(tag);
-        }
-    }
-
-    return question;
-}
-
-/**
- * C text that names the header enum without a name `tag`, through a member of its type in a record with a name its
- * header defines: `__typeof__(((struct box *)0)->kind)`; empty for none.
- */
-std::string Checker::member_spelling(const TagInfo &tag) {
-    for (TagInfo &record : _types.tags()) {
-        bool named = record.kind != TagKind::Enum && record.def == nullptr && !record.name.ends_with(" <anonymous>");
-        const std::vector<Field> *fields = named && record.c_place.file == tag.c_place.file ? fields_of(record) : nullptr;
-
-        for (size_t i = 0; fields != nullptr && i < fields->size(); i++) {
-            const Field &field = (*fields)[i];
-
-            if (field.type->kind == SemKind::Tag && field.type->tag == &tag) {
-                return "__typeof__(((" + c_declaration(_types.pointer_to(_types.tag_type(record)), "") + ")0)->" +
-                       field.name + ")";
-            }
-        }
-    }
-
-    return "";
-}
-
-/** Each header enum's constants, from every entry of every C context, once by name (spec 7.4). */
-HeaderConstants Checker::header_constants() {
-    HeaderConstants constants;
-
-    for (const auto &[file, context] : _program.c_contexts) {
-        for (const std::vector<CDeclarations> *entries : {&context.names, &context.hidden}) {
-            for (const CDeclarations &entry : *entries) {
-                for (const auto &[name, c] : entry.values) {
-                    if (c.enum_type != nullptr && c.enum_type->kind == SemKind::Tag) {
-                        constants[c.enum_type->tag].emplace(name, c.constant);
-                    }
-                }
-            }
-        }
-    }
-
-    return constants;
+    _module = outer;
 }
 
 } // namespace cove

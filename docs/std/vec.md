@@ -156,6 +156,4 @@ Methods of `Vec<T>` and `SmallVec<T, C>`. They are generic, so each module that 
   is not supported: `grow` divides by the size.
 - `len()`, `capacity()` and `Vec`'s `data()` and `at(i)` may be called on a `const` container; `SmallVec`'s `data()`
   and `at(i)` may not.
-- A known gap: with optimization, gcc's `-Warray-bounds` (in `-Wall`) can report correct code that indexes a `SmallVec`
-  past its inline capacity once it is on the heap, so `-Werror` stops that build unless `-Wno-array-bounds` is given.
 - `std::vec` has no `import c` line.

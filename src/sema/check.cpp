@@ -454,13 +454,13 @@ bool Checker::is_discardable(const Symbol &function) {
  * is decided.
  *
  * @param program - the program to check.
- * @param underlying_types - the C compiler's answers about the enums whose underlying type it decides (spec 7.4).
+ * @param underlying_type - libclang's answer for each Cove enum without a fixed underlying type (spec 7.4).
  * @returns false if any error was reported.
  */
-bool check_types(Program &program, const EnumTypeAnswers &underlying_types) {
+bool check_types(Program &program, const EnumTypeAnswers &underlying_type) {
     int errors_before = error_count();
     Checker checker(program);
-    checker.decide_enum_types(underlying_types);
+    checker.decide_enum_types(underlying_type);
     checker.check_impls();
 
     for (const auto &module : program.modules) {

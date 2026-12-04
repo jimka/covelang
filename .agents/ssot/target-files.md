@@ -1,6 +1,6 @@
 # Target files
 
-Go-style `<path>.<arch>.cove` by the first part of the triple the C compiler gives; 64-bit platforms only; no C code in std.
+Go-style `<path>.<arch>.cove` by the first part of the triple libclang gives for the build's flags; 64-bit platforms only; no C code in std.
 
 ## Decisions
 
@@ -8,7 +8,7 @@ Target files (spec 2.7, user decisions, 2026-11-26): Go-style files per architec
 
 ## Plan choices
 
-From the driver-process-facts plan (2026-12-02), not the user's and open to change: the target is the triple the configured C compiler prints for `-dumpmachine` with the build's own flags (`c_target`), asked before the import pre-pass and kept in `<cache home>/cove/target/<command_key>`, asked on every run with no cache home or one whose directory cannot be created or written; libclang gets `--target=<triple>` before the build's flags; `arm64`, Apple's spelling, is read as `aarch64`; where the compiler gives no triple, an import of a module whose search directory holds a target file of it is an error naming the reason, any other import takes the module's file; a package's compile flags, known only after the pre-pass, make `make_cc_command` ask again with the whole command, and a different triple is an error that says to give the target in `cflags`.
+From the clang-only plan (2026-12-04), not the user's and open to change, replacing the driver-process-facts plan's `-dumpmachine` question and its cache: the target is the triple libclang gives for an empty file parsed with the build's own flags (`c_target`, through `clang_getTranslationUnitTargetInfo`), asked before the import pre-pass, on every run, as it costs a few milliseconds; libclang gets no `--target` of Cove's, as the flags hold the user's; `arm64`, Apple's spelling, is read as `aarch64`; where libclang gives no triple, as for `--target=nonsense`, an import of a module whose search directory holds a target file of it is an error naming the reason, any other import takes the module's file; a package's compile flags, known only after the pre-pass, make `make_cc_command` ask again with the whole command, and a different triple is an error that says to give the target in `cflags`.
 
 ## Known gaps
 

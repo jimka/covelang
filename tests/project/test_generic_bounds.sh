@@ -4,17 +4,11 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# The run test's modules (spec 8.7, 8.8), built by each compiler present that has C23's auto (gcc 13, clang 18).
+# The run test's modules (spec 8.7, 8.8), built with -pedantic-errors and -Werror.
 run=$(dirname "$0")/../run/generic_bounds
 cp "$run/main.cove" "$run/box.cove" "$run/geo.cove" "$run/show.cove" source/
 rm -rf source/net
-probe='int main(void) { double d = 1; auto p = &d; return (int)*p - 1; }'
-
-for cc in gcc clang; do
-    echo "$probe" | "$cc" -std=c2x -pedantic-errors -Werror -fsyntax-only -x c - 2>/dev/null || continue
-    rm -rf build
-    prints "$(cat "$run/expected.txt")" "$COVE" run --cc "$cc" --cflag -pedantic-errors --cflag -Werror
-done
+prints "$(cat "$run/expected.txt")" "$COVE" run --cflag -pedantic-errors --cflag -Werror
 
 # An operator on a bounded T keeps C's operator in a built-in type's copy and calls the impl's function, here its
 # inline copy, in a struct's; ordinary code calls it too (spec 8.8). std::ops has no code, so no C file.

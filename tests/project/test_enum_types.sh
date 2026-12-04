@@ -4,30 +4,17 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# The enum question (spec 7.4, docs/build.md, Checking): the C compiler the build uses decides the underlying type of
-# each enum without a fixed one, a header's by its name and a Cove one's by its values, in one run per round whose
-# answers are kept, every round's and those without a type too, so a second check runs no compiler; new flags ask
-# again, and a compiler that cannot be started gives one warning and makes those types ones Cove cannot tell.
+# The enum types (spec 7.4, docs/build.md, Checking): libclang gives a header enum's underlying type while the headers
+# are read, and a Cove enum's, from its values, when the checker first needs its type, so an enum whose value or fixed
+# type reads another enum's type is decided after it, wherever it is declared. A constant has C23's type: its enum's
+# when the enum has a fixed type or a value outside `int`, else `int`.
 
-# A C compiler that records each run, so the test can count them; the target it gives is kept in a cache of this test's
-# own.
-export XDG_CACHE_HOME=$PWD/cache
-cat >counting-cc <<'SH'
-#!/bin/sh
-echo run >>"$(dirname "$0")/cc-runs"
-exec cc "$@"
-SH
-chmod +x counting-cc
-runs() {
-    wc -l <cc-runs 2>/dev/null || echo 0
-}
-
-# enum c_mode asks 25 constants, by name, which fill one probe file's slots, C_F24 among them, and go on in a second,
-# from C_F3 to C_F9; enum c_fwd has no type.
+# enum c_mode has a value outside int, so every constant has its type, C_F24 too; enum c_fwd has no type; enum c_fixed
+# has a fixed one.
 {
     printf 'enum c_mode { C_ON = 1u << 31'
     for i in $(seq 0 24); do printf ', C_F%d = 1 << %d' "$i" "$i"; done
-    printf ' };\nenum c_fwd;\n'
+    printf ' };\nenum c_fwd;\nenum c_fixed : int { C_FIXED = 1 };\n'
 } >source/modes.h
 cat >source/main.cove <<'COVE'
 import c "modes.h";
@@ -51,8 +38,25 @@ int main() {
     take_int(f);
     auto g = C_F9;
     take_int(g);
+    auto h = C_FIXED;
+    take_int(h);
+    enum Nx nx = NX;
+    (nx + 0).x;
+    enum Fx fx = FX;
+    take_int(fx + 0);
+    enum Gx gx = GX;
+    take_int(gx + 0);
     return 0;
 }
+
+constexpr long L = 1;
+enum Big2 { S2 = 1, H2 = (typeof(L))3000000000 }
+enum Nx { NX = (typeof(S2))-1 }
+static int wide([[exact]] int v) { return v; }
+enum Fx : typeof(wide(H2) + 0) { FX = 1 }
+struct Box<T> { T v; }
+enum Gx : typeof(((Box<Late> *)nullptr).v + 0) { GX = 1 }
+enum Late { LATE = 3000000000 }
 COVE
 check() {
     "$COVE" check "$@" 2>&1 | grep -E ': (error|warning):' || true
@@ -61,103 +65,99 @@ converts() {
     echo "source/main.cove:$1: error: argument 1 of 'take_int' has type '$2', and its [[exact]] parameter of type \
 'int' takes no conversion (spec 7.13)"
 }
-expected="$(converts 14:16 'unsigned int')
+operand() {
+    echo "source/main.cove:25:14: error: '.x' needs a struct or union, but the operand has type '$1' (spec 4.1)"
+}
+
+# Color is an unsigned int, clang's choice; Next is decided through Big, Nx through Big2 and Gx through Late, which
+# come later; the call in Fx's fixed type reads H2, a constant outside int, once, and Fx is an int.
+expected="source/main.cove:37:23: error: argument 1 of 'wide' is the constant 3000000000, which its [[exact]] parameter \
+of type 'int' does not hold exactly on every 64-bit target (spec 7.13)
+$(converts 14:16 'unsigned int')
 $(converts 15:16 'unsigned int')
 $(converts 17:16 'unsigned int')
 $(converts 19:14 'enum c_mode')
-$(converts 21:14 'enum c_mode')"
+$(converts 21:14 'enum c_mode')
+$(converts 23:14 'enum c_fixed')
+$(operand 'unsigned int')
+$(converts 29:17 'unsigned int')"
+[ "$(check)" == "$expected" ]
 
-# The first check names the target in one run and asks the enums in two rounds, enum Next once enum Big's type is known,
-# keeps the answers, and leaves no probe file. gcc gives C_F24 and C_F9 their enum's type (C23 6.7.2.2).
-[ "$(check --cc "$PWD/counting-cc")" == "$expected" ]
-[ "$(runs)" -eq 3 ]
-[ -f build/debug/c/cove-c-enums.cache ]
-[ -z "$(find build -name 'cove-enum-*')" ]
+# A second check reads the answers its first kept, and gives the same types.
+[ "$(check)" == "$expected" ]
 
-# The second check reads the target and the answers of both rounds, with the header cache warm, and runs no compiler.
-[ "$(check --cc "$PWD/counting-cc")" == "$expected" ]
-[ "$(runs)" -eq 3 ]
+# -fshort-enums makes enum Color an unsigned char, which promotes to int; the others need an unsigned int still.
+[ "$(check --cflag -fshort-enums)" == "$(grep -v ':14:16:' <<<"$expected")" ]
 
-# New flags name the target again and ask both rounds again. -fshort-enums makes enum Color an unsigned char, which
-# promotes to int; 1u << 31 still needs an unsigned int.
-[ "$(check --cc "$PWD/counting-cc" --cflag -fshort-enums)" == "$(converts 15:16 'unsigned int')
-$(converts 17:16 'unsigned int')
-$(converts 19:14 'enum c_mode')
-$(converts 21:14 'enum c_mode')" ]
-[ "$(runs)" -eq 6 ]
-
-# A compiler that cannot be started: one warning, and the arithmetic on either enum has a type Cove cannot tell.
-warning="cove: warning: Cove cannot tell the underlying types of enums or the types of their constants, since the C \
-compiler cannot be asked: the C compiler '/nonexistent/cc' could not be started: No such file or directory (spec 7.4)"
-cannot_tell="error: cannot tell whether argument 1 of 'take_int' converts to its [[exact]] parameter, since Cove does \
-not know the argument's type (the C compiler cannot be asked: the C compiler '/nonexistent/cc' could not be started: \
-No such file or directory); cast the argument to the type it should have (spec 7.13)"
-sed -i '/take_int(x + 0);/d; /take_int(f);/d; /take_int(g);/d' source/main.cove
-out=$("$COVE" check --cc /nonexistent/cc 2>&1 | grep -E 'error|warning' || true)
-[ "$out" == "$warning
-source/main.cove:14:16: $cannot_tell
-source/main.cove:15:16: $cannot_tell" ]
-
-# The warning alone does not fail the check, and an error that holds whatever the type still shows.
-sed -i 's/take_int(k + 0);/take_int(k);/; /take_int(m + 0);/d' source/main.cove
-fails "has type 'enum Color', and its [[exact]] parameter of type 'int'" "$COVE" check --cc /nonexistent/cc
-[[ $stderr == "$warning"* ]]
-sed -i '/take_int(k);/d' source/main.cove
-out=$("$COVE" check --cc /nonexistent/cc 2>&1)
-[ "$out" == "$warning" ]
-
-# gcc gives an enum with a value beyond 64 bits an unsigned __int128, where clang 18 gives it an unsigned long long.
-if command -v gcc >/dev/null; then
-    printf 'enum Wide { W = (int128_t)1 << 70 }\n\nint main() {\n    enum Wide w = W;\n    (w + 0).x;\n}\n' \
-        >source/main.cove
-    [ "$(check --cc gcc)" == "source/main.cove:5:13: error: '.x' needs a struct or union, but the operand has type \
-'uint128_t' (spec 4.1)" ]
-fi
-
-# clang 18 types a constant that fits int as int in an enum with a value outside int, where C23 and clang 20 give it
-# the enum's type: Cove takes the answer of the compiler it is given, for a Cove enum and a header's alike, also for
-# constants asked in a question's second probe file, and an enum whose value reads such a constant's type through
-# `typeof`, while the enum is decided only once its own value's `typeof` is checked: clang 18 makes `NX` -1, an `int`.
-if command -v clang >/dev/null; then
-    printf 'enum c_big { C_LITTLE = 1, C_LARGE = 3000000000 };\n' >source/big.h
-    cat >source/main.cove <<'COVE'
-import c "big.h";
-import c "modes.h";
-
-enum Big { SMALL = 1, HUGE = 3000000000 }
+# clang gives an enum whose values no integer type holds a type that truncates them, so Cove cannot tell its type, nor
+# whether an [[exact]] parameter holds a constant of it.
+cat >source/main.cove <<'COVE'
+enum Wide { W = (int128_t)1 << 70, W_ONE = 1 }
 
 static void take_int([[exact]] int v) {
     (void)v;
 }
 
 int main() {
-    auto s = SMALL;
-    take_int(s);
-    auto t = C_LITTLE;
-    take_int(t);
-    auto g = C_F9;
-    take_int(g);
-    enum Nx nx = NX;
-    (nx + 0).x;
+    enum Wide w = W;
+    take_int(w + 0);
+    take_int(W_ONE);
     return 0;
 }
-
-constexpr long L = 1;
-enum Big2 { S2 = 1, H2 = (typeof(L))3000000000 }
-enum Nx { NX = (typeof(S2))-1 }
 COVE
-    nx_type() {
-        echo "source/main.cove:18:14: error: '.x' needs a struct or union, but the operand has type '$1' (spec 4.1)"
-    }
-    printf '#include <stdio.h>\nenum Big { SMALL = 1, HUGE = 3000000000 };\nint main(void) {\n' >constant.c
-    printf '    puts(_Generic(SMALL, int: "int", default: "enum"));\n}\n' >>constant.c
-    clang -std=c2x -w -o constant constant.c
-    if [ "$(./constant)" == int ]; then
-        [ "$(check --cc clang)" == "$(nx_type int)" ]
-    else
-        [ "$(check --cc clang)" == "$(converts 12:14 'enum Big')
-$(converts 14:14 'enum c_big')
-$(converts 16:14 'enum c_mode')
-$(nx_type 'unsigned int')" ]
-    fi
-fi
+wide="cannot tell whether argument 1 of 'take_int' converts to its [[exact]] parameter, since Cove does not know the \
+argument's type (clang has no integer type that holds every value of 'enum Wide'); cast the argument to the type it \
+should have (spec 7.13)"
+[ "$(check)" == "source/main.cove:9:16: error: $wide
+source/main.cove:10:14: error: $wide" ]
+
+# A header enum's too, and its constants' and those of a macro that names one or casts to the enum: libclang warns of
+# it (-Wenum-too-large), also under -w or flags that make warnings errors, and a second check reads the cache. A
+# constant still takes the enum's own parameter, and a pointer parameter still takes none.
+{
+    printf 'enum c_wide { C_LOW = -1, C_HIGH = (unsigned __int128)1 << 127 };\n'
+    printf '#define HIGH C_HIGH\n#define HIGHER HIGH\n#define WIDE_FIVE ((enum c_wide)5)\n'
+} >source/wide.h
+cat >source/main.cove <<'COVE'
+import c "wide.h";
+
+static void take_int([[exact]] int v) {
+    (void)v;
+}
+
+static void take_other([[exact]] void *p, [[exact]] enum c_wide v) {
+    (void)p;
+    (void)v;
+}
+
+int main() {
+    enum c_wide w = C_LOW;
+    take_int(w + 0);
+    take_int(C_HIGH);
+    take_int(HIGH);
+    take_int(HIGHER);
+    take_int(WIDE_FIVE);
+    take_other(C_HIGH, C_HIGH);
+    return 0;
+}
+COVE
+cannot_tell="error: cannot tell whether argument 1 of 'take_int' converts to its [[exact]] parameter, since Cove does \
+not know the argument's type (clang has no integer type that holds every value of 'enum c_wide'); cast the argument \
+to the type it should have (spec 7.13)"
+expected="source/main.cove:14:16: $cannot_tell
+source/main.cove:15:14: $cannot_tell
+source/main.cove:16:14: $cannot_tell
+source/main.cove:17:14: $cannot_tell
+source/main.cove:18:14: $cannot_tell
+source/main.cove:19:16: error: argument 1 of 'take_other' has type 'enum c_wide', and its [[exact]] parameter of type \
+'void *' takes no conversion (spec 7.13)"
+[ "$(check)" == "$expected" ]
+[ "$(check)" == "$expected" ]
+[ "$(check --cflag -w)" == "$expected" ]
+[ "$(check --cflag -Werror=enum-too-large --cflag -pedantic-errors)" == "$expected" ]
+
+# Also in a system header, where clang hides the warning unless asked, and after a `#line` that renames the header.
+mkdir system
+printf '#line 40 "renamed.h"\n' | cat - source/wide.h >system/wide.h
+rm source/wide.h
+[ "$(check --cflag -isystem --cflag system)" == "$expected" ]

@@ -12,7 +12,7 @@ import std::libc::string;
 import std::libc::time;
 import std::libc::varargs;
 
-void say(const char *format, ...) {
+[[gnu::format(printf, 1, 2)]] void say(const char *format, ...) {
     va_list args;
     va_start(args, format);
     vprintf(format, args);

@@ -4,17 +4,11 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# The run test's modules (spec 8.6), built by each compiler present that has C23's auto (gcc 13, clang 18).
+# The run test's modules (spec 8.6), built with -pedantic-errors and -Werror.
 run=$(dirname "$0")/../run/generic_impls
 cp "$run/main.cove" "$run/box.cove" "$run/wrap.cove" "$run/user.cove" source/
 rm -rf source/net
-probe='int main(void) { double d = 1; auto p = &d; return (int)*p - 1; }'
-
-for cc in gcc clang; do
-    echo "$probe" | "$cc" -std=c2x -pedantic-errors -Werror -fsyntax-only -x c - 2>/dev/null || continue
-    rm -rf build
-    prints "$(cat "$run/expected.txt")" "$COVE" run --cc "$cc" --cflag -pedantic-errors --cflag -Werror
-done
+prints "$(cat "$run/expected.txt")" "$COVE" run --cflag -pedantic-errors --cflag -Werror
 
 # Calls of generic impl functions name their copies, the impl's arguments first (spec 8.6); an impl on one instance
 # has functions of its own, also called from inside a generic copy, where they hide the generic's.

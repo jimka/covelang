@@ -13,27 +13,15 @@
 
 namespace cove {
 
-/** An enum whose underlying type the C compiler decides (spec 7.4): a header's by its name, a Cove one's by its values. */
+/** A Cove enum whose every value is known, asked once its type is first needed (spec 7.4). */
 struct EnumQuestion {
     TagInfo *tag = nullptr;
-    std::vector<WideInt> values;         // a Cove enum's enumerator values, in order; empty for a header's
-    std::vector<std::string> constants;  // the constants whose own type to ask, by name (spec 7.4)
-
-    /**
-     * A header enum's type as C names it: its TagInfo::name, or for one without a name `__typeof__` of a constant
-     * outside `int`, which has the enum's type, or its underlying one, on every compiler; empty where no C names it.
-     */
-    std::string spelling;
+    const Module *module = nullptr;  // the enum's own module, in whose C file it is asked
+    std::vector<WideInt> values;     // its enumerators' values, in order
 };
 
-/** The C compiler's answer to one question. */
-struct EnumAnswer {
-    const SemType *underlying = nullptr;          // an integer builtin, or an unknown type with why it cannot tell
-    std::vector<const SemType *> constant_types;  // per asked constant: `int`, the enum's type, or such an unknown
-};
-
-/** Per question, in order, the C compiler's answer. */
-using EnumTypeAnswers = std::function<std::vector<EnumAnswer>(const std::vector<EnumQuestion> &)>;
+/** The underlying type of a question's enum: an integer builtin, or an unknown type with the reason. */
+using EnumTypeAnswers = std::function<const SemType *(const EnumQuestion &)>;
 
 /**
  * Type checking (architecture stage 4): give every expression in every module its semantic type.
@@ -44,9 +32,9 @@ using EnumTypeAnswers = std::function<std::vector<EnumAnswer>(const std::vector<
  * Names the frontend cannot see, such as function-like macros, have unknown type, which spreads and turns off
  * auto-deref and diagnostics.
  *
- * @param underlying_types - the C compiler's answers about the enums whose underlying type it decides (spec 7.4).
+ * @param underlying_type - libclang's answer for each Cove enum without a fixed underlying type (spec 7.4).
  * @returns false if any error was reported (warnings count only under -Werror).
  */
-bool check_types(Program &program, const EnumTypeAnswers &underlying_types);
+bool check_types(Program &program, const EnumTypeAnswers &underlying_type);
 
 } // namespace cove

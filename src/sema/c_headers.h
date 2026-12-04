@@ -251,10 +251,19 @@ bool is_reserved_c_name(const std::string &key);
 std::string headers_source(const std::vector<CHeaderLine> &lines);
 
 /**
- * The module's own preprocessor lines as C, one chunk per line (spec 2.4): a `#line` naming its place, then its text;
- * the C compiler decides its conditionals (decide_conditionals).
+ * The module's own preprocessor lines as C for decide_conditionals, one chunk per line (spec 2.4): a `#line` naming its
+ * place, then its text, but an empty line for a `#pragma`, which only a function body takes and which decides no line.
  */
 std::vector<std::string> directive_chunks(const Module &module);
+
+/** Why libclang made no unit: the error of a header parse, and the problem `CReader::ask` gives every question. */
+inline constexpr const char *UNPARSED_FLAGS = "libclang cannot parse C with the build's C flags";
+
+/** libclang's version and the cove executable's digest: what any answer of libclang depends on besides its input. */
+std::string reader_identity();
+
+/** The target triple libclang parses C for with `cflags` (spec 2.7); "" with `problem` set when it cannot. */
+std::string c_target(const std::vector<std::string> &cflags, std::string &problem);
 
 /**
  * What libclang says of C written after a module's C file (CReader::ask), from the probes the C holds; each null or
@@ -380,6 +389,14 @@ public:
      * exactly when the call can return (MacroAnswer::falls_off), whatever attribute or macro says it does not.
      */
     const MacroAnswer &returns(const Module &module, const std::string &name, const SemType *function);
+
+    /**
+     * Parse `text`, a module's kept probe, as a question is parsed, set `kept[i]` when no range libclang skips holds
+     * `lines[i]`, the line after directive `i`, and add the files it includes to `files`. False after reporting
+     * libclang's located errors, or why it cannot tell at `first` (spec 2.4).
+     */
+    bool kept_lines(const std::string &text, const std::vector<unsigned> &lines, const Loc &first,
+                    std::vector<bool> &kept, std::set<std::string> &files);
 
     /** Write `cove-c-macros.cache` when this run asked a question it did not answer; false after reporting. */
     bool save();

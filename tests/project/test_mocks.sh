@@ -526,7 +526,6 @@ COVE
 STRICT=(--cflag -pedantic-errors --cflag -Werror --cflag -Wall --cflag -Wextra --cflag -Wstrict-prototypes
     --cflag -Wmissing-prototypes --cflag -Wmissing-declarations --cflag -Wold-style-definition
     --cflag -Wredundant-decls --cflag -Wcast-qual --cflag -Wwrite-strings --cflag -Wundef --cflag -Wformat=2)
-probe='int main(void) { double d = 1; auto p = &d; return (int)*p - 1; }'
 
 # expect TEXT: the last run's output contains TEXT.
 expect() {
@@ -535,29 +534,25 @@ expect() {
 
 mocked=$(grep -c '^\[\[test\]\]' source/mocks_test.cove)
 
-for cc in gcc clang; do
-    echo "$probe" | "$cc" -std=c2x -pedantic-errors -Werror -fsyntax-only -x c - 2>/dev/null || continue
+# The optimized debug build is linked with LTO, as clang needs the flag at the link too.
+for options in "" "--cflag -O2" "--release"; do
+    cp cove.project project.keep
 
-    # The optimized debug build is linked with LTO, as clang needs the flag at the link too.
-    for options in "" "--cflag -O2" "--release"; do
-        cp cove.project project.keep
+    if [ "$options" = "--cflag -O2" ]; then
+        printf '[profile.debug]\nlto = true\n' >>cove.project
+    fi
 
-        if [ "$options" = "--cflag -O2" ]; then
-            printf '[profile.debug]\nlto = true\n' >>cove.project
-        fi
+    # $options is unquoted on purpose: it holds zero or more separate options.
+    out=$(timeout 90 "$COVE" test $options --timeout 5 "${STRICT[@]}" 2>&1 </dev/null) || true
+    cp project.keep cove.project
 
-        # $options is unquoted on purpose: it holds zero or more separate options.
-        out=$(timeout 90 "$COVE" test $options --timeout 5 --cc "$cc" "${STRICT[@]}" 2>&1 </dev/null) || true
-        cp project.keep cove.project
-
-        if [ "$options" = --release ]; then
-            expect "2 passed, 0 failed, $mocked skipped"
-            expect "skipped: mocks are off under --release"
-            test "$(cat build/release-test/c/*.c build/release-test/c/*.h | grep -c '__mock__')" = 0
-        else
-            expect "$((mocked + 2)) passed, 0 failed, 0 skipped"
-        fi
-    done
+    if [ "$options" = --release ]; then
+        expect "2 passed, 0 failed, $mocked skipped"
+        expect "skipped: mocks are off under --release"
+        test "$(cat build/release-test/c/*.c build/release-test/c/*.h | grep -c '__mock__')" = 0
+    else
+        expect "$((mocked + 2)) passed, 0 failed, 0 skipped"
+    fi
 done
 
 # A module with no mocked function has the C it has without mocks, and a changed set of mocks rebuilds.
@@ -829,7 +824,7 @@ case_fails() {
     printf '[project]\nname = "case"\n' >case/cove.project
     printf '%b' "$2" >case/source/lib.cove
     printf 'import lib;\nimport std::test;\nimport c "stdlib.h";\n%b' "$3" >case/source/lib_test.cove
-    (cd case && fails "$1" "$COVE" test --cc "${CC:-cc}")
+    (cd case && fails "$1" "$COVE" test)
 }
 
 case_fails "'atoi' is mocked by a test, and a static initializer cannot follow a mock" \
@@ -929,15 +924,13 @@ COVE
 (cd named && "$COVE" test | grep -q '^4 passed, 0 failed, 0 skipped$')
 (cd named && "$COVE" test --release | grep -q '^0 passed, 0 failed, 4 skipped$')
 
-# Static constexpr objects, which clang 18 compiles in no build. A reached static's declaration is printed in the
-# header, so a static it names must be reached too, here BASE, N and table, which the test names.
-if echo 'constexpr int n = 4;' | gcc -std=c2x -fsyntax-only -x c - 2>/dev/null; then
-    mkdir -p fixed/source
-    printf '[project]\nname = "fixed"\n' >fixed/cove.project
-    printf 'static constexpr int BASE = 2;\nstatic constexpr int CAP = BASE * 2;\nstatic constexpr int N = 3;\nstatic int buf[N];\nstatic int table[4];\nstatic int copy[sizeof table / sizeof table[0]];\n\nint cap() { return CAP + buf[0] + table[0] + copy[0]; }\n' >fixed/source/lib.cove
-    printf 'import lib;\nimport std::test;\n\n[[test]] void t() {\n    int room[lib::CAP] = {};\n    test::equal<int>(lib::cap() + room[3] + lib::buf[2] + lib::copy[3] + lib::table[0], lib::CAP);\n    test::equal<int>(lib::BASE + lib::N, 5);\n}\n' >fixed/source/lib_test.cove
-    (cd fixed && "$COVE" test --cc gcc "${STRICT[@]}" >/dev/null)
-fi
+# Static constexpr objects. A reached static's declaration is printed in the header, so a static it names must be
+# reached too, here BASE, N and table, which the test names.
+mkdir -p fixed/source
+printf '[project]\nname = "fixed"\n' >fixed/cove.project
+printf 'static constexpr int BASE = 2;\nstatic constexpr int CAP = BASE * 2;\nstatic constexpr int N = 3;\nstatic int buf[N];\nstatic int table[4];\nstatic int copy[sizeof table / sizeof table[0]];\n\nint cap() { return CAP + buf[0] + table[0] + copy[0]; }\n' >fixed/source/lib.cove
+printf 'import lib;\nimport std::test;\n\n[[test]] void t() {\n    int room[lib::CAP] = {};\n    test::equal<int>(lib::cap() + room[3] + lib::buf[2] + lib::copy[3] + lib::table[0], lib::CAP);\n    test::equal<int>(lib::BASE + lib::N, 5);\n}\n' >fixed/source/lib_test.cove
+(cd fixed && "$COVE" test "${STRICT[@]}" >/dev/null)
 
 # The module that defines main is reached too: its main is renamed in the test build and returns 0 at its end.
 mkdir -p withmain/source

@@ -30,18 +30,21 @@ fails "source/main.cove:4:12: error: 'thrice' is not declared" "$COVE" check
 # A cache hit lists the same headers.
 [ "$(grep '^header' index.txt)" == "$("$COVE" check --index --unsaved < <(unsaved) | grep '^header')" ]
 
-# Where Cove takes the C compiler's answers for a module that reads it, about a name no header declares or about its
-# '#if' lines, the compiler reads the header as saved, which a warning at the header says, once when both are asked.
-warning="source/calc.h:1:1: warning: Cove reads this header's unsaved text, but the C compiler, which Cove asks about \
-'#if' lines, enum types and names it cannot find, reads it as saved; save it to have those answers follow (spec 2.4)"
+# libclang, which reads the unsaved text, answers about a name no header declares and about the '#if' lines too, and a
+# later check of the saved files takes none of those answers.
 printf 'import c "calc.h";\n\nint main() {\n    return thrice((int)__builtin_popcount(7u)) - 9;\n}\n' >source/main.cove
-[ "$("$COVE" check --unsaved < <(unsaved) 2>&1)" == "$warning" ]
-printf 'import c "calc.h";\n\nint main() {\n#ifdef NEVER\n    return 1;\n#endif\n    return thrice(1) - 3;\n}\n' \
-    >source/main.cove
-[ "$("$COVE" check --unsaved < <(unsaved) 2>&1)" == "$warning" ]
+[ -z "$("$COVE" check --unsaved < <(unsaved) 2>&1)" ]
 printf 'import c "calc.h";\n\nint main() {\n#ifdef NEVER\n    return 1;\n#endif\n' >source/main.cove
 printf '    return thrice((int)__builtin_popcount(7u)) - 9;\n}\n' >>source/main.cove
-[ "$("$COVE" check --unsaved < <(unsaved) 2>&1)" == "$warning" ]
+[ -z "$("$COVE" check --unsaved < <(unsaved) 2>&1)" ]
+fails "source/main.cove:7:12: error: 'thrice' is not declared" "$COVE" check
+# The kept '#if' lines follow the unsaved text too, and neither text's answer is taken for the other's.
+printf 'int twice(int);\nint thrice(int);\n#define FAST 1\n' >calc.buffer
+printf 'import c "calc.h";\n\nint main() {\n#ifdef FAST\n    return thrice(3) - 9;\n#else\n    return twice(1) - 2 + slow;\n#endif\n}\n' >source/main.cove
+[ -z "$("$COVE" check --unsaved < <(unsaved) 2>&1)" ]
+fails "source/main.cove:7:27: error: 'slow' is not declared" "$COVE" check
+[ -z "$("$COVE" check --unsaved < <(unsaved) 2>&1)" ]
+fails "source/main.cove:7:27: error: 'slow' is not declared" "$COVE" check
 
 # A header whose include spells it through `..`, which no -I directory names it by: libclang reads the unsaved text
 # under its own path, and its declarations still belong to the header that brought them, with no visibility warning.

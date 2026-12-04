@@ -89,7 +89,6 @@ COVE
 STRICT=(--cflag -pedantic-errors --cflag -Werror --cflag -Wall --cflag -Wextra --cflag -Wstrict-prototypes
     --cflag -Wmissing-prototypes --cflag -Wmissing-declarations --cflag -Wold-style-definition
     --cflag -Wredundant-decls --cflag -Wcast-qual --cflag -Wwrite-strings --cflag -Wundef --cflag -Wformat=2)
-probe='int main(void) { double d = 1; auto p = &d; return (int)*p - 1; }'
 measured='+[0-9]+\.[0-9]{2} ns/op  ±[0-9]+\.[0-9]%'
 
 # What cove test --bench prints, line by line: each benchmark in source order, then what it printed.
@@ -112,19 +111,15 @@ expect() {
 }
 
 # R1: the release build, one benchmark at a time, the output of each shown.
-for cc in gcc clang; do
-    echo "$probe" | "$cc" -std=c2x -pedantic-errors -Werror -fsyntax-only -x c - 2>/dev/null || continue
+out=$("$COVE" test --bench "${STRICT[@]}" </dev/null)
+mapfile -t got <<<"$out"
+[ "${#got[@]}" = "${#lines[@]}" ] || { printf 'expected %s lines, got:\n%s\n' "${#lines[@]}" "$out" >&2; exit 1; }
 
-    out=$("$COVE" test --bench --cc "$cc" "${STRICT[@]}" </dev/null)
-    mapfile -t got <<<"$out"
-    [ "${#got[@]}" = "${#lines[@]}" ] || { printf 'expected %s lines, got:\n%s\n' "${#lines[@]}" "$out" >&2; exit 1; }
-
-    for i in "${!lines[@]}"; do
-        [[ ${got[i]} =~ ${lines[i]} ]] || { printf 'line %s does not match %s:\n%s\n' "$i" "${lines[i]}" "$out" >&2; exit 1; }
-    done
-
-    test -d build/release-test
+for i in "${!lines[@]}"; do
+    [[ ${got[i]} =~ ${lines[i]} ]] || { printf 'line %s does not match %s:\n%s\n' "$i" "${lines[i]}" "$out" >&2; exit 1; }
 done
+
+test -d build/release-test
 
 # R2: plain cove test builds the benchmarks but runs only the tests.
 out=$("$COVE" test)

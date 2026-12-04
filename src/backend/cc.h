@@ -77,9 +77,9 @@ std::string start_failure();
 std::string take_log(const std::string &log);
 
 /**
- * Split a command string such as `ccache "/opt/my cc/gcc"` into words as a POSIX shell does, without its expansions:
- * a backslash keeps the next character, `'…'` keeps everything up to its end, and inside `"…"` a backslash keeps only
- * `"`, `\`, `$`, `` ` `` and a newline; a backslash before a newline outside quotes joins the lines.
+ * Split a command string such as `"/opt/my tools/pkg-config" --static` into words as a POSIX shell does, without its
+ * expansions: a backslash keeps the next character, `'…'` keeps everything up to its end, and inside `"…"` a backslash
+ * keeps only `"`, `\`, `$`, `` ` `` and a newline; a backslash before a newline outside quotes joins the lines.
  */
 std::vector<std::string> split_command(const std::string &command);
 
@@ -94,7 +94,7 @@ bool pkg_config(const std::string &option, const std::string &package, std::vect
 
 /** A C compiler invocation, without its input and output files. */
 struct CcCommand {
-    /** The compiler's command words, such as {"ccache", "gcc"}. */
+    /** The compiler's command words: always {COVE_CLANG}, the clang of libclang's LLVM installation. */
     std::vector<std::string> cc;
 
     /** Compile flags: the C standard and include directories first, then the user's flags. */

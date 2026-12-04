@@ -27,8 +27,17 @@ name = "app"
 [build]
 cc = "nosuchcc"
 END
-fails "'nosuchcc' could not be started" "$COVE" build
-"$COVE" build --cc cc
+fails "cove.project:4: 'cc' is no longer a setting: Cove builds with the clang of the LLVM installation its libclang \
+comes from (docs/build.md)" "$COVE" build
+
+# $CC is not read: the build compiles with the clang of libclang's LLVM installation whatever it names.
+cat >cove.project <<'END'
+[project]
+name = "app"
+END
+CC=/nonexistent prints "hello from greet" "$COVE" run
+grep -q 'bin/clang' build/debug/obj/command
+if grep -q nonexistent build/debug/obj/command; then exit 1; fi
 
 cat >cove.project <<'END'
 [project]

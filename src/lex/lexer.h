@@ -127,8 +127,8 @@ bool is_floating_constant(std::string_view text);
 /**
  * Report each token that the supported C (spec 7.1) leaves out, on every line, also one the build skips: a rejected
  * word (UNSUPPORTED_WORDS) not next to `::`, a preprocessor line other than the conditionals, `#error`, `#warning` and
- * `#pragma`, a number that C23 6.4.4's grammar does not take, a character constant of several characters, and a `u8`
- * literal.
+ * `#pragma`, a number that C23 6.4.4's grammar does not take, and a character constant of several characters, a `u8`
+ * one of several UTF-8 code units.
  *
  * @returns false if it reported any.
  */

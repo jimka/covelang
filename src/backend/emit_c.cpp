@@ -1101,10 +1101,6 @@ std::string emit_test_main(const Program &program) {
 
 } // namespace
 
-std::string c_file_prefix(const Module &module) {
-    return std::string(C_PRELUDE) + c_includes(module.c_file_lines);
-}
-
 bool emit_program(Program &program, const std::string &out_dir, std::vector<std::string> &c_files) {
     int errors_before = error_count();
     Instances instances(program.types, program.impls, program.mocks, program.c_macros, program.printed_names);

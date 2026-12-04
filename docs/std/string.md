@@ -144,10 +144,6 @@ Methods of `String`:
   string that grows once takes the same memory, and strings built from pieces take 4 to 9% less. The rounding is a
   constant, not a question to the allocator, so with another allocator it only adds up to 15 bytes. `reserve(n)` stays
   exact.
-- A known gap: with optimization, gcc's `-Wstringop-overflow` can report correct code that appends a constant longer
-  than the inline capacity to a `String`, or calls `set_len` after a `reserve` beyond it, also in a project's
-  default `cove build --release`, and with `--cflag -Werror` that build stops unless `-Wno-stringop-overflow` is
-  given.
 - `std::string` has no `import c` line: its headers come through `std::libc::<topic>` modules, as for
   [std::io](io.md). It imports `std::error`, whose `Error` it passes on, `std::mem` and `std::vec`, whose `grow`
   `reserve` calls.

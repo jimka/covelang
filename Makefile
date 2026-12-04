@@ -34,18 +34,21 @@ DOCS_STAMP    := $(DOCS_VENV)/installed
 MKDOCS        := NO_MKDOCS_2_WARNING=1 $(DOCS_VENV)/bin/mkdocs
 
 # libclang reads the headers that `import c` names (ARCHITECTURE.md, step 6). Set LLVM_CONFIG for another version.
-LLVM_CONFIG   ?= llvm-config-18
+LLVM_CONFIG   ?= llvm-config-20
 
 ifeq ($(shell command -v $(LLVM_CONFIG)),)
-$(error $(LLVM_CONFIG) not found: install libclang 18 with its headers (libclang-18-dev), or set LLVM_CONFIG)
+$(error $(LLVM_CONFIG) not found: install libclang 20 with its headers (libclang-20-dev), or set LLVM_CONFIG)
 endif
 
 LLVM_LIBDIR   := $(shell $(LLVM_CONFIG) --libdir)
+LLVM_BINDIR   := $(shell $(LLVM_CONFIG) --bindir)
 
 SRCS := $(shell find $(SRCDIR) -name "*.cpp" -not -path "*.old/*")
 OBJS := $(patsubst %,$(BUILDDIR)/%.o,$(basename $(SRCS)))
 DEPS := $(OBJS:.o=.d)
 INCS := -I$(SRCDIR) -isystem $(shell $(LLVM_CONFIG) --includedir)
+# The C compiler of every build is the clang of the LLVM installation that libclang comes from (docs/build.md).
+INCS += -DCOVE_CLANG='"$(LLVM_BINDIR)/clang"'
 
 CXXERRORFLAGS := \
 	-pedantic \

@@ -1,0 +1,19 @@
+// `u8` literals have their C23 meaning (spec 7.1): a string literal's elements and a character constant are
+// `unsigned char`, the string encoded in UTF-8, beside a string macro too.
+import std::io;
+import c "inttypes.h";
+
+static void take_byte([[exact]] unsigned char c) {
+    io::printf("%d\n", c);
+}
+
+int main() {
+    const unsigned char *bytes = u8"é";
+    const unsigned char *format = PRId64 u8"\n";
+    auto letter = u8'a';
+    take_byte(letter);
+    take_byte(u8"é"[0]);
+    io::printf("%zu %d %d %d\n", sizeof(u8"é"), bytes[0], bytes[1], format[0] == 'l' || format[0] == 'd');
+
+    return 0;
+}

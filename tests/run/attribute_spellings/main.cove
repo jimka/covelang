@@ -6,7 +6,7 @@ import c "stdio.h";
 [[gnu::__format__(printf, 1, 2)]] int say(const char *fmt, ...args) { return vprintf(fmt, args); }
 
 /** Never called: its variant has no deprecation, so the wrapper that calls it raises no warning. */
-[[__deprecated__]] void old(const char *fmt, ...args) { (void)vprintf(fmt, args); }
+[[__deprecated__, gnu::format(printf, 1, 2)]] void old(const char *fmt, ...args) { (void)vprintf(fmt, args); }
 
 /** v itself; a copy's result is unqualified, also where an attribute's string spells the qualified type. */
 [[__nodiscard__("static typeof(const int) is slow")]] T pass<T>(T v) { return v; }

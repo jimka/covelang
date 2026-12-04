@@ -64,7 +64,6 @@ cat >cove.project <<'END'
 name = "app"
 
 [build]
-cc = "cc"
 cflags = ["-DGREETING=\"back\\\\slash\"", "-Wall"]  # a trailing comment
 ldflags = []
 libs = ["m",]

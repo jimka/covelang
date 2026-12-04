@@ -46,7 +46,7 @@ namespace {
 constexpr const char *USAGE = R"(usage: cove [<command> [options] [<file>] [-- program arguments]]
        cove run [options] <file> [program arguments]
        cove query <kind> <name | file:line[:col]> [<file>]
-       cove test [--release] [--bench] [--filter TEXT] [--timeout N] [-j N] [--cc CMD] [--cflag FLAG] [--c-visibility V] [--warn-c-names] [--warn-unused-imports] [-Werror] [--watch]
+       cove test [--release] [--bench] [--filter TEXT] [--timeout N] [-j N] [--cflag FLAG] [--c-visibility V] [--warn-c-names] [--warn-unused-imports] [-Werror] [--watch]
 
 Without a file, a command works on the project (cove.project, which `cove init` creates) in this
 directory or a parent, and bare `cove` builds it.
@@ -68,7 +68,6 @@ options:
   --root DIR        single file: source root; module names are paths relative to it (default: the file's directory)
   -d DIR            single file: directory for generated C (default: cove-out)
   -o FILE           single file: executable to write (default: the file's name without .cove)
-  --cc CMD          C compiler (default: the project's cc, else $CC, else cc)
   --cflag FLAG      extra C compiler flag; repeatable
   --c-visibility V  what a source module's C header makes visible: strict (default) or transitive (spec 2.4)
   --warn-c-names    warn at each use of a C name in the source's modules, listed names excepted
@@ -97,24 +96,24 @@ constexpr int EXIT_USAGE = 2;
 /** Exit status when the Cove program has errors or the C compiler fails. */
 constexpr int EXIT_COMPILE_ERROR = 1;
 
-/** The C standard to compile generated code as. `c2x` is accepted both by C23 compilers and by older ones. */
+/** The C compiler of every build: the clang of the LLVM installation libclang comes from, fixed by the Makefile. */
+constexpr const char *CLANG = COVE_CLANG;
+
+/** The C standard to compile generated code as. */
 constexpr const char *C_STANDARD_FLAG = "-std=c2x";
 
 /**
- * Silences gcc's warning that a vector of 32 bytes or more passed by value without AVX changes the ABI, which matters
+ * Silences the warning that a vector of 32 bytes or more passed by value without AVX changes the ABI, which matters
  * only between objects built with different flags, which one build does not mix (spec 7.11).
  */
 constexpr const char *PSABI_FLAG = "-Wno-psabi";
 
-/**
- * Link-time optimization for a profile with `lto`; `=auto` runs the link's jobs in parallel, and gcc and clang both
- * accept it.
- */
+/** Link-time optimization for a profile with `lto`; `=auto` is clang's full LTO. */
 constexpr const char *LTO_FLAG = "-flto=auto";
 
 /**
- * Debug information, in both commands, since gcc's link-time optimization writes it at link: DWARF 4, whose file table
- * binutils 2.42 reads correctly (sourceware PR 30783), and no columns, which would be the generated C's.
+ * Debug information, in the compile command, which writes it also under link-time optimization: DWARF 4, whose file
+ * table binutils 2.42 reads correctly (sourceware PR 30783), and no columns, which would be the generated C's.
  */
 constexpr std::array<const char *, 3> DEBUG_FLAGS = {"-g", "-gdwarf-4", "-gno-column-info"};
 
@@ -127,11 +126,8 @@ constexpr const char *NDEBUG_FLAG = "-DNDEBUG";
 /** Apple's name of the 64-bit Arm architecture in a target triple, `arm64-apple-macos14`. */
 constexpr std::string_view ARM64 = "arm64";
 
-/** LLVM's and gcc's name of that architecture, which names its target files (spec 2.7). */
+/** LLVM's name of that architecture, which names its target files (spec 2.7). */
 constexpr std::string_view AARCH64 = "aarch64";
-
-/** clang's flag that names the target triple, which libclang is given so that it reads the compiler's target. */
-constexpr std::string_view TARGET_FLAG = "--target=";
 
 /**
  * The directory for a single file's generated C: the default of `emit` and `build`, and inside `run`'s temporary
@@ -145,7 +141,6 @@ struct Options {
     std::string root;
     std::string out_dir;
     std::string output;
-    std::string cc;
     std::vector<std::string> cflags;
     std::string c_visibility;
     bool warnings_as_errors = false;
@@ -221,7 +216,11 @@ bool take_option_value(const std::vector<std::string> &args, size_t &i, Options 
     } else if (option == "-o") {
         opts.output = value;
     } else if (option == "--cc") {
-        opts.cc = value;
+        // Its value is taken, so that the error names the option rather than the value as a file.
+        cove::error_general("the option '--cc' is gone: Cove builds with '" + std::string(CLANG) +
+                            "', the clang of the LLVM installation its libclang comes from (docs/build.md)");
+
+        return false;
     } else if (option == "-j") {
         auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), opts.jobs);
 
@@ -363,7 +362,7 @@ constexpr std::array<OptionUse, 14> OPTION_USES = {{
     {"--root", "deps emit check build run query", OptionMode::File, "a project's sources are in source/"},
     {"-d", "emit build", OptionMode::File, "a project's generated C goes to build/<profile>/c"},
     {"-o", "build", OptionMode::File, "a project's executable is build/<profile>/<name>"},
-    {"--cc --cflag", "deps emit check build run test query", OptionMode::Any, ""},
+    {"--cflag", "deps emit check build run test query", OptionMode::Any, ""},
     {"--c-visibility --warn-c-names --warn-unused-imports -Werror", "emit check build run test query", OptionMode::Any,
      ""},
     {"-j", "build run test", OptionMode::Any, ""},
@@ -506,23 +505,6 @@ std::vector<std::string> user_cflags(const Options &opts, const cove::Project &p
 }
 
 /**
- * The C compiler's command words: `--cc` wins over the project's cc, which wins over $CC, else `cc`, each split as a
- * shell splits words.
- *
- * @param project - the project, or null for a single file.
- */
-std::vector<std::string> compiler_words(const Options &opts, const cove::Project *project) {
-    const char *env_cc = std::getenv("CC");
-
-    std::string cc = !opts.cc.empty()                             ? opts.cc
-                     : project != nullptr && !project->cc.empty() ? project->cc
-                     : env_cc != nullptr && *env_cc != '\0'     ? env_cc
-                                                                  : "cc";
-
-    return cove::split_command(cc);
-}
-
-/**
  * The cache home of the XDG base directory rules: `$XDG_CACHE_HOME`, else `$HOME/.cache`, each only if absolute; ""
  * when neither is.
  */
@@ -539,32 +521,14 @@ std::string cache_home() {
 }
 
 /**
- * Where c_target keeps the C compiler's target triples, `<cache home>/cove/target`, created; "" when there is no cache
- * home or the directory cannot be created or written, which, as for run_build_dir, turns the cache off.
- */
-std::string target_cache_dir() {
-    std::string home = cache_home();
-    std::string dir = home + "/cove/target";
-    std::error_code ec;
-
-    if (home.empty()) {
-        return "";
-    }
-
-    fs::create_directories(dir, ec);
-
-    return !ec && access(dir.c_str(), W_OK) == 0 ? dir : "";
-}
-
-/**
- * Build the compiler command for generated C: `-std=c2x` and `-Wno-psabi`, then the project's flags, the profile's,
- * then the command line's.
+ * Build the compiler command for generated C, with CLANG: `-std=c2x` and `-Wno-psabi`, then the project's flags, the
+ * profile's, then the command line's.
  *
- * @param opts - the command line; its --cc wins over the project's cc, which wins over $CC, and --no-debug-info over
- * the profile's `debug_info`.
+ * @param opts - the command line; its --no-debug-info wins over the profile's `debug_info`.
  * @param profile - the selected profile's settings, debug or release; with `debug_info`, `-g -gdwarf-4
- * -gno-column-info` goes before the package and user flags of both commands, and the link also compresses the debug
- * sections; with `lto`, `-flto=auto` goes there too; without `asserts`, `-DNDEBUG` as well, in the compile command only.
+ * -gno-column-info` goes before the package and user flags of the compile command, and the link compresses the debug
+ * sections; with `lto`, `-flto=auto` goes before them in both commands; without `asserts`, `-DNDEBUG` as well, in the
+ * compile command only.
  * @param c_dir - the generated C's directory, searched for its headers.
  * @param program - the loaded program: each of its module_dirs is searched for C headers, and its link_items() are
  * linked before the project's libs, a package by its link flags, and a package's compile flags go before the user's.
@@ -574,7 +538,7 @@ std::string target_cache_dir() {
  */
 bool make_cc_command(const Options &opts, const cove::Project &project, const cove::Profile &profile,
                      const std::string &c_dir, const cove::Program &program, cove::CcCommand &cmd) {
-    cmd = {.cc = compiler_words(opts, &project),
+    cmd = {.cc = {CLANG},
            .cflags = {C_STANDARD_FLAG, PSABI_FLAG, "-I", c_dir},
            .ldflags = project.ldflags};
     cmd.ldflags.insert(cmd.ldflags.end(), profile.ldflags.begin(), profile.ldflags.end());
@@ -587,7 +551,6 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
     if (opts.debug_info && profile.debug_info) {
         cmd.cflags.insert(cmd.cflags.end(), DEBUG_FLAGS.begin(), DEBUG_FLAGS.end());
         cmd.ldflags.insert(cmd.ldflags.begin(), COMPRESS_DEBUG_FLAG);
-        cmd.ldflags.insert(cmd.ldflags.begin(), DEBUG_FLAGS.begin(), DEBUG_FLAGS.end());
     }
 
     // Before the package and user flags, so that a later -flto=… or -fno-lto of the user's wins.
@@ -620,7 +583,7 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
     // The packages' flags are known only after the pre-pass, which picked target files by the target without them.
     std::string problem;
     std::string triple = package_cflags && !program.target_triple.empty()
-                             ? cove::c_target(cmd, target_cache_dir(), problem)
+                             ? cove::c_target(cmd.cflags, problem)
                              : program.target_triple;
 
     if (!triple.empty() && triple != program.target_triple) {
@@ -642,16 +605,14 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
 }
 
 /**
- * Lex every module, drop the lines the C compiler's `#if`s skip, read the C headers with each module's preprocessor
- * lines, then parse the declarations, collect, parse the file-scope expressions, parse the bodies, resolve and
- * type-check every module, asking the C compiler the underlying type of each enum without a fixed one first, then
- * report the names resolution could not place, asking the C compiler about those no
- * header declares, then find the unused imports for the warning or the index that asks, then print the C and write it
- * into `c_dir`. Each stage runs only if the previous one succeeded, except that `check_only` goes on past function
- * bodies with a syntax error, and that a name's finding stops only the printing.
+ * Lex every module, drop the lines its `#if`s skip, read the C headers with each module's preprocessor lines, parse the
+ * declarations, collect, parse the file-scope expressions and the bodies, resolve and type-check every module, asking
+ * libclang a Cove enum's underlying type when it is first needed, report the names resolution could not place, asking
+ * libclang about those no header declares, find the unused imports for the warning or the index that asks, then print
+ * the C and write it into `c_dir`. Each stage runs only if the previous one succeeded, except that `check_only` goes on
+ * past function bodies with a syntax error, and that a name's finding stops only the printing.
  *
- * @param cmd - the C compiler's command: libclang reads the C headers with its flags, and the compiler answers for the
- * names no header declares and for the enums' underlying types.
+ * @param cmd - the C compiler's command: libclang answers every question about C with its flags.
  * @param check_only - for `cove check`: recover from syntax errors in function bodies, and write no C.
  * @param index - for `cove check --index`: where to write the editor index once name resolution succeeded; null for
  * none.
@@ -661,15 +622,7 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
 bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::string &c_dir,
                 std::vector<std::string> &c_files, bool check_only, std::ostream *index, const std::string &extract) {
     bool ok = true;
-    std::vector<std::string> clang_flags;
-
-    // libclang reads the headers for the target the C compiler builds for.
-    if (!program.target_triple.empty()) {
-        clang_flags.push_back(std::string(TARGET_FLAG) + program.target_triple);
-    }
-
-    clang_flags.insert(clang_flags.end(), cmd.cflags.begin(), cmd.cflags.end());
-    cove::CReader reader(program, clang_flags, c_dir);
+    cove::CReader reader(program, cmd.cflags, c_dir);
     program.c_reader = &reader;
 
     // libclang's answers are kept whatever the result, as the checks of an edited program ask them again.
@@ -684,8 +637,8 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
         ok = cove::lex_module(*module) && ok;
     }
 
-    // The C compiler decides the lines `#if` keeps before anything reads them, libclang included (spec 2.4).
-    if (!ok || !cove::decide_conditionals(program, cmd, c_dir) || !reader.read()) {
+    // libclang decides the lines `#if` keeps before anything reads them, the headers' reading included (spec 2.4).
+    if (!ok || !cove::decide_conditionals(program, reader, cmd, c_dir) || !reader.read()) {
         return done(false);
     }
 
@@ -723,22 +676,19 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     // on past a function body with a syntax error, to report the other bodies' errors too.
     bool resolved = (ok || check_only) && cove::resolve_names(program);
 
-    // The names nothing the frontend reads declares go to the C compiler before type checking, which gives a name only
-    // the compiler knows its reason where a type is needed; those a destructuring discards are asked too, and type
-    // checking drops their findings, which are never reported (spec 2.4, 6.3).
+    // The names nothing the frontend reads declares go to libclang before type checking, which gives a name only C
+    // knows its reason where a type is needed; those a destructuring discards are asked too, and type checking drops
+    // their findings, which are never reported (spec 2.4, 6.3).
     std::vector<std::vector<std::string>> names = resolved ? cove::unknown_names(program)
                                                            : std::vector<std::vector<std::string>>{};
 
     if (!names.empty()) {
-        program.c_name_answers = cove::probe_c_names(program, cmd, c_dir, names, program.c_names_problem);
+        program.c_name_answers = cove::probe_c_names(program, names);
     }
 
-    // The C compiler decides the underlying type of each enum without a fixed one, which type checking reads (spec 7.4).
-    std::set<std::string> enum_answers;
-    auto enum_types = [&](const std::vector<cove::EnumQuestion> &questions) {
-        return cove::probe_enum_types(program, cmd, c_dir, questions, enum_answers);
-    };
-    ok = resolved && cove::check_types(program, enum_types) && marked;
+    // libclang gives a Cove enum without a fixed type its underlying type when the type is first needed (spec 7.4).
+    auto enum_type = [&](const cove::EnumQuestion &question) { return cove::enum_underlying(program, question); };
+    ok = resolved && cove::check_types(program, enum_type) && marked;
 
     if (resolved) {
         cove::report_names(program);
@@ -1006,8 +956,9 @@ bool check_unloaded_files(const Options &opts, const cove::Project &project, con
     }
 
     std::string scan_dir = c_dir + "/unloaded";
-    bool decided = lexed && make_cc_command(opts, project, profile, scan_dir, scan, cmd) &&
-                   cove::decide_conditionals(scan, cmd, scan_dir);
+    bool commanded = lexed && make_cc_command(opts, project, profile, scan_dir, scan, cmd);
+    cove::CReader reader(scan, cmd.cflags, scan_dir);
+    bool decided = commanded && cove::decide_conditionals(scan, reader, cmd, scan_dir);
     program.preprocessed_files.insert(scan.preprocessed_files.begin(), scan.preprocessed_files.end());
 
     return decided && cove::report_unloaded_marks(scan, files) && ok;
@@ -1101,7 +1052,7 @@ bool load(const Options &opts, const cove::Project *project, cove::Program &prog
 }
 
 /**
- * Run a command on a project or a single file into `program`: ask the C compiler for its target, load the program,
+ * Run a command on a project or a single file into `program`: ask libclang for the target, load the program,
  * then print its module graph or build it.
  *
  * @param project - the project in the current directory, or null for the single file `opts.entry`.
@@ -1126,12 +1077,9 @@ int run_loaded(const Options &opts, const cove::Project *project, const fs::path
 
     // The target picks target files in the pre-pass, so it is asked with the user's flags, before the packages' are
     // known (make_cc_command).
-    cove::CcCommand compiler{
-        .cc = compiler_words(opts, project),
-        .cflags = project != nullptr ? user_cflags(opts, *project, selected_profile(opts, *project)) : opts.cflags,
-        .ldflags = {}};
-
-    program.target_triple = cove::c_target(compiler, target_cache_dir(), program.target_problem);
+    std::vector<std::string> cflags =
+        project != nullptr ? user_cflags(opts, *project, selected_profile(opts, *project)) : opts.cflags;
+    program.target_triple = cove::c_target(cflags, program.target_problem);
     program.target_arch = triple_arch(program.target_triple);
 
     // `cove check --unsaved` reads the editor's texts before anything is loaded, so that the modules take them.

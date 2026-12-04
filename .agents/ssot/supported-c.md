@@ -14,6 +14,7 @@ The user's decisions of 2026-12-03:
 - Variable-length arrays and variably modified types, `[*]` included, are rejected: "Never guess a run-time length from a constant Cove does not evaluate."
 - Non-ASCII bytes in identifiers are rejected, until a later Unicode identifiers plan.
 - `??=` is left off the list without deciding it, as spec section 9 keeps it open.
+- `u8` string literals and character constants are on the list with their C23 meaning, `unsigned char` elements and value (user decision, 2026-12-04, replacing the rejection of 2026-12-03, made while clang 18, which typed them otherwise, was a compiler; string-literals-as-str.md).
 - A header macro that folds a `const` variable (`#define N (n + 0)` with `static const int n = 4;`) counts as a constant length, so a VLA made that way is not reported; recorded as a known gap, not fixed.
 
 ## Plan choices
@@ -23,7 +24,7 @@ Not the user's; open to change (`plans/implemented/supported-c.md`, 2026-12-03):
 - Each rejection goes where its form is first recognisable: the lexer for characters, words, directives and literals, the parser for GNU and K&R forms, declaration shapes and attributes that change a type, the checker for array lengths, an `alignas` on a function and redeclarations.
 - The lexer's rejections apply to a line the build skips too, as the file is the same in every build; they are errors, not fatal ones, so a file shows all of them, and `lex_module` then fails, so the build stops after lexing every module and no later stage meets the rejected text.
 - One table of rejected words (`UNSUPPORTED_WORDS`); a word next to `::` is not looked up, so C23's `[[__gnu__::__const__]]` stays. The words that were C keywords Cove no longer takes left `KEYWORDS`, and their parser support went with them.
-- `asm` is an ordinary name, as C23 has no `asm` keyword and gcc 13 and clang 18 under `-std=c2x` read it as one; only `__asm__` and `__asm` are rejected words.
+- `asm` is an ordinary name, as C23 has no `asm` keyword and clang 20 under `-std=c2x` reads it as one; only `__asm__` and `__asm` are rejected words.
 - An array length is judged by C23 6.6's operand rules in the checker, each name by what resolution bound it to (`length_operand`): a function-like macro's call, a name only the C compiler knows and a header macro Cove has no value for, neither addressable nor with effects, warn that Cove cannot tell.
 - Parentheses around a declarator's name are reported only where the declarator must name, so a parameter's `int (T)` stays a function type.
 - `auto` with a type is an error; after `auto`, a name is the declarator's unless it is a type, which also lets a file-scope `auto x = 1;` parse.

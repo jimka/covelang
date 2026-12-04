@@ -1,5 +1,5 @@
-// No C compiler can be asked whether twise is declared, or an enum's underlying type, so Cove says that it cannot
-// tell, and why, where a use needs the type (spec 2.4, 7.4).
+// libclang cannot parse C with the build's flags, so it cannot be asked whether twise is declared, or an enum's
+// underlying type, and Cove says that it cannot tell, and why, where a use needs the type (spec 2.4, 7.4).
 enum Color { RED }
 
 int main(void) {

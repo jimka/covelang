@@ -164,7 +164,7 @@ std::string package_name(const std::string &section) {
  */
 std::string apply_key(const std::string &section, const std::string &key, const Value &value, Project &project) {
     std::map<std::string, std::string *> strings = {
-        {"project.name", &project.name}, {"build.cc", &project.cc}, {"build.c_visibility", &project.c_visibility}};
+        {"project.name", &project.name}, {"build.c_visibility", &project.c_visibility}};
 
     std::map<std::string, std::vector<std::string> *> lists = {
         {"build.cflags", &project.cflags},          {"build.ldflags", &project.ldflags},
@@ -192,6 +192,12 @@ std::string apply_key(const std::string &section, const std::string &key, const 
 
     if (section.empty()) {
         return "'" + key + "' must come after a section header such as [project]";
+    }
+
+    // A project that names a compiler expects its output, so the setting is an error rather than ignored.
+    if (path == "build.cc") {
+        return "'cc' is no longer a setting: Cove builds with the clang of the LLVM installation its libclang comes "
+               "from (docs/build.md)";
     }
 
     if (bools.contains(path) && !value.is_bool) {
