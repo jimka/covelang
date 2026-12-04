@@ -237,3 +237,50 @@ warm=$("$COVE" emit unused/main.cove -d unused/c --warn-unused-imports 2>&1 >/de
 test "$cold" = "$warm"
 test "$(grep -E '^[^ ]+: warning: ' <<<"$warm")" = "$(sed 's|^|unused/|' unused/expected.txt)"
 
+# (The user's decision, 2026-12-03: this case relies on the search-path gap of c-headers.md, the only outside sign of a
+# C file read from its section; closing that gap rewrites it.)
+# Each module's C file has a section of its own, read while the files its parse read have the same text: an edit of
+# a.h reads a's and main's C files again and b's from its section. A parse of b's would find inc1/_dup.h, first on the
+# search path, which the cache does not notice (docs/build.md, The C header cache), so b's call of dup_get warns only
+# once b.h itself changes, and libclang's answer that dup_new is not declared, kept under b's C file, holds as long.
+mkdir -p split/inc1 split/inc2
+printf 'int a_get(void);\n' >split/a.h
+printf '#include "_dup.h"\n' >split/b.h
+printf 'int dup_get(void);\n' >split/inc2/_dup.h
+printf 'import c "a.h";\n' >split/a.cove
+printf 'import c "b.h";\nint b_use(void) { dup_get(); return dup_new(); }\n' >split/b.cove
+printf 'import a;\nimport b;\nint main() { return b::b_use(); }\n' >split/main.cove
+emit_split() {
+    "$COVE" emit split/main.cove -d split/c --cflag "-I$PWD/split/inc1" --cflag "-I$PWD/split/inc2" 2>&1 >/dev/null ||
+        true
+}
+out=$(emit_split)
+[[ $out == *"'dup_new' is not declared"* ]]
+[[ $out != *"result of 'dup_get()' is unused"* ]]
+printf '[[nodiscard]] int dup_get(void);\nint dup_new(void);\n' >split/inc1/_dup.h
+printf '// edited\n' >>split/a.h
+out=$(emit_split)
+[[ $out != *"result of 'dup_get()' is unused"* ]]  # fails before the change: b's C file is parsed again
+[[ $out == *"'dup_new' is not declared"* ]]        # fails before the change: the question is asked again
+printf '// edited\n' >>split/b.h
+out=$(emit_split)
+[[ $out == *"result of 'dup_get()' is unused"* ]]
+[[ $out != *"'dup_new' is not declared"* ]]
+
+# A run that reads some C files from their sections and parses the others registers the tags as a run that parses
+# them all: a and b each read a struct node of their own, c only declares it, and main reads a's (spec 2.4).
+cp -r "$(dirname "$0")/../run/c_tag_definitions" mixed
+"$COVE" emit mixed/main.cove -d mixed/c
+same_as_cold() {
+    "$COVE" emit mixed/main.cove -d mixed/c 2>warm.err
+    rm -rf warm_c
+    cp -r mixed/c warm_c
+    rm mixed/c/*.cache
+    "$COVE" emit mixed/main.cove -d mixed/c 2>cold.err
+    diff -r -x '*.cache' warm_c mixed/c
+    cmp warm.err cold.err
+}
+printf '// edited\n' >>mixed/b.h
+same_as_cold
+sed -i '1i // edited' mixed/a.h
+same_as_cold
