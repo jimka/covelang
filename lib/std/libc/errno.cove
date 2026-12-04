@@ -4,3 +4,5 @@
 
 // errno.h, one topic of std::libc; see the standard library reference, docs/std/libc.md in the Cove repository.
 import c "errno.h";
+// Importers get every name its header makes visible here.
+export c "errno.h";

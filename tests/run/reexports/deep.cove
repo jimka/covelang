@@ -1,6 +1,8 @@
 // deep.cove — re-exported by base and by other; re-exports base back, a cycle (spec 2.2).
-export import base;
+import base;
 import c "ctype.h";
+export base;
+export c "ctype.h";
 
 int deep_value = 3;
 int level = 2;

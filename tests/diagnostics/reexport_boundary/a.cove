@@ -1,5 +1,6 @@
 import b;
 import c "stdio.h";
+export c "stdio.h";
 
 int an = 1;
 int am = 3;

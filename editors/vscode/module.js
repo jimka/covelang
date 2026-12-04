@@ -92,17 +92,22 @@ function pathError(Q, keywords) {
 }
 
 /**
- * The module imports of a file, from its index's `importstmt` lines.
+ * The module paths of a file's imports and export lines, from its index's `importstmt` and `exportstmt` lines. An
+ * export line binds no name, so it counts as aliased: no use before `::` is renamed through it.
  *
  * @returns `{ line, start, endLine, end, path, aliased }` each: the path's place, in UTF-16 units from 0, the path
- * with its segments joined by `::`, and whether an `as` alias follows it.
+ * with its segments joined by `::`, and whether no use is renamed through it, as an `as` alias follows it.
  */
 function importsOf(index, file) {
-    return (index.statements.get(file) ?? []).filter(statement => statement.path).map(statement => {
+    const exported = (index.exportStatements.get(file) ?? []).filter(line => line.path)
+        .map(line => ({ ...line, headEnd: null }));
+
+    return [...(index.statements.get(file) ?? []).filter(statement => statement.path), ...exported].map(statement => {
         const { pathStart, pathEnd, headEnd } = statement;
 
         return { line: pathStart.line, start: pathStart.character, endLine: pathEnd.line, end: pathEnd.character,
-            path: statement.path, aliased: headEnd.line !== pathEnd.line || headEnd.character !== pathEnd.character };
+            path: statement.path, aliased: headEnd === null || headEnd.line !== pathEnd.line ||
+                headEnd.character !== pathEnd.character };
     });
 }
 

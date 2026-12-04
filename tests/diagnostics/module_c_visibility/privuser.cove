@@ -1,0 +1,9 @@
+// Imports priv, which keeps priv.h to itself: its names are not visible here (spec 2.2).
+import priv;
+
+int in_privuser() {
+    struct priv_pt *p = nullptr;
+    (void)p;
+
+    return priv_value();
+}

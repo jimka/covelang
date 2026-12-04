@@ -1,6 +1,7 @@
 // Declarations of each kind that `import geo { * };` binds unqualified, and a module geo re-exports with `*`, which
 // passes it on whole and binds its names here (spec 2.2, 2.5).
-export import extra { * };
+import extra { * };
+export extra;
 
 struct Point { int x; int y; }
 

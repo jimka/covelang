@@ -1,0 +1,4 @@
+// shapes.cove — hub passes on area alone, by an `m::n` entry.
+int area(int w, int h) { return w * h; }
+
+int unlisted = 1;

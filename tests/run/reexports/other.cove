@@ -1,2 +1,3 @@
 // other.cove — a second path to deep.
-export import deep;
+import deep;
+export deep;

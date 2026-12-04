@@ -2,5 +2,7 @@
 // other names (spec 2.4).
 import c "lw.h" { __lw_word, __lw_get, __LW_MAX };
 import c "lw2.h" { __lw_sub };   // lw_sub.h came in through lw.h's line, but lw2.h brings it too
+export c "lw.h";
+export c "lw2.h";
 
 __lw_word low_max() { return __LW_MAX; }

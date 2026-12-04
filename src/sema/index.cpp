@@ -115,9 +115,10 @@ public:
      * Write the sorted lines: an `impl` line for each impl, with the declaration of the type it is on; an `implements`
      * line for each function of a trait impl, to the trait's declaration of it; a `static` line for each impl function
      * without `self`, under that declaration; an `unused` line for each unused import; with them the `binding`,
-     * `callable`, `cdecl`, `doc`, `export`, `exported`, `impl`, `import`, `importentry`, `importstmt`, `item`,
-     * `list`, `module`, `qualifier`, `span`, `type`, `tag` and `test` lines (docs/build.md, The editor index). Then the
-     * `member` lines of each type a `dot` line numbered, in the order completion offers them.
+     * `callable`, `cdecl`, `cname`, `cprivate`, `doc`, `export`, `exported`, `exportstmt`, `impl`, `import`,
+     * `importentry`, `importstmt`, `item`, `list`, `module`, `qualifier`, `span`, `type`, `tag` and `test` lines
+     * (docs/build.md, The editor index). Then the `member` lines of each type a `dot` line numbered, in the order
+     * completion offers them.
      */
     void members(const std::vector<UnusedImport> &unused) {
         for (const ImplInfo &impl : _program.impls.all) {
@@ -165,6 +166,7 @@ public:
         _module = &module;
         accesses();
         imports();
+        export_lines();
         declarations();
         uses();
         labels();
@@ -215,13 +217,15 @@ private:
         add_names(module.c_exported.macros);
 
         for (const Import &import : module.imports.imports) {
-            bool whole = import.is_export && import.names.empty() && import.target != nullptr;
+            bool whole = import.passes_whole && import.target != nullptr;
 
             if (whole && std::ranges::find(import.target->reexports, &module) == import.target->reexports.end()) {
                 passed.push_back(import.target);
                 _out << "passes\t" << module.file->path << '\t' << import.target->file->path << '\n';
             }
         }
+
+        private_c_names(module);
 
         for (const std::string &name : names) {
             std::string own = resolved(module, name);
@@ -237,6 +241,23 @@ private:
             }
 
             shadowed_c_name(module, name);
+        }
+    }
+
+    /**
+     * Keep a `cprivate` line for each C name `module`'s own headers make visible to it that it does not pass on, which
+     * its own file sees but its importers do not (spec 2.2).
+     */
+    void private_c_names(const Module &module) {
+        for (const auto *names : {&module.c_own.typedefs, &module.c_own.values, &module.c_own.macros}) {
+            for (const std::string &name : *names | std::views::keys) {
+                auto c = module.c_exported.has(name) ? std::nullopt : c_declared(module.c_own, name);
+
+                if (c) {
+                    _sorted.insert("cprivate\t" + module.file->path + '\t' + name + '\t' + c->first + '\t' +
+                                   c_target(*c->second) + '\n');
+                }
+            }
         }
     }
 
@@ -562,27 +583,77 @@ private:
         }
     }
 
-    /**
-     * Each segment of a module import's path, as a module name: to the module the path up to it names when the program
-     * loaded one, else to none; then the name it binds, which `as` may give, to the imported module.
-     */
+    /** A module import's path segments, then the name it binds, which `as` may give, to the imported module. */
     void import_path(const Import &import) {
+        record("use", Ident{import.binding, import.binding_loc}, "namespace", path_uses(import.path, import.path_locs));
+    }
+
+    /**
+     * Each segment of a module path, as a module name: to the module the path up to it names when the program loaded
+     * one, else to none.
+     *
+     * @returns the last segment's target.
+     */
+    std::string path_uses(const std::vector<std::string> &path, const std::vector<Loc> &path_locs) {
         std::string name;
         std::string to;
 
-        for (size_t i = 0; i < import.path_locs.size(); i++) {
-            name += (i == 0 ? "" : "::") + import.path[i];
+        for (size_t i = 0; i < path_locs.size(); i++) {
+            name += (i == 0 ? "" : "::") + path[i];
             const Module *module = loaded(name);
             to = module != nullptr ? target_of(module->file->path, 1, 1) : target_of(Loc{});
-            record("use", Ident{import.path[i], import.path_locs[i]}, "namespace", to);
+            record("use", Ident{path[i], path_locs[i]}, "namespace", to);
         }
 
-        record("use", Ident{import.binding, import.binding_loc}, "namespace", to);
+        return to;
+    }
+
+    /**
+     * Keep the `exportstmt` line of each export line, from its `export` to its `;`, with its path's places, and record
+     * what it names: a module path's segments as an import path's, and each list entry's module name before `::`, then
+     * the entry, to what it passes on (spec 2.2).
+     */
+    void export_lines() {
+        for (const Export &line : _module->imports.exports) {
+            bool path = !line.path.empty();
+            std::string path_end = path ? fields_of(line.path_locs.back(), line.path.back().size()) : fields_of(Loc{});
+            _sorted.insert("exportstmt\t" + _module->file->path + '\t' + fields_of(line.loc) + '\t' +
+                           fields_of(line.end) + '\t' + fields_of(path ? line.path_locs[0] : Loc{}) + '\t' + path_end +
+                           '\t' + join_path(line.path, "::") + '\n');
+            path_uses(line.path, line.path_locs);
+
+            for (const ExportedName &entry : line.names) {
+                exported_entry(entry);
+            }
+        }
+    }
+
+    /**
+     * An export list entry's `m` as a module name, and its name to what it passes on: the one declaration `m::name`
+     * names, else the C name the import's module passes on, or, for a bare entry no import gives, the module's own.
+     */
+    void exported_entry(const ExportedName &entry) {
+        Ident qualifier{entry.qualifier, entry.qualifier_loc};
+        qualifier_line(qualifier);
+        module_use(qualifier);
+        const Module *target = entry.import != nullptr ? entry.import->target : nullptr;
+        const CDeclarations *c = target != nullptr         ? &target->c_exported
+                                 : entry.import == nullptr ? &_module->c_own
+                                                           : nullptr;
+        std::vector<Symbol *> found = target != nullptr ? exported_declarations(*target, entry.name)
+                                                        : std::vector<Symbol *>{};
+        auto c_name = found.empty() && c != nullptr ? c_declared(*c, entry.name) : std::nullopt;
+
+        if (found.size() == 1) {
+            record("use", Ident{entry.name, entry.loc}, symbol_kind(*found[0]), target_of(declared_at(*found[0])));
+        } else if (c_name) {
+            record("use", Ident{entry.name, entry.loc}, c_name->first, c_target(*c_name->second));
+        }
     }
 
     /**
      * Keep the `importstmt` line of `import`, with the places an editor removes its entries by, and an `importentry`
-     * line for each listed name and `*`: from its `import` or `export` to its `;`, with ends after their last byte.
+     * line for each listed name and `*`: from its `import` to its `;`, with ends after their last byte.
      */
     void statement(const Import &import) {
         const std::string &file = _module->file->path;

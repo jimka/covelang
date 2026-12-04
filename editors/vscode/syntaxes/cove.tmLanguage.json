@@ -93,8 +93,8 @@
       "match": "(?<![\\w.])(?:\\d|\\.\\d)(?:[eEpP][+-]|[\\w.]|'\\w)*"
     },
     "import": {
-      "begin": "^\\s*(?:(export)\\s+)?(import)\\b",
-      "end": ";|(?=^\\s*(?:import|impl|struct|trait)\\b)",
+      "begin": "^\\s*(?:(export)|(import))\\b",
+      "end": ";|(?=^\\s*(?:import|export|impl|struct|trait)\\b)",
       "beginCaptures": {
         "1": {
           "name": "keyword.control.export.cove"
@@ -198,7 +198,7 @@
           "name": "keyword.control.cove"
         },
         {
-          "match": "\\b(?:compose|import|trait|impl)\\b",
+          "match": "\\b(?:compose|export|import|trait|impl)\\b",
           "name": "keyword.other.cove"
         },
         {

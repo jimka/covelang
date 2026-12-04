@@ -27,7 +27,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Module names](module-names.md): a namespace of their own, looked up only before `::`, where a module wins; a bare name never names a module.
 - [Import lists](import-lists.md): `import a::b { n as z };` renames, no `from … import`; a list may name C names, never renamed; a `__` C name only through `import c "h" { __foo };`.
 - [Wildcard imports](wildcard-imports.md): `{ * }` binds every name of the module and its re-exports, statics excluded; the module's own and listed names hide a `*` name silently; two `*` names clash only where used.
-- [C headers](c-headers.md): what a module uses is separate from what it exposes; its own headers read after its imports'; strict private-file visibility in the source root, `c_visibility = "transitive"` restores C's; library modules always use C's; each module's generated C holds its own C file only, a name or tag of it that the module cannot see warns.
+- [C headers](c-headers.md): what a module uses is separate from what it exposes; a module's headers are private to it, `export c` passes one on; its own headers read after its imports'; strict private-file visibility in the source root, `c_visibility = "transitive"` restores C's; library modules always use C's; each module's generated C holds its own C file only, a name or tag of it that the module cannot see warns.
 - [C standard library](c-standard-library.md): `std::libc` imports the fourteen common headers, `std::libc::<topic>` one topic each; neither imports the other; `std::posix::io` declares POSIX's `stdio.h` additions in Cove.
 - [Type names](type-names.md): `std::types` re-exports `integer`, `floating` and `vector`; SIMD typedefs named `Vec16u8`, `Vec4f32`; no short aliases such as `i32`.
 - [std::io](std-io.md): a readable API of its own over `stdio.h`, passing on six of its names and `Error`; values then an `Error`; end of file is not an error except for `read_exact`; writes are discardable.
@@ -37,7 +37,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Containers](containers.md): `Vec<T>` and `SmallVec<T, C>` with capacity types (`Cap8`); private fields; null allocator means the heap; `OUT_OF_MEMORY` leaves the container unchanged; `pop` returns `(T, bool)`.
 - [Pools](pools.md): `Handle<T>` (32 bits) and `Pool<T>`; no generation counters; access checked by a debug `assert` only.
 - [String literals as Str](string-literals-as-str.md): only a literal, only std's `Str`, where the checker knows the target; never a `char *` value, a user's `Str` or `Utf8`.
-- [Re-exports](re-exports.md): `export import` passes on a module whole or a list; `m::name` searches by depth like `compose`; `as` and empty lists are errors.
+- [Re-exports](re-exports.md): `export` lines after the imports pass on a module (`export a::b;`), a header (`export c "h";`) or names (`export { n, m::k }`); an export line imports nothing; `m::name` searches by depth like `compose`; `import c` is private.
 - [Line endings](line-endings.md): LF only; a file containing a carriage return is rejected.
 - [Inlining](inlining.md): `inline` is a hint (a copy in the header), `[[inline]]` forces at the call site; Cove emits copies and the C compiler inlines.
 - [Named variadic parameters](named-variadic-parameters.md): `...args` is a `va_list` Cove starts and ends, with a variant `<C name>__va__`; `g(x, ...e)` forwards one.
@@ -69,7 +69,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Macro calls](macro-calls.md): a function-like macro's call is a type, a declaring statement or a value, as libclang reads the module's C file; arguments counted and read by role; a warning where a needed type cannot be told.
 - [Bit-precise and complex types](bit-precise-and-complex-types.md): `_BitInt(N)` keeps its width; both kinds arithmetic with C23's conversions; type arguments, operator traits (complex without `Ord`), no impls.
 - [Checked names and calls](checked-names.md): every unqualified name placed by one rule list; a name no header declares asked of the configured C compiler in one cached `-fsyntax-only` run; argument counts checked for every call.
-- [C name warnings](c-name-warnings.md): `warn_c_names`, off by default; a C name passed on by an `export import` list is quiet.
+- [C name warnings](c-name-warnings.md): `warn_c_names`, off by default; a C name passed on by an export list is quiet.
 - [Unused imports](unused-imports.md): `warn_unused_imports`, off by default; editor hints and fixes from the same detection, paused and flagged while the program has errors.
 - [Std doc comments](std-doc-comments.md): every declaration in `lib/std` has a doc comment, shown on hover and in completion; the index carries function types.
 - [Deferred statements](deferred-statements.md): the keyword `defer`, block scope as in ISO/IEC TS 25755, no `errdefer`; a later declaration of a name a pending defer uses is an error.

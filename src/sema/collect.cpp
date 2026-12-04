@@ -412,7 +412,7 @@ bool bind_name(std::unordered_map<std::string, Loc> &bindings, const std::string
 void bind_selected_names(Module &module, std::unordered_map<std::string, Loc> &bindings, const Import &import,
                          Module &target) {
     for (const ImportedName &name : import.names) {
-        // A C name the module exposes is visible here already, and an `export import` passes it on (spec 2.2, 2.5).
+        // A C name the module exposes is visible here already (spec 2.5).
         if (exported_declarations(target, name.name).empty() && target.c_exported.has(name.name)) {
             if (name.binding != name.name) {
                 error(name.binding_loc, "'" + name.name + "' is a C name, which cannot be renamed with 'as' (spec 2.5)");
@@ -506,6 +506,55 @@ void bind_wildcard_names(Module &module, const std::unordered_map<std::string, s
     }
 }
 
+/**
+ * Report an export list entry that no import line gives and that is no C name of the file's own headers (spec 2.2):
+ * a declaration of the module itself, a name an import gives other than by its list, with the `m::n` to write, or
+ * nothing the file sees.
+ */
+void report_unexported_entry(const Module &module, const ExportedName &entry) {
+    const std::string &name = entry.name;
+
+    if (module.scope.find_own(name) != nullptr) {
+        error(entry.loc, "'" + name + "' is declared in this module, which exports it unless it is static; an export "
+                                      "list names what comes from imports and C headers (spec 2.2)");
+
+        return;
+    }
+
+    for (const Import &import : module.imports.imports) {
+        const Module *target = import.target;
+
+        if (target != nullptr && (!exported_declarations(*target, name).empty() || target->c_exported.has(name))) {
+            error(entry.loc, "'" + name + "' is bound by no import list of this file; write 'export { " +
+                                 import.binding + "::" + name + " };' (spec 2.2)");
+
+            return;
+        }
+    }
+
+    error(entry.loc, "no import or C header of this file gives '" + name + "' (spec 2.2)");
+}
+
+/**
+ * Check each export list entry once every module's declarations are known (spec 2.2): `m::n` names what `m::n` names,
+ * a Cove declaration or a C name `m` passes on; a bare entry an import list binds is checked by that list; any other
+ * names a C name of the file's own headers.
+ */
+void check_exported_names(Module &module) {
+    for (const Export &line : module.imports.exports) {
+        for (const ExportedName &entry : line.names) {
+            const Module *target = entry.import != nullptr ? entry.import->target : nullptr;
+
+            if (entry.import == nullptr && !module.c_own.has(entry.name)) {
+                report_unexported_entry(module, entry);
+            } else if (target != nullptr && !entry.qualifier.empty() &&
+                       (!exported_declarations(*target, entry.name).empty() || !target->c_exported.has(entry.name))) {
+                lookup_exported(module, *target, entry.name, entry.loc);
+            }
+        }
+    }
+}
+
 /** Bind the names the file's imports give, once every module's declarations are collected (bind_import_modules). */
 void bind_imports(Module &module) {
     std::unordered_map<std::string, Loc> imported_names; // where each selectively imported name was bound
@@ -524,6 +573,7 @@ void bind_imports(Module &module) {
     }
 
     bind_wildcard_names(module, wildcard_names);
+    check_exported_names(module);
 }
 
 /**

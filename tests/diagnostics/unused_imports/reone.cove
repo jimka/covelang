@@ -1,2 +1,3 @@
 // Passes on one, as retwo does, so a `*` of either brings the same Solo.
-export import one;
+import one;
+export one;

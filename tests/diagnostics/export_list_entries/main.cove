@@ -1,0 +1,9 @@
+// Export list entries (spec 2.2), checked once declarations are known: own_c_fn and lib::f pass.
+import lib;
+import wild { * };
+import c "own.h";
+export { lib::nope, lib::s, w_name, own_decl, missing, own_c_fn, lib::f };
+
+int own_decl = 1;
+
+int main() { return 0; }

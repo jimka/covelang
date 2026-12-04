@@ -1,0 +1,15 @@
+// main.cove — what hub's export lines pass on (spec 2.2, 2.5, 3.5).
+import std::io;
+import hub;
+
+int main() {
+    hub::Point p = { 3, 4 };
+    io::printf("%d\n", p.sum());            // 7: listed, and point's impl passes on with it
+    io::printf("%d\n", hub::area(2, 3));    // 6: an `m::n` entry
+    io::printf("%d\n", hub::answer);        // 42: `export nums;` passes nums on whole
+    io::printf("%d %d %d\n", c_twice(2), hub::c_twice(1), C_LIMIT);  // 4 2 3: own C names listed bare
+    io::printf("%d\n", c_all());            // 5: `export c "ctwo.h";`
+    io::printf("%d\n", hub::hub_value());   // 7: c_hidden works in hub
+
+    return 0;
+}

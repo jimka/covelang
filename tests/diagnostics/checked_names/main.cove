@@ -4,6 +4,7 @@ import c "stddef.h";
 import c "assert.h";
 import c "macros.h";
 import c "local.h"; import c "limit.h"; import c "helpers.h";
+export c "stddef.h";
 
 struct Pair {
     int a;

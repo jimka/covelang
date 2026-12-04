@@ -2,5 +2,6 @@
 // imports (spec 2.4).
 import std::libc;
 import c "counter.h";
+export c "counter.h";
 
 Counter counter_new() { return (Counter){ .out = stdout, .count = 0 }; }

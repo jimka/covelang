@@ -1,5 +1,8 @@
-export import a;
-export import b;
-export import d { tie };
+import a;
+import b;
+import d { tie };
+export { tie };
+export a;
+export b;
 
 static int hid = 1;    // hides b's hid (spec 2.5)

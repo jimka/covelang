@@ -1,0 +1,17 @@
+// Export lines (spec 2.1, 2.2): the scanner's errors, then those of attaching each line to an import line.
+import lib;
+import c "stdio.h";
+import other { z as w };
+export nope;
+export lib::thing;
+export c "zlib.h";
+export c "stdio.h" link "z";
+export { };
+export { * };
+export { lib::a as b };
+export { __x };
+export { q::z };
+export { w };
+import late;
+
+int main() { return 0; }

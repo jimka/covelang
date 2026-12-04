@@ -195,6 +195,7 @@ struct CHeaderLine;
 struct CFileDeclaration {
     const CDeclarations *entry = nullptr;  // null when its C file does not declare it
     const CHeaderLine *line = nullptr;     // the header line that brought the declaring file; null for the command line
+    bool hidden = false;                   // that line brings the file but does not make it visible to the module
 };
 
 /**
@@ -345,10 +346,10 @@ public:
 
     /**
      * Read each module's C file through libclang, its `import c` headers and those of the modules it imports, into
-     * `program.c_contexts`, `Module::c_context`, `c_file_lines`, `c_exported` and `c_visible` (spec 2.2, 2.4, 2.5),
-     * `program.c_macros` and `c_headers_digest`, and the tags of `program.types`. A module's `c_exported` also holds
-     * what the modules it re-exports pass on. What was read is kept in `cove-c-headers.cache`, which the next run reads
-     * instead of the headers when nothing it depends on changed. A program with no `import c` and no `-D` flag never
+     * `program.c_contexts`, `Module::c_context`, `c_file_lines`, `c_own`, `c_exported` and `c_visible` (spec 2.2, 2.4,
+     * 2.5), `program.c_macros` and `c_headers_digest`, and the tags of `program.types`. A module's `c_exported` also
+     * holds what the import lines its export lines name pass on. What was read is kept in `cove-c-headers.cache`,
+     * which the next run reads instead of the headers when nothing it depends on changed. A program with no `import c` and no `-D` flag never
      * calls libclang. With `program.strict_c_visibility`, a source-root module's headers make visible only their own
      * declarations and those of their private files (spec 2.4).
      *

@@ -1,0 +1,4 @@
+// Imports privuser, which imports priv: priv keeps priv.h to itself and is no import of this module (spec 2.2).
+import privuser;
+
+int in_privfar() { return priv_value(); }

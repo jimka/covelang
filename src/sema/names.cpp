@@ -82,8 +82,10 @@ std::string file_name(const Program &program, const CDeclarations &entry, const 
 }
 
 /**
- * Where to find a C name or tag that `module` cannot see (spec 2.2, 2.4): "; module 'm' exposes it: import it", or,
- * when no module exposes it, ": 'f.h' declares it, which " and `brought`, said of the header that brings that file.
+ * Where to find a C name or tag that `module` cannot see (spec 2.2, 2.4): "; module 'm' exposes it: import it"; when
+ * no module exposes it and another module's header line brings it, which makes it visible to `module` as `module`
+ * reads that header (not CFileDeclaration::hidden), that the module does not export it, with the lines to write; or
+ * else ": 'f.h' declares it, which " and `brought`, said of the header that brings that file.
  */
 std::string where_to_find(const Program &program, const Module &module, const NameFinding &finding,
                           const std::string &brought) {
@@ -95,6 +97,23 @@ std::string where_to_find(const Program &program, const Module &module, const Na
 
     // A name is in this module's C file (NotVisible); a tag may be only in another's (NotInCFile), its TagInfo's.
     CFileDeclaration in_file = find_in_c_file(module, key);
+    const Module *owner = in_file.line != nullptr ? in_file.line->module : nullptr;
+    std::string line_header = in_file.line != nullptr ? in_file.line->import->header : "";
+    auto direct = [&](const Import &each) { return each.target == owner; };
+
+    // Only where the header line makes the name visible to this module, as this module reads it, so that importing it
+    // helps; `export c` there helps only a direct importer, of a module of the source root that sees the name, as a
+    // library module's file is not the user's to edit.
+    if (owner != nullptr && owner != &module && !in_file.hidden) {
+        bool editable =
+            owner->in_source_root && owner->c_own.has(key) && std::ranges::any_of(module.imports.imports, direct);
+        std::string fix =
+            editable ? ", or 'export c \"" + line_header + "\";' in module '" + owner->name + "'" : "";
+
+        return "; module '" + owner->name + "' imports \"" + line_header +
+               "\" but does not export it: write 'import c \"" + line_header + "\";' here" + fix;
+    }
+
     std::string header = in_file.line != nullptr ? "'" + in_file.line->import->header + "' " : "";
     const CDeclarations none;
     const CDeclarations *entry = in_file.entry != nullptr ? in_file.entry : &none;

@@ -1,1 +1,2 @@
 import c "usea.h";
+export c "usea.h";

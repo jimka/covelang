@@ -28,8 +28,8 @@ struct UnusedImport {
 
 /**
  * The unused imports of every module of the source root, test files included, in the order of the modules and of
- * their imports, an import's entries in list order. A module import that is not `export import` is judged; C headers
- * never are. Call only after a check that reported no error.
+ * their imports, an import's entries in list order. Every module import is judged, an export line naming it being a
+ * use; C headers never are. Call only after a check that reported no error.
  */
 std::vector<UnusedImport> find_unused_imports(Program &program);
 

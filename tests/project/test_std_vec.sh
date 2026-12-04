@@ -29,7 +29,7 @@ done
 grep -q '^\[\[gnu::noinline\]\] struct std__vec__grow__ret std__vec__grow(' c/std__vec.c
 
 # at(len()) is caught by an assert, which NDEBUG removes. The program imports only std::vec, which passes on size_t.
-for case in 'Vec<int>:83' 'SmallVec<int, Cap8>:178'; do
+for case in 'Vec<int>:84' 'SmallVec<int, Cap8>:179'; do
     container=${case%:*}
     line=${case##*:}
     printf 'import std::vec { Vec, SmallVec, Cap8 };\n\nint main() {\n    %s v = {};\n\n    if (v.reserve(8).failed()) {\n        return 1;\n    }\n\n    vec::size_t past = v.len();\n    (void)v.at(past);\n    v.free();\n\n    return 0;\n}\n' "$container" >past.cove

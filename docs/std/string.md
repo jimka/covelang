@@ -7,7 +7,8 @@ owns its bytes, is always null-terminated, and keeps up to `INLINE_CAPACITY` byt
 struct, so a short `String` allocates nothing. A longer one takes a block from an allocator of [std::mem](mem.md):
 `mem::heap`, unless `String::make` names another. A growth that fails returns an `Error` of [std::error](error.md).
 `import std::string;` gives these names as `string::name`. It passes on `size_t`, unqualified and as `string::size_t`,
-and `std::error`'s `Error`, as `string::Error`, each with an `export import` that lists it (spec 2.2).
+and `std::error`'s `Error`, as `string::Error`, through `import std::error { Error };` and the export list
+`export { size_t, Error };` (spec 2.2).
 `std::text` ([text.md](text.md)) works on `Str`.
 
 ```cove

@@ -3,6 +3,7 @@
 // and a trait impl, which main, whose C file defines it, calls (C23 6.2.7).
 import std::string;
 import c "c.h";
+export c "c.h";
 
 struct Hold<T> {
     T value;

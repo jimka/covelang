@@ -108,12 +108,12 @@ dot|source/geo.cove|19|29|1
 binding|source/main.cove|geo|source/geo.cove
 cdecl|source/calc.h|1|5
 cdecl|source/calc.h|2|9
+cprivate|source/main.cove|LIMIT|macro|source/calc.h|2|9
+cprivate|source/main.cove|twice|function|source/calc.h|1|5
 doc|source/geo.cove|2|8|1|1|1|29
 export|source/geo.cove|Area|interface|source/geo.cove|7|7|0
 export|source/geo.cove|Point|struct|source/geo.cove|2|8|0
-export|source/main.cove|LIMIT|macro|source/calc.h|2|9|0
 export|source/main.cove|main|function|source/main.cove|4|5|0
-export|source/main.cove|twice|function|source/calc.h|1|5|0
 impl|source/geo.cove|11|6||0|0|source/geo.cove|2|8
 impl|source/geo.cove|17|15|source/geo.cove|7|7|source/geo.cove|2|8
 implements|source/geo.cove|18|9|source/geo.cove|8|9
@@ -314,7 +314,7 @@ impl char * {
 COVE
 printf 'import shapes { Base };\n\nimpl Base {\n    int hidden() const {\n        return 0;\n    }\n}\n' >source/hidden.cove
 printf 'import shapes { Base };\n\nimpl Base {\n    int passed() const {\n        return 1;\n    }\n}\n' >source/passed.cove
-printf 'import hidden;\nexport import passed;\n' >source/hub.cove
+printf 'import hidden;\nimport passed;\nexport passed;\n' >source/hub.cove
 cat >source/main.cove <<'COVE'
 import shapes { Circle, Pair };
 import hub;
@@ -368,16 +368,20 @@ done
 
 # Export lines: what `lib::name` reaches. `lib` passes on `whole` whole, which passes on `deeper`, so `lib` writes a
 # passes line and only what differs: its own names, the listed `kept` of `part` (not `dropped`), its own header's C
-# names with the listed `__listed` (not `__secret`), its static `helper` marked, its `_helper`, which completion hides
-# outside lib.cove, and `none` for `whole`'s static.
+# names, which its `export c` line passes on, with the listed `__listed` (not `__secret`), its static `helper` marked, its
+# `_helper`, which completion hides outside lib.cove, and `none` for `whole`'s static. `deeper` keeps deep.h to itself:
+# a `cprivate` line. Each export line of lib has an `exportstmt` line, and its path and entries `use` records.
 # `other`, which it imports without passing it on, gives it nothing.
 printf 'int lib_c(int x);\nint __secret(void);\nint __listed(void);\n#define LIB_LIMIT 3\n' >source/lib.h
 printf 'int deep_c(void);\n' >source/deep.h
 cat >source/lib.cove <<'COVE'
-export import whole;
-export import part { kept };
+import whole;
+import part { kept };
 import other;
 import c "lib.h" { __listed };
+export { kept };
+export whole;
+export c "lib.h";
 
 int own(void) {
     return other::other_fn();
@@ -391,7 +395,7 @@ int _helper(void) {
     return 6;
 }
 COVE
-printf 'export import deeper;\n\nint whole_fn(void) {\n    return 1;\n}\n\nstatic int whole_helper(void) {\n    return 0;\n}\n' >source/whole.cove
+printf 'import deeper;\nexport deeper;\n\nint whole_fn(void) {\n    return 1;\n}\n\nstatic int whole_helper(void) {\n    return 0;\n}\n' >source/whole.cove
 printf 'import c "deep.h";\n\nint deeper_fn(void) {\n    return 2;\n}\n' >source/deeper.cove
 printf 'int kept(void) {\n    return 3;\n}\n\nint dropped(void) {\n    return 4;\n}\n' >source/part.cove
 printf 'int other_fn(void) {\n    return 5;\n}\n' >source/other.cove
@@ -402,14 +406,19 @@ for line in 'passes|source/lib.cove|source/whole.cove' \
     'passes|source/whole.cove|source/deeper.cove' \
     'export|source/lib.cove|LIB_LIMIT|macro|source/lib.h|4|9|0' \
     'export|source/lib.cove|__listed|function|source/lib.h|3|5|0' \
-    'export|source/lib.cove|helper|function|source/lib.cove|10|12|1' \
+    'export|source/lib.cove|helper|function|source/lib.cove|13|12|1' \
     'export|source/lib.cove|kept|function|source/part.cove|1|5|0' \
     'export|source/lib.cove|lib_c|function|source/lib.h|1|5|0' \
-    'export|source/lib.cove|own|function|source/lib.cove|6|5|0' \
-    'export|source/lib.cove|_helper|function|source/lib.cove|14|5|0' \
+    'export|source/lib.cove|own|function|source/lib.cove|9|5|0' \
+    'export|source/lib.cove|_helper|function|source/lib.cove|17|5|0' \
     'export|source/lib.cove|whole_helper|none||0|0|0' \
-    'export|source/whole.cove|whole_fn|function|source/whole.cove|3|5|0' \
-    'export|source/deeper.cove|deep_c|function|source/deep.h|1|5|0' \
+    'export|source/whole.cove|whole_fn|function|source/whole.cove|4|5|0' \
+    'cprivate|source/deeper.cove|deep_c|function|source/deep.h|1|5' \
+    'exportstmt|source/lib.cove|5|1|5|16|0|0|0|0|' \
+    'exportstmt|source/lib.cove|6|1|6|13|6|8|6|13|whole' \
+    'exportstmt|source/lib.cove|7|1|7|17|0|0|0|0|' \
+    'use|source/lib.cove|5|10|4|function|source/part.cove|1|5|||' \
+    'use|source/lib.cove|6|8|5|namespace|source/whole.cove|1|1|||' \
     'export|source/deeper.cove|deeper_fn|function|source/deeper.cove|3|5|0'; do
     grep -qxF "$line" <<<"$out"
 done
@@ -425,10 +434,12 @@ grep -qxF 'export|source/main.cove|main|function|source/main.cove|3|5|0' <<<"$ou
 # function of an impl), compound statement and
 # `for`, a braceless `for` ending at its last token; a binding line per module name; an import line per name a list
 # binds, renamed or not, `_` names included, and per name `*` binds, but none for `dup`, which two `*` imports give;
-# the export lines of main, which nothing imports, with its own header's C names and its static marked; the keywords.
+# the export lines of main, which nothing imports, with its static marked, and the cprivate lines of its own header's C
+# names; the keywords.
 printf 'int kit_c(int x);\n' >source/kit.h
 cat >source/kit.cove <<'COVE'
 import c "kit.h";
+export c "kit.h";
 
 struct Item {
     int weight;
@@ -497,11 +508,11 @@ for line in 'block|source/main.cove|13|9|15|5|method' \
     'binding|source/main.cove|kit|source/kit.cove' \
     'binding|source/main.cove|wa|source/wa.cove' \
     'binding|source/main.cove|wb|source/wb.cove' \
-    'import|source/main.cove|Item|struct|source/kit.cove|3|8|0' \
-    'import|source/main.cove|_kit_private|function|source/kit.cove|11|5|0' \
-    'import|source/main.cove|renamed|function|source/kit.cove|7|5|0' \
+    'import|source/main.cove|Item|struct|source/kit.cove|4|8|0' \
+    'import|source/main.cove|_kit_private|function|source/kit.cove|12|5|0' \
+    'import|source/main.cove|renamed|function|source/kit.cove|8|5|0' \
     'import|source/main.cove|wa_only|function|source/wa.cove|5|5|0' \
-    'export|source/main.cove|MAIN_LIMIT|macro|source/main.h|1|9|0' \
+    'cprivate|source/main.cove|MAIN_LIMIT|macro|source/main.h|1|9' \
     'export|source/main.cove|counter|variable|source/main.cove|6|12|1' \
     'export|source/kit.cove|kit_c|function|source/kit.h|1|5|0'; do
     grep -qxF "$line" <<<"$out"
@@ -513,13 +524,13 @@ done
 # Unused imports: an `unused` line for an unused entry of a used import's list, for an unused `{ * }`, and for
 # `std::libc::math`, which nothing names and which the file's own `import c` header `calc.h` does not rely on; none for
 # an import used through `m::`, an impl in its module or one it re-exports, a C name a header's macro expands, or a C
-# name through `m::`; never for `import c`, nor for `export import` (in shapes.cove). With warn_unused_imports the same
+# name through `m::`, nor for one an export line names (in shapes.cove); never for `import c`. With warn_unused_imports the same
 # findings as warnings; after a type error one `unused` line with the error count, and no warning.
 mkdir -p unused/source/shapes
 printf '[project]\nname = "unused"\n' >unused/cove.project
 printf 'int twice(int x);\n' >unused/source/calc.h
 printf '#define SAY(s) puts(s)\n' >unused/source/say.h
-printf 'export import shapes::circle;\n\nstruct Rect {\n    int w;\n}\n' >unused/source/shapes.cove
+printf 'import shapes::circle;\nexport shapes::circle;\n\nstruct Rect {\n    int w;\n}\n' >unused/source/shapes.cove
 printf 'struct Circle {\n    int r;\n}\n\nimpl Circle {\n    int area() const {\n        return self.r;\n    }\n}\n' \
     >unused/source/shapes/circle.cove
 printf 'import shapes::circle;\n\nimpl circle::Circle {\n    int twice() const {\n        return 2 * self.r;\n    }\n}\n' \
@@ -678,7 +689,7 @@ grep -qx 'keyword|defer' <<<"$keywords"
 mkdir -p g/source g/source/util
 printf '[project]\nname = "g"\n' >g/cove.project
 printf 'struct box {\n    int w;\n};\n\ntypedef struct box box_t;\n\nint util_c(void);\nint __box_secret(void);\nenum shade { LIGHT };\n' >g/source/box.h
-printf 'import c "box.h";\n\nint one(void) {\n    return 1;\n}\n' >g/source/util.cove
+printf 'import c "box.h";\nexport c "box.h";\n\nint one(void) {\n    return 1;\n}\n' >g/source/util.cove
 printf 'int size(void) {\n    return 2;\n}\n' >g/source/util/text.cove
 cat >g/source/main.cove <<'COVE'
 import std::libc::io;
@@ -826,7 +837,7 @@ printf 'struct Point {\n    int x;\n}\n' >acc/source/a.cove
 printf 'struct Point {\n    int y;\n}\n' >acc/source/b.cove
 printf 'int low_value(void);\n' >acc/source/low.h
 printf '#define LIMIT 3\n#define CAT(x, y) x##y\n#define NO_TIME ((struct tm *)0)\n' >acc/source/acc.h
-printf 'import c "low.h";\n' >acc/source/low.cove
+printf 'import c "low.h";\nexport c "low.h";\n' >acc/source/low.cove
 printf 'import low;\n' >acc/source/mid.cove
 printf 'import mid;\n\nint far_value(void) {\n    return low_value();\n}\n' >acc/source/far.cove
 cat >acc/source/shapes.cove <<'COVE'

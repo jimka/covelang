@@ -45,7 +45,10 @@ cc -std=c2x -I build/cove main.c build/cove/*.c -o prog
 
 ```cove
 import c "legacy.h" link "legacy";
+export c "legacy.h";
 ```
+
+Other modules that use the library import that module, which passes the header on with its `export c "legacy.h";` line.
 
 The project's `cove.project` says where the header and the library are:
 
@@ -61,15 +64,15 @@ ldflags = ["-L../c"]
 
 `import c "header.h";` reads a header and makes its functions, types and macros usable unqualified and unchanged. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor). The details a C programmer meets first:
 
-- **Visibility.** In your own modules a header makes visible what it declares itself, not what the headers it includes declare, so `import c "stdio.h";` gives `printf` and `FILE` but not `size_t`. Import `stddef.h`, or `std::libc`, for that. `c_visibility = "transitive"` in `cove.project` gives C's meaning back. A module's headers are visible in the modules that import it directly. A name from a header two imports away still works, typed, with a warning that names the module to import.
+- **Visibility.** In your own modules a header makes visible what it declares itself, not what the headers it includes declare, so `import c "stdio.h";` gives `printf` and `FILE` but not `size_t`. Import `stddef.h`, or `std::libc`, for that. `c_visibility = "transitive"` in `cove.project` gives C's meaning back. A module's headers are its own: `export c "header.h";` after its imports passes one on to the modules that import it. A name from another module's header that it does not pass on, or from a header two imports away, still works, typed, with a warning that says what to write.
 - **Names starting with `__`** are left out, since C reserves them for the implementation. List one to expose it: `import c "lw.h" { __lw_word };`.
 - **Qualified C names.** With `import std::libc;`, `libc::remove(path)` reaches C's `remove` even where a Cove function of that name hides it.
 - **Macros** are used as in C. An object-like macro that stands for a value has that value's type, so `INT_MAX` is an `int` and `stdout` a `FILE *`, and `.` auto-derefs it. Macros that take a type or expand to a string work too: `va_arg(args, int)`, `offsetof(Circle, base.x)`, `printf("%" PRId64 "\n", n)`. A function-like macro's call is what C makes of it: a type, as `VEC(int) *p`, a statement that declares, as `DECLARE_COUNTER(hits);`, or a value of the type C gives it, so `.` auto-derefs `FIRST(nodes).value`. Its arguments are counted as the C preprocessor splits them and checked by how the macro uses each: a value or a type as any argument, `offsetof`'s member against the struct's members, and one it stringizes, pastes or drops, as `assert`'s under `NDEBUG`, not at all. A local, parameter, label or field named like a macro of the module's C file is an error rather than silently replaced. `#if` around declarations works as in C, decided by the build's compiler. A header's macro that expands to a type, `#define u8 unsigned char`, is a type name.
 - **No macros of your own.** A Cove file has no `#define`, `#undef` or `#pragma push_macro`: write a constant as `constexpr` or an `enum`, a function-like macro as an `inline` function or a generic, a type as a `typedef`. A feature-test or configuration macro, as `_GNU_SOURCE` or `STB_IMAGE_IMPLEMENTATION`, goes in `cflags` as `-D_GNU_SOURCE`, so that it reaches the headers too; a macro that has to stay a macro goes in a C header you bring in with `import c`.
 - **Names and calls are checked.** A name nothing declares, and a call with the wrong number of arguments, are errors from `cove check`, before the C compiler sees them; a builtin such as `__builtin_expect` is accepted, since the C compiler is asked about names no header declares.
-- **Libraries.** `import c "zlib.h" link "z";` also links the library, so a module holding that line is all its users need to import. `import c "png.h" pkg "libpng";` takes the compile and link flags from pkg-config, or from a `[pkg.libpng]` table in `cove.project` ([packages](build.md#packages)). A module that holds only such a line is a binding module for a C library.
+- **Libraries.** `import c "zlib.h" link "z";` also links the library, so a module holding that line and `export c "zlib.h";` is all its users need to import. `import c "png.h" pkg "libpng";` takes the compile and link flags from pkg-config, or from a `[pkg.libpng]` table in `cove.project` ([packages](build.md#packages)). A module that holds only such a line and its `export c` line is a binding module for a C library.
 - **Methods on C structs.** An `impl` block can attach to a struct from a header, and `compose` can take one ([the tour](tour.md#7-working-with-c), [spec 3.7](spec.md#37-impls-on-c-structs)).
-- **Finding the C you still use.** `warn_c_names = true` in `cove.project`, or `--warn-c-names`, warns at each C name your modules use, their own headers' names included, except those a module passes on by a list, such as std::io's `FILE` ([cove.project](build.md#coveproject)).
+- **Finding the C you still use.** `warn_c_names = true` in `cove.project`, or `--warn-c-names`, warns at each C name your modules use, their own headers' names included, except those a module passes on by an export list, such as std::io's `FILE` ([cove.project](build.md#coveproject)).
 
 ## Calling Cove from C
 
@@ -188,7 +191,8 @@ Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explai
 | Many `malloc`ed nodes freed together, or an obstack | `Node *n = arena.make<Node>();` and `arena.reset(mark)`, `import std::mem::arena;` | [The standard library](rationale.md#the-standard-library) |
 | `int *items; size_t n, cap;` grown with `realloc` | `Vec<int>` with `push`, `import std::vec;` | [The standard library](rationale.md#the-standard-library) |
 | `struct node *next;` into an array of nodes, or `uint32_t next;` indexes with a hand-written free list | `Handle<Node> next;` into a `Pool<Node>`, `import std::pool;` | [The standard library](rationale.md#the-standard-library) |
-| `#include "geo.h"` in `shapes.h`, so that `shapes.h`'s includers get geo too | `export import geo;` in `shapes.cove` | [Modules](rationale.md#modules) |
+| `#include "geo.h"` in `shapes.h`, so that `shapes.h`'s includers get geo too | `import geo;` and `export geo;` in `shapes.cove` | [Export lines](rationale.md#export-lines) |
+| `#include "zlib.h"` in `wrap.h`, so that `wrap.h`'s includers get zlib | `export c "zlib.h";` after `import c "zlib.h";` in `wrap.cove` | [Export lines](rationale.md#export-lines) |
 | `geo_distance(a, b)` | `geo::distance(a, b)` | [Modules](rationale.md#modules) |
 | `typedef struct Vec2 Vec2;` | Not needed: `Vec2 v;` just works | [Syntax changes](rationale.md#syntax-changes) |
 | `struct Vec2 { … };` | `struct Vec2 { … }` | [Syntax changes](rationale.md#syntax-changes) |

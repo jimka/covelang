@@ -1,6 +1,8 @@
 import c "wrap.h";
 import std::libc;
-export import std::libc::io { FILE };
+import std::libc::io { FILE };
+export { FILE };
+export c "wrap.h";
 
 void wrap_twice() {
     wrap_make();

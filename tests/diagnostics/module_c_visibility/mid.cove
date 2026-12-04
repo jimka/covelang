@@ -1,4 +1,4 @@
-// Imports low directly: low.h's names are visible here (spec 2.2).
+// Imports low directly, which passes low.h on: low.h's names are visible here (spec 2.2).
 import low;
 
 int in_mid() {

@@ -448,13 +448,16 @@ function signatureEdits(plan, change) {
         texts: new Map(files.filter(each => each.edits.length > 0).map(each => [each.file, each.text])) };
 }
 
-/** Whether a use is in an import statement of its file, as the index's `importstmt` lines place them. */
+/**
+ * Whether a use is in an import statement or an export line of its file, as the index's `importstmt` and `exportstmt`
+ * lines place them.
+ */
 function importing(plan, m) {
     const at = { line: m.record.line, character: m.record.start };
     const before = (a, b) => a.line < b.line || (a.line === b.line && a.character <= b.character);
+    const statements = [...m.index.statements.get(m.file) ?? [], ...m.index.exportStatements.get(m.file) ?? []];
 
-    return (m.index.statements.get(m.file) ?? []).some(statement => before(statement.start, at) &&
-        before(at, statement.end));
+    return statements.some(statement => before(statement.start, at) && before(at, statement.end));
 }
 
 /**

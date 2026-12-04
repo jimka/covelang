@@ -1918,13 +1918,14 @@ void drop_macros(CDeclarations &c, CDeclarations &hidden) {
 }
 
 /**
- * Add to `into` the C names `import` passes on from its target (spec 2.2); none for a plain import.
+ * Add to `into` the C names `import` passes on from its target (spec 2.2); none for an import no export line names.
  *
  * @returns true if `into` gained a name.
  */
 bool merge_reexported(CDeclarations &into, const Import &import) {
-    // A plain import passes nothing on; checking here skips its target's names, which passes_on would each reject.
-    if (!import.is_export || import.target == nullptr) {
+    // An import no export line names passes nothing on; checking here skips its target's names, which passes_on would
+    // each reject.
+    if (!import.passes_any() || import.target == nullptr) {
         return false;
     }
 
@@ -1947,26 +1948,25 @@ bool merge_reexported(CDeclarations &into, const Import &import) {
 }
 
 /**
- * Add to `module.c_listed` the C names `import` passes on through its list, or, when it re-exports its target whole,
- * the names the target passes on so (warn_c_names); none for a plain import.
+ * Add to `module.c_listed` the C names export lists pass on through `import`, or, when an export line passes its
+ * target on whole, the names the target passes on so (warn_c_names); none for an import no export line names.
  *
  * @returns true if `module.c_listed` gained a name.
  */
 bool add_listed(Module &module, const Import &import) {
-    if (!import.is_export || import.target == nullptr) {
+    if (!import.passes_any() || import.target == nullptr) {
         return false;
     }
 
     size_t before = module.c_listed.size();
 
-    // An `export import` without a list, `{ * }` included, passes its target on whole (spec 2.2, 2.5).
-    if (import.names.empty()) {
+    if (import.passes_whole) {
         module.c_listed.insert(import.target->c_listed.begin(), import.target->c_listed.end());
     }
 
-    for (const ImportedName &name : import.names) {
-        if (import.target->c_exported.has(name.name)) {
-            module.c_listed.insert(name.name);
+    for (const std::string &name : import.passed_names) {
+        if (import.target->c_exported.has(name)) {
+            module.c_listed.insert(name);
         }
     }
 
@@ -2004,10 +2004,54 @@ bool drop_unlisted(const Module &module, CDeclarations &c, CDeclarations file) {
     return ok;
 }
 
+/** Copy the typedef, value or macro `name` of `from` into `to`; false if `from` has none. */
+bool copy_c_name(const CDeclarations &from, CDeclarations &to, const std::string &name) {
+    bool found = false;
+
+    for (auto [source, into] : {std::pair{&from.typedefs, &to.typedefs}, {&from.values, &to.values},
+                                {&from.macros, &to.macros}}) {
+        if (auto entry = source->find(name); entry != source->end()) {
+            into->insert(*entry);
+            found = true;
+        }
+    }
+
+    return found;
+}
+
 /**
- * Fill `module.c_exported` with what its own headers bring (spec 2.5), read after the headers of every module it
- * imports, directly or not, which keep what they bring; a name starting with `__` only when its lines list it (spec
- * 2.4). False after reporting libclang's errors or a listed name that none of its own headers brings.
+ * Pass on what `module`'s export lines name of its own C names (spec 2.2): keep in `c_exported` only names `c_own`
+ * holds, which drops the unlisted `__` names of an exported line; add the `__` names an exported `import c` line
+ * lists; and add each export list entry no import line gives, a C name of its own headers, to `c_exported` and
+ * `c_listed`.
+ */
+void export_own_names(Module &module) {
+    erase_names(module.c_exported, [&](const std::string &name) { return !module.c_own.has(name); });
+
+    for (const Import &line : module.imports.imports) {
+        if (line.kind != ImportKind::CHeader || !line.passes_whole) {
+            continue;
+        }
+
+        for (const ImportedName &name : line.names) {
+            copy_c_name(module.c_own, module.c_exported, name.name);
+        }
+    }
+
+    for (const Export &line : module.imports.exports) {
+        for (const ExportedName &entry : line.names) {
+            if (entry.import == nullptr && copy_c_name(module.c_own, module.c_exported, entry.name)) {
+                module.c_listed.insert(entry.name);
+            }
+        }
+    }
+}
+
+/**
+ * Fill `module.c_own` with what its own headers bring (spec 2.5), read after the headers of every module it imports,
+ * directly or not, which keep what they bring; a name starting with `__` only when its lines list it (spec 2.4). Then
+ * `module.c_exported` with what its export lines pass on of them. False after reporting libclang's errors or a listed
+ * name that none of its own headers brings.
  */
 bool HeaderReader::read_exports(Module &module) {
     std::string key;
@@ -2033,11 +2077,16 @@ bool HeaderReader::read_exports(Module &module) {
     module.c_context = &entry->second;
     const std::vector<CDeclarations> &names = entry->second.names;
 
-    // An own header that a module below includes too is still the module's own.
+    // An own header that a module below includes too is still the module's own; an export line passes it on.
     for (size_t i = 0; i < lines.size(); ++i) {
         auto is_own = [&](const Import &import) { return import.header == lines[i].import->header; };
+        auto own = std::ranges::find_if(module.imports.imports, is_own);
 
-        if (std::ranges::any_of(module.imports.imports, is_own)) {
+        if (own != module.imports.imports.end()) {
+            merge(module.c_own, names[i]);
+        }
+
+        if (own != module.imports.imports.end() && own->passes_whole) {
             merge(module.c_exported, names[i]);
         }
     }
@@ -2048,7 +2097,10 @@ bool HeaderReader::read_exports(Module &module) {
         merge(file, names[i]);
     }
 
-    return drop_unlisted(module, module.c_exported, std::move(file));
+    bool ok = drop_unlisted(module, module.c_own, std::move(file));
+    export_own_names(module);
+
+    return ok;
 }
 
 /**
@@ -3219,7 +3271,7 @@ CFileDeclaration find_in_c_file(const Module &module, const std::string &key) {
     for (const std::vector<CDeclarations> *entries : {&context->names, &context->hidden}) {
         for (size_t i = 0; i < headers; ++i) {
             if ((*entries)[i].has(key)) {
-                return {&(*entries)[i], &module.c_file_lines[i]};
+                return {&(*entries)[i], &module.c_file_lines[i], entries == &context->hidden};
             }
         }
     }
@@ -3433,6 +3485,7 @@ bool CReader::read() {
         }
 
         drop_macros(module->c_exported, module->c_exported_hidden);
+        drop_macros(module->c_own, module->c_visible_hidden);
     }
 
     // Every macro of every module's C file (mock_refusal, the checker's member rule), and every
@@ -3461,9 +3514,9 @@ bool CReader::read() {
         program.c_identifiers.insert(name);
     }
 
-    // A module also exports what its re-exports pass on: all of a module's exports, or the names a list gives (spec
-    // 2.2). A re-exported module may still gain names from its own re-exports, so repeat until no module gains any.
-    // `c_listed` gathers, the same way, what each module passes on by a list.
+    // A module also passes on what the import lines its export lines name pass on: all of a module's, or the names a
+    // list gives (spec 2.2). A module passed on may still gain names from its own export lines, so repeat until no
+    // module gains any. `c_listed` gathers, the same way, what each module passes on by a list.
     for (bool grew = true; grew;) {
         grew = false;
 
@@ -3480,8 +3533,7 @@ bool CReader::read() {
     }
 
     for (const auto &module : program.modules) {
-        merge(module->c_visible, module->c_exported);
-        merge(module->c_visible_hidden, module->c_exported_hidden);
+        merge(module->c_visible, module->c_own);
 
         for (const Import &import : module->imports.imports) {
             if (import.target != nullptr) {

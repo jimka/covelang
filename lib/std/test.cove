@@ -5,9 +5,9 @@
 // std::test: what a test calls, and the entry of the program `cove test` generates, which runs one test per process
 // and appends what cove's runner judges it by to a results file; see the standard library reference, docs/std/test.md
 // in the Cove repository. Its checks do not follow NDEBUG.
-export import std::error { Error };
-export import std::libc::stddef { size_t };
-export import std::string { Str };
+import std::error { Error };
+import std::libc::stddef { size_t };
+import std::string { Str };
 import std::ops;
 import std::posix::stat;
 import std::posix::unistd;
@@ -16,6 +16,8 @@ import std::libc::io;
 import std::libc::stdlib;
 import std::libc::string as cstring;
 import std::libc::varargs;
+// Importers get the types the checks take: Error, size_t and Str, with their methods.
+export { Error, size_t, Str };
 
 enum {
     SKIPPED_STATUS = 97,    // the status of a skip in a direct run; cove's runner reads the results file instead

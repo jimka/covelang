@@ -1,4 +1,5 @@
-export import c;
+import c;
+export c;
 
 int clash = 1;
 static int secret = 2;

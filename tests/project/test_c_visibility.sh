@@ -9,7 +9,7 @@ mkdir -p source/bits
 printf '#include "inner.h"\n#include "bits/part.h"\n' >source/outer.h
 printf 'struct Inner { int x; };\nstruct Inner *inner_make(void);\n' >source/inner.h
 printf 'struct Inner *part_make(void);\n' >source/bits/part.h
-printf 'import c "outer.h";\n' >source/outer.cove
+printf 'import c "outer.h";\nexport c "outer.h";\n' >source/outer.cove
 main='import outer;
 int main() { inner_make().nope; return 0; }'
 printf '%s\n' "$main" >source/main.cove
@@ -63,3 +63,31 @@ printf 'import app;\nimport outer;\nint main() { outer::inner_make().nope; retur
 fails "$member" "$COVE" emit
 printf 'import outer;\nimport app;\nint main() { app::inner_make(); return 0; }\n' >source/main.cove
 fails "module 'app' has no declaration named 'inner_make'" "$COVE" emit
+
+# A name of another module's own header that it does not pass on warns with that module and the line to write here; a
+# library module, not the user's to edit, gets no `export c` fix (spec 2.2). A name the header would not make visible
+# here, as a public file it includes, which strict visibility hides, gets the file's reason instead, whether or not the
+# file imports the header itself, since that line would not help (spec 2.4).
+printf '#include "wrap_part.h"\nint wrap_value(void);\n' >path/wrap.h
+printf 'int part_value(void);\n' >path/wrap_part.h
+printf 'import c "wrap.h";\n' >path/wrap.cove
+printf 'import wrap;\nint main() { return wrap_value(); }\n' >source/main.cove
+"$COVE" emit 2>warnings.txt
+grep -qxF "source/main.cove:2:21: warning: 'wrap_value' is not visible here; module 'wrap' imports \"wrap.h\" but does not export it: write 'import c \"wrap.h\";' here (spec 2.2)" warnings.txt
+printf 'import wrap;\nint main() { return part_value(); }\n' >source/main.cove
+"$COVE" emit 2>warnings.txt
+grep -qxF "source/main.cove:2:21: warning: 'part_value' is not visible here: 'wrap_part.h' declares it, which 'wrap.h' includes but does not make visible (spec 2.4)" warnings.txt
+printf 'import wrap;\nimport c "wrap.h";\nint main() { return part_value(); }\n' >source/main.cove
+"$COVE" emit 2>warnings.txt
+grep -qxF "source/main.cove:3:21: warning: 'part_value' is not visible here: 'wrap_part.h' declares it, which 'wrap.h' includes but does not make visible (spec 2.4)" warnings.txt
+# Whether writing `import c` helps is judged by this module's reading of the header: here strict visibility gives sx to
+# a's x.h line through the header's own name, though a, a library module, reads it as d.h's (spec 2.4).
+mkdir -p path/sub
+printf 'int sx(void);\n' >path/sub/x.h
+printf '#include "sub/x.h"\n' >path/d.h
+printf '#include "sub/x.h"\n' >path/x.h
+printf 'import c "d.h";\n' >path/d.cove
+printf 'import d;\nimport c "x.h";\n' >path/a.cove
+printf 'import a;\nint main() { return sx(); }\n' >source/main.cove
+"$COVE" emit 2>warnings.txt
+grep -qxF "source/main.cove:2:21: warning: 'sx' is not visible here; module 'a' imports \"x.h\" but does not export it: write 'import c \"x.h\";' here (spec 2.2)" warnings.txt

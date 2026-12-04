@@ -5,16 +5,16 @@
 // std::mem::arena: Arena, a bump allocator over one mmap reservation, after Goose's data stacks, and Builder<T>;
 // see the standard library reference, docs/std/mem.md in the Cove repository. Debug builds check misuse with
 // assert; NDEBUG removes the checks and the _last field.
-export import std::libc::stddef { size_t };
-// Importers get arena::Allocator, the type allocator() returns, with its methods.
-export import std::mem { Allocator };
-// Importers get arena::Error, with its methods.
-export import std::error { Error };
+import std::libc::stddef { size_t };
+import std::mem { Allocator };
+import std::error { Error };
 import std::posix::mman;
 import std::libc::assert;
 import std::libc::errno;
 import std::libc::stdint;
 import std::libc::string;
+// Importers get size_t, arena::Allocator, the type allocator() returns, and arena::Error, each with its methods.
+export { size_t, Allocator, Error };
 
 enum : size_t {
     /**

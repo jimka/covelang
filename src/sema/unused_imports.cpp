@@ -78,8 +78,8 @@ std::unordered_set<const Module *> needed_impls(const Program &program) {
 class ImportUses {
 public:
     /**
-     * Keep a use for each judged import: a module import, not `export import`, whose module loaded; mark those the
-     * module relies on without a name, then the C names of the file's preprocessor lines and attributes.
+     * Keep a use for each judged import: a module import whose module loaded; mark those the file's export lines name
+     * and those the module relies on without a name, then the C names of the file's preprocessor lines and attributes.
      *
      * @param linked - linked_c_names' result.
      */
@@ -87,11 +87,12 @@ public:
                const std::unordered_map<std::string, const Module *> &linked)
         : _program(program), _module(module), _linked(linked) {
         for (const Import &import : module.imports.imports) {
-            if (import.kind == ImportKind::Module && !import.is_export && import.target != nullptr) {
+            if (import.kind == ImportKind::Module && import.target != nullptr) {
                 _uses.push_back({&import, false, false, std::vector<bool>(import.names.size())});
             }
         }
 
+        export_lines();
         relied_on();
         directive_words();
         attribute_words();
@@ -354,6 +355,27 @@ private:
 
         if (auto defined = _linked.find(word); defined != _linked.end()) {
             reaching(*defined->second);
+        }
+    }
+
+    /**
+     * Mark what each export line uses (spec 2.2): the import line it names, and for a bare entry the list entry that
+     * binds it. An `m::n` entry uses the import of `m`, not a list entry of `n`.
+     */
+    void export_lines() {
+        for (const Export &line : _module.imports.exports) {
+            for (Use &use : _uses) {
+                use.whole = use.whole || use.import == line.import;
+
+                for (const ExportedName &entry : line.names) {
+                    bool bare = entry.import == use.import && entry.qualifier.empty();
+                    use.whole = use.whole || entry.import == use.import;
+
+                    for (size_t j = 0; j < use.import->names.size() && bare; j++) {
+                        use.entries[j] = use.entries[j] || use.import->names[j].binding == entry.name;
+                    }
+                }
+            }
         }
     }
 

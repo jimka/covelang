@@ -1,0 +1,4 @@
+main.cove:2:1: error: 'export import' is no longer Cove: drop 'export' here and add 'export c "stdio.h";' after the imports (spec 2.2)
+main.cove:3:1: error: 'export import' is no longer Cove: drop 'export' here and add 'export lib;' after the imports (spec 2.2)
+main.cove:4:1: error: 'export import' is no longer Cove: drop 'export' here and add 'export { other::z };' after the imports (spec 2.2)
+main.cove:5:1: error: 'export import' is no longer Cove: drop 'export' here and add 'export more;' after the imports (spec 2.2)

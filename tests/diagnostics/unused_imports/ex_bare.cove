@@ -1,0 +1,3 @@
+// Passes on the name its list binds: the import and the entry are used.
+import one { Solo };
+export { Solo };

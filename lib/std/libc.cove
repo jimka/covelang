@@ -18,3 +18,18 @@ import c "stdio.h";
 import c "stdlib.h";
 import c "string.h";
 import c "time.h";
+// Importers get every name its headers make visible here.
+export c "assert.h";
+export c "ctype.h";
+export c "errno.h";
+export c "float.h";
+export c "inttypes.h";
+export c "limits.h";
+export c "math.h";
+export c "stdarg.h";
+export c "stddef.h";
+export c "stdint.h";
+export c "stdio.h";
+export c "stdlib.h";
+export c "string.h";
+export c "time.h";

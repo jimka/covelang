@@ -1,0 +1,5 @@
+// Passes on pick_quiet bare, an own-header C name, which is then quiet here and in its importers; pick_loud warns.
+import c "pick.h";
+export { pick_quiet };
+
+int picked() { return pick_quiet() + pick_loud(); }

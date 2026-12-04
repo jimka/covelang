@@ -18,10 +18,14 @@ namespace {
  *
  * Grammar (spec 2):
  *     import c "header.h" [{ name (, name)* [,] }] [link "name" (, "name")*] [pkg "name" (, "name")*] ;
- *     [export] import seg (:: seg)* [as alias] [{ (name [as alias] (, name [as alias])* [,] | *) }] ;
+ *     import seg (:: seg)* [as alias] [{ (name [as alias] (, name [as alias])* [,] | *) }] ;
+ * then the export lines (spec 2.2):
+ *     export seg (:: seg)* ;
+ *     export c "header.h" ;
+ *     export { [seg ::] name (, [seg ::] name)* [,] } ;
  *
- * `export` re-exports the module (spec 2.2), or with a list only the listed names; it takes no `as` alias, on the module
- * or in the list, and is not allowed before `import c`.
+ * `export import …`, the earlier form, is read as its import line, with an error that gives the export line it means
+ * (legacy_export).
  */
 class ImportScanner {
 public:
@@ -29,10 +33,25 @@ public:
         _tok = _lexer.next();
     }
 
-    /** Parse every leading import into `out`. Throws FatalError on malformed input. */
+    /** Parse every leading import and export line into `out`. Throws FatalError on malformed input. */
     void scan(ImportSection &out) {
-        while (_tok.is("import") || at_export_import()) {
+        bool after_export = false;
+
+        while (_tok.is("import") || _tok.is("export")) {
+            if (_tok.is("export") && !peek().is("import")) {
+                out.exports.push_back(parse_export());
+                after_export = true;
+                out.end = out.exports.back().end.offset + 1;
+
+                continue;
+            }
+
+            if (after_export) {
+                error(_tok.loc, "imports come before export lines (spec 2.1)");
+            }
+
             out.imports.push_back(parse_import());
+            out.end = out.imports.back().end.offset + 1;
         }
     }
 
@@ -40,23 +59,15 @@ private:
     Import parse_import() {
         Import import;
         import.loc = _tok.loc;
-        import.is_export = !_tok.is("import");
+        bool is_export = _tok.is("export");
 
-        if (import.is_export) {
+        if (is_export) {
             advance();
         }
 
         advance();
 
-        // A '<' follows no module path: 'import c <stdio.h>' is a header written as C writes it.
-        bool is_c_header = _tok.kind == TokenKind::Identifier && _tok.text == "c" &&
-                           (peek().kind == TokenKind::StringLiteral || peek().is("<"));
-
-        if (is_c_header) {
-            if (import.is_export) {
-                error(import.loc, "'export' applies only to module imports, not to 'import c' (spec 2.2)");
-            }
-
+        if (at_c_header()) {
             parse_c_header(import);
         } else {
             parse_module_import(import);
@@ -65,7 +76,131 @@ private:
         import.end = _tok.loc;
         expect(";", "after import");
 
+        if (is_export) {
+            error(import.loc, "'export import' is no longer Cove: drop 'export' here and add '" +
+                                  legacy_export(import).text() + ";' after the imports (spec 2.2)");
+        }
+
         return import;
+    }
+
+    /** The export line an `export import` line meant: its module or header whole, else its list (spec 2.2). */
+    static Export legacy_export(const Import &import) {
+        Export line;
+
+        if (import.kind == ImportKind::CHeader) {
+            line.kind = ExportKind::CHeader;
+            line.header = import.header;
+        } else if (import.names.empty()) {
+            line.path = import.path;
+        } else {
+            line.kind = ExportKind::List;
+
+            // A renamed entry is reached by its own name through the module's binding (spec 2.2).
+            for (const ImportedName &name : import.names) {
+                line.names.push_back({name.binding != name.name ? import.binding : "", {}, name.name, {}});
+            }
+        }
+
+        return line;
+    }
+
+    /** Parse an export line, `export a::b;`, `export c "h";` or `export { n, m::k };` (spec 2.2). */
+    Export parse_export() {
+        Export line;
+        line.loc = _tok.loc;
+        advance();
+
+        if (at_c_header()) {
+            line.kind = ExportKind::CHeader;
+            advance();
+            line.header = expect_plain_string("a plain \"header.h\" string after 'export c'");
+            reject_import_clause("link");
+            reject_import_clause("pkg");
+        } else if (_tok.is("{")) {
+            line.kind = ExportKind::List;
+            parse_export_list(line);
+        } else {
+            parse_path(line.path, line.path_locs, false);
+        }
+
+        line.end = _tok.loc;
+        expect(";", "after export line");
+
+        return line;
+    }
+
+    /** Report and skip a `link` or `pkg` clause after `export c "h"`: it belongs on the import line (spec 2.2). */
+    void reject_import_clause(const char *keyword) {
+        if (_tok.kind == TokenKind::Identifier && _tok.text == keyword) {
+            error(_tok.loc,
+                  std::string("'") + keyword + "' belongs on the 'import c' line, not on 'export c' (spec 2.2)");
+            std::vector<std::string> skipped;
+            parse_name_strings(keyword, "a name string", skipped);
+        }
+    }
+
+    /** Parse the entries of an export list, `n` or `m::n` each (spec 2.2). */
+    void parse_export_list(Export &line) {
+        Loc open = _tok.loc;
+        advance();
+
+        if (_tok.is("}")) {
+            error(open, "an empty export list passes nothing on (spec 2.2)");
+        }
+
+        while (!_tok.is("}")) {
+            if (_tok.is("*")) {
+                error(_tok.loc,
+                      "'*' cannot be listed after 'export'; 'export a::b;' passes a module on whole (spec 2.2)");
+                advance();
+            } else {
+                parse_export_entry(line);
+            }
+
+            if (!_tok.is(",")) {
+                break;
+            }
+
+            advance();
+        }
+
+        expect("}", "to close the export list");
+    }
+
+    /** Parse one export list entry, `n` or `m::n`, with the errors of a name it cannot list (spec 2.2). */
+    void parse_export_entry(Export &line) {
+        ExportedName &entry = line.names.emplace_back();
+        entry.loc = _tok.loc;
+        entry.name = expect_identifier("name", false);
+
+        if (_tok.is("::")) {
+            advance();
+            entry.qualifier = std::move(entry.name);
+            entry.qualifier_loc = entry.loc;
+            entry.loc = _tok.loc;
+            entry.name = expect_identifier("name", false);
+        }
+
+        if (entry.name.starts_with("__")) {
+            error(entry.loc, "a listed name may not contain '__' (spec 3.6); 'export c \"h\";' passes on the '__' "
+                             "names its 'import c' line lists (spec 2.4)");
+        } else {
+            check_declared_name(entry.name, entry.loc);
+        }
+
+        if (_tok.kind == TokenKind::Identifier && _tok.text == "as") {
+            error(_tok.loc,
+                  "an export list cannot rename with 'as': importers reach a name by its own name (spec 2.2)");
+            advance();
+            expect_identifier("alias", false);
+        }
+    }
+
+    /** True at the `c` of `import c "h"` or `export c "h"`; a '<' follows no module path, as in C's `<stdio.h>`. */
+    bool at_c_header() {
+        return _tok.kind == TokenKind::Identifier && _tok.text == "c" &&
+               (peek().kind == TokenKind::StringLiteral || peek().is("<"));
     }
 
     /** The token after the current one, read from a copy of the lexer. */
@@ -73,11 +208,6 @@ private:
         Lexer probe = _lexer;
 
         return probe.next();
-    }
-
-    /** True at `export import`: `export` is a word of its own only directly before `import` (spec 2.2). */
-    bool at_export_import() {
-        return _tok.kind == TokenKind::Identifier && _tok.text == "export" && peek().is("import");
     }
 
     void parse_c_header(Import &import) {
@@ -93,24 +223,22 @@ private:
         parse_name_strings("pkg", "a package name string, like \"libpng\", after 'pkg'", import.packages);
     }
 
+    /** Parse a module path, `seg (:: seg)*`, into `path` and the place of each segment; `declares` as for one. */
+    void parse_path(std::vector<std::string> &path, std::vector<Loc> &path_locs, bool declares) {
+        do {
+            if (!path.empty()) {
+                advance();
+            }
+
+            path_locs.push_back(_tok.loc);
+            path.push_back(expect_identifier("module name", declares));
+        } while (_tok.is("::"));
+    }
+
     void parse_module_import(Import &import) {
-        import.binding_loc = _tok.loc;
-        import.path_locs.push_back(_tok.loc);
-        import.path.push_back(expect_identifier("module name", true));
-
-        while (_tok.is("::")) {
-            advance();
-            import.binding_loc = _tok.loc;
-            import.path_locs.push_back(_tok.loc);
-            import.path.push_back(expect_identifier("module name", true));
-        }
-
+        parse_path(import.path, import.path_locs, true);
         import.binding = import.path.back();
-
-        if (import.is_export && _tok.kind == TokenKind::Identifier && _tok.text == "as") {
-            error(_tok.loc, "'export import' cannot rename the module with 'as'; importers reach it through this "
-                            "module's name (spec 2.2)");
-        }
+        import.binding_loc = import.path_locs.back();
 
         parse_alias(import.binding, import.binding_loc);
 
@@ -124,14 +252,9 @@ private:
      * starting with `__` (spec 2.4).
      */
     void parse_name_list(Import &import) {
+        import.list_open = _tok.loc;
         bool is_c_header = import.kind == ImportKind::CHeader;
-        Loc open = _tok.loc;
-        import.list_open = open;
         advance();
-
-        if (import.is_export && _tok.is("}")) {
-            error(open, "'export import' with an empty list passes nothing on; list names, or drop the list (spec 2.2)");
-        }
 
         while (!_tok.is("}")) {
             if (_tok.is("*")) {
@@ -153,11 +276,6 @@ private:
             ImportedName &name = import.names.emplace_back(ImportedName{text, loc, text, loc});
 
             if (!is_c_header) {
-                if (import.is_export && _tok.kind == TokenKind::Identifier && _tok.text == "as") {
-                    error(_tok.loc, "'export import' cannot rename a listed name with 'as'; importers reach it by its "
-                                    "own name (spec 2.2)");
-                }
-
                 parse_alias(name.binding, name.binding_loc);
             } else if (!text.starts_with("__")) {
                 error(loc,
@@ -260,16 +378,141 @@ private:
     Token _tok;
 };
 
+/** The import line of `section` that `matches` accepts, or null. */
+template <typename Matches> Import *find_import(ImportSection &section, const Matches &matches) {
+    auto found = std::ranges::find_if(section.imports, matches);
+
+    return found == section.imports.end() ? nullptr : &*found;
+}
+
+/**
+ * Attach `export a::b;` or `export c "h";` to the import line of the same path or header, and mark it passed on whole,
+ * or report what to write (spec 2.2).
+ */
+void attach_whole(ImportSection &section, Export &line) {
+    auto same = [&](const Import &each) { return each.path == line.path && each.header == line.header; };
+
+    if (Import *import = find_import(section, same)) {
+        import->passes_whole = true;
+        line.import = import;
+
+        return;
+    }
+
+    if (line.kind == ExportKind::CHeader) {
+        error(line.loc, "'" + line.header + "' is not a header this file imports; import it first: 'import c \"" +
+                            line.header + "\";' (spec 2.2)");
+
+        return;
+    }
+
+    std::string path = join_path(line.path, "::");
+    std::vector<std::string> parent(line.path.begin(), line.path.end() - 1);
+    auto is_parent = [&](const Import &each) { return each.kind == ImportKind::Module && each.path == parent; };
+
+    if (const Import *import = find_import(section, is_parent)) {
+        error(line.path_locs[0], "'" + path + "' is not a module this file imports; to pass on the name '" +
+                                     line.path.back() + "', write 'export { " + import->binding + "::" +
+                                     line.path.back() + " };' (spec 2.2)");
+    } else {
+        error(line.path_locs[0], "'" + path + "' is not a module this file imports; import it first: 'import " + path +
+                                     ";' (spec 2.2)");
+    }
+}
+
+/**
+ * Attach an export list entry to the import line it passes its name on from, and add the name to that line's
+ * passed_names: for `m::n` the import binding `m`, for a bare `n` the import whose list binds `n` by its own name; a
+ * bare name no list binds stays unattached, a C name of the file's own headers (spec 2.2).
+ */
+void attach_entry(ImportSection &section, ExportedName &entry) {
+    Import *import = nullptr;
+
+    if (!entry.qualifier.empty()) {
+        auto binds = [&](const Import &each) {
+            return each.kind == ImportKind::Module && each.binding == entry.qualifier;
+        };
+        import = find_import(section, binds);
+
+        if (import == nullptr) {
+            error(entry.qualifier_loc,
+                  "'" + entry.qualifier + "' is not a module name this file's imports bind (spec 2.5)");
+
+            return;
+        }
+    } else {
+        auto lists = [&](const Import &each) {
+            return each.kind == ImportKind::Module &&
+                   std::ranges::count(each.names, entry.name, &ImportedName::binding) > 0;
+        };
+        import = find_import(section, lists);
+
+        if (import == nullptr) {
+            return;
+        }
+
+        const ImportedName &listed = *std::ranges::find(import->names, entry.name, &ImportedName::binding);
+
+        if (listed.name != listed.binding) {
+            std::string written = import->binding + "::" + listed.name;
+            error(entry.loc, "'" + entry.name + "' is '" + written + "' renamed with 'as'; write 'export { " + written +
+                                 " };', as importers reach a name by its own name (spec 2.2)");
+
+            return;
+        }
+    }
+
+    import->passed_names.push_back(entry.name);
+    entry.import = import;
+}
+
+/**
+ * Attach each export line to the import line it names, by the text of the file alone, and mark that line: passed on
+ * whole, or for the names a list gives (spec 2.2). Runs once `section.imports` has stopped growing, so the pointers
+ * stay valid.
+ */
+void attach_exports(ImportSection &section) {
+    for (Export &line : section.exports) {
+        if (line.kind != ExportKind::List) {
+            attach_whole(section, line);
+        }
+
+        for (ExportedName &entry : line.names) {
+            attach_entry(section, entry);
+        }
+    }
+}
+
 } // namespace
 
 std::string Import::module_name() const {
     return join_path(path, "::");
 }
 
-bool Import::passes_on(const std::string &name) const {
-    auto is_name = [&name](const ImportedName &listed) { return listed.name == name; };
+bool Import::passes_any() const {
+    return passes_whole || !passed_names.empty();
+}
 
-    return is_export && (names.empty() || std::ranges::any_of(names, is_name));
+bool Import::passes_on(const std::string &name) const {
+    return passes_whole || std::ranges::count(passed_names, name) > 0;
+}
+
+std::string Export::text() const {
+    if (kind == ExportKind::CHeader) {
+        return "export c \"" + header + "\"";
+    }
+
+    if (kind == ExportKind::Module) {
+        return "export " + join_path(path, "::");
+    }
+
+    std::string entries;
+
+    for (const ExportedName &entry : names) {
+        entries += (entries.empty() ? "" : ", ") + (entry.qualifier.empty() ? "" : entry.qualifier + "::") + entry.name;
+    }
+
+    return "export { " + entries + " }";
 }
 
 std::string join_path(const std::vector<std::string> &segments, const std::string &separator) {
@@ -286,6 +529,7 @@ bool scan_import_section(const SourceFile &file, ImportSection &out) {
     try {
         ImportScanner scanner(file);
         scanner.scan(out);
+        attach_exports(out);
 
         return true;
     } catch (const FatalError &) {

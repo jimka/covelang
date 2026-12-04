@@ -1,0 +1,2 @@
+// Imports priv.h with no export line, so it does not pass priv_value on (spec 2.2).
+import c "priv.h";

@@ -1,14 +1,15 @@
 // mid.cove — re-exports base and other whole (spec 2.2, 2.5).
-export import base;
-export import other;
+import base;
+import other;
+export base;
+export other;
 
 int shared = 2;    // mid's own declaration wins over base's (spec 2.5)
 
-// `export` is an ordinary name except directly before `import` (spec 2.2).
 int quad(int v) {
-    int export = base::twice(base::twice(v));
+    int quadrupled = base::twice(base::twice(v));
 
-    return export;
+    return quadrupled;
 }
 
 impl FILE {

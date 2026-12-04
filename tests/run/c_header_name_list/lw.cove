@@ -1,2 +1,3 @@
 // Lists two of lw.h's reserved names, so its importers see them (spec 2.4).
 import c "lw.h" { __lw_get, __LW_MAX };
+export c "lw.h";

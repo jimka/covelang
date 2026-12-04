@@ -8,7 +8,7 @@ which list of codes a nonzero code belongs to, `errno`'s values, std's own codes
 fail returns its values and then an `Error`, through multiple return values (spec 6.2),
 and the caller takes them apart: `int port, Error e = parse_port(text);`, then `e.failed()`. `import std::error;` gives
 these names as `error::name`, and passes on `int32_t` and `uint32_t` unqualified and as `error::int32_t`, with
-`export import std::libc::stdint { int32_t, uint32_t };` (spec 2.2).
+`import std::libc::stdint { int32_t, uint32_t };` and `export { int32_t, uint32_t };` (spec 2.2).
 
 ```cove
 // port.cove
@@ -70,10 +70,10 @@ http: Invalid argument
   without a word; write `_` only where the error cannot happen or does not matter.
 - A function whose failure the caller may ignore is `[[discardable]]`, as `std::io`'s writes are. That keeps its
   `Error` result, which a plain call then throws away without a warning.
-- A std module whose functions return an `Error` passes it on with `export import std::error { Error };`, so its
-  importers write `m::Error` and call `e.failed()` with no other import: an impl passes on with its module even through
-  a listed re-export (spec 2.2, 3.5). The codes and `message` are not passed on; a caller who names them imports
-  `std::error`.
+- A std module whose functions return an `Error` passes it on with `import std::error { Error };` and
+  `export { Error };`, so its importers write `m::Error` and call `e.failed()` with no other import: an impl passes on
+  with its module even through an export list (spec 2.2, 3.5). The codes and `message` are not passed on; a caller
+  who names them imports `std::error`.
 
 | Situation | Result |
 | --- | --- |

@@ -1,5 +1,6 @@
 // Imports outer.h: with strict visibility it makes visible outer.h and its private files only (spec 2.4).
 import c "outer.h";
+export c "outer.h";
 
 void in_mid() {
     outer_value().nope;     // outer.h's own

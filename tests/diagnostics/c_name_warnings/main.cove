@@ -3,6 +3,7 @@ import std::io;
 import std::types;
 import std::libc;
 import wrap;
+import pick;
 
 int main() {
     FILE *f = stdout;
@@ -17,5 +18,6 @@ int main() {
     wrap_make();
     wrap::wrap_make();
     wrap::FILE *h = f;
+    pick_quiet();
     return 0;
 }
