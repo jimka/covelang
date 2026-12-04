@@ -34,7 +34,7 @@ float shapes__area(struct shapes__Rect *r) {
 }
 ```
 
-**Why.** C has one global namespace, so libraries prefix every name by hand (`png_`, `SDL_`) and repeat each declaration in a header. A module is the prefix made by the compiler: `area` in `shapes` is `shapes__area`, and the header is generated. `static` keeps its C meaning, a name visible in its file only. Names declared in Cove may not contain `__`, so a mangled name never clashes with a name you wrote. A module can pass another on with `export import`, which is how `std::io` offers a few `stdio.h` names without a wrapper for each. `import m { * };` makes a module's names unqualified for a file that uses it throughout. Its names yield to the file's own declarations and listed names, and two that collide are an error only where used, so a module that adds an export does not break the files that import it with `*`.
+**Why.** C has one global namespace, so libraries prefix every name by hand (`png_`, `SDL_`) and repeat each declaration in a header. A module is the prefix made by the compiler: `area` in `shapes` is `shapes__area`, and the header is generated. `static` keeps its C meaning, a name visible in its file only. Names declared in Cove may not contain `__`, so a mangled name never clashes with a name you wrote. A module can pass another module, or some of its names, on with an export line ([Export lines](#export-lines)), which is how `std::io` offers a few `stdio.h` names without a wrapper for each. `import m { * };` makes a module's names unqualified for a file that uses it throughout. Its names yield to the file's own declarations and listed names, and two that collide are an error only where used, so a module that adds an export does not break the files that import it with `*`.
 
 Cove checks the C names it prints before the C compiler sees them, as the compiler would report a clash at a line of a generated header: two Cove declarations, copies or instances that print one name (`Box<int *>` and `Box<struct int_ptr>` both print `main__Box__int_ptr`, and C would take the first definition for both), a C declaration that conflicts with an `[[export]]` name, and a macro that would replace one. Whether two declarations of a name fit is C's rule, with compatible types, kinds and linkage, so libclang answers it, reading after the module's C file a declaration that stands for Cove's:
 
@@ -61,6 +61,37 @@ That is `the C name 'puts' of function 'shout' clashes with the C of module 'mai
 - Comparing a Cove declaration with C's by Cove's type equality: it treats an unknown type as matching, keeps no compatibility of an enum with its underlying type, and would answer wrongly one way or the other; libclang knows C's rules.
 - Printing an own macro with the C names of the Cove declarations it spells: C looks a macro's names up where it expands, so the rewrite would change its meaning where a local of that name is in scope, and the text the developer wrote.
 - An exported `constexpr` defined in each importer through its module's header: the header has no includes of the module's imports and declares in source order, so an initializer that names another module's constant would not compile. A file-scope `constexpr` has internal linkage in C (C23 6.2.2), so it is `static` in Cove too, and an enumerator gives other modules a constant.
+
+## Export lines
+
+A file's import lines say what it uses; its export lines, after the imports, say what it passes on to the files that import it: a module whole, a C header, or names. A module's `import c` headers are its own until an export line passes them on. Rules: [spec 2.2](spec.md#22-visibility).
+
+```cove
+// streams.cove
+import std::libc::io { FILE, stdout, EOF };
+export { FILE, stdout, EOF };
+
+int put(FILE *out, char c) { return fputc(c, out) == EOF ? -1 : 0; }
+```
+```c
+// generated C of a module that imports streams and calls streams::put(stdout, 'x'), abridged:
+// its types header still includes stdio.h, through std::libc::io's
+#include "streams.types.cove.h"
+int streams__put(FILE *out, char c);
+    return streams__put(stdout, 'x');
+```
+
+**Why.** One `export import` statement had two meanings, so a reader could not tell from an import line whether the module used the names it listed or offered them. With export lines, the import section reads as the module's needs and the export lines as its offer. A wrapper module keeps its header's names to itself, so a module that wraps `stdio.h` behind a readable API, as `std::io` does, does not hand every `stdio.h` name to its users, and a binding module says in one more line that it passes its header on. An export line names a module by its full path, so the same line means the same module in every file, whatever name its import binds.
+
+**Cost.** None at run time: export lines change which names a module sees, not what the generated C does. Privacy concerns names only, so an importer's generated C still includes the header, its macros and tags apply there, and a wrapper may return a header's type that it does not pass on, which an importer holds with `auto`. A binding module is two lines, its `import c` line and its `export c` line, and a module that imports something only to pass it on writes its path twice.
+
+**Not chosen.**
+
+- `export import` in one line: one statement with two meanings, the form this replaces, which is now an error that gives the lines to write.
+- Export lines that import, as Rust's `pub use`: a second source of the module graph and of `link`, and an open question whether the exporting module sees what it exports.
+- Exporting by the import's binding, as Haskell's `module N` export: the same line would name a different module in each file that binds `N` to another.
+- Renaming on the export line: importers reach a name by its own name, as everywhere else.
+- Hiding a private header from importers' generated C: they need its types and macros for the wrapper's types and inline functions.
 
 ## Methods and impl blocks
 

@@ -4,7 +4,7 @@
 
 `std::text` is what interprets the bytes of a `Str` ([std::string](string.md)) as characters. `std::text::utf8`
 checks, decodes, encodes and counts UTF-8, and `std::text::ascii` has ASCII classes and case that ignore the locale.
-Neither re-exports `Str`: import `std::string` for `view` and for `Str`'s methods. `std::text` has no module of its
+Neither passes on `Str`: import `std::string` for `view` and for `Str`'s methods. `std::text` has no module of its
 own, only these two submodules (spec 2.6).
 
 ```cove

@@ -4,9 +4,10 @@
 
 `std::io` is files and the standard streams, as an API of its own over `stdio.h`. It passes on the listed names:
 `import std::io;` gives `stdio.h`'s `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t`, unqualified and as
-`io::name`, with `export import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t };` (spec 2.2),
-`std::error`'s `Error` as `io::Error`, with its methods, through `export import std::error { Error };`, and
-`std::io`'s own names below as `io::name`. The rest of `stdio.h` stays in `std::libc::io` and `std::libc`.
+`io::name`, `std::error`'s `Error` as `io::Error`, with its methods, and `std::io`'s own names below as `io::name`:
+it imports `std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t }` and `std::error { Error }`, and passes the
+seven on with `export { FILE, stdin, stdout, stderr, EOF, size_t, Error };` (spec 2.2). The rest of `stdio.h` stays
+in `std::libc::io` and `std::libc`.
 
 ```cove
 // notes.cove
@@ -154,8 +155,8 @@ int main(int argc, char **argv) {
   written, and its `feof` and `ferror` read the stream's indicators.
 - `std::io` passes on no other `stdio.h` name: `io::fopen` is an error, and a bare `printf`, which the module's C
   holds through `std::io`, works with a warning that names `std::libc::io` to import. Write `nullptr` for `NULL`.
-- The methods work on any `FILE *` in a module that imports `std::io` directly or through a re-export (spec 3.5),
-  `stdout` and `stderr` included.
+- The methods work on any `FILE *` in a module that imports `std::io` directly or through a module that passes it
+  on (spec 3.5), `stdout` and `stderr` included.
 - `std::io` and `std::libc::io` both bind `io`, so a file that needs more of `stdio.h` imports the topic under
   another name: `import std::libc::io as stdio;` gives `stdio::printf`, and `printf` unqualified.
 - The methods' names are taken on `FILE` in every program that contains `std::io`: another `impl FILE` there may

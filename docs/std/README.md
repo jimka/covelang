@@ -35,8 +35,9 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   variable, parameter or module is lowercase snake_case, as `open_file`, `write_line` and `std::libc::io` are; an
   enumerator or constant is uppercase, as `READ`, `FROM_START` and `NOT_FOUND` are. A C name
   keeps C's spelling (`FILE`, `size_t`), and a wrapper is named for what it does, not for the C call it makes.
-- C headers reach only direct importers (spec 2.2), so import the module in each module that uses its C names. `std`
-  modules read their headers with C's transitive meaning, so one that imports a C header passes on every name it brings.
+- C headers are private to their module (spec 2.2), so a std module that wraps one passes it on with `export c`, and
+  only to direct importers: import the module in each module that uses its C names. `std` modules read their headers
+  with C's transitive meaning, so one that exports a C header passes on every name it brings.
 - Module names live apart from C's names (spec 2.5), so a C name or a local may share a module's name. An `m::name`
   for a C name, inside the scope of a local named `name`, prints as `name` and reaches the local (a known gap).
 - Errors: a function that can fail returns its values, then `std::error`'s `Error`
