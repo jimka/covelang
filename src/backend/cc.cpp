@@ -117,20 +117,6 @@ int run_and_wait(const std::vector<std::string> &argv, const std::string &output
     return status;
 }
 
-/** Create an empty file with a unique name in the temporary directory, `cove-<what>-XXXXXX`; "" if it cannot. */
-std::string make_temp_file(const std::string &what) {
-    std::string path = (fs::temp_directory_path() / ("cove-" + what + "-XXXXXX")).string();
-    int fd = mkstemp(path.data());
-
-    if (fd < 0) {
-        return "";
-    }
-
-    close(fd);
-
-    return path;
-}
-
 /** A compile to run: its command and its object. */
 struct CompileJob {
     /** The compiler command, ending with the C file, its object and its dependency file. */
@@ -415,6 +401,27 @@ bool link_objects(const CcCommand &cmd, const std::vector<std::string> &objects,
 }
 
 } // namespace
+
+std::string make_temp_file(const std::string &what, bool unnamed) {
+    std::error_code ec;
+    std::string path = (fs::temp_directory_path(ec) / ("cove-" + what + "-XXXXXX")).string();
+    int fd = ec ? -1 : mkostemp(path.data(), O_CLOEXEC);
+    errno = ec ? ec.value() : errno;
+
+    if (fd < 0) {
+        return "";
+    }
+
+    if (unnamed) {
+        unlink(path.c_str());
+
+        return "/dev/fd/" + std::to_string(fd);
+    }
+
+    close(fd);
+
+    return path;
+}
 
 int exit_status(int wait_status) {
     if (WIFSIGNALED(wait_status)) {
