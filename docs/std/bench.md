@@ -115,7 +115,7 @@ of a comparison adds its median as a multiple of the first's: here `memchr` take
 - Put the setup before the loop. Everything between two calls of `next()` is timed, the inner loop's own counting
   included.
 - Branch on `variant()` once per sample, outside the inner loop, as above, so the branch is not timed.
-- Keep each iteration the same work: a body that pushes into one `Vec` across samples measures a longer vector each
+- Keep each iteration the same work: a body that pushes into one `List` across samples measures a longer list each
   time.
 - Run on a quiet machine, and set `-march` flags in the release profile's `cflags` to compare instruction sets
   ([Benchmarks](../build.md#benchmarks)).

@@ -77,7 +77,7 @@ Methods of `String`:
 | `len()`, `capacity()` | bytes in use; bytes held before it must grow | a test of bit 0 of `_alloc` and a read | must use |
 | `data()` | the bytes, null-terminated | a test of bit 0 of `_alloc`, and a read once on the heap | must use |
 | `as_str()` | a view of the bytes in use | as `data()` and `len()` | must use |
-| `reserve(n)` | capacity at least `n`; an `Error` and no change on failure | a call, a test of bit 0 of `_alloc` and a compare if it fits; else also a call of `vec::grow`: the allocator's `allocate` of `n + 1` bytes and a copy of the inline bytes when leaving inline, or its `resize` to `n + 1` bytes | must use |
+| `reserve(n)` | capacity at least `n`; an `Error` and no change on failure | a call, a test of bit 0 of `_alloc` and a compare if it fits; else also a call of `list::grow`: the allocator's `allocate` of `n + 1` bytes and a copy of the inline bytes when leaving inline, or its `resize` to `n + 1` bytes | must use |
 | `set_len(n)` | sets the length to `n <= capacity()`, unchecked, and writes the terminator | two tests of bit 0 of `_alloc`, one of them in `data()`, and two stores | |
 | `append(t)` | appends `t`; an `Error` and no change on failure | a test of bit 0 of `_alloc`, a compare with the room left, a store of the terminator, `memcpy` and a store of the length; when full, a call of `append_growing` | must use |
 | `append_growing(t)` | `append`'s growth path, public only because `append` is `inline` (spec 7.5): grows, then appends `t`, an `Error` and no change on failure; call `append` instead | a call; the tests of `len()` and `capacity()`, `reserve` of the larger of the needed length and twice the capacity, rounded up (below), then `memcpy` and two stores | must use |
@@ -145,7 +145,7 @@ Methods of `String`:
   constant, not a question to the allocator, so with another allocator it only adds up to 15 bytes. `reserve(n)` stays
   exact.
 - `std::string` has no `import c` line: its headers come through `std::libc::<topic>` modules, as for
-  [std::io](io.md). It imports `std::error`, whose `Error` it passes on, `std::mem` and `std::vec`, whose `grow`
+  [std::io](io.md). It imports `std::error`, whose `Error` it passes on, `std::mem` and `std::list`, whose `grow`
   `reserve` calls.
 
 ## Performance

@@ -4,7 +4,7 @@
 
 `std::pool` is pools and handles. `Pool<T>` keeps items in a grow-only array of slots and names each by a `Handle<T>`,
 a 4-byte handle that copies freely, so a linked list or tree uses 4-byte links instead of 8-byte pointers. `add` reuses
-the slots of removed items, the one removed last first. The slots are a [`Vec`](vec.md), so a pool keeps a
+the slots of removed items, the one removed last first. The slots are a [`List`](list.md), so a pool keeps a
 `const Allocator *` from [std::mem](mem.md), and a zero-initialized pool is empty and allocates from `mem::heap`. `add`
 returns an `Error` from [std::error](error.md) that the caller must use. `import std::pool;` gives these names as
 `pool::name`, and passes on `size_t`, `uint32_t` and `Error`, so `pool::Error` and `e.failed()` need no other import.
@@ -108,9 +108,9 @@ The methods of `Handle<T>` and `Pool<T>` are generic, so each module that uses t
 | `Pool<T>::make(alloc)` | an empty pool that allocates from `alloc`, or from `mem::heap` when it is null | a copy; a few stores | must use |
 | `p.len()` | the items in use | a read of the count | must use |
 | `p.at(h)` | the address of `h`'s item; a debug `assert` that `h` is in range | a read of the slots' pointer and an address computation; debug builds add a compare | must use |
-| `p.add(x)` | `x` in the slot removed last, else in a new slot; its handle and success, or the null handle and the `Error` with the pool unchanged | a compare; reusing: a read of the free link, a store of `x` and two field updates; a new slot: a compare with `UINT32_MAX`, `Vec`'s `push` and a field update | must use |
+| `p.add(x)` | `x` in the slot removed last, else in a new slot; its handle and success, or the null handle and the `Error` with the pool unchanged | a compare; reusing: a read of the free link, a store of `x` and two field updates; a new slot: a compare with `UINT32_MAX`, `List`'s `push` and a field update | must use |
 | `p.remove(h)` | puts `h`'s slot on the free list; `h` and its copies become stale | a store of the link and two field updates; debug builds add a compare | |
-| `p.free()` | gives the slots back, leaves the pool empty and reusable | `Vec`'s `free`, then two stores | |
+| `p.free()` | gives the slots back, leaves the pool empty and reusable | `List`'s `free`, then two stores | |
 | `h.is_null()` | whether `h` is the null handle | a compare | must use |
 | `h.index()` | the index of `h`'s slot; `UINT32_MAX` for the null handle | a subtraction | must use |
 | `h == g`, `h != g` | whether both name the same slot or both are null, through `ops::Eq`, which handles satisfy | a compare | must use |
@@ -131,8 +131,8 @@ A handle whose item was removed is stale. What it does after `p.remove(h)`:
   a free slot only when the free list names one inside the array. What it reads is not to be used: in a removed item a
   `bool` may be invalid, and a pointer or a handle garbage. Keep a removed handle out of your structure, as you would a
   freed pointer.
-- `at(h)` and `remove(h)` check that `h` is in range with a debug `assert` only (the message names `Vec`'s `at` in
-  `std::vec`); `NDEBUG`, which a project's release build defines by default
+- `at(h)` and `remove(h)` check that `h` is in range with a debug `assert` only (the message names `List`'s `at` in
+  `std::list`); `NDEBUG`, which a project's release build defines by default
   ([building programs](../build.md#coveproject)), removes it. In a release build the null handle, and any handle out of
   range (one from another pool or from before `free()` can be), reads or writes outside the slots, as an index out of
   range does.
@@ -141,12 +141,12 @@ A handle whose item was removed is stale. What it does after `p.remove(h)`:
 - A failed `add` returns the null handle and `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the pool as it
   was. A pool holds at most `UINT32_MAX` slots.
 - A slot is `T`'s size rounded up to a multiple of 4, at least 4 bytes. An over-aligned item type gets slots aligned for
-  it, as in a `Vec`. The array never shrinks until `free()`.
-- A pool has one owner, as a `Vec` does: copying the struct copies the block pointer, so only one copy may add, remove
+  it, as in a `List`. The array never shrinks until `free()`.
+- A pool has one owner, as a `List` does: copying the struct copies the block pointer, so only one copy may add, remove
   or be freed. Handles, unlike the pool, copy freely. `free()` leaves the pool empty and reusable, and a second
   `free()` does nothing.
 - The allocator must outlive the pool. From an arena, the slots grow in place while they are the arena's latest
-  allocation ([std::vec](vec.md) has the details).
+  allocation ([std::list](list.md) has the details).
 - The pool has no iteration: a slot does not record whether it is in use, so keep the handles in your structure.
 - `len()`, `at(h)`, `is_null()` and `index()` may be called on a `const` value; `at` still returns a `T *`.
 - `std::pool` has no `import c` line and adds no C file of its own.
