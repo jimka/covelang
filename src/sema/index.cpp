@@ -11,7 +11,6 @@
 #include <ranges>
 #include <set>
 #include <span>
-#include <sstream>
 #include <string_view>
 #include <unordered_map>
 
@@ -130,22 +129,25 @@ public:
                 const Decl *declared = trait != nullptr ? find_trait_function(*trait, name) : nullptr;
 
                 if (declared != nullptr) {
-                    _sorted.insert("implements\t" + target_of(function->loc) + '\t' + target_of(declared->name.loc) +
-                                   '\n');
+                    _sorted.push_back("implements\t" + target_of(function->loc) + '\t' + target_of(declared->name.loc) +
+                                      '\n');
                 }
 
                 if (!function->decl->has_self && type != NO_TARGET) {
-                    _sorted.insert("static\t" + type + '\t' + name + '\t' + target_of(function->loc) + '\t' +
-                                   described(function->decl->sem) + '\n');
+                    _sorted.push_back("static\t" + type + '\t' + name + '\t' + target_of(function->loc) + '\t' +
+                                      described(function->decl->sem) + '\n');
                 }
             }
         }
 
         for (const UnusedImport &finding : unused) {
             const Loc &at = finding.import->loc;
-            _sorted.insert("unused\t" + at.file->path + '\t' + std::to_string(at.line) + '\t' + std::to_string(at.col) +
-                           '\t' + finding.entry + '\n');
+            _sorted.push_back("unused\t" + at.file->path + '\t' + std::to_string(at.line) + '\t' +
+                              std::to_string(at.col) + '\t' + finding.entry + '\n');
         }
+
+        std::ranges::sort(_sorted);
+        _sorted.erase(std::ranges::unique(_sorted).begin(), _sorted.end());
 
         for (const std::string &line : _sorted) {
             _out << line;
@@ -171,7 +173,7 @@ public:
         uses();
         labels();
         lists();
-        _sorted.insert("module\t" + module.file->path + '\t' + module.name + '\n');
+        _sorted.push_back("module\t" + module.file->path + '\t' + module.name + '\n');
 
         for (const auto &[offset, line] : _lines) {
             _out << line;
@@ -188,7 +190,7 @@ public:
 
         // A test file reaches the statics of the modules it names (spec 7.9).
         if (module.is_test_file) {
-            _sorted.insert("test\t" + module.file->path + '\n');
+            _sorted.push_back("test\t" + module.file->path + '\n');
         }
     }
 
@@ -236,8 +238,8 @@ private:
             }
 
             if (own != inherited) {
-                _sorted.insert("export\t" + module.file->path + '\t' + name + '\t' +
-                               (own.empty() ? "none\t\t0\t0\t0" : own) + '\n');
+                _sorted.push_back("export\t" + module.file->path + '\t' + name + '\t' +
+                                  (own.empty() ? "none\t\t0\t0\t0" : own) + '\n');
             }
 
             shadowed_c_name(module, name);
@@ -254,8 +256,8 @@ private:
                 auto c = module.c_exported.has(name) ? std::nullopt : c_declared(module.c_own, name);
 
                 if (c) {
-                    _sorted.insert("cprivate\t" + module.file->path + '\t' + name + '\t' + c->first + '\t' +
-                                   c_target(*c->second) + '\n');
+                    _sorted.push_back("cprivate\t" + module.file->path + '\t' + name + '\t' + c->first + '\t' +
+                                      c_target(*c->second) + '\n');
                 }
             }
         }
@@ -269,8 +271,8 @@ private:
         auto c = exported_declarations(module, name).empty() ? std::nullopt : c_declared(module.c_exported, name);
 
         if (c) {
-            _sorted.insert("cname\t" + module.file->path + '\t' + name + '\t' + c->first + '\t' + c_target(*c->second) +
-                           '\n');
+            _sorted.push_back("cname\t" + module.file->path + '\t' + name + '\t' + c->first + '\t' +
+                              c_target(*c->second) + '\n');
         }
     }
 
@@ -299,11 +301,11 @@ private:
         const std::string &file = _module->file->path;
 
         for (const auto &[name, target] : _module->scope.module_bindings) {
-            _sorted.insert("binding\t" + file + '\t' + name + '\t' + target->file->path + '\n');
+            _sorted.push_back("binding\t" + file + '\t' + name + '\t' + target->file->path + '\n');
         }
 
         for (const auto &[name, bound] : _module->scope.imported) {
-            _sorted.insert("import\t" + file + '\t' + name + '\t' + declared(*bound.sym) + '\n');
+            _sorted.push_back("import\t" + file + '\t' + name + '\t' + declared(*bound.sym) + '\n');
         }
     }
 
@@ -517,8 +519,8 @@ private:
     void tags() {
         auto add = [this](TagKind kind, const std::string &name, const std::string &to) {
             if (to != NO_TARGET) {
-                _sorted.insert("tag\t" + _module->file->path + '\t' + std::string(tag_keyword(kind)) + '\t' + name +
-                               '\t' + to + '\n');
+                _sorted.push_back("tag\t" + _module->file->path + '\t' + std::string(tag_keyword(kind)) + '\t' + name +
+                                  '\t' + to + '\n');
             }
         };
 
@@ -552,7 +554,7 @@ private:
             const Module *exposing = unseen ? finding_exposer(_program, *_module, finding) : nullptr;
 
             if (exposing != nullptr) {
-                _sorted.insert("hidden\t" + target_of(finding.path->loc()) + '\t' + exposing->name + '\n');
+                _sorted.push_back("hidden\t" + target_of(finding.path->loc()) + '\t' + exposing->name + '\n');
             }
         }
     }
@@ -617,9 +619,9 @@ private:
         for (const Export &line : _module->imports.exports) {
             bool path = !line.path.empty();
             std::string path_end = path ? fields_of(line.path_locs.back(), line.path.back().size()) : fields_of(Loc{});
-            _sorted.insert("exportstmt\t" + _module->file->path + '\t' + fields_of(line.loc) + '\t' +
-                           fields_of(line.end) + '\t' + fields_of(path ? line.path_locs[0] : Loc{}) + '\t' + path_end +
-                           '\t' + join_path(line.path, "::") + '\n');
+            _sorted.push_back("exportstmt\t" + _module->file->path + '\t' + fields_of(line.loc) + '\t' +
+                              fields_of(line.end) + '\t' + fields_of(path ? line.path_locs[0] : Loc{}) + '\t' +
+                              path_end + '\t' + join_path(line.path, "::") + '\n');
             path_uses(line.path, line.path_locs);
 
             for (const ExportedName &entry : line.names) {
@@ -661,18 +663,18 @@ private:
         bool path = !import.path.empty();
         std::string path_end = path ? fields_of(import.path_locs.back(), import.path.back().size()) : fields_of(Loc{});
         std::string list = fields_of(import.list_open) + '\t' + fields_of(import.list_close);
-        _sorted.insert("importstmt\t" + file + '\t' + head + '\t' + fields_of(path ? import.path_locs[0] : Loc{}) +
-                       '\t' + path_end + '\t' + fields_of(import.binding_loc, import.binding.size()) + '\t' + list +
-                       '\t' + fields_of(import.end) + '\t' + import.module_name() + '\t' + import.binding + '\n');
+        _sorted.push_back("importstmt\t" + file + '\t' + head + '\t' + fields_of(path ? import.path_locs[0] : Loc{}) +
+                          '\t' + path_end + '\t' + fields_of(import.binding_loc, import.binding.size()) + '\t' + list +
+                          '\t' + fields_of(import.end) + '\t' + import.module_name() + '\t' + import.binding + '\n');
 
         for (const ImportedName &listed : import.names) {
-            _sorted.insert("importentry\t" + file + '\t' + head + '\t' + fields_of(listed.loc) + '\t' +
-                           fields_of(listed.binding_loc, listed.binding.size()) + '\t' + listed.name + '\n');
+            _sorted.push_back("importentry\t" + file + '\t' + head + '\t' + fields_of(listed.loc) + '\t' +
+                              fields_of(listed.binding_loc, listed.binding.size()) + '\t' + listed.name + '\n');
         }
 
         if (import.is_wildcard) {
-            _sorted.insert("importentry\t" + file + '\t' + head + '\t' + fields_of(import.wildcard_loc) + '\t' +
-                           fields_of(import.wildcard_loc, 1) + "\t*\n");
+            _sorted.push_back("importentry\t" + file + '\t' + head + '\t' + fields_of(import.wildcard_loc) + '\t' +
+                              fields_of(import.wildcard_loc, 1) + "\t*\n");
         }
     }
 
@@ -734,7 +736,7 @@ private:
                             (decl.group != nullptr && find_attribute(decl.group->attrs, "export") != nullptr);
 
             if (exported && decl.sym != nullptr && spells(decl.name)) {
-                _sorted.insert("exported\t" + target_of(decl.name.loc) + '\t' + decl.sym->c_name + '\n');
+                _sorted.push_back("exported\t" + target_of(decl.name.loc) + '\t' + decl.sym->c_name + '\n');
             }
 
             if (decl.group != nullptr && decl.end_loc.file != nullptr) {
@@ -770,7 +772,7 @@ private:
         const ImplDecl &decl = *impl.decl;
         const Loc &head = decl.target.segments.empty() ? decl.loc : decl.target.segments.back().loc;
         const Loc trait = impl.trait != nullptr ? declared_at(*impl.trait) : Loc{};
-        _sorted.insert("impl\t" + target_of(head) + '\t' + target_of(trait) + '\t' + type + '\n');
+        _sorted.push_back("impl\t" + target_of(head) + '\t' + target_of(trait) + '\t' + type + '\n');
     }
 
     /**
@@ -822,15 +824,15 @@ private:
      */
     void type_line(const Ident &name, const std::string &to) {
         if (to != NO_TARGET && name.loc.file == _module->file.get()) {
-            _sorted.insert("type\t" + target_of(name.loc) + '\t' + to + '\n');
+            _sorted.push_back("type\t" + target_of(name.loc) + '\t' + to + '\n');
         }
     }
 
     /** Keep a `span` line of the declaration of `name`: its first line, its signature's last and its last. */
     void span(const Ident &name, uint32_t first, uint32_t signature, uint32_t last) {
         if (spells(name)) {
-            _sorted.insert("span\t" + target_of(name.loc) + '\t' + std::to_string(first) + '\t' +
-                           std::to_string(signature) + '\t' + std::to_string(last) + '\n');
+            _sorted.push_back("span\t" + target_of(name.loc) + '\t' + std::to_string(first) + '\t' +
+                              std::to_string(signature) + '\t' + std::to_string(last) + '\n');
             _docs[target_of(name.loc)] = {first, signature};
         }
     }
@@ -847,8 +849,8 @@ private:
     /** Keep a `doc` line for the declaration at `to`, with its doc comment's range, unless it has none. */
     void doc_line(const std::string &to, const TextRange &doc) {
         if (doc.line != 0) {
-            _sorted.insert("doc\t" + to + '\t' + std::to_string(doc.line) + '\t' + std::to_string(doc.col) + '\t' +
-                           std::to_string(doc.end_line) + '\t' + std::to_string(doc.end_col) + '\n');
+            _sorted.push_back("doc\t" + to + '\t' + std::to_string(doc.line) + '\t' + std::to_string(doc.col) + '\t' +
+                              std::to_string(doc.end_line) + '\t' + std::to_string(doc.end_col) + '\n');
         }
     }
 
@@ -1058,7 +1060,7 @@ private:
         }
 
         if (to != NO_TARGET && reached != type && reached != nullptr && reached->kind == SemKind::Function) {
-            _sorted.insert("callable\t" + to + '\n');
+            _sorted.push_back("callable\t" + to + '\n');
         }
     }
 
@@ -1141,7 +1143,7 @@ private:
         }
 
         if (found != nullptr && found->loc.file == nullptr && !found->c_type_place.file.empty()) {
-            _sorted.insert("type\t" + target_of(found->c_place) + '\t' + target_of(found->c_type_place) + '\n');
+            _sorted.push_back("type\t" + target_of(found->c_place) + '\t' + target_of(found->c_type_place) + '\n');
         }
     }
 
@@ -1260,14 +1262,14 @@ private:
             return c.line_comment && open.offset < offset_of(c.range) && offset_of(c.range) < close.offset;
         });
         std::string at = target_of(name.loc);
-        _sorted.insert("list\t" + at + '\t' + fields_of(open) + '\t' + fields_of(close) + '\t' +
-                       (receiver ? "1" : "0") + '\t' + (comment ? "1" : "0") + '\n');
+        _sorted.push_back("list\t" + at + '\t' + fields_of(open) + '\t' + fields_of(close) + '\t' +
+                          (receiver ? "1" : "0") + '\t' + (comment ? "1" : "0") + '\n');
 
         for (size_t i = 0; i < items.size() && i <= commas.size(); i++) {
             const Loc &before = i == 0 ? open : commas[i - 1];
             const Loc &after = i < commas.size() ? commas[i] : close;
-            _sorted.insert("item\t" + at + '\t' + std::to_string(i) + '\t' + fields_of(before, 1) + '\t' +
-                           fields_of(after) + '\t' + items[i] + '\n');
+            _sorted.push_back("item\t" + at + '\t' + std::to_string(i) + '\t' + fields_of(before, 1) + '\t' +
+                              fields_of(after) + '\t' + items[i] + '\n');
         }
     }
 
@@ -1405,7 +1407,7 @@ private:
         record("use", last, "macro", c_target(*macro.c_decl), described(call.sem));
         type_line(last, type_target(nullptr, call.sem));
         if (call.sem->kind == SemKind::Unknown && !call.sem->reason.empty() && spells(last)) {
-            _sorted.insert("untyped\t" + target_of(last.loc) + '\t' + call.sem->reason + '\n');
+            _sorted.push_back("untyped\t" + target_of(last.loc) + '\t' + call.sem->reason + '\n');
         }
     }
 
@@ -1486,11 +1488,11 @@ private:
 
         if (c.first_line != 0) {
             std::string last = std::to_string(c.last_line);
-            _sorted.insert("span\t" + to + '\t' + std::to_string(c.first_line) + '\t' + last + '\t' + last + '\n');
+            _sorted.push_back("span\t" + to + '\t' + std::to_string(c.first_line) + '\t' + last + '\t' + last + '\n');
         }
 
         if (!c.type_place.file.empty()) {
-            _sorted.insert("type\t" + to + '\t' + target_of(c.type_place) + '\n');
+            _sorted.push_back("type\t" + to + '\t' + target_of(c.type_place) + '\n');
         }
 
         return to;
@@ -1506,7 +1508,7 @@ private:
         }
 
         std::string to = target_of(place);
-        _sorted.insert("cdecl\t" + to + '\n');
+        _sorted.push_back("cdecl\t" + to + '\n');
         doc_line(to, place.doc);
 
         return to;
@@ -1540,7 +1542,7 @@ private:
     /** Keep a `qualifier` line at `ident`, a segment spelled before `::` outside an import. */
     void qualifier_line(const Ident &ident) {
         if (spells(ident)) {
-            _sorted.insert("qualifier\t" + target_of(ident.loc) + '\n');
+            _sorted.push_back("qualifier\t" + target_of(ident.loc) + '\n');
         }
     }
 
@@ -1589,10 +1591,10 @@ private:
         std::string_view access = found == _access.end()                           ? ""
                                   : function && std::string_view(found->second) == "read" ? "address"
                                                                                            : found->second;
-        std::ostringstream line;
-        line << role << '\t' << at.file->path << '\t' << at.line << '\t' << at.col << '\t' << name.name.size() << '\t'
-             << kind << '\t' << to << '\t' << detail << '\t' << access << '\t' << container << '\n';
-        _lines.emplace(at.offset, line.str());
+        std::string line = std::string(role) + '\t' + at.file->path + '\t' + std::to_string(at.line) + '\t' +
+                           std::to_string(at.col) + '\t' + std::to_string(name.name.size()) + '\t' + kind + '\t' + to +
+                           '\t' + detail + '\t' + std::string(access) + '\t' + container + '\n';
+        _lines.try_emplace(at.offset, std::move(line));
     }
 
     Program &_program;
@@ -1615,8 +1617,8 @@ private:
     /** The current module's records by their offset: the first record for a place wins, and they print in order. */
     std::map<uint32_t, std::string> _lines;
 
-    /** The sorted lines of `members`, each once: `export`, `impl`, `implements`, `span`, `type` and the others. */
-    std::set<std::string> _sorted;
+    /** The lines of `members`, which sorts them and keeps each once: `export`, `impl`, `implements`, `span`, `type`… */
+    std::vector<std::string> _sorted;
 };
 
 } // namespace

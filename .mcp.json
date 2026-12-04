@@ -3,7 +3,7 @@
     "cove": {
       "command": "python3",
       "args": ["tools/cove_mcp.py"],
-      "env": {"COVE": "build/debug_checked/cove"}
+      "env": {"COVE": "build/release/cove:build/debug_checked/cove"}
     }
   }
 }

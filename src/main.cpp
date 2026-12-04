@@ -4,16 +4,23 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <charconv>
 #include <climits>
+#include <csignal>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <sys/prctl.h>
 #include <sys/statvfs.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
 
@@ -1060,7 +1067,7 @@ bool load(const Options &opts, const cove::Project *project, cove::Program &prog
  */
 int run_loaded(const Options &opts, const cove::Project *project, const fs::path &start_dir, cove::Program &program) {
     cove::set_warnings_as_errors(opts.warnings_as_errors);
-    int errors_before = cove::error_count();  // a query's first check may have counted some
+    int errors_before = cove::error_count();  // the walk of a query's query_builds may have counted some
 
     // The command line wins over the project; a single file has only the command line.
     const std::string &visibility =
@@ -1176,20 +1183,35 @@ bool write_watch_list(const cove::Program &program, const std::string &path) {
     return cove::write_file(path, text);
 }
 
-/** run_loaded, then, for a run `--watch` started, write_watch_list. */
+#if !__has_feature(address_sanitizer)
+/** The program run_program loaded, which nothing frees: the process's exit takes its memory back at once. */
+cove::Program *g_kept_program = nullptr;
+#endif
+
+/**
+ * run_loaded, then, for a run `--watch` started, write_watch_list. The program is not freed, as the process's exit
+ * takes its memory back faster than its destructors would, except under AddressSanitizer, whose leak check at exit
+ * would otherwise miss what those destructors fail to free.
+ */
 int run_program(const Options &opts, const cove::Project *project, const fs::path &start_dir) {
-    cove::Program program;
-    int status = run_loaded(opts, project, start_dir, program);
+    auto program = std::make_unique<cove::Program>();
+    int status = run_loaded(opts, project, start_dir, *program);
 
     // `cove check --index` that printed none says which error stopped it, which an editor shows (docs/build.md).
-    if (opts.index == &std::cout && !program.indexed) {
+    if (opts.index == &std::cout && !program->indexed) {
         const std::string &stop = cove::stopping_error();
 
         std::cerr << "cove: note: no index: "
                   << (stop.empty() ? "Cove cannot tell which error stopped the check" : stop) << '\n';
     }
 
-    return opts.watch_list.empty() || write_watch_list(program, opts.watch_list) ? status : EXIT_COMPILE_ERROR;
+    bool listed = opts.watch_list.empty() || write_watch_list(*program, opts.watch_list);
+
+#if !__has_feature(address_sanitizer)
+    g_kept_program = program.release();
+#endif
+
+    return listed ? status : EXIT_COMPILE_ERROR;
 }
 
 /**
@@ -1264,12 +1286,75 @@ struct QueryBuild {
 
     /** Whether it wrote an index, which it does once name resolution has run. */
     bool indexed = false;
+
+    /** Its child process, which runs the check (send_check). */
+    pid_t pid = -1;
+
+    /** The unnamed temporary file the child writes its results to, which take_results reads. */
+    std::string results;
+
+    /** The unnamed temporary file the child's stderr goes to, which take_results copies to stderr in order. */
+    std::string stderr_file;
 };
 
 /**
- * `cove query` (docs/build.md, Queries): run `query_builds`' checks quietly, each writing its index into one string,
- * then answer from it. The diagnostics of each check that counted an error go to stderr first, and a note after the
- * answer names that check; when none gives an index, those diagnostics are the output.
+ * Run `build`'s check in its child process and send its results: run_program with the index in a string, its stderr
+ * in `build.stderr_file`, then write to `build.results` the line `<errors> <held bytes>`, the diagnostics the check
+ * held back, then the index, and end the process, with status 0 once the file is written (take_results reads it).
+ *
+ * @param parent - the query's process, which the child does not outlive, so that killing the query ends its checks.
+ */
+[[noreturn]] void send_check(Options opts, const cove::Project *project, const fs::path &start_dir,
+                             const QueryBuild &build, pid_t parent) {
+    if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != parent ||
+        std::freopen(build.stderr_file.c_str(), "w", stderr) == nullptr) {
+        std::exit(EXIT_COMPILE_ERROR);
+    }
+
+    std::ostringstream index;
+    opts.index = &index;
+    int before = cove::error_count();
+    run_program(opts, project, start_dir);
+    std::string held = cove::take_held_diagnostics();
+    std::string results = std::to_string(cove::error_count() - before) + ' ' + std::to_string(held.size()) + '\n' +
+                          held + index.str();
+
+    std::exit(cove::write_file(build.results, results) ? 0 : EXIT_COMPILE_ERROR);
+}
+
+/**
+ * Take the results of `build`'s check from its child (send_check): wait for the child to end, copy its stderr to
+ * stderr, then read its results, setting the check's error count, held diagnostics and whether it indexed, and
+ * append its index to `index`.
+ *
+ * @param status - receives the child's status, as waitpid gives it.
+ * @returns whether the child exited with 0 and its results are whole.
+ */
+bool take_results(QueryBuild &build, std::ostream &index, int &status) {
+    bool exited = waitpid(build.pid, &status, 0) == build.pid && status == 0;
+    std::cerr << cove::take_log(build.stderr_file);
+    std::string results = cove::take_log(build.results);
+    size_t newline = results.find('\n');
+    size_t held = 0;
+    std::istringstream counts(results.substr(0, newline));
+
+    if (!exited || newline == std::string::npos || !(counts >> build.errors >> held) ||
+        results.size() - newline - 1 < held) {
+        return false;
+    }
+
+    build.held = results.substr(newline + 1, held);
+    build.indexed = results.size() > newline + 1 + held;
+    index << std::string_view(results).substr(newline + 1 + held);
+
+    return true;
+}
+
+/**
+ * `cove query` (docs/build.md, Queries): run `query_builds`' checks quietly and side by side, each in a child process
+ * (send_check), then read their results in order (take_results), their indexes into one string, and answer from it.
+ * The diagnostics of each check that counted an error go to stderr first, and a note after the answer names that
+ * check; when none gives an index, those diagnostics are the output.
  *
  * @param project - the project in the current directory, or null for the single file `opts.entry`.
  * @param start_dir - where cove was started, which a relative file in the subject is taken from.
@@ -1290,21 +1375,50 @@ int run_query(Options opts, const cove::Project *project, const fs::path &start_
 
     // What query_builds' walk reported is reported again by the test build that repeats it.
     cove::take_held_diagnostics();
+    cove::forget_reported_errors();
     opts.command = "check";
-    opts.index = &index;
+    pid_t parent = getpid();
 
-    // An error is reported once per place, so each check forgets the first's, to report and count its own.
+    // Side by side, each in a process of its own, which keeps its program and its diagnostics' state to itself.
     for (bool tests : tests_builds) {
+        std::fflush(nullptr);
+        QueryBuild &build = builds.emplace_back();
+        build.command = check_command(query, tests);
+        build.results = cove::make_temp_file("query", true);
+        build.stderr_file = cove::make_temp_file("query", true);
         opts.tests = tests;
-        cove::forget_reported_errors();
-        std::streampos before = index.tellp();
-        int errors = cove::error_count();
-        run_program(opts, project, start_dir);
-        builds.push_back({.command = check_command(query, tests), .held = cove::take_held_diagnostics(),
-                          .errors = cove::error_count() - errors, .indexed = index.tellp() != before});
+        build.pid = build.results.empty() || build.stderr_file.empty() ? -1 : fork();
+
+        if (build.pid == 0) {
+            send_check(opts, project, start_dir, build, parent);
+        }
+
+        if (build.pid < 0) {
+            cove::set_diagnostics_quiet(false);
+            cove::error_general("cannot start '" + build.command + "': " + std::strerror(errno));
+
+            return EXIT_COMPILE_ERROR;
+        }
     }
 
     cove::set_diagnostics_quiet(false);
+    bool whole = true;
+
+    // Every child is waited for, also after one that ended badly.
+    for (QueryBuild &build : builds) {
+        int status = 0;
+
+        if (!take_results(build, index, status)) {
+            cove::error_general("'" + build.command + "' ended with " + cove::ending_text(status) +
+                                " before it sent its results, so there is no answer");
+            whole = false;
+        }
+    }
+
+    if (!whole) {
+        return EXIT_COMPILE_ERROR;
+    }
+
     std::vector<std::string> checks;
     std::vector<std::string> stopped;
 

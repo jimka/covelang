@@ -73,6 +73,13 @@ pid_t start_process(const std::vector<std::string> &argv, const std::string &out
  */
 std::string start_failure();
 
+/**
+ * Create an empty file with a unique name in the temporary directory, `cove-<what>-XXXXXX`; "" if it cannot, with
+ * errno saying why, also for a temporary directory that is not one. An `unnamed` file is removed at once and kept open,
+ * as `/dev/fd/<n>`, which this process and those it forks reach until they end, when it goes.
+ */
+std::string make_temp_file(const std::string &what, bool unnamed = false);
+
 /** Read the output a finished child wrote to the file `log`, and delete the file. */
 std::string take_log(const std::string &log);
 

@@ -409,6 +409,68 @@ fails "cove: error: '--unsaved' needs '<bytes> <path>' lines on stdin" q --unsav
 [ "$stderr" = "$("$COVE" check --unsaved 2>&1 >/dev/null <<<'garbage')" ]
 [[ $stderr != *'stopped before name resolution'* ]]
 
+# A query leaves no temporary file behind, also when a check's process dies, which gives no answer, and the error
+# names each check that died and how it ended. A temporary directory that is not one is said too.
+mkdir -p tmp killed/source
+TMPDIR=$PWD/tmp q def twice >/dev/null
+[ -z "$(ls -A tmp)" ]
+printf '[project]\nname = "killed"\n' >killed/cove.project
+printf 'import c "stdio.h" pkg "fake";\n\nint main() {\n    return 0;\n}\n' >killed/source/main.cove
+printf '#!/bin/sh\nkill -KILL $PPID\n' >killed/killer
+chmod +x killed/killer
+cd killed
+PKG_CONFIG=./killer TMPDIR=../tmp fails \
+    "cove: error: 'cove check' ended with Killed before it sent its results, so there is no answer" q def main
+[ "$status" -eq 1 ]
+[ -z "$(PKG_CONFIG=./killer "$COVE" query def main 2>/dev/null)" ]
+printf 'import c "stdio.h" pkg "fake";\n\n[[test]]\nvoid passes() {\n}\n' >source/main_test.cove
+PKG_CONFIG=./killer TMPDIR=../tmp fails "cove: error: 'cove check' ended with Killed before it sent its results, so \
+there is no answer
+cove: error: 'cove check --tests' ended with Killed before it sent its results, so there is no answer" q def main
+[ "$status" -eq 1 ]
+# A killed check's own pkg-config files stay, as nothing is left to remove them.
+[ -z "$(find ../tmp -name 'cove-query-*')" ]
+# Killing a query, as cove-mcp's timeout does, ends its checks too, and leaves no file of its own.
+running() {
+    local state
+    state=$(cut -d' ' -f3 "/proc/$1/stat" 2>/dev/null) || true
+    [ -n "$state" ] && [ "$state" != Z ]
+}
+printf '#!/bin/sh\necho $PPID >>checks\nexec sleep 10\n' >hang
+chmod +x hang
+PKG_CONFIG=./hang TMPDIR=../tmp "$COVE" query def main >/dev/null 2>&1 &
+for _ in $(seq 300); do [ -f checks ] && [ "$(wc -l <checks)" = 2 ] && break; sleep 0.1; done
+kill -KILL $!
+for check in $(cat checks); do
+    for _ in $(seq 30); do running "$check" || break; sleep 0.1; done
+
+    if running "$check"; then
+        echo "the check $check outlived its query" >&2
+        exit 1
+    fi
+done
+[ -z "$(find ../tmp -name 'cove-query-*')" ]
+TMPDIR=$PWD/missing fails "cove: error: cannot start 'cove check': No such file or directory" q def main
+[ "$status" -eq 1 ]
+cd ..
+rm -r killed tmp
+
+# What a check prints on stderr as it runs comes in the checks' order, as when they run one after the other, although
+# the program's check is the slower here.
+mkdir -p ordered/source
+printf '[project]\nname = "ordered"\n' >ordered/cove.project
+printf 'import c "stdio.h" pkg "a";\n\nint main() {\n    return 0;\n}\n' >ordered/source/main.cove
+printf 'import c "stdio.h" pkg "b";\n\n[[test]]\nvoid passes() {\n}\n' >ordered/source/main_test.cove
+printf '#!/bin/sh\n[ "$3" = a ] && sleep 1\necho "pkg-config $1 $3" >&2\n' >ordered/slow
+chmod +x ordered/slow
+cd ordered
+[ "$(PKG_CONFIG=./slow q def main 2>&1 >/dev/null)" = "pkg-config --cflags a
+pkg-config --libs a
+pkg-config --cflags b
+pkg-config --libs b" ]
+cd ..
+rm -r ordered
+
 # cove-mcp: the MCP stdio transport, a tool per kind over cove query.
 if command -v python3 >/dev/null; then
     cat >requests.txt <<'JSON'
@@ -490,6 +552,30 @@ note: answered by $here/server/bin/cove and its std, as $here/checkout has none 
     ln -s "$COVE" checkout/bin/cove
     call cove_callers "{\"subject\":\"twice\",\"path\":\"$here/checkout/one.cove\"}" | text >text.txt
     prints 'one.cove:5:5: function main: calls on line 6' cat text.txt
+
+    # Of several relative coves, the checkout's first built since its last change under src/ answers, else the
+    # newest, with a note that it is older.
+    for name in old new; do
+        printf '#!/bin/sh\necho %s\nexec "%s" "$@"\n' "$name" "$COVE" >checkout/bin/$name
+        chmod +x checkout/bin/$name
+    done
+    touch -d '2000-01-01 00:00' checkout/bin/old
+    touch -d '2000-01-03 00:00' checkout/bin/new
+    answer() {
+        call cove_callers "{\"subject\":\"twice\",\"path\":\"$here/checkout/one.cove\"}" |
+            (cd server && COVE=bin/old:bin/new timeout 120 python3 "$repo/tools/cove_mcp.py") |
+            python3 -c 'import json, sys; print(json.loads(sys.stdin.readline())["result"]["content"][0]["text"], end="")'
+    }
+    prints 'old
+one.cove:5:5: function main: calls on line 6' answer
+    mkdir checkout/src
+    touch -d '2000-01-02 00:00' checkout/src/x.cpp
+    prints 'new
+one.cove:5:5: function main: calls on line 6' answer
+    touch checkout/src/x.cpp
+    prints "new
+one.cove:5:5: function main: calls on line 6
+note: $here/checkout/bin/new was built before $here/checkout/src/x.cpp changed, so the answer may not be the current compiler's; build it again" answer
 fi
 
 # An unsaved entry file that is not saved is checked.
