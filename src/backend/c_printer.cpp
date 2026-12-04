@@ -446,35 +446,9 @@ std::string operand_text(const Expr *operand, ReceiverKind kind, const SemType *
     return address ? "&" + text : "(" + active_instances().spelled_type(type) + "[1]){ " + text + " }";
 }
 
-/** The fewest lanes a mask has for vector_equality_text to also print its whole test: 1 to 3 lanes gain little, and
- *  gcc 13 compiles 2 lanes of 8 bytes worse whole than one by one. */
-constexpr size_t WHOLE_TEST_MIN_LANES = 4;
-
-/** The most bytes such a mask has: one SSE or NEON register. gcc 13 without AVX compares a wider vector one lane at
- *  a time once its mask is read whole, which is worse than the lane test. */
-constexpr size_t WHOLE_TEST_MAX_BYTES = 16;
-
-/**
- * The integer type that holds the lane mask `mask` whole, `int`, `long` or `int128_t` by its bytes (LP64 sizes, as
- * lane_size's), or empty when the mask has fewer than WHOLE_TEST_MIN_LANES lanes, 3 included, or more than
- * WHOLE_TEST_MAX_BYTES bytes (spec 7.11).
- */
-std::string whole_mask_type(const SemType *mask) {
-    size_t bytes = static_cast<size_t>(mask->lanes) * lane_size(mask->base->builtin);
-
-    if (mask->lanes < WHOLE_TEST_MIN_LANES || bytes > WHOLE_TEST_MAX_BYTES) {
-        return "";
-    }
-
-    BuiltinKind kind = bytes == 4 ? BuiltinKind::Int : bytes == 8 ? BuiltinKind::Long : BuiltinKind::Int128;
-
-    return std::string(builtin_spelling(kind));
-}
-
 /**
  * `v == w` or `v != w` on vectors (spec 7.11): the lane mask in its temporary, then the lanes Cove reads, joined by `&`
- * for `==` and `|` for `!=`, so a 3-lane vector's fourth lane never decides; for a mask whole_mask_type sizes, that
- * test and the mask read as one integer, in `COVE_VECTOR_TEST`, which picks the second for gcc.
+ * for `==` and `|` for `!=`, so a 3-lane vector's fourth lane never decides.
  */
 std::string vector_equality_text(const Expr *expr) {
     const SemType *mask = expr->temporary_types[VALUE_TEMPORARY];
@@ -485,17 +459,8 @@ std::string vector_equality_text(const Expr *expr) {
         lanes += (lane == 0 ? "" : expr->op == "==" ? " & " : " | ") + lane_text(temporary, 0, lane);
     }
 
-    std::string test = "((" + lanes + ") != 0)";
-    std::string whole = whole_mask_type(mask);
-
-    if (!whole.empty()) {
-        std::string read = "(" + whole + ")" + temporary;
-        test = "COVE_VECTOR_TEST((" + lanes + ") != 0, " + (expr->op == "==" ? "~" + read + " == 0" : read + " != 0") +
-               ")";
-    }
-
     return "((" + temporary + " = (" + expr_text(expr->lhs) + " " + expr->op + " " + expr_text(expr->rhs) +
-           ")), (bool)" + test + ")";
+           ")), (bool)((" + lanes + ") != 0))";
 }
 
 /** A binary operator: C's, or the call of the impl function of its operator trait for the operands' type (spec 8.8). */

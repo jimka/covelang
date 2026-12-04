@@ -8,7 +8,7 @@ main.cove:14:18: error: a backslash-newline is only for a preprocessor line: joi
 main.cove:16:9: error: this comment ends in '\', which C reads as going on to the next line and Cove does not: remove the '\' (spec 7.1)
 main.cove:3:1: error: '_Bool' is C11's spelling, which Cove does not take: write 'bool' (spec 7.1)
 main.cove:5:1: error: 'register' is not Cove: it changes nothing a compiler does today, and Cove takes the address of an object for '.' and method calls; delete it (spec 7.1)
-main.cove:6:23: error: a 'u8' string literal is not Cove, as C23 and clang 18 give it different types; write a plain literal, "…", which gcc and clang encode in UTF-8, or a Str with std (spec 2.4)
+main.cove:6:23: error: a 'u8' string literal is not Cove; write a plain literal, "…", which clang encodes in UTF-8, or a Str with std (spec 2.4)
 main.cove:17:13: error: '1.0f16' is not a floating constant Cove reads: decimal digits with an optional 'e' exponent, or hexadecimal ones with a 'p' exponent, then 'f' or 'l' in either case; for '_Float16', '__float128' or a complex value write a cast, as '(_Float16)1.0' (spec 7.1)
 main.cove:17:33: error: '2.0fi' is not a floating constant Cove reads: decimal digits with an optional 'e' exponent, or hexadecimal ones with a 'p' exponent, then 'f' or 'l' in either case; for '_Float16', '__float128' or a complex value write a cast, as '(_Float16)1.0' (spec 7.1)
 main.cove:17:52: error: '1.0df' is not a floating constant Cove reads: decimal digits with an optional 'e' exponent, or hexadecimal ones with a 'p' exponent, then 'f' or 'l' in either case; for '_Float16', '__float128' or a complex value write a cast, as '(_Float16)1.0' (spec 7.1)

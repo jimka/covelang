@@ -36,7 +36,7 @@ enum class NameProblem : uint8_t {
     UntoldArgument,     // a warning: libclang cannot tell how a call uses a name argument, left to the C compiler
 };
 
-/** What the C compiler says of a name the frontend could not find (probe_c_names). */
+/** What libclang says of a name the frontend could not find (probe_c_names). */
 enum class CAnswer : uint8_t { Known, Unknown, CannotTell };
 
 /** Where the generated C prints what name resolution is resolving, which decides the C it sees (spec 2.4). */
@@ -243,7 +243,7 @@ struct Program {
     /** Every path the import pre-pass looked for a module at, found or not, target files included; set by it. */
     std::vector<std::string> looked_files;
 
-    /** Every file the C compiler's `-E` run of decide_conditionals included, system headers among them; set by it. */
+    /** Every file the parses of decide_conditionals included, system headers among them; set by it. */
     std::set<std::string> preprocessed_files;
 
     /** Whether this is the program `cove test` builds. */
@@ -300,13 +300,12 @@ struct Program {
     std::map<std::string, Context> c_contexts;
 
     /**
-     * Per module, by Module::index, the C compiler's answer for each query unknown_names gave, asked before type
-     * checking, which gives a name only the compiler knows its reason where a type is needed (spec 2.4); empty when
-     * none was asked. Set by generate_c.
+     * Per module, by Module::index, libclang's answer for each query unknown_names gave, asked before type checking
+     * (generate_c), which gives a name only C knows its reason where a type is needed (spec 2.4); empty if none was.
      */
     std::vector<std::unordered_map<std::string, CAnswer>> c_name_answers;
 
-    /** Why the C compiler could not answer those queries, or empty (probe_c_names). */
+    /** Why libclang could not answer those queries, or empty (probe_c_names). */
     std::string c_names_problem;
 
     /** Whether `cove check --index` wrote the program's index; set by generate_c. */
@@ -340,10 +339,10 @@ struct Program {
     /** The architecture whose target files the import pre-pass picks (spec 2.7), set by the driver; empty picks none. */
     std::string target_arch;
 
-    /** The target triple the C compiler gives for `-dumpmachine` with the build's flags (c_target), set by the driver. */
+    /** The target triple libclang gives for the build's flags (c_target), set by the driver. */
     std::string target_triple;
 
-    /** Why the C compiler gave no target triple, which an import of a module with a target file reports; or "". */
+    /** Why libclang gave no target triple, which an import of a module with a target file reports; or "". */
     std::string target_problem;
 
     /**

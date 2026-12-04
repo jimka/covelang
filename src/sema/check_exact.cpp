@@ -163,6 +163,26 @@ void Checker::check_exact_branches(const Expr *leaf, const SemType *param, size_
 }
 
 /**
+ * The type Cove cannot tell, with its reason, of the constant `name`, or of the enum of a constant the macro `name`
+ * references, as an enum's whose values clang truncates (spec 7.4); else null.
+ */
+const SemType *Checker::untold_constant_type(const Expr *name) {
+    const CName *c = name->name.c_decl;
+    const Module *module = spelling_module(name->name);
+    std::vector<const SemType *> types{name->sem};
+
+    for (const std::string &key : c != nullptr && module != nullptr ? c->references : std::vector<std::string>{}) {
+        const CDeclarations *entry = find_in_c_file(*module, key).entry;
+        types.push_back(entry != nullptr && entry->values.contains(key) ? entry->values.at(key).enum_type : nullptr);
+    }
+
+    auto untold = [](const SemType *type) { return type != nullptr && !integer_type_of(type)->reason.empty(); };
+    auto found = std::ranges::find_if(types, untold);
+
+    return found != types.end() ? integer_type_of(*found) : nullptr;
+}
+
+/**
  * Judge `leaf` by its value when `to` is an arithmetic built-in type and `leaf` a constant (spec 7.13): a floating
  * literal, under unary `+` and `-`, for a floating `to`, or an integer constant Cove evaluates. Reports a constant `to`
  * does not hold exactly, and one without a value: undefined, implementation-defined, or one Cove cannot tell. `argument`
@@ -201,8 +221,12 @@ bool Checker::fits_as_constant(const Expr *leaf, const SemType *to, const std::s
 
     ConstantValue value = long_double ? ConstantValue{} : constant_value(leaf);
     using State = ConstantValue::State;
+    // A constant whose type Cove cannot tell, as an enum's whose values clang truncates, may not hold its value.
+    const SemType *untold = value.state != State::None ? untold_constant_type(literal) : nullptr;
 
-    if (value.state == State::Unevaluated) {
+    if (untold != nullptr) {
+        report_cannot_tell(leaf, argument, "the argument's type (" + untold->reason + ")");
+    } else if (value.state == State::Unevaluated) {
         report_cannot_tell(leaf, argument, "the argument's value, which depends on what Cove does not evaluate");
     } else if (value.state == State::Undefined) {
         error(leaf->loc, argument + " has no value: C leaves an overflow, a division by zero and a shift by a negative "

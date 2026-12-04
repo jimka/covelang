@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -92,16 +93,10 @@ struct TagInfo {
     std::vector<CPlace> c_definitions; // for such a tag: each definition of its kind and name the program reads
 
     /**
-     * An enum: its underlying type (spec 7.4), fixed or the C compiler's, an unqualified integer builtin; where Cove
-     * cannot tell it, an unknown type with the reason, or the silent unknown after an error or while it is decided.
+     * An enum: its underlying type (spec 7.4), fixed or libclang's, an unqualified integer builtin; where Cove cannot
+     * tell it, an unknown type with the reason, or the silent unknown after an error or while it is decided.
      */
     const SemType *underlying = nullptr;
-
-    /**
-     * An enum with a value outside `int`: the type the C compiler gives each of its constants whose value fits `int`,
-     * by name, `int` or the enum's (spec 7.4); the unknown type where it cannot tell. Any other constant has C23's.
-     */
-    std::unordered_map<std::string, const SemType *> constant_types;
 };
 
 /** Type arguments in place of type parameters (spec 8.5). */
@@ -126,6 +121,9 @@ public:
     /** An unknown type Cove cannot tell, for `reason`, a clause after "Cove cannot tell …: " (spec 2.4). */
     const SemType *untold(const std::string &reason);
 
+    /** The underlying type of the enum `name`, as a message spells it, whose values no integer type of clang holds. */
+    const SemType *too_large_enum(const std::string &name);
+
     /** `type`, an unknown type with a reason, as one whose warning was given (SemType::reported); any other as it is. */
     const SemType *reported(const SemType *type);
 
@@ -149,6 +147,9 @@ public:
     const SemType *array_of(const SemType *element, std::optional<uint64_t> length = std::nullopt);
     const SemType *function(const SemType *result, std::vector<const SemType *> params, bool variadic);
     const SemType *tag_type(TagInfo &tag);
+
+    /** While set, called by tag_type first for an enum with a Cove definition (Checker::decide_enum_types). */
+    std::function<void(TagInfo &)> decide_enum;
 
     /** The result of a function with a return type list: one type per value (spec 6.2). */
     const SemType *results(std::vector<const SemType *> elements);

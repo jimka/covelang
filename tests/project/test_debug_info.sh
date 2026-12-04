@@ -25,11 +25,12 @@ dwarf() {
     readelf --debug-dump=info "$1" | sed -n 's/^ *Version: *//p' | head -n 1
 }
 
-# Both profiles include debug information by default: DWARF 4 without columns, in both commands, before the user's
-# flags, with the sections compressed at link.
+# Both profiles include debug information by default: DWARF 4 without columns, in the compile command before the
+# user's flags, as clang writes it when it compiles, with the sections compressed at link.
 prints "hello from greet" "$COVE" run
 grep -q -- " -I source $debug -O0\$" build/debug/obj/command
-grep -q -- " $debug -Wl,--compress-debug-sections=zlib -lm\$" build/debug/obj/command
+grep -q -- " -Wl,--compress-debug-sections=zlib -lm\$" build/debug/obj/command
+[ "$(g_lines debug)" -eq 1 ]
 [ "$(compressed build/debug/app)" -gt 0 ]
 [ "$(dwarf build/debug/app)" = 4 ]
 [[ $(addr2line -e build/debug/app "$(nm build/debug/app | sed -n 's/ T main$//p')") == *source/main.cove:4 ]]
@@ -40,7 +41,7 @@ grep -qx $'function\tnet__greet__hello\tnet::greet::hello\t7' build/debug/app.co
 grep -qx $'function\tmain\tmain::main\t4' build/debug/app.cove-names
 "$COVE" build --release
 grep -q -- " -I source $debug -flto=auto -DNDEBUG -O2\$" build/release/obj/command
-grep -q -- " -flto=auto $debug -Wl,--compress-debug-sections=zlib -lm\$" build/release/obj/command
+grep -q -- " -flto=auto -Wl,--compress-debug-sections=zlib -lm\$" build/release/obj/command
 [ "$(dwarf build/release/app)" = 4 ]
 
 # --no-debug-info leaves the flags out of both commands, compiles each object again and keeps the header cache. The
@@ -53,12 +54,13 @@ test "$(rebuilt "$COVE" build --no-debug-info)" = "$(find build/debug/obj -name 
 grep -qx $'function\tnet__greet__hello\tnet::greet::hello\t7' build/debug/app.cove-names
 test "$(find "$cache" -printf '%T@\n')" = "$before"
 
-# A flag of the user's comes after and wins.
+# A flag of the user's comes after and wins, -g0 too, also under link-time optimization.
 "$COVE" build --cflag -gdwarf-5
 [ "$(dwarf build/debug/app)" = 5 ]
+"$COVE" build --release --cflag -g0
+[ "$(sections build/release/app)" -eq 0 ]
 
-# debug_info = false does the same in a profile, also under link-time optimization, whose link would otherwise write
-# debug information for objects compiled without it.
+# debug_info = false does the same in a profile, also under link-time optimization.
 printf '[profile.release]\ndebug_info = false\n' >>cove.project
 rm build/release/app.cove-names
 "$COVE" build --release

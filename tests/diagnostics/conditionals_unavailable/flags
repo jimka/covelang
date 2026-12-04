@@ -1,1 +1,1 @@
---cc cove-no-such-compiler
+--cflag --target=nonsense

@@ -1,4 +1,4 @@
-// C types and macros Cove cannot type, and an enum without a name.
+// C types and macros Cove cannot type, and an enum without a name, whose type libclang reads with it.
 _Float16 half_get(void);
 struct hs { _Float16 h; };
 typedef _Float16 half;

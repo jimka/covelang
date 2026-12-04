@@ -20,6 +20,7 @@
 #include <sstream>
 #include <string_view>
 
+#include "lex/lexer.h"
 #include "program.h"
 #include "support/diag.h"
 #include "support/source.h"
@@ -44,6 +45,9 @@ constexpr const char *ANSWERS_FILE = "cove-c-macros.cache";
 
 /** The file name `#line` gives a question's C, after its C file and the prelude, so its errors are told apart. */
 constexpr std::string_view QUESTION_FILE = "cove-question";
+
+/** The in-memory file c_target parses, empty, to read libclang's target. */
+constexpr const char *TARGET_FILE = "cove-target.c";
 
 /** The running cove, whose content is part of the cache key, so another build of cove reads the headers anew. */
 constexpr const char *SELF_EXE = "/proc/self/exe";
@@ -82,12 +86,12 @@ constexpr unsigned ROLE_PROBES_START = 2;
 constexpr unsigned ROLE_VIEWS = 3;
 
 /**
- * What the returns question's parse passes libclang in place of `-w` (CReader::returns): every warning off, the user's
- * `-Werror` ones and the null-pointer warnings its stand-ins would give among them, then the one it reads.
+ * What the returns question's parse passes libclang in place of `-w` (CReader::returns): every warning off, the
+ * null-pointer warnings its stand-ins would give among them, then the one it reads.
  */
 constexpr std::array<const char *, 2> RETURNS_FLAGS = {"-Wno-everything", "-Wreturn-type"};
 
-/** The text of clang 18's warning that control reaches the end of a function that returns a value (read_answer). */
+/** The text of clang 20's warning that control reaches the end of a function that returns a value (read_answer). */
 constexpr std::string_view FALLS_OFF = "non-void function does not return a value";
 
 /** What a role probe's parse passes libclang besides the flags: every error reported, each once (read_roles). */
@@ -267,8 +271,8 @@ using FileLines = std::unordered_map<CXFile, std::vector<size_t>>;
 class HeaderReader {
 public:
     /**
-     * Pass libclang the C compiler's flags but its `-g…` ones and those that define or undefine macros, with `-w`
-     * appended, and read the in-memory file in `c_dir`, which starts with the lines those flags amount to.
+     * Pass libclang the C compiler's flags but `-g…`, macro flags and those that make warnings errors or hide them, then
+     * `-w`, which the header parse replaces (parse); read the in-memory file in `c_dir`, which starts with their lines.
      */
     HeaderReader(Program &program, const std::vector<std::string> &cflags, const std::string &c_dir)
         : _program(program), _types(program.types), _path(c_dir + "/" + HEADERS_FILE),
@@ -279,13 +283,14 @@ public:
         for (size_t i = 0; i < cflags.size(); ++i) {
             if (is_macro_flag(cflags[i])) {
                 i += cflags[i].size() == 2 ? 1 : 0;  // a value of its own: `-D X=1`
-            } else if (!cflags[i].starts_with("-g")) {
+            } else if (!cflags[i].starts_with("-g") && !cflags[i].starts_with("-Werror") && cflags[i] != "-w" &&
+                       cflags[i] != "-pedantic-errors") {
                 _args.push_back(cflags[i].c_str());
             }
         }
 
-        // No warnings, even those the flags make errors (-Werror, -pedantic-errors): this file is not the generated
-        // C, which uses the headers, so the C compiler gives the warnings that apply.
+        // No warnings, and none made errors: this file is not the generated C, which uses the headers, so the C
+        // compiler gives the warnings that apply. The header parse reads one, `-Wenum-too-large`, in place of `-w`.
         _args.push_back("-w");
         name_unsaved_headers(cflags);
     }
@@ -310,6 +315,8 @@ public:
                            const RoleProbe *probe, bool warnings = false);
     void load_answers();
     bool save_answers();
+    bool kept_lines(const std::string &text, const std::vector<unsigned> &lines, const Loc &first,
+                    std::vector<bool> &kept, std::set<std::string> &files);
 
     /** Record one top-level cursor: a typedef, function, variable, tag (its nested names) or macro. */
     void read_declaration(CXCursor cursor);
@@ -377,7 +384,9 @@ private:
     FileLines _lines_of;            // each file of the unit: the entry of the line whose `#include` first brought it
     FileLines _private_lines_of;    // each file: the lines whose header reaches it through private files
     bool _strict = false;           // the unit is read with strict visibility
+    std::vector<CXSourceLocation> _too_large;  // the enums the header parse warns of (report_header_errors)
     bool _assert_read = false;  // Program::c_assert_file is set (record)
+    bool _fixed_enum = false;   // the enum whose constants are being read has a fixed underlying type (record)
     std::unordered_map<std::string, TagInfo *> _tags;  // by USR, the same in every unit, and a definition's place
     std::unordered_map<std::string, std::vector<CPlace>> _definitions;  // each USR's definitions read (tag_of)
     std::vector<TagInfo *> _tag_list{nullptr};  // the header cache's tags by index, read or written
@@ -812,7 +821,7 @@ std::string role_probes(const RoleProbe &probe, size_t index) {
  * marker structs, read from the errors libclang reports on its lines (spec 2.4). libclang gives no other record of how
  * an expansion looks a name up: a reference to a declared marker is lost where the expansion is invalid with it, so
  * the errors at undeclared or mismatched markers, which C reports whatever follows, are read, each by the fixed text
- * of its diagnostic in libclang 18, the version Cove links. A marker that is undeclared where C looks it up as an
+ * of its diagnostic in libclang 20, the version Cove links. A marker that is undeclared where C looks it up as an
  * ordinary identifier is a type (`unknown type name`) or a value (`use of undeclared identifier`, `call to undeclared
  * function`, or as a typedef `unexpected type name`); one that a marker struct lacks as a member is a member of that
  * argument; any other is not looked up. A callee libclang does not know gives Unknown roles.
@@ -931,6 +940,32 @@ void HeaderReader::note_inclusion(CXFile file, unsigned line) {
                                                            : _headers + COMMAND_LINE});
 }
 
+/**
+ * Whether the enum `declaration` has a fixed underlying type (C23 6.7.2.2), which libclang's C API does not say: a `:`
+ * token before its first `{`, or in a declaration without one.
+ */
+bool enum_is_fixed(CXCursor declaration) {
+    CXTranslationUnit unit = clang_Cursor_getTranslationUnit(declaration);
+    CXToken *tokens = nullptr;
+    unsigned count = 0;
+    bool fixed = false;
+    clang_tokenize(unit, clang_getCursorExtent(declaration), &tokens, &count);
+
+    for (unsigned i = 0; i < count && !fixed; i++) {
+        std::string token = take(clang_getTokenSpelling(unit, tokens[i]));
+
+        if (token == "{") {
+            break;
+        }
+
+        fixed = token == ":";
+    }
+
+    clang_disposeTokens(unit, tokens, count);
+
+    return fixed;
+}
+
 void HeaderReader::read_declaration(CXCursor cursor) {
     CXCursorKind kind = clang_getCursorKind(cursor);
     std::string name = take(clang_getCursorSpelling(cursor));
@@ -961,6 +996,8 @@ void HeaderReader::read_declaration(CXCursor cursor) {
             }
         }
 
+        // An enum's constants are its children, and no enum holds another (record).
+        _fixed_enum = kind == CXCursor_EnumDecl && enum_is_fixed(cursor);
         clang_visitChildren(cursor, visit_declaration, this);
     } else {
         for (CDeclarations *entry : entries) {
@@ -1015,9 +1052,13 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         c->type_place = type_place_of(function ? clang_getResultType(type) : type);
         c->internal = kind != CXCursor_EnumConstantDecl && clang_getCursorLinkage(cursor) == CXLinkage_Internal;
 
+        // C23 6.7.2.2: a constant has its enum's type when the enum has a fixed one or a value outside `int`, for
+        // which libclang gives it the underlying type, else `int`.
         if (kind == CXCursor_EnumConstantDecl) {
             c->constant = enum_constant_value(cursor);
             c->enum_type = convert(clang_getCursorType(clang_getCursorSemanticParent(cursor)));
+            bool as_int = !_fixed_enum && clang_getCanonicalType(type).kind == CXType_Int;
+            c->type = as_int ? _types.builtin(BuiltinKind::Int) : c->enum_type;
         }
     } else if (kind == CXCursor_MacroDefinition) {
         const MacroProbes none;
@@ -1695,7 +1736,7 @@ const SemType *HeaderReader::convert_unqualified(CXType type) {
         return row != COMPLEX_KINDS.end() ? _types.builtin(row->second) : _types.unknown(spelling, true);
     }
 
-    // libclang 18 has no kind for a bit-precise type, which it spells `_BitInt(24)` or `unsigned _BitInt(24)`.
+    // libclang 20 has no kind for a bit-precise type, which it spells `_BitInt(24)` or `unsigned _BitInt(24)`.
     constexpr std::string_view UNSIGNED = "unsigned ";
     constexpr std::string_view BIT_INT = "_BitInt(";
     bool is_unsigned = spelling.starts_with(UNSIGNED);
@@ -1784,6 +1825,20 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
         if (own_name && defined) {
             definitions.push_back(place);
         }
+
+        // An enum declared but not defined without a fixed type has none: it keeps the silent unknown, as C reports
+        // its use (spec 7.4).
+        CXType integer = clang_getEnumDeclIntegerType(defined ? definition : declaration);
+        const SemType *underlying = integer.kind != CXType_Invalid ? convert(integer) : nullptr;
+
+        // An enum whose values exceed every integer type gets one from clang that truncates them, with a warning.
+        auto warned = [&](auto at) { return clang_equalLocations(at, clang_getCursorLocation(definition)) != 0; };
+
+        if (defined && std::ranges::any_of(_too_large, warned)) {
+            entry->second->underlying = _types.too_large_enum(entry->second->name);
+        } else if (underlying != nullptr && underlying->kind == SemKind::Builtin && is_integer(underlying)) {
+            entry->second->underlying = underlying;
+        }
     }
 
     TagInfo &tag = *entry->second;
@@ -1848,8 +1903,8 @@ std::vector<std::string> directive_chunks(const Module &module) {
             continue;
         }
 
-        chunks.push_back("#line " + std::to_string(token.loc.line) + " \"" + module.file->path + "\"\n" +
-                         std::string(token.text) + "\n");
+        std::string text = directive_name(token.text) == "pragma" ? "" : std::string(token.text);
+        chunks.push_back("#line " + std::to_string(token.loc.line) + " \"" + module.file->path + "\"\n" + text + "\n");
     }
 
     return chunks;
@@ -1858,27 +1913,33 @@ std::vector<std::string> directive_chunks(const Module &module) {
 namespace {
 
 /**
- * Report each error libclang found at a source location, at the location `#line` gives it. Errors without a
- * location concern flags only the C compiler knows, so they are left to it.
+ * Report each located error of libclang where `#line` places it, and add each `-Wenum-too-large` warning's location to
+ * `too_large` (tag_of). An error without a location concerns flags only the C compiler knows, so it is left to it.
  *
  * @returns true if there was no such error.
  */
-bool report_header_errors(CXTranslationUnit unit) {
+bool report_header_errors(CXTranslationUnit unit, std::vector<CXSourceLocation> *too_large = nullptr) {
     bool ok = true;
     int errors_before = error_count();  // each error it reports stops the reading
 
     for (unsigned i = 0; i < clang_getNumDiagnostics(unit); ++i) {
         CXDiagnostic diagnostic = clang_getDiagnostic(unit, i);
+        CXSourceLocation location = clang_getDiagnosticLocation(diagnostic);
         CXString file;
         unsigned line = 0;
         unsigned column = 0;
 
-        clang_getPresumedLocation(clang_getDiagnosticLocation(diagnostic), &file, &line, &column);
+        clang_getPresumedLocation(location, &file, &line, &column);
         std::string path = take(file);
+        std::string option = take(clang_getDiagnosticOption(diagnostic, nullptr));
+        // A warning in a system header, an error by default too, is one the build hides (`-Wsystem-headers`, parse).
+        bool hidden = !option.empty() && clang_Location_isInSystemHeader(location) != 0;
 
-        if (clang_getDiagnosticSeverity(diagnostic) >= CXDiagnostic_Error && !path.empty()) {
+        if (clang_getDiagnosticSeverity(diagnostic) >= CXDiagnostic_Error && !path.empty() && !hidden) {
             error(path, line, column, take(clang_getDiagnosticSpelling(diagnostic)));
             ok = false;
+        } else if (too_large != nullptr && option == "-Wenum-too-large") {
+            too_large->push_back(location);
         }
 
         clang_disposeDiagnostic(diagnostic);
@@ -2187,19 +2248,22 @@ bool HeaderReader::parse(const std::vector<CHeaderLine> &lines, bool strict, Con
     // Bodies too, so that what a header's `inline` function uses counts for its line's reliance (read_reliance).
     unsigned options = CXTranslationUnit_DetailedPreprocessingRecord;
     std::vector<CXUnsavedFile> files = unsaved_c_files(file);
+    std::vector<const char *> args = _args;
+    args.back() = "-Wsystem-headers";  // in place of `-w`, so that -Wenum-too-large tells its enums (tag_of)
+    args.push_back("-Wenum-too-large");
     CXErrorCode status =
-        clang_parseTranslationUnit2(index, _path.c_str(), _args.data(), static_cast<int>(_args.size()), files.data(),
+        clang_parseTranslationUnit2(index, _path.c_str(), args.data(), static_cast<int>(args.size()), files.data(),
                                     static_cast<unsigned>(files.size()), options, &unit);
 
     if (status != CXError_Success) {
-        error_general("libclang cannot read the C headers");
+        error_general(UNPARSED_FLAGS);
     }
 
     bool ok = status == CXError_Success;
 
     if (ok) {
         _own_file = clang_getFile(unit, _path.c_str());
-        ok = report_header_errors(unit);
+        ok = report_header_errors(unit, &_too_large);
     }
 
     if (ok) {
@@ -2226,6 +2290,7 @@ bool HeaderReader::parse(const std::vector<CHeaderLine> &lines, bool strict, Con
     }
 
     if (unit != nullptr) {
+        _too_large.clear();  // locations in the unit
         clang_disposeTranslationUnit(unit);
     }
 
@@ -2235,7 +2300,7 @@ bool HeaderReader::parse(const std::vector<CHeaderLine> &lines, bool strict, Con
 }
 
 /**
- * The cache's key: libclang's version, the cove executable, libclang's flags without the generated C's directory and
+ * The cache's key: reader_identity, libclang's flags without the generated C's directory and
  * each distinct context, in the order the modules read them, which `_contexts` receives; each part after its length, so
  * that different lists never give the same text. Empty, which turns the cache off, when no module has a C file to
  * read or the executable cannot be read.
@@ -2251,8 +2316,8 @@ std::string HeaderReader::cache_key() {
         }
     }
 
-    std::string exe = _contexts.empty() ? "" : files_digest({SELF_EXE});
-    std::vector<std::string> parts{exe.empty() ? "" : take(clang_getClangVersion()), exe};
+    std::string identity = _contexts.empty() ? "" : reader_identity();
+    std::vector<std::string> parts{identity};
 
     // The generated C's directory is left out, so that `cove run`, which builds in a new one each time, finds its
     // cache: no header is found there before the C is written. Any other cache lives in that directory.
@@ -2267,7 +2332,7 @@ std::string HeaderReader::cache_key() {
         key += std::to_string(part.size()) + "\n" + part;
     }
 
-    return exe.empty() ? "" : std::to_string(std::hash<std::string>{}(key));
+    return identity.empty() ? "" : std::to_string(std::hash<std::string>{}(key));
 }
 
 /**
@@ -2320,8 +2385,8 @@ bool HeaderReader::load_cache() {
 }
 
 /**
- * Read the cache file's lines after its files (write_entries): the C tags, types, members, reliance, names, tags and
- * macros.
+ * Read the cache file's lines after its files (write_entries): the C tags, types, enums' underlying types, members,
+ * reliance, names, tags and macros.
  */
 void HeaderReader::read_entries(std::istream &in) {
     std::vector<TagInfo *> &tags = _tag_list;  // by the index save_cache gave them; 0 is none
@@ -2386,6 +2451,12 @@ void HeaderReader::read_entries(std::istream &in) {
         } else if (word == "fields") {
             in >> index;
             read_tag_fields(in, *tags.at(index), types);
+        } else if (word == "underlying") {
+            in >> index >> type;
+            tags.at(index)->underlying = types.at(type);
+        } else if (word == "too_large") {
+            in >> index;
+            tags.at(index)->underlying = _types.too_large_enum(tags.at(index)->name);
         } else if (word == "cdef") {
             in >> index;
             CPlace &place = tags.at(index)->c_definitions.emplace_back();
@@ -2599,8 +2670,8 @@ bool HeaderReader::save_cache() {
 }
 
 /**
- * Append to `head` the C tags and the types, and to `body` the tags' places, members and definitions, each context's
- * reliance (`crelies <line> <relied line>`), names and tags by entry (Context::entry), and
+ * Append to `head` the C tags and the types, and to `body` the tags' places, enums' underlying types, members and
+ * definitions, each context's reliance (`crelies <line> <relied line>`), names and tags by entry (Context::entry), and
  * `program.c_macros`, so that every type line comes before the lines that use it.
  */
 void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
@@ -2626,6 +2697,13 @@ void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
         if (!tag->c_place.file.empty()) {
             body << "place " << _tag_ids.at(tag) << ' ' << tag->c_place.line << ' ' << tag->c_place.col << ' '
                  << range_word(tag->c_place.doc) << ' ' << tag->c_place.file << '\n';
+        }
+
+        if (tag->kind == TagKind::Enum && tag->underlying != nullptr && !tag->underlying->reason.empty()) {
+            body << "too_large " << _tag_ids.at(tag) << '\n';  // the only enum type it cannot tell (tag_of)
+        } else if (tag->kind == TagKind::Enum) {
+            body << "underlying " << _tag_ids.at(tag) << ' ' << write_type(tag->underlying, head, _type_ids, tag_index)
+                 << '\n';
         }
 
         for (const CPlace &place : tag->c_definitions) {
@@ -2978,7 +3056,7 @@ void read_accesses(CXCursor probe, std::string &accesses) {
 /**
  * Read the probes of a question's parse into an answer (MacroAnswer), with libclang's first error in the question, and
  * the roles of the pieces of `roles` when it is not null (read_roles). The warning FALLS_OFF, matched by its fixed text
- * as read_roles matches libclang 18's, sets `falls_off` at any severity, a `-Werror` one included, and is no error.
+ * as read_roles matches libclang 20's, sets `falls_off` at any severity and is no error.
  */
 MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *roles) {
     MacroAnswer answer;
@@ -3103,13 +3181,71 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
     CXTranslationUnit unit = question_unit(key, source, warnings);
     _question_tags = cove_tags;
     MacroAnswer unread;
-    unread.problem = "libclang cannot read the C headers";
+    unread.problem = UNPARSED_FLAGS;
     answer->second = unit != nullptr ? read_answer(unit, probe) : unread;
     _encoded[digest] = unit != nullptr ? encoded(answer->second, cove_tags) : "";
     _asked = true;
     _question_tags.clear();
 
     return answer->second;
+}
+
+bool HeaderReader::kept_lines(const std::string &text, const std::vector<unsigned> &lines, const Loc &first,
+                              std::vector<bool> &kept, std::set<std::string> &files) {
+    std::string source = _command_line + text;
+    std::vector<CXUnsavedFile> unsaved = unsaved_c_files({_path.c_str(), source.data(), source.size()});
+    CXIndex index = clang_createIndex(0, 0);
+    CXTranslationUnit unit = nullptr;
+
+    // Only the preprocessor's decisions matter, and libclang lists the ranges it skips only with this record.
+    unsigned options = CXTranslationUnit_SkipFunctionBodies | CXTranslationUnit_DetailedPreprocessingRecord;
+    bool parsed = clang_parseTranslationUnit2(index, _path.c_str(), _args.data(), static_cast<int>(_args.size()),
+                                              unsaved.data(), static_cast<unsigned>(unsaved.size()), options,
+                                              &unit) == CXError_Success;
+
+    if (!parsed) {
+        error(first, std::string("Cove needs libclang to tell which lines '#if' keeps, and ") + UNPARSED_FLAGS +
+                         " (spec 2.4)");
+    }
+
+    bool ok = parsed && report_header_errors(unit);
+
+    // A range runs from the directive that starts skipping to the one that ends it, by the lines of the text itself,
+    // which its chunks' `#line` directives do not change.
+    if (ok) {
+        CXSourceRangeList *skipped = clang_getSkippedRanges(unit, clang_getFile(unit, _path.c_str()));
+
+        for (size_t i = 0; i < lines.size(); i++) {
+            unsigned line = _command_lines + lines[i];
+            kept[i] = true;
+
+            for (unsigned r = 0; r < skipped->count; r++) {
+                unsigned start = 0;
+                unsigned end = 0;
+                clang_getFileLocation(clang_getRangeStart(skipped->ranges[r]), nullptr, &start, nullptr, nullptr);
+                clang_getFileLocation(clang_getRangeEnd(skipped->ranges[r]), nullptr, &end, nullptr, nullptr);
+                kept[i] = kept[i] && (line < start || line > end);
+            }
+        }
+
+        clang_disposeSourceRangeList(skipped);
+    }
+
+    // Also after an error, so that --watch runs again when an included file that holds it changes.
+    if (parsed) {
+        std::vector<CXFile> included;
+        clang_getInclusions(unit, visit_included_file, &included);
+
+        for (CXFile file : included) {
+            files.insert(take(clang_getFileName(file)));
+        }
+
+        clang_disposeTranslationUnit(unit);
+    }
+
+    clang_disposeIndex(index);
+
+    return ok;
 }
 
 /**
@@ -3432,6 +3568,35 @@ bool is_reserved_c_name(const std::string &key) {
     return key.substr(key.find(' ') + 1).starts_with("__");  // `struct __x` holds one space, a plain name none
 }
 
+std::string reader_identity() {
+    std::string exe = files_digest({SELF_EXE});
+
+    return exe.empty() ? "" : take(clang_getClangVersion()) + "\n" + exe;
+}
+
+std::string c_target(const std::vector<std::string> &cflags, std::string &problem) {
+    std::vector<const char *> args;
+    std::ranges::transform(cflags, std::back_inserter(args), [](const std::string &flag) { return flag.c_str(); });
+    CXUnsavedFile empty{TARGET_FILE, "", 0};
+    CXIndex index = clang_createIndex(0, 0);
+    CXTranslationUnit unit = nullptr;
+    std::string triple;
+
+    // Bad flags, as `--target=nonsense`, give no unit, and no diagnostic says why.
+    if (clang_parseTranslationUnit2(index, TARGET_FILE, args.data(), static_cast<int>(args.size()), &empty, 1, 0,
+                                    &unit) == CXError_Success) {
+        CXTargetInfo target = clang_getTranslationUnitTargetInfo(unit);
+        triple = take(clang_TargetInfo_getTriple(target));
+        clang_TargetInfo_dispose(target);
+        clang_disposeTranslationUnit(unit);
+    }
+
+    clang_disposeIndex(index);
+    problem = triple.empty() ? UNPARSED_FLAGS : "";
+
+    return triple;
+}
+
 /** The reader of a check's C files, which CReader keeps for the questions after the headers. */
 struct CReader::State {
     HeaderReader reader;
@@ -3468,6 +3633,11 @@ const MacroAnswer &CReader::returns(const Module &module, const std::string &nam
 
     return _state->reader.ask(module, "int __cove_returns__(void) {\n    " + name + "(" + arguments + ");\n}\n", {},
                               nullptr, true);
+}
+
+bool CReader::kept_lines(const std::string &text, const std::vector<unsigned> &lines, const Loc &first,
+                         std::vector<bool> &kept, std::set<std::string> &files) {
+    return _state->reader.kept_lines(text, lines, first, kept, files);
 }
 
 bool CReader::save() {

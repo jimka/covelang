@@ -50,7 +50,7 @@ constexpr auto UNSUPPORTED_MESSAGES = std::to_array<std::string_view>({
     "is not Cove: the type it selects on is known where it is written; call the function for that type, or a generic "
     "function, as 'max<T>(…)' (spec 7.1, 8)",
     "is not Cove, and no C compiler implements it: use a '_Complex' type (spec 7.1)",
-    "is not Cove: Cove does not model the decimal floating types, which clang 18 lacks; a C header may still declare "
+    "is not Cove: Cove does not model the decimal floating types, which clang lacks; a C header may still declare "
     "them (spec 7.1)",
     "is not Cove: write the attribute as C23 does, as '[[gnu::cold]]' for '__attribute__((cold))' (spec 7.1)",
     "is not Cove, and has no Cove form (spec 7.1)",
@@ -571,8 +571,8 @@ std::string literal_error(const Token &token) {
 
     if (text.starts_with("u8")) {
         return token.kind == TokenKind::StringLiteral
-                   ? "a 'u8' string literal is not Cove, as C23 and clang 18 give it different types; write a plain "
-                     "literal, \"…\", which gcc and clang encode in UTF-8, or a Str with std (spec 2.4)"
+                   ? "a 'u8' string literal is not Cove; write a plain literal, \"…\", which clang encodes in UTF-8, or "
+                     "a Str with std (spec 2.4)"
                    : "a 'u8' character constant is not Cove, as 'u8' string literals are not; write the unsigned char "
                      "it is, '(unsigned char)'a'' (spec 2.4)";
     }

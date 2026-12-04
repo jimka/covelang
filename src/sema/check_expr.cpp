@@ -121,11 +121,6 @@ const SemType *Checker::check_expr(Expr *expr) {
 
     // Set first, so an expression that reaches itself (typeof of its own declaration) sees unknown.
     expr->sem = _types.unknown();
-
-    // While enums are decided, a type may depend on one that is not yet, so the round forgets it (decide_enum_types).
-    if (_round_exprs != nullptr) {
-        _round_exprs->push_back(expr);
-    }
     expr->sem = compute_type(expr);
 
     if (_function != nullptr && names_cove_function(_program, *expr)) {

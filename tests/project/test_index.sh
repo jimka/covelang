@@ -1304,8 +1304,8 @@ unsaved_lines=$(printf '0 source/net/new.cove\n0 linked/fresh.cove\n' | importab
 for line in 'source/net/new.cove|net::new|0' 'source/alias/new.cove|alias::new|0' 'source/far/fresh.cove|far::fresh|0'; do
     grep -qxF "$line" <<<"$unsaved_lines" || { echo "missing $line" >&2; false; }
 done
-[[ $(importable --cc cove-no-such-compiler) != *'|group'* ]]
-[[ $(importable --cc cove-no-such-compiler) == *'source/main.cove|main'* ]]
+[[ $(importable --cflag --target=nonsense) != *'|group'* ]]
+[[ $(importable --cflag --target=nonsense) == *'source/main.cove|main'* ]]
 # The test build: the entry module of the program is importable, and the source root's test files, loaded, are marked.
 tests_lines=$(cd imp && "$COVE" check --tests --index 2>/dev/null | tr '\t' '|' | sed -n 's/^importable|//p')
 [[ $tests_lines == *'source/main.cove|main|0'* && $tests_lines == *'source/main_test.cove|main_test|1'* ]]

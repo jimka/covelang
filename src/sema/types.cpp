@@ -414,7 +414,7 @@ TagInfo &TypeTable::make_tag(TagKind kind, const std::string &name, const TagDec
     info.kind = kind;
     info.name = std::string(tag_keyword(kind)) + " " + (name.empty() ? "<anonymous>" : name);
     info.def = def;
-    info.underlying = kind == TagKind::Enum ? unknown() : nullptr;  // until decide_enum_types tells it
+    info.underlying = kind == TagKind::Enum ? unknown() : nullptr;  // until tag_of or decide_enum tells it
     _tags.push_back(std::move(info));
 
     return _tags.back();
@@ -436,6 +436,10 @@ const SemType *TypeTable::untold(const std::string &reason) {
     type.reason = reason;
 
     return make(std::move(type));
+}
+
+const SemType *TypeTable::too_large_enum(const std::string &name) {
+    return untold("clang has no integer type that holds every value of '" + name + "'");
 }
 
 const SemType *TypeTable::reported(const SemType *type) {
@@ -573,8 +577,12 @@ const SemType *TypeTable::lane_mask(const SemType *vector) {
     return this->vector(builtin(kind), vector->lanes);
 }
 
-/** The type of a tag, one per TagInfo. */
+/** The type of a tag, one per TagInfo; a Cove enum's underlying type decided first while decide_enum is set. */
 const SemType *TypeTable::tag_type(TagInfo &tag) {
+    if (decide_enum && tag.kind == TagKind::Enum && tag.def != nullptr) {
+        decide_enum(tag);
+    }
+
     if (tag.type == nullptr) {
         SemType type;
         type.kind = SemKind::Tag;
@@ -1242,53 +1250,15 @@ std::string c_type_spelling(const SemType *type) {
 }
 
 /**
- * Definitions every generated file shares, through `cove_types.h`: compatibility definitions for C compilers without
- * C23 keywords, so the output also builds with e.g. gcc 11, the 128-bit integer types and the test of a vector `==`.
- *
- * The check is on compiler versions, not __STDC_VERSION__: gcc 13 supports the C23 keywords under `-std=c2x` but
- * still reports 202000L there, and redefining its real `nullptr` as a macro would lose `nullptr_t`. The versions are
- * the first releases with C23 `nullptr` and keyword `bool`: gcc 13 and clang 16.
- *
- * `int128_t` and `uint128_t` name the 128-bit integers in builtin_spelling (spec 7.10). `__extension__` keeps gcc's
- * `-pedantic-errors` from rejecting `__int128`, and the guard keeps other programs compiling on a target without one.
- *
- * `COVE_VECTOR_TEST(lanes, whole)` picks the test of a vector `==` or `!=` (spec 7.11): gcc gets `whole`, the lane mask
- * read as one integer, because for `lanes` it stores the mask to memory once per lane; other compilers get `lanes`,
- * which clang already compiles to one mask move.
+ * Definitions every generated file shares, through `cove_types.h`: `int128_t` and `uint128_t`, which name the 128-bit
+ * integers in builtin_spelling (spec 7.10). `__extension__` keeps `-pedantic-errors` from rejecting `__int128`, and the
+ * guard keeps other programs compiling on a target without one.
  */
-const std::string_view C_PRELUDE = R"(#if defined(__clang__)
-#define COVE_PRE_C23 (__clang_major__ < 16)
-#elif defined(__GNUC__)
-#define COVE_PRE_C23 (__GNUC__ < 13)
-#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L
-#define COVE_PRE_C23 0
-#else
-#define COVE_PRE_C23 1
-#endif
-#if COVE_PRE_C23
-#include <stdalign.h>
-#include <stdbool.h>
-#ifndef static_assert
-#define static_assert _Static_assert
-#endif
-#ifndef thread_local
-#define thread_local _Thread_local
-#endif
-#ifndef nullptr
-#define nullptr ((void *)0)
-#endif
-#endif
-#ifdef __SIZEOF_INT128__
+const std::string_view C_PRELUDE = R"(#ifdef __SIZEOF_INT128__
 __extension__ typedef __int128 int128_t;
 __extension__ typedef unsigned __int128 uint128_t;
 #endif
-#if defined(__GNUC__) && !defined(__clang__) && defined(__SIZEOF_INT128__)
-#define COVE_VECTOR_TEST(lanes, whole) (whole)
-#else
-#define COVE_VECTOR_TEST(lanes, whole) (lanes)
-#endif
 )";
-
 
 Substitution bind_type_params(const std::vector<TypeParam> &params, const std::vector<const SemType *> &args) {
     Substitution substitution;
