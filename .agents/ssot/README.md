@@ -39,6 +39,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Pools](pools.md): `Handle<T>` (32 bits) and `Pool<T>`; no generation counters; access checked by a debug `assert` only.
 - [Hashing](hashing.md): `Hash` with a seed, one folded multiply for integer and pointer keys, rapidhash V3 for bytes, SipHash-1-3 opt-in; CRC-32 in the leaf `std::hash::crc32`; impls for `void *` and `const void *` only.
 - [Sorting](sorting.md): `std::sort`'s unstable `sort` after ipnsort and branchless `search`, over a pointer and a length, ordered by `ops::Ord` only; no stable sort yet; `small_sort` is the SIMD pass's seam.
+- [Maps and sets](maps.md): `Map<K, V>` and `Set<K>` on one Swiss-style table, Abseil's control bytes, an 8-wide SWAR group in `std::map::group` for the SIMD pass to replace; no seed; no heterogeneous lookup.
 - [String literals as Str](string-literals-as-str.md): only a literal, only std's `Str`, where the checker knows the target; never a `char *` value, a user's `Str` or `Utf8`.
 - [Re-exports](re-exports.md): `export` lines after the imports pass on a module (`export a::b;`), a header (`export c "h";`) or names (`export { n, m::k }`); an export line imports nothing; `m::name` searches by depth like `compose`; `import c` is private.
 - [Line endings](line-endings.md): LF only; a file containing a carriage return is rejected.
