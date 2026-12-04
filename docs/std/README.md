@@ -25,6 +25,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   with 4-byte links.
 - [`std::hash`](hash.md), hashing: the `Hash` trait that map keys implement, rapidhash for bytes, SipHash-1-3 for
   untrusted keys, and CRC-32 in `std::hash::crc32`.
+- [`std::sort`](sort.md), an unstable sort after ipnsort and a branchless binary search, for any type with `ops::Ord`,
+  with the comparison inlined.
 - [`std::test`](test.md), what unit tests call: checks that `cove test` reports with their file, line and text.
 - [`std::bench`](bench.md), measuring for `[[bench]]` functions, which `cove test --bench` runs: calibration, the median
   of 21 samples and its spread, two variants compared sample by sample, and `keep`.

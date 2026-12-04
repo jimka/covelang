@@ -74,6 +74,7 @@ nav:
       - std/list.md
       - std/pool.md
       - std/hash.md
+      - std/sort.md
       - std/test.md
       - std/bench.md
   - Building Cove programs: build.md
