@@ -1,0 +1,289 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::hash: the trait Hash, which map keys implement, with impls for the built-in integer types, `void *`,
+// `const void *`, Str and String; one folded multiply for integer and pointer keys, as foldhash does; rapidhash V3 for
+// byte strings; and SipHash-1-3 for keys from untrusted input. See the standard library reference, docs/std/hash.md in
+// the Cove repository; CRC-32 is in std::hash::crc32. A Hash impl's outputs are for memory only and may change between
+// Cove versions; rapidhash's and siphash13's are the published algorithms' and never change. SipHash's reference code
+// (github.com/veorq/SipHash) is CC0. Its thin functions are `inline` (spec 7.5).
+import std::libc::stddef { size_t };
+import std::libc::stdint;
+import std::string { Str, String };
+// Importers get size_t and hash::uint64_t, the types of the hash functions' parameters and results.
+export { size_t, stdint::uint64_t };
+
+/**
+ * A type whose values hash to 64 bits, the bound of a hash map's keys. Two values that `ops::Eq` finds equal hash
+ * equally under the same seed, and the result has well-mixed low and high bits, since a Swiss table takes its bucket
+ * from the low bits and its tag from the top bits. A typedef of a built-in type, such as `size_t`, has its type's impl.
+ */
+trait Hash {
+    /** This value's hash under `seed`, which the container owns and passes, 0 when it has none. */
+    uint64_t hash(uint64_t seed) const;
+}
+
+// rapidhash's first two secrets, odd, with balanced bits; enumerators, since the header copies of word and the 128-bit
+// impls may not use a static of this module (spec 7.5).
+
+enum : uint64_t {
+    FOLD_LOW = 0x2D358DCCAA6C78A5,     // xored into word's low operand, so a zero key does not give a zero product
+    FOLD_HIGH = 0x8BB84B93962EACC9,    // the multiplier of word, xored into the high half of a 128-bit key
+};
+
+/** The low and the high half of the 128-bit product `a * b`, xored: every input bit reaches both ends of the result. */
+inline uint64_t folded_multiply(uint64_t a, uint64_t b) {
+    uint128_t product = (uint128_t)a * b;
+
+    return (uint64_t)product ^ (uint64_t)(product >> 64);    // 64: the width of each half
+}
+
+/** The hash of the word `x` under `seed`, one folded multiply: the hash of an integer up to 64 bits or a pointer. */
+inline uint64_t word(uint64_t x, uint64_t seed) { return folded_multiply(x ^ seed ^ FOLD_LOW, FOLD_HIGH); }
+
+/** Hashes a `bool` with `word`, as 0 or 1. */
+impl Hash for bool { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+
+/** Hashes a `char` with `word`; where `char` is signed, a negative one converts as C converts it. */
+impl Hash for char { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+
+/** Hashes a `signed char` with `word`. */
+impl Hash for signed char { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+
+/** Hashes an `unsigned char` with `word`. */
+impl Hash for unsigned char { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+
+/** Hashes a `short` with `word`. */
+impl Hash for short { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+
+/** Hashes an `unsigned short` with `word`. */
+impl Hash for unsigned short { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+
+/** Hashes an `int` with `word`; a negative one converts as C converts it, so -1 hashes as `UINT64_MAX`. */
+impl Hash for int { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+
+/** Hashes an `unsigned int` with `word`. */
+impl Hash for unsigned int { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+
+/** Hashes a `long` with `word`. */
+impl Hash for long { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+
+/** Hashes an `unsigned long` with `word`. */
+impl Hash for unsigned long { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+
+/** Hashes a `long long` with `word`. */
+impl Hash for long long { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+
+/** Hashes an `unsigned long long` with `word`. */
+impl Hash for unsigned long long { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+
+impl Hash for uint128_t {
+    /** Hashes a `uint128_t` by one folded multiply of its halves, so a value below 2⁶⁴ hashes as `word` of it. */
+    inline uint64_t hash(uint64_t seed) const {
+        uint64_t high = (uint64_t)(*self >> 64);    // the high half
+
+        return folded_multiply((uint64_t)*self ^ seed ^ FOLD_LOW, high ^ FOLD_HIGH);
+    }
+}
+
+impl Hash for int128_t {
+    /** Hashes an `int128_t` as the `uint128_t` C converts it to. */
+    inline uint64_t hash(uint64_t seed) const {
+        uint128_t x = (uint128_t)*self;
+
+        return x.hash(seed);
+    }
+}
+
+/**
+ * Hashes a pointer's address with `word`. `p.hash(s)` on another pointer type hashes what `p` points to (spec 3.4), a
+ * `char *`'s first byte: cast it to `const void *` for its address, or make a `Str` for its text.
+ */
+impl Hash for void * { inline uint64_t hash(uint64_t seed) const { return word((uintptr_t)*self, seed); } }
+
+/** Hashes a pointer to `const`'s address with `word`. */
+impl Hash for const void * { inline uint64_t hash(uint64_t seed) const { return word((uintptr_t)*self, seed); } }
+
+/** Hashes a `Str`'s bytes with `rapidhash`, so it hashes as a `String` of the same bytes. */
+impl Hash for Str { inline uint64_t hash(uint64_t seed) const { return rapidhash(self.data, self.len, seed); } }
+
+/** Hashes a `String`'s bytes with `rapidhash`, so a map keyed by `String` can be searched with a `Str`. */
+impl Hash for String { inline uint64_t hash(uint64_t seed) const { return self.as_str().hash(seed); } }
+
+/** The 4 bytes at `p` as a little-endian number, on any target. */
+static inline uint64_t read32(const unsigned char *p) {
+    return (uint64_t)p[0] | (uint64_t)p[1] << 8 | (uint64_t)p[2] << 16 | (uint64_t)p[3] << 24;
+}
+
+/** The 8 bytes at `p` as a little-endian number, on any target. */
+static inline uint64_t read64(const unsigned char *p) { return read32(p) | read32(p + 4) << 32; }
+
+// rapidhash V3, ported from rapidhash.h at commit 1ae7842f59f25929a338e5a76e3fa350673e48e1 of
+// github.com/Nicoshev/rapidhash, its default build, with its unrolled lanes and tail steps as loops. Its notice:
+// rapidhash V3 - Very fast, high quality, platform-independent hashing algorithm.
+// Based on 'wyhash', by Wang Yi <godspeed_china@yeah.net>
+// Copyright (C) 2025 Nicolas De Carli
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+// documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+// rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+// permit persons to whom the Software is furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+// the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+// WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+// COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+// OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+/** rapidhash V3's secrets, the reference's `rapid_secret` in its order. */
+static const uint64_t SECRETS[8] = {
+    FOLD_LOW, FOLD_HIGH, 0x4B33A62ED433D4A3, 0x4D5A2DA51DE1AA47,
+    0xA0761D6478BD642F, 0xE7037ED1A0B428DB, 0x90ED1765281C388C, 0xAAAAAAAAAAAAAAAA,
+};
+
+/** The index into `SECRETS` of each 16-byte step under 112 bytes, as the reference's tail steps use them. */
+static const unsigned char TAIL_SECRETS[6] = { 2, 2, 1, 1, 2, 1 };
+
+/** rapidhash's last step: the multiply of the two final words, folded with the length `i`. */
+static inline uint64_t finish(uint64_t a, uint64_t b, uint64_t seed, size_t i) {
+    uint128_t product = (uint128_t)(a ^ SECRETS[1]) * (b ^ seed);
+
+    return folded_multiply((uint64_t)product ^ SECRETS[7], (uint64_t)(product >> 64) ^ SECRETS[1] ^ i);
+}
+
+/** The seed after `blocks` blocks of 112 bytes at `p`: seven lanes of 16 bytes each, xored together at the end. */
+static inline uint64_t mix_blocks(const unsigned char *p, size_t blocks, uint64_t seed) {
+    uint64_t lanes[7] = { seed, seed, seed, seed, seed, seed, seed };    // the reference's seed and see1 to see6
+
+    for (size_t n = 0; n < blocks; n++) {
+        for (int k = 0; k < 7; k++) {
+            lanes[k] = folded_multiply(read64(p + 16 * k) ^ SECRETS[k], read64(p + 16 * k + 8) ^ lanes[k]);
+        }
+
+        p += 112;    // 7 lanes of 16 bytes
+    }
+
+    return lanes[0] ^ lanes[1] ^ lanes[2] ^ lanes[3] ^ lanes[4] ^ lanes[5] ^ lanes[6];
+}
+
+/** rapidhash of the `size` bytes at `p` once `seed` is mixed, for `size` above 16. */
+static inline uint64_t long_input(const unsigned char *p, size_t size, uint64_t seed) {
+    size_t i = size;
+
+    if (i > 112) {
+        size_t blocks = (i - 1) / 112;    // the reference takes blocks while more than 112 bytes are left
+        seed = mix_blocks(p, blocks, seed);
+        p += 112 * blocks;
+        i -= 112 * blocks;
+    }
+
+    // At most 6 steps of 16 bytes, since i <= 112 here; the last 16 bytes, read again below, are never a step.
+    for (size_t k = 0; i > 16 * (k + 1); k++) {
+        seed = folded_multiply(read64(p + 16 * k) ^ SECRETS[TAIL_SECRETS[k]], read64(p + 16 * k + 8) ^ seed);
+    }
+
+    return finish(read64(p + i - 16) ^ i, read64(p + i - 8), seed, i);
+}
+
+/**
+ * rapidhash V3 of `size` bytes at `data` under `seed`: what the reference's `rapidhash_withSeed(data, size, seed)`
+ * returns, on any target. `data` may be null when `size` is 0. Its outputs never change, so they may be stored.
+ */
+uint64_t rapidhash(const void *data, size_t size, uint64_t seed) {
+    const unsigned char *p = data;
+    seed ^= folded_multiply(seed ^ SECRETS[2], SECRETS[1]);
+
+    if (size > 16) {
+        return long_input(p, size, seed);
+    }
+
+    // Up to 16 bytes: two reads that overlap or meet, or, under 4 bytes, the first, middle and last byte.
+    uint64_t a = 0;
+    uint64_t b = 0;
+
+    if (size >= 8) {
+        seed ^= size;
+        a = read64(p);
+        b = read64(p + size - 8);
+    } else if (size >= 4) {
+        seed ^= size;
+        a = read32(p);
+        b = read32(p + size - 4);
+    } else if (size > 0) {
+        a = (uint64_t)p[0] << 45 | p[size - 1];    // 45: the reference's shift of the first byte
+        b = p[size >> 1];
+    }
+
+    return finish(a, b, seed, size);
+}
+
+/** A SipHash key of 128 bits: `k0` is its first 8 bytes read little-endian, `k1` the next 8, as the reference reads. */
+struct SipKey {
+    uint64_t k0;    // the key's bytes 0 to 7, little-endian
+    uint64_t k1;    // the key's bytes 8 to 15, little-endian
+}
+
+/** `x` rotated left by `bits`, which is in 1..63. */
+static inline uint64_t rotate_left(uint64_t x, int bits) { return x << bits | x >> (64 - bits); }
+
+/** `count` SipRounds on the state `v`, four words; the rotations are the reference's `SIPROUND`'s. */
+static inline void sip_rounds(uint64_t *v, int count) {
+    for (int r = 0; r < count; r++) {
+        v[0] += v[1];
+        v[1] = rotate_left(v[1], 13);
+        v[1] ^= v[0];
+        v[0] = rotate_left(v[0], 32);
+        v[2] += v[3];
+        v[3] = rotate_left(v[3], 16);
+        v[3] ^= v[2];
+        v[0] += v[3];
+        v[3] = rotate_left(v[3], 21);
+        v[3] ^= v[0];
+        v[2] += v[1];
+        v[1] = rotate_left(v[1], 17);
+        v[1] ^= v[2];
+        v[2] = rotate_left(v[2], 32);
+    }
+}
+
+/** SipHash of `size` bytes at `data` under `key`, `compression` rounds per 8-byte word, `finalization` at the end. */
+static inline uint64_t siphash_rounds(const void *data, size_t size, SipKey key, int compression, int finalization) {
+    // Callers pass constant round counts, so the loops unroll; the test checks SipHash-2-4's vectors through here.
+    const unsigned char *p = data;
+
+    // The reference's initial state: "somepseudorandomlygeneratedbytes" in ASCII, xored with the key.
+    uint64_t v[4] = { key.k0 ^ 0x736F6D6570736575, key.k1 ^ 0x646F72616E646F6D,
+                      key.k0 ^ 0x6C7967656E657261, key.k1 ^ 0x7465646279746573 };
+
+    size_t whole = size - size % 8;
+
+    for (size_t i = 0; i < whole; i += 8) {
+        uint64_t m = read64(p + i);
+        v[3] ^= m;
+        sip_rounds(v, compression);
+        v[0] ^= m;
+    }
+
+    uint64_t last = (uint64_t)size << 56;    // the length's low byte in the top byte, the input's last bytes below
+
+    for (size_t i = whole; i < size; i++) {
+        last |= (uint64_t)p[i] << (8 * (i - whole));
+    }
+
+    v[3] ^= last;
+    sip_rounds(v, compression);
+    v[0] ^= last;
+    v[2] ^= 0xFF;    // the reference's finalization constant
+    sip_rounds(v, finalization);
+
+    return v[0] ^ v[1] ^ v[2] ^ v[3];
+}
+
+/**
+ * SipHash-1-3 of `size` bytes at `data` under `key`, as Rust's `SipHasher13` computes it: for keys from untrusted
+ * input, with a secret key the caller keeps. `data` may be null when `size` is 0. Its outputs never change.
+ */
+uint64_t siphash13(const void *data, size_t size, SipKey key) { return siphash_rounds(data, size, key, 1, 3); }
