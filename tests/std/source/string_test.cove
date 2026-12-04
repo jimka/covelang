@@ -109,6 +109,18 @@ static bool points_into(const void *p, const void *object, size_t size) {
     test::equal<size_t>(one.as_str().len, 1);
 }
 
+[[test]] void views_order_with_operators() {
+    Str a = view("ab");
+    Str b = view("abc");
+
+    test::check(a < b);
+    test::check(!(b < a));
+    test::check(!(a < a));
+    test::check(view("abd") > view("abc"));
+    test::check(view("abc") <= view("abc"));
+    test::equal<int>(a.compare(b), -1);    // the inherent compare(Str) still wins as a method
+}
+
 [[test]] void views_find() {
     test::equal<size_t>(view("hello world").find(view("o w")), 4);
     test::equal<size_t>(view("aab").find(view("ab")), 1);

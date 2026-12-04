@@ -1,0 +1,330 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::sort (docs/std/sort.md): sort, search, heapsort and quicksort at its depth limit against qsort, on patterns,
+// structs, Str and an order that is not total.
+import std::sort;
+import std::string { Str };
+import std::ops;
+import std::types;
+import std::libc::stdlib;
+import std::libc::string as cstring;
+import std::test;
+import std::bench;
+
+enum : size_t {
+    LARGE = 100000,         // the large inputs' length: far above every threshold, and quick in a debug build
+    SHORT_MAX = 400,        // the short inputs' longest length: past SMALL_SORT and PSEUDO_MEDIAN several times over
+    MEDIUM = 1000,          // a length whose parts stay above SMALL_SORT for two levels, so each limit reaches heapsort
+    PAIRS = 1000,           // the pairs sorted, with keys in 0..99, so each key repeats about ten times
+    CHAOS_MAX = 2000,       // the chaotic inputs' longest length, many times SMALL_SORT, so quicksort recurses
+    GUARDS = 4,             // the guard elements on each side of a chaotic input
+    NONE = SIZE_MAX,        // no length: every length sorted as qsort does
+};
+
+/** How an input is filled. */
+enum Pattern {
+    RANDOM,        // random over the whole int range
+    BELOW_2,       // random in 0..1, so most elements equal an earlier pivot
+    BELOW_3,       // random in 0..2
+    BELOW_100,     // random in 0..99
+    ASCENDING,     // 0, 1, 2 and so on: one run
+    DESCENDING,    // n, n - 1 and so on: one strictly descending run
+    ORGAN_PIPE,    // up to the middle, then down
+};
+
+/** The xorshift64 generator's state; any value but 0. */
+static uint64_t state = 88172645463325252u;
+
+/** The next value of Marsaglia's xorshift64, whose shifts 13, 7 and 17 give it the full period. */
+static uint64_t next() {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+
+    return state;
+}
+
+/** The input of a sort; a test uses its first `n` elements, as `output` and `expected`. */
+static int input[LARGE];
+
+/** `input`, sorted by the function under test. */
+static int output[LARGE];
+
+/** `input`, sorted by `qsort`, the oracle. */
+static int expected[LARGE];
+
+/** The `qsort` order of two `int`s: negative, 0 or positive as `*a` is below, equal to or above `*b`. */
+static int by_value(const void *a, const void *b) {
+    int x = *(const int *)a;
+    int y = *(const int *)b;
+
+    return (x > y) - (x < y);
+}
+
+/** The `i`th of `n` values of `pattern`. */
+static int value_of(Pattern pattern, size_t i, size_t n) {
+    switch (pattern) {
+    case RANDOM: return (int)(uint32_t)next();
+    case BELOW_2: return (int)(next() % 2);
+    case BELOW_3: return (int)(next() % 3);
+    case BELOW_100: return (int)(next() % 100);
+    case ASCENDING: return (int)i;
+    case DESCENDING: return (int)(n - i);
+    case ORGAN_PIPE: return (int)(i < n / 2 ? i : n - i);
+    }
+
+    return 0;
+}
+
+/** Fills the first `n` of `input` by `pattern`, copies them to `output` and `expected`, and `qsort`s `expected`. */
+static void prepare(size_t n, Pattern pattern) {
+    for (size_t i = 0; i < n; i++) {
+        input[i] = value_of(pattern, i, n);
+    }
+
+    memcpy(output, input, n * sizeof(int));
+    memcpy(expected, input, n * sizeof(int));
+    qsort(expected, n, sizeof(int), by_value);
+}
+
+/** Whether the first `n` of `output` are those of `expected`. */
+static bool output_is_expected(size_t n) { return memcmp(output, expected, n * sizeof(int)) == 0; }
+
+/** Whether `sort` gives `qsort`'s order on `n` elements filled by `pattern`. */
+static bool sorts_like_qsort(size_t n, Pattern pattern) {
+    prepare(n, pattern);
+    sort::sort<int>(output, n);
+
+    return output_is_expected(n);
+}
+
+/** The first length up to `SHORT_MAX` at which `sort` does not give `qsort`'s order on `pattern`, `NONE` if none. */
+static size_t first_short_length_unlike_qsort(Pattern pattern) {
+    for (size_t n = 0; n <= SHORT_MAX; n++) {
+        if (!sorts_like_qsort(n, pattern)) {
+            return n;
+        }
+    }
+
+    return NONE;
+}
+
+[[test]] void short_inputs_sort_as_qsort_does() {
+    test::equal<size_t>(first_short_length_unlike_qsort(RANDOM), NONE);
+    test::equal<size_t>(first_short_length_unlike_qsort(BELOW_2), NONE);
+    test::equal<size_t>(first_short_length_unlike_qsort(ASCENDING), NONE);
+    test::equal<size_t>(first_short_length_unlike_qsort(DESCENDING), NONE);
+    test::equal<size_t>(first_short_length_unlike_qsort(ORGAN_PIPE), NONE);
+}
+
+[[test]] void large_inputs_sort_as_qsort_does() {
+    test::check(sorts_like_qsort(LARGE, RANDOM));
+    test::check(sorts_like_qsort(LARGE, BELOW_3));
+    test::check(sorts_like_qsort(LARGE, ORGAN_PIPE));
+}
+
+[[test]] void no_element_and_one_element() {
+    int one[1] = { 7 };
+
+    sort::sort<int>(nullptr, 0);
+    sort::sort<int>(one, 1);
+    test::equal<int>(one[0], 7);
+}
+
+/** Whether `quicksort` with at most `limit` levels gives `qsort`'s order on `MEDIUM` random elements. */
+static bool quicksort_with_limit_sorts_like_qsort(size_t limit) {
+    prepare(MEDIUM, RANDOM);
+    sort::quicksort<int>(output, MEDIUM, nullptr, limit);
+
+    return output_is_expected(MEDIUM);
+}
+
+[[test]] void quicksort_turns_to_heapsort_at_its_limit() {
+    test::check(quicksort_with_limit_sorts_like_qsort(0));
+    test::check(quicksort_with_limit_sorts_like_qsort(1));
+    test::check(quicksort_with_limit_sorts_like_qsort(2));
+}
+
+[[test]] void heapsort_sorts_as_qsort_does() {
+    prepare(0, BELOW_100);
+    sort::heapsort<int>(output, 0);
+    test::check(output_is_expected(0));
+
+    prepare(1, BELOW_100);
+    sort::heapsort<int>(output, 1);
+    test::check(output_is_expected(1));
+
+    prepare(MEDIUM, BELOW_100);
+    sort::heapsort<int>(output, MEDIUM);
+    test::check(output_is_expected(MEDIUM));
+}
+
+/** A key and the pair's place in the input, ordered by key only, so pairs with equal keys are equal to `sort`. */
+struct Pair {
+    int key;    // in 0..99
+    int id;     // the pair's index in the input
+}
+
+impl ops::Ord for Pair {
+    /** Negative, 0 or positive as this pair's key is below, equal to or above `other`'s. */
+    int compare(const Self *other) const { return (self.key > other.key) - (self.key < other.key); }
+}
+
+/** Fills the `PAIRS` pairs at `pairs` with keys in 0..99 and their indices as ids. */
+static void fill_pairs(Pair *pairs) {
+    for (size_t i = 0; i < PAIRS; i++) {
+        pairs[i] = (Pair){ (int)(next() % 100), (int)i };
+    }
+}
+
+[[test]] void structs_sort_by_their_impl() {
+    Pair pairs[PAIRS];
+    bool seen[PAIRS] = {};
+    fill_pairs(pairs);
+    sort::sort<Pair>(pairs, PAIRS);
+
+    for (size_t i = 0; i < PAIRS; i++) {
+        test::checkf(i == 0 || pairs[i - 1].key <= pairs[i].key, "key at %zu", i);
+        test::checkf(!seen[pairs[i].id], "id %d", pairs[i].id);
+        seen[pairs[i].id] = true;
+    }
+}
+
+[[test]] void equal_elements_take_the_same_order_each_time() {
+    Pair first[PAIRS];
+    Pair second[PAIRS];
+    fill_pairs(first);
+    memcpy(second, first, sizeof(first));
+
+    sort::sort<Pair>(first, PAIRS);
+    sort::sort<Pair>(second, PAIRS);
+    test::equal<int>(memcmp(first, second, sizeof(first)), 0);
+}
+
+[[test]] void views_sort_and_search_by_bytes() {
+    Str words[] = { "pear", "fig", "apple", "app", "" };
+    sort::sort<Str>(words, 5);
+
+    test::equal_text(words[0], "");
+    test::equal_text(words[1], "app");
+    test::equal_text(words[2], "apple");
+    test::equal_text(words[3], "fig");
+    test::equal_text(words[4], "pear");
+
+    size_t at, bool found = sort::search<Str>(words, 5, "fig");
+    test::equal<size_t>(at, 3);
+    test::check(found);
+}
+
+/** An element whose order is random on every comparison, so the sort's order is not total. */
+struct Chaos {
+    int id;    // the element's index in the input, or -1 for a guard
+}
+
+impl ops::Ord for Chaos {
+    /** -1, 0 or 1 at random, whatever `other` is. */
+    int compare([[maybe_unused]] const Self *other) const { return (int)(next() % 3) - 1; }
+}
+
+/**
+ * Sorts `n` chaotic elements, then quicksorts them with one level before heapsort, then heapsorts them, between
+ * `GUARDS` guards on each side in `buffer`, and checks that the guards are unchanged and each id is there once; `seen`
+ * holds a flag per id.
+ */
+static void check_chaos(Chaos *buffer, bool *seen, size_t n) {
+    Chaos *data = buffer + GUARDS;
+
+    for (size_t i = 0; i < n + 2 * GUARDS; i++) {
+        buffer[i].id = -1;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        data[i].id = (int)i;
+        seen[i] = false;
+    }
+
+    sort::sort<Chaos>(data, n);
+    sort::quicksort<Chaos>(data, n, nullptr, 1);
+    sort::heapsort<Chaos>(data, n);
+
+    for (size_t i = 0; i < GUARDS; i++) {
+        test::checkf(buffer[i].id == -1 && data[n + i].id == -1, "guard %zu of length %zu", i, n);
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        int id = data[i].id;
+        bool fresh = id >= 0 && (size_t)id < n && !seen[id];
+        test::checkf(fresh, "id %d of length %zu", id, n);
+
+        if (fresh) {
+            seen[id] = true;
+        }
+    }
+}
+
+[[test]] void an_order_that_is_not_total_only_rearranges() {
+    static Chaos buffer[CHAOS_MAX + 2 * GUARDS];
+    static bool seen[CHAOS_MAX];
+
+    for (size_t n = 0; n <= CHAOS_MAX; n += 7) {    // 7: a step that reaches lengths of every residue mod 8
+        check_chaos(buffer, seen, n);
+    }
+}
+
+/** Whether `search` on the `n` elements at `data` gives `at` and `found` for `key`. */
+static bool search_gives(const int *data, size_t n, int key, size_t at, bool found) {
+    size_t got_at, bool got_found = sort::search<int>(data, n, key);
+
+    return got_at == at && got_found == found;
+}
+
+[[test]] void search_finds_the_first_not_less() {
+    int values[] = { 1, 3, 3, 3, 5 };
+    int same[] = { 2, 2, 2 };
+
+    test::check(search_gives(nullptr, 0, 5, 0, false));
+    test::check(search_gives(values, 5, 3, 1, true));
+    test::check(search_gives(values, 5, 4, 4, false));
+    test::check(search_gives(values, 5, 0, 0, false));
+    test::check(search_gives(values, 5, 6, 5, false));
+    test::check(search_gives(values, 5, 5, 4, true));
+    test::check(search_gives(same, 3, 2, 0, true));
+}
+
+[[test]] void search_in_large_inputs() {
+    prepare(LARGE, RANDOM);
+    sort::sort<int>(output, LARGE);
+
+    for (size_t i = 0; i < LARGE; i += LARGE / 1000) {    // 1000 of the values
+        int value = output[i];
+        size_t at, bool found = sort::search<int>(output, LARGE, value);
+        test::checkf(found && output[at] == value && (at == 0 || output[at - 1] < value), "value %d", value);
+
+        int above = value < INT_MAX ? value + 1 : value;
+        size_t after, bool found_above = sort::search<int>(output, LARGE, above);
+        bool not_less = after == LARGE || !(output[after] < above);
+        test::checkf(not_less && (after == 0 || output[after - 1] < above), "key %d", above);
+        test::check(found_above == (after < LARGE && output[after] == above));
+    }
+}
+
+[[bench]] void sorts_100000_ints() {
+    prepare(LARGE, RANDOM);
+    bench::Bench b = bench::compare("sort::sort<int>", "qsort");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t i = 0; i < n; i++) {
+            memcpy(output, input, sizeof(output));
+
+            if (b.variant() == 0) {
+                sort::sort<int>(output, LARGE);
+            } else {
+                qsort(output, LARGE, sizeof(int), by_value);
+            }
+
+            bench::keep(output);
+        }
+    }
+}

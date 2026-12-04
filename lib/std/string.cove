@@ -10,6 +10,7 @@ import std::error { Error };
 import std::libc::stdint;
 import std::libc::string;
 import std::mem { Allocator };
+import std::ops;
 import std::list;
 // Importers get size_t, and string::Error, the result of every growth, with its methods.
 export { size_t, Error };
@@ -134,6 +135,11 @@ impl Str {
 
         return self.slice(0, at), self.slice(at + separator.len, self.len), true;
     }
+}
+
+impl ops::Ord for Str {
+    /** Negative, 0 or positive as this view orders before, with or after `*other` by bytes; a prefix orders first. */
+    inline int compare(const Self *other) const { return self.compare(*other); }
 }
 
 impl String {
