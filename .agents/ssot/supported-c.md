@@ -14,6 +14,7 @@ The user's decisions of 2026-12-03:
 - Variable-length arrays and variably modified types, `[*]` included, are rejected: "Never guess a run-time length from a constant Cove does not evaluate."
 - Non-ASCII bytes in identifiers are rejected, until a later Unicode identifiers plan.
 - `??=` is left off the list without deciding it, as spec section 9 keeps it open.
+- `u8` string literals and character constants are on the list with their C23 meaning, `unsigned char` elements and value (user decision, 2026-12-04, replacing the rejection of 2026-12-03, made while clang 18, which typed them otherwise, was a compiler; string-literals-as-str.md).
 - A header macro that folds a `const` variable (`#define N (n + 0)` with `static const int n = 4;`) counts as a constant length, so a VLA made that way is not reported; recorded as a known gap, not fixed.
 
 ## Plan choices
