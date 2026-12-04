@@ -1206,10 +1206,10 @@ fs.mkdirSync(`${docs}/source`, { recursive: true });
 fs.writeFileSync(`${docs}/cove.project`, '[project]\nname = "docs"\n');
 fs.writeFileSync(`${docs}/source/kit.h`, '/* Doubles x.\n\n   Never fails. */\nint kit_twice(int x);\n\n/* Halves x. */\n' +
     'int kit_half(int x); // the half\n');
-fs.writeFileSync(`${docs}/source/main.cove`, ['import c "kit.h";\nimport std::vec;\n',
+fs.writeFileSync(`${docs}/source/main.cove`, ['import c "kit.h";\nimport std::list;\n',
     '/** A point on the plane, in pixels. */\nstruct Point {\n    int x;    // the column, from the left\n    int y;\n}\n',
     'enum Shade {\n    DARK,     // "d": no light\n    LIGHT,\n}\n',
-    'int main() {\n    vec::Vec<int> v = {};\n    Point p = { 1, 2 };\n\n    if (v.push(kit_twice(kit_half(p.x))).failed()) {\n' +
+    'int main() {\n    list::List<int> v = {};\n    Point p = { 1, 2 };\n\n    if (v.push(kit_twice(kit_half(p.x))).failed()) {\n' +
     '        return 1;\n    }\n\n    v.free();\n\n    return LIGHT - DARK - 1 + p.y;\n}\n',
     'typedef void Nothing;\n', 'Nothing reset(Point *q) {\n    q.x = 0;\n}\n', 'typedef int Twice(int);\n'].join('\n'));
 const docsFile = `${docs}/source/main.cove`;
@@ -1250,13 +1250,13 @@ const fields = docItems('    p.');
 assert.deepStrictEqual([...fields.keys()].sort(), ['x', 'y']);
 assert.strictEqual(completer.resolveCompletionItem(fields.get('x')).documentation.value, 'the column, from the left');
 assert.strictEqual(completer.resolveCompletionItem(fields.get('y')).documentation, undefined);
-assert.ok(completer.resolveCompletionItem(docItems('    vec::').get('Vec')).documentation.value.includes('growable array'));
+assert.ok(completer.resolveCompletionItem(docItems('    list::').get('List')).documentation.value.includes('growable array'));
 const bare = docItems('    ki');
 assert.strictEqual(completer.resolveCompletionItem(bare.get('kit_twice')).documentation.value, 'Doubles x.\n\nNever fails.');
 assert.strictEqual(bare.get('Point').detail, 'struct Point');
 assert.strictEqual(bare.get('DARK').detail, 'DARK,');
 // The index gives a function's type where it is declared, a typedef of `void` resolved, and a method's type as called,
-// substituted for `Vec<int>`, but none for a typedef of a function type; `return` is bare in a function returning
+// substituted for `List<int>`, but none for a typedef of a function type; `return` is bare in a function returning
 // `void`, through the typedef too.
 const docsRecords = parseIndex(docs, docsText).get(docsFile).records;
 const recordOf = (role, line, name) => docsRecords.find(r => r.role === role && r.line === line &&
@@ -2637,7 +2637,7 @@ END
 # The values of std's types and the Cove names of frames, through the debugger scripts. Each part needs its debugger.
 cat >printers.cove <<'END'
 import std::string { Str, String };
-import std::vec { Vec, SmallVec, Cap4 };
+import std::list { List, SmallList, Cap4 };
 import std::error { Error };
 
 struct Point {
@@ -2651,7 +2651,7 @@ impl Point {
     }
 }
 
-// A struct named `ret`: a Vec of it ends in `__ret` as a method's results struct does, yet is a Vec.
+// A struct named `ret`: a List of it ends in `__ret` as a method's results struct does, yet is a List.
 struct ret {
     int a;
 }
@@ -2664,13 +2664,13 @@ int main() {
     Str view = "hello";
     String small = {};
     String big = {};
-    Vec<int> numbers = {};
-    SmallVec<int, Cap4> few = {};
-    SmallVec<int, Cap4> many = {};
+    List<int> numbers = {};
+    SmallList<int, Cap4> few = {};
+    SmallList<int, Cap4> many = {};
     Error ok = {};
     Error bad = { 2, 1 };
     Point p = { 3, 4 };
-    Vec<ret> rets = {};
+    List<ret> rets = {};
     ret five = { 5 };
 
     (void)rets.push(five);
@@ -2699,11 +2699,11 @@ cc -g -O0 plain.c -o plain
 if command -v gdb >/dev/null; then
     # Frames by the names file: a generic copy with its type arguments, then an [[inline]] copy, then a method.
     gdb -batch -nx -ex 'set debuginfod enabled off' -ex "source $ext/debugger/cove_gdb.py" \
-        -ex 'break std__vec__Vec__push__int' -ex 'break printers__twice__always_inline__' -ex 'break printers__Point__sum' \
+        -ex 'break std__list__List__push__int' -ex 'break printers__twice__always_inline__' -ex 'break printers__Point__sum' \
         -ex run -ex 'bt 1' -ex 'delete 1' -ex continue -ex 'bt 1' -ex continue -ex 'bt 2' -ex up -ex 'p view' \
         -ex 'p small' -ex 'p big' -ex 'p numbers' -ex 'p few' -ex 'p many' -ex 'p ok' -ex 'p bad' -ex 'p rets' \
         -ex 'info locals' ./printers >gdb.out 2>&1
-    grep -q '^#0  std::vec::Vec<int>::push (' gdb.out
+    grep -q '^#0  std::list::List<int>::push (' gdb.out
     grep -q '^#0  printers::twice (' gdb.out
     grep -q '^#0  printers::Point::sum (' gdb.out
     grep -qF '= len 1, cap 4 = {{a = 5}}' gdb.out
@@ -2715,7 +2715,7 @@ if command -v gdb >/dev/null; then
     grep -qF '= len 6, cap 8 = {0, 1, 2, 3, 4, 5}' gdb.out
     grep -qF '= success' gdb.out
     grep -qF '= code 2, domain ERRNO' gdb.out
-    grep -qF '__ = {_0 = 60, _1 = true}' gdb.out    # pop's results struct, not a Vec
+    grep -qF '__ = {_0 = 60, _1 = true}' gdb.out    # pop's results struct, not a List
     gdb -batch -nx -ex 'set debuginfod enabled off' -ex "source $ext/debugger/cove_gdb.py" -ex 'break a__b' -ex run \
         -ex 'bt 1' ./plain >plain.out 2>&1
     grep -q '^#0  a__b (' plain.out

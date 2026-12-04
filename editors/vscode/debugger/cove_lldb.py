@@ -3,12 +3,12 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 """
-LLDB support for Cove programs: the values of std's Str, String, Vec, SmallVec and Error.
+LLDB support for Cove programs: the values of std's Str, String, List, SmallList and Error.
 
 Load it with `command script import cove_lldb.py`; the VS Code extension adds that command to every CodeLLDB launch.
 The containers are found by the names file the build writes beside the executable (`<executable>.cove-names`); frames
 keep their C names, as LLDB has no hook that renames a frame. The summaries read the fields of lib/std/string.cove,
-vec.cove and error.cove, so a change to those layouts changes this file too. It needs Python 3.9 or later: no
+list.cove and error.cove, so a change to those layouts changes this file too. It needs Python 3.9 or later: no
 annotation is evaluated at load.
 """
 
@@ -26,7 +26,7 @@ CHILDREN_MAX: int = 1000
 # The domains std reserves for an Error, by number (lib/std/error.cove).
 DOMAINS: dict[int, str] = {1: "ERRNO", 2: "STD"}
 # The Cove names of the instances whose values Elements shows.
-ELEMENTS: tuple[str, ...] = ("std::vec::Vec<", "std::vec::SmallVec<")
+ELEMENTS: tuple[str, ...] = ("std::list::List<", "std::list::SmallList<")
 # The debugger the script is imported into, whose selected target is_elements asks about, as LLDB's convenience
 # variable lldb.debugger has no defined value inside a formatter; None until __lldb_init_module runs.
 script_debugger: lldb.SBDebugger | None = None
@@ -95,7 +95,7 @@ def quoted(value: lldb.SBValue, address: int, length: int) -> str:
 
 def is_elements(sbtype: lldb.SBType, _: dict) -> bool:
     """
-    Whether a type is an instance of std::vec::Vec or SmallVec, as the selected target's names file lists it.
+    Whether a type is an instance of std::list::List or SmallList, as the selected target's names file lists it.
     """
     executable = script_debugger.GetSelectedTarget().GetExecutable().fullpath if script_debugger else None
     cove = names_of(executable)["type"].get(sbtype.GetName().removeprefix("struct "), "")
@@ -129,8 +129,8 @@ def string_summary(value: lldb.SBValue, _: dict) -> str:
 
 def elements_summary(value: lldb.SBValue, _: dict) -> str:
     """
-    std::vec::Vec and SmallVec: their length and capacity, a SmallVec's inline capacity, the length of `_small`, while
-    its elements are inline.
+    std::list::List and SmallList: their length and capacity, a SmallList's inline capacity, the length of
+    `_small`, while its elements are inline.
     """
     raw = value.GetNonSyntheticValue()
     small = raw.GetChildMemberWithName("_small")
@@ -153,8 +153,8 @@ def error_summary(value: lldb.SBValue, _: dict) -> str:
 
 class Elements:
     """
-    The elements of a std::vec::Vec or SmallVec as children. A SmallVec whose `_cap` is 0 keeps its elements inline in
-    the array `_small`, else in the block `_heap`.
+    The elements of a std::list::List or SmallList as children. A SmallList whose `_cap` is 0 keeps its elements
+    inline in the array `_small`, else in the block `_heap`.
     """
 
     def __init__(self, value: lldb.SBValue, _: dict) -> None:
@@ -195,7 +195,7 @@ class Elements:
 
     def has_children(self) -> bool:
         """
-        A vector always offers children, so that it can be opened.
+        A list always offers children, so that it can be opened.
         """
         return True
 

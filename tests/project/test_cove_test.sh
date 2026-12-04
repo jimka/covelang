@@ -476,9 +476,9 @@ case_fails "takes no conversion" a_test.cove \
     'import std::test;\n[[test]] void t() { test::equal<bool>(test::opaque<int>(2) != 0, true); }\n'
 
 # Test code otherwise converts as C does, and a constant passes when the type holds it.
-printf '%s\n' 'import std::test;' 'import std::libc::stdint;' 'import std::vec { Vec };' '[[test]] void t() {' \
+printf '%s\n' 'import std::test;' 'import std::libc::stdint;' 'import std::list { List };' '[[test]] void t() {' \
     '    int narrow = test::opaque<long>(5);' '    test::check(narrow == 5);' \
-    '    test::equal<uint8_t>(test::opaque<uint8_t>(255), UINT8_MAX);' '    Vec<int> v = {};' \
+    '    test::equal<uint8_t>(test::opaque<uint8_t>(255), UINT8_MAX);' '    List<int> v = {};' \
     '    test::succeeded(v.push(narrow));' '    test::equal<size_t>(v.len(), 1);' \
     '    test::equal<const void *>(&narrow, &narrow);' '    v.free();' '}' >case/source/a_test.cove
 (cd case && "$COVE" test | grep -q '^1 passed, 0 failed, 0 skipped$')

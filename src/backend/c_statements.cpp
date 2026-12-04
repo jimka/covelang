@@ -523,7 +523,7 @@ std::string arguments_text(const std::vector<TypeParam> *params) {
 
 /**
  * The Cove name of `function` with the arguments of the copy being printed: its module, its impl's type with the
- * impl's arguments and its trait, its name, its own arguments (`std::vec::Vec<int>::push`, `geo::Point::Area::area`).
+ * impl's arguments and its trait, its name, its own arguments (`std::list::List<int>::push`, `geo::Point::Area::area`).
  */
 std::string cove_function_name(const Symbol &function) {
     const ImplInfo *impl = function.impl;

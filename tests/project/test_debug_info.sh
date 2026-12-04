@@ -87,7 +87,7 @@ grep -qx $'function\tnet__greet__hello\tnet::greet::hello\t7' cache/cove/run/*/b
 # its generic struct's, a method's results struct not among them.
 cat >names.cove <<'END'
 import std::ops;
-import std::vec { Vec, SmallVec, Cap4 };
+import std::list { List, SmallList, Cap4 };
 
 trait Area {
     int area() const;
@@ -124,8 +124,8 @@ int count(int n, ...args) {
 int main() {
     Box<int> b = { 1 };
     Sq q = { 2 };
-    Vec<int> v = {};
-    SmallVec<int, Cap4> s = {};
+    List<int> v = {};
+    SmallList<int, Cap4> s = {};
     (void)v.push(1);
     (void)s.push(2);
     int x, bool _ = s.pop();
@@ -141,13 +141,13 @@ for line in $'function\tnames__Box__pick__int__long\tnames::Box<int>::pick<long>
     $'function\tnames__count\tnames::count\t32' $'function\tnames__count__va__\tnames::count\t32'; do
     grep -qxF "$line" names.cove-names
 done
-for line in $'function\tstd__vec__Vec__push__int\tstd::vec::Vec<int>::push\t[0-9]+' \
-    $'type\tstd__vec__Vec__int\tstd::vec::Vec<int>\t[0-9]+' \
-    $'type\tstd__vec__SmallVec__int__std__vec__Cap4\tstd::vec::SmallVec<int, struct Cap4>\t[0-9]+'; do
+for line in $'function\tstd__list__List__push__int\tstd::list::List<int>::push\t[0-9]+' \
+    $'type\tstd__list__List__int\tstd::list::List<int>\t[0-9]+' \
+    $'type\tstd__list__SmallList__int__std__list__Cap4\tstd::list::SmallList<int, struct Cap4>\t[0-9]+'; do
     grep -qxE "$line" names.cove-names
 done
 ! grep -q $'^function\tnames__biggest__double\t' names.cove-names
-[ "$(grep -c '^type' names.cove-names)" -eq 3 ]    # Box<int>, Vec<int>, SmallVec<int, Cap4>; no __ret struct
+[ "$(grep -c '^type' names.cove-names)" -eq 3 ]    # Box<int>, List<int>, SmallList<int, Cap4>; no __ret struct
 
 # A test build writes the file beside its executable too.
 printf 'import std::test;\n\n[[test]]\nvoid passes() {\n    test::check(true);\n}\n' >source/names_test.cove

@@ -10,7 +10,7 @@ import std::libc::stdint { uint32_t };
 import std::error { Error };
 import std::mem { Allocator };
 import std::ops;
-import std::vec { Vec };
+import std::list { List };
 // Importers get size_t, pool::uint32_t, the type of index, and pool::Error, the result of add, with its methods.
 export { size_t, uint32_t, Error };
 
@@ -48,14 +48,14 @@ struct Slot<T> {
  * has one owner, since a copy shares its block, while handles copy freely.
  */
 struct Pool<T> {
-    Vec<Slot<T>> _slots;    // every slot used since the last free, in use or free; never shrinks
-    uint32_t _free;         // the id of the first free slot, 0 for none
-    uint32_t _len;          // the items in use
+    List<Slot<T>> _slots;    // every slot used since the last free, in use or free; never shrinks
+    uint32_t _free;          // the id of the first free slot, 0 for none
+    uint32_t _len;           // the items in use
 }
 
 impl<T> Pool<T> {
     /** An empty pool that allocates from alloc, mem::heap when it is null. */
-    static Self make(const Allocator *alloc) { return (Self){ ._slots = Vec<Slot<T>>::make(alloc) }; }
+    static Self make(const Allocator *alloc) { return (Self){ ._slots = List<Slot<T>>::make(alloc) }; }
 
     /** The items in use. */
     size_t len() const { return self._len; }
