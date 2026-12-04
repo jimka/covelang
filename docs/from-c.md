@@ -34,11 +34,11 @@ int main(void) {
 }
 ```
 
-Generate the C, then compile it with your own files. With several modules, run `cove emit` on one that imports the others, directly or not, so that one run writes them all: a run replaces the files the previous run wrote in that directory. The generated C needs C23, so use `-std=c2x` with gcc 13 or clang 18, and `-Wno-psabi` if it passes vectors of 32 bytes or more by value without AVX:
+Generate the C, then compile it with your own files. With several modules, run `cove emit` on one that imports the others, directly or not, so that one run writes them all: a run replaces the files the previous run wrote in that directory. The generated C needs C23 and is written for clang's reading of the headers, so compile it with clang 20, `clang -std=c2x`, and `-Wno-psabi` if it passes vectors of 32 bytes or more by value without AVX:
 
 ```sh
 cove emit geo.cove -d build/cove
-cc -std=c2x -I build/cove main.c build/cove/*.c -o prog
+clang -std=c2x -I build/cove main.c build/cove/*.c -o prog
 ```
 
 **Move the build to Cove.** When most of the code is Cove, run `cove init` to create a project ([building programs](build.md#creating-a-project)) and keep the remaining C as a library. A Cove module reaches it through its header, and `link` names the library:
@@ -153,7 +153,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explai
 | `#define u8 unsigned char` | `typedef unsigned char u8;` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | `#define _GNU_SOURCE` at the top of the file, or another feature-test or configuration macro | `-D_GNU_SOURCE` in `cflags` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | A macro that has to stay a macro, an `#undef`, or `#pragma push_macro` and `pop_macro` | The same lines in a C header, brought in with `import c` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
-| `u8"é"` or `u8'a'` | `"é"`, which gcc and clang encode in UTF-8, or `(unsigned char)'a'` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
+| `u8"é"` or `u8'a'` | `"é"`, which clang encodes in UTF-8, or `(unsigned char)'a'` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | `q.at(1)`, a member call that a header's function-like macro replaces, as `#define at(i) v[i]` | What the macro expands to, `q.v[1]`; or `(q.at)(1)` for a member `at` the macro hides | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 
 [Spec 7.1](spec.md#71-supported-c) lists the C a Cove file holds, and [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) the rules for C headers.
@@ -234,7 +234,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explai
 
 `[[inline]]` forces the calls of one statement ([spec 7.5](spec.md#75-inlining)). Measure with your C compiler before keeping one, since a forced call can also make code larger and slower.
 
-**Force the fast path, not the growth path.** Mark the call every element takes, such as `push`, and leave the rare one inside it, such as `reserve`, to the compiler. This pays most with gcc, which stops inlining a hinted `push` when a function has many of them; clang often inlines them all unasked.
+**Force the fast path, not the growth path.** Mark the call every element takes, such as `push`, and leave the rare one inside it, such as `reserve`, to the compiler. clang often inlines such calls unasked; the mark makes sure of it.
 
 ```cove
 // fill.cove

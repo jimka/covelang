@@ -4,7 +4,7 @@ Cove is a fixed list of C23 with modules, methods and traits, `.` through pointe
 
 ## Why Cove
 
-C is still the language of systems, libraries and ABIs, and its pain points are well known: headers that repeat declarations, name prefixes instead of namespaces, `->` beside `.`, out-parameters for a second result, error codes that are easy to drop. Languages that fix these also replace C's toolchain, ABI or memory model. Cove fixes these and keeps the rest of C23, compiling to readable C that gcc 13 or clang 18 builds, so your headers, libraries, debugger and optimizer keep working.
+C is still the language of systems, libraries and ABIs, and its pain points are well known: headers that repeat declarations, name prefixes instead of namespaces, `->` beside `.`, out-parameters for a second result, error codes that are easy to drop. Languages that fix these also replace C's toolchain, ABI or memory model. Cove fixes these and keeps the rest of C23, compiling to readable C that clang builds, so your headers, libraries, debugger and optimizer keep working.
 
 ## A first look
 
@@ -112,9 +112,9 @@ make vscode                   # writes build/cove.vsix, the VS Code extension (d
 build/debug_checked/cove run tests/run/shapes/main.cove
 ```
 
-Building needs clang++ and clang-tidy, and libclang 18 with its headers (Debian and Ubuntu: `libclang-18-dev`). `make LLVM_CONFIG=llvm-config-NN` uses another LLVM version. The built `cove` loads that libclang when it runs, so an installed `cove` needs it too (Debian and Ubuntu: `libclang1-18`).
+Building needs clang++ and clang-tidy, libclang 20 with its headers (Debian and Ubuntu: `libclang-20-dev`) and clang 20 (`clang-20`). `make LLVM_CONFIG=llvm-config-NN` uses another LLVM version, whose clang then builds the output. The built `cove` loads that libclang when it runs and compiles with that LLVM's `clang`, so an installed `cove` needs both (Debian and Ubuntu: `libclang1-20` and `clang-20`).
 
-The container images `ghcr.io/jimka/cove` hold `cove` with everything it needs, to build Cove projects without installing it and in CI ([Container images](docs/build.md#container-images)).
+The container image `ghcr.io/jimka/cove` holds `cove` with everything it needs, to build Cove projects without installing it and in CI ([Container images](docs/build.md#container-images)).
 
 A program with several files is a project, and `cove test` runs its tests ([Building Cove programs](docs/build.md)):
 
