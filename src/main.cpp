@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <set>
 #include <sstream>
 #include <string>
@@ -38,6 +39,13 @@
 #include "sema/unused_imports.h"
 #include "support/diag.h"
 #include "support/source.h"
+
+// AddressSanitizer checks for leaks at exit, so under it run_program frees its program (see there).
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define COVE_ADDRESS_SANITIZER
+#endif
+#endif
 
 namespace fs = std::filesystem;
 
@@ -1176,20 +1184,35 @@ bool write_watch_list(const cove::Program &program, const std::string &path) {
     return cove::write_file(path, text);
 }
 
-/** run_loaded, then, for a run `--watch` started, write_watch_list. */
+#ifndef COVE_ADDRESS_SANITIZER
+/** The program run_program loaded, which nothing frees: the process's exit takes its memory back at once. */
+cove::Program *g_kept_program = nullptr;
+#endif
+
+/**
+ * run_loaded, then, for a run `--watch` started, write_watch_list. The program is not freed, as the process's exit
+ * takes its memory back faster than its destructors would, except under AddressSanitizer, whose leak check at exit
+ * would otherwise miss what those destructors fail to free.
+ */
 int run_program(const Options &opts, const cove::Project *project, const fs::path &start_dir) {
-    cove::Program program;
-    int status = run_loaded(opts, project, start_dir, program);
+    auto program = std::make_unique<cove::Program>();
+    int status = run_loaded(opts, project, start_dir, *program);
 
     // `cove check --index` that printed none says which error stopped it, which an editor shows (docs/build.md).
-    if (opts.index == &std::cout && !program.indexed) {
+    if (opts.index == &std::cout && !program->indexed) {
         const std::string &stop = cove::stopping_error();
 
         std::cerr << "cove: note: no index: "
                   << (stop.empty() ? "Cove cannot tell which error stopped the check" : stop) << '\n';
     }
 
-    return opts.watch_list.empty() || write_watch_list(program, opts.watch_list) ? status : EXIT_COMPILE_ERROR;
+    bool listed = opts.watch_list.empty() || write_watch_list(*program, opts.watch_list);
+
+#ifndef COVE_ADDRESS_SANITIZER
+    g_kept_program = program.release();
+#endif
+
+    return listed ? status : EXIT_COMPILE_ERROR;
 }
 
 /**
