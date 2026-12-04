@@ -8,5 +8,5 @@ Multiple return values (spec 6.2–6.4): each function with a return type list r
 
 ## Known gaps
 
-- The lowering of multiple return values needs a C compiler with C23 `auto` (gcc 13, clang 18).
+- The lowering of multiple return values needs a C compiler with C23 `auto` (clang 20).
 - The parser declares each destructured name as it reads it, before the call, although spec 6.3 has the call run first, so with a typedef `T`, `int T, int U = f((T)1);` fails to parse because `(T)` is no longer a cast.

@@ -8,4 +8,4 @@ Inlining (spec 7.5, user decisions, 2026-11-18 and 2026-11-19): `inline` on a fu
 
 ## Known gaps
 
-- An `[[inline]]` callee with `gnu::noinline` gets both attributes, which gcc warns about and clang compiles as a call at `-O0`; `[[inline]]` anywhere but before a statement or a file-scope declaration (a parameter, a member, a `for` clause, before the `_` that starts a destructuring) is ignored, like a misplaced `[[discardable]]`; a `static` local whose type the frontend cannot see counts as modifiable; at `-O0` each module that calls an `inline` function compiles its own copy.
+- An `[[inline]]` callee with `gnu::noinline` gets both attributes, which clang compiles as a call at `-O0`; `[[inline]]` anywhere but before a statement or a file-scope declaration (a parameter, a member, a `for` clause, before the `_` that starts a destructuring) is ignored, like a misplaced `[[discardable]]`; a `static` local whose type the frontend cannot see counts as modifiable; at `-O0` each module that calls an `inline` function compiles its own copy.
