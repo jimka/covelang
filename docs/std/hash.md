@@ -44,7 +44,7 @@ cbf43926
 ```
 
 A `Str` hashes its bytes with `rapidhash`, so `name.hash(0)` and `hash::rapidhash("hello", 5, 0)` agree, and a `String`
-of the same bytes hashes the same: a map keyed by `String` can be searched with a `Str`.
+of the same bytes hashes the same.
 
 | Name | What it is |
 | --- | --- |
