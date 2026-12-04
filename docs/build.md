@@ -158,7 +158,7 @@ Options:
 | `--c-visibility V` | `strict` (the default) or `transitive`, overriding the project's `c_visibility`; for a single file, the only way to set it (spec 2.4) |
 | `--warn-c-names` | warn at each use of a C name, as `warn_c_names = true` does; for a single file, the only way to turn the warnings on |
 | `--warn-unused-imports` | warn about each unused import, list entry or `{ * }`, as `warn_unused_imports = true` does; for a single file, the only way to turn the warnings on |
-| `-j N` | a project's `build`, `run` and `test`, or `cove run` on a file: compile `N` C files at once (default: one per core); `cove build` on a file is one compiler call |
+| `-j N` | `build`, `run` and `test`: compile `N` C files at once (default: one per core) |
 | `-Werror` | make cove's warnings errors (for the C compiler's, use `--cflag -Werror`) |
 | `--filter TEXT` | `cove test` only: the tests whose `module::name` contains `TEXT`, or just the one named exactly `TEXT` |
 | `--timeout N` | `cove test` only: seconds each test may run (default: 10) |
@@ -172,7 +172,7 @@ Options:
 | `-d DIR` | single file only: the directory for generated C |
 | `-o FILE` | single file only: the executable to write (default: the file's name without `.cove`, in the current directory; a directory of that name, or the source file itself, is an error) |
 
-An option that does nothing for the command is an error, with exit status 2, that names the commands it belongs to, `'-o' belongs to 'cove build'`, or the mode it needs, `'-j' needs a project; a single file's 'cove build' is one compiler call`; `cove init` and `cove clean` take none. `--` belongs to `cove run` in a project.
+An option that does nothing for the command is an error, with exit status 2, that names the commands it belongs to, `'-o' belongs to 'cove build'`, or the mode it needs, `'--release' needs a project; a single file has no profiles`; `cove init` and `cove clean` take none. `--` belongs to `cove run` in a project.
 
 With a file, `cove run` takes its own options before the file, and everything after the file is the program's, `--` included: `cove run --cflag -O2 tool.cove -v` gives the program `-v`.
 
@@ -773,11 +773,11 @@ cc build/debug/obj/main.o build/debug/obj/net__greet.o -o build/debug/hello <ldf
 
 A module that has no definition, `static_assert` or preprocessor line, such as `std::libc::io`, gets its header but no C file and no object; every command that generates C removes a C file of it that an earlier run wrote.
 
-`cove build` on a single file is compiled and linked in one compiler call, `cc -std=c2x -Wno-psabi -I <c dir> -I <root> [-I <dir>…] <cflags> <c files> -o <exe> <ldflags> -lm`, with the debug flags (unless `--no-debug-info` is given), the packages' compile flags and then the `--cflag`s as `<cflags>`, and as `<ldflags>` the debug and compression flags, then `-l<name>` for each `link` library and each package's link flags, ordered as in a project. `cove run` on a file compiles and links as a project does, in its cache directory, with the `--cflag`s first in `<ldflags>` too, so that `--cflag -L<dir>` or `--cflag -fsanitize=address` reaches the link as in the single call.
+A single file compiles and links as a project does, with the commands above: `cove build` into `obj/` beside its C, in `cove-out/` or `-d DIR`, and `cove run` in its cache directory. Its `<cflags>` are the debug flags (unless `--no-debug-info` is given), the packages' compile flags and then the `--cflag`s, and its `<ldflags>` the `--cflag`s, so that `--cflag -L<dir>` or `--cflag -fsanitize=address` reaches the link, then the debug and compression flags, then `-l<name>` for each `link` library and each package's link flags, ordered as in a project, then `-lm`.
 
 ## Incremental builds
 
-Every project build, and every `cove run` on a file, runs the whole Cove frontend, but compiles only the objects that are out of date, up to `-j N` at once. An object is compiled again when:
+Every build, of a project or a single file, runs the whole Cove frontend, but compiles only the objects that are out of date, up to `-j N` at once. An object is compiled again when:
 
 - it, its dependency file `obj/<module>.d`, which the C compiler writes with `-MD`, or its record `obj/<module>.sum` is missing;
 - a file the dependency file lists, such as the module's C file, a generated header or a C header it includes, is missing or its content changed: the record holds a digest of the paths and contents of those files, taken when the object was compiled. Modification times are not compared, so touching a file without changing it compiles nothing, and a clock that steps back cannot hide an edit;

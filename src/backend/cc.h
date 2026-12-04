@@ -105,15 +105,6 @@ struct CcCommand {
 };
 
 /**
- * Compile and link C files into an executable in one compiler call.
- *
- * @param exe - the executable to write.
- * @returns false after reporting "C compiler '<cc>' failed (<how it ended>)" if the compiler fails, or "could not be
- * started: <reason>" (start_failure).
- */
-bool compile_and_link(const CcCommand &cmd, const std::vector<std::string> &c_files, const std::string &exe);
-
-/**
  * Compile each of `c_files` into `obj_dir/<stem>.o` when it is out of date, at most `jobs` at once (0: one per core),
  * then link `exe` if the commands changed, an object was compiled, `exe` is missing, or the objects differ from
  * those listed in `obj_dir/objects`.
@@ -127,8 +118,8 @@ bool compile_and_link(const CcCommand &cmd, const std::vector<std::string> &c_fi
  * the files of each object that `obj_dir/objects` listed and this link did not use (`.o`, `.d`, `.sum`, `.log`) are
  * removed.
  *
- * @returns false after reporting how the C compiler failed (compile_and_link) if a compile or the link fails, or a file
- * that could not be created or written.
+ * @returns false after reporting "C compiler '<cc>' failed (<how it ended>)" if a compile or the link fails, or "could
+ * not be started: <reason>" (start_failure), or a file that could not be created or written.
  */
 bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> &c_files, const std::string &obj_dir,
                            const std::string &exe, int jobs);

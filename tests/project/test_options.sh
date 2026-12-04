@@ -20,7 +20,7 @@ fails "'--c-visibility' needs 'strict' or 'transitive', not 'loose'" "$COVE" bui
 # Each option belongs to the commands, and the mode, it takes effect in; any other use is an error.
 fails "'-o' belongs to 'cove build'" "$COVE" run -o x source/main.cove
 [ "$status" -eq 2 ]
-fails "'-j' needs a project; a single file's 'cove build' is one compiler call" "$COVE" build -j 2 source/main.cove
+fails "'-j' belongs to 'cove build', 'cove run' and 'cove test'" "$COVE" emit -j 2 source/main.cove
 [ "$status" -eq 2 ]
 fails "'-d' belongs to 'cove emit' and 'cove build'" "$COVE" check -d out source/main.cove
 [ "$status" -eq 2 ]
@@ -38,8 +38,7 @@ query'" "$COVE" init --cc gcc fresh
 [ "$status" -eq 2 ]
 test -e build/kept
 test ! -e fresh
-fails "'-j' needs a project" "$COVE" build -j 2 source/main.cove -d out -o single
-"$COVE" build source/main.cove -d out -o single
+"$COVE" build -j 2 source/main.cove -d out -o single
 prints "hello from greet" ./single
 prints "hello from greet" "$COVE" run -j 2 source/main.cove
 

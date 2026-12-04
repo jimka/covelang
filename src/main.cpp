@@ -73,7 +73,7 @@ options:
   --c-visibility V  what a source module's C header makes visible: strict (default) or transitive (spec 2.4)
   --warn-c-names    warn at each use of a C name in the source's modules, listed names excepted
   --warn-unused-imports  warn at each import, list entry or { * } the source's modules do not use
-  -j N              compile N C files at once in a project's build, run or test, or 'run' on a file (default: one per core)
+  -j N              compile N C files at once in a build, run or test (default: one per core)
   -Werror           make cove's warnings errors (for the C compiler's, use --cflag -Werror)
   --filter TEXT     test: only the tests whose module::name contains TEXT, or is exactly TEXT
   --timeout N       test: seconds each test may run (default: 10)
@@ -357,7 +357,7 @@ struct OptionUse {
 };
 
 /** Every option, by each command and mode it takes effect in (docs/build.md, Options); check_mode_options judges. */
-constexpr std::array<OptionUse, 15> OPTION_USES = {{
+constexpr std::array<OptionUse, 14> OPTION_USES = {{
     {"--release", "deps emit check build run test query", OptionMode::Project, "a single file has no profiles"},
     {"--no-debug-info", "build run test", OptionMode::Any, ""},
     {"--root", "deps emit check build run query", OptionMode::File, "a project's sources are in source/"},
@@ -366,8 +366,7 @@ constexpr std::array<OptionUse, 15> OPTION_USES = {{
     {"--cc --cflag", "deps emit check build run test query", OptionMode::Any, ""},
     {"--c-visibility --warn-c-names --warn-unused-imports -Werror", "emit check build run test query", OptionMode::Any,
      ""},
-    {"-j", "run", OptionMode::Any, ""},
-    {"-j", "build test", OptionMode::Project, "a single file's 'cove build' is one compiler call"},
+    {"-j", "build run test", OptionMode::Any, ""},
     {"--filter --timeout --bench", "test", OptionMode::Any, ""},
     {"--tests", "check", OptionMode::Project, "a single file has no test files"},
     {"--index --extract", "check", OptionMode::Any, ""},
@@ -792,7 +791,10 @@ bool write_debug_names(const cove::Program &program, const std::string &exe) {
     return cove::write_file(exe + ".cove-names", text);
 }
 
-/** Generate C into `out_dir` and, if `exe` is not empty, compile it. */
+/**
+ * Generate a single file's C into `out_dir` and, if `exe` is not empty, compile it as `cove run` does: only what
+ * changed, into `out_dir/obj`, at most `-j` files at once.
+ */
 bool build(const Options &opts, cove::Program &program, const std::string &out_dir, const std::string &exe) {
     std::vector<std::string> c_files;
     cove::CcCommand cmd;
@@ -802,8 +804,12 @@ bool build(const Options &opts, cove::Program &program, const std::string &out_d
         return false;
     }
 
+    // As in `cove run` on a file, the --cflags reach the link too, such as -L or -fsanitize=address.
+    cmd.ldflags.insert(cmd.ldflags.begin(), opts.cflags.begin(), opts.cflags.end());
+
     return exe.empty() ||
-           (cove::compile_and_link(cmd, c_files, exe) && write_debug_names(program, exe));
+           (cove::compile_incrementally(cmd, c_files, out_dir + "/obj", exe, opts.jobs) &&
+            write_debug_names(program, exe));
 }
 
 /**
@@ -888,7 +894,7 @@ int build_and_run(const Options &opts, cove::Program &program) {
     cove::CcCommand cmd;
     bool ok = make_cc_command(opts, cove::Project{}, cove::Profile{}, dir + "/c", program, cmd);
 
-    // As in `cove build`'s single compiler call, the --cflags reach the link too, such as -L or -fsanitize=address.
+    // As in `cove build` on a file, the --cflags reach the link too, such as -L or -fsanitize=address.
     cmd.ldflags.insert(cmd.ldflags.begin(), opts.cflags.begin(), opts.cflags.end());
 
     if (ok && generate_c(program, cmd, dir + "/c", c_files, false, nullptr, {}) &&
