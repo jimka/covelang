@@ -536,19 +536,22 @@ const std::regex FLOATING_CONSTANT(R"((([0-9]('?[0-9])*)?\.[0-9]('?[0-9])*([eE][
                                    R"([pP][+-]?[0-9]('?[0-9])*)[fFlL]?)");
 
 /** A character constant of one character, plain or prefixed, with C23's escape sequences (6.4.4.5). */
-const std::regex ONE_CHARACTER(R"([uUL]?'(\\([0-7]{1,3}|x[0-9a-fA-F]+|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)|[^\\'])')");
+const std::regex ONE_CHARACTER(R"((u8|[uUL])?'(\\([0-7]{1,3}|x[0-9a-fA-F]+|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)|[^\\'])')");
 
 /**
- * True if the character constant `text` holds several characters (spec 7.1): bytes or escape sequences of a plain
- * constant, UTF-8 sequences or escape sequences of a prefixed one.
+ * True if the character constant `text` holds several characters (spec 7.1): bytes or escape sequences of a plain or
+ * `u8` constant, UTF-8 sequences or escape sequences of another prefixed one.
  */
 bool several_characters(std::string text) {
-    if (!text.starts_with('\'')) {
+    if (!text.starts_with('\'') && !text.starts_with("u8")) {
         std::erase_if(text, [](unsigned char c) { return (c & 0xC0) == 0x80; });  // a UTF-8 sequence counts once
     }
 
     return text.size() > text.find('\'') + 2 && !std::regex_match(text, ONE_CHARACTER);
 }
+
+/** A universal character name beyond ASCII, which UTF-8 encodes in several code units. */
+const std::regex BEYOND_ASCII(R"(\\(u(?!00[0-7])|U(?!000000[0-7])))");
 
 /** The error for a literal token that the supported C leaves out, else "" (spec 2.4, 7.1). */
 std::string literal_error(const Token &token) {
@@ -569,12 +572,11 @@ std::string literal_error(const Token &token) {
                                        "'u', 'l', 'll', 'wb' or 'uwb' in either case (spec 7.1)";
     }
 
-    if (text.starts_with("u8")) {
-        return token.kind == TokenKind::StringLiteral
-                   ? "a 'u8' string literal is not Cove; write a plain literal, \"…\", which clang encodes in UTF-8, or "
-                     "a Str with std (spec 2.4)"
-                   : "a 'u8' character constant is not Cove, as 'u8' string literals are not; write the unsigned char "
-                     "it is, '(unsigned char)'a'' (spec 2.4)";
+    // C23 6.4.4.5: a `u8` character constant holds one UTF-8 code unit.
+    if (token.kind == TokenKind::CharLiteral && text.starts_with("u8") &&
+        (several_characters(text) || std::regex_search(text, BEYOND_ASCII))) {
+        return "'" + text + "' needs several UTF-8 code units, and a 'u8' character constant holds one: write 'U'é'', "
+                            "or a string for its UTF-8 (spec 7.1)";
     }
 
     if (token.kind == TokenKind::CharLiteral && several_characters(text)) {

@@ -1340,9 +1340,9 @@ fails "expected module name" "$COVE" check --index
 [[ $(tail -n 1 <<<"$stderr") == "cove: note: no index: source/main.cove:1:1: cannot find module 'nothing'"* ]]
 rm source/other.cove
 # A token the supported C leaves out stops the check once every file is lexed, before a syntax error after it.
-printf 'const char *s = u8"x";\nint x = ;\n\nint main() {\n    return 0;\n}\n' >source/main.cove
-fails "a 'u8' string literal is not Cove" "$COVE" check --index
-[[ $(tail -n 1 <<<"$stderr") == "cove: note: no index: source/main.cove:1:17: a 'u8' string literal is not Cove"* ]]
+printf "int s = 'ab';\\nint x = ;\\n\\nint main() {\\n    return 0;\\n}\\n" >source/main.cove
+fails "''ab'' holds several characters" "$COVE" check --index
+[[ $(tail -n 1 <<<"$stderr") == "cove: note: no index: source/main.cove:1:9: ''ab'' holds several characters"* ]]
 # A body's syntax error, which `cove check` goes on past, before a name resolution error, which stops it.
 printf 'int main() {\n    int y = ;\n    return 0;\n}\n\nint f(void) {\n    return nope::x;\n}\n' >source/main.cove
 fails "unknown module 'nope'" "$COVE" check --index

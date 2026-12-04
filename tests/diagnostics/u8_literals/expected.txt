@@ -1,4 +1,0 @@
-main.cove:8:25: error: a 'u8' string literal is not Cove; write a plain literal, "…", which clang encodes in UTF-8, or a Str with std (spec 2.4)
-main.cove:9:33: error: a 'u8' string literal is not Cove; write a plain literal, "…", which clang encodes in UTF-8, or a Str with std (spec 2.4)
-main.cove:10:23: error: a 'u8' character constant is not Cove, as 'u8' string literals are not; write the unsigned char it is, '(unsigned char)'a'' (spec 2.4)
-main.cove:17:27: error: a 'u8' string literal is not Cove; write a plain literal, "…", which clang encodes in UTF-8, or a Str with std (spec 2.4)
