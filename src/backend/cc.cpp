@@ -398,6 +398,22 @@ std::vector<char *> c_argv(const std::vector<std::string> &argv) {
     return args;
 }
 
+/**
+ * Link `objects` into `exe` with `cmd`'s compiler and link flags.
+ *
+ * @returns false after reporting how the C compiler failed (report_cc_failure).
+ */
+bool link_objects(const CcCommand &cmd, const std::vector<std::string> &objects, const std::string &exe) {
+    std::vector<std::string> argv = cmd.cc;
+    argv.insert(argv.end(), objects.begin(), objects.end());
+    argv.insert(argv.end(), {"-o", exe});
+    argv.insert(argv.end(), cmd.ldflags.begin(), cmd.ldflags.end());
+
+    int status = run_and_wait(argv, "", "");
+
+    return status == 0 || report_cc_failure(cmd, status);
+}
+
 } // namespace
 
 int exit_status(int wait_status) {
@@ -591,18 +607,6 @@ bool pkg_config(const std::string &option, const std::string &package, std::vect
     return true;
 }
 
-bool compile_and_link(const CcCommand &cmd, const std::vector<std::string> &c_files, const std::string &exe) {
-    std::vector<std::string> argv = cmd.cc;
-    argv.insert(argv.end(), cmd.cflags.begin(), cmd.cflags.end());
-    argv.insert(argv.end(), c_files.begin(), c_files.end());
-    argv.insert(argv.end(), {"-o", exe});
-    argv.insert(argv.end(), cmd.ldflags.begin(), cmd.ldflags.end());
-
-    int status = run_and_wait(argv, "", "");
-
-    return status == 0 || report_cc_failure(cmd, status);
-}
-
 bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> &c_files, const std::string &obj_dir,
                            const std::string &exe, int jobs) {
     std::error_code ec;
@@ -673,9 +677,7 @@ bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> 
         return true;
     }
 
-    CcCommand link{.cc = cmd.cc, .cflags = {}, .ldflags = cmd.ldflags};
-
-    return compile_and_link(link, objects, exe) && remove_stale_objects(obj_dir + "/objects", objects, linked);
+    return link_objects(cmd, objects, exe) && remove_stale_objects(obj_dir + "/objects", objects, linked);
 }
 
 } // namespace cove

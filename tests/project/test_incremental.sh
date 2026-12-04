@@ -127,10 +127,19 @@ test "$status" -eq 2
 fails "'-j' needs a positive number" "$COVE" build -j x
 test "$status" -eq 2
 
-"$COVE" build source/main.cove -d out -o single
+# A single file compiles as a project does: at most -j files at once, into obj beside its C, only what changed.
+"$COVE" build source/main.cove -d out -o single -j 2
 prints "hello from edited" ./single
 test ! -e obj
-test ! -e out/obj
+test -f out/obj/main.o -a -f out/obj/net__greet.o
+before=$(stamps out/obj)
+"$COVE" build source/main.cove -d out -o single
+test "$(stamps out/obj)" = "$before"
+sed -i 's/from edited/from single/' source/net/greet.cove
+"$COVE" build source/main.cove -d out -o single
+prints "hello from single" ./single
+[ "$(comm -13 <(echo "$before") <(stamps out/obj) | grep -c '\.o ')" -eq 1 ]
+sed -i 's/from single/from edited/' source/net/greet.cove
 
 # A header the dependency file lists that is gone once its object compiled is a warning: that object is compiled again
 # on every build. The wrapper removes it after compiling main.c.
