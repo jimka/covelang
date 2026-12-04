@@ -153,7 +153,6 @@ Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explai
 | `#define u8 unsigned char` | `typedef unsigned char u8;` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | `#define _GNU_SOURCE` at the top of the file, or another feature-test or configuration macro | `-D_GNU_SOURCE` in `cflags` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | A macro that has to stay a macro, an `#undef`, or `#pragma push_macro` and `pop_macro` | The same lines in a C header, brought in with `import c` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
-| `u8"é"` or `u8'a'` | `"é"`, which clang encodes in UTF-8, or `(unsigned char)'a'` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 | `q.at(1)`, a member call that a header's function-like macro replaces, as `#define at(i) v[i]` | What the macro expands to, `q.v[1]`; or `(q.at)(1)` for a member `at` the macro hides | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
 
 [Spec 7.1](spec.md#71-supported-c) lists the C a Cove file holds, and [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) the rules for C headers.
