@@ -36,11 +36,6 @@ constexpr const char *HEADERS_FILE = "cove-c-headers.c";
 /** The file in the generated C's directory that keeps what the last run read from the headers; see save_cache. */
 constexpr const char *CACHE_FILE = "cove-c-headers.cache";
 
-/** How the header cache's `tag` line says a C tag with a name of its own was made; one without is anonymous. */
-constexpr int TAG_SHARED = 0;    // TypeTable::c_tag, the tag Cove source shares
-constexpr int TAG_DISTINCT = 1;  // TypeTable::distinct_c_tag
-constexpr int TAG_DECLARED = 2;  // TypeTable::declared_c_tag
-
 /** The file in the generated C's directory that keeps libclang's answers to questions; see save_answers. */
 constexpr const char *ANSWERS_FILE = "cove-c-macros.cache";
 
@@ -345,11 +340,46 @@ std::vector<std::string> word_parts(std::string_view word, char separator) {
 }
 
 /**
+ * A C tag as a context's parse meets it: what register_tag makes or finds its TagInfo by, and the members and enum type
+ * that parse reads, so that the context's cache section holds what its parse alone gives, whatever contexts came first.
+ */
+struct MetTag {
+    TagKind kind = TagKind::Struct;
+    bool defined = false;                 // the parse reads its definition, at `place`
+    bool own_name = false;                // `struct tm`, not a typedef's name, `div_t`, nor none
+    std::string usr;
+    std::string name;                     // its own name, else its typedef's, else empty
+    CPlace place;                         // the definition's, else the declaration's, with its doc comment
+    std::vector<Field> fields;            // as this parse reads them; none for an enum or a tag it does not define
+    const SemType *underlying = nullptr;  // an enum's integer type, as libclang gives it; null for none
+    bool too_large = false;               // an enum whose values fit no integer type (-Wenum-too-large)
+    TagInfo *tag = nullptr;               // what register_tag gave
+};
+
+/** What a context's parse read besides its Context: its tags, macros and files, which its cache section holds. */
+struct ContextRecord {
+    std::vector<MetTag> tags;                  // in the order the parse first met each; a section's tag index is 1 more
+    std::set<std::string> macros;              // every macro its C file defines, also one a later line undefines
+    std::map<std::string, std::string> files;  // each file it read, `<assert.h>`'s too, by path: the digest of its text
+    bool asserts = false;                      // it has a system header's `assert`, which sets Program::c_assert_file
+    std::string digest;                        // context_digest's; the answers about this C file are kept under it
+};
+
+/** The key `_tags` holds a tag by: its USR, and a definition's place after it, as each definition has a TagInfo. */
+std::string tag_key(const MetTag &met) {
+    std::string at = met.place.file + ":" + std::to_string(met.place.line) + ":" + std::to_string(met.place.col);
+
+    return met.defined ? met.usr + " " + at : met.usr;
+}
+
+/**
  * Reads each module's `import c` headers through libclang into CDeclarations and C tags, sharing identical files. A
  * declaration belongs to the header lines its file has: with transitive visibility the line whose `#include` first
  * brought the file in, and with strict visibility every line whose header reaches it through private files. A tag is
- * shared by every file, and its members are read from the first file that defines it. Each file is parsed a second time
- * with a probe per object-like macro a file defines, which types those that are expressions (spec 2.4).
+ * shared by every file, and its members are read from the first file that defines it. Each context's parse also records
+ * every tag it meets with the members and enum type it reads itself (ContextRecord), which its cache section holds.
+ * Each file is parsed a second time with a probe per object-like macro a file defines, which types those that are
+ * expressions (spec 2.4).
  */
 class HeaderReader {
 public:
@@ -392,7 +422,7 @@ public:
     HeaderReader &operator=(const HeaderReader &) = delete;
 
     bool read_exports(Module &module);
-    bool load_cache();
+    void load_cache();
     bool save_cache();
     const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags,
                            const RoleProbe *probe, bool warnings = false);
@@ -412,12 +442,19 @@ private:
     std::string context_source(const std::vector<CHeaderLine> &lines) const;
     CXTranslationUnit question_unit(const std::string &key, const std::string &source, bool warnings);
     MacroAnswer read_answer(CXTranslationUnit unit, const RoleProbe *probe);
-    std::string encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags);
-    MacroAnswer decoded(const std::string &text, const std::vector<TagInfo *> &cove_tags);
-    std::string cache_key();
-    void read_entries(Words &in);
-    void read_tag_fields(Words &in, TagInfo &tag, const std::vector<const SemType *> &types);
-    void write_entries(std::ostream &head, std::ostream &body);
+    std::string encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags,
+                        const std::vector<MetTag> &tags);
+    MacroAnswer decoded(const std::string &text, const std::vector<TagInfo *> &cove_tags,
+                        const std::vector<MetTag> &tags);
+    std::string cache_key() const;
+    bool load_context(const std::string &key, Context &out);
+    const std::string &current_digest(const std::string &path);
+    std::string context_digest(const std::string &key, const ContextRecord &record) const;
+    void read_entries(Words &in, Context &context, ContextRecord &record);
+    void read_tag_fields(Words &in, std::vector<Field> &out,
+                         const std::function<TagInfo *(const std::string &)> &tag_at,
+                         const std::vector<const SemType *> &types);
+    std::string context_section(const Context &context, const ContextRecord &record) const;
     const SemType *read_type(Words &in, const std::function<TagInfo *(const std::string &)> &tag,
                              const std::vector<const SemType *> &types);
     static size_t write_type(const SemType *type, std::ostream &out, std::unordered_map<const SemType *, size_t> &ids,
@@ -441,6 +478,7 @@ private:
     const SemType *convert_unqualified(CXType type);
     const SemType *convert_function(CXType type);
     TagInfo &tag_of(CXCursor declaration);
+    TagInfo &register_tag(const MetTag &met);
     void collect_fields(CXType record, std::vector<Field> &out);
     std::string assert_file();
     void note_contents(CXTranslationUnit unit, CXFile file);
@@ -456,11 +494,15 @@ private:
     std::string _command_line;           // the lines the -D and -U flags amount to (command_line_source)
     unsigned _command_lines = 0;         // its number of lines, which come first in every in-memory file
     std::string _key;                    // the cache's key; empty when the cache is off (cache_key)
-    std::vector<std::string> _contexts;  // the keys of Program::c_contexts, in the order the modules read them
     std::map<std::string, std::string> _files;  // every file a parse of this run read: the digest of what it read
+    std::string _cache_text;  // the cache file as load_cache read it, which _sections view
+    std::unordered_map<std::string, std::string_view> _sections;  // each context's section, by its key's digest
+    std::unordered_map<const Context *, ContextRecord> _records;  // each context's, parsed or read from its section
+    ContextRecord *_record = nullptr;               // the context being parsed; null in a question
+    std::unordered_map<std::string, size_t> _met;   // its parse's tags by tag_key: their index in _record->tags
+    std::unordered_map<std::string, std::string> _current;  // current_digest's, by path
+    std::vector<std::string> _assert_files;         // the files assert_file's parse read
     std::vector<std::pair<std::string, const std::string *>> _unsaved;  // name_unsaved_headers: names and texts
-    std::unordered_map<const TagInfo *, size_t> _tag_ids{{nullptr, 0}};   // save_cache: each tag's index
-    std::unordered_map<const SemType *, size_t> _type_ids{{nullptr, 0}};  // save_cache: each type's index
     Context *_out = nullptr;  // the entries of the file being read
     size_t _headers = 0;      // its number of header lines
     CXFile _own_file = nullptr;     // the in-memory file, which holds the `-D` flags' lines
@@ -470,9 +512,9 @@ private:
     std::vector<CXSourceLocation> _too_large;  // the enums the header parse warns of (report_header_errors)
     bool _assert_read = false;  // Program::c_assert_file is set (record)
     bool _fixed_enum = false;   // the enum whose constants are being read has a fixed underlying type (record)
+    bool _parsed_any = false;   // this run parsed a C file, so save_cache writes the cache
     std::unordered_map<std::string, TagInfo *> _tags;  // by USR, the same in every unit, and a definition's place
     std::unordered_map<std::string, std::vector<CPlace>> _definitions;  // each USR's definitions read (tag_of)
-    std::vector<TagInfo *> _tag_list{nullptr};  // the header cache's tags by index, read or written
     std::unordered_map<std::string, MacroAnswer> _answers;  // this run's, by the question's digest
     std::map<std::string, std::string> _encoded;  // each answer of this run as save_answers writes it, "" if not kept
     std::unordered_map<std::string, std::string> _cached;  // the answers load_answers read, as save_answers wrote them
@@ -1169,10 +1211,15 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
     CPlace place = place_of(cursor);
     c->command_line = place.file == _path && place.line <= _command_lines;
 
-    // Whether a system header's `assert` is the C implementation's needs the file of `<assert.h>`'s (spec 7.4).
-    if (c->kind == CKind::Macro && c->system && name == "assert" && !_assert_read) {
-        _assert_read = true;
-        _program.c_assert_file = assert_file();
+    // Whether a system header's `assert` is the C implementation's needs the file of `<assert.h>`'s (spec 7.4), which
+    // a run asks once; each context that has one lists that parse's files.
+    if (c->kind == CKind::Macro && c->system && name == "assert") {
+        if (!_assert_read) {
+            _assert_read = true;
+            _program.c_assert_file = assert_file();
+        }
+
+        _record->asserts = true;
     }
 
     // A macro of the module's own has no place in a header; cove check --index places it in the module's file.
@@ -1711,6 +1758,7 @@ void HeaderReader::read_macros(CXIndex index, CXTranslationUnit unit, const std:
     for (CXCursor cursor : cursors) {
         std::string name = take(clang_getCursorSpelling(cursor));
         _program.c_macros.insert(name);
+        _record->macros.insert(name);
         definitions.push_back({cursor, name, macro_shape(cursor)});
     }
 
@@ -1869,65 +1917,104 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
         }
     }
 
-    std::string usr = take(clang_getCursorUSR(declaration));
     CXCursor definition = clang_getCursorDefinition(declaration);
-    bool defined = clang_Cursor_isNull(definition) == 0;
-    CPlace place = place_of(defined ? definition : declaration);
-    std::string at = " " + place.file + ":" + std::to_string(place.line) + ":" + std::to_string(place.col);
-    auto [entry, is_new] = _tags.try_emplace(defined ? usr + at : usr, nullptr);
+    MetTag met;
+    met.defined = clang_Cursor_isNull(definition) == 0;
+    CXCursor shown = met.defined ? definition : declaration;
+    CXCursorKind cursor_kind = clang_getCursorKind(declaration);
+    met.kind = cursor_kind == CXCursor_UnionDecl  ? TagKind::Union
+               : cursor_kind == CXCursor_EnumDecl ? TagKind::Enum
+                                                  : TagKind::Struct;
+    met.usr = take(clang_getCursorUSR(declaration));
+    met.place = place_of(shown);
+    std::string name = take(clang_getCursorSpelling(declaration));
 
-    if (is_new) {
-        CXCursorKind cursor_kind = clang_getCursorKind(declaration);
-        TagKind kind = cursor_kind == CXCursor_UnionDecl  ? TagKind::Union
-                       : cursor_kind == CXCursor_EnumDecl ? TagKind::Enum
-                                                          : TagKind::Struct;
-        std::string name = take(clang_getCursorSpelling(declaration));
+    // libclang spells an own-named tag `struct tm`, a typedef-named one `div_t`, others `struct (unnamed at …)`.
+    met.own_name = spelling == std::string(tag_keyword(met.kind)) + " " + name;
+    met.name = met.own_name ? name : spelling.find(' ') == std::string::npos ? spelling : "";
+    std::string key = tag_key(met);
 
-        // libclang spells a tag with a name of its own as `struct tm`, a typedef-named one as the typedef, `div_t`,
-        // and an unnamed one as `struct (unnamed at …)`.
-        bool own_name = spelling == std::string(tag_keyword(kind)) + " " + name;
-        std::string typedef_name = spelling.find(' ') == std::string::npos ? spelling : "";
-        std::vector<CPlace> &definitions = _definitions[usr];
-        entry->second = !own_name             ? &_types.anonymous_c_tag(kind, typedef_name)
-                        : !defined            ? &_types.declared_c_tag(kind, name)
-                        : definitions.empty() ? &_types.c_tag(kind, name)
-                                              : &_types.distinct_c_tag(kind, name);
-        entry->second->c_place = place;
-        entry->second->c_place.doc = documented(defined ? definition : declaration, place.line);
-        entry->second->c_definitions = own_name && !defined ? definitions : std::vector<CPlace>{};
-
-        // A definition goes to the tag of the parses that only declare its kind and name, whichever is read first.
-        if (auto declared = _tags.find(usr); own_name && defined && declared != _tags.end()) {
-            declared->second->c_definitions.push_back(place);
-        }
-
-        if (own_name && defined) {
-            definitions.push_back(place);
-        }
-
-        // An enum declared but not defined without a fixed type has none: it keeps the silent unknown, as C reports
-        // its use (spec 7.4).
-        CXType integer = clang_getEnumDeclIntegerType(defined ? definition : declaration);
-        const SemType *underlying = integer.kind != CXType_Invalid ? convert(integer) : nullptr;
-
-        // An enum whose values exceed every integer type gets one from clang that truncates them, with a warning.
-        auto warned = [&](auto at) { return clang_equalLocations(at, clang_getCursorLocation(definition)) != 0; };
-
-        if (defined && std::ranges::any_of(_too_large, warned)) {
-            entry->second->underlying = _types.too_large_enum(entry->second->name);
-        } else if (underlying != nullptr && underlying->kind == SemKind::Builtin && is_integer(underlying)) {
-            entry->second->underlying = underlying;
-        }
+    // A context's parse records each tag once, so a struct that points to itself stops here.
+    if (auto known = _met.find(key); _record != nullptr && known != _met.end()) {
+        return *_record->tags[known->second].tag;
     }
 
-    TagInfo &tag = *entry->second;
+    met.place.doc = documented(shown, met.place.line);
 
-    if (tag.kind != TagKind::Enum && tag.fields_state != FieldsState::Built && defined) {
+    // An enum declared but not defined without a fixed type has none, as C reports its use (spec 7.4); one whose
+    // values exceed every integer type gets clang's, which truncates them, with a warning.
+    CXType integer = clang_getEnumDeclIntegerType(shown);
+    const SemType *underlying = integer.kind != CXType_Invalid ? convert(integer) : nullptr;
+    auto warned = [&](auto at) { return clang_equalLocations(at, clang_getCursorLocation(definition)) != 0; };
+    met.too_large = met.defined && std::ranges::any_of(_too_large, warned);
+    met.underlying = underlying != nullptr && underlying->kind == SemKind::Builtin && is_integer(underlying)
+                         ? underlying
+                         : nullptr;
+    TagInfo &tag = register_tag(met);
+    bool build = tag.kind != TagKind::Enum && tag.fields_state != FieldsState::Built && met.defined;
+
+    if (build) {
         tag.fields_state = FieldsState::Built;  // before the fields, so a struct that points to itself stops here
-        collect_fields(clang_getCursorType(definition), tag.fields);
+    }
+
+    if (_record == nullptr) {
+        if (build) {
+            collect_fields(clang_getCursorType(definition), tag.fields);
+        }
+
+        return tag;
+    }
+
+    // Every tag a context defines gets the members its own parse reads, also one an earlier context built, so its
+    // section holds what its parse alone gives (ContextRecord); the program's tag keeps the first context's.
+    size_t index = _record->tags.size();
+    _met.emplace(key, index);
+    met.tag = &tag;
+    _record->tags.push_back(std::move(met));
+
+    if (tag.kind != TagKind::Enum && _record->tags[index].defined) {
+        std::vector<Field> fields;  // collect_fields may meet more tags, which grow _record->tags
+        collect_fields(clang_getCursorType(definition), fields);
+        _record->tags[index].fields = std::move(fields);
+    }
+
+    if (build) {
+        tag.fields = _record->tags[index].fields;
     }
 
     return tag;
+}
+
+/**
+ * The TagInfo of `met`, made the first time its key is met (tag_key): the first definition of a USR is the tag Cove
+ * source shares, a later one distinct, and a tag only declared lists the definitions read before it and after it.
+ */
+TagInfo &HeaderReader::register_tag(const MetTag &met) {
+    auto [entry, is_new] = _tags.try_emplace(tag_key(met), nullptr);
+
+    if (is_new) {
+        std::vector<CPlace> &definitions = _definitions[met.usr];
+        entry->second = !met.own_name         ? &_types.anonymous_c_tag(met.kind, met.name)
+                        : !met.defined        ? &_types.declared_c_tag(met.kind, met.name)
+                        : definitions.empty() ? &_types.c_tag(met.kind, met.name)
+                                              : &_types.distinct_c_tag(met.kind, met.name);
+        entry->second->c_place = met.place;
+        entry->second->c_definitions = met.own_name && !met.defined ? definitions : std::vector<CPlace>{};
+        entry->second->underlying = met.too_large              ? _types.too_large_enum(entry->second->name)
+                                    : met.underlying != nullptr ? met.underlying
+                                                                : entry->second->underlying;
+
+        // A definition goes to the tag of the parses that only declare its kind and name, whichever is read first.
+        if (auto declared = _tags.find(met.usr); met.own_name && met.defined && declared != _tags.end()) {
+            declared->second->c_definitions.push_back(met.place);
+        }
+
+        if (met.own_name && met.defined) {
+            definitions.push_back(met.place);
+        }
+    }
+
+    return *entry->second;
 }
 
 /**
@@ -1943,8 +2030,10 @@ void HeaderReader::collect_fields(CXType record, std::vector<Field> &out) {
 
         if (clang_Cursor_isAnonymousRecordDecl(clang_getTypeDeclaration(type)) != 0) {
             TagInfo &inner = tag_of(clang_getTypeDeclaration(type));
+            const std::vector<Field> &members =
+                _record == nullptr ? inner.fields : std::ranges::find(_record->tags, &inner, &MetTag::tag)->fields;
 
-            for (Field member : inner.fields) {
+            for (Field member : members) {
                 member.anonymous = &inner;
                 out.push_back(std::move(member));
             }
@@ -2209,9 +2298,13 @@ bool HeaderReader::read_exports(Module &module) {
         entry->second.names.resize(lines.size() + EXTRA_ENTRIES);
         entry->second.hidden.resize(lines.size());
 
-        if (!parse(lines, key.starts_with("\n"), entry->second)) {
+        // A C file whose cache section still holds is read from it, so a change reads again only what it reaches.
+        if (!load_context(key, entry->second) && !parse(lines, key.starts_with("\n"), entry->second)) {
             return false;
         }
+
+        ContextRecord &record = _records.at(&entry->second);
+        record.digest = context_digest(key, record);
     }
 
     module.c_context = &entry->second;
@@ -2346,6 +2439,8 @@ bool HeaderReader::parse(const std::vector<CHeaderLine> &lines, bool strict, Con
     }
 
     if (ok) {
+        _record = &_records[&out];
+        _met.clear();
         _out = &out;
         _strict = strict;
         _lines_of.clear();
@@ -2366,6 +2461,18 @@ bool HeaderReader::parse(const std::vector<CHeaderLine> &lines, bool strict, Con
         clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_declaration, this);
         read_macros(index, unit, source);
         read_reliance(unit, lines, includes);
+
+        // Its section lists the files its parse read, and `<assert.h>`'s when it has a system header's assert.
+        for (const std::string &read : out.files) {
+            _record->files.emplace(read, _files.at(read));
+        }
+
+        for (const std::string &read : _record->asserts ? _assert_files : std::vector<std::string>{}) {
+            _record->files.emplace(read, _files.at(read));
+        }
+
+        _record = nullptr;
+        _parsed_any = true;
     }
 
     if (unit != nullptr) {
@@ -2379,23 +2486,12 @@ bool HeaderReader::parse(const std::vector<CHeaderLine> &lines, bool strict, Con
 }
 
 /**
- * The cache's key: reader_identity, libclang's flags without the generated C's directory and
- * each distinct context, in the order the modules read them, which `_contexts` receives; each part after its length, so
- * that different lists never give the same text. Empty, which turns the cache off, when no module has a C file to
- * read or the executable cannot be read.
+ * The cache's key: reader_identity and libclang's flags without the generated C's directory, each part after its
+ * length, so that different lists never give the same text: what every section depends on besides its own C file.
+ * Empty, which turns the cache off, when the executable cannot be read.
  */
-std::string HeaderReader::cache_key() {
-    for (const auto &module : _program.modules) {
-        std::string key;
-
-        context(*module, key);
-
-        if (!key.empty() && std::ranges::find(_contexts, key) == _contexts.end()) {
-            _contexts.push_back(key);
-        }
-    }
-
-    std::string identity = _contexts.empty() ? "" : reader_identity();
+std::string HeaderReader::cache_key() const {
+    std::string identity = reader_identity();
     std::vector<std::string> parts{identity};
 
     // The generated C's directory is left out, so that `cove run`, which builds in a new one each time, finds its
@@ -2404,7 +2500,6 @@ std::string HeaderReader::cache_key() {
         parts.emplace_back(arg == _c_dir ? "" : arg);
     }
 
-    parts.insert(parts.end(), _contexts.begin(), _contexts.end());
     std::string key;
 
     for (const std::string &part : parts) {
@@ -2415,30 +2510,87 @@ std::string HeaderReader::cache_key() {
 }
 
 /**
- * Fill `program.c_contexts`, the C tags and `program.c_macros` from the cache file, when save_cache wrote it whole and with this
- * run's key, and every file it lists still has the content the parses read then.
- *
- * @returns true if the cache was read; false leaves everything as it was.
+ * Read the cache file's key and predefined macros, and find each context's section (load_context), when the file is
+ * whole and was written with this run's key; set `program.c_headers_digest`.
  */
-bool HeaderReader::load_cache() {
-    _key = cache_key();
-    std::string text;
+void HeaderReader::load_cache() {
+    auto has_c_file = [this](const std::unique_ptr<Module> &module) {
+        std::string key;
+        context(*module, key);
 
-    if (_key.empty() || !read_file(_cache_path, text)) {
-        return false;
+        return !key.empty();
+    };
+
+    // A program with no C file never calls libclang, which cache_key asks for its version.
+    bool any = std::ranges::any_of(_program.modules, has_c_file);
+    _key = any ? cache_key() : "";
+    _program.c_headers_digest = any ? _key : "none";
+
+    if (_key.empty() || !read_file(_cache_path, _cache_text)) {
+        return;
     }
 
     // The first line is the digest of the rest, so a file that was edited or cut short is not read.
-    size_t end = std::min(text.find('\n'), text.size());
-    std::string_view rest = std::string_view(text).substr(end);
+    size_t end = std::min(_cache_text.find('\n'), _cache_text.size());
+    std::string_view rest = std::string_view(_cache_text).substr(end);
     Words in(rest);
-    std::string first_line = text.substr(0, end);
     std::string word;
-    size_t count = 0;
 
-    if (first_line != text_digest(rest) || !in.read(word, count) || word != _key) {
+    if (_cache_text.substr(0, end) != text_digest(rest) || !in.read(word) || word != _key) {
+        return;
+    }
+
+    // The predefined macros, then per context `context <digest of its key> <size>` and its section of `size` bytes.
+    while (in.read(word)) {
+        std::string name;
+        size_t size = 0;
+
+        if (word == "pmacro" && in.read(size, name)) {
+            CName &macro = _program.predefined_macros.macros[name] =
+                CName{.type = _types.unknown(), .kind = CKind::Macro};
+            macro.function_like = size != 0;  // the word is 0 or 1
+            _program.c_macros.insert(name);
+        } else if (word == "context" && in.read(name, size)) {
+            in.skip();  // the newline before the section
+            _sections.emplace(name, in.take(size));
+        }
+    }
+}
+
+/**
+ * The digest a parse would read `path` with now: of its `--unsaved` text, else of the file; "" when it cannot be read.
+ * Once a run per file, as many C files read the same headers.
+ */
+const std::string &HeaderReader::current_digest(const std::string &path) {
+    auto [found, fresh] = _current.try_emplace(path);
+
+    if (fresh) {
+        const std::string *unsaved = unsaved_text(path);
+        std::string text;
+        found->second = unsaved != nullptr ? text_digest(*unsaved) : read_file(path, text) ? text_digest(text) : "";
+    }
+
+    return found->second;
+}
+
+/**
+ * Fill `out`, the C file of `key`, from its section of the cache file, registering its tags as its parse would, when
+ * the section is there and every file it lists still has the digest its parse read.
+ *
+ * @returns true if the section was read; false leaves `out` and the tags as they were.
+ */
+bool HeaderReader::load_context(const std::string &key, Context &out) {
+    auto section = _sections.find(text_digest(key));
+
+    if (section == _sections.end()) {
         return false;
     }
+
+    Words in(section->second);
+    std::string word;
+    size_t count = 0;
+    std::map<std::string, std::string> files;
+    in.read(word, count);
 
     for (size_t i = 0; i < count; ++i) {
         std::string digest;
@@ -2446,38 +2598,50 @@ bool HeaderReader::load_cache() {
         in.skip();  // the space before the path, which may contain spaces
         std::string path = in.line();
 
-        // The text the parses read: the editor's when `--unsaved` gives one (unsaved_c_files).
-        const std::string *unsaved = unsaved_text(path);
-        std::string contents;
-
-        bool changed = unsaved == nullptr ? !read_file(path, contents) || text_digest(contents) != digest
-                                          : text_digest(*unsaved) != digest;
-
-        if (changed) {
+        if (current_digest(path) != digest) {
             return false;
         }
+
+        files.emplace(std::move(path), std::move(digest));
     }
 
-    read_entries(in);
-    _program.c_headers_digest = first_line;
+    ContextRecord &record = _records[&out];
+    record.files = std::move(files);
+    read_entries(in, out, record);
 
     return true;
 }
 
 /**
- * Read the cache file's lines after its files (write_entries): the C tags, types, enums' underlying types, members,
- * reliance, names, tags and macros.
+ * The digest of what the parse of the C file of `key` depends on, `record`'s files with their digests among them,
+ * under which the answers cache keeps the answers about that C file; empty when the cache is off.
  */
-void HeaderReader::read_entries(Words &in) {
-    std::vector<TagInfo *> &tags = _tag_list;  // by the index save_cache gave them; 0 is none
+std::string HeaderReader::context_digest(const std::string &key, const ContextRecord &record) const {
+    std::string text = _key + "\n" + std::to_string(key.size()) + "\n" + key;
+
+    for (const auto &[file, digest] : record.files) {
+        text += "\n" + digest + " " + file;
+    }
+
+    return _key.empty() ? "" : text_digest(text);
+}
+
+/**
+ * Read a context's section after its files (context_section) into `context` and `record`: its tags, which it registers,
+ * its types, members, reliance, names, tags by entry and macros.
+ */
+void HeaderReader::read_entries(Words &in, Context &context, ContextRecord &record) {
+    context.relies.resize(context.hidden.size());
     std::vector<const SemType *> types{nullptr};
-    auto tag_at = [&](const std::string &field) { return tags.at(std::stoul(field)); };
-    Context *context = nullptr;  // the context whose names follow
+    auto tag_at = [&](const std::string &field) -> TagInfo * {
+        size_t index = std::stoul(field);
+
+        return index == 0 ? nullptr : record.tags.at(index - 1).tag;
+    };
     std::string word;
 
     while (in.read(word)) {
         size_t index = 0;
-        size_t count = 0;
         size_t type = 0;
         int must_use = 0;
         int function_like = 0;
@@ -2500,85 +2664,55 @@ void HeaderReader::read_entries(Words &in) {
         std::string doc;  // a doc comment's range (range_word)
 
         if (word == "tag") {
-            int shared = 0;
-            in.read(count, shared);
-            in.skip();  // the space before the name, which may contain spaces
-            name = in.line();
-            auto kind = static_cast<TagKind>(count);
-            std::string keyword = std::string(tag_keyword(kind)) + " ";
-            std::string own = name.starts_with(keyword) ? name.substr(keyword.size()) : "";
-
-            // The name messages use (TagInfo::name): `struct tm`, `struct <anonymous>`, or a typedef's, `div_t`.
-            tags.push_back(own.empty() || own == "<anonymous>" ? &_types.anonymous_c_tag(kind, own.empty() ? name : "")
-                           : shared == TAG_DECLARED            ? &_types.declared_c_tag(kind, own)
-                           : shared == TAG_DISTINCT            ? &_types.distinct_c_tag(kind, own)
-                                                               : &_types.c_tag(kind, own));
-            _tag_ids.emplace(tags.back(), tags.size() - 1);
-        } else if (word == "usr") {
-            in.read(index);
-            in.skip();  // the space before the USR
-            name = in.line();
-            _tags.emplace(name, tags.at(index));
+            MetTag &met = record.tags.emplace_back();
+            int kind = 0;
+            in.read(kind, met.defined, met.own_name, type, met.too_large, met.place.line, met.place.col, doc);
+            in.skip();  // the space before the USR, which may contain spaces
+            met.kind = static_cast<TagKind>(kind);
+            met.underlying = types.at(type);
+            met.place.doc = read_range_word(doc);
+            met.usr = in.line();
+            met.name = in.line();  // lines of their own, as they may contain spaces too
+            met.place.file = in.line();
+            met.tag = &register_tag(met);
         } else if (word == "type") {
             types.push_back(read_type(in, tag_at, types));
-        } else if (word == "place") {
-            in.read(index);
-            CPlace &place = tags.at(index)->c_place;
-            in.read(place.line, place.col, doc);
-            place.doc = read_range_word(doc);
-            in.skip();  // the space before the file, which may contain spaces
-            place.file = in.line();
         } else if (word == "fields") {
             in.read(index);
-            read_tag_fields(in, *tags.at(index), types);
-        } else if (word == "underlying") {
-            in.read(index, type);
-            tags.at(index)->underlying = types.at(type);
-        } else if (word == "too_large") {
-            in.read(index);
-            tags.at(index)->underlying = _types.too_large_enum(tags.at(index)->name);
-        } else if (word == "cdef") {
-            in.read(index);
-            CPlace &place = tags.at(index)->c_definitions.emplace_back();
-            in.read(place.line, place.col);
-            in.skip();  // the space before the file, which may contain spaces
-            place.file = in.line();
-        } else if (word == "context") {
-            in.read(count);
-            // Contexts come in `_contexts` order, so the next one is the first the program does not have yet.
-            context = &_program.c_contexts[_contexts.at(_program.c_contexts.size())];
-            context->names.resize(count);
-            context->hidden.resize(count - EXTRA_ENTRIES);
-            context->relies.resize(count - EXTRA_ENTRIES);
+            MetTag &met = record.tags.at(index - 1);
+            read_tag_fields(in, met.fields, tag_at, types);
+
+            // The program's tag keeps the members of the first C file that defines it, as when parsing.
+            if (met.tag->fields_state != FieldsState::Built) {
+                met.tag->fields_state = FieldsState::Built;
+                met.tag->fields = met.fields;
+            }
         } else if (word == "crelies") {
             uint32_t relied = 0;
             in.read(index, relied);
-            context->relies.at(index).push_back(relied);
+            context.relies.at(index).push_back(relied);
         } else if (word == "cfile") {
             in.skip();  // the space before the path, which may contain spaces
             name = in.line();
-            context->files.insert(name);
+            context.files.insert(name);
         } else if (word == "ctag") {
             size_t tag = 0;
             in.read(index, tag);
             in.skip();  // the space before the tag, which holds one
             name = in.line();
-            context->entry(index).tags.emplace(name, CTag{tags.at(tag)});
+            context.entry(index).tags.emplace(name, CTag{record.tags.at(tag - 1).tag});
         } else if (word == "cmacro") {
             in.read(name);
             _program.c_macros.insert(name);
+            record.macros.insert(name);
         } else if (word == "assert_file") {
             in.skip();  // the space before the file, which may contain spaces
             _program.c_assert_file = in.line();
-        } else if (word == "pmacro") {
-            in.read(function_like, name);
-            CName &macro = _program.predefined_macros.macros[name] =
-                CName{.type = _types.unknown(), .kind = CKind::Macro};
-            macro.function_like = function_like != 0;
+            record.asserts = true;
         } else {
             in.read(index, type, must_use, function_like, names_type, parenthesized, params, variadic, system, c_kind,
                     addressable, command_line, shape_unknown, roles, uses, references, pastes, internal, effects);
-            CDeclarations &c = context->entry(index);
+            CDeclarations &c = context.entry(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
             CName entry{types.at(type), must_use != 0, static_cast<CKind>(c_kind), addressable != 0};
             entry.constant = read_constant(in);
@@ -2610,21 +2744,25 @@ void HeaderReader::read_entries(Words &in) {
     }
 }
 
-/** Read the rest of a `fields` line, its member count, and a line per member after it (write_entries) into `tag`. */
-void HeaderReader::read_tag_fields(Words &in, TagInfo &tag, const std::vector<const SemType *> &types) {
+/**
+ * Read the rest of a `fields` line, its member count, and a line per member after it (context_section) into `out`, with
+ * each anonymous member's tag by `tag_at`.
+ */
+void HeaderReader::read_tag_fields(Words &in, std::vector<Field> &out,
+                                   const std::function<TagInfo *(const std::string &)> &tag_at,
+                                   const std::vector<const SemType *> &types) {
     size_t count = 0;
     in.read(count);
-    tag.fields_state = FieldsState::Built;
-    tag.fields.resize(count);
+    out.resize(count);
 
-    for (Field &field : tag.fields) {
+    for (Field &field : out) {
         size_t type = 0;
-        size_t anonymous = 0;
+        std::string anonymous;
         std::string doc;
         in.read(type, field.c_place.line, field.c_place.col, field.c_type_place.line, field.c_type_place.col, anonymous,
                 field.name, doc);
         field.c_place.doc = read_range_word(doc);
-        field.anonymous = _tag_list.at(anonymous);  // 0, none, is null
+        field.anonymous = tag_at(anonymous);  // 0, none, is null
         in.skip();  // the space before the file, which may contain spaces
         field.c_place.file = in.line();
         field.c_type_place.file = in.line();  // a line of its own, as it may contain spaces too
@@ -2715,147 +2853,147 @@ size_t HeaderReader::write_type(const SemType *type, std::ostream &out,
 }
 
 /**
- * Write what this run read to the cache file: the digest of the rest, the key, and each file the parses read with the
- * digest of what they read, then write_entries' lines. A run that stops halfway leaves a file whose digest is wrong.
+ * Write the cache file when this run parsed a C file: the digest of the rest, the key, the predefined macros, then each
+ * C file's section after `context <digest of its key> <size>`. A run that stops halfway leaves a file whose digest is
+ * wrong.
  */
 bool HeaderReader::save_cache() {
-    if (_key.empty()) {
-        _program.c_headers_digest = _contexts.empty() ? "none" : "";
-
+    if (_key.empty() || !_parsed_any) {
         return true;
     }
 
-    std::ostringstream head;  // the key, the files and the tags, then the types write_type adds
-    std::ostringstream body;
-    head << '\n' << _key << ' ' << _files.size() << '\n';
+    std::ostringstream out;
+    out << '\n' << _key << '\n';
 
-    for (const auto &[file, digest] : _files) {
-        head << digest << ' ' << file << '\n';
+    // By name, as a run that read them from this file first holds them in another order.
+    const auto &predefined = _program.predefined_macros.macros;
+    auto names = predefined | std::views::keys;
+
+    for (const std::string &name : std::set<std::string>(names.begin(), names.end())) {
+        out << "pmacro " << static_cast<int>(predefined.at(name).function_like) << ' ' << name << '\n';
     }
 
-    write_entries(head, body);
-    std::string text = head.str() + body.str();
+    for (const auto &[key, context] : _program.c_contexts) {
+        std::string section = context_section(context, _records.at(&context));
+        out << "context " << text_digest(key) << ' ' << section.size() << '\n' << section;
+    }
+
+    std::string text = out.str();
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(_cache_path).parent_path(), ec);
 
-    // The cache only saves time, so a directory that cannot be made, as under a HOME of /, turns it off.
+    // The cache only saves time, so a directory that cannot be made, as under a HOME of /, turns it off, and the
+    // answers cache with it (load_answers).
     if (ec) {
+        _program.c_headers_digest = "";
+
         return true;
     }
 
-    _program.c_headers_digest = text_digest(text);
-
-    return write_file(_cache_path, _program.c_headers_digest + text);
+    return write_file(_cache_path, text_digest(text) + text);
 }
 
 /**
- * Append to `head` the C tags and the types, and to `body` the tags' places, enums' underlying types, members and
- * definitions, each context's reliance (`crelies <line> <relied line>`), names and tags by entry (Context::entry), and
- * `program.c_macros`, so that every type line comes before the lines that use it.
+ * The section of the cache file that holds the C file `context`: its files with their digests, its tags in the order
+ * its parse met them, the types the rest uses, each defined tag's members, its files, reliance, names and tags by entry
+ * (Context::entry), the macros no entry holds, and whether it has a system header's assert. Every type line comes
+ * before the lines that use it.
  */
-void HeaderReader::write_entries(std::ostream &head, std::ostream &body) {
-    // Each tag is written once, and each key _tags has for it, its USR and, for a definition, its place.
-    std::vector<TagInfo *> &tags = _tag_list;  // in index order; _tag_ids' own order follows addresses
-    auto tag_index = [this](const TagInfo *tag) { return std::to_string(_tag_ids.at(tag)); };
+std::string HeaderReader::context_section(const Context &context, const ContextRecord &record) const {
+    std::ostringstream head;  // the files and the tags, then the types write_type adds
+    std::ostringstream body;
+    std::unordered_map<const SemType *, size_t> type_ids{{nullptr, 0}};
+    std::unordered_map<const TagInfo *, size_t> tag_ids{{nullptr, 0}};  // each tag's first index
+    auto tag_index = [&](const TagInfo *tag) { return std::to_string(tag_ids.at(tag)); };
+    head << "files " << record.files.size() << '\n';
 
-    for (const auto &[usr, tag] : _tags) {
-        bool shared = _types.find_c_tag(tag->kind, without_keyword(tag->name)) == tag;
-        int made = tag->c_declared_only ? TAG_DECLARED : shared ? TAG_SHARED : TAG_DISTINCT;
+    for (const auto &[file, digest] : record.files) {
+        head << digest << ' ' << file << '\n';
+    }
 
-        if (_tag_ids.emplace(tag, _tag_ids.size()).second) {
-            tags.push_back(tag);
-            head << "tag " << static_cast<int>(tag->kind) << ' ' << made << ' ' << tag->name << '\n';
-        }
-
-        // A question's parse finds a header's tag by its USR, also after a run that read this file.
-        body << "usr " << _tag_ids.at(tag) << ' ' << usr << '\n';
+    // An enum's integer type names no tag, so its type lines come before its tag line, which a reader registers.
+    for (size_t i = 0; i < record.tags.size(); ++i) {
+        const MetTag &met = record.tags[i];
+        size_t underlying = write_type(met.underlying, head, type_ids, tag_index);
+        tag_ids.emplace(met.tag, i + 1);
+        head << "tag " << static_cast<int>(met.kind) << ' ' << static_cast<int>(met.defined) << ' '
+             << static_cast<int>(met.own_name) << ' ' << underlying << ' ' << static_cast<int>(met.too_large) << ' '
+             << met.place.line << ' ' << met.place.col << ' ' << range_word(met.place.doc) << ' ' << met.usr << '\n'
+             << met.name << '\n' << met.place.file << '\n';
     }
 
     // A member's line ends in its file, which may contain spaces, so each member has a line of its own.
-    for (const TagInfo *tag : tags | std::views::drop(1)) {
-        if (!tag->c_place.file.empty()) {
-            body << "place " << _tag_ids.at(tag) << ' ' << tag->c_place.line << ' ' << tag->c_place.col << ' '
-                 << range_word(tag->c_place.doc) << ' ' << tag->c_place.file << '\n';
+    for (size_t i = 0; i < record.tags.size(); ++i) {
+        const MetTag &met = record.tags[i];
+
+        if (!met.defined || met.kind == TagKind::Enum) {
+            continue;
         }
 
-        if (tag->kind == TagKind::Enum && tag->underlying != nullptr && !tag->underlying->reason.empty()) {
-            body << "too_large " << _tag_ids.at(tag) << '\n';  // the only enum type it cannot tell (tag_of)
-        } else if (tag->kind == TagKind::Enum) {
-            body << "underlying " << _tag_ids.at(tag) << ' ' << write_type(tag->underlying, head, _type_ids, tag_index)
-                 << '\n';
-        }
+        body << "fields " << i + 1 << ' ' << met.fields.size() << '\n';
 
-        for (const CPlace &place : tag->c_definitions) {
-            body << "cdef " << _tag_ids.at(tag) << ' ' << place.line << ' ' << place.col << ' ' << place.file << '\n';
-        }
-
-        if (tag->fields_state == FieldsState::Built) {
-            body << "fields " << _tag_ids.at(tag) << ' ' << tag->fields.size() << '\n';
-
-            for (const Field &field : tag->fields) {
-                const CPlace &to = field.c_type_place;
-                body << write_type(field.type, head, _type_ids, tag_index) << ' ' << field.c_place.line << ' '
-                     << field.c_place.col << ' ' << to.line << ' ' << to.col << ' ' << _tag_ids.at(field.anonymous)
-                     << ' ' << field.name << ' ' << range_word(field.c_place.doc) << ' ' << field.c_place.file << '\n'
-                     << to.file << '\n';
-            }
+        for (const Field &field : met.fields) {
+            const CPlace &to = field.c_type_place;
+            body << write_type(field.type, head, type_ids, tag_index) << ' ' << field.c_place.line << ' '
+                 << field.c_place.col << ' ' << to.line << ' ' << to.col << ' ' << tag_ids.at(field.anonymous) << ' '
+                 << field.name << ' ' << range_word(field.c_place.doc) << ' ' << field.c_place.file << '\n'
+                 << to.file << '\n';
         }
     }
 
-    for (const std::string &key : _contexts) {
-        Context &context = _program.c_contexts.at(key);
-        body << "context " << context.names.size() << '\n';
+    for (const std::string &file : context.files) {
+        body << "cfile " << file << '\n';
+    }
 
-        for (const std::string &file : context.files) {
-            body << "cfile " << file << '\n';
-        }
-
-        for (size_t line = 0; line < context.relies.size(); ++line) {
-            for (uint32_t relied : context.relies[line]) {
-                body << "crelies " << line << ' ' << relied << '\n';
-            }
-        }
-
-        for (size_t index = 0; index < context.entries(); ++index) {
-            const CDeclarations &entry = context.entry(index);
-
-            for (const auto &[word, names] : {std::pair{"typedef", &entry.typedefs}, {"value", &entry.values},
-                                              {"macro", &entry.macros}}) {
-                for (const auto &[name, c] : *names) {
-                    body << word << ' ' << index << ' ' << write_type(c.type, head, _type_ids, tag_index) << ' '
-                         << static_cast<int>(c.must_use) << ' ' << static_cast<int>(c.function_like) << ' '
-                         << static_cast<int>(c.names_type) << ' ' << static_cast<int>(c.parenthesized) << ' '
-                         << static_cast<int>(c.params) << ' ' << static_cast<int>(c.variadic) << ' '
-                         << static_cast<int>(c.system) << ' ' << static_cast<int>(c.kind) << ' '
-                         << static_cast<int>(c.addressable) << ' ' << static_cast<int>(c.command_line) << ' '
-                         << static_cast<int>(c.shape_unknown) << ' ' << role_word(c.roles) << ' ' << uses_word(c.uses)
-                         << ' ' << uses_word(c.references) << ' ' << pastes_word(c.pastes) << ' '
-                         << static_cast<int>(c.internal) << ' ' << static_cast<int>(c.effects) << ' '
-                         << constant_text(c.constant) << ' ' << write_type(c.enum_type, head, _type_ids, tag_index)
-                         << ' ' << name << ' ' << c.first_line << ' ' << c.last_line << ' ' << c.type_place.line << ' '
-                         << c.type_place.col << ' ' << c.line << ' ' << c.col << ' ' << range_word(c.doc) << ' '
-                         << c.file << '\n'
-                         << c.type_place.file << '\n' << c.definition << '\n';
-                }
-            }
-
-            for (const auto &[tag_key, c_tag] : entry.tags) {
-                body << "ctag " << index << ' ' << _tag_ids.at(c_tag.tag) << ' ' << tag_key << '\n';
-            }
+    for (size_t line = 0; line < context.relies.size(); ++line) {
+        for (uint32_t relied : context.relies[line]) {
+            body << "crelies " << line << ' ' << relied << '\n';
         }
     }
 
-    for (const std::string &macro : _program.c_macros) {
-        body << "cmacro " << macro << '\n';
+    for (size_t index = 0; index < context.entries(); ++index) {
+        const CDeclarations &entry = context.entry(index);
+
+        for (const auto &[word, names] : {std::pair{"typedef", &entry.typedefs}, {"value", &entry.values},
+                                          {"macro", &entry.macros}}) {
+            for (const auto &[name, c] : *names) {
+                body << word << ' ' << index << ' ' << write_type(c.type, head, type_ids, tag_index) << ' '
+                     << static_cast<int>(c.must_use) << ' ' << static_cast<int>(c.function_like) << ' '
+                     << static_cast<int>(c.names_type) << ' ' << static_cast<int>(c.parenthesized) << ' '
+                     << static_cast<int>(c.params) << ' ' << static_cast<int>(c.variadic) << ' '
+                     << static_cast<int>(c.system) << ' ' << static_cast<int>(c.kind) << ' '
+                     << static_cast<int>(c.addressable) << ' ' << static_cast<int>(c.command_line) << ' '
+                     << static_cast<int>(c.shape_unknown) << ' ' << role_word(c.roles) << ' ' << uses_word(c.uses)
+                     << ' ' << uses_word(c.references) << ' ' << pastes_word(c.pastes) << ' '
+                     << static_cast<int>(c.internal) << ' ' << static_cast<int>(c.effects) << ' '
+                     << constant_text(c.constant) << ' ' << write_type(c.enum_type, head, type_ids, tag_index) << ' '
+                     << name << ' ' << c.first_line << ' ' << c.last_line << ' ' << c.type_place.line << ' '
+                     << c.type_place.col << ' ' << c.line << ' ' << c.col << ' ' << range_word(c.doc) << ' ' << c.file
+                     << '\n'
+                     << c.type_place.file << '\n' << c.definition << '\n';
+            }
+        }
+
+        for (const auto &[tag_key, c_tag] : entry.tags) {
+            body << "ctag " << index << ' ' << tag_ids.at(c_tag.tag) << ' ' << tag_key << '\n';
+        }
     }
 
-    if (!_program.c_assert_file.empty()) {
+    // CReader::read adds every entry's macros to c_macros, so a section keeps the others, as one a later line
+    // undefines.
+    for (const std::string &macro : record.macros) {
+        auto holds = [&](size_t index) { return context.entry(index).macros.contains(macro); };
+
+        if (std::ranges::none_of(std::views::iota(size_t{0}, context.entries()), holds)) {
+            body << "cmacro " << macro << '\n';
+        }
+    }
+
+    if (record.asserts) {
         body << "assert_file " << _program.c_assert_file << '\n';
     }
 
-    for (const auto &[name, macro] : _program.predefined_macros.macros) {
-        body << "pmacro " << static_cast<int>(macro.function_like) << ' ' << name << '\n';
-    }
+    return head.str() + body.str();
 }
 
 /** `clang_getInclusions`'s callback: append each included file to the `std::vector<CXFile>` in `files`. */
@@ -2868,7 +3006,8 @@ void visit_included_file(CXFile file, CXSourceLocation * /*stack*/, unsigned dep
 /**
  * The file that defines the macro `assert` in effect after `#include <assert.h>` with this reader's flags, as place_of
  * names it, which, when it is a system header, is the C implementation's (spec 7.4); empty when there is none. The
- * files that parse reads join the cache's, so that an edit of them reads the headers again.
+ * files that parse reads join the files of each cache section whose C file has a system `assert` (parse), so that an
+ * edit of them reads that C file again.
  */
 std::string HeaderReader::assert_file() {
     std::string source = _command_line + "#include <assert.h>\n";
@@ -2890,6 +3029,7 @@ std::string HeaderReader::assert_file() {
 
         for (CXFile included : files) {
             note_contents(unit, included);
+            _assert_files.push_back(take(clang_getFileName(included)));
         }
 
         clang_disposeTranslationUnit(unit);
@@ -3240,7 +3380,12 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
                                      const std::vector<TagInfo *> &cove_tags, const RoleProbe *probe, bool warnings) {
     std::string key;
     std::vector<CHeaderLine> lines = context(module, key);
-    std::string digest = text_digest(key + "\n" + snippet);
+    static const ContextRecord no_record;  // a module whose C file is empty
+    const ContextRecord &record = module.c_context != nullptr ? _records.at(module.c_context) : no_record;
+
+    // The answer holds while the C file reads the same files (ContextRecord::digest); the key tells C files apart also
+    // when the cache is off and every digest is empty.
+    std::string digest = text_digest(key + "\n" + record.digest + "\n" + snippet);
     auto [answer, is_new] = _answers.try_emplace(digest);
 
     if (!is_new) {
@@ -3248,7 +3393,7 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
     }
 
     if (auto cached = _cached.find(digest); cached != _cached.end()) {
-        answer->second = decoded(cached->second, cove_tags);
+        answer->second = decoded(cached->second, cove_tags, record.tags);
         _encoded[digest] = cached->second;
 
         return answer->second;
@@ -3262,7 +3407,7 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
     MacroAnswer unread;
     unread.problem = UNPARSED_FLAGS;
     answer->second = unit != nullptr ? read_answer(unit, probe) : unread;
-    _encoded[digest] = unit != nullptr ? encoded(answer->second, cove_tags) : "";
+    _encoded[digest] = unit != nullptr ? encoded(answer->second, cove_tags, record.tags) : "";
     _asked = true;
     _question_tags.clear();
 
@@ -3328,24 +3473,25 @@ bool HeaderReader::kept_lines(const std::string &text, const std::vector<unsigne
 }
 
 /**
- * An answer as save_answers writes it: its types (write_type), their tags by the header cache's index or as `c<k>` for
- * the `k`th of `cove_tags`, then `result <type> <value> <declares_at_file_scope> <addressable> <null_pointer>
- * <falls_off>`, a `declared <type> <kind> <uses> <name>` line per name (uses_word), a `roles` line (role_word), an
- * `accesses` line, `-` for none, a `references` line (uses_word) and a `problem` line; "" for one whose types hold
- * another tag, which only this run's parses know.
+ * An answer as save_answers writes it: its types (write_type), their tags by their index in the asking module's C
+ * file's section (ContextRecord::tags), `tags`, or as `c<k>` for the `k`th of `cove_tags`, then `result <type> <value>
+ * <declares_at_file_scope> <addressable> <null_pointer> <falls_off>`, a `declared <type> <kind> <uses> <name>` line per
+ * name (uses_word), a `roles` line (role_word), an `accesses` line, `-` for none, a `references` line (uses_word) and a
+ * `problem` line; "" for one whose types hold another tag, which only this run's parses know.
  */
-std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags) {
+std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags,
+                                  const std::vector<MetTag> &tags) {
     std::ostringstream out;
     std::unordered_map<const SemType *, size_t> ids{{nullptr, 0}};
     bool kept = true;
     auto tag_field = [&](const TagInfo *tag) {
         auto cove = std::ranges::find(cove_tags, tag);
-        auto header = _tag_ids.find(tag);
-        kept = kept && (cove != cove_tags.end() || header != _tag_ids.end());
+        auto header = std::ranges::find(tags, tag, &MetTag::tag);
+        kept = kept && (tag == nullptr || cove != cove_tags.end() || header != tags.end());
 
         return cove != cove_tags.end() ? "c" + std::to_string(cove - cove_tags.begin())
-               : header != _tag_ids.end() ? std::to_string(header->second)
-                                          : "0";
+               : header != tags.end()  ? std::to_string(header - tags.begin() + 1)
+                                       : "0";
     };
     size_t type = write_type(answer.type, out, ids, tag_field);
     size_t value = write_type(answer.value, out, ids, tag_field);
@@ -3375,13 +3521,19 @@ std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<T
     return kept ? out.str() : "";
 }
 
-/** The answer that `text`, from encoded, holds for a question whose Cove tags are `cove_tags`. */
-MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<TagInfo *> &cove_tags) {
+/**
+ * The answer that `text`, from encoded, holds for a question whose Cove tags are `cove_tags`, asked about a C file
+ * whose section's tags are `tags`.
+ */
+MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<TagInfo *> &cove_tags,
+                                  const std::vector<MetTag> &tags) {
     Words in(text);
     std::vector<const SemType *> types{nullptr};
     MacroAnswer answer;
-    auto tag_at = [&](const std::string &field) {
-        return field.starts_with("c") ? cove_tags.at(std::stoul(field.substr(1))) : _tag_list.at(std::stoul(field));
+    auto tag_at = [&](const std::string &field) -> TagInfo * {
+        size_t index = std::stoul(field.substr(field.starts_with("c") ? 1 : 0));
+
+        return field.starts_with("c") ? cove_tags.at(index) : index == 0 ? nullptr : tags.at(index - 1).tag;
     };
 
     for (std::string word; in.read(word);) {
@@ -3430,8 +3582,9 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
 
 /**
  * Read `cove-c-macros.cache` into `_cached`, when its first line is the digest of the rest and its second line the
- * header cache's digest, which its tags' indexes and its questions' C files depend on: per answer, a line `answer
- * <digest>`, then encoded's lines.
+ * header cache's key, which changes with libclang, cove and its flags; each answer is kept under its C file's digest
+ * (ContextRecord::digest) and its question: per answer, a line `answer <digest>`, then encoded's lines, with header
+ * tags by their index in the asking module's C file's section (ContextRecord::tags).
  */
 void HeaderReader::load_answers() {
     std::string text;
@@ -3726,7 +3879,7 @@ bool CReader::save() {
 bool CReader::read() {
     Program &program = _program;
     HeaderReader &reader = _state->reader;
-    bool cached = reader.load_cache();
+    reader.load_cache();
 
     for (const auto &module : program.modules) {
         if (!reader.read_exports(*module)) {
@@ -3801,7 +3954,7 @@ bool CReader::read() {
         drop_macros(module->c_visible, module->c_visible_hidden);
     }
 
-    bool saved = cached || reader.save_cache();
+    bool saved = reader.save_cache();
     reader.load_answers();
 
     return saved;

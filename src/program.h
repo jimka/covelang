@@ -322,8 +322,9 @@ struct Program {
     std::vector<std::array<std::string, 4>> debug_names;
 
     /**
-     * The first line of `cove-c-headers.cache` as this run read or wrote it, which the C names probe's cache depends
-     * on; `none` when no module has a C file to read, empty when the header cache is off.
+     * The header cache's key: libclang's version, the cove executable and libclang's flags, which the answers cache
+     * depends on besides each C file's own digest; `none` when no module has a C file to read, empty when the header
+     * cache is off.
      */
     std::string c_headers_digest;
 
