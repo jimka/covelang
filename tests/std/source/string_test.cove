@@ -121,6 +121,36 @@ static bool points_into(const void *p, const void *object, size_t size) {
     test::equal<int>(a.compare(b), -1);    // the inherent compare(Str) still wins as a method
 }
 
+[[test]] void views_and_strings_compare_with_equals() {
+    char other[] = "fig";
+    Str a = "fig";
+    Str b = { other, 3 };
+    Str c = "figs";
+
+    test::check(a == b);
+    test::check(a != c);
+    test::check(!(a == c));
+    test::check((Str){ "", 0 } == (Str){ "x", 0 });    // no bytes compared
+    test::check(a.equals(b));                          // the inherent equals(Str) still wins as a method
+
+    String long_one = {};
+    String long_two = {};
+    String short_one = {};
+    String short_two = {};
+    test::succeeded(long_one.append("a long string that lives on the heap"));
+    test::succeeded(long_two.append("a long string that lives on the heap"));
+    test::succeeded(short_one.append("short"));
+    test::succeeded(short_two.append("shore"));
+
+    test::check(long_one == long_two);
+    test::check(short_one != short_two);
+    test::check(!(short_one == short_two));
+    long_one.free();
+    long_two.free();
+    short_one.free();
+    short_two.free();
+}
+
 [[test]] void views_find() {
     test::equal<size_t>(view("hello world").find(view("o w")), 4);
     test::equal<size_t>(view("aab").find(view("ab")), 1);

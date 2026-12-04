@@ -108,7 +108,7 @@ impl Hash for const void * { inline uint64_t hash(uint64_t seed) const { return 
 /** Hashes a `Str`'s bytes with `rapidhash`, so it hashes as a `String` of the same bytes. */
 impl Hash for Str { inline uint64_t hash(uint64_t seed) const { return rapidhash(self.data, self.len, seed); } }
 
-/** Hashes a `String`'s bytes with `rapidhash`, so a map keyed by `String` can be searched with a `Str`. */
+/** Hashes a `String`'s bytes with `rapidhash`, so it hashes as a `Str` of the same bytes. */
 impl Hash for String { inline uint64_t hash(uint64_t seed) const { return self.as_str().hash(seed); } }
 
 /** The 4 bytes at `p` as a little-endian number, on any target. */
