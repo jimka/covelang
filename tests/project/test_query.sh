@@ -553,6 +553,29 @@ note: answered by $here/server/bin/cove and its std, as $here/checkout has none 
     call cove_callers "{\"subject\":\"twice\",\"path\":\"$here/checkout/one.cove\"}" | text >text.txt
     prints 'one.cove:5:5: function main: calls on line 6' cat text.txt
 
+    # Of several relative coves, the checkout's first built since its last change under src/ answers, else the
+    # newest, with a note that it is older.
+    for name in old new; do
+        printf '#!/bin/sh\necho %s\nexec "%s" "$@"\n' "$name" "$COVE" >checkout/bin/$name
+        chmod +x checkout/bin/$name
+    done
+    touch -d '2000-01-01 00:00' checkout/bin/old
+    touch -d '2000-01-03 00:00' checkout/bin/new
+    answer() {
+        call cove_callers "{\"subject\":\"twice\",\"path\":\"$here/checkout/one.cove\"}" |
+            (cd server && COVE=bin/old:bin/new timeout 120 python3 "$repo/tools/cove_mcp.py") |
+            python3 -c 'import json, sys; print(json.loads(sys.stdin.readline())["result"]["content"][0]["text"], end="")'
+    }
+    prints 'old
+one.cove:5:5: function main: calls on line 6' answer
+    mkdir checkout/src
+    touch -d '2000-01-02 00:00' checkout/src/x.cpp
+    prints 'new
+one.cove:5:5: function main: calls on line 6' answer
+    touch checkout/src/x.cpp
+    prints "new
+one.cove:5:5: function main: calls on line 6
+note: $here/checkout/bin/new was built before $here/checkout/src/x.cpp changed, so the answer may not be the current compiler's; build it again" answer
 fi
 
 # An unsaved entry file that is not saved is checked.

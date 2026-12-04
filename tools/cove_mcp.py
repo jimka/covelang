@@ -83,26 +83,74 @@ def checkout_of(path: str) -> Optional[str]:
     return directory
 
 
+# The coves `$COVE` names, in order of preference: its entries separated by ':', empty ones dropped; and where those
+# that are relative are taken from for a call whose checkout has none built.
+COVES: list[str] = [cove for cove in os.environ.get("COVE", "").split(":") if cove]
+START: str = os.getcwd()
+
+
+def newest_source(root: str) -> tuple[float, str]:
+    """
+    The newest file under `root`'s `src/`: a cove built there before it changed is one make would build again.
+
+    Returns:
+        Its modification time and path, or (0.0, '') when there is none.
+    """
+    newest = (0.0, "")
+
+    for directory, _, files in os.walk(os.path.join(root, "src")):
+        for path in (os.path.join(directory, name) for name in files):
+            try:
+                newest = max(newest, (os.stat(path).st_mtime, path))
+            except OSError:  # removed since the walk listed it, which is no change make would build
+                continue
+
+    return newest
+
+
+def pick(root: str) -> tuple[Optional[str], str]:
+    """
+    Which of `$COVE`'s coves in `root` a call runs: the first built since `root`'s `src/` last changed, else the newest.
+
+    Returns:
+        The cove, None when none is built, and the note to end the answer with, '' for none.
+    """
+    built = [cove for cove in (os.path.join(root, each) for each in COVES) if os.access(cove, os.X_OK)]
+    changed, source = newest_source(root)
+    current = [cove for cove in built if os.path.getmtime(cove) >= changed]
+
+    if current or not built:
+        return (current[0] if current else None), ""
+
+    newest = max(built, key=os.path.getmtime)
+
+    return newest, (f"note: {newest} was built before {source} changed, so the answer may not be the current"
+                    " compiler's; build it again\n")
+
+
 def cove_for(path: str) -> tuple[str, str]:
     """
-    The cove a call on `path` runs: a relative `$COVE` names one in each checkout, so the checkout holding `path` runs
-    its own, with its std, when it has one built; else the server's cove, with a note saying whose the answer is.
+    The cove a call on `path` runs. Relative paths in `$COVE`, separated by ':', name coves in each checkout, so the
+    checkout holding `path` runs one of its own, with its std, if it has one built (pick); else one of the server's
+    START, by the same rule, with a note saying whose the answer is.
 
     Returns:
         The cove, and the note to end the answer with, '' for none.
     """
-    cove = os.environ.get("COVE", "")
-    checkout = checkout_of(path) if cove and os.sep in cove and not os.path.isabs(cove) else None
-
-    if checkout is None:
+    if not COVES or not all(os.sep in cove and not os.path.isabs(cove) for cove in COVES):
         return COVE, ""
 
-    own = os.path.join(checkout, cove)
+    checkout = checkout_of(path)
+    own, note = pick(checkout) if checkout is not None else (None, "")
 
-    if os.access(own, os.X_OK):
-        return own, ""
+    if own is not None:
+        return own, note
 
-    return COVE, f"note: answered by {COVE} and its std, as {checkout} has none built\n"
+    server, note = pick(START)
+    server = server or os.path.join(START, COVES[0])
+
+    return server, note + (f"note: answered by {server} and its std, as {checkout} has none built\n"
+                           if checkout is not None else "")
 
 
 def tools() -> list[dict[str, Any]]:
