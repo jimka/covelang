@@ -10,6 +10,7 @@
 #include <array>
 #include <cctype>
 #include <charconv>
+#include <concepts>
 #include <filesystem>
 #include <functional>
 #include <iterator>
@@ -261,6 +262,88 @@ using IncludeGraph = std::unordered_map<CXFile, std::vector<CXFile>>;
 /** Each file of a parse: the indexes of the header lines its declarations belong to. */
 using FileLines = std::unordered_map<CXFile, std::vector<size_t>>;
 
+/** The characters `std::istream` skips between words in the "C" locale. */
+constexpr std::string_view WHITESPACE = " \n\t\r\f\v";
+
+/** Reads a cache file's words, integers and lines as `std::istream` does, but with std::from_chars, faster. */
+class Words {
+public:
+    explicit Words(std::string_view text) : _text(text) {}
+
+    /** Read the next word into each of `out`, a number or bool by its digits; false at the end or on a bad number. */
+    template <typename... T>
+    bool read(T &...out) {
+        return (read_one(out) && ...);
+    }
+
+    /** Step over one character, the space before a word that may hold spaces, as `std::istream::get` does. */
+    void skip() {
+        _at = std::min(_at + 1, _text.size());
+    }
+
+    /** The rest of the line, without its newline, which it steps over, as `std::getline` does. */
+    std::string line() {
+        size_t end = std::min(_text.find('\n', _at), _text.size());
+        std::string text(_text.substr(_at, end - _at));
+        _at = std::min(end + 1, _text.size());
+
+        return text;
+    }
+
+    /** The next `size` characters, which are stepped over unread. */
+    std::string_view take(size_t size) {
+        std::string_view text = _text.substr(_at, size);
+        _at += text.size();
+
+        return text;
+    }
+
+private:
+    /** The next word, after the whitespace before it; empty at the end. */
+    std::string_view word() {
+        _at = std::min(_text.find_first_not_of(WHITESPACE, _at), _text.size());
+        size_t end = std::min(_text.find_first_of(WHITESPACE, _at), _text.size());
+        std::string_view text = _text.substr(_at, end - _at);
+        _at = end;
+
+        return text;
+    }
+
+    /** Read the next word into `out`; false when the text ends first. */
+    bool read_one(std::string &out) {
+        out = word();
+
+        return !out.empty();
+    }
+
+    /** Read the number the next word starts with into `out`, a bool as an int; false when it starts with none. */
+    template <std::integral I>
+    bool read_one(I &out) {
+        std::string_view text = word();
+        std::conditional_t<std::same_as<I, bool>, int, I> value{};  // from_chars reads no bool
+        bool read = std::from_chars(text.data(), text.data() + text.size(), value).ec == std::errc{};
+        out = static_cast<I>(value);
+
+        return read;
+    }
+
+    std::string_view _text;
+    size_t _at = 0;
+};
+
+/** The parts of a cache word between `separator`s; none for `-`, which stands for none. */
+std::vector<std::string> word_parts(std::string_view word, char separator) {
+    std::vector<std::string> parts;
+
+    for (size_t at = 0; word != "-" && at < word.size();) {
+        size_t end = std::min(word.find(separator, at), word.size());
+        parts.emplace_back(word.substr(at, end - at));
+        at = end + 1;
+    }
+
+    return parts;
+}
+
 /**
  * Reads each module's `import c` headers through libclang into CDeclarations and C tags, sharing identical files. A
  * declaration belongs to the header lines its file has: with transitive visibility the line whose `#include` first
@@ -332,10 +415,10 @@ private:
     std::string encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags);
     MacroAnswer decoded(const std::string &text, const std::vector<TagInfo *> &cove_tags);
     std::string cache_key();
-    void read_entries(std::istream &in);
-    void read_tag_fields(std::istream &in, TagInfo &tag, const std::vector<const SemType *> &types);
+    void read_entries(Words &in);
+    void read_tag_fields(Words &in, TagInfo &tag, const std::vector<const SemType *> &types);
     void write_entries(std::ostream &head, std::ostream &body);
-    const SemType *read_type(std::istream &in, const std::function<TagInfo *(const std::string &)> &tag,
+    const SemType *read_type(Words &in, const std::function<TagInfo *(const std::string &)> &tag,
                              const std::vector<const SemType *> &types);
     static size_t write_type(const SemType *type, std::ostream &out, std::unordered_map<const SemType *, size_t> &ids,
                              const std::function<std::string(const TagInfo *)> &tag);
@@ -622,9 +705,9 @@ std::string constant_text(std::optional<WideInt> constant) {
 }
 
 /** Read a CName::constant that constant_text wrote. */
-std::optional<WideInt> read_constant(std::istream &in) {
+std::optional<WideInt> read_constant(Words &in) {
     std::string word;
-    in >> word;
+    in.read(word);
 
     if (word == "-") {
         return std::nullopt;
@@ -671,9 +754,8 @@ std::string role_word(const std::vector<MacroRole> &roles) {
 /** The roles role_word wrote as `word`. */
 std::vector<MacroRole> read_role_word(const std::string &word) {
     std::vector<MacroRole> roles;
-    std::istringstream in(word == "-" ? "" : word);
 
-    for (std::string part; std::getline(in, part, ',');) {
+    for (const std::string &part : word_parts(word, ',')) {
         auto kind = static_cast<MacroRole::Kind>(std::string_view("vtmo?").find(part[0]));
         roles.push_back({kind, static_cast<uint8_t>(kind == MacroRole::Member ? std::stoul(part.substr(1)) : 0)});
     }
@@ -699,12 +781,10 @@ std::string uses_word(const std::vector<std::string> &uses) {
 
 /** The uses uses_word wrote as `word`. */
 std::vector<std::string> read_uses_word(const std::string &word) {
-    std::vector<std::string> uses;
-    std::istringstream in(word == "-" ? "" : word);
+    std::vector<std::string> uses = word_parts(word, ',');
 
-    for (std::string name; std::getline(in, name, ',');) {
+    for (std::string &name : uses) {
         std::ranges::replace(name, ':', ' ');
-        uses.push_back(name);
     }
 
     return uses;
@@ -719,11 +799,10 @@ std::string range_word(const TextRange &range) {
 
 /** The range range_word wrote as `word`. */
 TextRange read_range_word(const std::string &word) {
-    TextRange range;
-    char colon = 0;
-    std::istringstream(word) >> range.line >> colon >> range.col >> colon >> range.end_line >> colon >> range.end_col;
+    std::vector<std::string> parts = word_parts(word, ':');
+    auto part = [&](size_t i) { return static_cast<unsigned>(std::stoul(parts[i])); };
 
-    return word == "-" ? TextRange{} : range;
+    return parts.size() != 4 ? TextRange{} : TextRange{part(0), part(1), part(2), part(3)};
 }
 
 /** A referenced declaration's key: `struct tm` for a named tag, else its spelling; empty for an anonymous tag. */
@@ -2351,26 +2430,27 @@ bool HeaderReader::load_cache() {
 
     // The first line is the digest of the rest, so a file that was edited or cut short is not read.
     size_t end = std::min(text.find('\n'), text.size());
-    std::istringstream in(text.substr(end));
+    std::string_view rest = std::string_view(text).substr(end);
+    Words in(rest);
     std::string first_line = text.substr(0, end);
     std::string word;
     size_t count = 0;
 
-    if (first_line != text_digest(in.str()) || !(in >> word >> count) || word != _key) {
+    if (first_line != text_digest(rest) || !in.read(word, count) || word != _key) {
         return false;
     }
 
     for (size_t i = 0; i < count; ++i) {
         std::string digest;
-        std::string path;
-        in >> digest;
-        in.get();  // the space before the path, which may contain spaces
-        std::getline(in, path);
+        in.read(digest);
+        in.skip();  // the space before the path, which may contain spaces
+        std::string path = in.line();
 
         // The text the parses read: the editor's when `--unsaved` gives one (unsaved_c_files).
         const std::string *unsaved = unsaved_text(path);
+        std::string contents;
 
-        bool changed = unsaved == nullptr ? !read_file(path, text) || text_digest(text) != digest
+        bool changed = unsaved == nullptr ? !read_file(path, contents) || text_digest(contents) != digest
                                           : text_digest(*unsaved) != digest;
 
         if (changed) {
@@ -2388,14 +2468,14 @@ bool HeaderReader::load_cache() {
  * Read the cache file's lines after its files (write_entries): the C tags, types, enums' underlying types, members,
  * reliance, names, tags and macros.
  */
-void HeaderReader::read_entries(std::istream &in) {
+void HeaderReader::read_entries(Words &in) {
     std::vector<TagInfo *> &tags = _tag_list;  // by the index save_cache gave them; 0 is none
     std::vector<const SemType *> types{nullptr};
     auto tag_at = [&](const std::string &field) { return tags.at(std::stoul(field)); };
     Context *context = nullptr;  // the context whose names follow
     std::string word;
 
-    while (in >> word) {
+    while (in.read(word)) {
         size_t index = 0;
         size_t count = 0;
         size_t type = 0;
@@ -2421,9 +2501,9 @@ void HeaderReader::read_entries(std::istream &in) {
 
         if (word == "tag") {
             int shared = 0;
-            in >> count >> shared;
-            in.get();  // the space before the name, which may contain spaces
-            std::getline(in, name);
+            in.read(count, shared);
+            in.skip();  // the space before the name, which may contain spaces
+            name = in.line();
             auto kind = static_cast<TagKind>(count);
             std::string keyword = std::string(tag_keyword(kind)) + " ";
             std::string own = name.starts_with(keyword) ? name.substr(keyword.size()) : "";
@@ -2435,36 +2515,36 @@ void HeaderReader::read_entries(std::istream &in) {
                                                                : &_types.c_tag(kind, own));
             _tag_ids.emplace(tags.back(), tags.size() - 1);
         } else if (word == "usr") {
-            in >> index;
-            in.get();  // the space before the USR
-            std::getline(in, name);
+            in.read(index);
+            in.skip();  // the space before the USR
+            name = in.line();
             _tags.emplace(name, tags.at(index));
         } else if (word == "type") {
             types.push_back(read_type(in, tag_at, types));
         } else if (word == "place") {
-            in >> index;
+            in.read(index);
             CPlace &place = tags.at(index)->c_place;
-            in >> place.line >> place.col >> doc;
+            in.read(place.line, place.col, doc);
             place.doc = read_range_word(doc);
-            in.get();  // the space before the file, which may contain spaces
-            std::getline(in, place.file);
+            in.skip();  // the space before the file, which may contain spaces
+            place.file = in.line();
         } else if (word == "fields") {
-            in >> index;
+            in.read(index);
             read_tag_fields(in, *tags.at(index), types);
         } else if (word == "underlying") {
-            in >> index >> type;
+            in.read(index, type);
             tags.at(index)->underlying = types.at(type);
         } else if (word == "too_large") {
-            in >> index;
+            in.read(index);
             tags.at(index)->underlying = _types.too_large_enum(tags.at(index)->name);
         } else if (word == "cdef") {
-            in >> index;
+            in.read(index);
             CPlace &place = tags.at(index)->c_definitions.emplace_back();
-            in >> place.line >> place.col;
-            in.get();  // the space before the file, which may contain spaces
-            std::getline(in, place.file);
+            in.read(place.line, place.col);
+            in.skip();  // the space before the file, which may contain spaces
+            place.file = in.line();
         } else if (word == "context") {
-            in >> count;
+            in.read(count);
             // Contexts come in `_contexts` order, so the next one is the first the program does not have yet.
             context = &_program.c_contexts[_contexts.at(_program.c_contexts.size())];
             context->names.resize(count);
@@ -2472,38 +2552,37 @@ void HeaderReader::read_entries(std::istream &in) {
             context->relies.resize(count - EXTRA_ENTRIES);
         } else if (word == "crelies") {
             uint32_t relied = 0;
-            in >> index >> relied;
+            in.read(index, relied);
             context->relies.at(index).push_back(relied);
         } else if (word == "cfile") {
-            in.get();  // the space before the path, which may contain spaces
-            std::getline(in, name);
+            in.skip();  // the space before the path, which may contain spaces
+            name = in.line();
             context->files.insert(name);
         } else if (word == "ctag") {
             size_t tag = 0;
-            in >> index >> tag;
-            in.get();  // the space before the tag, which holds one
-            std::getline(in, name);
+            in.read(index, tag);
+            in.skip();  // the space before the tag, which holds one
+            name = in.line();
             context->entry(index).tags.emplace(name, CTag{tags.at(tag)});
         } else if (word == "cmacro") {
-            in >> name;
+            in.read(name);
             _program.c_macros.insert(name);
         } else if (word == "assert_file") {
-            in.get();  // the space before the file, which may contain spaces
-            std::getline(in, _program.c_assert_file);
+            in.skip();  // the space before the file, which may contain spaces
+            _program.c_assert_file = in.line();
         } else if (word == "pmacro") {
-            in >> function_like >> name;
+            in.read(function_like, name);
             CName &macro = _program.predefined_macros.macros[name] =
                 CName{.type = _types.unknown(), .kind = CKind::Macro};
             macro.function_like = function_like != 0;
         } else {
-            in >> index >> type >> must_use >> function_like >> names_type >> parenthesized >> params >>
-                variadic >> system >> c_kind >> addressable >> command_line >> shape_unknown >> roles >> uses >>
-                references >> pastes >> internal >> effects;
+            in.read(index, type, must_use, function_like, names_type, parenthesized, params, variadic, system, c_kind,
+                    addressable, command_line, shape_unknown, roles, uses, references, pastes, internal, effects);
             CDeclarations &c = context->entry(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
             CName entry{types.at(type), must_use != 0, static_cast<CKind>(c_kind), addressable != 0};
             entry.constant = read_constant(in);
-            in >> type >> name;
+            in.read(type, name);
             entry.enum_type = types.at(type);
             CName &read = names[name] = std::move(entry);
             read.function_like = function_like != 0;
@@ -2520,21 +2599,21 @@ void HeaderReader::read_entries(std::istream &in) {
             read.pastes = read_pastes_word(pastes);
             read.internal = internal != 0;
             read.effects = effects != 0;
-            in >> read.first_line >> read.last_line >> read.type_place.line >> read.type_place.col >> read.line >>
-                read.col >> doc;
+            in.read(read.first_line, read.last_line, read.type_place.line, read.type_place.col, read.line, read.col,
+                    doc);
             read.doc = read_range_word(doc);
-            in.get();  // the space before the file, which may contain spaces
-            std::getline(in, read.file);
-            std::getline(in, read.type_place.file);  // a line of its own, as it may contain spaces too
-            std::getline(in, read.definition);       // and one for a macro's definition
+            in.skip();  // the space before the file, which may contain spaces
+            read.file = in.line();
+            read.type_place.file = in.line();  // a line of its own, as it may contain spaces too
+            read.definition = in.line();       // and one for a macro's definition
         }
     }
 }
 
 /** Read the rest of a `fields` line, its member count, and a line per member after it (write_entries) into `tag`. */
-void HeaderReader::read_tag_fields(std::istream &in, TagInfo &tag, const std::vector<const SemType *> &types) {
+void HeaderReader::read_tag_fields(Words &in, TagInfo &tag, const std::vector<const SemType *> &types) {
     size_t count = 0;
-    in >> count;
+    in.read(count);
     tag.fields_state = FieldsState::Built;
     tag.fields.resize(count);
 
@@ -2542,19 +2621,19 @@ void HeaderReader::read_tag_fields(std::istream &in, TagInfo &tag, const std::ve
         size_t type = 0;
         size_t anonymous = 0;
         std::string doc;
-        in >> type >> field.c_place.line >> field.c_place.col >> field.c_type_place.line >> field.c_type_place.col >>
-            anonymous >> field.name >> doc;
+        in.read(type, field.c_place.line, field.c_place.col, field.c_type_place.line, field.c_type_place.col, anonymous,
+                field.name, doc);
         field.c_place.doc = read_range_word(doc);
         field.anonymous = _tag_list.at(anonymous);  // 0, none, is null
-        in.get();  // the space before the file, which may contain spaces
-        std::getline(in, field.c_place.file);
-        std::getline(in, field.c_type_place.file);  // a line of its own, as it may contain spaces too
+        in.skip();  // the space before the file, which may contain spaces
+        field.c_place.file = in.line();
+        field.c_type_place.file = in.line();  // a line of its own, as it may contain spaces too
         field.type = types.at(type);
     }
 }
 
 /** Read the rest of a `type` line (write_type) and make its type from `types`, read before it, and its tag field. */
-const SemType *HeaderReader::read_type(std::istream &in, const std::function<TagInfo *(const std::string &)> &tag_at,
+const SemType *HeaderReader::read_type(Words &in, const std::function<TagInfo *(const std::string &)> &tag_at,
                                        const std::vector<const SemType *> &types) {
     int kind = 0;
     int quals = 0;
@@ -2565,20 +2644,20 @@ const SemType *HeaderReader::read_type(std::istream &in, const std::function<Tag
     size_t count = 0;
     int lanes = 0;
     uint32_t bits = 0;
-    in >> kind >> quals >> builtin >> variadic >> tag >> base >> count;
+    in.read(kind, quals, builtin, variadic, tag, base, count);
     std::vector<const SemType *> params(count);
 
     for (const SemType *&param : params) {
         size_t index = 0;
-        in >> index;
+        in.read(index);
         param = types.at(index);
     }
 
     std::string length;
     int scalar = 0;
-    in >> lanes >> bits >> length >> scalar;
+    in.read(lanes, bits, length, scalar);
     std::string spelling;
-    std::getline(in, spelling);  // an unknown type's, after a space, which it may contain
+    spelling = in.line();  // an unknown type's, after a space, which it may contain
 
     auto sem = static_cast<SemKind>(kind);
     auto builtin_kind = static_cast<BuiltinKind>(builtin);
@@ -3298,51 +3377,51 @@ std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<T
 
 /** The answer that `text`, from encoded, holds for a question whose Cove tags are `cove_tags`. */
 MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<TagInfo *> &cove_tags) {
-    std::istringstream in(text);
+    Words in(text);
     std::vector<const SemType *> types{nullptr};
     MacroAnswer answer;
     auto tag_at = [&](const std::string &field) {
         return field.starts_with("c") ? cove_tags.at(std::stoul(field.substr(1))) : _tag_list.at(std::stoul(field));
     };
 
-    for (std::string word; in >> word;) {
+    for (std::string word; in.read(word);) {
         size_t type = 0;
         size_t value = 0;
 
         if (word == "type") {
             types.push_back(read_type(in, tag_at, types));
         } else if (word == "result") {
-            in >> type >> value >> answer.declares_at_file_scope >> answer.addressable >> answer.null_pointer >>
-                answer.falls_off;
+            in.read(type, value, answer.declares_at_file_scope, answer.addressable, answer.null_pointer,
+                    answer.falls_off);
             answer.type = types.at(type);
             answer.value = types.at(value);
         } else if (word == "declared") {
             int kind = 0;
             std::string uses;
-            in >> type >> kind >> uses;
-            in.get();  // the space before the name
+            in.read(type, kind, uses);
+            in.skip();  // the space before the name
             std::string name;
-            std::getline(in, name);
+            name = in.line();
             answer.declares.push_back({name, types.at(type), static_cast<CKind>(kind), {}});
 
             for (const std::string &use : read_uses_word(uses)) {
                 answer.declares.back().uses.push_back(static_cast<uint16_t>(std::stoul(use)));
             }
         } else if (word == "roles") {
-            in >> word;
+            in.read(word);
             answer.roles = read_role_word(word);
         } else if (word == "accesses") {
-            in >> word;
+            in.read(word);
             answer.accesses = word == "-" ? "" : word;
         } else if (word == "effects") {
-            in >> word;
+            in.read(word);
             answer.effects = word == "-" ? std::nullopt : std::optional(word == "1");
         } else if (word == "references") {
-            in >> word;
+            in.read(word);
             answer.references = read_uses_word(word);
         } else if (word == "problem") {
-            in.get();  // the space before the problem, which holds spaces
-            std::getline(in, answer.problem);
+            in.skip();  // the space before the problem, which holds spaces
+            answer.problem = in.line();
         }
     }
 
