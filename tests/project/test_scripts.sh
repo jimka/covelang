@@ -147,7 +147,10 @@ timeout 20 ./waiter
 echo >hold
 wait "$held"
 
-# Without a usable cache home, the script builds in a temporary directory, which is gone once the program runs.
+# Without a usable cache home, the script builds in a temporary directory, which is gone once the program runs; a
+# temporary directory that does not exist is an error saying so.
 mkdir tmp
 prints "$(printf 'tools/my-tool\na\n6')" env -u XDG_CACHE_HOME HOME=/dev/null TMPDIR="$PWD/tmp" "$COVE" run tools/my-tool a
 test -z "$(ls -A tmp)"
+fails 'cove: error: cannot create a temporary directory: No such file or directory' \
+    env -u XDG_CACHE_HOME HOME=/dev/null TMPDIR="$PWD/missing" "$COVE" run tools/my-tool a

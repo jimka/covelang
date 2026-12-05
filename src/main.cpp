@@ -812,13 +812,16 @@ std::string run_build_dir(const std::string &entry) {
     return ec || noexec ? "" : path.string();
 }
 
-/** Create a new temporary directory with a `bin` directory, where `cove run` builds; "" after reporting it cannot. */
+/**
+ * Create a new temporary directory with a `bin` directory, where `cove run` builds; "" after reporting it cannot and
+ * why, also for a temporary directory that does not exist.
+ */
 std::string make_temp_build_dir() {
-    std::string pattern = (fs::temp_directory_path() / "cove-run-XXXXXX").string();
     std::error_code ec;
+    std::string pattern = (fs::temp_directory_path(ec) / "cove-run-XXXXXX").string();
 
-    if (mkdtemp(pattern.data()) == nullptr || !fs::create_directory(fs::path(pattern) / "bin", ec)) {
-        cove::error_general("cannot create a temporary directory");
+    if (ec || mkdtemp(pattern.data()) == nullptr || !fs::create_directory(fs::path(pattern) / "bin", ec)) {
+        cove::error_general("cannot create a temporary directory: " + (ec ? ec.message() : std::strerror(errno)));
 
         return "";
     }
