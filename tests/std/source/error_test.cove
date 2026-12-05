@@ -7,7 +7,8 @@ import std::libc::errno;
 import std::libc::stdlib;
 import std::libc::string;
 import std::error {
-    Error, ERRNO, STD, END_OF_FILE, OUT_OF_MEMORY, UNKNOWN, INVALID_ENCODING, INVALID_BASE64, INVALID_NUMBER, OUT_OF_RANGE
+    Error, ERRNO, STD, END_OF_FILE, OUT_OF_MEMORY, UNKNOWN, INVALID_ENCODING, INVALID_BASE64, INVALID_NUMBER,
+    OUT_OF_RANGE, INVALID_RADIX
 };
 import std::types;
 import std::test;
@@ -88,12 +89,13 @@ static (int32_t, Error) parse(const char *text) {
     test::equal_c_text(error::message((Error){ INVALID_BASE64, STD }), "invalid base64");
     test::equal_c_text(error::message((Error){ INVALID_NUMBER, STD }), "invalid number");
     test::equal_c_text(error::message((Error){ OUT_OF_RANGE, STD }), "out of range");
+    test::equal_c_text(error::message((Error){ INVALID_RADIX, STD }), "invalid radix");
 }
 
 [[test]] void codes_outside_the_table_get_the_generic_text() {
     test::equal_c_text(error::message((Error){ 99, STD }), "error 99 in domain 2");
     // Just past the end of std's table, and below its start, give the generic text too.
-    test::equal_c_text(error::message((Error){ 8, STD }), "error 8 in domain 2");
+    test::equal_c_text(error::message((Error){ 9, STD }), "error 9 in domain 2");
     test::equal_c_text(error::message((Error){ -1, STD }), "error -1 in domain 2");
     test::equal_c_text(error::message((Error){ INT32_MIN, UINT32_MAX }), "error -2147483648 in domain 4294967295");
 }

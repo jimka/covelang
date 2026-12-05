@@ -6,7 +6,7 @@
 // back, the closest such, with the C library's strtod, strtof and exact printf as the oracle; parsing checked against
 // strtoll, strtoull, strtod and strtof.
 import std::fmt;
-import std::error { OUT_OF_MEMORY, INVALID_NUMBER, OUT_OF_RANGE, STD };
+import std::error { OUT_OF_MEMORY, INVALID_NUMBER, OUT_OF_RANGE, INVALID_RADIX, STD };
 import std::mem { Allocator, AllocatorFunctions };
 import std::string { Str, String, INLINE_CAPACITY };
 import std::types;
@@ -551,14 +551,21 @@ static void uint_matches_strtoull(uint64_t value) {
 }
 
 [[test]] void a_base_must_be_2_to_36() {
-    if (!test::debug_checks()) {    // without asserts, a base below 2 reads no text, and one above 36 its 36 digits
-        check_parse_uint("0", 1, 0, INVALID_NUMBER);
-        check_parse_uint("1", -3, 0, INVALID_NUMBER);
-        check_parse_uint("z", 37, 35, 0);
-        check_parse_uint("!", 37, 0, INVALID_NUMBER);
-        check_parse_int("0", 1, 0, INVALID_NUMBER);
-        check_parse_int("1", -3, 0, INVALID_NUMBER);
-        check_parse_int("-z", 37, -35, 0);
+    if (!test::debug_checks()) {    // without asserts, INVALID_RADIX for a base outside 2 to 36, whatever the text
+        check_parse_uint("0", 1, 0, INVALID_RADIX);
+        check_parse_uint("1", -3, 0, INVALID_RADIX);
+        check_parse_uint("z", 37, 0, INVALID_RADIX);
+        check_parse_uint("!", 37, 0, INVALID_RADIX);
+        check_parse_uint("", 1, 0, INVALID_RADIX);                        // over INVALID_NUMBER
+        check_parse_uint("99999999999999999999", 0, 0, INVALID_RADIX);
+        check_parse_uint("zzzzzzzzzzzzzzzzzzzz", 37, 0, INVALID_RADIX);    // over OUT_OF_RANGE: digits of base 37
+        check_parse_int("0", 1, 0, INVALID_RADIX);
+        check_parse_int("1", -3, 0, INVALID_RADIX);
+        check_parse_int("-z", 37, 0, INVALID_RADIX);
+        check_parse_int("99999999999999999999", 0, 0, INVALID_RADIX);
+        check_parse_int("-zzzzzzzzzzzzzzzzzzzz", 37, 0, INVALID_RADIX);
+        check_parse_uint("z", 36, 35, 0);    // the edge of the check
+        check_parse_int("-z", 36, -35, 0);
 
         return;
     }
