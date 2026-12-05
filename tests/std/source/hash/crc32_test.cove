@@ -2,9 +2,11 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::hash::crc32 (docs/std/hash.md): zlib's CRC-32 values, chaining, and the tables against the polynomial.
+// std::hash::crc32 (docs/std/hash.md): zlib's CRC-32 values, chaining, the tables against the polynomial, and the
+// build's update, a target file's or the portable one, against the portable one.
 import std::string { Str };
 import std::hash::crc32;
+import std::hash::crc32::portable;
 import std::types;
 import std::test;
 import std::bench;
@@ -67,30 +69,71 @@ static const unsigned char *fill_bytes() {
                 c = (c & 1) != 0 ? (c >> 1) ^ 0xEDB88320 : c >> 1;
             }
 
-            if (c != crc32::TABLES[k][i]) {
-                test::checkf(false, "TABLES[%d][%u]: %08X, not %08X", k, i, (unsigned)crc32::TABLES[k][i], (unsigned)c);
+            if (c != portable::TABLES[k][i]) {
+                test::checkf(false, "TABLES[%d][%u]: %08X, not %08X", k, i, (unsigned)portable::TABLES[k][i],
+                             (unsigned)c);
             }
         }
     }
 
-    test::equal<uint32_t>(crc32::TABLES[0][1], 0x77073096);
-    test::equal<uint32_t>(crc32::TABLES[1][1], 0x191B3141);
-    test::equal<uint32_t>(crc32::TABLES[7][255], 0x264B06E6);
+    test::equal<uint32_t>(portable::TABLES[0][1], 0x77073096);
+    test::equal<uint32_t>(portable::TABLES[1][1], 0x191B3141);
+    test::equal<uint32_t>(portable::TABLES[7][255], 0x264B06E6);
+}
+
+enum : size_t {
+    LONG_SIZE = 1 << 20,    // 1 MiB: thousands of the folding's 64-byte steps
+    SHORT_MAX = 1000,       // every length below it: the folding's start at 64, its 16-byte blocks and every tail
+    OFFSETS = 8,            // each start in a word, so no implementation depends on aligned data
+    SEED = 0x12345678,      // a state that is neither 0 nor all ones, so a wrong complement shows
+};
+
+/** Fills `size` bytes at `out` from Marsaglia's xorshift32 with shifts 13, 17 and 5, which give it the full period. */
+static void fill_random(unsigned char *out, size_t size) {
+    uint32_t state = 2463534242u;    // Marsaglia's own starting value; any but 0
+
+    for (size_t i = 0; i < size; i++) {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        out[i] = (unsigned char)state;
+    }
+}
+
+[[test]] void update_agrees_with_the_portable_one() {
+    static unsigned char data[LONG_SIZE];
+    fill_random(data, sizeof(data));
+
+    for (size_t offset = 0; offset < OFFSETS; offset++) {
+        for (size_t n = 0; n < SHORT_MAX; n++) {
+            uint32_t ours = crc32::update(SEED, data + offset, n);
+            uint32_t theirs = portable::update(SEED, data + offset, n);
+
+            if (ours != theirs) {
+                test::checkf(false, "%zu bytes at %zu: %08X, portable %08X", n, offset, (unsigned)ours,
+                             (unsigned)theirs);
+
+                return;
+            }
+        }
+    }
+
+    test::equal<uint32_t>(crc32::update(SEED, data, sizeof(data)), portable::update(SEED, data, sizeof(data)));
+    test::equal<uint32_t>(crc32::update(crc32::update(0, data, 100), data + 100, 900), crc32::update(0, data, 1000));
 }
 
 [[bench]] void checksums_4_kib() {
-    static unsigned char data[4096];    // 4 KiB: long enough that the 8-byte steps outweigh the call and the tail
-
-    for (size_t i = 0; i < sizeof(data); i++) {
-        data[i] = (unsigned char)i;
-    }
-
-    bench::Bench b = bench::start("crc32 4 KiB");
+    static unsigned char data[4096];    // 4 KiB: long enough that the steps outweigh the call and the tail
+    fill_random(data, sizeof(data));
+    bench::Bench b = bench::compare("crc32 4 KiB", "crc32::portable 4 KiB");
 
     for (size_t n = b.next(); n > 0; n = b.next()) {
+        bool portable_one = b.variant() == 1;
+
         for (size_t i = 0; i < n; i++) {
             bench::keep(data);
-            uint32_t crc = crc32::update(0, data, sizeof(data));
+            uint32_t crc =
+                portable_one ? portable::update(0, data, sizeof(data)) : crc32::update(0, data, sizeof(data));
             bench::keep(&crc);
         }
     }
