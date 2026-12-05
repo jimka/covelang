@@ -10,10 +10,14 @@
 #   tests/diagnostics/<name>/  `cove emit` (plus options in an optional `flags` file) must print exactly the diagnostic lines in expected.txt, paths relative to the test directory, and fail only if one is an error, never by a signal
 #   tests/deps/<name>.expected   `cove deps` output for tests/run/<name>/main.cove
 #   tests/std/    std's behaviour tests; `cove test` must pass in debug, in release and in release with asserts, each
-#                 running every test, and only release, which has no asserts, skipping some; and in debug once more
-#                 in a copy built with UndefinedBehaviorSanitizer (std-ubsan), which needs clang's sanitizer runtime;
-#                 and in release with asserts and the host's wider instruction sets, so the target files' #ifdef
-#                 branches run, a SKIP line instead when the processor lacks them
+#                 running every test, and only release, which has no asserts, skipping some; and in debug once more in a
+#                 copy built with UndefinedBehaviorSanitizer (std-ubsan), which needs clang's sanitizer runtime; and in
+#                 release with asserts and the host's wider instruction sets, so the target files' #ifdef branches run,
+#                 a SKIP line instead when the processor lacks them; and for AArch64 (debug, release with asserts, and
+#                 with its CRC32 instructions) and RISC-V 64 (debug, release with asserts), other than the host's
+#                 architecture, in copies built with --target=<triple> and run under QEMU's user mode, a SKIP line
+#                 instead, with the tool's first line, when the C compiler cannot build an empty program for the target
+#                 or the machine cannot run it
 #   tests/simdutf/  std::text::simdutf's tests; cove test in debug and release, a SKIP line instead when cove reports
 #                   that pkg-config cannot give simdutf as std::text::simdutf::raw requires it
 #   tests/project/test_<name>.sh  a bash script run with `bash -e` and $COVE set, in a fresh copy of tests/project/fixture
@@ -27,8 +31,8 @@
 
 set -u
 
-# The developer's own module search path, pkg-config program and UBSan options must not change the results.
-unset COVE_PATH COVE_HOME PKG_CONFIG UBSAN_OPTIONS
+# The developer's own module search path, pkg-config program, UBSan and QEMU options must not change the results.
+unset COVE_PATH COVE_HOME PKG_CONFIG UBSAN_OPTIONS "${!QEMU_@}"
 
 COVE=$(realpath "$1")
 cd "$(dirname "$0")/.."
@@ -167,11 +171,12 @@ std_runs=("std" "std --release" "std --release --cflag -UNDEBUG" "std-ubsan")
 # level's (the SSSE3 branches) and the x86-64-v3 level's (the AVX2 ones) as the psABI lists them, in /proc/cpuinfo's
 # names (pni is SSE3, abm LZCNT), and PCLMULQDQ.
 wide=()
+crc="-march=armv8-a+crc"    # AArch64's CRC32 instructions, in the native run here and the cross run below
 v2="cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3"
 v3="$v2 avx avx2 bmi1 bmi2 f16c fma abm movbe xsave"
 case "$(uname -m)" in
     x86_64) wide=("$v2|-march=x86-64-v2" "$v3 pclmulqdq|-march=x86-64-v3 -mpclmul") ;;
-    aarch64) wide=("crc32|-march=armv8-a+crc") ;;
+    aarch64) wide=("crc32|$crc") ;;
 esac
 
 for entry in "${wide[@]}"; do
@@ -191,6 +196,49 @@ for entry in "${wide[@]}"; do
     fi
 done
 
+# Then on the other 64-bit architectures std supports, AArch64 with its target files and RISC-V 64 with the portable
+# code, each in a copy built with --target=<triple> in cove.project, as a project's --cflag does not reach the link, and
+# run through QEMU's user mode, which binfmt_misc starts for each test's executable, with QEMU_LD_PREFIX naming where
+# the target's C library is and QEMU_CPU=max for its optional instructions. Each entry is a triple, a bar, and the flags
+# of its wider run, if any ($crc, as natively above). The host's own architecture is left out, as the runs above test
+# it. An empty program is built and run first: it uses neither std nor a target file, so where the C compiler fails to
+# build it or it fails to run, the cross linker, C library, libgcc or emulator is usually missing, and a SKIP line
+# quotes the tool's first line; any other failure of cove to build it is a FAIL.
+printf 'int main(void) {\n    return 0;\n}\n' >"$TMP/empty.cove"
+cross=("aarch64-linux-gnu|$crc" "riscv64-linux-gnu|")
+hint="docs/build.md (Instruction sets) names the packages"
+
+for entry in "${cross[@]}"; do
+    triple=${entry%%|*}
+    flags=${entry#*|}
+    [ "${triple%%-*}" == "$(uname -m)" ] && continue
+
+    if ! "$COVE" build --cflag "--target=$triple" "$TMP/empty.cove" -d "$TMP/empty-c" -o "$TMP/empty" \
+        </dev/null >"$TMP/stderr" 2>&1; then
+        # Only the C compiler's own failure, as cove reports it, means a missing piece; any other failure of cove, a
+        # crash after that report included, is one. PIPESTATUS still holds cove's status, which the ! does not change.
+        if ((PIPESTATUS[0] < FIRST_SIGNAL_STATUS)) && grep -q "C compiler '.*' failed (exit status" "$TMP/stderr"; then
+            report_skip "std-$triple" "cove cannot build an empty program for it: $(head -n 1 "$TMP/stderr"); $hint"
+        else
+            report_failure "std-$triple"
+        fi
+        continue
+    fi
+
+    # PIPESTATUS holds the program's status, as above.
+    if ! QEMU_LD_PREFIX="/usr/$triple" QEMU_CPU=max "$TMP/empty" </dev/null >"$TMP/stderr" 2>&1; then
+        report_skip "std-$triple" \
+            "this machine cannot run its programs (exit status ${PIPESTATUS[0]}): $(head -n 1 "$TMP/stderr"); $hint"
+    else
+        cp -r tests/std "$TMP/std-$triple"
+        printf '\n[build]\ncflags = ["--target=%s"]\nldflags = ["--target=%s"]\n' "$triple" "$triple" \
+            >>"$TMP/std-$triple/cove.project"
+        std_runs+=("std-$triple" "std-$triple --release --cflag -UNDEBUG")
+        # $flags is unquoted on purpose: each of its flags gets its own --cflag.
+        [ -n "$flags" ] && std_runs+=("std-$triple --release --cflag -UNDEBUG$(printf ' --cflag %s' $flags)")
+    fi
+done
+
 for run in "${std_runs[@]}"; do
     read -r dir options <<<"$run"    # the copy to test in, then zero or more options
     name="$dir ${options:-debug}"
@@ -198,9 +246,12 @@ for run in "${std_runs[@]}"; do
     # pass the rest.
     release=0
     [ "$options" == "--release" ] && release=1
+    qemu=()    # a cross copy's executables run under QEMU (above)
+    [[ $dir == std-*-linux-gnu ]] && qemu=("QEMU_LD_PREFIX=/usr/${dir#std-}" QEMU_CPU=max)
 
     # $options is unquoted on purpose: it holds zero or more separate options.
-    if (cd "$TMP/$dir" && "$COVE" test $options -Werror "${STRICT_C[@]}") </dev/null >"$TMP/stderr" 2>&1 &&
+    if (cd "$TMP/$dir" && env "${qemu[@]}" "$COVE" test $options -Werror "${STRICT_C[@]}") \
+        </dev/null >"$TMP/stderr" 2>&1 &&
         [[ $(tail -n 1 "$TMP/stderr") =~ ^([0-9]+)\ passed,\ 0\ failed,\ ([0-9]+)\ skipped$ ]] &&
         ran=$((BASH_REMATCH[1] + BASH_REMATCH[2])) && std_tests=${std_tests:-$ran} &&
         ((BASH_REMATCH[1] > 0 && ran == std_tests && (BASH_REMATCH[2] > 0) == release)); then
