@@ -28,9 +28,11 @@ enum : uint32_t {
 
 /** std's codes, in domain STD, numbered from 1 without gaps: each has an entry in message's table. */
 enum : int32_t {
-    END_OF_FILE = 1,      // a read found no more input
-    OUT_OF_MEMORY = 2,    // an allocation failed
-    UNKNOWN = 3,          // a failure whose reason is not known, such as one that left errno at 0
+    END_OF_FILE = 1,         // a read found no more input
+    OUT_OF_MEMORY = 2,       // an allocation failed
+    UNKNOWN = 3,             // a failure whose reason is not known, such as one that left errno at 0
+    INVALID_ENCODING = 4,    // UTF-16 or UTF-32 input that is not well formed
+    INVALID_BASE64 = 5,      // base64 input that does not decode
 };
 
 /**
@@ -52,6 +54,8 @@ const char *message(Error e) {
         [END_OF_FILE] = "end of file",
         [OUT_OF_MEMORY] = "out of memory",
         [UNKNOWN] = "unknown error",
+        [INVALID_ENCODING] = "invalid encoding",
+        [INVALID_BASE64] = "invalid base64",
     };
     // The longest text the format below can give, so that snprintf never truncates.
     static thread_local char generic[sizeof("error -2147483648 in domain 4294967295")];

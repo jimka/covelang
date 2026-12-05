@@ -1460,9 +1460,13 @@ assert.deepStrictEqual([boxAt(4, 8), boxAt(17, 5), boxAt(19, 12)].map(at => navi
 const everything = `${process.cwd()}/everything`;
 fs.mkdirSync(`${everything}/source`, { recursive: true });
 fs.writeFileSync(`${everything}/cove.project`, '[project]\nname = "everything"\n');
+// A program that imports std::text::simdutf needs the library, so without it the binding's modules are left out, as
+// tests/run.sh reports with its SKIP line.
+const simdutf = childProcess.spawnSync('pkg-config', ['--atleast-version=9.5', 'simdutf']).status === 0;
 const stdModules = fs.readdirSync(path.resolve(process.env.EXT, '../../lib/std'), { recursive: true })
     .filter(name => name.endsWith('.cove') && !/\.\w+\.cove$/.test(name))
-    .map(name => `std::${name.slice(0, -'.cove'.length).split(path.sep).join('::')}`);
+    .map(name => `std::${name.slice(0, -'.cove'.length).split(path.sep).join('::')}`)
+    .filter(m => simdutf || !m.startsWith('std::text::simdutf'));
 fs.writeFileSync(`${everything}/source/main.cove`, `${stdModules.map((m, n) => `import ${m} as m${n};\n`).join('')}\n` +
     'int main() {\n    return 0;\n}\n');
 // The index of every std module and the C headers they expose is a few MB, past execFileSync's 1 MB default.

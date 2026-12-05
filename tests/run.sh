@@ -11,6 +11,8 @@
 #   tests/deps/<name>.expected   `cove deps` output for tests/run/<name>/main.cove
 #   tests/std/    std's behaviour tests; `cove test` must pass in debug, in release and in release with asserts, each
 #                 running every test, and only release, which has no asserts, skipping some
+#   tests/simdutf/  std::text::simdutf's tests; cove test in debug and release, when pkg-config finds simdutf 9.5 or
+#                   later, else a SKIP line
 #   tests/project/test_<name>.sh  a bash script run with `bash -e` and $COVE set, in a fresh copy of tests/project/fixture
 #   tests/profile/  with python3, tools/perf2cpuprofile.py must turn perf-script.txt into expected.cpuprofile and
 #                   flat-script.txt (perf record without --call-graph) into flat.cpuprofile, with hello.cove-names
@@ -36,6 +38,7 @@ export XDG_CACHE_HOME="$TMP/cache"
 
 pass=0
 fail=0
+skip=0
 
 # The generated C must be free of diagnostics: C23 requires one for every constraint violation, and a warning counts.
 # Beyond C23's own, the compiler's common warnings (-Wall -Wextra) and checks for declarations and qualifiers that
@@ -52,6 +55,12 @@ report_failure() {
     fail=$((fail + 1))
     echo "FAIL $1"
     sed 's/^/    /' "$TMP/stderr"
+}
+
+# A check this machine cannot run is said, with why, and counted, never silent. $1 is its name, $2 the reason.
+report_skip() {
+    skip=$((skip + 1))
+    echo "SKIP $1: $2"
 }
 
 # Prints "<line> <path>" per whole file of a Markdown document: a ```cove block starting `// <path>.cove`.
@@ -161,6 +170,29 @@ for options in "" "--release" "--release --cflag -UNDEBUG"; do
         report_failure "$name"
     fi
 done
+
+# std::text::simdutf's tests are a project of their own: cove test builds a project's test files into one program, which
+# needs the flags of every package it imports, so in tests/std they would fail all of std's tests where simdutf is
+# missing. The binding has no asserts, so it runs in debug and release only, and neither run skips a test.
+if pkg-config --atleast-version=9.5 simdutf 2>/dev/null; then
+    cp -r tests/simdutf "$TMP/simdutf"
+    simdutf_tests=""    # how many tests the debug run, the first, passed; the release run must pass as many
+
+    for options in "" "--release"; do
+        name="simdutf ${options:-debug}"
+
+        # $options is unquoted on purpose: it holds zero or more separate options.
+        if (cd "$TMP/simdutf" && "$COVE" test $options -Werror "${STRICT_C[@]}") </dev/null >"$TMP/stderr" 2>&1 &&
+            [[ $(tail -n 1 "$TMP/stderr") =~ ^([1-9][0-9]*)\ passed,\ 0\ failed,\ 0\ skipped$ ]] &&
+            simdutf_tests=${simdutf_tests:-${BASH_REMATCH[1]}} && ((BASH_REMATCH[1] == simdutf_tests)); then
+            pass=$((pass + 1))
+        else
+            report_failure "$name"
+        fi
+    done
+else
+    report_skip simdutf "pkg-config finds no simdutf 9.5 or later, so std::text::simdutf is not tested; 'make simdutf' builds it (docs/build.md)"
+fi
 
 for script in tests/project/test_*.sh; do
     name="project/$(basename "$script" .sh)"
@@ -289,5 +321,5 @@ if [ -n "${MKDOCS:-}" ]; then
     fi
 fi
 
-echo "$pass passed, $fail failed"
+echo "$pass passed, $fail failed, $skip skipped"
 [ "$fail" -eq 0 ]

@@ -4,3 +4,4 @@ cove-out/
 /tools/mkdocs/__pycache__/
 /editors/vscode/debugger/__pycache__/
 /tests/std/build/
+/tests/simdutf/build/
