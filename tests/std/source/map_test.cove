@@ -2,8 +2,8 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::map (docs/std/map.md): the group match, Map<K, V> on the heap and from a counting allocator that can fail,
-// colliding keys, churn, a random model, string keys, alignment, and a lookup benchmark.
+// std::map (docs/std/map.md): Map<K, V> on the heap and from a counting allocator that can fail, colliding keys, churn,
+// a random model, string keys, alignment, and a lookup benchmark; the group match is in map/group_test.cove.
 import std::map { Map, Entry };
 import std::map::group;
 import std::hash;
@@ -117,53 +117,6 @@ static uint64_t next() {
     state ^= state << 17;
 
     return state;
-}
-
-/** The slots `mask` marks, lowest first, as digits in `out`, walked with `lowest` and `m &= m - 1` as std::map does. */
-static const char *marks(char *out, uint64_t mask) {
-    size_t used = 0;
-
-    for (uint64_t m = mask; m != 0; m &= m - 1) {
-        out[used] = (char)('0' + group::lowest(m));
-        used++;
-    }
-
-    out[used] = '\0';
-
-    return out;
-}
-
-[[test]] void groups_match_tags_and_free_bytes() {
-    char shown[group::WIDTH + 1];
-    const uint8_t mixed[8] = { group::EMPTY, 5, group::DELETED, 5, 0x7F, group::EMPTY, 0, 5 };
-    group::Group g = group::load(mixed);
-    test::equal_c_text(marks(shown, group::match(g, 5)), "137");
-    test::equal_c_text(marks(shown, group::match_empty(g)), "05");
-    test::equal_c_text(marks(shown, group::match_free(g)), "025");
-
-    // 4 is 5 ^ 1, the byte above a true match that the borrow may also mark: only ever a full slot.
-    const uint8_t borrow[8] = { 5, 4, group::EMPTY, group::EMPTY, group::EMPTY, group::EMPTY, group::EMPTY,
-                                group::EMPTY };
-
-    group::Group h = group::load(borrow);
-    test::equal<size_t>(group::lowest(group::match(h, 5)), 0);
-
-    for (uint64_t m = group::match(h, 5); m != 0; m &= m - 1) {
-        test::check(borrow[group::lowest(m)] < 0x80);
-    }
-
-    const uint8_t empty[8] = { group::EMPTY, group::EMPTY, group::EMPTY, group::EMPTY,
-                               group::EMPTY, group::EMPTY, group::EMPTY, group::EMPTY };
-
-    const uint8_t deleted[8] = { group::DELETED, group::DELETED, group::DELETED, group::DELETED,
-                                 group::DELETED, group::DELETED, group::DELETED, group::DELETED };
-
-    const uint8_t zero[8] = { group::DELETED, 0, group::EMPTY, group::EMPTY, group::EMPTY, group::EMPTY, group::EMPTY,
-                              group::EMPTY };
-
-    test::equal<uint64_t>(group::match(group::load(empty), 5), 0);
-    test::equal<uint64_t>(group::match(group::load(deleted), 5), 0);
-    test::equal_c_text(marks(shown, group::match(group::load(zero), 0)), "1");
 }
 
 [[test]] void an_empty_map_finds_nothing() {

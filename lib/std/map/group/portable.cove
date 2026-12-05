@@ -1,0 +1,67 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::map::group::portable: one group of a hash table's control bytes, matched at once, in a uint64_t, with integer
+// arithmetic (SWAR); see docs/std/map.md in the Cove repository. std::map::group passes it on where no target file
+// replaces it; the target files have the same names and signatures. It stays SWAR, not 16-byte vectors: without a
+// movemask, narrowing a vector compare to a bit per slot measured slower than SWAR (docs/rationale.md).
+import std::libc::stddef { size_t };
+import std::libc::stdint;
+// Importers get size_t, uint8_t and uint64_t, the types of the API.
+export { size_t, stdint::uint8_t, stdint::uint64_t };
+
+enum : size_t {
+    WIDTH = 8,    // slots per group: the control bytes one `uint64_t` holds; a target file may have another
+};
+
+enum : uint8_t {
+    EMPTY = 0x80,      // a slot never filled since the table was built or cleared
+    DELETED = 0xFE,    // a slot whose entry was removed while its group was full, so lookups pass it
+};
+
+enum : uint64_t {
+    LOW_BITS = 0x0101010101010101,     // bit 0 of each byte; the portable file's own, not part of the leaf's API
+    HIGH_BITS = 0x8080808080808080,    // bit 7 of each byte; the portable file's own, not part of the leaf's API
+};
+
+/** `WIDTH` control bytes, loaded at once; its field is private and differs between target files. */
+struct Group {
+    uint64_t _bytes;    // slot i's control byte in bits 8i to 8i + 7
+}
+
+/** The group of `WIDTH` bytes at `ctrl`, read the same way on any byte order. */
+inline Group load(const uint8_t *ctrl) {
+    // clang compiles the shifts to one 8-byte load.
+    uint64_t x = 0;
+
+    for (int i = 0; i < 8; i++) {
+        x |= (uint64_t)ctrl[i] << (8 * i);    // 8: the bytes of a uint64_t, and the bits of a byte
+    }
+
+    return (Group){ x };
+}
+
+/**
+ * A mask of the slots whose byte equals `tag`, a full slot's tag below `0x80`. It may also mark a full slot just after
+ * a matching one, so compare each marked slot's key; the lowest mark always matches.
+ */
+inline uint64_t match(Group g, uint8_t tag) {
+    uint64_t x = g._bytes ^ (LOW_BITS * tag);    // 0 in each byte equal to tag
+
+    return (x - LOW_BITS) & ~x & HIGH_BITS;    // bit 7 of each zero byte, and of a 0x01 byte a borrow reached
+}
+
+/** A mask of the `EMPTY` slots. */
+inline uint64_t match_empty(Group g) {
+    // Bit 7 set, and bit 1, shifted up 6 to bit 7, clear: 0x80 and not 0xFE.
+    return g._bytes & ~(g._bytes << 6) & HIGH_BITS;
+}
+
+/** A mask of the `EMPTY` and `DELETED` slots. */
+inline uint64_t match_free(Group g) { return g._bytes & HIGH_BITS; }
+
+/** The slot in the group of `mask`'s lowest mark; `mask` is not 0. `mask & (mask - 1)` drops that mark. */
+inline size_t lowest(uint64_t mask) {
+    return (size_t)__builtin_ctzll(mask) / 8;    // 8: a slot's mark is a bit of its byte
+}

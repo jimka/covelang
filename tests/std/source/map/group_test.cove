@@ -1,0 +1,184 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::map::group (docs/std/map.md): the portable SWAR group's marks, and the group this build uses, a target file's
+// or the portable one, against the bytes and against the portable group on random control bytes.
+import std::map::group;
+import std::map::group::portable;
+import std::types;
+import std::test;
+
+enum : size_t {
+    BYTES = 16,          // control bytes per case: a whole number of groups at any width, 8 or 16
+    CASES = 4096,        // random cases: about 1,400 of each byte kind per slot
+    TAGS = 0x80,         // the full slots' tags, 0 to 0x7F
+    KINDS = 3,           // each byte is EMPTY, DELETED or a tag, with equal odds
+};
+
+/** The xorshift64 generator's state; any value but 0. */
+static uint64_t state = 88172645463325252u;
+
+/** The next value of Marsaglia's xorshift64, whose shifts 13, 7 and 17 give it the full period. */
+static uint64_t next() {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+
+    return state;
+}
+
+/** The slots `mask` marks, lowest first, as digits in `out`, walked with `lowest` and `m &= m - 1` as std::map does. */
+static const char *marks(char *out, uint64_t mask) {
+    size_t used = 0;
+
+    for (uint64_t m = mask; m != 0; m &= m - 1) {
+        out[used] = (char)('0' + portable::lowest(m));
+        used++;
+    }
+
+    out[used] = '\0';
+
+    return out;
+}
+
+[[test]] void portable_groups_match_tags_and_free_bytes() {
+    char shown[portable::WIDTH + 1];
+    const uint8_t mixed[8] = { portable::EMPTY, 5, portable::DELETED, 5, 0x7F, portable::EMPTY, 0, 5 };
+    portable::Group g = portable::load(mixed);
+    test::equal_c_text(marks(shown, portable::match(g, 5)), "137");
+    test::equal_c_text(marks(shown, portable::match_empty(g)), "05");
+    test::equal_c_text(marks(shown, portable::match_free(g)), "025");
+
+    // 4 is 5 ^ 1, the byte above a true match that the borrow may also mark: only ever a full slot.
+    const uint8_t borrow[8] = { 5, 4, portable::EMPTY, portable::EMPTY, portable::EMPTY, portable::EMPTY,
+                                portable::EMPTY, portable::EMPTY };
+
+    portable::Group h = portable::load(borrow);
+    test::equal<size_t>(portable::lowest(portable::match(h, 5)), 0);
+
+    for (uint64_t m = portable::match(h, 5); m != 0; m &= m - 1) {
+        test::check(borrow[portable::lowest(m)] < 0x80);
+    }
+
+    const uint8_t empty[8] = { portable::EMPTY, portable::EMPTY, portable::EMPTY, portable::EMPTY,
+                               portable::EMPTY, portable::EMPTY, portable::EMPTY, portable::EMPTY };
+
+    const uint8_t deleted[8] = { portable::DELETED, portable::DELETED, portable::DELETED, portable::DELETED,
+                                 portable::DELETED, portable::DELETED, portable::DELETED, portable::DELETED };
+
+    const uint8_t zero[8] = { portable::DELETED, 0, portable::EMPTY, portable::EMPTY, portable::EMPTY,
+                              portable::EMPTY, portable::EMPTY, portable::EMPTY };
+
+    test::equal<uint64_t>(portable::match(portable::load(empty), 5), 0);
+    test::equal<uint64_t>(portable::match(portable::load(deleted), 5), 0);
+    test::equal_c_text(marks(shown, portable::match(portable::load(zero), 0)), "1");
+}
+
+/**
+ * What a group's three matches say of `BYTES` control bytes, bit i for slot i: the marked slots whose byte is the tag,
+ * every slot `match_empty` and `match_free` mark, and whether each group's lowest mark of the tag is a true one.
+ */
+struct Marks {
+    uint32_t matched;
+    uint32_t empty;
+    uint32_t free;
+    bool lowest_matches;
+}
+
+/** The marks of std::map::group, the build's group, over the groups of `ctrl`. */
+static Marks group_marks(const uint8_t *ctrl, uint8_t tag) {
+    Marks found = { 0, 0, 0, true };
+
+    for (size_t base = 0; base < BYTES; base += group::WIDTH) {
+        group::Group g = group::load(ctrl + base);
+        uint64_t m = group::match(g, tag);
+        found.lowest_matches &= m == 0 || ctrl[base + group::lowest(m)] == tag;
+
+        for (; m != 0; m &= m - 1) {
+            size_t i = base + group::lowest(m);
+            found.matched |= ctrl[i] == tag ? 1u << i : 0;
+        }
+
+        for (m = group::match_empty(g); m != 0; m &= m - 1) {
+            found.empty |= 1u << (base + group::lowest(m));
+        }
+
+        for (m = group::match_free(g); m != 0; m &= m - 1) {
+            found.free |= 1u << (base + group::lowest(m));
+        }
+    }
+
+    return found;
+}
+
+/** The marks of std::map::group::portable over the groups of `ctrl`. */
+static Marks portable_marks(const uint8_t *ctrl, uint8_t tag) {
+    Marks found = { 0, 0, 0, true };
+
+    for (size_t base = 0; base < BYTES; base += portable::WIDTH) {
+        portable::Group g = portable::load(ctrl + base);
+        uint64_t m = portable::match(g, tag);
+        found.lowest_matches &= m == 0 || ctrl[base + portable::lowest(m)] == tag;
+
+        for (; m != 0; m &= m - 1) {
+            size_t i = base + portable::lowest(m);
+            found.matched |= ctrl[i] == tag ? 1u << i : 0;
+        }
+
+        for (m = portable::match_empty(g); m != 0; m &= m - 1) {
+            found.empty |= 1u << (base + portable::lowest(m));
+        }
+
+        for (m = portable::match_free(g); m != 0; m &= m - 1) {
+            found.free |= 1u << (base + portable::lowest(m));
+        }
+    }
+
+    return found;
+}
+
+/** The slots of `ctrl` whose byte is `byte`, bit i for slot i. */
+static uint32_t slots_holding(const uint8_t *ctrl, uint8_t byte) {
+    uint32_t slots = 0;
+
+    for (size_t i = 0; i < BYTES; i++) {
+        slots |= ctrl[i] == byte ? 1u << i : 0;
+    }
+
+    return slots;
+}
+
+/** Whether `found` gives exactly the slots of `ctrl` that hold `tag`, are `EMPTY`, and are `EMPTY` or `DELETED`. */
+static bool exact(Marks found, const uint8_t *ctrl, uint8_t tag) {
+    uint32_t empty = slots_holding(ctrl, group::EMPTY);
+    uint32_t free_slots = empty | slots_holding(ctrl, group::DELETED);
+
+    return found.lowest_matches && found.matched == slots_holding(ctrl, tag) && found.empty == empty
+        && found.free == free_slots;
+}
+
+[[test]] void each_group_agrees_with_the_portable_one() {
+    uint8_t ctrl[BYTES];
+
+    for (size_t c = 0; c < CASES; c++) {
+        for (size_t i = 0; i < BYTES; i++) {
+            uint64_t r = next();
+            uint64_t kind = r % KINDS;
+            ctrl[i] = kind == 0 ? group::EMPTY : kind == 1 ? group::DELETED : (uint8_t)((r >> 8) % TAGS);
+        }
+
+        for (size_t tag = 0; tag < TAGS; tag++) {
+            Marks ours = group_marks(ctrl, (uint8_t)tag);
+            Marks theirs = portable_marks(ctrl, (uint8_t)tag);
+
+            if (!exact(ours, ctrl, (uint8_t)tag) || !exact(theirs, ctrl, (uint8_t)tag)) {
+                test::checkf(false, "case %zu, tag %zu: group %04X %04X %04X %d, portable %04X %04X %04X %d", c, tag,
+                             ours.matched, ours.empty, ours.free, ours.lowest_matches, theirs.matched, theirs.empty,
+                             theirs.free, theirs.lowest_matches);
+
+                return;
+            }
+        }
+    }
+}
