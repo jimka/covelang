@@ -2,10 +2,18 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::text::ascii (docs/std/text.md): locale-free ASCII classes, case and trimming.
+// std::text::ascii (docs/std/text.md): locale-free ASCII classes, case and trimming; equals_ignore_case at every
+// length and offset around its 16-byte steps.
 import std::string { Str };
 import std::text::ascii;
 import std::test;
+import std::bench;
+import text::utf8::texts;
+
+enum : size_t {
+    LENGTH_MAX = 100,    // equals_ignore_case's lengths: six 16-byte steps and every tail
+    BENCH_SIZE = 4096,   // 4 KiB: long enough that the comparison outweighs the call
+};
 
 [[test]] void classes() {
     test::check(ascii::is_digit('5'));
@@ -49,4 +57,98 @@ import std::test;
     test::equal<size_t>(ascii::trim(z).len, 0);
     test::check(ascii::equals_ignore_case(z, ""));
     test::check(!ascii::equals_ignore_case(z, "a"));
+}
+
+/** Whether `a` and `b` compare as `want` each way round, a failed check naming `what` and `at` if not. */
+static bool compares_as(Str a, Str b, bool want, const char *what, size_t at) {
+    bool got = ascii::equals_ignore_case(a, b);
+    bool back = ascii::equals_ignore_case(b, a);
+
+    if (got != want || back != want) {
+        test::checkf(false, "%s at %zu of %zu bytes: %d and %d, not %d", what, at, a.len, got, back, want);
+
+        return false;
+    }
+
+    return true;
+}
+
+[[test]] void equals_ignore_case_at_every_length_and_offset() {
+    // Bytes 0x20 apart, as a letter and its other case are, that are not letters.
+    const char pairs[][2] = { { '@', '`' }, { '[', '{' }, { (char)0xC1, (char)0xE1 } };
+    char a[LENGTH_MAX + 1];
+    char b[LENGTH_MAX + 1];
+
+    for (size_t len = 0; len <= LENGTH_MAX; len++) {
+        // Random bytes, half of them letters, and the copy with random letters in the other case.
+        for (size_t i = 0; i <= len; i++) {
+            a[i] = texts::below(2) == 0 ? (char)('a' + texts::below(26)) : (char)texts::next();
+            b[i] = ascii::is_alpha(a[i]) && texts::below(2) == 0 ? (char)(a[i] ^ 0x20) : a[i];
+        }
+
+        if (!compares_as((Str){ a, len }, (Str){ b, len }, true, "case flips", 0) ||
+            !compares_as((Str){ a, len }, (Str){ b, len + 1 }, false, "lengths", len)) {
+            return;
+        }
+
+        for (size_t at = 0; at < len; at++) {
+            char was_a = a[at];
+            char was_b = b[at];
+            b[at] = (char)(b[at] ^ 1);    // bit 0: never the case bit, so never equal ignoring case
+            bool ok = compares_as((Str){ a, len }, (Str){ b, len }, false, "one byte changed", at);
+
+            for (size_t p = 0; ok && p < sizeof(pairs) / sizeof(pairs[0]); p++) {
+                a[at] = pairs[p][0];
+                b[at] = pairs[p][1];
+                ok = compares_as((Str){ a, len }, (Str){ b, len }, false, "bytes 0x20 apart", at);
+            }
+
+            a[at] = was_a;
+            b[at] = was_b;
+
+            if (!ok) {
+                return;
+            }
+        }
+    }
+}
+
+/** Whether `a` and `b` have the same length and bytes ignoring ASCII case, one byte at a time. */
+static bool equal_bytes_ignoring_case(Str a, Str b) {
+    if (a.len != b.len) {
+        return false;
+    }
+
+    for (size_t i = 0; i < a.len; i++) {
+        if (ascii::to_lower(a.data[i]) != ascii::to_lower(b.data[i])) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+[[bench]] void compares_4_kib_ignoring_case() {
+    static char lower[BENCH_SIZE];
+    static char upper[BENCH_SIZE];
+
+    for (size_t i = 0; i < sizeof(lower); i++) {
+        lower[i] = (char)('a' + i % 26);
+        upper[i] = ascii::to_upper(lower[i]);
+    }
+
+    bench::Bench b = bench::compare("equals_ignore_case 4 KiB", "byte by byte 4 KiB");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        bool by_bytes = b.variant() == 1;
+
+        for (size_t i = 0; i < n; i++) {
+            bench::keep(lower);
+            bench::keep(upper);
+            Str x = { lower, sizeof(lower) };
+            Str y = { upper, sizeof(upper) };
+            bool same = by_bytes ? equal_bytes_ignoring_case(x, y) : ascii::equals_ignore_case(x, y);
+            bench::keep(&same);
+        }
+    }
 }
