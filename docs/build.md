@@ -841,6 +841,29 @@ it. A program may import `std::map::group::portable`, `std::hash::crc32::portabl
 `utf8::count`, `ascii::equals_ignore_case` and `Str::find` use portable 16-byte vectors, which compile to SSE2 and Neon
 with any flags.
 
+To test a project for another 64-bit architecture on this machine, put `--target=<triple>` in `[build]`'s `cflags` and
+`ldflags`, `ldflags` because the target must also reach the link:
+
+```toml
+[build]
+cflags = ["--target=aarch64-linux-gnu"]
+ldflags = ["--target=aarch64-linux-gnu"]
+```
+
+Then `QEMU_LD_PREFIX=/usr/aarch64-linux-gnu QEMU_CPU=max cove test` builds the tests with that architecture's target
+files and runs each executable under QEMU's user mode, which the kernel's `binfmt_misc` starts for a program of another
+architecture. `QEMU_LD_PREFIX` names the directory that holds the target's dynamic loader and C library, without which
+every executable fails with `Could not open '/lib/ld-linux-aarch64.so.1'`, and `QEMU_CPU=max` turns on every optional
+instruction QEMU emulates, the CRC32 ones included. On Debian and Ubuntu it needs `qemu-user-binfmt` and the target's
+`binutils-<triple>`, `libc6-dev-<arch>-cross` and `libgcc-13-dev-<arch>-cross`, where `<arch>` is `arm64` for
+`aarch64-linux-gnu` and `riscv64` for `riscv64-linux-gnu`. `-fsanitize` needs clang's runtime for the target, which
+those packages do not hold. QEMU's timings say nothing about real hardware, so this checks correctness, not speed.
+
+The repository's `make test` runs std's tests this way, for AArch64 in debug, in release with asserts and with
+`-march=armv8-a+crc`, and for RISC-V 64 in debug and in release with asserts, leaving out the host's own architecture,
+which the native runs test. Where the C compiler cannot build an empty program for a target, or the machine cannot run
+it, it prints `SKIP std-<triple>:` with the first line of the tool's message instead.
+
 ## The compile commands
 
 A project compiles each generated C file into its own object, then links the objects, all from the project directory:
@@ -949,3 +972,7 @@ To build the image from a clone of the repository, the last command checking tha
 docker build -t cove .              # cove with clang 20
 docker build --target test .        # runs tests/run.sh against the installed cove
 ```
+
+The test stage runs std's tests for the architectures other than the host's ([Instruction sets](#instruction-sets)),
+AArch64 and RISC-V 64 on an x86-64 host and RISC-V 64 on an Arm one, only where the host registers QEMU with
+`binfmt_misc`'s fix-binary flag, as `docker/setup-qemu-action` does in CI; elsewhere it prints a `SKIP` line for each.
