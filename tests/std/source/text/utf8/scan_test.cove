@@ -1,0 +1,94 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::text::utf8::scan (docs/std/text.md): the valid prefix of the build's leaf, a target file's or the portable one,
+// and of the portable one, against the reference on the texts utf8_test validates; and the portable boundary rule.
+import std::string { Str };
+import std::text::utf8;
+import std::text::utf8::scan;
+import std::text::utf8::scan::portable;
+import std::test;
+import text::utf8::texts;
+
+enum : size_t {
+    TEXTS = 100000,    // random texts, as utf8_test's
+};
+
+/**
+ * Whether `n` is a valid prefix length of `s` at a character boundary: at most its length, valid by the reference,
+ * and where decoding from 0 lands; a failed check naming `which` and the text `t` if not.
+ */
+static bool keeps_the_contract(Str s, size_t n, const char *which, size_t t) {
+    size_t at = 0;
+
+    while (n <= s.len && at < n) {
+        _, size_t step = utf8::decode(s.slice(at, s.len));
+        at += step;
+    }
+
+    size_t valid, _ = texts::reference(s);
+
+    if (n > s.len || at != n || valid < n) {
+        test::checkf(false, "text %zu (%zu bytes): %s valid_prefix %zu, decoding lands at %zu, valid %zu", t, s.len,
+                     which, n, at, valid);
+
+        return false;
+    }
+
+    return true;
+}
+
+[[test]] void each_valid_prefix_keeps_its_contract() {
+    char text[texts::BUFFER_SIZE];
+
+    for (size_t t = 0; t < TEXTS; t++) {
+        Str s = { text, texts::make(text, t) };
+
+        if (!keeps_the_contract(s, scan::valid_prefix(s), "scan", t) ||
+            !keeps_the_contract(s, portable::valid_prefix(s), "portable", t)) {
+            return;
+        }
+    }
+
+    // Whole 8-byte words of ASCII are all known valid to the portable run.
+    test::equal<size_t>(portable::valid_prefix("0123456789abcdef"), 16);
+    test::equal<size_t>(portable::valid_prefix("0123456789abcde"), 8);
+    test::equal<size_t>(portable::valid_prefix("0123456\xC3\xA9" "bcdef"), 0);
+    test::equal<size_t>(portable::valid_prefix((Str){}), 0);
+    test::equal<size_t>(scan::valid_prefix((Str){}), 0);
+
+    // Where the build has blocks (SSSE3, AVX2, Neon), 64 bytes of Cyrillic are known valid, which the portable run
+    // never gives; then 200 bytes give three whole blocks, less at most the 3 bytes of a sequence across the last
+    // block's end. Elsewhere the leaf is the portable run.
+    char cyrillic[200];
+    texts::fill(cyrillic, sizeof(cyrillic), texts::CYRILLIC);
+#if defined(__SSSE3__) || defined(__aarch64__)
+    test::equal<size_t>(scan::valid_prefix((Str){ cyrillic, 64 }), 64);
+    test::check(scan::valid_prefix((Str){ cyrillic, 200 }) >= 189);
+#else
+    test::equal<size_t>(scan::valid_prefix((Str){ cyrillic, 200 }), portable::valid_prefix((Str){ cyrillic, 200 }));
+#endif
+}
+
+[[test]] void the_boundary_moves_back_to_an_unfinished_sequence() {
+    struct Row { Str bytes; size_t boundary; }
+    const Row rows[] = {
+        { "abcA", 4 },                    // an ASCII byte ends a sequence
+        { "ab\xC3\xA9", 4 },              // a whole 2-byte sequence ends at the edge
+        { "abc\xE4\xB8", 3 },             // a 3-byte lead 2 bytes back
+        { "ab\xF0\x9F\x98", 2 },          // a 4-byte lead 3 bytes back
+        { "abc\xF8", 3 },                 // an invalid lead byte, for decode to report
+        { "a\xE4\xB8\xAD", 4 },           // a whole 3-byte sequence
+        { "\xF0\x9F\x98\x80", 4 },        // a whole 4-byte sequence
+        { "", 0 },                        // nothing before the edge
+    };
+
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        Str s = rows[i].bytes;
+        size_t got = portable::boundary(s, s.len);
+        test::checkf(got == rows[i].boundary, "row %zu: %zu", i, got);
+    }
+
+    test::equal<size_t>(portable::boundary((Str){}, 0), 0);
+}

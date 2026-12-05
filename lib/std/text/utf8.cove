@@ -7,6 +7,7 @@
 // Its thin functions are `inline` (spec 7.5).
 import std::libc::stdint { uint32_t };
 import std::string { Str };
+import std::text::utf8::scan;
 // Importers get uint32_t, the type of a code point.
 export { uint32_t };
 
@@ -73,9 +74,17 @@ inline (uint32_t, size_t) decode(Str s) {
  * first invalid byte.
  */
 (Utf8, bool) validate(Str s) {
-    size_t i = 0;
+    // The leaf knows a prefix valid, all of it but the last 63 bytes or the block of the first error with a target
+    // file, the leading ASCII words without one; the loop decodes the rest and asks again where ASCII starts.
+    size_t i = scan::valid_prefix(s);
 
     while (i < s.len) {
+        if ((unsigned char)s.data[i] < 0x80) {    // valid by itself, and perhaps the start of an ASCII run
+            size_t run = scan::valid_prefix(s.slice(i, s.len));
+            i += run != 0 ? run : 1;
+            continue;
+        }
+
         uint32_t c, size_t n = decode(s.slice(i, s.len));
 
         if (c == REPLACEMENT && n == 1) {

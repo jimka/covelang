@@ -1,0 +1,198 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// The texts that std::text::utf8's tests and std::text::utf8::scan's run validate and valid_prefix over: random runs
+// of ASCII, Cyrillic, CJK and emoji, changed so that errors and cut sequences fall at the edges of the validators'
+// 8-byte words, 16- and 32-byte registers and 64-byte blocks and in their tails; and the reference that decodes one
+// character at a time, which is what validate did before the SIMD pass.
+import std::libc::stdint;
+import std::string { Str };
+import std::text::utf8;
+
+enum : size_t {
+    TEXT_MAX = 300,      // the longest random text: four 64-byte blocks and a tail of up to 44 bytes
+    BUFFER_SIZE = 384,   // room for TEXT_MAX and for a changed text: an edge up to 288, then 64 ASCII bytes after it
+    EDGES = 36,          // the edges a change aims at: the multiples of 8 from 8 to 288
+    RUN_MAX = 80,        // the longest run of one script: more than a block of 2-byte characters
+    CHANGES = 6,         // the kinds of change, by the text's number: see make
+};
+
+/** The kinds of text fill writes; ANY changes kind at every run. */
+enum Script : int {
+    ASCII = 0,       // U+0020 to U+007E, and now and then any byte below 0x80
+    CYRILLIC = 1,    // U+0400 to U+04FF: 2 bytes each
+    CJK = 2,         // U+4E00 to U+9FFF: 3 bytes each
+    EMOJI = 3,       // U+1F300 to U+1FAFF: 4 bytes each
+    EDGE = 4,        // the first and last code point of each length, and those around the surrogates
+    SCRIPTS = 5,     // the number of kinds above
+    ANY = -1,        // a kind chosen at random for each run
+};
+
+/** The xorshift64 generator's state; any value but 0. */
+static uint64_t state = 88172645463325252u;
+
+/** The next value of Marsaglia's xorshift64, whose shifts 13, 7 and 17 give it the full period. */
+uint64_t next() {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+
+    return state;
+}
+
+/** A random number below `n`, which is not 0. */
+size_t below(size_t n) { return (size_t)(next() % n); }
+
+/** The longest valid prefix of `s` and whether it is all of `s`, by decoding one character at a time. */
+(size_t, bool) reference(Str s) {
+    size_t i = 0;
+
+    while (i < s.len) {
+        uint32_t c, size_t n = utf8::decode(s.slice(i, s.len));
+
+        if (c == utf8::REPLACEMENT && n == 1) {
+            return i, false;
+        }
+
+        i += n;
+    }
+
+    return i, true;
+}
+
+/** A random code point of `script`, which is not `ANY`. */
+static uint32_t code_point(Script script) {
+    // U+0080, U+07FF, U+0800, U+D7FF, U+E000, U+FFFD, U+FFFF, U+10000 and U+10FFFF: where each length starts or ends.
+    const uint32_t edges[] = { 0x80, 0x7FF, 0x800, 0xD7FF, 0xE000, 0xFFFD, 0xFFFF, 0x10000, 0x10FFFF };
+
+    switch (script) {
+    case CYRILLIC:
+        return 0x400 + (uint32_t)below(0x100);
+
+    case CJK:
+        return 0x4E00 + (uint32_t)below(0x5200);
+
+    case EMOJI:
+        return 0x1F300 + (uint32_t)below(0x800);
+
+    case EDGE:
+        return edges[below(sizeof(edges) / sizeof(edges[0]))];
+
+    default:
+        // One character in 16 any ASCII byte, NUL and the controls included; else a printable one.
+        return below(16) == 0 ? (uint32_t)below(0x80) : 0x20 + (uint32_t)below(0x5F);
+    }
+}
+
+/**
+ * Fills `len` bytes at `out` with valid UTF-8: runs of up to `RUN_MAX` characters of `script`, or of a random script
+ * per run for `ANY`, and an `a` wherever the next character would not fit, so the text ends at `len` exactly.
+ */
+void fill(char *out, size_t len, Script script) {
+    size_t i = 0;
+
+    while (i < len) {
+        Script kind = script == ANY ? (Script)below(SCRIPTS) : script;
+
+        for (size_t run = 1 + below(RUN_MAX); run > 0 && i < len; run--) {
+            char bytes[4];
+            size_t n = utf8::encode(code_point(kind), bytes);
+
+            if (n > len - i) {
+                n = 1;
+                bytes[0] = 'a';
+            }
+
+            for (size_t k = 0; k < n; k++) {
+                out[i + k] = bytes[k];
+            }
+
+            i += n;
+        }
+    }
+}
+
+/** A random edge a change aims at: a multiple of 8, so also of the 16-, 32- and 64-byte steps now and then. */
+static size_t edge() { return 8 * (1 + below(EDGES)); }
+
+/** Copies the bytes of `s` to `out`. */
+static void put(char *out, Str s) {
+    for (size_t k = 0; k < s.len; k++) {
+        out[k] = s.data[k];
+    }
+}
+
+/**
+ * Writes text number `t` into `out`, which has room for `BUFFER_SIZE` bytes, and returns its length: a random valid
+ * text of up to `TEXT_MAX` bytes, then by `t % CHANGES` none; a random byte replaced by a random value; a byte at most
+ * 3 from an edge made 0x80 or above; a sequence straddling an edge, then either the rest valid or the text cut inside
+ * the sequence; a sequence started just before an edge, then 64 ASCII bytes; or an invalid sequence 2 bytes before an
+ * edge, then a valid rest.
+ */
+size_t make(char *out, size_t t) {
+    // Valid sequences and the starts of sequences, and the invalid sequences of the plan's list: overlong, surrogate,
+    // above U+10FFFF and a 5-byte lead.
+    const Str sequences[] = { "\xC3\xA9", "\xE4\xB8\xAD", "\xF0\x9F\x98\x80", "\xEF\xBF\xBD", "\xF4\x8F\xBF\xBF" };
+    const Str starts[] = { "\xC3", "\xE4", "\xF0", "\xE4\xB8", "\xF0\x9F", "\xF0\x9F\x98", "\xF8" };
+    const Str invalid[] = { "\xC0\x80", "\xE0\x80\x80", "\xED\xA0\x80", "\xF4\x90\x80\x80", "\xF8\x88\x80\x80\x80" };
+    size_t len = below(TEXT_MAX + 1);
+    fill(out, len, ANY);
+
+    switch (t % CHANGES) {
+    case 1:
+        if (len > 0) {
+            out[below(len)] = (char)next();
+        }
+
+        return len;
+
+    case 2: {
+        size_t at = edge() + below(7) - 3;    // 7: from 3 before the edge to 3 after it
+
+        if (at < len) {
+            out[at] = (char)(0x80 | next());
+        }
+
+        return len;
+    }
+
+    case 3: {
+        Str s = sequences[below(sizeof(sequences) / sizeof(sequences[0]))];
+        size_t at = edge() - 1 - below(s.len - 1);    // 1 to s.len - 1 of its bytes before the edge
+        fill(out, at, ANY);
+        put(out + at, s);
+
+        if (below(2) == 0) {
+            return at + 1 + below(s.len - 1);    // cut inside the sequence: unfinished at the end
+        }
+
+        fill(out + at + s.len, TEXT_MAX - at - s.len, ANY);
+
+        return TEXT_MAX;
+    }
+
+    case 4: {
+        Str s = starts[below(sizeof(starts) / sizeof(starts[0]))];
+        size_t at = edge() - s.len;
+        fill(out, at, ANY);
+        put(out + at, s);
+        fill(out + at + s.len, 64, ASCII);    // 64: a whole block of ASCII after the edge, which the blocks skip
+
+        return at + s.len + 64;
+    }
+
+    case 5: {
+        Str s = invalid[below(sizeof(invalid) / sizeof(invalid[0]))];
+        size_t at = edge() - 2;
+        fill(out, at, ANY);
+        put(out + at, s);
+        fill(out + at + s.len, TEXT_MAX - at - s.len, ANY);
+
+        return TEXT_MAX;
+    }
+
+    default:
+        return len;
+    }
+}

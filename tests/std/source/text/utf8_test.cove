@@ -2,11 +2,20 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::text::utf8 (docs/std/text.md): decoding, validating and encoding.
+// std::text::utf8 (docs/std/text.md): decoding, validating and encoding; validate against the reference that
+// decodes one character at a time, on random texts and at every edge of the validators' steps.
 import std::string { Str, String };
 import std::text::utf8;
 import std::test;
 import std::bench;
+import text::utf8::texts;
+
+enum : size_t {
+    TEXTS = 100000,       // random texts: about 16,000 of each kind of change
+    PREFIX_MAX = 200,     // the cases at every edge put a sequence at each offset up to here: past three 64-byte blocks
+    AFTER = 70,           // the bytes after such a sequence: more than one block, so the next block may be all ASCII
+    BENCH_SIZE = 65536,   // 64 KiB: long enough that the scan outweighs the call and the tail
+};
 
 [[test]] void decode() {
     struct Row { const char *label; Str bytes; uint32_t code; size_t size; }
@@ -107,14 +116,82 @@ import std::bench;
     copy.free();
 }
 
-[[bench]] void validates_4_kib_of_ascii() {
-    static char text[4096];    // 4 KiB: a page of text, long enough that the scan outweighs the call
+/** Whether validate gives `s` the reference's prefix and flag, a failed check naming `what` and `at` if not. */
+static bool validate_agrees(Str s, const char *what, size_t at) {
+    size_t n, bool ok = texts::reference(s);
+    utf8::Utf8 text, bool valid = utf8::validate(s);
 
-    for (size_t i = 0; i < sizeof(text); i++) {
-        text[i] = 'a';
+    if (text.len != n || valid != ok) {
+        test::checkf(false, "%s %zu (%zu bytes): validate %zu %d, reference %zu %d", what, at, s.len, text.len, valid,
+                     n, ok);
+
+        return false;
     }
 
-    bench::Bench b = bench::start("validate 4 KiB ascii");
+    return true;
+}
+
+[[test]] void validate_agrees_with_decoding_one_at_a_time() {
+    char text[texts::BUFFER_SIZE];
+
+    for (size_t t = 0; t < TEXTS; t++) {
+        size_t len = texts::make(text, t);
+
+        if (!validate_agrees((Str){ text, len }, "text", t)) {
+            return;
+        }
+    }
+}
+
+// Each sequence, valid and invalid, at each offset after ASCII or Cyrillic, so it straddles every edge of the 8-byte
+// words, the 16- and 32-byte registers and the 64-byte blocks: cut at each of its bytes, which leaves it unfinished
+// at the end, then whole and last, then followed by ASCII and by the script before it.
+[[test]] void validate_agrees_at_every_edge() {
+    const Str sequences[] = {
+        "\xC3\xA9", "\xE4\xB8\xAD", "\xF0\x9F\x98\x80", "\xEF\xBF\xBD", "\xF4\x8F\xBF\xBF", "\xC2\x80",
+        "\xC0\x80", "\xE0\x80\x80", "\xED\xA0\x80", "\xF4\x90\x80\x80", "\xF8\x88\x80\x80\x80", "\x80",
+        "\xC3\x41", "\xE4\xB8\x41", "\xF0\x9F\x98\x41", "\xF0\x9F\xC3\xA9", "\xFF",
+    };
+    const texts::Script before[] = { texts::ASCII, texts::CYRILLIC };
+    char text[PREFIX_MAX + 5 + AFTER];    // 5: the longest sequence
+
+    for (size_t b = 0; b < sizeof(before) / sizeof(before[0]); b++) {
+        for (size_t at = 0; at <= PREFIX_MAX; at++) {
+            texts::fill(text, at, before[b]);
+
+            for (size_t q = 0; q < sizeof(sequences) / sizeof(sequences[0]); q++) {
+                Str s = sequences[q];
+
+                for (size_t k = 0; k < s.len; k++) {
+                    text[at + k] = s.data[k];
+                }
+
+                for (size_t cut = 1; cut <= s.len; cut++) {
+                    if (!validate_agrees((Str){ text, at + cut }, "cut sequence at", at)) {
+                        return;
+                    }
+                }
+
+                texts::fill(text + at + s.len, AFTER, texts::ASCII);
+                bool after_ascii = validate_agrees((Str){ text, at + s.len + AFTER }, "sequence and ASCII at", at);
+                texts::fill(text + at + s.len, AFTER, before[b]);
+
+                if (!after_ascii || !validate_agrees((Str){ text, at + s.len + AFTER }, "sequence at", at)) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Measures validate on `BENCH_SIZE` bytes of `script`, under `name`. Not against the reference: decode's inline copy
+ * in this module compiles slower than in utf8's own, which would flatter validate.
+ */
+static void bench_validate(const char *name, texts::Script script) {
+    static char text[BENCH_SIZE];
+    texts::fill(text, sizeof(text), script);
+    bench::Bench b = bench::start(name);
 
     for (size_t n = b.next(); n > 0; n = b.next()) {
         for (size_t i = 0; i < n; i++) {
@@ -123,4 +200,12 @@ import std::bench;
             bench::keep(&ok);
         }
     }
+}
+
+[[bench]] void validates_64_kib_of_ascii() {
+    bench_validate("validate 64 KiB ascii", texts::ASCII);
+}
+
+[[bench]] void validates_64_kib_of_cyrillic() {
+    bench_validate("validate 64 KiB cyrillic", texts::CYRILLIC);
 }
