@@ -39,6 +39,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | `std::fmt`: integers and the shortest round-trip text of floats, a port of Żmij, with a generated table of powers of ten | [std-fmt.md](plans/implemented/std-fmt.md) | `feature/std-fmt` |
 | `std::text::simdutf`: the simdutf binding under `std::text::utf8`'s names, UTF-16, UTF-32 and base64, `make simdutf` and the `SKIP` line | [std-simdutf.md](plans/implemented/std-simdutf.md) | `feature/std-simdutf` |
 | `std::fmt` number parsing: integers in a base and correctly rounded floats from a `Str`, a port of fast_float's Eisel–Lemire with an exact big-integer path, and `INVALID_NUMBER` and `OUT_OF_RANGE` | [std-number-parsing.md](plans/implemented/std-number-parsing.md) | `feature/std-number-parsing` |
+| `std::fmt` parsing follow-ups: a digit comparison for long texts, faster than `strtod`, and `INVALID_RADIX` | [std-parsing-follow-ups.md](plans/implemented/std-parsing-follow-ups.md) | `feature/std-parsing-follow-ups` |
 | `std::string` on std's allocators and errors | [string-update.md](plans/implemented/string-update.md) | `feature/string-update` |
 | `[[inline]]` on generic calls: an always-inline copy | [generic-inline.md](plans/implemented/generic-inline.md) | `feature/generic-inline` |
 | `std::string`'s faster `append` and `append_byte`, growth rounded to `malloc`'s chunks | [string-append.md](plans/implemented/string-append.md) | `feature/string-append` |

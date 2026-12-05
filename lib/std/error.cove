@@ -35,6 +35,7 @@ enum : int32_t {
     INVALID_BASE64 = 5,      // base64 input that does not decode
     INVALID_NUMBER = 6,      // a text that is not a number
     OUT_OF_RANGE = 7,        // a number the type cannot hold
+    INVALID_RADIX = 8,       // a number base (radix) outside the ones the function reads
 };
 
 /**
@@ -60,6 +61,7 @@ const char *message(Error e) {
         [INVALID_BASE64] = "invalid base64",
         [INVALID_NUMBER] = "invalid number",
         [OUT_OF_RANGE] = "out of range",
+        [INVALID_RADIX] = "invalid radix",
     };
     // The longest text the format below can give, so that snprintf never truncates.
     static thread_local char generic[sizeof("error -2147483648 in domain 4294967295")];

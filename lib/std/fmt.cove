@@ -516,7 +516,8 @@ inline Error append_float(String *s, float value) {
 
 // Numbers from text. Each parser reads a whole Str, so anything after the number is an error, and returns the value,
 // then an Error: success, error::INVALID_NUMBER for a text that is not a number, or error::OUT_OF_RANGE for a number
-// the type cannot hold. The integers are Cove's own code.
+// the type cannot hold; the integer parsers give error::INVALID_RADIX for a base outside 2 to 36. The integers are
+// Cove's own code.
 
 /** `c`'s value as a digit of a base up to 36, the letters in either case, or `UINT32_MAX`, above any base, for none. */
 static inline uint32_t digit_value(char c) {
@@ -527,12 +528,16 @@ static inline uint32_t digit_value(char c) {
 }
 
 /**
- * The number all of `text` spells in digits of `base`, if it is at most `limit`. INVALID_NUMBER for an empty text or a
- * character that is no digit, which every character is for a base below 2, and it wins over OUT_OF_RANGE for a number
- * above `limit`; the value is 0 on failure.
+ * The number all of `text` spells in digits of `base`, if it is at most `limit`. INVALID_RADIX for a base outside 2 to
+ * 36, before the text is read. INVALID_NUMBER for an empty text or a character that is no digit, and it wins over
+ * OUT_OF_RANGE for a number above `limit`; the value is 0 on failure.
  */
 static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
-    uint32_t digits = base >= 2 ? (uint32_t)base : 0;    // 0 for a base below 2, as converting a negative one wraps
+    if (base < 2 || base > 36) {    // 36: ten digits and 26 letters, as digit_value reads them
+        return 0, (Error){ error::INVALID_RADIX, error::STD };
+    }
+
+    uint32_t digits = (uint32_t)base;
     uint64_t value = 0;
     bool over = false;
 
@@ -558,8 +563,8 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
 /**
  * The integer that all of `text` spells in `base`, 2 to 36, the digits past 9 letters in either case, with no sign
  * and no prefix. INVALID_NUMBER for any other text, OUT_OF_RANGE for a number above `UINT64_MAX`; the value is 0 on
- * failure. A base outside 2 to 36 fails an assert; without asserts, a base below 2 reads no text, and one above 36
- * reads the 36 digits in that base.
+ * failure. A base outside 2 to 36 fails an assert; without asserts it gives INVALID_RADIX (the radix is the
+ * base), whatever the text.
  */
 (uint64_t, Error) parse_uint(Str text, int base) {
     assert(base >= 2 && base <= 36);
@@ -588,7 +593,8 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
 // The double or float nearest a decimal. fast_float's scanner and Eisel–Lemire conversion are ported exactly, for C's
 // decimal grammar alone, without the Clinger fast path, so the result never depends on the floating-point environment.
 // When a text has more than 19 significant digits and Eisel–Lemire cannot decide from the first 19, the exact path
-// below, Cove's own code, divides big integers. fast_float's table of powers of five is std::fmt::pow10's.
+// below, Cove's own code, compares the digits with the point halfway between the two results, as fast_float's
+// digit_comp does. fast_float's table of powers of five is std::fmt::pow10's.
 
 /** The significand digits a `uint64_t` always holds: a text with more is truncated to them. */
 constexpr int64_t MAX_MANTISSA_DIGITS = 19;
@@ -609,14 +615,13 @@ struct FloatFormat {
     int largest_power_of_ten;     // and to infinity for every q above it and every w but 0
     int min_round_to_even;        // the least q for which w × 10^q can be halfway: min_exponent_round_to_even
     int max_round_to_even;        // the largest such q: max_exponent_round_to_even
-    size_t max_digits;            // the significant digits that can decide a value, one more than a halfway point has
 }
 
 /** fast_float's binary_format<double>. */
-static const FloatFormat DOUBLE_FORMAT = { 52, -1023, 0x7FF, 63, -342, 308, -4, 23, 769 };
+static const FloatFormat DOUBLE_FORMAT = { 52, -1023, 0x7FF, 63, -342, 308, -4, 23 };
 
 /** fast_float's binary_format<float>. */
-static const FloatFormat FLOAT_FORMAT = { 23, -127, 0xFF, 31, -64, 38, -17, 10, 114 };
+static const FloatFormat FLOAT_FORMAT = { 23, -127, 0xFF, 31, -64, 38, -17, 10 };
 
 /** A decimal as scan_decimal reads it, internal: while `!many_digits`, its value is `mantissa × 10^exponent`. */
 struct DecimalText {
@@ -857,7 +862,8 @@ static (uint64_t, int32_t) eisel_lemire(int64_t q, uint64_t w, const FloatFormat
 
 // An enum, as a constexpr cannot give Big's member its length yet: the generated C defines Big before the constexpr.
 enum : size_t {
-    BIG_LIMBS = 64,    // internal: a Big's limbs, 4,096 bits; exact_bits' largest operand for any text is below 3,750
+    /** internal: a Big's limbs; exact_bits' operands stay below 2,553 bits, 40 limbs, and a shift writes one more */
+    BIG_LIMBS = 41,
 };
 
 /** A natural number of the exact path, internal: least significant limb first, its top limb never 0, and 0 has none. */
@@ -865,6 +871,14 @@ struct Big {
     uint64_t limbs[BIG_LIMBS];    // the limbs, `len` of them in use
     size_t len;                   // the limbs in use
 }
+
+/** 5^k at k, for k from 0 to 27, every power of five a `uint64_t` holds. */
+static const uint64_t POWERS_OF_FIVE[28] = {
+    1, 5, 25, 125, 625, 3125, 15625, 78125, 390625, 1953125, 9765625, 48828125, 244140625, 1220703125, 6103515625,
+    30517578125, 152587890625, 762939453125, 3814697265625, 19073486328125, 95367431640625, 476837158203125,
+    2384185791015625, 11920928955078125, 59604644775390625, 298023223876953125, 1490116119384765625,
+    7450580596923828125u,
+};
 
 /** Drops `b`'s zero top limbs. */
 static inline void big_trim(Big *b) {
@@ -889,13 +903,13 @@ static void big_mul_add(Big *b, uint64_t m, uint64_t a) {
     }
 }
 
-/** Sets `b` to `b × 10^k`, `k >= 0`, 19 digits per step. */
-static void big_mul_pow10(Big *b, int64_t k) {
-    for (; k >= MAX_MANTISSA_DIGITS; k -= MAX_MANTISSA_DIGITS) {
-        big_mul_add(b, POWERS_OF_TEN[MAX_MANTISSA_DIGITS], 0);
+/** Sets `b` to `b × 5^k`, `k >= 0`, 27 powers per step. */
+static void big_mul_pow5(Big *b, int64_t k) {
+    for (; k >= 27; k -= 27) {    // 5^27, the largest power of five a limb holds
+        big_mul_add(b, POWERS_OF_FIVE[27], 0);
     }
 
-    big_mul_add(b, POWERS_OF_TEN[k], 0);
+    big_mul_add(b, POWERS_OF_FIVE[k], 0);
 }
 
 /** Sets `b` to `b × 2^bits`, `bits >= 0`. */
@@ -916,137 +930,113 @@ static void big_shift_left(Big *b, int64_t bits) {
     big_trim(b);
 }
 
-/** Whether `a >= b`. */
-static bool big_at_least(const Big *a, const Big *b) {
+/** -1, 0 or 1 as `a` is below, equal to or above `b`. */
+static int big_compare(const Big *a, const Big *b) {
     if (a.len != b.len) {
-        return a.len > b.len;
+        return a.len > b.len ? 1 : -1;
     }
 
     for (size_t i = a.len; i > 0; i--) {
         if (a.limbs[i - 1] != b.limbs[i - 1]) {
-            return a.limbs[i - 1] > b.limbs[i - 1];
+            return a.limbs[i - 1] > b.limbs[i - 1] ? 1 : -1;
         }
     }
 
-    return true;
+    return 0;
 }
 
-/** Sets `a` to `a - b`, for `a >= b`. */
-static void big_subtract(Big *a, const Big *b) {
-    uint64_t borrow = 0;
+/** Whether a digit of `digits` is not 0, eight at a time where it can. */
+static bool has_nonzero_digit(Str digits) {
+    size_t i = 0;
 
-    for (size_t i = 0; i < a.len; i++) {
-        uint128_t t = (uint128_t)a.limbs[i] - (i < b.len ? b.limbs[i] : 0) - borrow;
-        a.limbs[i] = (uint64_t)t;
-        borrow = (uint64_t)(t >> 64) & 1;    // a borrow wraps the whole 128 bits: the high word is all ones
+    for (; digits.len - i >= 8; i += 8) {    // 8: the bytes read_eight reads
+        if (read_eight(digits.data + i) != 0x3030303030303030) {    // eight '0' bytes
+            return true;
+        }
     }
 
-    big_trim(a);
-}
+    for (; i < digits.len; i++) {
+        if (digits.data[i] != '0') {
+            return true;
+        }
+    }
 
-/** The number of bits of `b`, 0 for 0. */
-static int64_t big_bit_length(const Big *b) {
-    return b.len == 0 ? 0 : 64 * (int64_t)b.len - __builtin_clzll(b.limbs[b.len - 1]);    // 64 bits per limb
+    return false;
 }
 
 /**
- * Sets `n` to `d`'s first `max_digits` significant digits, 19 per step. Returns how many characters of digit_at that
- * read, leading zeros included, and whether a digit after them is not 0.
+ * Sets `n` to the number the first `taken` digits of `d` spell, its integer digits followed by its fraction digits,
+ * 19 per step into `n` and eight at a time where it can. Returns whether a digit after them is not 0.
  */
-static (size_t, bool) read_digits(Big *n, const DecimalText *d, size_t max_digits) {
-    size_t total = d.integer.len + d.fraction.len;
-    size_t i = 0;
-    size_t significant = 0;
+static bool read_digits(Big *n, const DecimalText *d, size_t taken) {
+    size_t from_integer = taken < d.integer.len ? taken : d.integer.len;
+    Str parts[2] = { d.integer.slice(0, from_integer), d.fraction.slice(0, taken - from_integer) };
     uint64_t chunk = 0;
-    int64_t chunk_len = 0;    // the significant digits in chunk
+    int64_t chunk_len = 0;    // the digits in chunk, not yet in n
 
-    for (; i < total && significant < max_digits; i++) {
-        char c = digit_at(d, i);
-        significant += significant > 0 || c != '0';
-        chunk = chunk * 10 + (uint64_t)(c - '0');
-        chunk_len += significant > 0;
+    for (size_t k = 0; k < 2; k++) {
+        const char *p = parts[k].data;
+        const char *end = p + parts[k].len;
 
-        if (chunk_len == MAX_MANTISSA_DIGITS) {
-            big_mul_add(n, POWERS_OF_TEN[MAX_MANTISSA_DIGITS], chunk);
-            chunk = 0;
-            chunk_len = 0;
+        while (p != end) {
+            if (end - p >= 8 && chunk_len <= MAX_MANTISSA_DIGITS - 8) {
+                chunk = chunk * 100000000 + parse_eight_digits(read_eight(p));    // 10^8: room for the eight digits
+                p += 8;
+                chunk_len += 8;
+            } else {
+                chunk = chunk * 10 + (uint64_t)(*p - '0');
+                p++;
+                chunk_len++;
+            }
+
+            if (chunk_len == MAX_MANTISSA_DIGITS) {
+                big_mul_add(n, POWERS_OF_TEN[MAX_MANTISSA_DIGITS], chunk);
+                chunk = 0;
+                chunk_len = 0;
+            }
         }
     }
 
     big_mul_add(n, POWERS_OF_TEN[chunk_len], chunk);
-    bool truncated = false;
 
-    for (size_t j = i; j < total; j++) {
-        truncated |= digit_at(d, j) != '0';
-    }
-
-    return i, truncated;
+    return has_nonzero_digit(d.integer.slice(from_integer, d.integer.len)) ||
+           has_nonzero_digit(d.fraction.slice(taken - from_integer, d.fraction.len));
 }
 
 /**
- * `n / den` rounded to the type `f` describes, half to even, as the value's bits without the sign, infinity's past the
- * largest value; `truncated` says the true value is a little above `n / den`. Changes `n` and `den`.
+ * `d`'s value rounded to the type `f` describes, half to even, exactly, as its bits without the sign, for a value that
+ * rounds to `below` or to the next value up, `below + 1`: its digits compared with the halfway point between the two,
+ * the comparison fast_float's digit_comp makes, written anew.
  */
-static uint64_t round_quotient(Big *n, Big *den, bool truncated, const FloatFormat *f) {
-    int64_t precision = f.mantissa_bits + 1;                             // P: 53 or 24, the hidden bit included
-    int64_t min_exponent = f.minimum_exponent + 1 - f.mantissa_bits;    // -1074 or -149: the smallest subnormal's
+[[gnu::cold, gnu::noinline]] static uint64_t exact_bits(const DecimalText *d, uint64_t below, const FloatFormat *f) {
+    // The halfway point is (2m + 1) × 2^(e - 1): m is below's significand with its hidden bit, e its last bit's power.
+    int64_t biased = (int64_t)(below >> f.mantissa_bits);
+    uint64_t stored = below & (((uint64_t)1 << f.mantissa_bits) - 1);
+    uint64_t m = biased == 0 ? stored : stored | (uint64_t)1 << f.mantissa_bits;
+    int64_t e = f.minimum_exponent + 1 - f.mantissa_bits + (biased == 0 ? 0 : biased - 1);
 
-    // s: the quotient is floor(N × 2^s / D), and den is D × 2^P from here on.
-    int64_t s = precision - (big_bit_length(n) - big_bit_length(den));
-    big_shift_left(s >= 0 ? n : den, s >= 0 ? s : -s);
-    big_shift_left(den, precision);
-
-    if (!big_at_least(n, den)) {    // make the quotient P + 1 bits: 2^P <= q < 2^(P+1)
-        big_shift_left(n, 1);
-        s++;
-    }
-
-    if (1 - s < min_exponent) {    // a subnormal: the guard bit weighs half the smallest subnormal
-        big_shift_left(den, s - (1 - min_exponent));
-        s = 1 - min_exponent;
-    }
-
-    uint64_t q = 0;
-
-    for (int64_t i = precision; i >= 0; i--) {    // q, one bit per step; n doubles in place of den halving
-        if (big_at_least(n, den)) {
-            big_subtract(n, den);
-            q |= (uint64_t)1 << i;
-        }
-
-        big_shift_left(n, 1);
-    }
-
-    uint64_t mantissa = q >> 1;
-    bool sticky = n.len != 0 || truncated;
-    mantissa += (q & 1) != 0 && (sticky || (mantissa & 1) != 0);    // above half, or a tie with an odd mantissa
-    int64_t e = 1 - s;    // the power of two of the mantissa's last bit
-
-    if (mantissa == (uint64_t)1 << precision) {    // the rounding carried into the next power of two
-        mantissa >>= 1;
-        e++;
-    }
-
-    // A normal mantissa's hidden bit adds one to the biased exponent e - min_exponent; a subnormal's e is min_exponent.
-    uint64_t bits = ((uint64_t)(e - min_exponent) << (precision - 1)) + mantissa;
-    uint64_t infinity = (uint64_t)f.infinite_power << f.mantissa_bits;
-
-    return bits < infinity ? bits : infinity;
-}
-
-/**
- * `d`'s value rounded to the type `f` describes, half to even, exactly, as its bits without the sign: its first
- * `f.max_digits` significant digits as a fraction of big integers, the digits after them only as a sticky bit.
- */
-[[gnu::cold, gnu::noinline]] static uint64_t exact_bits(const DecimalText *d, const FloatFormat *f) {
+    // It is a multiple of 10^cut, so the digits below 10^cut only say whether the value is above it.
+    int64_t cut = e - 1 < 0 ? e - 1 : 0;
+    int64_t keep = d.exp_number + (int64_t)d.integer.len - cut;    // the digits at 10^cut and above
+    size_t total = d.integer.len + d.fraction.len;
+    size_t taken = keep <= 0 ? 0 : keep < (int64_t)total ? (size_t)keep : total;
     Big n = {};
-    Big den = {};
-    size_t taken, bool truncated = read_digits(&n, d, f.max_digits);
+    bool truncated = read_digits(&n, d, taken);
     int64_t p = d.exp_number + (int64_t)d.integer.len - (int64_t)taken;    // the power of ten of the last digit read
-    big_mul_add(&den, 1, 1);
-    big_mul_pow10(p >= 0 ? &n : &den, p >= 0 ? p : -p);
 
-    return round_quotient(&n, &den, truncated, f);
+    // n × 5^p × 2^p against (2m + 1) × 2^(e - 1), as integers: 5^|p| on the side it belongs to, one shift between.
+    Big half = {};
+    big_mul_add(&half, 1, 2 * m + 1);
+    big_mul_pow5(p >= 0 ? &n : &half, p >= 0 ? p : -p);
+    int64_t k = p - (e - 1);
+    big_shift_left(k >= 0 ? &n : &half, k >= 0 ? k : -k);
+    int order = big_compare(&n, &half);
+
+    if (order == 0) {    // on the halfway point: above it if a dropped digit is not 0, else the even one of the two
+        order = truncated || (below & 1) != 0 ? 1 : -1;
+    }
+
+    return order > 0 ? below + 1 : below;
 }
 
 /**
@@ -1075,9 +1065,11 @@ static (uint64_t, Error) parse_bits(Str text, const FloatFormat *f) {
 
     if (d.many_digits) {    // the true value lies between those of mantissa and mantissa + 1
         uint64_t next_mantissa, int32_t next_power2 = eisel_lemire(d.exponent, d.mantissa + 1, f);
+        uint64_t next = next_mantissa | (uint64_t)next_power2 << f.mantissa_bits;
 
-        if (next_mantissa != mantissa || next_power2 != power2) {
-            bits = exact_bits(&d, f);
+        if (next != bits) {
+            assert(next == bits + 1);    // w and w + 1 are less than a unit in the last place apart
+            bits = exact_bits(&d, bits, f);
         }
     }
 
