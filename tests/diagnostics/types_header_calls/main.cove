@@ -1,0 +1,60 @@
+// An operator of std::ops on structs and a bound's method call an impl's function, which a type definition cannot
+// name; in an instance, only where its type argument makes the operator such a call, and the error names the instance
+// (spec 7.4, 8.8).
+import std::ops;
+
+struct V {
+    int x;
+}
+
+impl ops::Add for V {
+    V add(const V *other) const {
+        return (V){ self.x + other.x };
+    }
+}
+
+struct W {
+    int x;
+}
+
+impl ops::Add for W {
+    W add(const W *other) const {
+        return (W){ self.x + other.x };
+    }
+}
+
+struct Summed {
+    char c[sizeof((V){ 1 } + (V){ 2 })];
+}
+
+struct Sum<T: ops::Add> {
+    char c[sizeof((T){} + (T){})];
+}
+
+struct Kept<T: ops::Add> {
+    char c[sizeof((T){} + (T){})];
+}
+
+struct Sums {
+    Sum<V> v;
+    Sum<W> w;
+    Kept<int> i;
+}
+
+trait Shown {
+    int show() const;
+}
+
+impl Shown for V {
+    int show() const {
+        return self.x;
+    }
+}
+
+struct Show<T: Shown> {
+    char c[sizeof(((T){}).show())];
+}
+
+struct Shows {
+    Show<V> v;
+}

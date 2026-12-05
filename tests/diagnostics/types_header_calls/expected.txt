@@ -1,0 +1,4 @@
+main.cove:27:28: error: 'Add::add' is a function, which a type definition cannot name: the types header defines types before any function or variable is declared (spec 7.4)
+main.cove:31:25: error: 'Add::add' is a function, which the instance 'struct Sum<struct V>' cannot name: the types header defines types before any function or variable is declared (spec 7.4)
+main.cove:31:25: error: 'Add::add' is a function, which the instance 'struct Sum<struct W>' cannot name: the types header defines types before any function or variable is declared (spec 7.4)
+main.cove:55:27: error: 'show' is a function, which the instance 'struct Show<struct V>' cannot name: the types header defines types before any function or variable is declared (spec 7.4)

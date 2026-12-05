@@ -16,6 +16,7 @@
 
 #include "backend/c_printer.h"
 #include "backend/instances.h"
+#include "sema/impls.h"
 #include "sema/tests.h"
 #include "support/diag.h"
 
@@ -223,7 +224,9 @@ private:
         std::vector<const Symbol *> deps;
         {
             Instances::Scope scope(_instances, bind_type_params(instance->def->type_params, instance->type_args));
+            _instance = describe_type(_types->tag_type(*instance));
             collect_tag_deps(instance->def, false, deps);
+            _instance.clear();
         }
 
         for (const Field &field : *_types->instance_fields(*instance)) {
@@ -404,6 +407,10 @@ private:
                        member ? expr->lhs->member.name : expr->lhs->name.spelling());
         }
 
+        if (expr->bound_trait != nullptr) {
+            report_bound_call(*expr);
+        }
+
         collect_type_deps(expr->type, false, deps);
         collect_expr_deps(expr->lhs, deps);
         collect_expr_deps(expr->rhs, deps);
@@ -427,13 +434,35 @@ private:
         bool variable = sym.kind == SymbolKind::Variable && !sym.is_constexpr_object();
 
         if ((function || variable) && !sym.c_declared) {
-            error(loc, "'" + spelling + "' is a " + (function ? "function" : "variable") + ", which a type " +
-                           "definition cannot name: the types header defines types before any function or variable " +
-                           "is declared (spec 7.4)");
+            report_object(loc, spelling, function, "a type definition");
         } else if (sym.is_constexpr_object() && !sym.is_types_header_constant()) {
             error(loc, "'" + spelling + "' cannot be used in a type definition: it depends on '" + sym.object_use.name +
                            "', a function or variable, so it is defined in its module's '.c', after the types header " +
                            "(spec 7.4)");
+        }
+    }
+
+    /** Report `name`, a function or else a variable, which `definition`, a type definition, cannot name (spec 7.4). */
+    static void report_object(const Loc &loc, const std::string &name, bool function, const std::string &definition) {
+        error(loc, "'" + name + "' is a " + (function ? "function" : "variable") + ", which " + definition + " cannot" +
+                       " name: the types header defines types before any function or variable is declared (spec 7.4)");
+    }
+
+    /**
+     * Report an operator of std::ops or a bound's method that calls an impl function, as Instances::bound_callee finds
+     * the callee for the printer: on structs, and in an instance by the type argument bound, which the message names
+     * (spec 7.4, 8.7, 8.8). The operator is spelled as its trait's function, a method as written, as report_use does.
+     */
+    void report_bound_call(const Expr &expr) {
+        static const std::vector<const SemType *> NO_ARGS;
+        bool op = expr.kind == ExprKind::Binary;  // else a call of a bound's method, `x.m()`
+        std::string method = op ? std::string(find_operator(expr.op)->method) : expr.lhs->member.name;
+
+        if (!_instances.bound_callee(expr.receiver_type, *expr.bound_trait, method,
+                                     op ? NO_ARGS : expr.lhs->name.type_arg_types).empty()) {
+            std::string definition = _instance.empty() ? "a type definition" : "the instance '" + _instance + "'";
+            report_object(op ? expr.loc : expr.lhs->member.loc, op ? expr.bound_trait->name + "::" + method : method,
+                          true, definition);
         }
     }
 
@@ -459,6 +488,9 @@ private:
 
     /** The instances the groups being collected hold by value, for visit_deps. */
     std::vector<TagInfo *> _instance_deps;
+
+    /** The instance whose generic's members are being collected, as describe_type spells it, or empty. */
+    std::string _instance;
 
     std::unordered_map<const void *, State> _state;
     std::vector<TypeDefinition> _order;
