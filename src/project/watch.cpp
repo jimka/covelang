@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <set>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -166,13 +167,44 @@ void stop_program(pid_t pid) {
 }
 
 /**
+ * The files whose state differs between `built` and `now`, created and removed ones included, sorted and joined by
+ * ", ", as the line before a run names them.
+ */
+std::string changed_files(const WatchedState &built, const WatchedState &now) {
+    std::set<std::string> files;
+
+    for (const auto &[file, digest] : now) {
+        auto old = built.find(file);
+
+        if (old == built.end() || old->second != digest) {
+            files.insert(file);
+        }
+    }
+
+    for (const auto &entry : built) {
+        if (!now.contains(entry.first)) {
+            files.insert(entry.first);
+        }
+    }
+
+    std::string text;
+
+    for (const std::string &file : files) {
+        text += (text.empty() ? "" : ", ") + file;
+    }
+
+    return text;
+}
+
+/**
  * Wait until the watched files (watched_state of `listed`) differ from `built` and two looks in a row agree,
  * reporting the exit of `cove run`'s program if it ends meanwhile.
  *
  * @param built - the state the last run read: the state before it of each file both it and the run before read.
  * @param program - the running program, or -1; set to -1 once it has exited.
+ * @returns the files whose change ends the wait (changed_files).
  */
-void wait_for_change(const std::vector<std::string> &listed, const WatchedState &built, pid_t &program) {
+std::string wait_for_change(const std::vector<std::string> &listed, const WatchedState &built, pid_t &program) {
     for (WatchedState seen = built;;) {
         std::this_thread::sleep_for(POLL_INTERVAL);
         int wait_status = 0;
@@ -185,7 +217,7 @@ void wait_for_change(const std::vector<std::string> &listed, const WatchedState 
         WatchedState now = watched_state(listed);
 
         if (now != built && now == seen) {
-            return;
+            return changed_files(built, now);
         }
 
         seen = now;
@@ -200,11 +232,15 @@ bool watch_project(const WatchCommand &command) {
     std::string list = fs::absolute(WATCH_LIST).string();
     std::vector<std::string> listed = read_watch_list(list);
 
-    for (bool first = true;; first = false) {
+    for (std::string changed;;) {
         WatchedState before = watched_state(listed);
 
-        if (!first && isatty(STDOUT_FILENO) != 0) {
-            std::cout << CLEAR_SCREEN << std::flush;
+        if (!changed.empty()) {
+            if (isatty(STDOUT_FILENO) != 0) {
+                std::cout << CLEAR_SCREEN << std::flush;
+            }
+
+            std::cerr << "changed: " << changed << "\n";
         }
 
         // Only the run gets the variable, not cove run's program, which start_program starts.
@@ -220,14 +256,10 @@ bool watch_project(const WatchCommand &command) {
         }
 
         int status = exit_status(wait_status);
-        pid_t program = status == 0 && !command.program_dir.empty() ? start_program(command) : -1;
 
-        if (program < 0) {
-            report_waiting(status);
-        }
-
-        // A run that wrote no list, as after a crash, leaves the last one in force. An edit made during the run to a
-        // file the earlier list held still differs from its state before the run, so it starts the next one.
+        // Read before anything below prints, so a change made once a line shows starts the next run. A run that wrote
+        // no list, as after a crash, leaves the last one in force. An edit made during the run to a file the earlier
+        // list held still differs from its state before the run, so it starts the next one.
         listed = read_watch_list(list);
         WatchedState built = watched_state(listed);
 
@@ -237,7 +269,13 @@ bool watch_project(const WatchCommand &command) {
             }
         }
 
-        wait_for_change(listed, built, program);
+        pid_t program = status == 0 && !command.program_dir.empty() ? start_program(command) : -1;
+
+        if (program < 0) {
+            report_waiting(status);
+        }
+
+        changed = wait_for_change(listed, built, program);
         stop_program(program);
     }
 }

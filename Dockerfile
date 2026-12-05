@@ -23,13 +23,15 @@ WORKDIR /src
 COPY Makefile ./
 COPY src ./src
 COPY lib ./lib
-COPY tools/perf2cpuprofile.py ./tools/
+COPY tools ./tools
 RUN make -j"$(nproc)" PROFILE=release && make PROFILE=release DESTDIR=/out install \
     && make simdutf SIMDUTF_PREFIX=/usr/local DESTDIR=/out
 
 # What cove needs to run: clang 20, which brings libclang 20, clang's built-in headers, which libclang reads, the linker
 # plugin of -flto, the C library's headers and the C++ runtime that simdutf's static library, under /usr/local, links
-# with, and pkg-config. git is for CI checkouts and `cove init`. No ENTRYPOINT, as CI runners start a shell in the image.
+# with, and pkg-config. libclang-rt-20-dev holds clang 20's sanitizer runtimes, so -fsanitize=... links. python3 runs
+# the installed cove-mcp and cove-perf2cpuprofile. git is for CI checkouts and `cove init`. No ENTRYPOINT, as CI
+# runners start a shell in the image.
 FROM ubuntu:24.04 AS runtime
 
 LABEL org.opencontainers.image.source="https://github.com/jimka/covelang" \
@@ -38,7 +40,7 @@ LABEL org.opencontainers.image.source="https://github.com/jimka/covelang" \
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates clang-20 git pkg-config \
+        ca-certificates clang-20 git libclang-rt-20-dev pkg-config python3 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /out/usr/local/ /usr/local/
@@ -49,13 +51,11 @@ CMD ["bash"]
 # The suite runs unprivileged, against the installed compiler.
 FROM runtime AS test
 
-# python3 runs the profile converter's test, the check of std::fmt's generated table and the VS Code extension's checks
-# (tests/project/test_vscode.sh); without node, gdb or LLDB here, the latter skips its other parts. The tests build
-# their C libraries with `cc`, here clang.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 \
-    && rm -rf /var/lib/apt/lists/* \
-    && ln -s /usr/bin/clang-20 /usr/local/bin/cc
+# python3, from the runtime image, runs the profile converter's test, the check of std::fmt's generated table,
+# cove-mcp's test (tests/project/test_query.sh) and the VS Code extension's checks (tests/project/test_vscode.sh);
+# without node, gdb or LLDB here, the latter skips its other parts. The tests build their C libraries with `cc`, here
+# clang.
+RUN ln -s /usr/bin/clang-20 /usr/local/bin/cc
 
 RUN useradd --create-home tester
 WORKDIR /home/tester/cove
@@ -63,12 +63,16 @@ COPY --chown=tester README.md LICENSE ./
 COPY --chown=tester docs ./docs
 COPY --chown=tester src/lex/lexer.cpp ./src/lex/
 COPY --chown=tester editors ./editors
-COPY --chown=tester tools/vscode ./tools/vscode
-COPY --chown=tester tools/perf2cpuprofile.py ./tools/
-COPY --chown=tester tools/fmt ./tools/fmt
+COPY --chown=tester tools ./tools
 COPY --chown=tester lib/std/fmt/pow10.cove ./lib/std/fmt/
 COPY --chown=tester tests ./tests
 USER tester
+# What the image installs works: the Python scripts start, python3 running each and loading its imports, and a
+# program built with the sanitizers docs/build.md and docs/profiling.md name links and runs.
+RUN echo '{"jsonrpc":"2.0","id":1,"method":"ping"}' | cove-mcp | grep -qx '{"jsonrpc": "2.0", "id": 1, "result": {}}' \
+    && cove-perf2cpuprofile </dev/null 2>&1 | grep -q 'no samples in the input' \
+    && echo 'int main(void) { return 0; }' | clang-20 -x c -fsanitize=address,undefined -o /tmp/sanitized - \
+    && ASAN_OPTIONS=detect_leaks=0 /tmp/sanitized
 RUN bash tests/run.sh /usr/local/bin/cove
 
 # Last, so that it is the default target.

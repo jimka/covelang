@@ -4,10 +4,10 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# --watch (docs/build.md, Watching): a run at once and after each change of contents, the watched set, cove run's
-# program stopped and started again, and the list of what a run read. Each watcher runs under timeout, which ends it
-# after 300 s at the latest and, when killed, passes the signal on to its whole process group: the watcher, its run and
-# its program.
+# --watch (docs/build.md, Watching): a run at once and after each change of contents, the watched set, the line naming
+# what changed, cove run's program stopped and started again, and the list of what a run read. Each watcher runs under
+# timeout, which ends it after 300 s at the latest and, when killed, passes the signal on to its whole process group:
+# the watcher, its run and its program.
 
 watcher=
 
@@ -67,14 +67,12 @@ sed -i 's/arg %s/argument %s/' source/main.cove
 waits 2
 prints "$(printf 'hello from greet\nargument x')" build/debug/app x
 
-# Same contents, other suffixes, dot-names: no run.
+# Same contents, other suffixes, dot-names: no run, as the changed lines checked below show.
 touch source/main.cove
 echo notes >source/notes.txt
 mkdir source/.cache
 echo 'int x;' >source/.cache/x.cove
 cp source/main.cove source/main.cove~
-sleep 1.5
-[ "$(grep -c 'waiting for changes' log)" -eq 2 ]
 
 # An error, then its fix.
 echo 'int oops(' >>source/main.cove
@@ -93,14 +91,13 @@ waits 6
 rm source/extra.cove
 waits 7
 
-# A COVE_PATH module the program imports, and cove.project; a module of that directory that none imports starts no run.
+# A COVE_PATH module the program imports, and cove.project; a module of that directory that none imports starts no run,
+# as the changed lines checked below show.
 sed -i '1i import extra;' source/main.cove
 waits 8
 echo '// edited' >>path/extra.cove
 waits 9
 echo '// edited' >>path/ab.cove
-sleep 1.5
-[ "$(grep -c 'waiting for changes' log)" -eq 9 ]
 echo '# edited' >>cove.project
 waits 10
 
@@ -128,6 +125,26 @@ waits 17
 sed -i '/^import later2;/d; /^import c "glue2.h";/d; /^import extra;/d' source/main.cove
 waits 18
 [ "$(grep -c $'\x1b' log)" -eq 0 ]
+
+# Each run after the first names the one file whose change started it, so no file above that starts no run was taken
+# for a change, alone or beside another.
+prints "changed: source/main.cove
+changed: source/main.cove
+changed: source/main.cove
+changed: source/ffi/glue.h
+changed: source/extra.cove
+changed: source/extra.cove
+changed: source/main.cove
+changed: $PWD/path/extra.cove
+changed: cove.project
+changed: cove.project
+changed: source/main.cove
+changed: inc/glue2.h
+changed: source/main.cove
+changed: source/later.cove
+changed: source/main.cove
+changed: $PWD/path/later2.cove
+changed: source/main.cove" grep '^changed: ' log
 
 stop_watcher
 
@@ -172,6 +189,7 @@ grep -qx -- "v1 $first $(pwd -P)/source/net --watch" log
 
 sed -i 's/v1/v2/; s/sleep(60)/sleep(0)/' source/main.cove
 waits 1
+grep -qx 'changed: source/main.cove' log
 grep -q "^v2 [0-9]* $(pwd -P)/source/net --watch\$" log
 if kill -0 "$first" 2>/dev/null; then echo "the first program still runs" >&2; exit 1; fi
 grep -q 'waiting for changes (exit status 0)' log

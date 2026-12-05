@@ -8,6 +8,6 @@
 !lib/
 !src/
 !tests/
-!tools/fmt/
-!tools/perf2cpuprofile.py
-!tools/vscode/
+!tools/
+# Python's bytecode of a local checkout stays out.
+**/__pycache__

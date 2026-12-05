@@ -13,7 +13,7 @@ Cove has no profiler of its own and needs none. Every build carries debug inform
     ```
 
 - perf profiles your own programs in user space when `kernel.perf_event_paranoid` is 2 or less. Some distributions set a higher value; `sudo sysctl kernel.perf_event_paranoid=2` lowers it until the next reboot.
-- The container image holds neither perf nor Python ([Container images](build.md#container-images)): profile on your own machine.
+- The container image holds the converter and Python 3 but not perf ([Container images](build.md#container-images)): record on your own machine.
 
 ## Recording a profile
 
