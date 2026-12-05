@@ -18,6 +18,7 @@ This plan adds benchmarks that compare std with standard C, C++ and Rust impleme
 - Vendor the reference `rapidhash.h`, pinned to commit `1ae7842f59f25929a338e5a76e3fa350673e48e1` of github.com/Nicoshev/rapidhash, the commit std's port names ([lib/std/hash.cove:122](../lib/std/hash.cove#L122)), with its MIT notice kept.
 - Add Abseil's `absl::flat_hash_map` as a contender; the user installed `libabsl-dev` (20220623.1, Ubuntu's).
 - Accept the stand-ins: `zlib-rs` for zlib-ng, `zmij` for `ryu`, and Rust's `Debug` for doubles.
+- Add a column with std built at `-O3`, beside the release profile's `-O2`, so the table also compares std at the optimization level of Rust's release profile (`opt-level = 3`); LTO stays on in both. If `-O3` measures clearly better across the table, that is evidence for a later change of the release profile's default, which this plan does not make.
 
 ### A Cove project of its own, timed by `std::bench`
 
@@ -59,6 +60,8 @@ Each run measures every comparison twice:
 
 - **default:** no target flags.
 - **x86-64-v3:** `-march=x86-64-v3 -mpclmul` for Cove (as `--cflag`s) and for C++, and `RUSTFLAGS="-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq"` for Rust. These are the flags of `make test`'s widest x86-64 run ([tests/run.sh:164](../tests/run.sh#L164)), whose list of `/proc/cpuinfo` flags `run.py` copies.
+
+Within each set, std is measured twice: as the release profile builds it, at `-O2`, and with `--cflag -O3` added, which clang takes over the profile's `-O2` since the last `-O` option wins; LTO stays on in both. The C++ and Rust archives are built once per set and are the same in both runs, and the C++ contenders stay at `-O2`. Each run is its own `cove test --bench`, so every pair is measured anew in it, std's samples interleaved with the contender's.
 
 The second set runs only on x86-64, and only when `/proc/cpuinfo` has every flag in that list. Otherwise the header line says `x86-64-v3: not run, this processor lacks <flags>` (or `not run on <machine>`), and the table has no v3 columns.
 
@@ -104,12 +107,12 @@ Changes from the proposal: C zlib-ng and `ryu` are not available offline, so `zl
 
 1. checks the dependencies;
 2. builds the C++ and Rust archives for the default set and runs `cove test` (the same-answer tests);
-3. for each flag set, builds the archives, removes the test executable and runs `cove test --bench`;
+3. for each flag set, builds the archives, then twice, as built and with `--cflag -O3`, removes the test executable and runs `cove test --bench`;
 4. prints a header and one table on standard output.
 
 Removing the executable makes cove link it again, because cove does not track a library's contents.[^relink] Python carries the precedent of the repo's other tools (`tools/perf2cpuprofile.py`, `tools/vscode/package_vsix.py`).
 
-The table has one row per pair, with columns `Work | Contender | std | Contender | Ratio` for the default set and the same three numbers again for x86-64-v3. A figure is std::bench's median in ns/op with its spread, written `1372383.62 ±0.7%`. The ratio is std::bench's printed multiple, the contender's time divided by std's, so a ratio above 1 means std is faster. `run.py` parses std::bench's lines and stops with the line it cannot read, such as a `no time` or `too short to time` line, rather than leave a row out.
+The table has one row per pair, with columns `Work | Contender | std | std -O3 | Contender | Ratio | Ratio -O3` for the default set and the same five numbers again for x86-64-v3. `std`, `Contender` and `Ratio` come from the `-O2` run; `std -O3` and `Ratio -O3`, the contender's time ÷ std's at `-O3`, come from the `-O3` run's own pair. A figure is std::bench's median in ns/op with its spread, written `1372383.62 ±0.7%`. The ratio is std::bench's printed multiple, the contender's time divided by std's, so a ratio above 1 means std is faster. `run.py` parses std::bench's lines and stops with the line it cannot read, such as a `no time` or `too short to time` line, rather than leave a row out.
 
 ### Results on a page of their own, pasted whole from a run
 
@@ -251,7 +254,7 @@ cxx_map_free(inputs.map);
 
 ```text
 - Measured 2026-12-05 at commit e56616d2 on AMD Ryzen 9 7900 12-Core Processor, Linux 6.18.58.1-microsoft-standard-WSL2.
-- Cove: release profile (-O2, LTO, no asserts), Ubuntu clang version 20.1.x. C++: the same clang++, -std=c++20 -O2,
+- Cove: release profile (-O2, LTO, no asserts), and again with -O3 (the std -O3 columns), Ubuntu clang version 20.1.x. C++: the same clang++, -std=c++20 -O2,
   libstdc++ 13. Rust: rustc 1.97.1 (LLVM 22.1.6), opt-level 3, fat LTO, one codegen unit.
 - Libraries: glibc 2.39, zlib 1.3, libdeflate 1.19, simdutf 9.5.1, Abseil 20220623, rapidhash.h at 1ae7842f; crates
   crc32fast 1.5.2, foldhash 0.2.0, itoa 1.0.18, memchr 2.8.3, zlib-rs 0.6.8, zmij 1.0.23.
@@ -261,9 +264,9 @@ cxx_map_free(inputs.map);
   in each pair, its samples interleaved with the contender's. Ratio: the contender's time ÷ std's; above 1, std is
   faster.
 
-| Work | Contender | std | Contender | Ratio | std, v3 | Contender, v3 | Ratio, v3 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| sort::sort 100000 ints | std::sort (C++) | 1372383.62 ±0.7% | 3546320.50 ±1.4% | 2.58 | … | … | … |
+| Work | Contender | std | std -O3 | Contender | Ratio | Ratio -O3 | std, v3 | std -O3, v3 | Contender, v3 | Ratio, v3 | Ratio -O3, v3 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| sort::sort 100000 ints | std::sort (C++) | 1372383.62 ±0.7% | … | 3546320.50 ±1.4% | 2.58 | … | … | … | … | … | … |
 ```
 
 (The figures in this example are the prototype's, as an illustration of the format; the page gets a real run's.)
@@ -395,12 +398,12 @@ Wrap every build, benchmark and test run in the machine's heavy-job lock, as the
         - `os.confstr("CS_GNU_LIBC_VERSION")`;
         - `pkg-config --modversion zlib libdeflate simdutf absl_flat_hash_map`, and the first 8 characters of `RAPIDHASH_COMMIT`;
         - the `name`/`version` pairs of `rust/Cargo.lock`, except `compare_rust` and `cfg-if`.
-    - `format_table(results)`: one row per pair in the default run's order. When the v3 run gives its rows in a different order or with other labels, the script stops and says so.
+    - `format_table(results)`: one row per pair in the default `-O2` run's order, with the `-O3` run's std figure and ratio beside the `-O2` run's. When another run gives its rows in a different order or with other labels, the script stops and says so.
     - `main()`:
         1. check the dependencies;
         2. build the default archives;
         3. run `cove test`;
-        4. for each set, build its archives and run `cove test --bench`, adding `--cflag` per flag;
+        4. for each set, build its archives and run `cove test --bench`, adding `--cflag` per flag, then again with `--cflag -O3` after them;
         5. print the header and the table.
 
     Build steps and cove's progress go to standard error, and the Markdown alone to standard output. Check: `python3 -m py_compile bench/compare/run.py`.
@@ -419,7 +422,7 @@ Wrap every build, benchmark and test run in the machine's heavy-job lock, as the
 
 10. **Run it.** If simdutf is missing, run `make simdutf SIMDUTF_REPO=~/cpp/external_repos/simdutf` first, which needs no network. Then run `make PROFILE=release bench-compare > /tmp/…/results.md` under the lock, on an otherwise quiet machine. Check:
     - 54 rows;
-    - two sets of columns on this Zen 4 processor;
+    - two sets of columns on this Zen 4 processor, each with its `std -O3` and `Ratio -O3` columns filled;
     - no `no time` stop.
 
     Then check where Rust's precompiled functions get their code, for the page's table of contenders: disassemble `rust_validate` in `build/rust-x86-64-v3/release/libcompare_rust.a` (`objdump -d --no-show-raw-insn`, following its call into `core::str::from_utf8`) and note whether `ymm` registers appear. Write what the disassembly shows, not what is expected.
