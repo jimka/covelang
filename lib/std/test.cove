@@ -282,7 +282,7 @@ impl Show for const void * { void show_value(char *out, size_t size) const { snp
 /** Writes text in quotes, cut after QUOTED_MAX bytes, and its length to out, of SHOWN_MAX bytes. */
 static void quote(char *out, Str text) {
     int shown = text.len < QUOTED_MAX ? (int)text.len : QUOTED_MAX;
-    snprintf(out, SHOWN_MAX, "\"%.*s\" (%zu bytes)", shown, text.data, text.len);
+    snprintf(out, SHOWN_MAX, "\"%.*s\" (%zu bytes)", shown, text.data ?? "", text.len);
 }
 
 /**
@@ -387,7 +387,11 @@ void expect_abort(Str text) {
     char line[RECORD_MAX];
     size_t head = (size_t)snprintf(line, sizeof(line), "expect %llu %llu %ld %zu ", (unsigned long long)file.st_dev,
                                    (unsigned long long)file.st_ino, offset, text.len);
-    memcpy(line + head, text.data, text.len);
+
+    if (text.len != 0) {    // memcpy needs a non-null source even for 0 bytes
+        memcpy(line + head, text.data, text.len);
+    }
+
     line[head + text.len] = '\n';
     record((Str){ line, head + text.len + 1 });
 }

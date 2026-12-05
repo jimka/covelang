@@ -694,6 +694,10 @@ static void truncate_mantissa(DecimalText *d) {
  * unrolled no more and the four-digit step left out.
  */
 static (DecimalText, bool) scan_decimal(Str text) {
+    if (text.len == 0) {    // null + 0 and null - null are undefined in C23, and an empty view's data may be null
+        return (DecimalText){}, false;
+    }
+
     const char *p = text.data;
     const char *end = text.data + text.len;
     DecimalText d = {};

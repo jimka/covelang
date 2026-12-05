@@ -11,8 +11,9 @@ import std::string { Str };
 export { uint32_t };
 
 /**
- * Bytes known to be valid UTF-8: only validate makes one, and std::text::simdutf's conversions to UTF-8, whose output
- * is valid by construction. Every Str method works on it, promoted.
+ * Bytes known to be valid UTF-8, made only by functions that check their input or produce valid UTF-8: validate, and
+ * std::text::simdutf's conversions to UTF-8. A zero-initialized Utf8 is the empty text. Every Str method works on it,
+ * promoted.
  */
 struct Utf8 { compose Str bytes; }
 

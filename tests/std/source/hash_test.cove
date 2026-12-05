@@ -103,6 +103,15 @@ static uint64_t through_bound<T: hash::Hash>(const T *key, uint64_t seed) { retu
     long_string.free();
 }
 
+// A zero-initialized Str, whose data is null, hashes as "", which rapidhash takes with a null pointer at size 0.
+[[test]] void a_zero_str_hashes_as_the_empty_view() {
+    Str z = {};
+    Str e = "";
+
+    test::equal<uint64_t>(z.hash(0), e.hash(0));
+    test::equal<uint64_t>(z.hash(0), hash::rapidhash(nullptr, 0, 0));
+}
+
 [[test]] void the_bound_calls_each_impl() {
     int i = 5;
     uint128_t wide = (uint128_t)1 << 64;

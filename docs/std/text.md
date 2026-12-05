@@ -44,7 +44,7 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
 
 | Name | What it is |
 | --- | --- |
-| `utf8::Utf8` | bytes known to be valid UTF-8, from `validate`: `struct Utf8 { compose Str bytes; }`, so `len`, `data` and every `Str` method are promoted |
+| `utf8::Utf8` | bytes known to be valid UTF-8, from `validate` or a conversion to UTF-8 of `std::text::simdutf`: `struct Utf8 { compose Str bytes; }`, so `len`, `data` and every `Str` method are promoted |
 | `utf8::REPLACEMENT` | `0xFFFD`, U+FFFD REPLACEMENT CHARACTER |
 
 | Function | Does | Cost |
@@ -54,9 +54,10 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
 | `count(text)` | the code points of `text` | one pass, one compare per byte |
 | `encode(c, out)` | writes `c` to `out` as 1 to 4 bytes and returns how many | inline; at most 4 stores |
 
-- Only `validate` and `std::text::simdutf`'s `from_utf16` and `from_utf32`, whose output is valid by construction,
-  make a `Utf8`; Cove cannot stop other code from writing `(Utf8){ … }`, so do not. When `validate`
-  fails, the `Utf8`'s `len` is the offset of the first invalid byte, as Rust's `valid_up_to`.
+- Only functions that check their input or produce valid UTF-8 make a `Utf8`: today `validate`, and
+  `std::text::simdutf`'s `from_utf16` and `from_utf32`, whose output is valid by construction. Cove cannot stop other
+  code from writing `(Utf8){ … }`, so do not. When `validate` fails, the `Utf8`'s `len` is the offset of the first
+  invalid byte, as Rust's `valid_up_to`.
 - A literal never becomes a `Utf8` by itself; `utf8::validate("…")` checks it
   ([spec 7.7](../spec.md#77-string-literals-as-str)).
 - A promoted `Str` method on a `Utf8` needs `import std::string;` in the calling file (spec 5.2, 3.5). `slice` gives a
@@ -122,6 +123,8 @@ if (ok && simdutf::to_utf16_length(text) <= 64) {
   `from_utf16_length(units, n)` bytes for `from_utf16`, `4 * n` bytes for `from_utf32` (simdutf does not promise its
   length of UTF-32 as UTF-8 as a bound for invalid input, and no code point takes more than 4 bytes),
   `to_base64_length(data.len, alphabet)` for `to_base64` and `from_base64_length(text)` for `from_base64`.
+- A function given an empty `Str` or `Utf8` returns its empty result, `0` or a `Utf8` of length 0 that is valid,
+  without calling simdutf, since simdutf's C API does not say that it takes a null pointer.
 - Failures: UTF-16 or UTF-32 input that is not well formed, such as an unpaired surrogate or a value above U+10FFFF,
   gives an empty `Utf8` at `out` and `INVALID_ENCODING`; base64 that does not decode gives 0 and `INVALID_BASE64`
   ([std::error](error.md)). The offset of the bad unit is not returned; `std::text::simdutf::raw` has the calls that

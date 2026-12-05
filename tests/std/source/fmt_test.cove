@@ -737,6 +737,14 @@ static const HardCase HARD_CASES[] = {
     }
 }
 
+// A zero-initialized Str, whose data is null, is the empty text, which no parser reads as a number.
+[[test]] void parsing_a_zero_str_is_invalid() {
+    check_parse_int((Str){}, 10, 0, INVALID_NUMBER);
+    check_parse_uint((Str){}, 10, 0, INVALID_NUMBER);
+    check_parse_double((Str){}, 0.0, INVALID_NUMBER);
+    check_parse_float((Str){}, 0.0f, INVALID_NUMBER);
+}
+
 [[test]] void parses_special_values() {
     double nan = __builtin_nan("");
 

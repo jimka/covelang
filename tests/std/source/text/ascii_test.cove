@@ -41,3 +41,12 @@ import std::test;
     test::equal_text(ascii::trim("   "), "");
     test::equal_text(ascii::trim("x"), "x");
 }
+
+// A zero-initialized Str, whose data is null, is the empty text.
+[[test]] void ascii_takes_a_zero_str() {
+    Str z = {};
+
+    test::equal<size_t>(ascii::trim(z).len, 0);
+    test::check(ascii::equals_ignore_case(z, ""));
+    test::check(!ascii::equals_ignore_case(z, "a"));
+}

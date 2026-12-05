@@ -17,7 +17,7 @@ export { size_t, Error };
 
 /** A view of bytes that it does not own: data points to len bytes and is never assumed null-terminated. */
 struct Str {
-    const char *data;    // never null, even when len is 0, since the methods pass it to memcmp and memchr
+    const char *data;    // may be null when len is 0, as in a zero-initialized Str; see the comment on Str's methods
     size_t len;          // the number of bytes at `data`
 }
 
@@ -55,18 +55,21 @@ static_assert(alignof(Allocator) > 1, "bit 0 of String's _alloc must be free");
 inline Str view(const char *text) { return (Str){ text, strlen(text) }; }
 
 impl Str {
+    // memcmp, memchr and memcpy need non-null pointers even for 0 bytes, and C23 leaves null + 0 undefined, so each
+    // method tests a length before it passes `data` on or adds to it.
+
     /** This view itself, so that a Str and a String are used alike. */
     inline Str as_str() const { return *self; }
 
     /** Whether other has the same length and the same bytes. */
     inline bool equals(Str other) const {
-        return self.len == other.len && memcmp(self.data, other.data, self.len) == 0;
+        return self.len == other.len && (self.len == 0 || memcmp(self.data, other.data, self.len) == 0);
     }
 
     /** Negative, 0 or positive as this view orders before, with or after other by bytes; a prefix orders first. */
     inline int compare(Str other) const {
         size_t common = self.len < other.len ? self.len : other.len;
-        int order = memcmp(self.data, other.data, common);
+        int order = common == 0 ? 0 : memcmp(self.data, other.data, common);
 
         if (order != 0 || self.len == other.len) {
             return order;
@@ -76,21 +79,25 @@ impl Str {
     }
 
     /** The bytes from `start` up to `end`. Needs `start <= end <= len`; nothing is checked. */
-    inline Str slice(size_t start, size_t end) const { return (Str){ self.data + start, end - start }; }
+    inline Str slice(size_t start, size_t end) const {
+        // start is 0 when data is null; clang folds the select into the add.
+        return (Str){ start == 0 ? self.data : self.data + start, end - start };
+    }
 
     /** Whether the view begins with prefix. */
     inline bool starts_with(Str prefix) const {
-        return prefix.len <= self.len && memcmp(self.data, prefix.data, prefix.len) == 0;
+        return prefix.len <= self.len && (prefix.len == 0 || memcmp(self.data, prefix.data, prefix.len) == 0);
     }
 
     /** Whether the view ends with suffix. */
     inline bool ends_with(Str suffix) const {
-        return suffix.len <= self.len && memcmp(self.data + self.len - suffix.len, suffix.data, suffix.len) == 0;
+        return suffix.len <= self.len &&
+               (suffix.len == 0 || memcmp(self.data + self.len - suffix.len, suffix.data, suffix.len) == 0);
     }
 
     /** The index of the first byte equal to c, or NOT_FOUND. */
     inline size_t find_byte(char c) const {
-        const char *at = memchr(self.data, c, self.len);
+        const char *at = self.len == 0 ? nullptr : memchr(self.data, c, self.len);
 
         return at == nullptr ? NOT_FOUND : (size_t)(at - self.data);
     }
@@ -216,6 +223,10 @@ impl String {
      * growth, which reserve can ensure.
      */
     inline Error append(Str text) {
+        if (text.len == 0) {    // nothing to add, and an empty view's data may be null, which memcpy does not take
+            return (Error){};
+        }
+
         // Its body is kept small, since inline is only a hint: growth is a call of append_growing.
         bool heap = (self._alloc & 1) != 0;
         size_t len = __builtin_expect(heap, 0) ? self._len : self._tag;
@@ -249,9 +260,10 @@ impl String {
 
     /**
      * Grows the string, then appends `text`: the growth path of `append`, which calls it only when it must grow, so
-     * call `append` instead. It grows to the larger of the needed length and twice the capacity, rounded up.
-     * `OUT_OF_MEMORY`, with the string unchanged, when it cannot grow. `text` must not point into this string. It is
-     * exported only so that the inline `append` can call it (spec 7.5).
+     * call `append` instead. `text` is never empty, since `append` returns before growing for an empty one. It grows to
+     * the larger of the needed length and twice the capacity, rounded up. `OUT_OF_MEMORY`, with the string unchanged,
+     * when it cannot grow. `text` must not point into this string. It is exported only so that the inline `append` can
+     * call it (spec 7.5).
      */
     Error append_growing(Str text) {
         size_t len = self.len();

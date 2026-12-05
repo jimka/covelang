@@ -333,3 +333,11 @@ No public API is added or removed. The documents that state either rule change i
 [^utf8-usage]: Every caller of `from_utf16` and `from_utf32` in the tree (`tests/simdutf/source/simdutf_test.cove:120-171` and `:285-299`) reads the result as a `Utf8`, and `docs/std/text.md`'s example passes a `Utf8` on to `to_utf16_length`. Under the old wording these functions would return a `Str`, and each such caller would add a `validate` pass to get the `Utf8` back.
 
 [^ubsan]: Measured on the stack's compiler with a scratch program sending a zero `Str` through each method, built with `cove run --cflag -fsanitize=undefined`: UBSan's `nonnull-attribute` check, part of `-fsanitize=undefined`, reported `null pointer passed as argument` at `string.cove:63, 69, 83, 88, 93` (`equals`, `compare`, `starts_with`, `ends_with`, `find_byte`) and `239` (`append`), all through glibc's `nonnull` declarations. A plain C program with `p + n`, `p` null and `n` 0, built with clang 20 and `-fsanitize=pointer-overflow -std=c23`, reported nothing, so clang 20's UBSan does not catch null + 0 in C. simdutf's own code is not built with the sanitizer, so nothing inside it is checked. `cove test` sets `halt_on_error=1` (docs/build.md:721-725), so one report fails a test. The flags must go in a project's `cove.project`, `[build]` `cflags` and `ldflags`, since `--cflag` reaches only the compile in a project.
+
+---
+
+## Implementation Notes
+
+- No deviation from the steps. The budget measures 33 added lines of code in `lib/std` against the start point `f18fa4ac` (the tip of `feature/std-parsing-follow-ups`), with 17 removed.
+- The UBSan check before the fix failed five of the nine `zero_str` tests with `null pointer passed as argument` at `string.cove:63`, `:69` and `:239` and at `test.cove:390` (`expect_abort`'s `memcpy`), each test stopping at its first report; after the fix all nine pass with no `runtime error` line. The simdutf project, against simdutf v9.5.1 built by `make simdutf` from the local clone, passes all 12 tests under the same flags.
+- The commit of documents holds `ROADMAP.md` with `docs/`, as step 8 groups them; the decision files have their own commit.

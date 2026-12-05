@@ -218,6 +218,21 @@ static void fill_pairs(Pair *pairs) {
     test::check(found);
 }
 
+// A zero-initialized Str, whose data is null, orders as the empty view.
+[[test]] void zero_strs_sort_and_search_as_empty_views() {
+    Str words[] = { "b", (Str){}, "a", "" };
+    sort::sort<Str>(words, 4);
+
+    test::equal<size_t>(words[0].len, 0);
+    test::equal<size_t>(words[1].len, 0);
+    test::equal_text(words[2], "a");
+    test::equal_text(words[3], "b");
+
+    size_t at, bool found = sort::search<Str>(words, 4, (Str){});
+    test::equal<size_t>(at, 0);
+    test::check(found);
+}
+
 /** An element whose order is random on every comparison, so the sort's order is not total. */
 struct Chaos {
     int id;    // the element's index in the input, or -1 for a guard
