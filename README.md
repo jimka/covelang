@@ -96,6 +96,7 @@ $ cove run counter.cove
 | Let an AI agent ask about a program's names | [Queries](docs/build.md#queries) |
 | Set up VS Code, or debug a program | [Editors and debugging](docs/editors.md) |
 | Find where a program spends its time | [Profiling Cove programs](docs/profiling.md) |
+| See how std's speed compares with C, C++ and Rust | [How std compares](docs/performance.md) |
 
 ## Status
 
