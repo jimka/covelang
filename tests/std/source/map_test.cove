@@ -613,6 +613,25 @@ static String string_of(Str text) {
     views.free();
 }
 
+// A zero-initialized Str, whose data is null, is the same key as "".
+[[test]] void a_zero_str_key_is_the_empty_key() {
+    Str z = {};
+    Map<Str, int> m = {};
+    test::check(m.get(z) == nullptr);
+
+    test::succeeded(m.put("", 1));
+    test::equal<int>(*m.get(z), 1);
+
+    test::succeeded(m.put(z, 2));
+    test::equal<size_t>(m.len(), 1);
+    test::equal<int>(*m.get(""), 2);
+
+    Entry<Str, int> old, bool found = m.remove(z);
+    test::check(found);
+    test::equal<int>(old.value, 2);
+    m.free();
+}
+
 [[test]] void iteration_visits_each_entry_once() {
     Map<int, int> m = {};
 

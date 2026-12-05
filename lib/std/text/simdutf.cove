@@ -6,7 +6,8 @@
 // signatures, and for UTF-16, UTF-32 and base64; see the standard library reference, docs/std/text.md in the Cove
 // repository. It needs simdutf 9.5 or later, found by pkg-config. It passes on utf8's other names unchanged, so
 // `import std::text::simdutf as utf8;` switches a program to it. Its functions are `inline` (spec 7.5), so a call is
-// the C call; std::text::simdutf::raw has simdutf's C names.
+// the C call, which a function given an empty `Str` or `Utf8` skips, since simdutf's C API does not say that it takes
+// the null pointer such a view may hold; std::text::simdutf::raw has simdutf's C names.
 import std::libc::stdint { uint16_t, uint32_t };
 import std::string { Str };
 import std::error { Error };
@@ -31,24 +32,26 @@ enum Base64 {
  * the offset of the first invalid byte. One call of `simdutf_validate_utf8_with_errors`, one pass over s.
  */
 inline (Utf8, bool) validate(Str s) {
-    simdutf_result r = simdutf_validate_utf8_with_errors(s.data, s.len);
+    simdutf_result r = s.len == 0 ? (simdutf_result){} : simdutf_validate_utf8_with_errors(s.data, s.len);
 
     // On failure r.count is the offset of the first invalid byte, as utf8::validate's prefix length.
     return (Utf8){ .bytes = { s.data, r.count } }, r.error == SIMDUTF_ERROR_SUCCESS;
 }
 
 /** The number of code points in text, as `utf8::count`. One call of `simdutf_count_utf8`, one pass over text. */
-inline size_t count(Utf8 text) { return simdutf_count_utf8(text.data, text.len); }
+inline size_t count(Utf8 text) { return text.len == 0 ? 0 : simdutf_count_utf8(text.data, text.len); }
 
 /** The number of UTF-16 code units to_utf16 writes for text. One call of `simdutf_utf16_length_from_utf8`, one pass. */
-inline size_t to_utf16_length(Utf8 text) { return simdutf_utf16_length_from_utf8(text.data, text.len); }
+inline size_t to_utf16_length(Utf8 text) {
+    return text.len == 0 ? 0 : simdutf_utf16_length_from_utf8(text.data, text.len);
+}
 
 /**
  * Writes text to `out` as UTF-16 in the target's byte order and returns the number of code units; `out` has room for
  * `to_utf16_length(text)`. One call of `simdutf_convert_valid_utf8_to_utf16le`, one pass over text.
  */
 inline size_t to_utf16(Utf8 text, uint16_t *out) {
-    return simdutf_convert_valid_utf8_to_utf16le(text.data, text.len, out);
+    return text.len == 0 ? 0 : simdutf_convert_valid_utf8_to_utf16le(text.data, text.len, out);
 }
 
 /**
@@ -56,7 +59,7 @@ inline size_t to_utf16(Utf8 text, uint16_t *out) {
  * of `simdutf_convert_valid_utf8_to_utf32`, one pass over text.
  */
 inline size_t to_utf32(Utf8 text, uint32_t *out) {
-    return simdutf_convert_valid_utf8_to_utf32(text.data, text.len, out);
+    return text.len == 0 ? 0 : simdutf_convert_valid_utf8_to_utf32(text.data, text.len, out);
 }
 
 /**
@@ -108,14 +111,16 @@ inline size_t to_base64_length(size_t n, Base64 alphabet) {
  * the number of bytes written; no null is added. One call of `simdutf_binary_to_base64`, one pass over data.
  */
 inline size_t to_base64(Str data, char *out, Base64 alphabet) {
-    return simdutf_binary_to_base64(data.data, data.len, out, (simdutf_base64_options)alphabet);
+    return data.len == 0 ? 0 : simdutf_binary_to_base64(data.data, data.len, out, (simdutf_base64_options)alphabet);
 }
 
 /**
  * Room enough in bytes for from_base64 of text. Constant time, `simdutf_maximal_binary_length_from_base64`, which
  * reads at most the last two bytes.
  */
-inline size_t from_base64_length(Str text) { return simdutf_maximal_binary_length_from_base64(text.data, text.len); }
+inline size_t from_base64_length(Str text) {
+    return text.len == 0 ? 0 : simdutf_maximal_binary_length_from_base64(text.data, text.len);
+}
 
 /**
  * Writes the bytes that the base64 text in alphabet stands for to `out`, which has room for
@@ -125,7 +130,8 @@ inline size_t from_base64_length(Str text) { return simdutf_maximal_binary_lengt
  * pass over text.
  */
 inline (size_t, Error) from_base64(Str text, char *out, Base64 alphabet) {
-    simdutf_result r = simdutf_base64_to_binary(text.data, text.len, out, (simdutf_base64_options)alphabet,
+    simdutf_result r = text.len == 0 ? (simdutf_result){} :
+                       simdutf_base64_to_binary(text.data, text.len, out, (simdutf_base64_options)alphabet,
                                                 SIMDUTF_LAST_CHUNK_LOOSE);
 
     if (r.error != SIMDUTF_ERROR_SUCCESS) {

@@ -12,6 +12,7 @@ import std::types;
 import std::test;
 import std::libc::io as cio;
 import std::libc::string as cstring;
+import std::libc::stdlib;
 
 struct Record {
     int id;
@@ -641,4 +642,76 @@ static void fill_and_empty(Counter *counter, String *s, Str text, size_t capacit
     test::succeeded(record.name.append(view("member")));
     test::equal_c_text(record.name.data(), "member");
     record.name.free();
+}
+
+// A zero-initialized Str, whose data is null, is the empty view to every method. No method passes the null data on to
+// memcmp or memchr, which would be undefined; a run under -fsanitize=undefined shows that.
+[[test]] void a_zero_str_through_every_str_method() {
+    Str z = {};
+    Str e = "";
+
+    test::check(z.equals(e));
+    test::check(e.equals(z));
+    test::check(z == e);
+    test::check(z.equals(z));
+    test::check(!z.equals("a"));
+    test::equal<int>(z.compare(e), 0);
+    test::equal<int>(z.compare(z), 0);
+    test::equal<int>(z.compare("a"), -1);
+    test::equal<int>(view("a").compare(z), 1);
+    test::check(z < view("a"));
+    test::equal<size_t>(z.as_str().len, 0);
+    test::equal<size_t>(z.slice(0, 0).len, 0);
+    test::check(z.starts_with(e));
+    test::check(z.ends_with(z));
+    test::check(view("abc").starts_with(z));
+    test::check(view("abc").ends_with(z));
+    test::check(!z.starts_with("a"));
+    test::check(!z.ends_with("a"));
+    test::check(z.find_byte('a') == NOT_FOUND);
+    test::check(z.find_byte('\0') == NOT_FOUND);
+    test::equal<size_t>(z.find(e), 0);
+    test::equal<size_t>(view("abc").find(z), 0);
+    test::check(z.find("a") == NOT_FOUND);
+    test::check(z.contains(z));
+    test::equal_text(z, "");
+
+    Str key, Str value, bool found = z.cut("=");
+    test::equal<size_t>(key.len, 0);
+    test::equal<size_t>(value.len, 0);
+    test::check(!found);
+
+    key, value, found = view("a=b").cut(z);
+    test::equal_text(key, "");
+    test::equal_text(value, "a=b");
+    test::check(found);
+}
+
+[[test]] void a_zero_str_appends_nothing() {
+    Str z = {};
+    String s = {};
+
+    test::succeeded(s.append(z));
+    test::equal<size_t>(s.len(), 0);
+    test::equal<char>(s.data()[0], '\0');
+
+    test::succeeded(s.append("ab"));
+    test::succeeded(s.append(z));
+    test::equal<size_t>(s.len(), 2);
+    test::equal_c_text(s.data(), "ab");
+    s.free();
+
+    // On the heap: 40 bytes are past the 22 inline ones.
+    test::succeeded(s.append("0123456789012345678901234567890123456789"));
+    test::check(s.capacity() > INLINE_CAPACITY);
+    test::succeeded(s.append(z));
+    test::equal<size_t>(s.len(), 40);
+    test::equal_c_text(s.data(), "0123456789012345678901234567890123456789");
+    s.free();
+}
+
+// A zero Str is the empty text, which accepts any abort, as "" does.
+[[test]] void expect_abort_takes_a_zero_str() {
+    test::expect_abort((Str){});
+    abort();
 }

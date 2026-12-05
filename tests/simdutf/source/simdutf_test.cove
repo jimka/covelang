@@ -348,3 +348,30 @@ static bool untouched(const void *buffer, size_t offset, size_t size) {
         test::checkf(got <= room && untouched(out, room, sizeof(out)), "from_base64 row %zu: room %zu", i, room);
     }
 }
+
+// A zero-initialized Str or Utf8, whose data is null, is the empty text: each function gives its empty result without
+// writing to out.
+[[test]] void simdutf_takes_a_zero_str() {
+    Str z = {};
+    simdutf::Utf8 text, bool ok = simdutf::validate(z);
+    test::equal<size_t>(text.len, 0);
+    test::check(ok);
+    test::equal<size_t>(simdutf::count((simdutf::Utf8){}), 0);
+    test::equal<size_t>(simdutf::to_utf16_length((simdutf::Utf8){}), 0);
+
+    uint16_t units[1] = { 0xFFFF };    // a code unit no conversion of empty text writes
+    uint32_t points[1] = { 0xFFFF };
+    test::equal<size_t>(simdutf::to_utf16((simdutf::Utf8){}, units), 0);
+    test::equal<size_t>(simdutf::to_utf32((simdutf::Utf8){}, points), 0);
+    test::equal<uint16_t>(units[0], 0xFFFF);
+    test::equal<uint32_t>(points[0], 0xFFFF);
+
+    char out[4] = "abc";
+    test::equal<size_t>(simdutf::to_base64(z, out, simdutf::BASE64), 0);
+    test::equal<size_t>(simdutf::from_base64_length(z), 0);
+
+    size_t n, Error e = simdutf::from_base64(z, out, simdutf::BASE64);
+    test::equal<size_t>(n, 0);
+    test::check(!e.failed());
+    test::equal_c_text(out, "abc");
+}

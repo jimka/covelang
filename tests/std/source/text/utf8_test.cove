@@ -60,6 +60,18 @@ import std::bench;
     test::equal<size_t>(text.as_str().len, 6);
 }
 
+// A zero-initialized Str or Utf8, whose data is null, is the empty text.
+[[test]] void utf8_takes_a_zero_str() {
+    utf8::Utf8 text, bool ok = utf8::validate((Str){});
+    test::equal<size_t>(text.len, 0);
+    test::check(ok);
+
+    uint32_t c, size_t n = utf8::decode((Str){});
+    test::equal<uint32_t>(c, utf8::REPLACEMENT);
+    test::equal<size_t>(n, 0);
+    test::equal<size_t>(utf8::count((utf8::Utf8){}), 0);
+}
+
 [[test]] void encode() {
     struct Row { uint32_t code; Str bytes; }
     const Row rows[] = {
