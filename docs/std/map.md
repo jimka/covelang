@@ -107,9 +107,10 @@ the 3
 | `size_t`, `Error` | `stddef.h`'s and `std::error`'s own, passed on |
 
 A *hash* is one call of `K`'s `Hash` impl, inlined when the impl is `inline`, as every impl of `std::hash` is. A *probe
-of a group* is one 8-byte load of control bytes and a few integer operations. *Usually* means at the loads the table
-allows, where most probes end in the key's first group. The methods are generic, so each module that uses them holds
-`static` copies (spec 8.5); `get`, `insert` and `put` are written `inline`, a hint, and the growth step out of line.
+of a group* is one load of 8 or 16 control bytes and a few vector or integer operations ([How it works](#how-it-works)).
+*Usually* means at the loads the table allows, where most probes end in the key's first group. The methods are generic,
+so each module that uses them holds `static` copies (spec 8.5); `get`, `insert` and `put` are written `inline`, a hint,
+and the growth step out of line.
 
 | Method | Does | Cost | Result |
 | --- | --- | --- | --- |
@@ -164,26 +165,36 @@ allows, where most probes end in the key's first group. The methods are generic,
   allocator must outlive the map. Entries of any alignment work: the block is aligned for `Entry<K, V>`.
 - `len()`, `capacity()`, `get` and `next` may be called on a `const` map; `get` and `next` still return pointers that
   can change the value.
-- `std::map` has no `import c` line. A program that imports it holds `std::hash`'s and `std::string`'s C files.
+- `std::map` has no `import c` line; its group imports `emmintrin.h` on x86-64 and `arm_neon.h` on AArch64. A program
+  that imports it holds `std::hash`'s and `std::string`'s C files.
 
 ## How it works
 
 The table is one block: the slots, each an `Entry<K, V>`, then one control byte per slot. A control byte is empty
 (`0x80`), deleted (`0xFE`), or, for a full slot, the key's *tag*: the top 7 bits of its hash. The slots form *groups*
-of 8, and the low bits of the hash pick the key's first group. A lookup loads the group's 8 control bytes at once,
+of 8 or 16, and the low bits of the hash pick the key's first group. A lookup loads the group's control bytes at once,
 compares the keys of the slots whose byte equals the tag, and stops at the first group that holds an empty slot;
 otherwise it moves on by 1, 2, 3 and more groups, which visits every group. At most 7/8 of the slots are full or
 deleted, so every lookup ends. A removal marks its slot empty when its group already has an empty slot, since then no
 lookup ever went past it, and deleted otherwise.
 
-The group match is the leaf module `std::map::group`, here its portable version: the 8 control bytes in a `uint64_t`,
-matched with integer arithmetic. The SIMD pass adds SSE2 and Neon versions with the same names, which may make a group
-16 bytes; `std::map` uses only these:
+The group match is the leaf module `std::map::group`, chosen by the target at compile time
+([Instruction sets](../build.md#instruction-sets)):
+
+| Target | Group |
+| --- | --- |
+| x86-64 | 16 control bytes in an SSE2 register, matched with a compare and a movemask, one bit per slot |
+| AArch64 | 8 control bytes in a Neon register, matched with a compare, one bit per byte, as in Abseil |
+| any other, and `std::map::group::portable` everywhere | 8 control bytes in a `uint64_t`, matched with integer arithmetic (SWAR) |
+
+The portable group stays SWAR because 16 bytes in portable vector types measured slower: a vector compare has no
+movemask to narrow it to a bit per slot. A table is at least one group, so a map's first insert allocates 16 slots on
+x86-64 and 8 elsewhere. `std::map` uses only these names, which every version has:
 
 | Name | What it is |
 | --- | --- |
-| `group::WIDTH`, `group::EMPTY`, `group::DELETED` | the slots per group, 8 here, and the control bytes of an empty and a deleted slot |
+| `group::WIDTH`, `group::EMPTY`, `group::DELETED` | the slots per group, 8 or 16, and the control bytes of an empty and a deleted slot |
 | `group::Group`, `group::load(ctrl)` | `WIDTH` control bytes, and the group at `ctrl`, read the same way on any byte order |
-| `group::match(g, tag)` | a mask of the slots whose byte is `tag`; it may also mark a full slot just after a match, whose key comparison then fails |
+| `group::match(g, tag)` | a mask of the slots whose byte is `tag`; the portable group may also mark a full slot just after a match, whose key comparison then fails |
 | `group::match_empty(g)`, `group::match_free(g)` | a mask of the empty slots, and of the empty and deleted ones |
 | `group::lowest(mask)` | the slot of the mask's lowest mark; `mask &= mask - 1` drops it |

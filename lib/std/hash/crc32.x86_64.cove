@@ -1,0 +1,87 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::hash::crc32 on x86-64: zlib's CRC-32, folded 64 bytes a step with carry-less multiplication when the build's
+// flags enable PCLMULQDQ (-mpclmul, -march=haswell or later, -march=native), else std::hash::crc32::portable's tables;
+// see docs/std/hash.md and the Instruction sets section of docs/build.md in the Cove repository. The folding follows
+// Intel's "Fast CRC Computation for Generic Polynomials Using PCLMULQDQ Instruction" (2009) and uses the constants of
+// Linux's arch/x86/crypto/crc32-pclmul_asm.S.
+import std::libc::stddef { size_t };
+import std::libc::stdint;
+import std::hash::crc32::portable;
+import c "immintrin.h" { __m128i };
+// Importers get size_t and crc32::uint32_t, the types of update's parameters and result.
+export { size_t, stdint::uint32_t };
+
+#ifdef __PCLMUL__
+/** The 16 bytes at `p`, which need no alignment. */
+static inline __m128i load_block(const unsigned char *p) { return _mm_loadu_si128((const __m128i *)(const void *)p); }
+
+/**
+ * `a` carried forward by the distance `k`'s constants stand for, xored into `b`: `a`'s low half multiplied by `k`'s
+ * low half and its high half by `k`'s high half, without carries.
+ */
+static inline __m128i fold(__m128i a, __m128i b, __m128i k) {
+    __m128i low = _mm_clmulepi64_si128(a, k, 0x00);     // 0x00: the low halves of both
+    __m128i high = _mm_clmulepi64_si128(a, k, 0x11);    // 0x11: the high halves of both
+
+    return _mm_xor_si128(_mm_xor_si128(low, high), b);
+}
+
+/**
+ * `update(crc, p, size)` for a `size` that is a multiple of 16 and at least 64: four 16-byte lanes, each folded 64
+ * bytes ahead a step, then folded into one, and the remaining blocks into it. The 16 folded bytes, read from a zero
+ * state, leave the same remainder as all of `p` from `crc`'s, as a CRC is linear, so the tables finish from them.
+ */
+static uint32_t fold_blocks(uint32_t crc, const unsigned char *p, size_t size) {
+    // Linux's R2:R1 and R4:R3: x^(512+32), x^(512-32), x^(128+32) and x^(128-32) mod P, bit-reflected and shifted
+    // left by 1, which carry a lane 512 and 128 bits forward.
+    __m128i k512 = _mm_set_epi64x(0x1c6e41596, 0x154442bd4);
+    __m128i k128 = _mm_set_epi64x(0x0ccaa009e, 0x1751997d0);
+    // The raw state, the complement of zlib's, xored into the first 4 bytes.
+    __m128i x0 = _mm_xor_si128(load_block(p), _mm_cvtsi32_si128((int)~crc));
+    __m128i x1 = load_block(p + 16);
+    __m128i x2 = load_block(p + 32);
+    __m128i x3 = load_block(p + 48);
+    size_t at = 64;    // 64: the four lanes' bytes
+
+    for (; size - at >= 64; at += 64) {
+        x0 = fold(x0, load_block(p + at), k512);
+        x1 = fold(x1, load_block(p + at + 16), k512);
+        x2 = fold(x2, load_block(p + at + 32), k512);
+        x3 = fold(x3, load_block(p + at + 48), k512);
+    }
+
+    x0 = fold(fold(fold(x0, x1, k128), x2, k128), x3, k128);
+
+    for (; at < size; at += 16) {
+        x0 = fold(x0, load_block(p + at), k128);
+    }
+
+    unsigned char block[16];
+    _mm_storeu_si128((__m128i *)(void *)block, x0);
+
+    return portable::update(~(uint32_t)0, block, sizeof(block));    // ~0: a zero raw state, complemented on entry
+}
+#endif
+
+/**
+ * The CRC-32 of `size` bytes at `data`, continued from `crc`: zlib's `crc32(crc, data, size)`. Start with 0; passing
+ * the previous result chains, so `update(update(0, a, n), b, m)` is the CRC of `a` followed by `b`. `data` may be null
+ * when `size` is 0. The same as std::hash::crc32::portable's, folded with carry-less multiplication from 64 bytes when
+ * the build's flags enable it.
+ */
+uint32_t update(uint32_t crc, const void *data, size_t size) {
+#ifdef __PCLMUL__
+    // 64: below four lanes' bytes the tables are as fast. 16: folding takes whole blocks, the tables the tail.
+    if (size >= 64) {
+        size_t folded = size / 16 * 16;
+        crc = fold_blocks(crc, data, folded);
+        data = (const unsigned char *)data + folded;
+        size -= folded;
+    }
+#endif
+
+    return portable::update(crc, data, size);
+}

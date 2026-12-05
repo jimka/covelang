@@ -806,7 +806,35 @@ memchr 4 KiB                    20.10 ns/op  ±4.5%  0.0122x find_byte 4 KiB
 
 The debug or release executable runs one benchmark by name, as it runs a test: `build/release-test/find
 find_test::find_against_memchr`. Run benchmarks on a quiet machine, and to compare instruction sets, set `-march` flags
-in the release profile's `cflags`.
+in the release profile's `cflags` ([Instruction sets](#instruction-sets)).
+
+## Instruction sets
+
+The standard library chooses its code at compile time, from the build's C flags, and never asks the processor at run
+time. Its SIMD code is in small leaf modules: each passes on a `portable` submodule and has target files for x86-64
+and AArch64 with the same names ([spec 2.7](spec.md#27-target-files)); in a target file, code that needs more than the
+architecture's baseline is under `#ifdef` on the macro its flag defines, and calls the portable code otherwise.
+
+| Target and flags | What std uses |
+| --- | --- |
+| x86-64, any flags | SSE2 for the groups of [std::map](std/map.md) and [std::set](std/set.md), 16 slots each |
+| x86-64 with `-mpclmul`, `-march=haswell` or later, or `-march=native` on a processor that has PCLMULQDQ | carry-less multiplication for [`crc32::update`](std/hash.md), about 7 times as fast at 4 KiB |
+| AArch64, any flags | Neon for the groups of std::map and std::set, 8 slots each |
+| AArch64 with `-march=armv8-a+crc`, or `-march=armv8.1-a` and later | the CRC32 instructions for `crc32::update` |
+| any other target | the portable code |
+
+None of the x86-64 levels includes PCLMULQDQ, so `-march=x86-64-v3` turns on AVX2 but not CRC-32 folding, which needs
+`-mpclmul` beside it. Set the flags in a profile; its `cflags` replace the default, so keep `-O2`:
+
+```toml
+[profile.release]
+cflags = ["-O2", "-march=x86-64-v3", "-mpclmul"]
+```
+
+A program built with such flags runs those instructions wherever it runs, and dies with `SIGILL` on a processor
+without them, so give the flags of the oldest processor it must run on, or `-march=native` for the machine that builds
+it. A program may import `std::map::group::portable` or `std::hash::crc32::portable` itself to get the portable code
+on any target, as std's tests do to compare the two.
 
 ## The compile commands
 

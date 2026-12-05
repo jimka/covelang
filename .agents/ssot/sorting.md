@@ -1,10 +1,10 @@
 # Sorting
 
-`std::sort`: an unstable `sort` after ipnsort and a branchless binary `search`, generic over `ops::Ord`, over a pointer and a length; no stable sort yet; `small_sort` is the SIMD pass's seam.
+`std::sort`: an unstable `sort` after ipnsort and a branchless binary `search`, generic over `ops::Ord`, over a pointer and a length; no stable sort yet; `small_sort` stays insertion, sorting networks deferred.
 
 ## Decisions
 
-Sorting (user decisions, 2026-11-26, ROADMAP.md's tier 1 row): an unstable sort after ipnsort, a stable sort after driftsort if wanted, and a branchless binary search, monomorphized so that the comparison inlines, each function's cost stated; std's zero-cost rule, a caller paying only for what they use. No SIMD before the SIMD pass over tier 1 (user decision, 2026-11-26, [SIMD in std](simd-in-std.md)): sorting networks or a vector sort for arithmetic keys come then, in a small-sort leaf module under `std::sort` with a `portable` submodule, behind `small_sort`'s signature. `sort` orders by `ops::Ord` only, over a pointer and a length as `qsort` does; a custom comparator waits for traits with type parameters (user decision, 2026-12-04).
+Sorting (user decisions, 2026-11-26, ROADMAP.md's tier 1 row): an unstable sort after ipnsort, a stable sort after driftsort if wanted, and a branchless binary search, monomorphized so that the comparison inlines, each function's cost stated; std's zero-cost rule, a caller paying only for what they use. No SIMD before the SIMD pass over tier 1 (user decision, 2026-11-26, [SIMD in std](simd-in-std.md)): sorting networks or a vector sort for arithmetic keys come then, in a small-sort leaf module under `std::sort` with a `portable` submodule, behind `small_sort`'s signature. `sort` orders by `ops::Ord` only, over a pointer and a length as `qsort` does; a custom comparator waits for traits with type parameters (user decision, 2026-12-04). Sorting networks in `small_sort` are deferred (user decision, 2026-12-05, `plans/implemented/std-simd-pass-leaves.md`): a 16-element network sorted 1.8 to 2.2 times as fast as insertion on arithmetic keys, but a small sort for every length from 2 to 20 (networks on the halves, insertion, a bidirectional merge) was 15% faster at 20 `uint32_t`, 6% slower at 12, 13% slower on 12 `Str`, 2% faster on 1,000 `uint32_t`, 24% faster on 100,000 and 3% slower on 100,000 `Str`, and a vector sort needs the element type, which needs specialisation.
 
 ## Plan choices
 

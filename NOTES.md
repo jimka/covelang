@@ -48,6 +48,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | `std::mem`'s allocators take each block's alignment, and `free` its size | [allocator-alignment.md](plans/implemented/allocator-alignment.md) | `feature/allocator-alignment` |
 | Benchmarks: `[[bench]]`, `std::bench`, `cove test --bench` | [std-bench.md](plans/implemented/std-bench.md) | `feature/std-bench` |
 | Deferred statements: `defer` | [defer-statement.md](plans/implemented/defer-statement.md) | `feature/defer-statement` |
+| SIMD pass 1: SSE2 and Neon map groups, CRC-32 folding and the CRC32 instructions, a std run with wider flags, the Arm CI job | [std-simd-pass-leaves.md](plans/implemented/std-simd-pass-leaves.md) | `feature/std-simd-pass-leaves` |
 
 ## What is left
 

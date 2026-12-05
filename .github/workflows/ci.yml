@@ -1,5 +1,6 @@
-# Builds the container image of the Dockerfile and runs the test suite in it; a version tag also publishes it to
-# ghcr.io/jimka/cove (docs/build.md, Container images).
+# Builds the container image of the Dockerfile and runs the test suite in it, on x86-64 and on Arm, so each
+# architecture's target files are tested; a version tag also publishes the x86-64 image to ghcr.io/jimka/cove
+# (docs/build.md, Container images).
 name: CI
 
 on:
@@ -13,7 +14,11 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false    # each architecture reports its own result
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -21,8 +26,9 @@ jobs:
         with:
           context: .
           target: test
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # A cache scope per architecture, so neither overwrites the other's layers.
+          cache-from: type=gha,scope=${{ matrix.runner }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.runner }}
 
   publish:
     needs: test
@@ -51,4 +57,4 @@ jobs:
             ghcr.io/jimka/cove:${{ steps.version.outputs.version }}
             ghcr.io/jimka/cove:latest
           labels: org.opencontainers.image.version=${{ steps.version.outputs.version }}
-          cache-from: type=gha
+          cache-from: type=gha,scope=ubuntu-latest

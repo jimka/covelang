@@ -66,7 +66,7 @@ hash; `rapidhash`, `siphash13` and `crc32::update` are ordinary functions, calle
 | `s.hash(seed)` for `Str`, `String` | `rapidhash` of the bytes | `rapidhash`'s; a `String` adds its inline-or-heap test | must use |
 | `hash::rapidhash(data, size, seed)` | rapidhash V3 of `size` bytes, what the reference's `rapidhash_withSeed` returns | a call; up to 16 bytes, three multiplies and two loads, or three byte loads under 4 bytes; one more multiply per 16 bytes after that | must use |
 | `hash::siphash13(data, size, key)` | SipHash-1-3 of `size` bytes under `key`, as Rust's `SipHasher13` computes it | a call; one SipRound per 8 bytes, then four | must use |
-| `crc32::update(crc, data, size)` | the CRC-32 of `size` bytes continued from `crc`, zlib's `crc32(crc, data, size)`; start with 0 | a call; per 8 bytes one 4-byte load, four byte loads, eight table loads and their XORs; per remaining byte one table load; 8 KiB of read-only tables | must use |
+| `crc32::update(crc, data, size)` | the CRC-32 of `size` bytes continued from `crc`, zlib's `crc32(crc, data, size)`; start with 0 | a call; on x86-64 built with PCLMULQDQ (`-mpclmul`, [Instruction sets](../build.md#instruction-sets)), from 64 bytes, two carry-less multiplies per 16 bytes, then the tables for the 16 folded bytes and a tail under 16; on AArch64 built with the CRC extension (`-march=armv8-a+crc`), one CRC32 instruction per 8 bytes and per remaining byte; otherwise, `crc32::portable`'s slice-by-8: per 8 bytes one 4-byte load, four byte loads, eight table loads and their XORs, per remaining byte one table load; 8 KiB of read-only tables | must use |
 
 - `rapidhash`'s, `siphash13`'s and `crc32::update`'s outputs are the published algorithms' (rapidhash V3 at commit
   `1ae7842f59f25929a338e5a76e3fa350673e48e1` of github.com/Nicoshev/rapidhash, SipHash-1-3, zlib's CRC-32) and never
@@ -75,8 +75,11 @@ hash; `rapidhash`, `siphash13` and `crc32::update` are ordinary functions, calle
 - `data` may be null when `size` is 0, in all three byte functions.
 - `crc32::update` chains: `crc32::update(crc32::update(0, a, n), b, m)` is the CRC of `a` followed by `b`. Its argument
   order is zlib's, as `rapidhash`'s and `siphash13`'s are their references', so a port from C keeps its call.
-- Neither module has an `import c` line. A program that imports `std::hash` holds `std::string`'s C files and those it
-  imports; one that imports only `std::hash::crc32` does not.
+- `std::hash` has no `import c` line; `std::hash::crc32` imports `immintrin.h` on x86-64 and `arm_acle.h` on AArch64.
+  A program that imports `std::hash` holds `std::string`'s C files and those it imports; one that imports only
+  `std::hash::crc32` does not.
+- `std::hash::crc32::portable` is the slice-by-8 code on every target, with the same `update`; std's tests compare the
+  two.
 
 ## Keys of your own types
 

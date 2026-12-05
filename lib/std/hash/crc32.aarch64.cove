@@ -1,0 +1,42 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::hash::crc32 on AArch64: zlib's CRC-32 by the CRC32 instructions, which compute its polynomial, when the build's
+// flags enable them (-march=armv8-a+crc, or Armv8.1 and later), else std::hash::crc32::portable's tables; see
+// docs/std/hash.md and the Instruction sets section of docs/build.md in the Cove repository.
+import std::libc::stddef { size_t };
+import std::libc::stdint;
+import std::libc::string;
+import std::hash::crc32::portable;
+import c "arm_acle.h" { __crc32d, __crc32b };
+// Importers get size_t and crc32::uint32_t, the types of update's parameters and result.
+export { size_t, stdint::uint32_t };
+
+/**
+ * The CRC-32 of `size` bytes at `data`, continued from `crc`: zlib's `crc32(crc, data, size)`. Start with 0; passing
+ * the previous result chains, so `update(update(0, a, n), b, m)` is the CRC of `a` followed by `b`. `data` may be null
+ * when `size` is 0. The same as std::hash::crc32::portable's, by the CRC32 instructions when the build's flags enable
+ * them.
+ */
+uint32_t update(uint32_t crc, const void *data, size_t size) {
+#ifdef __ARM_FEATURE_CRC32
+    const unsigned char *p = data;
+    crc = ~crc;
+
+    // 8: the bytes of one __crc32d.
+    for (; size >= 8; p += 8, size -= 8) {
+        uint64_t word;
+        memcpy(&word, p, sizeof(word));    // little-endian, as the instruction reads it
+        crc = __crc32d(crc, word);
+    }
+
+    for (; size > 0; p++, size--) {
+        crc = __crc32b(crc, *p);
+    }
+
+    return ~crc;
+#else
+    return portable::update(crc, data, size);
+#endif
+}

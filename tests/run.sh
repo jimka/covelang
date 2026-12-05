@@ -11,7 +11,9 @@
 #   tests/deps/<name>.expected   `cove deps` output for tests/run/<name>/main.cove
 #   tests/std/    std's behaviour tests; `cove test` must pass in debug, in release and in release with asserts, each
 #                 running every test, and only release, which has no asserts, skipping some; and in debug once more
-#                 in a copy built with UndefinedBehaviorSanitizer (std-ubsan), which needs clang's sanitizer runtime
+#                 in a copy built with UndefinedBehaviorSanitizer (std-ubsan), which needs clang's sanitizer runtime;
+#                 and in release with asserts and the host's wider instruction sets, so the target files' #ifdef
+#                 branches run, a SKIP line instead when the processor lacks them
 #   tests/simdutf/  std::text::simdutf's tests; cove test in debug and release, a SKIP line instead when cove reports
 #                   that pkg-config cannot give simdutf as std::text::simdutf::raw requires it
 #   tests/project/test_<name>.sh  a bash script run with `bash -e` and $COVE set, in a fresh copy of tests/project/fixture
@@ -157,8 +159,37 @@ cp -r tests/std "$TMP/std"
 cp -r tests/std "$TMP/std-ubsan"
 printf '\n[build]\ncflags = ["-fsanitize=undefined"]\nldflags = ["-fsanitize=undefined"]\n' >>"$TMP/std-ubsan/cove.project"
 std_tests=""    # how many tests the debug run, the first, ran; each later run must run as many
+std_runs=("std" "std --release" "std --release --cflag -UNDEBUG" "std-ubsan")
 
-for run in "std" "std --release" "std --release --cflag -UNDEBUG" "std-ubsan"; do
+# Once more as release with asserts and the host's wider instruction sets, so the #ifdef branches of std's target files
+# run (.agents/ssot/simd-in-std.md), judged like the -UNDEBUG run. Each entry is the /proc/cpuinfo flags it needs, a
+# bar, and the C flags. The flags needed are every feature the C flags let the compiler use: on x86-64, the x86-64-v3
+# level's as the psABI lists them, in /proc/cpuinfo's names (pni is SSE3, abm LZCNT), and PCLMULQDQ.
+wide=()
+v3="cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3 avx avx2 bmi1 bmi2 f16c fma abm movbe xsave"
+case "$(uname -m)" in
+    x86_64) wide=("$v3 pclmulqdq|-march=x86-64-v3 -mpclmul") ;;
+    aarch64) wide=("crc32|-march=armv8-a+crc") ;;
+esac
+
+for entry in "${wide[@]}"; do
+    needs=${entry%%|*}
+    flags=${entry#*|}
+    missing=""
+
+    for flag in $needs; do
+        grep -E '^(flags|Features)[[:space:]]*:' /proc/cpuinfo | grep -qw -- "$flag" || missing+=" $flag"
+    done
+
+    if [ -n "$missing" ]; then
+        report_skip "std $flags" "this processor lacks$missing"
+    else
+        # $flags is unquoted on purpose: each of its flags gets its own --cflag.
+        std_runs+=("std --release --cflag -UNDEBUG$(printf ' --cflag %s' $flags)")
+    fi
+done
+
+for run in "${std_runs[@]}"; do
     read -r dir options <<<"$run"    # the copy to test in, then zero or more options
     name="$dir ${options:-debug}"
     # Only plain --release removes the asserts, so only it skips the tests that need them, and it must skip some and

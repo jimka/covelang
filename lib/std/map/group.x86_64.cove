@@ -1,0 +1,44 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::map::group on x86-64: one group of a hash table's control bytes, matched at once, in an SSE2 register, which
+// every x86-64 processor has; see docs/std/map.md in the Cove repository. The names and signatures are those of
+// std::map::group::portable, with 16 slots per group and a match that marks only the matching slots.
+import std::libc::stddef { size_t };
+import std::libc::stdint;
+import c "emmintrin.h" { __m128i };
+// Importers get size_t, uint8_t and uint64_t, the types of the API.
+export { size_t, stdint::uint8_t, stdint::uint64_t };
+
+enum : size_t {
+    WIDTH = 16,    // slots per group: the control bytes of one SSE2 register, as in Abseil and hashbrown
+};
+
+enum : uint8_t {
+    EMPTY = 0x80,      // a slot never filled since the table was built or cleared, as in std::map::group::portable
+    DELETED = 0xFE,    // a slot whose entry was removed while its group was full, so lookups pass it; as there
+};
+
+/** `WIDTH` control bytes, loaded at once; its field is private and differs between target files. */
+struct Group {
+    __m128i _bytes;    // slot i's control byte in byte i
+}
+
+/** The group of `WIDTH` bytes at `ctrl`, which need no alignment. */
+inline Group load(const uint8_t *ctrl) { return (Group){ _mm_loadu_si128((const __m128i *)(const void *)ctrl) }; }
+
+/** A mask of the slots whose byte equals `tag`, any byte, `EMPTY` included; it marks no other slot. */
+inline uint64_t match(Group g, uint8_t tag) {
+    // One bit per slot: bit 7 of each byte of the comparison, slot i in bit i.
+    return (uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(g._bytes, _mm_set1_epi8((char)tag)));
+}
+
+/** A mask of the `EMPTY` slots. */
+inline uint64_t match_empty(Group g) { return match(g, EMPTY); }
+
+/** A mask of the `EMPTY` and `DELETED` slots, the bytes with bit 7 set. */
+inline uint64_t match_free(Group g) { return (uint32_t)_mm_movemask_epi8(g._bytes); }
+
+/** The slot in the group of `mask`'s lowest mark; `mask` is not 0. `mask & (mask - 1)` drops that mark. */
+inline size_t lowest(uint64_t mask) { return (size_t)__builtin_ctzll(mask); }
