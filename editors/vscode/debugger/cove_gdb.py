@@ -3,13 +3,13 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 """
-gdb support for Cove programs: Cove names in backtraces, and the values of std's Str, String, Vec, SmallVec and Error.
+gdb support for Cove programs: Cove names in backtraces, and the values of std's Str, String, List, SmallList and Error.
 
 Load it with `source cove_gdb.py`; the VS Code extension adds that command to every cppdbg launch. Every build writes
 a names file beside the executable (`<executable>.cove-names`), which lists each function and copy it prints under its
 own C name. A frame goes by the names file beside the object that holds its code, a shared library's or the
 executable's, and the containers' printers by the executable's; a name the file does not list, and every name of an
-object without one, keeps its C name. The printers read the fields of lib/std/string.cove, vec.cove and error.cove, so
+object without one, keeps its C name. The printers read the fields of lib/std/string.cove, list.cove and error.cove, so
 a change to those layouts changes this file too. It needs Python 3.9 or later: no annotation is evaluated at load.
 """
 
@@ -29,7 +29,7 @@ from gdb.FrameDecorator import FrameDecorator
 # identifier holds a `.`, so the suffix is taken off before the lookup, as the profile converter does.
 CLONE: re.Pattern[str] = re.compile(r"^([A-Za-z_]\w*)\.")
 # The Cove names of the instances whose values ElementsPrinter shows.
-ELEMENTS: tuple[str, ...] = ("std::vec::Vec<", "std::vec::SmallVec<")
+ELEMENTS: tuple[str, ...] = ("std::list::List<", "std::list::SmallList<")
 # How many bytes of a string a value shows: enough to recognize it, little enough to read even from a broken value.
 SUMMARY_BYTES: int = 200
 # How many elements of a container a value lists: a panel stays fast on a large or corrupted length.
@@ -134,8 +134,8 @@ class StringPrinter:
 
 class ElementsPrinter:
     """
-    std::vec::Vec and SmallVec: their length and capacity, and their elements as an array. A SmallVec whose `_cap` is 0
-    keeps its elements inline in `_small`, else in the block `_heap`.
+    std::list::List and SmallList: their length and capacity, and their elements as an array. A SmallList
+    whose `_cap` is 0 keeps its elements inline in `_small`, else in the block `_heap`.
     """
 
     def __init__(self, value: gdb.Value) -> None:
@@ -157,8 +157,8 @@ class ElementsPrinter:
 
     def to_string(self) -> str:
         """
-        The length and capacity: a SmallVec's inline capacity, the length of `_small`, while its elements are inline.
-        A SmallVec has no `_data`; its `_small` is a member of an anonymous union, which `fields()` does not name.
+        The length and capacity: a SmallList's inline capacity, the length of `_small`, while its elements are inline.
+        A SmallList has no `_data`; its `_small` is a member of an anonymous union, which `fields()` does not name.
         """
         length = int(self.value["_len"])
         names = [field.name for field in self.value.type.strip_typedefs().fields()]
@@ -284,7 +284,7 @@ def std_printers() -> gdb.printing.RegexpCollectionPrettyPrinter:
 
 def elements_printer(value: gdb.Value) -> ElementsPrinter | None:
     """
-    ElementsPrinter for an instance of Vec or SmallVec, which the names file lists by its C name; else None.
+    ElementsPrinter for an instance of List or SmallList, which the names file lists by its C name; else None.
     """
     tag = gdb.types.get_basic_type(value.type).tag or ""
     cove = names_of(gdb.current_progspace().filename)["type"].get(tag, "")

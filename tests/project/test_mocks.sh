@@ -47,7 +47,7 @@ TOML
 cat >source/dep.cove <<'COVE'
 import std::io;
 import std::ops;
-import std::vec;
+import std::list;
 import std::libc::varargs;
 import c "sensor.h";
 import c "stdio.h";
@@ -277,7 +277,7 @@ bool can_open() {
     return true;
 }
 bool can_push() {
-    vec::Vec<int> v = {};
+    list::List<int> v = {};
     bool pushed = !v.push(1).failed();
     v.free();
 

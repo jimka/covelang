@@ -473,7 +473,7 @@ Each function that can fail returns its values, then an `io::Error` ([std::error
 
 - **Memory:** `import std::mem::arena;` gives `Arena`, which allocates by moving a pointer through one large reservation: `Node *n = arena.make<Node>();`, and `arena.reset(mark)` frees everything allocated after `arena.mark()` at once. `std::mem`'s `Allocator` is what std's containers take to allocate. [The reference](std/mem.md) has the details.
 
-- **Containers:** `import std::vec;` gives `Vec<T>`, a growable array, and `SmallVec<T, C>`, which keeps `sizeof(C)` elements inline first (`SmallVec<int, vec::Cap8>`). `Vec<int> v = {};` is empty and allocates from the heap; `v.push(x)` returns an `Error` you must use, `v.len()` is the length and `v.data()[i]` an element. [The reference](std/vec.md) has the details.
+- **Containers:** `import std::list;` gives `List<T>`, a growable array, and `SmallList<T, C>`, which keeps `sizeof(C)` elements inline first (`SmallList<int, list::Cap8>`). `List<int> v = {};` is empty and allocates from the heap; `v.push(x)` returns an `Error` you must use, `v.len()` is the length and `v.data()[i]` an element. [The reference](std/list.md) has the details.
 
 - **Pools:** `import std::pool;` gives `Pool<T>` and `Handle<T>`, a 4-byte link to an item in the pool that copies freely: a list node holds `Handle<Node> next;` instead of `Node *next;`. `Handle<Node> h, Error e = p.add(node);` adds an item, `p.at(h)` is its address and `p.remove(h)` frees its slot for reuse. [The reference](std/pool.md) has the details.
 
@@ -510,7 +510,7 @@ int main() {
 }
 ```
 
-`[[inline]]` reports a call it cannot inline, such as one of the variadic `stdout.printf`. It forces a generic's call too, as in `[[inline]] vec::Error e = v.push(x);`; [From C to Cove](from-c.md#inlining-where-it-pays) shows where that pays.
+`[[inline]]` reports a call it cannot inline, such as one of the variadic `stdout.printf`. It forces a generic's call too, as in `[[inline]] list::Error e = v.push(x);`; [From C to Cove](from-c.md#inlining-where-it-pays) shows where that pays.
 
 - **Vector types:** a lane type with a lane count, `float<4>`, gives the C compiler's SIMD vectors, also without a typedef, which a header's `__m128` already is once its import lists it (`import c "immintrin.h" { __m128 };`), with C's operators lane by lane, swizzles, and methods through `impl Vec3` as for `int`. `std::types` names the common ones, `types::Vec3f` and `types::Vec16u8` among them. A 3-lane vector takes 16 bytes, so keep packed data in `float[3]`; the rules are in [spec 7.11](spec.md#711-vector-types).
 
@@ -824,6 +824,6 @@ optimized and prints how long its loop takes per iteration ([std::bench](std/ben
 - [From C to Cove](from-c.md): adopting Cove in a C project, calling C and being called from it, and a table of C patterns with their Cove form.
 - [The design rationale](rationale.md): why each feature is shaped as it is, with the C it lowers to and what it costs.
 - [The specification](spec.md): the rules, exactly.
-- [The standard library](std/README.md): `std::libc`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::vec`, `std::pool` and `std::test`.
+- [The standard library](std/README.md): `std::libc`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::list`, `std::pool` and `std::test`.
 - [Building programs](build.md): projects, `cove.project`, packages and the commands.
 - [Editors and debugging](editors.md): the VS Code extension, diagnostics as you type, navigation, and debugging in gdb and LLDB.

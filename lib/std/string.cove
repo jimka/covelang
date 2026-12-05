@@ -10,7 +10,7 @@ import std::error { Error };
 import std::libc::stdint;
 import std::libc::string;
 import std::mem { Allocator };
-import std::vec;
+import std::list;
 // Importers get size_t, and string::Error, the result of every growth, with its methods.
 export { size_t, Error };
 
@@ -172,8 +172,8 @@ impl String {
         size_t held = (self._alloc & 1) != 0 ? self._cap + 1 : 0;
 
         // Inline (held 0), grow copies the bytes and their terminator into a new block; on the heap, it resizes it.
-        char *block, Error e = vec::grow((const Allocator *)(self._alloc & ~(uintptr_t)1), self.data(), len + 1, held,
-                                         capacity + 1, sizeof(char), alignof(char));
+        char *block, Error e = list::grow((const Allocator *)(self._alloc & ~(uintptr_t)1), self.data(), len + 1, held,
+                                          capacity + 1, sizeof(char), alignof(char));
 
         if (e.failed()) {
             return e;

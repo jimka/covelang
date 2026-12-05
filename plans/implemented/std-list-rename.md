@@ -337,6 +337,16 @@ No logic changes. The renamed tests check the new names. Each case below is cove
 
 ---
 
+## Implementation Notes
+
+- **Size formula.** `git diff -M` pairs a move only above 50 % similarity, and two of the six moves fall below it (`tests/project/test_std_list.sh`, 11 of 38 lines changed, and `tests/diagnostics/std_list_must_use/main.cove`, 7 of 32), so the formula as written counts them as whole new files (about 50 lines too many). Counted with `git diff -M20%`, which pairs all six moves as `git status` does: 237 lines in all (budget 250) and 51 in `lib`, `src` and `editors` (budget 55), every one a name, comment or docstring; with the default `-M` the total reads 288.
+- **Rationale line numbers.** Step 4's lines 1426 and 1427 are 1427 and 1428 on `main` (1426 is the bullet on a caller's buffer for `message`); the edits went to the bullets whose text the step quotes, and the new "Not chosen" bullet follows the `SmallList<int, 8>` one.
+- **Verification greps.** Besides the lines the plan lists, the first grep finds the plan's own new text: the decision and plan-choice lines in `.agents/ssot/containers.md` (step 6) and the new rationale bullet (step 4), which name the old names on purpose; the second lists `.agents/ssot/README.md`, `.agents/ssot/containers.md` and `docs/rationale.md` for the same reason. `grep -n 'vec' mkdocs.yml docs/std/README.md` finds `docs/std/README.md:12`, "names for the common vector types", which means `std::types`' vector types and stays.
+- **Test-first.** The rename adds no behaviour; its tests are the existing ones, renamed. Before the library was renamed, the renamed `tests/diagnostics/std_list_must_use` was run against the moved but unrenamed `lib/std/list.cove` and failed (`module 'std::list' has no declaration named 'List'`); after the rename it prints its `expected.txt` exactly.
+- **Verification run.** `make` (debug_checked, clang-tidy gate) passed, and `make test` through the guarded wrapper passed 519 of 519. `mkdocs build --strict` passed with the main tree's pinned MkDocs (`build/docs-venv`, not installed in the worktree), building `std/list/`; `make vscode` packaged the extension with an unchanged grammar. LLDB is not installed on this machine, so `test_vscode.sh` skipped its LLDB checks: `cove_lldb.py`'s changes (the `ELEMENTS` prefixes, docstrings) were checked by parsing the file and by reading the diff, and gdb's printer test, which picks the containers by the same `std::list::List<` and `std::list::SmallList<` prefixes, ran.
+
+---
+
 ## Notes
 
 [^budget]: The prototype's counts: the step 2 script changes 192 lines in its 35 files. Step 3 changes about 8 more, step 4 about 25, step 5 rewraps 3, and step 6 adds 3. That totals about 230. In the source, `lib/std` changes 33 lines (list.cove 28, pool.cove 3, string.cove 2), the debugger scripts about 17, and `src` 1: about 51.

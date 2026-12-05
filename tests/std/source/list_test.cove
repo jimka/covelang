@@ -2,12 +2,12 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::vec's API (docs/std/vec.md): Vec<T> and SmallVec<T, C>, on the heap, from an arena and from a counting
+// std::list's API (docs/std/list.md): List<T> and SmallList<T, C>, on the heap, from an arena and from a counting
 // allocator that can be told to fail.
 import std::error { Error, OUT_OF_MEMORY, STD };
 import std::mem { Allocator };
 import std::mem::arena { Arena, GUARD_SIZE };
-import std::vec { Vec, SmallVec, Cap4, Cap8, Cap16, Cap32 };
+import std::list { List, SmallList, Cap4, Cap8, Cap16, Cap32 };
 import std::types;
 import std::test;
 import std::libc::string;
@@ -94,8 +94,8 @@ static bool points_into(const void *p, const void *object, size_t size) {
     return (uintptr_t)p - (uintptr_t)object < size;
 }
 
-[[test]] void a_heap_vec_doubles_and_pops() {
-    Vec<int> v = {};
+[[test]] void a_heap_list_doubles_and_pops() {
+    List<int> v = {};
     test::equal<size_t>(v.len(), 0);
     test::equal<size_t>(v.capacity(), 0);
     test::check(v.data() == nullptr);
@@ -117,13 +117,13 @@ static bool points_into(const void *p, const void *object, size_t size) {
 }
 
 [[test]] void reserve_is_exact_and_fails_without_change() {
-    Vec<int> v = {};
+    List<int> v = {};
 
     for (int i = 0; i < 99; i++) {
         test::succeeded(v.push(i * i));
     }
 
-    vec::Error e = v.reserve(1000);
+    list::Error e = v.reserve(1000);
     test::check(!e.failed());
     test::equal<size_t>(v.capacity(), 1000);
     test::equal<int>(v.data()[98], 9604);
@@ -137,7 +137,7 @@ static bool points_into(const void *p, const void *object, size_t size) {
     test::equal<size_t>(v.capacity(), 1000);
     test::equal<size_t>(v.len(), 99);
 
-    const Vec<int> *view = &v;
+    const List<int> *view = &v;
     test::check(view.at(0) == v.data());
     test::equal<size_t>(view.len(), 99);
     test::equal<size_t>(view.capacity(), 1000);
@@ -145,7 +145,7 @@ static bool points_into(const void *p, const void *object, size_t size) {
 }
 
 [[test]] void clear_keeps_the_block_and_free_empties() {
-    Vec<int> v = {};
+    List<int> v = {};
     test::succeeded(v.reserve(1000));
     test::succeeded(v.push(1));
 
@@ -170,7 +170,7 @@ static bool points_into(const void *p, const void *object, size_t size) {
 }
 
 [[test]] void at_checks_its_index() {
-    Vec<int> v = {};
+    List<int> v = {};
     test::succeeded(v.reserve(8));
 
     if (test::debug_checks()) {
@@ -181,8 +181,8 @@ static bool points_into(const void *p, const void *object, size_t size) {
     v.free();
 }
 
-[[test]] void a_vec_of_structs() {
-    Vec<Point> points = {};
+[[test]] void a_list_of_structs() {
+    List<Point> points = {};
     test::succeeded(points.push((Point){ 1, 2 }));
 
     points.at(0).y = 5;
@@ -200,11 +200,11 @@ static bool points_into(const void *p, const void *object, size_t size) {
     points.free();
 }
 
-[[test]] void an_arena_vec_grows_in_place_until_the_arena_is_full() {
+[[test]] void an_arena_list_grows_in_place_until_the_arena_is_full() {
     Arena a, Error made = Arena::reserve(GUARD_SIZE);
     test::succeeded(made);
     Allocator al = a.allocator();
-    Vec<int> w = Vec<int>::make(&al);
+    List<int> w = List<int>::make(&al);
     size_t n = 0;
     Error e = w.push(0);
 
@@ -223,8 +223,8 @@ static bool points_into(const void *p, const void *object, size_t size) {
     a.release();
 }
 
-[[test]] void a_heap_small_vec_spills_past_its_inline_capacity() {
-    SmallVec<int, Cap8> s = {};
+[[test]] void a_heap_small_list_spills_past_its_inline_capacity() {
+    SmallList<int, Cap8> s = {};
     test::equal<size_t>(s.capacity(), 8);
     test::equal<size_t>(sizeof(s), sizeof(void *) + 2 * sizeof(uint32_t) + 8 * sizeof(int));
 
@@ -262,11 +262,11 @@ static bool points_into(const void *p, const void *object, size_t size) {
     test::equal<size_t>(s.capacity(), 8);
 }
 
-[[test]] void an_arena_small_vec_allocates_only_once_it_spills() {
+[[test]] void an_arena_small_list_allocates_only_once_it_spills() {
     Arena b, Error made = Arena::reserve(GUARD_SIZE);
     test::succeeded(made);
     Allocator bl = b.allocator();
-    SmallVec<int, Cap4> t = SmallVec<int, Cap4>::make(&bl);
+    SmallList<int, Cap4> t = SmallList<int, Cap4>::make(&bl);
     char *before = b.mark();
 
     for (int i = 0; i < 4; i++) {
@@ -277,7 +277,7 @@ static bool points_into(const void *p, const void *object, size_t size) {
     test::equal<size_t>(t.capacity(), 4);
 
     test::succeeded(t.push(4));
-    const SmallVec<int, Cap4> *ct = &t;
+    const SmallList<int, Cap4> *ct = &t;
     test::check(b.mark() != before);
     test::equal<size_t>(t.capacity(), 8);
     test::equal<int>(*t.at(4), 4);
@@ -292,16 +292,16 @@ static bool points_into(const void *p, const void *object, size_t size) {
     b.release();
 }
 
-[[test]] void a_counted_vec_asks_its_allocator_only_to_grow_and_free() {
+[[test]] void a_counted_list_asks_its_allocator_only_to_grow_and_free() {
     Counter counter = {};
     Allocator counted = { &counter, &counted_functions };
-    Vec<int> v = Vec<int>::make(&counted);
+    List<int> v = List<int>::make(&counted);
     v.free();    // empty: the allocator is not called, which would lower blocks
 
     test::succeeded(v.reserve(1));
     test::succeeded(v.push(10));
     test::succeeded(v.push(11));
-    const Vec<int> *view = &v;
+    const List<int> *view = &v;
     test::equal<size_t>(v.capacity(), 4);
     test::check(counts_from_ten(view.data(), 2));
     test::equal<int>(counter.blocks, 1);
@@ -341,17 +341,17 @@ static bool points_into(const void *p, const void *object, size_t size) {
     test::equal<size_t>(v.len(), 0);
 }
 
-[[test]] void a_counted_small_vec_fails_inline_and_on_the_heap_without_change() {
+[[test]] void a_counted_small_list_fails_inline_and_on_the_heap_without_change() {
     Counter counter = {};
     Allocator counted = { &counter, &counted_functions };
-    SmallVec<int, Cap8> s = SmallVec<int, Cap8>::make(&counted);
+    SmallList<int, Cap8> s = SmallList<int, Cap8>::make(&counted);
     s.free();    // empty and inline: the allocator is not called
 
     for (int i = 0; i < 8; i++) {
         test::succeeded(s.push(10 + i));
     }
 
-    const SmallVec<int, Cap8> *view = &s;
+    const SmallList<int, Cap8> *view = &s;
     test::equal<int>(*s.at(7), 17);
     test::check(counts_from_ten(s.data(), 8));
     test::equal<size_t>(view.len(), 8);
@@ -405,12 +405,12 @@ static bool points_into(const void *p, const void *object, size_t size) {
     test::equal<int>(counter.blocks, 0);
 }
 
-[[test]] void a_small_vec_spills_again_after_free() {
+[[test]] void a_small_list_spills_again_after_free() {
     Counter counter = {};
     Allocator counted = { &counter, &counted_functions };
-    SmallVec<int, Cap8> s = SmallVec<int, Cap8>::make(&counted);
+    SmallList<int, Cap8> s = SmallList<int, Cap8>::make(&counted);
 
-    // Spilled to a block and freed: the vector is inline again and keeps its allocator.
+    // Spilled to a block and freed: the list is inline again and keeps its allocator.
     test::succeeded(s.reserve(24));
     test::equal<int>(counter.blocks, 1);
     s.free();
@@ -447,9 +447,9 @@ static bool points_into(const void *p, const void *object, size_t size) {
 }
 
 [[test]] void capacity_types() {
-    SmallVec<char, Cap16> sixteen = {};
-    SmallVec<char, Cap32> thirty_two = {};
-    SmallVec<int, Cap1> one = {};
+    SmallList<char, Cap16> sixteen = {};
+    SmallList<char, Cap32> thirty_two = {};
+    SmallList<int, Cap1> one = {};
     test::equal<size_t>(sixteen.capacity(), 16);
     test::equal<size_t>(thirty_two.capacity(), 32);
     test::equal<size_t>(one.capacity(), 1);
@@ -459,8 +459,8 @@ static bool points_into(const void *p, const void *object, size_t size) {
     test::equal<size_t>(one.capacity(), 4);
     test::check(counts_from_ten(one.data(), 2));
     one.free();
-    test::equal<size_t>(sizeof(Vec<int>), 4 * sizeof(void *));
-    test::equal<size_t>(vec::MIN_CAPACITY, 4);
+    test::equal<size_t>(sizeof(List<int>), 4 * sizeof(void *));
+    test::equal<size_t>(list::MIN_CAPACITY, 4);
 }
 
 /** A vector of 8 floats, 32 bytes, aligned to 32 by clang and by gcc with AVX. */
@@ -472,8 +472,8 @@ struct Line {
 }
 
 [[test]] void over_aligned_elements_get_aligned_blocks() {
-    Vec<float_x8> lanes = {};
-    SmallVec<Line, Cap1> lines = {};
+    List<float_x8> lanes = {};
+    SmallList<Line, Cap1> lines = {};
 
     for (int i = 0; i < 100; i++) {
         test::succeeded(lanes.push((float_x8){ (float)i }));
@@ -491,7 +491,7 @@ struct Line {
 [[test]] void the_allocator_receives_the_alignment() {
     Counter counter = {};
     Allocator counted = { &counter, &counted_functions };
-    Vec<Line> lines = Vec<Line>::make(&counted);
+    List<Line> lines = List<Line>::make(&counted);
     test::succeeded(lines.reserve(1));
     test::equal<size_t>(counter.align, 64);
     counter.align = 0;
@@ -502,7 +502,7 @@ struct Line {
     test::equal<size_t>(counter.size, 2 * sizeof(Line));
     test::equal<size_t>(counter.align, 64);
 
-    SmallVec<Line, Cap1> few = SmallVec<Line, Cap1>::make(&counted);
+    SmallList<Line, Cap1> few = SmallList<Line, Cap1>::make(&counted);
     test::succeeded(few.reserve(3));
     counter.align = 0;
     few.free();
@@ -515,23 +515,23 @@ struct Line {
     Allocator counted = { &counter, &counted_functions };
     int one = 10;
 
-    void *block, Error e = vec::grow(&counted, &one, 1, 0, (size_t)PTRDIFF_MAX / sizeof(int) + 1, sizeof(int),
-                                     alignof(int));
+    void *block, Error e = list::grow(&counted, &one, 1, 0, (size_t)PTRDIFF_MAX / sizeof(int) + 1, sizeof(int),
+                                      alignof(int));
     test::check(block == nullptr);
     test::check(e.is(OUT_OF_MEMORY, STD));
     test::equal<size_t>(counter.size, 0);
 
-    block, e = vec::grow(&counted, &one, 1, 0, PTRDIFF_MAX, 1, 1);
+    block, e = list::grow(&counted, &one, 1, 0, PTRDIFF_MAX, 1, 1);
     test::check(block == nullptr);
     test::check(e.is(OUT_OF_MEMORY, STD));
     test::equal<size_t>(counter.size, PTRDIFF_MAX);
 
-    block, e = vec::grow(&counted, &one, 1, 1, 2, sizeof(int), alignof(int));
+    block, e = list::grow(&counted, &one, 1, 1, 2, sizeof(int), alignof(int));
     test::check(block == nullptr);
     test::check(e.is(OUT_OF_MEMORY, STD));
     test::equal<int>(one, 10);
 
-    SmallVec<char, Cap1> most = SmallVec<char, Cap1>::make(&counted);
+    SmallList<char, Cap1> most = SmallList<char, Cap1>::make(&counted);
     e = most.reserve(UINT32_MAX);
     test::check(e.is(OUT_OF_MEMORY, STD));
     test::equal<size_t>(counter.size, UINT32_MAX);
@@ -541,7 +541,7 @@ struct Line {
     Counter counter = {};
     Allocator counted = { &counter, &counted_functions };
     int source[] = { 10, 11 };
-    void *block, Error e = vec::grow(&counted, source, 1, 0, 2, sizeof(int), alignof(int));
+    void *block, Error e = list::grow(&counted, source, 1, 0, 2, sizeof(int), alignof(int));
     test::succeeded(e);
     // len elements copied, and the rest still zero.
     test::equal<int>(((int *)block)[0], 10);

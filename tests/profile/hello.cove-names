@@ -9,4 +9,4 @@ function	main	main::main	27
 function	main__compare	main::compare	7
 function	main__spin	main::spin	14
 function	std__string__String__append_growing	std::string::String::append_growing	155
-type	std__vec__Vec__int	std::vec::Vec<int>	40
+type	std__list__List__int	std::list::List<int>	40

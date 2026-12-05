@@ -8,4 +8,4 @@ Strings (user decisions, 2026-11-21 and 2026-11-22): `std::string` (`lib/std/str
 
 ## Plan choices
 
-Plan choices, not the user's and open to change: `reserve` stays out of line taking `self` and calls `vec::grow`, and `append_growing` calls it; the rounding is written with `sizeof(size_t)`; short compares and copies have no inline paths of their own (in C versions measured 2026-11-22, an inlined growth path or inline short copies made gcc stop inlining `append`, and inline short compares gained little or lost).
+Plan choices, not the user's and open to change: `reserve` stays out of line taking `self` and calls `list::grow`, and `append_growing` calls it; the rounding is written with `sizeof(size_t)`; short compares and copies have no inline paths of their own (in C versions measured 2026-11-22, an inlined growth path or inline short copies made gcc stop inlining `append`, and inline short compares gained little or lost).

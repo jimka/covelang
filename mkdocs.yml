@@ -71,7 +71,7 @@ nav:
       - std/error.md
       - std/mem.md
       - std/posix.md
-      - std/vec.md
+      - std/list.md
       - std/pool.md
       - std/test.md
       - std/bench.md

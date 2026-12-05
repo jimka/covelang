@@ -188,7 +188,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explai
 | `isdigit((unsigned char)c)` | `ascii::is_digit(c)`, `import std::text::ascii;` | [The standard library](rationale.md#the-standard-library) |
 | `-1` and `errno`, or a result through a pointer and an error code | `int n, Error e = f(…);` and `e.failed()`, `import std::error;` | [The standard library](rationale.md#the-standard-library) |
 | Many `malloc`ed nodes freed together, or an obstack | `Node *n = arena.make<Node>();` and `arena.reset(mark)`, `import std::mem::arena;` | [The standard library](rationale.md#the-standard-library) |
-| `int *items; size_t n, cap;` grown with `realloc` | `Vec<int>` with `push`, `import std::vec;` | [The standard library](rationale.md#the-standard-library) |
+| `int *items; size_t n, cap;` grown with `realloc` | `List<int>` with `push`, `import std::list;` | [The standard library](rationale.md#the-standard-library) |
 | `struct node *next;` into an array of nodes, or `uint32_t next;` indexes with a hand-written free list | `Handle<Node> next;` into a `Pool<Node>`, `import std::pool;` | [The standard library](rationale.md#the-standard-library) |
 | `#include "geo.h"` in `shapes.h`, so that `shapes.h`'s includers get geo too | `import geo;` and `export geo;` in `shapes.cove` | [Export lines](rationale.md#export-lines) |
 | `#include "zlib.h"` in `wrap.h`, so that `wrap.h`'s includers get zlib | `export c "zlib.h";` after `import c "zlib.h";` in `wrap.cove` | [Export lines](rationale.md#export-lines) |
@@ -237,22 +237,22 @@ Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explai
 
 ```cove
 // fill.cove
-import std::vec { Vec };
+import std::list { List };
 
-vec::Error fill_squares(Vec<int> *out, int n) {
+list::Error fill_squares(List<int> *out, int n) {
     for (int i = 0; i < n; i++) {
-        [[inline]] vec::Error pushed = out.push(i * i);    // forced: push, but not the reserve inside it
+        [[inline]] list::Error pushed = out.push(i * i);    // forced: push, but not the reserve inside it
 
         if (pushed.failed()) {
             return pushed;
         }
     }
 
-    return (vec::Error){};
+    return (list::Error){};
 }
 
 int main() {
-    Vec<int> squares = {};
+    List<int> squares = {};
 
     if (fill_squares(&squares, 100).failed()) {
         return 1;
