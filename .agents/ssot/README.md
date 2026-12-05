@@ -22,7 +22,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Auto-deref](auto-deref.md): at any pointer depth; arrays do not decay for `.`; object-like macros and function-like macro calls are typed; `?:` has C23's types.
 - [Temporary receivers](temporary-receivers.md): a method call on a receiver that is not an lvalue copies it into `(struct T[1]){ x }`.
 - [Module search](module-search.md): source root, then `COVE_PATH`, then the system directory; `std` only from the system directory; `link` libraries and `pkg` packages once each, importers first.
-- [pkg-config packages](pkg-config-packages.md): `import c "h" pkg "p";`; flags from `[pkg.<name>]`, else from pkg-config.
+- [pkg-config packages](pkg-config-packages.md): `import c "h" pkg "p >= 1.2";`; flags from `[pkg.<name>]`, else from pkg-config, given every requirement of the package.
 - [Target files](target-files.md): Go-style `<path>.<arch>.cove` by the first part of the triple libclang gives for the build's flags; 64-bit platforms only; no C code in std.
 - [SIMD in std](simd-in-std.md): chosen at compile time only, no run-time detection; SSE2 and Neon in target files, portable code in 16-byte vectors, AVX2 under `#ifdef`; small leaf modules with a `portable` submodule; tests compare each implementation with the portable one.
 - [Module names](module-names.md): a namespace of their own, looked up only before `::`, where a module wins; a bare name never names a module.
