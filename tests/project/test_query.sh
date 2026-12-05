@@ -568,14 +568,23 @@ note: answered by $here/server/bin/cove and its std, as $here/checkout has none 
     }
     prints 'old
 one.cove:5:5: function main: calls on line 6' answer
+    # An editor's swap file under src/ is no change.
     mkdir checkout/src
     touch -d '2000-01-02 00:00' checkout/src/x.cpp
+    touch checkout/src/.x.cpp.swp
     prints 'new
 one.cove:5:5: function main: calls on line 6' answer
     touch checkout/src/x.cpp
     prints "new
 one.cove:5:5: function main: calls on line 6
 note: $here/checkout/bin/new was built before $here/checkout/src/x.cpp changed, so the answer may not be the current compiler's; build it again" answer
+
+    # A COVE with an absolute entry runs its first entry, wherever the path is.
+    call cove_callers "{\"subject\":\"twice\",\"path\":\"$here/checkout/one.cove\"}" |
+        (cd server && COVE="$(realpath "$COVE"):/nonexistent/cove" timeout 120 python3 "$repo/tools/cove_mcp.py") |
+        python3 -c 'import json, sys; print(json.loads(sys.stdin.readline())["result"]["content"][0]["text"], end="")' \
+            >text.txt
+    prints 'one.cove:5:5: function main: calls on line 6' cat text.txt
 fi
 
 # An unsaved entry file that is not saved is checked.
