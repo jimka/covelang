@@ -13,4 +13,4 @@ From the clang-only plan (2026-12-04), not the user's and open to change, replac
 ## Known gaps
 
 - Nothing checks that a module's target files declare what its other files do.
-- `make test` compiles only the host's target files, so one for another architecture is checked only when built for it.
+- `make test` compiles and runs the host's target files natively; on an x86-64 host with the cross packages installed it also builds AArch64's for that target and runs them under QEMU, so x86-64's are checked on an AArch64 host only when built for it.
