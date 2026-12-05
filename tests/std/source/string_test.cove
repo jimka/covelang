@@ -13,6 +13,26 @@ import std::test;
 import std::libc::io as cio;
 import std::libc::string as cstring;
 import std::libc::stdlib;
+import std::bench;
+
+enum : size_t {
+    HAYSTACKS = 100000,     // find's random haystacks
+    HAYSTACK_MAX = 300,     // their longest: past many of the vector search's 16-byte steps, with a tail
+    NEEDLE_MAX = 20,        // the longest needle cut from a haystack
+    FIND_BENCH = 65536,     // 64 KiB of words: long enough that the search outweighs the call
+};
+
+/** The xorshift64 generator's state; any value but 0. */
+static uint64_t state = 88172645463325252u;
+
+/** A random number below `n`, which is not 0, by Marsaglia's xorshift64 (shifts 13, 7 and 17: a full period). */
+static size_t below(size_t n) {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+
+    return (size_t)(state % n);
+}
 
 struct Record {
     int id;
@@ -165,6 +185,120 @@ static bool points_into(const void *p, const void *object, size_t size) {
     test::check(view("abc").contains(view("bc")));
     test::check(!view("abc").contains(view("cb")));
 }
+
+/**
+ * Fills `len` bytes at `out` with words in which `t` and the space are frequent, and returns `out`; with `rare_z`, now
+ * and then `zeb` and `ra`, so that a search for `zebra` has candidates that fail.
+ */
+static char *fill_words(char *out, size_t len, bool rare_z) {
+    const char *words[] = { "the", "t", "at", "tt", "that", "end", "then", "to", "it", "", "a", "and", "zeb", "ra" };
+    size_t kinds = sizeof(words) / sizeof(words[0]) - (rare_z ? 0 : 2);    // 2: the last two, `zeb` and `ra`
+    size_t i = 0;
+
+    while (i < len) {
+        for (const char *w = words[below(kinds)]; *w != '\0' && i < len; w++) {
+            out[i] = *w;
+            i++;
+        }
+
+        if (i < len) {
+            out[i] = ' ';
+            i++;
+        }
+    }
+
+    return out;
+}
+
+/** The first start of `needle` in `s` by trying every start in turn, or NOT_FOUND; an empty needle is at 0. */
+static size_t find_naively(Str s, Str needle) {
+    for (size_t i = 0; needle.len <= s.len && i <= s.len - needle.len; i++) {
+        if (needle.len == 0 || memcmp(s.data + i, needle.data, needle.len) == 0) {
+            return i;
+        }
+    }
+
+    return NOT_FOUND;
+}
+
+[[test]] void find_agrees_with_a_naive_search() {
+    char text[HAYSTACK_MAX + 1];    // 1: the byte of a needle one longer than the haystack
+    char other[HAYSTACK_MAX];
+    Str o = { fill_words(other, sizeof(other), true), sizeof(other) };
+
+    for (size_t h = 0; h < HAYSTACKS; h++) {
+        size_t len = below(HAYSTACK_MAX + 1);
+        Str s = { fill_words(text, len, true), len };
+        Str needle;
+
+        // By h: cut from the haystack, cut from another, fixed, the haystack itself, or one byte longer than it.
+        switch (h % 6) {
+        case 0: {
+            size_t n = below((s.len < NEEDLE_MAX ? s.len : NEEDLE_MAX) + 1);
+            size_t at = below(s.len - n + 1);
+            needle = s.slice(at, at + n);
+            break;
+        }
+
+        case 1: {
+            size_t n = below(NEEDLE_MAX + 1);
+            size_t at = below(o.len - n + 1);
+            needle = o.slice(at, at + n);
+            break;
+        }
+
+        case 2:
+            needle = "the end";
+            break;
+
+        case 3:
+            needle = "zebra";
+            break;
+
+        case 4:
+            needle = s;
+            break;
+
+        default:
+            text[s.len] = 't';
+            needle = (Str){ text, s.len + 1 };
+            break;
+        }
+
+        size_t ours = s.find(needle);
+        size_t theirs = find_naively(s, needle);
+
+        if (ours != theirs) {
+            test::checkf(false, "haystack %zu (%zu bytes), needle of %zu: find %zu, naive %zu", h, s.len, needle.len,
+                         ours, theirs);
+
+            return;
+        }
+    }
+
+    test::equal<size_t>(view("aaab").find(view("aab")), 1);
+    test::equal<size_t>(view("tttttttttttttttttttttttttttttttttttttttttthe end").find(view("the end")), 41);
+}
+
+/** Measures `find` of `needle` in 64 KiB of words without a `z`, under `name`. */
+static void bench_find(const char *name, Str needle) {
+    static char text[FIND_BENCH];
+    (void)fill_words(text, sizeof(text), false);
+    bench::Bench b = bench::start(name);
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t i = 0; i < n; i++) {
+            bench::keep(text);
+            size_t at = ((Str){ text, sizeof(text) }).find(needle);
+            bench::keep(&at);
+        }
+    }
+}
+
+// Neither needle occurs, so each search reads all 64 KiB: `t` starts many words, and no word has a `z`.
+[[bench]] void finds_a_common_first_byte_in_64_kib() { bench_find("find \"the zebra\" 64 KiB", "the zebra"); }
+
+[[bench]] void finds_a_rare_first_byte_in_64_kib() { bench_find("find \"zebra\" 64 KiB", "zebra"); }
 
 [[test]] void views_cut() {
     Str key, Str value, bool found = view("key=value").cut(view("="));
