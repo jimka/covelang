@@ -8,4 +8,4 @@ Errors (user decisions, 2026-11-22): `std::error` (`lib/std/error.cove`) holds `
 
 ## Plan choices
 
-`INVALID_ENCODING` (4) and `INVALID_BASE64` (5) in `STD`, from the simdutf plan, a plan choice (2026-12-04): UTF-16 or UTF-32 input that is not well formed, and base64 that does not decode, shared with a future portable base64 in `std::encoding`, so that an accelerator and its portable partner report the same errors and `message` gives their text without importing a binding.
+`INVALID_ENCODING` (4) and `INVALID_BASE64` (5) in `STD`, from the simdutf plan, a plan choice (2026-12-04): UTF-16 or UTF-32 input that is not well formed, and base64 that does not decode, shared with a future portable base64 in `std::encoding`, so that an accelerator and its portable partner report the same errors and `message` gives their text without importing a binding. `INVALID_NUMBER` (6) and `OUT_OF_RANGE` (7) in `STD`, from the number-parsing plan, a plan choice (2026-12-04): a text that is not a number, and a number the type cannot hold, named generally so that later parsers can use them.
