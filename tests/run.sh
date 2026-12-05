@@ -16,6 +16,7 @@
 #                   flat-script.txt (perf record without --call-graph) into flat.cpuprofile, with hello.cove-names
 #                   beside the recorded executable's path; keep C names and say so without that file, or without
 #                   dso fields; and find no samples in no input or in default-script.txt (perf script without -F)
+#   tools/fmt/gen_pow10.py  with python3, must write lib/std/fmt/pow10.cove as it is committed
 #   README.md, docs/*.md, docs/std/*.md  every fence names its language, and each whole-file ```cove block compiles
 #   mkdocs.yml   with MKDOCS set, `mkdocs build --strict` must succeed (make test sets it once `make docs` has run)
 
@@ -268,6 +269,13 @@ if command -v python3 >/dev/null; then
         pass=$((pass + 1))
     else
         report_failure profile/default
+    fi
+
+    # std::fmt's table of powers of ten is what its generator writes.
+    if { python3 tools/fmt/gen_pow10.py | cmp - lib/std/fmt/pow10.cove; } >"$TMP/stderr" 2>&1; then
+        pass=$((pass + 1))
+    else
+        report_failure "fmt pow10 table"
     fi
 fi
 

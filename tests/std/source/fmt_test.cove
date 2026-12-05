@@ -1,0 +1,560 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::fmt (docs/std/fmt.md): integers checked against snprintf, and floats checked to be the shortest text that reads
+// back, the closest such, with the C library's strtod, strtof and exact printf as the oracle.
+import std::fmt;
+import std::error { OUT_OF_MEMORY, STD };
+import std::mem { Allocator, AllocatorFunctions };
+import std::string { Str, String, INLINE_CAPACITY };
+import std::types;
+import std::test;
+import std::libc::io as cio;
+import std::libc::string as cstring;
+import std::libc::stdlib;
+import std::posix::unistd;
+import std::bench;
+import c "sys/wait.h";
+
+/** Checks that format_uint writes `expected` and returns its length. */
+static void check_uint(uint64_t value, const char *expected) {
+    char out[fmt::BUFFER_SIZE];
+    size_t len = fmt::format_uint(out, value);
+
+    test::equal_c_text(out, expected);
+    test::equal<size_t>(len, strlen(expected));
+}
+
+/** Checks that format_int writes `expected` and returns its length. */
+static void check_int(int64_t value, const char *expected) {
+    char out[fmt::BUFFER_SIZE];
+    size_t len = fmt::format_int(out, value);
+
+    test::equal_c_text(out, expected);
+    test::equal<size_t>(len, strlen(expected));
+}
+
+[[test]] void formats_integers_at_every_length() {
+    check_uint(0, "0");
+    check_uint(10, "10");
+    check_uint(UINT64_MAX, "18446744073709551615");
+    check_int(-1, "-1");
+    check_int(INT64_MIN, "-9223372036854775808");
+    check_int(INT64_MAX, "9223372036854775807");
+
+    uint64_t power = 1;    // 10^k
+
+    for (int k = 0; k <= 19; k++) {    // 10^19 is the largest power of ten in a uint64_t
+        uint64_t values[3] = { power - 1, power, power + 1 };
+
+        for (int i = 0; i < 3; i++) {
+            char expected[fmt::BUFFER_SIZE];
+            snprintf(expected, sizeof(expected), "%llu", (unsigned long long)values[i]);
+            check_uint(values[i], expected);
+
+            if (values[i] <= INT64_MAX) {
+                snprintf(expected, sizeof(expected), "%lld", -(long long)values[i]);
+                check_int(-(int64_t)values[i], expected);
+            }
+        }
+
+        power *= k < 19 ? 10 : 1;
+    }
+}
+
+/** The double with the bits `bits`. */
+static double double_from_bits(uint64_t bits) {
+    double x;
+    memcpy(&x, &bits, sizeof(x));
+
+    return x;
+}
+
+/** The float with the bits `bits`. */
+static float float_from_bits(uint32_t bits) {
+    float x;
+    memcpy(&x, &bits, sizeof(x));
+
+    return x;
+}
+
+/** Whether `text` reads back, through strtof for a float and strtod for a double, as the value with `bits`. */
+static bool reads_back(const char *text, uint64_t bits, bool is_float) {
+    if (is_float) {
+        float f = strtof(text, nullptr);
+        uint32_t read;
+        memcpy(&read, &f, sizeof(read));
+
+        return read == bits;
+    }
+
+    double d = strtod(text, nullptr);
+    uint64_t read;
+    memcpy(&read, &d, sizeof(read));
+
+    return read == bits;
+}
+
+/**
+ * The significant digits of the decimal `text` as an integer, their count `n` and the exponent of the first, so that
+ * the text's value is `digits × 10^(exponent - n + 1)`; leading zeros are dropped, trailing zeros kept. The text has
+ * at least one nonzero digit, and at most 19 digits from the first nonzero one.
+ */
+static (uint64_t, int, int) read_decimal(const char *text) {
+    uint64_t digits = 0;
+    int n = 0;
+    int count = 0;    // the digits read, zeros included
+    int before_point = -1;
+    int first = -1;    // the index of the first nonzero digit
+    const char *p = text + (text[0] == '-');
+
+    for (; (*p >= '0' && *p <= '9') || *p == '.'; p++) {
+        if (*p == '.') {
+            before_point = count;
+            continue;
+        }
+
+        if (first < 0 && *p != '0') {
+            first = count;
+        }
+
+        if (first >= 0) {
+            digits = digits * 10 + (uint64_t)(*p - '0');
+            n++;
+        }
+
+        count++;
+    }
+
+    int exponent = *p == 'e' ? atoi(p + 1) : 0;
+
+    return digits, n, (before_point < 0 ? count : before_point) - 1 - first + exponent;
+}
+
+/** Whether `text` reads back as the value with `bits`, printed as `digits × 10^shift` with the sign of `text`. */
+static bool candidate_reads_back(const char *text, uint64_t digits, int shift, uint64_t bits, bool is_float) {
+    char candidate[64];    // a sign, 20 digits, `e` and an exponent
+    snprintf(candidate, sizeof(candidate), "%s%llue%d", text[0] == '-' ? "-" : "", (unsigned long long)digits, shift);
+
+    return reads_back(candidate, bits, is_float);
+}
+
+/**
+ * Writes the text std::fmt's layout gives the `n` significant digits `digits`, the first of exponent `exponent`, into
+ * `out`, 64 bytes: fixed when `-4 <= exponent < fixed_limit`, with no point for an integer, else scientific with a
+ * sign and at least two exponent digits; `-` first when `negative`.
+ */
+static void lay_out_expected(char *out, bool negative, uint64_t digits, int n, int exponent, int fixed_limit) {
+    char d[24];    // the digits as text: at most 17, and the null
+    snprintf(d, sizeof(d), "%llu", (unsigned long long)digits);
+    const char *sign = negative ? "-" : "";
+    int abs_exponent = exponent < 0 ? -exponent : exponent;
+
+    if (exponent < -4 || exponent >= fixed_limit) {
+        snprintf(out, 64, "%s%c%s%s" "e%c%02d", sign, d[0], n > 1 ? "." : "", d + 1, exponent < 0 ? '-' : '+',
+                 abs_exponent);
+    } else if (exponent < 0) {
+        snprintf(out, 64, "%s0.%.*s%s", sign, -exponent - 1, "000", d);
+    } else if (n <= exponent + 1) {
+        snprintf(out, 64, "%s%s%.*s", sign, d, exponent + 1 - n, "0000000000000000");
+    } else {
+        snprintf(out, 64, "%s%.*s.%s", sign, exponent + 1, d, d + exponent + 1);
+    }
+}
+
+/**
+ * Whether `text` is the shortest decimal that reads back as `x`, the closest such, laid out by std::fmt's rules, where
+ * `x` holds a double or a float's exact value and `bits` its bits. It checks that the text reads back; that it is the
+ * layout of its significant digits, so it has no trailing zero, point or exponent digit beyond the rules; that neither
+ * (n-1)-digit neighbour of its value reads back, which would if any (n-1)-digit decimal did, since the values that read
+ * back as `x` form one interval holding the text's value; and that the text is the correctly rounded n-digit decimal
+ * that printf's `%.*e` gives, or, when that one does not read back, its neighbour one unit in the last digit away.
+ */
+static bool is_shortest(double x, uint64_t bits, bool is_float, const char *text) {
+    const char *sign = bits >> (is_float ? 31 : 63) ? "-" : "";    // the sign bit, the top bit of either type
+    char expected[8];    // the text of a special value: a sign, three letters and the null
+
+    if (x != x || x == 0 || x - x != 0) {    // NaN, a zero or an infinity
+        snprintf(expected, sizeof(expected), "%s%s", sign, x != x ? "nan" : x == 0 ? "0" : "inf");
+
+        return strcmp(text, expected) == 0;
+    }
+
+    if ((text[0] == '-') != (sign[0] == '-') || !reads_back(text, bits, is_float)) {
+        return false;
+    }
+
+    uint64_t digits, int n, int exponent = read_decimal(text);
+
+    while (n > 1 && digits % 10 == 0) {
+        digits /= 10;
+        n--;
+    }
+
+    char laid_out[64];    // the expected text: at most 24 bytes and the null
+    lay_out_expected(laid_out, sign[0] == '-', digits, n, exponent, is_float ? 8 : 16);    // {fmt}'s bounds
+
+    if (strcmp(text, laid_out) != 0) {
+        return false;
+    }
+
+    int shift = exponent - n + 2;    // the exponent of the last digit of an (n-1)-digit neighbour
+
+    if (n > 1 && (candidate_reads_back(text, digits / 10, shift, bits, is_float) ||
+                  candidate_reads_back(text, digits / 10 + 1, shift, bits, is_float))) {
+        return false;
+    }
+
+    char rounded[64];    // a sign, 17 digits, a point, `e` and an exponent
+    snprintf(rounded, sizeof(rounded), "%.*e", n - 1, x);
+    uint64_t r_digits, int r_n, int r_exponent = read_decimal(rounded);
+
+    if (r_digits == digits && r_exponent == exponent) {
+        return true;
+    }
+
+    if (r_n != n || reads_back(rounded, bits, is_float) || r_exponent - exponent > 1 || exponent - r_exponent > 1) {
+        return false;
+    }
+
+    // Both at the exponent of the lower one's last digit: one of them gains a zero when the exponents differ.
+    uint64_t a = r_exponent > exponent ? r_digits * 10 : r_digits;
+    uint64_t b = exponent > r_exponent ? digits * 10 : digits;
+
+    return a - b == 1 || b - a == 1;
+}
+
+/** Whether format_double's text for `x` is the shortest that reads back, the closest such, with its length returned. */
+static bool double_is_shortest(double x) {
+    char out[fmt::BUFFER_SIZE];
+    uint64_t bits;
+    memcpy(&bits, &x, sizeof(bits));
+    size_t len = fmt::format_double(out, x);
+
+    return len == strlen(out) && is_shortest(x, bits, false, out);
+}
+
+/** Whether format_float's text for `x` is the shortest that reads back, the closest such, with its length returned. */
+static bool float_is_shortest(float x) {
+    char out[fmt::BUFFER_SIZE];
+    uint32_t bits;
+    memcpy(&bits, &x, sizeof(bits));
+    size_t len = fmt::format_float(out, x);
+
+    return len == strlen(out) && is_shortest(x, bits, true, out);
+}
+
+/** The `i`-th number of splitmix64 from a fixed seed: 64 well-mixed bits, the same in every run and every worker. */
+static uint64_t random_bits(uint64_t i) {
+    // splitmix64 (Steele, Lea and Flood, 2014): its state after i + 1 steps of the golden ratio's increment from the
+    // seed 2026, then its two mixers.
+    uint64_t z = 2026 + (i + 1) * 0x9E3779B97F4A7C15;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB;
+
+    return z ^ (z >> 31);
+}
+
+/** A double and the text format_double must write for it. */
+struct DoubleRow {
+    double value;
+    const char *text;
+}
+
+/** A float and the text format_float must write for it. */
+struct FloatRow {
+    float value;
+    const char *text;
+}
+
+static const DoubleRow DOUBLE_ROWS[] = {
+    { 0.1, "0.1" },
+    { 0.1 + 0.2, "0.30000000000000004" },
+    { 1.0 / 3, "0.3333333333333333" },
+    { 1.0, "1" },
+    { 100.0, "100" },
+    { -2.5, "-2.5" },
+    { 123.456, "123.456" },
+    { 1e15, "1000000000000000" },
+    { 9007199254740992.0, "9007199254740992" },
+    { 1e16, "1e+16" },
+    { 0.0001, "0.0001" },
+    { 0.00001, "1e-05" },
+    { 1e100, "1e+100" },
+    { 5e-324, "5e-324" },
+    { 2.2250738585072014e-308, "2.2250738585072014e-308" },
+    { 1.7976931348623157e308, "1.7976931348623157e+308" },
+    { -2.2250738585072014e-308, "-2.2250738585072014e-308" },    // the longest text, 24 bytes
+    { 0.0001234, "0.0001234" },
+    { 1234567890123456.7, "1234567890123456.8" },    // a point after 16 digits, E = 15
+};
+
+static const FloatRow FLOAT_ROWS[] = {
+    { 0.1f, "0.1" },
+    { 1.0f / 3, "0.33333334" },
+    { 123456.7f, "123456.7" },
+    { 1e7f, "10000000" },
+    { 16777216.0f, "16777216" },
+    { 1e8f, "1e+08" },
+    { FLT_MAX, "3.4028235e+38" },
+    { FLT_MIN, "1.1754944e-38" },
+    { FLT_TRUE_MIN, "1e-45" },    // the smallest subnormal, bits 0x00000001
+    { 0.0001f, "0.0001" },
+    { 0.00001f, "1e-05" },
+    { -1234567.8f, "-1234567.8" },    // a point after 7 digits, E = 6
+};
+
+[[test]] void formats_documented_doubles() {
+    for (size_t i = 0; i < sizeof(DOUBLE_ROWS) / sizeof(DOUBLE_ROWS[0]); i++) {
+        char out[fmt::BUFFER_SIZE];
+        size_t len = fmt::format_double(out, DOUBLE_ROWS[i].value);
+
+        test::equal_c_text(out, DOUBLE_ROWS[i].text);
+        test::equal<size_t>(len, strlen(DOUBLE_ROWS[i].text));
+        test::checkf(double_is_shortest(DOUBLE_ROWS[i].value), "%s", DOUBLE_ROWS[i].text);
+    }
+}
+
+[[test]] void formats_documented_floats() {
+    for (size_t i = 0; i < sizeof(FLOAT_ROWS) / sizeof(FLOAT_ROWS[0]); i++) {
+        char out[fmt::BUFFER_SIZE];
+        size_t len = fmt::format_float(out, FLOAT_ROWS[i].value);
+
+        test::equal_c_text(out, FLOAT_ROWS[i].text);
+        test::equal<size_t>(len, strlen(FLOAT_ROWS[i].text));
+        test::checkf(float_is_shortest(FLOAT_ROWS[i].value), "%s", FLOAT_ROWS[i].text);
+    }
+}
+
+[[test]] void formats_special_values() {
+    struct Special { uint64_t double_bits; uint32_t float_bits; const char *text; }
+    const Special specials[] = {
+        { 0x0000000000000000, 0x00000000, "0" },
+        { 0x8000000000000000, 0x80000000, "-0" },
+        { 0x7FF0000000000000, 0x7F800000, "inf" },
+        { 0xFFF0000000000000, 0xFF800000, "-inf" },
+        { 0x7FF8000000000000, 0x7FC00000, "nan" },
+        { 0xFFF8000000000000, 0xFFC00000, "-nan" },
+        { 0x7FF0000000000001, 0x7F800001, "nan" },    // a signalling NaN, with the smallest payload
+    };
+
+    for (size_t i = 0; i < sizeof(specials) / sizeof(specials[0]); i++) {
+        char out[fmt::BUFFER_SIZE];
+
+        size_t len = fmt::format_double(out, double_from_bits(specials[i].double_bits));
+
+        test::equal_c_text(out, specials[i].text);
+        test::equal<size_t>(len, strlen(specials[i].text));
+
+        len = fmt::format_float(out, float_from_bits(specials[i].float_bits));
+
+        test::equal_c_text(out, specials[i].text);
+        test::equal<size_t>(len, strlen(specials[i].text));
+    }
+}
+
+[[test]] void float_sample_is_shortest() {
+    // 65,521, the largest prime below 2^16: about 65,000 bit patterns spread over both signs and every exponent.
+    for (uint64_t bits = 0; bits <= UINT32_MAX; bits += 65521) {
+        float x = float_from_bits((uint32_t)bits);
+        test::checkf(float_is_shortest(x), "bits 0x%08llx, %a", (unsigned long long)bits, (double)x);
+    }
+
+    for (int e = -149; e <= 127; e++) {    // every positive power of two, 2^-149 the smallest subnormal
+        uint32_t bits = e < -126 ? (uint32_t)1 << (e + 149) : (uint32_t)(e + 127) << 23;    // 23 significand bits
+        test::checkf(float_is_shortest(float_from_bits(bits)), "2^%d", e);
+    }
+}
+
+[[test]] void double_sample_is_shortest() {
+    for (uint64_t i = 0; i < 65536; i++) {    // 2^16 doubles: the first of check_random_doubles's
+        double x = double_from_bits(random_bits(i));
+        test::checkf(double_is_shortest(x), "%a", x);
+    }
+
+    for (int e = -1074; e <= 1023; e++) {    // every positive power of two, 2^-1074 the smallest subnormal
+        uint64_t bits = e < -1022 ? (uint64_t)1 << (e + 1074) : (uint64_t)(e + 1023) << 52;    // 52 significand bits
+        test::checkf(double_is_shortest(double_from_bits(bits)), "2^%d", e);
+    }
+}
+
+[[test]] void stays_in_its_buffer() {
+    char out[64];    // twice BUFFER_SIZE: the second half must stay as it was filled
+    size_t doubles = sizeof(DOUBLE_ROWS) / sizeof(DOUBLE_ROWS[0]);
+    size_t floats = sizeof(FLOAT_ROWS) / sizeof(FLOAT_ROWS[0]);
+
+    for (size_t i = 0; i < doubles + floats; i++) {
+        memset(out, '#', sizeof(out));
+        size_t len = i < doubles ? fmt::format_double(out, DOUBLE_ROWS[i].value)
+                                 : fmt::format_float(out, FLOAT_ROWS[i - doubles].value);
+
+        test::check(out[len] == '\0');
+        test::equal<size_t>(len, strlen(out));
+
+        for (size_t k = fmt::BUFFER_SIZE; k < sizeof(out); k++) {
+            test::checkf(out[k] == '#', "byte %zu of %s", k, out);
+        }
+    }
+}
+
+/** An allocation that always fails, so that a String's growth does. */
+static void *refuse_allocate([[maybe_unused]] void *context, [[maybe_unused]] size_t size,
+                             [[maybe_unused]] size_t align) {
+    return nullptr;
+}
+
+/** A resize that always fails. */
+static void *refuse_resize([[maybe_unused]] void *context, [[maybe_unused]] void *p, [[maybe_unused]] size_t old_size,
+                           [[maybe_unused]] size_t new_size, [[maybe_unused]] size_t align) {
+    return nullptr;
+}
+
+/** A free that never has a block to free. */
+static void refuse_free([[maybe_unused]] void *context, [[maybe_unused]] void *p, [[maybe_unused]] size_t size,
+                        [[maybe_unused]] size_t align) {}
+
+static const AllocatorFunctions refusing_functions = { refuse_allocate, refuse_resize, refuse_free };
+
+[[test]] void appends_to_a_string() {
+    String s = {};
+
+    test::succeeded(fmt::append_int(&s, -42));
+    test::succeeded(fmt::append_uint(&s, 7));
+    test::succeeded(fmt::append_double(&s, 0.5));
+    test::succeeded(fmt::append_float(&s, 0.25f));
+    test::equal_c_text(s.data(), "-4270.50.25");
+
+    // 31 bytes, past the 22 a String keeps inline: it moves to the heap with every byte.
+    test::succeeded(fmt::append_uint(&s, UINT64_MAX));
+    test::equal_c_text(s.data(), "-4270.50.2518446744073709551615");
+    test::check(s.capacity() > INLINE_CAPACITY);
+    s.free();
+
+    // A full inline string must grow for any append, and each fails with it unchanged.
+    Allocator refusing = { nullptr, &refusing_functions };
+    String t = String::make(&refusing);
+    char full[INLINE_CAPACITY];
+    memset(full, 'x', sizeof(full));
+    test::succeeded(t.append((Str){ full, sizeof(full) }));
+
+    fmt::Error errors[4] = {
+        fmt::append_int(&t, -1), fmt::append_uint(&t, 1), fmt::append_double(&t, 1.0), fmt::append_float(&t, 1.0f),
+    };
+
+    for (int i = 0; i < 4; i++) {
+        test::check(errors[i].is(OUT_OF_MEMORY, STD));
+    }
+
+    test::equal<size_t>(t.len(), sizeof(full));
+    test::equal_text(t.as_str(), (Str){ full, sizeof(full) });
+    t.free();
+}
+
+/** The float with the bits `bits` is formatted as is_shortest requires. */
+static bool float_bits_are_shortest(uint64_t bits) { return float_is_shortest(float_from_bits((uint32_t)bits)); }
+
+/** The double with the bits `bits` is formatted as is_shortest requires. */
+static bool double_bits_are_shortest(uint64_t bits) { return double_is_shortest(double_from_bits(bits)); }
+
+/** `i` itself: the bits of the `i`-th float. */
+static uint64_t same_bits(uint64_t i) { return i; }
+
+/**
+ * Checks the values with the bits `bits_of(i)` for every `i` below `count` with `check`, in one forked worker per
+ * online CPU, each over its slice. A worker prints its first ten failures, makes one check of its failure count and
+ * exits; the parent then checks that every worker exited normally, so a worker that crashed fails the test too.
+ */
+static void check_in_workers(uint64_t count, uint64_t (*bits_of)(uint64_t i), bool (*check)(uint64_t bits)) {
+    long online = sysconf(_SC_NPROCESSORS_ONLN);
+    test::require(online >= 1);    // -1 when the count is unknown
+    uint64_t workers = (uint64_t)online;
+    fflush(stdout);    // so that no worker prints the parent's buffered output again
+
+    for (uint64_t w = 0; w < workers; w++) {
+        pid_t pid = fork();
+        test::require(pid >= 0);
+
+        if (pid == 0) {
+            uint64_t failures = 0;
+
+            for (uint64_t i = count * w / workers; i < count * (w + 1) / workers; i++) {
+                if (!check(bits_of(i)) && failures++ < 10) {    // 10: enough to see a pattern, few enough to read
+                    printf("fails: bits 0x%llx\n", (unsigned long long)bits_of(i));
+                }
+            }
+
+            test::equal<uint64_t>(failures, 0);
+            fflush(stdout);
+            _exit(0);
+        }
+    }
+
+    for (uint64_t w = 0; w < workers; w++) {
+        int status = 0;
+        wait(&status);
+        test::check(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    }
+}
+
+/** Every one of the 2^32 floats, opt-in through `cove test --bench --filter fmt_test::check_`. */
+[[bench]] void check_every_float() { check_in_workers((uint64_t)1 << 32, same_bits, float_bits_are_shortest); }
+
+/** 2^30 random doubles, the first 2^16 of them those of double_sample_is_shortest; opt-in as check_every_float. */
+[[bench]] void check_random_doubles() { check_in_workers((uint64_t)1 << 30, random_bits, double_bits_are_shortest); }
+
+[[bench]] void format_int_against_snprintf() {
+    int64_t values[1024];    // 1,024 values: enough lengths to mix, few enough to stay in the cache
+
+    for (uint64_t i = 0; i < 1024; i++) {
+        int64_t v = (int64_t)(random_bits(i) >> (i % 64));    // every length from 1 to 19 digits
+        values[i] = i % 2 == 0 ? v : -v;
+    }
+
+    bench::Bench b = bench::compare("format_int", "snprintf %lld");
+    char out[fmt::BUFFER_SIZE];
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        if (b.variant() == 0) {
+            for (size_t i = 0; i < n; i++) {
+                size_t len = fmt::format_int(out, values[i % 1024]);
+                bench::keep(out);
+                bench::keep(&len);
+            }
+        } else {
+            for (size_t i = 0; i < n; i++) {
+                int len = snprintf(out, sizeof(out), "%lld", (long long)values[i % 1024]);
+                bench::keep(out);
+                bench::keep(&len);
+            }
+        }
+    }
+}
+
+[[bench]] void format_double_against_snprintf() {
+    double values[1024];    // as format_int_against_snprintf's
+
+    for (uint64_t i = 0; i < 1024; i++) {
+        values[i] = double_from_bits(random_bits(i));
+    }
+
+    // %.17g: the shortest text C's printf can promise reads back, though often longer than format_double's.
+    bench::Bench b = bench::compare("format_double", "snprintf %.17g");
+    char out[fmt::BUFFER_SIZE];
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        if (b.variant() == 0) {
+            for (size_t i = 0; i < n; i++) {
+                size_t len = fmt::format_double(out, values[i % 1024]);
+                bench::keep(out);
+                bench::keep(&len);
+            }
+        } else {
+            for (size_t i = 0; i < n; i++) {
+                int len = snprintf(out, sizeof(out), "%.17g", values[i % 1024]);
+                bench::keep(out);
+                bench::keep(&len);
+            }
+        }
+    }
+}

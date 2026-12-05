@@ -479,6 +479,7 @@ Each function that can fail returns its values, then an `io::Error` ([std::error
 - **Hashing:** `import std::hash;` gives the trait `Hash`, which the integer types, `void *`, `Str` and `String` have, so `s.hash(0)` hashes a string's bytes and a map's generic code hashes any key bounded on `hash::Hash`. `hash::rapidhash(data, size, seed)` hashes bytes, and `crc32::update(crc, data, size)`, from `import std::hash::crc32;`, is zlib's CRC-32. [The reference](std/hash.md) has the details.
 - **Sorting:** `import std::sort;` gives `sort::sort<int>(a, n)`, which sorts any type with `<` (a struct through its `impl ops::Ord`) with the comparison inlined, and `size_t i, bool found = sort::search<int>(a, n, key);`. [The reference](std/sort.md) has the details.
 - **Maps:** `import std::map;` gives the hash map `Map<K, V>` for keys with `hash::Hash` and `ops::Eq`, which integers, `Str` and `String` have. `Map<Str, int> m = {};` is empty; `Error e = m.put("x", 1);` sets a value, `int *v = m.get("x");` finds it (null when absent), `int *v, bool found, Error e = m.insert("x");` finds or adds it with one hash, and `m.remove("x");` removes it. `std::set`'s `Set<K>` is the same table with keys only. [The reference](std/map.md) has the details.
+- **Numbers as text:** `import std::fmt;` gives `fmt::format_double(buf, x)`, which writes the shortest text that reads back as `x` into a `char buf[fmt::BUFFER_SIZE]`, null-terminated, and returns its length: `0.30000000000000004` for `0.1 + 0.2`, `100` for `100.0`. `fmt::format_int` and `fmt::format_uint` write integers, and `fmt::append_double(&s, x)` and its siblings append to a `String`. [The reference](std/fmt.md) has the details.
 
 - **Variadic functions:** name the variable arguments, and Cove calls `va_start` and `va_end` for you. Inside, `args` is a `va_list`, which `vprintf` takes and `va_arg` reads, and `...args` as the last argument passes it on to another Cove function that names its own:
 
@@ -827,6 +828,6 @@ optimized and prints how long its loop takes per iteration ([std::bench](std/ben
 - [From C to Cove](from-c.md): adopting Cove in a C project, calling C and being called from it, and a table of C patterns with their Cove form.
 - [The design rationale](rationale.md): why each feature is shaped as it is, with the C it lowers to and what it costs.
 - [The specification](spec.md): the rules, exactly.
-- [The standard library](std/README.md): `std::libc`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::list`, `std::pool`, `std::hash`, `std::sort`, `std::map`, `std::set` and `std::test`.
+- [The standard library](std/README.md): `std::libc`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::list`, `std::pool`, `std::hash`, `std::sort`, `std::map`, `std::set`, `std::fmt` and `std::test`.
 - [Building programs](build.md): projects, `cove.project`, packages and the commands.
 - [Editors and debugging](editors.md): the VS Code extension, diagnostics as you type, navigation, and debugging in gdb and LLDB.
