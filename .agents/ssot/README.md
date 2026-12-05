@@ -62,7 +62,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Tests](tests.md): `cove test` runs `[[test]]` functions of a project's `*_test.cove` files, each judged from the results file its processes append to; mocks off under `--release`; every static reachable from test files; `main` renamed in a test build; `make test` runs std's tests under UBSan too, and on AArch64 and RISC-V 64 under QEMU.
 - [Enum types](enum-types.md): each enum's underlying type on its tag, fixed or libclang's, a Cove enum's asked when first needed; constants' types by C23; cannot-tell where libclang cannot be asked.
 - [Exact parameters](exact-parameters.md): `[[exact]]` on a parameter: its argument has its type, a constant fits by value (literals, enumerators, `constexpr`, macros, their arithmetic); `std::test`'s three value checks use it; calls through pointers unchecked.
-- [Benchmarks](benchmarks.md): `[[bench]]` in test files, run by `cove test --bench` in the release profile through `std::bench`.
+- [Benchmarks](benchmarks.md): `[[bench]]` in test files, run by `cove test --bench` in the release profile through `std::bench`; comparisons with C, C++ and Rust in bench/compare, run by make bench-compare.
 - [Null-safe access](null-safe-access.md): `??` and `?.` on pointers only, chains as in C#, no implicit address.
 - [Scripts](scripts.md): through `cove run`, a first `#!` line skipped, no second executable name.
 - [Watch mode](watch.md): `--watch` on a project's build, run, test and check; contents polled every 250 ms, of `source/` and the files the last run read; each run a new cove, one at a time; `run` restarts the program.
