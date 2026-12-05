@@ -313,3 +313,12 @@ int main() { return 0; }
 [^no-modversion]: Running `pkg-config --modversion` after a failure would let Cove's line name the installed version itself, at one more run and more code, to repeat what pkg-config's line above already says. It was left out for that reason.
 
 [^probe]: The version then lives only in `raw.cove`'s import line. Deciding on cove's error text, not on the exit status, keeps a real failure of the binding a failure: only the package error turns into a SKIP. The run that fails this way is the run `make test` makes anyway, so no extra run is added there.
+
+---
+
+## Implementation Notes
+
+- `PACKAGE_COMPARISONS` is `std::to_array<std::string_view>({…})` rather than `std::array<std::string_view, 6>`, so the count is not a number written by hand.
+- `is_package_requirement` tests the comparison with `std::ranges::count(…) == 1` instead of `std::ranges::find(…) != end()`, and `link_items` takes the new item from `items.insert(items.end(), …)` instead of `push_back` and `std::prev`; both keep one statement to a line, which brings the code under `src/` to exactly the budget's 65 added lines (100 in all). The new `LinkItem` names `.requirements = {}`, since clang-tidy's missing-field-initializers check is an error gate.
+- The doc of `Import::packages` reads "the pkg-config requirements, as written (spec 2.4)" without the `{"p", "q >= 1.2"}` example, which would have passed 120 columns.
+- `cove emit` and `cove check` on a single file ask pkg-config too, so `test_vscode.sh`'s probe and the diagnostics test see the same behaviour as `cove build`; the diagnostics test's errors stop the pre-pass before pkg-config runs, as planned.
