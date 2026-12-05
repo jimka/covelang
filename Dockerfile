@@ -47,8 +47,9 @@ CMD ["bash"]
 # The suite runs unprivileged, against the installed compiler.
 FROM runtime AS test
 
-# python3 runs the profile converter's test and the VS Code extension's checks (tests/project/test_vscode.sh); without
-# node, gdb or LLDB here, the latter skips its other parts. The tests build their C libraries with `cc`, here clang.
+# python3 runs the profile converter's test, the check of std::fmt's generated table and the VS Code extension's checks
+# (tests/project/test_vscode.sh); without node, gdb or LLDB here, the latter skips its other parts. The tests build
+# their C libraries with `cc`, here clang.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 \
     && rm -rf /var/lib/apt/lists/* \
@@ -62,6 +63,8 @@ COPY --chown=tester src/lex/lexer.cpp ./src/lex/
 COPY --chown=tester editors ./editors
 COPY --chown=tester tools/vscode ./tools/vscode
 COPY --chown=tester tools/perf2cpuprofile.py ./tools/
+COPY --chown=tester tools/fmt ./tools/fmt
+COPY --chown=tester lib/std/fmt/pow10.cove ./lib/std/fmt/
 COPY --chown=tester tests ./tests
 USER tester
 RUN bash tests/run.sh /usr/local/bin/cove

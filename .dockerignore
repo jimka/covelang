@@ -8,5 +8,6 @@
 !lib/
 !src/
 !tests/
+!tools/fmt/
 !tools/perf2cpuprofile.py
 !tools/vscode/
