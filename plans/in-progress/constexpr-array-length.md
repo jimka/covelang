@@ -58,7 +58,9 @@ This is `TypeOrder`'s model applied to the module's declarations: one depth-firs
 
 ### A cycle names the declaration met again
 
-When the walk meets a symbol whose entry waits for what it names, the error is `'SPAN' cannot be declared: its type or initializer names a declaration that needs it first (spec 7.4)`, at its group. `TypeOrder` uses the same message for a constant's group met again. A type group or instance met again keeps `type definitions contain each other by value`. The node met again decides the message, so `constexpr int A = B + 1; constexpr int B = A + 1;` reports at `A`, its first in source order.
+When the walk meets a symbol whose entry waits for what it names, the error is `'SPAN' cannot be declared: Cove cannot order it before the declarations its type or initializer names (spec 7.4)`, at its group. `TypeOrder` uses the same message for a constant's group met again. A type group or instance met again keeps `type definitions contain each other by value`. The node met again decides the message, so `constexpr int A = B + 1; constexpr int B = A + 1;` reports at `A`, its first in source order.
+
+The message says that Cove cannot order the declarations, not that they are impossible, as two cases of [^order] are cycles only for Cove's order: the user decided on 2026-12-05 to accept them as reported cycles, with this wording and a known-gap line in `.agents/ssot/generated-c.md`, rather than track each name's operand context.
 
 ### A types-header constant is a node of `TypeOrder`
 
@@ -296,7 +298,8 @@ bool in_types_header(const DeclGroup *group) {
 
 /** The error for `name`, whose declaration is met again while the declarations it names are ordered (spec 7.4). */
 std::string cycle_message(const std::string &name) {
-    return "'" + name + "' cannot be declared: its type or initializer names a declaration that needs it first (spec 7.4)";
+    return "'" + name + "' cannot be declared: Cove cannot order it before the declarations its type or initializer "
+           "names (spec 7.4)";
 }
 ```
 
@@ -618,7 +621,7 @@ What is an error, at the name, or at the group for a cycle:
 | `struct Sized { int x[sizeof(table)]; }` with `int table[4];` | `'table' is a variable, which a type definition cannot name: …` | `types_header_names` |
 | `typedef typeof(count) Counter;` with a function `count` | `'count' is a function, which a type definition cannot name: …` | `types_header_names` |
 | `struct Counted { int seen[SCRATCH]; }` with `constexpr int SCRATCH = (int)sizeof(scratch);` | `'SCRATCH' cannot be used in a type definition: it depends on 'scratch', …`; `SCRATCH` itself is no error | `types_header_names` |
-| `constexpr int A = B + 1;` and `constexpr int B = A + 1;` | `'A' cannot be declared: its type or initializer names a declaration that needs it first (spec 7.4)`, once | `types_header_names` |
+| `constexpr int A = B + 1;` and `constexpr int B = A + 1;` | `'A' cannot be declared: Cove cannot order it before the declarations its type or initializer names (spec 7.4)`, once | `types_header_names` |
 | `constexpr size_t SPAN = sizeof(spans);` and `static size_t spans[] = { SPAN };` | `'SPAN' cannot be declared: …`, once | `declaration_cycles` |
 
 ### `tests/run/file_scope_later_constants/`
@@ -796,7 +799,7 @@ constexpr int B = A + 1;
 main.cove:11:18: error: 'table' is a variable, which a type definition cannot name: the types header defines types before any function or variable is declared (spec 7.4)
 main.cove:14:16: error: 'count' is a function, which a type definition cannot name: the types header defines types before any function or variable is declared (spec 7.4)
 main.cove:19:14: error: 'SCRATCH' cannot be used in a type definition: it depends on 'scratch', a function or variable, so it is defined in its module's '.c', after the types header (spec 7.4)
-main.cove:22:1: error: 'A' cannot be declared: its type or initializer names a declaration that needs it first (spec 7.4)
+main.cove:22:1: error: 'A' cannot be declared: Cove cannot order it before the declarations its type or initializer names (spec 7.4)
 ```
 
 If the checker reports anything else for this file, record it in the Implementation Notes and ask; do not change the test to hide it.
@@ -816,7 +819,7 @@ static size_t spans[] = { SPAN };
 `expected.txt`, exactly this line (the walk starts at `SPAN`, first in source order, and meets it again through `spans`' initializer):
 
 ```text
-main.cove:4:1: error: 'SPAN' cannot be declared: its type or initializer names a declaration that needs it first (spec 7.4)
+main.cove:4:1: error: 'SPAN' cannot be declared: Cove cannot order it before the declarations its type or initializer names (spec 7.4)
 ```
 
 ### `tests/diagnostics/c_name_clashes/`
@@ -858,7 +861,7 @@ Add `#define LIMIT 3` as the second line of `twice.h`, which main imports and li
     - "one `.c` file when it has a definition" becomes "when it has a definition other than that of a constant its types header defines"; "only imports C headers or declares types" becomes "only imports C headers or declares types and such constants".
     - The types header's contents become "then its type definitions and the file-scope `constexpr` objects of its modules that name no function or variable, directly or through another constant, each after the definitions it needs (`struct Grid { int rows[ROWS]; }` after `ROWS`, `constexpr int SUM = LATER + 1;` after `LATER`)", keeping "so import cycles that use each other's types by value still compile".
     - Add the `.c`'s declarations: "The `.c` first declares its module's other statics and defines its constants that name a function or variable, as `constexpr size_t N = sizeof(table) / sizeof(table[0]);`, and its variables that cannot be declared ahead, an array of unknown length or one whose type defines a struct, union or enum; each comes after the declarations and definitions its type, and a definition's initializer, name. Its code follows, so `int size(void) { return N; }` above `N` and `table` compiles, and so does `static int counts[N];` below `N`."
-    - Add the errors of `## Architecture Decisions` with their examples. A type definition may name no function and no variable that is not a `constexpr` object, even under `sizeof` or `typeof` (`struct Sized { int x[sizeof(table)]; }`), nor a constant that names one (`'SCRATCH' cannot be used in a type definition: …`). Definitions or declarations that need each other are an error: `constexpr int A = B + 1;` beside `constexpr int B = A + 1;`, and `constexpr size_t SPAN = sizeof(spans);` beside `static size_t spans[] = { SPAN };`, `'SPAN' cannot be declared: its type or initializer names a declaration that needs it first`.
+    - Add the errors of `## Architecture Decisions` with their examples. A type definition may name no function and no variable that is not a `constexpr` object, even under `sizeof` or `typeof` (`struct Sized { int x[sizeof(table)]; }`), nor a constant that names one (`'SCRATCH' cannot be used in a type definition: …`). Definitions or declarations that need each other are an error: `constexpr int A = B + 1;` beside `constexpr int B = A + 1;`, and `constexpr size_t SPAN = sizeof(spans);` beside `static size_t spans[] = { SPAN };`, `'SPAN' cannot be declared: Cove cannot order it before the declarations its type or initializer names`.
 - **7.4** ([:821](docs/spec.md#L821)): "A declaration the header prints, and the initializer of a reached `constexpr`, which the header defines (7.9), may not name a static of its module that the header does not declare" becomes "A declaration the header prints, and the initializer of a reached `constexpr` that names a function or variable, which the header defines (7.9), may not name a static of its module that the header does not declare, a constant its types header defines aside; the header prints its declarations in the order the `.c` does". The example stays.
 - **7.5** ([:876](docs/spec.md#L876)): after "may not use a `static` function or variable of its module either", add "other than a file-scope `constexpr` object its types header defines (7.4)".
 - **7.9** ([:1033](docs/spec.md#L1033)): "a `constexpr` object is defined there" becomes "a `constexpr` object that names a function or variable is defined there, while one its types header defines needs nothing (7.4)".
@@ -877,6 +880,8 @@ Add `#define LIMIT 3` as the second line of `twice.h`, which main imports and li
     - Delete the gap line 19.
     - Add to `## Plan choices`: "From the constexpr-array-length plan (2026-12-05; the user decided the fix that day, that a constant whose initializer names a variable or function keeps working, and that it works above its definition): a file-scope `constexpr` object that names only types and constants is defined in its import cycle's types header, a node of `TypeOrder`, so it may be used anywhere, header declarations and copies included. One that names a function or variable, directly or through another constant, is defined among its `.c`'s declarations. Name resolution records what each file-scope declaration names (`declaration_uses`), and `place_constants` decides a constant's place. The module header and the `.c` print their declarations depth first by what each names, the `.c` defining there its constants defined in place and its variables that cannot be declared ahead. A type definition that names a function, a variable or an in-place constant is an error, and so is a cycle through a declaration."
     - Add to `## Known gaps`: "An operator of `std::ops` on structs (spec 8.8) under `sizeof` or `typeof` in a type definition calls an impl function the types header does not declare, which the C compiler reports (constexpr-array-length plan, 2026-12-05; rare)."
+    - Add to `## Known gaps` (user decision, 2026-12-05): "Two cases are reported as cycles though C could print them in some order, as a definition waits for every function and variable its initializer names, address or `typeof` alike: two arrays of unknown length, one exported and one static, that name each other only by address, and a constant that reads `typeof` of an element inside its own array's initializer. The message says that Cove cannot order them (constexpr-array-length plan)."
+    - Add to `## Known gaps` (user decision, 2026-12-05): "A constant defined in place that takes `sizeof` of an array of unknown length, which a test file names, is defined in the module header after `extern int main__primes[];`, which lacks the length, so the C compiler reports `sizeof` of an incomplete type, as it did before the constexpr-array-length plan. No order completes the array in a header; a Cove error at the name would need each name's operand context, as `typeof` of an element works there."
 - `README.md`, `docs/tour.md` and `docs/from-c.md` need no change: none describes where a constant is printed.
 
 ---
@@ -915,7 +920,7 @@ Add `#define LIMIT 3` as the second line of `twice.h`, which main imports and li
 - **`std::ops` operators** under `sizeof` in a type definition: left to the C compiler, as the gap line records.
 - **`constexpr int A = A + 1;`**: the initializer names the constant itself, which C reads as a use outside its lifetime; clang reports it, as today.
 - **Another module's array of unknown length under `sizeof`**: `sizeof(lib::table)` with `int table[] = { … };` in lib fails in the C compiler wherever it stands, as lib's header declares `extern int lib__table[];`. Ordering a module's own declarations cannot complete another's. This is not new and is outside the constant fix.
-- **A reached constant over an array of unknown length.** When a test file names `PRIME_COUNT`, the module header defines it after `extern int main__primes[];`, which has no length, so `sizeof(main__primes)` fails in the C compiler. Today's output fails the same way. No order can complete the array in a header, so the fix would be a Cove error at the name. That error needs the same operand context as the cycles in [^order], since `typeof` of an element works there. This is a question for the user.
+- **A reached constant over an array of unknown length.** When a test file names `PRIME_COUNT`, the module header defines it after `extern int main__primes[];`, which has no length, so `sizeof(main__primes)` fails in the C compiler. Today's output fails the same way. No order can complete the array in a header, so the fix would be a Cove error at the name. That error needs the same operand context as the cycles in [^order], since `typeof` of an element works there. The user decided on 2026-12-05 to record it as a known gap in `.agents/ssot/generated-c.md`, not to fix it.
 
 ---
 
@@ -929,7 +934,7 @@ Add `#define LIMIT 3` as the second line of `twice.h`, which main imports and li
 
 [^resolution]: Four other ways to sort the constants were weighed. A walk of each constant's type and initializer after resolution would repeat `TypeOrder`'s walk of types and expressions in about 45 lines. It also could not tell which macro warnings to keep, as resolution would already have emitted or dropped them. Running `TypeOrder`'s walk before printing would register instances early and report its errors for constants that may name variables. Checking the constants in a first pass of the checker would know methods exactly, but it changes the order of diagnostics in existing tests and checks groups out of their order. Declaring in the types header the variables and functions a constant names fails for statics, as a header's `static int t[2];` is a tentative definition of another object in every importer, and for arrays of unknown length, whose `sizeof` needs the definition. The resolver already sees every name once, in order, with the place its text is printed in, so recording `declaration_uses` there serves both `place_constants` and the backend's order.
 
-[^order]: The walk's edges come from the printed text, so every cycle it reports is one C cannot print in that order. Two cases are close to that line. A definition waits for every function and variable its initializer names, though an address needs only a declaration. Two arrays of unknown length, one exported and one static, that name each other only by address are then a cycle, while C could define the static one first. A constant names a variable only in `sizeof`, `alignof`, `countof` or `typeof`, as C23 6.7.1 allows a `constexpr` pointer only the null value. Of these, only `typeof` of an element works on an array of unknown length, so a constant that reads only an element's type inside its own array's initializer is reported too. Both need an array of unknown length whose initializer refers back to it; telling them apart would need resolution to track each name's operand context. They are the report's question.
+[^order]: The walk's edges come from the printed text, so every cycle it reports is one C cannot print in that order. Two cases are close to that line. A definition waits for every function and variable its initializer names, though an address needs only a declaration. Two arrays of unknown length, one exported and one static, that name each other only by address are then a cycle, while C could define the static one first. A constant names a variable only in `sizeof`, `alignof`, `countof` or `typeof`, as C23 6.7.1 allows a `constexpr` pointer only the null value. Of these, only `typeof` of an element works on an array of unknown length, so a constant that reads only an element's type inside its own array's initializer is reported too. Both need an array of unknown length whose initializer refers back to it; telling them apart would need resolution to track each name's operand context. The user decided on 2026-12-05 to accept both as reported cycles: the message says that Cove cannot order the declarations, and `.agents/ssot/generated-c.md` records them as a known gap.
 
 [^c-declared]: `Symbol::c_declared` means the module's own `import c` headers declare the function or variable compatibly. The cycle's types header includes those headers, so the name is declared where the types header uses it. `place_constants` runs before the checker sets `c_declared`, so a constant that names such a function stays in place. That only keeps the constant where it would be without the C declaration.
 
