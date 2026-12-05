@@ -40,6 +40,12 @@ constexpr mode_t OUTPUT_FILE_MODE = 0644;
 /** The characters a backslash keeps inside `"…"` in a POSIX shell; before any other, it is kept itself. */
 constexpr std::string_view DOUBLE_QUOTED_ESCAPES = "\"\\$`\n";
 
+/**
+ * Why a program that exists cannot start, when the kernel says ENOENT: a file it needs to start is missing, its dynamic
+ * loader, its `#!` line's interpreter or the interpreter of a binfmt_misc entry.
+ */
+constexpr const char *MISSING_LOADER = "its dynamic loader or interpreter does not exist";
+
 /** Why the last start_process that returned -1 could not start (start_failure). */
 std::string g_start_failure;
 
@@ -488,7 +494,8 @@ pid_t start_process(const std::vector<std::string> &argv, const std::string &out
 
     // A file that cannot be written said why already (open_output).
     if (opened && failure != 0) {
-        g_start_failure = std::strerror(failure);
+        bool exists = piped && failure == ENOENT && access(find_on_path(argv[0]).c_str(), F_OK) == 0;
+        g_start_failure = exists ? MISSING_LOADER : std::strerror(failure);
     }
 
     errno = failure;
@@ -531,7 +538,8 @@ int run_captured(const std::vector<std::string> &argv, std::string &out, std::st
 }
 
 void exec_program(const std::string &exe, const std::vector<std::string> &argv, const std::string &remove_dir) {
-    // Opened first, so the program still runs once its directory is removed. Not inherited by the program.
+    // Opened first, so the program still runs once its directory is removed. Not inherited by a program the kernel
+    // starts itself (below).
     int fd = open(exe.c_str(), O_RDONLY | O_CLOEXEC);
 
     if (fd < 0) {
@@ -549,7 +557,16 @@ void exec_program(const std::string &exe, const std::vector<std::string> &argv, 
     std::vector<char *> args = c_argv(argv);
     std::fflush(nullptr);
     fexecve(fd, args.data(), environ);
-    error_general("cannot run '" + exe + "': " + std::strerror(errno));
+
+    // The kernel starts a program through an interpreter, as a `#!` line or binfmt_misc's QEMU asks, only from a path
+    // the interpreter can open, which a descriptor the exec closes is not, and says ENOENT; then the descriptor stays
+    // open.
+    if (errno == ENOENT && fcntl(fd, F_SETFD, 0) == 0) {
+        fexecve(fd, args.data(), environ);
+    }
+
+    // The program is open, so a file still missing is one it needs to start.
+    error_general("cannot run '" + exe + "': " + (errno == ENOENT ? MISSING_LOADER : std::strerror(errno)));
 }
 
 std::vector<std::string> split_command(const std::string &command) {

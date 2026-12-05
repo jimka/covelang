@@ -69,7 +69,8 @@ pid_t start_process(const std::vector<std::string> &argv, const std::string &out
 
 /**
  * Why the last start_process that returned -1 could not start: `cannot write '<path>': <reason>` for an output file,
- * else the reason execvp, fork or pipe2 gave, such as `No such file or directory`.
+ * else the reason execvp, fork or pipe2 gave, such as `No such file or directory`, or, for an ENOENT of a program that
+ * exists, that its dynamic loader or interpreter does not exist.
  */
 std::string start_failure();
 

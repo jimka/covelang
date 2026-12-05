@@ -154,3 +154,44 @@ prints "$(printf 'tools/my-tool\na\n6')" env -u XDG_CACHE_HOME HOME=/dev/null TM
 test -z "$(ls -A tmp)"
 fails 'cove: error: cannot create a temporary directory: No such file or directory' \
     env -u XDG_CACHE_HOME HOME=/dev/null TMPDIR="$PWD/missing" "$COVE" run tools/my-tool a
+
+# A native program inherits no descriptor on its own executable, cached or from a temporary directory: its shell lists
+# the program's descriptors, and none points at the program's bin/fds.
+printf 'import std::libc;\n\nint main(void) {\n    return system("ls -l /proc/$PPID/fd");\n}\n' >fds.cove
+fds=$("$COVE" run fds.cove)
+[[ $fds == *' 0 -> '* && $fds != *bin/fds* ]] || { printf '%s\n' "$fds"; exit 1; }
+fds=$(env -u XDG_CACHE_HOME HOME=/dev/null TMPDIR="$PWD/tmp" "$COVE" run fds.cove)
+[[ $fds == *' 0 -> '* && $fds != *bin/fds* ]] || { printf '%s\n' "$fds"; exit 1; }
+
+# A program the kernel starts through an interpreter runs, from the cache and from a temporary directory: here a shell
+# script that a linker of the test's writes in place of the executable, as QEMU's user mode starts one built for another
+# architecture through binfmt_misc. A dynamic loader that does not exist is an error saying so.
+cat >fake-ld <<'SH'
+#!/bin/sh
+# Writes a shell script where a linker would write the executable.
+while [ $# -gt 0 ]; do
+    [ "$1" = -o ] && out=$2
+    shift
+done
+printf '#!/bin/sh\necho "interpreted $*"\n' >"$out"
+chmod +x "$out"
+SH
+chmod +x fake-ld
+printf 'int main(void) {\n    return 0;\n}\n' >interpreted.cove
+linked=(--cflag -Qunused-arguments --cflag "--ld-path=$PWD/fake-ld")
+prints 'interpreted a b' "$COVE" run "${linked[@]}" interpreted.cove a b
+prints 'interpreted a b' env -u XDG_CACHE_HOME HOME=/dev/null TMPDIR="$PWD/tmp" "$COVE" run "${linked[@]}" \
+    interpreted.cove a b
+test -z "$(ls -A tmp)"
+fails "': its dynamic loader or interpreter does not exist" \
+    "$COVE" run --cflag -Qunused-arguments --cflag -Wl,--dynamic-linker=/nonexistent/ld.so interpreted.cove
+# So does a project's program, and a project's test program, which start through execvp.
+mkdir -p loaderless/source
+printf '[project]\nname = "loaderless"\n\n[build]\nldflags = ["-Wl,--dynamic-linker=/nonexistent/ld.so"]\n' \
+    >loaderless/cove.project
+printf 'int main(void) {\n    return 0;\n}\n' >loaderless/source/main.cove
+printf 'import std::test;\n\n[[test]] void runs() {}\n' >loaderless/source/main_test.cove
+(cd loaderless && fails "/build/debug/loaderless': its dynamic loader or interpreter does not exist" "$COVE" run)
+(cd loaderless && fails "cannot start test 'main_test::runs': its dynamic loader or interpreter does not exist" \
+    "$COVE" test)
+
