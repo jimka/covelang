@@ -245,7 +245,7 @@ module's statics stay its own.
   reached static of anonymous struct type is an error, as its header's declaration would define the struct again, and
   `sizeof` of a reached array of unknown size does not compile. A reached static is declared in its module's header as
   written, so one whose declaration names another static, such as `static int copy[sizeof table / sizeof table[0]];`
-  or a `constexpr` defined from another, is an error unless a test names that static too, and one that uses a macro
+  or a `constexpr` defined from a variable, is an error unless a test names that static too, and one that uses a macro
   its `.cove` file defines does not compile.
   A test that mocks `std::test`'s own functions gets what it asked for. A parameter named like the C name that
   `[[export]]` gives a mocked function hides that function from its own hook, and the C compiler reports it.
