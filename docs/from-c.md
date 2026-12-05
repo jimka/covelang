@@ -194,6 +194,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explai
 | `qsort(a, n, sizeof a[0], cmp)` and `bsearch` | `sort::sort<int>(a, n)` and `size_t i, bool found = sort::search<int>(a, n, key);`, `import std::sort;` | [The standard library](rationale.md#the-standard-library) |
 | `hsearch`, khash's `kh_put`, or a hand-written open-addressing table | `Map<Str, int>` with `m.insert(key)` and `m.get(key)`, `import std::map;` | [The standard library](rationale.md#the-standard-library) |
 | `snprintf(buf, sizeof buf, "%.17g", x)` | `fmt::format_double(buf, x)`, shortest and exact, into a `char buf[fmt::BUFFER_SIZE]`, with `import std::fmt;` | [The standard library](rationale.md#the-standard-library) |
+| `simdutf_validate_utf8(p, n)` from simdutf's C API | `simdutf::Utf8 text, bool ok = simdutf::validate(s);`, a checked `Utf8` and the valid prefix, `import std::text::simdutf;` | [The standard library](rationale.md#the-standard-library) |
 | `#include "geo.h"` in `shapes.h`, so that `shapes.h`'s includers get geo too | `import geo;` and `export geo;` in `shapes.cove` | [Export lines](rationale.md#export-lines) |
 | `#include "zlib.h"` in `wrap.h`, so that `wrap.h`'s includers get zlib | `export c "zlib.h";` after `import c "zlib.h";` in `wrap.cove` | [Export lines](rationale.md#export-lines) |
 | `geo_distance(a, b)` | `geo::distance(a, b)` | [Modules](rationale.md#modules) |

@@ -3,9 +3,10 @@
 [The standard library](README.md)
 
 `std::text` is what interprets the bytes of a `Str` ([std::string](string.md)) as characters. `std::text::utf8`
-checks, decodes, encodes and counts UTF-8, and `std::text::ascii` has ASCII classes and case that ignore the locale.
-Neither passes on `Str`: import `std::string` for `view` and for `Str`'s methods. `std::text` has no module of its
-own, only these two submodules (spec 2.6).
+checks, decodes, encodes and counts UTF-8, `std::text::ascii` has ASCII classes and case that ignore the locale, and
+`std::text::simdutf` binds the simdutf library for faster UTF-8 checks and counts, UTF-16, UTF-32 and base64; only
+it needs a library beyond the C library, simdutf. None of them passes on `Str`: import `std::string` for `view` and
+for `Str`'s methods. `std::text` has no module of its own, only these three submodules (spec 2.6).
 
 ```cove
 // letters.cove
@@ -43,7 +44,7 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
 
 | Name | What it is |
 | --- | --- |
-| `utf8::Utf8` | bytes `validate` found valid: `struct Utf8 { compose Str bytes; }`, so `len`, `data` and every `Str` method are promoted |
+| `utf8::Utf8` | bytes known to be valid UTF-8, from `validate`: `struct Utf8 { compose Str bytes; }`, so `len`, `data` and every `Str` method are promoted |
 | `utf8::REPLACEMENT` | `0xFFFD`, U+FFFD REPLACEMENT CHARACTER |
 
 | Function | Does | Cost |
@@ -53,8 +54,9 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
 | `count(text)` | the code points of `text` | one pass, one compare per byte |
 | `encode(c, out)` | writes `c` to `out` as 1 to 4 bytes and returns how many | inline; at most 4 stores |
 
-- Only `validate` makes a `Utf8`; Cove cannot stop other code from writing `(Utf8){ … }`, so do not. On failure,
-  the `Utf8`'s `len` is the offset of the first invalid byte, as Rust's `valid_up_to`.
+- Only `validate` and `std::text::simdutf`'s `from_utf16` and `from_utf32`, whose output is valid by construction,
+  make a `Utf8`; Cove cannot stop other code from writing `(Utf8){ … }`, so do not. When `validate`
+  fails, the `Utf8`'s `len` is the offset of the first invalid byte, as Rust's `valid_up_to`.
 - A literal never becomes a `Utf8` by itself; `utf8::validate("…")` checks it
   ([spec 7.7](../spec.md#77-string-literals-as-str)).
 - A promoted `Str` method on a `Utf8` needs `import std::string;` in the calling file (spec 5.2, 3.5). `slice` gives a
@@ -66,6 +68,72 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
 - `count` counts the bytes that do not continue a sequence, which is the number of code points only for valid UTF-8,
   so it takes a `Utf8`.
 - `encode` needs room for 4 bytes at `out`, and writes U+FFFD for a surrogate or a value above U+10FFFF.
+
+## std::text::simdutf
+
+`std::text::simdutf` is a facade over [simdutf](https://github.com/simdutf/simdutf)'s C API, which chooses SIMD code
+for the processor it runs on. It needs simdutf 9.5 or later, found by pkg-config, which is not in Ubuntu 24.04's
+packages: [Packages](../build.md#packages) says how to build it. A program that never imports the module never needs
+the library, and nothing else in std imports it.
+
+Its `validate` and `count` have `std::text::utf8`'s signatures and results, and it passes on utf8's other names, the
+same declarations, so a program switches with one import:
+
+| Before | After | What changes |
+| --- | --- | --- |
+| `import std::text::utf8;` | `import std::text::simdutf as utf8;` | `utf8::validate` and `utf8::count` run simdutf; `utf8::decode`, `utf8::encode`, `utf8::REPLACEMENT` and `utf8::Utf8` are the same declarations as before |
+| `import std::text::utf8 { validate, Utf8 };` | `import std::text::simdutf { validate, Utf8 };` | `validate` runs simdutf; `Utf8` is the same type |
+
+`Utf8` is the same type, so a `Utf8` made by either module passes to the other.
+
+```cove
+import std::text::simdutf;
+
+simdutf::Utf8 text, bool ok = simdutf::validate(bytes);
+uint16_t units[64];
+
+if (ok && simdutf::to_utf16_length(text) <= 64) {
+    size_t n = simdutf::to_utf16(text, units);
+}
+```
+
+| Name | What it is |
+| --- | --- |
+| `simdutf::Base64` | a base64 alphabet and padding: `BASE64` (RFC 4648 section 4, `+` and `/`, padded), `BASE64_URL` (section 5, `-` and `_`, not padded), `BASE64_NO_PADDING`, `BASE64_URL_PADDED` |
+| `simdutf::Utf8`, `simdutf::REPLACEMENT`, `simdutf::decode`, `simdutf::encode` | `std::text::utf8`'s, passed on |
+| `simdutf::Error` | `std::error`'s `Error`, passed on, with `uint16_t` and `uint32_t` |
+
+| Function | Does | Cost |
+| --- | --- | --- |
+| `validate(s)` | the longest valid prefix of `s` as a `Utf8`, and whether it is all of `s`, as `utf8::validate` | inline; one call of `simdutf_validate_utf8_with_errors`, one pass over `s` |
+| `count(text)` | the code points of `text`, as `utf8::count` | inline; one call of `simdutf_count_utf8`, one pass over `text` |
+| `to_utf16_length(text)` | the code units `to_utf16` writes | inline; one call of `simdutf_utf16_length_from_utf8`, one pass |
+| `to_utf16(text, out)` | writes `text` as UTF-16 code units, returns how many | inline; one call of `simdutf_convert_valid_utf8_to_utf16le`, one pass |
+| `to_utf32(text, out)` | writes `text` as code points, returns how many | inline; one call of `simdutf_convert_valid_utf8_to_utf32`, one pass |
+| `from_utf16_length(units, n)` | room enough for `from_utf16`, exact for well-formed input | inline; one call of `simdutf_utf8_length_from_utf16`, one pass |
+| `from_utf16(units, n, out)` | writes `n` UTF-16 code units as UTF-8: `(Utf8, Error)` | inline; one call of `simdutf_convert_utf16_to_utf8_with_errors`, one pass |
+| `from_utf32(units, n, out)` | writes `n` code points as UTF-8: `(Utf8, Error)` | inline; one call of `simdutf_convert_utf32_to_utf8_with_errors`, one pass |
+| `to_base64_length(n, alphabet)` | the bytes `to_base64` writes for `n` bytes | inline; constant time |
+| `to_base64(data, out, alphabet)` | writes `data` as base64, returns how many bytes, with no null | inline; one call of `simdutf_binary_to_base64`, one pass |
+| `from_base64_length(text)` | room enough for `from_base64` | inline; constant time |
+| `from_base64(text, out, alphabet)` | writes the bytes `text` stands for: `(size_t, Error)` | inline; one call of `simdutf_base64_to_binary`, one pass |
+
+- The room `out` needs: `to_utf16_length(text)` code units for `to_utf16`, `count(text)` code points for `to_utf32`,
+  `from_utf16_length(units, n)` bytes for `from_utf16`, `4 * n` bytes for `from_utf32` (simdutf does not promise its
+  length of UTF-32 as UTF-8 as a bound for invalid input, and no code point takes more than 4 bytes),
+  `to_base64_length(data.len, alphabet)` for `to_base64` and `from_base64_length(text)` for `from_base64`.
+- Failures: UTF-16 or UTF-32 input that is not well formed, such as an unpaired surrogate or a value above U+10FFFF,
+  gives an empty `Utf8` at `out` and `INVALID_ENCODING`; base64 that does not decode gives 0 and `INVALID_BASE64`
+  ([std::error](error.md)). The offset of the bad unit is not returned; `std::text::simdutf::raw` has the calls that
+  return it.
+- UTF-16 is in the target's byte order, which is little-endian on every target Cove supports; the module checks that
+  with a `static_assert`, so a big-endian target fails to compile rather than get swapped code units.
+- `from_base64` takes padding or none and skips ASCII whitespace, WHATWG's forgiving-base64 (simdutf's loose last
+  chunk); a character outside the alphabet, such as `-` or `_` with `BASE64`, a misplaced `=`, or one character left
+  over fails.
+- `import std::text::simdutf::raw;` reaches simdutf's C names (`raw::simdutf_validate_utf8`, …). It also holds the
+  link flags: the package, then the C++ runtime (`-lstdc++`) after it, which a static `libsimdutf.a`, written in C++,
+  needs.
 
 ## std::text::ascii
 

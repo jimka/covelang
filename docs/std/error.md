@@ -91,12 +91,14 @@ http: Invalid argument
 | `END_OF_FILE` | std's code 1: a read found no more input |
 | `OUT_OF_MEMORY` | std's code 2: an allocation failed |
 | `UNKNOWN` | std's code 3: a failure whose reason is not known, such as one that left `errno` at 0 |
+| `INVALID_ENCODING` | std's code 4: UTF-16 or UTF-32 input that is not well formed ([std::text::simdutf](text.md#stdtextsimdutf)) |
+| `INVALID_BASE64` | std's code 5: base64 input that does not decode ([std::text::simdutf](text.md#stdtextsimdutf)) |
 | `int32_t`, `uint32_t` | `stdint.h`'s own, passed on |
 
 | Function | Does | Cost | Result |
 | --- | --- | --- | --- |
 | `from_errno()` | `(Error){ errno, ERRNO }`, or `(Error){ UNKNOWN, STD }` when `errno` is 0 | inline; one read of `errno` and one compare | must use |
-| `message(e)` | the text of `e`: `"no error"` for code 0, `strerror`'s for `ERRNO`, std's own for `STD` (`"end of file"`, `"out of memory"`, `"unknown error"`), else `"error <code> in domain <domain>"` | a call; then `strerror`, a table read, or `snprintf` into a thread-local buffer | must use |
+| `message(e)` | the text of `e`: `"no error"` for code 0, `strerror`'s for `ERRNO`, std's own for `STD` (`"end of file"`, `"out of memory"`, `"unknown error"`, `"invalid encoding"`, `"invalid base64"`), else `"error <code> in domain <domain>"` | a call; then `strerror`, a table read, or `snprintf` into a thread-local buffer | must use |
 
 Methods of `Error`, both const (spec 3.1), so they work on a `const Error`:
 
