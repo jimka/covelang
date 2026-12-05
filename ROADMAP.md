@@ -163,6 +163,37 @@ SDL can redefine `main`: `SDL_main.h` is a single-header library that defines `m
 - After generics and trait bounds, an `App` trait (init, iterate, event, quit on a typed state) can replace the `void *` state: `sdl::run<Game>(argc, argv)` with generated trampolines.
 - Platforms that need SDL's wrapped entry point (the Windows GUI subsystem, iOS, Android) would call `SDL_RunApp` from `main`; out of scope while Cove is POSIX only.
 
+## Other potential libraries
+
+Libraries commonly used in game development that no tier above covers, gathered on 2026-12-05 for later choice; none is planned or ordered yet, and the module names are suggestions. Each has a C API or a C layer Cove can call; a C++ library with a C layer builds as `ext::vulkan::vma` does, from a prebuilt library or a C++ companion file and `-lstdc++`.
+
+| Area | Library | Notes |
+|---|---|---|
+| Debug UI and tools | Dear ImGui, through Dear Bindings (`dcimgui.h`) | The usual immediate-mode UI for debug panels and editors, with backends for SDL3, SDL_gpu, OpenGL and Vulkan. C++ with a generated C API (`ext::imgui`) |
+| 3D models | cgltf | glTF 2.0, the standard interchange format; one C header, MIT. Textures through `ext::stb::image` |
+| 3D models | ufbx | FBX, still what many artists export, and OBJ; one C file, MIT or public domain. With cgltf, perhaps one `ext::model` |
+| Networking | ENet | Reliable and unreliable channels over UDP, the protocol `std::net`'s sockets lack; C, MIT. Valve's GameNetworkingSockets, C++ with a flat C API and encryption, is the heavier alternative |
+| Scripting | Lua | The most common embedded scripting language; C, MIT, through pkg-config (`lua5.4`). Much of its API is function-like macros (`lua_pop`, `lua_tostring`), which Cove's typed macro calls read |
+| Profiling | Tracy | A real-time frame profiler with CPU and GPU zones, locks and memory, beside the perf-based sampling of `docs/profiling.md`. C API in `TracyC.h` over a C++ client; a zone is a macro that declares a local, a declaring macro call; BSD |
+| Meshes | meshoptimizer | Vertex cache and overdraw optimization, LOD simplification, mesh compression; a C-callable header over C++, MIT |
+| GPU textures | libktx | KTX2 files with Basis Universal supercompression, transcoded at load time to BC, ASTC or ETC, for shipping textures beyond what `ext::stb` gives; C API, Apache-2.0 |
+
+Written in Cove instead, as small parts of std or of a game module:
+
+- **A binary heap**, a priority queue among the containers, which std lacks and which pathfinding, event scheduling and timers need.
+- **A\* search** over grids and graphs, generic over the graph, with `Map` and the heap.
+- **A spatial hash or loose grid** for gameplay queries; Box2D and Box3D have their own broadphases, but gameplay code often wants one without physics.
+
+Optional, depending on the game:
+
+- **Recast and Detour** (zlib), the standard for building and querying 3D navigation meshes. C++ only with no C API, so a binding needs a C wrapper in its companion file.
+- **flecs** (C99, MIT), the best-known C entity component system. Its API leans on macros that paste tokens (`ECS_COMPONENT`), a test of Cove's macro calls; generics could give a typed facade instead.
+- **Clay** (layout, zlib) or **Nuklear** (a complete immediate-mode toolkit, public domain or MIT), in C, for in-game menus and player-facing UI, where Dear ImGui aims at developer tools.
+- **pl_mpeg** (one C header, MIT), MPEG-1 video and MP2 audio for cutscenes without FFmpeg.
+- **Tiled and LDtk maps**, whose JSON formats need only `std::json`, so no binding.
+
+Not included: raylib, sokol and GLFW, which overlap SDL3; proprietary platform SDKs such as Steamworks; Assimp, large where cgltf and ufbx cover the formats that matter; and msdfgen, since SDL3_ttf has signed-distance-field fonts.
+
 ## Compiler work for the bindings
 
 Found on 2026-11-21 by probing against SDL3 3.4, SDL3_ttf, SDL3_image, SDL3_mixer OpenGL through epoxy and Vulkan 1.3.275 (on lavapipe), and against a mock of cglm's struct types. Most of it already works: `import c … pkg`, impls on opaque C handles through a typedef or `struct tag`, multiple returns for output parameters, union members, `[[export("name")]]` for entry points C calls by name, epoxy's function-pointer macros, and a facade on `COVE_PATH`, whose C visibility is transitive, so a strict user module still sees SDL's types through it. A cold parse of SDL3 and its three satellites takes about 0.2 s, then the header cache serves it. Four gaps, each decided on 2026-11-21:
