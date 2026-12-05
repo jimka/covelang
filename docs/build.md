@@ -311,7 +311,41 @@ Each line of a name holds twelve fields, separated by tabs:
 | a function or method, otherwise | `address` | `f` in `int (*g)(int) = f;` |
 | otherwise | `read` | `x` in `return x;` |
 
-For `p.sum() + twice(p.x)`, with `sum` a method of `Point` in `geo.cove` and `twice` declared in `calc.h`, three of the lines are, with `|` in place of each tab:
+The `use` lines below and the `span` and `type` examples after them come from the index of one project, whose `source/calc.h` declares `int twice(int x);` on its line 1:
+
+```cove
+// source/geo.cove, lines 1 to 15
+/** A point on the grid. */
+struct Point {
+    int x;
+    int y;
+}
+
+impl Point {
+    int first() const { return self.x; }
+
+    /** The sum of the coordinates. */
+    inline
+    int sum() const {
+        return self.x + self.y;
+    }
+}
+```
+
+```cove
+// source/main.cove, lines 1 to 9
+import c "calc.h";
+import geo { Point };
+
+int main(void) {
+    Point p = {1, 2};
+    int total = p.sum() + twice(p.x);
+
+    return total;
+}
+```
+
+For `p.sum() + twice(p.x)` on line 6 of `main.cove`, three of the lines are, with `|` in place of each tab:
 
 ```text
 use|source/main.cove|6|17|1|variable|source/main.cove|5|11|struct Point|read|
@@ -323,16 +357,16 @@ The lines come file by file, in the order `cove deps` lists the modules, and wit
 
 Each file's names are followed by its `block` lines, a `partial` line for each of its function bodies with a syntax error, and its `dot` lines. After the names of every file come the `binding`, `callable`, `cdecl`, `cname`, `cprivate`, `doc`, `export`, `exported`, `exportstmt`, `hidden`, `impl`, `implements`, `import`, `importentry`, `importstmt`, `item`, `list`, `module`, `qualifier`, `span`, `static`, `tag`, `test`, `type`, `untyped` and `unused` lines below, sorted, then the `member` lines, then the `scope` lines, the `header` lines, the `skip` lines, the `importable` lines, and last the `keyword` lines. An editor reads these lines in place of the text: it parses no source for structure.
 
-A `span` line, seven fields, gives the lines of a declaration: `span`, the place of its name, its first line, the last line of its signature and its last line. A function's first line is that of its declaration's first token, an attribute or `static` included, its signature ends at its declarator's last token, its `)` or `const`, and it ends at its `;` or its body's `}`; a variable's signature ends before its `=`; a struct, union, enum or trait ends at its `}`; a parameter starts at its type. A C declaration that a line names has one from the extent libclang gives it, its signature as long as it is. An editor shows a declaration from its first line to its signature's last, cut where its doc comment, the `doc` line's, starts on that line. For `static int` over `twice(int x) {` on the next line, with its body's `}` three lines further:
+A `span` line, seven fields, gives the lines of a declaration: `span`, the place of its name, its first line, the last line of its signature and its last line. A function's first line is that of its declaration's first token, an attribute or `static` included, its signature ends at its declarator's last token, its `)` or `const`, and it ends at its `;` or its body's `}`; a variable's signature ends before its `=`; a struct, union, enum or trait ends at its `}`; a parameter starts at its type. A C declaration that a line names has one from the extent libclang gives it, its signature as long as it is. An editor shows a declaration from its first line to its signature's last, cut where its doc comment, the `doc` line's, starts on that line. For `sum`, with `inline` on the line above its name and its body's `}` two lines below it:
 
 ```text
-span|source/geo.cove|12|9|11|12|15
+span|source/geo.cove|12|9|11|12|14
 ```
 
-A `type` line, seven fields, gives where the type a declaration is declared with is declared, through pointers, arrays and a function's result: `type`, the place of the declaration's name, then the place of the type's declaration, a struct's, union's or enum's, a typedef's or a type parameter's, the generic struct for an instance. `auto` and `typeof` take the checked type's struct, union or enum. A declaration of a built-in type, as `int (*fp)(Point)`, whose result is `int`, has none. `self`, which Cove declares, has one at its method's `(`, which its uses target. `Self`, in a type or before `::`, names what its impl's head names, a C typedef for `impl box_t` and the C tag for `impl struct box`, and so does `self`'s line; a name whose declaration has no place takes its checked type's. A macro's use, whose type no declaration gives, has its own `type` line at its place, from the type the checker gives it, a function-like macro's call's included. For `Point *p;`:
+A `type` line, seven fields, gives where the type a declaration is declared with is declared, through pointers, arrays and a function's result: `type`, the place of the declaration's name, then the place of the type's declaration, a struct's, union's or enum's, a typedef's or a type parameter's, the generic struct for an instance. `auto` and `typeof` take the checked type's struct, union or enum. A declaration of a built-in type, as `int (*fp)(Point)`, whose result is `int`, has none. `self`, which Cove declares, has one at its method's `(`, which its uses target. `Self`, in a type or before `::`, names what its impl's head names, a C typedef for `impl box_t` and the C tag for `impl struct box`, and so does `self`'s line; a name whose declaration has no place takes its checked type's. A macro's use, whose type no declaration gives, has its own `type` line at its place, from the type the checker gives it, a function-like macro's call's included. For `p`, declared by `Point p = {1, 2};`:
 
 ```text
-type|source/main.cove|5|14|source/geo.cove|2|8
+type|source/main.cove|5|11|source/geo.cove|2|8
 ```
 
 A `callable` line, four fields, gives each value that a use names and that can be called, other than a function or method: a variable, parameter or field whose type reaches a function through any number of arrays and pointers, as `int (*fp)(int)`, `int (*fps[2])(int)` and `int (**pp)(int)` do. It holds `callable` and the place of the value's declaration. `cove query callers` lists such a value's address taken, its value read and the macro arguments that name it, as it does a function's. For `int (*fp)(int) = twice;`:
@@ -607,7 +641,7 @@ source/main.cove:3:5: function total: int total(const Point *p)
 source/main.cove:7:5: function main: int main()
 ```
 
-What an answer cannot follow, it says. For a function `twice` whose address `main` takes, and which a file-scope `int (*g)(int) = twice;` takes too, and a `main` that calls a pointer `fp` and a macro `CALL`:
+What an answer cannot follow, it says. For a function `twice` whose address `main` takes, and which a file-scope `int (*g)(int) = twice;` takes too, and a `main` that calls a pointer `fp` and a macro `CALL` of a header `call.h`:
 
 ```text
 source/main.cove: file scope: takes its address on line 2 (calls through that pointer are not followed)
@@ -617,10 +651,10 @@ source/main.cove:4:5: function main: takes its address on line 7 (calls through 
 
 ```text
 source/main.cove:4:5: function main: int main(void)
-  source/geo.cove:2:5: function twice: takes its address on line 7 (calls through that pointer are not followed)
   source/geo.cove:2:5: function twice: int twice(int x)
+  source/geo.cove:2:5: function twice: takes its address on line 7 (calls through that pointer are not followed)
   source/main.cove:7:11: variable fp: calls through it on line 8: the functions it points to are not followed
-  source/main.cove:1:9: macro CALL: calls on line 9: the calls in its expansion are not followed
+  source/call.h:1:9: macro CALL: calls on line 9: the calls in its expansion are not followed
 ```
 
 A function passed to a macro counts as its expansion uses it, as libclang reads the call ([The editor index](#the-editor-index)): `CALL(twice)` with `#define CALL(f) f(1)` calls `twice`, and where Cove cannot tell the use, as for a C name or a call C rejects, the line says `passes it to a macro on line 9 (what the expansion does with it is not followed)`. A pointer to a function can be called too, so `callers fp` lists its calls, `(*fp)(1)` among them, and the same lines as a function's, with `reads it on line 10 (calls through the value read are not followed)` where its value is read, as in `g = fp;` on that line; so can an array of such pointers, `fps[0](1)`, and a pointer to one, `(*pp)(1)`. The callers of a value that cannot be called are `(none)`.
