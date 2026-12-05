@@ -3,9 +3,10 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::fmt (docs/std/fmt.md): integers checked against snprintf, and floats checked to be the shortest text that reads
-// back, the closest such, with the C library's strtod, strtof and exact printf as the oracle.
+// back, the closest such, with the C library's strtod, strtof and exact printf as the oracle; parsing checked against
+// strtoll, strtoull, strtod and strtof.
 import std::fmt;
-import std::error { OUT_OF_MEMORY, STD };
+import std::error { OUT_OF_MEMORY, INVALID_NUMBER, OUT_OF_RANGE, STD };
 import std::mem { Allocator, AllocatorFunctions };
 import std::string { Str, String, INLINE_CAPACITY };
 import std::types;
@@ -13,6 +14,7 @@ import std::test;
 import std::libc::io as cio;
 import std::libc::string as cstring;
 import std::libc::stdlib;
+import std::libc::math;
 import std::posix::unistd;
 import std::bench;
 import c "sys/wait.h";
@@ -451,11 +453,510 @@ static const AllocatorFunctions refusing_functions = { refuse_allocate, refuse_r
     t.free();
 }
 
-/** The float with the bits `bits` is formatted as is_shortest requires. */
-static bool float_bits_are_shortest(uint64_t bits) { return float_is_shortest(float_from_bits((uint32_t)bits)); }
+/** Whether `e` is success when `code` is 0, else `code` in `STD`. */
+static bool has_code(fmt::Error e, int32_t code) { return code == 0 ? !e.failed() : e.is(code, STD); }
 
-/** The double with the bits `bits` is formatted as is_shortest requires. */
-static bool double_bits_are_shortest(uint64_t bits) { return double_is_shortest(double_from_bits(bits)); }
+/** Checks that parse_int reads `text` in `base` as `value`, with the std code `code`, 0 for success. */
+static void check_parse_int(Str text, int base, int64_t value, int32_t code) {
+    int64_t got, fmt::Error e = fmt::parse_int(text, base);
+    test::checkf(got == value && has_code(e, code), "parse_int(\"%.*s\", %d): %lld, code %d", (int)text.len, text.data,
+                 base, (long long)got, (int)e.code);
+}
+
+/** Checks that parse_uint reads `text` in `base` as `value`, with the std code `code`, 0 for success. */
+static void check_parse_uint(Str text, int base, uint64_t value, int32_t code) {
+    uint64_t got, fmt::Error e = fmt::parse_uint(text, base);
+    test::checkf(got == value && has_code(e, code), "parse_uint(\"%.*s\", %d): %llu, code %d", (int)text.len,
+                 text.data, base, (unsigned long long)got, (int)e.code);
+}
+
+[[test]] void parses_integers() {
+    check_parse_int("42", 10, 42, 0);
+    check_parse_int("-0", 10, 0, 0);
+    check_parse_int("007", 10, 7, 0);
+    check_parse_int("-9223372036854775808", 10, INT64_MIN, 0);
+    check_parse_int("9223372036854775807", 10, INT64_MAX, 0);
+    check_parse_int("9223372036854775808", 10, 0, OUT_OF_RANGE);
+    check_parse_int("-9223372036854775809", 10, 0, OUT_OF_RANGE);
+    check_parse_uint("18446744073709551615", 10, UINT64_MAX, 0);
+    check_parse_uint("18446744073709551616", 10, 0, OUT_OF_RANGE);
+    check_parse_uint("FFffFFffFFffFFff", 16, UINT64_MAX, 0);
+    check_parse_uint("101", 2, 5, 0);
+    check_parse_uint("z", 36, 35, 0);
+    check_parse_uint("2", 2, 0, INVALID_NUMBER);
+    check_parse_uint("0x10", 16, 0, INVALID_NUMBER);
+    check_parse_uint("-1", 10, 0, INVALID_NUMBER);
+    check_parse_uint("-0", 10, 0, INVALID_NUMBER);
+    check_parse_int("+1", 10, 0, INVALID_NUMBER);
+    check_parse_int(" 1", 10, 0, INVALID_NUMBER);
+    check_parse_int("1 ", 10, 0, INVALID_NUMBER);
+    check_parse_int("", 10, 0, INVALID_NUMBER);
+    check_parse_int("-", 10, 0, INVALID_NUMBER);
+    check_parse_int("99999999999999999999x", 10, 0, INVALID_NUMBER);
+}
+
+/** Checks that parse_int reads `value` written in decimal and in hexadecimal as strtoll does. */
+static void int_matches_strtoll(int64_t value) {
+    char text[fmt::BUFFER_SIZE];
+    uint64_t magnitude = value < 0 ? 0 - (uint64_t)value : (uint64_t)value;
+    const char *sign = value < 0 ? "-" : "";
+    int bases[2] = { 10, 16 };
+
+    for (int i = 0; i < 2; i++) {
+        snprintf(text, sizeof(text), bases[i] == 10 ? "%s%llu" : "%s%llx", sign, (unsigned long long)magnitude);
+        int64_t got, fmt::Error e = fmt::parse_int(string::view(text), bases[i]);
+        test::checkf(!e.failed() && got == strtoll(text, nullptr, bases[i]), "parse_int(\"%s\", %d)", text, bases[i]);
+    }
+}
+
+/** Checks that parse_uint reads `value` written in decimal and in hexadecimal as strtoull does. */
+static void uint_matches_strtoull(uint64_t value) {
+    char text[fmt::BUFFER_SIZE];
+    int bases[2] = { 10, 16 };
+
+    for (int i = 0; i < 2; i++) {
+        snprintf(text, sizeof(text), bases[i] == 10 ? "%llu" : "%llx", (unsigned long long)value);
+        uint64_t got, fmt::Error e = fmt::parse_uint(string::view(text), bases[i]);
+        test::checkf(!e.failed() && got == strtoull(text, nullptr, bases[i]), "parse_uint(\"%s\", %d)", text,
+                     bases[i]);
+    }
+}
+
+[[test]] void integers_match_strtoll() {
+    uint64_t power = 1;    // 10^k
+
+    for (int k = 0; k <= 19; k++) {    // 10^19 is the largest power of ten in a uint64_t
+        uint64_t values[3] = { power - 1, power, power + 1 };
+
+        for (int i = 0; i < 3; i++) {
+            uint_matches_strtoull(values[i]);
+
+            if (values[i] <= INT64_MAX) {
+                int_matches_strtoll((int64_t)values[i]);
+                int_matches_strtoll(-(int64_t)values[i]);
+            }
+        }
+
+        power *= k < 19 ? 10 : 1;
+    }
+
+    for (uint64_t i = 0; i < 4096; i++) {    // 4,096 random values, every length from 1 to 20 digits
+        uint64_t bits = random_bits(i) >> (i % 64);
+        uint_matches_strtoull(bits);
+        int64_t v = (int64_t)bits;
+        int_matches_strtoll(i % 2 == 0 || v == INT64_MIN ? v : -v);    // both signs
+    }
+
+    int_matches_strtoll(INT64_MIN);
+}
+
+[[test]] void a_base_must_be_2_to_36() {
+    if (!test::debug_checks()) {    // without asserts, a base below 2 reads no text, and one above 36 its 36 digits
+        check_parse_uint("0", 1, 0, INVALID_NUMBER);
+        check_parse_uint("1", -3, 0, INVALID_NUMBER);
+        check_parse_uint("z", 37, 35, 0);
+        check_parse_uint("!", 37, 0, INVALID_NUMBER);
+        check_parse_int("0", 1, 0, INVALID_NUMBER);
+        check_parse_int("1", -3, 0, INVALID_NUMBER);
+        check_parse_int("-z", 37, -35, 0);
+
+        return;
+    }
+
+    test::expect_abort("base >= 2 && base <= 36");
+    uint64_t value, fmt::Error e = fmt::parse_uint("1", 1);
+    (void)value;
+    (void)e;
+}
+
+/** The bits of the double `x`. */
+static uint64_t bits_of_double(double x) {
+    uint64_t bits;
+    memcpy(&bits, &x, sizeof(bits));
+
+    return bits;
+}
+
+/** The bits of the float `x`. */
+static uint32_t bits_of_float(float x) {
+    uint32_t bits;
+    memcpy(&bits, &x, sizeof(bits));
+
+    return bits;
+}
+
+/** Checks that parse_double reads `text` as the double with the bits of `value`, with the std code `code`. */
+static void check_parse_double(Str text, double value, int32_t code) {
+    double got, fmt::Error e = fmt::parse_double(text);
+    test::checkf(bits_of_double(got) == bits_of_double(value) && has_code(e, code),
+                 "parse_double(\"%.*s\"): %a, code %d", (int)text.len, text.data, got, (int)e.code);
+}
+
+/** Checks that parse_float reads `text` as the float with the bits of `value`, with the std code `code`. */
+static void check_parse_float(Str text, float value, int32_t code) {
+    float got, fmt::Error e = fmt::parse_float(text);
+    test::checkf(bits_of_float(got) == bits_of_float(value) && has_code(e, code), "parse_float(\"%.*s\"): %a, code %d",
+                 (int)text.len, text.data, (double)got, (int)e.code);
+}
+
+[[test]] void parses_documented_doubles() {
+    check_parse_double("0.1", 0.1, 0);
+    check_parse_double("0.30000000000000004", 0.1 + 0.2, 0);
+    check_parse_double("-2.5", -2.5, 0);
+    check_parse_double(".5", 0.5, 0);
+    check_parse_double("5.", 5.0, 0);
+    check_parse_double("1E+16", 1e16, 0);
+    check_parse_double("9007199254740993", 9007199254740992.0, 0);    // 2^53 + 1, a tie, rounds to the even 2^53
+    check_parse_double("4.9406564584124654e-324", 0x1p-1074, 0);
+    check_parse_double("2.2250738585072014e-308", DBL_MIN, 0);
+    check_parse_double("1.7976931348623158e308", DBL_MAX, 0);
+    check_parse_double("1.7976931348623159e308", INFINITY, OUT_OF_RANGE);
+    check_parse_double("1e400", INFINITY, OUT_OF_RANGE);
+    check_parse_double("-1e-400", -0.0, OUT_OF_RANGE);
+    check_parse_double("2.4703282292062327e-324", 0.0, OUT_OF_RANGE);
+    check_parse_double("2.4703282292062328e-324", 0x1p-1074, 0);
+    check_parse_double("0e999999", 0.0, 0);
+    check_parse_double("-0.0e-400", -0.0, 0);
+}
+
+[[test]] void parses_documented_floats() {
+    check_parse_float("0.1", 0.1f, 0);
+    check_parse_float("7.038531e-26", 0x1.5c87fap-84f, 0);    // rounded once; through a double it is 0x1.5c87fcp-84
+    check_parse_float("3.4028234666e38", FLT_MAX, 0);
+    check_parse_float("3.4028236e38", INFINITY, OUT_OF_RANGE);
+    check_parse_float("1.1754942807573642918e-38", 0x1p-126f, 0);
+    check_parse_float("1.1754942807573642917e-38", 0x1.fffffcp-127f, 0);
+    check_parse_float("1e-46", 0.0f, OUT_OF_RANGE);
+    check_parse_float("1.7976931348623158e308", INFINITY, OUT_OF_RANGE);
+}
+
+/** A text and the std code parse_double and parse_float must give for it, 0 for none. */
+struct HardCase {
+    const char *text;
+    int32_t double_code;
+    int32_t float_code;
+}
+
+// Hard cases from fast_float's tests/basictest.cpp at commit 7b546290044a3ad1f44ca7a36f42356048cc4f57 and Rust's
+// library/coretests/tests/num/dec2flt/mod.rs: ties, the edges of the subnormals and of the largest values; and ties
+// found by a model of the parser.
+static const HardCase HARD_CASES[] = {
+    { "9007199254740993.0", 0, 0 },
+    { "1.1754942807573642917e-38", 0, 0 },
+    { "1.1754942807573642918e-38", 0, 0 },
+    { "1.1754947011469036e-38", 0, 0 },
+    { "3.4028234664e38", 0, 0 },
+    { "3.4028234665e38", 0, 0 },
+    { "3.4028234666e38", 0, 0 },
+    { "36893488147419103229.0", 0, 0 },
+    { "101e-33", 0, 0 },
+    { "1e23", 0, 0 },
+    { "2075e23", 0, 0 },
+    { "8713e-23", 0, 0 },
+    { "1.448997445238699", 0, 0 },
+    // Ties for which 10^-1 to 10^-27 need fast_float's rounded-up table entries, the `+ 1` of product_approximation.
+    { "49373572665466795e-1", 0, 0 },
+    { "340052760722698475e-2", 0, 0 },
+    { "2189302079714856875e-3", 0, 0 },
+    { "21076375732421875e-13", 0, 0 },
+    { "1889008984375e-7", 0, 0 },
+    { "1.7976931348623158e308", 0, OUT_OF_RANGE },
+    { "1.7976931348623158079e308", 0, OUT_OF_RANGE },
+    { "1.797693134862315700000000000000001e308", 0, OUT_OF_RANGE },
+    { "2.4703282292062328e-324", 0, OUT_OF_RANGE },
+    { "0.2470328229206232721e-323", 0, OUT_OF_RANGE },
+    { "3e-324", 0, OUT_OF_RANGE },
+    { "-2.2222222222223e-322", 0, OUT_OF_RANGE },
+    { "2.2250738585072013e-308", 0, OUT_OF_RANGE },
+    { "2.2250738585072009e-308", 0, OUT_OF_RANGE },
+    { "0.2225073858507201136e-307", 0, OUT_OF_RANGE },
+    { "0.2225073858507201137e-307", 0, OUT_OF_RANGE },
+    { "3.40282357e38", 0, OUT_OF_RANGE },
+    { "3.4028236e38", 0, OUT_OF_RANGE },
+    { "123456789.34567e250", 0, OUT_OF_RANGE },
+    { "943794359898089732078308743689303290943794359843568973207830874368930329.", 0, OUT_OF_RANGE },
+    { "91e-324", 0, OUT_OF_RANGE },
+    { "13245643e-320", 0, OUT_OF_RANGE },
+    { "2.22507385851e-308", 0, OUT_OF_RANGE },
+    { "1.8e308", OUT_OF_RANGE, OUT_OF_RANGE },
+    { "2e30000000000000000", OUT_OF_RANGE, OUT_OF_RANGE },
+    { "1.7976931348623159e308", OUT_OF_RANGE, OUT_OF_RANGE },
+    { "1.7976931348623158080e308", OUT_OF_RANGE, OUT_OF_RANGE },
+    { "2.4703282292062327e-324", OUT_OF_RANGE, OUT_OF_RANGE },
+    { "0.2470328229206232720e-323", OUT_OF_RANGE, OUT_OF_RANGE },
+    { "1e-325", OUT_OF_RANGE, OUT_OF_RANGE },
+    { "1e-500", OUT_OF_RANGE, OUT_OF_RANGE },
+    { "1.7976931348624e308", OUT_OF_RANGE, OUT_OF_RANGE },
+    // 2^1024 - 2^970, halfway between DBL_MAX and 2^1024, a tie that rounds to infinity, and one less, DBL_MAX.
+    {
+        "1797693134862315807937289714053034150799341327100378269361737789804449682927647509466490179775872070963"
+        "3028641669288791094655554785194040263065748867150582068190890200070838367627385484581771153176447573027"
+        "0069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792",
+        OUT_OF_RANGE,
+        OUT_OF_RANGE,
+    },
+    {
+        "1797693134862315807937289714053034150799341327100378269361737789804449682927647509466490179775872070963"
+        "3028641669288791094655554785194040263065748867150582068190890200070838367627385484581771153176447573027"
+        "0069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497791",
+        0,
+        OUT_OF_RANGE,
+    },
+};
+
+[[test]] void parses_hard_cases() {
+    for (size_t i = 0; i < sizeof(HARD_CASES) / sizeof(HARD_CASES[0]); i++) {
+        const char *text = HARD_CASES[i].text;
+        check_parse_double(string::view(text), strtod(text, nullptr), HARD_CASES[i].double_code);
+        check_parse_float(string::view(text), strtof(text, nullptr), HARD_CASES[i].float_code);
+    }
+}
+
+[[test]] void rejects_what_is_not_a_number() {
+    const char *texts[] = {
+        "+1", " 1", "1 ", "1_000", "1'000", "0x1p3", "INF", "infinity", "nan(1)", "", "-", ".", "e5", "1e", "1e+",
+        "--1", "1.2.3", "1e5.0",
+    };
+
+    for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); i++) {
+        Str text = string::view(texts[i]);
+        check_parse_double(text, 0.0, INVALID_NUMBER);
+        check_parse_float(text, 0.0f, INVALID_NUMBER);
+        check_parse_int(text, 10, 0, INVALID_NUMBER);
+        check_parse_uint(text, 10, 0, INVALID_NUMBER);
+    }
+}
+
+[[test]] void parses_special_values() {
+    double nan = __builtin_nan("");
+
+    check_parse_double("inf", INFINITY, 0);
+    check_parse_double("-inf", -INFINITY, 0);
+    check_parse_double("nan", nan, 0);
+    check_parse_double("-nan", -nan, 0);
+    check_parse_double("-0", -0.0, 0);
+    check_parse_double("0", 0.0, 0);
+
+    check_parse_float("inf", INFINITY, 0);
+    check_parse_float("-inf", -INFINITY, 0);
+    check_parse_float("nan", (float)nan, 0);
+    check_parse_float("-nan", -(float)nan, 0);
+    check_parse_float("-0", -0.0f, 0);
+    check_parse_float("0", 0.0f, 0);
+}
+
+[[test]] void long_inputs_round_exactly() {
+    // 2^-1075, half the smallest subnormal double: its 752 significant digits, then zeros, which are dropped.
+    char half[1200];    // `%.1100Le`'s 1,107 bytes and the null
+    snprintf(half, sizeof(half), "%.1100Le", ldexpl(1.0L, -1075));
+    char *exponent = strchr(half, 'e');
+    test::require(exponent != nullptr && strcmp(exponent, "e-324") == 0);
+    size_t digits = (size_t)(exponent - half);
+
+    while (half[digits - 1] == '0') {
+        digits--;
+    }
+
+    test::equal<size_t>(digits, 753);    // 752 digits and the point
+    char text[2400];    // the digits, 1,001 more and the exponent
+    snprintf(text, sizeof(text), "%.*se-324", (int)digits, half);
+    check_parse_double(string::view(text), 0.0, OUT_OF_RANGE);    // the tie rounds to even, 0
+
+    memset(text + digits, '0', 1000);
+    snprintf(text + digits + 1000, sizeof(text) - digits - 1000, "1e-324");
+    check_parse_double(string::view(text), 0x1p-1074, 0);    // just above the tie
+
+    snprintf(text, sizeof(text), "%.*s", (int)digits, half);
+    text[digits - 1] = (char)(text[digits - 1] - 1);
+    memset(text + digits, '9', 1000);
+    snprintf(text + digits + 1000, sizeof(text) - digits - 1000, "e-324");
+    check_parse_double(string::view(text), 0.0, OUT_OF_RANGE);    // just below the tie
+
+    memcpy(text, "0.", 2);
+    memset(text + 2, '0', 400);
+    snprintf(text + 402, sizeof(text) - 402, "1");
+    check_parse_double(string::view(text), 0.0, OUT_OF_RANGE);    // 10^-401
+
+    text[0] = '1';
+    memset(text + 1, '0', 400);
+    text[401] = '\0';
+    check_parse_double(string::view(text), INFINITY, OUT_OF_RANGE);    // 10^400
+}
+
+enum : size_t {
+    ROUND_TEXTS = 7,      // the most texts one round of generated_texts gives
+    TEXT_SIZE = 1024,     // a text of `%.800Le` with one more digit, and the null
+};
+
+/** The texts one round of generated_texts gives. */
+struct RoundTexts {
+    char text[ROUND_TEXTS][TEXT_SIZE];    // the texts
+    size_t count;                         // how many of them there are
+}
+
+/**
+ * The texts of round `r`, from a fixed seed: a random double as `%.17g` and `%.25e`; the halfway point between it and
+ * the next double up, exactly, as `%.800Le` of a long double, and that text with a `1` after its digits; the halfway
+ * point between a random float and the next float up as `%.120e`, and that text with a `1` after its digits; and 1 to
+ * 25 random digits with an exponent from -360 to 339. A value that is not finite, or a halfway point above the largest
+ * finite value, gives no texts.
+ */
+static void generated_texts(uint64_t r, RoundTexts *round) {
+    uint64_t seed = r * 32;    // 32 numbers of random_bits per round: three, and one per digit, at most 25
+    double x = double_from_bits(random_bits(seed));
+    float y = float_from_bits((uint32_t)random_bits(seed + 1));
+    round.count = 0;
+
+    if (isfinite(x)) {
+        snprintf(round.text[round.count++], TEXT_SIZE, "%.17g", x);
+        snprintf(round.text[round.count++], TEXT_SIZE, "%.25e", x);
+        long double half = ((long double)x + (long double)nextafter(x, INFINITY)) / 2;    // exact in a long double
+
+        if (isfinite(half)) {    // not above DBL_MAX, whose next value up is infinity
+            char *text = round.text[round.count++];
+            snprintf(text, TEXT_SIZE, "%.800Le", half);
+            char *e = strchr(text, 'e');
+            char *above = round.text[round.count++];
+            snprintf(above, TEXT_SIZE, "%.*s1%s", (int)(e - text), text, e);
+        }
+    }
+
+    double half_float = ((double)y + (double)nextafterf(y, INFINITY)) / 2;    // exact in a double
+
+    if (isfinite(half_float)) {
+        char *text = round.text[round.count++];
+        snprintf(text, TEXT_SIZE, "%.120e", half_float);
+        char *e = strchr(text, 'e');
+        snprintf(round.text[round.count++], TEXT_SIZE, "%.*s1%s", (int)(e - text), text, e);    // past 114 digits
+    }
+
+    uint64_t lengths = random_bits(seed + 2);
+    int n = 1 + (int)(lengths % 25);
+    char *digits = round.text[round.count++];
+
+    for (int k = 0; k < n; k++) {
+        digits[k] = (char)('0' + random_bits(seed + 3 + (uint64_t)k) % 10);
+    }
+
+    snprintf(digits + n, TEXT_SIZE - (size_t)n, "e%d", (int)(lengths / 25 % 700) - 360);
+}
+
+enum : uint64_t { GENERATED_ROUNDS = 4096 };    // rounds of generated_texts in each sample test, about 28,000 texts
+
+/**
+ * The std code a parser must give for `text`, whose value it read as `value`: OUT_OF_RANGE for infinity, or for zero
+ * from a significand with a digit that is not 0; else 0. `text` is a finite decimal.
+ */
+static int32_t expected_code(const char *text, double value) {
+    bool nonzero = false;
+
+    for (const char *p = text; *p != '\0' && *p != 'e'; p++) {
+        nonzero |= *p >= '1' && *p <= '9';
+    }
+
+    return isinf(value) || (value == 0 && nonzero) ? OUT_OF_RANGE : 0;
+}
+
+[[test]] void generated_texts_match_strtod() {
+    RoundTexts round;
+
+    for (uint64_t r = 0; r < GENERATED_ROUNDS; r++) {
+        generated_texts(r, &round);
+
+        for (size_t i = 0; i < round.count; i++) {
+            Str text = string::view(round.text[i]);
+            double d, fmt::Error de = fmt::parse_double(text);
+            float f, fmt::Error fe = fmt::parse_float(text);
+            double want = strtod(round.text[i], nullptr);
+            float fwant = strtof(round.text[i], nullptr);
+            test::checkf(bits_of_double(d) == bits_of_double(want) && has_code(de, expected_code(round.text[i], want)),
+                         "double %s", round.text[i]);
+            test::checkf(bits_of_float(f) == bits_of_float(fwant) && has_code(fe, expected_code(round.text[i], fwant)),
+                         "float %s", round.text[i]);
+        }
+    }
+}
+
+[[test]] void exact_path_matches_strtod() {
+    RoundTexts round;
+
+    for (uint64_t r = 0; r < GENERATED_ROUNDS; r++) {
+        generated_texts(r, &round);
+
+        for (size_t i = 0; i < round.count; i++) {
+            fmt::DecimalText d, bool valid = fmt::scan_decimal(string::view(round.text[i]));
+            double want = strtod(round.text[i], nullptr);
+            float fwant = strtof(round.text[i], nullptr);
+            test::require(valid);
+
+            if (want != 0 && fabs(want) < 1.7e308) {    // nonzero, below where the largest double's tie lies
+                uint64_t sign = (uint64_t)d.negative << 63;
+                uint64_t bits = sign | fmt::exact_bits(&d, &fmt::DOUBLE_FORMAT);
+                test::checkf(bits == bits_of_double(want), "double %s", round.text[i]);
+            }
+
+            if (fwant != 0 && fabsf(fwant) < 3.4e38f) {
+                uint64_t sign = (uint64_t)d.negative << 31;
+                uint64_t bits = sign | fmt::exact_bits(&d, &fmt::FLOAT_FORMAT);
+                test::checkf(bits == bits_of_float(fwant), "float %s", round.text[i]);
+            }
+        }
+    }
+}
+
+/** Whether `got` is `want`, bit for bit, or both are NaNs with the same sign bit. */
+static bool same_double(double got, double want) {
+    return bits_of_double(got) == bits_of_double(want) || (isnan(got) && isnan(want) && signbit(got) == signbit(want));
+}
+
+/** Whether format_double's text of `x` parses back to `x`, with no error. */
+static bool double_reads_back(double x) {
+    char text[fmt::BUFFER_SIZE];
+    size_t len = fmt::format_double(text, x);
+    double got, fmt::Error e = fmt::parse_double((Str){ text, len });
+
+    return !e.failed() && same_double(got, x);
+}
+
+/** Whether format_float's text of `x` parses back to `x`, with no error. */
+static bool float_reads_back(float x) {
+    char text[fmt::BUFFER_SIZE];
+    size_t len = fmt::format_float(text, x);
+    float got, fmt::Error e = fmt::parse_float((Str){ text, len });
+
+    return !e.failed() && same_double(got, x);
+}
+
+[[test]] void parsing_reverses_formatting() {
+    for (uint64_t i = 0; i < 65536; i++) {    // the doubles of double_sample_is_shortest
+        double x = double_from_bits(random_bits(i));
+        test::checkf(double_reads_back(x), "%a", x);
+    }
+
+    for (uint64_t bits = 0; bits <= UINT32_MAX; bits += 65521) {    // the floats of float_sample_is_shortest
+        float x = float_from_bits((uint32_t)bits);
+        test::checkf(float_reads_back(x), "bits 0x%08llx", (unsigned long long)bits);
+    }
+
+    for (int e = -1074; e <= 1023; e++) {    // every positive power of two of either type, as the samples have
+        test::checkf(double_reads_back(ldexp(1.0, e)), "2^%d", e);
+        test::checkf(e < -149 || e > 127 || float_reads_back(ldexpf(1.0f, e)), "2^%d as a float", e);
+    }
+}
+
+/** The float with the bits `bits` is formatted as is_shortest requires, and its text parses back to it. */
+static bool float_bits_are_shortest(uint64_t bits) {
+    float x = float_from_bits((uint32_t)bits);
+
+    return float_is_shortest(x) && float_reads_back(x);
+}
+
+/** The double with the bits `bits` is formatted as is_shortest requires, and its text parses back to it. */
+static bool double_bits_are_shortest(uint64_t bits) {
+    double x = double_from_bits(bits);
+
+    return double_is_shortest(x) && double_reads_back(x);
+}
 
 /** `i` itself: the bits of the `i`-th float. */
 static uint64_t same_bits(uint64_t i) { return i; }
@@ -554,6 +1055,59 @@ static void check_in_workers(uint64_t count, uint64_t (*bits_of)(uint64_t i), bo
                 int len = snprintf(out, sizeof(out), "%.17g", values[i % 1024]);
                 bench::keep(out);
                 bench::keep(&len);
+            }
+        }
+    }
+}
+
+[[bench]] void parse_double_against_strtod() {
+    char texts[1024][fmt::BUFFER_SIZE];    // as format_int_against_snprintf's values
+    size_t lengths[1024];
+
+    for (uint64_t i = 0; i < 1024; i++) {
+        lengths[i] = fmt::format_double(texts[i], double_from_bits(random_bits(i)));
+    }
+
+    bench::Bench b = bench::compare("parse_double", "strtod");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        if (b.variant() == 0) {
+            for (size_t i = 0; i < n; i++) {
+                double x, fmt::Error e = fmt::parse_double((Str){ texts[i % 1024], lengths[i % 1024] });
+                bench::keep(&x);
+                bench::keep(&e);
+            }
+        } else {
+            for (size_t i = 0; i < n; i++) {
+                double x = strtod(texts[i % 1024], nullptr);
+                bench::keep(&x);
+            }
+        }
+    }
+}
+
+[[bench]] void parse_int_against_strtoll() {
+    char texts[1024][fmt::BUFFER_SIZE];    // as format_int_against_snprintf's values
+    size_t lengths[1024];
+
+    for (uint64_t i = 0; i < 1024; i++) {
+        int64_t v = (int64_t)(random_bits(i) >> (i % 64));    // every length from 1 to 19 digits
+        lengths[i] = fmt::format_int(texts[i], i % 2 == 0 ? v : -v);
+    }
+
+    bench::Bench b = bench::compare("parse_int", "strtoll");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        if (b.variant() == 0) {
+            for (size_t i = 0; i < n; i++) {
+                int64_t x, fmt::Error e = fmt::parse_int((Str){ texts[i % 1024], lengths[i % 1024] }, 10);
+                bench::keep(&x);
+                bench::keep(&e);
+            }
+        } else {
+            for (size_t i = 0; i < n; i++) {
+                long long x = strtoll(texts[i % 1024], nullptr, 10);
+                bench::keep(&x);
             }
         }
     }

@@ -93,6 +93,8 @@ http: Invalid argument
 | `UNKNOWN` | std's code 3: a failure whose reason is not known, such as one that left `errno` at 0 |
 | `INVALID_ENCODING` | std's code 4: UTF-16 or UTF-32 input that is not well formed ([std::text::simdutf](text.md#stdtextsimdutf)) |
 | `INVALID_BASE64` | std's code 5: base64 input that does not decode ([std::text::simdutf](text.md#stdtextsimdutf)) |
+| `INVALID_NUMBER` | std's code 6: a text that is not a number ([std::fmt](fmt.md#parsing-numbers)) |
+| `OUT_OF_RANGE` | std's code 7: a number the type cannot hold ([std::fmt](fmt.md#parsing-numbers)) |
 | `int32_t`, `uint32_t` | `stdint.h`'s own, passed on |
 
 | Function | Does | Cost | Result |

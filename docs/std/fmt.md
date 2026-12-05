@@ -3,10 +3,11 @@
 [The standard library](README.md)
 
 `std::fmt` writes numbers as text: integers in decimal, and floats and doubles as the shortest decimal that reads back
-as the same value. It writes into a buffer the caller gives, or appends to a [`String`](string.md). Nothing allocates
-but a `String`'s growth, nothing reads the locale, and no format string is parsed. `import std::fmt;` gives the
-functions below as `fmt::name`, and passes on `size_t`, unqualified and as `fmt::size_t`, and `std::error`'s `Error` as
-`fmt::Error`, with its methods.
+as the same value. It writes into a buffer the caller gives, or appends to a [`String`](string.md). It also reads
+numbers back from a [`Str`](string.md): integers in a base, and floats correctly rounded ([Parsing
+numbers](#parsing-numbers)). Nothing allocates but a `String`'s growth, nothing reads the locale, and no format string
+is parsed. `import std::fmt;` gives the functions below as `fmt::name`, and passes on `size_t`, `int64_t` and
+`uint64_t`, unqualified and as `fmt::size_t` and so on, and `std::error`'s `Error` as `fmt::Error`, with its methods.
 
 ```cove
 // numbers.cove
@@ -102,7 +103,7 @@ A caller who needs a C or Cove float literal, where `100` would be an integer, c
 | --- | --- |
 | `format_uint` | a `clz`, a multiply, a table compare, then a 2-byte copy and a divide by 100 (a multiply and a shift) per two digits; no allocation, locale or check |
 | `format_int` | `format_uint` plus a sign test and a store |
-| `format_double` | the bit split; for a normal value, two 64×64→128-bit multiplies against a 9,888-byte table of powers of ten, one more by 10, and a few compares; the digits by three multiplies per 8 of them; copies of at most 17 bytes; a subnormal adds a multiply by 10 per digit it lacks |
+| `format_double` | the bit split; for a normal value, two 64×64→128-bit multiplies against a 10,672-byte table of powers of ten, one more by 10, and a few compares; the digits by three multiplies per 8 of them; copies of at most 17 bytes; a subnormal adds a multiply by 10 per digit it lacks |
 | `format_float` | as `format_double`, with one 64×64→128-bit multiply against the table and a 64-bit one by 10 |
 | `append_*` | the `format_` function into a buffer on the stack, then `String::append`, which allocates only to grow, doubling |
 | importing `std::fmt` | the table links into the executable unless link-time optimization drops it unused, as the release profile's default `lto = true` does; nothing runs at startup |
@@ -141,8 +142,131 @@ and 2^30 random doubles, forking one worker per CPU:
 cd tests/std && cove test --bench --filter fmt_test::check_
 ```
 
-On a machine with 24 CPUs, every float took 2 minutes 41 seconds and the doubles 1 minute 20 seconds; a `cove test
+On a machine with 24 CPUs, with each text also parsed back ([How parsing is checked](#how-parsing-is-checked)), every
+float took 3 minutes 16 seconds and the doubles 1 minute 27 seconds; a `cove test
 --bench` without a filter in `tests/std` runs them too. The conversion assumes a little-endian target, as x86-64 and
 AArch64 are; a big-endian build stops with an error that says so.
 
-Number parsing, which returns a value and an `Error`, comes in a later version of this module.
+## Parsing numbers
+
+Four functions read a whole `Str` as a number and return the value, then an `Error`. A string literal converts to
+`Str` where the call wants one, so `fmt::parse_int("42", 10)` works; a `String` passes `s.as_str()`.
+
+```cove
+// parsing.cove
+import std::fmt;
+import std::io;
+import std::types;
+
+int main() {
+    int64_t count, fmt::Error e = fmt::parse_int("16", 10);
+    double avogadro, fmt::Error f = fmt::parse_double("6.02e23");
+
+    if (e.failed() || f.failed()) {
+        return 1;
+    }
+
+    io::printf("%lld %g\n", (long long)count, avogadro);
+
+    return 0;
+}
+```
+
+It prints:
+
+```console
+16 6.02e+23
+```
+
+| Function | Does |
+| --- | --- |
+| `parse_int(text, base)` | the `int64_t` that all of `text` spells in `base`, 2 to 36: an optional `-`, then digits, the letters past 9 in either case |
+| `parse_uint(text, base)` | as `parse_int`, for `uint64_t`, with no sign |
+| `parse_double(text)` | the `double` nearest the decimal number all of `text` spells, half to even |
+| `parse_float(text)` | as `parse_double`, for a `float`, rounded once, straight to `float` |
+
+The whole `Str` must be the number: anything before or after it is an error, and the functions do not report how much
+they read. A tokenizer finds a number's end first, then parses that slice. No prefix is read (`0x`, `0b`, `0`), so the
+caller strips it and passes the base. A base outside 2 to 36 fails an `assert` in builds with asserts; without them,
+a base below 2 reads no text, and one above 36 reads the 36 digits in that base.
+
+### The grammar of a float
+
+The grammar is C's decimal floating constant without a suffix, with a leading `-`, and every text `format_double` and
+`format_float` write, so parsing a formatted value gives the value back:
+
+```text
+float    = ["-"] ( digits ["." [digits]] | "." digits ) [ ("e" | "E") ["+" | "-"] digits ]
+         | ["-"] ( "inf" | "nan" )
+digits   = "0".."9" { "0".."9" }
+```
+
+| Text | `parse_double` | Why |
+| --- | --- | --- |
+| `"1.5"`, `".5"`, `"5."` | 1.5, 0.5, 5 | C's forms: digits on either side of the point |
+| `"1e+16"`, `"1E16"` | 1e16 | an exponent sign, either case of `e` |
+| `"-0"` | -0.0 | the sign stays |
+| `"inf"`, `"-nan"` | infinity, a NaN with its sign bit set | what `format_double` writes |
+| `"+1"`, `" 1"`, `"1 "` | `INVALID_NUMBER` | no `+`, no whitespace |
+| `"1_000"`, `"1'000"`, `"0x1p3"` | `INVALID_NUMBER` | no separators, no hexadecimal floats |
+| `"INF"`, `"infinity"`, `"nan(1)"` | `INVALID_NUMBER` | only the two lowercase words `format_double` writes |
+| `""`, `"-"`, `"."`, `"e5"`, `"1e"`, `"1e+"` | `INVALID_NUMBER` | a significand needs a digit; an exponent needs a digit |
+
+Leading zeros are read (`"007"` is 7, `"0.0010"` is 0.001). An exponent of any length is read; its value stops growing
+at 2^59, which still sends every such text to zero or infinity. `nan` is the default quiet NaN, the one
+`__builtin_nan("")` gives.
+
+### Results and errors
+
+The two codes are `std::error`'s, in its domain `STD` ([std::error](error.md)):
+
+| Case | Integers | Floats |
+| --- | --- | --- |
+| success | the value, `(Error){}` | the value, `(Error){}` |
+| not a number: `INVALID_NUMBER` | 0 | 0.0 |
+| too large: `OUT_OF_RANGE` | 0 | infinity, with the text's sign |
+| not 0 but rounds to zero: `OUT_OF_RANGE` | (cannot happen) | zero, with the text's sign |
+
+`INVALID_NUMBER` wins over `OUT_OF_RANGE`: `"99999999999999999999x"` is `INVALID_NUMBER`. A float's value on
+`OUT_OF_RANGE` is the one IEEE rounding gives, as `strtod` returns it. A subnormal result is a value, not an error, and
+a text of zeros, as `"0e999999"`, is zero with no error.
+
+### Cost of parsing
+
+| Function | Cost |
+| --- | --- |
+| `parse_uint` | one pass; per digit a digit test and a 64×64→128-bit multiply-add; no allocation or locale; the base `assert` in builds with asserts |
+| `parse_int` | `parse_uint`'s, plus a sign test |
+| `parse_double` | one pass over the text, eight digits per step after the point (SWAR: a test and three multiplies); one 64×64→128-bit multiply against the table of powers of ten, a second when the first's low bits are all ones; no allocation, locale or floating-point instruction. More than 19 significant digits: a second such conversion, and when the two differ, the exact path: 1 KB of stack and big-integer arithmetic over at most 769 digits, about 2.5 µs for 781-digit texts near a halfway point, where glibc's `strtod` takes 0.6 µs |
+| `parse_float` | as `parse_double`, with at most 114 digits on the exact path |
+| importing `std::fmt` | the table of powers of ten holds 667 powers, from 10^-342 to 10^324, 10,672 bytes, which parsing shares with formatting |
+
+Against `strtod` and `strtoll`, `cove test --bench --filter against_strto` in the repository's `tests/std` printed,
+with clang 20 on one machine, for 1,024 doubles of random bits written by `format_double` and 1,024 integers of every
+length:
+
+```console
+parse_double                    18.35 ns/op  ±1.0%
+strtod                          87.91 ns/op  ±2.5%  4.79x parse_double
+parse_int                        9.34 ns/op  ±0.3%
+strtoll                         11.44 ns/op  ±1.6%  1.23x parse_int
+```
+
+### How parsing is checked
+
+The float conversion is a port of [fast_float](https://github.com/fastfloat/fast_float) by Daniel Lemire and its other
+authors: its scanner and its Eisel–Lemire conversion, which multiplies the significand by a 128-bit power of ten and
+needs no fallback for up to 19 significant digits (Noble Mushtak and Daniel Lemire, "Fast Number Parsing Without
+Fallback", 2023). It is ported from commit `7b54629` under the Boost Software License 1.0, whose notice heads
+`lib/std/fmt.cove` beside Żmij's. fast_float's Clinger fast path is left out, so the result never depends on the
+floating-point rounding mode. A text with more than 19 significant digits is read as its first 19, and when those and
+the next number up round apart, an exact division of big integers decides, reading at most 769 significant digits for
+a `double` and 114 for a `float`: every point halfway between two values has fewer, so the digits after them only say
+whether the value is above such a point.
+
+The tests compare every result with glibc's `strtod`, `strtof`, `strtoll` and `strtoull`, bit for bit: the tables
+above, hard cases from fast_float's and Rust's tests, about 28,000 generated texts (random doubles at 17 and 26
+digits, the exact halfway points between neighbouring doubles and floats, those points with a `1` after their digits,
+and random digit strings), with their errors, the exact path alone on the same texts, and `parse_double(format_double(x))` on the
+formatting samples. The opt-in checks above also parse every formatted text back, so all 2^32 floats are checked in
+both directions.

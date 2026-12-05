@@ -33,6 +33,8 @@ enum : int32_t {
     UNKNOWN = 3,             // a failure whose reason is not known, such as one that left errno at 0
     INVALID_ENCODING = 4,    // UTF-16 or UTF-32 input that is not well formed
     INVALID_BASE64 = 5,      // base64 input that does not decode
+    INVALID_NUMBER = 6,      // a text that is not a number
+    OUT_OF_RANGE = 7,        // a number the type cannot hold
 };
 
 /**
@@ -56,6 +58,8 @@ const char *message(Error e) {
         [UNKNOWN] = "unknown error",
         [INVALID_ENCODING] = "invalid encoding",
         [INVALID_BASE64] = "invalid base64",
+        [INVALID_NUMBER] = "invalid number",
+        [OUT_OF_RANGE] = "out of range",
     };
     // The longest text the format below can give, so that snprintf never truncates.
     static thread_local char generic[sizeof("error -2147483648 in domain 4294967295")];
