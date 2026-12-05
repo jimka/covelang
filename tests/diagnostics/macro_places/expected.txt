@@ -1,4 +1,5 @@
 main.cove:34:12: warning: Cove cannot tell which of the definitions of 'V' is in effect here, so where a module that defines it otherwise reads this text, Cove gives it its last definition, 'V 2' (spec 2.4)
+main.cove:44:23: warning: Cove cannot tell which of the definitions of 'V' is in effect here, so where a module that defines it otherwise reads this text, Cove gives it its last definition, 'V 2' (spec 2.4)
 main.cove:18:22: error: argument 1 of 'take_long' has type 'int', and its [[exact]] parameter of type 'long' takes no conversion (spec 7.13)
 main.cove:26:14: error: 'struct P' has no member named 'foo'
 main.cove:30:12: warning: Cove cannot tell which of the definitions of 'F' is in effect here, so it does not check this call's arguments (spec 2.4)

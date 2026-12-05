@@ -31,6 +31,12 @@ enum class SymbolKind : uint8_t {
     Trait,
 };
 
+/** A function or variable that a file-scope declaration names (Symbol::declaration_uses). */
+struct DeclarationUse {
+    Symbol *sym = nullptr;
+    bool initializer = false;  // named in the initializer, which only a definition prints, not in the type or signature
+};
+
 /** A top-level declaration of a module. Locals are not symbols; they keep their source names. */
 struct Symbol {
     SymbolKind kind = SymbolKind::Variable;
@@ -63,8 +69,25 @@ struct Symbol {
     TagKind tag_kind = TagKind::Struct;
     TagDecl *tag_def = nullptr;
 
-    /** Typedef, Tag, EnumConstant: the top-level group that defines it, which the backend places in the types header. */
+    /**
+     * Typedef, Tag, EnumConstant, and a file-scope `constexpr` object: the top-level group that defines it, which the
+     * backend places in the types header, a constant only when is_types_header_constant.
+     */
     DeclGroup *type_group = nullptr;
+
+    /**
+     * Function, Variable: the functions and variables, constants included, that its type or signature and its
+     * initializer name, in order, as name resolution finds them; its module's declarations are printed in their order
+     * (spec 2.3, 7.4).
+     */
+    std::vector<DeclarationUse> declaration_uses;
+
+    /**
+     * Variable, a file-scope `constexpr` object defined in place: the first Cove function or variable its type or
+     * initializer names or impl function it calls, directly or through another constant, which keeps it out of the
+     * types header (place_constants, spec 7.4).
+     */
+    Ident object_use;
 
     /** Function: the impl block that defines it, or null for a top-level function. */
     ImplInfo *impl = nullptr;
@@ -100,7 +123,16 @@ struct Symbol {
      * a named variadic parameter, which C compilers do not inline (spec 7.6).
      */
     bool is_exported_inline() const;
+
+    /** A file-scope `constexpr` object: static, as its internal linkage in C makes it (spec 2.2). */
+    bool is_constexpr_object() const;
+
+    /** A file-scope `constexpr` object that its import cycle's types header defines (place_constants, spec 7.4). */
+    bool is_types_header_constant() const;
 };
+
+/** The file-scope `constexpr` object `group` declares, or null (spec 7.4). */
+Symbol *defined_constant(const DeclGroup &group);
 
 /** A name an import binds unqualified (spec 2.5): what it names and what binds it. */
 struct ImportBinding {

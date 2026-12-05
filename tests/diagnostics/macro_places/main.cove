@@ -37,3 +37,9 @@ inline int restored(void) {
 int spelled(void) {
     return pastes::spell<int>(1) + pastes::wide<int>(2);
 }
+
+static int scratch[2];
+
+// Other modules read a constant's text only where its types header defines it, when it names no variable.
+constexpr int SHOWN = V;
+constexpr int KEPT = V + (int)sizeof(scratch);

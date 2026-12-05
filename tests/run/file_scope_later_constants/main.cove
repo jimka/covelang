@@ -1,0 +1,121 @@
+// A constant that names only types and constants may stand anywhere in its module, as its import cycle's types header
+// defines it after what it needs; one that names a variable is defined among the module's declarations, after what
+// it names and before what names it (spec 2.3, 7.4); the prototypes of the copies a definition there calls come
+// before it. A call of an impl function, through `.` or an operator, defines a constant in place too, a call through a
+// function pointer member does not.
+import geo;
+import ring;
+import std::io;
+import std::ops;
+import std::types;
+
+int first(void) {
+    return LATER;
+}
+
+size_t above(void) {
+    tallies[1] = 2;
+
+    return COLOR_COUNT + sizeof(SHADES) / sizeof(SHADES[0]) + (size_t)tallies[1];
+}
+
+constexpr int SUM = LATER + (int)ROWS;
+constexpr int LATER = 5;
+constexpr size_t ROWS = 3;
+constexpr Point ORIGIN = { 1, 2 };
+constexpr int MARKS[ROWS] = { [LAST] = 7 };
+constexpr int LAST = 2;
+
+typedef int Row[ROWS];
+
+struct Grid {
+    Row rows[ROWS];
+}
+
+struct Holder {
+    ring::Ring r;
+    geo::Big big;
+    geo::Box<char> box;
+}
+
+struct Point {
+    int x;
+    int y;
+}
+
+int table[ROWS];
+
+static const char *NAMES[] = { "a", "b", "c" };
+constexpr size_t NAME_COUNT = sizeof(NAMES) / sizeof(NAMES[0]);
+static int counts[NAME_COUNT] = { 1 };
+
+int primes[] = { 2, 3, 5, 7 };
+constexpr size_t PRIME_COUNT = sizeof(primes) / sizeof(primes[0]);
+constexpr size_t TWICE = PRIME_COUNT * 2;
+
+constexpr size_t COLOR_COUNT = sizeof(COLORS) / sizeof(COLORS[0]);
+static const int COLORS[] = { 1, 2, 3, 4 };
+static int SHADES[] = { 5, 6 };
+static int tallies[3];
+
+int one<T>(void) {
+    return (int)sizeof(T);
+}
+
+static int (*SIZERS[])(void) = { &one<long>, &one<char> };
+constexpr size_t RESULT_SIZE = sizeof(one<short>());
+static int sized[sizeof(one<int>())];
+
+constexpr size_t TOTAL_SIZE = sizeof((Meters){ 1 } + (Meters){ 2 });
+constexpr size_t SCALED_SIZE = sizeof(((Meters){ 1 }).scaled(2));
+constexpr size_t DOUBLED = METHOD_SIZE * 2;
+constexpr auto METHOD_SIZE = sizeof(((Meters){ 1 }).scaled(3));
+
+impl Meters {
+    Self scaled(int by) const {
+        return (Self){ self.v * by };
+    }
+}
+
+impl ops::Add for Meters {
+    Self add(const Self *other) const {
+        return (Self){ self.v + other.v };
+    }
+}
+
+struct Meters {
+    int v;
+}
+
+struct Uses {
+    char got[GOT_SIZE];
+}
+
+constexpr size_t GOT_SIZE = sizeof(((Ops){}).get());
+
+struct Ops {
+    int (*get)(void);
+}
+
+int main(void) {
+    Holder h = {};
+    int rows[NAME_COUNT] = {};
+    io::printf("%d %d %d %d\n", first(), SUM, ORIGIN.x + ORIGIN.y, MARKS[LAST]);
+    io::printf("%zu %zu %zu\n", sizeof(table) / sizeof(table[0]), sizeof(h.r.grids) / sizeof(h.r.grids[0]),
+               sizeof(h.r.grids[0].rows) / sizeof(Row));
+    io::printf("%zu %zu %zu %zu %d\n", geo::capacity(), geo::bytes<int>(), sizeof(h.big.limbs) / sizeof(h.big.limbs[0]),
+               sizeof(h.box.items), geo::WIDE);
+    io::printf("%d %d %zu %zu %zu %zu\n", SIZERS[0](), SIZERS[1](), RESULT_SIZE, TOTAL_SIZE, SCALED_SIZE,
+               sizeof(Uses));
+    io::printf("%zu %zu %d\n", DOUBLED, sizeof(sized) / sizeof(sized[0]), sized[0]);
+    io::printf("%zu %zu %s %d\n", PRIME_COUNT, TWICE, NAMES[NAME_COUNT - 1], ring::weights[1]);
+    io::printf("%zu %d %d %d %zu\n", above(), COLORS[3], SHADES[1], counts[0], fill(&rows));
+
+    return 0;
+}
+
+static size_t fill(int (*rows)[NAME_COUNT]) {
+    (*rows)[0] = 9;
+
+    return sizeof(*rows) / sizeof((*rows)[0]);
+}

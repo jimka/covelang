@@ -1,0 +1,26 @@
+// Constants that the module's types need, read by every module that holds the types (spec 7.4).
+import std::types;
+
+/** The limbs of a Big. */
+constexpr size_t LIMBS = 4;
+
+enum {
+    WIDE = LIMBS * 2,
+};
+
+struct Big {
+    uint64_t limbs[LIMBS];
+    size_t len;
+}
+
+struct Box<T> {
+    T items[LIMBS];
+}
+
+inline size_t capacity(void) {
+    return LIMBS;
+}
+
+size_t bytes<T>(void) {
+    return LIMBS * sizeof(T);
+}

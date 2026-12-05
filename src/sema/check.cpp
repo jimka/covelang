@@ -5,6 +5,7 @@
 #include "sema/check.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "sema/check_internal.h"
 #include "support/diag.h"
@@ -17,7 +18,34 @@ namespace cove {
 Checker::Checker(Program &program)
     : _program(program), _types(program.types), _impls(program.impls) {}
 
-/** Check every top-level group of the module, including the items of impl and trait blocks. */
+/** Check the constants of the module, recording in `_constant` what each calls that only the checker finds. */
+void Checker::check_constants(Module &module) {
+    _module = &module;
+
+    for (DeclGroup *group : module.ast.items) {
+        _constant = defined_constant(*group);
+
+        if (_constant != nullptr) {
+            _constants.push_back(_constant);
+            reject_inline_attribute(*group);
+            check_group(group);
+        }
+    }
+
+    _constant = nullptr;
+}
+
+/**
+ * Record that the constant being checked calls an impl function at `use`, through `.`, `->`, its trait or an operator,
+ * which only the checker tells, so it is defined in place (place_constants).
+ */
+void Checker::note_constant_call(const Ident &use) {
+    if (_constant != nullptr && _constant->object_use.name.empty()) {
+        _constant->object_use = use;
+    }
+}
+
+/** Check every top-level group of the module but its constants, including the items of impl and trait blocks. */
 void Checker::check_module(Module &module) {
     _module = &module;
 
@@ -40,8 +68,11 @@ void Checker::check_module(Module &module) {
 
 /** Check one top-level group, then the body of each function it defines. */
 void Checker::check_definitions(DeclGroup *group) {
-    reject_inline_attribute(*group);
-    check_group(group);
+    // A constant's group was checked before every other (check_constants).
+    if (defined_constant(*group) == nullptr) {
+        reject_inline_attribute(*group);
+        check_group(group);
+    }
 
     for (const Decl *decl : group->decls) {
         report_repeated_tag(*decl);
@@ -113,14 +144,18 @@ void Checker::check_group(DeclGroup *group) {
 
 /**
  * `decl` when its module's header prints its declaration (spec 7.4, 7.9): the primary declaration of a function or
- * variable, not generic, that is exported or that a test file names; else null.
+ * variable, not generic, that is exported or that a test file names, but a constant its types header defines; else
+ * null.
  */
 const Decl *Checker::header_declaration(const Decl &decl) {
     const Symbol *sym = decl.sym;
     bool object = sym != nullptr && (sym->kind == SymbolKind::Function || sym->kind == SymbolKind::Variable);
     bool primary = object && &decl == (sym->definition != nullptr ? sym->definition : sym->decl);
 
-    return primary && !sym->is_generic() && (!sym->is_static || sym->is_reached) ? &decl : nullptr;
+    // A constant being checked is not placed yet: the errors it may get wait for its place (note_static_use).
+    bool types_header = object && sym != _constant && sym->is_types_header_constant();
+
+    return primary && !sym->is_generic() && !types_header && (!sym->is_static || sym->is_reached) ? &decl : nullptr;
 }
 
 /**
@@ -132,7 +167,7 @@ void Checker::report_repeated_tag(const Decl &decl) {
     const Symbol *sym = decl.sym;
     const Decl *primary = sym == nullptr ? nullptr : sym->definition != nullptr ? sym->definition : sym->decl;
     bool function = primary == &decl && sym->kind == SymbolKind::Function && decl.has_body;
-    bool declared = primary == &decl && sym->kind == SymbolKind::Variable && (!sym->is_static || sym->is_reached);
+    bool declared = sym != nullptr && sym->kind == SymbolKind::Variable && header_declaration(decl) != nullptr;
     const Type *base = innermost(decl.type);
 
     if ((function || declared) && base->kind == TypeKind::Tag && base->tag->has_body) {
@@ -450,6 +485,32 @@ bool Checker::is_discardable(const Symbol &function) {
 }
 
 /**
+ * Define in place each constant whose `object_use`, from name resolution and check_constants, is set, or that names
+ * one so at any depth, giving it that one's; every other constant its types header defines (spec 7.4). The answer
+ * follows from what the constants name alone, so a cycle's constants agree. Then report the placed_diagnostics.
+ */
+void Checker::place_constants() {
+    // A constant that names one defined in place is defined in place too, until no more are.
+    for (bool changed = true; std::exchange(changed, false);) {
+        for (Symbol *constant : _constants) {
+            for (const DeclarationUse &use : constant->declaration_uses) {
+                if (constant->object_use.name.empty() && use.sym->is_constexpr_object() &&
+                    !use.sym->object_use.name.empty()) {
+                    constant->object_use = use.sym->object_use;
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    for (const auto &[constant, loc, text, in_place] : _program.placed_diagnostics) {
+        if (constant->is_types_header_constant() != in_place) {
+            in_place ? error(loc, text) : warning(loc, text);
+        }
+    }
+}
+
+/**
  * Type-check every module of the program, filling in Expr::sem and Expr::auto_derefs, once every enum's underlying type
  * is decided.
  *
@@ -462,6 +523,13 @@ bool check_types(Program &program, const EnumTypeAnswers &underlying_type) {
     Checker checker(program);
     checker.decide_enum_types(underlying_type);
     checker.check_impls();
+
+    // The constants first, so that each is placed before the groups that name it are checked (spec 7.4).
+    for (const auto &module : program.modules) {
+        checker.check_constants(*module);
+    }
+
+    checker.place_constants();
 
     for (const auto &module : program.modules) {
         checker.check_module(*module);

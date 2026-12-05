@@ -417,6 +417,7 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, Tag
 
     member->sem = type;
     call->method = &function;
+    note_constant_call(member->member);
     call->receiver = receiver_kind(member);
     check_const_receiver(receiver_quals(member), *function.decl, member->member.loc);
 
@@ -582,6 +583,7 @@ const SemType *Checker::trait_call_type(Expr *call) {
 
     callee->sem = type;
     call->method = &function;
+    note_constant_call(Ident{callee->name.spelling(), callee->loc});
     check_const_receiver(addressed ? object_quals(address->lhs) : receiver->base->quals, *function.decl, first->loc);
     check_call_arguments(call, type, 0, declaration_of(&function));
 
@@ -650,6 +652,7 @@ const SemType *Checker::record_operator(Expr *expr, const OperatorTrait &entry, 
     auto addressable = [](const Expr *e) { return is_lvalue(e) && (object_quals(e) & ~QUAL_CONST) == 0; };
     expr->bound_trait = &trait;
     expr->receiver_type = type;
+    note_constant_call(Ident{trait.name + "::" + std::string(entry.method), expr->loc});
     expr->receiver = addressable(expr->lhs) ? ReceiverKind::Address : ReceiverKind::Temporary;
     expr->rhs_receiver = addressable(expr->rhs) ? ReceiverKind::Address : ReceiverKind::Temporary;
 

@@ -121,14 +121,24 @@ private:
                 declare_local(decl->name, LocalRef{.decl = decl});
             }
 
-            Printed outer = std::exchange(_printed, Printed::InPlace);
+            Printed initializer = _printed == Printed::Constant ? Printed::Constant : Printed::InPlace;
+            Printed outer = std::exchange(_printed, initializer);
+            bool outer_initializer = std::exchange(_initializer, true);
             resolve_initializer(decl->init);
+            _initializer = outer_initializer;
             _printed = outer;
         }
     }
 
-    /** Where the generated C prints the types of `group`, a file-scope, impl or trait group (spec 2.4). */
+    /**
+     * Where the generated C prints the types of `group`, a file-scope, impl or trait group whose function or variable
+     * `_declaring` holds (spec 2.4).
+     */
     Printed printed_place(const DeclGroup &group) const {
+        if (_declaring != nullptr && _declaring->is_constexpr_object()) {
+            return Printed::Constant;
+        }
+
         bool type_definition = (group.storage & STORAGE_TYPEDEF) != 0 ||
                                (group.decls.empty() && group.defined_tag() != nullptr);
 
@@ -152,8 +162,13 @@ private:
             declare_type_params(decl->type_params);
         }
 
+        Symbol *declared = group->decls.empty() ? nullptr : group->decls.front()->sym;
+        bool object = declared != nullptr &&
+                      (declared->kind == SymbolKind::Function || declared->kind == SymbolKind::Variable);
+        _declaring = object ? declared : nullptr;
         _printed = printed_place(*group);
         resolve_group(group, false);
+        _declaring = nullptr;
 
         for (Decl *decl : group->decls) {
             if (decl->body != nullptr) {
@@ -713,7 +728,7 @@ private:
         if (macro.shape_unknown && (copied || printed_in_header())) {
             std::string consequence = "where a module that defines it otherwise reads this text, Cove gives it its "
                                       "last definition, '" + macro.definition + "'";
-            warning(path.loc(), unknown_shape_message(path.segments.back().name, consequence));
+            header_warning(path.loc(), unknown_shape_message(path.segments.back().name, consequence));
         }
     }
 
@@ -722,9 +737,10 @@ private:
         const std::string &via = path.segments.back().name;
 
         if (printed_in_header()) {
-            warning(path.loc(), "Cove cannot tell which names '" + pasting + "' forms with '##' in the expansion of '" +
-                                    via + "', so a macro of an importing module's C file spelled so may reach this " +
-                                    "declaration in the header it includes (spec 8.5)");
+            header_warning(path.loc(), "Cove cannot tell which names '" + pasting + "' forms with '##' in the " +
+                                           "expansion of '" + via + "', so a macro of an importing module's C " +
+                                           "file spelled so may reach this declaration in the header it includes " +
+                                           "(spec 8.5)");
         }
 
         if (_function != nullptr && _function->unseen_paste.name.empty()) {
@@ -736,7 +752,16 @@ private:
     /** True where Cove prints the text being resolved into a header that other modules include (spec 2.4). */
     bool printed_in_header() const {
         return _printed == Printed::ModuleHeader || _printed == Printed::ImplSignature ||
-               _printed == Printed::TypesHeader;
+               _printed == Printed::TypesHeader || _printed == Printed::Constant;
+    }
+
+    /** Warn at `loc` now, or, in a constant, once place_constants puts it in the types header (Printed::Constant). */
+    void header_warning(const Loc &loc, const std::string &text) {
+        if (_printed == Printed::Constant) {
+            _program.placed_diagnostics.emplace_back(_declaring, loc, text, false);
+        } else {
+            warning(loc, text);
+        }
     }
 
     /** The macro `name` of the module's C file (macro_at, spec 2.4). */
@@ -1413,6 +1438,22 @@ private:
 
     // ---- expressions and statements
 
+    /** Record the function or variable `path` names in the declaration resolved, and a constant's first object. */
+    void note_declaration_use(const NamePath &path) {
+        Symbol *sym = path.sym;
+
+        if (_declaring == nullptr || sym == nullptr ||
+            (sym->kind != SymbolKind::Function && sym->kind != SymbolKind::Variable)) {
+            return;
+        }
+
+        _declaring->declaration_uses.push_back({sym, _initializer});
+
+        if (_declaring->is_constexpr_object() && !sym->is_constexpr_object() && _declaring->object_use.name.empty()) {
+            _declaring->object_use = Ident{path.spelling(), path.loc()};
+        }
+    }
+
     void resolve_expr(Expr *expr) {
         if (expr == nullptr) {
             return;
@@ -1420,6 +1461,7 @@ private:
 
         if (expr->kind == ExprKind::Name) {
             resolve_value_name(expr->name);
+            note_declaration_use(expr->name);
             resolve_type_args(expr->name);
 
             return;
@@ -1756,6 +1798,12 @@ private:
     /** Warn at each use of a C name that is not quiet (warn_c_names). */
     bool _warn_c_names;
 
+    /** The file-scope function or variable whose group, not its body, is being resolved; null elsewhere (spec 7.4). */
+    Symbol *_declaring = nullptr;
+
+    /** True while an initializer of `_declaring` is resolved. */
+    bool _initializer = false;
+
     /**
      * Inside an impl, its struct, the generic one for a generic impl or an impl on one instance; inside a trait, the
      * trait; what `Self` names (spec 3.1, 8.6). Null elsewhere.
@@ -1801,7 +1849,6 @@ private:
 
 bool resolve_names(Program &program) {
     int errors_before = error_count();
-
     for (const auto &module : program.modules) {
         // Only the user's own modules are checked, test files excepted (warn_c_names).
         bool warn = program.warn_c_names && module->in_source_root && !module->is_test_file;

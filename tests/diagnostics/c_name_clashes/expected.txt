@@ -3,3 +3,4 @@ main.cove:18:25: error: the C name 'tm' of struct 'Moment' clashes with the C of
 lib.cove:1:25: error: function 'g' cannot have the C name 'twice' in module 'main': 'twice.h' defines it as a function-like macro, which replaces it in the generated C (spec 2.4)
 lib.cove:5:24: error: the C name 'labs' of function 'my_abs' clashes with the C of module 'main': libclang reports "conflicting types for 'labs'" (spec 3.6)
 lib.cove:5:24: error: the C name 'labs' of function 'my_abs' clashes with the C of module 'reader': libclang reports "conflicting types for 'labs'" (spec 3.6)
+lib.cove:9:35: error: variable 'CAP' cannot have the C name 'LIMIT' in module 'main': 'twice.h' defines it as a macro, which replaces it in the generated C (spec 2.4)

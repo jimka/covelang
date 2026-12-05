@@ -846,9 +846,20 @@ case_fails "'hidden' is declared twice in the generated C, but its type defines 
 case_fails "'table' is static in its module, but the module's header prints it in the declaration of 'copy'" \
     'static int table[4];\nstatic int copy[sizeof table / sizeof table[0]];\n' \
     '[[test]] void t() { test::equal<int>(lib::copy[0], 0); }\n'
-case_fails "'BASE' is static in its module, but the module's header prints it in the declaration of 'CAP'" \
-    'static constexpr int BASE = 2;\nstatic constexpr int CAP = BASE * 2;\n' \
-    '[[test]] void t() { test::equal<int>(lib::CAP, 4); }\n'
+# A reached constant defined in place may name a static constant only if its types header defines it, which is known
+# once every constant is checked: here one is in place through a variable, the other through a method call.
+case_fails "'B' is static in its module, but the module's header prints it in the declaration of 'A'" \
+    'static int table[4];\nconstexpr int B = (int)sizeof table;\nconstexpr int A = B * 2;\n' \
+    '[[test]] void t() { test::equal<int>(lib::A, 32); }\n'
+case_fails "'B' is static in its module, but the module's header prints it in the declaration of 'A'" \
+    'struct S { int v; }\nimpl S { int get() const { return self.v; } }\nconstexpr int B = (int)sizeof(((S){ 1 }).get());\nconstexpr int A = B;\n' \
+    '[[test]] void t() { test::equal<int>(lib::A, 4); }\n'
+# A reached constant defined in place is defined in its module's header, after the prototype of the copy it calls.
+mkdir -p copied/source
+printf '[project]\nname = "copied"\n' >copied/cove.project
+printf 'int one<T>(void) { return (int)sizeof(T); }\nint table[4];\nstatic constexpr int K = (int)(sizeof table + sizeof(one<long>()));\n' >copied/source/lib.cove
+printf 'import lib;\nimport std::test;\n\n[[test]] void t() { test::equal<int>(lib::K, 20); }\n' >copied/source/lib_test.cove
+(cd copied && "$COVE" test "${STRICT[@]}" >/dev/null)
 case_fails "method 'take' of 'S' is defined by more than one trait" \
     'trait A { int take() const; }\ntrait B { int take() const; }\nstruct S { int v; }\nimpl A for S { int take() const { return 1; } }\nimpl B for S { int take() const { return 2; } }\n' \
     '[[test]] void t() { test::unmock(lib::S::take); }\n'
@@ -924,12 +935,14 @@ COVE
 (cd named && "$COVE" test | grep -q '^4 passed, 0 failed, 0 skipped$')
 (cd named && "$COVE" test --release | grep -q '^0 passed, 0 failed, 4 skipped$')
 
-# Static constexpr objects. A reached static's declaration is printed in the header, so a static it names must be
-# reached too, here BASE, N and table, which the test names.
+# Static constexpr objects. A reached static's declaration is printed in the header, after the declarations its type
+# names, so a static it names must be reached too, here table, which the test names and which copy names above it. A
+# constant that names only constants, here BASE, N and K, needs no test to name it, as its types header defines it,
+# once, so K's anonymous struct is defined once too (spec 7.4).
 mkdir -p fixed/source
 printf '[project]\nname = "fixed"\n' >fixed/cove.project
-printf 'static constexpr int BASE = 2;\nstatic constexpr int CAP = BASE * 2;\nstatic constexpr int N = 3;\nstatic int buf[N];\nstatic int table[4];\nstatic int copy[sizeof table / sizeof table[0]];\n\nint cap() { return CAP + buf[0] + table[0] + copy[0]; }\n' >fixed/source/lib.cove
-printf 'import lib;\nimport std::test;\n\n[[test]] void t() {\n    int room[lib::CAP] = {};\n    test::equal<int>(lib::cap() + room[3] + lib::buf[2] + lib::copy[3] + lib::table[0], lib::CAP);\n    test::equal<int>(lib::BASE + lib::N, 5);\n}\n' >fixed/source/lib_test.cove
+printf 'static constexpr int BASE = 2;\nstatic constexpr int CAP = BASE * 2;\nstatic constexpr int N = 3;\nstatic constexpr struct { int v; } K = { 5 };\nstatic int buf[N];\nstatic int copy[sizeof table / sizeof table[0]];\nstatic int table[4];\n\nint cap() { return CAP + buf[0] + table[0] + copy[0]; }\n' >fixed/source/lib.cove
+printf 'import lib;\nimport std::test;\n\n[[test]] void t() {\n    int room[lib::CAP] = {};\n    test::equal<int>(lib::cap() + room[3] + lib::buf[2] + lib::copy[3] + lib::table[0], lib::CAP);\n    test::equal<int>((int)(sizeof(lib::buf) / sizeof(lib::buf[0])), 3);\n    test::equal<int>(lib::K.v, 5);\n}\n' >fixed/source/lib_test.cove
 (cd fixed && "$COVE" test "${STRICT[@]}" >/dev/null)
 
 # The module that defines main is reached too: its main is renamed in the test build and returns 0 at its end.

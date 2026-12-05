@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 #include <algorithm>
+#include <utility>
 
 #include "sema/check_internal.h"
 #include "support/diag.h"
@@ -379,8 +380,11 @@ const SemType *Checker::decl_type(const Decl *decl) {
     if (decl->type->kind != TypeKind::Inferred) {
         result = lower_type(decl->type);
     } else if (decl->init != nullptr && !decl->init->is_list) {
-        // C23 `auto`: the declared type is the initializer's, after array and function decay and without qualifiers.
+        // C23 `auto`: the declared type is the initializer's, after array and function decay and without qualifiers. Its
+        // calls are its own constant's, or no constant's, whatever is being checked when it is first typed.
+        Symbol *outer = std::exchange(_constant, defined_constant(*decl->group));
         result = _types.without_quals(_types.decayed(check_expr(decl->init->expr)));
+        _constant = outer;
     }
 
     const Attribute *vector = (decl->group->storage & STORAGE_TYPEDEF) != 0 ? vector_attribute(decl->attrs) : nullptr;

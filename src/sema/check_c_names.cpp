@@ -25,7 +25,7 @@ constexpr std::array<TagKind, 3> TAG_KINDS = {TagKind::Struct, TagKind::Union, T
  * not static or that a test file names (spec 7.9).
  */
 bool external(const Symbol &sym) {
-    bool constant = (sym.decl != nullptr && (sym.decl->group->storage & STORAGE_CONSTEXPR) != 0);
+    bool constant = sym.is_constexpr_object();
     bool object = sym.kind == SymbolKind::Function || (sym.kind == SymbolKind::Variable && !constant);
 
     return object && (!sym.is_static || sym.is_reached);
@@ -34,14 +34,14 @@ bool external(const Symbol &sym) {
 /**
  * True if `module`'s generated C holds a declaration of `sym`: its own module, the modules whose `.c` includes its
  * module's header for a function or variable that one declares, and those whose types header includes its module's for
- * a type or enumerator (spec 2.4).
+ * a type or enumerator or a types-header constant (spec 2.4, 7.4).
  */
 bool prints(const Program &program, const Module &module, const Symbol &sym) {
     if (&module == sym.module) {
         return true;
     }
 
-    if (sym.kind != SymbolKind::Function && sym.kind != SymbolKind::Variable) {
+    if ((sym.kind != SymbolKind::Function && sym.kind != SymbolKind::Variable) || sym.is_types_header_constant()) {
         return program.includes_types_of(module.component, sym.module->component);
     }
 
