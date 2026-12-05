@@ -1,0 +1,234 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::set (docs/std/set.md): Set<K> on the heap and from an allocator that can fail.
+import std::set { Set };
+import std::map::group;
+import std::error { Error, OUT_OF_MEMORY, STD };
+import std::mem { Allocator, AllocatorFunctions };
+import std::string { Str };
+import std::types;
+import std::test;
+
+enum : size_t {
+    CAP1 = group::WIDTH - group::WIDTH / 8,    // capacity() after the first insert: one group's slots at a load of 7/8
+};
+
+/** The state of the test's allocator: its calls, the blocks it has out, and whether it fails. */
+struct Counter {
+    int allocations;
+    int blocks;
+    bool failing;
+}
+
+/** A block from mem::heap, counted, or null while failing. */
+static void *counted_allocate(void *context, size_t size, size_t align) {
+    Counter *counter = context;
+    counter.allocations++;
+
+    if (counter.failing) {
+        return nullptr;
+    }
+
+    counter.blocks++;
+    void *block, _ = mem::heap.allocate(size, align);
+
+    return block;
+}
+
+/** mem::heap's resize, which a set never calls: a table grows into a new block. */
+static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size, size_t align) {
+    (void)context;
+    void *moved, _ = mem::heap.resize(p, old_size, new_size, align);
+
+    return moved;
+}
+
+/** mem::heap's free of p, counted. */
+static void counted_free(void *context, void *p, size_t size, size_t align) {
+    Counter *counter = context;
+    counter.blocks--;
+    mem::heap.free(p, size, align);
+}
+
+static const AllocatorFunctions counted_functions = { counted_allocate, counted_resize, counted_free };
+
+/** Inserts key into s; the test stops if that fails. */
+static void insert(Set<int> *s, int key) {
+    _, Error e = s.insert(key);
+    test::succeeded(e);
+}
+
+[[test]] void a_set_holds_each_key_once() {
+    Set<Str> s = {};
+    bool found_first, Error e_first = s.insert("a");
+    test::succeeded(e_first);
+    test::check(!found_first);
+
+    bool found_again, Error e_again = s.insert("a");
+    test::succeeded(e_again);
+    test::check(found_again);
+    test::check(s.contains("a"));
+    test::check(!s.contains("b"));
+    test::equal<size_t>(s.len(), 1);
+    test::equal<size_t>(s.capacity(), CAP1);
+    s.free();
+
+    Set<int> ints = {};
+
+    for (int i = 0; i < 10000; i++) {
+        bool found, Error e = ints.insert(i);
+        test::succeeded(e);
+        test::require(!found);
+    }
+
+    for (int i = 0; i < 10000; i++) {
+        bool found, Error e = ints.insert(i);
+        test::succeeded(e);
+        test::require(found && ints.contains(i));
+    }
+
+    // As a map's: 16384 slots, the smallest power of two with room for 10000, hold 14336.
+    test::equal<size_t>(ints.len(), 10000);
+    test::equal<size_t>(ints.capacity(), 14336);
+    test::check(!ints.contains(10000));
+    ints.free();
+}
+
+[[test]] void set_remove_returns_the_stored_key() {
+    char stored[] = "a";
+    char other[] = "a";
+    Set<Str> s = {};
+    _, Error e = s.insert((Str){ stored, 1 });
+    test::succeeded(e);
+
+    bool found_other, Error e_other = s.insert((Str){ other, 1 });    // found, so the stored view stays
+    test::succeeded(e_other);
+    test::check(found_other);
+    test::equal<size_t>(s.len(), 1);
+
+    Str key, bool found = s.remove("a");
+    test::check(found);
+    test::check(key.data == stored);
+    test::equal<size_t>(key.len, 1);
+
+    Str none, bool found_again = s.remove("a");
+    test::check(!found_again);
+    test::check(none.data == nullptr);
+    test::equal<size_t>(none.len, 0);
+    test::check(!s.contains("a"));
+    s.free();
+}
+
+[[test]] void a_failed_set_growth_leaves_it_unchanged() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Set<int> s = Set<int>::make(&counted);
+
+    for (int i = 0; i < (int)CAP1; i++) {
+        bool found, Error e = s.insert(i);
+        test::succeeded(e);
+        test::check(!found);
+    }
+
+    counter.failing = true;
+    bool found, Error e = s.insert(1000);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::check(!found);
+    test::equal<size_t>(s.len(), CAP1);
+    test::equal<size_t>(s.capacity(), CAP1);
+    test::check(!s.contains(1000));
+
+    for (int i = 0; i < (int)CAP1; i++) {
+        test::check(s.contains(i));
+    }
+
+    bool found_old, Error e_old = s.insert(0);
+    test::succeeded(e_old);
+    test::check(found_old);
+
+    int allocations = counter.allocations;
+    s.remove(1);
+    insert(&s, 1000);
+    test::equal<int>(counter.allocations, allocations);
+
+    Error reserved = s.reserve(1000);
+    test::check(reserved.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(s.len(), CAP1);
+    test::equal<size_t>(s.capacity(), CAP1);
+
+    counter.failing = false;
+    insert(&s, 2000);
+    test::check(s.contains(2000) && s.contains(1000));
+    s.free();
+    test::equal<int>(counter.blocks, 0);
+}
+
+[[test]] void set_clear_keeps_the_block() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Set<int> s = Set<int>::make(&counted);
+
+    for (int i = 0; i < 100; i++) {
+        insert(&s, i);
+    }
+
+    size_t room = s.capacity();
+    int allocations = counter.allocations;
+
+    for (int i = 0; i < 100; i += 3) {
+        s.remove(i);
+    }
+
+    s.clear();
+    test::equal<size_t>(s.len(), 0);
+    test::equal<size_t>(s.capacity(), room);
+
+    for (int i = 0; i < 100; i++) {
+        test::require(!s.contains(i));
+    }
+
+    for (int i = 0; i < (int)room; i++) {
+        insert(&s, 1000 + i);
+    }
+
+    test::equal<size_t>(s.len(), room);
+    test::equal<int>(counter.allocations, allocations);
+    s.free();
+}
+
+[[test]] void set_iteration_visits_each_key_once() {
+    Set<int> s = {};
+
+    for (int i = 0; i < 1000; i++) {
+        insert(&s, i);
+    }
+
+    bool seen[1000] = {};
+    size_t visited = 0;
+    size_t at = 0;
+
+    for (const int *k = s.next(&at); k != nullptr; k = s.next(&at)) {
+        test::require(*k >= 0 && *k < 1000 && !seen[*k]);
+        seen[*k] = true;
+        visited++;
+    }
+
+    test::equal<size_t>(visited, 1000);
+
+    size_t removed = 0;
+    at = 0;
+
+    for (const int *k = s.next(&at); k != nullptr; k = s.next(&at)) {
+        int key, bool found = s.remove(*k);
+        test::require(found && key >= 0 && key < 1000);
+        removed++;
+    }
+
+    test::equal<size_t>(removed, 1000);
+    test::equal<size_t>(s.len(), 0);
+    at = 0;
+    test::check(s.next(&at) == nullptr);
+    s.free();
+}

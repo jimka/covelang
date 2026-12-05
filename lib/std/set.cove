@@ -1,0 +1,98 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::set: Set<K>, a hash set: std::map's table with keys and no values; see the standard library reference,
+// docs/std/set.md in the Cove repository.
+import std::libc::stddef { size_t };
+import std::error { Error };
+import std::hash;
+import std::mem { Allocator };
+import std::ops;
+import std::map { Table, NOT_FOUND };
+// Importers get size_t, and set::Error, the result of every growth, with its methods.
+export { size_t, Error };
+
+/**
+ * A hash set of `K`, std::map's table with keys and no values. A zero-initialized Set is empty and allocates from
+ * `mem::heap`; a Set has one owner, since a copy shares its block.
+ */
+struct Set<K: hash::Hash + ops::Eq> {
+    Table _table;    // the slots, each a K, their control bytes, the counts and the allocator
+}
+
+impl<K: hash::Hash + ops::Eq> Set<K> {
+    /** An empty set that allocates from `alloc`, or `mem::heap` when it is null. */
+    static Self make(const Allocator *alloc) { return (Self){ ._table = { .alloc = alloc } }; }
+
+    /** The keys. */
+    size_t len() const { return self._table.len; }
+
+    /** The keys the set holds before an insert can allocate. */
+    size_t capacity() const { return self._table.capacity(); }
+
+    /** Whether `key` is in the set. */
+    inline bool contains(K key) const { return self._table.find<K>(&key, key.hash(0), sizeof(K)) != NOT_FOUND; }
+
+    /**
+     * Adds `key` when it is not there, and returns whether it was. The key is stored as passed, a copy of its bytes: a
+     * key that owns memory is then the set's, and when it was there the key passed was not stored. On failure, false
+     * and the `Error`, with the set unchanged.
+     */
+    inline (bool, Error) insert(K key) {
+        _, bool found, Error e = self._table.insert<K>(&key, sizeof(K), alignof(K));
+
+        return found, e;
+    }
+
+    /**
+     * Removes `key` and returns the stored key and true, or a zero-initialized key and false when it is not there. The
+     * caller frees the stored key if it owns memory; other keys do not move.
+     */
+    [[discardable]] (K, bool) remove(K key) {
+        size_t i = self._table.find<K>(&key, key.hash(0), sizeof(K));
+
+        if (i == NOT_FOUND) {
+            K none = {};
+
+            return none, false;
+        }
+
+        self._table.erase(i);
+
+        return *(const K *)(const void *)(self._table.slots + i * sizeof(K)), true;    // erase leaves the slot's bytes
+    }
+
+    /**
+     * Makes room for `n` keys in all, rounding the slots up to a power of two; the `Error` and no change on failure.
+     */
+    Error reserve(size_t n) { return self._table.reserve<K>(n, sizeof(K), alignof(K)); }
+
+    /**
+     * The first key in slot order at or after `*cursor`, moving `*cursor` past it, or null at the end. `*cursor` starts
+     * at 0; the key is valid until an insert that allocates, made when `len()` equals `capacity()`, a `reserve`,
+     * `clear` or `free`; removing the key just returned does not disturb the walk.
+     */
+    const K *next(size_t *cursor) const {
+        size_t i = self._table.next(*cursor);
+
+        if (i >= self._table.cap) {    // past cap too, for a cursor from before a free
+            *cursor = i;
+
+            return nullptr;
+        }
+
+        *cursor = i + 1;
+
+        return (const K *)(const void *)(self._table.slots + i * sizeof(K));
+    }
+
+    /** Removes every key, keeping the capacity. */
+    void clear() { self._table.clear(); }
+
+    /**
+     * Gives the block back and leaves the set empty and reusable; a second free does nothing. It frees only the block:
+     * free keys that own memory first, through `next`.
+     */
+    void free() { self._table.free(sizeof(K), alignof(K)); }
+}

@@ -70,7 +70,8 @@ Methods of `Str`:
 | `cut(sep)` | before, after, found: `Str key, Str value, bool found = line.cut("=");` | `find` |
 
 `<`, `<=`, `>` and `>=` on two `Str` values order them as `compare` does, through `impl ops::Ord for Str`
-([std::ops](ops.md)), so `sort::sort<Str>` sorts views ([std::sort](sort.md)); `==` is not defined, use `equals`.
+([std::ops](ops.md)), so `sort::sort<Str>` sorts views ([std::sort](sort.md)); `==` and `!=` compare bytes as `equals`
+does, through `impl ops::Eq` for `Str` and for `String`, so both can key a [map](map.md).
 
 Methods of `String`:
 

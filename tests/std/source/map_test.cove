@@ -1,0 +1,737 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::map (docs/std/map.md): the group match, Map<K, V> on the heap and from a counting allocator that can fail,
+// colliding keys, churn, a random model, string keys, alignment, and a lookup benchmark.
+import std::map { Map, Entry };
+import std::map::group;
+import std::hash;
+import std::ops;
+import std::error { Error, OUT_OF_MEMORY, STD };
+import std::mem { Allocator, AllocatorFunctions };
+import std::string { Str, String };
+import std::types;
+import std::test;
+import std::bench;
+
+enum : size_t {
+    CAP1 = group::WIDTH - group::WIDTH / 8,    // capacity() after the first insert: one group's slots at a load of 7/8
+    MODEL_KEYS = 3000,                         // the random test's keys, 0 to 2999: they fill hundreds of groups
+    MODEL_STEPS = 300000,                      // its operations: about 100 per key, and under a second in a debug build
+    IDENTIFIERS = 10000,                       // the benchmark's keys, the size of a compiler's larger tables
+    IDENTIFIER_MAX = 16,                       // room for the longest identifier: 11 letters and 3 base-36 digits
+};
+
+/** The test allocator's state: its calls, the blocks it has out, the alignment last asked, and whether it fails. */
+struct Counter {
+    int allocations;
+    int blocks;
+    size_t align;
+    bool failing;
+}
+
+/** A block from mem::heap, counted, or null while failing. */
+static void *counted_allocate(void *context, size_t size, size_t align) {
+    Counter *counter = context;
+    counter.allocations++;
+    counter.align = align;
+
+    if (counter.failing) {
+        return nullptr;
+    }
+
+    counter.blocks++;
+    void *block, _ = mem::heap.allocate(size, align);
+
+    return block;
+}
+
+/** mem::heap's resize, which a map never calls: a table grows into a new block. */
+static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size, size_t align) {
+    (void)context;
+    void *moved, _ = mem::heap.resize(p, old_size, new_size, align);
+
+    return moved;
+}
+
+/** mem::heap's free of p, counted. */
+static void counted_free(void *context, void *p, size_t size, size_t align) {
+    Counter *counter = context;
+    counter.blocks--;
+    mem::heap.free(p, size, align);
+}
+
+static const AllocatorFunctions counted_functions = { counted_allocate, counted_resize, counted_free };
+
+/** A key whose every value hashes to 0, so all keys share a home group and a tag. */
+struct Collide {
+    int n;
+}
+
+/** The same hash for every Collide. */
+impl hash::Hash for Collide {
+    uint64_t hash(uint64_t seed) const {
+        (void)seed;
+
+        return 0;
+    }
+}
+
+/** Collide keys are equal when their numbers are. */
+impl ops::Eq for Collide {
+    bool equals(const Self *other) const { return self.n == other.n; }
+}
+
+/** A key whose home group is its number divided by group::WIDTH, in a table of enough groups, and whose tag is 0. */
+struct Homed {
+    int n;
+}
+
+/** The number divided by group::WIDTH, so keys 0 to WIDTH - 1 share group 0, the next WIDTH group 1, and so on. */
+impl hash::Hash for Homed {
+    uint64_t hash(uint64_t seed) const {
+        (void)seed;
+
+        return (uint64_t)self.n / group::WIDTH;
+    }
+}
+
+/** Homed keys are equal when their numbers are. */
+impl ops::Eq for Homed {
+    bool equals(const Self *other) const { return self.n == other.n; }
+}
+
+/** A cache line, aligned above malloc's alignment. */
+struct Line {
+    alignas(64) char bytes[64];
+}
+
+/** The xorshift64 generator's state; any value but 0. */
+static uint64_t state = 88172645463325252u;
+
+/** The next value of Marsaglia's xorshift64, whose shifts 13, 7 and 17 give it the full period. */
+static uint64_t next() {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+
+    return state;
+}
+
+/** The slots `mask` marks, lowest first, as digits in `out`, walked with `lowest` and `m &= m - 1` as std::map does. */
+static const char *marks(char *out, uint64_t mask) {
+    size_t used = 0;
+
+    for (uint64_t m = mask; m != 0; m &= m - 1) {
+        out[used] = (char)('0' + group::lowest(m));
+        used++;
+    }
+
+    out[used] = '\0';
+
+    return out;
+}
+
+[[test]] void groups_match_tags_and_free_bytes() {
+    char shown[group::WIDTH + 1];
+    const uint8_t mixed[8] = { group::EMPTY, 5, group::DELETED, 5, 0x7F, group::EMPTY, 0, 5 };
+    group::Group g = group::load(mixed);
+    test::equal_c_text(marks(shown, group::match(g, 5)), "137");
+    test::equal_c_text(marks(shown, group::match_empty(g)), "05");
+    test::equal_c_text(marks(shown, group::match_free(g)), "025");
+
+    // 4 is 5 ^ 1, the byte above a true match that the borrow may also mark: only ever a full slot.
+    const uint8_t borrow[8] = { 5, 4, group::EMPTY, group::EMPTY, group::EMPTY, group::EMPTY, group::EMPTY,
+                                group::EMPTY };
+
+    group::Group h = group::load(borrow);
+    test::equal<size_t>(group::lowest(group::match(h, 5)), 0);
+
+    for (uint64_t m = group::match(h, 5); m != 0; m &= m - 1) {
+        test::check(borrow[group::lowest(m)] < 0x80);
+    }
+
+    const uint8_t empty[8] = { group::EMPTY, group::EMPTY, group::EMPTY, group::EMPTY,
+                               group::EMPTY, group::EMPTY, group::EMPTY, group::EMPTY };
+
+    const uint8_t deleted[8] = { group::DELETED, group::DELETED, group::DELETED, group::DELETED,
+                                 group::DELETED, group::DELETED, group::DELETED, group::DELETED };
+
+    const uint8_t zero[8] = { group::DELETED, 0, group::EMPTY, group::EMPTY, group::EMPTY, group::EMPTY, group::EMPTY,
+                              group::EMPTY };
+
+    test::equal<uint64_t>(group::match(group::load(empty), 5), 0);
+    test::equal<uint64_t>(group::match(group::load(deleted), 5), 0);
+    test::equal_c_text(marks(shown, group::match(group::load(zero), 0)), "1");
+}
+
+[[test]] void an_empty_map_finds_nothing() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Map<Str, int> m = Map<Str, int>::make(&counted);
+    test::equal<size_t>(m.len(), 0);
+    test::equal<size_t>(m.capacity(), 0);
+    test::check(m.get("a") == nullptr);
+
+    size_t at = 0;
+    test::check(m.next(&at) == nullptr);
+
+    Entry<Str, int> old, bool found = m.remove("a");
+    test::check(!found);
+    test::equal<size_t>(old.key.len, 0);
+    test::equal<int>(old.value, 0);
+
+    m.free();
+    m.free();
+    test::equal<int>(counter.allocations, 0);
+    test::equal<int>(counter.blocks, 0);    // free called no allocator either
+
+    Map<Str, int> zero = {};
+    test::check(zero.get("a") == nullptr);
+    zero.free();
+    zero.free();
+}
+
+[[test]] void put_replaces_and_get_finds() {
+    Map<Str, int> m = {};
+    test::succeeded(m.put("main", 1));
+    test::succeeded(m.put("printf", 2));
+    test::succeeded(m.put("main", 3));
+
+    test::equal<size_t>(m.len(), 2);
+    test::equal<int>(*m.get("main"), 3);
+    test::equal<int>(*m.get("printf"), 2);
+    test::check(m.get("nope") == nullptr);
+    test::equal<size_t>(m.capacity(), CAP1);
+    m.free();
+}
+
+[[test]] void insert_reports_a_key_already_there() {
+    Map<int, int> m = {};
+    int *first, bool found_first, Error e_first = m.insert(7);
+    test::succeeded(e_first);
+    test::require(first != nullptr);
+    test::check(!found_first);
+    test::equal<int>(*first, 0);
+
+    *first = 14;
+    int *second, bool found_second, Error e_second = m.insert(7);
+    test::succeeded(e_second);
+    test::check(second == first);
+    test::equal<int>(*second, 14);
+    test::check(found_second);
+    test::equal<size_t>(m.len(), 1);
+
+    // Removal leaves the slot's bytes, and the key comes back to the same slot: its value must still start at 0.
+    m.remove(7);
+    int *third, bool found_third, Error e_third = m.insert(7);
+    test::succeeded(e_third);
+    test::check(!found_third);
+    test::equal<int>(*third, 0);
+    m.free();
+}
+
+[[test]] void remove_returns_the_stored_entry() {
+    Map<int, int> m = {};
+
+    for (int i = 0; i < 100000; i++) {
+        test::succeeded(m.put(i, 2 * i));
+    }
+
+    long long sum = 0;
+
+    for (int i = 0; i < 100000; i++) {
+        sum += *m.get(i);
+    }
+
+    test::equal<long long>(sum, 9999900000);
+
+    for (int i = 0; i < 100000; i += 2) {
+        Entry<int, int> old, bool found = m.remove(i);
+        test::require(found);
+        test::require(old.key == i && old.value == 2 * i);
+    }
+
+    test::equal<size_t>(m.len(), 50000);
+
+    Entry<int, int> again, bool found_again = m.remove(4);
+    test::check(!found_again);
+    test::equal<int>(again.key, 0);
+    test::equal<int>(again.value, 0);
+
+    for (int i = 0; i < 100000; i++) {
+        int *v = m.get(i);
+        test::require(i % 2 == 0 ? v == nullptr : v != nullptr && *v == 2 * i);
+    }
+
+    m.free();
+}
+
+[[test]] void capacity_grows_by_doubling() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Map<int, int> m = Map<int, int>::make(&counted);
+    test::succeeded(m.put(0, 0));
+    test::equal<size_t>(m.capacity(), CAP1);
+    test::equal<int>(counter.blocks, 1);
+
+    for (int i = 1; i < (int)CAP1; i++) {
+        test::succeeded(m.put(i, i));
+    }
+
+    test::equal<int>(counter.allocations, 1);
+    test::succeeded(m.put((int)CAP1, 0));
+    test::equal<size_t>(m.capacity(), 2 * group::WIDTH - 2 * group::WIDTH / 8);
+    test::equal<int>(counter.allocations, 2);
+    test::equal<int>(counter.blocks, 1);
+
+    // 2048 slots hold 1792 entries, the smallest power of two with room for 1000 at width 8 or 16.
+    test::succeeded(m.reserve(1000));
+    test::equal<size_t>(m.capacity(), 1792);
+    test::succeeded(m.reserve(10));
+    test::equal<size_t>(m.capacity(), 1792);
+    test::equal<int>(counter.allocations, 3);
+
+    Error e = m.reserve(SIZE_MAX);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<int>(counter.allocations, 3);
+    test::equal<size_t>(m.len(), CAP1 + 1);
+    test::equal<size_t>(m.capacity(), 1792);
+
+    m.free();
+    test::equal<int>(counter.blocks, 0);
+}
+
+[[test]] void colliding_keys_probe_past_full_groups() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Map<Collide, int> m = Map<Collide, int>::make(&counted);
+
+    for (int n = 0; n < 20; n++) {
+        test::succeeded(m.put((Collide){ n }, n));
+    }
+
+    // 32 slots, as at width 16 too: room for 28.
+    test::equal<size_t>(m.capacity(), 28);
+
+    for (int n = 0; n < 20; n++) {
+        int *v = m.get((Collide){ n });
+        test::require(v != nullptr && *v == n);
+    }
+
+    // Key 3's group is full, so its slot is marked deleted and lookups go on past it.
+    m.remove((Collide){ 3 });
+    test::equal<size_t>(m.capacity(), 27);
+
+    for (int n = 16; n < 20; n++) {
+        test::check(m.get((Collide){ n }) != nullptr);
+    }
+
+    // Key 17's group has an empty slot, so its slot is empty again and counts as room.
+    m.remove((Collide){ 17 });
+    test::equal<size_t>(m.capacity(), 27);
+
+    int allocations = counter.allocations;
+    test::succeeded(m.put((Collide){ 100 }, 100));
+    test::equal<size_t>(m.capacity(), 28);
+    test::equal<int>(counter.allocations, allocations);
+
+    for (int n = 0; n < 20; n++) {
+        bool gone = n == 3 || n == 17;
+        test::require((m.get((Collide){ n }) == nullptr) == gone);
+    }
+
+    test::equal<int>(*m.get((Collide){ 100 }), 100);
+    m.free();
+}
+
+[[test]] void churn_reuses_slots_without_growing() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Map<int, int> m = Map<int, int>::make(&counted);
+
+    for (int i = 0; i < 100000; i++) {
+        test::succeeded(m.put(i, i));
+        m.remove(i);
+    }
+
+    test::equal<int>(counter.allocations, 1);
+    test::equal<size_t>(m.capacity(), CAP1);
+    m.free();
+
+    // Colliding keys fill the first table; after it grows once, each churned key takes the slot the last one left.
+    Map<Collide, int> c = Map<Collide, int>::make(&counted);
+
+    for (int n = 0; n < (int)CAP1; n++) {
+        test::succeeded(c.put((Collide){ n }, n));
+    }
+
+    test::succeeded(c.put((Collide){ 1000 }, 0));
+    c.remove((Collide){ 1000 });
+    int allocations = counter.allocations;
+
+    for (int n = 1001; n < 11000; n++) {
+        test::succeeded(c.put((Collide){ n }, n));
+        c.remove((Collide){ n });
+    }
+
+    test::equal<int>(counter.allocations, allocations);
+    test::equal<size_t>(c.len(), CAP1);
+    c.free();
+}
+
+[[test]] void deleted_slots_are_dropped_at_the_same_capacity() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Map<Homed, int> m = Map<Homed, int>::make(&counted);
+
+    // 64 slots, room for 56: keys 0 to 55 fill whole groups from group 0, and the last group keeps empty slots.
+    test::succeeded(m.reserve(56));
+
+    for (int n = 0; n < 56; n++) {
+        test::succeeded(m.put((Homed){ n }, n));
+    }
+
+    // Keys 0 to 35 are in full groups, so their slots are marked deleted and give no room back.
+    for (int n = 0; n < 36; n++) {
+        m.remove((Homed){ n });
+    }
+
+    test::equal<size_t>(m.capacity(), 20);
+
+    // Key 56's home group has an empty slot but no room is left: the table is rebuilt, its 64 slots kept.
+    int allocations = counter.allocations;
+    test::succeeded(m.put((Homed){ 56 }, 56));
+    test::equal<int>(counter.allocations, allocations + 1);
+    test::equal<int>(counter.blocks, 1);
+    test::equal<size_t>(m.capacity(), 56);
+
+    for (int n = 0; n <= 56; n++) {
+        test::require((m.get((Homed){ n }) == nullptr) == (n < 36));
+    }
+
+    for (int n = 57; n < 92; n++) {
+        test::succeeded(m.put((Homed){ n }, n));
+    }
+
+    test::equal<int>(counter.allocations, allocations + 1);
+    test::equal<size_t>(m.len(), 56);
+    m.free();
+}
+
+[[test]] void random_operations_match_a_model() {
+    static int model[MODEL_KEYS];    // each key's value, 0 while absent
+    size_t held = 0;
+    Map<int, int> m = {};
+
+    for (size_t step = 0; step < MODEL_STEPS; step++) {
+        uint64_t r = next();
+        int key = (int)(r % MODEL_KEYS);
+        uint64_t kind = (r >> 32) % 3;    // high bits, apart from the key's low ones: put, remove or get
+
+        if (kind == 0) {
+            int value = (int)((r >> 40) % 1000) + 1;
+            held += model[key] == 0;
+            model[key] = value;
+            test::succeeded(m.put(key, value));
+        } else if (kind == 1) {
+            Entry<int, int> old, bool found = m.remove(key);
+            test::require(found == (model[key] != 0));
+            test::require(old.value == model[key]);
+            held -= model[key] != 0;
+            model[key] = 0;
+        } else {
+            int *v = m.get(key);
+            test::require(model[key] == 0 ? v == nullptr : v != nullptr && *v == model[key]);
+        }
+
+        test::require(m.len() == held);
+    }
+
+    static bool seen[MODEL_KEYS];
+    size_t visited = 0;
+    size_t at = 0;
+
+    for (Entry<int, int> *e = m.next(&at); e != nullptr; e = m.next(&at)) {
+        test::require(e.key >= 0 && e.key < (int)MODEL_KEYS && !seen[e.key]);
+        test::require(e.value == model[e.key]);
+        seen[e.key] = true;
+        visited++;
+    }
+
+    test::equal<size_t>(visited, held);
+    m.free();
+}
+
+[[test]] void a_failed_growth_leaves_the_map_unchanged() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Map<int, int> m = Map<int, int>::make(&counted);
+
+    for (int i = 0; i < (int)CAP1; i++) {
+        test::succeeded(m.put(i, 10 * i));
+    }
+
+    counter.failing = true;
+    Error e = m.put(1000, 1);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(m.len(), CAP1);
+    test::equal<size_t>(m.capacity(), CAP1);
+
+    for (int i = 0; i < (int)CAP1; i++) {
+        test::equal<int>(*m.get(i), 10 * i);
+    }
+
+    test::check(m.get(1000) == nullptr);
+    test::succeeded(m.put(0, 5));
+    test::equal<int>(*m.get(0), 5);
+
+    int allocations = counter.allocations;
+    m.remove(1);
+    test::succeeded(m.put(1000, 1));
+    test::equal<int>(counter.allocations, allocations);
+
+    Error reserved = m.reserve(1000);
+    test::check(reserved.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(m.len(), CAP1);
+    test::equal<size_t>(m.capacity(), CAP1);
+
+    counter.failing = false;
+    test::succeeded(m.put(2000, 2));
+    test::equal<int>(*m.get(2000), 2);
+    test::equal<int>(*m.get(1000), 1);
+    m.free();
+    test::equal<int>(counter.blocks, 0);
+}
+
+[[test]] void clear_keeps_the_block_and_drops_deleted_slots() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Map<Collide, int> m = Map<Collide, int>::make(&counted);
+
+    for (int n = 0; n < 20; n++) {
+        test::succeeded(m.put((Collide){ n }, n));
+    }
+
+    // Key 3's group is full, so its slot is marked deleted: room 27 of the 32 slots' 28.
+    m.remove((Collide){ 3 });
+    test::equal<size_t>(m.capacity(), 27);
+
+    int allocations = counter.allocations;
+    m.clear();
+    test::equal<size_t>(m.len(), 0);
+    test::equal<size_t>(m.capacity(), 28);
+
+    for (int n = 0; n < 20; n++) {
+        test::require(m.get((Collide){ n }) == nullptr);
+    }
+
+    for (int n = 100; n < 128; n++) {
+        test::succeeded(m.put((Collide){ n }, n));
+    }
+
+    test::equal<size_t>(m.len(), 28);
+    test::equal<int>(counter.allocations, allocations);
+    m.free();
+}
+
+[[test]] void the_map_keeps_the_key_it_stored_first() {
+    char first[] = "key";
+    char second[] = "key";
+    Str stored = { first, 3 };
+    Str again = { second, 3 };
+    Map<Str, int> m = {};
+    test::succeeded(m.put(stored, 1));
+    test::succeeded(m.put(again, 2));
+
+    int *v, bool found, Error e = m.insert(again);
+    test::succeeded(e);
+    test::check(found);
+    test::equal<int>(*v, 2);
+
+    size_t at = 0;
+    Entry<Str, int> *entry = m.next(&at);
+    test::require(entry != nullptr);
+    test::check(entry.key.data == first);
+    test::equal<int>(entry.value, 2);
+
+    Entry<Str, int> old, bool removed = m.remove(again);
+    test::check(removed);
+    test::check(old.key.data == first);
+    test::equal<int>(old.value, 2);
+    m.free();
+}
+
+[[test]] void pointer_keys_hash_their_address() {
+    int a = 0;
+    int b = 0;
+    Map<const void *, int> m = {};
+    test::succeeded(m.put((const void *)&a, 1));
+    test::succeeded(m.put((const void *)&b, 2));
+    test::equal<int>(*m.get((const void *)&a), 1);
+    test::equal<int>(*m.get((const void *)&b), 2);
+    test::check(m.get(nullptr) == nullptr);
+    m.free();
+}
+
+/** A String holding `text`; the test stops if that fails. */
+static String string_of(Str text) {
+    String s = {};
+    test::succeeded(s.append(text));
+
+    return s;
+}
+
+[[test]] void string_keys_compare_by_bytes() {
+    Map<String, int> owned = {};
+    test::succeeded(owned.put(string_of("a key of forty bytes, kept on the heap!!"), 40));
+    test::succeeded(owned.put(string_of("short"), 5));
+
+    String long_query = string_of("a key of forty bytes, kept on the heap!!");
+    String short_query = string_of("short");
+    test::equal<int>(*owned.get(long_query), 40);
+    test::equal<int>(*owned.get(short_query), 5);
+    long_query.free();
+    short_query.free();
+
+    size_t at = 0;
+
+    for (Entry<String, int> *e = owned.next(&at); e != nullptr; e = owned.next(&at)) {
+        e.key.free();
+    }
+
+    owned.free();
+
+    char stored[] = "alpha beta";
+    char looked_up[] = "beta alpha";
+    Map<Str, int> views = {};
+    test::succeeded(views.put((Str){ stored, 5 }, 1));
+    test::succeeded(views.put((Str){ stored + 6, 4 }, 2));
+    test::equal<int>(*views.get((Str){ looked_up + 5, 5 }), 1);
+    test::equal<int>(*views.get((Str){ looked_up, 4 }), 2);
+    views.free();
+}
+
+[[test]] void iteration_visits_each_entry_once() {
+    Map<int, int> m = {};
+
+    for (int i = 0; i < 1000; i++) {
+        test::succeeded(m.put(i, i));
+    }
+
+    bool seen[1000] = {};
+    size_t visited = 0;
+    size_t at = 0;
+
+    for (Entry<int, int> *e = m.next(&at); e != nullptr; e = m.next(&at)) {
+        test::require(!seen[e.key]);
+        seen[e.key] = true;
+        visited++;
+    }
+
+    test::equal<size_t>(visited, 1000);
+
+    size_t removed = 0;
+    at = 0;
+
+    for (Entry<int, int> *e = m.next(&at); e != nullptr; e = m.next(&at)) {
+        Entry<int, int> old, bool found = m.remove(e.key);
+        test::require(found && old.value == old.key);
+        removed++;
+    }
+
+    test::equal<size_t>(removed, 1000);
+    test::equal<size_t>(m.len(), 0);
+    at = 0;
+    test::check(m.next(&at) == nullptr);
+    m.free();
+}
+
+[[test]] void entries_are_aligned_for_their_type() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Map<int, Line> m = Map<int, Line>::make(&counted);
+
+    for (int k = 0; k < 100; k++) {
+        Line *line, _, Error e = m.insert(k);
+        test::succeeded(e);
+        line.bytes[0] = (char)k;
+    }
+
+    for (int k = 0; k < 100; k++) {
+        test::require((uintptr_t)m.get(k) % 64 == 0 && m.get(k).bytes[0] == (char)k);
+    }
+
+    test::equal<size_t>(counter.align, 64);
+    m.free();
+}
+
+[[test]] void a_const_map_reads() {
+    Map<int, int> m = {};
+    test::succeeded(m.put(1, 10));
+    const Map<int, int> *c = &m;
+    test::equal<size_t>(c.len(), 1);
+    test::equal<size_t>(c.capacity(), CAP1);
+    test::equal<int>(*c.get(1), 10);
+
+    size_t at = 0;
+    Entry<int, int> *e = c.next(&at);
+    test::require(e != nullptr);
+    test::equal<int>(e.value, 10);
+    m.free();
+}
+
+/** Identifiers, each up to IDENTIFIER_MAX bytes: the benchmark's keys, then as many that are not in its map. */
+static char identifier_bytes[2 * IDENTIFIERS * IDENTIFIER_MAX];
+
+/** Views of identifier_bytes, one per identifier. */
+static Str identifiers[2 * IDENTIFIERS];
+
+/** Fills identifiers: 2 to 11 random letters, then the index in base 36, so every one differs. */
+static void make_identifiers() {
+    const char digits[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+    char *out = identifier_bytes;
+
+    for (size_t i = 0; i < 2 * IDENTIFIERS; i++) {
+        char *start = out;
+        size_t letters = 2 + next() % 10;    // 2 to 11, the lengths of most names in C code
+
+        for (size_t k = 0; k < letters; k++) {
+            *out = (char)('a' + next() % 26);
+            out++;
+        }
+
+        for (size_t n = i; ; n /= 36) {
+            *out = digits[n % 36];
+            out++;
+
+            if (n < 36) {
+                break;
+            }
+        }
+
+        identifiers[i] = (Str){ start, (size_t)(out - start) };
+    }
+}
+
+[[bench]] void looks_up_10000_identifiers() {
+    make_identifiers();
+    Map<Str, uint32_t> m = {};
+
+    for (size_t i = 0; i < IDENTIFIERS; i++) {
+        test::succeeded(m.put(identifiers[i], (uint32_t)i));
+    }
+
+    bench::Bench b = bench::compare("get, 10000 hits", "get, 10000 misses");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        size_t base = b.variant() == 0 ? 0 : IDENTIFIERS;
+
+        for (size_t i = 0; i < n; i++) {
+            bench::keep(m.get(identifiers[base + i % IDENTIFIERS]));
+        }
+    }
+
+    m.free();
+}

@@ -142,6 +142,11 @@ impl ops::Ord for Str {
     inline int compare(const Self *other) const { return self.compare(*other); }
 }
 
+impl ops::Eq for Str {
+    /** Whether `*other` has the same length and the same bytes. */
+    inline bool equals(const Self *other) const { return self.equals(*other); }
+}
+
 impl String {
     /** An empty string that allocates from alloc, null meaning mem::heap; alloc must outlive it. */
     static inline Self make(const Allocator *alloc) { return (Self){ ._alloc = (uintptr_t)alloc }; }
@@ -308,4 +313,9 @@ impl String {
 
         *self = (String){ ._alloc = alloc };
     }
+}
+
+impl ops::Eq for String {
+    /** Whether `*other` holds the same bytes. */
+    inline bool equals(const Self *other) const { return self.as_str().equals(other.as_str()); }
 }

@@ -192,6 +192,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explai
 | `struct node *next;` into an array of nodes, or `uint32_t next;` indexes with a hand-written free list | `Handle<Node> next;` into a `Pool<Node>`, `import std::pool;` | [The standard library](rationale.md#the-standard-library) |
 | `crc32(0, buf, len)` from zlib, or a hand-written FNV-1a loop | `crc32::update(0, buf, len)` with `import std::hash::crc32;`, or `hash::rapidhash(buf, len, 0)` with `import std::hash;` | [The standard library](rationale.md#the-standard-library) |
 | `qsort(a, n, sizeof a[0], cmp)` and `bsearch` | `sort::sort<int>(a, n)` and `size_t i, bool found = sort::search<int>(a, n, key);`, `import std::sort;` | [The standard library](rationale.md#the-standard-library) |
+| `hsearch`, khash's `kh_put`, or a hand-written open-addressing table | `Map<Str, int>` with `m.insert(key)` and `m.get(key)`, `import std::map;` | [The standard library](rationale.md#the-standard-library) |
 | `#include "geo.h"` in `shapes.h`, so that `shapes.h`'s includers get geo too | `import geo;` and `export geo;` in `shapes.cove` | [Export lines](rationale.md#export-lines) |
 | `#include "zlib.h"` in `wrap.h`, so that `wrap.h`'s includers get zlib | `export c "zlib.h";` after `import c "zlib.h";` in `wrap.cove` | [Export lines](rationale.md#export-lines) |
 | `geo_distance(a, b)` | `geo::distance(a, b)` | [Modules](rationale.md#modules) |

@@ -1,0 +1,350 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::map: Map<K, V>, an open-addressing hash map in the Swiss-table style, and Table, the slot table it shares with
+// std::set; see the standard library reference, docs/std/map.md in the Cove repository. Keys need hash::Hash and
+// ops::Eq; the group match is std::map::group's.
+import std::libc::stddef { size_t };
+import std::error { Error };
+import std::hash;
+import std::mem { Allocator };
+import std::ops;
+import std::map::group;
+import std::libc::stdint;
+import std::libc::string;
+// Importers get size_t, and map::Error, the result of every growth, with its methods.
+export { size_t, Error };
+
+enum : size_t {
+    NOT_FOUND = SIZE_MAX,    // internal: Table::find's result for a key that is not there; no table has that many slots
+    TAG_SHIFT = 57,          // internal: a tag is the hash's top 7 bits, 64 - 7, as std::hash's contract mixes them
+};
+
+/** What a map stores: a key and its value. The key must not be changed while the entry is in the map. */
+struct Entry<K, V> {
+    K key;      // first, so a slot's key is at its start, as in a set's slots
+    V value;    // the value
+}
+
+// Internal: the table that Map and std::set's Set share, exported because their copies call it (spec 8.1).
+
+/**
+ * The table of a Map or a Set: slots of the caller's size, each with a control byte, in one block. Its functions take
+ * the slot's size and alignment, and only those that hash or compare keys are generic. Internal to maps and sets.
+ */
+struct Table {
+    char *slots;              // cap slots, then cap control bytes, in one block; null while cap is 0
+    uint8_t *ctrl;            // the control bytes, just after the slots
+    size_t len;               // the full slots
+    size_t cap;               // 0, or a power of two at least group::WIDTH
+    size_t growth_left;       // the EMPTY slots an insert may still fill before a rebuild
+    const Allocator *alloc;   // where the block comes from; null for mem::heap
+}
+
+impl Table {
+    /** The entries the table holds before an insert can allocate. Internal to maps and sets. */
+    inline size_t capacity() const { return self.len + self.growth_left; }
+
+    /**
+     * The full and deleted slots a table of `cap` slots allows: 7/8 of them, so at least one slot in eight stays
+     * `EMPTY` and every probe ends. Internal to maps and sets.
+     */
+    static inline size_t max_len(size_t cap) { return cap - cap / 8; }
+
+    /** The first full slot at or after `at`, else `cap`. Internal to maps and sets. */
+    inline size_t next(size_t at) const {
+        // EMPTY and DELETED have bit 7 set, a tag never.
+        while (at < self.cap && (self.ctrl[at] & group::EMPTY) != 0) {
+            at++;
+        }
+
+        return at;
+    }
+
+    /** The first `EMPTY` or `DELETED` slot on `hash`'s probe sequence; `cap` is not 0. Internal to maps and sets. */
+    inline size_t free_slot(uint64_t hash) const {
+        size_t mask = self.cap / group::WIDTH - 1;
+        size_t g = hash & mask;
+
+        // Triangular steps, 1, 2, 3 and so on, visit every group of a power-of-two count.
+        for (size_t step = 1;; step++) {
+            uint64_t m = group::match_free(group::load(self.ctrl + g * group::WIDTH));
+
+            if (m != 0) {
+                return g * group::WIDTH + group::lowest(m);
+            }
+
+            g = (g + step) & mask;
+        }
+    }
+
+    /**
+     * The slot of the key equal to `*key`, whose hash is `hash`, among slots of `size` bytes, or `NOT_FOUND`. Only full
+     * slots whose tag matches are compared. Internal to maps and sets.
+     */
+    inline size_t find<K: hash::Hash + ops::Eq>(const K *key, uint64_t hash, size_t size) const {
+        if (self.cap == 0) {
+            return NOT_FOUND;
+        }
+
+        size_t mask = self.cap / group::WIDTH - 1;
+        uint8_t tag = (uint8_t)(hash >> TAG_SHIFT);
+        size_t g = hash & mask;
+
+        for (size_t step = 1;; step++) {
+            size_t base = g * group::WIDTH;
+            group::Group bytes = group::load(self.ctrl + base);
+
+            for (uint64_t m = group::match(bytes, tag); m != 0; m &= m - 1) {
+                size_t i = base + group::lowest(m);
+
+                // K's ops::Eq; the key is first in a slot.
+                if (*(const K *)(const void *)(self.slots + i * size) == *key) {
+                    return i;
+                }
+            }
+
+            if (group::match_empty(bytes) != 0) {
+                return NOT_FOUND;
+            }
+
+            g = (g + step) & mask;
+        }
+    }
+
+    /**
+     * The slot of `*key` and true when it is there; else the slot `*key` was copied into, with its tag set, and false,
+     * rebuilding the table first when it is full. The rest of a new slot is the caller's to fill. On failure,
+     * `NOT_FOUND`, false and the `Error`, with the table unchanged. Internal to maps and sets.
+     */
+    inline (size_t, bool, Error) insert<K: hash::Hash + ops::Eq>(const K *key, size_t size, size_t align) {
+        uint64_t hash = key.hash(0);    // seed 0: maps have no seed
+        size_t i = self.find<K>(key, hash, size);
+
+        if (i != NOT_FOUND) {
+            return i, true, (Error){};
+        }
+
+        i = self.cap == 0 ? NOT_FOUND : self.free_slot(hash);
+
+        if (i == NOT_FOUND || (self.growth_left == 0 && self.ctrl[i] == group::EMPTY)) {
+            Error e = self.rehash<K>(2 * self.len, size, align);
+
+            if (e.failed()) {
+                return NOT_FOUND, false, e;
+            }
+
+            i = self.free_slot(hash);
+        }
+
+        self.growth_left -= self.ctrl[i] == group::EMPTY;
+        self.ctrl[i] = (uint8_t)(hash >> TAG_SHIFT);
+        *(K *)(void *)(self.slots + i * size) = *key;
+        self.len++;
+
+        return i, false, (Error){};
+    }
+
+    /**
+     * Rebuilds the table in a new block with room for `n` entries and never fewer slots, each key hashed again and its
+     * slot copied, then frees the old block. On failure, the `Error` and the table unchanged. Internal to maps and
+     * sets.
+     */
+    [[gnu::noinline]] Error rehash<K: hash::Hash>(size_t n, size_t size, size_t align) {
+        // The smallest power of two with room for n is below 16n/7 + 16, so this bound keeps cap * (size + 1) below
+        // PTRDIFF_MAX, the largest object C allows; above it the block could not exist.
+        if (n > PTRDIFF_MAX / 4 / (size + 1)) {
+            return (Error){ error::OUT_OF_MEMORY, error::STD };
+        }
+
+        size_t cap = self.cap != 0 ? self.cap : group::WIDTH;
+
+        while (Self::max_len(cap) < n) {
+            cap *= 2;
+        }
+
+        void *block, Error e = (self.alloc ?? &mem::heap).allocate(cap * (size + 1), align);
+
+        if (e.failed()) {
+            return e;
+        }
+
+        Table t = { block, (uint8_t *)block + cap * size, self.len, cap, Self::max_len(cap) - self.len, self.alloc };
+        memset(t.ctrl, group::EMPTY, cap);
+
+        for (size_t i = self.next(0); i < self.cap; i = self.next(i + 1)) {
+            uint64_t hash = ((const K *)(const void *)(self.slots + i * size)).hash(0);
+            size_t j = t.free_slot(hash);
+            t.ctrl[j] = (uint8_t)(hash >> TAG_SHIFT);
+            memcpy(t.slots + j * size, self.slots + i * size, size);
+        }
+
+        self.free(size, align);
+        *self = t;
+
+        return (Error){};
+    }
+
+    /**
+     * Makes room for `n` entries in all, rebuilding when it must; the `Error` and no change on failure. Internal to
+     * maps and sets.
+     */
+    Error reserve<K: hash::Hash>(size_t n, size_t size, size_t align) {
+        if (n <= self.capacity()) {
+            return (Error){};
+        }
+
+        return self.rehash<K>(n, size, align);
+    }
+
+    /**
+     * Empties full slot `i`: `EMPTY` when its group holds an `EMPTY` byte, since no probe ever went past that group,
+     * else `DELETED`, so lookups still pass it. The slot's bytes stay. Internal to maps and sets.
+     */
+    inline void erase(size_t i) {
+        bool open = group::match_empty(group::load(self.ctrl + i / group::WIDTH * group::WIDTH)) != 0;
+        self.ctrl[i] = open ? group::EMPTY : group::DELETED;
+        self.growth_left += open;
+        self.len--;
+    }
+
+    /** Empties every slot, keeping the block. Internal to maps and sets. */
+    void clear() {
+        if (self.cap != 0) {
+            memset(self.ctrl, group::EMPTY, self.cap);
+        }
+
+        self.len = 0;
+        self.growth_left = Self::max_len(self.cap);
+    }
+
+    /** Gives the block of slots of `size` and `align` back and leaves the table empty. Internal to maps and sets. */
+    void free(size_t size, size_t align) {
+        if (self.cap != 0) {
+            (self.alloc ?? &mem::heap).free(self.slots, self.cap * (size + 1), align);
+        }
+
+        *self = (Table){ .alloc = self.alloc };
+    }
+}
+
+/**
+ * A hash map from `K` to `V`, open addressing in the Swiss-table style. A zero-initialized Map is empty and allocates
+ * from `mem::heap`; a Map has one owner, since a copy shares its block.
+ */
+struct Map<K: hash::Hash + ops::Eq, V> {
+    Table _table;    // the slots, each an Entry<K, V>, their control bytes, the counts and the allocator
+}
+
+impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
+    /** An empty map that allocates from `alloc`, or `mem::heap` when it is null. */
+    static Self make(const Allocator *alloc) { return (Self){ ._table = { .alloc = alloc } }; }
+
+    /** The entries. */
+    size_t len() const { return self._table.len; }
+
+    /** The entries the map holds before an insert can allocate. */
+    size_t capacity() const { return self._table.capacity(); }
+
+    /**
+     * The address of `key`'s value, or null when it is not there; valid until an insert that allocates, made when
+     * `len()` equals `capacity()`, a `reserve`, `clear` or `free`.
+     */
+    inline V *get(K key) const {
+        size_t i = self._table.find<K>(&key, key.hash(0), sizeof(Entry<K, V>));
+
+        if (i == NOT_FOUND) {
+            return nullptr;
+        }
+
+        return &((Entry<K, V> *)(void *)self._table.slots)[i].value;
+    }
+
+    /**
+     * The address of `key`'s value and whether it was there; when it was not, `key` is added with a zero-initialized
+     * value. The key is stored as passed, a copy of its bytes: a key that owns memory is then the map's, and when
+     * `found` is true the key passed was not stored. On failure, null, false and the `Error`, with the map unchanged.
+     */
+    inline (V *, bool, Error) insert(K key) {
+        size_t i, bool found, Error e = self._table.insert<K>(&key, sizeof(Entry<K, V>), alignof(Entry<K, V>));
+
+        if (e.failed()) {
+            return nullptr, false, e;
+        }
+
+        Entry<K, V> *entry = (Entry<K, V> *)(void *)self._table.slots + i;
+
+        if (!found) {
+            V none = {};
+            entry.value = none;
+        }
+
+        return &entry.value, found, e;
+    }
+
+    /**
+     * Sets `key`'s value to `value`, adding `key` when it is not there; the `Error` and no change on failure. It keeps
+     * the stored key and overwrites the value: for keys or values that own memory, use `insert`.
+     */
+    inline Error put(K key, V value) {
+        V *slot, _, Error e = self.insert(key);
+
+        if (!e.failed()) {
+            *slot = value;
+        }
+
+        return e;
+    }
+
+    /**
+     * Removes `key` and returns the stored entry and true, or a zero-initialized entry and false when it is not there.
+     * The caller frees the stored key and value if they own memory; other entries do not move.
+     */
+    [[discardable]] (Entry<K, V>, bool) remove(K key) {
+        size_t i = self._table.find<K>(&key, key.hash(0), sizeof(Entry<K, V>));
+
+        if (i == NOT_FOUND) {
+            Entry<K, V> none = {};
+
+            return none, false;
+        }
+
+        self._table.erase(i);
+
+        return ((Entry<K, V> *)(void *)self._table.slots)[i], true;    // erase leaves the slot's bytes
+    }
+
+    /**
+     * Makes room for `n` entries in all, rounding the slots up to a power of two; the `Error` and no change on
+     * failure.
+     */
+    Error reserve(size_t n) { return self._table.reserve<K>(n, sizeof(Entry<K, V>), alignof(Entry<K, V>)); }
+
+    /**
+     * The first entry in slot order at or after `*cursor`, moving `*cursor` past it, or null at the end. `*cursor`
+     * starts at 0; the entry is valid as for `get`; removing the entry just returned does not disturb the walk.
+     */
+    Entry<K, V> *next(size_t *cursor) const {
+        size_t i = self._table.next(*cursor);
+
+        if (i >= self._table.cap) {    // past cap too, for a cursor from before a free
+            *cursor = i;
+
+            return nullptr;
+        }
+
+        *cursor = i + 1;
+
+        return (Entry<K, V> *)(void *)self._table.slots + i;
+    }
+
+    /** Removes every entry, keeping the capacity. */
+    void clear() { self._table.clear(); }
+
+    /**
+     * Gives the block back and leaves the map empty and reusable; a second free does nothing. It frees only the block:
+     * free keys and values that own memory first, through `next`.
+     */
+    void free() { self._table.free(sizeof(Entry<K, V>), alignof(Entry<K, V>)); }
+}
