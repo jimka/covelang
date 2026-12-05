@@ -885,41 +885,60 @@ bool emit_declaration(CWriter &out, const Symbol &sym, bool statics) {
  * also defines the declarations defined_with_declarations gives (spec 2.3, 7.4); each comes after the prototypes of the
  * generic copies it calls (spec 8.5). A declaration met again while what it names is printed is reported.
  *
- * @param statics - false for the module's header, true for its `.c` (emit_declaration).
+ * @param later - for the module's header, which takes the declarations that name another module's function or
+ * variable, an impl's function among them, and those that name these, after the includes that declare what they name
+ * (emit_module_header); null for its `.c`, whose declarations come after its includes and are static
+ * (emit_declaration).
  * @returns the include of `<stdarg.h>` when a function with a named variadic parameter needs it, else nothing.
  */
-std::string emit_declarations(CWriter &out, const Program &program, Instances &instances, const Module &module,
-                       bool statics) {
+std::string emit_declarations(CWriter &out, CWriter *later, const Program &program, Instances &instances,
+                              const Module &module) {
+    bool statics = later == nullptr;
+    bool deferring = !statics;  // while the header prints what needs no include, into `out`
     bool stdarg = false;
     std::unordered_map<const Symbol *, bool> printed;  // false while the declarations it names are printed
-    std::function<void(const Symbol &)> declare = [&](const Symbol &sym) {
+    std::function<bool(const Symbol &)> declare = [&](const Symbol &sym) {  // false if deferred
         if (auto found = printed.find(&sym); found != printed.end()) {
             if (!found->second) {
                 error(primary_decl(sym)->group->loc, cycle_message(sym.name));
             }
 
-            return;
+            return true;
         }
 
-        printed[&sym] = false;
         bool definition = defined_with_declarations(sym, statics);
+        printed[&sym] = false;
 
+        // One that names another module's function or variable comes after the header's includes, which declare it.
         for (const DeclarationUse &use : sym.declaration_uses) {
-            if (use.sym->module == &module && use.sym != &sym && (definition || !use.initializer)) {
-                declare(*use.sym);
+            bool named = use.sym != &sym && (definition || !use.initializer);
+            bool ready = !named || (use.sym->module == &module ? declare(*use.sym) : !deferring);
+
+            if (!ready) {
+                printed.erase(&sym);
+
+                return false;
             }
         }
 
         // Printing it registers the copies it calls, whose prototypes come first.
         CWriter entry;
+        CWriter &into = deferring || statics ? out : *later;
         stdarg = emit_declaration(entry, sym, statics) || stdarg;
-        out.write(copy_prototypes(program, instances, statics ? &module : nullptr) + entry.text());
-        out.forget();
+        into.write(copy_prototypes(program, instances, statics ? &module : nullptr) + entry.text());
+        into.forget();
         printed[&sym] = true;
-    };
 
-    for (const Symbol *sym : sorted_symbols(module)) {
-        declare(*sym);
+        return true;
+    };
+    std::vector<const Symbol *> symbols = sorted_symbols(module);
+
+    for (bool pass : {true, false}) {
+        deferring = deferring && pass;
+
+        for (const Symbol *sym : symbols) {
+            declare(*sym);
+        }
     }
 
     return stdarg ? "#include <stdarg.h>\n" : "";
@@ -1015,10 +1034,11 @@ GenericCopies emit_generic_copies(const Program &program, const Module &module, 
 }
 
 /**
- * The module's header: its import cycle's types header, the instances it spells, its declarations, then the copies of
- * its exported functions (spec 7.5) after the headers of its imports, which their bodies may call, and the generic
- * copies those call, prototypes before them (spec 8.5). They come after every prototype, so a cycle of modules
- * including each other's headers still works.
+ * The module's header: its import cycle's types header, the instances it spells, its declarations, then after the
+ * headers of its imports, which they may name or call, the declarations that name another module's function or
+ * variable with those that name them, the copies of its exported functions (spec 7.5), and the generic copies those
+ * call, prototypes before them (spec 8.5). The includes come after every other prototype, so a cycle of modules including
+ * each other's headers still works.
  */
 PendingFile emit_module_header(const Program &program, const Module &module, Instances &instances) {
     instances.start_module();
@@ -1026,13 +1046,16 @@ PendingFile emit_module_header(const Program &program, const Module &module, Ins
     std::string head = generated_banner(module.file->path) + "#ifndef " + guard + "\n#define " + guard +
                        "\n\n#include \"" + cycle_types_header(program, module.component) + "\"\n";
     CWriter declarations;
-    std::string stdarg = emit_declarations(declarations, program, instances, module, false);
+    CWriter later;
+    std::string stdarg = emit_declarations(declarations, &later, program, instances, module);
     CWriter copies;
     emit_header_copies(copies, program, module);
     GenericCopies generic = emit_generic_copies(program, module, instances, false);
     std::string body = "\n" + stdarg + guarded(program, module, nullptr, declarations.text());
-    body += copies.text().empty() ? "" : "\n" + generic.includes + generic.prototypes + generic.adapters;
-    body += copies.text() + generic.definitions + "\n#endif\n";
+    bool copied = !later.text().empty() || !copies.text().empty() || !generic.definitions.empty();
+    body += copied ? "\n" + generic.includes + generic.prototypes + generic.adapters : "";
+    std::string deferred = later.text().empty() ? "" : guarded(program, module, nullptr, later.text());
+    body += deferred + copies.text() + generic.definitions + "\n#endif\n";
 
     return {head, instances.file_structs(), body};
 }
@@ -1170,7 +1193,7 @@ constexpr const char *TEST_MAIN_FILE = "cove-test-main.c";
 PendingFile emit_module_source(const Program &program, const Module &module, Instances &instances) {
     instances.start_module();
     CWriter declarations;
-    std::string stdarg = emit_declarations(declarations, program, instances, module, true);
+    std::string stdarg = emit_declarations(declarations, nullptr, program, instances, module);
     CWriter code;
 
     for (const DeclGroup *group : module.ast.items) {

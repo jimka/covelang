@@ -36,12 +36,17 @@ void Checker::check_constants(Module &module) {
 }
 
 /**
- * Record that the constant being checked calls an impl function at `use`, through `.`, `->`, its trait or an operator,
- * which only the checker tells, so it is defined in place (place_constants).
+ * Record a call of `function`, an impl function, at `use`, through `.`, `->`, its trait or an operator, which only the
+ * checker tells: the constant being checked is then defined in place (place_constants), and a declaration its module's
+ * header prints names `function` (emit_declarations); `function` is null where a type parameter's impl decides.
  */
-void Checker::note_constant_call(const Ident &use) {
+void Checker::note_impl_call(const Ident &use, const Symbol *function) {
     if (_constant != nullptr && _constant->object_use.name.empty()) {
         _constant->object_use = use;
+    }
+
+    if (_in_header != nullptr && function != nullptr) {
+        _in_header->sym->declaration_uses.push_back({function, _in_initializer});
     }
 }
 
@@ -136,7 +141,9 @@ void Checker::check_group(DeclGroup *group) {
         // A reached `constexpr` is defined in the header (spec 7.9); any other initializer is printed in the `.c`.
         bool defined_in_header = _in_header != nullptr && (group->storage & STORAGE_CONSTEXPR) != 0;
         _in_header = defined_in_header ? _in_header : nullptr;
+        bool outer_initializer = std::exchange(_in_initializer, true);
         check_initializer(decl->init, decl->init != nullptr ? decl->sem : nullptr);
+        _in_initializer = outer_initializer;
     }
 
     _in_header = enclosing;
