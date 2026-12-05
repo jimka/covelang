@@ -113,7 +113,7 @@ make simdutf                  # builds simdutf into build/simdutf for std::text:
 build/debug_checked/cove run tests/run/shapes/main.cove
 ```
 
-Building needs clang++ and clang-tidy, libclang 20 with its headers (Debian and Ubuntu: `libclang-20-dev`) and clang 20 (`clang-20`). `make LLVM_CONFIG=llvm-config-NN` uses another LLVM version, whose clang then builds the output. The built `cove` loads that libclang when it runs and compiles with that LLVM's `clang`, so an installed `cove` needs both (Debian and Ubuntu: `libclang1-20` and `clang-20`).
+Building needs clang++ and clang-tidy, libclang 20 with its headers (Debian and Ubuntu: `libclang-20-dev`) and clang 20 (`clang-20`). `make test` also needs clang 20's sanitizer runtime (`libclang-rt-20-dev`), as it runs std's tests under UndefinedBehaviorSanitizer. `make LLVM_CONFIG=llvm-config-NN` uses another LLVM version, whose clang then builds the output. The built `cove` loads that libclang when it runs and compiles with that LLVM's `clang`, so an installed `cove` needs both (Debian and Ubuntu: `libclang1-20` and `clang-20`).
 
 The container image `ghcr.io/jimka/cove` holds `cove` with everything it needs, to build Cove projects without installing it and in CI ([Container images](docs/build.md#container-images)).
 
