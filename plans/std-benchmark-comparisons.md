@@ -6,7 +6,7 @@ This plan adds benchmarks that compare std with standard C, C++ and Rust impleme
 
 `std::bench` times every contender, std's and the others alike. Each contender is one loop function with the same C signature, written in its own language, that runs the work `n` times; std's loops and the C library's are Cove functions. Cove makes the inputs once and hands them to every loop by pointer, so all sides read the same bytes. `[[test]]` functions check that every contender of a work computes the same answer. Nothing in `lib/std`, `src/` or `tests/` changes.
 
-**Budget:** at most **1,250 lines** by the formula in `## Verification` (non-blank lines that are not comment-only, the `[[test]]` functions left out, Python docstrings counted), estimated at 1,160 ([Addendum: Size estimate](#addendum-size-estimate)). With comments and blank lines, about 1,800. The vendored `rapidhash.h` (568 lines, third-party) is outside it.
+**Budget:** at most **1,300 lines** by the formula in `## Verification` (non-blank lines that are not comment-only, the `[[test]]` functions left out, Python docstrings counted), estimated at 1,206 ([Addendum: Size estimate](#addendum-size-estimate)). With comments and blank lines, about 1,870. The vendored `rapidhash.h` (568 lines, third-party) is outside it.
 
 ---
 
@@ -19,6 +19,7 @@ This plan adds benchmarks that compare std with standard C, C++ and Rust impleme
 - Add Abseil's `absl::flat_hash_map` as a contender; the user installed `libabsl-dev` (20220623.1, Ubuntu's).
 - Accept the stand-ins: `zlib-rs` for zlib-ng, `zmij` for `ryu`, and Rust's `Debug` for doubles.
 - Add a column with std built at `-O3`, beside the release profile's `-O2`, so the table also compares std at the optimization level of Rust's release profile (`opt-level = 3`); LTO stays on in both. If `-O3` measures clearly better across the table, that is evidence for a later change of the release profile's default, which this plan does not make.
+- Add two columns that separate LLVM 20 from LLVM 22, to give concrete data on what the LLVM version alone changes: std compiles with clang 20 and Rust 1.97 with LLVM 22. One column has the Rust contenders built by rustc 1.89.0, whose LLVM is 20.1.7; the other has std compiled by clang 22.1.8 instead of clang 20. The user installed both: the rustup toolchain `1.89`, and clang 22 from apt.llvm.org (`llvm.sh 22`, with `llvm-22-dev` and `LLVMgold.so`).
 
 ### A Cove project of its own, timed by `std::bench`
 
@@ -63,16 +64,23 @@ Each run measures every comparison twice:
 
 Within each set, std is measured twice: as the release profile builds it, at `-O2`, and with `--cflag -O3` added, which clang takes over the profile's `-O2` since the last `-O` option wins; LTO stays on in both. The C++ and Rust archives are built once per set and are the same in both runs, and the C++ contenders stay at `-O2`. Each run is its own `cove test --bench`, so every pair is measured anew in it, std's samples interleaved with the contender's.
 
+Two more runs per set separate LLVM 20 from LLVM 22 (user decision):
+
+- **Rust on LLVM 20.** The Rust archive is built again by the rustup toolchain `1.89` (`cargo +1.89`, rustc 1.89.0 on LLVM 20.1.7), with the same `Cargo.lock`, profile and `RUSTFLAGS`, into `build/rust-<set>-llvm20`, and std is measured as built against it. Only the Rust pairs' contender figure and ratio are kept from this run; the other rows show `–` in those two columns. `run.py` may pass `--filter` to run only the Rust pairs if their names allow it. The crates are the same source on both toolchains, since every pinned crate's `rust-version` is 1.85 or lower (checked 2026-12-05). The standard library's code is each release's own: `sort_unstable`, `HashMap` (the hashbrown each release carries, built with its nightly-only `likely` hints, which the hashbrown crate on stable lacks, so the standard library's `HashMap` stays the contender rather than the crate), `core`'s float formatting and parsing, and `from_utf8`. rustc's own front end differs between the releases too. Step 10 diffs those sources between the two releases' `rust-src`, and `docs/performance.md` says per Rust row whether its library source changed, so the reader can tell which differences come from the compiler, LLVM included, on unchanged source.
+- **std on clang 22.** A second release `cove` of the same checkout is built by `make` in `build/compare-clang22` with `LLVM_BINDIR` set to LLVM 22's `bin` directory, so its fixed `COVE_CLANG` is clang 22 and `-flto=auto` links through LLVM 22's `LLVMgold.so`. libclang stays LLVM 20's: only the C compiler is in question. That build's `lib/cove` link points at the wrong place, since `ROOT_BUILDDIR` is nested under `build/`, so `run.py` runs this cove with `COVE_HOME` set to the checkout's `lib/`. Its `cove test --bench` measures std on clang 22 against every contender; the C++ contenders stay on clang 20. If clang 22 rejects the generated C or warns where clang 20 does not, that is a finding for the page and for the report, not something to work around in std or in cove. Cove's own builds stay pinned to clang 20 ([C compiler](../.agents/ssot/c-compiler.md)): this compiler exists only in the benchmark's build directory, and nothing installs it or runs it outside `make bench-compare`.
+
 The second set runs only on x86-64, and only when `/proc/cpuinfo` has every flag in that list. Otherwise the header line says `x86-64-v3: not run, this processor lacks <flags>` (or `not run on <machine>`), and the table has no v3 columns.
 
 Precompiled code gets none of these flags: glibc, zlib, libdeflate, simdutf, libstdc++'s floating-point `to_chars` and `from_chars`, Abseil's hash and table support libraries (`flat_hash_map` itself is a header template, compiled with the run's flags), and the non-generic functions of Rust's standard library. Several of those choose instructions at run time. `docs/performance.md` says, for each contender, where its code comes from and whether it chooses at run time, since std chooses at compile time only.[^dispatch]
 
 ### Offline dependencies, all required, checked before anything builds
 
-The contenders come only from what is installed or in cargo's cache, and cargo runs with `--offline --locked` ([Addendum: Dependencies](#addendum-dependencies)). `run.py` checks six things before it builds anything and stops at the first one missing, with a line naming it and the fix:
+The contenders come only from what is installed or in cargo's cache, and cargo runs with `--offline --locked` ([Addendum: Dependencies](#addendum-dependencies)). `run.py` checks eight things before it builds anything and stops at the first one missing, with a line naming it and the fix:
 
 - the `clang++` it was given;
 - `cargo`;
+- the rustup toolchain `1.89` (`cargo +1.89 --version` succeeds); the fix is `rustup toolchain install 1.89`;
+- the clang 22 `cove` it was given, built by the make target; the target itself stops before building it when `llvm-config-22` is missing, with a line naming it and apt.llvm.org's `llvm.sh 22` as the fix;
 - `pkg-config --exists zlib libdeflate`;
 - `pkg-config --exists absl_flat_hash_map`;
 - `pkg-config --atleast-version=9.5 simdutf`;
@@ -103,16 +111,16 @@ Changes from the proposal: C zlib-ng and `ryu` are not available offline, so `zl
 
 ### Run by `make bench-compare`, reported as one table
 
-`make bench-compare` runs `python3 bench/compare/run.py <cove> <clang++>`. In order, the script:
+`make bench-compare` builds the clang 22 `cove`, then runs `python3 bench/compare/run.py <cove> <clang++> <clang 22 cove>`. In order, the script:
 
 1. checks the dependencies;
 2. builds the C++ and Rust archives for the default set and runs `cove test` (the same-answer tests);
-3. for each flag set, builds the archives, then twice, as built and with `--cflag -O3`, removes the test executable and runs `cove test --bench`;
-4. prints a header and one table on standard output.
+3. for each flag set, builds the archives, then four times removes the test executable and runs `cove test --bench`: as built, with `--cflag -O3`, against the Rust archive of toolchain `1.89`, and with the clang 22 `cove`;
+4. prints a header and one table per flag set on standard output.
 
 Removing the executable makes cove link it again, because cove does not track a library's contents.[^relink] Python carries the precedent of the repo's other tools (`tools/perf2cpuprofile.py`, `tools/vscode/package_vsix.py`).
 
-The table has one row per pair, with columns `Work | Contender | std | std -O3 | Contender | Ratio | Ratio -O3` for the default set and the same five numbers again for x86-64-v3. `std`, `Contender` and `Ratio` come from the `-O2` run; `std -O3` and `Ratio -O3`, the contender's time ÷ std's at `-O3`, come from the `-O3` run's own pair. A figure is std::bench's median in ns/op with its spread, written `1372383.62 ±0.7%`. The ratio is std::bench's printed multiple, the contender's time divided by std's, so a ratio above 1 means std is faster. `run.py` parses std::bench's lines and stops with the line it cannot read, such as a `no time` or `too short to time` line, rather than leave a row out.
+Each flag set has a table of its own, under a `default` or `x86-64-v3` line, with one row per pair and the columns `Work | Contender | std | std -O3 | std clang 22 | Contender | Rust LLVM 20 | Ratio | Ratio -O3 | Ratio clang 22 | Ratio Rust LLVM 20`. `std`, `Contender` and `Ratio` come from the `-O2` run; `std -O3` and `Ratio -O3`, the contender's time ÷ std's at `-O3`, come from the `-O3` run's own pair; `std clang 22` and `Ratio clang 22` from the clang 22 run's pair, the same way; `Rust LLVM 20` is the Rust contender built by rustc 1.89, and `Ratio Rust LLVM 20` its time ÷ std's in that run's pair, both `–` on rows whose contender is not Rust's. A figure is std::bench's median in ns/op with its spread, written `1372383.62 ±0.7%`. The ratio is std::bench's printed multiple, the contender's time divided by std's, so a ratio above 1 means std is faster. `run.py` parses std::bench's lines and stops with the line it cannot read, such as a `no time` or `too short to time` line, rather than leave a row out.
 
 ### Results on a page of their own, pasted whole from a run
 
@@ -254,8 +262,10 @@ cxx_map_free(inputs.map);
 
 ```text
 - Measured 2026-12-05 at commit e56616d2 on AMD Ryzen 9 7900 12-Core Processor, Linux 6.18.58.1-microsoft-standard-WSL2.
-- Cove: release profile (-O2, LTO, no asserts), and again with -O3 (the std -O3 columns), Ubuntu clang version 20.1.x. C++: the same clang++, -std=c++20 -O2,
-  libstdc++ 13. Rust: rustc 1.97.1 (LLVM 22.1.6), opt-level 3, fat LTO, one codegen unit.
+- Cove: release profile (-O2, LTO, no asserts), and again with -O3 (the std -O3 columns), Ubuntu clang version 20.1.x;
+  and compiled by Ubuntu clang version 22.1.8 (the std clang 22 columns). C++: clang++ 20, -std=c++20 -O2, libstdc++ 13.
+  Rust: rustc 1.97.1 (LLVM 22.1.6), and rustc 1.89.0 (LLVM 20.1.7) for the Rust LLVM 20 columns; opt-level 3, fat LTO,
+  one codegen unit.
 - Libraries: glibc 2.39, zlib 1.3, libdeflate 1.19, simdutf 9.5.1, Abseil 20220623, rapidhash.h at 1ae7842f; crates
   crc32fast 1.5.2, foldhash 0.2.0, itoa 1.0.18, memchr 2.8.3, zlib-rs 0.6.8, zmij 1.0.23.
 - default: no target flags. x86-64-v3: -march=x86-64-v3 -mpclmul (Cove, C++), -C target-cpu=x86-64-v3
@@ -264,9 +274,16 @@ cxx_map_free(inputs.map);
   in each pair, its samples interleaved with the contender's. Ratio: the contender's time ÷ std's; above 1, std is
   faster.
 
-| Work | Contender | std | std -O3 | Contender | Ratio | Ratio -O3 | std, v3 | std -O3, v3 | Contender, v3 | Ratio, v3 | Ratio -O3, v3 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| sort::sort 100000 ints | std::sort (C++) | 1372383.62 ±0.7% | … | 3546320.50 ±1.4% | 2.58 | … | … | … | … | … | … |
+default
+
+| Work | Contender | std | std -O3 | std clang 22 | Contender | Rust LLVM 20 | Ratio | Ratio -O3 | Ratio clang 22 | Ratio Rust LLVM 20 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| sort::sort 100000 ints | std::sort (C++) | 1372383.62 ±0.7% | … | … | 3546320.50 ±1.4% | – | 2.58 | … | … | – |
+| sort::sort 100000 ints | sort_unstable (Rust) | … | … | … | … | … | 0.65 | … | … | … |
+
+x86-64-v3
+
+(the same columns)
 ```
 
 (The figures in this example are the prototype's, as an illustration of the format; the page gets a real run's.)
@@ -381,29 +398,31 @@ Wrap every build, benchmark and test run in the machine's heavy-job lock, as the
 
     In `map_test.cove`, `std_get` reads a static `Map<Str, uint32_t>`. `gets_10000_hits` and `gets_10000_misses` fill it with the first `KEY_COUNT` identifiers before their comparisons and free it after. Check: once step 8's script exists, its first `cove test` passes, which needs the archives that only the script builds.
 
-8. **The script.** Create `bench/compare/run.py` (shebang, license header, `#` comments, docstrings and type annotations as the conventions ask), taking `cove` and `clang++` as its two arguments:
-    - `check_dependencies(cxx)`: the six checks of the dependencies decision. The vendored file's SHA-256 and commit are two module constants, `RAPIDHASH_SHA256` and `RAPIDHASH_COMMIT`; a mismatch prints `bench-compare: source/third_party/rapidhash.h is not the file of rapidhash commit 1ae7842f; download it again (docs/performance.md, Running it)`. Each failure prints `bench-compare: <what> not found; <fix>`, such as `bench-compare: simdutf 9.5 or later not found by pkg-config; run make simdutf (SIMDUTF_REPO=<local clone> builds it without the network)`, and exits with status 1.
+8. **The script.** Create `bench/compare/run.py` (shebang, license header, `#` comments, docstrings and type annotations as the conventions ask), taking `cove`, `clang++` and the clang 22 `cove` as its three arguments:
+    - `check_dependencies(cxx, cove22)`: the eight checks of the dependencies decision. The vendored file's SHA-256 and commit are two module constants, `RAPIDHASH_SHA256` and `RAPIDHASH_COMMIT`; a mismatch prints `bench-compare: source/third_party/rapidhash.h is not the file of rapidhash commit 1ae7842f; download it again (docs/performance.md, Running it)`. Each failure prints `bench-compare: <what> not found; <fix>`, such as `bench-compare: simdutf 9.5 or later not found by pkg-config; run make simdutf (SIMDUTF_REPO=<local clone> builds it without the network)`, and exits with status 1.
     - `flag_sets()`: the default set, plus x86-64-v3 when `platform.machine()` is `x86_64` and `/proc/cpuinfo`'s `flags` line holds `cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3 avx avx2 bmi1 bmi2 f16c fma abm movbe xsave pclmulqdq`, the list of `tests/run.sh:170-173`. Otherwise it returns the reason the header prints.
     - `build_foreign(flags, cxx)`:
         - compiles `cxx/compare.cpp` with the C++ flags of step 5, `pkg-config --cflags absl_flat_hash_map` and the set's flags into `build/foreign/compare_cxx.o`, then `ar rcs build/foreign/libcompare_cxx.a`;
-        - runs `cargo build --offline --locked --release` in `rust/` with `CARGO_TARGET_DIR=build/rust-<set>` and the set's `RUSTFLAGS`, then copies `libcompare_rust.a` into `build/foreign/`.
-    - `run_cove(cove, args)`: removes `build/debug-test/compare` and `build/release-test/compare`, runs cove in `bench/compare/`, and returns its standard output. On a failure it prints what cove printed and exits with cove's status.
+        - runs `cargo build --offline --locked --release` in `rust/` with `CARGO_TARGET_DIR=build/rust-<set>` and the set's `RUSTFLAGS`, then copies `libcompare_rust.a` into `build/foreign/`;
+        - with `toolchain="1.89"`, runs `cargo +1.89` instead, into `build/rust-<set>-llvm20`, and copies that archive into `build/foreign/` in place of the other.
+    - `run_cove(cove, args, env)`: removes `build/debug-test/compare` and `build/release-test/compare`, runs cove in `bench/compare/`, and returns its standard output. On a failure it prints what cove printed and exits with cove's status.
     - `parse_pairs(output)`: reads std::bench's lines with `^(.+?)\s+(\d+\.\d+) ns/op  ±(\d+\.\d+)%(?:  ([0-9.e+-]+)x (.+))?$` and skips the `ok   ` and summary lines. A measured line that does not match, or a second line whose `x <first>` does not name the line before it, stops the script with that line.
     - `describe_setup(cxx, sets)`: the header bullets of `## Internal Structure`. The values come from:
         - `datetime.date.today()`;
         - `git rev-parse --short HEAD`, adding ` (with uncommitted changes)` when `git diff --quiet HEAD` fails;
         - `/proc/cpuinfo`'s first `model name` and `platform.release()`;
         - the first line of `<cxx> --version`, and the GCC major version from `<cxx> -v`'s `Selected GCC installation:` line;
-        - `rustc -vV`'s `release:` and `LLVM version:`;
+        - `rustc -vV`'s and `rustc +1.89 -vV`'s `release:` and `LLVM version:`;
+        - the first line of `--version` of the clang 22 cove's C compiler, `clang` beside `llvm-config-22 --bindir`;
         - `os.confstr("CS_GNU_LIBC_VERSION")`;
         - `pkg-config --modversion zlib libdeflate simdutf absl_flat_hash_map`, and the first 8 characters of `RAPIDHASH_COMMIT`;
         - the `name`/`version` pairs of `rust/Cargo.lock`, except `compare_rust` and `cfg-if`.
-    - `format_table(results)`: one row per pair in the default `-O2` run's order, with the `-O3` run's std figure and ratio beside the `-O2` run's. When another run gives its rows in a different order or with other labels, the script stops and says so.
+    - `format_table(results)`: one table per set, one row per pair in the default `-O2` run's order, with the `-O3` and clang 22 runs' std figures and ratios, and the Rust LLVM 20 run's Rust contender figures and ratios, beside the `-O2` run's. When another run gives its rows in a different order or with other labels, the script stops and says so.
     - `main()`:
         1. check the dependencies;
         2. build the default archives;
         3. run `cove test`;
-        4. for each set, build its archives and run `cove test --bench`, adding `--cflag` per flag, then again with `--cflag -O3` after them;
+        4. for each set, build its archives and run `cove test --bench`, adding `--cflag` per flag, then again with `--cflag -O3` after them, then with the Rust archive of toolchain `1.89` in place (restoring the 1.97 archive after), then with the clang 22 cove and `COVE_HOME`;
         5. print the header and the table.
 
     Build steps and cove's progress go to standard error, and the Markdown alone to standard output. Check: `python3 -m py_compile bench/compare/run.py`.
@@ -411,27 +430,36 @@ Wrap every build, benchmark and test run in the machine's heavy-job lock, as the
 9. **The make target.** In the [Makefile](../Makefile), after the `simdutf` target (line 162), add a comment line and a target:
 
     ```make
-    # Compares std with C, C++ and Rust (docs/performance.md); needs clang++, cargo with its crates cached, zlib, libdeflate,
-    # Abseil (libabsl-dev) and simdutf (make simdutf). Never part of make test.
+    # Compares std with C, C++ and Rust (docs/performance.md); needs clang++, cargo with its crates cached, the rustup
+    # toolchain 1.89 (LLVM 20), clang 22 (LLVM22_CONFIG), zlib, libdeflate, Abseil (libabsl-dev) and simdutf (make simdutf).
+    # std is also measured as compiled by clang 22, through a second cove built in build/compare-clang22. Never part of make test.
+    LLVM22_CONFIG ?= llvm-config-22
     bench-compare: $(TARGET)
+    	$(Q)command -v $(LLVM22_CONFIG) >/dev/null || { echo "bench-compare: $(LLVM22_CONFIG) not found; install clang 22 (apt.llvm.org's llvm.sh 22)"; exit 1; }
+    	$(Q)$(MAKE) PROFILE=release ROOT_BUILDDIR=$(ROOT_BUILDDIR)/compare-clang22 LLVM_BINDIR=$$($(LLVM22_CONFIG) --bindir)
     	$(Q)PKG_CONFIG_PATH=$(if $(wildcard $(SIMDUTF_STAMP)),$(SIMDUTF_PREFIX)/lib/pkgconfig$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH) \
-    		python3 bench/compare/run.py $(abspath $(TARGET)) $(LLVM_BINDIR)/clang++
+    		python3 bench/compare/run.py $(abspath $(TARGET)) $(LLVM_BINDIR)/clang++ $(abspath $(ROOT_BUILDDIR)/compare-clang22/release/cove)
     ```
+
+    The exact recipe is the worker's to settle (the variable override must reach `COVE_CLANG` and nothing else that matters); what is fixed is that the second cove is built from the same sources with only its C compiler changed.
 
     Add `bench-compare` to `.PHONY` (line 174). Check: `make -n bench-compare` prints the command.
 
 10. **Run it.** If simdutf is missing, run `make simdutf SIMDUTF_REPO=~/cpp/external_repos/simdutf` first, which needs no network. Then run `make PROFILE=release bench-compare > /tmp/…/results.md` under the lock, on an otherwise quiet machine. Check:
     - 54 rows;
-    - two sets of columns on this Zen 4 processor, each with its `std -O3` and `Ratio -O3` columns filled;
+    - two tables on this Zen 4 processor, each with all eleven columns filled, `–` only in the two Rust LLVM 20 columns of rows whose contender is not Rust's;
+    - the header naming clang 22.1.8 and rustc 1.89.0 (LLVM 20.1.7);
     - no `no time` stop.
+
+    Then diff the standard-library sources the Rust rows use between the two toolchains' `rust-src` (`$(rustc +1.89 --print sysroot)/lib/rustlib/src/rust/library` against the stable toolchain's): `core/src/slice/sort/`, the `hashbrown` version in `library/Cargo.lock`, `core/src/num/flt2dec/` and `dec2flt/`, and `core/src/str/validations.rs`, and note per Rust row whether its source changed. If toolchain 1.89 has no `rust-src` component, stop and report it: the user installs it with `rustup component add rust-src --toolchain 1.89`.
 
     Then check where Rust's precompiled functions get their code, for the page's table of contenders: disassemble `rust_validate` in `build/rust-x86-64-v3/release/libcompare_rust.a` (`objdump -d --no-show-raw-insn`, following its call into `core::str::from_utf8`) and note whether `ymm` registers appear. Write what the disassembly shows, not what is expected.
 
 11. **The documentation.** Write the documents of `## Documentation Impact`, pasting step 10's standard output into `docs/performance.md` unchanged.
 
 12. **The rules and decisions.**
-    - In [CLAUDE.md](../CLAUDE.md), add `bench/compare/source/`, `bench/compare/cxx/`, `bench/compare/rust/src/` and `bench/compare/run.py` to the license-header list (line 10), and say there that `bench/compare/source/third_party/` holds vendored files, which keep their own notices and carry no Cove header. After the `make vscode` bullet (line 20), add one for `make bench-compare` that names what it runs, that it needs the network for nothing, its dependencies (Abseil and simdutf among them), and that it is not part of `make test`.
-    - In [.agents/ssot/benchmarks.md](../.agents/ssot/benchmarks.md), add to Decisions the user decisions of 2026-12-05: compare std's speed with standard C/C++ implementations and with Rust's; vendor the reference `rapidhash.h` at commit `1ae7842f`; add `absl::flat_hash_map`; accept `zlib-rs`, `zmij` and Rust's `Debug` as stand-ins. Add to Plan choices this plan's choices: the project in `bench/compare/`, loop functions timed by `std::bench` in pairs, `keep` the same in every language, the two flag sets, offline dependencies required and checked first, same-answer tests run first, and results pasted whole into `docs/performance.md`.
+    - In [CLAUDE.md](../CLAUDE.md), add `bench/compare/source/`, `bench/compare/cxx/`, `bench/compare/rust/src/` and `bench/compare/run.py` to the license-header list (line 10), and say there that `bench/compare/source/third_party/` holds vendored files, which keep their own notices and carry no Cove header. After the `make vscode` bullet (line 20), add one for `make bench-compare` that names what it runs, that it needs the network for nothing, its dependencies (Abseil, simdutf, the rustup toolchain `1.89` and clang 22 among them), that it builds a second cove with clang 22 as its C compiler in `build/compare-clang22` for the benchmark alone, and that it is not part of `make test`.
+    - In [.agents/ssot/benchmarks.md](../.agents/ssot/benchmarks.md), add to Decisions the user decisions of 2026-12-05: compare std's speed with standard C/C++ implementations and with Rust's; vendor the reference `rapidhash.h` at commit `1ae7842f`; add `absl::flat_hash_map`; accept `zlib-rs`, `zmij` and Rust's `Debug` as stand-ins; a `std -O3` column; the `std clang 22` and `Rust LLVM 20` columns, separating LLVM 20 from 22, with clang 22 used only by the benchmark's own second cove and Cove's builds still pinned to clang 20. Add to Plan choices this plan's choices: the project in `bench/compare/`, loop functions timed by `std::bench` in pairs, `keep` the same in every language, the two flag sets, offline dependencies required and checked first, same-answer tests run first, and results pasted whole into `docs/performance.md`.
     - Extend the Benchmarks line of [.agents/ssot/README.md:65](../.agents/ssot/README.md#L65) with `; comparisons with C, C++ and Rust in bench/compare, run by make bench-compare`.
 
     Check: `grep -n bench-compare CLAUDE.md .agents/ssot/README.md .agents/ssot/benchmarks.md` finds each.
@@ -500,7 +528,9 @@ The script's behaviour needs a manual check:
 | `third_party/rapidhash.h` edited or replaced | the `is not the file of rapidhash commit 1ae7842f` line before any build; status 1 |
 | `pkg-config` finds no simdutf | `bench-compare: simdutf 9.5 or later not found by pkg-config; run make simdutf (…)` before any build; status 1 |
 | A crate missing from cargo's cache | cargo's own offline error, then status 1; nothing is measured |
-| A processor without AVX2 or PCLMULQDQ | A header line `x86-64-v3: not run, this processor lacks <flags>`; the table has the five default columns only |
+| A processor without AVX2 or PCLMULQDQ | A header line `x86-64-v3: not run, this processor lacks <flags>`; only the default table |
+| The rustup toolchain `1.89` missing | `bench-compare: Rust toolchain 1.89 not found; rustup toolchain install 1.89` before any build; status 1 |
+| `llvm-config-22` missing | the make target's `bench-compare: llvm-config-22 not found; install clang 22 (…)` line; status 1, nothing built |
 | A same-answer test fails | cove's test output, then cove's status; no benchmark runs |
 | A loop the compiler removed (`no time` line) | `bench-compare: cannot read std::bench's line: <line>`; status 1 |
 | A second run after editing `lib.rs` | The new archive is linked: the executable was removed before cove ran |
@@ -518,7 +548,7 @@ The script's behaviour needs a manual check:
     echo $((code - tests + 6))    # 6: the Makefile's target, .PHONY change and .gitignore line
     ```
 
-    The glob `source/*.h` leaves out `source/third_party/`, the vendored header. The result must be at most 1,250.
+    The glob `source/*.h` leaves out `source/third_party/`, the vendored header. The result must be at most 1,300.
 - **Tests:** `cove test` in `bench/compare/` (after step 8's archives exist) passes every test of `## Expected Behaviour`.
 - **The run:** `make PROFILE=release bench-compare`, under the lock, prints 54 rows with both flag sets on this machine. Its output is in `docs/performance.md` unchanged.
 - **The script's failures:** run once with `PKG_CONFIG_PATH=/nonexistent` and with simdutf's stamp absent, which must print the simdutf line and exit 1, and once with `bench/compare/rust/Cargo.lock` naming a version that is not cached (on a scratch copy), which must stop on cargo's error.
@@ -534,8 +564,9 @@ The script's behaviour needs a manual check:
     2. **Results:** step 10's output, unchanged.
     3. **Contenders:** a table with columns Contender, Version, Where its code comes from, Chooses instructions at run time. Where its code comes from is a header or crate compiled with the run's flags, or a precompiled library. The table states that crc32fast picks AVX-512 VPCLMULQDQ, PCLMULQDQ or a table at run time, that libdeflate and zlib-rs (with its default `std` feature) detect at run time, that simdutf dispatches at run time, that glibc's `memmem`, `strtod` and `snprintf` are precompiled, that `absl::flat_hash_map` is a header template compiled with the run's flags over Ubuntu's precompiled Abseil 20220623 libraries, and that `rapidhash.h` is commit `1ae7842f`, compiled as C by cove's build. It notes that the reference's functions are always inlined, so in a loop over one fixed length the compiler can hoist the length tests out of the loop, while std's `rapidhash` is an ordinary function: the 16-byte row measures that difference too. For Rust's precompiled functions it gives what step 10's disassembly showed.
     4. **How it measures:** the decisions above, in reader terms: one clock (std::bench) for every language, loops written in each language, the same inputs, `keep` the same everywhere, pairs interleaved, same-answer tests first, the two flag sets.
-    5. **Running it:** a `console` block with `make bench-compare` and its dependencies, the `make simdutf SIMDUTF_REPO=…` line among them, and the URL of step 2 for fetching `rapidhash.h` again.
-    6. **Limits:** the non-goals that touch the figures (no C zlib-ng or `ryu`, only their stand-ins; x86-64 only for the second set; WSL2 timing), and that the figures are of one machine and one commit.
+    5. **LLVM 20 against LLVM 22:** what the `std clang 22` and `Rust LLVM 20` columns show, written from the measured figures and not from expectation: per kind of work, how std's time moves from clang 20 to 22 and Rust's from LLVM 22 to 20, and, from step 10's diff, which Rust rows ran unchanged library source on both toolchains (only those isolate the compiler). It says that the two figures of a column come from separate runs, not one interleaved pair, so differences within the ± spread are noise.
+    6. **Running it:** a `console` block with `make bench-compare` and its dependencies, the `make simdutf SIMDUTF_REPO=…` line among them, and the URL of step 2 for fetching `rapidhash.h` again.
+    7. **Limits:** the non-goals that touch the figures (no C zlib-ng or `ryu`, only their stand-ins; x86-64 only for the second set; WSL2 timing), and that the figures are of one machine and one commit.
 
     Fences: `console` and `text` only; every list has a blank line before it (the site's parser, CLAUDE.md).
 - **`mkdocs.yml`:** in the nav, under `The standard library`, add `- How std compares: performance.md` after `- std/bench.md` (line 82).
@@ -652,7 +683,7 @@ Lines by the formula of `## Verification`, `[[test]]` functions excluded:
 
 | File | Lines |
 | --- | --- |
-| `cove.project`, `foreign.cove`, Makefile and `.gitignore` | 13 |
+| `cove.project`, `foreign.cove`, Makefile and `.gitignore` | 23 |
 | `foreign.h` | 67 |
 | `harness.cove` | 125 |
 | `sort_test.cove` | 30 |
@@ -663,8 +694,8 @@ Lines by the formula of `## Verification`, `[[test]]` functions excluded:
 | `compare.cpp` | 140 |
 | `lib.rs` | 230 |
 | `Cargo.toml` | 20 |
-| `run.py`, docstrings included | 225 |
-| Total | 1,156 |
+| `run.py`, docstrings included | 265 |
+| Total | 1,206 |
 
 The `[[test]]` functions add about 120 lines, and the vendored header 568; both are outside the budget.
 
