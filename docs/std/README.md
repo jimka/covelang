@@ -14,7 +14,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   `std::error`'s `Error`.
 - [`std::ops`](ops.md), the operator traits `Eq`, `Ord`, `Add`, `Sub`, `Mul` and `Div` for bounds and structs.
 - [`std::string`](string.md), byte strings: the view `Str` and the owning, null-terminated `String`.
-- [`std::text`](text.md), text over byte strings: `std::text::utf8` and `std::text::ascii`.
+- [`std::text`](text.md), text over byte strings: `std::text::utf8`, `std::text::ascii` and `std::text::simdutf`,
+  the simdutf binding.
 - [`std::error`](error.md), the `Error` type, a code and a domain, and the error convention std modules follow.
 - [`std::mem`](mem.md), allocation: the `Allocator` interface for containers, `mem::heap`, and `std::mem::arena`'s
   `Arena` and `Builder<T>`.

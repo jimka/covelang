@@ -1,0 +1,3 @@
+# std::text::simdutf's tests, which make test runs with cove test when pkg-config finds simdutf (CLAUDE.md).
+[project]
+name = "simdutf-tests"

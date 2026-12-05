@@ -81,7 +81,7 @@ $ cove run counter.cove
 - Scripts: a file whose first line is `#!/usr/bin/env -S cove run` runs as `./tool`, and runs again without the C compiler until it changes ([why](docs/rationale.md#scripts)).
 - Watching: `cove run --watch` builds and restarts the program, and `cove test --watch` runs the tests, each time a source file changes ([how](docs/build.md#watching)).
 - Queries: `cove query callers Point::sum` answers where a name is declared, who uses or calls it, what it calls and what implements it in a few lines, for AI agents that would otherwise grep and read files ([how](docs/build.md#queries)).
-- A standard library that costs what its C calls cost: `std::libc`, `std::types`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::list`, `std::pool`, `std::hash`, `std::sort`, `std::map`, `std::set`, `std::fmt`, `std::bench` and `std::test` ([why](docs/rationale.md#the-standard-library)).
+- A standard library that costs what its C calls cost: `std::libc`, `std::types`, `std::io`, `std::string`, `std::text` with its simdutf binding, `std::error`, `std::mem`, `std::list`, `std::pool`, `std::hash`, `std::sort`, `std::map`, `std::set`, `std::fmt`, `std::bench` and `std::test` ([why](docs/rationale.md#the-standard-library)).
 
 ## Documentation
 
@@ -109,6 +109,7 @@ make test                     # runs tests/run.sh
 make PROFILE=release install  # installs /usr/local/bin/cove, cove-perf2cpuprofile, cove-mcp and the standard library; set PREFIX to change
 make docs                     # builds the website into build/site; the first run downloads MkDocs
 make vscode                   # writes build/cove.vsix, the VS Code extension (docs/editors.md)
+make simdutf                  # builds simdutf into build/simdutf for std::text::simdutf's tests; the first run downloads it
 build/debug_checked/cove run tests/run/shapes/main.cove
 ```
 

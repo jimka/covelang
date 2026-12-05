@@ -1,0 +1,350 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::text::simdutf (docs/std/text.md): the simdutf binding, compared with std::text::utf8 where the two overlap.
+import std::libc::stdint { uint16_t, uint32_t };
+import std::string { Str };
+import std::error { Error };
+import std::text::simdutf;
+import std::text::utf8;
+import std::test;
+
+// Validates bytes with both modules: they must agree with each other and with the expected ok and len, and, when the
+// bytes are valid, on count, which must be the expected one.
+static void agree(const char *label, Str bytes, bool ok, size_t len, size_t count) {
+    simdutf::Utf8 fast, bool fast_ok = simdutf::validate(bytes);
+    utf8::Utf8 portable, bool portable_ok = utf8::validate(bytes);
+    test::checkf(fast_ok == portable_ok && fast.len == portable.len, "%s: simdutf %d %zu, utf8 %d %zu", label, fast_ok,
+                 fast.len, portable_ok, portable.len);
+    test::checkf(fast_ok == ok && fast.len == len, "%s: %d %zu, not %d %zu", label, fast_ok, fast.len, ok, len);
+
+    if (fast_ok) {
+        size_t fast_count = simdutf::count(fast);
+        size_t portable_count = utf8::count(portable);
+        test::checkf(fast_count == portable_count && fast_count == count, "%s: count %zu, utf8 %zu, not %zu", label,
+                     fast_count, portable_count, count);
+    }
+}
+
+[[test]] void validate_matches_portable() {
+    struct Row { const char *label; Str bytes; bool ok; size_t len; size_t count; }
+    const Row rows[] = {
+        { "mixed", "h\xC3\xA9llo \xE2\x82\xAC", true, 10, 7 },
+        { "overlong", "ab\xC0\xAF", false, 2, 0 },
+        { "truncated", "ok\xE2\x82", false, 2, 0 },
+        { "surrogate", "x\xED\xA0\x80", false, 1, 0 },
+        { "too big", "\xF4\x90\x80\x80", false, 0, 0 },
+        { "continuation", "ab\x80", false, 2, 0 },
+        { "bad third", "\xE2\x82\x41z", false, 0, 0 },
+        { "empty", "", true, 0, 0 },
+        // The rows of std::text::utf8's decode test, each a whole input here.
+        { "a", "A", true, 1, 1 },
+        { "overlong alone", "\xC0\xAF", false, 0, 0 },
+        { "e-acute", "\xC3\xA9", true, 2, 1 },
+        { "e0 overlong", "\xE0\x80\x80", false, 0, 0 },
+        { "euro", "\xE2\x82\xAC", true, 3, 1 },
+        { "surrogate alone", "\xED\xA0\x80", false, 0, 0 },
+        { "emoji", "\xF0\x9F\x98\x80", true, 4, 1 },
+        { "plane 4", "\xF1\x80\x80\x80", true, 4, 1 },
+        { "ff", "\xFF", false, 0, 0 },
+        { "truncated alone", "\xE2\x82", false, 0, 0 },
+        { "fffd", "\xEF\xBF\xBD", true, 3, 1 },
+        { "continuation alone", "\x80", false, 0, 0 },
+        { "bad third alone", "\xE2\x82\x41", false, 0, 0 },
+    };
+
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        agree(rows[i].label, rows[i].bytes, rows[i].ok, rows[i].len, rows[i].count);
+    }
+
+    // Long inputs reach simdutf's vector paths, which short ones do not: 100 ASCII bytes, an overlong form after 70,
+    // and a sequence cut off after 63.
+    char ascii[100];
+    char overlong[102];
+    char cut[65];
+
+    for (size_t i = 0; i < sizeof(ascii); i++) {
+        ascii[i] = 'a';
+    }
+
+    for (size_t i = 0; i < sizeof(overlong); i++) {
+        overlong[i] = 'a';
+    }
+
+    overlong[70] = (char)0xC0;
+    overlong[71] = (char)0xAF;
+
+    for (size_t i = 0; i < sizeof(cut); i++) {
+        cut[i] = 'a';
+    }
+
+    cut[63] = (char)0xE2;
+    cut[64] = (char)0x82;
+
+    agree("100 ascii", (Str){ ascii, sizeof(ascii) }, true, 100, 100);
+    agree("overlong after 70", (Str){ overlong, sizeof(overlong) }, false, 70, 0);
+    agree("cut after 63", (Str){ cut, sizeof(cut) }, false, 63, 0);
+}
+
+[[test]] void passes_on_utf8_names() {
+    uint32_t c, size_t n = simdutf::decode("\xC3\xA9");
+    test::check(c == 0xE9 && n == 2);
+
+    char bytes[4];
+    test::equal<size_t>(simdutf::encode(0x20AC, bytes), 3);
+    test::check(simdutf::REPLACEMENT == 0xFFFD);
+
+    // The same type, so a Utf8 of one module is a Utf8 of the other.
+    simdutf::Utf8 text, bool ok = simdutf::validate("ok");
+    utf8::Utf8 same = text;
+    test::check(ok && utf8::count(same) == 2);
+}
+
+[[test]] void utf16_round_trip() {
+    simdutf::Utf8 text, bool ok = simdutf::validate("h\xC3\xA9llo \xF0\x9F\x98\x80");
+    test::require(ok);
+    test::equal<size_t>(simdutf::to_utf16_length(text), 8);
+
+    uint16_t units[8];
+    const uint16_t expected[] = { 'h', 0xE9, 'l', 'l', 'o', ' ', 0xD83D, 0xDE00 };
+    test::equal<size_t>(simdutf::to_utf16(text, units), 8);
+
+    for (size_t i = 0; i < 8; i++) {
+        test::checkf(units[i] == expected[i], "unit %zu: %X, not %X", i, (unsigned)units[i], (unsigned)expected[i]);
+    }
+
+    test::check(simdutf::from_utf16_length(units, 8) >= 11);
+
+    char out[11];
+    simdutf::Utf8 back, Error e = simdutf::from_utf16(units, 8, out);
+    test::succeeded(e);
+    test::equal_text(back.as_str(), text.as_str());
+
+    simdutf::Utf8 none, Error nothing = simdutf::from_utf16(units, 0, out);
+    test::succeeded(nothing);
+    test::equal<size_t>(none.len, 0);
+}
+
+[[test]] void utf16_unpaired_surrogate() {
+    const uint16_t high[] = { 0x61, 0xD800 };
+    const uint16_t low[] = { 0xDC00 };
+    char out[8];
+
+    simdutf::Utf8 a, Error e = simdutf::from_utf16(high, 2, out);
+    test::check(a.len == 0 && a.data == out && e.is(error::INVALID_ENCODING, error::STD));
+
+    simdutf::Utf8 b, Error f = simdutf::from_utf16(low, 1, out);
+    test::check(b.len == 0 && b.data == out && f.is(error::INVALID_ENCODING, error::STD));
+}
+
+[[test]] void utf32_round_trip() {
+    simdutf::Utf8 text, bool ok = simdutf::validate("h\xC3\xA9llo \xF0\x9F\x98\x80");
+    test::require(ok);
+
+    uint32_t points[7];
+    test::equal<size_t>(simdutf::to_utf32(text, points), 7);
+
+    // The code points a decode loop over the text gives.
+    Str rest = text.as_str();
+
+    for (size_t i = 0; i < 7; i++) {
+        uint32_t c, size_t n = utf8::decode(rest);
+        test::checkf(points[i] == c, "point %zu: %X, not %X", i, (unsigned)points[i], (unsigned)c);
+        rest = rest.slice(n, rest.len);
+    }
+
+    char out[4 * 7];    // four bytes per code point, the room from_utf32 needs
+    simdutf::Utf8 back, Error e = simdutf::from_utf32(points, 7, out);
+    test::succeeded(e);
+    test::equal_text(back.as_str(), text.as_str());
+}
+
+[[test]] void utf32_invalid() {
+    const uint32_t too_big[] = { 0x41, 0x110000 };
+    const uint32_t surrogate[] = { 0xD800 };
+    char out[8];
+
+    simdutf::Utf8 a, Error e = simdutf::from_utf32(too_big, 2, out);
+    test::check(a.len == 0 && a.data == out && e.is(error::INVALID_ENCODING, error::STD));
+
+    simdutf::Utf8 b, Error f = simdutf::from_utf32(surrogate, 1, out);
+    test::check(b.len == 0 && b.data == out && f.is(error::INVALID_ENCODING, error::STD));
+}
+
+// Bytes, an alphabet and their base64 text, which base64_encodes writes and base64_decodes reads back.
+struct Encoding { Str data; simdutf::Base64 alphabet; Str text; }
+
+static const Encoding encodings[] = {
+    { "hi!", simdutf::BASE64, "aGkh" },
+    { "\xFB\xFF", simdutf::BASE64, "+/8=" },
+    { "\xFB\xFF", simdutf::BASE64_URL, "-_8" },
+    { "\xFB\xFF", simdutf::BASE64_NO_PADDING, "+/8" },
+    { "\xFB\xFF", simdutf::BASE64_URL_PADDED, "-_8=" },
+    { "", simdutf::BASE64, "" },
+};
+
+[[test]] void base64_encodes() {
+    for (size_t i = 0; i < sizeof(encodings) / sizeof(encodings[0]); i++) {
+        char out[8];
+        size_t n = simdutf::to_base64(encodings[i].data, out, encodings[i].alphabet);
+        test::equal<size_t>(simdutf::to_base64_length(encodings[i].data.len, encodings[i].alphabet), n);
+        test::equal_text((Str){ out, n }, encodings[i].text);
+    }
+}
+
+[[test]] void base64_decodes() {
+    struct Row { Str text; simdutf::Base64 alphabet; Str data; }
+    const Row rows[] = {
+        // Padding or none, and ASCII whitespace skipped.
+        { "aGk", simdutf::BASE64, "hi" },
+        { "aGk=", simdutf::BASE64, "hi" },
+        { " aG k h ", simdutf::BASE64, "hi!" },
+    };
+
+    for (size_t i = 0; i < sizeof(encodings) / sizeof(encodings[0]); i++) {
+        char out[8];
+        size_t n, Error e = simdutf::from_base64(encodings[i].text, out, encodings[i].alphabet);
+        test::succeeded(e);
+        test::equal_text((Str){ out, n }, encodings[i].data);
+    }
+
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        char out[8];
+        test::check(simdutf::from_base64_length(rows[i].text) >= rows[i].data.len);
+        size_t n, Error e = simdutf::from_base64(rows[i].text, out, rows[i].alphabet);
+        test::succeeded(e);
+        test::equal_text((Str){ out, n }, rows[i].data);
+    }
+}
+
+[[test]] void base64_rejects() {
+    // A character outside the alphabet, the other alphabet, a misplaced `=`, and one character left over.
+    const Str texts[] = { "aG!h", "-_8", "aG=h", "aGkhY" };
+
+    for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); i++) {
+        char out[8];
+        size_t n, Error e = simdutf::from_base64(texts[i], out, simdutf::BASE64);
+        test::checkf(n == 0 && e.is(error::INVALID_BASE64, error::STD), "row %zu: %zu, code %d", i, n, (int)e.code);
+    }
+}
+
+// Every buffer below is filled with CANARY before a call, so a write past the room the call documents shows.
+enum : unsigned char { CANARY = 0x5A };
+
+// Fills the size bytes at buffer with CANARY.
+static void fill(void *buffer, size_t size) {
+    unsigned char *bytes = buffer;
+
+    for (size_t i = 0; i < size; i++) {
+        bytes[i] = CANARY;
+    }
+}
+
+// Whether the bytes of buffer from offset up to size all still hold CANARY.
+static bool untouched(const void *buffer, size_t offset, size_t size) {
+    const unsigned char *bytes = buffer;
+
+    for (size_t i = offset; i < size; i++) {
+        if (bytes[i] != CANARY) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+[[test]] void conversions_stay_in_their_room() {
+    simdutf::Utf8 text, bool ok = simdutf::validate("h\xC3\xA9llo \xF0\x9F\x98\x80");
+    test::require(ok);
+
+    uint16_t units[16];
+    fill(units, sizeof(units));
+    size_t room = simdutf::to_utf16_length(text);
+    size_t n = simdutf::to_utf16(text, units);
+    test::checkf(n == room && untouched(units, room * sizeof(units[0]), sizeof(units)), "to_utf16: %zu of %zu", n,
+                 room);
+
+    uint32_t points[16];
+    fill(points, sizeof(points));
+    room = simdutf::count(text);
+    n = simdutf::to_utf32(text, points);
+    test::checkf(n == room && untouched(points, room * sizeof(points[0]), sizeof(points)), "to_utf32: %zu of %zu", n,
+                 room);
+
+    // Well-formed input, an unpaired high and a lone low surrogate, from_utf16_length bytes for each.
+    struct Units { const uint16_t *units; size_t n; }
+    const uint16_t high[] = { 0x61, 0xD800 };
+    const uint16_t low[] = { 0xDC00 };
+    const Units utf16[] = { { units, 8 }, { high, 2 }, { low, 1 } };
+
+    for (size_t i = 0; i < sizeof(utf16) / sizeof(utf16[0]); i++) {
+        char out[32];
+        fill(out, sizeof(out));
+        room = simdutf::from_utf16_length(utf16[i].units, utf16[i].n);
+        simdutf::Utf8 back, _ = simdutf::from_utf16(utf16[i].units, utf16[i].n, out);
+        test::checkf(back.len <= room && untouched(out, room, sizeof(out)), "from_utf16 row %zu: room %zu", i, room);
+    }
+
+    // Valid code points, one above U+10FFFF and a surrogate, 4 * n bytes for each.
+    struct Points { const uint32_t *points; size_t n; }
+    const uint32_t too_big[] = { 0x41, 0x110000 };
+    const uint32_t surrogate[] = { 0xD800 };
+    const Points utf32[] = { { points, 7 }, { too_big, 2 }, { surrogate, 1 } };
+
+    for (size_t i = 0; i < sizeof(utf32) / sizeof(utf32[0]); i++) {
+        char out[32];
+        fill(out, sizeof(out));
+        room = 4 * utf32[i].n;    // the room from_utf32 documents
+        simdutf::Utf8 back, _ = simdutf::from_utf32(utf32[i].points, utf32[i].n, out);
+        test::checkf(back.len <= room && untouched(out, room, sizeof(out)), "from_utf32 row %zu: room %zu", i, room);
+    }
+}
+
+[[test]] void base64_stays_in_its_room() {
+    // 96 bytes encode to 128 characters, enough for simdutf's vector code.
+    char data[96];
+
+    for (size_t i = 0; i < sizeof(data); i++) {
+        data[i] = (char)(i * 37);    // 37 is odd, so the bytes run through many values
+    }
+
+    char text[160];
+    fill(text, sizeof(text));
+    size_t room = simdutf::to_base64_length(sizeof(data), simdutf::BASE64);
+    size_t n = simdutf::to_base64((Str){ data, sizeof(data) }, text, simdutf::BASE64);
+    test::checkf(n == room && untouched(text, room, sizeof(text)), "to_base64: %zu of %zu", n, room);
+
+    // The long text, short ones, whitespace, and failures: a character outside the alphabet, one left over (where
+    // simdutf before 9.4 wrote past the room on AArch64), and a long text with a bad character at its end.
+    char spaced[2 * sizeof(text)];
+    size_t used = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        spaced[used++] = text[i];
+
+        if (i % 3 == 2) {
+            spaced[used++] = ' ';
+        }
+    }
+
+    char bad_end[sizeof(text) + 1];
+
+    for (size_t i = 0; i < n; i++) {
+        bad_end[i] = text[i];
+    }
+
+    bad_end[n] = '!';
+
+    const Str texts[] = {
+        (Str){ text, n }, (Str){ spaced, used }, (Str){ bad_end, n + 1 }, "aGkh", "aGk", " aG k h ", "aG!h", "aGkhY",
+    };
+
+    for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); i++) {
+        char out[160];
+        fill(out, sizeof(out));
+        room = simdutf::from_base64_length(texts[i]);
+        size_t got, _ = simdutf::from_base64(texts[i], out, simdutf::BASE64);
+        test::checkf(got <= room && untouched(out, room, sizeof(out)), "from_base64 row %zu: room %zu", i, room);
+    }
+}

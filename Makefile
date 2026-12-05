@@ -33,6 +33,17 @@ DOCS_STAMP    := $(DOCS_VENV)/installed
 # NO_MKDOCS_2_WARNING silences the theme's notice about its successor, which it prints on every run.
 MKDOCS        := NO_MKDOCS_2_WARNING=1 $(DOCS_VENV)/bin/mkdocs
 
+# simdutf, which std::text::simdutf binds (docs/build.md, Packages): `make simdutf` builds the release that the version
+# and its commit pin, as a static library, into SIMDUTF_PREFIX. Ubuntu 24.04 packages no simdutf with the C API.
+# SIMDUTF_REPO may name a local clone, which needs no network; the commit check guards the pin against a moved tag.
+# The stamp names the commit, so a new pin builds again, and make test uses no build of an older one.
+SIMDUTF_VERSION := v9.5.1
+SIMDUTF_COMMIT  := 9392cd2a86fbf5639facf778f0da6888b19cb90b
+SIMDUTF_REPO    ?= https://github.com/simdutf/simdutf.git
+SIMDUTF_PREFIX  ?= $(abspath $(ROOT_BUILDDIR)/simdutf)
+SIMDUTF_WORK    := $(ROOT_BUILDDIR)/simdutf-build
+SIMDUTF_STAMP   := $(SIMDUTF_WORK)/installed-$(SIMDUTF_COMMIT)
+
 # libclang reads the headers that `import c` names (ARCHITECTURE.md, step 6). Set LLVM_CONFIG for another version.
 LLVM_CONFIG   ?= llvm-config-20
 
@@ -98,8 +109,11 @@ $(BUILDDIR)/%.o: %.cpp
 clean:
 	rm -rf $(ROOT_BUILDDIR)
 
+# Once `make simdutf` has run, pkg-config finds its build first, so tests/run.sh runs std::text::simdutf's tests.
 test: $(TARGET)
-	$(Q)MKDOCS=$(if $(wildcard $(DOCS_STAMP)),$(abspath $(DOCS_VENV)/bin/mkdocs)) ./tests/run.sh $(TARGET)
+	$(Q)MKDOCS=$(if $(wildcard $(DOCS_STAMP)),$(abspath $(DOCS_VENV)/bin/mkdocs)) \
+		PKG_CONFIG_PATH=$(if $(wildcard $(SIMDUTF_STAMP)),$(SIMDUTF_PREFIX)/lib/pkgconfig$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH) \
+		./tests/run.sh $(TARGET)
 
 # Installs cove as $(PREFIX)/bin/cove, the profile converter as $(PREFIX)/bin/cove-perf2cpuprofile (docs/profiling.md),
 # the MCP server as $(PREFIX)/bin/cove-mcp (docs/build.md) and the standard library as $(PREFIX)/lib/cove, replacing an
@@ -130,6 +144,23 @@ docs: $(DOCS_STAMP)
 docs-serve: $(DOCS_STAMP)
 	$(MKDOCS) serve
 
+# Builds simdutf's library alone, without its tests, tools, benchmarks or iconv, and installs it, with its headers and
+# simdutf.pc, into SIMDUTF_PREFIX under DESTDIR. Static, so programs run without a library path; position-independent,
+# as clang links PIE executables.
+$(SIMDUTF_STAMP):
+	rm -rf $(SIMDUTF_WORK)
+	git -c advice.detachedHead=false clone --quiet --depth 1 --branch $(SIMDUTF_VERSION) $(SIMDUTF_REPO) $(SIMDUTF_WORK)/src
+	test "$$(git -C $(SIMDUTF_WORK)/src rev-parse HEAD)" = $(SIMDUTF_COMMIT)
+	cmake -S $(SIMDUTF_WORK)/src -B $(SIMDUTF_WORK)/obj -DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX=$(SIMDUTF_PREFIX) -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=OFF \
+		-DCMAKE_POSITION_INDEPENDENT_CODE=ON -DSIMDUTF_TESTS=OFF -DSIMDUTF_TOOLS=OFF \
+		-DSIMDUTF_BENCHMARKS=OFF -DSIMDUTF_ICONV=OFF
+	cmake --build $(SIMDUTF_WORK)/obj -j"$$(nproc)"
+	DESTDIR=$(DESTDIR) cmake --install $(SIMDUTF_WORK)/obj
+	touch $@
+
+simdutf: $(SIMDUTF_STAMP)
+
 # The VS Code extension (docs/editors.md): the grammar, generated from the lexer's keywords when they change, and
 # the package, written with Python's standard library, without npm or the network.
 GRAMMAR := editors/vscode/syntaxes/cove.tmLanguage.json
@@ -140,4 +171,4 @@ $(GRAMMAR): src/lex/lexer.cpp tools/vscode/gen_grammar.py
 vscode: $(GRAMMAR)
 	python3 tools/vscode/package_vsix.py editors/vscode LICENSE $(ROOT_BUILDDIR)/cove.vsix
 
-.PHONY: clean test lint install docs docs-serve vscode
+.PHONY: clean test lint install docs docs-serve vscode simdutf

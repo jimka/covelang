@@ -10,12 +10,13 @@
 #
 # Ubuntu 24.04 ships what Cove needs: clang 20 and libclang 20, from noble-updates.
 
-# Compiles cove. Only the installed files reach the images below.
+# Compiles cove, and simdutf for std::text::simdutf, which Ubuntu packages without its C API; cmake and git build
+# simdutf, cloned from GitHub. Only the installed files reach the images below.
 FROM ubuntu:24.04 AS build
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        clang clang-tidy g++ libclang-20-dev libclang-common-20-dev llvm-20-dev make \
+        ca-certificates clang clang-tidy cmake g++ git libclang-20-dev libclang-common-20-dev llvm-20-dev make \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
@@ -23,11 +24,12 @@ COPY Makefile ./
 COPY src ./src
 COPY lib ./lib
 COPY tools/perf2cpuprofile.py ./tools/
-RUN make -j"$(nproc)" PROFILE=release && make PROFILE=release DESTDIR=/out install
+RUN make -j"$(nproc)" PROFILE=release && make PROFILE=release DESTDIR=/out install \
+    && make simdutf SIMDUTF_PREFIX=/usr/local DESTDIR=/out
 
 # What cove needs to run: clang 20, which brings libclang 20, clang's built-in headers, which libclang reads, the linker
-# plugin of -flto and the C library's headers, and pkg-config. git is for CI checkouts and `cove init`. No ENTRYPOINT,
-# as CI runners start a shell in the image.
+# plugin of -flto, the C library's headers and the C++ runtime that simdutf's static library, under /usr/local, links
+# with, and pkg-config. git is for CI checkouts and `cove init`. No ENTRYPOINT, as CI runners start a shell in the image.
 FROM ubuntu:24.04 AS runtime
 
 LABEL org.opencontainers.image.source="https://github.com/jimka/covelang" \

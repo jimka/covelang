@@ -10,7 +10,10 @@ import std::string { Str };
 // Importers get uint32_t, the type of a code point.
 export { uint32_t };
 
-/** Bytes that validate found to be valid UTF-8; only validate makes one. Every Str method works on it, promoted. */
+/**
+ * Bytes known to be valid UTF-8: only validate makes one, and std::text::simdutf's conversions to UTF-8, whose output
+ * is valid by construction. Every Str method works on it, promoted.
+ */
 struct Utf8 { compose Str bytes; }
 
 enum : uint32_t { REPLACEMENT = 0xFFFD };    // U+FFFD REPLACEMENT CHARACTER, what decode gives for invalid bytes
