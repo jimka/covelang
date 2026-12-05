@@ -5,6 +5,8 @@
 #include "modules/imports.h"
 
 #include <algorithm>
+#include <array>
+#include <string_view>
 
 #include "lex/lexer.h"
 #include "support/diag.h"
@@ -12,6 +14,30 @@
 namespace cove {
 
 namespace {
+
+/** The comparisons a package requirement may use, those pkg-config reads (spec 2.4). */
+constexpr auto PACKAGE_COMPARISONS = std::to_array<std::string_view>({">=", "<=", "=", "!=", "<", ">"});
+
+/** True if `word` can be a requirement's name or version: not empty, and no space, tab, ',' or comparison character. */
+bool is_requirement_word(std::string_view word) {
+    return !word.empty() && word.find_first_of(" \t,<>=!") == std::string_view::npos;
+}
+
+/** True if `text` is a package name, or a name, a comparison and a version separated by single spaces (spec 2.4). */
+bool is_package_requirement(std::string_view text) {
+    size_t first = text.find(' ');
+
+    if (first == std::string_view::npos) {
+        return is_requirement_word(text);
+    }
+
+    size_t second = text.find(' ', first + 1);
+
+    // `second` is tested first, since substr(npos + 1) would be substr(0), the whole text.
+    return second != std::string_view::npos && is_requirement_word(text.substr(0, first)) &&
+           std::ranges::count(PACKAGE_COMPARISONS, text.substr(first + 1, second - first - 1)) == 1 &&
+           is_requirement_word(text.substr(second + 1));
+}
 
 /**
  * Parses `import` statements from the start of a file, pulling tokens lazily.
@@ -220,7 +246,8 @@ private:
         }
 
         parse_name_strings("link", "a library name string, like \"z\", after 'link'", import.libs);
-        parse_name_strings("pkg", "a package name string, like \"libpng\", after 'pkg'", import.packages);
+        parse_name_strings("pkg", "a package string, like \"libpng\" or \"libpng >= 1.6\", after 'pkg'",
+                           import.packages, true);
     }
 
     /** Parse a module path, `seg (:: seg)*`, into `path` and the place of each segment; `declares` as for one. */
@@ -321,15 +348,27 @@ private:
         }
     }
 
-    /** Parse an optional `keyword "name" (, "name")*` clause into `names`; `what` describes a name in the error. */
-    void parse_name_strings(const char *keyword, const char *what, std::vector<std::string> &names) {
+    /**
+     * Parse an optional `keyword "name" (, "name")*` clause into `names`; `what` describes a name in the error. With
+     * `requirements`, each string must be a package requirement (spec 2.4).
+     */
+    void parse_name_strings(const char *keyword, const char *what, std::vector<std::string> &names,
+                            bool requirements = false) {
         if (_tok.kind != TokenKind::Identifier || _tok.text != keyword) {
             return;
         }
 
         do {
             advance();
+            Loc loc = _tok.loc;
             names.push_back(expect_plain_string(what));
+
+            if (requirements && !is_package_requirement(names.back())) {
+                error(loc, "'" + names.back() +
+                               "' is not a package requirement: write a package name, like \"libpng\", or a name, a "
+                               "comparison (>=, <=, =, !=, < or >) and a version, separated by single spaces, like "
+                               "\"libpng >= 1.6\" (spec 2.4)");
+            }
         } while (_tok.is(","));
     }
 
@@ -523,6 +562,10 @@ std::string join_path(const std::vector<std::string> &segments, const std::strin
     }
 
     return out;
+}
+
+std::string requirement_package(const std::string &requirement) {
+    return requirement.substr(0, requirement.find(' '));
 }
 
 bool scan_import_section(const SourceFile &file, ImportSection &out) {

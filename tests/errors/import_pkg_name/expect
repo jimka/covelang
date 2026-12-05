@@ -1,1 +1,1 @@
-expected a package name string, like "libpng", after 'pkg'
+expected a package string, like "libpng" or "libpng >= 1.6", after 'pkg'

@@ -470,14 +470,17 @@ bool check_mode_options(const Options &opts, bool project_mode) {
 }
 
 /**
- * Append package `name`'s flags: from its `[pkg.<name>]` table if `project` has one, else from pkg-config.
+ * Append a package's flags: from its `[pkg.<name>]` table if `project` has one, which checks no version, else from
+ * pkg-config, given every requirement of the package.
  *
+ * @param package - the package, with its requirements.
  * @param cflags - receives the package's compile flags.
  * @param libs - receives the package's link flags.
- * @returns false after reporting that pkg-config could not give the flags.
+ * @returns false after reporting that pkg-config could not give the flags, naming each requirement with a version.
  */
-bool add_package_flags(const std::string &name, const cove::Project &project, std::vector<std::string> &cflags,
+bool add_package_flags(const cove::LinkItem &package, const cove::Project &project, std::vector<std::string> &cflags,
                        std::vector<std::string> &libs) {
+    const std::string &name = package.name;
     auto table = project.packages.find(name);
 
     if (table != project.packages.end()) {
@@ -487,12 +490,25 @@ bool add_package_flags(const std::string &name, const cove::Project &project, st
         return true;
     }
 
-    if (cove::pkg_config("--cflags", name, cflags) && cove::pkg_config("--libs", name, libs)) {
+    if (cove::pkg_config("--cflags", package.requirements, cflags) &&
+        cove::pkg_config("--libs", package.requirements, libs)) {
         return true;
     }
 
-    cove::error_general("cannot get the flags of package '" + name +
-                        "' from pkg-config; install its development files, or give its flags in a [pkg." + name +
+    std::vector<std::string> versioned;
+
+    for (const std::string &requirement : package.requirements) {
+        if (requirement != name) {
+            versioned.push_back("'" + requirement + "'");
+        }
+    }
+
+    std::string requirements = versioned.empty() ? "" : " for " + join_list(versioned);
+    std::string version = versioned.empty()      ? ""
+                          : versioned.size() == 1 ? " in a version that meets it"
+                                                  : " in a version that meets them all";
+    cove::error_general("cannot get the flags of package '" + name + "' from pkg-config" + requirements +
+                        "; install its development files" + version + ", or give its flags in a [pkg." + name +
                         "] table in cove.project");
 
     return false;
@@ -575,7 +591,7 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
     size_t before_packages = cmd.cflags.size();
 
     for (const cove::LinkItem &item : program.link_items()) {
-        if (item.is_package && !add_package_flags(item.name, project, cmd.cflags, cmd.ldflags)) {
+        if (item.is_package && !add_package_flags(item, project, cmd.cflags, cmd.ldflags)) {
             return false;
         }
 

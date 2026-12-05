@@ -186,12 +186,14 @@ struct Module {
 
 /** A library or a pkg-config package that an `import c` names (spec 2.4). */
 struct LinkItem {
+    /** The library's name, or the package's, which keys its [pkg.<name>] table. */
     std::string name;
+
+    /** For a package, each requirement its `pkg` clauses give, once each, as written: {"simdutf >= 9.5"}. */
+    std::vector<std::string> requirements;
 
     /** True for a package of a `pkg` clause, false for a library of a `link` clause. */
     bool is_package = false;
-
-    bool operator==(const LinkItem &) const = default;
 };
 
 /** What the tests of a test build mock (spec 7.9), and the hooks the printed C uses. */
@@ -362,8 +364,9 @@ struct Program {
     std::vector<CHeaderLine> c_headers(size_t component) const;
 
     /**
-     * The libraries of `import c … link` and the packages of `pkg` (spec 2.4), each once, importers' before their
-     * imports', and within one import its libraries before its packages.
+     * The libraries of `import c … link` and the packages of `pkg` (spec 2.4), each once, a package by name with every
+     * requirement the program gives it; importers' before their imports', and within one import its libraries before
+     * its packages.
      */
     std::vector<LinkItem> link_items() const;
 };

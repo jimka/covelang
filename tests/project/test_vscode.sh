@@ -1460,9 +1460,13 @@ assert.deepStrictEqual([boxAt(4, 8), boxAt(17, 5), boxAt(19, 12)].map(at => navi
 const everything = `${process.cwd()}/everything`;
 fs.mkdirSync(`${everything}/source`, { recursive: true });
 fs.writeFileSync(`${everything}/cove.project`, '[project]\nname = "everything"\n');
-// A program that imports std::text::simdutf needs the library, so without it the binding's modules are left out, as
-// tests/run.sh reports with its SKIP line.
-const simdutf = childProcess.spawnSync('pkg-config', ['--atleast-version=9.5', 'simdutf']).status === 0;
+// A program that imports std::text::simdutf needs the library, so where cove reports that pkg-config cannot give
+// simdutf as std::text::simdutf::raw's import line requires it, the binding's modules are left out, as tests/run.sh
+// reports with its SKIP line. Its stderr decides, not its status, so that any other failure still fails below.
+const simdutfProbe = `${process.cwd()}/simdutf-probe.cove`;
+fs.writeFileSync(simdutfProbe, 'import std::text::simdutf::raw;\n\nint main() {\n    return 0;\n}\n');
+const simdutf = !childProcess.spawnSync(process.env.COVE, ['check', simdutfProbe]).stderr.toString()
+    .includes("cannot get the flags of package 'simdutf'");
 const stdModules = fs.readdirSync(path.resolve(process.env.EXT, '../../lib/std'), { recursive: true })
     .filter(name => name.endsWith('.cove') && !/\.\w+\.cove$/.test(name))
     .map(name => `std::${name.slice(0, -'.cove'.length).split(path.sep).join('::')}`)
