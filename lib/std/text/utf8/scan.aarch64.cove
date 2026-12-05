@@ -1,0 +1,88 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::text::utf8::scan on AArch64: how much of a text is known valid UTF-8, by Keiser–Lemire's validator in Neon,
+// which every AArch64 processor has, over whole 64-byte blocks, then std::text::utf8::scan::portable's ASCII words;
+// see docs/std/text.md and the Instruction sets section of docs/build.md in the Cove repository. The validator and its
+// tables are simdutf's, under the notice in scan/portable.cove.
+import std::libc::stddef { size_t };
+import std::libc::stdint;
+import std::string { Str };
+import std::text::utf8::scan::portable;
+import c "arm_neon.h";
+// Importers get size_t and Str, the types of valid_prefix.
+export { size_t, Str };
+
+/**
+ * The error bits of the 16 bytes `input`, which follow the 16 bytes `prev`: per byte, the bits the three tables share
+ * for it and its predecessor, xored with 0x80 where it is the second or third byte after a 3- or 4-byte lead and so
+ * must continue a sequence. All 0 when every sequence that ends in `input` is valid so far.
+ */
+static inline uint8x16_t check(uint8x16_t input, uint8x16_t prev) {
+    uint8x16_t prev1 = vextq_u8(prev, input, 15);    // 15: each byte's predecessor
+    uint8x16_t special = vandq_u8(
+        vandq_u8(vqtbl1q_u8(vld1q_u8(portable::FIRST_HIGH), vshrq_n_u8(prev1, 4)),
+                 vqtbl1q_u8(vld1q_u8(portable::FIRST_LOW), vandq_u8(prev1, vdupq_n_u8(0x0F)))),
+        vqtbl1q_u8(vld1q_u8(portable::SECOND_HIGH), vshrq_n_u8(input, 4)));
+    // Bytes 2 and 3 back (14, 13) less 0x60 and 0x70 keep bit 7 only from 0xE0 and 0xF0 up, the 3- and 4-byte leads.
+    uint8x16_t third = vqsubq_u8(vextq_u8(prev, input, 14), vdupq_n_u8(0xE0 - 0x80));
+    uint8x16_t fourth = vqsubq_u8(vextq_u8(prev, input, 13), vdupq_n_u8(0xF0 - 0x80));
+    uint8x16_t must = vandq_u8(vorrq_u8(third, fourth), vdupq_n_u8(0x80));
+
+    return veorq_u8(must, special);
+}
+
+/**
+ * The length of the prefix of `s` that Keiser–Lemire finds valid in whole 64-byte blocks, moved back to a character
+ * boundary: up to the first block with an error, else up to the last whole block. Needs `s.len >= 64`; internal to
+ * valid_prefix, exported only for its inline copy.
+ */
+size_t blocks(Str s) {
+    const uint8_t *p = (const uint8_t *)s.data;
+    size_t i = 0;
+    bool checked = false;    // whether the block before was not all ASCII, so may end inside a sequence
+    uint8x16_t prev = vdupq_n_u8(0);
+
+    // 64: a block, four 16-byte registers tested at once. prev, the register before, is kept so that a sequence
+    // across a register's edge is checked with the register of its last byte.
+    for (; s.len - i >= 64; i += 64) {
+        uint8x16_t a = vld1q_u8(p + i);
+        uint8x16_t b = vld1q_u8(p + i + 16);
+        uint8x16_t c = vld1q_u8(p + i + 32);
+        uint8x16_t d = vld1q_u8(p + i + 48);
+
+        // 0x80: the least byte outside ASCII. All ASCII, only an unfinished sequence before errs.
+        if (vmaxvq_u8(vorrq_u8(vorrq_u8(a, b), vorrq_u8(c, d))) < 0x80) {
+            if (checked && portable::boundary(s, i) != i) {
+                break;
+            }
+
+            checked = false;
+        } else {
+            uint8x16_t error = vorrq_u8(vorrq_u8(check(a, prev), check(b, a)), vorrq_u8(check(c, b), check(d, c)));
+
+            if (vmaxvq_u8(error) != 0) {
+                break;
+            }
+
+            checked = true;
+        }
+
+        prev = d;
+    }
+
+    return portable::boundary(s, i);
+}
+
+/**
+ * The length of a prefix of `s` that is valid UTF-8 and ends at a character boundary: the whole 64-byte blocks up to
+ * the first error, then the 8-byte words of ASCII after them. It may stop early anywhere, at 0 too; `utf8::validate`
+ * decodes from there.
+ */
+inline size_t valid_prefix(Str s) {
+    // 64: blocks reads whole blocks, and a shorter text costs only this comparison.
+    size_t i = s.len >= 64 ? blocks(s) : 0;
+
+    return i + portable::valid_prefix(s.slice(i, s.len));
+}

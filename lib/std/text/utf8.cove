@@ -6,7 +6,10 @@
 // docs/std/text.md in the Cove repository. Valid means Unicode's well-formed byte sequences (Unicode 15.0, Table 3-7).
 // Its thin functions are `inline` (spec 7.5).
 import std::libc::stdint { uint32_t };
+import std::libc::string as cstring;    // memcpy; `as`, since std::string binds `string`
 import std::string { Str };
+import std::types::vector { Vec16u8, Vec16i8, Vec2u64 };
+import std::text::utf8::scan;
 // Importers get uint32_t, the type of a code point.
 export { uint32_t };
 
@@ -73,9 +76,17 @@ inline (uint32_t, size_t) decode(Str s) {
  * first invalid byte.
  */
 (Utf8, bool) validate(Str s) {
-    size_t i = 0;
+    // The leaf knows a prefix valid, all of it but the last 63 bytes or the block of the first error with a target
+    // file, the leading ASCII words without one; the loop decodes the rest and asks again where ASCII starts.
+    size_t i = scan::valid_prefix(s);
 
     while (i < s.len) {
+        if ((unsigned char)s.data[i] < 0x80) {    // valid by itself, and perhaps the start of an ASCII run
+            size_t run = scan::valid_prefix(s.slice(i, s.len));
+            i += run != 0 ? run : 1;
+            continue;
+        }
+
         uint32_t c, size_t n = decode(s.slice(i, s.len));
 
         if (c == REPLACEMENT && n == 1) {
@@ -88,11 +99,37 @@ inline (uint32_t, size_t) decode(Str s) {
     return (Utf8){ .bytes = s }, true;
 }
 
-/** The number of code points in text: the bytes that do not continue a sequence, which is right only for valid text. */
+/**
+ * The number of code points in text: the bytes that do not continue a sequence, which is right only for valid text.
+ * 16 bytes a step, in portable vectors.
+ */
 size_t count(Utf8 text) {
     size_t points = 0;
+    size_t i = 0;
 
-    for (size_t i = 0; i < text.len; i++) {
+    while (text.len - i >= 16) {
+        Vec16u8 sums = {};    // per lane, the code points of up to 255 steps
+        // 255 steps of 16 bytes: a lane gains at most 1 a step, so it cannot pass 255, the most a uint8_t holds.
+        size_t end = i + (text.len - i >= 255 * 16 ? 255 * 16 : (text.len - i) / 16 * 16);
+
+        // 2 steps an iteration: one ran at half speed in some code layouts (1.74 against 0.80 µs on 64 KiB), and 4
+        // slowed short texts.
+#pragma clang loop unroll_count(2)
+        for (; i < end; i += 16) {
+            Vec16i8 bytes;
+            memcpy(&bytes, text.data + i, sizeof(bytes));
+            sums -= (Vec16u8)(bytes > -65);    // -1 in each lane above 10111111 as int8_t: not 10xxxxxx, a code point
+        }
+
+        // The 16 lane sums: pairs of bytes into 16-bit sums, then a multiply adds the four of each 8-byte half into
+        // its top 16 bits, which hold up to 4 * 510.
+        Vec2u64 w = (Vec2u64)sums;
+        Vec2u64 pairs = (w & 0x00FF00FF00FF00FF) + ((w >> 8) & 0x00FF00FF00FF00FF);
+        points += (size_t)((pairs[0] * 0x0001000100010001) >> 48);
+        points += (size_t)((pairs[1] * 0x0001000100010001) >> 48);
+    }
+
+    for (; i < text.len; i++) {
         points += (text.data[i] & 0xC0) != 0x80;    // 10xxxxxx continues a sequence
     }
 

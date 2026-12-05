@@ -4,7 +4,9 @@
 
 // std::text::ascii: ASCII classes and case, ignoring the locale; see the standard library reference, docs/std/text.md
 // in the Cove repository. Its thin functions are `inline` (spec 7.5).
+import std::libc::string as cstring;    // memcpy; `as`, since std::string binds `string`
 import std::string { Str };
+import std::types::vector { Vec16i8 };
 
 /** Whether c is '0' to '9'. */
 inline bool is_digit(char c) { return c >= '0' && c <= '9'; }
@@ -33,13 +35,29 @@ inline char to_upper(char c) { return is_lower(c) ? (char)(c - 'a' + 'A') : c; }
 /** c as a lower-case letter if it is an upper-case ASCII letter, else c. */
 inline char to_lower(char c) { return is_upper(c) ? (char)(c - 'A' + 'a') : c; }
 
-/** Whether a and b have the same length and the same bytes, ignoring ASCII case. */
+/** The 16 bytes at `p` with bit 0x20 set in each lane from 'A' to 'Z', which makes those letters lower case. */
+static inline Vec16i8 lower_lanes(const char *p) {
+    Vec16i8 v;
+    memcpy(&v, p, sizeof(v));
+
+    return v | ((v >= 'A') & (v <= 'Z') & 0x20);
+}
+
+/** Whether a and b have the same length and the same bytes, ignoring ASCII case; 16 bytes a step in vectors. */
 bool equals_ignore_case(Str a, Str b) {
     if (a.len != b.len) {
         return false;
     }
 
-    for (size_t i = 0; i < a.len; i++) {
+    size_t i = 0;
+
+    for (; a.len - i >= 16; i += 16) {
+        if (lower_lanes(a.data + i) != lower_lanes(b.data + i)) {
+            return false;
+        }
+    }
+
+    for (; i < a.len; i++) {
         if (to_lower(a.data[i]) != to_lower(b.data[i])) {
             return false;
         }

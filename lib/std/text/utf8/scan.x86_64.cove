@@ -1,0 +1,158 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::text::utf8::scan on x86-64: how much of a text is known valid UTF-8, by Keiser–Lemire's validator over whole
+// 64-byte blocks when the build's flags enable SSSE3 (-march=x86-64-v2 or later, 16 bytes a lookup) or AVX2
+// (-march=x86-64-v3 or later, 32), then std::text::utf8::scan::portable's ASCII words; see docs/std/text.md and the
+// Instruction sets section of docs/build.md in the Cove repository. The validator and its tables are simdutf's, under
+// the notice in scan/portable.cove.
+import std::libc::stddef { size_t };
+import std::string { Str };
+import std::text::utf8::scan::portable;
+import c "immintrin.h" { __m128i, __m256i };
+// Importers get size_t and Str, the types of valid_prefix.
+export { size_t, Str };
+
+#if defined(__AVX2__)
+/** One of the validator's 16-byte tables in both 16-byte lanes, as AVX2's byte shuffle looks up within each lane. */
+static inline __m256i table(const void *t) {
+    return _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *)t));
+}
+
+/**
+ * The error bits of the 32 bytes `input`, which follow the 32 bytes `prev`: per byte, the bits the three tables share
+ * for it and its predecessor, xored with 0x80 where it is the second or third byte after a 3- or 4-byte lead and so
+ * must continue a sequence. All 0 when every sequence that ends in `input` is valid so far.
+ */
+static inline __m256i check(__m256i input, __m256i prev) {
+    __m256i nibble = _mm256_set1_epi8(0x0F);
+    // AVX2 aligns within each 16-byte lane, so the bytes before input's high lane come from its low lane: `before`
+    // is prev's high lane, then input's low lane.
+    __m256i before = _mm256_permute2x128_si256(prev, input, 0x21);
+    __m256i prev1 = _mm256_alignr_epi8(input, before, 15);    // 15: each byte's predecessor
+    __m256i high1 = _mm256_and_si256(_mm256_srli_epi16(prev1, 4), nibble);
+    __m256i high2 = _mm256_and_si256(_mm256_srli_epi16(input, 4), nibble);
+    __m256i special = _mm256_and_si256(
+        _mm256_and_si256(_mm256_shuffle_epi8(table(portable::FIRST_HIGH), high1),
+                         _mm256_shuffle_epi8(table(portable::FIRST_LOW), _mm256_and_si256(prev1, nibble))),
+        _mm256_shuffle_epi8(table(portable::SECOND_HIGH), high2));
+    // Bytes 2 and 3 back (14, 13) less 0x60 and 0x70 keep bit 7 only from 0xE0 and 0xF0 up, the 3- and 4-byte leads.
+    __m256i third = _mm256_subs_epu8(_mm256_alignr_epi8(input, before, 14), _mm256_set1_epi8(0xE0 - 0x80));
+    __m256i fourth = _mm256_subs_epu8(_mm256_alignr_epi8(input, before, 13), _mm256_set1_epi8(0xF0 - 0x80));
+    __m256i must = _mm256_and_si256(_mm256_or_si256(third, fourth), _mm256_set1_epi8((char)0x80));
+
+    return _mm256_xor_si256(must, special);
+}
+#elif defined(__SSSE3__)
+/** One of the validator's 16-byte tables, or any 16 bytes at `p`, which need no alignment. */
+static inline __m128i load(const void *p) { return _mm_loadu_si128((const __m128i *)p); }
+
+/** The error bits of the 16 bytes `input`, which follow the 16 bytes `prev`, as the AVX2 `check` gives them for 32. */
+static inline __m128i check(__m128i input, __m128i prev) {
+    __m128i nibble = _mm_set1_epi8(0x0F);
+    __m128i prev1 = _mm_alignr_epi8(input, prev, 15);    // 15: each byte's predecessor
+    __m128i high1 = _mm_and_si128(_mm_srli_epi16(prev1, 4), nibble);
+    __m128i high2 = _mm_and_si128(_mm_srli_epi16(input, 4), nibble);
+    __m128i special = _mm_and_si128(
+        _mm_and_si128(_mm_shuffle_epi8(load(portable::FIRST_HIGH), high1),
+                      _mm_shuffle_epi8(load(portable::FIRST_LOW), _mm_and_si128(prev1, nibble))),
+        _mm_shuffle_epi8(load(portable::SECOND_HIGH), high2));
+    // Bytes 2 and 3 back (14, 13) less 0x60 and 0x70 keep bit 7 only from 0xE0 and 0xF0 up, the 3- and 4-byte leads.
+    __m128i third = _mm_subs_epu8(_mm_alignr_epi8(input, prev, 14), _mm_set1_epi8(0xE0 - 0x80));
+    __m128i fourth = _mm_subs_epu8(_mm_alignr_epi8(input, prev, 13), _mm_set1_epi8(0xF0 - 0x80));
+    __m128i must = _mm_and_si128(_mm_or_si128(third, fourth), _mm_set1_epi8((char)0x80));
+
+    return _mm_xor_si128(must, special);
+}
+#endif
+
+#if defined(__SSSE3__)
+/**
+ * The length of the prefix of `s` that Keiser–Lemire finds valid in whole 64-byte blocks, moved back to a character
+ * boundary: up to the first block with an error, else up to the last whole block. Needs `s.len >= 64`; internal to
+ * valid_prefix, exported only for its inline copy.
+ */
+size_t blocks(Str s) {
+    const char *p = s.data;
+    size_t i = 0;
+    bool checked = false;    // whether the block before was not all ASCII, so may end inside a sequence
+
+    // 64: a block, two 32-byte or four 16-byte registers tested at once. prev, the register before, is kept so that a
+    // sequence across a register's edge is checked with the register of its last byte.
+#if defined(__AVX2__)
+    __m256i prev = _mm256_setzero_si256();
+
+    for (; s.len - i >= 64; i += 64) {
+        __m256i a = _mm256_loadu_si256((const __m256i *)(const void *)(p + i));
+        __m256i b = _mm256_loadu_si256((const __m256i *)(const void *)(p + i + 32));
+
+        if (_mm256_movemask_epi8(_mm256_or_si256(a, b)) == 0) {    // all ASCII: only an unfinished sequence before errs
+            if (checked && portable::boundary(s, i) != i) {
+                break;
+            }
+
+            checked = false;
+        } else {
+            __m256i error = _mm256_or_si256(check(a, prev), check(b, a));
+
+            if (_mm256_testz_si256(error, error) == 0) {
+                break;
+            }
+
+            checked = true;
+        }
+
+        prev = b;
+    }
+#else
+    __m128i prev = _mm_setzero_si128();
+
+    for (; s.len - i >= 64; i += 64) {
+        __m128i a = load(p + i);
+        __m128i b = load(p + i + 16);
+        __m128i c = load(p + i + 32);
+        __m128i d = load(p + i + 48);
+
+        if (_mm_movemask_epi8(_mm_or_si128(_mm_or_si128(a, b), _mm_or_si128(c, d))) == 0) {    // all ASCII: as above
+            if (checked && portable::boundary(s, i) != i) {
+                break;
+            }
+
+            checked = false;
+        } else {
+            __m128i error =
+                _mm_or_si128(_mm_or_si128(check(a, prev), check(b, a)), _mm_or_si128(check(c, b), check(d, c)));
+
+            if (_mm_movemask_epi8(_mm_cmpeq_epi8(error, _mm_setzero_si128())) != 0xFFFF) {    // 0xFFFF: every byte 0
+                break;
+            }
+
+            checked = true;
+        }
+
+        prev = d;
+    }
+#endif
+
+    return portable::boundary(s, i);
+}
+#endif
+
+/**
+ * The length of a prefix of `s` that is valid UTF-8 and ends at a character boundary: with SSSE3 or AVX2, the whole
+ * 64-byte blocks up to the first error, then the 8-byte words of ASCII after them, else the words alone. It may stop
+ * early anywhere, at 0 too; `utf8::validate` decodes from there.
+ */
+inline size_t valid_prefix(Str s) {
+    size_t i = 0;
+
+#if defined(__SSSE3__)
+    // 64: blocks reads whole blocks, and a shorter text costs only this comparison.
+    if (s.len >= 64) {
+        i = blocks(s);
+    }
+#endif
+
+    return i + portable::valid_prefix(s.slice(i, s.len));
+}

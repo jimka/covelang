@@ -12,6 +12,7 @@ import std::libc::string;
 import std::mem { Allocator };
 import std::ops;
 import std::list;
+import std::types::vector { Vec16u8, Vec16i8, Vec2u64 };
 // Importers get size_t, and string::Error, the result of every growth, with its methods.
 export { size_t, Error };
 
@@ -53,6 +54,58 @@ static_assert(alignof(Allocator) > 1, "bit 0 of String's _alloc must be free");
  * (spec 7.7): it keeps every byte, `\0` included, and calls no `strlen`.
  */
 inline Str view(const char *text) { return (Str){ text, strlen(text) }; }
+
+/**
+ * One bit per lane of the 16-lane mask `m`, lane i in bit i: each lane kept as its own bit, then each half's bytes
+ * summed by a multiply, which reads the same way on any byte order.
+ */
+static inline uint64_t lane_bits(Vec16i8 m) {
+    const Vec16u8 weights = { 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128 };
+    Vec2u64 w = (Vec2u64)((Vec16u8)m & weights);
+
+    // Multiplying by 0x0101010101010101 adds the 8 bytes into the top one; the bits are distinct, so nothing carries.
+    return (w[0] * 0x0101010101010101) >> 56 | (w[1] * 0x0101010101010101) >> 56 << 8;
+}
+
+/**
+ * The first match of `needle` in `s` at `from` or after, or NOT_FOUND; `needle` has 2 bytes or more, and `from` is at
+ * most `s.len - needle.len + 1`. Per 16 starts, the lanes where both the first and the last byte of `needle` match,
+ * each such start then compared whole.
+ */
+static size_t find_by_vectors(Str s, size_t from, Str needle) {
+    size_t k = needle.len;
+    uint8_t first = (uint8_t)needle.data[0];
+    uint8_t last = (uint8_t)needle.data[k - 1];
+    size_t i = from;
+
+    // 16 starts a step, while both loads, at i and at i + k - 1, stay inside s.
+    for (; s.len - i >= k - 1 + 16; i += 16) {
+        Vec16u8 a;
+        Vec16u8 b;
+        memcpy(&a, s.data + i, sizeof(a));
+        memcpy(&b, s.data + i + k - 1, sizeof(b));
+        Vec16i8 both = (a <= first) & (a >= first) & (b <= last) & (b >= last);    // lane equality (spec 7.11)
+
+        if (both != 0) {
+            for (uint64_t mask = lane_bits(both); mask != 0; mask &= mask - 1) {
+                size_t at = i + (size_t)__builtin_ctzll(mask);
+
+                if (memcmp(s.data + at + 1, needle.data + 1, k - 2) == 0) {
+                    return at;
+                }
+            }
+        }
+    }
+
+    // The last starts, fewer than 16, one at a time.
+    for (; i <= s.len - k; i++) {
+        if (s.data[i] == needle.data[0] && memcmp(s.data + i + 1, needle.data + 1, k - 1) == 0) {
+            return i;
+        }
+    }
+
+    return NOT_FOUND;
+}
 
 impl Str {
     // memcmp, memchr and memcpy need non-null pointers even for 0 bytes, and C23 leaves null + 0 undefined, so each
@@ -102,25 +155,42 @@ impl Str {
         return at == nullptr ? NOT_FOUND : (size_t)(at - self.data);
     }
 
-    /** The index of the first match of needle, or NOT_FOUND; an empty needle is found at 0. */
+    /**
+     * The index of the first match of needle, or NOT_FOUND; an empty needle is found at 0. memchr finds the needle's
+     * first byte while its candidates are far apart, then 16 starts a step on first and last bytes.
+     */
     size_t find(Str needle) const {
-        if (needle.len == 0) {
-            return 0;
+        if (needle.len < 2) {
+            return needle.len == 0 ? 0 : self.find_byte(needle.data[0]);
         }
 
-        // memchr searches only the starts that leave room for the whole needle, so i never passes len - needle.len.
-        for (size_t i = 0; needle.len <= self.len - i; i++) {
-            const char *at = memchr(self.data + i, needle.data[0], self.len - needle.len - i + 1);
+        if (needle.len > self.len) {
+            return NOT_FOUND;
+        }
+
+        size_t last = self.len - needle.len;    // the last start that leaves room for the whole needle
+
+        // memchr skips ahead fastest while the first byte is rare; a candidate within 16 bytes of where its search
+        // began, the vector search's step, means it is not, and the rest goes to the vector search.
+        for (size_t start = 0; start <= last;) {
+            const char *at = memchr(self.data + start, needle.data[0], last - start + 1);
 
             if (at == nullptr) {
                 return NOT_FOUND;
             }
 
-            i = (size_t)(at - self.data);
+            size_t i = (size_t)(at - self.data);
+            bool last_matches = at[needle.len - 1] == needle.data[needle.len - 1];
 
-            if (memcmp(at, needle.data, needle.len) == 0) {
+            if (last_matches && memcmp(at + 1, needle.data + 1, needle.len - 2) == 0) {
                 return i;
             }
+
+            if (i - start < 16) {
+                return find_by_vectors(*self, i + 1, needle);
+            }
+
+            start = i + 1;
         }
 
         return NOT_FOUND;

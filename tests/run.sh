@@ -161,14 +161,16 @@ printf '\n[build]\ncflags = ["-fsanitize=undefined"]\nldflags = ["-fsanitize=und
 std_tests=""    # how many tests the debug run, the first, ran; each later run must run as many
 std_runs=("std" "std --release" "std --release --cflag -UNDEBUG" "std-ubsan")
 
-# Once more as release with asserts and the host's wider instruction sets, so the #ifdef branches of std's target files
-# run (.agents/ssot/simd-in-std.md), judged like the -UNDEBUG run. Each entry is the /proc/cpuinfo flags it needs, a
-# bar, and the C flags. The flags needed are every feature the C flags let the compiler use: on x86-64, the x86-64-v3
-# level's as the psABI lists them, in /proc/cpuinfo's names (pni is SSE3, abm LZCNT), and PCLMULQDQ.
+# Then as release with asserts once per wider instruction set level the host has, so the #ifdef branches of std's target
+# files run (.agents/ssot/simd-in-std.md), judged like the -UNDEBUG run. Each entry is the /proc/cpuinfo flags it needs,
+# a bar, and the C flags. The flags needed are every feature the C flags let the compiler use: on x86-64, the x86-64-v2
+# level's (the SSSE3 branches) and the x86-64-v3 level's (the AVX2 ones) as the psABI lists them, in /proc/cpuinfo's
+# names (pni is SSE3, abm LZCNT), and PCLMULQDQ.
 wide=()
-v3="cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3 avx avx2 bmi1 bmi2 f16c fma abm movbe xsave"
+v2="cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3"
+v3="$v2 avx avx2 bmi1 bmi2 f16c fma abm movbe xsave"
 case "$(uname -m)" in
-    x86_64) wide=("$v3 pclmulqdq|-march=x86-64-v3 -mpclmul") ;;
+    x86_64) wide=("$v2|-march=x86-64-v2" "$v3 pclmulqdq|-march=x86-64-v3 -mpclmul") ;;
     aarch64) wide=("crc32|-march=armv8-a+crc") ;;
 esac
 

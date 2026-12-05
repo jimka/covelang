@@ -48,6 +48,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const Module = require('module');
+// Room for an index read with execFileSync, whose default of 1 MB the index of a project importing std::test nears and
+// that of every std module with the C headers they expose passes by a few MB.
+const indexBytes = 64 << 20;
 const load = Module._load;
 const warnings = [];
 let covePath = process.env.COVE; // the setting cove.path
@@ -723,7 +726,8 @@ const dottedStore = require(`${process.env.EXT}/index.js`).registerIndex({ subsc
 const dottedItem = statusItem;
 const oldDocument = { languageId: 'cove', uri: { fsPath: `${dotted}/source/old.cove` }, getText: () => '' };
 vscode.window.activeTextEditor = { document: oldDocument };
-dottedStore.update(program(dotted), childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: dotted })
+dottedStore.update(program(dotted), childProcess.execFileSync(process.env.COVE, ['check', '--index'],
+    { maxBuffer: indexBytes, cwd: dotted })
     .toString());
 assert.deepStrictEqual([dottedItem.shown, dottedItem.text, dottedItem.tooltip], [true,
     '$(circle-slash) Cove: not in any build', 'No build of this project loads this file, so no check reads it']);
@@ -733,14 +737,16 @@ dottedStore.update(program(dotted), '');
 assert.deepStrictEqual([dottedItem.shown, dottedItem.text], [true, '$(history) Cove: earlier index']);
 assert.match(dottedItem.tooltip, /^The last check stopped before name resolution/);
 vscode.window.activeTextEditor = { document: { ...oldDocument, uri: { fsPath: `${dotted}/source/main.cove` } } };
-dottedStore.update(program(dotted), childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: dotted })
+dottedStore.update(program(dotted), childProcess.execFileSync(process.env.COVE, ['check', '--index'],
+    { maxBuffer: indexBytes, cwd: dotted })
     .toString());
 assert.ok(!dottedItem.shown);
 vscode.window.activeTextEditor = undefined;
 // An index is current after its update, stale once a file it holds is saved, until the next update; a file it does not
 // hold leaves it current.
 const geoStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
-const geoIndex = args => childProcess.execFileSync(process.env.COVE, args, { cwd: geo }).toString();
+const geoIndex = args => childProcess.execFileSync(process.env.COVE, args,
+    { maxBuffer: indexBytes, cwd: geo }).toString();
 geoStore.update(program(geo), geoIndex(['check', '--index']));
 assert.ok(geoStore.has(program(geo)));
 geoStore.outdate(`${geo}/source/geo.cove`);
@@ -935,7 +941,8 @@ fs.writeFileSync(`${scope}/source/main.cove`, [
     '    return c;\n}\n', 'struct Pair<K, V> {\n    K k;\n    V v;\n}\n',
     'void touch(int n) {\n    int unused = n;\n\n    return;\n}\n',
     'int apply(int (*cb)(int inner), int v) {\n    return cb(v);\n}\n'].join('\n'));
-const inScope = parseIndex(scope, childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: scope })
+const inScope = parseIndex(scope, childProcess.execFileSync(process.env.COVE, ['check', '--index'],
+    { maxBuffer: indexBytes, cwd: scope })
     .toString());
 const scopeFile = `${scope}/source/main.cove`;
 const typedAt = (after, text) => {
@@ -982,7 +989,8 @@ assert.strictEqual(edited.get('total').type, 'long');
 // `::` after anything but a module name, or in a number, nothing; after `.` the members, of which a `long` has none;
 // after `m::` the module's names; elsewhere the names in scope.
 require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(scopeFile),
-    childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: scope }).toString());
+    childProcess.execFileSync(process.env.COVE, ['check', '--index'],
+        { maxBuffer: indexBytes, cwd: scope }).toString());
 require(`${process.env.EXT}/completion.js`).registerCompletion({ subscriptions: [] });
 const offered = text => {
     const lines = inScope.get(scopeFile).lines;
@@ -1054,7 +1062,7 @@ const madeItems = new Map(completer.provideCompletionItems(madeDocument, { line:
     character: '        made.'.length }).map(i => [i.label, i]));
 assert.deepStrictEqual(['get', 'v'].map(label => inserted(madeItems.get(label))), ['get()', undefined]);
 scopeStore.update(checkTarget(scopeFile), childProcess.execFileSync(process.env.COVE, ['check', '--index'],
-    { cwd: scope }).toString());
+    { maxBuffer: indexBytes, cwd: scope }).toString());
 // Completion by the index at the cursor (hand-written): after `struct ` or `union `, the file's tags of that keyword;
 // after `T::`, where `T` binds no module, the static functions of the type the record at `T` names, of impls in the
 // file's scope; nothing in a line the build skips.
@@ -1213,7 +1221,8 @@ fs.writeFileSync(`${docs}/source/main.cove`, ['import c "kit.h";\nimport std::li
     '        return 1;\n    }\n\n    v.free();\n\n    return LIGHT - DARK - 1 + p.y;\n}\n',
     'typedef void Nothing;\n', 'Nothing reset(Point *q) {\n    q.x = 0;\n}\n', 'typedef int Twice(int);\n'].join('\n'));
 const docsFile = `${docs}/source/main.cove`;
-const docsText = childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: docs }).toString();
+const docsText = childProcess.execFileSync(process.env.COVE, ['check', '--index'],
+    { maxBuffer: indexBytes, cwd: docs }).toString();
 const docsStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
 docsStore.update(checkTarget(docsFile), docsText);
 const docsLines = fs.readFileSync(docsFile, 'utf8').split('\n');
@@ -1289,7 +1298,8 @@ fs.writeFileSync(`${nav}/source/main.cove`, ['import geo { Point, Square, twice 
     'int total(const Point *p) {\n    return p.sum() + p.area();\n}\n',
     'int main() {\n    Point p = { .x = 2, .y = 3 };\n    Square s = { .side = 4 };\n' +
     '    int all = total(&p) + twice<Square>(&s);\n\n    all = all - 43;\n\n    return all;\n}\n'].join('\n'));
-const navIndex = args => childProcess.execFileSync(process.env.COVE, args, { cwd: nav }).toString();
+const navIndex = args => childProcess.execFileSync(process.env.COVE, args,
+    { maxBuffer: indexBytes, cwd: nav }).toString();
 const navText = navIndex(['check', '--index']).split('\n');
 for (const line of ['impl\tsource/geo.cove\t14\t6\t\t0\t0\tsource/geo.cove\t1\t8',
     'impl\tsource/geo.cove\t20\t15\tsource/geo.cove\t10\t7\tsource/geo.cove\t1\t8',
@@ -1405,7 +1415,7 @@ fs.writeFileSync(`${hier}/calls.cove`, ['import c "macros.h";\n// CALL, BAD and 
 const hierFile = `${hier}/calls.cove`;
 const hierStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
 hierStore.update(checkTarget(hierFile), childProcess.execFileSync(process.env.COVE, ['check', '--index', 'calls.cove'],
-    { cwd: hier, stdio: ['pipe', 'pipe', 'ignore'] }).toString());
+    { maxBuffer: indexBytes, cwd: hier, stdio: ['pipe', 'pipe', 'ignore'] }).toString());
 const hierAt = (line, column) => [{ uri: { fsPath: hierFile }, getText: () => fs.readFileSync(hierFile, 'utf8') },
     { line: line - 1, character: column - 1 }];
 const hierItem = navigators.calls.prepareCallHierarchy(...hierAt(4, 1));
@@ -1445,7 +1455,8 @@ fs.writeFileSync(`${types}/box.cove`, ['import c "same.h";\ntypedef struct box b
     '\n\nint width_of(box_t b) {\n    return SAME(b).w;\n}\n'].join('\n'));
 const boxFile = `${types}/box.cove`;
 require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(boxFile),
-    childProcess.execFileSync(process.env.COVE, ['check', '--index', 'box.cove'], { cwd: types }).toString());
+    childProcess.execFileSync(process.env.COVE, ['check', '--index', 'box.cove'],
+        { maxBuffer: indexBytes, cwd: types }).toString());
 const boxAt = (line, column) => [{ uri: { fsPath: boxFile }, getText: () => fs.readFileSync(boxFile, 'utf8') },
     { line: line - 1, character: column - 1 }];
 const at1 = location => location && `${location.range.start.line + 1}:${location.range.start.character + 1}`;
@@ -1473,10 +1484,8 @@ const stdModules = fs.readdirSync(path.resolve(process.env.EXT, '../../lib/std')
     .filter(m => simdutf || !m.startsWith('std::text::simdutf'));
 fs.writeFileSync(`${everything}/source/main.cove`, `${stdModules.map((m, n) => `import ${m} as m${n};\n`).join('')}\n` +
     'int main() {\n    return 0;\n}\n');
-// The index of every std module and the C headers they expose is a few MB, past execFileSync's 1 MB default.
-const indexBytes = 64 << 20;
 const all = parseIndex(everything, childProcess.execFileSync(process.env.COVE, ['check', '--index'],
-    { cwd: everything, maxBuffer: indexBytes }).toString());
+    { maxBuffer: indexBytes, cwd: everything }).toString());
 const undocumented = [...all].filter(([file]) => !file.startsWith(everything)).flatMap(([file, entry]) => entry.records
     .filter(r => r.role === 'top' || (r.role === 'decl' && (r.kind === 'property' || r.kind === 'method')))
     .filter(r => !all.docs.has(placeKey({ file, line: r.line, character: r.start }))).map(r => `${file}:${r.line + 1}`));
@@ -1501,7 +1510,8 @@ const unusedFile = `${uimp}/source/main.cove`;
 // The index of main.cove holding `head`, its import section, then a main.
 const uimpIndex = head => {
     fs.writeFileSync(unusedFile, `${head}\n\nint main() {\n    return 0;\n}\n`);
-    return childProcess.execFileSync(process.env.COVE, ['check', '--index'], { cwd: uimp }).toString();
+    return childProcess.execFileSync(process.env.COVE, ['check', '--index'],
+        { maxBuffer: indexBytes, cwd: uimp }).toString();
 };
 const statementsOf = head => parseIndex(uimp, uimpIndex(head)).statements.get(unusedFile);
 const applied = (text, spans) => {
@@ -1638,7 +1648,8 @@ early.then(async () => {
     vscode.workspace.textDocuments = [];
     const renStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
     const { checkNow: renCheck } = registerCheckOnSave({ subscriptions: [] }, renStore);
-    const renIndex = args => childProcess.execFileSync(process.env.COVE, args, { cwd: ren }).toString();
+    const renIndex = args => childProcess.execFileSync(process.env.COVE, args,
+        { maxBuffer: indexBytes, cwd: ren }).toString();
     renStore.update(checkTarget(`${ren}/source/main.cove`), renIndex(['check', '--index']));
     renStore.update(checkTarget(`${ren}/source/geo_test.cove`), renIndex(['check', '--tests', '--index']));
     require(`${process.env.EXT}/rename.js`).registerRename({ subscriptions: [] }, renStore, renCheck);
@@ -1800,7 +1811,8 @@ early.then(async () => {
     fs.writeFileSync(`${pair}/b.cove`, 'import a;\n\nint main() {\n    return a::twice(1) - 2;\n}\n');
     for (const name of ['a', 'b']) {
         renStore.update(checkTarget(`${pair}/${name}.cove`),
-            childProcess.execFileSync(process.env.COVE, ['check', '--index', `${name}.cove`], { cwd: pair }).toString());
+            childProcess.execFileSync(process.env.COVE, ['check', '--index', `${name}.cove`],
+                { maxBuffer: indexBytes, cwd: pair }).toString());
     }
     const inA = await renamer.provideRenameEdits({ uri: { fsPath: `${pair}/a.cove` },
         getText: () => fs.readFileSync(`${pair}/a.cove`, 'utf8') }, { line: 0, character: 4 }, 'double_it');
@@ -1850,7 +1862,8 @@ early.then(async () => {
         [mv, `${mv}/source/geo_test.cove`, ['check', '--tests', '--index']],
         [shadow, `${shadow}/source/main.cove`, ['check', '--index']],
         [loose2, `${loose2}/a.cove`, ['check', '--index', 'a.cove']]]) {
-        mvStore.update(checkTarget(file), childProcess.execFileSync(process.env.COVE, args, { cwd }).toString());
+        mvStore.update(checkTarget(file), childProcess.execFileSync(process.env.COVE, args,
+            { maxBuffer: indexBytes, cwd }).toString());
     }
     // The module imports of a file, from its index's `importstmt` lines: two on one line, one renamed with `as`.
     const mvMain = `${mv}/source/main.cove`;
@@ -2076,7 +2089,8 @@ early.then(async () => {
     vscode.workspace.textDocuments = [];
     const sigStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
     const { checkNow: sigCheck } = registerCheckOnSave({ subscriptions: [] }, sigStore);
-    const sigIndex = args => childProcess.execFileSync(process.env.COVE, args, { cwd: sig }).toString();
+    const sigIndex = args => childProcess.execFileSync(process.env.COVE, args,
+        { maxBuffer: indexBytes, cwd: sig }).toString();
     sigStore.update(checkTarget(`${sig}/source/main.cove`), sigIndex(['check', '--index']));
     sigStore.update(checkTarget(`${sig}/source/geo_test.cove`), sigIndex(['check', '--tests', '--index']));
     registerChangeSignature({ subscriptions: [] }, sigStore, sigCheck);
@@ -2478,9 +2492,9 @@ static void helper(Point *p, int *total) {
     vscode.workspace.textDocuments = [];
     const listsStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
     listsStore.update(checkTarget(listsFile), childProcess.execFileSync(process.env.COVE, ['check', '--index'],
-        { cwd: lists }).toString());
+        { maxBuffer: indexBytes, cwd: lists }).toString());
     listsStore.update(checkTarget(`${lists}/source/helper_test.cove`), childProcess.execFileSync(process.env.COVE,
-        ['check', '--tests', '--index'], { cwd: lists }).toString());
+        ['check', '--tests', '--index'], { maxBuffer: indexBytes, cwd: lists }).toString());
     // The document with `lines` from line 2 on in place of line 2 (or of line 1 with `first`), `‸` the cursor.
     const listDoc = (lines, first = false) => {
         const typed = lines.map(text => text.replace('‸', ''));
@@ -2532,7 +2546,7 @@ static void helper(Point *p, int *total) {
     // index, as when cove cannot start, is not kept, so the next Ctrl+Space checks again. The extra check runs for each
     // build of the file in turn, its own first, until one loads the document.
     listsStore.update(checkTarget(listsFile), childProcess.execFileSync(process.env.COVE, ['check', '--index'],
-        { cwd: lists }).toString());
+        { maxBuffer: indexBytes, cwd: lists }).toString());
     vscode.workspace.isTrusted = false;
     const listSpawns = spawned.length;
     assert.strictEqual(await listReason(['import shapes { ‸ }']), 'Cove runs no check until the workspace is trusted');
@@ -2584,7 +2598,7 @@ static void helper(Point *p, int *total) {
         '}', '']), ['*', 'area']);
     assert.strictEqual(spawned.length, listSpawns + 8);
     listsStore.update(checkTarget(`${nolists}/source/main.cove`), childProcess.execFileSync(process.env.COVE,
-        ['check', '--index'], { cwd: nolists }).toString());
+        ['check', '--index'], { maxBuffer: indexBytes, cwd: nolists }).toString());
     assert.deepStrictEqual(await nolistsItems('helper.cove', ['import extra {  }', '', 'int one(void) {',
         '    return 1;', '}', '']), ['*', 'make']);
     assert.strictEqual(spawned.length, listSpawns + 10);
