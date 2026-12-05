@@ -188,7 +188,7 @@ It prints:
 The whole `Str` must be the number: anything before or after it is an error, and the functions do not report how much
 they read. A tokenizer finds a number's end first, then parses that slice. No prefix is read (`0x`, `0b`, `0`), so the
 caller strips it and passes the base. A base outside 2 to 36 fails an `assert` in builds with asserts; without them,
-a base below 2 reads no text, and one above 36 reads the 36 digits in that base.
+it gives `INVALID_RADIX` (an invalid radix, the base) and 0, whatever the text.
 
 ### The grammar of a float
 
@@ -218,24 +218,26 @@ at 2^59, which still sends every such text to zero or infinity. `nan` is the def
 
 ### Results and errors
 
-The two codes are `std::error`'s, in its domain `STD` ([std::error](error.md)):
+The three codes are `std::error`'s, in its domain `STD` ([std::error](error.md)):
 
 | Case | Integers | Floats |
 | --- | --- | --- |
 | success | the value, `(Error){}` | the value, `(Error){}` |
+| a base outside 2 to 36: `INVALID_RADIX` | 0 | (no base) |
 | not a number: `INVALID_NUMBER` | 0 | 0.0 |
 | too large: `OUT_OF_RANGE` | 0 | infinity, with the text's sign |
 | not 0 but rounds to zero: `OUT_OF_RANGE` | (cannot happen) | zero, with the text's sign |
 
-`INVALID_NUMBER` wins over `OUT_OF_RANGE`: `"99999999999999999999x"` is `INVALID_NUMBER`. A float's value on
-`OUT_OF_RANGE` is the one IEEE rounding gives, as `strtod` returns it. A subnormal result is a value, not an error, and
-a text of zeros, as `"0e999999"`, is zero with no error.
+`INVALID_NUMBER` wins over `OUT_OF_RANGE`: `"99999999999999999999x"` is `INVALID_NUMBER`. `INVALID_RADIX` wins over
+both, since the base is checked before the text is read. A float's value on `OUT_OF_RANGE` is the one IEEE rounding
+gives, as `strtod` returns it. A subnormal result is a value, not an error, and a text of zeros, as `"0e999999"`, is
+zero with no error.
 
 ### Cost of parsing
 
 | Function | Cost |
 | --- | --- |
-| `parse_uint` | one pass; per digit a digit test and a 64×64→128-bit multiply-add; no allocation or locale; the base `assert` in builds with asserts |
+| `parse_uint` | one pass; per digit a digit test and a 64×64→128-bit multiply-add; no allocation or locale; a compare of the base, and the base `assert` in builds with asserts |
 | `parse_int` | `parse_uint`'s, plus a sign test |
 | `parse_double` | one pass over the text, eight digits per step after the point (SWAR: a test and three multiplies); one 64×64→128-bit multiply against the table of powers of ten, a second when the first's low bits are all ones; no allocation, locale or floating-point instruction. More than 19 significant digits: a second such conversion, and when the two differ, the exact path: 1 KB of stack and big-integer arithmetic over at most 769 digits, about 2.5 µs for 781-digit texts near a halfway point, where glibc's `strtod` takes 0.6 µs |
 | `parse_float` | as `parse_double`, with at most 114 digits on the exact path |

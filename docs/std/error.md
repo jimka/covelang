@@ -95,6 +95,7 @@ http: Invalid argument
 | `INVALID_BASE64` | std's code 5: base64 input that does not decode ([std::text::simdutf](text.md#stdtextsimdutf)) |
 | `INVALID_NUMBER` | std's code 6: a text that is not a number ([std::fmt](fmt.md#parsing-numbers)) |
 | `OUT_OF_RANGE` | std's code 7: a number the type cannot hold ([std::fmt](fmt.md#parsing-numbers)) |
+| `INVALID_RADIX` | std's code 8: a number base (radix) outside the ones the function reads ([std::fmt](fmt.md#parsing-numbers)) |
 | `int32_t`, `uint32_t` | `stdint.h`'s own, passed on |
 
 | Function | Does | Cost | Result |
