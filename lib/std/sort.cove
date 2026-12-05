@@ -1,0 +1,242 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::sort: an unstable sort after ipnsort and a branchless binary search, generic over ops::Ord so that each
+// element type's comparison inlines; see the standard library reference, docs/std/sort.md in the Cove repository.
+import std::libc::stddef { size_t };
+import std::ops;
+// Importers get size_t, the type of every length.
+export { size_t };
+
+enum : size_t {
+    SMALL_SORT = 20,       // ranges up to this length are insertion-sorted; Rust's MAX_LEN_ALWAYS_INSERTION_SORT
+    PSEUDO_MEDIAN = 64,    // from this length the pivot is a median of medians; Rust's PSEUDO_MEDIAN_REC_THRESHOLD
+};
+
+/**
+ * Sorts the `n` elements at `data` ascending by `<`. Unstable: equal elements may change order, the same way for the
+ * same input. `data` may be null when `n` is 0. An order that is not total (a NaN, a `compare` that contradicts itself)
+ * gives an unspecified order, never an access outside the `n` elements.
+ */
+void sort<T: ops::Ord>(T *data, size_t n) {
+    if (n <= SMALL_SORT) {
+        small_sort<T>(data, n);
+
+        return;
+    }
+
+    // An input that is one run, non-descending or strictly descending, costs n - 1 comparisons and no partition.
+    bool descending = data[1] < data[0];
+    size_t run = 2;
+
+    while (run < n && (descending ? data[run] < data[run - 1] : !(data[run] < data[run - 1]))) {
+        run++;
+    }
+
+    if (run == n) {
+        for (size_t i = 0; descending && i < n / 2; i++) {
+            swap<T>(&data[i], &data[n - 1 - i]);
+        }
+
+        return;
+    }
+
+    size_t limit = 0;    // ipnsort's depth limit, 2 * floor(log2(n)) levels, before heapsort takes over
+
+    for (size_t m = n; m > 1; m /= 2) {
+        limit += 2;
+    }
+
+    quicksort<T>(data, n, nullptr, limit);
+}
+
+/**
+ * The first index in the `n` sorted elements at `data` whose element is not less than `key`, `n` if there is none,
+ * and whether that element equals `key`. The elements must be sorted by `<`.
+ */
+(size_t, bool) search<T: ops::Ord>(const T *data, size_t n, T key) {
+    if (n == 0) {
+        return 0, false;
+    }
+
+    size_t base = 0;
+
+    // The answer lies in [base, base + len]; each step halves len with a select, which __builtin_unpredictable keeps
+    // from becoming a branch, so the loop branches only on its length.
+    for (size_t len = n; len > 1; len -= len / 2) {
+        size_t half = len / 2;
+        base = __builtin_unpredictable(data[base + half] < key) ? base + half : base;
+    }
+
+    base += data[base] < key;
+
+    return base, base < n && !(key < data[base]);
+}
+
+/**
+ * Sorts the `n` elements at `data` ascending by `<` in O(n log n) comparisons in every case, without recursion; `sort`
+ * falls back on it, and is faster on average.
+ */
+void heapsort<T: ops::Ord>(T *data, size_t n) {
+    // Rust's form: the first n / 2 steps build the max-heap, each later one moves its top behind the heap.
+    for (size_t i = n + n / 2; i-- > 0;) {
+        size_t node = i >= n ? i - n : 0;
+        size_t len = i >= n ? n : i;
+
+        if (i < n) {
+            swap<T>(&data[0], &data[i]);
+        }
+
+        for (size_t child = 2 * node + 1; child < len; child = 2 * node + 1) {
+            child += child + 1 < len && data[child] < data[child + 1];
+
+            if (!(data[node] < data[child])) {
+                break;
+            }
+
+            swap<T>(&data[node], &data[child]);
+            node = child;
+        }
+    }
+}
+
+/**
+ * Sorts the `n` elements at `data` ascending by `<` by insertion, in O(n²): `sort`'s step for ranges of up to
+ * `SMALL_SORT` elements.
+ */
+void small_sort<T: ops::Ord>(T *data, size_t n) {
+    for (size_t i = 1; i < n; i++) {
+        if (data[i] < data[i - 1]) {
+            T held = data[i];
+            size_t j = i;
+
+            do {
+                data[j] = data[j - 1];
+                j--;
+            } while (j > 0 && held < data[j - 1]);
+
+            data[j] = held;
+        }
+    }
+}
+
+// The steps of sort, exported because its copies call them (spec 8.1).
+
+/**
+ * Sorts the `n` elements at `data` by quicksort, recursing into the left part and looping on the right, and by
+ * heapsort once `limit` levels are used. `ancestor` is the pivot of the level above, just left of `data`, or null; a
+ * pivot not greater than it equals every element not greater than it, and those are split off and skipped. A step of
+ * `sort`.
+ */
+void quicksort<T: ops::Ord>(T *data, size_t n, const T *ancestor, size_t limit) {
+    while (n > SMALL_SORT) {
+        if (limit == 0) {
+            heapsort<T>(data, n);
+
+            return;
+        }
+
+        limit--;
+        size_t n8 = n / 8;
+        T *pivot = pseudo_median<T>(data, data + n8 * 4, data + n8 * 7, n8);    // ipnsort's samples at 0, 4/8 and 7/8
+        bool equal = ancestor != nullptr && !(*ancestor < *pivot);    // pivot == ancestor, the smallest here
+        swap<T>(data, pivot);
+        size_t k = equal ? partition_not_greater<T>(data + 1, n - 1, data) : partition_less<T>(data + 1, n - 1, data);
+        swap<T>(data, data + k);
+
+        if (!equal) {
+            quicksort<T>(data, k, ancestor, limit);
+            ancestor = data + k;    // before data moves past the pivot
+        } else {
+            ancestor = nullptr;
+        }
+
+        data += k + 1;
+        n -= k + 1;
+    }
+
+    small_sort<T>(data, n);
+}
+
+/**
+ * The median of `a`, `b` and `c`, each the start of `n` elements and first replaced, when `n * 8` reaches
+ * `PSEUDO_MEDIAN`, by the pseudo-median of the points at 0, 4/8 and 7/8 of its `n` elements, as ipnsort samples. A
+ * step of `sort`.
+ */
+T *pseudo_median<T: ops::Ord>(T *a, T *b, T *c, size_t n) {
+    if (n * 8 >= PSEUDO_MEDIAN) {
+        size_t n8 = n / 8;
+        a = pseudo_median<T>(a, a + n8 * 4, a + n8 * 7, n8);
+        b = pseudo_median<T>(b, b + n8 * 4, b + n8 * 7, n8);
+        c = pseudo_median<T>(c, c + n8 * 4, c + n8 * 7, n8);
+    }
+
+    return median3<T>(a, b, c);
+}
+
+/** The median of `*a`, `*b` and `*c`, in at most three comparisons. A step of `sort`. */
+T *median3<T: ops::Ord>(T *a, T *b, T *c) {
+    bool x = *a < *b;
+
+    if (x == (*a < *c)) {
+        return (*b < *c) != x ? c : b;    // a is the smallest or the largest: the median of b and c
+    }
+
+    return a;
+}
+
+/**
+ * Moves the elements of the `n` ≥ 1 at `v` that are less than `*pivot`, which lies outside them, to the front, and
+ * returns how many there are: the branchless cyclic Lomuto partition, which moves each element twice. A step of `sort`.
+ */
+size_t partition_less<T: ops::Ord>(T *v, size_t n, const T *pivot) {
+    T saved = v[0];    // v[0] becomes the gap that each step fills
+    T *gap = v;
+    size_t lt = 0;
+
+    for (size_t r = 1; r < n; r++) {
+        bool less = v[r] < *pivot;
+        *gap = v[lt];
+        v[lt] = v[r];
+        gap = &v[r];
+        lt += less;
+    }
+
+    bool less = saved < *pivot;
+    *gap = v[lt];
+    v[lt] = saved;
+
+    return lt + less;
+}
+
+/**
+ * Moves the elements of the `n` ≥ 1 at `v` that are not greater than `*pivot`, which lies outside them, to the front,
+ * and returns how many there are, as `partition_less` does. A step of `sort`.
+ */
+size_t partition_not_greater<T: ops::Ord>(T *v, size_t n, const T *pivot) {
+    T saved = v[0];    // v[0] becomes the gap that each step fills
+    T *gap = v;
+    size_t le = 0;
+
+    for (size_t r = 1; r < n; r++) {
+        bool not_greater = !(*pivot < v[r]);
+        *gap = v[le];
+        v[le] = v[r];
+        gap = &v[r];
+        le += not_greater;
+    }
+
+    bool not_greater = !(*pivot < saved);
+    *gap = v[le];
+    v[le] = saved;
+
+    return le + not_greater;
+}
+
+/** Swaps `*a` and `*b`. A step of `sort`. */
+inline void swap<T>(T *a, T *b) {
+    T x = *a;
+    *a = *b;
+    *b = x;
+}

@@ -69,6 +69,9 @@ Methods of `Str`:
 | `contains(needle)` | `find(needle) != NOT_FOUND` | `find` |
 | `cut(sep)` | before, after, found: `Str key, Str value, bool found = line.cut("=");` | `find` |
 
+`<`, `<=`, `>` and `>=` on two `Str` values order them as `compare` does, through `impl ops::Ord for Str`
+([std::ops](ops.md)), so `sort::sort<Str>` sorts views ([std::sort](sort.md)); `==` is not defined, use `equals`.
+
 Methods of `String`:
 
 | Method | Does | Cost | Result |
