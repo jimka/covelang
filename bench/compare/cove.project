@@ -1,0 +1,6 @@
+# Benchmarks comparing std with C, C++ and Rust (docs/performance.md), which make bench-compare runs.
+[project]
+name = "compare"
+
+[build]
+ldflags = ["-Lbuild/foreign"]

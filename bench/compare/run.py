@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+# Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+# See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+"""
+Measures std against C, C++ and Rust doing the same work and prints the results as Markdown (docs/performance.md):
+`run.py <cove> <clang++> <clang 22 cove>`, which `make bench-compare` runs. It checks the dependencies, builds the C++
+and Rust contenders, runs the same-answer tests, then the benchmarks, of each variant of each flag set in the release
+build that is measured, and prints a header and one table per flag set on standard output; build steps and cove's output
+go to standard error. It needs no network and only Python's standard library.
+"""
+
+import datetime
+import hashlib
+import os
+import pathlib
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import textwrap
+from typing import NamedTuple, NoReturn
+
+HERE: pathlib.Path = pathlib.Path(__file__).resolve().parent
+RAPIDHASH: pathlib.Path = HERE / "source/third_party/rapidhash.h"
+# The vendored reference: the file of this commit of github.com/Nicoshev/rapidhash, as downloaded on 2026-12-05.
+RAPIDHASH_SHA256: str = "de0a6acd5e7901470f348c6de4634be076f39c4dc190e02e724eaff52040baac"
+RAPIDHASH_COMMIT: str = "1ae7842f59f25929a338e5a76e3fa350673e48e1"
+CXX_FLAGS: list[str] = ["-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror"]  # -O2, as Cove's release profile
+LLVM20_TOOLCHAIN: str = "1.89"  # the last Rust release on LLVM 20 (20.1.7), for the Rust LLVM 20 columns
+# The /proc/cpuinfo flags that -march=x86-64-v3 -mpclmul lets the compiler use, as tests/run.sh lists them.
+V3_CPU_FLAGS: list[str] = (
+    "cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3 avx avx2 bmi1 bmi2 f16c fma abm movbe xsave pclmulqdq".split()
+)
+# A line std::bench prints for a variant with a time: its name, median and spread, then, for the second of a
+# comparison, its median as a multiple of the first's and the first's name.
+FIGURE: re.Pattern[str] = re.compile(r"^(.+?)\s+(\d+\.\d+) ns/op  ±(\d+\.\d+)%(?:  ([0-9.e+-]+)x (.+))?$")
+SUMMARY: re.Pattern[str] = re.compile(r"^\d+ passed, \d+ failed, \d+ skipped$")  # cove test's last line
+RUNS: list[str] = ["O2", "O3", "clang22", "rust20"]  # the variants measured per flag set; -O2 gives the rows
+
+
+class FlagSet(NamedTuple):
+    """
+    Target flags for every language: a name, Cove's and C++'s flags, and Rust's RUSTFLAGS.
+    """
+
+    name: str
+    cflags: list[str]
+    rustflags: str
+
+
+class Pair(NamedTuple):
+    """
+    One comparison as std::bench printed it: the two names, each figure as `median ±spread%`, and the multiple.
+    """
+
+    work: str
+    contender: str
+    std: str
+    other: str
+    ratio: str
+
+
+def stop(message: str) -> NoReturn:
+    """
+    Prints `bench-compare: <message>` on standard error and exits with status 1.
+    """
+    print(f"bench-compare: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def succeeds(command: list[str]) -> bool:
+    """
+    Whether command runs and exits with status 0, its output discarded.
+    """
+    try:
+        return subprocess.run(command, capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
+def output_of(command: list[str]) -> str:
+    """
+    The standard output of command, run in this directory, which must succeed.
+    """
+    return subprocess.run(command, cwd=HERE, capture_output=True, text=True, check=True).stdout
+
+
+def check_dependencies(cxx: str, cove22: str) -> None:
+    """
+    Stops at the first dependency missing, with what is missing and the fix, before anything is built.
+    """
+    checks = [
+        ([cxx, "--version"], f"{cxx} not found; install clang 20 (clang-20)"),
+        (["cargo", "--version"], "cargo not found; install Rust with rustup"),
+        (["cargo", f"+{LLVM20_TOOLCHAIN}", "--version"],
+         f"Rust toolchain {LLVM20_TOOLCHAIN} not found; rustup toolchain install {LLVM20_TOOLCHAIN}"),
+        ([cove22, "help"], f"the clang 22 cove {cove22} not found; run make bench-compare, which builds it"),
+        (["pkg-config", "--version"], "pkg-config not found; install pkg-config"),
+        (["pkg-config", "--exists", "zlib", "libdeflate"],
+         "zlib or libdeflate not found by pkg-config; install zlib1g-dev and libdeflate-dev"),
+        (["pkg-config", "--exists", "absl_flat_hash_map"],
+         "Abseil not found by pkg-config (absl_flat_hash_map); install libabsl-dev"),
+        (["pkg-config", "--atleast-version=9.5", "simdutf"], "simdutf 9.5 or later not found by pkg-config; run "
+         "make simdutf (SIMDUTF_REPO=<local clone> builds it without the network)"),
+    ]
+
+    for command, failure in checks:
+        if not succeeds(command):
+            stop(failure)
+
+    if hashlib.sha256(RAPIDHASH.read_bytes()).hexdigest() != RAPIDHASH_SHA256:
+        stop(f"source/third_party/rapidhash.h is not the file of rapidhash commit {RAPIDHASH_COMMIT[:8]}; download it "
+             "again (docs/performance.md, Running it)")
+
+
+def flag_sets() -> tuple[list[FlagSet], str]:
+    """
+    The flag sets this machine runs: the default, and x86-64-v3 where the processor has every flag it needs.
+
+    Returns:
+        The sets, and the header's line on x86-64-v3: its flags, or why it was not run.
+    """
+    default = FlagSet("default", [], "")
+
+    if platform.machine() != "x86_64":
+        return [default], f"x86-64-v3: not run on {platform.machine()}."
+
+    flags = next(line for line in pathlib.Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("flags"))
+    missing = [flag for flag in V3_CPU_FLAGS if flag not in flags.split()]
+
+    if missing:
+        return [default], f"x86-64-v3: not run, this processor lacks {' '.join(missing)}."
+
+    v3 = FlagSet("x86-64-v3", ["-march=x86-64-v3", "-mpclmul"], "-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq")
+
+    return [default, v3], f"x86-64-v3: {' '.join(v3.cflags)} (Cove, C++), {v3.rustflags} (Rust)."
+
+
+def run(command: list[str], cwd: pathlib.Path = HERE, env: dict[str, str] | None = None) -> None:
+    """
+    Runs a build step, its output on standard error; a failure stops the script after the step's own message.
+    """
+    print(f"bench-compare: {' '.join(command)}", file=sys.stderr)
+
+    if subprocess.run(command, cwd=cwd, env=env, stdout=sys.stderr).returncode != 0:
+        stop(f"{command[0]} failed")
+
+
+def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
+    """
+    Builds the C++ and Rust archives with the set's flags into build/foreign, where every cove run links them from.
+
+    Args:
+        flag_set: the target flags.
+        cxx: the C++ compiler.
+        toolchain: the rustup toolchain of the Rust archive, or "" for cargo's default.
+    """
+    foreign = HERE / "build/foreign"
+    foreign.mkdir(parents=True, exist_ok=True)
+    absl = output_of(["pkg-config", "--cflags", "absl_flat_hash_map"]).split()
+    run([cxx, *CXX_FLAGS, *absl, *flag_set.cflags, "-c", "cxx/compare.cpp", "-o", str(foreign / "compare_cxx.o")])
+    (foreign / "libcompare_cxx.a").unlink(missing_ok=True)
+    run(["ar", "rcs", str(foreign / "libcompare_cxx.a"), str(foreign / "compare_cxx.o")])
+    target = HERE / "build" / (f"rust-{flag_set.name}" + ("-llvm20" if toolchain else ""))
+    env = {**os.environ, "CARGO_TARGET_DIR": str(target), "RUSTFLAGS": flag_set.rustflags}
+    cargo = ["cargo", f"+{toolchain}"] if toolchain else ["cargo"]
+    run([*cargo, "build", "--offline", "--locked", "--release"], cwd=HERE / "rust", env=env)
+    shutil.copyfile(target / "release/libcompare_rust.a", foreign / "libcompare_rust.a")
+
+
+def o3_project() -> pathlib.Path:
+    """
+    A copy of the project whose release profile compiles and links at -O3, with LTO still on: a --cflag reaches only
+    the compile, and the link-time optimization runs at the level the link command gives, LLVM's default 2 without one.
+
+    Returns:
+        The copy's directory, build/o3, its sources fresh from source/.
+    """
+    copy = HERE / "build/o3"
+    shutil.rmtree(copy / "source", ignore_errors=True)
+    shutil.copytree(HERE / "source", copy / "source")
+    (copy / "cove.project").write_text(
+        f'[project]\nname = "compare"\n\n[build]\nldflags = ["-L{HERE / "build/foreign"}"]\n\n'
+        '[profile.release]\ncflags = ["-O3"]\nldflags = ["-O3"]\n'
+    )
+
+    return copy
+
+
+def run_cove(cove: str, args: list[str], project: pathlib.Path = HERE, env: dict[str, str] | None = None) -> str:
+    """
+    Runs cove in project, its output echoed on standard error; a failure exits with cove's status. The test executables
+    are removed first, so the run links the archives again: cove does not track a library's contents.
+
+    Returns:
+        What cove printed on standard output.
+    """
+    for build in ("debug-test", "release-test"):
+        (project / "build" / build / "compare").unlink(missing_ok=True)
+
+    print(f"bench-compare: {cove} {' '.join(args)} in {project}", file=sys.stderr)
+    lines = []
+
+    with subprocess.Popen([cove, *args], cwd=project, env=env, stdout=subprocess.PIPE, text=True) as process:
+        for line in process.stdout or []:
+            sys.stderr.write(line)
+            lines.append(line)
+
+    if process.returncode != 0:
+        sys.exit(process.returncode)
+
+    return "".join(lines)
+
+
+def measure(cove: str, flags: list[str], project: pathlib.Path = HERE, env: dict[str, str] | None = None) -> list[Pair]:
+    """
+    One variant's same-answer tests, then its benchmarks with the same `--cflag`s, both in the release build measured.
+
+    Args:
+        cove: the cove that builds the variant, the clang 22 one for its columns.
+        flags: the flag set's target flags, each after a `--cflag`.
+        project: the project to test, bench/compare or its -O3 copy (o3_project).
+        env: cove's environment, or None for this process's.
+
+    Returns:
+        The benchmark run's comparisons, in order (parse_pairs).
+    """
+    run_cove(cove, ["test", "--release", *flags], project, env)
+
+    return parse_pairs(run_cove(cove, ["test", "--bench", *flags], project, env))
+
+
+def parse_pairs(output: str) -> list[Pair]:
+    """
+    The comparisons of a `cove test --bench` run, in order; stops at a line it cannot read, such as `no time`.
+
+    Args:
+        output: what cove printed: each benchmark's `ok` line, then two std::bench lines per comparison.
+    """
+    pairs: list[Pair] = []
+    first: tuple[str, str] | None = None
+
+    for line in output.splitlines():
+        if line.startswith("ok   ") or SUMMARY.match(line):
+            continue
+
+        match = FIGURE.match(line)
+
+        if not match or (match[4] is None) != (first is None) or (first and match[5] != first[0]):
+            stop(f"cannot read std::bench's line: {line}")
+
+        figure = f"{match[2]} ±{match[3]}%"
+
+        if first is None:
+            first = (match[1], figure)
+        else:
+            pairs.append(Pair(first[0], match[1], first[1], figure, match[4]))
+            first = None
+
+    if first is not None:
+        stop(f"cannot read std::bench's output: no second line after {first[0]}")
+
+    return pairs
+
+
+def compiler_line(compiler: str | pathlib.Path) -> str:
+    """
+    The first line of a compiler's --version.
+    """
+    return output_of([str(compiler), "--version"]).splitlines()[0]
+
+
+def rustc_line(toolchain: str = "") -> str:
+    """
+    `rustc <release> (LLVM <version>)` of the toolchain, or of the default one for "".
+    """
+    info = output_of(["rustc", *([f"+{toolchain}"] if toolchain else []), "-vV"])
+    fields = dict(line.split(": ", 1) for line in info.splitlines() if ": " in line)
+
+    return f"rustc {fields['release']} (LLVM {fields['LLVM version']})"
+
+
+def describe_setup(cxx: str, v3_line: str) -> str:
+    """
+    The header: when, at which commit and where the figures were measured, the tools, libraries and flags, and how
+    to read a figure.
+
+    Args:
+        cxx: the C++ compiler, beside the clang that cove compiles with.
+        v3_line: flag_sets()'s line on x86-64-v3.
+    """
+    commit = output_of(["git", "rev-parse", "--short", "HEAD"]).strip()
+    tracked = output_of(["git", "status", "--porcelain", "--untracked-files=no"])  # a change to any tracked file
+    untracked = output_of(["git", "status", "--porcelain", ":/bench/compare", ":/lib", ":/src"])  # where builds glob
+    commit += " (with uncommitted changes)" if (tracked + untracked).strip() else ""
+    cpu = next(line for line in pathlib.Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name"))
+    selected = re.search(r"Selected GCC installation: (.+)", subprocess.run([cxx, "-v"], capture_output=True,
+                                                                            text=True).stderr)
+    libstdcxx = pathlib.Path(selected[1]).name if selected else "of no GCC installation clang++ names"
+    clang22 = pathlib.Path(output_of([os.environ.get("LLVM22_CONFIG", "llvm-config-22"), "--bindir"]).strip()) / "clang"
+    versions = output_of(["pkg-config", "--modversion", "zlib", "libdeflate", "simdutf", "absl_flat_hash_map"]).split()
+    crates = re.findall(r'name = "(.+)"\nversion = "(.+)"', (HERE / "rust/Cargo.lock").read_text())
+    bullets = [
+        f"Measured {datetime.date.today()} at commit {commit} on {cpu.split(': ', 1)[1]}, Linux "
+        f"{platform.release()}.",
+        f"Cove: release profile (-O2, LTO, no asserts), and again compiled and linked at -O3 (the std -O3 columns), "
+        f"{compiler_line(pathlib.Path(cxx).with_name('clang'))}; and compiled by {compiler_line(clang22)} (the std "
+        f"clang 22 columns). C++: {compiler_line(cxx)}, {' '.join(CXX_FLAGS[:2])}, libstdc++ {libstdcxx}. Rust: "
+        f"{rustc_line()}, and {rustc_line(LLVM20_TOOLCHAIN)} for the Rust LLVM 20 columns; opt-level 3, fat LTO, "
+        "one codegen unit.",
+        f"Libraries: {os.confstr('CS_GNU_LIBC_VERSION')}, zlib {versions[0]}, libdeflate {versions[1]}, simdutf "
+        f"{versions[2]}, Abseil {versions[3]}, rapidhash.h at {RAPIDHASH_COMMIT[:8]}; crates "
+        + ", ".join(f"{name} {version}" for name, version in crates if name not in ("compare_rust", "cfg-if"))
+        + ".",
+        f"default: no target flags. {v3_line}",
+        "Each figure: ns per operation, std::bench's median of 21 samples ± half the interquartile range. std is "
+        "measured anew in each pair, its samples interleaved with the contender's. Ratio: the contender's time ÷ "
+        "std's; above 1, std is faster.",
+    ]
+
+    wrap = textwrap.TextWrapper(width=120, subsequent_indent="  ", break_on_hyphens=False)  # the docs' line length
+
+    return "\n".join(wrap.fill(f"- {bullet}") for bullet in bullets)
+
+
+def format_table(name: str, runs: dict[str, list[Pair]]) -> str:
+    """
+    One flag set's table: a row per pair of the -O2 run, beside the same pair of the -O3 and clang 22 runs and, for a
+    Rust contender, of the Rust LLVM 20 run; stops when a run's pairs are not the -O2 run's.
+
+    Args:
+        name: the flag set's name, the line above the table.
+        runs: each variant's pairs, by the names of RUNS.
+    """
+    for run_name in RUNS[1:]:
+        if [pair[:2] for pair in runs[run_name]] != [pair[:2] for pair in runs["O2"]]:
+            stop(f"the {run_name} run of {name} gave other comparisons than its -O2 run")
+
+    lines = [
+        name,
+        "",
+        "| Work | Contender | std | std -O3 | std clang 22 | Contender | Rust LLVM 20 | Ratio | Ratio -O3 "
+        "| Ratio clang 22 | Ratio Rust LLVM 20 |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+
+    for o2, o3, clang22, rust20 in zip(*(runs[run_name] for run_name in RUNS)):
+        rust = o2.contender.endswith("(Rust)")
+        cells = [o2.work, o2.contender, o2.std, o3.std, clang22.std, o2.other, rust20.other if rust else "–",
+                 o2.ratio, o3.ratio, clang22.ratio, rust20.ratio if rust else "–"]
+        lines.append("| " + " | ".join(cells) + " |")
+
+    return "\n".join(lines)
+
+
+def main() -> None:
+    """
+    Checks, builds, tests, measures every flag set and variant, then prints the header and the tables.
+    """
+    if len(sys.argv) != 4:
+        stop("usage: run.py <cove> <clang++> <clang 22 cove>")
+
+    cove, cxx, cove22 = sys.argv[1:]
+    check_dependencies(cxx, cove22)
+    sets, v3_line = flag_sets()
+    header = describe_setup(cxx, v3_line)  # before the build and the runs, so it names the tree they used
+    clang22_env = {**os.environ, "COVE_HOME": str(HERE.parent.parent / "lib")}  # its own build has no lib/cove link
+    tables = []
+
+    for flag_set in sets:
+        flags = [arg for flag in flag_set.cflags for arg in ("--cflag", flag)]
+        build_foreign(flag_set, cxx)
+        runs = {"O2": measure(cove, flags), "O3": measure(cove, flags, o3_project())}
+        runs["clang22"] = measure(cove22, flags, env=clang22_env)
+        build_foreign(flag_set, cxx, LLVM20_TOOLCHAIN)
+        runs["rust20"] = measure(cove, flags)
+        tables.append(format_table(flag_set.name, runs))
+
+    print(header)
+
+    for table in tables:
+        print()
+        print(table)
+
+
+if __name__ == "__main__":
+    main()

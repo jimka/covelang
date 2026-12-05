@@ -1,0 +1,178 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// hash::rapidhash against the reference rapidhash.h, C++'s std::hash and Rust's foldhash; hash::siphash13 against
+// Rust's DefaultHasher; crc32::update against zlib, libdeflate, crc32fast and zlib-rs (docs/performance.md).
+import harness;
+import foreign;
+import std::hash;
+import std::hash::crc32;
+import std::bench;
+import std::test;
+import std::types;
+import c "zlib.h" link "z";
+import c "libdeflate.h" link "deflate";
+// The reference that std's port follows, vendored unchanged from
+// https://raw.githubusercontent.com/Nicoshev/rapidhash/1ae7842f59f25929a338e5a76e3fa350673e48e1/rapidhash.h
+import c "third_party/rapidhash.h";
+
+/** hash::rapidhash of in.byte_count bytes with seed 0, n times; the last hash. */
+static void std_rapidhash(Inputs *in, size_t n) {
+    uint64_t h = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.bytes);
+        h = hash::rapidhash(in.bytes, in.byte_count, 0);
+        bench::keep(&h);
+    }
+
+    in.result = h;
+}
+
+/** The reference's rapidhash_withSeed, as std_rapidhash. */
+static void c_rapidhash(Inputs *in, size_t n) {
+    uint64_t h = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.bytes);
+        h = rapidhash_withSeed(in.bytes, in.byte_count, 0);
+        bench::keep(&h);
+    }
+
+    in.result = h;
+}
+
+/** hash::siphash13 of in.byte_count bytes with the zero key, which Rust's DefaultHasher::new uses, n times. */
+static void std_siphash13(Inputs *in, size_t n) {
+    uint64_t h = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.bytes);
+        h = hash::siphash13(in.bytes, in.byte_count, (hash::SipKey){});
+        bench::keep(&h);
+    }
+
+    in.result = h;
+}
+
+/** crc32::update of in.byte_count bytes from 0, n times; the last CRC. */
+static void std_crc32(Inputs *in, size_t n) {
+    uint32_t crc = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.bytes);
+        crc = crc32::update(0, in.bytes, in.byte_count);
+        bench::keep(&crc);
+    }
+
+    in.result = crc;
+}
+
+/** zlib's crc32, as std_crc32. */
+static void c_crc32_zlib(Inputs *in, size_t n) {
+    unsigned long crc = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.bytes);
+        crc = crc32(0, in.bytes, (unsigned)in.byte_count);
+        bench::keep(&crc);
+    }
+
+    in.result = crc;
+}
+
+/** libdeflate's libdeflate_crc32, as std_crc32. */
+static void c_crc32_libdeflate(Inputs *in, size_t n) {
+    uint32_t crc = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.bytes);
+        crc = libdeflate_crc32(0, in.bytes, in.byte_count);
+        bench::keep(&crc);
+    }
+
+    in.result = crc;
+}
+
+/** Compares std_rapidhash on byte_count bytes, printed as label, with each of its contenders. */
+static void compare_rapidhash(const char *label, size_t byte_count) {
+    harness::inputs.byte_count = byte_count;
+    harness::measure(label, std_rapidhash, "rapidhash.h (C)", c_rapidhash);
+    harness::measure(label, std_rapidhash, "std::hash (C++)", cxx_hash);
+    harness::measure(label, std_rapidhash, "foldhash (Rust)", rust_hash_fold);
+}
+
+[[bench]] void hashes_16_bytes() {
+    harness::prepare();
+    compare_rapidhash("rapidhash 16 bytes", 16);    // 16 bytes: a short key, as a map's string keys mostly are
+}
+
+[[bench]] void hashes_4_kib() {
+    harness::prepare();
+    compare_rapidhash("rapidhash 4 KiB", harness::BYTE_COUNT);
+}
+
+[[bench]] void siphashes_16_bytes() {
+    harness::prepare();
+    harness::inputs.byte_count = 16;    // as hashes_16_bytes
+    harness::measure("siphash13 16 bytes", std_siphash13, "DefaultHasher (Rust)", rust_hash_sip);
+}
+
+[[bench]] void checksums_4_kib() {
+    harness::prepare();
+    harness::inputs.byte_count = harness::BYTE_COUNT;    // 4 KiB, as std's own crc32 benchmark
+    harness::measure("crc32::update 4 KiB", std_crc32, "zlib crc32 (C)", c_crc32_zlib);
+    harness::measure("crc32::update 4 KiB", std_crc32, "libdeflate (C)", c_crc32_libdeflate);
+    harness::measure("crc32::update 4 KiB", std_crc32, "crc32fast (Rust)", rust_crc32fast);
+    harness::measure("crc32::update 4 KiB", std_crc32, "zlib-rs (Rust)", rust_crc32_zlib_rs);
+}
+
+[[test]] void rapidhash_matches_its_reference() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+
+    // 0 to 300 bytes: every short length, each count of 16-byte steps, and two of the 112-byte blocks with every tail.
+    for (size_t len = 0; len <= 300; len++) {
+        uint64_t ours = hash::rapidhash(in.bytes, len, 0);
+        uint64_t theirs = rapidhash_withSeed(in.bytes, len, 0);
+        test::checkf(ours == theirs, "%zu bytes: %llx, reference %llx", len, (unsigned long long)ours,
+                     (unsigned long long)theirs);
+    }
+
+    const size_t lengths[] = { 16, harness::BYTE_COUNT };
+
+    for (size_t k = 0; k < sizeof(lengths) / sizeof(lengths[0]); k++) {
+        in.byte_count = lengths[k];
+        harness::run(std_rapidhash, 1);
+        uint64_t ours = in.result;
+        harness::run(c_rapidhash, 1);
+        test::equal<uint64_t>(in.result, ours);
+    }
+}
+
+[[test]] void checksums_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    in.byte_count = harness::BYTE_COUNT;
+    harness::run(std_crc32, 1);
+    uint64_t ours = in.result;
+    const char *names[] = { "zlib", "libdeflate", "crc32fast", "zlib-rs" };
+    Loop loops[] = { c_crc32_zlib, c_crc32_libdeflate, rust_crc32fast, rust_crc32_zlib_rs };
+
+    for (size_t k = 0; k < sizeof(loops) / sizeof(loops[0]); k++) {
+        harness::run(loops[k], 1);
+        test::checkf(in.result == ours, "%s: %llx, std %llx", names[k], (unsigned long long)in.result,
+                     (unsigned long long)ours);
+    }
+}
+
+[[test]] void siphash13_matches_default_hasher() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    in.byte_count = 16;    // as siphashes_16_bytes
+    harness::run(std_siphash13, 1);
+    uint64_t ours = in.result;
+    harness::run(rust_hash_sip, 1);
+    test::equal<uint64_t>(in.result, ours);
+}

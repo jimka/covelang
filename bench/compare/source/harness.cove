@@ -1,0 +1,233 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// The inputs every comparison reads, made once per process from fixed generators, and the driver that times std's
+// loop against a contender's with std::bench (docs/performance.md); the inputs are those of tests/std's benchmarks.
+import foreign;
+import std::bench;
+import std::fmt;
+import std::string { Str };
+import std::text::utf8;
+import std::types;
+import std::libc::string as cstring;
+
+enum : size_t {
+    INT_COUNT = 100000,     // sort's ints, as tests/std's LARGE: far above every threshold of sort::sort
+    NUMBER_COUNT = 1024,    // fmt's numbers, as fmt_test's arrays: enough lengths to mix, few enough to stay in cache
+    KEY_COUNT = 10000,      // the maps' keys, as map_test's IDENTIFIERS: the size of a compiler's larger tables
+    IDENTIFIER_MAX = 16,    // room for the longest identifier: 11 letters and 3 base-36 digits, as map_test's
+    BYTE_COUNT = 4096,      // the hashed bytes: 4 KiB, the longer case, as crc32_test's benchmark
+    TEXT_SIZE = 65536,      // 64 KiB of text, as utf8_test's BENCH_SIZE: the scan outweighs the call and the tail
+};
+
+/** What run stores in inputs.result before a loop runs: no loop's answer on these inputs, so a silent loop fails. */
+constexpr uint64_t UNSET = 0xBADC0FFEE0DDF00D;
+
+/**
+ * The first start of the needle_len bytes at needle in the haystack_len bytes at haystack, or a null pointer: glibc's
+ * memmem, a GNU extension that -std=c2x hides, declared with its signature as std::posix::io declares POSIX's names.
+ */
+[[export("memmem")]] void *memmem(const void *haystack, size_t haystack_len, const void *needle, size_t needle_len);
+
+/** The xorshift64 generator's state; any value but 0. */
+static uint64_t state = 88172645463325252u;
+
+/** The next value of Marsaglia's xorshift64, whose shifts 13, 7 and 17 give it the full period. */
+static uint64_t next() {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+
+    return state;
+}
+
+/** The `i`-th number of splitmix64 from a fixed seed: 64 well-mixed bits, the same in every run. */
+static uint64_t random_bits(uint64_t i) {
+    // splitmix64 (Steele, Lea and Flood, 2014): its state after i + 1 steps of the golden ratio's increment from the
+    // seed 2026, then its two mixers, as tests/std's fmt_test.
+    uint64_t z = 2026 + (i + 1) * 0x9E3779B97F4A7C15;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB;
+
+    return z ^ (z >> 31);
+}
+
+/** sort's input: random ints over the whole range. */
+static int ints[INT_COUNT];
+
+/** Where each sort loop sorts its copy of ints. */
+static int sorted[INT_COUNT];
+
+/** fmt's integers, of every length from 1 to 19 digits, every other one negative. */
+static int64_t integers[NUMBER_COUNT];
+
+/** fmt's doubles: random bits, every value finite. */
+static double doubles[NUMBER_COUNT];
+
+/** format_int's text of each of integers, null-terminated for strtoll, and its length. */
+static char integer_texts[NUMBER_COUNT][fmt::BUFFER_SIZE];
+static size_t integer_lengths[NUMBER_COUNT];
+
+/** format_double's text of each of doubles, null-terminated for strtod, and its length. */
+static char double_texts[NUMBER_COUNT][fmt::BUFFER_SIZE];
+static size_t double_lengths[NUMBER_COUNT];
+
+/** The identifiers' bytes: the maps' keys, then as many that are in no map. */
+static char identifier_bytes[2 * KEY_COUNT * IDENTIFIER_MAX];
+
+/** Views of identifier_bytes, one per identifier, for std's map. */
+Str identifiers[2 * KEY_COUNT];
+
+/** The same identifiers as a pointer and a length each, for the C++ and Rust maps. */
+static const char *key_data[2 * KEY_COUNT];
+static size_t key_lengths[2 * KEY_COUNT];
+
+/** put's keys: distinct, as xorshift64 repeats no value within its period. */
+static uint64_t numbers[KEY_COUNT];
+
+/** The hashed bytes. */
+static unsigned char bytes[BYTE_COUNT];
+
+/** Random code points from U+0020 to U+007E, one byte each. */
+char ascii[TEXT_SIZE];
+
+/** Random code points from U+0400 to U+04FF, two bytes each. */
+char cyrillic[TEXT_SIZE];
+
+/** Words in which `t` and the space are frequent and no `z` occurs, so neither find needle is in it. */
+char words[TEXT_SIZE];
+
+/** What every loop reads, once prepare has run. */
+Inputs inputs;
+
+/** Fills identifiers, as map_test's: 2 to 11 random letters, then the index in base 36, so every one differs. */
+static void make_identifiers() {
+    const char digits[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+    char *out = identifier_bytes;
+
+    for (size_t i = 0; i < 2 * KEY_COUNT; i++) {
+        char *start = out;
+        size_t letters = 2 + next() % 10;    // 2 to 11, the lengths of most names in C code
+
+        for (size_t k = 0; k < letters; k++) {
+            *out = (char)('a' + next() % 26);
+            out++;
+        }
+
+        for (size_t n = i; ; n /= 36) {
+            *out = digits[n % 36];
+            out++;
+
+            if (n < 36) {
+                break;
+            }
+        }
+
+        identifiers[i] = (Str){ start, (size_t)(out - start) };
+        key_data[i] = start;
+        key_lengths[i] = identifiers[i].len;
+    }
+}
+
+/** Fills integers and doubles, and their texts. */
+static void make_numbers() {
+    for (uint64_t i = 0; i < NUMBER_COUNT; i++) {
+        int64_t v = (int64_t)(random_bits(i) >> (i % 64));    // every length from 1 to 19 digits, as fmt_test's
+        integers[i] = i % 2 == 0 ? v : -v;
+        uint64_t bits = random_bits(i);
+
+        // 52 bits of fraction, then 11 of exponent, all ones only for infinities and NaNs.
+        for (uint64_t j = i + NUMBER_COUNT; (bits >> 52 & 0x7FF) == 0x7FF; j += NUMBER_COUNT) {
+            bits = random_bits(j);
+        }
+
+        memcpy(&doubles[i], &bits, sizeof(bits));
+        integer_lengths[i] = fmt::format_int(integer_texts[i], integers[i]);
+        double_lengths[i] = fmt::format_double(double_texts[i], doubles[i]);
+    }
+}
+
+/** Fills TEXT_SIZE bytes at out with random code points from first to last, which all take the same bytes. */
+static void fill_code_points(char *out, uint32_t first, uint32_t last) {
+    for (size_t i = 0; i < TEXT_SIZE; ) {
+        i += utf8::encode(first + (uint32_t)(next() % (last - first + 1)), out + i);
+    }
+}
+
+/** Fills words, as string_test's fill_words without its rare `zeb` and `ra`. */
+static void fill_words() {
+    const char *kinds[] = { "the", "t", "at", "tt", "that", "end", "then", "to", "it", "", "a", "and" };
+    size_t i = 0;
+
+    while (i < TEXT_SIZE) {
+        for (const char *w = kinds[next() % (sizeof(kinds) / sizeof(kinds[0]))]; *w != '\0' && i < TEXT_SIZE; w++) {
+            words[i] = *w;
+            i++;
+        }
+
+        if (i < TEXT_SIZE) {
+            words[i] = ' ';
+            i++;
+        }
+    }
+}
+
+/** Fills every input once per process, always the same, and points inputs at them. */
+void prepare() {
+    static bool prepared = false;
+
+    if (prepared) {
+        return;
+    }
+
+    prepared = true;
+
+    for (size_t i = 0; i < INT_COUNT; i++) {
+        ints[i] = (int)(uint32_t)next();
+    }
+
+    make_numbers();
+    make_identifiers();
+
+    for (size_t i = 0; i < KEY_COUNT; i++) {
+        numbers[i] = next();
+    }
+
+    for (size_t i = 0; i < BYTE_COUNT; i++) {
+        bytes[i] = (unsigned char)next();
+    }
+
+    fill_code_points(ascii, 0x20, 0x7E);
+    fill_code_points(cyrillic, 0x400, 0x4FF);
+    fill_words();
+    inputs = (Inputs){
+        .ints = ints, .sorted = sorted, .int_count = INT_COUNT,
+        .integers = integers, .doubles = doubles, .number_count = NUMBER_COUNT,
+        .integer_texts = integer_texts[0], .integer_lengths = integer_lengths,
+        .double_texts = double_texts[0], .double_lengths = double_lengths, .text_stride = fmt::BUFFER_SIZE,
+        .keys = key_data, .key_lengths = key_lengths, .key_count = KEY_COUNT,
+        .numbers = numbers, .bytes = bytes,
+    };
+}
+
+/**
+ * Runs loop with n on inputs for a same-answer test, after clearing every answer a loop writes: UNSET in result, zeros
+ * in out, out_len and sorted, so a loop that writes no answer fails rather than pass with an earlier loop's.
+ */
+void run(Loop loop, size_t n) {
+    inputs.result = UNSET;
+    inputs.out_len = 0;
+    memset(inputs.out, 0, sizeof(inputs.out));
+    memset(sorted, 0, sizeof(sorted));
+    loop(&inputs, n);
+}
+
+/** Compares std_loop, printed as first, with other, printed as second, their samples interleaved. */
+void measure(const char *first, Loop std_loop, const char *second, Loop other) {
+    bench::Bench b = bench::compare(first, second);
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        (b.variant() == 0 ? std_loop : other)(&inputs, n);
+    }
+}

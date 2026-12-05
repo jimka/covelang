@@ -1,0 +1,209 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// utf8::validate and utf8::count on 64 KiB against simdutf and Rust's str::from_utf8 and chars().count(); Str::find
+// in 64 KiB of words against memmem, C++'s string_view::find and Rust's memchr::memmem and str::find
+// (docs/performance.md).
+import harness;
+import foreign;
+import std::string { Str, NOT_FOUND };
+import std::text::utf8;
+import std::text::simdutf;
+import std::bench;
+import std::test;
+import std::types;
+import std::libc::string as cstring;
+
+/** utf8::validate of in.text, n times; 1 if the last found it valid, else 0. */
+static void std_validate(Inputs *in, size_t n) {
+    bool ok = false;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.text);
+        _, bool valid = utf8::validate((Str){ in.text, in.text_len });
+        ok = valid;
+        bench::keep(&ok);
+    }
+
+    in.result = ok;
+}
+
+/** simdutf::validate, as std_validate. */
+static void simdutf_validate(Inputs *in, size_t n) {
+    bool ok = false;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.text);
+        _, bool valid = simdutf::validate((Str){ in.text, in.text_len });
+        ok = valid;
+        bench::keep(&ok);
+    }
+
+    in.result = ok;
+}
+
+/** utf8::count of in.text, n times; the last count. */
+static void std_count(Inputs *in, size_t n) {
+    size_t points = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.text);
+        points = utf8::count((utf8::Utf8){ .bytes = { in.text, in.text_len } });
+        bench::keep(&points);
+    }
+
+    in.result = points;
+}
+
+/** simdutf::count, as std_count. */
+static void simdutf_count(Inputs *in, size_t n) {
+    size_t points = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.text);
+        points = simdutf::count((simdutf::Utf8){ .bytes = { in.text, in.text_len } });
+        bench::keep(&points);
+    }
+
+    in.result = points;
+}
+
+/** Str::find of in.needle in in.text, n times; the last index, or UINT64_MAX for none. */
+static void std_find(Inputs *in, size_t n) {
+    size_t at = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.text);
+        at = ((Str){ in.text, in.text_len }).find((Str){ in.needle, in.needle_len });
+        bench::keep(&at);
+    }
+
+    in.result = at == NOT_FOUND ? UINT64_MAX : at;
+}
+
+/** memmem, as std_find. */
+static void c_memmem(Inputs *in, size_t n) {
+    const void *at = nullptr;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.text);
+        at = harness::memmem(in.text, in.text_len, in.needle, in.needle_len);
+        bench::keep(&at);
+    }
+
+    in.result = at == nullptr ? UINT64_MAX : (uint64_t)((const char *)at - in.text);
+}
+
+/** Compares std_validate on text, printed as label, with each of its contenders. */
+static void compare_validate(const char *label, const char *text) {
+    harness::inputs.text = text;
+    harness::inputs.text_len = harness::TEXT_SIZE;
+    harness::measure(label, std_validate, "simdutf (C++)", simdutf_validate);
+    harness::measure(label, std_validate, "str::from_utf8 (Rust)", rust_validate);
+}
+
+/** Compares std_find of needle in words, printed as label, with each of its contenders. */
+static void compare_find(const char *label, const char *needle) {
+    harness::inputs.text = harness::words;
+    harness::inputs.text_len = harness::TEXT_SIZE;
+    harness::inputs.needle = needle;
+    harness::inputs.needle_len = strlen(needle);
+    harness::measure(label, std_find, "memmem (C)", c_memmem);
+    harness::measure(label, std_find, "string_view::find (C++)", cxx_find);
+    harness::measure(label, std_find, "memchr::memmem (Rust)", rust_find_memmem);
+    harness::measure(label, std_find, "str::find (Rust)", rust_find_str);
+}
+
+[[bench]] void validates_64_kib_of_ascii() {
+    harness::prepare();
+    compare_validate("validate 64 KiB ASCII", harness::ascii);
+}
+
+[[bench]] void validates_64_kib_of_cyrillic() {
+    harness::prepare();
+    compare_validate("validate 64 KiB Cyrillic", harness::cyrillic);
+}
+
+[[bench]] void counts_64_kib_of_cyrillic() {
+    harness::prepare();
+    harness::inputs.text = harness::cyrillic;
+    harness::inputs.text_len = harness::TEXT_SIZE;
+    harness::measure("count 64 KiB Cyrillic", std_count, "simdutf (C++)", simdutf_count);
+    harness::measure("count 64 KiB Cyrillic", std_count, "chars().count() (Rust)", rust_count);
+}
+
+// Neither needle occurs, so each search reads all 64 KiB: `t` starts many words, and no word has a `z`.
+[[bench]] void finds_the_zebra() {
+    harness::prepare();
+    compare_find("find \"the zebra\" 64 KiB", "the zebra");
+}
+
+[[bench]] void finds_zebra() {
+    harness::prepare();
+    compare_find("find \"zebra\" 64 KiB", "zebra");
+}
+
+[[test]] void validates_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    static char broken[harness::TEXT_SIZE];
+    memcpy(broken, harness::cyrillic, sizeof(broken));
+    broken[1000] = (char)0xFF;    // a byte that UTF-8 never holds, inside the text's 16th 64-byte block
+    struct Case { const char *label; const char *text; uint64_t expected; }
+    const Case cases[] = { { "ASCII", harness::ascii, 1 }, { "Cyrillic", harness::cyrillic, 1 },
+                           { "broken Cyrillic", broken, 0 } };
+    const char *names[] = { "utf8::validate", "simdutf", "str::from_utf8" };
+    Loop loops[] = { std_validate, simdutf_validate, rust_validate };
+    in.text_len = harness::TEXT_SIZE;
+
+    for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        for (size_t k = 0; k < sizeof(loops) / sizeof(loops[0]); k++) {
+            in.text = cases[c].text;
+            harness::run(loops[k], 1);
+            test::checkf(in.result == cases[c].expected, "%s on %s: %llu", names[k], cases[c].label,
+                         (unsigned long long)in.result);
+        }
+    }
+}
+
+[[test]] void counts_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    in.text = harness::cyrillic;
+    in.text_len = harness::TEXT_SIZE;
+    const char *names[] = { "utf8::count", "simdutf", "chars().count()" };
+    Loop loops[] = { std_count, simdutf_count, rust_count };
+
+    for (size_t k = 0; k < sizeof(loops) / sizeof(loops[0]); k++) {
+        harness::run(loops[k], 1);
+        test::checkf(in.result == harness::TEXT_SIZE / 2, "%s: %llu", names[k], (unsigned long long)in.result);
+    }
+}
+
+[[test]] void finds_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    // The benchmarks' two needles, which words lacks, then the 9 bytes of words at offset 30000.
+    const char *needles[] = { "the zebra", "zebra", harness::words + 30000 };
+    const size_t lengths[] = { 9, 5, 9 };
+    const char *names[] = { "Str::find", "memmem", "string_view::find", "memchr::memmem", "str::find" };
+    Loop loops[] = { std_find, c_memmem, cxx_find, rust_find_memmem, rust_find_str };
+    in.text = harness::words;
+    in.text_len = harness::TEXT_SIZE;
+
+    for (size_t c = 0; c < sizeof(needles) / sizeof(needles[0]); c++) {
+        in.needle = needles[c];
+        in.needle_len = lengths[c];
+        harness::run(std_find, 1);
+        uint64_t ours = in.result;
+        test::checkf(c < 2 ? ours == UINT64_MAX : ours <= 30000, "Str::find of %.*s: %llu", (int)lengths[c],
+                     needles[c], (unsigned long long)ours);
+
+        for (size_t k = 1; k < sizeof(loops) / sizeof(loops[0]); k++) {
+            harness::run(loops[k], 1);
+            test::checkf(in.result == ours, "%s of %.*s: %llu, std %llu", names[k], (int)lengths[c], needles[c],
+                         (unsigned long long)in.result, (unsigned long long)ours);
+        }
+    }
+}

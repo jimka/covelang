@@ -1,0 +1,97 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// The inputs every contender reads, and the C++ and Rust contenders, which cxx/compare.cpp and rust/src/lib.rs define
+// (docs/performance.md). Rust's `Inputs` repeats this struct by hand, field by field.
+#pragma once                          // cove's generated headers include it more than once
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** What every loop reads, filled once by harness::prepare, then the case fields and the answer of the last iteration. */
+typedef struct Inputs {
+    const int *ints;                  // sort: int_count random ints
+    int *sorted;                      // sort: where each loop sorts its copy
+    size_t int_count;
+    const int64_t *integers;          // fmt: number_count integers of every length from 1 to 19 digits
+    const double *doubles;            // fmt: number_count finite random doubles
+    size_t number_count;
+    const char *integer_texts;        // parse: format_int's text of integers[i] at i * text_stride, null-terminated
+    const size_t *integer_lengths;
+    const char *double_texts;         // parse: format_double's text of doubles[i], likewise
+    const size_t *double_lengths;
+    size_t text_stride;
+    const char *const *keys;          // map: 2 * key_count identifiers; the first key_count are in the maps
+    const size_t *key_lengths;
+    size_t key_count;
+    const uint64_t *numbers;          // map: key_count distinct random keys for put
+    const unsigned char *bytes;       // hashes and crc32: 4 KiB of random bytes
+    // The case fields, set by a benchmark before each comparison.
+    size_t byte_count;                // 16 or 4096
+    const char *text;                 // a 64 KiB text: ASCII, Cyrillic or words
+    size_t text_len;
+    const char *needle;
+    size_t needle_len;
+    size_t key_base;                  // 0 for hits, key_count for misses
+    void *map;                        // the contender's map, built before its comparison
+    // The answer of each loop's last iteration.
+    uint64_t result;
+    char out[32];                     // fmt::BUFFER_SIZE: a formatting loop's last text
+    size_t out_len;
+} Inputs;
+
+/** A contender: runs n iterations of its work on in, then writes its last answer into in. */
+typedef void (*Loop)(Inputs *in, size_t n);
+
+void cxx_sort(Inputs *in, size_t n);
+void cxx_map_get(Inputs *in, size_t n);
+void cxx_absl_map_get(Inputs *in, size_t n);
+void cxx_map_put(Inputs *in, size_t n);
+void cxx_absl_map_put(Inputs *in, size_t n);
+void cxx_format_int(Inputs *in, size_t n);
+void cxx_format_double(Inputs *in, size_t n);
+void cxx_parse_int(Inputs *in, size_t n);
+void cxx_parse_double(Inputs *in, size_t n);
+void cxx_hash(Inputs *in, size_t n);
+void cxx_find(Inputs *in, size_t n);
+void rust_sort(Inputs *in, size_t n);
+void rust_map_get_sip(Inputs *in, size_t n);
+void rust_map_get_fold(Inputs *in, size_t n);
+void rust_map_put_sip(Inputs *in, size_t n);
+void rust_map_put_fold(Inputs *in, size_t n);
+void rust_format_int_itoa(Inputs *in, size_t n);
+void rust_format_int_display(Inputs *in, size_t n);
+void rust_format_double_zmij(Inputs *in, size_t n);
+void rust_format_double_debug(Inputs *in, size_t n);
+void rust_parse_int(Inputs *in, size_t n);
+void rust_parse_double(Inputs *in, size_t n);
+void rust_hash_fold(Inputs *in, size_t n);
+void rust_hash_sip(Inputs *in, size_t n);
+void rust_crc32fast(Inputs *in, size_t n);
+void rust_crc32_zlib_rs(Inputs *in, size_t n);
+void rust_validate(Inputs *in, size_t n);
+void rust_count(Inputs *in, size_t n);
+void rust_find_memmem(Inputs *in, size_t n);
+void rust_find_str(Inputs *in, size_t n);
+
+// The maps of the get loops, built from in's keys before a comparison and freed after it.
+void *cxx_map_new(const Inputs *in);
+void cxx_map_free(void *map);
+void *cxx_absl_map_new(const Inputs *in);
+void cxx_absl_map_free(void *map);
+void *rust_map_new_sip(const Inputs *in);
+void *rust_map_new_fold(const Inputs *in);
+void rust_map_free_sip(void *map);
+void rust_map_free_fold(void *map);
+
+// Each side's sizeof(Inputs), which the same-answer tests compare.
+size_t cxx_inputs_size(void);
+size_t rust_inputs_size(void);
+
+#ifdef __cplusplus
+}
+#endif

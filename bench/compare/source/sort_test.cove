@@ -1,0 +1,69 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// sort::sort<int> against qsort, C++'s std::sort and Rust's sort_unstable on 100,000 random ints (docs/performance.md),
+// and the check that the three languages lay out Inputs alike.
+import harness;
+import foreign;
+import std::sort;
+import std::bench;
+import std::test;
+import std::types;
+import std::libc::stdlib;
+import std::libc::string as cstring;
+
+/** The qsort order of two ints: negative, 0 or positive as `*a` is below, equal to or above `*b`. */
+static int by_value(const void *a, const void *b) {
+    int x = *(const int *)a;
+    int y = *(const int *)b;
+
+    return (x > y) - (x < y);
+}
+
+/** sort::sort<int> of a copy of in.ints, n times; the last copy stays sorted in in.sorted. */
+static void std_sort(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        memcpy(in.sorted, in.ints, in.int_count * sizeof(int));
+        sort::sort<int>(in.sorted, in.int_count);
+        bench::keep(in.sorted);
+    }
+}
+
+/** qsort of a copy of in.ints, n times, as std_sort. */
+static void c_qsort(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        memcpy(in.sorted, in.ints, in.int_count * sizeof(int));
+        qsort(in.sorted, in.int_count, sizeof(int), by_value);
+        bench::keep(in.sorted);
+    }
+}
+
+[[bench]] void sorts_100000_ints() {
+    harness::prepare();
+    harness::measure("sort::sort 100000 ints", std_sort, "qsort (C)", c_qsort);
+    harness::measure("sort::sort 100000 ints", std_sort, "std::sort (C++)", cxx_sort);
+    harness::measure("sort::sort 100000 ints", std_sort, "sort_unstable (Rust)", rust_sort);
+}
+
+/** std's sorted ints, which every contender's must equal. */
+static int expected[harness::INT_COUNT];
+
+[[test]] void sorts_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    harness::run(std_sort, 1);
+    memcpy(expected, in.sorted, sizeof(expected));
+    const char *names[] = { "qsort", "std::sort", "sort_unstable" };
+    Loop loops[] = { c_qsort, cxx_sort, rust_sort };
+
+    for (size_t k = 0; k < sizeof(loops) / sizeof(loops[0]); k++) {
+        harness::run(loops[k], 1);
+        test::checkf(memcmp(in.sorted, expected, sizeof(expected)) == 0, "%s sorts otherwise", names[k]);
+    }
+}
+
+[[test]] void inputs_have_one_layout() {
+    test::equal<size_t>(cxx_inputs_size(), sizeof(Inputs));
+    test::equal<size_t>(rust_inputs_size(), sizeof(Inputs));
+}
