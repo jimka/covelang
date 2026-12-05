@@ -64,16 +64,14 @@ static uint32_t fold_blocks(uint32_t crc, const unsigned char *p, size_t size) {
 
     return portable::update(~(uint32_t)0, block, sizeof(block));    // ~0: a zero raw state, complemented on entry
 }
-#endif
 
 /**
  * The CRC-32 of `size` bytes at `data`, continued from `crc`: zlib's `crc32(crc, data, size)`. Start with 0; passing
  * the previous result chains, so `update(update(0, a, n), b, m)` is the CRC of `a` followed by `b`. `data` may be null
- * when `size` is 0. The same as std::hash::crc32::portable's, folded with carry-less multiplication from 64 bytes when
+ * when `size` is 0. The same as std::hash::crc32::portable's, folded with carry-less multiplication from 64 bytes, as
  * the build's flags enable it.
  */
 uint32_t update(uint32_t crc, const void *data, size_t size) {
-#ifdef __PCLMUL__
     // 64: below four lanes' bytes the tables are as fast. 16: folding takes whole blocks, the tables the tail.
     if (size >= 64) {
         size_t folded = size / 16 * 16;
@@ -81,7 +79,14 @@ uint32_t update(uint32_t crc, const void *data, size_t size) {
         data = (const unsigned char *)data + folded;
         size -= folded;
     }
-#endif
 
     return portable::update(crc, data, size);
 }
+#else
+/**
+ * The CRC-32 of `size` bytes at `data`, continued from `crc`: zlib's `crc32(crc, data, size)`. Start with 0; passing
+ * the previous result chains, so `update(update(0, a, n), b, m)` is the CRC of `a` followed by `b`. `data` may be null
+ * when `size` is 0. std::hash::crc32::portable's, as the build's flags do not enable carry-less multiplication.
+ */
+uint32_t update(uint32_t crc, const void *data, size_t size) { return portable::update(crc, data, size); }
+#endif
