@@ -1,0 +1,9 @@
+// A pkg string is a package name, or a name, a comparison and a version separated by single spaces (spec 2.4).
+import c "stdio.h" pkg "zlib>=1.2";
+import c "stdio.h" pkg "zlib >=";
+import c "stdio.h" pkg "zlib  >= 1.2";
+import c "stdio.h" pkg "zlib => 1.2";
+import c "stdio.h" pkg "zlib >= 1.2, png";
+import c "stdio.h" pkg "zlib >= 1.2", "zlib", "gtk+-3.0 != 3.24.1";
+
+int main() { return 0; }

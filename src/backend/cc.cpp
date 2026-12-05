@@ -592,10 +592,12 @@ std::vector<std::string> split_command(const std::string &command) {
     return words;
 }
 
-bool pkg_config(const std::string &option, const std::string &package, std::vector<std::string> &flags) {
+bool pkg_config(const std::string &option, const std::vector<std::string> &requirements,
+                std::vector<std::string> &flags) {
     const char *tool = std::getenv("PKG_CONFIG");
     std::vector<std::string> argv = split_command(tool != nullptr && *tool != '\0' ? tool : "pkg-config");
-    argv.insert(argv.end(), {option, "--", package});
+    argv.insert(argv.end(), {option, "--"});
+    argv.insert(argv.end(), requirements.begin(), requirements.end());
     std::string out;
     std::string err;
     int status = run_captured(argv, out, err);

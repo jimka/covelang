@@ -11,8 +11,8 @@
 #   tests/deps/<name>.expected   `cove deps` output for tests/run/<name>/main.cove
 #   tests/std/    std's behaviour tests; `cove test` must pass in debug, in release and in release with asserts, each
 #                 running every test, and only release, which has no asserts, skipping some
-#   tests/simdutf/  std::text::simdutf's tests; cove test in debug and release, when pkg-config finds simdutf 9.5 or
-#                   later, else a SKIP line
+#   tests/simdutf/  std::text::simdutf's tests; cove test in debug and release, a SKIP line instead when cove reports
+#                   that pkg-config cannot give simdutf as std::text::simdutf::raw requires it
 #   tests/project/test_<name>.sh  a bash script run with `bash -e` and $COVE set, in a fresh copy of tests/project/fixture
 #   tests/profile/  with python3, tools/perf2cpuprofile.py must turn perf-script.txt into expected.cpuprofile and
 #                   flat-script.txt (perf record without --call-graph) into flat.cpuprofile, with hello.cove-names
@@ -173,26 +173,28 @@ done
 
 # std::text::simdutf's tests are a project of their own: cove test builds a project's test files into one program, which
 # needs the flags of every package it imports, so in tests/std they would fail all of std's tests where simdutf is
-# missing. The binding has no asserts, so it runs in debug and release only, and neither run skips a test.
-if pkg-config --atleast-version=9.5 simdutf 2>/dev/null; then
-    cp -r tests/simdutf "$TMP/simdutf"
-    simdutf_tests=""    # how many tests the debug run, the first, passed; the release run must pass as many
+# missing. The binding has no asserts, so it runs in debug and release only, and neither run skips a test. The version
+# it needs lives in raw's import line only: where cove reports that pkg-config cannot give simdutf as that line
+# requires it, the tests are skipped with cove's line; any other failure is one.
+cp -r tests/simdutf "$TMP/simdutf"
+simdutf_tests=""    # how many tests the debug run, the first, passed; the release run must pass as many
 
-    for options in "" "--release"; do
-        name="simdutf ${options:-debug}"
+for options in "" "--release"; do
+    name="simdutf ${options:-debug}"
 
-        # $options is unquoted on purpose: it holds zero or more separate options.
-        if (cd "$TMP/simdutf" && "$COVE" test $options -Werror "${STRICT_C[@]}") </dev/null >"$TMP/stderr" 2>&1 &&
-            [[ $(tail -n 1 "$TMP/stderr") =~ ^([1-9][0-9]*)\ passed,\ 0\ failed,\ 0\ skipped$ ]] &&
-            simdutf_tests=${simdutf_tests:-${BASH_REMATCH[1]}} && ((BASH_REMATCH[1] == simdutf_tests)); then
-            pass=$((pass + 1))
-        else
-            report_failure "$name"
-        fi
-    done
-else
-    report_skip simdutf "pkg-config finds no simdutf 9.5 or later, so std::text::simdutf is not tested; 'make simdutf' builds it (docs/build.md)"
-fi
+    # $options is unquoted on purpose: it holds zero or more separate options.
+    if (cd "$TMP/simdutf" && "$COVE" test $options -Werror "${STRICT_C[@]}") </dev/null >"$TMP/stderr" 2>&1 &&
+        [[ $(tail -n 1 "$TMP/stderr") =~ ^([1-9][0-9]*)\ passed,\ 0\ failed,\ 0\ skipped$ ]] &&
+        simdutf_tests=${simdutf_tests:-${BASH_REMATCH[1]}} && ((BASH_REMATCH[1] == simdutf_tests)); then
+        pass=$((pass + 1))
+    # The debug run, the first, fails this way where pkg-config finds no simdutf that meets raw's import line.
+    elif [ -z "$options" ] && grep -q "cannot get the flags of package 'simdutf'" "$TMP/stderr"; then
+        report_skip simdutf "std::text::simdutf is not tested: $(sed -n "s/^cove: error: \(cannot get the flags of package 'simdutf'.*\)/\1/p" "$TMP/stderr"); 'make simdutf' builds it (docs/build.md)"
+        break
+    else
+        report_failure "$name"
+    fi
+done
 
 for script in tests/project/test_*.sh; do
     name="project/$(basename "$script" .sh)"

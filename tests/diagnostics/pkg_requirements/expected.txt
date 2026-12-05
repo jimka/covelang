@@ -1,0 +1,5 @@
+main.cove:2:24: error: 'zlib>=1.2' is not a package requirement: write a package name, like "libpng", or a name, a comparison (>=, <=, =, !=, < or >) and a version, separated by single spaces, like "libpng >= 1.6" (spec 2.4)
+main.cove:3:24: error: 'zlib >=' is not a package requirement: write a package name, like "libpng", or a name, a comparison (>=, <=, =, !=, < or >) and a version, separated by single spaces, like "libpng >= 1.6" (spec 2.4)
+main.cove:4:24: error: 'zlib  >= 1.2' is not a package requirement: write a package name, like "libpng", or a name, a comparison (>=, <=, =, !=, < or >) and a version, separated by single spaces, like "libpng >= 1.6" (spec 2.4)
+main.cove:5:24: error: 'zlib => 1.2' is not a package requirement: write a package name, like "libpng", or a name, a comparison (>=, <=, =, !=, < or >) and a version, separated by single spaces, like "libpng >= 1.6" (spec 2.4)
+main.cove:6:24: error: 'zlib >= 1.2, png' is not a package requirement: write a package name, like "libpng", or a name, a comparison (>=, <=, =, !=, < or >) and a version, separated by single spaces, like "libpng >= 1.6" (spec 2.4)

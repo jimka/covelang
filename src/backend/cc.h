@@ -91,13 +91,16 @@ std::string take_log(const std::string &log);
 std::vector<std::string> split_command(const std::string &command);
 
 /**
- * Ask pkg-config for a package's flags: run `$PKG_CONFIG` (default `pkg-config`) with `option` and `package`.
+ * Ask pkg-config for a package's flags: run `$PKG_CONFIG` (default `pkg-config`) with `option`, `--` and
+ * `requirements`.
  *
  * @param option - "--cflags" or "--libs".
+ * @param requirements - the package's requirements, as written, all given to one run.
  * @param flags - receives the flags it prints, split as split_command splits words.
  * @returns false if it fails or cannot be started. Its stderr is shown in every case, and why it could not start.
  */
-bool pkg_config(const std::string &option, const std::string &package, std::vector<std::string> &flags);
+bool pkg_config(const std::string &option, const std::vector<std::string> &requirements,
+                std::vector<std::string> &flags);
 
 /** A C compiler invocation, without its input and output files. */
 struct CcCommand {

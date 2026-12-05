@@ -72,7 +72,7 @@ struct Import {
     /** For `import c "h" link "a", "b";`, the libraries to link, {"a", "b"} (spec 2.4). Empty otherwise. */
     std::vector<std::string> libs;
 
-    /** For `import c "h" … pkg "p", "q";`, the pkg-config packages the program needs, {"p", "q"} (spec 2.4). */
+    /** For `import c "h" … pkg "p", "q >= 1.2";`, the pkg-config requirements, as written (spec 2.4). */
     std::vector<std::string> packages;
 
     /** Its list's `{` and `}`, no file without a list, and its `;`, for cove check --index. */
@@ -164,5 +164,8 @@ bool scan_import_section(const SourceFile &file, ImportSection &out);
 
 /** Join module path segments with `separator`. */
 std::string join_path(const std::vector<std::string> &segments, const std::string &separator);
+
+/** The package a checked `pkg` requirement names: its text up to the first space, "simdutf" for "simdutf >= 9.5". */
+std::string requirement_package(const std::string &requirement);
 
 } // namespace cove

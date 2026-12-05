@@ -63,6 +63,59 @@ out=$(PKG_CONFIG="$here/fake-pkg-config" "$COVE" run 2>err)
 grep -q 'fake-pkg-config: a warning for --cflags' err
 mv "my inc/fake.h" inc/fake.h
 
+# A package's requirements go to pkg-config as written, each once, all in one run per flag kind, the importer's first.
+cat >log-pkg-config <<'SH'
+#!/bin/sh
+printf '%s\n' "$@" >>"$(dirname "$0")/pkg-config.log"
+case $1 in
+--cflags) echo "-I$(dirname "$0")/inc" ;;
+--libs) echo "-L$(dirname "$0")/clib -la -lb" ;;
+esac
+SH
+chmod +x log-pkg-config
+printf 'import c "fake.h" link "m" pkg "fake >= 1.0";\nexport c "fake.h";\n' >path/fake.cove
+sed -i 's/link "c";/link "c" pkg "fake < 2";/' source/main.cove
+PKG_CONFIG="$here/log-pkg-config" prints "a is 3" "$COVE" run
+logged=$'--cflags\n--\nfake < 2\nfake >= 1.0\n--libs\n--\nfake < 2\nfake >= 1.0'
+[ "$(cat pkg-config.log)" = "$logged" ]
+rm pkg-config.log
+printf 'import c "fake.h" link "m" pkg "fake >= 1.0", "fake >= 1.0";\nexport c "fake.h";\n' >path/fake.cove
+sed -i 's/pkg "fake < 2";/pkg "fake < 2", "fake >= 1.0";/' source/main.cove
+PKG_CONFIG="$here/log-pkg-config" prints "a is 3" "$COVE" run
+[ "$(cat pkg-config.log)" = "$logged" ]
+rm pkg-config.log
+
+# deps prints the requirement as written and asks no pkg-config.
+printf 'import c "fake.h" link "m" pkg "fake >= 1.0";\nexport c "fake.h";\n' >path/fake.cove
+sed -i 's/link "c" pkg .*;/link "c";/' source/main.cove
+deps=$(PKG_CONFIG="$here/log-pkg-config" "$COVE" deps)
+[[ $deps == *$'\n    import c "fake.h" link "m" pkg "fake >= 1.0"'* ]]
+[ ! -e pkg-config.log ]
+
+# The table is named by the package name, and its flags, given by hand, have no version to check.
+echo "$table" >>cove.project
+PKG_CONFIG=/nonexistent/pkg-config prints "a is 3" "$COVE" run
+printf '[project]\nname = "app"\n' >cove.project
+
+# When pkg-config refuses the installed version, its line comes first, then cove's names every requirement with one.
+cat >old-pkg-config <<'SH'
+#!/bin/sh
+echo "Package 'fake' has version '1.0', required version is '>= 2'" >&2
+exit 1
+SH
+chmod +x old-pkg-config
+sed -i 's/pkg "fake >= 1.0"/pkg "fake >= 2"/' path/fake.cove
+PKG_CONFIG="$here/old-pkg-config" fails "cannot get the flags of package 'fake' from pkg-config for 'fake >= 2'; \
+install its development files in a version that meets it, or give its flags in a [pkg.fake] table in cove.project" \
+    "$COVE" build
+[[ $stderr == *"Package 'fake' has version '1.0', required version is '>= 2'"* ]]
+sed -i 's/link "c";/link "c" pkg "fake < 1";/' source/main.cove
+PKG_CONFIG="$here/old-pkg-config" fails "cannot get the flags of package 'fake' from pkg-config for 'fake < 1' and \
+'fake >= 2'; install its development files in a version that meets them all, or give its flags in a [pkg.fake] \
+table in cove.project" "$COVE" build
+sed -i 's/link "c" pkg .*;/link "c";/' source/main.cove
+sed -i 's/pkg "fake >= 2"/pkg "fake"/' path/fake.cove
+
 command -v pkg-config >/dev/null || exit 0
 
 mkdir pc
@@ -83,6 +136,14 @@ prints "a is 3" "$COVE" run source/main.cove
 
 deps=$("$COVE" deps)
 [[ $deps == *$'\n    import c "fake.h" link "m" pkg "fake"'* ]]
+
+# pkg-config checks a requirement against the .pc file's version, and names the installed one when it misses.
+sed -i 's/pkg "fake"/pkg "fake >= 1.0"/' path/fake.cove
+prints "a is 3" "$COVE" run
+sed -i 's/pkg "fake >= 1.0"/pkg "fake >= 2.0"/' path/fake.cove
+fails "cannot get the flags of package 'fake' from pkg-config for 'fake >= 2.0'" "$COVE" build
+[[ $stderr == *1.0* ]]
+sed -i 's/pkg "fake >= 2.0"/pkg "fake"/' path/fake.cove
 
 # A table wins over pkg-config.
 echo "$table" >>cove.project

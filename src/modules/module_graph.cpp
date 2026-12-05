@@ -679,12 +679,18 @@ std::vector<CHeaderLine> Program::c_headers(size_t component) const {
 std::vector<LinkItem> Program::link_items() const {
     std::vector<LinkItem> items;
 
-    auto add = [&](const std::vector<std::string> &names, bool is_package) {
-        for (const std::string &name : names) {
-            LinkItem item{.name = name, .is_package = is_package};
+    auto add = [&](const std::vector<std::string> &texts, bool is_package) {
+        for (const std::string &text : texts) {
+            std::string name = is_package ? requirement_package(text) : text;
+            auto item = std::ranges::find_if(
+                items, [&](const LinkItem &i) { return i.name == name && i.is_package == is_package; });
 
-            if (std::ranges::find(items, item) == items.end()) {
-                items.push_back(item);
+            if (item == items.end()) {
+                item = items.insert(items.end(), LinkItem{.name = name, .requirements = {}, .is_package = is_package});
+            }
+
+            if (is_package && std::ranges::count(item->requirements, text) == 0) {
+                item->requirements.push_back(text);
             }
         }
     };
