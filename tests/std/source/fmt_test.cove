@@ -709,6 +709,9 @@ static const HardCase HARD_CASES[] = {
         0,
         OUT_OF_RANGE,
     },
+    // FLT_MIN to 41 digits: its first 19 digits and the next number up give FLT_MIN's bits through the subnormal and
+    // the normal branch of eisel_lemire.
+    { "1.1754943508222875079687365372222456778187e-38", 0, 0 },
 };
 
 [[test]] void parses_hard_cases() {
@@ -793,6 +796,7 @@ static const HardCase HARD_CASES[] = {
 enum : size_t {
     ROUND_TEXTS = 7,      // the most texts one round of generated_texts gives
     TEXT_SIZE = 1024,     // a text of `%.800Le` with one more digit, and the null
+    LONG_TEXTS = 64,      // the texts of long_halfway_texts, the 64 of the measurement the exact path was designed by
 };
 
 /** The texts one round of generated_texts gives. */
@@ -801,10 +805,17 @@ struct RoundTexts {
     size_t count;                         // how many of them there are
 }
 
+/** Writes `half` as `%.*Le` with `precision` to `text`, and that text with a `1` after its digits to `above`. */
+static void write_halfway(char *text, char *above, int precision, long double half) {
+    snprintf(text, TEXT_SIZE, "%.*Le", precision, half);
+    char *e = strchr(text, 'e');
+    snprintf(above, TEXT_SIZE, "%.*s1%s", (int)(e - text), text, e);
+}
+
 /**
  * The texts of round `r`, from a fixed seed: a random double as `%.17g` and `%.25e`; the halfway point between it and
  * the next double up, exactly, as `%.800Le` of a long double, and that text with a `1` after its digits; the halfway
- * point between a random float and the next float up as `%.120e`, and that text with a `1` after its digits; and 1 to
+ * point between a random float and the next float up as `%.120Le`, and that text with a `1` after its digits; and 1 to
  * 25 random digits with an exponent from -360 to 339. A value that is not finite, or a halfway point above the largest
  * finite value, gives no texts.
  */
@@ -820,21 +831,16 @@ static void generated_texts(uint64_t r, RoundTexts *round) {
         long double half = ((long double)x + (long double)nextafter(x, INFINITY)) / 2;    // exact in a long double
 
         if (isfinite(half)) {    // not above DBL_MAX, whose next value up is infinity
-            char *text = round.text[round.count++];
-            snprintf(text, TEXT_SIZE, "%.800Le", half);
-            char *e = strchr(text, 'e');
-            char *above = round.text[round.count++];
-            snprintf(above, TEXT_SIZE, "%.*s1%s", (int)(e - text), text, e);
+            write_halfway(round.text[round.count], round.text[round.count + 1], 800, half);
+            round.count += 2;
         }
     }
 
     double half_float = ((double)y + (double)nextafterf(y, INFINITY)) / 2;    // exact in a double
 
-    if (isfinite(half_float)) {
-        char *text = round.text[round.count++];
-        snprintf(text, TEXT_SIZE, "%.120e", half_float);
-        char *e = strchr(text, 'e');
-        snprintf(round.text[round.count++], TEXT_SIZE, "%.*s1%s", (int)(e - text), text, e);    // past 114 digits
+    if (isfinite(half_float)) {    // the text with a 1 after its digits is past the 113 digits the float path reads
+        write_halfway(round.text[round.count], round.text[round.count + 1], 120, half_float);
+        round.count += 2;
     }
 
     uint64_t lengths = random_bits(seed + 2);
@@ -846,6 +852,29 @@ static void generated_texts(uint64_t r, RoundTexts *round) {
     }
 
     snprintf(digits + n, TEXT_SIZE - (size_t)n, "e%d", (int)(lengths / 25 % 700) - 360);
+}
+
+/** The texts long_halfway_texts gives, with their lengths. */
+struct LongTexts {
+    char text[LONG_TEXTS][TEXT_SIZE];    // the texts
+    size_t len[LONG_TEXTS];              // their lengths
+}
+
+/**
+ * Texts that take the exact path at its longest: for each `i` below LONG_TEXTS, the halfway point between
+ * `(i + 1) × 1.2345e-300 × 10^(9i)` and the next double up, exactly, as `%.780Le` of a long double, 781 significant
+ * digits. The values run from about 1e-300 to 1e270, and every text is a tie.
+ */
+static void long_halfway_texts(LongTexts *texts) {
+    long double scale = 1.2345e-300L;    // the measurement's first value: near the smallest normal, the most digits
+
+    for (size_t i = 0; i < LONG_TEXTS; i++) {
+        double x = (double)((long double)(i + 1) * scale);
+        long double half = ((long double)x + (long double)nextafter(x, INFINITY)) / 2;    // exact in a long double
+        int len = snprintf(texts.text[i], TEXT_SIZE, "%.780Le", half);
+        texts.len[i] = (size_t)len;
+        scale *= 1e9L;    // 10^9 per text: 64 texts reach about 1e270, below DBL_MAX
+    }
 }
 
 enum : uint64_t { GENERATED_ROUNDS = 4096 };    // rounds of generated_texts in each sample test, about 28,000 texts
@@ -884,6 +913,30 @@ static int32_t expected_code(const char *text, double value) {
     }
 }
 
+/**
+ * Checks that exact_bits gives `want`, a value's bits without the sign in the type `f` describes, for the text `d`
+ * whatever its candidate: the value's neighbour below, if it has one, and the value itself, if it is below infinity.
+ */
+static void exact_path_finds(const fmt::DecimalText *d, uint64_t want, const fmt::FloatFormat *f, const char *text) {
+    uint64_t infinity = (uint64_t)f.infinite_power << f.mantissa_bits;
+
+    if (want > 0) {
+        test::checkf(fmt::exact_bits(d, want - 1, f) == want, "%s from the value below", text);
+    }
+
+    if (want < infinity) {
+        test::checkf(fmt::exact_bits(d, want, f) == want, "%s from the value itself", text);
+    }
+}
+
+/** Checks exact_bits on the finite decimal `text`, for a double and for a float, against strtod and strtof. */
+static void exact_path_matches(const char *text) {
+    fmt::DecimalText d, bool valid = fmt::scan_decimal(string::view(text));
+    test::require(valid);
+    exact_path_finds(&d, bits_of_double(fabs(strtod(text, nullptr))), &fmt::DOUBLE_FORMAT, text);
+    exact_path_finds(&d, bits_of_float(fabsf(strtof(text, nullptr))), &fmt::FLOAT_FORMAT, text);
+}
+
 [[test]] void exact_path_matches_strtod() {
     RoundTexts round;
 
@@ -891,23 +944,99 @@ static int32_t expected_code(const char *text, double value) {
         generated_texts(r, &round);
 
         for (size_t i = 0; i < round.count; i++) {
-            fmt::DecimalText d, bool valid = fmt::scan_decimal(string::view(round.text[i]));
-            double want = strtod(round.text[i], nullptr);
-            float fwant = strtof(round.text[i], nullptr);
-            test::require(valid);
-
-            if (want != 0 && fabs(want) < 1.7e308) {    // nonzero, below where the largest double's tie lies
-                uint64_t sign = (uint64_t)d.negative << 63;
-                uint64_t bits = sign | fmt::exact_bits(&d, &fmt::DOUBLE_FORMAT);
-                test::checkf(bits == bits_of_double(want), "double %s", round.text[i]);
-            }
-
-            if (fwant != 0 && fabsf(fwant) < 3.4e38f) {
-                uint64_t sign = (uint64_t)d.negative << 31;
-                uint64_t bits = sign | fmt::exact_bits(&d, &fmt::FLOAT_FORMAT);
-                test::checkf(bits == bits_of_float(fwant), "float %s", round.text[i]);
-            }
+            exact_path_matches(round.text[i]);
         }
+    }
+}
+
+/** Checks the exact path and both parsers on the finite decimal `text` against strtod and strtof. */
+static void edge_text_matches_strtod(const char *text) {
+    double want = strtod(text, nullptr);
+    float fwant = strtof(text, nullptr);
+    exact_path_matches(text);
+    check_parse_double(string::view(text), want, expected_code(text, want));
+    check_parse_float(string::view(text), fwant, expected_code(text, fwant));
+}
+
+/**
+ * Writes `text`, as write_halfway writes it, to `below` with its last digit that is not 0 lowered by one and the zeros
+ * after it made 9s: a value just below the halfway point, which rounds down to the value below it.
+ */
+static void write_just_below(char *below, const char *text) {
+    snprintf(below, TEXT_SIZE, "%s", text);
+    char *e = strchr(below, 'e');
+    char *last = e - 1;
+
+    while (*last == '0' || *last == '.') {
+        last--;
+    }
+
+    (*last)--;
+
+    for (char *p = last + 1; p < e; p++) {
+        *p = *p == '.' ? '.' : '9';
+    }
+}
+
+/**
+ * Checks the halfway point `half` written to `precision` digits, that text with a `1` after its digits, and a value
+ * just below it.
+ */
+static void halfway_matches_strtod(int precision, long double half) {
+    char texts[3][TEXT_SIZE];
+    write_halfway(texts[0], texts[1], precision, half);
+    write_just_below(texts[2], texts[0]);
+
+    for (size_t i = 0; i < 3; i++) {
+        edge_text_matches_strtod(texts[i]);
+    }
+}
+
+[[test]] void exact_path_crosses_the_edges() {
+    // From each value to the next one up: 0 to the smallest subnormal (the 2^-1075 tie), the largest subnormal to the
+    // smallest normal, and the values below 1.0 and 2^53 (2^24 for a float) to those powers of two, where the
+    // significand starts again.
+    // The halfway points are written to 800 and 120 digits, as generated_texts writes them, past their last digits.
+    const double doubles[] = { 0, 0x1p-1074, 0x0.fffffffffffffp-1022, 0x1.fffffffffffffp-1, 0x1.fffffffffffffp52 };
+    const float floats[] = { 0, 0x1p-149f, 0x0.fffffep-126f, 0x1.fffffep-1f, 0x1.fffffep23f };
+
+    for (size_t i = 0; i < sizeof(doubles) / sizeof(doubles[0]); i++) {
+        double x = doubles[i];
+        halfway_matches_strtod(800, ((long double)x + (long double)nextafter(x, INFINITY)) / 2);
+    }
+
+    for (size_t i = 0; i < sizeof(floats) / sizeof(floats[0]); i++) {
+        float y = floats[i];
+        halfway_matches_strtod(120, ((long double)y + (long double)nextafterf(y, INFINITY)) / 2);
+    }
+}
+
+/** Checks that exact_bits reads `text` with the candidate `below` as the double with the bits `want`. */
+static void exact_path_rounds(const char *text, uint64_t below, uint64_t want) {
+    fmt::DecimalText d, bool valid = fmt::scan_decimal(string::view(text));
+    test::require(valid);
+    uint64_t got = fmt::exact_bits(&d, below, &fmt::DOUBLE_FORMAT);
+    test::checkf(got == want, "%s: %#llx", text, (unsigned long long)got);
+}
+
+[[test]] void exact_path_decides_ties() {
+    // 1 + 2^-53, halfway between 1.0 and the next double up: the even one, 1.0; with a 1 dropped after it, above.
+    exact_path_rounds("1.00000000000000011102230246251565404236316680908203125", 0x3FF0000000000000,
+                      0x3FF0000000000000);
+    exact_path_rounds("1.000000000000000111022302462515654042363166809082031250000001", 0x3FF0000000000000,
+                      0x3FF0000000000001);
+    // 2^53 + 3, halfway between 2^53 + 2 and 2^53 + 4: the even one, 2^53 + 4.
+    exact_path_rounds("9007199254740995", 0x4340000000000001, 0x4340000000000002);
+}
+
+[[test]] void long_texts_match_strtod() {
+    LongTexts texts;
+    long_halfway_texts(&texts);
+
+    for (size_t i = 0; i < LONG_TEXTS; i++) {
+        double got, fmt::Error e = fmt::parse_double((Str){ texts.text[i], texts.len[i] });
+        double want = strtod(texts.text[i], nullptr);
+        test::checkf(bits_of_double(got) == bits_of_double(want) && !e.failed(), "%s", texts.text[i]);
     }
 }
 
@@ -1087,6 +1216,28 @@ static void check_in_workers(uint64_t count, uint64_t (*bits_of)(uint64_t i), bo
         } else {
             for (size_t i = 0; i < n; i++) {
                 double x = strtod(texts[i % 1024], nullptr);
+                bench::keep(&x);
+            }
+        }
+    }
+}
+
+[[bench]] void parse_long_texts_against_strtod() {
+    LongTexts texts;
+    long_halfway_texts(&texts);
+    bench::Bench b = bench::compare("parse_double 781 digits", "strtod 781 digits");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        if (b.variant() == 0) {
+            for (size_t i = 0; i < n; i++) {
+                size_t k = i % LONG_TEXTS;
+                double x, fmt::Error e = fmt::parse_double((Str){ texts.text[k], texts.len[k] });
+                bench::keep(&x);
+                bench::keep(&e);
+            }
+        } else {
+            for (size_t i = 0; i < n; i++) {
+                double x = strtod(texts.text[i % LONG_TEXTS], nullptr);
                 bench::keep(&x);
             }
         }
