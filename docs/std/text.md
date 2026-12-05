@@ -50,8 +50,8 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
 | Function | Does | Cost |
 | --- | --- | --- |
 | `decode(s)` | the first code point of `s` and its length in bytes: `uint32_t c, size_t n = utf8::decode(s);` | inline; reads at most 4 bytes |
-| `validate(s)` | the longest valid prefix of `s` as a `Utf8`, and whether it is all of `s` | one pass over `s`, no allocation |
-| `count(text)` | the code points of `text` | one pass, one compare per byte |
+| `validate(s)` | the longest valid prefix of `s` as a `Utf8`, and whether it is all of `s` | one pass over `s`, no allocation: 64-byte blocks by Keiser–Lemire with SSSE3, AVX2 or Neon, else an 8-byte test for ASCII, and the decoder for the rest |
+| `count(text)` | the code points of `text` | one pass, 16 bytes a step in portable vectors |
 | `encode(c, out)` | writes `c` to `out` as 1 to 4 bytes and returns how many | inline; at most 4 stores |
 
 - Only functions that check their input or produce valid UTF-8 make a `Utf8`: today `validate`, and
@@ -69,6 +69,14 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
 - `count` counts the bytes that do not continue a sequence, which is the number of code points only for valid UTF-8,
   so it takes a `Utf8`.
 - `encode` needs room for 4 bytes at `out`, and writes U+FFFD for a surrogate or a value above U+10FFFF.
+
+`validate` asks the leaf `std::text::utf8::scan` how much of the text is known valid, then decodes the rest. On x86-64
+with SSSE3 (`-march=x86-64-v2` and later) or AVX2 (`-march=x86-64-v3` and later), and on AArch64 with Neon, the leaf
+runs John Keiser's and Daniel Lemire's validator, simdutf's lookup algorithm, over every whole 64-byte block, so the
+decoder sees only the bytes past the last whole block, or those from the block of the first error to the error;
+elsewhere it tests 8 bytes at a time for ASCII wherever an ASCII byte starts. The flags decide it at compile time
+([Instruction sets](../build.md#instruction-sets)); `std::text::utf8::scan::portable` is the portable code on any
+target.
 
 ## std::text::simdutf
 
@@ -146,7 +154,7 @@ if (ok && simdutf::to_utf16_length(text) <= 64) {
 | `is_digit(c)`, `is_upper(c)`, `is_lower(c)`, `is_alpha(c)`, `is_alnum(c)`, `is_hex_digit(c)` | the ASCII class of `c` | inline; one to four compares |
 | `is_space(c)` | space and `\t \n \v \f \r`, as `isspace` in the `"C"` locale | inline; two compares |
 | `to_upper(c)`, `to_lower(c)` | `c` with an ASCII letter's case changed, else `c` | inline; one or two compares |
-| `equals_ignore_case(a, b)` | same length and same bytes ignoring ASCII case | one pass, no allocation |
+| `equals_ignore_case(a, b)` | same length and same bytes ignoring ASCII case | one pass, 16 bytes a step in portable vectors, no allocation |
 | `trim(s)` | `s` without leading and trailing ASCII whitespace | one scan from each end |
 
 - The functions take `char` and accept any byte, a negative `char` or a UTF-8 byte included, which is not

@@ -818,8 +818,11 @@ architecture's baseline is under `#ifdef` on the macro its flag defines, and cal
 | Target and flags | What std uses |
 | --- | --- |
 | x86-64, any flags | SSE2 for the groups of [std::map](std/map.md) and [std::set](std/set.md), 16 slots each |
+| x86-64 without SSSE3 (the default, `-march=x86-64`) | an 8-byte test for ASCII in [`utf8::validate`](std/text.md) |
+| x86-64 with `-march=x86-64-v2` or later, or any flags that enable SSSE3 | Keiser–Lemire's validator in `utf8::validate`, 16 bytes a lookup, about 5.5 times as fast on 64 KiB of Cyrillic |
+| x86-64 with `-march=x86-64-v3` or later, or any flags that enable AVX2 | the same validator 32 bytes a lookup, about 9 times as fast |
 | x86-64 with `-mpclmul`, `-march=haswell` or later, or `-march=native` on a processor that has PCLMULQDQ | carry-less multiplication for [`crc32::update`](std/hash.md), about 7 times as fast at 4 KiB |
-| AArch64, any flags | Neon for the groups of std::map and std::set, 8 slots each |
+| AArch64, any flags | Neon for the groups of std::map and std::set, 8 slots each, and for Keiser–Lemire's validator in `utf8::validate` |
 | AArch64 with `-march=armv8-a+crc`, or `-march=armv8.1-a` and later | the CRC32 instructions for `crc32::update` |
 | any other target | the portable code |
 
@@ -833,8 +836,10 @@ cflags = ["-O2", "-march=x86-64-v3", "-mpclmul"]
 
 A program built with such flags runs those instructions wherever it runs, and dies with `SIGILL` on a processor
 without them, so give the flags of the oldest processor it must run on, or `-march=native` for the machine that builds
-it. A program may import `std::map::group::portable` or `std::hash::crc32::portable` itself to get the portable code
-on any target, as std's tests do to compare the two.
+it. A program may import `std::map::group::portable`, `std::hash::crc32::portable` or
+`std::text::utf8::scan::portable` itself to get the portable code on any target, as std's tests do to compare the two.
+`utf8::count`, `ascii::equals_ignore_case` and `Str::find` use portable 16-byte vectors, which compile to SSE2 and Neon
+with any flags.
 
 ## The compile commands
 
