@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <filesystem>
 #include <iostream>
 #include <memory>
@@ -1300,6 +1301,13 @@ struct QueryBuild {
     std::string stderr_file;
 };
 
+/** End a query's check, in its child process, after writing to stderr that it could not `what` and errno's reason. */
+[[noreturn]] void check_failed(const QueryBuild &build, const std::string &what) {
+    std::string reason = std::strerror(errno);
+    std::cerr << "cove: error: '" << build.command << "' could not " << what << ": " << reason << '\n';
+    std::exit(EXIT_COMPILE_ERROR);
+}
+
 /**
  * Run `build`'s check in its child process and send its results: run_program with the index in a string, its stderr
  * in `build.stderr_file`, then write to `build.results` the line `<errors> <held bytes>`, the diagnostics the check
@@ -1309,10 +1317,14 @@ struct QueryBuild {
  */
 [[noreturn]] void send_check(Options opts, const cove::Project *project, const fs::path &start_dir,
                              const QueryBuild &build, pid_t parent) {
-    if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != parent ||
-        std::freopen(build.stderr_file.c_str(), "w", stderr) == nullptr) {
-        std::exit(EXIT_COMPILE_ERROR);
+    int log = open(build.stderr_file.c_str(), O_WRONLY | O_TRUNC | O_CLOEXEC);
+
+    // The query's stderr stays until the log replaces it, so that a reason written before then is seen.
+    if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != parent || log < 0 || dup2(log, STDERR_FILENO) < 0) {
+        check_failed(build, "start");
     }
+
+    close(log);
 
     std::ostringstream index;
     opts.index = &index;
@@ -1322,7 +1334,11 @@ struct QueryBuild {
     std::string results = std::to_string(cove::error_count() - before) + ' ' + std::to_string(held.size()) + '\n' +
                           held + index.str();
 
-    std::exit(cove::write_file(build.results, results) ? 0 : EXIT_COMPILE_ERROR);
+    if (!cove::write_file(build.results, results)) {
+        check_failed(build, "send its results");
+    }
+
+    std::exit(0);
 }
 
 /**

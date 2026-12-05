@@ -405,8 +405,11 @@ bool link_objects(const CcCommand &cmd, const std::vector<std::string> &objects,
 std::string make_temp_file(const std::string &what, bool unnamed) {
     std::error_code ec;
     std::string path = (fs::temp_directory_path(ec) / ("cove-" + what + "-XXXXXX")).string();
+    if (ec) {
+        errno = ec.value();
+    }
+
     int fd = ec ? -1 : mkostemp(path.data(), O_CLOEXEC);
-    errno = ec ? ec.value() : errno;
 
     if (fd < 0) {
         return "";

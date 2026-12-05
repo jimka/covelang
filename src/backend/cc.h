@@ -80,7 +80,7 @@ std::string start_failure();
  */
 std::string make_temp_file(const std::string &what, bool unnamed = false);
 
-/** Read the output a finished child wrote to the file `log`, and delete the file. */
+/** Read the output a finished child wrote to the file `log`, and delete the file, unless it is an unnamed one. */
 std::string take_log(const std::string &log);
 
 /**
