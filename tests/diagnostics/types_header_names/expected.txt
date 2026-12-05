@@ -1,0 +1,8 @@
+main.cove:11:18: error: 'table' is a variable, which a type definition cannot name: the types header defines types before any function or variable is declared (spec 7.4)
+main.cove:14:16: error: 'count' is a function, which a type definition cannot name: the types header defines types before any function or variable is declared (spec 7.4)
+main.cove:19:14: error: 'SCRATCH' cannot be used in a type definition: it depends on 'scratch', a function or variable, so it is defined in its module's '.c', after the types header (spec 7.4)
+main.cove:22:1: error: 'A' cannot be declared: Cove cannot order it before the declarations its type or initializer names (spec 7.4)
+main.cove:36:33: error: 'norm' is a function, which a type definition cannot name: the types header defines types before any function or variable is declared (spec 7.4)
+main.cove:42:11: error: 'NORM' cannot be used in a type definition: it depends on 'norm', a function or variable, so it is defined in its module's '.c', after the types header (spec 7.4)
+main.cove:56:18: error: 'Measured::measure' is a function, which a type definition cannot name: the types header defines types before any function or variable is declared (spec 7.4)
+main.cove:62:11: error: 'MEASURE' cannot be used in a type definition: it depends on 'Measured::measure', a function or variable, so it is defined in its module's '.c', after the types header (spec 7.4)

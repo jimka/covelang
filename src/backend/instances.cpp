@@ -76,6 +76,7 @@ Instances::Scope::~Scope() {
 
 void Instances::start_module() {
     adapters.clear();
+    declared_functions = 0;
     _functions.clear();
     _function_keys.clear();
     _impl_modules.clear();

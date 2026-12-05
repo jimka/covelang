@@ -1,0 +1,63 @@
+// The types header comes before every declaration of a function or variable, so a type definition names none, nor a
+// constant that does; and definitions there may not need each other (spec 7.4).
+int table[4];
+static int scratch[2];
+
+int count(void) {
+    return 1;
+}
+
+struct Sized {
+    int x[sizeof(table)];
+}
+
+typedef typeof(count) Counter;
+
+constexpr int SCRATCH = (int)sizeof(scratch);
+
+struct Counted {
+    int seen[SCRATCH];
+}
+
+constexpr int A = B + 1;
+constexpr int B = A + 1;
+
+struct Point {
+    int x;
+}
+
+impl Point {
+    int norm() const {
+        return self.x;
+    }
+}
+
+struct Normed {
+    int n[sizeof(((Point){ 1 }).norm())];
+}
+
+constexpr int NORM = (int)sizeof(((Point){ 1 }).norm());
+
+struct Scaled {
+    int s[NORM];
+}
+
+trait Measured {
+    int measure() const;
+}
+
+impl Measured for Point {
+    int measure() const {
+        return self.x;
+    }
+}
+
+struct Measures {
+    int m[sizeof(Measured::measure((const Point *)0))];
+}
+
+constexpr int MEASURE = (int)sizeof(Measured::measure((const Point *)0));
+
+struct Gauged {
+    int g[MEASURE];
+}

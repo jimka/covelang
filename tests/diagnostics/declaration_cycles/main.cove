@@ -1,0 +1,16 @@
+// A declaration comes after what it names, which may not need it first: constants, variables and types (spec 7.4).
+import std::types;
+
+constexpr size_t SPAN = sizeof(spans);
+static size_t spans[] = { SPAN };
+
+constexpr int B = A;
+constexpr int A = B + C;
+constexpr int C = (int)sizeof(t);
+static int t[2];
+
+struct S {
+    int a[SZ];
+}
+
+constexpr size_t SZ = sizeof(struct S);

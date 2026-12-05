@@ -53,6 +53,9 @@ public:
     /** The adapters of the mocks the module being printed makes (spec 7.9); cleared by start_module. */
     std::string adapters;
 
+    /** How many of functions() have their prototypes printed (copy_prototypes); cleared by start_module. */
+    size_t declared_functions = 0;
+
     /** While true, a static initializer prints, which cannot test a hook (spec 7.9). */
     bool in_static_initializer = false;
 

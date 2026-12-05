@@ -297,7 +297,7 @@ Symbol *lookup_exported(const Module &from, const Module &target, const std::str
             own->is_reached |= own->is_static && (own.get() == found[0] || found[0]->is_generic());
         }
     } else if (found[0]->is_static) {
-        bool constant = found[0]->decl != nullptr && (found[0]->decl->group->storage & STORAGE_CONSTEXPR) != 0;
+        bool constant = found[0]->is_constexpr_object();
         error(loc, "'" + name + "' is static in module '" + target.name + "'" +
                        (constant ? ", as a file-scope 'constexpr' object is in C (C23 6.2.2)" : ""));
 

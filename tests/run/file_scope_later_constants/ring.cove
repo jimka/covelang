@@ -1,0 +1,11 @@
+// ring and main import each other, so their constants and types share one types header (spec 2.3, 7.4). ring's only
+// code is an array of unknown length, which its `.c` defines among its declarations.
+import main;
+
+constexpr int SLOTS = 2;
+
+int weights[] = { 1, 2 };
+
+struct Ring {
+    main::Grid grids[SLOTS];
+}

@@ -61,6 +61,20 @@ bool Symbol::is_exported_inline() const {
            !definition->has_va_param() && !is_generic();
 }
 
+bool Symbol::is_constexpr_object() const {
+    return kind == SymbolKind::Variable && decl != nullptr && (decl->group->storage & STORAGE_CONSTEXPR) != 0;
+}
+
+bool Symbol::is_types_header_constant() const {
+    return is_constexpr_object() && object_use.name.empty();
+}
+
+Symbol *defined_constant(const DeclGroup &group) {
+    Symbol *sym = group.decls.empty() ? nullptr : group.decls.front()->sym;
+
+    return sym != nullptr && sym->is_constexpr_object() ? sym : nullptr;
+}
+
 Symbol *ModuleScope::find_own(const std::string &name) const {
     auto it = symbols.find(name);
 
@@ -87,11 +101,6 @@ std::string describe_symbol(const Symbol &sym) {
 }
 
 namespace {
-
-/** True for a file-scope `constexpr` object, which has internal linkage in C (C23 6.2.2), so it is static. */
-bool is_constexpr_object(SymbolKind kind, uint8_t storage) {
-    return kind == SymbolKind::Variable && (storage & STORAGE_CONSTEXPR) != 0;
-}
 
 bool is_c_identifier(const std::string &name) {
     if (name.empty() || std::isdigit(static_cast<unsigned char>(name[0])) != 0) {
@@ -308,9 +317,9 @@ private:
         sym = add_symbol(kind, decl->name,
                          c_name_for(decl->name.name, group->attrs, decl->attrs, kind == SymbolKind::Function));
         sym->decl = decl;
-        sym->is_static = (group->storage & STORAGE_STATIC) != 0 || is_constexpr_object(kind, group->storage);
+        sym->is_static = (group->storage & STORAGE_STATIC) != 0 || sym->is_constexpr_object();
 
-        if (kind == SymbolKind::Typedef) {
+        if (kind == SymbolKind::Typedef || sym->is_constexpr_object()) {
             sym->type_group = group;
         }
 

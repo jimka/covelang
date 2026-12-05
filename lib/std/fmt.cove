@@ -864,11 +864,8 @@ static (uint64_t, int32_t) eisel_lemire(int64_t q, uint64_t w, const FloatFormat
     return mantissa, power2;
 }
 
-// An enum, as a constexpr cannot give Big's member its length yet: the generated C defines Big before the constexpr.
-enum : size_t {
-    /** internal: a Big's limbs; exact_bits' operands stay below 2,553 bits, 40 limbs, and a shift writes one more */
-    BIG_LIMBS = 41,
-};
+/** A Big's limbs: exact_bits' operands stay below 2,553 bits, 40 limbs, and a shift writes one more. */
+constexpr size_t BIG_LIMBS = 41;
 
 /** A natural number of the exact path, internal: least significant limb first, its top limb never 0, and 0 has none. */
 struct Big {

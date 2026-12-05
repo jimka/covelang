@@ -244,7 +244,13 @@ public:
     /** Check trait conformance and method/field clashes of every impl block (spec 3.3, 3.4). */
     void check_impls();
 
-    /** Check every declaration and function body of `module`. */
+    /** Check every file-scope constexpr object of `module`, before check_module and place_constants (spec 7.4). */
+    void check_constants(Module &module);
+
+    /** Place every constant by what it names and calls, once check_constants has checked them (spec 7.4). */
+    void place_constants();
+
+    /** Check every other declaration and function body of `module`. */
     void check_module(Module &module);
 
     /** Check every call of an `[[inline]]` statement, once every body is checked, and mark the copies (spec 7.5). */
@@ -260,6 +266,7 @@ private:
 
     // check.cpp: traversal, mirroring Resolver
     void check_definitions(DeclGroup *group);
+    void note_constant_call(const Ident &use);
     void check_group(DeclGroup *group);
     void check_type_exprs(Type *type);     // mirrors Resolver::resolve_type
     void check_derived_exprs(Type *type, bool declares_function = false);  // mirrors Resolver::resolve_derived
@@ -509,6 +516,12 @@ private:
 
     /** The module being checked; impl functions are looked up from it (spec 3.5). */
     const Module *_module = nullptr;
+
+    /** The file-scope constexpr object being checked (check_constants); null elsewhere. */
+    Symbol *_constant = nullptr;
+
+    /** Every file-scope constexpr object of the program, which check_constants checked. */
+    std::vector<Symbol *> _constants;
 
     /** The function whose body is being checked; it decides what `return` means (spec 6.2). */
     Decl *_function = nullptr;

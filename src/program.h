@@ -46,6 +46,7 @@ enum class Printed : uint8_t {
     ModuleHeader,   // the types of an exported declaration, in the module's header
     ImplSignature,  // an impl's head and its functions' signatures, in the module's header too
     TypesHeader,    // a type definition, in the types header of the module's import cycle
+    Constant,       // a file-scope constexpr object: the types header or its `.c`, which place_constants decides
 };
 
 /** One name resolution could not place, in source order within its module. */
@@ -283,6 +284,12 @@ struct Program {
 
     /** The C names the generated C defines at file scope: filled by claim_symbol_names and the backend (spec 3.6). */
     PrintedNames printed_names;
+
+    /**
+     * The diagnostics that wait for place_constants (spec 7.4), each with its constant: name resolution's warnings of a
+     * constant's text, which hold in its types header, and the checker's errors, true, which hold where it is in place.
+     */
+    std::vector<std::tuple<const Symbol *, Loc, std::string, bool>> placed_diagnostics;
 
     /** In `macros`, the built-in and predefined macros, which every translation unit sees; set by CReader::read. */
     CDeclarations predefined_macros;

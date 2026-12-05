@@ -162,20 +162,29 @@ void Checker::note_call(Expr *call) {
 }
 
 /**
- * Remember the first `static` function or variable of its module that the function being checked uses; report one
- * that no test file names in a declaration its module's header prints, which declares no such static (spec 7.4).
+ * Remember the first `static` function or variable of its module, but a constant its types header defines for every
+ * file that reads the module's header (spec 7.4), that the function being checked uses; report one that no test file
+ * names in a declaration its module's header prints, which declares no such static (spec 7.4).
  */
 void Checker::note_static_use(const NamePath &path) {
-    bool is_static_object = path.sym != nullptr && path.sym->is_static &&
-                            (path.sym->kind == SymbolKind::Function || path.sym->kind == SymbolKind::Variable);
+    bool object = path.sym != nullptr && path.sym->is_static &&
+                  (path.sym->kind == SymbolKind::Function || path.sym->kind == SymbolKind::Variable);
+    bool is_static_object = object && !path.sym->is_types_header_constant();
+    bool waits = object && _constant != nullptr && path.sym->is_constexpr_object();  // placed after (place_constants)
 
     if (_function != nullptr && is_static_object && _function->static_name.name.empty()) {
         _function->static_name = Ident{path.spelling(), path.loc()};
     }
 
-    if (_in_header != nullptr && is_static_object && !path.sym->is_reached) {
-        error(path.loc(), "'" + path.spelling() + "' is static in its module, but the module's header prints it in " +
-                              "the declaration of '" + _in_header->name.name + "' (spec 7.4)");
+    if (_in_header != nullptr && (is_static_object || waits) && !path.sym->is_reached) {
+        std::string text = "'" + path.spelling() + "' is static in its module, but the module's header prints it in " +
+                           "the declaration of '" + _in_header->name.name + "' (spec 7.4)";
+
+        if (waits) {
+            _program.placed_diagnostics.emplace_back(path.sym, path.loc(), text, true);
+        } else {
+            error(path.loc(), text);
+        }
     }
 }
 
