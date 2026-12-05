@@ -49,6 +49,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | Benchmarks: `[[bench]]`, `std::bench`, `cove test --bench` | [std-bench.md](plans/implemented/std-bench.md) | `feature/std-bench` |
 | Deferred statements: `defer` | [defer-statement.md](plans/implemented/defer-statement.md) | `feature/defer-statement` |
 | SIMD pass 1: SSE2 and Neon map groups, CRC-32 folding and the CRC32 instructions, a std run with wider flags, the Arm CI job | [std-simd-pass-leaves.md](plans/implemented/std-simd-pass-leaves.md) | `feature/std-simd-pass-leaves` |
+| SIMD pass 2: UTF-8 validation by Keiser–Lemire in `std::text::utf8::scan`, vector `count`, `equals_ignore_case` and `Str::find`, a std run with `-march=x86-64-v2` | [std-simd-pass-text.md](plans/implemented/std-simd-pass-text.md) | `feature/std-simd-pass-text` |
 
 ## What is left
 
