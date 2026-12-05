@@ -53,10 +53,10 @@ TOOLS: dict[str, str] = {f"cove_{kind}": kind for kind in KINDS}
 
 def cove_path() -> str:
     """
-    The server's cove: `$COVE`, a path made absolute against the directory the server starts in, since each call runs
-    cove in another; else the cove beside this script, where `make install` puts both; else cove on PATH.
+    The server's cove: `$COVE`'s first entry, a path made absolute against the directory the server starts in, since
+    each call runs cove in another; else the cove beside this script, where `make install` puts both; else cove on PATH.
     """
-    cove = os.environ.get("COVE", "")
+    cove = next((each for each in os.environ.get("COVE", "").split(":") if each), "")
     beside = os.path.join(os.path.dirname(os.path.realpath(__file__)), "cove")
 
     if cove:
@@ -91,7 +91,8 @@ START: str = os.getcwd()
 
 def newest_source(root: str) -> tuple[float, str]:
     """
-    The newest file under `root`'s `src/`: a cove built there before it changed is one make would build again.
+    The newest source file, `.cpp` or `.h`, under `root`'s `src/`: a cove built there before it changed is one make
+    would build again; an editor's swap or backup file there is not.
 
     Returns:
         Its modification time and path, or (0.0, '') when there is none.
@@ -99,7 +100,7 @@ def newest_source(root: str) -> tuple[float, str]:
     newest = (0.0, "")
 
     for directory, _, files in os.walk(os.path.join(root, "src")):
-        for path in (os.path.join(directory, name) for name in files):
+        for path in (os.path.join(directory, name) for name in files if name.endswith((".cpp", ".h"))):
             try:
                 newest = max(newest, (os.stat(path).st_mtime, path))
             except OSError:  # removed since the walk listed it, which is no change make would build
