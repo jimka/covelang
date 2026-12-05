@@ -72,10 +72,11 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
 
 ## std::text::simdutf
 
-`std::text::simdutf` is a facade over [simdutf](https://github.com/simdutf/simdutf)'s C API, which chooses SIMD code
-for the processor it runs on. It needs simdutf 9.5 or later, found by pkg-config, which is not in Ubuntu 24.04's
-packages: [Packages](../build.md#packages) says how to build it. A program that never imports the module never needs
-the library, and nothing else in std imports it.
+`std::text::simdutf` is a facade over [simdutf](https://github.com/simdutf/simdutf)'s C API, which chooses SIMD code for
+the processor it runs on. Its import line requires `simdutf >= 9.5` of pkg-config, so an older simdutf is an error that
+names the requirement, and no version with the C API is in Ubuntu 24.04's packages: [Packages](../build.md#packages)
+says how to build it. A program that never imports the module never needs the library, and nothing else in std imports
+it.
 
 Its `validate` and `count` have `std::text::utf8`'s signatures and results, and it passes on utf8's other names, the
 same declarations, so a program switches with one import:

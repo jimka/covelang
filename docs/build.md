@@ -113,7 +113,7 @@ An import is used by what the file's names were resolved to, never by their spel
 
 ## Packages
 
-`import c "png.h" pkg "libpng";` names a pkg-config package. A program that contains the module gets the package's flags, from a `[pkg.<name>]` table in `cove.project` if there is one, else from pkg-config:
+`import c "png.h" pkg "libpng";` names a pkg-config package. A package string may also require a version, as pkg-config writes one, its name, a comparison (`>=`, `<=`, `=`, `!=`, `<` or `>`) and a version separated by single spaces: `pkg "simdutf >= 9.5"`. A program that contains the module gets the package's flags, from a `[pkg.<name>]` table in `cove.project` if there is one, else from pkg-config:
 
 | `cove.project` | pkg-config | Flags |
 |---|---|---|
@@ -121,12 +121,13 @@ An import is used by what the file's names were resolved to, never by their spel
 | `[pkg.fake]` with no keys | not run | none |
 | no `[pkg.fake]` | finds `fake.pc` | what `pkg-config --cflags fake` and `--libs fake` print |
 | no `[pkg.fake]` | no `fake.pc`, or not installed | error |
+| no `[pkg.fake]`, `pkg "fake >= 2"` | finds `fake.pc` at version 1.0 | error |
 
-A table replaces pkg-config for its package; a missing key is `[]`, and a table for a package that no module names is ignored. A table's `ldflags` take the package's place in the link order (after `[build] ldflags` and the profile's, among the `link` libraries), not the place of `[build] ldflags`. A name with `.` or `+` is quoted, as TOML wants it: `[pkg."gtk+-3.0"]`. A single file has no `cove.project`, so it always asks pkg-config.
+A table replaces pkg-config for its package; a missing key is `[]`, and a table for a package that no module names is ignored. A table's `ldflags` take the package's place in the link order (after `[build] ldflags` and the profile's, among the `link` libraries), not the place of `[build] ldflags`. A name with `.` or `+` is quoted, as TOML wants it: `[pkg."gtk+-3.0"]`. A single file has no `cove.project`, so it always asks pkg-config. A table is named by the package name, `[pkg.simdutf]`, never with a requirement, and its flags are given by hand, so no version is checked for it.
 
-`$PKG_CONFIG` picks the tool (default `pkg-config`), and `PKG_CONFIG_PATH` is passed through as usual; a relative entry is taken from the project directory, where `cove` runs it. `cove` shows what pkg-config prints on stderr, its warnings included, also when it succeeds. When pkg-config fails, `cove` then prints `cannot get the flags of package 'fake' from pkg-config; install its development files, or give its flags in a [pkg.fake] table in cove.project`, before any module is parsed. Each run asks pkg-config twice per package that has no table, once with `--cflags` and once with `--libs`, however many imports name it, and nothing is cached, so a changed `.pc` file changes the commands and the next build compiles everything. pkg-config's output is split into flags as a shell splits words, so a flag with a space that pkg-config escapes, `-I/opt/my\ lib`, is one flag.
+`$PKG_CONFIG` picks the tool (default `pkg-config`), and `PKG_CONFIG_PATH` is passed through as usual; a relative entry is taken from the project directory, where `cove` runs it. `cove` shows what pkg-config prints on stderr, its warnings included, also when it succeeds. Every requirement the program's imports state for a package goes to the same two runs, as written and in link order, as `pkg-config --cflags -- 'fake >= 1.0' 'fake < 2'`, and pkg-config decides whether the installed version meets them all; `cove` compares no versions. When pkg-config fails, `cove` then prints `cannot get the flags of package 'fake' from pkg-config; install its development files, or give its flags in a [pkg.fake] table in cove.project`, before any module is parsed. When a requirement states a version, the line names each such requirement: `cannot get the flags of package 'fake' from pkg-config for 'fake >= 2'; install its development files in a version that meets it, or give its flags in a [pkg.fake] table in cove.project`, or `for 'fake >= 1.0' and 'fake < 2'` and `that meets them all`; pkg-config's own line above it says whether the package is missing or which version is installed. Each run asks pkg-config twice per package that has no table, once with `--cflags` and once with `--libs`, however many imports name it, and nothing is cached, so a changed `.pc` file changes the commands and the next build compiles everything. pkg-config's output is split into flags as a shell splits words, so a flag with a space that pkg-config escapes, `-I/opt/my\ lib`, is one flag.
 
-[`std::text::simdutf`](std/text.md#stdtextsimdutf) names the package `simdutf`, version 9.5 or later: its C API is new in 8.0, and only from 9.5 does simdutf promise the output sizes the module's functions document, for invalid input too, and do its base64 decoders stay within them on every processor. Ubuntu 24.04 packages no version with the C API. Build it with cmake and install it where pkg-config looks, here from the release the repository pins:
+[`std::text::simdutf`](std/text.md#stdtextsimdutf) names the package as `simdutf >= 9.5`, so pkg-config refuses an older one with the error above: its C API is new in 8.0, and only from 9.5 does simdutf promise the output sizes the module's functions document, for invalid input too, and do its base64 decoders stay within them on every processor. Ubuntu 24.04 packages no version with the C API. Build it with cmake and install it where pkg-config looks, here from the release the repository pins:
 
 ```sh
 git clone --depth 1 --branch v9.5.1 https://github.com/simdutf/simdutf.git
@@ -137,7 +138,7 @@ cmake --build simdutf/build -j"$(nproc)"
 sudo cmake --install simdutf/build
 ```
 
-In the repository, `make simdutf` does the same into `build/simdutf/`, from `SIMDUTF_REPO`, a local clone if you name one (`make simdutf SIMDUTF_REPO=~/src/simdutf`), else GitHub; it checks that the tag is the pinned commit. `make test` then finds it there and runs `std::text::simdutf`'s tests; elsewhere, set `PKG_CONFIG_PATH=$PWD/build/simdutf/lib/pkgconfig`. A static or a shared library both work: the module links the C++ runtime after the package, which a static `libsimdutf.a`, written in C++, needs. The container image holds simdutf 9.5.1.
+In the repository, `make simdutf` does the same into `build/simdutf/`, from `SIMDUTF_REPO`, a local clone if you name one (`make simdutf SIMDUTF_REPO=~/src/simdutf`), else GitHub; it checks that the tag is the pinned commit. `make test` then finds it there and runs `std::text::simdutf`'s tests, and otherwise prints a `SKIP simdutf:` line with `cove`'s error; elsewhere, set `PKG_CONFIG_PATH=$PWD/build/simdutf/lib/pkgconfig`. A static or a shared library both work: the module links the C++ runtime after the package, which a static `libsimdutf.a`, written in C++, needs. The container image holds simdutf 9.5.1.
 
 ## Commands
 
