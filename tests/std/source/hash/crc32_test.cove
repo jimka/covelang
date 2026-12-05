@@ -1,0 +1,97 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::hash::crc32 (docs/std/hash.md): zlib's CRC-32 values, chaining, and the tables against the polynomial.
+import std::string { Str };
+import std::hash::crc32;
+import std::types;
+import std::test;
+import std::bench;
+
+/** The bytes the length cases read: `bytes[i]` is `i`'s low byte, once `fill_bytes` has run. */
+static unsigned char bytes[1000];
+
+/** Fills `bytes` and returns it. */
+static const unsigned char *fill_bytes() {
+    for (size_t i = 0; i < sizeof(bytes); i++) {
+        bytes[i] = (unsigned char)i;
+    }
+
+    return bytes;
+}
+
+[[test]] void texts() {
+    struct Row { Str text; uint32_t crc; }
+    const Row rows[] = {
+        { "", 0x00000000 },
+        { "a", 0xE8B7BE43 },
+        { "123456789", 0xCBF43926 },    // the CRC catalogue's check value for CRC-32/ISO-HDLC
+        { "The quick brown fox jumps over the lazy dog", 0x414FA339 },
+    };
+
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        uint32_t crc = crc32::update(0, rows[i].text.data, rows[i].text.len);
+        test::checkf(crc == rows[i].crc, "\"%s\": %08X", rows[i].text.data, (unsigned)crc);
+    }
+
+    test::equal<uint32_t>(crc32::update(0, nullptr, 0), 0);
+}
+
+[[test]] void lengths_reach_both_loops() {
+    struct Row { size_t size; uint32_t crc; }
+    const Row rows[] = {
+        { 1, 0xD202EF8D }, { 7, 0xAD5809F9 }, { 8, 0x88AA689F }, { 9, 0xBCE14302 }, { 15, 0xA06C675E },
+        { 16, 0xCECEE288 }, { 17, 0x2C183A19 }, { 64, 0x100ECE8C }, { 1000, 0x74E3FB41 },
+    };
+    const unsigned char *b = fill_bytes();
+
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        uint32_t crc = crc32::update(0, b, rows[i].size);
+        test::checkf(crc == rows[i].crc, "%zu bytes: %08X", rows[i].size, (unsigned)crc);
+    }
+}
+
+[[test]] void the_previous_result_chains() {
+    const unsigned char *b = fill_bytes();
+    test::equal<uint32_t>(crc32::update(crc32::update(0, b, 500), b + 500, 500), 0x74E3FB41);
+}
+
+[[test]] void the_tables_are_the_polynomials() {
+    // TABLES[k][i] is the CRC step of the byte i followed by k zero bytes: 8 * (k + 1) steps of one bit each.
+    for (int k = 0; k < 8; k++) {
+        for (uint32_t i = 0; i < 256; i++) {
+            uint32_t c = i;
+
+            for (int bit = 0; bit < 8 * (k + 1); bit++) {
+                c = (c & 1) != 0 ? (c >> 1) ^ 0xEDB88320 : c >> 1;
+            }
+
+            if (c != crc32::TABLES[k][i]) {
+                test::checkf(false, "TABLES[%d][%u]: %08X, not %08X", k, i, (unsigned)crc32::TABLES[k][i], (unsigned)c);
+            }
+        }
+    }
+
+    test::equal<uint32_t>(crc32::TABLES[0][1], 0x77073096);
+    test::equal<uint32_t>(crc32::TABLES[1][1], 0x191B3141);
+    test::equal<uint32_t>(crc32::TABLES[7][255], 0x264B06E6);
+}
+
+[[bench]] void checksums_4_kib() {
+    static unsigned char data[4096];    // 4 KiB: long enough that the 8-byte steps outweigh the call and the tail
+
+    for (size_t i = 0; i < sizeof(data); i++) {
+        data[i] = (unsigned char)i;
+    }
+
+    bench::Bench b = bench::start("crc32 4 KiB");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t i = 0; i < n; i++) {
+            bench::keep(data);
+            uint32_t crc = crc32::update(0, data, sizeof(data));
+            bench::keep(&crc);
+        }
+    }
+}

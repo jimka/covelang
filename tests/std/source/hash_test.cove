@@ -1,0 +1,266 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::hash (docs/std/hash.md): the folded multiply, the Hash impls directly and through a bound, and rapidhash and
+// SipHash against their references' vectors.
+import std::hash;
+import std::string { Str, String, Error };
+import std::types;
+import std::test;
+import std::bench;
+
+/** The bytes the vector cases read: `bytes[i]` is `i`'s low byte, once `fill_bytes` has run. */
+static unsigned char bytes[1000];
+
+/** Fills `bytes` and returns it. */
+static const unsigned char *fill_bytes() {
+    for (size_t i = 0; i < sizeof(bytes); i++) {
+        bytes[i] = (unsigned char)i;
+    }
+
+    return bytes;
+}
+
+/** key's hash through a bound, as a map's generic body calls it. */
+static uint64_t through_bound<T: hash::Hash>(const T *key, uint64_t seed) { return key.hash(seed); }
+
+[[test]] void folded_multiply_xors_the_halves() {
+    test::equal<uint64_t>(hash::folded_multiply(0x100000001, 0x100000001), 0x200000000);
+    test::equal<uint64_t>(hash::folded_multiply(UINT64_MAX, UINT64_MAX), UINT64_MAX);
+    test::equal<uint64_t>(hash::folded_multiply(0, 0x123456789), 0);
+}
+
+[[test]] void word_gives_the_table() {
+    test::equal<uint64_t>(hash::word(0, 0), 0xCA813BF4C7ABF0A9);
+    test::equal<uint64_t>(hash::word(5, 0), 0x0F38B5EAD0825082);
+    test::equal<uint64_t>(hash::word(UINT64_MAX, 0), 0xD111BBF2944BFA09);
+    test::equal<uint64_t>(hash::word(42, 7), 0xE6E18BBCC4E267DC);
+    test::equal<uint64_t>(hash::word(42, 7), hash::word(42 ^ 7, 0));
+}
+
+[[test]] void integers_hash_as_their_word() {
+    int i = 5;
+    unsigned char u = 5;
+    long long l = 5;
+    bool t = true;
+    int minus_one = -1;
+    char five = 5;
+    signed char c = -1;    // not char, which is unsigned on aarch64 Linux
+
+    test::equal<uint64_t>(i.hash(0), hash::word(5, 0));
+    test::equal<uint64_t>(u.hash(0), hash::word(5, 0));
+    test::equal<uint64_t>(l.hash(0), hash::word(5, 0));
+    test::equal<uint64_t>(five.hash(0), hash::word(5, 0));
+    test::equal<uint64_t>(t.hash(0), hash::word(1, 0));
+    test::equal<uint64_t>(minus_one.hash(0), 0xD111BBF2944BFA09);
+    test::equal<uint64_t>(c.hash(0), 0xD111BBF2944BFA09);
+}
+
+[[test]] void wide_integers_fold_their_halves() {
+    uint128_t five = 5;
+    uint128_t high = (uint128_t)1 << 64;
+    uint128_t both = high | 5;
+    int128_t minus_one = -1;
+
+    test::equal<uint64_t>(five.hash(0), hash::word(5, 0));
+    test::equal<uint64_t>(high.hash(0), 0xBC548987AD0779CC);
+    test::equal<uint64_t>(both.hash(9), 0xCB75DB757659B52E);
+
+    test::equal<uint64_t>(minus_one.hash(0),
+                          hash::folded_multiply(UINT64_MAX ^ hash::FOLD_LOW, UINT64_MAX ^ hash::FOLD_HIGH));
+}
+
+[[test]] void pointers_hash_their_address() {
+    int x = 0;
+    void *p = &x;
+    const void *q = &x;
+
+    test::equal<uint64_t>(p.hash(3), hash::word((uintptr_t)&x, 3));
+    test::equal<uint64_t>(q.hash(3), hash::word((uintptr_t)&x, 3));
+
+    // Another pointer type has no impl, so a call reaches the pointee's (spec 3.4): a char *'s first byte.
+    const char *text = "hello";
+    test::equal<uint64_t>(text.hash(3), hash::word('h', 3));
+    test::equal<uint64_t>(((const void *)text).hash(3), hash::word((uintptr_t)text, 3));
+}
+
+[[test]] void strings_hash_their_bytes() {
+    Str s = "hello";
+    String short_string = {};
+    String long_string = {};
+    const unsigned char *b = fill_bytes();
+    Str forty = { (const char *)b, 40 };    // longer than a String keeps inline, so on the heap
+
+    test::succeeded(short_string.append("hello"));
+    test::succeeded(long_string.append(forty));
+    test::equal<uint64_t>(s.hash(0), 0x2E2D7651B45F7946);
+    test::equal<uint64_t>(short_string.hash(0), 0x2E2D7651B45F7946);
+    test::equal<uint64_t>(long_string.hash(7), forty.hash(7));
+    test::equal<uint64_t>(long_string.hash(7), hash::rapidhash(b, 40, 7));
+    test::check(s.hash(1) != s.hash(0));
+    short_string.free();
+    long_string.free();
+}
+
+[[test]] void the_bound_calls_each_impl() {
+    int i = 5;
+    uint128_t wide = (uint128_t)1 << 64;
+    int x = 0;
+    void *p = &x;
+    Str s = "hello";
+    String owned = {};
+
+    test::succeeded(owned.append("hello"));
+    test::equal<uint64_t>(through_bound<int>(&i, 0), hash::word(5, 0));
+    test::equal<uint64_t>(through_bound<uint128_t>(&wide, 0), 0xBC548987AD0779CC);
+    test::equal<uint64_t>(through_bound<void *>(&p, 3), hash::word((uintptr_t)&x, 3));
+    test::equal<uint64_t>(through_bound<Str>(&s, 0), 0x2E2D7651B45F7946);
+    test::equal<uint64_t>(through_bound<String>(&owned, 0), 0x2E2D7651B45F7946);
+    owned.free();
+}
+
+[[test]] void rapidhash_gives_the_reference_outputs() {
+    // rapidhash.h at commit 1ae7842f59f25929a338e5a76e3fa350673e48e1, under seed 0 and under 0x0123456789ABCDEF. The
+    // lengths reach every path: 0, 1 to 3, 4 to 7, 8 to 16, each 16-byte step to 112, one and two blocks, and more.
+    struct Row { size_t size; uint64_t zero; uint64_t seeded; }
+    const Row rows[] = {
+        { 0, 0x0338DC4BE2CECDAE, 0x565EF32CD8EFB3DD },
+        { 1, 0x4F23C791B16EBA02, 0x21B86E20524C02F2 },
+        { 2, 0xFD31E98C893FA10F, 0x49F2CC2040DB160D },
+        { 3, 0xDBD091BCF57AE814, 0x560729180BA4E5E1 },
+        { 4, 0x46FEF26DB4943ADF, 0x44E17CFDE28C8F88 },
+        { 7, 0x7F403E573BB8EBC1, 0x7B47213F333DD2AF },
+        { 8, 0xDA56413FF396AF3E, 0x2C32A430EE288254 },
+        { 15, 0x8EC6DFEA933104BB, 0x7DD69BB140D29F99 },
+        { 16, 0xD6BFC1BCF7E9CA19, 0x161D86E479AC3B04 },
+        { 17, 0x7508C9E74D5B5366, 0xCFF30E69BC382FE2 },
+        { 32, 0xC0186990F026B180, 0x0A59EE0EBFA9FF9F },
+        { 33, 0xEB4FF8393398A779, 0xAB21E3A8F64FCBDA },
+        { 48, 0xECD5ED3E946F9C91, 0xF5CB7F8447D279B6 },
+        { 49, 0x635A714C24C02D64, 0x5DB6F6BF378349F9 },
+        { 64, 0xD1A6CC5FE6CF87F4, 0xDC4E3FDE20D9306A },
+        { 65, 0x0D4B77027AE7D700, 0x3E7402C00488613E },
+        { 80, 0xE7E477A0DFFEAE1F, 0x22AEF321CEB0FC0B },
+        { 81, 0xAB742CAAB8765CD2, 0xCE3328F004805C03 },
+        { 96, 0x1E9A8D81B63DE536, 0x86EC308B1FD2A2A7 },
+        { 97, 0x07784269B17CBBFE, 0x0795DED4141DDE6B },
+        { 112, 0x667174637FD34AE7, 0x3D759CC00AEBA4AF },
+        { 113, 0xABAF0E2BDACF7E23, 0x8044AD9CDC0B029B },
+        { 224, 0xEEFA9C2E54FC0DF1, 0x3F04C7FB9B8D5289 },
+        { 225, 0xF6C6E7081AB8456D, 0x461A4929D3F044E0 },
+        { 1000, 0x2A6BE558A956FAF3, 0x948E7D3BB82751D9 },
+    };
+    const unsigned char *b = fill_bytes();
+
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        uint64_t zero = hash::rapidhash(b, rows[i].size, 0);
+        uint64_t seeded = hash::rapidhash(b, rows[i].size, 0x0123456789ABCDEF);
+
+        test::checkf(zero == rows[i].zero && seeded == rows[i].seeded, "%zu bytes: %016llX %016llX", rows[i].size,
+                     (unsigned long long)zero, (unsigned long long)seeded);
+    }
+
+    test::equal<uint64_t>(hash::rapidhash("hello", 5, 0), 0x2E2D7651B45F7946);
+    test::equal<uint64_t>(hash::rapidhash(nullptr, 0, 0), 0x0338DC4BE2CECDAE);
+}
+
+// Rust's test_siphash_1_3 (library/coretests/tests/hash/sip.rs, rust-lang/rust at commit
+// 988eb1997014987caad878699ee1e7c000214508): SipHash-1-3 of the first t bytes under the key bytes 00 to 0F.
+static const uint64_t SIP13[64] = {
+    0xABAC0158050FC4DC, 0xC9F49BF37D57CA93, 0x82CB9B024DC7D44D, 0x8BF80AB8E7DDF7FB,
+    0xCF75576088D38328, 0xDEF9D52F49533B67, 0xC50D2B50C59F22A7, 0xD3927D989BB11140,
+    0x369095118D299A8E, 0x25A48EB36C063DE4, 0x79DE85EE92FF097F, 0x70C118C1F94DC352,
+    0x78A384B157B4D9A2, 0x306F760C1229FFA7, 0x605AA111C0F95D34, 0xD320D86D2A519956,
+    0xCC4FDD1A7D908B66, 0x9CF2689063DBD80C, 0x8FFC389CB473E63E, 0xF21F9DE58D297D1C,
+    0xC0DC2F46A6CCE040, 0xB992ABFE2B45F844, 0x7FFE7B9BA320872E, 0x525A0E7FDAE6C123,
+    0xF464AEB267349C8C, 0x45CD5928705B0979, 0x3A3E35E3CA9913A5, 0xA91DC74E4ADE3B35,
+    0xFB0BED02EF6CD00D, 0x88D93CB44AB1E1F4, 0x540F11D643C5E663, 0x2370DD1F8C21D1BC,
+    0x81157B6C16A7B60D, 0x4D54B9E57A8FF9BF, 0x759F12781F2A753E, 0xCEA1A3BEBF186B91,
+    0x2CF508D3ADA26206, 0xB6101C2DA3C33057, 0xB3F47496AE3A36A1, 0x626B57547B108392,
+    0xC1D2363299E41531, 0x667CC1923F1AD944, 0x65704FFEC8138825, 0x24F280D1C28949A6,
+    0xC2CA1CEDFAF8876B, 0xC2164BFC9F042196, 0xA16E9C9368B1D623, 0x49FB169C8B5114FD,
+    0x9F3143F8DF074C46, 0xC6FDAF2412CC86B3, 0x7EAF49D10A52098F, 0x1CF313559D292F9A,
+    0xC44A30DDA2F41F12, 0x36FAE98943A71ED0, 0x318FB34C73F0BCE6, 0xA27ABF3670A7E980,
+    0xB4BCC0DB243C6D75, 0x23F8D852FDB71513, 0x8F035F4DA67D8A08, 0xD89CD0E5B7E8F148,
+    0xF6F4E6BCF7A644EE, 0xAEC59AD80F1837F2, 0xC3B2F6154B6694E0, 0x9D199062B7BBB3A8,
+};
+
+// The reference's vectors_sip64 (vectors.h of github.com/veorq/SipHash at commit
+// 32d067603b93b47828700880649198e0bfbbcffa), read little-endian: SipHash-2-4 of the same inputs under the same key.
+static const uint64_t SIP24[64] = {
+    0x726FDB47DD0E0E31, 0x74F839C593DC67FD, 0x0D6C8009D9A94F5A, 0x85676696D7FB7E2D,
+    0xCF2794E0277187B7, 0x18765564CD99A68D, 0xCBC9466E58FEE3CE, 0xAB0200F58B01D137,
+    0x93F5F5799A932462, 0x9E0082DF0BA9E4B0, 0x7A5DBBC594DDB9F3, 0xF4B32F46226BADA7,
+    0x751E8FBC860EE5FB, 0x14EA5627C0843D90, 0xF723CA908E7AF2EE, 0xA129CA6149BE45E5,
+    0x3F2ACC7F57C29BDB, 0x699AE9F52CBE4794, 0x4BC1B3F0968DD39C, 0xBB6DC91DA77961BD,
+    0xBED65CF21AA2EE98, 0xD0F2CBB02E3B67C7, 0x93536795E3A33E88, 0xA80C038CCD5CCEC8,
+    0xB8AD50C6F649AF94, 0xBCE192DE8A85B8EA, 0x17D835B85BBB15F3, 0x2F2E6163076BCFAD,
+    0xDE4DAAACA71DC9A5, 0xA6A2506687956571, 0xAD87A3535C49EF28, 0x32D892FAD841C342,
+    0x7127512F72F27CCE, 0xA7F32346F95978E3, 0x12E0B01ABB051238, 0x15E034D40FA197AE,
+    0x314DFFBE0815A3B4, 0x027990F029623981, 0xCADCD4E59EF40C4D, 0x9ABFD8766A33735C,
+    0x0E3EA96B5304A7D0, 0xAD0C42D6FC585992, 0x187306C89BC215A9, 0xD4A60ABCF3792B95,
+    0xF935451DE4F21DF2, 0xA9538F0419755787, 0xDB9ACDDFF56CA510, 0xD06C98CD5C0975EB,
+    0xE612A3CB9ECBA951, 0xC766E62CFCADAF96, 0xEE64435A9752FE72, 0xA192D576B245165A,
+    0x0A8787BF8ECB74B2, 0x81B3E73D20B49B6F, 0x7FA8220BA3B2ECEA, 0x245731C13CA42499,
+    0xB78DBFAF3A8D83BD, 0xEA1AD565322A1A0B, 0x60E61C23A3795013, 0x6606D7E446282B93,
+    0x6CA4ECB15C5F91E1, 0x9F626DA15C9625F3, 0xE51B38608EF25F57, 0x958A324CEB064572,
+};
+
+[[test]] void siphash_gives_the_published_vectors() {
+    hash::SipKey key = { 0x0706050403020100, 0x0F0E0D0C0B0A0908 };    // the key bytes 00 to 0F, little-endian
+    const unsigned char *b = fill_bytes();
+
+    for (size_t t = 0; t < 64; t++) {
+        uint64_t one_three = hash::siphash13(b, t, key);
+        uint64_t two_four = hash::siphash_rounds(b, t, key, 2, 4);
+
+        test::checkf(one_three == SIP13[t] && two_four == SIP24[t], "%zu bytes: %016llX %016llX", t,
+                     (unsigned long long)one_three, (unsigned long long)two_four);
+    }
+
+    test::equal<uint64_t>(hash::siphash13(nullptr, 0, key), 0xABAC0158050FC4DC);
+}
+
+[[bench]] void rapidhash_16_bytes() {
+    static unsigned char key[16];    // 16 bytes: the longest key of rapidhash's short path, a typical map key
+
+    bench::Bench b = bench::start("rapidhash 16 bytes");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t i = 0; i < n; i++) {
+            bench::keep(key);
+            uint64_t h = hash::rapidhash(key, sizeof(key), 0);
+            bench::keep(&h);
+        }
+    }
+}
+
+[[bench]] void rapidhash_4_kib() {
+    static unsigned char data[4096];    // 4 KiB: long enough that the 112-byte blocks outweigh the call
+
+    bench::Bench b = bench::start("rapidhash 4 KiB");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t i = 0; i < n; i++) {
+            bench::keep(data);
+            uint64_t h = hash::rapidhash(data, sizeof(data), 0);
+            bench::keep(&h);
+        }
+    }
+}
+
+[[bench]] void siphash13_16_bytes() {
+    static unsigned char key[16];    // 16 bytes: two compression rounds and the tail, a typical map key
+    hash::SipKey secret = { 1, 2 };
+
+    bench::Bench b = bench::start("siphash13 16 bytes");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t i = 0; i < n; i++) {
+            bench::keep(key);
+            uint64_t h = hash::siphash13(key, sizeof(key), secret);
+            bench::keep(&h);
+        }
+    }
+}
