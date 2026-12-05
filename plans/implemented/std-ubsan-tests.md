@@ -8,9 +8,9 @@ depends-on: [str-empty-null]
 
 `make test` gets one more run of std's behaviour tests: `cove test` in a copy of `tests/std` whose generated C is compiled and linked with `-fsanitize=undefined`. Any undefined behaviour that UndefinedBehaviorSanitizer (UBSan, clang's run-time checker for undefined behaviour in C) finds while std's tests run then fails that test, so it fails `make test`, with the test's name and the `.cove` line of the report. The user decided this on 2026-12-05, after plan `str-empty-null` found `memcmp`, `memchr` and `memcpy` calls with a null `Str` data pointer that only UBSan shows.
 
-The run is a fourth entry of the std loop in [tests/run.sh:151-172](tests/run.sh#L151), named `std-ubsan debug`, judged by the same rules as the debug run. `tests/run.sh` also unsets the developer's `UBSAN_OPTIONS`, so that no option of theirs can turn a report into a pass. The Docker test stage installs clang 20's sanitizer runtime, which the run links. `CLAUDE.md`, the README's build requirements, the header comment of `tests/run.sh` and [.agents/ssot/tests.md](.agents/ssot/tests.md) record it. No compiler or `lib/std` code changes. This plan goes after `str-empty-null`: that plan's new zero-`Str` tests reach undefined behaviour until its fix is in, and once both are merged this run keeps them guarded. Today's tests give no report (Addendum).
+The run is a fourth entry of the std loop in [tests/run.sh:151-172](tests/run.sh#L151), named `std-ubsan debug`, judged by the same rules as the debug run. `tests/run.sh` also unsets the developer's `UBSAN_OPTIONS`, so that no option of theirs can turn a report into a pass. The Docker runtime stage already installs clang 20's sanitizer runtime for users' `-fsanitize` builds, and the test stage, built `FROM runtime`, inherits it, so the image needs no change. `CLAUDE.md`, the README's build requirements, the header comment of `tests/run.sh` and [.agents/ssot/tests.md](.agents/ssot/tests.md) record it. No compiler or `lib/std` code changes. This plan goes after `str-empty-null`: that plan's new zero-`Str` tests reach undefined behaviour until its fix is in, and once both are merged this run keeps them guarded. Today's tests give no report (Addendum).
 
-**Budget (hard):** 10 added lines of code in `tests/run.sh` and `Dockerfile` (diff lines starting with `+` that are neither blank nor only a comment). The estimate is 8: `tests/run.sh` 7 (the second `cp`, the `printf` and the `read` line are new; the `unset` line, the `for` line, the `name` line and the `if` line holding the `cd` replace old ones), `Dockerfile` 1 (the `apt-get install` line). With comments, about 16 added lines. Documents are outside the budget. The run adds about 11 s to `make test`, under 1%.[^cost]
+**Budget (hard):** 10 added lines of code in `tests/run.sh` (diff lines starting with `+` that are neither blank nor only a comment). The estimate is 7 (the second `cp`, the `printf` and the `read` line are new; the `unset` line, the `for` line, the `name` line and the `if` line holding the `cd` replace old ones). With comments, about 16 added lines. Documents are outside the budget. The run adds about 11 s to `make test`, under 1%.[^cost]
 
 ---
 
@@ -55,11 +55,11 @@ The run uses the debug profile, as the first std run does: `-O0`, asserts on. Th
 | `std --release --cflag -UNDEBUG` | `std --release --cflag -UNDEBUG` | none | `std_tests` |
 | `std-ubsan` | `std-ubsan debug` | none | `std_tests` |
 
-### 6. Required, with no SKIP; the Docker test stage installs the runtime
+### 6. Required, with no SKIP; the Docker test stage inherits the runtime
 
 The run needs clang 20's sanitizer runtime (Debian and Ubuntu package `libclang-rt-20-dev`). Where it is missing, the link fails, and `make test` prints `FAIL std-ubsan debug` with clang's error naming `libclang_rt.ubsan_standalone`. `tests/run.sh` does not test for the runtime or print a `SKIP` line.[^required]
 
-The Docker test stage, which runs `tests/run.sh` ([Dockerfile:52-58](Dockerfile#L52)), adds `libclang-rt-20-dev` to its `apt-get install` line beside `python3`, following the precedent of installing what a test needs in that stage. Ubuntu's `clang-20` package does not depend on it, and the runtime stage installs with `--no-install-recommends`. The published image (the `runtime` and `cove` stages) does not change.
+The Docker runtime stage installs `libclang-rt-20-dev` for users' `-fsanitize` builds ([Dockerfile:41-44](Dockerfile#L41)), and the test stage, which runs `tests/run.sh`, is built `FROM runtime` ([Dockerfile:52](Dockerfile#L52)), so it inherits the runtime. The `Dockerfile` does not change.
 
 ### 7. `tests/simdutf` gets no UBSan run
 
@@ -122,25 +122,23 @@ FAIL std-ubsan debug
     #                 in a copy built with UndefinedBehaviorSanitizer (std-ubsan), which needs clang's sanitizer runtime
     ```
 
-4. **`Dockerfile`, test stage (lines 52-56).** Install `libclang-rt-20-dev python3` instead of `python3`. Add to the comment above, after its first sentence: "libclang-rt-20-dev holds clang 20's sanitizer runtimes, which the UBSan run of std's tests links; clang-20 does not depend on it." Check: `grep -n 'libclang-rt-20-dev' Dockerfile` prints the install line.
-
-5. **`CLAUDE.md`.**
+4. **`CLAUDE.md`.**
     - Line 17, the `make test` item: after "of which only `--release`, which has no asserts, skips some and passes the rest;" insert "and once more in debug, in a copy whose `cove.project` adds `-fsanitize=undefined` to `[build]`'s `cflags` and `ldflags`, running as many tests and skipping none, so that undefined behaviour UBSan finds in `lib/std` fails it as `FAIL std-ubsan debug`, which needs clang 20's sanitizer runtime (`libclang-rt-20-dev`) and runs with the developer's `UBSAN_OPTIONS` unset;".
-    - Line 21, the `Dockerfile` item: "with `python3` for the converter's test, the table check of `std::fmt` and `test_vscode.sh`" becomes "with `python3` for the converter's test, the table check of `std::fmt` and `test_vscode.sh`, and `libclang-rt-20-dev` for the UBSan run of `tests/std`".
+    - Line 21, the `Dockerfile` item: after "`python3` also serving the converter's test, the table check of `std::fmt`, cove-mcp's test and `test_vscode.sh`" add "and the sanitizer runtimes serving the UBSan run of `tests/std`".
 
     Check: `grep -c 'std-ubsan' CLAUDE.md` prints 1.
 
-6. **`README.md`, line 116.** After the first sentence ("Building needs … clang 20 (`clang-20`).") add: "`make test` also needs clang 20's sanitizer runtime (`libclang-rt-20-dev`), as it runs std's tests under UndefinedBehaviorSanitizer."
+5. **`README.md`, line 116.** After the first sentence ("Building needs … clang 20 (`clang-20`).") add: "`make test` also needs clang 20's sanitizer runtime (`libclang-rt-20-dev`), as it runs std's tests under UndefinedBehaviorSanitizer."
 
-7. **`.agents/ssot/tests.md`.**
+6. **`.agents/ssot/tests.md`.**
     - Line 3, the summary: append "; `make test` runs std's tests under UBSan too".
     - Decisions, a new last paragraph before `## Plan choices`: "UBSan run of std's tests (user decision, 2026-12-05, after plan `str-empty-null` found null `Str` data reaching `memcmp`, `memchr` and `memcpy`, which only UBSan shows): `make test` also runs `tests/std` through `cove test` with the generated C built under UndefinedBehaviorSanitizer, so that undefined behaviour in `lib/std` fails the suite."
-    - Plan choices, a new last paragraph: "From plan `std-ubsan-tests` (2026-12-05): the run is the fourth entry of `tests/run.sh`'s std loop, `std-ubsan debug`, in a copy of `tests/std` whose `cove.project` gets `[build]` `cflags` and `ldflags` of `-fsanitize=undefined` and nothing else (`float-divide-by-zero`, `unsigned-integer-overflow`, `implicit-conversion`, `local-bounds` and the nullability checks stay off), relying on the runner's `halt_on_error=1` rather than `-fno-sanitize-recover`; debug only; judged as the debug run, as many tests and none skipped; `tests/run.sh` unsets `UBSAN_OPTIONS`; required, with no `SKIP` line, so `make test` needs clang 20's sanitizer runtime, which the Docker test stage installs (`libclang-rt-20-dev`) and the published image does not; no such run of `tests/simdutf`; no `cove test --sanitize`, as project flags do it."
+    - Plan choices, a new last paragraph: "From plan `std-ubsan-tests` (2026-12-05): the run is the fourth entry of `tests/run.sh`'s std loop, `std-ubsan debug`, in a copy of `tests/std` whose `cove.project` gets `[build]` `cflags` and `ldflags` of `-fsanitize=undefined` and nothing else (`float-divide-by-zero`, `unsigned-integer-overflow`, `implicit-conversion`, `local-bounds` and the nullability checks stay off), relying on the runner's `halt_on_error=1` rather than `-fno-sanitize-recover`; debug only; judged as the debug run, as many tests and none skipped; `tests/run.sh` unsets `UBSAN_OPTIONS`; required, with no `SKIP` line, so `make test` needs clang 20's sanitizer runtime (`libclang-rt-20-dev`), which the Docker runtime stage installs for users' `-fsanitize` builds and the test stage inherits; no such run of `tests/simdutf`; no `cove test --sanitize`, as project flags do it."
     - Known gaps, a new last bullet: "- The UBSan run of std's tests: clang 20's UBSan does not report null + 0 pointer arithmetic in C, so such a case shows only on reading; simdutf, the C library and other C code std calls are not built with the sanitizer, so nothing inside them is checked, only the `nonnull` declarations at the call (glibc's `memcmp`, `memchr`, `memcpy` and the like); a std path that no test in `tests/std` runs is not checked."
 
-8. **`.agents/ssot/README.md`, line 62.** Append to the Tests line: "; `make test` runs std's tests under UBSan too".
+7. **`.agents/ssot/README.md`, line 62.** Append to the Tests line: "; `make test` runs std's tests under UBSan too".
 
-9. **Verification.** Run everything in `## Verification`.
+8. **Verification.** Run everything in `## Verification`.
 
 ---
 
@@ -149,7 +147,6 @@ FAIL std-ubsan debug
 | Action | File |
 | --- | --- |
 | Modify | `tests/run.sh` |
-| Modify | `Dockerfile` |
 | Modify | `CLAUDE.md` |
 | Modify | `README.md` |
 | Modify | `.agents/ssot/tests.md` |
@@ -180,14 +177,14 @@ All of these come from `tests/run.sh` itself. Only the first is part of `make te
     - copy `tests/std` to `std-ubsan`, append the same text as the `printf` in `tests/run.sh`, and run `cove test -Werror` with the strict flags of `STRICT_C` there, with `XDG_CACHE_HOME` pointing into the scratch directory. It passes, with as many tests as `cove test` in a plain copy and `0 skipped`.
     - add `source/ub_test.cove` to that copy with `import std::test; import c "limits.h"; [[test]] void overflows() { int x = test::opaque<int>(INT_MAX); test::equal<int>(x + 1, 0); }` (one declaration per line) and run the same command again: it ends `… 1 failed, 0 skipped`, with `FAIL ub_test::overflows (… ms): exit status 1 before the test returned` and a `runtime error: signed integer overflow` line. Remove the scratch directory afterwards. This checks the flags; the unset is checked by the `grep` of step 1.
 - `make test`, only through the memory-guarded wrapper of the user's memory notes, one heavy run at a time: every run passes, `std-ubsan debug` included, and the last line has one pass more than the same suite before this plan (the std loop counts one pass per run, not per test).
-- Size: `git diff <start point> -- tests/run.sh Dockerfile | grep '^+[^+]' | grep -vE '^\+\s*($|#)' | wc -l` prints at most 10. The start point is the commit this plan's branch starts from.
-- The Docker test stage, when Docker is available: `docker build --target test .` passes; its log has no `FAIL std-ubsan debug`. Without Docker, check by reading that `libclang-rt-20-dev` is on the test stage's install line.
+- Size: `git diff <start point> -- tests/run.sh | grep '^+[^+]' | grep -vE '^\+\s*($|#)' | wc -l` prints at most 10. The start point is the commit this plan's branch starts from.
+- The Docker test stage, when Docker is available: `docker build --target test .` passes; its log has no `FAIL std-ubsan debug`. Without Docker, check by reading that `libclang-rt-20-dev` is on the runtime stage's install line and that the test stage is `FROM runtime`.
 
 ---
 
 ## Documentation Impact
 
-No user-facing behaviour of `cove` changes. The contributor documents change: `CLAUDE.md`'s `make test` and `Dockerfile` items, the README's build requirements, the header comment of `tests/run.sh`, and `.agents/ssot/tests.md` with its index line. `docs/build.md` needs no change: its Testing section already says how a project's tests run under a sanitizer, and its Container images section describes the published image, which does not change.
+No user-facing behaviour of `cove` changes. The contributor documents change: `CLAUDE.md`'s `make test` and `Dockerfile` items, the README's build requirements, the header comment of `tests/run.sh`, and `.agents/ssot/tests.md` with its index line. `docs/build.md` needs no change: its Testing section already says how a project's tests run under a sanitizer, and its Container images section already lists the sanitizer runtimes in the published image, which does not change.
 
 ---
 
@@ -206,7 +203,7 @@ No user-facing behaviour of `cove` changes. The contributor documents change: `C
 - [tests/project/test_cove_test.sh:580-598](tests/project/test_cove_test.sh#L580): the runner's UBSan test, and its `printf` of a `cove.project` with sanitizer flags.
 - [docs/build.md:721-725](docs/build.md#L721) and [docs/build.md:785](docs/build.md#L785): how `cove test` runs a sanitized test, and the compile and link flag order.
 - [src/project/test_runner.cpp:41-44](src/project/test_runner.cpp#L41) and [446-448](src/project/test_runner.cpp#L446): `UBSAN_HALT`.
-- [Dockerfile:50-58](Dockerfile#L50): the test stage.
+- [Dockerfile:41-58](Dockerfile#L41): the runtime stage's install line and the test stage, built `FROM runtime`.
 - [.agents/ssot/tests.md](.agents/ssot/tests.md).
 - `plans/str-empty-null.md`: the plan this one follows, and its UBSan footnote.
 
@@ -218,7 +215,6 @@ No user-facing behaviour of `cove` changes. The contributor documents change: `C
 - **A UBSan run of `tests/simdutf`.**[^simdutf]
 - **UBSan in release, or with `-UNDEBUG`.**[^debug-only]
 - **AddressSanitizer or other sanitizers.** The user's decision names UBSan. AddressSanitizer would add the leak check and out-of-bounds reads in std's SIMD code, and is a separate decision, with its own cost.
-- **The sanitizer runtime in the published image.** Users of `ghcr.io/jimka/cove` who add `-fsanitize=undefined` get the same clear link error as anyone without the package; adding about 49 MB to the image is a decision for the user.
 - **A test that a UBSan report fails `make test`.** The runner's halting is tested in `test_cove_test.sh`, and the judging in `tests/run.sh` is the loop the other std runs share; Verification checks the new entry by hand.
 
 ---
@@ -247,10 +243,19 @@ One run, 2026-12-05, alone on the machine (no `make`, `cove`, `clang` or `run.sh
 
 [^debug-only]: UBSan inserts its checks when clang generates code, before optimization, so an optimized build checks the same operations; what changes between profiles in std is `NDEBUG`, which only removes asserts. The debug run keeps the tests that need asserts (a release run skips them), gives line numbers unaffected by inlining, and costs one build instead of two or three. Target-file and `#ifdef` branches are chosen by architecture and `-march`, not by profile.
 
-[^required]: The user decided that `make test` runs it. A `SKIP` where the runtime is missing would let `make test` pass on such a machine without the check, and telling whether the runtime is there needs a trial build with the same clang `cove` uses, whose path is fixed in `cove` (test_cove_test.sh:587 does that trial and skips its UBSan part silently). Building `cove` with `make` already needs a sanitizer runtime, though for the `clang++` the Makefile uses, which may be another version. On this machine `libclang-rt-20-dev` is installed; `apt-cache show clang-20` lists no dependency on it, so the Docker runtime stage, installed with `--no-install-recommends`, lacks it. A side effect of installing it in the test stage: test_cove_test.sh's UBSan part, skipped in the image today, runs there too.
+[^required]: The user decided that `make test` runs it. A `SKIP` where the runtime is missing would let `make test` pass on such a machine without the check, and telling whether the runtime is there needs a trial build with the same clang `cove` uses, whose path is fixed in `cove` (test_cove_test.sh:587 does that trial and skips its UBSan part silently). Building `cove` with `make` already needs a sanitizer runtime, though for the `clang++` the Makefile uses, which may be another version. On this machine `libclang-rt-20-dev` is installed; `apt-cache show clang-20` lists no dependency on it, so the Docker runtime stage installs it explicitly, and the test stage inherits it.
 
 [^simdutf]: The binding's Cove code is calls into simdutf's C API, which declares no `nonnull` attributes, so UBSan has nothing to check at those calls; after `str-empty-null`, each function's only own work is a length test. simdutf's static library is not built with the sanitizer, so nothing inside it is checked. A run would add a build and the pkg-config gating for no check.
 
 [^no-option]: `docs/build.md:721-725` already documents sanitizers through `[build]` `cflags` and `ldflags` for `cove test`, and `test_cove_test.sh` tests it. An option would need an entry in the option table and help (src/main.cpp:57, 373), its flags added to compile and link in `make_cc_command`, a separate build directory or command record per sanitizer, docs and a test, while `tests/run.sh` needs only the two `printf`ed lines. It is not simpler overall.
 
 [^cost]: In the stack's last `make test` (scratch log `stack-check/test2.log.mem`, 2026-12-05), the debug std run appeared from about 07:58:2x to 07:58:38, `--release` from 07:58:39 to 07:58:51 and `-UNDEBUG` from 07:58:52 to 07:59:05, so about 11 to 15 s each, of a suite that took about 21 minutes with the compiler's build. The UBSan run measured 11.3 s cold (Addendum), so it adds roughly 11 s, under 1% of `make test`. In the Docker test stage, with a release `cove`, it is shorter.
+
+## Implementation Notes
+
+- **Start point and drift.** Implemented on `feature/std-ubsan-tests`, started at a349f6ae (the tip of `feature/constexpr-array-length`), with five branches under it that the plan was not drafted against. The std loop and the `unset` line of `tests/run.sh` were where and as the plan shows; `feature/pkg-versions` changed only the simdutf block after them. `CLAUDE.md`'s `Dockerfile` item had been reworded by `feature/repo-fixes` and already named the sanitizer runtimes, so its addition follows the current wording (the image's sanitizer runtimes serving the UBSan run).
+- **No Dockerfile change.** The plan was drafted before `feature/repo-fixes` made the Docker runtime stage install `libclang-rt-20-dev` (with `python3`) for users' `-fsanitize` builds and built the test stage `FROM runtime`, so the runtime the UBSan run links is already in the published image and the test stage. The implement run's orchestrator directed this departure when it started this worker: drop the Dockerfile change, make the plan's text say what is now true of the image, and record it in the start commit or these notes. Following that direction and the precedent of `plans/implemented/constexpr-array-length.md`, whose in-progress commit amended the plan's text, the plan's step 4, its `Dockerfile` row and the `Dockerfile` share of the budget were dropped in the in-progress commit, and its text, the `CLAUDE.md` wording and the ssot plan-choice paragraph now say that the runtime stage installs the runtime and the test stage inherits it, rather than that the published image lacks it. The Non-Goal about the runtime in the published image went with it; `docs/build.md`'s Container images table already lists the sanitizer runtimes.
+- **Verification by hand.** With the worktree's debug `cove`, in a scratch copy of `tests/std` with the `[build]` table appended, `UBSAN_OPTIONS` unset and `XDG_CACHE_HOME` in the scratch directory: `182 passed, 0 failed, 0 skipped`, exit status 0, no `runtime error` line, and `build/debug-test/obj/command` holds `-fsanitize=undefined` in both its commands. With `source/ub_test.cove` added (the plan's `overflows` test): `182 passed, 1 failed, 0 skipped`, exit status 1, `FAIL ub_test::overflows (15 ms): exit status 1 before the test returned` and `source/ub_test.cove:6:57: runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in type 'int'`. The whole check took 22 s with two builds.
+- **Verification.** With `make simdutf SIMDUTF_REPO=~/cpp/external_repos/simdutf` run first, `make` (clang-tidy, ASan, UBSan) and `make test` through the guard pass: 533 passed, 0 failed, 0 skipped, one pass more than the 532 of `feature/constexpr-array-length`'s last run, with no `FAIL std-ubsan debug` line. The worktree has no docs venv, so `make test` did not run its MkDocs check; `mkdocs build --strict` with the main tree's venv passes. Without Docker, the runtime stage's install line holds `libclang-rt-20-dev` and the test stage is `FROM runtime`. Size: against a349f6ae, `tests/run.sh` adds 7 code lines by the formula of `## Verification` (14 lines in all, 8 removed), within the budget of 10.
+- **Audit round 1.** The reviewer found the code, its precedent and the documents sound, with one BLOCKING item: the in-progress commit rewrote the plan's text, which worker.md keeps to `## Implementation Notes`, with nothing on the branch showing who agreed. The invariant restored: a change to the approved plan's text is traceable to whoever directed it. The orchestrator's direction is now cited in the Dockerfile note above; the plan's text stays as the in-progress commit amended it, as the direction asked. Its advisories were left: `CLAUDE.md`'s `make test` item, as the plan words it, ties the unset `UBSAN_OPTIONS` to the std-ubsan run, though `tests/run.sh` unsets it for the whole suite; the README names `libclang-rt-20-dev`, while with `make LLVM_CONFIG=llvm-config-NN` the run needs that LLVM's runtime; step 1's check names line 28, and the `unset` is now on line 29, as the header comment grew by a line.
+- **Audit rounds 2 and 3.** The follow-up round ruled round 1's finding closed and found nothing new; the final round, a full review again, found nothing BLOCKING, and its advisories repeat round 1's, besides noting that unsetting `UBSAN_OPTIONS` also clears the developer's options for the debug `cove`'s own UBSan during `make test`, as the plan's footnote [^unset] intends.

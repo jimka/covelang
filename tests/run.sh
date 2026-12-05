@@ -10,7 +10,8 @@
 #   tests/diagnostics/<name>/  `cove emit` (plus options in an optional `flags` file) must print exactly the diagnostic lines in expected.txt, paths relative to the test directory, and fail only if one is an error, never by a signal
 #   tests/deps/<name>.expected   `cove deps` output for tests/run/<name>/main.cove
 #   tests/std/    std's behaviour tests; `cove test` must pass in debug, in release and in release with asserts, each
-#                 running every test, and only release, which has no asserts, skipping some
+#                 running every test, and only release, which has no asserts, skipping some; and in debug once more
+#                 in a copy built with UndefinedBehaviorSanitizer (std-ubsan), which needs clang's sanitizer runtime
 #   tests/simdutf/  std::text::simdutf's tests; cove test in debug and release, a SKIP line instead when cove reports
 #                   that pkg-config cannot give simdutf as std::text::simdutf::raw requires it
 #   tests/project/test_<name>.sh  a bash script run with `bash -e` and $COVE set, in a fresh copy of tests/project/fixture
@@ -24,8 +25,8 @@
 
 set -u
 
-# The developer's own module search path and pkg-config program must not change the results.
-unset COVE_PATH COVE_HOME PKG_CONFIG
+# The developer's own module search path, pkg-config program and UBSan options must not change the results.
+unset COVE_PATH COVE_HOME PKG_CONFIG UBSAN_OPTIONS
 
 COVE=$(realpath "$1")
 cd "$(dirname "$0")/.."
@@ -148,20 +149,25 @@ for expected in tests/deps/*.expected; do
     fi
 done
 
-# A copy, so cove test writes its build directory and its tests their files outside the tree. -UNDEBUG: optimized code
-# with the asserts that release leaves out.
+# Copies, so cove test writes its build directory and its tests their files outside the tree. -UNDEBUG: optimized code
+# with the asserts that release leaves out. std-ubsan compiles and links every module, std's included, with
+# UndefinedBehaviorSanitizer, so that its first report fails the test (docs/build.md, Testing); the flags go in
+# cove.project, as a project's --cflag does not reach the link.
 cp -r tests/std "$TMP/std"
+cp -r tests/std "$TMP/std-ubsan"
+printf '\n[build]\ncflags = ["-fsanitize=undefined"]\nldflags = ["-fsanitize=undefined"]\n' >>"$TMP/std-ubsan/cove.project"
 std_tests=""    # how many tests the debug run, the first, ran; each later run must run as many
 
-for options in "" "--release" "--release --cflag -UNDEBUG"; do
-    name="std ${options:-debug}"
+for run in "std" "std --release" "std --release --cflag -UNDEBUG" "std-ubsan"; do
+    read -r dir options <<<"$run"    # the copy to test in, then zero or more options
+    name="$dir ${options:-debug}"
     # Only plain --release removes the asserts, so only it skips the tests that need them, and it must skip some and
     # pass the rest.
     release=0
     [ "$options" == "--release" ] && release=1
 
     # $options is unquoted on purpose: it holds zero or more separate options.
-    if (cd "$TMP/std" && "$COVE" test $options -Werror "${STRICT_C[@]}") </dev/null >"$TMP/stderr" 2>&1 &&
+    if (cd "$TMP/$dir" && "$COVE" test $options -Werror "${STRICT_C[@]}") </dev/null >"$TMP/stderr" 2>&1 &&
         [[ $(tail -n 1 "$TMP/stderr") =~ ^([0-9]+)\ passed,\ 0\ failed,\ ([0-9]+)\ skipped$ ]] &&
         ran=$((BASH_REMATCH[1] + BASH_REMATCH[2])) && std_tests=${std_tests:-$ran} &&
         ((BASH_REMATCH[1] > 0 && ran == std_tests && (BASH_REMATCH[2] > 0) == release)); then
