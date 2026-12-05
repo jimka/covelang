@@ -2,8 +2,8 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::text::utf8 (docs/std/text.md): decoding, validating and encoding; validate against the reference that
-// decodes one character at a time, on random texts and at every edge of the validators' steps.
+// std::text::utf8 (docs/std/text.md): decoding, validating, counting and encoding; validate and count against the
+// references that decode and count one byte at a time, on random texts and at every edge of the validators' steps.
 import std::string { Str, String };
 import std::text::utf8;
 import std::test;
@@ -14,6 +14,7 @@ enum : size_t {
     TEXTS = 100000,       // random texts: about 16,000 of each kind of change
     PREFIX_MAX = 200,     // the cases at every edge put a sequence at each offset up to here: past three 64-byte blocks
     AFTER = 70,           // the bytes after such a sequence: more than one block, so the next block may be all ASCII
+    COUNT_MAX = 5000,     // count's lengths: past 4,080, the 255 16-byte steps after which its lane sums are added up
     BENCH_SIZE = 65536,   // 64 KiB: long enough that the scan outweighs the call and the tail
 };
 
@@ -184,6 +185,35 @@ static bool validate_agrees(Str s, const char *what, size_t at) {
     }
 }
 
+/** The code points of `text` by the reference rule, one byte at a time: the bytes that are not 10xxxxxx. */
+static size_t count_bytes(Str text) {
+    size_t points = 0;
+
+    for (size_t i = 0; i < text.len; i++) {
+        points += (text.data[i] & 0xC0) != 0x80;
+    }
+
+    return points;
+}
+
+[[test]] void count_agrees_with_counting_one_byte_at_a_time() {
+    static char text[COUNT_MAX];
+
+    for (size_t len = 0; len <= COUNT_MAX; len++) {
+        texts::fill(text, len, (texts::Script)(len % texts::SCRIPTS));
+        size_t ours = utf8::count((utf8::Utf8){ .bytes = { text, len } });
+        size_t theirs = count_bytes((Str){ text, len });
+
+        if (ours != theirs) {
+            test::checkf(false, "%zu bytes: count %zu, reference %zu", len, ours, theirs);
+
+            return;
+        }
+    }
+
+    test::equal<size_t>(utf8::count((utf8::Utf8){}), 0);
+}
+
 /**
  * Measures validate on `BENCH_SIZE` bytes of `script`, under `name`. Not against the reference: decode's inline copy
  * in this module compiles slower than in utf8's own, which would flatter validate.
@@ -208,4 +238,21 @@ static void bench_validate(const char *name, texts::Script script) {
 
 [[bench]] void validates_64_kib_of_cyrillic() {
     bench_validate("validate 64 KiB cyrillic", texts::CYRILLIC);
+}
+
+[[bench]] void counts_64_kib_of_cyrillic() {
+    static char text[BENCH_SIZE];
+    texts::fill(text, sizeof(text), texts::CYRILLIC);
+    bench::Bench b = bench::compare("count 64 KiB cyrillic", "counting bytes 64 KiB cyrillic");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        bool by_reference = b.variant() == 1;
+
+        for (size_t i = 0; i < n; i++) {
+            bench::keep(text);
+            Str s = { text, sizeof(text) };
+            size_t points = by_reference ? count_bytes(s) : utf8::count((utf8::Utf8){ .bytes = s });
+            bench::keep(&points);
+        }
+    }
 }
