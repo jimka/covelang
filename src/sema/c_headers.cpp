@@ -424,6 +424,7 @@ public:
     bool read_exports(Module &module);
     void load_cache();
     bool save_cache();
+    bool make_c_dir();
     const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags,
                            const RoleProbe *probe, bool warnings = false);
     void load_answers();
@@ -2879,18 +2880,20 @@ bool HeaderReader::save_cache() {
     }
 
     std::string text = out.str();
+
+    return !make_c_dir() || write_file(_cache_path, text_digest(text) + text);
+}
+
+/**
+ * Make the generated C's directory, which holds both caches, if it is missing. The caches only save time, so a
+ * directory that cannot be made, as under a HOME of /, turns them off (load_answers), and this returns false.
+ */
+bool HeaderReader::make_c_dir() {
     std::error_code ec;
-    std::filesystem::create_directories(std::filesystem::path(_cache_path).parent_path(), ec);
+    std::filesystem::create_directories(_c_dir, ec);
+    _program.c_headers_digest = ec ? "" : _program.c_headers_digest;
 
-    // The cache only saves time, so a directory that cannot be made, as under a HOME of /, turns it off, and the
-    // answers cache with it (load_answers).
-    if (ec) {
-        _program.c_headers_digest = "";
-
-        return true;
-    }
-
-    return write_file(_cache_path, text_digest(text) + text);
+    return !ec;
 }
 
 /**
@@ -3613,7 +3616,7 @@ void HeaderReader::load_answers() {
 
 /** Write the answers this run used to `cove-c-macros.cache` (load_answers), when it asked a new question. */
 bool HeaderReader::save_answers() {
-    if (!_asked || _program.c_headers_digest.empty()) {
+    if (!_asked || _program.c_headers_digest.empty() || !make_c_dir()) {
         return true;
     }
 

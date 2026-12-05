@@ -195,3 +195,8 @@ printf 'import std::test;\n\n[[test]] void runs() {}\n' >loaderless/source/main_
 (cd loaderless && fails "cannot start test 'main_test::runs': its dynamic loader or interpreter does not exist" \
     "$COVE" test)
 
+# A first run whose program has an error, and whose cache directory is new, reports the error alone: the answers of
+# libclang it asked are kept in the directory it makes.
+printf 'size_t size(void) {\n    return 0;\n}\n' >undeclared.cove
+fails "'size_t' is not a declared type" "$COVE" run undeclared.cove
+[[ $stderr != *'cannot write'* ]]
