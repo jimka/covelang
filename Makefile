@@ -76,7 +76,9 @@ CXXERRORFLAGS := \
 	-Werror=missing-prototypes
 
 ifeq ($(PROFILE),debug_checked)
-    SANITIZERFLAGS := -fsanitize=address,undefined
+    # A UBSan report ends cove as an ASan report does (by SIGABRT under tests/run.sh's abort_on_error=1), so no check
+    # of make test passes with one.
+    SANITIZERFLAGS := -fsanitize=address,undefined -fno-sanitize-recover=undefined
     DEBUGFLAGS     := -g -fno-omit-frame-pointer
 else ifeq ($(PROFILE),release)
     OPTFLAGS       := -O2
