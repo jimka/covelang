@@ -28,8 +28,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   with 4-byte links.
 - [`std::hash`](hash.md), hashing: the `Hash` trait that map keys implement, rapidhash for bytes, SipHash-1-3 for
   untrusted keys, and CRC-32 in `std::hash::crc32`.
-- [`std::sort`](sort.md), an unstable sort after ipnsort and a branchless binary search, for any type with `ops::Ord`,
-  with the comparison inlined.
+- [`std::sort`](sort.md), an unstable sort after ipnsort and a branchless binary search, for any type with `ops::Ord`
+  or by a comparator, with the comparison inlined, a comparator's in the calling module or with link-time optimization.
 - [`std::map`](map.md), hash maps: `Map<K, V>`, open addressing in the Swiss-table style, for keys with `hash::Hash`
   and `ops::Eq`.
 - [`std::set`](set.md), hash sets: `Set<K>`, std::map's table without values.
