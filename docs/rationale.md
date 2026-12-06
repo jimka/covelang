@@ -1024,7 +1024,31 @@ struct order__Point order__later(struct order__Point p, struct order__Point q) {
 
 The comparison that C's `qsort` reaches through a function pointer is here a direct call the C compiler can inline, and the copy for `int` is `a < b` itself. A bound is satisfied by an impl anywhere in the program, and an impl may cover every instance of a generic struct whose arguments satisfy its bounds, `impl<T: ops::Eq> ops::Eq for Stack<T>`, with an instance's own impl winning. Impls may also attach to built-in and pointer types, `impl Hash for int` or `impl Hash for const char *`, so those types meet user bounds too ([spec 3.8](spec.md#38-impls-on-built-in-and-pointer-types)); their operators stay C's.
 
-**Cost.** None at run time beyond the copies themselves: each list of type arguments is one more function or struct in the C, as if written by hand, and a function's copy is compiled once in each module that uses it. A new instance struct is defined in the files that spell it, so only the modules that use it compile again. The address of a copy can differ between modules.
+A function passed through a pointer, as `less` is to the `max<T>` of [spec 8](spec.md#8-generics), is inlined only while it is the only function that module's copy receives: clang puts the function in place of the parameter only when every call of the `static` copy passes the same one. A second order for the same type in the same module made every comparison of `std::sort`'s copy an indirect call, 2.7 to 3.9 times as slow for ints and 1.3 to 1.4 times for 32-byte records (Ryzen 9 7900, 2026-12-06). A parameter written `inline` gives each function a call passes there a copy of its own, so each copy sees one function, as C++ gives each lambda a type of its own and Rust each closure. Rules: [spec 8.1](spec.md#81-generic-functions) and [spec 8.5](spec.md#85-lowering).
+
+```cove
+// apply.cove
+int twice_of<T>(T x, inline int (*f)(T)) { return 2 * f(x); }
+
+int plus_one(int x) { return x + 1; }
+int plus_two(int x) { return x + 2; }
+int both(int x) { return twice_of<int>(x, plus_one) + twice_of<int>(x, plus_two); }
+```
+```c
+// generated C, abridged
+int apply__both(int x) {
+    return apply__twice_of__int__fn__apply__plus_one(x, apply__plus_one) +
+           apply__twice_of__int__fn__apply__plus_two(x, apply__plus_two);
+}
+[[maybe_unused]] static int apply__twice_of__int__fn__apply__plus_one(int x, int (*f)(int)) {
+    return 2 * f(x);
+}
+[[maybe_unused]] static int apply__twice_of__int__fn__apply__plus_two(int x, int (*f)(int)) {
+    return 2 * f(x);
+}
+```
+
+**Cost.** None at run time beyond the copies themselves: each list of type arguments is one more function or struct in the C, as if written by hand, and a function's copy is compiled once in each module that uses it. A new instance struct is defined in the files that spell it, so only the modules that use it compile again. The address of a copy can differ between modules. A function passed to an `inline` parameter adds a copy of the generic, and of each generic the copy passes it on to, in each module that passes it; a variable passed there calls the shared copy, through the pointer.
 
 **Not chosen.**
 
@@ -1034,6 +1058,9 @@ The comparison that C's `qsort` reaches through a function pointer is here a dir
 - Operator traits built into the language, visible with no import: they would need declarations without source and a rule for a user trait of the same name, where a module in `std` is ordinary Cove that costs nothing to a program that does not import it.
 - Type inference of type arguments: deferred; since every use writes its arguments now, inference can be added later without changing what existing code means.
 - Making a function of an impl on one instance that is named like a generic impl's an error: an instance could then never get its own version, which is the reason for an impl on one instance.
+- Leaving a copy per function to the C compiler: LLVM 20's function specialization did not clone a copy per function passed at `-O2` or `-O3`, with LTO, and `[[inline]]` at a call forces only the callee's copy, not the recursive steps it calls.
+- A comparator as a type argument, a struct with a static `compare`: it needs a trait with a type parameter, `trait Compare<T>`, or calls of a bound's static functions, which Cove has neither of, and a struct per order.
+- Making an argument that names no function, such as a variable, an error at an `inline` parameter: a function chosen at run time is legitimate, and the shared copy gives the same result, only through the pointer.
 
 ## Supported C
 

@@ -551,7 +551,7 @@ void push<T>(Stack<T> *s, T value) {
 
 T top<T>(const Stack<T> *s) { return s->items[s->count - 1]; }
 
-T max<T>(T a, T b, bool (*less)(T, T)) { return less(a, b) ? b : a; }
+T max<T>(T a, T b, inline bool (*less)(T, T)) { return less(a, b) ? b : a; }
 ```
 
 ```cove
@@ -563,7 +563,7 @@ int n = box::top<int>(&s);                                // 7
 const char *word = box::max<const char *>("pear", "apple", less_str);
 ```
 
-Cove makes one copy of `push` for each type it is used with, `box__push__int` here, and one struct per instance, `struct box__Stack__int`, so `Stack<int>` costs what a hand-written stack of `int` costs. A generic body is checked once, for every type at once: it can copy, assign, take the address of and take the size of a `T`, but not add or compare two of them, which is why `max` takes a `less` function; a bound lifts that, as [Bounds and operators](#bounds-and-operators) shows. The rules are in [spec 8](spec.md#8-generics).
+Cove makes one copy of `push` for each type it is used with, `box__push__int` here, and one struct per instance, `struct box__Stack__int`, so `Stack<int>` costs what a hand-written stack of `int` costs. A generic body is checked once, for every type at once: it can copy, assign, take the address of and take the size of a `T`, but not add or compare two of them, which is why `max` takes a `less` function; a bound lifts that, as [Bounds and operators](#bounds-and-operators) shows. `inline` on `less` gives each function passed there a copy of `max` of its own, `box__max__const_char_ptr__fn__main__less_str` here, so the C compiler can inline it however many functions a module passes; a variable passed there calls the shared copy. The rules are in [spec 8](spec.md#8-generics).
 
 ### Methods on generic structs
 
