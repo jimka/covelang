@@ -77,6 +77,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
     - diagnostics print the interned C type (`int`) where `i32` was written, unless the written spelling is kept;
     - C has no `float32_t`: C23's `_Float32` and `_Float64` are types distinct from `float` and `double` (gcc 13 warns on `_Float32 *` to `float *`) and clang 18 rejects them, so `f32` must be `float`, checked as IEEE with a `static_assert`; floats vary little in practice, so a warning on them is weaker.
 10. **Type inference of type arguments** (deferred, user decision 2026-11-12). Every use writes its type arguments today (spec 8). When inference comes, add `std::string`'s `AsStr` and `ToStr` traits if no generic has brought them yet: inference is where they pay off, letting `greet(argv[1])` call a generic bounded by `ToStr` while one bounded by `AsStr` still refuses a C string. [ROADMAP.md](ROADMAP.md), Strings, has the design and why there are two.
+11. **A `for` statement over a walk** (later, user decision 2026-12-06). Plan `std-iteration-convention` gives every std container `iter()` and `iter_mut()`, a walk whose `next()` returns each element's address and then null, written as `auto it = m.iter(); for (const Entry<K, V> *e = it.next(); e != nullptr; e = it.next())`. A statement such as `for (const Entry<K, V> *e in m.iter())` would lower to exactly that loop and save one line per walk; it needs no change to std, so it waits until the compiler port shows how many walks real code writes.
 
 ## Decisions
 
