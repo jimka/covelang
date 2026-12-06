@@ -1,22 +1,23 @@
 # How std compares
 
-`make bench-compare` measures the standard library against the C library, C++ and Rust doing the same work: sorting
+`make bench-compare` measures the standard library against the C library, C++, Rust and Zig doing the same work: sorting
 100,000 ints, map lookups and inserts, formatting and parsing numbers, hashing, CRC-32, UTF-8 validation and counting,
-and substring search. Each comparison sets one std function against one contender, timed by the same clock on the
-same inputs, and the table gives both times and their ratio. The figures below are one run of it, pasted whole.
+and substring search. Each comparison sets one std function against one contender, timed by the same clock on the same
+inputs, and the table gives both times and their ratio. The figures below are one run of it, pasted whole.
 
 ## Results
 
-- Measured 2026-12-06 at commit 3ed15251 on AMD Ryzen 9 7900 12-Core Processor, Linux 6.18.58.1-microsoft-standard-WSL2.
+- Measured 2026-12-06 at commit 83d7acd7 on AMD Ryzen 9 7900 12-Core Processor, Linux 6.18.58.1-microsoft-standard-WSL2.
 - Cove: release profile (-O2, LTO, no asserts), and again compiled and linked at -O3 (the std -O3 columns), Ubuntu clang
   version 20.1.2 (0ubuntu1~24.04.3); and compiled by Ubuntu clang version 22.1.8
   (++20260714014902+ca7933e47d3a-1~exp1~20260714135019.80) (the std clang 22 columns). C++: Ubuntu clang version 20.1.2
   (0ubuntu1~24.04.3), -std=c++20 -O2, libstdc++ 13. Rust: rustc 1.97.1 (LLVM 22.1.6), and rustc 1.89.0 (LLVM 20.1.7) for
-  the Rust LLVM 20 columns; opt-level 3, fat LTO, one codegen unit.
+  the Rust LLVM 20 columns; opt-level 3, fat LTO, one codegen unit. Zig: zig 0.17.1 (LLVM 22.1.8), ReleaseFast (LLVM's
+  -O3 pipeline, no safety checks), its standard library compiled from source with the loops, std.heap.c_allocator.
 - Libraries: glibc 2.39, zlib 1.3, libdeflate 1.19, simdutf 9.5.1, Abseil 20220623, rapidhash.h at 1ae7842f; crates
   crc32fast 1.5.2, foldhash 0.2.0, itoa 1.0.18, memchr 2.8.3, zlib-rs 0.6.8, zmij 1.0.23.
-- default: no target flags. x86-64-v3: -march=x86-64-v3 -mpclmul (Cove, C++), -C target-cpu=x86-64-v3 -C
-  target-feature=+pclmulqdq (Rust).
+- default: no target flags, -mcpu=baseline for Zig. x86-64-v3: -march=x86-64-v3 -mpclmul (Cove, C++), -C
+  target-cpu=x86-64-v3 -C target-feature=+pclmulqdq (Rust), -mcpu=x86_64_v3+pclmul (Zig).
 - Each figure: ns per operation, std::bench's median of 21 samples ± half the interquartile range. std is measured anew
   in each pair, its samples interleaved with the contender's. Ratio: the contender's time ÷ std's; above 1, std is
   faster.
@@ -25,119 +26,153 @@ default
 
 | Work | Contender | std | std -O3 | std clang 22 | Contender | Rust LLVM 20 | Ratio | Ratio -O3 | Ratio clang 22 | Ratio Rust LLVM 20 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| format_int | snprintf %lld (C) | 5.62 ±0.4% | 5.65 ±0.8% | 5.60 ±2.9% | 25.54 ±1.7% | – | 4.55 | 4.5 | 4.66 | – |
-| format_int | to_chars (C++) | 5.62 ±1.1% | 5.61 ±1.8% | 5.60 ±3.2% | 6.19 ±0.9% | – | 1.1 | 1.1 | 1.1 | – |
-| format_int | itoa (Rust) | 5.63 ±1.3% | 5.65 ±0.5% | 5.60 ±1.1% | 4.60 ±0.9% | 4.60 ±1.4% | 0.816 | 0.804 | 0.805 | 0.815 |
-| format_int | Display (Rust) | 5.65 ±1.5% | 5.63 ±0.5% | 5.60 ±1.7% | 15.08 ±1.8% | 13.85 ±0.8% | 2.67 | 2.64 | 2.64 | 2.48 |
-| format_double | snprintf %.17g (C) | 16.33 ±1.7% | 16.04 ±0.6% | 16.68 ±1.7% | 306.36 ±2.3% | – | 18.8 | 19 | 18.5 | – |
-| format_double | to_chars (C++) | 16.40 ±1.8% | 16.13 ±1.8% | 16.62 ±1.5% | 25.94 ±1.4% | – | 1.58 | 1.61 | 1.56 | – |
-| format_double | zmij (Rust) | 16.00 ±1.3% | 16.16 ±1.5% | 16.56 ±1.6% | 14.12 ±1.4% | 14.44 ±0.9% | 0.883 | 0.881 | 0.882 | 0.899 |
-| format_double | Debug (Rust) | 16.03 ±1.3% | 16.12 ±1.6% | 16.46 ±1.1% | 66.10 ±1.7% | 65.62 ±2.0% | 4.12 | 4.14 | 4.03 | 4.05 |
-| parse_int | strtoll (C) | 10.92 ±1.6% | 10.84 ±0.5% | 11.56 ±2.1% | 11.99 ±0.8% | – | 1.1 | 1.09 | 1.03 | – |
-| parse_int | from_chars (C++) | 10.85 ±0.5% | 10.88 ±0.8% | 11.54 ±2.0% | 8.18 ±0.8% | – | 0.754 | 0.763 | 0.721 | – |
-| parse_int | str::parse (Rust) | 10.84 ±2.4% | 10.88 ±0.3% | 11.47 ±2.1% | 6.71 ±1.2% | 6.59 ±1.0% | 0.618 | 0.619 | 0.585 | 0.603 |
-| parse_double | strtod (C) | 14.95 ±1.0% | 14.97 ±0.8% | 14.66 ±2.9% | 87.35 ±1.5% | – | 5.84 | 5.91 | 6.01 | – |
-| parse_double | from_chars (C++) | 15.22 ±1.7% | 15.00 ±1.4% | 14.92 ±2.3% | 14.10 ±0.8% | – | 0.926 | 0.957 | 0.944 | – |
-| parse_double | str::parse (Rust) | 15.00 ±1.8% | 14.97 ±0.6% | 14.68 ±1.8% | 15.01 ±2.0% | 14.55 ±0.9% | 1 | 0.982 | 1 | 0.959 |
-| rapidhash 16 bytes | rapidhash.h (C) | 0.93 ±1.2% | 0.92 ±1.7% | 0.94 ±2.2% | 0.99 ±1.4% | – | 1.07 | 1.07 | 1.06 | – |
-| rapidhash 16 bytes | std::hash (C++) | 0.92 ±0.4% | 0.92 ±1.3% | 0.93 ±1.2% | 2.55 ±0.5% | – | 2.76 | 2.55 | 2.56 | – |
-| rapidhash 16 bytes | foldhash (Rust) | 0.93 ±0.4% | 0.94 ±1.2% | 0.93 ±1.2% | 0.69 ±1.3% | 0.68 ±1.9% | 0.742 | 0.731 | 0.855 | 0.735 |
-| rapidhash 4 KiB | rapidhash.h (C) | 112.93 ±2.0% | 112.73 ±0.5% | 112.40 ±0.4% | 110.91 ±1.7% | – | 0.982 | 0.966 | 0.979 | – |
-| rapidhash 4 KiB | std::hash (C++) | 112.83 ±1.2% | 114.79 ±2.3% | 113.41 ±1.6% | 404.75 ±2.3% | – | 3.59 | 3.47 | 3.5 | – |
-| rapidhash 4 KiB | foldhash (Rust) | 112.46 ±1.2% | 114.14 ±1.5% | 114.29 ±2.1% | 110.44 ±1.2% | 112.16 ±1.8% | 0.982 | 0.968 | 0.966 | 0.987 |
-| siphash13 16 bytes | DefaultHasher (Rust) | 6.00 ±0.7% | 6.00 ±1.6% | 6.03 ±1.7% | 6.82 ±1.7% | 6.88 ±1.0% | 1.14 | 1.14 | 1.14 | 1.14 |
-| crc32::update 4 KiB | zlib crc32 (C) | 57.54 ±0.8% | 58.38 ±1.2% | 57.25 ±1.5% | 754.79 ±2.4% | – | 13.1 | 13 | 13.2 | – |
-| crc32::update 4 KiB | libdeflate (C) | 58.15 ±0.9% | 58.53 ±1.1% | 58.03 ±2.0% | 208.61 ±0.4% | – | 3.59 | 3.6 | 3.65 | – |
-| crc32::update 4 KiB | crc32fast (Rust) | 58.63 ±1.8% | 58.78 ±0.9% | 57.78 ±0.8% | 70.98 ±1.0% | 70.68 ±1.4% | 1.21 | 1.21 | 1.22 | 1.2 |
-| crc32::update 4 KiB | zlib-rs (Rust) | 58.26 ±1.8% | 58.53 ±1.9% | 57.34 ±0.4% | 213.47 ±0.5% | 216.11 ±1.8% | 3.66 | 3.67 | 3.72 | 3.67 |
-| Map get, hit | unordered_map (C++) | 5.46 ±1.2% | 7.41 ±1.6% | 5.58 ±1.4% | 14.72 ±7.9% | – | 2.7 | 1.98 | 2.49 | – |
-| Map get, hit | flat_hash_map (C++) | 5.48 ±1.2% | 7.45 ±1.7% | 5.55 ±0.6% | 10.45 ±2.3% | – | 1.91 | 1.44 | 1.99 | – |
-| Map get, hit | HashMap SipHash (Rust) | 5.47 ±1.1% | 7.47 ±1.2% | 5.56 ±0.9% | 15.16 ±2.7% | 14.96 ±2.7% | 2.77 | 2.06 | 2.71 | 2.68 |
-| Map get, hit | HashMap foldhash (Rust) | 5.50 ±1.9% | 7.42 ±1.0% | 5.54 ±1.1% | 5.56 ±1.0% | 5.63 ±2.4% | 1.01 | 0.755 | 1.04 | 1.03 |
-| Map get, miss | unordered_map (C++) | 3.02 ±1.2% | 3.09 ±2.1% | 3.07 ±1.6% | 14.28 ±8.5% | – | 4.72 | 4.75 | 4.91 | – |
-| Map get, miss | flat_hash_map (C++) | 3.07 ±1.5% | 3.04 ±2.2% | 3.05 ±2.2% | 6.77 ±1.2% | – | 2.2 | 2.24 | 2.27 | – |
-| Map get, miss | HashMap SipHash (Rust) | 3.02 ±2.1% | 3.08 ±1.6% | 3.12 ±1.9% | 13.97 ±4.6% | 15.10 ±0.9% | 4.62 | 4.25 | 5.12 | 5.01 |
-| Map get, miss | HashMap foldhash (Rust) | 3.08 ±1.4% | 3.06 ±2.3% | 3.01 ±2.3% | 2.90 ±2.0% | 2.97 ±2.2% | 0.941 | 0.933 | 0.957 | 0.972 |
-| Map put 10000 u64 | unordered_map (C++) | 114595.17 ±0.9% | 111232.28 ±0.4% | 111867.31 ±1.8% | 388179.22 ±2.1% | – | 3.39 | 3.45 | 3.42 | – |
-| Map put 10000 u64 | flat_hash_map (C++) | 114641.82 ±1.7% | 111387.27 ±2.4% | 111364.45 ±1.0% | 309681.42 ±1.4% | – | 2.7 | 2.72 | 2.69 | – |
-| Map put 10000 u64 | HashMap SipHash (Rust) | 114229.58 ±2.3% | 111196.10 ±1.2% | 110839.29 ±1.6% | 221975.11 ±1.9% | 219715.47 ±1.2% | 1.94 | 1.98 | 1.95 | 1.97 |
-| Map put 10000 u64 | HashMap foldhash (Rust) | 114291.16 ±2.0% | 110754.89 ±2.1% | 110358.33 ±0.8% | 104957.50 ±1.9% | 106676.77 ±2.7% | 0.918 | 0.913 | 0.915 | 0.951 |
-| sort::sort 100000 ints | qsort (C) | 892306.38 ±1.0% | 893536.38 ±1.8% | 886576.75 ±0.6% | 6754844.50 ±2.0% | – | 7.57 | 7.48 | 7.6 | – |
-| sort::sort 100000 ints | std::sort (C++) | 890444.88 ±0.9% | 884646.56 ±0.7% | 905899.69 ±1.8% | 3436247.50 ±0.4% | – | 3.86 | 3.81 | 3.77 | – |
-| sort::sort 100000 ints | sort_unstable (Rust) | 889125.19 ±1.1% | 880686.88 ±1.0% | 884065.94 ±2.0% | 858636.69 ±0.4% | 857578.44 ±1.1% | 0.966 | 0.97 | 0.969 | 0.975 |
-| validate 64 KiB ASCII | simdutf (C++) | 1639.91 ±1.6% | 3214.73 ±1.3% | 3224.60 ±1.1% | 577.55 ±0.7% | – | 0.352 | 0.18 | 0.177 | – |
-| validate 64 KiB ASCII | str::from_utf8 (Rust) | 1633.80 ±1.4% | 3209.86 ±0.6% | 3221.90 ±1.9% | 849.19 ±1.9% | 817.97 ±2.4% | 0.52 | 0.26 | 0.255 | 0.508 |
-| validate 64 KiB Cyrillic | simdutf (C++) | 32603.74 ±1.3% | 32298.32 ±2.1% | 32603.65 ±1.6% | 3371.55 ±1.0% | – | 0.103 | 0.103 | 0.103 | – |
-| validate 64 KiB Cyrillic | str::from_utf8 (Rust) | 32186.95 ±0.7% | 32101.90 ±1.6% | 32274.98 ±1.2% | 26353.95 ±1.6% | 25659.50 ±0.8% | 0.819 | 0.705 | 0.797 | 0.796 |
-| count 64 KiB Cyrillic | simdutf (C++) | 765.34 ±1.5% | 765.23 ±1.9% | 830.55 ±1.7% | 427.81 ±0.4% | – | 0.559 | 0.558 | 0.514 | – |
-| count 64 KiB Cyrillic | chars().count() (Rust) | 767.70 ±2.8% | 765.71 ±1.2% | 838.79 ±2.1% | 1693.44 ±1.1% | 1674.21 ±1.8% | 2.21 | 2.2 | 2.01 | 2.19 |
-| find "the zebra" 64 KiB | memmem (C) | 5678.95 ±0.9% | 5716.97 ±2.2% | 5282.47 ±0.9% | 5982.76 ±2.4% | – | 1.05 | 1.04 | 1.16 | – |
-| find "the zebra" 64 KiB | string_view::find (C++) | 5712.54 ±2.1% | 5719.61 ±0.8% | 5310.95 ±1.4% | 62960.89 ±1.3% | – | 11 | 11 | 11.4 | – |
-| find "the zebra" 64 KiB | memchr::memmem (Rust) | 5698.76 ±1.0% | 5721.25 ±1.1% | 5301.80 ±0.7% | 816.36 ±2.0% | 1119.13 ±1.5% | 0.143 | 0.148 | 0.153 | 0.184 |
-| find "the zebra" 64 KiB | str::find (Rust) | 5698.11 ±1.2% | 5683.06 ±1.7% | 5280.87 ±1.4% | 24588.10 ±1.1% | 24464.38 ±1.3% | 4.32 | 4.32 | 4.63 | 4.01 |
-| find "zebra" 64 KiB | memmem (C) | 409.97 ±1.2% | 411.75 ±1.4% | 416.73 ±1.7% | 7010.62 ±2.8% | – | 17.1 | 16.7 | 16.5 | – |
-| find "zebra" 64 KiB | string_view::find (C++) | 410.43 ±1.4% | 410.18 ±0.8% | 413.23 ±1.4% | 409.74 ±1.8% | – | 0.998 | 0.998 | 0.996 | – |
-| find "zebra" 64 KiB | memchr::memmem (Rust) | 415.99 ±1.8% | 408.14 ±1.2% | 410.53 ±0.9% | 811.13 ±1.6% | 1128.26 ±0.9% | 1.95 | 2.06 | 1.98 | 2.76 |
-| find "zebra" 64 KiB | str::find (Rust) | 414.80 ±1.5% | 407.82 ±1.7% | 407.85 ±1.4% | 6648.33 ±2.0% | 8582.07 ±1.8% | 16 | 17.6 | 20.9 | 21 |
+| format_int | snprintf %lld (C) | 6.05 ±1.3% | 6.08 ±2.3% | 6.06 ±3.5% | 27.60 ±1.6% | – | 4.56 | 4.69 | 4.79 | – |
+| format_int | to_chars (C++) | 5.95 ±0.7% | 6.14 ±1.6% | 6.04 ±1.7% | 6.55 ±1.9% | – | 1.1 | 1.1 | 1.09 | – |
+| format_int | itoa (Rust) | 5.95 ±1.8% | 6.18 ±2.0% | 6.06 ±1.1% | 4.81 ±1.7% | 4.88 ±0.8% | 0.809 | 0.772 | 0.816 | 0.819 |
+| format_int | Display (Rust) | 6.14 ±1.7% | 6.17 ±1.5% | 6.09 ±1.4% | 16.19 ±1.4% | 14.98 ±1.3% | 2.64 | 2.68 | 2.64 | 2.48 |
+| format_int | fmt.printInt (Zig) | 6.09 ±1.4% | 6.13 ±2.4% | 5.95 ±0.8% | 7.34 ±0.8% | – | 1.21 | 1.2 | 1.22 | – |
+| format_double | snprintf %.17g (C) | 17.31 ±2.6% | 17.67 ±1.7% | 17.42 ±1.3% | 330.31 ±2.5% | – | 19.1 | 18.9 | 18.8 | – |
+| format_double | to_chars (C++) | 17.08 ±2.5% | 17.74 ±1.6% | 17.48 ±1.2% | 27.98 ±2.4% | – | 1.64 | 1.57 | 1.58 | – |
+| format_double | zmij (Rust) | 16.72 ±1.3% | 17.87 ±1.0% | 17.36 ±1.3% | 15.08 ±1.5% | 15.32 ±1.8% | 0.902 | 0.872 | 0.886 | 0.896 |
+| format_double | Debug (Rust) | 17.24 ±3.1% | 18.14 ±3.3% | 17.26 ±1.2% | 71.39 ±2.1% | 71.39 ±0.5% | 4.14 | 4.18 | 4.35 | 4.16 |
+| format_double | fmt.float.render (Zig) | 17.33 ±1.6% | 17.74 ±1.1% | 17.30 ±1.0% | 25.64 ±2.4% | – | 1.48 | 1.44 | 1.45 | – |
+| parse_int | strtoll (C) | 11.83 ±1.3% | 12.44 ±4.0% | 12.24 ±1.4% | 12.92 ±2.1% | – | 1.09 | 1.08 | 1.04 | – |
+| parse_int | from_chars (C++) | 11.96 ±1.7% | 12.24 ±4.6% | 12.12 ±0.7% | 9.05 ±1.8% | – | 0.756 | 0.746 | 0.717 | – |
+| parse_int | str::parse (Rust) | 11.89 ±2.5% | 12.01 ±1.8% | 12.24 ±2.4% | 7.34 ±2.3% | 6.89 ±0.8% | 0.618 | 0.616 | 0.581 | 0.598 |
+| parse_int | fmt.parseInt (Zig) | 11.32 ±1.9% | 11.79 ±1.3% | 12.45 ±2.3% | 9.31 ±2.2% | – | 0.822 | 0.807 | 0.764 | – |
+| parse_double | strtod (C) | 15.91 ±2.0% | 16.41 ±2.5% | 15.46 ±2.6% | 97.05 ±2.5% | – | 6.1 | 6.17 | 6.3 | – |
+| parse_double | from_chars (C++) | 16.19 ±0.8% | 16.61 ±2.6% | 15.84 ±1.3% | 15.60 ±2.0% | – | 0.964 | 0.93 | 0.97 | – |
+| parse_double | str::parse (Rust) | 16.12 ±1.7% | 16.51 ±4.4% | 16.55 ±3.5% | 16.21 ±1.2% | 15.75 ±1.6% | 1.01 | 0.984 | 1.05 | 0.981 |
+| parse_double | fmt.parseFloat (Zig) | 16.07 ±1.8% | 16.35 ±2.6% | 15.60 ±1.4% | 19.55 ±1.4% | – | 1.22 | 1.18 | 1.22 | – |
+| rapidhash 16 bytes | rapidhash.h (C) | 1.00 ±1.7% | 0.99 ±1.8% | 0.99 ±1.4% | 1.06 ±1.3% | – | 1.06 | 1.08 | 1.07 | – |
+| rapidhash 16 bytes | std::hash (C++) | 1.00 ±1.3% | 1.00 ±1.4% | 1.01 ±0.9% | 2.55 ±1.5% | – | 2.56 | 2.55 | 2.54 | – |
+| rapidhash 16 bytes | foldhash (Rust) | 1.00 ±1.1% | 1.01 ±1.2% | 1.01 ±1.2% | 0.75 ±1.7% | 0.74 ±1.2% | 0.75 | 0.845 | 0.741 | 0.744 |
+| rapidhash 16 bytes | XxHash3 (Zig) | 0.99 ±1.2% | 0.99 ±0.9% | 1.00 ±1.2% | 1.47 ±2.1% | – | 1.49 | 1.49 | 1.48 | – |
+| rapidhash 4 KiB | rapidhash.h (C) | 116.74 ±0.7% | 120.83 ±1.5% | 120.60 ±1.2% | 112.71 ±0.6% | – | 0.965 | 0.97 | 0.966 | – |
+| rapidhash 4 KiB | std::hash (C++) | 118.91 ±1.9% | 122.90 ±1.8% | 124.59 ±1.7% | 423.70 ±3.1% | – | 3.56 | 3.51 | 3.42 | – |
+| rapidhash 4 KiB | foldhash (Rust) | 123.09 ±1.6% | 121.72 ±2.6% | 125.59 ±1.8% | 119.08 ±1.7% | 119.42 ±1.2% | 0.967 | 0.979 | 0.947 | 0.985 |
+| rapidhash 4 KiB | Wyhash (Zig) | 121.10 ±2.7% | 120.08 ±1.8% | 121.08 ±1.9% | 126.46 ±1.5% | – | 1.04 | 1.04 | 1.03 | – |
+| siphash13 16 bytes | DefaultHasher (Rust) | 6.58 ±2.0% | 6.42 ±0.8% | 6.50 ±1.0% | 7.55 ±1.6% | 7.71 ±1.2% | 1.15 | 1.14 | 1.22 | 1.2 |
+| siphash13 16 bytes | SipHash64(1, 3) (Zig) | 6.49 ±1.3% | 6.59 ±4.2% | 6.67 ±4.2% | 10.93 ±1.8% | – | 1.69 | 1.65 | 1.64 | – |
+| crc32::update 4 KiB | zlib crc32 (C) | 71.44 ±2.7% | 70.13 ±3.3% | 69.94 ±2.3% | 832.02 ±2.3% | – | 11.6 | 11.8 | 11.8 | – |
+| crc32::update 4 KiB | libdeflate (C) | 75.37 ±5.0% | 74.21 ±1.5% | 73.67 ±1.6% | 267.48 ±2.9% | – | 3.55 | 3.6 | 3.65 | – |
+| crc32::update 4 KiB | crc32fast (Rust) | 74.16 ±2.2% | 74.42 ±7.5% | 72.52 ±8.2% | 89.57 ±0.9% | 78.02 ±10.4% | 1.21 | 1.16 | 1.26 | 1.19 |
+| crc32::update 4 KiB | zlib-rs (Rust) | 64.31 ±2.9% | 61.64 ±1.1% | 61.54 ±0.9% | 237.90 ±6.2% | 225.73 ±3.1% | 3.7 | 3.67 | 3.7 | 3.6 |
+| crc32::update 4 KiB | hash.Crc32 (Zig) | 64.06 ±1.6% | 61.09 ±2.8% | 61.46 ±1.3% | 7040.78 ±1.1% | – | 110 | 114 | 114 | – |
+| Map get, hit | unordered_map (C++) | 6.06 ±1.2% | 5.95 ±2.7% | 6.38 ±10.0% | 16.49 ±7.4% | – | 2.72 | 2.74 | 2.75 | – |
+| Map get, hit | flat_hash_map (C++) | 6.13 ±4.4% | 6.00 ±2.4% | 5.87 ±3.3% | 12.64 ±4.5% | – | 2.06 | 2 | 1.94 | – |
+| Map get, hit | HashMap SipHash (Rust) | 6.13 ±2.3% | 6.08 ±2.0% | 6.11 ±5.4% | 17.18 ±5.4% | 16.53 ±3.8% | 2.8 | 2.8 | 2.88 | 2.77 |
+| Map get, hit | HashMap foldhash (Rust) | 6.06 ±2.8% | 5.93 ±2.1% | 5.96 ±4.3% | 6.07 ±2.3% | 5.91 ±1.0% | 1 | 1.04 | 1.02 | 0.991 |
+| Map get, hit | StringHashMap (Zig) | 5.88 ±1.6% | 5.91 ±2.5% | 6.22 ±10.9% | 6.16 ±2.9% | – | 1.05 | 1.06 | 1.14 | – |
+| Map get, miss | unordered_map (C++) | 3.28 ±2.3% | 3.29 ±1.9% | 3.29 ±3.6% | 17.13 ±7.4% | – | 5.23 | 5.22 | 5.3 | – |
+| Map get, miss | flat_hash_map (C++) | 3.42 ±3.6% | 3.32 ±3.6% | 3.33 ±3.5% | 8.02 ±3.9% | – | 2.35 | 2.22 | 2.29 | – |
+| Map get, miss | HashMap SipHash (Rust) | 3.48 ±2.9% | 3.39 ±3.4% | 3.35 ±5.6% | 14.63 ±2.7% | 15.72 ±2.0% | 4.2 | 4.95 | 3.97 | 4.7 |
+| Map get, miss | HashMap foldhash (Rust) | 3.41 ±3.2% | 3.27 ±2.4% | 3.31 ±5.8% | 3.14 ±2.6% | 3.16 ±1.3% | 0.92 | 0.937 | 0.928 | 0.952 |
+| Map get, miss | StringHashMap (Zig) | 3.31 ±1.4% | 3.29 ±2.7% | 3.74 ±6.2% | 6.03 ±3.8% | – | 1.82 | 1.9 | 2.37 | – |
+| Map put 10000 u64 | unordered_map (C++) | 125199.14 ±3.9% | 121888.11 ±1.6% | 119615.39 ±1.5% | 435833.56 ±3.9% | – | 3.48 | 3.39 | 3.48 | – |
+| Map put 10000 u64 | flat_hash_map (C++) | 123468.52 ±3.5% | 122661.47 ±3.0% | 119990.02 ±1.6% | 337721.00 ±3.5% | – | 2.74 | 2.64 | 2.67 | – |
+| Map put 10000 u64 | HashMap SipHash (Rust) | 124029.95 ±2.8% | 122966.27 ±1.4% | 120701.38 ±1.0% | 247170.97 ±4.0% | 238647.36 ±3.7% | 1.99 | 1.91 | 1.95 | 2.01 |
+| Map put 10000 u64 | HashMap foldhash (Rust) | 121593.81 ±4.0% | 122825.35 ±3.1% | 120963.04 ±1.7% | 115134.12 ±2.4% | 107379.52 ±2.1% | 0.947 | 0.913 | 0.899 | 0.905 |
+| Map put 10000 u64 | AutoArrayHashMap (Zig) | 121337.27 ±3.4% | 121805.59 ±1.6% | 117756.21 ±1.1% | 87320.84 ±10.1% | – | 0.72 | 0.694 | 0.677 | – |
+| sort::sort 100000 ints | qsort (C) | 975406.88 ±3.3% | 952733.81 ±1.5% | 974194.50 ±2.9% | 7294789.00 ±2.6% | – | 7.48 | 7.56 | 7.27 | – |
+| sort::sort 100000 ints | std::sort (C++) | 992446.56 ±2.5% | 959628.94 ±1.7% | 975928.00 ±2.4% | 3693415.00 ±3.3% | – | 3.72 | 3.89 | 3.71 | – |
+| sort::sort 100000 ints | sort_unstable (Rust) | 956466.75 ±1.5% | 946522.88 ±1.5% | 963213.94 ±2.0% | 924194.06 ±1.0% | 916028.62 ±1.1% | 0.966 | 0.98 | 0.965 | 0.965 |
+| sort::sort 100000 ints | mem.sortUnstable (Zig) | 940640.75 ±2.7% | 941480.75 ±1.1% | 946990.50 ±2.0% | 3591298.25 ±0.4% | – | 3.82 | 3.89 | 3.87 | – |
+| validate 64 KiB ASCII | simdutf (C++) | 3395.18 ±0.6% | 1753.78 ±1.4% | 1742.97 ±2.4% | 610.83 ±1.4% | – | 0.18 | 0.352 | 0.349 | – |
+| validate 64 KiB ASCII | str::from_utf8 (Rust) | 3495.36 ±1.6% | 1744.32 ±2.7% | 1752.57 ±1.3% | 902.58 ±2.3% | 881.39 ±2.4% | 0.258 | 0.507 | 0.996 | 0.503 |
+| validate 64 KiB ASCII | unicode.utf8ValidateSlice (Zig) | 3488.03 ±1.6% | 1727.76 ±1.4% | 1753.71 ±3.0% | 1741.12 ±1.6% | – | 0.499 | 1 | 0.997 | – |
+| validate 64 KiB Cyrillic | simdutf (C++) | 34875.44 ±2.6% | 42542.93 ±2.6% | 30985.93 ±2.4% | 3894.68 ±4.0% | – | 0.112 | 0.0931 | 0.13 | – |
+| validate 64 KiB Cyrillic | str::from_utf8 (Rust) | 34902.09 ±1.7% | 41386.73 ±2.5% | 29526.10 ±1.3% | 24314.98 ±1.5% | 24170.07 ±2.1% | 0.697 | 0.665 | 0.937 | 0.703 |
+| validate 64 KiB Cyrillic | unicode.utf8ValidateSlice (Zig) | 35673.41 ±2.6% | 41476.49 ±1.1% | 29560.18 ±0.8% | 90913.39 ±3.8% | – | 2.55 | 2.15 | 3.06 | – |
+| count 64 KiB Cyrillic | simdutf (C++) | 812.04 ±2.6% | 816.29 ±2.6% | 816.06 ±1.3% | 462.10 ±4.3% | – | 0.569 | 0.561 | 0.553 | – |
+| count 64 KiB Cyrillic | chars().count() (Rust) | 842.13 ±1.7% | 829.45 ±2.5% | 831.06 ±2.1% | 1962.51 ±6.2% | 1905.20 ±6.0% | 2.33 | 2.21 | 2.23 | 2.12 |
+| count 64 KiB Cyrillic | unicode.utf8CountCodepoints (Zig) | 821.76 ±2.1% | 830.42 ±1.5% | 825.58 ±1.2% | 26856.98 ±1.9% | – | 32.7 | 30.6 | 41.4 | – |
+| find "the zebra" 64 KiB | memmem (C) | 6172.20 ±3.3% | 6082.21 ±0.9% | 6500.38 ±1.6% | 6542.00 ±3.8% | – | 1.06 | 1.05 | 0.977 | – |
+| find "the zebra" 64 KiB | string_view::find (C++) | 6395.23 ±3.5% | 6169.32 ±2.0% | 6611.79 ±5.5% | 69800.33 ±2.6% | – | 10.9 | 10.5 | 9.76 | – |
+| find "the zebra" 64 KiB | memchr::memmem (Rust) | 6194.60 ±2.4% | 6196.31 ±1.2% | 6546.69 ±1.0% | 923.04 ±1.5% | 1198.71 ±1.0% | 0.149 | 0.141 | 0.139 | 0.182 |
+| find "the zebra" 64 KiB | str::find (Rust) | 6329.59 ±3.1% | 6079.65 ±3.2% | 6713.35 ±3.7% | 26854.09 ±2.3% | 25716.81 ±0.8% | 4.24 | 4.4 | 3.88 | 4.04 |
+| find "the zebra" 64 KiB | mem.find (Zig) | 6132.84 ±2.5% | 6059.40 ±0.9% | 6427.58 ±1.6% | 23741.38 ±3.8% | – | 3.87 | 3.93 | 3.65 | – |
+| find "zebra" 64 KiB | memmem (C) | 455.41 ±2.0% | 439.61 ±0.8% | 431.30 ±1.8% | 7553.77 ±2.1% | – | 16.6 | 16.7 | 16.8 | – |
+| find "zebra" 64 KiB | string_view::find (C++) | 448.04 ±2.4% | 444.47 ±1.6% | 435.32 ±1.1% | 442.41 ±1.6% | – | 0.987 | 1.01 | 0.999 | – |
+| find "zebra" 64 KiB | memchr::memmem (Rust) | 441.25 ±1.7% | 440.91 ±1.4% | 441.84 ±0.7% | 905.18 ±1.3% | 1197.12 ±2.2% | 2.05 | 1.97 | 2.05 | 2.66 |
+| find "zebra" 64 KiB | str::find (Rust) | 441.46 ±2.6% | 435.92 ±1.4% | 427.50 ±1.9% | 7681.73 ±2.2% | 7152.01 ±0.5% | 17.4 | 21.1 | 16.2 | 16.6 |
+| find "zebra" 64 KiB | mem.find (Zig) | 432.99 ±1.7% | 438.47 ±2.3% | 427.39 ±1.1% | 34124.06 ±3.2% | – | 78.8 | 77.8 | 77.6 | – |
 
 x86-64-v3
 
 | Work | Contender | std | std -O3 | std clang 22 | Contender | Rust LLVM 20 | Ratio | Ratio -O3 | Ratio clang 22 | Ratio Rust LLVM 20 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| format_int | snprintf %lld (C) | 5.66 ±1.3% | 5.65 ±1.8% | 5.53 ±1.4% | 25.51 ±0.9% | – | 4.5 | 4.55 | 4.66 | – |
-| format_int | to_chars (C++) | 5.68 ±1.6% | 5.58 ±0.5% | 5.52 ±1.9% | 6.11 ±1.8% | – | 1.07 | 1.09 | 1.1 | – |
-| format_int | itoa (Rust) | 5.65 ±0.6% | 5.61 ±1.4% | 5.51 ±1.5% | 4.60 ±1.0% | 4.91 ±2.7% | 0.815 | 0.827 | 0.849 | 0.79 |
-| format_int | Display (Rust) | 5.66 ±1.0% | 5.64 ±1.9% | 5.50 ±0.6% | 14.87 ±1.5% | 13.91 ±1.6% | 2.63 | 2.62 | 2.69 | 2.22 |
-| format_double | snprintf %.17g (C) | 16.68 ±0.9% | 16.84 ±1.4% | 17.30 ±1.2% | 302.33 ±1.7% | – | 18.1 | 18.2 | 17.9 | – |
-| format_double | to_chars (C++) | 16.52 ±1.4% | 16.88 ±0.9% | 17.35 ±1.3% | 25.85 ±2.1% | – | 1.56 | 1.55 | 1.5 | – |
-| format_double | zmij (Rust) | 16.82 ±0.5% | 16.80 ±1.1% | 17.24 ±1.5% | 13.69 ±1.4% | 13.67 ±2.9% | 0.814 | 0.787 | 0.78 | 0.813 |
-| format_double | Debug (Rust) | 16.76 ±0.9% | 17.00 ±1.9% | 17.44 ±1.3% | 66.40 ±1.4% | 65.82 ±1.1% | 3.96 | 3.9 | 3.89 | 3.93 |
-| parse_int | strtoll (C) | 10.25 ±0.9% | 10.19 ±1.8% | 10.39 ±1.5% | 11.92 ±2.1% | – | 1.16 | 1.18 | 1.15 | – |
-| parse_int | from_chars (C++) | 10.28 ±0.4% | 10.18 ±0.9% | 10.34 ±1.2% | 8.39 ±2.0% | – | 0.816 | 0.817 | 0.792 | – |
-| parse_int | str::parse (Rust) | 10.27 ±1.0% | 10.16 ±0.9% | 10.32 ±0.8% | 6.80 ±1.7% | 6.56 ±1.1% | 0.662 | 0.663 | 0.653 | 0.648 |
-| parse_double | strtod (C) | 14.96 ±1.9% | 15.03 ±0.9% | 14.67 ±1.0% | 89.62 ±2.8% | – | 5.99 | 6 | 6.08 | – |
-| parse_double | from_chars (C++) | 14.73 ±1.3% | 14.95 ±1.1% | 14.56 ±1.7% | 14.23 ±1.5% | – | 0.966 | 0.955 | 0.963 | – |
-| parse_double | str::parse (Rust) | 14.82 ±1.7% | 14.92 ±0.9% | 14.58 ±1.0% | 14.92 ±2.1% | 14.62 ±1.7% | 1.01 | 1.01 | 1.02 | 0.983 |
-| rapidhash 16 bytes | rapidhash.h (C) | 0.90 ±1.5% | 0.90 ±1.3% | 0.90 ±1.5% | 0.95 ±1.7% | – | 1.06 | 1.05 | 1.04 | – |
-| rapidhash 16 bytes | std::hash (C++) | 0.91 ±1.5% | 0.90 ±1.2% | 0.90 ±1.8% | 2.35 ±1.1% | – | 2.6 | 2.64 | 2.62 | – |
-| rapidhash 16 bytes | foldhash (Rust) | 0.89 ±1.8% | 0.89 ±0.8% | 0.90 ±0.6% | 0.68 ±1.1% | 0.69 ±1.6% | 0.764 | 0.889 | 0.763 | 0.758 |
-| rapidhash 4 KiB | rapidhash.h (C) | 113.30 ±1.3% | 112.68 ±1.2% | 112.88 ±1.4% | 103.54 ±2.3% | – | 0.914 | 0.983 | 0.914 | – |
-| rapidhash 4 KiB | std::hash (C++) | 112.90 ±1.4% | 113.16 ±1.1% | 113.17 ±1.1% | 398.97 ±2.1% | – | 3.53 | 3.51 | 3.49 | – |
-| rapidhash 4 KiB | foldhash (Rust) | 112.61 ±1.1% | 112.49 ±1.7% | 112.85 ±1.3% | 115.89 ±0.5% | 115.89 ±1.3% | 1.03 | 1.02 | 1.02 | 1.02 |
-| siphash13 16 bytes | DefaultHasher (Rust) | 5.94 ±0.5% | 5.94 ±1.8% | 6.01 ±1.2% | 7.17 ±1.9% | 7.27 ±1.1% | 1.21 | 1.22 | 1.23 | 1.22 |
-| crc32::update 4 KiB | zlib crc32 (C) | 56.91 ±0.8% | 56.98 ±5.1% | 60.00 ±1.0% | 756.70 ±1.9% | – | 13.3 | 13.5 | 12.6 | – |
-| crc32::update 4 KiB | libdeflate (C) | 57.66 ±0.7% | 57.12 ±1.2% | 60.32 ±0.9% | 210.56 ±1.0% | – | 3.65 | 3.68 | 3.5 | – |
-| crc32::update 4 KiB | crc32fast (Rust) | 57.35 ±1.2% | 57.23 ±1.0% | 60.65 ±1.1% | 69.59 ±0.8% | 70.53 ±0.7% | 1.21 | 1.23 | 1.18 | 1.24 |
-| crc32::update 4 KiB | zlib-rs (Rust) | 57.40 ±1.3% | 57.42 ±1.0% | 60.35 ±0.5% | 211.38 ±0.6% | 211.21 ±1.4% | 3.68 | 3.74 | 3.5 | 3.7 |
-| Map get, hit | unordered_map (C++) | 5.44 ±1.1% | 5.55 ±2.4% | 5.40 ±1.2% | 14.18 ±8.6% | – | 2.61 | 2.75 | 2.59 | – |
-| Map get, hit | flat_hash_map (C++) | 5.48 ±1.6% | 5.58 ±1.9% | 5.42 ±0.7% | 10.21 ±2.8% | – | 1.86 | 1.91 | 2 | – |
-| Map get, hit | HashMap SipHash (Rust) | 5.46 ±0.7% | 5.58 ±2.3% | 5.41 ±1.7% | 14.82 ±2.4% | 14.63 ±1.3% | 2.72 | 2.71 | 2.8 | 2.65 |
-| Map get, hit | HashMap foldhash (Rust) | 5.48 ±3.6% | 5.56 ±1.5% | 5.41 ±1.9% | 5.50 ±1.2% | 5.59 ±2.0% | 1 | 1.01 | 1.01 | 1.01 |
-| Map get, miss | unordered_map (C++) | 3.01 ±1.1% | 3.05 ±2.9% | 2.98 ±1.7% | 16.35 ±4.8% | – | 5.44 | 5.26 | 5.32 | – |
-| Map get, miss | flat_hash_map (C++) | 3.04 ±1.7% | 3.11 ±2.8% | 2.97 ±1.6% | 7.03 ±1.5% | – | 2.31 | 2.38 | 2.33 | – |
-| Map get, miss | HashMap SipHash (Rust) | 3.06 ±2.2% | 3.04 ±2.2% | 2.99 ±2.1% | 13.64 ±3.2% | 13.35 ±2.3% | 4.46 | 4.94 | 4.88 | 4.42 |
-| Map get, miss | HashMap foldhash (Rust) | 2.98 ±1.0% | 3.06 ±1.9% | 2.94 ±2.2% | 2.72 ±1.3% | 2.95 ±1.5% | 0.911 | 0.913 | 0.948 | 0.957 |
-| Map put 10000 u64 | unordered_map (C++) | 112376.91 ±0.4% | 113755.17 ±0.9% | 111892.72 ±0.7% | 385198.56 ±1.3% | – | 3.43 | 3.36 | 3.43 | – |
-| Map put 10000 u64 | flat_hash_map (C++) | 112004.14 ±1.8% | 112879.62 ±2.4% | 113186.84 ±2.3% | 301928.17 ±1.3% | – | 2.7 | 2.64 | 2.62 | – |
-| Map put 10000 u64 | HashMap SipHash (Rust) | 111917.36 ±1.4% | 113246.62 ±1.2% | 112161.66 ±1.7% | 251125.08 ±1.7% | 251774.94 ±1.1% | 2.24 | 2.23 | 2.22 | 2.24 |
-| Map put 10000 u64 | HashMap foldhash (Rust) | 114914.84 ±1.7% | 113349.77 ±1.1% | 111550.35 ±1.5% | 106325.38 ±2.7% | 102826.36 ±2.0% | 0.925 | 0.911 | 0.914 | 0.926 |
-| sort::sort 100000 ints | qsort (C) | 886255.94 ±2.2% | 881563.25 ±1.6% | 877237.81 ±0.8% | 6693250.00 ±1.6% | – | 7.55 | 7.67 | 7.63 | – |
-| sort::sort 100000 ints | std::sort (C++) | 887281.00 ±1.7% | 883582.62 ±0.5% | 883487.56 ±1.7% | 3418992.00 ±1.6% | – | 3.85 | 3.86 | 3.89 | – |
-| sort::sort 100000 ints | sort_unstable (Rust) | 875948.31 ±2.3% | 881719.44 ±0.7% | 886423.56 ±2.8% | 854840.56 ±1.3% | 860381.25 ±1.8% | 0.976 | 0.982 | 0.979 | 0.972 |
-| validate 64 KiB ASCII | simdutf (C++) | 694.67 ±1.1% | 714.86 ±0.6% | 695.25 ±0.8% | 576.01 ±0.8% | – | 0.829 | 0.813 | 0.825 | – |
-| validate 64 KiB ASCII | str::from_utf8 (Rust) | 693.19 ±2.3% | 713.65 ±0.5% | 696.21 ±2.0% | 1611.35 ±1.0% | 824.33 ±1.0% | 2.32 | 1.16 | 1.2 | 1.19 |
-| validate 64 KiB Cyrillic | simdutf (C++) | 2749.54 ±0.6% | 2778.57 ±1.5% | 2709.85 ±1.0% | 3383.34 ±1.2% | – | 1.23 | 1.24 | 1.25 | – |
-| validate 64 KiB Cyrillic | str::from_utf8 (Rust) | 2764.66 ±2.1% | 2755.13 ±1.1% | 2675.66 ±0.2% | 26009.16 ±1.5% | 25930.29 ±1.8% | 9.41 | 9.57 | 8.56 | 9.5 |
-| count 64 KiB Cyrillic | simdutf (C++) | 822.17 ±2.1% | 835.32 ±1.5% | 821.54 ±1.3% | 425.25 ±2.0% | – | 0.517 | 0.522 | 0.525 | – |
-| count 64 KiB Cyrillic | chars().count() (Rust) | 829.74 ±1.8% | 838.97 ±1.3% | 852.31 ±2.7% | 1684.05 ±1.0% | 1690.89 ±1.6% | 2.03 | 2.03 | 2 | 2.02 |
-| find "the zebra" 64 KiB | memmem (C) | 6049.60 ±1.3% | 6089.45 ±2.2% | 5664.77 ±0.9% | 5962.87 ±1.1% | – | 0.986 | 0.993 | 1.05 | – |
-| find "the zebra" 64 KiB | string_view::find (C++) | 6017.95 ±1.7% | 6098.73 ±1.1% | 5670.53 ±1.5% | 63238.69 ±2.1% | – | 10.5 | 10.5 | 11.6 | – |
-| find "the zebra" 64 KiB | memchr::memmem (Rust) | 6028.13 ±1.6% | 6115.67 ±0.8% | 5660.66 ±1.7% | 792.21 ±1.2% | 867.70 ±0.5% | 0.131 | 0.137 | 0.145 | 0.142 |
-| find "the zebra" 64 KiB | str::find (Rust) | 5984.60 ±2.1% | 6070.86 ±1.5% | 5693.25 ±1.8% | 24356.25 ±0.5% | 24420.67 ±0.7% | 4.07 | 4.07 | 4.31 | 4.01 |
-| find "zebra" 64 KiB | memmem (C) | 411.80 ±2.2% | 412.92 ±0.4% | 413.37 ±2.4% | 6953.89 ±1.4% | – | 16.9 | 16.9 | 16.5 | – |
-| find "zebra" 64 KiB | string_view::find (C++) | 409.98 ±0.8% | 413.55 ±0.4% | 414.09 ±1.9% | 417.44 ±2.2% | – | 1.02 | 0.994 | 0.984 | – |
-| find "zebra" 64 KiB | memchr::memmem (Rust) | 408.89 ±0.8% | 412.26 ±1.3% | 409.27 ±0.8% | 801.87 ±1.1% | 910.29 ±1.7% | 1.96 | 2.01 | 2.02 | 2.22 |
-| find "zebra" 64 KiB | str::find (Rust) | 410.76 ±1.1% | 410.79 ±1.8% | 407.33 ±1.2% | 7343.87 ±2.0% | 6720.31 ±1.5% | 17.9 | 16.1 | 20.8 | 16.4 |
+| format_int | snprintf %lld (C) | 6.10 ±1.4% | 6.08 ±1.4% | 5.88 ±1.8% | 27.72 ±0.9% | – | 4.54 | 4.54 | 4.63 | – |
+| format_int | to_chars (C++) | 6.00 ±1.7% | 6.04 ±1.4% | 5.88 ±1.7% | 6.52 ±2.1% | – | 1.09 | 1.07 | 1.09 | – |
+| format_int | itoa (Rust) | 6.04 ±2.5% | 5.94 ±1.8% | 5.87 ±0.7% | 4.93 ±1.5% | 5.20 ±0.8% | 0.817 | 0.83 | 0.829 | 0.852 |
+| format_int | Display (Rust) | 6.09 ±2.2% | 5.93 ±0.4% | 5.90 ±1.0% | 15.72 ±1.8% | 15.01 ±1.4% | 2.58 | 2.65 | 2.71 | 2.48 |
+| format_int | fmt.printInt (Zig) | 6.09 ±1.6% | 5.93 ±1.3% | 5.80 ±1.0% | 7.28 ±0.9% | – | 1.2 | 1.21 | 1.23 | – |
+| format_double | snprintf %.17g (C) | 17.54 ±0.7% | 17.76 ±2.4% | 18.38 ±1.5% | 326.70 ±1.4% | – | 18.6 | 18.4 | 17.7 | – |
+| format_double | to_chars (C++) | 18.12 ±3.1% | 17.96 ±2.1% | 18.11 ±1.2% | 27.58 ±1.4% | – | 1.52 | 1.54 | 1.5 | – |
+| format_double | zmij (Rust) | 17.93 ±1.4% | 17.77 ±0.9% | 18.28 ±1.0% | 14.63 ±0.7% | 14.20 ±1.9% | 0.816 | 0.813 | 0.792 | 0.799 |
+| format_double | Debug (Rust) | 17.68 ±0.9% | 17.62 ±1.3% | 18.20 ±1.9% | 70.52 ±1.4% | 74.91 ±2.7% | 3.99 | 3.93 | 3.88 | 4.17 |
+| format_double | fmt.float.render (Zig) | 17.72 ±1.2% | 17.66 ±1.2% | 18.32 ±1.3% | 24.20 ±1.7% | – | 1.37 | 1.38 | 1.33 | – |
+| parse_int | strtoll (C) | 11.00 ±3.7% | 10.74 ±0.6% | 10.93 ±1.8% | 12.68 ±1.8% | – | 1.15 | 1.19 | 1.14 | – |
+| parse_int | from_chars (C++) | 11.06 ±1.5% | 10.78 ±1.1% | 10.89 ±0.4% | 8.97 ±1.0% | – | 0.81 | 0.808 | 0.801 | – |
+| parse_int | str::parse (Rust) | 10.98 ±1.3% | 10.96 ±2.0% | 10.94 ±0.9% | 7.18 ±0.6% | 7.15 ±4.0% | 0.655 | 0.664 | 0.65 | 0.659 |
+| parse_int | fmt.parseInt (Zig) | 10.98 ±0.8% | 10.89 ±0.7% | 11.07 ±2.1% | 9.51 ±1.0% | – | 0.866 | 0.887 | 0.859 | – |
+| parse_double | strtod (C) | 15.61 ±1.6% | 16.12 ±1.6% | 15.56 ±1.8% | 97.05 ±1.9% | – | 6.22 | 5.93 | 6.11 | – |
+| parse_double | from_chars (C++) | 15.96 ±0.9% | 16.03 ±1.4% | 15.79 ±1.3% | 15.38 ±2.3% | – | 0.964 | 0.963 | 0.962 | – |
+| parse_double | str::parse (Rust) | 16.09 ±2.1% | 16.03 ±1.2% | 15.96 ±2.4% | 15.87 ±2.1% | 15.84 ±1.2% | 0.987 | 0.999 | 1.01 | 0.99 |
+| parse_double | fmt.parseFloat (Zig) | 15.56 ±1.7% | 15.65 ±1.1% | 15.61 ±1.3% | 18.82 ±1.1% | – | 1.21 | 1.2 | 1.23 | – |
+| rapidhash 16 bytes | rapidhash.h (C) | 0.95 ±0.5% | 0.96 ±1.4% | 0.95 ±1.1% | 1.00 ±1.1% | – | 1.05 | 1.04 | 1.06 | – |
+| rapidhash 16 bytes | std::hash (C++) | 0.96 ±1.0% | 0.97 ±2.0% | 0.96 ±2.3% | 2.33 ±1.9% | – | 2.43 | 2.61 | 2.63 | – |
+| rapidhash 16 bytes | foldhash (Rust) | 0.97 ±1.1% | 0.96 ±1.3% | 0.96 ±1.4% | 0.75 ±2.7% | 0.86 ±1.1% | 0.774 | 0.765 | 0.767 | 0.887 |
+| rapidhash 16 bytes | XxHash3 (Zig) | 0.95 ±1.3% | 0.95 ±1.1% | 0.96 ±1.5% | 1.46 ±1.1% | – | 1.54 | 1.54 | 1.53 | – |
+| rapidhash 4 KiB | rapidhash.h (C) | 120.42 ±1.6% | 119.29 ±1.0% | 119.18 ±0.5% | 111.42 ±2.2% | – | 0.925 | 0.981 | 0.952 | – |
+| rapidhash 4 KiB | std::hash (C++) | 120.45 ±0.9% | 122.22 ±1.5% | 120.66 ±2.1% | 427.23 ±1.6% | – | 3.55 | 3.46 | 3.49 | – |
+| rapidhash 4 KiB | foldhash (Rust) | 121.01 ±1.3% | 120.81 ±0.7% | 121.11 ±1.3% | 124.12 ±1.9% | 123.49 ±1.0% | 1.03 | 1.02 | 1.03 | 1.02 |
+| rapidhash 4 KiB | Wyhash (Zig) | 118.31 ±0.9% | 118.85 ±1.3% | 119.02 ±1.4% | 123.36 ±0.8% | – | 1.04 | 1.03 | 1.05 | – |
+| siphash13 16 bytes | DefaultHasher (Rust) | 6.39 ±1.8% | 6.29 ±1.0% | 6.49 ±2.0% | 7.77 ±1.6% | 7.85 ±2.6% | 1.22 | 1.24 | 1.26 | 1.24 |
+| siphash13 16 bytes | SipHash64(1, 3) (Zig) | 6.33 ±0.7% | 6.41 ±2.4% | 6.59 ±3.4% | 11.08 ±1.8% | – | 1.75 | 1.74 | 1.71 | – |
+| crc32::update 4 KiB | zlib crc32 (C) | 68.86 ±4.4% | 68.54 ±4.8% | 67.95 ±2.3% | 821.15 ±1.6% | – | 11.9 | 12 | 12.1 | – |
+| crc32::update 4 KiB | libdeflate (C) | 73.48 ±0.7% | 72.87 ±0.9% | 73.08 ±2.5% | 268.49 ±1.1% | – | 3.65 | 3.64 | 3.64 | – |
+| crc32::update 4 KiB | crc32fast (Rust) | 73.46 ±1.7% | 72.68 ±2.9% | 69.58 ±9.1% | 88.66 ±2.9% | 90.93 ±1.7% | 1.21 | 1.22 | 1.24 | 1.24 |
+| crc32::update 4 KiB | zlib-rs (Rust) | 67.60 ±7.2% | 60.57 ±1.2% | 60.75 ±1.2% | 236.81 ±9.3% | 224.87 ±1.1% | 3.5 | 3.71 | 3.67 | 3.71 |
+| crc32::update 4 KiB | hash.Crc32 (Zig) | 61.41 ±2.1% | 60.14 ±1.4% | 60.80 ±1.7% | 6938.90 ±1.3% | – | 113 | 115 | 114 | – |
+| Map get, hit | unordered_map (C++) | 5.81 ±2.9% | 5.83 ±2.1% | 5.72 ±2.0% | 17.09 ±6.6% | – | 2.94 | 2.55 | 2.92 | – |
+| Map get, hit | flat_hash_map (C++) | 5.91 ±2.2% | 5.99 ±4.3% | 5.80 ±1.7% | 12.20 ±3.9% | – | 2.06 | 1.99 | 2.02 | – |
+| Map get, hit | HashMap SipHash (Rust) | 5.95 ±2.3% | 5.98 ±3.4% | 5.91 ±1.6% | 16.73 ±3.6% | 16.31 ±1.3% | 2.81 | 3.04 | 2.7 | 2.73 |
+| Map get, hit | HashMap foldhash (Rust) | 5.72 ±1.2% | 5.94 ±1.5% | 5.83 ±2.3% | 6.29 ±2.5% | 6.03 ±1.8% | 1.1 | 1.02 | 1.01 | 1.04 |
+| Map get, hit | StringHashMap (Zig) | 5.73 ±1.8% | 5.78 ±1.6% | 5.67 ±1.5% | 6.62 ±1.5% | – | 1.16 | 1.08 | 1.17 | – |
+| Map get, miss | unordered_map (C++) | 3.19 ±1.4% | 3.21 ±2.2% | 3.22 ±3.7% | 16.70 ±5.9% | – | 5.24 | 5.59 | 5.59 | – |
+| Map get, miss | flat_hash_map (C++) | 3.21 ±1.6% | 3.34 ±3.0% | 3.23 ±1.3% | 7.26 ±4.6% | – | 2.26 | 2.21 | 2.23 | – |
+| Map get, miss | HashMap SipHash (Rust) | 3.21 ±1.5% | 3.25 ±2.0% | 3.22 ±1.7% | 15.87 ±2.8% | 15.50 ±3.8% | 4.95 | 4.63 | 4.93 | 4.72 |
+| Map get, miss | HashMap foldhash (Rust) | 3.22 ±2.4% | 3.21 ±3.2% | 3.08 ±1.8% | 2.96 ±2.2% | 3.12 ±1.8% | 0.921 | 0.911 | 0.956 | 0.978 |
+| Map get, miss | StringHashMap (Zig) | 3.12 ±2.1% | 3.15 ±0.6% | 3.09 ±2.2% | 5.98 ±2.6% | – | 1.91 | 1.86 | 2.28 | – |
+| Map put 10000 u64 | unordered_map (C++) | 119481.50 ±1.7% | 118834.09 ±0.8% | 118684.14 ±0.5% | 401800.34 ±1.2% | – | 3.36 | 3.43 | 3.41 | – |
+| Map put 10000 u64 | flat_hash_map (C++) | 120345.00 ±2.2% | 118841.38 ±0.9% | 123300.14 ±4.4% | 319965.88 ±2.1% | – | 2.66 | 2.66 | 2.54 | – |
+| Map put 10000 u64 | HashMap SipHash (Rust) | 121150.13 ±3.0% | 120104.66 ±2.0% | 120139.24 ±1.6% | 270496.84 ±2.2% | 265215.31 ±2.5% | 2.23 | 2.2 | 2.22 | 2.2 |
+| Map put 10000 u64 | HashMap foldhash (Rust) | 120747.45 ±2.1% | 118543.95 ±1.6% | 119177.83 ±2.2% | 108772.78 ±2.5% | 108349.45 ±2.6% | 0.901 | 0.907 | 0.904 | 0.91 |
+| Map put 10000 u64 | AutoArrayHashMap (Zig) | 117479.23 ±0.4% | 118633.92 ±1.6% | 118399.65 ±0.4% | 84803.87 ±3.3% | – | 0.722 | 0.664 | 0.695 | – |
+| sort::sort 100000 ints | qsort (C) | 924231.62 ±1.1% | 931133.31 ±1.3% | 947140.69 ±2.5% | 7051845.50 ±0.8% | – | 7.63 | 7.59 | 7.48 | – |
+| sort::sort 100000 ints | std::sort (C++) | 954151.56 ±2.8% | 953794.56 ±1.4% | 936027.50 ±1.2% | 3652383.00 ±2.8% | – | 3.83 | 3.81 | 3.91 | – |
+| sort::sort 100000 ints | sort_unstable (Rust) | 945900.88 ±2.9% | 942436.12 ±1.4% | 939075.50 ±1.9% | 936178.56 ±1.4% | 934316.31 ±1.6% | 0.99 | 0.982 | 1 | 0.981 |
+| sort::sort 100000 ints | mem.sortUnstable (Zig) | 931341.50 ±1.1% | 932885.12 ±1.7% | 933034.62 ±2.3% | 3496577.75 ±2.2% | – | 3.75 | 3.77 | 3.8 | – |
+| validate 64 KiB ASCII | simdutf (C++) | 736.56 ±1.7% | 753.43 ±0.9% | 735.03 ±0.7% | 618.26 ±2.1% | – | 0.839 | 0.814 | 0.83 | – |
+| validate 64 KiB ASCII | str::from_utf8 (Rust) | 745.66 ±1.3% | 754.64 ±1.2% | 746.09 ±1.3% | 884.97 ±2.1% | 893.50 ±1.6% | 1.19 | 1.17 | 2.31 | 1.19 |
+| validate 64 KiB ASCII | unicode.utf8ValidateSlice (Zig) | 746.42 ±1.8% | 758.44 ±0.9% | 751.37 ±1.3% | 879.70 ±2.0% | – | 1.18 | 1.15 | 1.17 | – |
+| validate 64 KiB Cyrillic | simdutf (C++) | 3486.43 ±7.0% | 3488.90 ±9.6% | 3442.51 ±2.4% | 4225.53 ±7.7% | – | 1.21 | 1.21 | 1.24 | – |
+| validate 64 KiB Cyrillic | str::from_utf8 (Rust) | 3269.26 ±2.9% | 3300.03 ±0.9% | 3225.86 ±1.3% | 29019.74 ±2.7% | 25024.71 ±2.0% | 8.88 | 7.59 | 8.78 | 7.56 |
+| validate 64 KiB Cyrillic | unicode.utf8ValidateSlice (Zig) | 3325.98 ±1.2% | 3315.79 ±1.0% | 3281.72 ±1.9% | 95295.78 ±1.7% | – | 28.7 | 28.5 | 28.9 | – |
+| count 64 KiB Cyrillic | simdutf (C++) | 808.73 ±1.9% | 819.98 ±2.5% | 826.52 ±1.5% | 451.68 ±1.7% | – | 0.559 | 0.552 | 0.55 | – |
+| count 64 KiB Cyrillic | chars().count() (Rust) | 840.08 ±4.5% | 827.65 ±2.4% | 852.31 ±2.4% | 2008.97 ±4.0% | 1890.60 ±8.1% | 2.39 | 2.45 | 2.35 | 2.26 |
+| count 64 KiB Cyrillic | unicode.utf8CountCodepoints (Zig) | 817.20 ±1.8% | 805.24 ±0.6% | 825.37 ±1.4% | 26951.67 ±2.1% | – | 33 | 42.6 | 33.3 | – |
+| find "the zebra" 64 KiB | memmem (C) | 6480.13 ±1.6% | 6476.13 ±2.9% | 5617.50 ±1.2% | 6353.66 ±1.3% | – | 0.98 | 0.976 | 1.12 | – |
+| find "the zebra" 64 KiB | string_view::find (C++) | 6602.44 ±2.7% | 6512.21 ±1.9% | 5622.36 ±1.7% | 67386.58 ±1.6% | – | 10.2 | 10.9 | 12.1 | – |
+| find "the zebra" 64 KiB | memchr::memmem (Rust) | 6611.43 ±2.5% | 6542.30 ±1.9% | 5722.62 ±1.4% | 850.04 ±1.7% | 933.03 ±1.9% | 0.129 | 0.137 | 0.149 | 0.149 |
+| find "the zebra" 64 KiB | str::find (Rust) | 6545.53 ±2.3% | 6392.64 ±0.6% | 5631.90 ±1.2% | 26449.48 ±1.7% | 26005.07 ±1.7% | 4.04 | 4.04 | 4.7 | 4.31 |
+| find "the zebra" 64 KiB | mem.find (Zig) | 6392.45 ±2.1% | 6435.04 ±1.0% | 5553.36 ±0.9% | 27921.02 ±1.7% | – | 4.37 | 4.34 | 5.04 | – |
+| find "zebra" 64 KiB | memmem (C) | 431.60 ±0.9% | 430.68 ±1.1% | 433.35 ±0.9% | 7264.94 ±1.0% | – | 16.8 | 16.9 | 16.7 | – |
+| find "zebra" 64 KiB | string_view::find (C++) | 443.06 ±1.9% | 438.29 ±2.5% | 438.50 ±1.0% | 437.50 ±1.9% | – | 0.987 | 1.01 | 0.995 | – |
+| find "zebra" 64 KiB | memchr::memmem (Rust) | 441.70 ±1.9% | 442.10 ±0.8% | 442.17 ±2.0% | 853.44 ±2.2% | 951.08 ±2.9% | 1.93 | 2.01 | 1.92 | 2.13 |
+| find "zebra" 64 KiB | str::find (Rust) | 432.26 ±1.3% | 432.11 ±1.2% | 431.53 ±1.2% | 7083.42 ±2.3% | 7281.41 ±1.2% | 16.4 | 20.4 | 17.5 | 16.7 |
+| find "zebra" 64 KiB | mem.find (Zig) | 430.00 ±1.3% | 433.35 ±1.5% | 435.21 ±0.8% | 39725.11 ±2.0% | – | 92.4 | 91.2 | 91.6 | – |
 
 ## Contenders
 
@@ -155,16 +190,20 @@ x86-64-v3
 | `itoa`, `zmij`, `foldhash`, `memchr::memmem` | crates of `Cargo.lock` | compiled with the run's flags | `memchr::memmem`: yes, SSE2 or AVX2 |
 | `crc32fast` | crc32fast 1.5.2 | compiled with the run's flags | yes: AVX-512 VPCLMULQDQ, PCLMULQDQ or a table |
 | `zlib_rs::crc32::crc32` | zlib-rs 0.6.8 | compiled with the run's flags, its default features | yes: PCLMULQDQ or a table |
+| `mem.sortUnstable`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
 
 The last column comes from each library as built here: its disassembly, and for a choice made at run time the source
 that makes it. crc32fast compiles its AVX-512 VPCLMULQDQ path on rustc 1.89 and later, and both flag sets' archives hold
 it; this Ryzen 9 7900 has the features, so `crc32fast` runs it in both sets. zlib-rs compiles its VPCLMULQDQ path only
-when AVX-512 is enabled at compile time, which neither set does, so it runs PCLMULQDQ. std's `crc32::update` chooses
-at run time too, the widest carry-less-multiply fold the processor runs, here the 512-bit one in both sets. Its other
-code is chosen at compile time, so at default flags its UTF-8 validation is portable code (SSSE3 and AVX2 need flags
-that default x86-64 lacks), against contenders that choose wider instructions as they run; the `x86-64-v3` table is
-where both sides may use the same instructions. Rust's `str::from_utf8` is scalar code, a word at a time, in the `x86-64-v3`
-archive too: its disassembly there holds no vector register.
+when AVX-512 is enabled at compile time, which neither set does, so it runs PCLMULQDQ. std's `crc32::update` chooses at
+run time too, the widest carry-less-multiply fold the processor runs, here the 512-bit one in both sets. Its other code
+is chosen at compile time, so at default flags its UTF-8 validation is portable code (SSSE3 and AVX2 need flags that
+default x86-64 lacks), against contenders that choose wider instructions as they run; the `x86-64-v3` table is where
+both sides may use the same instructions. Rust's `str::from_utf8` is scalar code, a word at a time, in the `x86-64-v3`
+archive too: its disassembly there holds no vector register. Zig's `utf8CountCodepoints` skips ASCII a word at a time,
+then steps one sequence at a time by its lead byte; its source also decodes each sequence, only to report an error, and
+the loop's `catch unreachable` lets ReleaseFast drop that decoding, so like the other counts the row checks nothing.
+`mem.find` builds a Boyer–Moore–Horspool table of 256 entries on each call.
 
 The reference `rapidhash.h` declares its functions always inlined, so its loop holds the whole hash with no call. std's
 `hash::rapidhash` is `inline` up to 16 bytes, a hint, and calls `rapidhash_long` above.
@@ -176,14 +215,16 @@ The reference `rapidhash.h` declares its functions always inlined, so its loop h
   operation, and its spread half the interquartile range.
 - **Loops in each language.** Every contender is one loop function with the same C signature, which runs the work `n`
   times: std's, the C libraries' and simdutf's in Cove, C++'s as `extern "C"` functions, Rust's as `#[no_mangle] extern
-  "C"` functions. The call through a pointer happens once per sample of 10 ms or more, never per operation. Each loop
-  reads its inputs again in every iteration, so no compiler can move a length test out of the loop on one side only.
+  "C"` functions, Zig's as `export fn` functions. The call through a pointer happens once per sample of 10 ms or more,
+  never per operation. Each loop reads its inputs again in every iteration, so no compiler can move a length test out of
+  the loop on one side only.
 - **The same inputs.** Cove makes the inputs once from fixed generators, those of std's own benchmarks in `tests/std`,
   and hands them to every loop by pointer, so all sides read the same bytes.
 - **The same `keep`.** Every loop passes its inputs and its result to a `keep` that does what `bench::keep` does, a
   volatile store of a pointer and a signal fence, so each language pays the same to stop its compiler from removing the
-  work. Rust's loops read the harness's arrays without bounds checks, as Cove and C++ do; the contenders' own code keeps
-  its checks.
+  work; Zig, which has no fence builtin, follows its volatile store with an empty `asm` with a memory clobber. Rust's
+  loops read the harness's arrays without bounds checks, as Cove and C++ do; the Rust contenders' own code keeps its
+  checks. Zig's ReleaseFast removes every check, in the loops and in Zig's standard library alike.
 - **Pairs.** Each comparison is std against one contender, their samples interleaved, so drift in the machine's speed
   reaches both alike; std is measured anew in each pair.
 - **Same answers first.** Before each run of the benchmarks, `cove test --release`, with the same flags and the same
@@ -192,11 +233,16 @@ The reference `rapidhash.h` declares its functions always inlined, so its loop h
   `hash::rapidhash` equal to the reference at every length from 0 to 300 bytes. Each loop's answer is cleared before it
   runs, so a loop that writes none fails.
 - **Two flag sets.** `default` has no target flags. `x86-64-v3` gives `-march=x86-64-v3 -mpclmul` to Cove and C++ and
-  `-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq` to Rust, on a processor that has every feature they enable.
+  `-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq` to Rust and `-mcpu=x86_64_v3+pclmul` to Zig, on a processor
+  that has every feature they enable; Zig gets `-mcpu=baseline` in `default`, since it compiles for the processor it
+  runs on without one.
   std chooses its code at compile time, CRC-32 on x86-64 apart ([Instruction sets](build.md#instruction-sets)), so its
   other default figures are of its portable or SSE2 code, while several contenders choose at run time (above).
 - **Each language at its release settings.** Cove: the release profile, `-O2` with LTO and no asserts. C++: clang++ 20
   at `-O2`. Rust: cargo's release profile at `opt-level = 3`, with fat LTO, one codegen unit and `panic = "abort"`.
+  Zig: `zig build-lib -OReleaseFast`, LLVM's `-O3` pipeline with every safety check off, its standard library compiled
+  with the loops; Zig's LLVM is 22.1.8, the `std clang 22` columns' version, so a Zig row's `Ratio clang 22` compares
+  std and Zig on the same LLVM.
   Within each flag set, std is measured four times, each its own `cove test --bench`: in the release profile; compiled
   and linked at `-O3`, LTO still on (`std -O3`); compiled by clang 22 instead of clang 20 (`std clang 22`), the C++
   archive staying on clang 20; and against the Rust contenders built by rustc 1.89, whose LLVM is 20 (`Rust LLVM 20`).
@@ -221,27 +267,33 @@ tell the compiler from code layout there.
 
 std on clang 22 against clang 20, the `std` and `std clang 22` columns:
 
-- Hashing, sorting and finding "zebra" agree within 2% in both flag sets, `format_int` and `parse_double` within 3%,
-  and map lookups and puts within 4%.
-- Finding "the zebra" takes 5 to 7% less on clang 22 in both flag sets, on all four of its rows: 5,282.47 ns against
-  5,678.95 beside `memmem` at default flags, 5,664.77 against 6,049.60 with `x86-64-v3`. At `-O3` it agrees with `-O2`
-  within 2% in both sets.
-- `format_double` takes 1 to 5% longer on clang 22 in both flag sets, on all four of its rows (16.56 ns against 16.00
-  beside `zmij` at default flags, 17.35 against 16.52 beside `to_chars` with `x86-64-v3`); at default flags the
-  smaller differences lie within the spreads.
-- One flag set only: `parse_int` takes 6% longer on clang 22 at default flags, on all three of its rows (11.56 ns
-  against 10.92 beside `strtoll`), and agrees within 2% with `x86-64-v3`.
-- One flag set only: counting code points takes 8 to 9% longer on clang 22 at default flags, on both rows (830.55 ns
-  against 765.34 beside simdutf), and agrees within 3% with `x86-64-v3`.
-- One flag set only: CRC-32 takes 5 to 6% longer on clang 22 with `x86-64-v3`, on all four rows (60.00 ns against
-  56.91 beside zlib's `crc32`), and agrees within 2% at default flags.
-- One flag set only, and of `-O3` rather than clang 22: map hits take 35 to 37% longer at `-O3` than at `-O2` at
-  default flags, on all four rows (7.41 ns against 5.46 beside `unordered_map`), and agree within 3% with `x86-64-v3`.
-  Apart from those rows and the ASCII validation below, `-O3` agrees with `-O2` within 4% on every row in both sets.
+- Sorting, hashing 16 bytes, parsing doubles and counting code points agree within 3% in both flag sets, and
+  `format_double`, hashing 4 KiB, `siphash13` and map puts within 5%.
+- Map lookups agree within 6% in both flag sets but for one pair: beside Zig's `StringHashMap` at default flags, the
+  clang 22 run's misses took 3.74 ns ±6.2% against 3.31, 13% more, where the other four miss rows agree within 4%.
+- Finding "the zebra" moves in opposite directions: 13 to 15% less on clang 22 with `x86-64-v3`, on all five of its
+  rows (5,617.50 ns against 6,480.13 beside `memmem`), and 3 to 6% more at default flags (6,500.38 against 6,172.20).
+  The two sets disagree, so the run shows code layout here, not a compiler. At `-O3` it agrees with `-O2` within 4% in
+  both sets.
+- One flag set only: finding "zebra" takes up to 5% less on clang 22 at default flags, on four of its five rows
+  (431.30 ns against 455.41 beside `memmem`), and agrees within 2% with `x86-64-v3`.
+- One flag set only: `format_int` takes 2 to 5% less on clang 22 with `x86-64-v3`, on all five rows (5.80 ns against
+  6.09 beside `fmt.printInt`), and agrees within 3% at default flags.
+- One flag set only: `parse_int` takes 1 to 10% longer on clang 22 at default flags, on all four rows (12.24 ns against
+  11.83 beside `strtoll`, 12.45 against 11.32 beside `fmt.parseInt`), and agrees within 2% with `x86-64-v3`.
+- CRC-32 takes up to 5% less on clang 22 on nine of its ten rows across the two sets, beyond the spreads only beside
+  `zlib-rs` and `hash.Crc32` at default flags (61.46 ns against 64.06 beside `hash.Crc32`). The tenth, `zlib-rs`'s
+  pair with `x86-64-v3`, shows 10% less because its `-O2` figure, 67.60 ±7.2%, stands above both other runs' 60.57
+  and 60.75.
+- Apart from that pair and the UTF-8 validation below, `-O3` agrees with `-O2` within 5% on every row in both sets but
+  one: `format_double` beside `zmij` at default flags, 17.87 ns at `-O3` against 16.72, 7% more, a row that agrees
+  within 1% with `x86-64-v3`.
 - UTF-8 validation at default flags, std's portable code, shows code layout rather than a compiler. On the ASCII text
-  the `-O2` run took 1,639.91 ns and the `Rust LLVM 20` run about 1,610 (817.97 ÷ 0.508), while the `-O3` run took
-  3,214.73 and the clang 22 run 3,224.60: the same code, a different build. On the Cyrillic text the four runs agree within
-  1%. With the `x86-64-v3` flags, where the SSSE3 and AVX2 code runs, they agree within 4% on both texts.
+  the `-O2` run took 3,395.18 ns beside simdutf, while the `-O3` run took 1,753.78, the clang 22 run 1,742.97 and the
+  `Rust LLVM 20` run about 1,752 (881.39 ÷ 0.503): the same code, a different build. On the Cyrillic text the `-O2` run
+  took 34,875.44 ns, the `-O3` run 42,542.93, the clang 22 run 30,985.93 and the `Rust LLVM 20` run about 34,380
+  (24,170.07 ÷ 0.703). With the `x86-64-v3` flags, where the SSSE3 and AVX2 code runs, they agree within 3% on both
+  texts.
 
 Rust on LLVM 20 against LLVM 22, the `Contender` and `Rust LLVM 20` columns. A row isolates the compiler only where its
 library source is the same in both releases. The crates are the same source on both toolchains, from `Cargo.lock`; the
@@ -258,49 +310,56 @@ standard library's sources, diffed between the two releases' `rust-src`:
 | `str::from_utf8`, `chars().count()` | unchanged but for one expression written with `is_multiple_of` |
 | `str::find` | unchanged on x86-64 |
 
-- On unchanged source, `memchr::memmem` is slower on LLVM 20 in both sets: 1,119.13 ns against 816.36 for "the zebra"
-  at default flags, where the 1.97.1 archive took about 847 and 811 in the `-O3` and clang 22 runs, and 867.70 against
-  792.21 with `x86-64-v3` (about 838 and 821 in those runs). "zebra" shows the same, 1,128.26 against 811.13 at default
-  flags (about 841 and 813) and 910.29 against 801.87 with `x86-64-v3` (about 829 and 827). LLVM 20 lies 32 to 34%
-  above the archive's range at default flags and 4 to 10% above it with `x86-64-v3`.
-- `zmij`, `crc32fast`, `zlib-rs`, `DefaultHasher`, foldhash over 4 KiB, `str::parse` of an `f64`, `str::find` of
-  "the zebra" and `chars().count()` agree within 2% of the range the 1.97.1 archive covers in its three runs, in both
-  sets.
-- One flag set only: `itoa`, unchanged, is 5% slower on LLVM 20 with `x86-64-v3` (4.91 ns against 4.60 to 4.68) and
-  within the archive's range at default flags (4.60 against 4.51 to 4.60); `str::parse` of an `i64`, unchanged, is 3%
-  faster on LLVM 20 with `x86-64-v3` (6.56 ns against 6.74 to 6.80) and within 2% of the range at default flags (6.59
-  against 6.71 to 6.74).
-- Of the rows whose source changed, `Display` is faster on 1.89 in both sets (13.85 ns against 14.78 to 15.08 at
-  default flags, 13.91 against 14.78 to 14.87 with `x86-64-v3`), and the `HashMap` misses with foldhash are slower on
-  1.89 in both sets (2.97 ns against 2.86 to 2.90 at default flags, 2.95 against 2.72 to 2.79 with `x86-64-v3`);
-  `Debug`, `sort_unstable`, the `HashMap` puts with either hasher and its hits with either hasher agree within 2% of
-  the range the 1.97.1 archive covers. Those differences belong to the library and the compiler together.
+- On unchanged source, `memchr::memmem` is slower on LLVM 20 in both sets: 1,198.71 ns against 923.04 for "the zebra"
+  at default flags, where the 1.97.1 archive took about 874 and 910 in the `-O3` and clang 22 runs, and 933.03 against
+  850.04 with `x86-64-v3` (about 896 and 853 in those runs). "zebra" shows the same, 1,197.12 against 905.18 at
+  default flags (about 869 and 906) and 951.08 against 853.44 with `x86-64-v3` (about 889 and 849). LLVM 20 lies 30 to
+  32% above the archive's range at default flags and 4 to 7% above it with `x86-64-v3`.
+- `zmij`, `zlib-rs`, `DefaultHasher`, foldhash over 4 KiB, `str::parse` of an `f64` and `str::find` of "the zebra"
+  agree within 3% of the range the 1.97.1 archive covers in its three runs, in both sets.
+- One flag set only: `itoa`, unchanged, is 5% slower on LLVM 20 with `x86-64-v3` (5.20 ns against 4.87 to 4.93) and
+  within the archive's range at default flags (4.88 against 4.77 to 4.94); `str::parse` of an `i64`, unchanged, is 3%
+  faster on LLVM 20 at default flags (6.89 ns against 7.11 to 7.40) and within the range with `x86-64-v3` (7.15
+  against 7.11 to 7.28); `chars().count()` is 6% faster on LLVM 20 with `x86-64-v3` (1,890.60 ns ±8.1% against
+  2,002.93 to 2,027.74), within its spread, and within the range at default flags (1,905.20 against 1,833.08 to
+  1,962.51).
+- Of the rows whose source changed, `Display` is faster on 1.89 in both sets (14.98 ns against 16.08 to 16.54 at
+  default flags, 15.01 against 15.71 to 15.99 with `x86-64-v3`). `Debug` is slower on 1.89 with `x86-64-v3` only
+  (74.91 ns against 69.25 to 70.62) and within the range at default flags (71.39 against 71.39 to 75.83), and the
+  `HashMap` misses with foldhash are slower on 1.89 with `x86-64-v3` only (3.12 ns against 2.92 to 2.96) and within 1%
+  of the range at default flags (3.16 against 3.06 to 3.14); `sort_unstable`, the `HashMap` puts with either hasher
+  and its hits with either hasher agree within 3% of the range the 1.97.1 archive covers. Those differences belong to
+  the library and the compiler together.
 - Five rows move as much between runs of the same archive as between the toolchains, so they say nothing about LLVM.
-  foldhash over 16 bytes took 0.69 ns in the `-O2` run at default flags, about 0.69 in the `-O3` run and 0.80 in the
-  clang 22 run, where LLVM 20 took 0.68, and with `x86-64-v3` 0.68, about 0.79 and 0.69, where LLVM 20 took 0.69.
-  `str::find` of "zebra" took 6,648.33 ns in the `-O2` run at default flags, about 7,180 and 8,520 in the other two,
-  where LLVM 20 took 8,582.07, and with `x86-64-v3` 7,343.87, about 6,610 and 8,470, where LLVM 20 took 6,720.31.
-  `str::from_utf8` of the ASCII text took 1,611.35 ns in the `-O2` run with `x86-64-v3` and about 828 and 835 in the
-  other two, against 824.33 on LLVM 20, and about 822 to 849 in the three runs at default flags, against 817.97. Of the
-  Cyrillic text it took about 22,630 to 26,350 ns in the three runs at default flags and 22,900 to 26,370 with
-  `x86-64-v3`, against 25,659.50 and 25,930.29 on LLVM 20. The `HashMap` misses with SipHash took 13.97 ns in the
-  `-O2` run at default flags and about 13.09 and 15.97 in the other two, against 15.10 on LLVM 20, and with
-  `x86-64-v3` 13.64, about 15.02 and 14.59, against 13.35.
+  foldhash over 16 bytes took 0.75 ns in the `-O2` run at default flags, about 0.85 in the `-O3` run and 0.75 in the
+  clang 22 run, where LLVM 20 took 0.74; with `x86-64-v3` it took 0.75, about 0.73 and 0.74, where LLVM 20 took 0.86,
+  a difference one flag set shows. `str::find` of "zebra" took 7,681.73 ns in the `-O2` run at default flags, about
+  9,198 and 6,926 in the other two, where LLVM 20 took 7,152.01, and with `x86-64-v3` 7,083.42, about 8,815 and 7,552,
+  where LLVM 20 took 7,281.41. `str::from_utf8` of the ASCII text took 902.58 ns in the `-O2` run at default flags and
+  about 884 and 1,746 in the other two, against 881.39 on LLVM 20, and with `x86-64-v3` 884.97, about 883 and 1,723,
+  against 893.50. Of the Cyrillic text it took about 24,310 to 27,670 ns in the three runs at default flags and 25,050
+  to 29,020 with `x86-64-v3`, against 24,170.07 and 25,024.71 on LLVM 20. The `HashMap` misses with SipHash took
+  14.63 ns in the `-O2` run at default flags and about 16.78 and 13.30 in the other two, against 15.72 on LLVM 20, and
+  with `x86-64-v3` 15.87, about 15.05 and 15.87, against 15.50.
+- `crc32fast` took 78.02 ns ±10.4% on LLVM 20 at default flags, below the 86.33 to 91.38 of the 1.97.1 archive's
+  three runs, and 90.93 with `x86-64-v3`, above its 86.28 to 88.67: the two sets disagree.
 
 ## Running it
 
 ```console
 $ make simdutf SIMDUTF_REPO=~/cpp/external_repos/simdutf    # once; a local clone needs no network
-$ make PROFILE=release bench-compare > results.md
+$ make PROFILE=release bench-compare ZIG=/opt/zig/build/stage3/bin/zig > results.md    # ZIG: a zig not on PATH
 ```
 
 It needs clang++ 20, cargo with the crates of `bench/compare/rust/Cargo.lock` in its cache (it runs `--offline
---locked`), the rustup toolchain 1.89 (`rustup toolchain install 1.89`), clang 22 from apt.llvm.org (`llvm.sh 22`,
-with `llvm-22-dev`; `LLVM22_CONFIG` names another `llvm-config`), zlib and libdeflate (`zlib1g-dev`,
-`libdeflate-dev`), Abseil (`libabsl-dev`) and simdutf 9.5 or later (`make simdutf`). It checks each before it builds
+--locked`), the rustup toolchain 1.89 (`rustup toolchain install 1.89`), clang 22 from apt.llvm.org (`llvm.sh 22`, with
+`llvm-22-dev`; `LLVM22_CONFIG` names another `llvm-config`), zlib and libdeflate (`zlib1g-dev`, `libdeflate-dev`),
+Abseil (`libabsl-dev`), simdutf 9.5 or later (`make simdutf`) and Zig 0.17.1, exactly (`ZIG` names its `zig`; another
+release stops the run, since `zig/compare.zig` follows that release's standard library). It checks each before it builds
 anything and stops at the first one missing, with the fix. It builds a second cove, whose C compiler is clang 22, in
 `build/compare-clang22`, for this benchmark alone. Build steps and cove's output go to standard error, the Markdown
-alone to standard output. It takes about 6 minutes on the machine above, and runs on a quiet machine best.
+alone to standard output. It takes about 8 minutes on the machine above, 16 with the first build of the clang 22 cove,
+and runs on a quiet machine best.
 
 `bench/compare/source/third_party/rapidhash.h` is the reference as vendored; `run.py` checks its SHA-256 and stops
 when the file differs. To fetch it again:
@@ -315,5 +374,6 @@ $ curl -o bench/compare/source/third_party/rapidhash.h https://raw.githubusercon
   algorithm `fmt::format_double` ports, stand in for them. Rust's `Display` writes no exponent for doubles, so `Debug`
   stands in for it there.
 - The `x86-64-v3` set runs only on x86-64.
+- Zig's contenders are its standard library's alone; no Zig package is fetched.
 - The machine is WSL2 on Windows, whose timer and scheduling add noise; the spread shows how much.
 - The figures are of one machine and one commit, which the header names; a later commit may differ.

@@ -37,7 +37,7 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
 - [`std::bench`](bench.md), measuring for `[[bench]]` functions, which `cove test --bench` runs: calibration, the median
   of 21 samples and its spread, two variants compared sample by sample, and `keep`.
 
-[How std compares](../performance.md) measures std against C, C++ and Rust doing the same work.
+[How std compares](../performance.md) measures std against C, C++, Rust and Zig doing the same work.
 
 ## Rules for every module
 
