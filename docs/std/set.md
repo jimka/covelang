@@ -57,7 +57,8 @@ cat: yes
 
 The costs are a map's ([std::map](map.md) defines a hash, a probe of a group and *usually*), with a slot of
 `sizeof(K)` bytes. The methods are generic, so each module that uses them holds `static` copies (spec 8.5);
-`contains` and `insert` are written `inline`, a hint.
+`contains` and `insert` are written `inline`, a hint. `contains` and `remove` force the table's probe inline, and
+`insert` calls the table's `insert`, which forces it in turn.
 
 | Method | Does | Cost | Result |
 | --- | --- | --- | --- |

@@ -166,8 +166,8 @@ that default x86-64 lacks), against contenders that choose wider instructions as
 where both sides may use the same instructions. Rust's `str::from_utf8` is scalar code, a word at a time, in the `x86-64-v3`
 archive too: its disassembly there holds no vector register.
 
-The reference `rapidhash.h` declares its functions always inlined, so its loop holds the whole hash with no call, while
-std's `hash::rapidhash` is an ordinary function that its loop calls each time: the 16-byte row measures that call too.
+The reference `rapidhash.h` declares its functions always inlined, so its loop holds the whole hash with no call. std's
+`hash::rapidhash` is `inline` up to 16 bytes, a hint, and calls `rapidhash_long` above.
 
 ## How it measures
 
