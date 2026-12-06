@@ -13,11 +13,13 @@
 #                 running every test, and only release, which has no asserts, skipping some; and in debug once more in a
 #                 copy built with UndefinedBehaviorSanitizer (std-ubsan), which needs clang's sanitizer runtime; and in
 #                 release with asserts and the host's wider instruction sets, so the target files' #ifdef branches run,
-#                 a SKIP line instead when the processor lacks them; and for AArch64 (debug, release with asserts, and
-#                 with its CRC32 instructions) and RISC-V 64 (debug, release with asserts), other than the host's
-#                 architecture, in copies built with --target=<triple> and run under QEMU's user mode, a SKIP line
-#                 instead, with the tool's first line, when the C compiler cannot build an empty program for the target
-#                 or the machine cannot run it
+#                 x86-64-v4 with VPCLMULQDQ among them for CRC-32's constant 512-bit fold, a SKIP line instead when the
+#                 processor lacks them, "this processor lacks <features>", which for that last set tells the developer
+#                 that CRC-32's 512-bit fold went untested; and for AArch64 (debug, release with asserts, and with its
+#                 CRC32 instructions) and RISC-V 64 (debug, release with asserts), other than the host's architecture,
+#                 in copies built with --target=<triple> and run under QEMU's user mode, a SKIP line instead, with the
+#                 tool's first line, when the C compiler cannot build an empty program for the target or the machine
+#                 cannot run it
 #   tests/simdutf/  std::text::simdutf's tests; cove test in debug and release, a SKIP line instead when cove reports
 #                   that pkg-config cannot give simdutf as std::text::simdutf::raw requires it
 #   tests/project/test_<name>.sh  a bash script run with `bash -e` and $COVE set, in a fresh copy of tests/project/fixture
@@ -169,13 +171,19 @@ std_runs=("std" "std --release" "std --release --cflag -UNDEBUG" "std-ubsan")
 # files run (.agents/ssot/simd-in-std.md), judged like the -UNDEBUG run. Each entry is the /proc/cpuinfo flags it needs,
 # a bar, and the C flags. The flags needed are every feature the C flags let the compiler use: on x86-64, the x86-64-v2
 # level's (the SSSE3 branches) and the x86-64-v3 level's (the AVX2 ones) as the psABI lists them, in /proc/cpuinfo's
-# names (pni is SSE3, abm LZCNT), and PCLMULQDQ.
+# names (pni is SSE3, abm LZCNT), and PCLMULQDQ; and x86-64-v4's AVX-512 features with VPCLMULQDQ, which make CRC-32's
+# fold_kind the constant 512-bit fold. CRC-32's test runs every fold the processor has whatever the flags, so the SKIP
+# line of that last entry, which prints "this processor lacks <features>" like the others, tells the developer that
+# CRC-32's 512-bit fold went untested on this processor.
 wide=()
 crc="-march=armv8-a+crc"    # AArch64's CRC32 instructions, in the native run here and the cross run below
 v2="cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3"
 v3="$v2 avx avx2 bmi1 bmi2 f16c fma abm movbe xsave"
 case "$(uname -m)" in
-    x86_64) wide=("$v2|-march=x86-64-v2" "$v3 pclmulqdq|-march=x86-64-v3 -mpclmul") ;;
+    x86_64)
+        wide=("$v2|-march=x86-64-v2" "$v3 pclmulqdq|-march=x86-64-v3 -mpclmul"
+            "$v3 pclmulqdq vpclmulqdq avx512f avx512bw avx512cd avx512dq avx512vl|-march=x86-64-v4 -mvpclmulqdq")
+        ;;
     aarch64) wide=("crc32|$crc") ;;
 esac
 
