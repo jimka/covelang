@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // sort::sort<int> against qsort, C++'s std::sort, Rust's sort_unstable and Zig's mem.sortUnstable on 100,000 random
-// ints (docs/performance.md), and the check that the four languages lay out Inputs alike.
+// ints, and sort::sort_with<int> by a comparator against each language's sort by one (docs/performance.md), and the
+// check that the four languages lay out Inputs alike.
 import harness;
 import foreign;
 import std::sort;
@@ -19,6 +20,16 @@ static int by_value(const void *a, const void *b) {
     int y = *(const int *)b;
 
     return (x > y) - (x < y);
+}
+
+/** The qsort order of two ints, descending: negative, 0 or positive as `*a` is above, equal to or below `*b`. */
+static int by_value_descending(const void *a, const void *b) {
+    return by_value(b, a);
+}
+
+/** The order of by_value_descending for sort::sort_with. */
+static int descending(const int *a, const int *b) {
+    return (*b > *a) - (*b < *a);
 }
 
 /** sort::sort<int> of a copy of in.ints, n times; the last copy stays sorted in in.sorted. */
@@ -39,12 +50,38 @@ static void c_qsort(Inputs *in, size_t n) {
     }
 }
 
+/** sort::sort_with<int> of a copy of in.ints by `descending`, n times, as std_sort. */
+static void std_sort_with(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        memcpy(in.sorted, in.ints, in.int_count * sizeof(int));
+        sort::sort_with<int>(in.sorted, in.int_count, descending);
+        bench::keep(in.sorted);
+    }
+}
+
+/** qsort of a copy of in.ints by `by_value_descending`, n times, as std_sort. */
+static void c_qsort_descending(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        memcpy(in.sorted, in.ints, in.int_count * sizeof(int));
+        qsort(in.sorted, in.int_count, sizeof(int), by_value_descending);
+        bench::keep(in.sorted);
+    }
+}
+
 [[bench]] void sorts_100000_ints() {
     harness::prepare();
     harness::measure("sort::sort 100000 ints", std_sort, "qsort (C)", c_qsort);
     harness::measure("sort::sort 100000 ints", std_sort, "std::sort (C++)", cxx_sort);
     harness::measure("sort::sort 100000 ints", std_sort, "sort_unstable (Rust)", rust_sort);
     harness::measure("sort::sort 100000 ints", std_sort, "mem.sortUnstable (Zig)", zig_sort);
+}
+
+[[bench]] void sorts_100000_ints_with() {
+    harness::prepare();
+    harness::measure("sort::sort_with 100000 ints", std_sort_with, "qsort (C)", c_qsort_descending);
+    harness::measure("sort::sort_with 100000 ints", std_sort_with, "std::sort, lambda (C++)", cxx_sort_by);
+    harness::measure("sort::sort_with 100000 ints", std_sort_with, "sort_unstable_by (Rust)", rust_sort_by);
+    harness::measure("sort::sort_with 100000 ints", std_sort_with, "mem.sortUnstable, sort.desc (Zig)", zig_sort_by);
 }
 
 /** std's sorted ints, which every contender's must equal. */
@@ -57,6 +94,20 @@ static int expected[harness::INT_COUNT];
     memcpy(expected, in.sorted, sizeof(expected));
     const char *names[] = { "qsort", "std::sort", "sort_unstable", "mem.sortUnstable" };
     Loop loops[] = { c_qsort, cxx_sort, rust_sort, zig_sort };
+
+    for (size_t k = 0; k < sizeof(loops) / sizeof(loops[0]); k++) {
+        harness::run(loops[k], 1);
+        test::checkf(memcmp(in.sorted, expected, sizeof(expected)) == 0, "%s sorts otherwise", names[k]);
+    }
+}
+
+[[test]] void sort_with_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    harness::run(std_sort_with, 1);
+    memcpy(expected, in.sorted, sizeof(expected));
+    const char *names[] = { "qsort", "std::sort", "sort_unstable_by", "mem.sortUnstable" };
+    Loop loops[] = { c_qsort_descending, cxx_sort_by, rust_sort_by, zig_sort_by };
 
     for (size_t k = 0; k < sizeof(loops) / sizeof(loops[0]); k++) {
         harness::run(loops[k], 1);

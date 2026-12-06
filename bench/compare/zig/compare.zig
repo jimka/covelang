@@ -67,6 +67,16 @@ export fn zig_sort(in: *Inputs, n: usize) void {
     }
 }
 
+/// mem.sortUnstable of a copy of in.ints, descending by sort.desc's comparator, n times, as zig_sort.
+export fn zig_sort_by(in: *Inputs, n: usize) void {
+    for (0..n) |_| {
+        const sorted = in.sorted[0..in.int_count];
+        @memcpy(sorted, in.ints[0..in.int_count]);
+        std.mem.sortUnstable(i32, sorted, {}, std.sort.desc(i32));
+        keep(sorted.ptr);
+    }
+}
+
 /// The keys, all 2 * key_count of them, and a StringHashMap of the first key_count, key i mapped to i.
 const ZigMap = struct {
     keys: [][]const u8,

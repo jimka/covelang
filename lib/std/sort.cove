@@ -2,8 +2,9 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::sort: an unstable sort after ipnsort and a branchless binary search, generic over ops::Ord so that each
-// element type's comparison inlines; see the standard library reference, docs/std/sort.md in the Cove repository.
+// std::sort: an unstable sort after ipnsort and a branchless binary search, by ops::Ord or by a comparator, each copy
+// getting one comparator so that it inlines; see the standard library reference, docs/std/sort.md in the Cove
+// repository.
 import std::libc::stddef { size_t };
 import std::libc::stdint { uint8_t };
 import std::ops;
@@ -23,21 +24,29 @@ enum : size_t {
  * gives an unspecified order, never an access outside the `n` elements.
  */
 void sort<T: ops::Ord>(T *data, size_t n) {
+    sort_with<T>(data, n, less<T>);
+}
+
+/**
+ * Sorts the `n` elements at `data` ascending by `compare`, which is negative when its first element orders before its
+ * second; `sort`'s rules otherwise. Each function `compare` names gets its own copy, so the C compiler can inline it.
+ */
+void sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
     if (n < 2) {
         return;
     }
 
     // An input that is one run, non-descending or strictly descending, costs n - 1 comparisons and no partition;
     // ipnsort's find_existing_run, a loop for each direction.
-    bool descending = data[1] < data[0];
+    bool descending = compare(&data[1], &data[0]) < 0;
     size_t run = 2;
 
     if (descending) {
-        while (run < n && data[run] < data[run - 1]) {
+        while (run < n && compare(&data[run], &data[run - 1]) < 0) {
             run++;
         }
     } else {
-        while (run < n && !(data[run] < data[run - 1])) {
+        while (run < n && !(compare(&data[run], &data[run - 1]) < 0)) {
             run++;
         }
     }
@@ -56,7 +65,7 @@ void sort<T: ops::Ord>(T *data, size_t n) {
         limit += 2;
     }
 
-    quicksort<T>(data, n, nullptr, limit);
+    quicksort<T>(data, n, nullptr, limit, compare);
 }
 
 /**
@@ -82,6 +91,29 @@ void sort<T: ops::Ord>(T *data, size_t n) {
     return base, base < n && !(key < data[base]);
 }
 
+/**
+ * The first index in the `n` elements at `data`, sorted by `compare`, whose element `compare` does not order before
+ * `key`, `n` if there is none, and whether `compare` finds that element equal to `key`. `compare` is negative, 0 or
+ * positive as an element orders before, with or after a key; it may order elements by a part of them, as `key` is.
+ */
+(size_t, bool) search_with<T, K>(const T *data, size_t n, K key, inline int (*compare)(const T *, const K *)) {
+    if (n == 0) {
+        return 0, false;
+    }
+
+    size_t base = 0;
+
+    // As in search: each step halves len with a select, so the loop branches only on its length.
+    for (size_t len = n; len > 1; len -= len / 2) {
+        size_t half = len / 2;
+        base = __builtin_unpredictable(compare(&data[base + half], &key) < 0) ? base + half : base;
+    }
+
+    base += compare(&data[base], &key) < 0;
+
+    return base, base < n && compare(&data[base], &key) == 0;
+}
+
 // Slice<T>'s sort and search, through the functions above; `import std::sort;` brings them.
 
 impl<T: ops::Ord> Slice<T> {
@@ -93,10 +125,10 @@ impl<T: ops::Ord> Slice<T> {
 }
 
 /**
- * Sorts the `n` elements at `data` ascending by `<` in O(n log n) comparisons in every case, without recursion; `sort`
- * falls back on it, and is faster on average.
+ * Sorts the `n` elements at `data` ascending by `compare`, as `sort_with` does, in O(n log n) comparisons in every
+ * case, without recursion; `sort_with` falls back on it, and is faster on average.
  */
-void heapsort<T: ops::Ord>(T *data, size_t n) {
+void heapsort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
     // Rust's form: the first n / 2 steps build the max-heap, each later one moves its top behind the heap.
     for (size_t i = n + n / 2; i-- > 0;) {
         size_t node = i >= n ? i - n : 0;
@@ -107,9 +139,9 @@ void heapsort<T: ops::Ord>(T *data, size_t n) {
         }
 
         for (size_t child = 2 * node + 1; child < len; child = 2 * node + 1) {
-            child += child + 1 < len && data[child] < data[child + 1];
+            child += child + 1 < len && compare(&data[child], &data[child + 1]) < 0;
 
-            if (!(data[node] < data[child])) {
+            if (!(compare(&data[node], &data[child]) < 0)) {
                 break;
             }
 
@@ -120,13 +152,13 @@ void heapsort<T: ops::Ord>(T *data, size_t n) {
 }
 
 /**
- * Sorts the `n` elements at `data` ascending by `<`: up to `SMALL_SORT` elements by sorting networks, insertion and a
- * merge of the two halves, as ipnsort's small_sort_network does, else, or when `SMALL_SORT` elements would take more
- * than `SMALL_SORT_STACK` bytes, by insertion. `quicksort`'s step for short ranges.
+ * Sorts the `n` elements at `data` ascending by `compare`, as `sort_with` does: up to `SMALL_SORT` elements by sorting
+ * networks, insertion and a merge of the two halves, as ipnsort's small_sort_network does, else, or when `SMALL_SORT`
+ * elements would take more than `SMALL_SORT_STACK` bytes, by insertion. `quicksort`'s step for short ranges.
  */
-void small_sort<T: ops::Ord>(T *data, size_t n) {
+void small_sort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
     if (n > SMALL_SORT || sizeof(T) > SMALL_SORT_STACK / SMALL_SORT) {
-        insertion_sort<T>(data, n, 1);
+        insertion_sort<T>(data, n, 1, compare);
 
         return;
     }
@@ -135,15 +167,21 @@ void small_sort<T: ops::Ord>(T *data, size_t n) {
     // the whole range at once.
     bool halves = n >= 18;
     size_t half = n / 2;
-    presort<T>(data, halves ? half : n);
+    presort<T>(data, halves ? half : n, compare);
 
     if (halves) {
-        presort<T>(data + half, n - half);
-        merge_halves<T>(data, n);
+        presort<T>(data + half, n - half, compare);
+        merge_halves<T>(data, n, compare);
     }
 }
 
-// The steps of sort, exported because its copies call them (spec 8.1).
+// The steps of sort, exported because its copies call them (spec 8.1). They read a comparator only by whether it is
+// negative, which is all less promises.
+
+/** -1 when `*a < *b`, else 0: the comparator `sort` passes to `sort_with`, enough for its steps, not `search_with`. */
+inline int less<T: ops::Ord>(const T *a, const T *b) {
+    return -(int)(*a < *b);
+}
 
 /**
  * Sorts the `n` elements at `data` by quicksort, recursing into the left part and looping on the right, and by
@@ -151,24 +189,25 @@ void small_sort<T: ops::Ord>(T *data, size_t n) {
  * pivot not greater than it equals every element not greater than it, and those are split off and skipped. A step of
  * `sort`.
  */
-void quicksort<T: ops::Ord>(T *data, size_t n, const T *ancestor, size_t limit) {
+void quicksort<T>(T *data, size_t n, const T *ancestor, size_t limit, inline int (*compare)(const T *, const T *)) {
     while (n > SMALL_SORT) {
         if (limit == 0) {
-            heapsort<T>(data, n);
+            heapsort<T>(data, n, compare);
 
             return;
         }
 
         limit--;
         size_t n8 = n / 8;
-        T *pivot = pseudo_median<T>(data, data + n8 * 4, data + n8 * 7, n8);    // ipnsort's samples at 0, 4/8 and 7/8
-        bool equal = ancestor != nullptr && !(*ancestor < *pivot);    // pivot == ancestor, the smallest here
+        T *pivot = pseudo_median<T>(data, data + n8 * 4, data + n8 * 7, n8, compare);    // samples at 0, 4/8 and 7/8
+        bool equal = ancestor != nullptr && !(compare(ancestor, pivot) < 0);    // pivot == ancestor, the smallest here
         swap<T>(data, pivot);
-        size_t k = equal ? partition<T>(data + 1, n - 1, data, true) : partition<T>(data + 1, n - 1, data, false);
+        size_t k = equal ? partition<T>(data + 1, n - 1, data, true, compare)
+                         : partition<T>(data + 1, n - 1, data, false, compare);
         swap<T>(data, data + k);
 
         if (!equal) {
-            quicksort<T>(data, k, ancestor, limit);
+            quicksort<T>(data, k, ancestor, limit, compare);
             ancestor = data + k;    // before data moves past the pivot
         } else {
             ancestor = nullptr;
@@ -178,7 +217,7 @@ void quicksort<T: ops::Ord>(T *data, size_t n, const T *ancestor, size_t limit) 
         n -= k + 1;
     }
 
-    small_sort<T>(data, n);
+    small_sort<T>(data, n, compare);
 }
 
 /**
@@ -186,23 +225,23 @@ void quicksort<T: ops::Ord>(T *data, size_t n, const T *ancestor, size_t limit) 
  * `PSEUDO_MEDIAN`, by the pseudo-median of the points at 0, 4/8 and 7/8 of its `n` elements, as ipnsort samples. A
  * step of `sort`.
  */
-T *pseudo_median<T: ops::Ord>(T *a, T *b, T *c, size_t n) {
+T *pseudo_median<T>(T *a, T *b, T *c, size_t n, inline int (*compare)(const T *, const T *)) {
     if (n * 8 >= PSEUDO_MEDIAN) {
         size_t n8 = n / 8;
-        a = pseudo_median<T>(a, a + n8 * 4, a + n8 * 7, n8);
-        b = pseudo_median<T>(b, b + n8 * 4, b + n8 * 7, n8);
-        c = pseudo_median<T>(c, c + n8 * 4, c + n8 * 7, n8);
+        a = pseudo_median<T>(a, a + n8 * 4, a + n8 * 7, n8, compare);
+        b = pseudo_median<T>(b, b + n8 * 4, b + n8 * 7, n8, compare);
+        c = pseudo_median<T>(c, c + n8 * 4, c + n8 * 7, n8, compare);
     }
 
-    return median3<T>(a, b, c);
+    return median3<T>(a, b, c, compare);
 }
 
 /** The median of `*a`, `*b` and `*c`, in at most three comparisons. A step of `sort`. */
-T *median3<T: ops::Ord>(T *a, T *b, T *c) {
-    bool x = *a < *b;
+T *median3<T>(T *a, T *b, T *c, inline int (*compare)(const T *, const T *)) {
+    bool x = compare(a, b) < 0;
 
-    if (x == (*a < *c)) {
-        return (*b < *c) != x ? c : b;    // a is the smallest or the largest: the median of b and c
+    if (x == (compare(a, c) < 0)) {
+        return (compare(b, c) < 0) != x ? c : b;    // a is the smallest or the largest: the median of b and c
     }
 
     return a;
@@ -214,20 +253,21 @@ T *median3<T: ops::Ord>(T *a, T *b, T *c) {
  * moves each element twice; `quicksort` calls it with a constant `not_greater`, so each call site gets its own loop. A
  * step of `sort`.
  */
-inline size_t partition<T: ops::Ord>(T *v, size_t n, const T *pivot, bool not_greater) {
+inline size_t partition<T>(T *v, size_t n, const T *pivot, bool not_greater,
+                           inline int (*compare)(const T *, const T *)) {
     T p = *pivot;      // a local: a store into v could change *pivot, so the compiler would load it again each step
     T saved = v[0];    // v[0] becomes the gap, always just left of right, that each step fills
     T *end = v + n;
     size_t count = 0;
 
     for (T *right = v + 1; right < end; right++) {
-        bool front = not_greater ? !(p < *right) : *right < p;
+        bool front = not_greater ? !(compare(&p, right) < 0) : compare(right, &p) < 0;
         right[-1] = v[count];
         v[count] = *right;
         count += front;
     }
 
-    bool front = not_greater ? !(p < saved) : saved < p;
+    bool front = not_greater ? !(compare(&p, &saved) < 0) : compare(&saved, &p) < 0;
     end[-1] = v[count];
     v[count] = saved;
 
@@ -238,16 +278,16 @@ inline size_t partition<T: ops::Ord>(T *v, size_t n, const T *pivot, bool not_gr
  * Sorts the `n` elements at `data` by insertion, its first `sorted` ≥ 1 already sorted, in O(n²): `small_sort`'s step
  * after its networks, and for ranges it does not take. A step of `sort`.
  */
-void insertion_sort<T: ops::Ord>(T *data, size_t n, size_t sorted) {
+void insertion_sort<T>(T *data, size_t n, size_t sorted, inline int (*compare)(const T *, const T *)) {
     for (size_t i = sorted; i < n; i++) {
-        if (data[i] < data[i - 1]) {
+        if (compare(&data[i], &data[i - 1]) < 0) {
             T held = data[i];
             size_t j = i;
 
             do {
                 data[j] = data[j - 1];
                 j--;
-            } while (j > 0 && held < data[j - 1]);
+            } while (j > 0 && compare(&held, &data[j - 1]) < 0);
 
             data[j] = held;
         }
@@ -258,25 +298,25 @@ void insertion_sort<T: ops::Ord>(T *data, size_t n, size_t sorted) {
  * Sorts the `n` ≤ 17 elements at `data`: its first 13 or 9 by a network when it has that many, the rest by insertion.
  * A step of `sort`.
  */
-void presort<T: ops::Ord>(T *data, size_t n) {
+void presort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
     size_t sorted = 1;
 
     if (n >= 13) {
-        network13<T>(data);
+        network13<T>(data, compare);
         sorted = 13;
     } else if (n >= 9) {
-        network9<T>(data);
+        network9<T>(data, compare);
         sorted = 9;
     }
 
-    insertion_sort<T>(data, n, sorted);
+    insertion_sort<T>(data, n, sorted, compare);
 }
 
 /**
  * Sorts the 13 elements at `v` by the optimal network of 45 comparators that ipnsort's sort13_optimal uses. Not inline:
  * inlined beside `network9`, the compiler merges their last comparators into one block with indices in registers.
  */
-[[gnu::noinline]] void network13<T: ops::Ord>(T *v) {
+[[gnu::noinline]] void network13<T>(T *v, inline int (*compare)(const T *, const T *)) {
     static const uint8_t PAIRS[45][2] = {
         {0, 12}, {1, 10}, {2, 9}, {3, 7}, {5, 11}, {6, 8}, {1, 6}, {2, 3}, {4, 11}, {7, 9}, {8, 10}, {0, 4},
         {1, 2}, {3, 6}, {7, 8}, {9, 10}, {11, 12}, {4, 6}, {5, 9}, {8, 11}, {10, 12}, {0, 5}, {3, 8}, {4, 7},
@@ -286,12 +326,12 @@ void presort<T: ops::Ord>(T *data, size_t n) {
 
 #pragma clang loop unroll(full)
     for (size_t i = 0; i < sizeof(PAIRS) / sizeof(PAIRS[0]); i++) {
-        swap_if_less<T>(&v[PAIRS[i][0]], &v[PAIRS[i][1]]);
+        swap_if_less<T>(&v[PAIRS[i][0]], &v[PAIRS[i][1]], compare);
     }
 }
 
 /** Sorts the 9 elements at `v` by the optimal network of 25 comparators of ipnsort's sort9_optimal; see `network13`. */
-[[gnu::noinline]] void network9<T: ops::Ord>(T *v) {
+[[gnu::noinline]] void network9<T>(T *v, inline int (*compare)(const T *, const T *)) {
     static const uint8_t PAIRS[25][2] = {
         {0, 3}, {1, 7}, {2, 5}, {4, 8}, {0, 7}, {2, 4}, {3, 8}, {5, 6}, {0, 2}, {1, 3}, {4, 5}, {7, 8}, {1, 4},
         {3, 6}, {5, 7}, {0, 1}, {2, 4}, {3, 5}, {6, 8}, {2, 3}, {4, 5}, {6, 7}, {1, 2}, {3, 4}, {5, 6},
@@ -299,13 +339,13 @@ void presort<T: ops::Ord>(T *data, size_t n) {
 
 #pragma clang loop unroll(full)
     for (size_t i = 0; i < sizeof(PAIRS) / sizeof(PAIRS[0]); i++) {
-        swap_if_less<T>(&v[PAIRS[i][0]], &v[PAIRS[i][1]]);
+        swap_if_less<T>(&v[PAIRS[i][0]], &v[PAIRS[i][1]], compare);
     }
 }
 
 /** Puts `*a` and `*b` in order, the smaller in `*a`, with selects in place of a branch. A step of `sort`. */
-inline void swap_if_less<T: ops::Ord>(T *a, T *b) {
-    bool swapped = *b < *a;
+inline void swap_if_less<T>(T *a, T *b, inline int (*compare)(const T *, const T *)) {
+    bool swapped = compare(b, a) < 0;
     T *low = __builtin_unpredictable(swapped) ? b : a;
     T *high = __builtin_unpredictable(swapped) ? a : b;
     T held = *high;
@@ -319,7 +359,7 @@ inline void swap_if_less<T: ops::Ord>(T *a, T *b) {
  * order that is not total causes, leave the halves as they are, so the elements are only rearranged. Not inline: the
  * buffer is then on the stack once, not in each nested `quicksort` that `small_sort` is inlined into. A step of `sort`.
  */
-[[gnu::noinline]] void merge_halves<T: ops::Ord>(T *data, size_t n) {
+[[gnu::noinline]] void merge_halves<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
     T merged[SMALL_SORT];
     size_t half = n / 2;
     const T *left = data;
@@ -330,12 +370,12 @@ inline void swap_if_less<T: ops::Ord>(T *a, T *b) {
     T *back = merged + n;
 
     for (size_t i = 0; i < half; i++) {
-        bool take_right = *right < *left;
+        bool take_right = compare(right, left) < 0;
         *front = *(take_right ? right : left);
         front++;
         right += take_right;
         left += !take_right;
-        bool take_left = right_end[-1] < left_end[-1];
+        bool take_left = compare(&right_end[-1], &left_end[-1]) < 0;
         back--;
         *back = *(take_left ? left_end - 1 : right_end - 1);
         left_end -= take_left;
