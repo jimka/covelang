@@ -6,6 +6,8 @@
 // against qsort, on patterns, structs, Str and an order that is not total.
 import std::sort;
 import std::string { Str };
+import std::list { List };
+import std::slice { Slice };
 import std::ops;
 import std::types;
 import std::libc::stdlib;
@@ -460,6 +462,30 @@ static bool search_gives(const int *data, size_t n, int key, size_t at, bool fou
         test::checkf(not_less && (after == 0 || output[after - 1] < above), "key %d", above);
         test::check(found_above == (after < LARGE && output[after] == above));
     }
+}
+
+[[test]] void a_slice_sorts_and_searches() {
+    List<int> v = {};
+
+    for (int i = 3; i > 0; i--) {
+        test::succeeded(v.push(i));
+    }
+
+    // sort() is const, as at() is: the elements are not the slice's own.
+    const Slice<int> all = v.as_slice();
+    all.sort();
+    test::equal<int>(*v.at(0), 1);
+
+    size_t at, bool found = v.as_slice().as_const().search(2);
+    test::equal<size_t>(at, 1);
+    test::check(found);
+
+    Slice<int> none = {};
+    none.sort();
+    size_t none_at, bool none_found = none.search(3);
+    test::equal<size_t>(none_at, 0);
+    test::check(!none_found);
+    v.free();
 }
 
 [[bench]] void sorts_100000_ints() {

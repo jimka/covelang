@@ -8,13 +8,15 @@
 import std::libc::stddef { size_t };
 import std::mem { Allocator };
 import std::error { Error };
+import std::slice { Slice };
 import std::posix::mman;
 import std::libc::assert;
 import std::libc::errno;
 import std::libc::stdint;
 import std::libc::string;
-// Importers get size_t, arena::Allocator, the type allocator() returns, and arena::Error, each with its methods.
-export { size_t, Allocator, Error };
+// Importers get size_t, arena::Allocator, the type allocator() returns, arena::Slice, the type as_slice() returns,
+// and arena::Error, each with its methods.
+export { size_t, Allocator, Error, Slice };
 
 enum : size_t {
     /**
@@ -194,6 +196,9 @@ impl<T> Builder<T> {
 
     /** The elements, valid until a reset to a mark from before start, or release. */
     T *data() const { return self._data; }
+
+    /** The elements pushed as a `Slice`, valid as `data()` is. */
+    Slice<T> as_slice() const { return (Slice<T>){ self._data, self._len }; }
 
     /** The number of elements pushed. */
     size_t len() const { return self._len; }

@@ -8,11 +8,13 @@
 import std::libc::stddef { size_t };
 import std::error { Error };
 import std::mem { Allocator };
+import std::slice { Slice };
 import std::libc::assert;
 import std::libc::stdint;
 import std::libc::string;
-// Importers get size_t, and list::Error, the result of every growth, with its methods.
-export { size_t, Error };
+// Importers get size_t, list::Error, the result of every growth, with its methods, and list::Slice, the type
+// as_slice() returns.
+export { size_t, Error, Slice };
 
 enum : size_t {
     MIN_CAPACITY = 4,    // push's capacity for an empty list, skipping capacities 1 and 2; Rust's Vec starts at 4 too
@@ -78,6 +80,9 @@ impl<T> List<T> {
 
     /** The elements, null before the first growth; valid until the list grows or is freed. */
     T *data() const { return self._data; }
+
+    /** The elements in use as a `Slice`, valid until the list grows or is freed. */
+    Slice<T> as_slice() const { return (Slice<T>){ self._data, self._len }; }
 
     /** The address of element `i`; only debug builds check that `i < len()`. */
     T *at(size_t i) const {
@@ -173,6 +178,9 @@ impl<T, C> SmallList<T, C> {
 
     /** The elements, inline or in the block; valid until the list grows, is freed or, while inline, is moved. */
     T *data() { return self._cap != 0 ? self._heap : self._small; }
+
+    /** The elements in use as a `Slice`, valid until the list grows, is freed or, while inline, is moved. */
+    Slice<T> as_slice() { return (Slice<T>){ self.data(), self._len }; }
 
     /** The address of element `i`; only debug builds check that `i < len()`. */
     T *at(size_t i) {
