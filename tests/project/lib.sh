@@ -7,9 +7,10 @@
 
 trap 'echo "failed at line $LINENO" >&2' ERR
 
-# fails TEXT CMD...: CMD must exit non-zero and print TEXT on stderr, and no report of AddressSanitizer or its leak
-# checker, which only a debug_checked cove makes here: CMD may end by a signal, as `cove run` of a program that aborts
-# does, so a report ending cove by one (tests/run.sh) is told by its text. Sets $status and $stderr to CMD's.
+# fails TEXT CMD...: CMD must exit non-zero and print TEXT on stderr, and no report of AddressSanitizer, its leak
+# checker or a debug_checked cove's own UBSan, which names cove's sources (src/) or libstdc++'s headers: CMD may end by
+# a signal, as `cove run` of a program that aborts does, so a report ending cove by one (tests/run.sh) is told by its
+# text, and a program's own UBSan report, which names its Cove or C file, is not one. Sets $status and $stderr to CMD's.
 fails() {
     local text=$1
     shift
@@ -17,7 +18,9 @@ fails() {
     stderr=$("$@" 2>&1 >/dev/null) || status=$?
 
     if [ "$status" -eq 0 ] || [[ $stderr != *"$text"* ]] || [[ $stderr == *"ERROR: AddressSanitizer"* ]] ||
-        [[ $stderr == *"ERROR: LeakSanitizer"* ]]; then
+        [[ $stderr == *"ERROR: LeakSanitizer"* ]] ||
+        [[ $stderr == *"UndefinedBehaviorSanitizer: undefined-behavior src/"* ]] ||
+        [[ $stderr == *"UndefinedBehaviorSanitizer: undefined-behavior "*"/include/c++/"* ]]; then
         printf 'expected %s to fail with "%s", got status %s:\n%s\n' "$*" "$text" "$status" "$stderr" >&2
         return 1
     fi
