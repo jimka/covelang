@@ -5,13 +5,15 @@
 // std::sort: an unstable sort after ipnsort and a branchless binary search, generic over ops::Ord so that each
 // element type's comparison inlines; see the standard library reference, docs/std/sort.md in the Cove repository.
 import std::libc::stddef { size_t };
+import std::libc::stdint { uint8_t };
 import std::ops;
 // Importers get size_t, the type of every length.
 export { size_t };
 
 enum : size_t {
-    SMALL_SORT = 20,       // ranges up to this length are insertion-sorted; Rust's MAX_LEN_ALWAYS_INSERTION_SORT
-    PSEUDO_MEDIAN = 64,    // from this length the pivot is a median of medians; Rust's PSEUDO_MEDIAN_REC_THRESHOLD
+    SMALL_SORT = 32,            // ranges up to this length go to small_sort; Rust's SMALL_SORT_NETWORK_THRESHOLD
+    SMALL_SORT_STACK = 4096,    // small_sort's most bytes of stack for SMALL_SORT elements; Rust's MAX_STACK_ARRAY_SIZE
+    PSEUDO_MEDIAN = 64,         // from this length the pivot is a median of medians; Rust's PSEUDO_MEDIAN_REC_THRESHOLD
 };
 
 /**
@@ -20,18 +22,23 @@ enum : size_t {
  * gives an unspecified order, never an access outside the `n` elements.
  */
 void sort<T: ops::Ord>(T *data, size_t n) {
-    if (n <= SMALL_SORT) {
-        small_sort<T>(data, n);
-
+    if (n < 2) {
         return;
     }
 
-    // An input that is one run, non-descending or strictly descending, costs n - 1 comparisons and no partition.
+    // An input that is one run, non-descending or strictly descending, costs n - 1 comparisons and no partition;
+    // ipnsort's find_existing_run, a loop for each direction.
     bool descending = data[1] < data[0];
     size_t run = 2;
 
-    while (run < n && (descending ? data[run] < data[run - 1] : !(data[run] < data[run - 1]))) {
-        run++;
+    if (descending) {
+        while (run < n && data[run] < data[run - 1]) {
+            run++;
+        }
+    } else {
+        while (run < n && !(data[run] < data[run - 1])) {
+            run++;
+        }
     }
 
     if (run == n) {
@@ -102,22 +109,26 @@ void heapsort<T: ops::Ord>(T *data, size_t n) {
 }
 
 /**
- * Sorts the `n` elements at `data` ascending by `<` by insertion, in O(n²): `sort`'s step for ranges of up to
- * `SMALL_SORT` elements.
+ * Sorts the `n` elements at `data` ascending by `<`: up to `SMALL_SORT` elements by sorting networks, insertion and a
+ * merge of the two halves, as ipnsort's small_sort_network does, else, or when `SMALL_SORT` elements would take more
+ * than `SMALL_SORT_STACK` bytes, by insertion. `quicksort`'s step for short ranges.
  */
 void small_sort<T: ops::Ord>(T *data, size_t n) {
-    for (size_t i = 1; i < n; i++) {
-        if (data[i] < data[i - 1]) {
-            T held = data[i];
-            size_t j = i;
+    if (n > SMALL_SORT || sizeof(T) > SMALL_SORT_STACK / SMALL_SORT) {
+        insertion_sort<T>(data, n, 1);
 
-            do {
-                data[j] = data[j - 1];
-                j--;
-            } while (j > 0 && held < data[j - 1]);
+        return;
+    }
 
-            data[j] = held;
-        }
+    // From 18 elements, ipnsort's point for merging, each half is sorted on its own and the halves are merged; below,
+    // the whole range at once.
+    bool halves = n >= 18;
+    size_t half = n / 2;
+    presort<T>(data, halves ? half : n);
+
+    if (halves) {
+        presort<T>(data + half, n - half);
+        merge_halves<T>(data, n);
     }
 }
 
@@ -142,7 +153,7 @@ void quicksort<T: ops::Ord>(T *data, size_t n, const T *ancestor, size_t limit) 
         T *pivot = pseudo_median<T>(data, data + n8 * 4, data + n8 * 7, n8);    // ipnsort's samples at 0, 4/8 and 7/8
         bool equal = ancestor != nullptr && !(*ancestor < *pivot);    // pivot == ancestor, the smallest here
         swap<T>(data, pivot);
-        size_t k = equal ? partition_not_greater<T>(data + 1, n - 1, data) : partition_less<T>(data + 1, n - 1, data);
+        size_t k = equal ? partition<T>(data + 1, n - 1, data, true) : partition<T>(data + 1, n - 1, data, false);
         swap<T>(data, data + k);
 
         if (!equal) {
@@ -187,51 +198,153 @@ T *median3<T: ops::Ord>(T *a, T *b, T *c) {
 }
 
 /**
- * Moves the elements of the `n` ≥ 1 at `v` that are less than `*pivot`, which lies outside them, to the front, and
- * returns how many there are: the branchless cyclic Lomuto partition, which moves each element twice. A step of `sort`.
+ * Moves the elements of the `n` ≥ 1 at `v` that are less than `*pivot`, or not greater when `not_greater`, to the
+ * front, and returns how many there are; `*pivot` lies outside them. The branchless cyclic Lomuto partition, which
+ * moves each element twice; `quicksort` calls it with a constant `not_greater`, so each call site gets its own loop. A
+ * step of `sort`.
  */
-size_t partition_less<T: ops::Ord>(T *v, size_t n, const T *pivot) {
-    T saved = v[0];    // v[0] becomes the gap that each step fills
-    T *gap = v;
-    size_t lt = 0;
+inline size_t partition<T: ops::Ord>(T *v, size_t n, const T *pivot, bool not_greater) {
+    T p = *pivot;      // a local: a store into v could change *pivot, so the compiler would load it again each step
+    T saved = v[0];    // v[0] becomes the gap, always just left of right, that each step fills
+    T *end = v + n;
+    size_t count = 0;
 
-    for (size_t r = 1; r < n; r++) {
-        bool less = v[r] < *pivot;
-        *gap = v[lt];
-        v[lt] = v[r];
-        gap = &v[r];
-        lt += less;
+    for (T *right = v + 1; right < end; right++) {
+        bool front = not_greater ? !(p < *right) : *right < p;
+        right[-1] = v[count];
+        v[count] = *right;
+        count += front;
     }
 
-    bool less = saved < *pivot;
-    *gap = v[lt];
-    v[lt] = saved;
+    bool front = not_greater ? !(p < saved) : saved < p;
+    end[-1] = v[count];
+    v[count] = saved;
 
-    return lt + less;
+    return count + front;
 }
 
 /**
- * Moves the elements of the `n` ≥ 1 at `v` that are not greater than `*pivot`, which lies outside them, to the front,
- * and returns how many there are, as `partition_less` does. A step of `sort`.
+ * Sorts the `n` elements at `data` by insertion, its first `sorted` ≥ 1 already sorted, in O(n²): `small_sort`'s step
+ * after its networks, and for ranges it does not take. A step of `sort`.
  */
-size_t partition_not_greater<T: ops::Ord>(T *v, size_t n, const T *pivot) {
-    T saved = v[0];    // v[0] becomes the gap that each step fills
-    T *gap = v;
-    size_t le = 0;
+void insertion_sort<T: ops::Ord>(T *data, size_t n, size_t sorted) {
+    for (size_t i = sorted; i < n; i++) {
+        if (data[i] < data[i - 1]) {
+            T held = data[i];
+            size_t j = i;
 
-    for (size_t r = 1; r < n; r++) {
-        bool not_greater = !(*pivot < v[r]);
-        *gap = v[le];
-        v[le] = v[r];
-        gap = &v[r];
-        le += not_greater;
+            do {
+                data[j] = data[j - 1];
+                j--;
+            } while (j > 0 && held < data[j - 1]);
+
+            data[j] = held;
+        }
+    }
+}
+
+/**
+ * Sorts the `n` ≤ 17 elements at `data`: its first 13 or 9 by a network when it has that many, the rest by insertion.
+ * A step of `sort`.
+ */
+void presort<T: ops::Ord>(T *data, size_t n) {
+    size_t sorted = 1;
+
+    if (n >= 13) {
+        network13<T>(data);
+        sorted = 13;
+    } else if (n >= 9) {
+        network9<T>(data);
+        sorted = 9;
     }
 
-    bool not_greater = !(*pivot < saved);
-    *gap = v[le];
-    v[le] = saved;
+    insertion_sort<T>(data, n, sorted);
+}
 
-    return le + not_greater;
+/**
+ * Sorts the 13 elements at `v` by the optimal network of 45 comparators that ipnsort's sort13_optimal uses. Not inline:
+ * inlined beside `network9`, the compiler merges their last comparators into one block with indices in registers.
+ */
+[[gnu::noinline]] void network13<T: ops::Ord>(T *v) {
+    static const uint8_t PAIRS[45][2] = {
+        {0, 12}, {1, 10}, {2, 9}, {3, 7}, {5, 11}, {6, 8}, {1, 6}, {2, 3}, {4, 11}, {7, 9}, {8, 10}, {0, 4},
+        {1, 2}, {3, 6}, {7, 8}, {9, 10}, {11, 12}, {4, 6}, {5, 9}, {8, 11}, {10, 12}, {0, 5}, {3, 8}, {4, 7},
+        {6, 11}, {9, 10}, {0, 1}, {2, 5}, {6, 9}, {7, 8}, {10, 11}, {1, 3}, {2, 4}, {5, 6}, {9, 10}, {1, 2},
+        {3, 4}, {5, 7}, {6, 8}, {2, 3}, {4, 5}, {6, 7}, {8, 9}, {3, 4}, {5, 6},
+    };
+
+#pragma clang loop unroll(full)
+    for (size_t i = 0; i < sizeof(PAIRS) / sizeof(PAIRS[0]); i++) {
+        swap_if_less<T>(&v[PAIRS[i][0]], &v[PAIRS[i][1]]);
+    }
+}
+
+/** Sorts the 9 elements at `v` by the optimal network of 25 comparators of ipnsort's sort9_optimal; see `network13`. */
+[[gnu::noinline]] void network9<T: ops::Ord>(T *v) {
+    static const uint8_t PAIRS[25][2] = {
+        {0, 3}, {1, 7}, {2, 5}, {4, 8}, {0, 7}, {2, 4}, {3, 8}, {5, 6}, {0, 2}, {1, 3}, {4, 5}, {7, 8}, {1, 4},
+        {3, 6}, {5, 7}, {0, 1}, {2, 4}, {3, 5}, {6, 8}, {2, 3}, {4, 5}, {6, 7}, {1, 2}, {3, 4}, {5, 6},
+    };
+
+#pragma clang loop unroll(full)
+    for (size_t i = 0; i < sizeof(PAIRS) / sizeof(PAIRS[0]); i++) {
+        swap_if_less<T>(&v[PAIRS[i][0]], &v[PAIRS[i][1]]);
+    }
+}
+
+/** Puts `*a` and `*b` in order, the smaller in `*a`, with selects in place of a branch. A step of `sort`. */
+inline void swap_if_less<T: ops::Ord>(T *a, T *b) {
+    bool swapped = *b < *a;
+    T *low = __builtin_unpredictable(swapped) ? b : a;
+    T *high = __builtin_unpredictable(swapped) ? a : b;
+    T held = *high;
+    *a = *low;
+    *b = held;
+}
+
+/**
+ * Merges the sorted halves of the `n` ≤ `SMALL_SORT` elements at `data`, the first `n / 2` and the rest, through a
+ * stack buffer, taking from both ends at once: ipnsort's bidirectional merge. Ends that do not meet, which only an
+ * order that is not total causes, leave the halves as they are, so the elements are only rearranged. Not inline: the
+ * buffer is then on the stack once, not in each nested `quicksort` that `small_sort` is inlined into. A step of `sort`.
+ */
+[[gnu::noinline]] void merge_halves<T: ops::Ord>(T *data, size_t n) {
+    T merged[SMALL_SORT];
+    size_t half = n / 2;
+    const T *left = data;
+    const T *right = data + half;
+    const T *left_end = data + half;    // one past the element the back end takes next from each half
+    const T *right_end = data + n;
+    T *front = merged;
+    T *back = merged + n;
+
+    for (size_t i = 0; i < half; i++) {
+        bool take_right = *right < *left;
+        *front = *(take_right ? right : left);
+        front++;
+        right += take_right;
+        left += !take_right;
+        bool take_left = right_end[-1] < left_end[-1];
+        back--;
+        *back = *(take_left ? left_end - 1 : right_end - 1);
+        left_end -= take_left;
+        right_end -= !take_left;
+    }
+
+    if (n % 2 != 0) {
+        bool from_left = left < left_end;
+        *front = *(from_left ? left : right);
+        left += from_left;
+        right += !from_left;
+    }
+
+    if (left != left_end || right != right_end) {
+        return;    // the order is not total: the halves stay
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        data[i] = merged[i];
+    }
 }
 
 /** Swaps `*a` and `*b`. A step of `sort`. */

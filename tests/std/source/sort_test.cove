@@ -2,8 +2,8 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::sort (docs/std/sort.md): sort, search, heapsort and quicksort at its depth limit against qsort, on patterns,
-// structs, Str and an order that is not total.
+// std::sort (docs/std/sort.md): sort, search, heapsort, small_sort, its networks and quicksort at its depth limit
+// against qsort, on patterns, structs, Str and an order that is not total.
 import std::sort;
 import std::string { Str };
 import std::ops;
@@ -19,6 +19,10 @@ enum : size_t {
     MEDIUM = 1000,          // a length whose parts stay above SMALL_SORT for two levels, so each limit reaches heapsort
     PAIRS = 1000,           // the pairs sorted, with keys in 0..99, so each key repeats about ten times
     CHAOS_MAX = 2000,       // the chaotic inputs' longest length, many times SMALL_SORT, so quicksort recurses
+    SMALL_MAX = 40,         // small_sort's longest input here: past SMALL_SORT (32), so its insertion path runs too
+    RECORDS = 1000,         // the records sorted: many times SMALL_SORT, so quicksort hands small_sort many ranges
+    POOL = 65536,           // the short benchmark's pool, 2^16 ints, so its chunks repeat only after 2,184 sorts
+    CHUNK = 30,             // the short benchmark's length: below SMALL_SORT, so small_sort merges two halves
     GUARDS = 4,             // the guard elements on each side of a chaotic input
     NONE = SIZE_MAX,        // no length: every length sorted as qsort does
 };
@@ -125,6 +129,75 @@ static size_t first_short_length_unlike_qsort(Pattern pattern) {
     test::check(sorts_like_qsort(LARGE, ORGAN_PIPE));
 }
 
+/** The first length up to `SMALL_MAX` at which `small_sort` differs from `qsort` on `pattern`, `NONE` if none. */
+static size_t first_small_length_unlike_qsort(Pattern pattern) {
+    for (size_t n = 0; n <= SMALL_MAX; n++) {
+        prepare(n, pattern);
+        sort::small_sort<int>(output, n);
+
+        if (!output_is_expected(n)) {
+            return n;
+        }
+    }
+
+    return NONE;
+}
+
+[[test]] void small_sort_sorts_every_short_length() {
+    test::equal<size_t>(first_small_length_unlike_qsort(RANDOM), NONE);
+    test::equal<size_t>(first_small_length_unlike_qsort(BELOW_2), NONE);
+    test::equal<size_t>(first_small_length_unlike_qsort(BELOW_3), NONE);
+    test::equal<size_t>(first_small_length_unlike_qsort(BELOW_100), NONE);
+    test::equal<size_t>(first_small_length_unlike_qsort(ASCENDING), NONE);
+    test::equal<size_t>(first_small_length_unlike_qsort(DESCENDING), NONE);
+    test::equal<size_t>(first_small_length_unlike_qsort(ORGAN_PIPE), NONE);
+}
+
+/**
+ * The first input of `width` 0s and 1s, as the bits of a number, that `network9` (`width` 9) or `network13` (13) leaves
+ * unsorted, `NONE` if none; by the 0-1 principle a network that sorts every such input sorts every input.
+ */
+static size_t first_unsorted_bits(size_t width) {
+    uint8_t v[13];
+
+    for (size_t bits = 0; bits < (size_t)1 << width; bits++) {
+        for (size_t i = 0; i < width; i++) {
+            v[i] = (uint8_t)(bits >> i & 1);
+        }
+
+        if (width == 9) {
+            sort::network9<uint8_t>(v);
+        } else {
+            sort::network13<uint8_t>(v);
+        }
+
+        for (size_t i = 1; i < width; i++) {
+            if (v[i] < v[i - 1]) {
+                return bits;
+            }
+        }
+    }
+
+    return NONE;
+}
+
+[[test]] void networks_sort_every_input() {
+    test::equal<size_t>(first_unsorted_bits(9), NONE);
+    test::equal<size_t>(first_unsorted_bits(13), NONE);
+
+    int v[13];
+
+    for (size_t i = 0; i < 13; i++) {
+        v[i] = (int)(12 - i);
+    }
+
+    sort::network13<int>(v);
+
+    for (size_t i = 0; i < 13; i++) {
+        test::checkf(v[i] == (int)i, "element %zu", i);
+    }
+}
+
 [[test]] void no_element_and_one_element() {
     int one[1] = { 7 };
 
@@ -203,6 +276,61 @@ static void fill_pairs(Pair *pairs) {
     test::equal<int>(memcmp(first, second, sizeof(first)), 0);
 }
 
+/**
+ * Padding that makes `Record<Wide>` 160 bytes, wider than `SMALL_SORT_STACK / SMALL_SORT`, so `small_sort`
+ * insertion-sorts it.
+ */
+struct Wide {
+    char bytes[152];    // 152: past small_sort's 128 with the two keys
+}
+
+/** Padding that makes `Record<Narrow>` 32 bytes, as the plan's measured records, which `small_sort`'s networks take. */
+struct Narrow {
+    char bytes[24];    // 24: 32 bytes with the two keys
+}
+
+/** A record of the width `P` gives, ordered by `key`. */
+struct Record<P> {
+    int key;     // the order
+    P pad;       // the record's width
+    int tail;    // a copy of key, so a record moved in parts shows
+}
+
+impl<P> ops::Ord for Record<P> {
+    /** Negative, 0 or positive as this record's key is below, equal to or above `other`'s. */
+    int compare(const Self *other) const { return (self.key > other.key) - (self.key < other.key); }
+}
+
+/** Whether `sort` orders `RECORDS` records at `records`, with random keys, as `qsort` orders the keys, each whole. */
+static bool records_sort_like_qsort<P>(Record<P> *records) {
+    prepare(RECORDS, RANDOM);
+
+    for (size_t i = 0; i < RECORDS; i++) {
+        records[i] = (Record<P>){};
+        records[i].key = input[i];
+        records[i].tail = input[i];
+    }
+
+    sort::sort<Record<P>>(records, RECORDS);
+
+    for (size_t i = 0; i < RECORDS; i++) {
+        if (records[i].tail != records[i].key) {
+            return false;
+        }
+
+        output[i] = records[i].key;
+    }
+
+    return output_is_expected(RECORDS);
+}
+
+[[test]] void large_and_small_records_sort_whole() {
+    static Record<Wide> wide[RECORDS];
+    static Record<Narrow> narrow[RECORDS];
+    test::check(records_sort_like_qsort<Wide>(wide));
+    test::check(records_sort_like_qsort<Narrow>(narrow));
+}
+
 [[test]] void views_sort_and_search_by_bytes() {
     Str words[] = { "pear", "fig", "apple", "app", "" };
     sort::sort<Str>(words, 5);
@@ -244,9 +372,9 @@ impl ops::Ord for Chaos {
 }
 
 /**
- * Sorts `n` chaotic elements, then quicksorts them with one level before heapsort, then heapsorts them, between
- * `GUARDS` guards on each side in `buffer`, and checks that the guards are unchanged and each id is there once; `seen`
- * holds a flag per id.
+ * Sorts `n` chaotic elements, then quicksorts them with one level before heapsort, then heapsorts them, then, up to
+ * `SMALL_MAX` elements, small-sorts them, between `GUARDS` guards on each side in `buffer`, and checks that the guards
+ * are unchanged and each id is there once; `seen` holds a flag per id.
  */
 static void check_chaos(Chaos *buffer, bool *seen, size_t n) {
     Chaos *data = buffer + GUARDS;
@@ -263,6 +391,10 @@ static void check_chaos(Chaos *buffer, bool *seen, size_t n) {
     sort::sort<Chaos>(data, n);
     sort::quicksort<Chaos>(data, n, nullptr, 1);
     sort::heapsort<Chaos>(data, n);
+
+    if (n <= SMALL_MAX) {
+        sort::small_sort<Chaos>(data, n);
+    }
 
     for (size_t i = 0; i < GUARDS; i++) {
         test::checkf(buffer[i].id == -1 && data[n + i].id == -1, "guard %zu of length %zu", i, n);
@@ -284,6 +416,11 @@ static void check_chaos(Chaos *buffer, bool *seen, size_t n) {
     static bool seen[CHAOS_MAX];
 
     for (size_t n = 0; n <= CHAOS_MAX; n += 7) {    // 7: a step that reaches lengths of every residue mod 8
+        check_chaos(buffer, seen, n);
+    }
+
+    // Every length small_sort takes, so that 18 to 32 reach merge_halves with ends that do not meet.
+    for (size_t n = 0; n <= SMALL_MAX; n++) {
         check_chaos(buffer, seen, n);
     }
 }
@@ -337,6 +474,27 @@ static bool search_gives(const int *data, size_t n, int key, size_t at, bool fou
                 sort::sort<int>(output, LARGE);
             } else {
                 qsort(output, LARGE, sizeof(int), by_value);
+            }
+
+            bench::keep(output);
+        }
+    }
+}
+
+[[bench]] void sorts_30_ints() {
+    prepare(POOL, RANDOM);
+    bench::Bench b = bench::compare("sort::sort<int>", "qsort");
+    size_t at = 0;
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t i = 0; i < n; i++) {
+            at = at + 2 * CHUNK > POOL ? 0 : at + CHUNK;    // the next chunk, so no sort sees its input twice in a row
+            memcpy(output, input + at, CHUNK * sizeof(int));
+
+            if (b.variant() == 0) {
+                sort::sort<int>(output, CHUNK);
+            } else {
+                qsort(output, CHUNK, sizeof(int), by_value);
             }
 
             bench::keep(output);
