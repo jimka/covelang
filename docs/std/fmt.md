@@ -108,15 +108,8 @@ A caller who needs a C or Cove float literal, where `100` would be an integer, c
 | `append_*` | the `format_` function into a buffer on the stack, then `String::append`, which allocates only to grow, doubling |
 | importing `std::fmt` | the table links into the executable unless link-time optimization drops it unused, as the release profile's default `lto = true` does; nothing runs at startup |
 
-Against `snprintf`, `cove test --bench --filter against_snprintf` in the repository's `tests/std` printed, with clang
-20 on one machine, for 1,024 integers of every length and 1,024 doubles of random bits:
-
-```console
-format_int                       5.08 ns/op  ±0.3%
-snprintf %lld                   27.07 ns/op  ±0.2%  5.33x format_int
-format_double                   16.53 ns/op  ±0.7%
-snprintf %.17g                 323.68 ns/op  ±1.7%  19.6x format_double
-```
+At default flags in [How std compares](../performance.md#results), `format_int` takes 5.62 ns where `snprintf`'s
+`%lld` takes 25.54, and `format_double` 16.33 ns where `%.17g` takes 306.36, each pair measured together.
 
 `%.17g` is the shortest format with which C's `printf` can promise that the text reads back, and it often writes more
 digits than needed: `0.10000000000000001` for `0.1`.
@@ -239,22 +232,15 @@ zero with no error.
 | --- | --- |
 | `parse_uint` | one pass; per digit a digit test and a 64×64→128-bit multiply-add; no allocation or locale; a compare of the base, and the base `assert` in builds with asserts |
 | `parse_int` | `parse_uint`'s, plus a sign test |
-| `parse_double` | one pass over the text, eight digits per step after the point (SWAR: a test and three multiplies); one 64×64→128-bit multiply against the table of powers of ten, a second when the first's low bits are all ones; no allocation, locale or floating-point instruction. More than 19 significant digits: a second such conversion, and when the two differ, the exact path: about 700 bytes of stack and big-integer arithmetic over the digits down to the halfway point's last, at most 768, about 0.5 µs for 781-digit texts near a halfway point, where glibc's `strtod` takes 1.0 µs |
+| `parse_double` | one pass over the text, eight digits per step after the point (SWAR: a test and three multiplies); one 64×64→128-bit multiply against the table of powers of ten, a second when the first's low bits are all ones; no allocation, locale or floating-point instruction. More than 19 significant digits: a second such conversion, and when the two differ, the exact path: about 700 bytes of stack and big-integer arithmetic over the digits down to the halfway point's last, at most 768, about 0.5 µs for 781-digit texts near a halfway point, where glibc's `strtod` took 1.0 µs, in plan `std-parsing-follow-ups`'s measurements (2026-12-05) |
 | `parse_float` | as `parse_double`, with at most 113 digits on the exact path |
 | importing `std::fmt` | the table of powers of ten holds 667 powers, from 10^-342 to 10^324, 10,672 bytes, which parsing shares with formatting |
 
-Against `strtod` and `strtoll`, `cove test --bench --filter against_strto` in the repository's `tests/std` printed,
-with clang 20 on one machine, for 1,024 doubles of random bits written by `format_double`, 64 texts of 781 digits,
-each the exact halfway point between two doubles from 1e-300 to 1e270, and 1,024 integers of every length:
-
-```console
-parse_double                    19.63 ns/op  ±4.1%
-strtod                          96.37 ns/op  ±8.8%  4.91x parse_double
-parse_double 781 digits        489.17 ns/op  ±1.7%
-strtod 781 digits             1036.64 ns/op  ±2.4%  2.12x parse_double 781 digits
-parse_int                        9.63 ns/op  ±1.9%
-strtoll                         12.04 ns/op  ±2.3%  1.25x parse_int
-```
+At default flags in [How std compares](../performance.md#results), `parse_double` takes 14.95 ns where `strtod` takes
+87.35, and `parse_int` 10.92 ns where `strtoll` takes 11.99, each pair measured together. On 64 texts of 781 digits,
+each the exact halfway point between two doubles from 1e-300 to 1e270, `cove test --bench --filter against_strto` in
+the repository's `tests/std` gave `parse_double` 489.17 ns against `strtod`'s 1036.64 in plan
+`std-parsing-follow-ups`'s measurements (2026-12-05, clang 20).
 
 ### How parsing is checked
 

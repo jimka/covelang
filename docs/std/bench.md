@@ -58,8 +58,8 @@ static char text[4096];    // 4 KiB, a page: long enough that the search outweig
 }
 ```
 
-`cove test` runs `finds_the_first` and only compiles the benchmark; `cove test --bench` runs the benchmark. On one
-machine, with gcc 13:
+`cove test` runs `finds_the_first` and only compiles the benchmark; `cove test --bench` runs the benchmark. When
+plan `std-bench` was implemented (2026-11-27), with gcc 13, it printed:
 
 ```console
 $ cove test --bench

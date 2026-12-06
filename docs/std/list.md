@@ -148,8 +148,9 @@ Methods of `List<T>` and `SmallList<T, C>`. They are generic, so each module tha
   released. `free()` gives the block back to an arena only while it is the arena's latest allocation. Since `push`
   doubles, it can fail near the reservation's end where a smaller `reserve` would still fit.
 - A capacity type is any type whose size is the count: `Cap4` to `Cap32`, or your own `struct Cap12 { char n[12]; }`.
-  Choose it from the data: inline capacity helps only when most lists fit (measured with a research prototype: 8 inline
-  was 3.5 times faster than a `List` on the heap per list for graph adjacency lists, 4 inline only 1.76 times).
+  Choose it from the data: inline capacity helps only when most lists fit (measured with a prototype in the research
+  report `goose-performance`, 2026-11-21, Ryzen 9 7900: 8 inline was 3.5 times faster than a `List` on the heap per
+  list for graph adjacency lists, 4 inline only 1.76 times).
 - Elements of any alignment work: the containers pass `alignof(T)` to the allocator, and an element type aligned above
   `alignof(max_align_t)`, such as a 32-byte vector type or an `alignas(64)` struct, makes every growth on `mem::heap`
   allocate, copy and free, since `realloc` keeps only `malloc`'s alignment. An element type of size 0, a GNU extension,

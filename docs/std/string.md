@@ -132,21 +132,25 @@ Methods of `String`:
   fields, with length 0; write `Str s = "abc";`.
 - 22 bytes inline is what fits beside the allocator in 32 bytes, so a string of 23 to 30 bytes allocates where one of
   30 inline bytes would not: with gcc 13, building strings from three pieces of 1 to 12 bytes, a third of them past 22
-  bytes, took 1.7 times as long at `-O2` (1.5 times with LTO) as with 30 inline bytes and no allocator. A larger
+  bytes, took 1.7 times as long at `-O2` (1.5 times with LTO) as with 30 inline bytes and no allocator, in
+  plan `string-update`'s measurements (2026-11-23, gcc 13.3 and clang 18.1). A larger
   `String` was measured and not chosen ([rationale](../rationale.md#the-standard-library)).
 - `len()`, `capacity()`, `data()`, `as_str()`, `set_len()`, `append()` and `append_byte()` test bit 0 of `_alloc`
   with `__builtin_expect`, which hints that the bytes are inline: without the hint, clang made the test a conditional
-  move that read the heap fields over inline bytes just written, 1.5 to 4 times slower on short strings.
+  move that read the heap fields over inline bytes just written, 1.5 to 4 times slower on short strings in
+  plan `string-update`'s measurements (2026-11-23, gcc 13.3 and clang 18.1).
 - `append` reads bit 0 once and stores the terminator before `memcpy`, and `append_byte` writes each layout's own
   fields after one test of the bit. A `char` store may change `_alloc` as far as the C compiler knows, so it otherwise
   tests the bit again after each store, and a terminator stored after `memcpy` had its address loaded again after the
   call, which held back the next `append`. With gcc 13 and clang 18 at `-O2`, building a long string from short
   pieces got 1.5 times faster, `append_byte` into a long string 1.8 times, and short appends with clang 1.25 to 1.55
-  times; no row measured got more than 6% slower.
+  times, in the research report `string-performance` (2026-11-23, Ryzen 9 7900); no row measured got more than 6%
+  slower in plan `string-append`'s measurements (2026-11-24, Ryzen 9 7900).
 - When `append` grows, it rounds the capacity up so that the block, with its terminator, is 8 bytes short of a
   multiple of 16 on 64-bit targets: from its inline bytes a `String` grows to 55, then 119, 247 and so on, rather than
   44, 88, 176. glibc's `malloc` gives a request a chunk of a multiple of 16 bytes and keeps 8 of it, so it would give
-  a block of 45 bytes room for 56 anyway; the rounding turns those bytes into capacity. Measured with glibc 2.39, a
+  a block of 45 bytes room for 56 anyway; the rounding turns those bytes into capacity. Measured with glibc 2.39 in the
+  research report `string-performance` (2026-11-23, Ryzen 9 7900), a
   string that grows once takes the same memory, and strings built from pieces take 4 to 9% less. The rounding is a
   constant, not a question to the allocator, so with another allocator it only adds up to 15 bytes. `reserve(n)` stays
   exact.
@@ -160,8 +164,9 @@ A `String` that stays within 22 bytes calls no allocator, and one allocated once
 pays for that one allocation. What costs is a fresh `String` for each item of a loop that grows past 22 bytes:
 each one allocates, may grow, and is freed. In loops that did nothing else, paths split and joined took 1.4 to 1.7
 times as long as the same work written with the fixes below, and log lines built from six pieces 3 to 5 times, and
-nothing in the code shows it. A program that also does other work loses a smaller share. The figures are from
-`research/string-performance.md` in the Cove repository, with gcc 13, clang 18 and glibc 2.39.
+nothing in the code shows it. A program that also does other work loses a smaller share. The figures in this section
+are from `research/string-performance.md` in the Cove repository, measured on 2026-11-23 on a Ryzen 9 7900 with gcc 13,
+clang 18 and glibc 2.39.
 
 - **Clear and reuse.** Keep one `String` outside the loop and call `clear()` for each item: it keeps its
   capacity, so after the first items nothing is allocated.
