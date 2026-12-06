@@ -30,11 +30,18 @@
 #   tools/fmt/gen_pow10.py  with python3, must write lib/std/fmt/pow10.cove as it is committed
 #   README.md, docs/*.md, docs/std/*.md  every fence names its language, and each whole-file ```cove block compiles
 #   mkdocs.yml   with MKDOCS set, `mkdocs build --strict` must succeed (make test sets it once `make docs` has run)
+#
+# A report of the AddressSanitizer that a debug_checked cove is built with ends cove by a signal, which every check here
+# counts as a failure, so an error test or a skip no longer takes ASan's exit status 1 for the failure it expects;
+# `fails` of tests/project/lib.sh, which a signal may satisfy, tells the report by its text.
 
 set -u
 
 # The developer's own module search path, pkg-config program, UBSan and QEMU options must not change the results.
 unset COVE_PATH COVE_HOME PKG_CONFIG UBSAN_OPTIONS "${!QEMU_@}"
+# ASan's abort_on_error=1 makes its report end cove by SIGABRT. It comes after the developer's own ASAN_OPTIONS, which
+# stay, as a later option wins; the generated programs are not built with ASan and do not read it.
+export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}abort_on_error=1"
 
 COVE=$(realpath "$1")
 cd "$(dirname "$0")/.."
@@ -148,9 +155,8 @@ done
 
 for expected in tests/deps/*.expected; do
     name="deps/$(basename "$expected" .expected)"
-    "$COVE" deps "tests/run/$(basename "$expected" .expected)/main.cove" >"$TMP/actual" 2>"$TMP/stderr"
-
-    if diff "$TMP/actual" "$expected" >>"$TMP/stderr"; then
+    if "$COVE" deps "tests/run/$(basename "$expected" .expected)/main.cove" >"$TMP/actual" 2>"$TMP/stderr" &&
+        diff "$TMP/actual" "$expected" >>"$TMP/stderr"; then
         pass=$((pass + 1))
     else
         report_failure "$name"
@@ -281,12 +287,16 @@ for options in "" "--release"; do
     name="simdutf ${options:-debug}"
 
     # $options is unquoted on purpose: it holds zero or more separate options.
-    if (cd "$TMP/simdutf" && "$COVE" test $options -Werror "${STRICT_C[@]}") </dev/null >"$TMP/stderr" 2>&1 &&
-        [[ $(tail -n 1 "$TMP/stderr") =~ ^([1-9][0-9]*)\ passed,\ 0\ failed,\ 0\ skipped$ ]] &&
+    (cd "$TMP/simdutf" && "$COVE" test $options -Werror "${STRICT_C[@]}") </dev/null >"$TMP/stderr" 2>&1
+    status=$?
+
+    if [ $status -eq 0 ] && [[ $(tail -n 1 "$TMP/stderr") =~ ^([1-9][0-9]*)\ passed,\ 0\ failed,\ 0\ skipped$ ]] &&
         simdutf_tests=${simdutf_tests:-${BASH_REMATCH[1]}} && ((BASH_REMATCH[1] == simdutf_tests)); then
         pass=$((pass + 1))
-    # The debug run, the first, fails this way where pkg-config finds no simdutf that meets raw's import line.
-    elif [ -z "$options" ] && grep -q "cannot get the flags of package 'simdutf'" "$TMP/stderr"; then
+    # The debug run, the first, fails this way where pkg-config finds no simdutf that meets raw's import line; a crash
+    # after that report is a failure.
+    elif [ -z "$options" ] && [ $status -lt $FIRST_SIGNAL_STATUS ] &&
+        grep -q "cannot get the flags of package 'simdutf'" "$TMP/stderr"; then
         report_skip simdutf "std::text::simdutf is not tested: $(sed -n "s/^cove: error: \(cannot get the flags of package 'simdutf'.*\)/\1/p" "$TMP/stderr"); 'make simdutf' builds it (docs/build.md)"
         break
     else
