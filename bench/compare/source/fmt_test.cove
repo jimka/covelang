@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::fmt's format_int, format_double, parse_int and parse_double on 1,024 numbers against the C library's snprintf,
-// strtoll and strtod, C++'s to_chars and from_chars, and Rust's itoa, zmij, Display, Debug and str::parse
-// (docs/performance.md).
+// strtoll and strtod, C++'s to_chars and from_chars, Rust's itoa, zmij, Display, Debug and str::parse, and Zig's
+// fmt.printInt, fmt.float.render, fmt.parseInt and fmt.parseFloat (docs/performance.md).
 import harness;
 import foreign;
 import std::fmt;
@@ -138,6 +138,7 @@ static void c_parse_double(Inputs *in, size_t n) {
     harness::measure("format_int", std_format_int, "to_chars (C++)", cxx_format_int);
     harness::measure("format_int", std_format_int, "itoa (Rust)", rust_format_int_itoa);
     harness::measure("format_int", std_format_int, "Display (Rust)", rust_format_int_display);
+    harness::measure("format_int", std_format_int, "fmt.printInt (Zig)", zig_format_int);
 }
 
 [[bench]] void formats_doubles() {
@@ -146,6 +147,7 @@ static void c_parse_double(Inputs *in, size_t n) {
     harness::measure("format_double", std_format_double, "to_chars (C++)", cxx_format_double);
     harness::measure("format_double", std_format_double, "zmij (Rust)", rust_format_double_zmij);
     harness::measure("format_double", std_format_double, "Debug (Rust)", rust_format_double_debug);
+    harness::measure("format_double", std_format_double, "fmt.float.render (Zig)", zig_format_double);
 }
 
 [[bench]] void parses_integers() {
@@ -153,6 +155,7 @@ static void c_parse_double(Inputs *in, size_t n) {
     harness::measure("parse_int", std_parse_int, "strtoll (C)", c_parse_int);
     harness::measure("parse_int", std_parse_int, "from_chars (C++)", cxx_parse_int);
     harness::measure("parse_int", std_parse_int, "str::parse (Rust)", rust_parse_int);
+    harness::measure("parse_int", std_parse_int, "fmt.parseInt (Zig)", zig_parse_int);
 }
 
 [[bench]] void parses_doubles() {
@@ -160,6 +163,7 @@ static void c_parse_double(Inputs *in, size_t n) {
     harness::measure("parse_double", std_parse_double, "strtod (C)", c_parse_double);
     harness::measure("parse_double", std_parse_double, "from_chars (C++)", cxx_parse_double);
     harness::measure("parse_double", std_parse_double, "str::parse (Rust)", rust_parse_double);
+    harness::measure("parse_double", std_parse_double, "fmt.parseFloat (Zig)", zig_parse_double);
 }
 
 /** The cases of the same-answer tests: a loop run with n gives the answer of item n - 1. */
@@ -168,8 +172,9 @@ static const size_t COUNTS[] = { 1, 2, 64, 1024 };
 [[test]] void formats_integers_alike() {
     harness::prepare();
     Inputs *in = &harness::inputs;
-    const char *names[] = { "format_int", "snprintf", "to_chars", "itoa", "Display" };
-    Loop loops[] = { std_format_int, c_format_int, cxx_format_int, rust_format_int_itoa, rust_format_int_display };
+    const char *names[] = { "format_int", "snprintf", "to_chars", "itoa", "Display", "fmt.printInt" };
+    Loop loops[] = { std_format_int, c_format_int, cxx_format_int, rust_format_int_itoa, rust_format_int_display,
+                     zig_format_int };
 
     for (size_t c = 0; c < sizeof(COUNTS) / sizeof(COUNTS[0]); c++) {
         char ours[fmt::BUFFER_SIZE + 1] = {};    // 1: the null after std's text, which loops[0] writes first
@@ -190,9 +195,9 @@ static const size_t COUNTS[] = { 1, 2, 64, 1024 };
 [[test]] void formats_doubles_alike() {
     harness::prepare();
     Inputs *in = &harness::inputs;
-    const char *names[] = { "format_double", "snprintf", "to_chars", "zmij", "Debug" };
+    const char *names[] = { "format_double", "snprintf", "to_chars", "zmij", "Debug", "fmt.float.render" };
     Loop loops[] = { std_format_double, c_format_double, cxx_format_double, rust_format_double_zmij,
-                     rust_format_double_debug };
+                     rust_format_double_debug, zig_format_double };
 
     for (size_t c = 0; c < sizeof(COUNTS) / sizeof(COUNTS[0]); c++) {
         for (size_t k = 0; k < sizeof(loops) / sizeof(loops[0]); k++) {
@@ -208,17 +213,17 @@ static const size_t COUNTS[] = { 1, 2, 64, 1024 };
 [[test]] void parses_alike() {
     harness::prepare();
     Inputs *in = &harness::inputs;
-    const char *names[] = { "parse_int", "strtoll", "from_chars", "str::parse",
-                            "parse_double", "strtod", "from_chars", "str::parse" };
-    Loop loops[] = { std_parse_int, c_parse_int, cxx_parse_int, rust_parse_int,
-                     std_parse_double, c_parse_double, cxx_parse_double, rust_parse_double };
+    const char *names[] = { "parse_int", "strtoll", "from_chars", "str::parse", "fmt.parseInt",
+                            "parse_double", "strtod", "from_chars", "str::parse", "fmt.parseFloat" };
+    Loop loops[] = { std_parse_int, c_parse_int, cxx_parse_int, rust_parse_int, zig_parse_int,
+                     std_parse_double, c_parse_double, cxx_parse_double, rust_parse_double, zig_parse_double };
 
     for (size_t c = 0; c < sizeof(COUNTS) / sizeof(COUNTS[0]); c++) {
         size_t n = COUNTS[c];
 
         for (size_t k = 0; k < sizeof(loops) / sizeof(loops[0]); k++) {
-            // The first four parse integers, the rest doubles.
-            uint64_t expected = k < 4 ? (uint64_t)in.integers[n - 1] : bits_of(in.doubles[n - 1]);
+            // The first five parse integers, the rest doubles.
+            uint64_t expected = k < 5 ? (uint64_t)in.integers[n - 1] : bits_of(in.doubles[n - 1]);
             harness::run(loops[k], n);
             test::checkf(in.result == expected, "%s, n %zu: %llx, not %llx", names[k], n,
                          (unsigned long long)in.result, (unsigned long long)expected);

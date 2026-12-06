@@ -4,11 +4,13 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 """
-Measures std against C, C++ and Rust doing the same work and prints the results as Markdown (docs/performance.md):
-`run.py <cove> <clang++> <clang 22 cove>`, which `make bench-compare` runs. It checks the dependencies, builds the C++
-and Rust contenders, runs the same-answer tests, then the benchmarks, of each variant of each flag set in the release
-build that is measured, and prints a header and one table per flag set on standard output; build steps and cove's output
-go to standard error. It needs no network and only Python's standard library.
+Measures std against C, C++, Rust and Zig doing the same work and prints the results as Markdown
+(docs/performance.md): `run.py --check <clang++>`, then `run.py <cove> <clang++> <clang 22 cove>`, which
+`make bench-compare` runs. The first checks the dependencies before the clang 22 cove is built and exits. The second
+checks them again, builds the C++, Rust and Zig contenders, runs the same-answer tests, then the benchmarks, of each
+variant of each flag set in the release build that is measured, and prints a header and one table per flag set on
+standard output; build steps and cove's output go to standard error. It needs no network and only Python's standard
+library.
 """
 
 import datetime
@@ -30,6 +32,11 @@ RAPIDHASH_SHA256: str = "de0a6acd5e7901470f348c6de4634be076f39c4dc190e02e724eaff
 RAPIDHASH_COMMIT: str = "1ae7842f59f25929a338e5a76e3fa350673e48e1"
 CXX_FLAGS: list[str] = ["-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror"]  # -O2, as Cove's release profile
 LLVM20_TOOLCHAIN: str = "1.89"  # the last Rust release on LLVM 20 (20.1.7), for the Rust LLVM 20 columns
+ZIG_NAME: str = os.environ.get("ZIG", "zig")  # make bench-compare passes its ZIG
+# A path is made absolute here, at the repository root where make runs this script, since zig runs in bench/compare.
+ZIG: str = os.path.abspath(ZIG_NAME) if os.sep in ZIG_NAME else ZIG_NAME
+ZIG_VERSION: str = "0.17.1"  # zig/compare.zig is written against this release's standard library
+ZIG_FLAGS: list[str] = ["-OReleaseFast", "-fPIC", "-lc"]  # LLVM -O3, no safety checks; a PIE links it; c_allocator
 # The /proc/cpuinfo flags that -march=x86-64-v3 -mpclmul lets the compiler use, as tests/run.sh lists them.
 V3_CPU_FLAGS: list[str] = (
     "cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3 avx avx2 bmi1 bmi2 f16c fma abm movbe xsave pclmulqdq".split()
@@ -43,12 +50,13 @@ RUNS: list[str] = ["O2", "O3", "clang22", "rust20"]  # the variants measured per
 
 class FlagSet(NamedTuple):
     """
-    Target flags for every language: a name, Cove's and C++'s flags, and Rust's RUSTFLAGS.
+    Target flags for every language: a name, Cove's and C++'s flags, Rust's RUSTFLAGS and Zig's -mcpu.
     """
 
     name: str
     cflags: list[str]
     rustflags: str
+    zigcpu: str
 
 
 class Pair(NamedTuple):
@@ -88,7 +96,7 @@ def output_of(command: list[str]) -> str:
     return subprocess.run(command, cwd=HERE, capture_output=True, text=True, check=True).stdout
 
 
-def check_dependencies(cxx: str, cove22: str) -> None:
+def check_dependencies(cxx: str) -> None:
     """
     Stops at the first dependency missing, with what is missing and the fix, before anything is built.
     """
@@ -97,7 +105,7 @@ def check_dependencies(cxx: str, cove22: str) -> None:
         (["cargo", "--version"], "cargo not found; install Rust with rustup"),
         (["cargo", f"+{LLVM20_TOOLCHAIN}", "--version"],
          f"Rust toolchain {LLVM20_TOOLCHAIN} not found; rustup toolchain install {LLVM20_TOOLCHAIN}"),
-        ([cove22, "help"], f"the clang 22 cove {cove22} not found; run make bench-compare, which builds it"),
+        ([ZIG, "version"], f"{ZIG} not found; install Zig {ZIG_VERSION} and pass ZIG=<its zig> to make"),
         (["pkg-config", "--version"], "pkg-config not found; install pkg-config"),
         (["pkg-config", "--exists", "zlib", "libdeflate"],
          "zlib or libdeflate not found by pkg-config; install zlib1g-dev and libdeflate-dev"),
@@ -111,6 +119,11 @@ def check_dependencies(cxx: str, cove22: str) -> None:
         if not succeeds(command):
             stop(failure)
 
+    found = output_of([ZIG, "version"]).strip()
+
+    if found != ZIG_VERSION:
+        stop(f"Zig {ZIG_VERSION} needed, {ZIG} is {found}; pass ZIG=<the zig of Zig {ZIG_VERSION}> to make")
+
     if hashlib.sha256(RAPIDHASH.read_bytes()).hexdigest() != RAPIDHASH_SHA256:
         stop(f"source/third_party/rapidhash.h is not the file of rapidhash commit {RAPIDHASH_COMMIT[:8]}; download it "
              "again (docs/performance.md, Running it)")
@@ -123,7 +136,7 @@ def flag_sets() -> tuple[list[FlagSet], str]:
     Returns:
         The sets, and the header's line on x86-64-v3: its flags, or why it was not run.
     """
-    default = FlagSet("default", [], "")
+    default = FlagSet("default", [], "", "baseline")
 
     if platform.machine() != "x86_64":
         return [default], f"x86-64-v3: not run on {platform.machine()}."
@@ -134,9 +147,11 @@ def flag_sets() -> tuple[list[FlagSet], str]:
     if missing:
         return [default], f"x86-64-v3: not run, this processor lacks {' '.join(missing)}."
 
-    v3 = FlagSet("x86-64-v3", ["-march=x86-64-v3", "-mpclmul"], "-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq")
+    v3 = FlagSet("x86-64-v3", ["-march=x86-64-v3", "-mpclmul"], "-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq",
+                 "x86_64_v3+pclmul")
 
-    return [default, v3], f"x86-64-v3: {' '.join(v3.cflags)} (Cove, C++), {v3.rustflags} (Rust)."
+    return [default, v3], (f"x86-64-v3: {' '.join(v3.cflags)} (Cove, C++), {v3.rustflags} (Rust), -mcpu={v3.zigcpu} "
+                           "(Zig).")
 
 
 def run(command: list[str], cwd: pathlib.Path = HERE, env: dict[str, str] | None = None) -> None:
@@ -151,7 +166,8 @@ def run(command: list[str], cwd: pathlib.Path = HERE, env: dict[str, str] | None
 
 def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
     """
-    Builds the C++ and Rust archives with the set's flags into build/foreign, where every cove run links them from.
+    Builds the C++, Rust and Zig archives with the set's flags into build/foreign, where every cove run links them
+    from.
 
     Args:
         flag_set: the target flags.
@@ -169,6 +185,8 @@ def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
     cargo = ["cargo", f"+{toolchain}"] if toolchain else ["cargo"]
     run([*cargo, "build", "--offline", "--locked", "--release"], cwd=HERE / "rust", env=env)
     shutil.copyfile(target / "release/libcompare_rust.a", foreign / "libcompare_rust.a")
+    run([ZIG, "build-lib", *ZIG_FLAGS, f"-mcpu={flag_set.zigcpu}", "--cache-dir", str(HERE / "build/zig-cache"),
+         "zig/compare.zig", f"-femit-bin={foreign / 'libcompare_zig.a'}"])
 
 
 def o3_project() -> pathlib.Path:
@@ -302,6 +320,11 @@ def describe_setup(cxx: str, v3_line: str) -> str:
     libstdcxx = pathlib.Path(selected[1]).name if selected else "of no GCC installation clang++ names"
     clang22 = pathlib.Path(output_of([os.environ.get("LLVM22_CONFIG", "llvm-config-22"), "--bindir"]).strip()) / "clang"
     versions = output_of(["pkg-config", "--modversion", "zlib", "libdeflate", "simdutf", "absl_flat_hash_map"]).split()
+    zig_llvm = re.search(r"clang version (\d+\.\d+\.\d+)", output_of([ZIG, "cc", "--version"]).splitlines()[0])
+
+    if not zig_llvm:
+        stop("cannot read zig's LLVM version from zig cc --version")
+
     crates = re.findall(r'name = "(.+)"\nversion = "(.+)"', (HERE / "rust/Cargo.lock").read_text())
     bullets = [
         f"Measured {datetime.date.today()} at commit {commit} on {cpu.split(': ', 1)[1]}, Linux "
@@ -310,12 +333,13 @@ def describe_setup(cxx: str, v3_line: str) -> str:
         f"{compiler_line(pathlib.Path(cxx).with_name('clang'))}; and compiled by {compiler_line(clang22)} (the std "
         f"clang 22 columns). C++: {compiler_line(cxx)}, {' '.join(CXX_FLAGS[:2])}, libstdc++ {libstdcxx}. Rust: "
         f"{rustc_line()}, and {rustc_line(LLVM20_TOOLCHAIN)} for the Rust LLVM 20 columns; opt-level 3, fat LTO, "
-        "one codegen unit.",
+        f"one codegen unit. Zig: zig {ZIG_VERSION} (LLVM {zig_llvm[1]}), ReleaseFast (LLVM's -O3 pipeline, no safety "
+        "checks), its standard library compiled from source with the loops, std.heap.c_allocator.",
         f"Libraries: {os.confstr('CS_GNU_LIBC_VERSION')}, zlib {versions[0]}, libdeflate {versions[1]}, simdutf "
         f"{versions[2]}, Abseil {versions[3]}, rapidhash.h at {RAPIDHASH_COMMIT[:8]}; crates "
         + ", ".join(f"{name} {version}" for name, version in crates if name not in ("compare_rust", "cfg-if"))
         + ".",
-        f"default: no target flags. {v3_line}",
+        f"default: no target flags, -mcpu=baseline for Zig. {v3_line}",
         "Each figure: ns per operation, std::bench's median of 21 samples ± half the interquartile range. std is "
         "measured anew in each pair, its samples interleaved with the contender's. Ratio: the contender's time ÷ "
         "std's; above 1, std is faster.",
@@ -358,13 +382,23 @@ def format_table(name: str, runs: dict[str, list[Pair]]) -> str:
 
 def main() -> None:
     """
-    Checks, builds, tests, measures every flag set and variant, then prints the header and the tables.
+    With --check, checks the dependencies alone; otherwise checks, builds, tests, measures every flag set and
+    variant, then prints the header and the tables.
     """
+    if len(sys.argv) == 3 and sys.argv[1] == "--check":
+        check_dependencies(sys.argv[2])
+
+        return
+
     if len(sys.argv) != 4:
-        stop("usage: run.py <cove> <clang++> <clang 22 cove>")
+        stop("usage: run.py --check <clang++>, then run.py <cove> <clang++> <clang 22 cove>")
 
     cove, cxx, cove22 = sys.argv[1:]
-    check_dependencies(cxx, cove22)
+    check_dependencies(cxx)
+
+    if not succeeds([cove22, "help"]):
+        stop(f"the clang 22 cove {cove22} not found; run make bench-compare, which builds it")
+
     sets, v3_line = flag_sets()
     header = describe_setup(cxx, v3_line)  # before the build and the runs, so it names the tree they used
     clang22_env = {**os.environ, "COVE_HOME": str(HERE.parent.parent / "lib")}  # its own build has no lib/cove link

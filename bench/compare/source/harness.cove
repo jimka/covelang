@@ -79,7 +79,7 @@ static char identifier_bytes[2 * KEY_COUNT * IDENTIFIER_MAX];
 /** Views of identifier_bytes, one per identifier, for std's map. */
 Str identifiers[2 * KEY_COUNT];
 
-/** The same identifiers as a pointer and a length each, for the C++ and Rust maps. */
+/** The same identifiers as a pointer and a length each, for the C++, Rust and Zig maps. */
 static const char *key_data[2 * KEY_COUNT];
 static size_t key_lengths[2 * KEY_COUNT];
 

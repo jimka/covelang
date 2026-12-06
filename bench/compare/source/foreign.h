@@ -2,8 +2,8 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// The inputs every contender reads, and the C++ and Rust contenders, which cxx/compare.cpp and rust/src/lib.rs define
-// (docs/performance.md). Rust's `Inputs` repeats this struct by hand, field by field.
+// The inputs every contender reads, and the C++, Rust and Zig contenders, which cxx/compare.cpp, rust/src/lib.rs and
+// zig/compare.zig define (docs/performance.md). Rust's and Zig's `Inputs` repeat this struct by hand, field by field.
 #pragma once                          // cove's generated headers include it more than once
 #include <stddef.h>
 #include <stdint.h>
@@ -77,6 +77,20 @@ void rust_validate(Inputs *in, size_t n);
 void rust_count(Inputs *in, size_t n);
 void rust_find_memmem(Inputs *in, size_t n);
 void rust_find_str(Inputs *in, size_t n);
+void zig_sort(Inputs *in, size_t n);
+void zig_map_get(Inputs *in, size_t n);
+void zig_map_put(Inputs *in, size_t n);
+void zig_format_int(Inputs *in, size_t n);
+void zig_format_double(Inputs *in, size_t n);
+void zig_parse_int(Inputs *in, size_t n);
+void zig_parse_double(Inputs *in, size_t n);
+void zig_hash_xxh3(Inputs *in, size_t n);
+void zig_hash_wyhash(Inputs *in, size_t n);
+void zig_hash_sip(Inputs *in, size_t n);
+void zig_crc32(Inputs *in, size_t n);
+void zig_validate(Inputs *in, size_t n);
+void zig_count(Inputs *in, size_t n);
+void zig_find(Inputs *in, size_t n);
 
 // The maps of the get loops, built from in's keys before a comparison and freed after it.
 void *cxx_map_new(const Inputs *in);
@@ -87,10 +101,13 @@ void *rust_map_new_sip(const Inputs *in);
 void *rust_map_new_fold(const Inputs *in);
 void rust_map_free_sip(void *map);
 void rust_map_free_fold(void *map);
+void *zig_map_new(const Inputs *in);
+void zig_map_free(void *map);
 
 // Each side's sizeof(Inputs), which the same-answer tests compare.
 size_t cxx_inputs_size(void);
 size_t rust_inputs_size(void);
+size_t zig_inputs_size(void);
 
 #ifdef __cplusplus
 }

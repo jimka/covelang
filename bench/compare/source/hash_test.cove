@@ -2,8 +2,9 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// hash::rapidhash against the reference rapidhash.h, C++'s std::hash and Rust's foldhash; hash::siphash13 against
-// Rust's DefaultHasher; crc32::update against zlib, libdeflate, crc32fast and zlib-rs (docs/performance.md).
+// hash::rapidhash against the reference rapidhash.h, C++'s std::hash, Rust's foldhash and Zig's XxHash3 and Wyhash;
+// hash::siphash13 against Rust's DefaultHasher and Zig's SipHash64(1, 3); crc32::update against zlib, libdeflate,
+// crc32fast, zlib-rs and Zig's Crc32 (docs/performance.md).
 import harness;
 import foreign;
 import std::hash;
@@ -95,28 +96,31 @@ static void c_crc32_libdeflate(Inputs *in, size_t n) {
     in.result = crc;
 }
 
-/** Compares std_rapidhash on byte_count bytes, printed as label, with each of its contenders. */
-static void compare_rapidhash(const char *label, size_t byte_count) {
+/** Compares std_rapidhash on byte_count bytes, printed as label, with each contender, Zig's named zig_name. */
+static void compare_rapidhash(const char *label, size_t byte_count, const char *zig_name, Loop zig_loop) {
     harness::inputs.byte_count = byte_count;
     harness::measure(label, std_rapidhash, "rapidhash.h (C)", c_rapidhash);
     harness::measure(label, std_rapidhash, "std::hash (C++)", cxx_hash);
     harness::measure(label, std_rapidhash, "foldhash (Rust)", rust_hash_fold);
+    harness::measure(label, std_rapidhash, zig_name, zig_loop);
 }
 
 [[bench]] void hashes_16_bytes() {
     harness::prepare();
-    compare_rapidhash("rapidhash 16 bytes", 16);    // 16 bytes: a short key, as a map's string keys mostly are
+    // 16 bytes: a short key, as a map's string keys mostly are.
+    compare_rapidhash("rapidhash 16 bytes", 16, "XxHash3 (Zig)", zig_hash_xxh3);
 }
 
 [[bench]] void hashes_4_kib() {
     harness::prepare();
-    compare_rapidhash("rapidhash 4 KiB", harness::BYTE_COUNT);
+    compare_rapidhash("rapidhash 4 KiB", harness::BYTE_COUNT, "Wyhash (Zig)", zig_hash_wyhash);
 }
 
 [[bench]] void siphashes_16_bytes() {
     harness::prepare();
     harness::inputs.byte_count = 16;    // as hashes_16_bytes
     harness::measure("siphash13 16 bytes", std_siphash13, "DefaultHasher (Rust)", rust_hash_sip);
+    harness::measure("siphash13 16 bytes", std_siphash13, "SipHash64(1, 3) (Zig)", zig_hash_sip);
 }
 
 [[bench]] void checksums_4_kib() {
@@ -126,6 +130,7 @@ static void compare_rapidhash(const char *label, size_t byte_count) {
     harness::measure("crc32::update 4 KiB", std_crc32, "libdeflate (C)", c_crc32_libdeflate);
     harness::measure("crc32::update 4 KiB", std_crc32, "crc32fast (Rust)", rust_crc32fast);
     harness::measure("crc32::update 4 KiB", std_crc32, "zlib-rs (Rust)", rust_crc32_zlib_rs);
+    harness::measure("crc32::update 4 KiB", std_crc32, "hash.Crc32 (Zig)", zig_crc32);
 }
 
 [[test]] void rapidhash_matches_its_reference() {
@@ -157,8 +162,8 @@ static void compare_rapidhash(const char *label, size_t byte_count) {
     in.byte_count = harness::BYTE_COUNT;
     harness::run(std_crc32, 1);
     uint64_t ours = in.result;
-    const char *names[] = { "zlib", "libdeflate", "crc32fast", "zlib-rs" };
-    Loop loops[] = { c_crc32_zlib, c_crc32_libdeflate, rust_crc32fast, rust_crc32_zlib_rs };
+    const char *names[] = { "zlib", "libdeflate", "crc32fast", "zlib-rs", "hash.Crc32" };
+    Loop loops[] = { c_crc32_zlib, c_crc32_libdeflate, rust_crc32fast, rust_crc32_zlib_rs, zig_crc32 };
 
     for (size_t k = 0; k < sizeof(loops) / sizeof(loops[0]); k++) {
         harness::run(loops[k], 1);
@@ -174,5 +179,7 @@ static void compare_rapidhash(const char *label, size_t byte_count) {
     harness::run(std_siphash13, 1);
     uint64_t ours = in.result;
     harness::run(rust_hash_sip, 1);
+    test::equal<uint64_t>(in.result, ours);
+    harness::run(zig_hash_sip, 1);
     test::equal<uint64_t>(in.result, ours);
 }
