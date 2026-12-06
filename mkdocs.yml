@@ -80,6 +80,7 @@ nav:
       - std/fmt.md
       - std/test.md
       - std/bench.md
+      - How std compares: performance.md
   - Building Cove programs: build.md
   - Editors and debugging: editors.md
   - Profiling Cove programs: profiling.md

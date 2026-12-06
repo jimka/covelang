@@ -1,0 +1,200 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// The C++ contenders of the comparisons with std (docs/performance.md): one loop per work, declared in foreign.h, each
+// running n iterations and writing its last answer into the Inputs it is given.
+#include "../source/foreign.h"
+
+#include <algorithm>
+#include <atomic>
+#include <bit>
+#include <charconv>
+#include <cstring>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "absl/container/flat_hash_map.h"
+
+namespace {
+
+/** Where keep stores its pointer, as std::bench's sink. */
+const void *volatile sink;
+
+/** What std::bench::keep does: the compiler assumes that what p points to is read and changed here. */
+inline void keep(const void *p) {
+    sink = p;
+    std::atomic_signal_fence(std::memory_order_seq_cst);
+}
+
+/** The keys as views, all 2 * key_count of them, and a map of the first key_count, key i mapped to i. */
+template <class Map> struct KeyMap {
+    std::vector<std::string_view> keys;
+    Map map;
+};
+
+using CxxMap = KeyMap<std::unordered_map<std::string_view, uint32_t>>;
+using AbslMap = KeyMap<absl::flat_hash_map<std::string_view, uint32_t>>;
+
+/** A KeyMap of in's keys. */
+template <class M> void *build(const Inputs *in) {
+    auto *m = new M;
+
+    for (size_t i = 0; i < 2 * in->key_count; i++) {
+        m->keys.emplace_back(in->keys[i], in->key_lengths[i]);
+    }
+
+    for (size_t i = 0; i < in->key_count; i++) {
+        m->map.emplace(m->keys[i], static_cast<uint32_t>(i));
+    }
+
+    return m;
+}
+
+/** The get of key key_base + i % key_count for each i below n in in's map, a KeyMap; the last value, or UINT64_MAX. */
+template <class M> void get(Inputs *in, size_t n) {
+    auto *m = static_cast<const M *>(in->map);
+    const uint32_t *found = nullptr;
+
+    for (size_t i = 0; i < n; i++) {
+        auto it = m->map.find(m->keys[in->key_base + i % in->key_count]);
+        found = it == m->map.end() ? nullptr : &it->second;
+        keep(found);
+    }
+
+    in->result = found == nullptr ? UINT64_MAX : *found;
+}
+
+/** n times, a new Map of numbers[k] to k for every k below key_count, with no reserve, then its length. */
+template <class Map> void put(Inputs *in, size_t n) {
+    size_t len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        keep(in->numbers);
+        Map m;
+
+        for (size_t k = 0; k < in->key_count; k++) {
+            m.emplace(in->numbers[k], k);
+        }
+
+        len = m.size();
+        keep(&len);
+    }
+
+    in->result = len;
+}
+
+/**
+ * std::to_chars with no format, for a double the shortest text that reads back, of values[i % number_count] for each
+ * i below n; the last text stays in in->out.
+ */
+template <class T> void format(Inputs *in, size_t n, const T *values) {
+    char *end = in->out;
+
+    for (size_t i = 0; i < n; i++) {
+        end = std::to_chars(in->out, in->out + sizeof(in->out), values[i % in->number_count]).ptr;
+        keep(in->out);
+        keep(&end);
+    }
+
+    in->out_len = static_cast<size_t>(end - in->out);
+}
+
+/**
+ * std::from_chars, base 10 or chars_format::general, of the text i % number_count at texts, with the lengths at
+ * lengths, for each i below n; the last value.
+ */
+template <class T> T parse(Inputs *in, size_t n, const char *texts, const size_t *lengths) {
+    T value = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        size_t k = i % in->number_count;
+        const char *text = texts + k * in->text_stride;
+        std::from_chars_result r = std::from_chars(text, text + lengths[k], value);
+        keep(&value);
+        keep(&r);
+    }
+
+    return value;
+}
+
+} // namespace
+
+/** std::sort of a copy of in->ints, n times; the last copy stays sorted in in->sorted. */
+extern "C" void cxx_sort(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        std::memcpy(in->sorted, in->ints, in->int_count * sizeof(int));
+        std::sort(in->sorted, in->sorted + in->int_count);
+        keep(in->sorted);
+    }
+}
+
+/** A map of in's keys, a std::unordered_map with std::hash. */
+extern "C" void *cxx_map_new(const Inputs *in) { return build<CxxMap>(in); }
+
+/** Frees a map of cxx_map_new. */
+extern "C" void cxx_map_free(void *map) { delete static_cast<CxxMap *>(map); }
+
+/** A map of in's keys, an absl::flat_hash_map with absl::Hash. */
+extern "C" void *cxx_absl_map_new(const Inputs *in) { return build<AbslMap>(in); }
+
+/** Frees a map of cxx_absl_map_new. */
+extern "C" void cxx_absl_map_free(void *map) { delete static_cast<AbslMap *>(map); }
+
+/** get over a map of cxx_map_new. */
+extern "C" void cxx_map_get(Inputs *in, size_t n) { get<CxxMap>(in, n); }
+
+/** get over a map of cxx_absl_map_new. */
+extern "C" void cxx_absl_map_get(Inputs *in, size_t n) { get<AbslMap>(in, n); }
+
+/** put into std::unordered_maps. */
+extern "C" void cxx_map_put(Inputs *in, size_t n) { put<std::unordered_map<uint64_t, uint64_t>>(in, n); }
+
+/** put into absl::flat_hash_maps. */
+extern "C" void cxx_absl_map_put(Inputs *in, size_t n) { put<absl::flat_hash_map<uint64_t, uint64_t>>(in, n); }
+
+/** format of the integers. */
+extern "C" void cxx_format_int(Inputs *in, size_t n) { format(in, n, in->integers); }
+
+/** format of the doubles, the shortest text that reads back. */
+extern "C" void cxx_format_double(Inputs *in, size_t n) { format(in, n, in->doubles); }
+
+/** parse of the integers' texts; the last value as bits. */
+extern "C" void cxx_parse_int(Inputs *in, size_t n) {
+    in->result = static_cast<uint64_t>(parse<int64_t>(in, n, in->integer_texts, in->integer_lengths));
+}
+
+/** parse of the doubles' texts; the last value's bits. */
+extern "C" void cxx_parse_double(Inputs *in, size_t n) {
+    in->result = std::bit_cast<uint64_t>(parse<double>(in, n, in->double_texts, in->double_lengths));
+}
+
+/** std::hash<std::string_view> of in->byte_count bytes, n times; the last hash. */
+extern "C" void cxx_hash(Inputs *in, size_t n) {
+    size_t h = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        keep(in->bytes);
+        h = std::hash<std::string_view>{}(std::string_view(reinterpret_cast<const char *>(in->bytes), in->byte_count));
+        keep(&h);
+    }
+
+    in->result = h;
+}
+
+/** std::string_view::find of in->needle in in->text, n times; the last index, or UINT64_MAX for none. */
+extern "C" void cxx_find(Inputs *in, size_t n) {
+    size_t at = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        keep(in->text);
+        at = std::string_view(in->text, in->text_len).find(std::string_view(in->needle, in->needle_len));
+        keep(&at);
+    }
+
+    in->result = at == std::string_view::npos ? UINT64_MAX : at;
+}
+
+/** The size of Inputs, which must be the Cove side's. */
+extern "C" size_t cxx_inputs_size(void) { return sizeof(Inputs); }

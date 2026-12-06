@@ -1,0 +1,26 @@
+# The Rust contenders of the comparisons with std (docs/performance.md), which bench/compare/run.py builds offline.
+[package]
+name = "compare_rust"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+# The versions in cargo's cache, pinned so that every run builds the same code offline.
+[dependencies]
+crc32fast = "=1.5.2"
+foldhash = "=0.2.0"
+itoa = "=1.0.18"
+memchr = "=2.8.3"
+zlib-rs = "=0.6.8"
+zmij = "=1.0.23"
+
+# Cargo's release level, with the whole-program optimization Cove's release profile has (LTO), one unit, and no
+# unwinding, which a panic through extern "C" would abort anyway.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"

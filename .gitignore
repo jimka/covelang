@@ -5,3 +5,5 @@ cove-out/
 /editors/vscode/debugger/__pycache__/
 /tests/std/build/
 /tests/simdutf/build/
+/bench/compare/build/
+/bench/compare/__pycache__/

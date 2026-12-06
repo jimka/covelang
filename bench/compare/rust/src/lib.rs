@@ -1,0 +1,409 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+//! The Rust contenders of the comparisons with std (docs/performance.md): one loop per work, declared in
+//! source/foreign.h, each running n iterations and writing its last answer into the Inputs it is given. The harness's
+//! arrays are read without bounds checks, as Cove and C++ read them; the contenders' own code keeps its checks. Each
+//! loop reads its slices from Inputs in every iteration, after keep, as the Cove and C++ loops read their fields, so
+//! the compiler cannot move a length test out of the loop on any side.
+
+use std::collections::HashMap;
+use std::ffi::c_void;
+use std::fmt::Debug;
+use std::hash::{BuildHasher, DefaultHasher, Hasher, RandomState};
+use std::io::Write;
+use std::ptr;
+use std::slice;
+use std::str;
+use std::sync::atomic::{compiler_fence, Ordering};
+
+use foldhash::fast::FixedState;
+
+/// The room for a formatting loop's last text: fmt::BUFFER_SIZE, as foreign.h's `out`.
+const OUT_SIZE: usize = 32;
+
+/// What every loop reads: foreign.h's `Inputs`, field by field, in the same order and with the same types.
+#[repr(C)]
+pub struct Inputs {
+    ints: *const i32,
+    sorted: *mut i32,
+    int_count: usize,
+    integers: *const i64,
+    doubles: *const f64,
+    number_count: usize,
+    integer_texts: *const u8,
+    integer_lengths: *const usize,
+    double_texts: *const u8,
+    double_lengths: *const usize,
+    text_stride: usize,
+    keys: *const *const u8,
+    key_lengths: *const usize,
+    key_count: usize,
+    numbers: *const u64,
+    bytes: *const u8,
+    byte_count: usize,
+    text: *const u8,
+    text_len: usize,
+    needle: *const u8,
+    needle_len: usize,
+    key_base: usize,
+    map: *mut c_void,
+    result: u64,
+    out: [u8; OUT_SIZE],
+    out_len: usize,
+}
+
+/// Where keep stores its pointer, as std::bench's sink.
+static mut SINK: *const c_void = ptr::null();
+
+/// What std::bench::keep does: the compiler assumes that what `p` points to is read and changed here.
+#[inline(always)]
+fn keep<T>(p: *const T) {
+    // SAFETY: a volatile store of a pointer to a static that nothing else reads or writes.
+    unsafe { ptr::write_volatile(&raw mut SINK, p as *const c_void) };
+    compiler_fence(Ordering::SeqCst);
+}
+
+/// sort_unstable of a copy of in.ints, n times; the last copy stays sorted in in.sorted.
+#[no_mangle]
+pub unsafe extern "C" fn rust_sort(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+
+    for _ in 0..n {
+        let ints = slice::from_raw_parts(inp.ints, inp.int_count);
+        let sorted = slice::from_raw_parts_mut(inp.sorted, inp.int_count);
+        sorted.copy_from_slice(ints);
+        sorted.sort_unstable();
+        keep(sorted.as_ptr());
+    }
+}
+
+/// The keys, all 2 * key_count of them, and a map of the first key_count, key i mapped to i.
+struct RustMap<S> {
+    keys: Vec<&'static [u8]>,
+    map: HashMap<&'static [u8], u32, S>,
+}
+
+/// A RustMap of in's keys, boxed.
+unsafe fn build<S: BuildHasher + Default>(inp: *const Inputs) -> *mut c_void {
+    let inp = &*inp;
+    let keys: Vec<&'static [u8]> = (0..2 * inp.key_count)
+        .map(|i| slice::from_raw_parts(*inp.keys.add(i), *inp.key_lengths.add(i)))
+        .collect();
+    let mut map = HashMap::with_hasher(S::default());
+
+    for (i, key) in keys.iter().take(inp.key_count).enumerate() {
+        map.insert(*key, i as u32);
+    }
+
+    Box::into_raw(Box::new(RustMap { keys, map })) as *mut c_void
+}
+
+/// The get of key key_base + i % key_count for each i below n in in's map, a RustMap; the last value, or u64::MAX.
+unsafe fn get<S: BuildHasher>(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let m = &*(inp.map as *const RustMap<S>);
+    let mut found: Option<&u32> = None;
+
+    for i in 0..n {
+        found = m.map.get(*m.keys.get_unchecked(inp.key_base + i % inp.key_count));
+        keep(found.map_or(ptr::null(), |v| v as *const u32));
+    }
+
+    inp.result = found.map_or(u64::MAX, |v| *v as u64);
+}
+
+/// n times, a new HashMap of numbers[k] to k for every k below key_count, with no reserve, then its length.
+unsafe fn put<S: BuildHasher + Default>(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut len = 0usize;
+
+    for _ in 0..n {
+        keep(inp.numbers);
+        let numbers = slice::from_raw_parts(inp.numbers, inp.key_count);
+        let mut m: HashMap<u64, u64, S> = HashMap::with_hasher(S::default());
+
+        for k in 0..inp.key_count {
+            m.insert(*numbers.get_unchecked(k), k as u64);
+        }
+
+        len = m.len();
+        keep(&len);
+    }
+
+    inp.result = len as u64;
+}
+
+/// A boxed RustMap of in's keys with SipHash-1-3 under random keys, Rust's default (RandomState).
+#[no_mangle]
+pub unsafe extern "C" fn rust_map_new_sip(inp: *const Inputs) -> *mut c_void { build::<RandomState>(inp) }
+
+/// A boxed RustMap of in's keys with foldhash's fixed seed (FixedState).
+#[no_mangle]
+pub unsafe extern "C" fn rust_map_new_fold(inp: *const Inputs) -> *mut c_void { build::<FixedState>(inp) }
+
+/// Frees a map of rust_map_new_sip.
+#[no_mangle]
+pub unsafe extern "C" fn rust_map_free_sip(map: *mut c_void) { drop(Box::from_raw(map as *mut RustMap<RandomState>)); }
+
+/// Frees a map of rust_map_new_fold.
+#[no_mangle]
+pub unsafe extern "C" fn rust_map_free_fold(map: *mut c_void) { drop(Box::from_raw(map as *mut RustMap<FixedState>)); }
+
+/// get over a map of rust_map_new_sip.
+#[no_mangle]
+pub unsafe extern "C" fn rust_map_get_sip(inp: *mut Inputs, n: usize) { get::<RandomState>(inp, n); }
+
+/// get over a map of rust_map_new_fold.
+#[no_mangle]
+pub unsafe extern "C" fn rust_map_get_fold(inp: *mut Inputs, n: usize) { get::<FixedState>(inp, n); }
+
+/// put into HashMaps with RandomState.
+#[no_mangle]
+pub unsafe extern "C" fn rust_map_put_sip(inp: *mut Inputs, n: usize) { put::<RandomState>(inp, n); }
+
+/// put into HashMaps with FixedState.
+#[no_mangle]
+pub unsafe extern "C" fn rust_map_put_fold(inp: *mut Inputs, n: usize) { put::<FixedState>(inp, n); }
+
+/// Copies the len bytes at text, a formatter's last text, into in.out.
+unsafe fn set_out(inp: &mut Inputs, text: *const u8, len: usize) {
+    ptr::copy_nonoverlapping(text, inp.out.as_mut_ptr(), len);
+    inp.out_len = len;
+}
+
+/// itoa of integers[i % number_count] for each i below n; the last text goes into in.out.
+#[no_mangle]
+pub unsafe extern "C" fn rust_format_int_itoa(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut buffer = itoa::Buffer::new();
+    let (mut at, mut len) = (ptr::null(), 0usize);
+
+    for i in 0..n {
+        let s = buffer.format(*inp.integers.add(i % inp.number_count));
+        (at, len) = (s.as_ptr(), s.len());
+        keep(at);
+        keep(&len);
+    }
+
+    set_out(inp, at, len);
+}
+
+/// Display of each integer, written into in.out, as rust_format_int_itoa.
+#[no_mangle]
+pub unsafe extern "C" fn rust_format_int_display(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut len = 0usize;
+
+    for i in 0..n {
+        let mut w: &mut [u8] = &mut inp.out[..];
+        let _ = write!(w, "{}", *inp.integers.add(i % inp.number_count));
+        len = OUT_SIZE - w.len();
+        keep(inp.out.as_ptr());
+        keep(&len);
+    }
+
+    inp.out_len = len;
+}
+
+/// zmij's shortest text of doubles[i % number_count] for each i below n; the last text goes into in.out.
+#[no_mangle]
+pub unsafe extern "C" fn rust_format_double_zmij(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut buffer = zmij::Buffer::new();
+    let (mut at, mut len) = (ptr::null(), 0usize);
+
+    for i in 0..n {
+        let s = buffer.format(*inp.doubles.add(i % inp.number_count));
+        (at, len) = (s.as_ptr(), s.len());
+        keep(at);
+        keep(&len);
+    }
+
+    set_out(inp, at, len);
+}
+
+/// Debug of each double, the shortest digits, written into in.out, as rust_format_double_zmij.
+#[no_mangle]
+pub unsafe extern "C" fn rust_format_double_debug(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut len = 0usize;
+
+    for i in 0..n {
+        let mut w: &mut [u8] = &mut inp.out[..];
+        let _ = write!(w, "{:?}", *inp.doubles.add(i % inp.number_count));
+        len = OUT_SIZE - w.len();
+        keep(inp.out.as_ptr());
+        keep(&len);
+    }
+
+    inp.out_len = len;
+}
+
+/// str::parse::<T> of the text i % number_count at texts, ASCII, with the lengths at lengths, for each i below n;
+/// the last value.
+unsafe fn parse<T: str::FromStr<Err: Debug>>(inp: &Inputs, texts: *const u8, lengths: *const usize, n: usize) -> T {
+    let mut value = "0".parse::<T>(); // a start of the loop's type, which no run keeps, since n is never 0
+
+    for i in 0..n {
+        let k = i % inp.number_count;
+        let text = slice::from_raw_parts(texts.add(k * inp.text_stride), *lengths.add(k));
+        value = str::from_utf8_unchecked(text).parse::<T>();
+        keep(&value);
+    }
+
+    value.expect("a text that parses")
+}
+
+/// parse of integer_texts; the last value as bits.
+#[no_mangle]
+pub unsafe extern "C" fn rust_parse_int(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    inp.result = parse::<i64>(inp, inp.integer_texts, inp.integer_lengths, n) as u64;
+}
+
+/// parse of double_texts; the last value's bits.
+#[no_mangle]
+pub unsafe extern "C" fn rust_parse_double(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    inp.result = parse::<f64>(inp, inp.double_texts, inp.double_lengths, n).to_bits();
+}
+
+/// foldhash's hasher with its fixed seed: one write of in.byte_count bytes, then finish, n times; the last hash.
+#[no_mangle]
+pub unsafe extern "C" fn rust_hash_fold(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut h = 0u64;
+
+    for _ in 0..n {
+        keep(inp.bytes);
+        let bytes = slice::from_raw_parts(inp.bytes, inp.byte_count);
+        let mut hasher = FixedState::default().build_hasher();
+        hasher.write(bytes);
+        h = hasher.finish();
+        keep(&h);
+    }
+
+    inp.result = h;
+}
+
+/// DefaultHasher::new, SipHash-1-3 with the zero key: one write of in.byte_count bytes, then finish, n times.
+#[no_mangle]
+pub unsafe extern "C" fn rust_hash_sip(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut h = 0u64;
+
+    for _ in 0..n {
+        keep(inp.bytes);
+        let bytes = slice::from_raw_parts(inp.bytes, inp.byte_count);
+        let mut hasher = DefaultHasher::new();
+        hasher.write(bytes);
+        h = hasher.finish();
+        keep(&h);
+    }
+
+    inp.result = h;
+}
+
+/// crc32fast's hash of in.byte_count bytes, n times; the last CRC.
+#[no_mangle]
+pub unsafe extern "C" fn rust_crc32fast(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut crc = 0u32;
+
+    for _ in 0..n {
+        keep(inp.bytes);
+        let bytes = slice::from_raw_parts(inp.bytes, inp.byte_count);
+        crc = crc32fast::hash(bytes);
+        keep(&crc);
+    }
+
+    inp.result = crc as u64;
+}
+
+/// zlib-rs's crc32 from 0, as rust_crc32fast.
+#[no_mangle]
+pub unsafe extern "C" fn rust_crc32_zlib_rs(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut crc = 0u32;
+
+    for _ in 0..n {
+        keep(inp.bytes);
+        let bytes = slice::from_raw_parts(inp.bytes, inp.byte_count);
+        crc = zlib_rs::crc32::crc32(0, bytes);
+        keep(&crc);
+    }
+
+    inp.result = crc as u64;
+}
+
+/// str::from_utf8 of in.text, n times; 1 if the last found it valid, else 0.
+#[no_mangle]
+pub unsafe extern "C" fn rust_validate(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut ok = false;
+
+    for _ in 0..n {
+        keep(inp.text);
+        let text = slice::from_raw_parts(inp.text, inp.text_len);
+        ok = str::from_utf8(text).is_ok();
+        keep(&ok);
+    }
+
+    inp.result = ok as u64;
+}
+
+/// chars().count() of in.text, which is valid UTF-8, n times; the last count.
+#[no_mangle]
+pub unsafe extern "C" fn rust_count(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut points = 0usize;
+
+    for _ in 0..n {
+        keep(inp.text);
+        let text = str::from_utf8_unchecked(slice::from_raw_parts(inp.text, inp.text_len));
+        points = text.chars().count();
+        keep(&points);
+    }
+
+    inp.result = points as u64;
+}
+
+/// memchr::memmem::find of in.needle in in.text, n times; the last index, or u64::MAX for none.
+#[no_mangle]
+pub unsafe extern "C" fn rust_find_memmem(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut at = None;
+
+    for _ in 0..n {
+        keep(inp.text);
+        let text = slice::from_raw_parts(inp.text, inp.text_len);
+        let needle = slice::from_raw_parts(inp.needle, inp.needle_len);
+        at = memchr::memmem::find(text, needle);
+        keep(&at);
+    }
+
+    inp.result = at.map_or(u64::MAX, |i| i as u64);
+}
+
+/// str::find, as rust_find_memmem; both texts are ASCII.
+#[no_mangle]
+pub unsafe extern "C" fn rust_find_str(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut at = None;
+
+    for _ in 0..n {
+        keep(inp.text);
+        let text = str::from_utf8_unchecked(slice::from_raw_parts(inp.text, inp.text_len));
+        let needle = str::from_utf8_unchecked(slice::from_raw_parts(inp.needle, inp.needle_len));
+        at = text.find(needle);
+        keep(&at);
+    }
+
+    inp.result = at.map_or(u64::MAX, |i| i as u64);
+}
+
+/// The size of Inputs, which must be foreign.h's.
+#[no_mangle]
+pub extern "C" fn rust_inputs_size() -> usize { std::mem::size_of::<Inputs>() }

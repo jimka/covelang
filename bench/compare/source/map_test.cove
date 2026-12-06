@@ -1,0 +1,142 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// Map<Str, uint32_t>::get on 10,000 identifiers, and Map<uint64_t, uint64_t>::put of 10,000 keys, against C++'s
+// unordered_map and Abseil's flat_hash_map and Rust's HashMap with SipHash-1-3 and with foldhash (docs/performance.md).
+import harness;
+import foreign;
+import std::map { Map };
+import std::string { Str };
+import std::bench;
+import std::test;
+import std::types;
+
+/** The map std_get reads: the first KEY_COUNT identifiers, identifier i mapped to i. */
+static Map<Str, uint32_t> std_map;
+
+/** A contender's get loop, with the functions that build its map before a comparison and free it after. */
+struct Getter {
+    const char *name;
+    Loop get;
+    void *(*build)(const Inputs *in);
+    void (*free)(void *map);
+}
+
+/** The contenders of the get comparisons, in the table's order. */
+static const Getter GETTERS[] = {
+    { "unordered_map (C++)", cxx_map_get, cxx_map_new, cxx_map_free },
+    { "flat_hash_map (C++)", cxx_absl_map_get, cxx_absl_map_new, cxx_absl_map_free },
+    { "HashMap SipHash (Rust)", rust_map_get_sip, rust_map_new_sip, rust_map_free_sip },
+    { "HashMap foldhash (Rust)", rust_map_get_fold, rust_map_new_fold, rust_map_free_fold },
+};
+
+/** Fills std_map from the identifiers. */
+static void fill_std_map() {
+    for (size_t i = 0; i < harness::KEY_COUNT; i++) {
+        test::succeeded(std_map.put(harness::identifiers[i], (uint32_t)i));
+    }
+}
+
+/** std_map's get of key in.key_base + i % in.key_count for each i below n; the last value found, or UINT64_MAX. */
+static void std_get(Inputs *in, size_t n) {
+    const uint32_t *found = nullptr;
+
+    for (size_t i = 0; i < n; i++) {
+        found = std_map.get(harness::identifiers[in.key_base + i % in.key_count]);
+        bench::keep(found);
+    }
+
+    in.result = found == nullptr ? UINT64_MAX : *found;
+}
+
+/** n times, a new Map of numbers[k] to k for every k below key_count, with no reserve, then its length. */
+static void std_put(Inputs *in, size_t n) {
+    size_t len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.numbers);
+        Map<uint64_t, uint64_t> m = {};
+
+        for (size_t k = 0; k < in.key_count; k++) {
+            test::succeeded(m.put(in.numbers[k], k));
+        }
+
+        len = m.len();
+        bench::keep(&len);
+        m.free();
+    }
+
+    in.result = len;
+}
+
+/** Compares std_get, printed as label, with every contender's get, each map built for its comparison alone. */
+static void compare_gets(const char *label) {
+    fill_std_map();
+
+    for (size_t k = 0; k < sizeof(GETTERS) / sizeof(GETTERS[0]); k++) {
+        harness::inputs.map = GETTERS[k].build(&harness::inputs);
+        harness::measure(label, std_get, GETTERS[k].name, GETTERS[k].get);
+        GETTERS[k].free(harness::inputs.map);
+    }
+
+    std_map.free();
+}
+
+[[bench]] void gets_10000_hits() {
+    harness::prepare();
+    harness::inputs.key_base = 0;
+    compare_gets("Map get, hit");
+}
+
+[[bench]] void gets_10000_misses() {
+    harness::prepare();
+    harness::inputs.key_base = harness::KEY_COUNT;
+    compare_gets("Map get, miss");
+}
+
+[[bench]] void puts_10000_keys() {
+    harness::prepare();
+    harness::measure("Map put 10000 u64", std_put, "unordered_map (C++)", cxx_map_put);
+    harness::measure("Map put 10000 u64", std_put, "flat_hash_map (C++)", cxx_absl_map_put);
+    harness::measure("Map put 10000 u64", std_put, "HashMap SipHash (Rust)", rust_map_put_sip);
+    harness::measure("Map put 10000 u64", std_put, "HashMap foldhash (Rust)", rust_map_put_fold);
+}
+
+[[test]] void gets_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    // A hit on the first key, a hit on the last, then a miss.
+    struct Case { size_t key_base; size_t n; uint64_t expected; }
+    const Case cases[] = { { 0, 1, 0 }, { 0, harness::KEY_COUNT, harness::KEY_COUNT - 1 },
+                           { harness::KEY_COUNT, 1, UINT64_MAX } };
+    fill_std_map();
+
+    for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        in.key_base = cases[c].key_base;
+        harness::run(std_get, cases[c].n);
+        test::equal<uint64_t>(in.result, cases[c].expected);
+
+        for (size_t k = 0; k < sizeof(GETTERS) / sizeof(GETTERS[0]); k++) {
+            in.map = GETTERS[k].build(in);
+            harness::run(GETTERS[k].get, cases[c].n);
+            test::checkf(in.result == cases[c].expected, "%s, key_base %zu, n %zu: %llu", GETTERS[k].name,
+                         cases[c].key_base, cases[c].n, (unsigned long long)in.result);
+            GETTERS[k].free(in.map);
+        }
+    }
+
+    std_map.free();
+}
+
+[[test]] void puts_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    const char *names[] = { "Map", "unordered_map", "flat_hash_map", "HashMap SipHash", "HashMap foldhash" };
+    Loop loops[] = { std_put, cxx_map_put, cxx_absl_map_put, rust_map_put_sip, rust_map_put_fold };
+
+    for (size_t k = 0; k < sizeof(loops) / sizeof(loops[0]); k++) {
+        harness::run(loops[k], 1);
+        test::checkf(in.result == harness::KEY_COUNT, "%s: length %llu", names[k], (unsigned long long)in.result);
+    }
+}
