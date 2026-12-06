@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::fmt::Debug;
+use std::fmt::Write as _;
 use std::hash::{BuildHasher, DefaultHasher, Hasher, RandomState};
 use std::io::Write;
 use std::ptr;
@@ -22,6 +23,9 @@ use foldhash::fast::FixedState;
 
 /// The room for a formatting loop's last text: fmt::BUFFER_SIZE, as foreign.h's `out`.
 const OUT_SIZE: usize = 32;
+
+/// The lines of a generated file in the builder works, as builder_test.cove's FILE_LINES.
+const FILE_LINES: usize = 1000;
 
 /// What every loop reads: foreign.h's `Inputs`, field by field, in the same order and with the same types.
 #[repr(C)]
@@ -41,6 +45,10 @@ pub struct Inputs {
     key_lengths: *const usize,
     key_count: usize,
     numbers: *const u64,
+    path: *const u8,
+    path_len: usize,
+    lines: *const i32,
+    columns: *const i32,
     bytes: *const u8,
     byte_count: usize,
     text: *const u8,
@@ -416,6 +424,142 @@ pub unsafe extern "C" fn rust_find_str(inp: *mut Inputs, n: usize) {
     }
 
     inp.result = at.map_or(u64::MAX, |i| i as u64);
+}
+
+/// The 64-bit FNV-1a hash of `bytes`, a builder loop's answer, as builder_test.cove's.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+
+    h
+}
+
+/// The diagnostic's file name.
+unsafe fn path_of(inp: &Inputs) -> &str { str::from_utf8_unchecked(slice::from_raw_parts(inp.path, inp.path_len)) }
+
+/// Item k's identifier, a line number and a column number.
+unsafe fn item(inp: &Inputs, k: usize) -> (&str, i32, i32) {
+    let key = str::from_utf8_unchecked(slice::from_raw_parts(*inp.keys.add(k), *inp.key_lengths.add(k)));
+
+    (key, *inp.lines.add(k), *inp.columns.add(k))
+}
+
+/// The diagnostic line of item k, `path:line:column: error: unknown name 'key'\n`, by eight pushes to s.
+unsafe fn push_line(s: &mut String, inp: &Inputs, k: usize) {
+    let (key, line, column) = item(inp, k);
+    let mut digits = itoa::Buffer::new();
+    s.push_str(path_of(inp));
+    s.push(':');
+    s.push_str(digits.format(line));
+    s.push(':');
+    s.push_str(digits.format(column));
+    s.push_str(": error: unknown name '");
+    s.push_str(key);
+    s.push_str("'\n");
+}
+
+/// The same line by write!.
+unsafe fn write_line(s: &mut String, inp: &Inputs, k: usize) {
+    let (key, line, column) = item(inp, k);
+    write!(s, "{}:{}:{}: error: unknown name '{}'\n", path_of(inp), line, column, key).unwrap();
+}
+
+/// Line j of a generated file, of item k, `    struct m__key cove_vj__ = m__make(line, column);\n`, by pushes.
+unsafe fn push_c_line(s: &mut String, inp: &Inputs, j: usize, k: usize) {
+    let (key, line, column) = item(inp, k);
+    let mut digits = itoa::Buffer::new();
+    s.push_str("    struct m__");
+    s.push_str(key);
+    s.push_str(" cove_v");
+    s.push_str(digits.format(j as i32));
+    s.push_str("__ = m__make(");
+    s.push_str(digits.format(line));
+    s.push_str(", ");
+    s.push_str(digits.format(column));
+    s.push_str(");\n");
+}
+
+/// The same line by write!.
+unsafe fn write_c_line(s: &mut String, inp: &Inputs, j: usize, k: usize) {
+    let (key, line, column) = item(inp, k);
+    write!(s, "    struct m__{} cove_v{}__ = m__make({}, {});\n", key, j as i32, line, column).unwrap();
+}
+
+/// The line of item i % number_count for each i below n, by `append` into one String cleared per line; its hash.
+unsafe fn line_loop(inp: *mut Inputs, n: usize, append: impl Fn(&mut String, &Inputs, usize)) {
+    let inp = &mut *inp;
+    let mut s = String::new();
+
+    for i in 0..n {
+        s.clear();
+        append(&mut s, inp, i % inp.number_count);
+        keep(s.as_ptr());
+    }
+
+    inp.result = fnv1a(s.as_bytes());
+}
+
+/// n files of FILE_LINES lines, file i's line j of item (i + j) % number_count, each by `append` into a fresh String.
+unsafe fn file_loop(inp: *mut Inputs, n: usize, append: impl Fn(&mut String, &Inputs, usize, usize)) {
+    let inp = &mut *inp;
+
+    for i in 0..n {
+        let mut s = String::new();
+
+        for j in 0..FILE_LINES {
+            append(&mut s, inp, j, (i + j) % inp.number_count);
+        }
+
+        keep(s.as_ptr());
+
+        if i == n - 1 {
+            inp.result = fnv1a(s.as_bytes());
+        }
+    }
+}
+
+/// push_str with itoa of each line into one String, as std_append_line.
+#[no_mangle]
+pub unsafe extern "C" fn rust_append_line(inp: *mut Inputs, n: usize) {
+    line_loop(inp, n, |s, inp, k| push_line(s, inp, k));
+}
+
+/// write! of each line into one String, as std_printf_line.
+#[no_mangle]
+pub unsafe extern "C" fn rust_printf_line(inp: *mut Inputs, n: usize) {
+    line_loop(inp, n, |s, inp, k| write_line(s, inp, k));
+}
+
+/// push_str with itoa of each line into a fresh String, as std_fresh_line.
+#[no_mangle]
+pub unsafe extern "C" fn rust_fresh_line(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+
+    for i in 0..n {
+        let mut s = String::new();
+        push_line(&mut s, inp, i % inp.number_count);
+        keep(s.as_ptr());
+
+        if i == n - 1 {
+            inp.result = fnv1a(s.as_bytes());
+        }
+    }
+}
+
+/// push_str with itoa of each line of each file, as std_append_lines.
+#[no_mangle]
+pub unsafe extern "C" fn rust_append_lines(inp: *mut Inputs, n: usize) {
+    file_loop(inp, n, |s, inp, j, k| push_c_line(s, inp, j, k));
+}
+
+/// write! of each line of each file, as std_printf_lines.
+#[no_mangle]
+pub unsafe extern "C" fn rust_printf_lines(inp: *mut Inputs, n: usize) {
+    file_loop(inp, n, |s, inp, j, k| write_c_line(s, inp, j, k));
 }
 
 /// The size of Inputs, which must be foreign.h's.

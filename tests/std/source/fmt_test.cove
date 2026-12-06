@@ -4,11 +4,14 @@
 
 // std::fmt (docs/std/fmt.md): integers checked against snprintf, and floats checked to be the shortest text that reads
 // back, the closest such, with the C library's strtod, strtof and exact printf as the oracle; parsing checked against
-// strtoll, strtoull, strtod and strtof.
+// strtoll, strtoull, strtod and strtof; Builder's number appends and printf, checked against vsnprintf, and Writer's
+// number writes.
 import std::fmt;
 import std::error { OUT_OF_MEMORY, INVALID_NUMBER, OUT_OF_RANGE, INVALID_RADIX, STD };
 import std::mem { Allocator, AllocatorFunctions };
-import std::string { Str, String, INLINE_CAPACITY };
+import std::string { Str, String, Builder, Writer, INLINE_CAPACITY };
+import std::libc::varargs;
+import std::libc::limits;
 import std::types;
 import std::test;
 import std::libc::io as cio;
@@ -18,6 +21,7 @@ import std::libc::math;
 import std::posix::unistd;
 import std::bench;
 import c "sys/wait.h";
+import c "wchar.h";
 
 /** Checks that format_uint writes `expected` and returns its length. */
 static void check_uint(uint64_t value, const char *expected) {
@@ -451,6 +455,169 @@ static const AllocatorFunctions refusing_functions = { refuse_allocate, refuse_r
     test::equal<size_t>(t.len(), sizeof(full));
     test::equal_text(t.as_str(), (Str){ full, sizeof(full) });
     t.free();
+}
+
+/**
+ * Checks that Builder::printf writes the bytes vsnprintf writes for `format` and the arguments after it, on an empty
+ * builder and on one with 10 bytes of room left.
+ */
+[[gnu::format(printf, 1, 2)]] static void check_printf(const char *format, ...args) {
+    char expected[1024];
+    va_list copy;
+    va_copy(copy, args);
+    int n = vsnprintf(expected, sizeof(expected), format, copy);
+    va_end(copy);
+    test::require(n >= 0 && (size_t)n < sizeof(expected));
+
+    // An empty builder has no room, so a format that starts with a conversion vsnprintf writes measures its text first.
+    Builder e = {};
+    va_copy(copy, args);
+    e.printf(format, ...copy);
+    va_end(copy);
+    test::succeeded(e.error());
+    test::checkf(e.as_str().equals((Str){ expected, (size_t)n }), "printf(\"%s\") on an empty builder", format);
+    e.free();
+
+    // 45 bytes of the first block's 55, so that the text must grow past the room left.
+    Builder b = {};
+    b.append("012345678901234567890123456789012345678901234");
+    test::equal<size_t>(b.capacity() - b.len(), 10);
+    b.printf(format, ...args);
+    test::succeeded(b.error());
+    test::checkf(b.as_str().slice(45, b.len()).equals((Str){ expected, (size_t)n }), "printf(\"%s\")", format);
+    b.free();
+}
+
+[[test]] void printf_writes_what_vsnprintf_writes() {
+    const char *none = test::opaque<const char *>(nullptr);
+
+    // The conversions printf reads itself, at their limits.
+    check_printf("%d %i %d %d", INT_MIN, INT_MAX, 0, -1);
+    check_printf("%ld %li %lld %lli", LONG_MIN, LONG_MAX, LLONG_MIN, LLONG_MAX);
+    check_printf("%zd %zi", (ptrdiff_t)PTRDIFF_MIN, (ptrdiff_t)PTRDIFF_MAX);
+    check_printf("%u %u %lu %llu %zu", 0u, UINT_MAX, ULONG_MAX, ULLONG_MAX, SIZE_MAX);
+    check_printf("%c%c%c", 'a', 0, 255);
+    check_printf("[%s] [%s] [%s]", "text", "", none);
+    check_printf("%%|%%%%|%d%%", 5);
+
+    // %.*s with null and the precisions around "(null)"'s 6 bytes, and a null byte inside the precision.
+    int precisions[] = { -1, 0, 5, 6, 10 };
+
+    for (int i = 0; i < 5; i++) {
+        check_printf("[%.*s] [%.*s]", precisions[i], none, precisions[i], "abcdefgh");
+    }
+
+    check_printf("[%.*s]", 8, "ab\0cdefgh");
+
+    // The forms that go to vsnprintf, alone and after and before the ones printf reads.
+    check_printf("%5d|%-8s|", 42, "ab");
+    check_printf("%x %lx %zx %p", 255u, 0xABCDEFul, (size_t)4096, (void *)&precisions);
+    check_printf("%g %.3f %lc", 0.1, 2.0 / 3.0, (wint_t)'z');
+    check_printf("%1$d %1$d", 7);
+    check_printf("%s:%d: %.*s|%5d|%s %u", "file.cove", 12, 3, "abcdef", 9, "tail", 3u);
+    check_printf("%d %x %d", 1, 2u, 3);
+
+    // A literal of 200 bytes, and a vsnprintf tail of 300 bytes on the builder's 10 bytes of room.
+    check_printf("0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
+                 "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
+                 "%d",
+                 1);
+    check_printf("%300d", 1);
+}
+
+[[test]] void printf_stops_at_the_piece_that_does_not_fit() {
+    // A fixed buffer of 15 bytes and the terminator: the literal and the first number fit, the second number does not.
+    char local[16];
+    Builder b = Builder::over(local, sizeof(local), &mem::failing);
+    b.printf("line %d: %d", 12, 123456789);
+    test::check(b.error().is(OUT_OF_MEMORY, STD));
+    test::equal_text(b.as_str(), "line 12: ");
+
+    // Every byte of a literal that does not fit is left out, and so is a vsnprintf tail.
+    Builder c = Builder::over(local, sizeof(local), &mem::failing);
+    c.printf("%d and then a long literal", 1);
+    test::check(c.error().is(OUT_OF_MEMORY, STD));
+    test::equal_text(c.as_str(), "1");
+
+    Builder d = Builder::over(local, sizeof(local), &mem::failing);
+    d.printf("%s %20d", "ab", 1);
+    test::check(d.error().is(OUT_OF_MEMORY, STD));
+    test::equal_text(d.as_str(), "ab ");
+
+    // A full buffer takes a piece of no bytes, from printf or from vsnprintf.
+    Builder z = Builder::over(local, sizeof(local), &mem::failing);
+    z.append("012345678901234");
+    z.printf("%s%.0s", "", "x");
+    test::succeeded(z.error());
+    test::equal_text(z.as_str(), "012345678901234");
+
+    // A literal longer than printf's 64-byte step is left out too, in a buffer with room for a step but not for the
+    // literal.
+    char wide[100];
+    Builder f = Builder::over(wide, sizeof(wide), &mem::failing);
+    f.printf("%s0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789",
+             "x");
+    test::check(f.error().is(OUT_OF_MEMORY, STD));
+    test::equal_text(f.as_str(), "x");
+
+    // What fits to the last byte is no failure.
+    Builder e = Builder::over(local, sizeof(local), &mem::failing);
+    e.printf("%d%s%x", 1234567, "abcd", 0xabcdu);
+    test::succeeded(e.error());
+    test::equal_c_text(e.data(), "1234567abcdabcd");
+}
+
+[[test]] void printf_on_a_failed_builder_appends_nothing() {
+    Builder b = Builder::make(&mem::failing);
+    b.append("x");
+    b.printf("%d %s %x", 1, "a", 2u);
+    test::check(b.error().is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(b.len(), 0);
+}
+
+[[test]] void a_builder_appends_numbers_as_the_format_functions_write_them() {
+    char expected[4 * fmt::BUFFER_SIZE];
+    size_t n = fmt::format_int(expected, -42);
+    n += fmt::format_uint(expected + n, UINT64_MAX);
+    n += fmt::format_double(expected + n, 0.1 + 0.2);
+    n += fmt::format_float(expected + n, 0.5f);
+
+    Builder b = {};
+    b.append_int(-42);
+    b.append_uint(UINT64_MAX);
+    b.append_double(0.1 + 0.2);
+    b.append_float(0.5f);
+    test::succeeded(b.error());
+    test::equal_text(b.as_str(), (Str){ expected, n });
+    b.free();
+
+    // In a fixed buffer, a number fits to the buffer's last byte.
+    char local[4];
+    Builder fixed = Builder::over(local, sizeof(local), &mem::failing);
+    fixed.append_int(-42);
+    test::succeeded(fixed.error());
+    test::equal_c_text(fixed.data(), "-42");
+    fixed.append_uint(1);
+    test::check(fixed.error().is(OUT_OF_MEMORY, STD));
+    test::equal_c_text(fixed.data(), "-42");
+}
+
+[[test]] void a_writer_writes_numbers() {
+    Builder b = {};
+    Writer w = b.writer();
+    test::succeeded(w.write_int(-42));
+    test::succeeded(w.write_uint(7));
+    test::succeeded(w.write_double(0.5));
+    test::succeeded(w.write_float(0.25f));
+    test::equal_text(b.as_str(), "-4270.50.25");
+    b.free();
+
+    Builder failing = Builder::make(&mem::failing);
+    Writer f = failing.writer();
+    test::check(f.write_int(-1).is(OUT_OF_MEMORY, STD));
+    test::check(f.write_uint(1).is(OUT_OF_MEMORY, STD));
+    test::check(f.write_double(1.0).is(OUT_OF_MEMORY, STD));
+    test::check(f.write_float(1.0f).is(OUT_OF_MEMORY, STD));
 }
 
 /** Whether `e` is success when `code` is 0, else `code` in `STD`. */

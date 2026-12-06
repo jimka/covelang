@@ -11,11 +11,18 @@
 #include <bit>
 #include <charconv>
 #include <cstring>
+#include <iterator>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
+#include "absl/strings/str_cat.h"
+
+// {fmt} header-only, so that it is compiled with the run's flags like the other header contenders.
+#define FMT_HEADER_ONLY
+#include <fmt/format.h>
 
 namespace {
 
@@ -119,6 +126,97 @@ template <class T> T parse(Inputs *in, size_t n, const char *texts, const size_t
     return value;
 }
 
+/** The lines of a generated file in the builder works, as builder_test.cove's FILE_LINES. */
+constexpr size_t FILE_LINES = 1000;
+
+/** The 64-bit FNV-1a hash of the len bytes at data, a builder loop's answer, as builder_test.cove's. */
+uint64_t fnv1a(const char *data, size_t len) {
+    uint64_t h = 0xcbf29ce484222325;
+
+    for (size_t i = 0; i < len; i++) {
+        h ^= static_cast<unsigned char>(data[i]);
+        h *= 0x100000001b3;
+    }
+
+    return h;
+}
+
+/** Item k's identifier; Abseil 20220623's own string_view is another type, which its calls construct. */
+std::string_view key_of(const Inputs *in, size_t k) { return {in->keys[k], in->key_lengths[k]}; }
+
+/** The diagnostic line of item k, `path:line:column: error: unknown name 'key'\n`, by one StrAppend to s. */
+void append_line_absl(std::string &s, const Inputs *in, size_t k) {
+    absl::StrAppend(&s, absl::string_view(in->path, in->path_len), ":", in->lines[k], ":", in->columns[k],
+                    ": error: unknown name '", absl::string_view(in->keys[k], in->key_lengths[k]), "'\n");
+}
+
+/** The same line by eight appends to s, the numbers by std::to_string. */
+void append_line_std(std::string &s, const Inputs *in, size_t k) {
+    s += std::string_view(in->path, in->path_len);
+    s += ':';
+    s += std::to_string(in->lines[k]);
+    s += ':';
+    s += std::to_string(in->columns[k]);
+    s += ": error: unknown name '";
+    s += key_of(in, k);
+    s += "'\n";
+}
+
+/** The same line by format_to into buffer. */
+void format_line(fmt::memory_buffer &buffer, const Inputs *in, size_t k) {
+    fmt::format_to(std::back_inserter(buffer), "{}:{}:{}: error: unknown name '{}'\n",
+                   std::string_view(in->path, in->path_len), in->lines[k], in->columns[k], key_of(in, k));
+}
+
+/** Line j of a generated file, of item k, `    struct m__key cove_vj__ = m__make(line, column);\n`, by StrAppend. */
+void append_c_line_absl(std::string &s, const Inputs *in, size_t j, size_t k) {
+    absl::StrAppend(&s, "    struct m__", absl::string_view(in->keys[k], in->key_lengths[k]), " cove_v",
+                    static_cast<int>(j), "__ = m__make(", in->lines[k], ", ", in->columns[k], ");\n");
+}
+
+/** The same line by appends to s, the numbers by std::to_string. */
+void append_c_line_std(std::string &s, const Inputs *in, size_t j, size_t k) {
+    s += "    struct m__";
+    s += key_of(in, k);
+    s += " cove_v";
+    s += std::to_string(static_cast<int>(j));
+    s += "__ = m__make(";
+    s += std::to_string(in->lines[k]);
+    s += ", ";
+    s += std::to_string(in->columns[k]);
+    s += ");\n";
+}
+
+/** The line of item i % number_count for each i below n, by append into one string cleared per line; its hash. */
+template <auto append> void line_loop(Inputs *in, size_t n) {
+    std::string s;
+
+    for (size_t i = 0; i < n; i++) {
+        s.clear();
+        append(s, in, i % in->number_count);
+        keep(s.data());
+    }
+
+    in->result = fnv1a(s.data(), s.size());
+}
+
+/** n files of FILE_LINES lines, file i's line j of item (i + j) % number_count, each by append into a fresh string. */
+template <auto append> void file_loop(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        std::string s;
+
+        for (size_t j = 0; j < FILE_LINES; j++) {
+            append(s, in, j, (i + j) % in->number_count);
+        }
+
+        keep(s.data());
+
+        if (i == n - 1) {
+            in->result = fnv1a(s.data(), s.size());
+        }
+    }
+}
+
 } // namespace
 
 /** std::sort of a copy of in->ints, n times; the last copy stays sorted in in->sorted. */
@@ -203,6 +301,63 @@ extern "C" void cxx_find(Inputs *in, size_t n) {
     }
 
     in->result = at == std::string_view::npos ? UINT64_MAX : at;
+}
+
+/** absl::StrAppend of each line into one string, as std_append_line. */
+extern "C" void cxx_append_line_absl(Inputs *in, size_t n) { line_loop<append_line_absl>(in, n); }
+
+/** std::string's += of each line's pieces, as std_append_line. */
+extern "C" void cxx_append_line_std(Inputs *in, size_t n) { line_loop<append_line_std>(in, n); }
+
+/** fmt::format_to of each line into one memory_buffer cleared per line, as std_printf_line. */
+extern "C" void cxx_printf_line_fmt(Inputs *in, size_t n) {
+    fmt::memory_buffer buffer;
+
+    for (size_t i = 0; i < n; i++) {
+        buffer.clear();
+        format_line(buffer, in, i % in->number_count);
+        keep(buffer.data());
+    }
+
+    in->result = fnv1a(buffer.data(), buffer.size());
+}
+
+/** fmt::format_to of each line into a fresh memory_buffer, as std_fresh_line. */
+extern "C" void cxx_fresh_line_fmt(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        fmt::memory_buffer buffer;
+        format_line(buffer, in, i % in->number_count);
+        keep(buffer.data());
+
+        if (i == n - 1) {
+            in->result = fnv1a(buffer.data(), buffer.size());
+        }
+    }
+}
+
+/** absl::StrAppend of each line of each file, as std_append_lines. */
+extern "C" void cxx_append_lines_absl(Inputs *in, size_t n) { file_loop<append_c_line_absl>(in, n); }
+
+/** std::string's += of each line's pieces of each file, as std_append_lines. */
+extern "C" void cxx_append_lines_std(Inputs *in, size_t n) { file_loop<append_c_line_std>(in, n); }
+
+/** fmt::format_to of each line of each file into a fresh memory_buffer per file, as std_printf_lines. */
+extern "C" void cxx_printf_lines_fmt(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        fmt::memory_buffer buffer;
+
+        for (size_t j = 0; j < FILE_LINES; j++) {
+            size_t k = (i + j) % in->number_count;
+            fmt::format_to(std::back_inserter(buffer), "    struct m__{} cove_v{}__ = m__make({}, {});\n",
+                           key_of(in, k), static_cast<int>(j), in->lines[k], in->columns[k]);
+        }
+
+        keep(buffer.data());
+
+        if (i == n - 1) {
+            in->result = fnv1a(buffer.data(), buffer.size());
+        }
+    }
 }
 
 /** The size of Inputs, which must be the Cove side's. */

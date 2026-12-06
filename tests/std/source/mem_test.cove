@@ -2,8 +2,9 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::mem's API (docs/std/mem.md): the Allocator interface and mem::heap.
+// std::mem's API (docs/std/mem.md): the Allocator interface, mem::heap and mem::failing.
 import std::libc::string as cstring;
+import std::error;
 import std::mem { Allocator };
 import std::types;
 import std::test;
@@ -45,4 +46,21 @@ import std::test;
     void *p, mem::Error e = mem::heap.allocate(16, 3);
     (void)p;
     (void)e;
+}
+
+[[test]] void the_failing_allocator_has_no_memory() {
+    const Allocator *failing = &mem::failing;
+    void *p, mem::Error e = failing.allocate(8, 8);
+    test::check(p == nullptr);
+    test::check(e.is(error::OUT_OF_MEMORY, error::STD));
+
+    // resize fails with the block unchanged, and free does nothing.
+    char block[8] = "kept";
+    p, e = failing.resize(block, sizeof(block), 64, 1);
+    test::check(p == nullptr);
+    test::check(e.is(error::OUT_OF_MEMORY, error::STD));
+    test::equal_c_text(block, "kept");
+    failing.free(nullptr, 8, 8);
+    failing.free(block, sizeof(block), 1);
+    test::equal_c_text(block, "kept");
 }

@@ -8,7 +8,8 @@
 import std::io;
 import std::error;
 import std::libc::errno;
-import std::string { Str };
+import std::string { Str, Writer };
+import std::fmt;
 import std::test;
 
 /** A temporary file holding "first\nsecond", 12 bytes, rewound to its start; the test stops if it cannot be made. */
@@ -142,4 +143,38 @@ static io::File *first_and_second() {
 [[test]] void files_by_path() {
     test::check(io::remove("/nonexistent-cove-test/notes.txt").is(ENOENT, error::ERRNO));
     test::check(io::rename("/nonexistent-cove-test/a", "/nonexistent-cove-test/b").is(ENOENT, error::ERRNO));
+}
+
+[[test]] void a_file_writer_writes_through_its_writer() {
+    io::File *file, io::Error opened = io::temp_file();
+    test::succeeded(opened);
+    io::FileWriter fw = io::FileWriter::make(file);
+    Writer w = fw.writer();
+    test::succeeded(w.write("abc"));
+    test::succeeded(w.write_byte('\n'));
+    test::succeeded(w.write_int(42));
+    test::succeeded(w.write(""));
+    test::succeeded(fw.error());
+
+    file.rewind();
+    char buffer[16];
+    size_t got, io::Error read = file.read_bytes(buffer, sizeof buffer);
+    test::succeeded(read);
+    test::equal_text((Str){ buffer, got }, "abc\n42");
+    test::check(!file.close().failed());
+}
+
+[[test]] void a_file_writer_keeps_its_first_failure() {
+    io::File *in, io::Error opened = io::open_file("/dev/null", io::READ);
+    test::succeeded(opened);
+    io::FileWriter fw = io::FileWriter::make(in);
+    Writer w = fw.writer();
+
+    // The first write fails with errno's EBADF; the second tries nothing and returns the same Error.
+    io::Error first = w.write("x");
+    test::check(first.is(EBADF, error::ERRNO));
+    errno = 0;
+    test::check(w.write_byte('y').is(EBADF, error::ERRNO));
+    test::check(fw.error().is(EBADF, error::ERRNO));
+    test::check(!in.close().failed());
 }

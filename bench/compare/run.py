@@ -111,6 +111,8 @@ def check_dependencies(cxx: str) -> None:
          "zlib or libdeflate not found by pkg-config; install zlib1g-dev and libdeflate-dev"),
         (["pkg-config", "--exists", "absl_flat_hash_map"],
          "Abseil not found by pkg-config (absl_flat_hash_map); install libabsl-dev"),
+        (["pkg-config", "--exists", "fmt", "absl_strings"],
+         "{fmt} or absl_strings not found by pkg-config; install libfmt-dev and libabsl-dev"),
         (["pkg-config", "--atleast-version=9.5", "simdutf"], "simdutf 9.5 or later not found by pkg-config; run "
          "make simdutf (SIMDUTF_REPO=<local clone> builds it without the network)"),
     ]
@@ -176,8 +178,8 @@ def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
     """
     foreign = HERE / "build/foreign"
     foreign.mkdir(parents=True, exist_ok=True)
-    absl = output_of(["pkg-config", "--cflags", "absl_flat_hash_map"]).split()
-    run([cxx, *CXX_FLAGS, *absl, *flag_set.cflags, "-c", "cxx/compare.cpp", "-o", str(foreign / "compare_cxx.o")])
+    packages = output_of(["pkg-config", "--cflags", "absl_flat_hash_map", "absl_strings", "fmt"]).split()
+    run([cxx, *CXX_FLAGS, *packages, *flag_set.cflags, "-c", "cxx/compare.cpp", "-o", str(foreign / "compare_cxx.o")])
     (foreign / "libcompare_cxx.a").unlink(missing_ok=True)
     run(["ar", "rcs", str(foreign / "libcompare_cxx.a"), str(foreign / "compare_cxx.o")])
     target = HERE / "build" / (f"rust-{flag_set.name}" + ("-llvm20" if toolchain else ""))
@@ -319,7 +321,8 @@ def describe_setup(cxx: str, v3_line: str) -> str:
                                                                             text=True).stderr)
     libstdcxx = pathlib.Path(selected[1]).name if selected else "of no GCC installation clang++ names"
     clang22 = pathlib.Path(output_of([os.environ.get("LLVM22_CONFIG", "llvm-config-22"), "--bindir"]).strip()) / "clang"
-    versions = output_of(["pkg-config", "--modversion", "zlib", "libdeflate", "simdutf", "absl_flat_hash_map"]).split()
+    versions = output_of(["pkg-config", "--modversion", "zlib", "libdeflate", "simdutf", "absl_flat_hash_map",
+                          "fmt"]).split()
     zig_llvm = re.search(r"clang version (\d+\.\d+\.\d+)", output_of([ZIG, "cc", "--version"]).splitlines()[0])
 
     if not zig_llvm:
@@ -336,7 +339,8 @@ def describe_setup(cxx: str, v3_line: str) -> str:
         f"one codegen unit. Zig: zig {ZIG_VERSION} (LLVM {zig_llvm[1]}), ReleaseFast (LLVM's -O3 pipeline, no safety "
         "checks), its standard library compiled from source with the loops, std.heap.c_allocator.",
         f"Libraries: {os.confstr('CS_GNU_LIBC_VERSION')}, zlib {versions[0]}, libdeflate {versions[1]}, simdutf "
-        f"{versions[2]}, Abseil {versions[3]}, rapidhash.h at {RAPIDHASH_COMMIT[:8]}; crates "
+        f"{versions[2]}, Abseil {versions[3]}, {{fmt}} {versions[4]} (header-only), rapidhash.h at "
+        f"{RAPIDHASH_COMMIT[:8]}; crates "
         + ", ".join(f"{name} {version}" for name, version in crates if name not in ("compare_rust", "cfg-if"))
         + ".",
         f"default: no target flags, -mcpu=baseline for Zig. {v3_line}",

@@ -9,5 +9,5 @@
 // import's libraries (spec 2.4). stdc++ before the archives serves them because libstdc++ is a shared library; it is
 // listed here as well, so that this binding links without that import.
 import c "foreign.h" link "compare_cxx", "compare_rust", "compare_zig", "stdc++", "gcc_s", "util", "rt", "pthread", "m",
-    "dl" pkg "absl_flat_hash_map";
+    "dl" pkg "absl_flat_hash_map", "absl_strings";
 export c "foreign.h";
