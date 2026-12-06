@@ -64,52 +64,52 @@ impl Table {
 
     /** The first `EMPTY` or `DELETED` slot on `hash`'s probe sequence; `cap` is not 0. Internal to maps and sets. */
     inline size_t free_slot(uint64_t hash) const {
-        size_t mask = self.cap / group::WIDTH - 1;
-        size_t g = hash & mask;
+        size_t mask = self.cap - group::WIDTH;    // the first slots of groups: cap is a power of two, at least WIDTH
+        size_t base = hash & mask;
 
-        // Triangular steps, 1, 2, 3 and so on, visit every group of a power-of-two count.
-        for (size_t step = 1;; step++) {
-            uint64_t m = group::match_free(group::load(self.ctrl + g * group::WIDTH));
+        // Triangular steps of 1, 2, 3 and so on groups visit every group of a power-of-two count.
+        for (size_t step = group::WIDTH;; step += group::WIDTH) {
+            uint64_t m = group::match_free(group::load(self.ctrl + base));
 
             if (m != 0) {
-                return g * group::WIDTH + group::lowest(m);
+                return base + group::lowest(m);
             }
 
-            g = (g + step) & mask;
+            base = (base + step) & mask;
         }
     }
 
     /**
      * The slot of the key equal to `*key`, whose hash is `hash`, among slots of `size` bytes, or `NOT_FOUND`. Only full
-     * slots whose tag matches are compared. Internal to maps and sets.
+     * slots whose tag matches are compared. Its callers force it inline. Internal to maps and sets.
      */
     inline size_t find<K: hash::Hash + ops::Eq>(const K *key, uint64_t hash, size_t size) const {
         if (self.cap == 0) {
             return NOT_FOUND;
         }
 
-        size_t mask = self.cap / group::WIDTH - 1;
+        size_t mask = self.cap - group::WIDTH;    // the first slots of groups: cap is a power of two, at least WIDTH
         uint8_t tag = (uint8_t)(hash >> TAG_SHIFT);
-        size_t g = hash & mask;
+        size_t base = hash & mask;
 
-        for (size_t step = 1;; step++) {
-            size_t base = g * group::WIDTH;
+        // Triangular steps of 1, 2, 3 and so on groups visit every group of a power-of-two count.
+        for (size_t step = group::WIDTH;; step += group::WIDTH) {
             group::Group bytes = group::load(self.ctrl + base);
 
             for (uint64_t m = group::match(bytes, tag); m != 0; m &= m - 1) {
                 size_t i = base + group::lowest(m);
 
-                // K's ops::Eq; the key is first in a slot.
-                if (*(const K *)(const void *)(self.slots + i * size) == *key) {
+                // K's ops::Eq, usually true for a matching tag, as hashbrown marks it; the key is first in a slot.
+                if (__builtin_expect(*(const K *)(const void *)(self.slots + i * size) == *key, 1)) {
                     return i;
                 }
             }
 
-            if (group::match_empty(bytes) != 0) {
+            if (__builtin_expect(group::match_empty(bytes) != 0, 1)) {    // usual: the probe ends in this group
                 return NOT_FOUND;
             }
 
-            g = (g + step) & mask;
+            base = (base + step) & mask;
         }
     }
 
@@ -120,7 +120,7 @@ impl Table {
      */
     inline (size_t, bool, Error) insert<K: hash::Hash + ops::Eq>(const K *key, size_t size, size_t align) {
         uint64_t hash = key.hash(0);    // seed 0: maps have no seed
-        size_t i = self.find<K>(key, hash, size);
+        [[inline]] size_t i = self.find<K>(key, hash, size);
 
         if (i != NOT_FOUND) {
             return i, true, (Error){};
@@ -252,7 +252,7 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * `len()` equals `capacity()`, a `reserve`, `clear` or `free`.
      */
     inline V *get(K key) const {
-        size_t i = self._table.find<K>(&key, key.hash(0), sizeof(Entry<K, V>));
+        [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(Entry<K, V>));
 
         if (i == NOT_FOUND) {
             return nullptr;
@@ -302,7 +302,7 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * The caller frees the stored key and value if they own memory; other entries do not move.
      */
     [[discardable]] (Entry<K, V>, bool) remove(K key) {
-        size_t i = self._table.find<K>(&key, key.hash(0), sizeof(Entry<K, V>));
+        [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(Entry<K, V>));
 
         if (i == NOT_FOUND) {
             Entry<K, V> none = {};

@@ -7,7 +7,8 @@
 // byte strings; and SipHash-1-3 for keys from untrusted input. See the standard library reference, docs/std/hash.md in
 // the Cove repository; CRC-32 is in std::hash::crc32. A Hash impl's outputs are for memory only and may change between
 // Cove versions; rapidhash's and siphash13's are the published algorithms' and never change. SipHash's reference code
-// (github.com/veorq/SipHash) is CC0. Its thin functions are `inline` (spec 7.5).
+// (github.com/veorq/SipHash) is CC0. Its thin functions are `inline` (spec 7.5), and so is rapidhash up to 16 bytes.
+import std::libc::assert;
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::string { Str, String };
@@ -24,12 +25,14 @@ trait Hash {
     uint64_t hash(uint64_t seed) const;
 }
 
-// rapidhash's first two secrets, odd, with balanced bits; enumerators, since the header copies of word and the 128-bit
-// impls may not use a static of this module (spec 7.5).
+// rapidhash's first two secrets, odd, with balanced bits, then two more of its secrets; enumerators, since the header
+// copies of word, the 128-bit impls and rapidhash may not use a static of this module (spec 7.5).
 
 enum : uint64_t {
     FOLD_LOW = 0x2D358DCCAA6C78A5,     // xored into word's low operand, so a zero key does not give a zero product
     FOLD_HIGH = 0x8BB84B93962EACC9,    // the multiplier of word, xored into the high half of a 128-bit key
+    RAPID_MIX = 0x4B33A62ED433D4A3,    // internal: rapidhash's third secret, which mixes the seed
+    RAPID_LAST = 0xAAAAAAAAAAAAAAAA,   // internal: rapidhash's eighth secret, xored into its last multiply
 };
 
 /** The low and the high half of the 128-bit product `a * b`, xored: every input bit reaches both ends of the result. */
@@ -111,13 +114,13 @@ impl Hash for Str { inline uint64_t hash(uint64_t seed) const { return rapidhash
 /** Hashes a `String`'s bytes with `rapidhash`, so it hashes as a `Str` of the same bytes. */
 impl Hash for String { inline uint64_t hash(uint64_t seed) const { return self.as_str().hash(seed); } }
 
-/** The 4 bytes at `p` as a little-endian number, on any target. */
-static inline uint64_t read32(const unsigned char *p) {
+/** The 4 bytes at `p` as a little-endian number, on any target. Internal to rapidhash and siphash13. */
+inline uint64_t read32(const unsigned char *p) {
     return (uint64_t)p[0] | (uint64_t)p[1] << 8 | (uint64_t)p[2] << 16 | (uint64_t)p[3] << 24;
 }
 
-/** The 8 bytes at `p` as a little-endian number, on any target. */
-static inline uint64_t read64(const unsigned char *p) { return read32(p) | read32(p + 4) << 32; }
+/** The 8 bytes at `p` as a little-endian number, on any target. Internal to rapidhash and siphash13. */
+inline uint64_t read64(const unsigned char *p) { return read32(p) | read32(p + 4) << 32; }
 
 // rapidhash V3, ported from rapidhash.h at commit 1ae7842f59f25929a338e5a76e3fa350673e48e1 of
 // github.com/Nicoshev/rapidhash, its default build, with its unrolled lanes and tail steps as loops. Its notice:
@@ -140,18 +143,18 @@ static inline uint64_t read64(const unsigned char *p) { return read32(p) | read3
 
 /** rapidhash V3's secrets, the reference's `rapid_secret` in its order. */
 static const uint64_t SECRETS[8] = {
-    FOLD_LOW, FOLD_HIGH, 0x4B33A62ED433D4A3, 0x4D5A2DA51DE1AA47,
-    0xA0761D6478BD642F, 0xE7037ED1A0B428DB, 0x90ED1765281C388C, 0xAAAAAAAAAAAAAAAA,
+    FOLD_LOW, FOLD_HIGH, RAPID_MIX, 0x4D5A2DA51DE1AA47,
+    0xA0761D6478BD642F, 0xE7037ED1A0B428DB, 0x90ED1765281C388C, RAPID_LAST,
 };
 
 /** The index into `SECRETS` of each 16-byte step under 112 bytes, as the reference's tail steps use them. */
 static const unsigned char TAIL_SECRETS[6] = { 2, 2, 1, 1, 2, 1 };
 
-/** rapidhash's last step: the multiply of the two final words, folded with the length `i`. */
-static inline uint64_t finish(uint64_t a, uint64_t b, uint64_t seed, size_t i) {
-    uint128_t product = (uint128_t)(a ^ SECRETS[1]) * (b ^ seed);
+/** rapidhash's last step: the multiply of the two final words, folded with the length `i`. Internal to rapidhash. */
+inline uint64_t rapid_finish(uint64_t a, uint64_t b, uint64_t seed, size_t i) {
+    uint128_t product = (uint128_t)(a ^ FOLD_HIGH) * (b ^ seed);
 
-    return folded_multiply((uint64_t)product ^ SECRETS[7], (uint64_t)(product >> 64) ^ SECRETS[1] ^ i);
+    return folded_multiply((uint64_t)product ^ RAPID_LAST, (uint64_t)(product >> 64) ^ FOLD_HIGH ^ i);
 }
 
 /** The seed after `blocks` blocks of 112 bytes at `p`: seven lanes of 16 bytes each, xored together at the end. */
@@ -185,22 +188,30 @@ static inline uint64_t long_input(const unsigned char *p, size_t size, uint64_t 
         seed = folded_multiply(read64(p + 16 * k) ^ SECRETS[TAIL_SECRETS[k]], read64(p + 16 * k + 8) ^ seed);
     }
 
-    return finish(read64(p + i - 16) ^ i, read64(p + i - 8), seed, i);
+    return rapid_finish(read64(p + i - 16) ^ i, read64(p + i - 8), seed, i);
+}
+
+/** rapidhash of more than 16 bytes at `data` under `seed`, as `rapidhash` returns it. Internal to rapidhash. */
+uint64_t rapidhash_long(const void *data, size_t size, uint64_t seed) {
+    assert(size > 16);    // debug builds only: the short path is rapidhash's, inline
+
+    return long_input(data, size, seed ^ folded_multiply(seed ^ RAPID_MIX, FOLD_HIGH));
 }
 
 /**
  * rapidhash V3 of `size` bytes at `data` under `seed`: what the reference's `rapidhash_withSeed(data, size, seed)`
- * returns, on any target. `data` may be null when `size` is 0. Its outputs never change, so they may be stored.
+ * returns, on any target. `data` may be null when `size` is 0. Its outputs never change, so they may be stored. Up to
+ * 16 bytes it is inline; longer input calls `rapidhash_long`.
  */
-uint64_t rapidhash(const void *data, size_t size, uint64_t seed) {
-    const unsigned char *p = data;
-    seed ^= folded_multiply(seed ^ SECRETS[2], SECRETS[1]);
-
+inline uint64_t rapidhash(const void *data, size_t size, uint64_t seed) {
     if (size > 16) {
-        return long_input(p, size, seed);
+        return rapidhash_long(data, size, seed);
     }
 
-    // Up to 16 bytes: two reads that overlap or meet, or, under 4 bytes, the first, middle and last byte.
+    const unsigned char *p = data;
+    seed ^= folded_multiply(seed ^ RAPID_MIX, FOLD_HIGH);    // a constant when the seed is, as a map's 0
+
+    // Two reads that overlap or meet, or, under 4 bytes, the first, middle and last byte.
     uint64_t a = 0;
     uint64_t b = 0;
 
@@ -217,7 +228,7 @@ uint64_t rapidhash(const void *data, size_t size, uint64_t seed) {
         b = p[size >> 1];
     }
 
-    return finish(a, b, seed, size);
+    return rapid_finish(a, b, seed, size);
 }
 
 /** A SipHash key of 128 bits: `k0` is its first 8 bytes read little-endian, `k1` the next 8, as the reference reads. */

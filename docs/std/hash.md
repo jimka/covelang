@@ -51,10 +51,12 @@ of the same bytes hashes the same.
 | `Hash` | the trait of a hashable type, one const method `uint64_t hash(uint64_t seed)`; two values that `ops::Eq` finds equal hash equally under the same seed, and the result's low and high bits are both well mixed |
 | `SipKey` | SipHash's 128-bit key, `k0` and `k1`: the key's first 8 bytes and the next 8, each read little-endian |
 | `FOLD_LOW`, `FOLD_HIGH` | the two constants of `word`'s folded multiply, rapidhash's first two secrets |
+| `read32`, `read64`, `rapid_finish`, `rapidhash_long`, `RAPID_MIX`, `RAPID_LAST` | internal: rapidhash's helpers and two of its constants, exported because its inline copy uses them (spec 7.5); `siphash13` reads through `read64` too |
 | `size_t`, `uint64_t` | `stddef.h`'s and `stdint.h`'s own, passed on (`uint32_t` by `std::hash::crc32`) |
 
 `folded_multiply`, `word` and every `Hash` impl are written `inline`, a hint, so a map's generic copy can inline the
-hash; `rapidhash`, `siphash13` and `crc32::update` are ordinary functions, called. The costs are on 64-bit targets.
+hash; so is `rapidhash`, which calls `rapidhash_long` above 16 bytes; `siphash13` and `crc32::update` are ordinary
+functions, called. The costs are on 64-bit targets.
 
 | Function | Does | Cost | Result |
 | --- | --- | --- | --- |
@@ -64,7 +66,7 @@ hash; `rapidhash`, `siphash13` and `crc32::update` are ordinary functions, calle
 | `x.hash(seed)` for `int128_t`, `uint128_t` | one folded multiply of the two halves, so a value below 2⁶⁴ hashes as `word` of it | one more XOR than `word` | must use |
 | `p.hash(seed)` for `void *`, `const void *` | `word` of the address | `word`'s | must use |
 | `s.hash(seed)` for `Str`, `String` | `rapidhash` of the bytes | `rapidhash`'s; a `String` adds its inline-or-heap test | must use |
-| `hash::rapidhash(data, size, seed)` | rapidhash V3 of `size` bytes, what the reference's `rapidhash_withSeed` returns | a call; up to 16 bytes, three multiplies and two loads, or three byte loads under 4 bytes; one more multiply per 16 bytes after that | must use |
+| `hash::rapidhash(data, size, seed)` | rapidhash V3 of `size` bytes, what the reference's `rapidhash_withSeed` returns | inline up to 16 bytes: two multiplies when the seed is a constant, as a map's is, else three, and two loads, or three byte loads under 4 bytes; above 16 bytes a call, and one more multiply per 16 bytes | must use |
 | `hash::siphash13(data, size, key)` | SipHash-1-3 of `size` bytes under `key`, as Rust's `SipHasher13` computes it | a call; one SipRound per 8 bytes, then four | must use |
 | `crc32::update(crc, data, size)` | the CRC-32 of `size` bytes continued from `crc`, zlib's `crc32(crc, data, size)`; start with 0 | a call; on x86-64, from 16 bytes, a test of the processor's features, which the runtime library reads once at startup (none when the flags enable VPCLMULQDQ and AVX-512, [Instruction sets](../build.md#instruction-sets)), then a carry-less-multiply fold 512, 256 or 128 bits wide, the widest the processor runs (the portable code below 16 bytes or without PCLMULQDQ): two multiply instructions per register of the width, four registers a step once the input is four registers long, a Barrett reduction to 32 bits and the tables for the last 15 bytes at most; on AArch64 built with the CRC extension (`-march=armv8-a+crc`), one CRC32 instruction per 8 bytes and per remaining byte; otherwise, `crc32::portable`'s braid: per 24 bytes three 8-byte loads and 24 table loads in three independent chains, then slice-by-8 for the last block and the tail, one table load per remaining byte; 16 KiB of read-only tables | must use |
 

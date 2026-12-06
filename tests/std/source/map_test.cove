@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::map (docs/std/map.md): Map<K, V> on the heap and from a counting allocator that can fail, colliding keys, churn,
-// a random model, string keys, alignment, and a lookup benchmark; the group match is in map/group_test.cove.
+// a random model, string keys, alignment, and lookup benchmarks; the group match is in map/group_test.cove.
 import std::map { Map, Entry };
 import std::map::group;
 import std::hash;
@@ -21,6 +21,7 @@ enum : size_t {
     MODEL_STEPS = 300000,                      // its operations: about 100 per key, and under a second in a debug build
     IDENTIFIERS = 10000,                       // the benchmark's keys, the size of a compiler's larger tables
     IDENTIFIER_MAX = 16,                       // room for the longest identifier: 11 letters and 3 base-36 digits
+    INTEGERS = 10000,                          // the integer benchmark's keys, as many as the identifiers'
 };
 
 /** The test allocator's state: its calls, the blocks it has out, the alignment last asked, and whether it fails. */
@@ -88,12 +89,15 @@ struct Homed {
     int n;
 }
 
-/** The number divided by group::WIDTH, so keys 0 to WIDTH - 1 share group 0, the next WIDTH group 1, and so on. */
+/**
+ * The number itself: a group's first slot is the hash's low bits rounded down to a multiple of group::WIDTH, so keys 0
+ * to WIDTH - 1 share group 0, the next WIDTH group 1, and so on.
+ */
 impl hash::Hash for Homed {
     uint64_t hash(uint64_t seed) const {
         (void)seed;
 
-        return (uint64_t)self.n / group::WIDTH;
+        return (uint64_t)self.n;
     }
 }
 
@@ -370,6 +374,39 @@ static uint64_t next() {
 
     test::equal<int>(counter.allocations, allocations + 1);
     test::equal<size_t>(m.len(), 56);
+    m.free();
+}
+
+/** The group of the slot that holds key `n` in `m`, found by a walk in slot order; the key is in the map. */
+static size_t group_of(const Map<Homed, int> *m, int n) {
+    size_t at = 0;
+
+    for (Entry<Homed, int> *e = m.next(&at); e.key.n != n; e = m.next(&at)) {
+    }
+
+    return (at - 1) / group::WIDTH;
+}
+
+[[test]] void probes_visit_groups_in_triangular_order() {
+    Map<Homed, int> m = Map<Homed, int>::make(nullptr);
+
+    // 64 slots, room for 56. Keys 53 + 64 j all start at slot 53's group and fill each group on the probe in turn.
+    test::succeeded(m.reserve(56));
+
+    for (int j = 0; j < 56; j++) {
+        test::succeeded(m.put((Homed){ 53 + 64 * j }, j));
+    }
+
+    // The groups a probe from 53 visits, steps of 1, 2, 3 groups and so on: four of 16 slots, or eight of 8.
+    static const size_t BY_16[] = { 3, 0, 2, 1 };
+    static const size_t BY_8[] = { 6, 7, 1, 4, 0, 5, 3 };
+    test::require(group::WIDTH == 16 || group::WIDTH == 8);
+
+    for (int j = 0; j < 56; j++) {
+        size_t expected = group::WIDTH == 16 ? BY_16[j / 16] : BY_8[j / 8];
+        test::equal<size_t>(group_of(&m, 53 + 64 * j), expected);
+    }
+
     m.free();
 }
 
@@ -702,6 +739,33 @@ static void make_identifiers() {
 
         for (size_t i = 0; i < n; i++) {
             bench::keep(m.get(identifiers[base + i % IDENTIFIERS]));
+        }
+    }
+
+    m.free();
+}
+
+/** xorshift64's numbers: the integer benchmark's keys, then as many that are not in its map, since none repeats. */
+static uint64_t integers[2 * INTEGERS];
+
+[[bench]] void looks_up_10000_integers() {
+    for (size_t i = 0; i < 2 * INTEGERS; i++) {
+        integers[i] = next();
+    }
+
+    Map<uint64_t, uint64_t> m = {};
+
+    for (size_t i = 0; i < INTEGERS; i++) {
+        test::succeeded(m.put(integers[i], i));
+    }
+
+    bench::Bench b = bench::compare("get, 10000 integer hits", "get, 10000 integer misses");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        size_t base = b.variant() == 0 ? 0 : INTEGERS;
+
+        for (size_t i = 0; i < n; i++) {
+            bench::keep(m.get(integers[base + i % INTEGERS]));
         }
     }
 
