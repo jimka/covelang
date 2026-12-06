@@ -26,14 +26,24 @@ struct Module;
 class PrintedNames;
 
 /**
- * One copy of a generic function: the function, its type arguments, the C name of the copy, and whether it is the
- * always-inline copy that `[[inline]]` calls call (spec 7.5).
+ * One copy of a generic function: the function, its type arguments, the C name of the copy, whether it is the
+ * always-inline copy that `[[inline]]` calls call (spec 7.5), and the functions its `inline` parameters receive (spec
+ * 8.5).
  */
 struct FunctionCopy {
     const Symbol *generic = nullptr;
     std::vector<const SemType *> args;
     std::string c_name;
     bool always_inline = false;
+
+    /**
+     * Per parameter of the copied function: the C name of the function its argument names, for an `inline` one; empty
+     * when no argument names one, so the copy is the shared one.
+     */
+    std::vector<std::string> functions;
+
+    /** The copy's name without `__fn__` parts or the always-inline suffix, which a mock's hook goes by (spec 7.9). */
+    std::string ordinary;
 };
 
 /** The registry of the function copies of the module being printed and the struct instances of the program. */
@@ -79,15 +89,27 @@ public:
      * unless `as_type`), the copy's name for a generic function, its always-inline copy's when `inline_call`, the
      * `[[inline]]` call it is the callee of, is given (spec 7.5). Registers what it names.
      */
-    std::string name_text(const NamePath &path, bool as_type, const Expr *inline_call = nullptr);
+    std::string name_text(const NamePath &path, bool as_type, const Expr *inline_call = nullptr,
+                          const std::vector<std::string> &functions = {});
 
     /**
      * The C name of the copy of the generic impl method `method` for the instance `receiver` (null if the method's impl
      * is not generic) and the method's own `args`: substituted, registered, or the instance's own function that hides
-     * it (spec 8.6); the always-inline copy when `inline_call`, the `[[inline]]` call it is the callee of, is given.
+     * it (spec 8.6); the always-inline copy when `inline_call`, the `[[inline]]` call it is the callee of, is given;
+     * the copy for `functions`, those its `inline` parameters receive (called_functions), when one names a function.
      */
     std::string method_copy_name(const Symbol &method, const SemType *receiver,
-                                 const std::vector<const SemType *> &args, const Expr *inline_call = nullptr);
+                                 const std::vector<const SemType *> &args, const Expr *inline_call = nullptr,
+                                 const std::vector<std::string> &functions = {});
+
+    /**
+     * Per parameter of `callee`, the C name of the function its argument among `args` names, argument `i` meeting
+     * parameter `i + skipped` (`self`): for an `inline` parameter, an argument that is, without parentheses and one
+     * `&`, the name of a function, of a copy, or of an `inline` parameter of the copy being printed that received one
+     * (spec 8.5); empty for any other parameter or argument, and none at all unless `callee` is a generic function with
+     * `inline` parameters.
+     */
+    std::vector<std::string> called_functions(const Symbol *callee, const std::vector<Expr *> &args, size_t skipped);
 
     /**
      * The C name to call for `method` of `trait` on `type` with the method's own `args`, after substitution (spec 8.7,
@@ -97,8 +119,8 @@ public:
     std::string bound_callee(const SemType *type, const Symbol &trait, const std::string &method,
                              const std::vector<const SemType *> &args);
 
-    /** The C name of the function copy being printed; empty outside one. */
-    const std::string &printed_copy() const;
+    /** The function copy being printed; one with no generic and empty names outside one. */
+    const FunctionCopy &printed_copy() const;
 
     /** `type` with the arguments of the copy or instance being printed put in. */
     const SemType *substituted(const SemType *type);
@@ -146,8 +168,8 @@ public:
     /** Binds type parameters to their arguments while a copy or an instance prints. */
     class Scope {
     public:
-        /** Binds `substitution` and, for a function copy, its C name `copy` (printed_copy) until the scope ends. */
-        Scope(Instances &instances, Substitution substitution, std::string copy = {});
+        /** Binds `substitution` and, for a function copy, the `copy` (printed_copy) until the scope ends. */
+        Scope(Instances &instances, Substitution substitution, FunctionCopy copy = {});
         ~Scope();
         Scope(const Scope &) = delete;
         Scope &operator=(const Scope &) = delete;
@@ -155,12 +177,14 @@ public:
     private:
         Instances &_instances;
         Substitution _saved;
-        std::string _saved_copy;
+        FunctionCopy _saved_copy;
     };
 
 private:
     std::vector<const SemType *> substituted(const std::vector<const SemType *> &types);
-    std::string copy_name(const Symbol &generic, std::vector<const SemType *> args, const Expr *inline_call);
+    std::string copy_name(const Symbol &generic, std::vector<const SemType *> args, const Expr *inline_call,
+                          std::vector<std::string> functions);
+    std::string function_named(const Expr *arg);
     void claim_copy(const Symbol &generic, const std::vector<const SemType *> &args, const std::string &name);
     std::string impl_function_name(const Symbol &function);
     bool fits(const std::vector<const SemType *> &args, const Symbol &generic) const;
@@ -171,11 +195,11 @@ private:
 
     /** The type arguments of the copy or instance being printed; empty for module code. */
     Substitution _substitution;
-    /** The C name of the function copy being printed; empty for module code and instances. */
-    std::string _printed_copy;
+    /** The function copy being printed; one with no generic for module code and instances. */
+    FunctionCopy _printed_copy;
 
     std::vector<FunctionCopy> _functions;
-    std::set<std::tuple<const Symbol *, std::vector<const SemType *>, bool>> _function_keys;
+    std::set<std::tuple<const Symbol *, std::vector<const SemType *>, std::vector<std::string>, bool>> _function_keys;
     std::vector<TagInfo *> _structs;
     std::vector<const Module *> _impl_modules;
     /** Each instance met, and whether it was registered: one nesting too deeply is reported once and left out. */

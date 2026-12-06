@@ -269,7 +269,9 @@ private:
     void note_impl_call(const Ident &use, const Symbol *function);
     void check_group(DeclGroup *group);
     void check_type_exprs(Type *type);     // mirrors Resolver::resolve_type
-    void check_derived_exprs(Type *type, bool declares_function = false);  // mirrors Resolver::resolve_derived
+    void check_type_args(const std::vector<Type *> &args);
+    void check_derived_exprs(Type *type, bool declares_function = false,
+                             bool splits_copies = false);  // mirrors Resolver::resolve_derived
     void check_base_exprs(Type *type);     // mirrors Resolver::resolve_base
     void check_tag(TagDecl *tag);          // member groups and enumerator values
     void check_initializer(Initializer *init, const SemType *target);

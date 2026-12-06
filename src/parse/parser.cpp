@@ -993,6 +993,11 @@ Attribute Parser::parse_attribute(AttributePlace place) {
                         "int a, [[exact]] int b)' (spec 7.13)");
     }
 
+    if (attr.spelling == "inline" && place == AttributePlace::Parameter) {
+        error(attr.loc, "'[[inline]]' forces the calls of a statement; write 'inline' among a parameter's specifiers "
+                        "to give each function it receives a copy of the generic (spec 8.1)");
+    }
+
     std::string gnu = attr.prefix == "gnu" ? attr.name : "";
 
     if (gnu == "mode" || gnu == "transparent_union" || gnu == "cleanup") {

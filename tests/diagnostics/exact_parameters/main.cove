@@ -235,6 +235,7 @@ int main(void) {
     take_int(TWICE_PAGE);
 
     take_int(nope_name);  // only its own error: Cove reports no [[exact]] error for a name it reported
+    (void)pass<void (*)([[exact]] int v)>(nullptr);
 
     (void)o;
     return 0;
@@ -242,3 +243,7 @@ int main(void) {
 
 // `PAGE` is a Cove name, which C does not see.
 constexpr int PAGE = 4;
+
+static T pass<T>(T x) {
+    return x;
+}

@@ -52,6 +52,27 @@ size_t nesting(const SemType *type) {
     return deepest + (adds_level ? 1 : 0);
 }
 
+/**
+ * The part of the C name of `generic`'s copy for `functions` (FunctionCopy::functions) after its usual name: `__fn__`
+ * and the function's C name, or `__fn__` alone, for each `inline` parameter in order; empty when no entry names a
+ * function, as the shared copy has none (spec 8.5).
+ */
+std::string function_suffix(const Symbol &generic, const std::vector<std::string> &functions) {
+    std::string suffix;
+    bool named = false;
+
+    const std::vector<Param> &params = generic.definition->type->params;
+
+    for (size_t i = 0; i < functions.size() && i < params.size(); i++) {
+        if (params[i].is_inline) {
+            suffix += "__fn__" + functions[i];
+            named = named || !functions[i].empty();
+        }
+    }
+
+    return named ? suffix : "";
+}
+
 } // namespace
 
 void set_active_instances(Instances *instances) {
@@ -62,7 +83,7 @@ Instances &active_instances() {
     return *active;
 }
 
-Instances::Scope::Scope(Instances &instances, Substitution substitution, std::string copy)
+Instances::Scope::Scope(Instances &instances, Substitution substitution, FunctionCopy copy)
     : _instances(instances), _saved(std::move(instances._substitution)),
       _saved_copy(std::move(instances._printed_copy)) {
     _instances._substitution = std::move(substitution);
@@ -164,7 +185,8 @@ void Instances::note_struct_types(const SemType *type) {
     }
 }
 
-std::string Instances::name_text(const NamePath &path, bool as_type, const Expr *inline_call) {
+std::string Instances::name_text(const NamePath &path, bool as_type, const Expr *inline_call,
+                                 const std::vector<std::string> &functions) {
     if (path.sym->kind == SymbolKind::Tag) {
         TagInfo &instance = struct_instance(path);
         register_instance(instance);
@@ -177,17 +199,72 @@ std::string Instances::name_text(const NamePath &path, bool as_type, const Expr 
     std::vector<const SemType *> own = substituted(path.type_arg_types);
     args.insert(args.end(), own.begin(), own.end());
 
-    return copy_name(*path.sym, std::move(args), inline_call);
+    return copy_name(*path.sym, std::move(args), inline_call, functions);
 }
 
 std::string Instances::method_copy_name(const Symbol &method, const SemType *receiver,
-                                        const std::vector<const SemType *> &args, const Expr *inline_call) {
+                                        const std::vector<const SemType *> &args, const Expr *inline_call,
+                                        const std::vector<std::string> &functions) {
     std::vector<const SemType *> all = receiver != nullptr ? substituted(receiver->tag->type_args)
                                                            : std::vector<const SemType *>{};
     std::vector<const SemType *> own = substituted(args);
     all.insert(all.end(), own.begin(), own.end());
 
-    return copy_name(method, std::move(all), inline_call);
+    return copy_name(method, std::move(all), inline_call, functions);
+}
+
+std::vector<std::string> Instances::called_functions(const Symbol *callee, const std::vector<Expr *> &args,
+                                                     size_t skipped) {
+    bool generic = callee != nullptr && callee->kind == SymbolKind::Function && callee->is_generic();
+
+    if (!generic || std::ranges::none_of(callee->definition->type->params, &Param::is_inline)) {
+        return {};
+    }
+
+    const std::vector<Param> &params = callee->definition->type->params;
+    std::vector<std::string> functions(params.size());
+
+    for (size_t i = 0; i < args.size() && i + skipped < params.size(); i++) {
+        if (params[i + skipped].is_inline) {
+            functions[i + skipped] = function_named(args[i]);
+        }
+    }
+
+    return functions;
+}
+
+/**
+ * The C name of the function `arg` names, without parentheses and one `&`: a Cove function, a copy, registered, a C
+ * function, or an `inline` parameter of the copy being printed bound to one; empty for anything else (spec 8.5).
+ */
+std::string Instances::function_named(const Expr *arg) {
+    const Expr *named = strip_parens(arg);
+    named = named->kind == ExprKind::Unary && named->op == "&" ? strip_parens(named->lhs) : named;
+
+    if (named->kind != ExprKind::Name) {
+        return "";
+    }
+
+    const NamePath &name = named->name;
+
+    // A parameter of the copy being printed: the function its argument named, which only a copy for functions has.
+    if (name.local.param != nullptr && !_printed_copy.functions.empty()) {
+        const std::vector<Param> &params = _printed_copy.generic->definition->type->params;
+        auto at = std::ranges::find(params, name.local.param, [](const Param &param) { return &param; });
+
+        return _printed_copy.functions[static_cast<size_t>(at - params.begin())];
+    }
+
+    if (name.sym != nullptr && name.sym->kind == SymbolKind::Function) {
+        bool copy = !name.type_arg_types.empty() || !name.head_type_arg_types.empty();
+
+        return copy ? name_text(name, false) : name.sym->c_name;
+    }
+
+    bool c_function = name.sym == nullptr && name.local == LocalRef{} && name.c_decl != nullptr &&
+                      name.c_decl->kind == CKind::Function;
+
+    return c_function ? name.segments.back().name : "";
 }
 
 /**
@@ -196,7 +273,8 @@ std::string Instances::method_copy_name(const Symbol &method, const SemType *rec
  * the function that hides it in the instance's own impls instead, whose module is noted in impl_modules (spec 8.6),
  * which an `[[inline]]` call cannot force unless it is generic.
  */
-std::string Instances::copy_name(const Symbol &generic, std::vector<const SemType *> args, const Expr *inline_call) {
+std::string Instances::copy_name(const Symbol &generic, std::vector<const SemType *> args, const Expr *inline_call,
+                                 std::vector<std::string> functions) {
     const std::vector<TypeParam> *head = generic.impl_type_params();
     auto own_args = args.begin() + static_cast<std::ptrdiff_t>(head != nullptr ? head->size() : 0);
     const Symbol *hider = nullptr;
@@ -208,7 +286,7 @@ std::string Instances::copy_name(const Symbol &generic, std::vector<const SemTyp
     }
 
     if (hider != nullptr && hider->is_generic()) {
-        return copy_name(*hider, {own_args, args.end()}, inline_call);
+        return copy_name(*hider, {own_args, args.end()}, inline_call, std::move(functions));
     }
 
     if (hider != nullptr) {
@@ -222,19 +300,26 @@ std::string Instances::copy_name(const Symbol &generic, std::vector<const SemTyp
     }
 
     bool always = inline_call != nullptr;
-    std::string name = copy_c_name(generic, args) + (always ? ALWAYS_INLINE_SUFFIX : "");
+    std::string ordinary = copy_c_name(generic, args);
+    std::string suffix = function_suffix(generic, functions);
+    std::string name = ordinary + suffix + (always ? ALWAYS_INLINE_SUFFIX : "");
 
-    if (_function_keys.insert({&generic, args, always}).second && fits(args, generic)) {
-        _functions.push_back(FunctionCopy{&generic, args, name, always});
+    // The shared copy has no functions, so its key and name are those of a generic without `inline` parameters.
+    if (suffix.empty()) {
+        functions.clear();
+    }
+
+    if (_function_keys.insert({&generic, args, functions, always}).second && fits(args, generic)) {
+        _functions.push_back(FunctionCopy{&generic, args, name, always, functions, ordinary});
         claim_copy(generic, args, name);
 
         for (const SemType *arg : args) {
             note_struct_types(arg);
         }
 
-        // An always-inline copy tests its ordinary copy's hook, by that copy's type (spec 7.9).
-        if (always && mocks.functions.contains(&generic)) {
-            (void)copy_name(generic, args, nullptr);
+        // An always-inline copy or one for functions tests its ordinary copy's hook, by that copy's type (spec 7.9).
+        if ((always || !suffix.empty()) && mocks.functions.contains(&generic)) {
+            (void)copy_name(generic, args, nullptr, {});
         }
     }
 
@@ -286,7 +371,7 @@ std::string Instances::bound_callee(const SemType *type, const Symbol &trait, co
     return impl_function_name(function);
 }
 
-const std::string &Instances::printed_copy() const {
+const FunctionCopy &Instances::printed_copy() const {
     return _printed_copy;
 }
 

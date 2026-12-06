@@ -1,0 +1,52 @@
+// Inline parameters (spec 8.1, 8.5): each function an `inline` parameter receives gets its own copy of the generic,
+// whose calls passing the parameter on reach the inner generic's copy for the same function; a variable calls the
+// shared copy, with the same results.
+import std::io;
+
+/** Twice `f` applied to `x`. */
+static int twice_apply<T>(T x, inline int (*f)(T)) {
+    return 2 * f(x);
+}
+
+/** Three times `f` applied to `x`, once here and twice through twice_apply. */
+static int apply<T>(T x, inline int (*f)(T)) {
+    return f(x) + twice_apply<T>(x, f);
+}
+
+/** `x` plus one. */
+static int add_one(int x) {
+    return x + 1;
+}
+
+/** `x` squared. */
+static int square(int x) {
+    return x * x;
+}
+
+/** The size of `x`. */
+static int size_of<T>(T x) {
+    return (int)sizeof(x);
+}
+
+struct Counter { int n; }
+
+impl Counter {
+    /** The count plus `f` applied to `x`, a method with an `inline` parameter after `self`. */
+    int plus<T>(T x, inline int (*f)(T)) const {
+        return self.n + f(x);
+    }
+}
+
+int main(void) {
+    int (*pick)(int) = square;
+    Counter c = { 100 };
+
+    io::printf("%d\n", apply<int>(3, add_one));
+    io::printf("%d\n", apply<int>(3, &square));
+    io::printf("%d\n", apply<int>(3, pick));
+    io::printf("%d\n", apply<int>(3, (size_of<int>)));
+    io::printf("%d\n", c.plus<int>(3, square));
+    io::printf("%d\n", c.plus<int>(3, pick));
+
+    return 0;
+}

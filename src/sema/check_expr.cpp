@@ -503,6 +503,8 @@ const SemType *Checker::c_name_type(const NamePath &path) {
  * type with each parameter replaced (spec 8.3, 8.6); unknown after an error. Resolution has checked their counts.
  */
 const SemType *Checker::generic_function_type(NamePath &path) {
+    check_type_args(path.head_type_args);
+    check_type_args(path.type_args);
     bool heads_usable = lower_type_args(path.head_type_args, path.head_type_arg_types);
 
     if (!lower_type_args(path.type_args, path.type_arg_types) || !heads_usable) {

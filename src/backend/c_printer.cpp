@@ -390,9 +390,10 @@ bool expands_as_macro(const Expr *call, const std::string &callee) {
 /**
  * A call; a call of an impl function prints its C name, or a generic one its copy's (spec 8.6), a bound's method the
  * function of the impl for the copy's type (spec 8.7), and the receiver the type checker recorded, a call of a copy
- * prints the copy's name (spec 7.5), an `[[inline]]` call of a generic its always-inline copy's, and a forwarding call
- * the va_list variant's (spec 7.6). A call whose result is std::test's Outcome is wrapped in its report (spec 7.8), and
- * an assert's condition prints its Cove text on failure (spec 7.4).
+ * prints the copy's name (spec 7.5), an `[[inline]]` call of a generic its always-inline copy's, one of a generic with
+ * `inline` parameters the copy for the functions they receive (spec 8.5), and a forwarding call the va_list variant's
+ * (spec 7.6). A call whose result is std::test's Outcome is wrapped in its report (spec 7.8), and an assert's condition
+ * prints its Cove text on failure (spec 7.4).
  */
 std::string call_text(const Expr *expr) {
     if (const Symbol *mock = mock_function(*expr)) {
@@ -401,6 +402,12 @@ std::string call_text(const Expr *expr) {
 
     const Symbol *method = expr->method;
     const Expr *inline_call = expr->always_inline && expr->inline_callee->is_generic() ? expr : nullptr;
+    std::string receiver = receiver_text(expr);
+    // The functions the arguments give the `inline` parameters of a generic function or method the call names.
+    const Expr *named = strip_parens(expr->lhs);
+    const Symbol *function = method != nullptr ? method : named->kind == ExprKind::Name ? named->name.sym : nullptr;
+    size_t skipped = receiver.empty() ? 0 : 1;
+    std::vector<std::string> functions = active_instances().called_functions(function, expr->args, skipped);
     std::string callee =
         expr->bound_trait != nullptr ? active_instances().bound_callee(expr->receiver_type, *expr->bound_trait,
                                                                        expr->lhs->member.name,
@@ -408,20 +415,20 @@ std::string call_text(const Expr *expr) {
         : expr->va_callee != nullptr                 ? va_variant_name(*expr->va_callee)
         : method != nullptr && method->is_generic() ? active_instances().method_copy_name(
                                                         *method, expr->receiver_type, expr->lhs->name.type_arg_types,
-                                                        inline_call)
-        : method != nullptr      ? method->c_name
-        : inline_call != nullptr ? active_instances().name_text(strip_parens(expr->lhs)->name, false, inline_call)
-                                 : expr_text(expr->lhs);
+                                                        inline_call, functions)
+        : method != nullptr ? method->c_name
+        : inline_call != nullptr || !functions.empty()
+            ? active_instances().name_text(named->name, false, inline_call, functions)
+            : expr_text(expr->lhs);
 
     // A generic callee's name above already is its copy's, so inline_copy_name is for one that is not generic.
     bool has_copy = expr->inline_callee != nullptr && inline_call == nullptr;
     std::string copy = has_copy ? inline_copy_name(*expr->inline_callee, expr->always_inline) : "";
     // A callee printed by its C name has no mark of its own, and C's debug information puts the call at the callee.
     bool by_c_name = expr->bound_trait != nullptr || expr->va_callee != nullptr || method != nullptr || has_copy ||
-                     inline_call != nullptr;
+                     inline_call != nullptr || !functions.empty();
     std::string printed = copy.empty() ? callee : copy;
     std::string out = (by_c_name ? line_mark(expr->lhs->loc) : "") + printed + line_mark(expr->loc) + "(";
-    std::string receiver = receiver_text(expr);
     bool first = receiver.empty();
     out += receiver;
 
@@ -755,7 +762,7 @@ std::string results_struct_type(const Decl &function) {
     // A copy of a generic function returns a struct of its own, named after the copy (spec 8.5).
     bool copy = function.sym != nullptr && function.sym->is_generic();
 
-    return "struct " + (copy ? active_instances().printed_copy() : decl_name(function)) + "__ret";
+    return "struct " + (copy ? active_instances().printed_copy().c_name : decl_name(function)) + "__ret";
 }
 
 std::string results_struct_definition(const Decl &function) {

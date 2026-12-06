@@ -1,0 +1,60 @@
+// Inline parameters (spec 8.1): `inline` marks a parameter whose type is a pointer to a function, of a generic function
+// defined at file scope or in an impl; anywhere else it is an error, and `[[inline]]` before a parameter names it.
+typedef int (*Step)(int);
+
+trait Apply {
+    int apply(inline int (*f)(int));
+}
+
+struct Box { int v; }
+
+impl Apply for Box {
+    int apply(inline int (*f)(int)) { return f(self.v); }
+}
+
+impl Box {
+    int each<T>(T x, inline int (*f)(T)) { return f(x) + self.v; }
+}
+
+typedef int Fn(inline int (*f)(int));
+
+static void sort_with<T>(T *d, int n, inline int (*compare)(const T *, const T *)) {
+    for (int i = 1; i < n; i++) {
+        (void)compare(&d[i - 1], &d[i]);
+    }
+}
+
+static int through_typedef<T>(T x, inline Step f) {
+    return f((int)sizeof(x));
+}
+
+static int not_a_pointer<T>(T x, inline int f) {
+    return f + (int)sizeof(x);
+}
+
+static int not_generic(int x, int inline (*f)(int)) {
+    return f(x);
+}
+
+static void each<T>(T *d, int n, int (*f)(inline int (*g)(int))) {
+    (void)d;
+    (void)n;
+    (void)f;
+}
+
+static T id<T>(T x) {
+    return x;
+}
+
+static int forced<T>(T x, [[inline]] int (*f)(T)) {
+    return f(x);
+}
+
+int main(void) {
+    int local(inline int (*f)(int));
+    Box b = { 1 };
+    (void)id<int (*)(inline int (*g)(int))>(nullptr);
+    (void)b.each<int (*)(inline int (*g)(int))>(nullptr, nullptr);
+
+    return 0;
+}

@@ -57,4 +57,5 @@ main.cove:225:22: error: argument 1 of 'take_int' has type 'unsigned int', and i
 main.cove:227:14: error: argument 1 of 'take_int' has type 'enum c_big', and its [[exact]] parameter of type 'int' takes no conversion (spec 7.13)
 main.cove:234:18: error: cannot tell whether argument 1 of 'take_int' converts to its [[exact]] parameter, since Cove does not know the argument's type (the C type '_Float16' is one Cove does not model); cast the argument to the type it should have (spec 7.13)
 main.cove:235:14: error: cannot tell whether argument 1 of 'take_int' converts to its [[exact]] parameter, since Cove does not know the argument's type (libclang reports "use of undeclared identifier 'PAGE'" for the expansion of 'TWICE_PAGE' here); cast the argument to the type it should have (spec 7.13)
+main.cove:238:27: error: '[[exact]]' marks a parameter of a function declared at file scope, in an impl or in a trait; a function pointer, a typedef or a block-scope declaration takes none (spec 7.13)
 main.cove:237:14: error: 'nope_name' is not declared (spec 2.4)

@@ -112,6 +112,7 @@ int unnamed(int) { return 1; }
 int calls;
 void effect(int n) { calls += n; }
 T twice<T>(T x) { return x; }
+T apply<T>(T x, inline T (*f)(T)) { return f(x); }
 (T, bool) pair<T>(T x) { return x, true; }
 int read_of<T: Read>(const T *x) { return x.take(); }
 T held<T>(const Box<T> *box) { return box.get(); }
@@ -195,6 +196,7 @@ int via_twice_forced() {
 
     return a;
 }
+int via_apply() { return apply<int>(1, plain); }
 int via_box() {
     Box<int> b = { 4 };
 
@@ -393,6 +395,7 @@ static int fake_calls;
 static int no_format([[maybe_unused]] char *out, [[maybe_unused]] size_t n, [[maybe_unused]] const char *format, [[maybe_unused]] va_list args) { return 0; }
 static int vformat_nine([[maybe_unused]] char *out, [[maybe_unused]] const char *format, [[maybe_unused]] va_list args) { return 9; }
 static int nine([[maybe_unused]] int x) { return 9; }
+static int apply_nine([[maybe_unused]] int x, [[maybe_unused]] int (*f)(int)) { return 9; }
 static int (*const nine_ptr)(int) = nine;
 static int nine_of_none() { return 9; }
 static int counted([[maybe_unused]] int x) {
@@ -462,6 +465,7 @@ static int plain_spy(int x) {
 [[test]] void pointer_method() { test::mock(CText::width, wide); test::equal<int>(dep::via_text(), 80); }
 [[test]] void generic() { test::mock(dep::twice<int>, nine); test::equal<int>(dep::via_twice(), 9); }
 [[test]] void forced_generic() { test::mock(dep::twice<int>, nine); test::equal<int>(dep::via_twice_forced(), 9); }
+[[test]] void inline_parameter() { test::mock(dep::apply<int>, apply_nine); test::equal<int>(dep::via_apply(), 9); }
 [[test]] void generic_method() { test::mock(dep::Box<int>::get, box_forty); test::equal<int>(dep::via_box(), 40); }
 [[test]] void hiding_method() { test::mock(dep::Box<char>::get, box_x); test::equal<char>(dep::via_box_char(), 'x'); }
 [[test]] void results() { test::mock(dep::parse, refuses); test::equal<int>(dep::via_parse(), -1); }

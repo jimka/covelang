@@ -18,16 +18,11 @@ constexpr const char *MOCKS_OFF = "std__test__skip(\"mocks are off under --relea
 
 /**
  * The C name of `function`'s definition being printed, or of the generic copy being printed, an always-inline copy's
- * being its ordinary copy's: what a mock's hook goes by, which an always-inline copy tests too.
+ * or one for the functions of its `inline` parameters being its ordinary copy's: what a mock's hook goes by, which
+ * those copies test too.
  */
 std::string ordinary_copy_name(const Symbol &function) {
-    std::string name = function.is_generic() ? active_instances().printed_copy() : function.c_name;
-
-    if (name.ends_with(ALWAYS_INLINE_SUFFIX)) {
-        name.resize(name.rfind(ALWAYS_INLINE_SUFFIX));
-    }
-
-    return name;
+    return function.is_generic() ? active_instances().printed_copy().ordinary : function.c_name;
 }
 
 /** The hook of `function`, a function's or copy's C name, registered so that it is declared and defined. */
@@ -46,7 +41,8 @@ std::string adapter(const NamePath &target, const std::string &name, const std::
     args.insert(args.end(), target.type_arg_types.begin(), target.type_arg_types.end());
 
     Instances &instances = active_instances();
-    Instances::Scope scope(instances, bind_function_type_args(sym, args), name);
+    Instances::Scope scope(instances, bind_function_type_args(sym, args),
+                           FunctionCopy{&sym, args, name, false, {}, name});
     std::string out = "cove_fake" + std::to_string(instances.mocks.adapters++) + "__";
     std::string head = function_base_text(decl) + " " + declarator_text(decl.type, out);
     std::string text = "[[maybe_unused]] static " + head + " { " + forwarded_return_text(decl, fake) + " }\n";

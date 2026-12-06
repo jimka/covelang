@@ -833,7 +833,7 @@ std::string copy_prototypes(const Program &program, Instances &instances, const 
     for (; instances.declared_functions < instances.functions().size(); instances.declared_functions++) {
         FunctionCopy copy = instances.functions()[instances.declared_functions];
         const Decl &generic = *copy.generic->definition;
-        Instances::Scope scope(instances, bind_function_type_args(*copy.generic, copy.args), copy.c_name);
+        Instances::Scope scope(instances, bind_function_type_args(*copy.generic, copy.args), copy);
         std::string results = results_struct_definition(generic);
         CWriter prototype;
         prototype.sync(generic.group->loc);
@@ -1052,7 +1052,7 @@ GenericCopies emit_generic_copies(const Program &program, const Module &module, 
     for (size_t i = 0; i < instances.functions().size(); i++) {
         FunctionCopy copy = instances.functions()[i];
         const Decl &generic = *copy.generic->definition;
-        Instances::Scope scope(instances, bind_function_type_args(*copy.generic, copy.args), copy.c_name);
+        Instances::Scope scope(instances, bind_function_type_args(*copy.generic, copy.args), copy);
         std::string guard = copy.c_name + "__copy__";
         CWriter definition;
         emit_function_definition(definition, generic, generic_copy_head(generic, copy.c_name, copy.always_inline),
