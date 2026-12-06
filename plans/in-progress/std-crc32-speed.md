@@ -19,6 +19,16 @@ depends-on: [constant-placement-and-simd-checks]
 
 ## Architecture Decisions
 
+### User decisions (2026-12-05)
+
+The user answered the plan's questions on 2026-12-05, after it was written. These are decisions made by the user:
+
+1. **Run-time CPU detection for CRC-32 on x86-64, the first in std: yes.** 128-, 256- and 512-bit carry-less-multiply folds, chosen per call with `__builtin_cpu_supports`, and a compile-time constant when the flags enable VPCLMULQDQ and AVX-512. The rest of std's SIMD keeps compile-time choice until it is decided case by case from measurements.
+2. **Braided 3-lane tables replacing slice-by-8: yes.** The tables double from 8 to 16 KiB.
+3. **Arm stays as it is: yes.** The CRC32 instructions stay a compile-time choice behind `+crc`; run-time detection on Arm is a follow-up for when real Arm hardware is available.
+
+The user's general ruling of the same day applies to every earlier choice this plan replaces: "Don't treat those as 'fixed'. As long as we have good and performant results for the operations, it's fine."
+
 ### The portable code braids three lanes
 
 Slice-by-8 reads 8 bytes a step, and each step's eight table loads wait for the previous step's result. That makes it one chain of dependent loads. A braid reads three 8-byte words side by side, one per lane, and each lane has its own chain. A lane's word is followed in the data by the other two lanes' words, so its bytes go through tables that carry them 16 to 23 bytes forward: `BRAID[k][i]` is the CRC-32 step of byte `i` followed by `23 - k` zero bytes. The last block joins the three lanes through slice-by-8 steps, which also take the tail of 8-byte words, and single bytes finish with `TABLES[0]`.[^braid-lanes]
