@@ -32,7 +32,9 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
     size_t capacity() const { return self._table.capacity(); }
 
     /** Whether `key` is in the set. */
-    inline bool contains(K key) const { return self._table.find<K>(&key, key.hash(0), sizeof(K)) != NOT_FOUND; }
+    inline bool contains(K key) const {
+        [[inline]] return self._table.find<K>(&key, key.hash(0), sizeof(K)) != NOT_FOUND;
+    }
 
     /**
      * Adds `key` when it is not there, and returns whether it was. The key is stored as passed, a copy of its bytes: a
@@ -50,7 +52,7 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
      * caller frees the stored key if it owns memory; other keys do not move.
      */
     [[discardable]] (K, bool) remove(K key) {
-        size_t i = self._table.find<K>(&key, key.hash(0), sizeof(K));
+        [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(K));
 
         if (i == NOT_FOUND) {
             K none = {};
