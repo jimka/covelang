@@ -6,7 +6,8 @@
 the struct before it moves them to a block. Both keep a `const Allocator *` from [std::mem](mem.md) and call it only
 to grow and, in `free()`, to give the block back; a zero-initialized one is empty and allocates from `mem::heap`.
 Growth returns an `Error` from [std::error](error.md) that the caller must use. `import std::list;` gives these names as
-`list::name`, and passes on `size_t` and `Error`, so `list::Error` and `e.failed()` need no other import.
+`list::name`, and passes on `size_t`, `Error` and [std::slice](slice.md)'s `Slice`, so `list::Error` and `e.failed()`
+need no other import.
 
 ```cove
 // neighbours.cove
@@ -96,7 +97,7 @@ sinks, last first: 5 4
 | `SmallList<T, C>` | a growable array that keeps up to `sizeof(C)` elements inline; its fields are private, and a zero-initialized `SmallList` is empty and inline |
 | `Cap4`, `Cap8`, `Cap16`, `Cap32` | capacity types: `struct CapN { char n[N]; }`, so `SmallList<int, Cap8>` keeps 8 `int`s inline |
 | `MIN_CAPACITY` | 4: the capacity `push` gives an empty container |
-| `size_t`, `Error` | `stddef.h`'s and `std::error`'s own, passed on |
+| `size_t`, `Error`, `Slice` | `stddef.h`'s, `std::error`'s and `std::slice`'s own, passed on; `Slice` is the type `as_slice()` returns |
 
 | Function | Does | Cost | Result |
 | --- | --- | --- | --- |
@@ -117,6 +118,7 @@ Methods of `List<T>` and `SmallList<T, C>`. They are generic, so each module tha
 | `v.len()` | the elements in use | a read of the length | must use |
 | `v.capacity()` | the elements it holds before it must grow | a read of the capacity; `SmallList`: and a test | must use |
 | `v.data()` | the elements; for `List`, null before the first growth | a read of the pointer; `SmallList`: a test, and that read once on the heap | must use |
+| `v.as_slice()` | the elements in use as a [`Slice<T>`](slice.md) | as `data()`, and a read of the length | must use |
 | `v.at(i)` | the address of element `i`; a debug `assert(i < len())` | as `data()`, and an add; debug builds add a compare | must use |
 | `v.reserve(n)` | room for `n` elements in all, exactly `n` when it grows; an `Error` and no change on failure | a compare with `capacity()` when it fits, else `grow` | must use |
 | `v.push(x)` | appends `x`; when full, `reserve` of twice the length, at least `MIN_CAPACITY`; an `Error` and no change on failure | a compare with `capacity()`, a store through `data()` and an increment of the length; when full, `reserve` | must use |
@@ -141,7 +143,7 @@ Methods of `List<T>` and `SmallList<T, C>`. They are generic, so each module tha
   default ([building programs](../build.md#coveproject)), removes it. `v.data()[i]` checks nothing.
 - A container has one owner. Copying the struct copies the block pointer, so only one copy may grow or be freed.
   `free()` leaves it empty and reusable, and a second `free()` does nothing.
-- `data()` and `at(i)` are valid until the container grows, is freed or, for an inline `SmallList`, is moved, since its
+- `data()`, `at(i)` and `as_slice()` are valid until the container grows, is freed or, for an inline `SmallList`, is moved, since its
   elements are inside the struct.
 - The allocator must outlive the container. From an arena, a list that is the arena's latest allocation grows in
   place; any allocation after it makes the next growth copy, and the old block stays until the arena is reset or
@@ -155,6 +157,6 @@ Methods of `List<T>` and `SmallList<T, C>`. They are generic, so each module tha
   `alignof(max_align_t)`, such as a 32-byte vector type or an `alignas(64)` struct, makes every growth on `mem::heap`
   allocate, copy and free, since `realloc` keeps only `malloc`'s alignment. An element type of size 0, a GNU extension,
   is not supported: `grow` divides by the size.
-- `len()`, `capacity()` and `List`'s `data()` and `at(i)` may be called on a `const` container; `SmallList`'s `data()`
-  and `at(i)` may not.
+- `len()`, `capacity()` and `List`'s `data()`, `as_slice()` and `at(i)` may be called on a `const` container;
+  `SmallList`'s `data()`, `as_slice()` and `at(i)` may not.
 - `std::list` has no `import c` line.

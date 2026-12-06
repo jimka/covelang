@@ -21,6 +21,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   `Arena` and `Builder<T>`.
 - [`std::posix`](posix.md), POSIX headers by name, such as `std::posix::mman` for `sys/mman.h`, and `std::posix::io`,
   POSIX's additions to `stdio.h`.
+- [`std::slice`](slice.md), `Slice<T>`, a pointer and a length, the way std passes typed arrays, and its read-only form
+  `Slice<const T>`.
 - [`std::list`](list.md), containers: the growable array `List<T>` and `SmallList<T, C>` with inline capacity.
 - [`std::pool`](pool.md), 32-bit typed handles and `Pool<T>`, a slot pool with a free list, for linked structures
   with 4-byte links.
@@ -55,6 +57,10 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
 - Errors: a function that can fail returns its values, then `std::error`'s `Error`
   ([the convention](error.md#the-convention)), which its module passes on, as `io::Error`, as it passes on every type
   its API returns; end of file is not an error for a plain read.
+- Typed arrays: a function that takes or gives an array of `T` uses [`Slice<T>`](slice.md), or `Slice<const T>`
+  when it only reads; bytes stay `const void *` and a size, and text stays `Str`. `std::sort`'s functions also keep a
+  pointer and a length, for C arrays, and so do the simdutf binding's UTF-16 and UTF-32 functions, after simdutf's C
+  API.
 - Empty views: a `Str` or `Utf8` of length 0 may have a null `data`, as a zero-initialized one (`{}`) has, and every
   std function that takes one accepts it ([std::string](string.md)).
 - A method that only reads its receiver is const (spec 3.1), so it works on a `const` value; one that passes `self` to

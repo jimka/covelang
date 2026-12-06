@@ -8,7 +8,8 @@ the sort of Rust's standard library, and `sort::search` a branchless binary sear
 of them, so the comparison is C's `<` or a direct call of the type's `compare`, which the C compiler inlines, where
 `qsort` calls a function through a pointer for every comparison. Both take the elements as a pointer and a length, as
 `qsort` and `bsearch` do. `import std::sort;` gives `sort::sort`, `sort::search`, `sort::heapsort` and
-`sort::small_sort`, and passes on `size_t`.
+`sort::small_sort`, and passes on `size_t`. It also gives `s.sort()` and `s.search(key)` on a [`Slice<T>`](slice.md),
+with the type argument taken from the slice.
 
 ```cove
 // words.cove
@@ -55,7 +56,7 @@ impl ops::Ord for Person {
     inline int compare(const Self *other) const { return (self.age > other.age) - (self.age < other.age); }
 }
 
-sort::sort<Person>(people.data(), people.len());    // people is a List<Person>; by age
+people.as_slice().sort();    // people is a List<Person>; by age
 
 struct ByName { compose Person p; }
 
@@ -71,6 +72,8 @@ impl ops::Ord for ByName {
 | --- | --- | --- |
 | `sort::sort<T>(data, n)` | sorts ascending by `<`; unstable, the same order for the same input | `n` < 2: nothing. Else a run check of at most `n - 1` comparisons, which ends the sort when the input is one run, plus `n/2` swaps when it descends. Else `n` ≤ 32: `small_sort`. Else O(n log n) comparisons on average and in the worst case, through `heapsort` after `2 * floor(log2 n)` levels, the ranges of up to 32 elements that partitioning leaves going to `small_sort`. No allocation; at most `2 * floor(log2 n) + 1` nested `quicksort` calls on the stack, each a few words and the element copies its swaps, partitions and insertions hold, below each a `pseudo_median` recursion of at most `floor(log8 n)` calls, and `small_sort`'s buffer of 32 elements, at most 4,096 bytes |
 | `sort::search<T>(data, n, key)` | `(i, found)`: `i` the first index whose element is not less than `key`, `n` if none; `found` whether `data[i]` equals `key` | none for `n` = 0; else `ceil(log2 n) + 1` comparisons with no branch on their results, then, when `i < n`, one more for `found` |
+| `s.sort()` | as `sort::sort` on `s.data` and `s.len`, for a `Slice<T>` `s` | an inline call of it |
+| `s.search(key)` | as `sort::search` on `s.data` and `s.len` | an inline call of it |
 | `sort::heapsort<T>(data, n)` | sorts ascending; unstable | O(n log n) comparisons in every case, no recursion, no allocation; slower than `sort` on average |
 | `sort::small_sort<T>(data, n)` | sorts ascending by `<`, for short ranges | Up to 32 elements: a 13- or 9-element sorting network on each half (on the whole range below 18) that has 9 elements or more, insertion of the rest of each half, and a merge of the halves through a stack buffer of 32 elements; at most 206 comparisons at 32 and 103 at 17. Insertion sort beyond 32 elements, or when 32 elements take more than 4,096 bytes: at most `n(n-1)/2` comparisons |
 
@@ -83,7 +86,7 @@ impl ops::Ord for ByName {
 - No allocation; at most `2 * floor(log2 n)` levels of partitioning, then `heapsort`.
 - Each element is moved about twice per partition pass, so for elements of more than about 100 bytes, sort pointers or
   indices and compare through them.
-- `data` may be null when `n` is 0, as `List`'s `data()` is before the list first grows.
+- `data` may be null when `n` is 0, as in an empty `Slice` or a `List` that has not grown.
 - `search` needs elements sorted by the same `<`; with several equal elements it gives the first.
 - The functions are generic, so each module that sorts a type holds `static` copies of them for it (spec 8.5).
 - The other exported functions (`quicksort`, `pseudo_median`, `median3`, `partition`, `insertion_sort`, `presort`,
