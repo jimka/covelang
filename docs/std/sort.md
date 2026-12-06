@@ -69,10 +69,10 @@ impl ops::Ord for ByName {
 
 | Function | Does | Cost |
 | --- | --- | --- |
-| `sort::sort<T>(data, n)` | sorts ascending by `<`; unstable, the same order for the same input | `n` ≤ 20: insertion sort, at most `n(n-1)/2` comparisons. Else `n - 1` comparisons when the input is one run, plus `n/2` swaps when it descends. Else O(n log n) comparisons on average and in the worst case, through `heapsort` after `2 * floor(log2 n)` levels. No allocation; at most `2 * floor(log2 n) + 1` nested `quicksort` calls on the stack, each a few words, and below each a `pseudo_median` recursion of at most `floor(log8 n)` calls |
+| `sort::sort<T>(data, n)` | sorts ascending by `<`; unstable, the same order for the same input | `n` < 2: nothing. Else a run check of at most `n - 1` comparisons, which ends the sort when the input is one run, plus `n/2` swaps when it descends. Else `n` ≤ 32: `small_sort`. Else O(n log n) comparisons on average and in the worst case, through `heapsort` after `2 * floor(log2 n)` levels, the ranges of up to 32 elements that partitioning leaves going to `small_sort`. No allocation; at most `2 * floor(log2 n) + 1` nested `quicksort` calls on the stack, each a few words and the element copies its swaps, partitions and insertions hold, below each a `pseudo_median` recursion of at most `floor(log8 n)` calls, and `small_sort`'s buffer of 32 elements, at most 4,096 bytes |
 | `sort::search<T>(data, n, key)` | `(i, found)`: `i` the first index whose element is not less than `key`, `n` if none; `found` whether `data[i]` equals `key` | none for `n` = 0; else `ceil(log2 n) + 1` comparisons with no branch on their results, then, when `i < n`, one more for `found` |
 | `sort::heapsort<T>(data, n)` | sorts ascending; unstable | O(n log n) comparisons in every case, no recursion, no allocation; slower than `sort` on average |
-| `sort::small_sort<T>(data, n)` | insertion sort | O(n²) comparisons and moves; for short ranges |
+| `sort::small_sort<T>(data, n)` | sorts ascending by `<`, for short ranges | Up to 32 elements: a 13- or 9-element sorting network on each half (on the whole range below 18) that has 9 elements or more, insertion of the rest of each half, and a merge of the halves through a stack buffer of 32 elements; at most 206 comparisons at 32 and 103 at 17. Insertion sort beyond 32 elements, or when 32 elements take more than 4,096 bytes: at most `n(n-1)/2` comparisons |
 
 - Unstable: equal elements may change order, the same way for the same input. Break ties in `compare` (by a second
   field, or by an index stored in the element) when their order matters.
@@ -86,7 +86,8 @@ impl ops::Ord for ByName {
 - `data` may be null when `n` is 0, as `List`'s `data()` is before the list first grows.
 - `search` needs elements sorted by the same `<`; with several equal elements it gives the first.
 - The functions are generic, so each module that sorts a type holds `static` copies of them for it (spec 8.5).
-- The other exported functions (`quicksort`, `pseudo_median`, `median3`, `partition_less`, `partition_not_greater`,
-  `swap`) and the thresholds `SMALL_SORT` (20) and `PSEUDO_MEDIAN` (64) are steps of `sort`, exported because its
-  copies call them (spec 8.1), and not meant for callers.
+- The other exported functions (`quicksort`, `pseudo_median`, `median3`, `partition`, `insertion_sort`, `presort`,
+  `network13`, `network9`, `swap_if_less`, `merge_halves`, `swap`) and the thresholds `SMALL_SORT` (32),
+  `SMALL_SORT_STACK` (4096) and `PSEUDO_MEDIAN` (64) are steps of `sort`, exported because its copies call them
+  (spec 8.1), and not meant for callers.
 - `std::sort` has no `import c` line and adds no C file of its own.
