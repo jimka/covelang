@@ -182,3 +182,27 @@ static bool exact(Marks found, const uint8_t *ctrl, uint8_t tag) {
         }
     }
 }
+
+/**
+ * The build's group is its target file's where it has one: on the control bytes 5 and 4, then EMPTY, the portable SWAR
+ * group's borrow marks the 4 too, as 4 is 5 ^ 1, while the SSE2 and Neon groups compare each byte and mark the 5
+ * alone. A target file the build did not pick gives the portable marks and fails here; a target without one, as
+ * RISC-V, expects them.
+ */
+[[test]] void the_builds_group_marks_only_the_tag() {
+    uint8_t ctrl[BYTES] = { 5, 4 };
+
+    for (size_t i = 2; i < BYTES; i++) {
+        ctrl[i] = group::EMPTY;
+    }
+
+    uint64_t ours = group::match(group::load(ctrl), 5);
+    uint64_t theirs = portable::match(portable::load(ctrl), 5);
+    test::equal<size_t>(portable::lowest(theirs & (theirs - 1)), 1);    // the portable group's second mark: slot 1
+#if defined(__x86_64__) || defined(__aarch64__)
+    test::check(ours != 0 && (ours & (ours - 1)) == 0);    // one mark
+    test::equal<size_t>(group::lowest(ours), 0);
+#else
+    test::equal<uint64_t>(ours, theirs);
+#endif
+}

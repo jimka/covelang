@@ -266,7 +266,7 @@ private:
 
     // check.cpp: traversal, mirroring Resolver
     void check_definitions(DeclGroup *group);
-    void note_constant_call(const Ident &use);
+    void note_impl_call(const Ident &use, const Symbol *function);
     void check_group(DeclGroup *group);
     void check_type_exprs(Type *type);     // mirrors Resolver::resolve_type
     void check_derived_exprs(Type *type, bool declares_function = false);  // mirrors Resolver::resolve_derived
@@ -476,7 +476,8 @@ private:
     const SemType *bounded_operator_type(Expr *expr, const OperatorTrait &entry, const SemType *lhs,
                                          const SemType *rhs);
     const SemType *struct_operator_type(Expr *expr, const OperatorTrait &entry, const SemType *type);
-    const SemType *record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait, const SemType *type);
+    const SemType *record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait, const SemType *type,
+                                   const ImplInfo *impl);
     const SemType *trait_call_type(Expr *call);
     static void report_missing_trait_impl(const Expr *call, const SemType *type, const Symbol &trait,
                                           const ImplInfo *impl);
@@ -528,6 +529,9 @@ private:
 
     /** The declaration whose text its module's header prints, while its expressions are checked (spec 7.4). */
     const Decl *_in_header = nullptr;
+
+    /** Whether the expressions being checked are in `_in_header`'s initializer, which only a definition prints. */
+    bool _in_initializer = false;
 
     /** The blocks, loops, switches and deferred statements around the statement being checked, outermost first. */
     std::vector<JumpScope> _jump_scopes;

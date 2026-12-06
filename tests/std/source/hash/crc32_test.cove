@@ -120,6 +120,22 @@ static void fill_random(unsigned char *out, size_t size) {
 
     test::equal<uint32_t>(crc32::update(SEED, data, sizeof(data)), portable::update(SEED, data, sizeof(data)));
     test::equal<uint32_t>(crc32::update(crc32::update(0, data, 100), data + 100, 900), crc32::update(0, data, 1000));
+
+#if defined(__PCLMUL__)
+    // crc32.x86_64.cove defines fold_blocks only in the #ifdef __PCLMUL__ branch that defines the update that folds, so
+    // this compiles only where update folds: a misspelt macro or a target file not picked fails the build. fold_blocks
+    // takes a multiple of 16 bytes, its block, from 64, its four lanes', so n runs over each such size below SHORT_MAX.
+    for (size_t n = 64; n < SHORT_MAX; n += 16) {
+        if (crc32::fold_blocks(SEED, data, n) != portable::update(SEED, data, n)) {
+            test::checkf(false, "fold_blocks of %zu bytes", n);
+
+            return;
+        }
+    }
+#elif defined(__ARM_FEATURE_CRC32)
+    // crc32.aarch64.cove defines WORD only in the #ifdef branch whose update runs the CRC32 instructions.
+    test::equal<size_t>(crc32::WORD, 8);
+#endif
 }
 
 [[bench]] void checksums_4_kib() {

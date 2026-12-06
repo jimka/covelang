@@ -69,6 +69,11 @@ static bool keeps_the_contract(Str s, size_t n, const char *which, size_t t) {
 #else
     test::equal<size_t>(scan::valid_prefix((Str){ cyrillic, 200 }), portable::valid_prefix((Str){ cyrillic, 200 }));
 #endif
+#if defined(__AVX2__)
+    // With AVX2 the blocks above are the AVX2 branch's: scan.x86_64.cove defines `table`, a 32-byte register of a
+    // table, only there, and a build's blocks can call only its own branch's helpers.
+    test::equal<size_t>(sizeof(scan::table(portable::FIRST_HIGH)), 32);
+#endif
 }
 
 [[test]] void the_boundary_moves_back_to_an_unfinished_sequence() {

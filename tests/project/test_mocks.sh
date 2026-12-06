@@ -854,12 +854,53 @@ case_fails "'B' is static in its module, but the module's header prints it in th
 case_fails "'B' is static in its module, but the module's header prints it in the declaration of 'A'" \
     'struct S { int v; }\nimpl S { int get() const { return self.v; } }\nconstexpr int B = (int)sizeof(((S){ 1 }).get());\nconstexpr int A = B;\n' \
     '[[test]] void t() { test::equal<int>(lib::A, 4); }\n'
-# A reached constant defined in place is defined in its module's header, after the prototype of the copy it calls.
+# A reached constant defined in place is defined in its module's header, after the prototype of the copy it calls; the
+# header then includes the modules its copies need and declares the copies they call.
 mkdir -p copied/source
 printf '[project]\nname = "copied"\n' >copied/cove.project
-printf 'int one<T>(void) { return (int)sizeof(T); }\nint table[4];\nstatic constexpr int K = (int)(sizeof table + sizeof(one<long>()));\n' >copied/source/lib.cove
+printf 'int f(void) { return 3; }\n' >copied/source/other.cove
+printf 'import other;\n\nint one<T>(void) { return (int)sizeof(T); }\nint two<T>(void) { return one<T>() * other::f(); }\nint table[4];\nstatic constexpr int K = (int)(sizeof table + sizeof(two<long>()));\n' >copied/source/lib.cove
 printf 'import lib;\nimport std::test;\n\n[[test]] void t() { test::equal<int>(lib::K, 20); }\n' >copied/source/lib_test.cove
 (cd copied && "$COVE" test "${STRICT[@]}" >/dev/null)
+# Reached constants that name another module's variable or call its impl's function, and exported variables and
+# functions whose type names one, another module's variable or an impl's function or method, its own module's too,
+# come after the header's includes or the prototype they need; the modules import each other.
+mkdir -p crossed/source
+printf '[project]\nname = "crossed"\n' >crossed/cove.project
+printf 'import lib;\nimport std::ops;\n\nint table[4];\nint first(void) { return lib::counts[0]; }\nstruct V { int x; }\nimpl ops::Add for V { V add(const V *o) const { return (V){ self.x + o.x }; } }\nimpl V { int get() const { return self.x; } }\n' \
+    >crossed/source/other.cove
+cat >crossed/source/lib.cove <<'COVE'
+import other;
+import std::ops;
+
+static constexpr int K = (int)(sizeof other::table / sizeof other::table[0]);
+int counts[K];
+static constexpr int S = (int)sizeof((other::V){ 1 } + (other::V){ 2 });
+int arr[sizeof other::table];
+typeof(other::table) mine;
+int sums[sizeof((other::V){ 1 } + (other::V){ 2 })];
+int wide[sizeof((W){ 1 } + (W){ 2 })];
+int m[sizeof((other::V){ 1 }.get())];
+int t[sizeof(ops::Add::add(&(other::V){ 1 }, &(other::V){ 2 }))];
+int r[sizeof((W){ 1 }.get())];
+int g(typeof(other::table[0]) x) { return x; }
+struct W { int x; }
+impl ops::Add for W { W add(const W *o) const { return (W){ self.x + o.x }; } }
+impl W { int get() const { return self.x; } }
+COVE
+cat >crossed/source/lib_test.cove <<'COVE'
+import lib;
+import std::test;
+
+[[test]] void t() {
+    test::equal<int>(lib::K, 4);
+    test::equal<int>(lib::S, 4);
+    test::equal<int>((int)sizeof lib::counts + (int)sizeof lib::arr + (int)sizeof lib::mine, 96);
+    test::equal<int>((int)sizeof lib::sums + (int)sizeof lib::wide, 32);
+    test::equal<int>((int)sizeof lib::m + (int)sizeof lib::t + (int)sizeof lib::r + lib::g(0), 48);
+}
+COVE
+(cd crossed && "$COVE" test "${STRICT[@]}" >/dev/null)
 case_fails "method 'take' of 'S' is defined by more than one trait" \
     'trait A { int take() const; }\ntrait B { int take() const; }\nstruct S { int v; }\nimpl A for S { int take() const { return 1; } }\nimpl B for S { int take() const { return 2; } }\n' \
     '[[test]] void t() { test::unmock(lib::S::take); }\n'

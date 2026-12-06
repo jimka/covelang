@@ -417,7 +417,7 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, Tag
 
     member->sem = type;
     call->method = &function;
-    note_constant_call(member->member);
+    note_impl_call(member->member, &function);
     call->receiver = receiver_kind(member);
     check_const_receiver(receiver_quals(member), *function.decl, member->member.loc);
 
@@ -583,7 +583,7 @@ const SemType *Checker::trait_call_type(Expr *call) {
 
     callee->sem = type;
     call->method = &function;
-    note_constant_call(Ident{callee->name.spelling(), callee->loc});
+    note_impl_call(Ident{callee->name.spelling(), callee->loc}, &function);
     check_const_receiver(addressed ? object_quals(address->lhs) : receiver->base->quals, *function.decl, first->loc);
     check_call_arguments(call, type, 0, declaration_of(&function));
 
@@ -617,7 +617,7 @@ const SemType *Checker::bounded_operator_type(Expr *expr, const OperatorTrait &e
         const OperatorTrait *row = bound.sym != nullptr ? find_operator_trait(*bound.sym) : nullptr;
 
         if (row != nullptr && row->trait == entry.trait) {
-            return record_operator(expr, entry, *bound.sym, lhs);
+            return record_operator(expr, entry, *bound.sym, lhs, nullptr);
         }
     }
 
@@ -639,20 +639,23 @@ const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &en
         return _types.unknown();
     }
 
-    return record_operator(expr, entry, *impl->trait, type);
+    return record_operator(expr, entry, *impl->trait, type, impl);
 }
 
 /**
  * Record an operator as a call of `trait`'s function on `type` (spec 8.8): each operand is passed by address when it is
  * an lvalue qualified at most `const`, since the trait's function and its parameter are const, and copied otherwise. A
- * copy whose type arguments add other qualifiers copies too.
+ * copy whose type arguments add other qualifiers copies too. `impl` is the impl on a struct, whose function is recorded
+ * as called (note_impl_call), null on a type parameter.
  */
 const SemType *Checker::record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait,
-                                        const SemType *type) {
+                                        const SemType *type, const ImplInfo *impl) {
     auto addressable = [](const Expr *e) { return is_lvalue(e) && (object_quals(e) & ~QUAL_CONST) == 0; };
     expr->bound_trait = &trait;
     expr->receiver_type = type;
-    note_constant_call(Ident{trait.name + "::" + std::string(entry.method), expr->loc});
+    std::string method(entry.method);
+    const Symbol *function = impl != nullptr && impl->functions.contains(method) ? impl->functions.at(method) : nullptr;
+    note_impl_call(Ident{trait.name + "::" + method, expr->loc}, function);
     expr->receiver = addressable(expr->lhs) ? ReceiverKind::Address : ReceiverKind::Temporary;
     expr->rhs_receiver = addressable(expr->rhs) ? ReceiverKind::Address : ReceiverKind::Temporary;
 

@@ -33,7 +33,7 @@ enum class SymbolKind : uint8_t {
 
 /** A function or variable that a file-scope declaration names (Symbol::declaration_uses). */
 struct DeclarationUse {
-    Symbol *sym = nullptr;
+    const Symbol *sym = nullptr;
     bool initializer = false;  // named in the initializer, which only a definition prints, not in the type or signature
 };
 
