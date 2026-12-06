@@ -159,10 +159,11 @@ x86-64-v3
 The last column comes from each library as built here: its disassembly, and for a choice made at run time the source
 that makes it. crc32fast compiles its AVX-512 VPCLMULQDQ path on rustc 1.89 and later, and both flag sets' archives hold
 it; this Ryzen 9 7900 has the features, so `crc32fast` runs it in both sets. zlib-rs compiles its VPCLMULQDQ path only
-when AVX-512 is enabled at compile time, which neither set does, so it runs PCLMULQDQ. std chooses at compile time only,
-so at default flags its CRC-32 and its UTF-8 validation are portable code (SSSE3, AVX2 and PCLMULQDQ need flags that
-default x86-64 lacks), against contenders that choose wider instructions as they run; the `x86-64-v3` table is where
-both sides may use the same instructions. Rust's `str::from_utf8` is scalar code, a word at a time, in the `x86-64-v3`
+when AVX-512 is enabled at compile time, which neither set does, so it runs PCLMULQDQ. std's `crc32::update` chooses
+at run time too, the widest carry-less-multiply fold the processor runs, here the 512-bit one in both sets. Its other
+code is chosen at compile time, so at default flags its UTF-8 validation is portable code (SSSE3 and AVX2 need flags
+that default x86-64 lacks), against contenders that choose wider instructions as they run; the `x86-64-v3` table is
+where both sides may use the same instructions. Rust's `str::from_utf8` is scalar code, a word at a time, in the `x86-64-v3`
 archive too: its disassembly there holds no vector register.
 
 The reference `rapidhash.h` declares its functions always inlined, so its loop holds the whole hash with no call, while
@@ -192,8 +193,8 @@ std's `hash::rapidhash` is an ordinary function that its loop calls each time: t
   runs, so a loop that writes none fails.
 - **Two flag sets.** `default` has no target flags. `x86-64-v3` gives `-march=x86-64-v3 -mpclmul` to Cove and C++ and
   `-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq` to Rust, on a processor that has every feature they enable.
-  std chooses its code at compile time only ([Instruction sets](build.md#instruction-sets)), so its default figures
-  are of its portable or SSE2 code, while several contenders choose at run time (above).
+  std chooses its code at compile time, CRC-32 on x86-64 apart ([Instruction sets](build.md#instruction-sets)), so its
+  other default figures are of its portable or SSE2 code, while several contenders choose at run time (above).
 - **Each language at its release settings.** Cove: the release profile, `-O2` with LTO and no asserts. C++: clang++ 20
   at `-O2`. Rust: cargo's release profile at `opt-level = 3`, with fat LTO, one codegen unit and `panic = "abort"`.
   Within each flag set, std is measured four times, each its own `cove test --bench`: in the release profile; compiled

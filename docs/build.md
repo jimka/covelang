@@ -812,10 +812,12 @@ in the release profile's `cflags` ([Instruction sets](#instruction-sets)).
 
 ## Instruction sets
 
-The standard library chooses its code at compile time, from the build's C flags, and never asks the processor at run
-time. Its SIMD code is in small leaf modules: each passes on a `portable` submodule and has target files for x86-64
-and AArch64 with the same names ([spec 2.7](spec.md#27-target-files)); in a target file, code that needs more than the
-architecture's baseline is under `#ifdef` on the macro its flag defines, and calls the portable code otherwise.
+The standard library chooses its code at compile time, from the build's C flags, except `crc32::update` on x86-64, which
+asks the processor at run time. Its SIMD code is in small leaf modules: each passes on a `portable` submodule and has
+target files for x86-64 and AArch64 with the same names ([spec 2.7](spec.md#27-target-files)); in a target file, code
+that needs more than the architecture's baseline is under `#ifdef` on the macro its flag defines, and calls the portable
+code otherwise, except CRC-32's folds on x86-64, which every build compiles, each for the instructions it names, and
+which `crc32::update` runs only where the processor has them.
 
 | Target and flags | What std uses |
 | --- | --- |
@@ -823,22 +825,24 @@ architecture's baseline is under `#ifdef` on the macro its flag defines, and cal
 | x86-64 without SSSE3 (the default, `-march=x86-64`) | an 8-byte test for ASCII in [`utf8::validate`](std/text.md) |
 | x86-64 with `-march=x86-64-v2` or later, or any flags that enable SSSE3 | Keiser–Lemire's validator in `utf8::validate`, 16 bytes a lookup, about 5.5 times as fast on 64 KiB of Cyrillic |
 | x86-64 with `-march=x86-64-v3` or later, or any flags that enable AVX2 | the same validator 32 bytes a lookup, about 9 times as fast |
-| x86-64 with `-mpclmul`, `-march=haswell` or later, or `-march=native` on a processor that has PCLMULQDQ | carry-less multiplication for [`crc32::update`](std/hash.md), about 7 times as fast at 4 KiB |
+| x86-64, any flags | carry-less multiplication for [`crc32::update`](std/hash.md), 512, 256 or 128 bits wide as the processor has VPCLMULQDQ with AVX-512, VPCLMULQDQ with AVX2, or PCLMULQDQ, chosen at run time; 12 times as fast as the portable tables at 4 KiB in std's `checksums_4_kib` benchmark (2026-12-06, Ryzen 9 7900) |
+| x86-64 with flags that enable VPCLMULQDQ and AVX-512 (`-march=znver4`, `-march=sapphirerapids`, `-march=x86-64-v4 -mvpclmulqdq`) | the 512-bit fold without asking |
 | AArch64, any flags | Neon for the groups of std::map and std::set, 8 slots each, and for Keiser–Lemire's validator in `utf8::validate` |
 | AArch64 with `-march=armv8-a+crc`, or `-march=armv8.1-a` and later | the CRC32 instructions for `crc32::update` |
 | any other target | the portable code |
 
-None of the x86-64 levels includes PCLMULQDQ, so `-march=x86-64-v3` turns on AVX2 but not CRC-32 folding, which needs
-`-mpclmul` beside it. Set the flags in a profile; its `cflags` replace the default, so keep `-O2`:
+No `-march=x86-64-vN` level enables VPCLMULQDQ, so only flags such as those in the last x86-64 row make CRC-32's
+choice a constant. Set the flags in a profile; its `cflags` replace the default, so keep `-O2`:
 
 ```toml
 [profile.release]
-cflags = ["-O2", "-march=x86-64-v3", "-mpclmul"]
+cflags = ["-O2", "-march=x86-64-v3"]
 ```
 
-A program built with such flags runs those instructions wherever it runs, and dies with `SIGILL` on a processor
-without them, so give the flags of the oldest processor it must run on, or `-march=native` for the machine that builds
-it. A program may import `std::map::group::portable`, `std::hash::crc32::portable` or
+A program built with such flags runs those instructions wherever it runs, and dies with `SIGILL` on a processor without
+them, so give the flags of the oldest processor it must run on, or `-march=native` for the machine that builds it. The
+fold `crc32::update` runs is the widest the processor runs, unless the flags enable VPCLMULQDQ and AVX-512, which make
+it the 512-bit fold. A program may import `std::map::group::portable`, `std::hash::crc32::portable` or
 `std::text::utf8::scan::portable` itself to get the portable code on any target, as std's tests do to compare the two.
 `utf8::count`, `ascii::equals_ignore_case` and `Str::find` use portable 16-byte vectors, which compile to SSE2 and Neon
 with any flags.
