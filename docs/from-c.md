@@ -182,7 +182,8 @@ Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explai
 | `#if defined(__x86_64__)` around SSE2 code, `#else` a portable version | `group.x86_64.cove` beside `group.cove` | [Target files](rationale.md#target-files) |
 | `fprintf(stdout, "%d\n", n)` | `stdout.printf("%d\n", n)` with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
 | `fopen(path, "r")` and a `NULL` test | `io::File *f, io::Error e = io::open_file(path, io::READ);` and `e.failed()`, with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
-| `char *buf` grown with `malloc`, `realloc` and `strcat` | `String` with `append`, `import std::string;` | [The standard library](rationale.md#the-standard-library) |
+| `char *buf` grown with `malloc`, `realloc` and `strcat` | `String` with `append`, or `string::Builder`, whose appends keep the first failure for one check at the end, `import std::string;` | [The standard library](rationale.md#the-standard-library) |
+| `snprintf` into a buffer grown by hand, or `open_memstream` and `fprintf` | `b.printf(format, …)` on a `string::Builder`, checked once with `b.error()`, with `import std::fmt;` | [The standard library](rationale.md#the-standard-library) |
 | `strncmp(s, p, strlen(p)) == 0` | `s.starts_with(p)` on a `Str` | [The standard library](rationale.md#the-standard-library) |
 | A C file run with `tcc -run`, or a shell script that compiles and runs one | `#!/usr/bin/env -S cove run` as its first line, and `chmod +x` | [Scripts](rationale.md#scripts) |
 | `isdigit((unsigned char)c)` | `ascii::is_digit(c)`, `import std::text::ascii;` | [The standard library](rationale.md#the-standard-library) |

@@ -13,7 +13,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
 - [`std::io`](io.md), files and the standard streams, a readable API of its own over `stdio.h` that returns
   `std::error`'s `Error`.
 - [`std::ops`](ops.md), the operator traits `Eq`, `Ord`, `Add`, `Sub`, `Mul` and `Div` for bounds and structs.
-- [`std::string`](string.md), byte strings: the view `Str` and the owning, null-terminated `String`.
+- [`std::string`](string.md), byte strings: the view `Str`, the owning, null-terminated `String`, `Builder`, text
+  built by appending that keeps its first failure, and `Writer`, the interface bytes are written through.
 - [`std::text`](text.md), text over byte strings: `std::text::utf8`, `std::text::ascii` and `std::text::simdutf`,
   the simdutf binding.
 - [`std::error`](error.md), the `Error` type, a code and a domain, and the error convention std modules follow.
@@ -56,7 +57,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   for a C name, inside the scope of a local named `name`, prints as `name` and reaches the local (a known gap).
 - Errors: a function that can fail returns its values, then `std::error`'s `Error`
   ([the convention](error.md#the-convention)), which its module passes on, as `io::Error`, as it passes on every type
-  its API returns; end of file is not an error for a plain read.
+  its API returns; end of file is not an error for a plain read. A sink that keeps its first failure, a `Builder` or a
+  writer, has writes that return nothing or a discardable `Error`, and its owner reads the failure once.
 - Typed arrays: a function that takes or gives an array of `T` uses [`Slice<T>`](slice.md), or `Slice<const T>`
   when it only reads; bytes stay `const void *` and a size, and text stays `Str`. `std::sort`'s functions also keep a
   pointer and a length, for C arrays, and so do the simdutf binding's UTF-16 and UTF-32 functions, after simdutf's C

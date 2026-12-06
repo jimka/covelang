@@ -47,7 +47,7 @@ Decided on 2026-12-06, after a review of tier 1 against the compiler port's need
 Before the port, since changing them afterwards would break the port's code:
 
 - **`std::io` takes `Str`** for its text writes, in place of `const char *`, so a `Str` or `String` is written without `write_bytes(s.data, s.len)` and literals keep working.
-- **A string builder with a sticky error**: appends after the first `OUT_OF_MEMORY` do nothing and the builder is checked once at the end, with a formatted append (`...args`). It and `std::io` share one writer interface written by hand as `Allocator` is, a context and a table of functions, so a `File`, a builder, a fixed buffer and a test recorder are interchangeable.
+- **A string builder with a sticky error**: appends after the first `OUT_OF_MEMORY` do nothing and the builder is checked once at the end, with a formatted append (`...args`). It and `std::io` share one writer interface written by hand as `Allocator` is, a context and a table of functions, so a `File`, a builder, a fixed buffer and a test recorder are interchangeable. Done: `string::Builder` with `std::fmt`'s `printf`, `string::Writer`, `io::FileWriter` and `mem::failing` for fixed buffers (`plans/implemented/std-string-builder.md`).
 - **`List` and `SmallList` operations**: `insert`, `remove`, `swap_remove`, `truncate` and `resize`, `extend` and `last`.
 - **Slices**: `Slice<T>`, a pointer and a length, with `as_slice()` on the containers, before the port settles on pointer and count pairs. Done (`plans/implemented/std-slices.md`).
 - **std's internal names out of the public namespaces**: `map::Table` and its constants, `sort`'s steps, `list::grow`, `String::append_growing`.
@@ -62,12 +62,12 @@ In tier 1 as well:
 - **One iteration convention** across `List`, `Map`, `Set` and `Pool`, and `std::text` brought under the rule that a module passes on the types its API returns.
 - **Speed without a plan yet**: ASCII UTF-8 validation at default flags (an SSE2 path in the x86-64 target file) and `Str::find` against `memchr::memmem`.
 
-New modules: slices and the string builder (above), the segmented list (above), a binary heap or priority queue, a ring buffer, a bit set, a stable sort after driftsort, an ordered map with an ordered set beside it, and `sort_with` (custom comparators, reopened on 2026-12-06 from the 2026-12-04 decision that they wait for traits with type parameters; done, with `inline` parameters giving each comparator its own copy, `plans/implemented/std-sort-with.md`).
+New modules: slices and the string builder (above, both done), the segmented list (above), a binary heap or priority queue, a ring buffer, a bit set, a stable sort after driftsort, an ordered map with an ordered set beside it, and `sort_with` (custom comparators, reopened on 2026-12-06 from the 2026-12-04 decision that they wait for traits with type parameters; done, with `inline` parameters giving each comparator its own copy, `plans/implemented/std-sort-with.md`).
 
 Recorded, not planned:
 
 - **Intrusive lists** wait for non-copyable types (NOTES.md, item 7): copying a linked element corrupts its list. Elements in a `Pool` linked by `Handle` give the same O(1) removal and no allocation per link today, safely.
-- **Trait objects (`dyn Trait`)** wait for evidence from the interfaces written by hand, `Allocator` and the writer: if they keep repeating the same struct, `dyn Trait` would lower to it, a data pointer and a `static const` table of functions per type, and only calls through it would be indirect.
+- **Trait objects (`dyn Trait`)** wait for evidence from the interfaces written by hand, `Allocator` and the writer: if they keep repeating the same struct, `dyn Trait` would lower to it, a data pointer and a `static const` table of functions per type, and only calls through it would be indirect. `string::Writer` is the second interface of that shape, a context and a table of one function.
 
 ## Strings
 

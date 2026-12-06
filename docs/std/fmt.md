@@ -3,10 +3,11 @@
 [The standard library](README.md)
 
 `std::fmt` writes numbers as text: integers in decimal, and floats and doubles as the shortest decimal that reads back
-as the same value. It writes into a buffer the caller gives, or appends to a [`String`](string.md). It also reads
-numbers back from a [`Str`](string.md): integers in a base, and floats correctly rounded ([Parsing
-numbers](#parsing-numbers)). Nothing allocates but a `String`'s growth, nothing reads the locale, and no format string
-is parsed. `import std::fmt;` gives the functions below as `fmt::name`, and passes on `size_t`, `int64_t` and
+as the same value. It writes into a buffer the caller gives, appends to a [`String`](string.md) or a
+[`Builder`](string.md#builder), or writes to a [`Writer`](string.md#writer). It gives `Builder` a `printf` too
+([Builders and writers](#builders-and-writers)). It also reads numbers back from a [`Str`](string.md): integers in a
+base, and floats correctly rounded ([Parsing numbers](#parsing-numbers)). Nothing allocates but a `String`'s or a
+`Builder`'s growth, and nothing reads the locale but the conversions `printf` leaves to `vsnprintf`. `import std::fmt;` gives the functions below as `fmt::name`, and passes on `size_t`, `int64_t` and
 `uint64_t`, unqualified and as `fmt::size_t` and so on, and `std::error`'s `Error` as `fmt::Error`, with its methods.
 
 ```cove
@@ -54,6 +55,9 @@ To write a number to a stream, format it into a buffer and write that: `stdout.w
 | `append_double(s, value)` | appends `format_double`'s text, as `append_int` does |
 | `append_float(s, value)` | appends `format_float`'s text, as `append_int` does |
 | `BUFFER_SIZE` | 32, the bytes every `format_` function may write at `out` |
+| `b.append_int(value)`, `b.append_uint(value)`, `b.append_double(value)`, `b.append_float(value)` | appends the `format_` function's text to the `Builder` `b`, as `Builder::append` does ([below](#builders-and-writers)) |
+| `b.printf(format, ...)` | appends what `vsnprintf` writes for `format` and its arguments to the `Builder` `b` ([below](#formatted-appends)) |
+| `w.write_int(value)`, `w.write_uint(value)`, `w.write_double(value)`, `w.write_float(value)` | writes the `format_` function's text to the `Writer` `w`: its first failure, or success ([below](#builders-and-writers)) |
 
 An `int` or `unsigned` argument converts to `int64_t` or `uint64_t` implicitly; there are no narrower versions.
 
@@ -106,6 +110,9 @@ A caller who needs a C or Cove float literal, where `100` would be an integer, c
 | `format_double` | the bit split; for a normal value, two 64×64→128-bit multiplies against a 10,672-byte table of powers of ten, one more by 10, and a few compares; the digits by three multiplies per 8 of them; copies of at most 17 bytes; a subnormal adds a multiply by 10 per digit it lacks |
 | `format_float` | as `format_double`, with one 64×64→128-bit multiply against the table and a 64-bit one by 10 |
 | `append_*` | the `format_` function into a buffer on the stack, then `String::append`, which allocates only to grow, doubling |
+| `Builder`'s `append_*` | with room for `BUFFER_SIZE` bytes, the `format_` function straight into the builder's room and an add; near the end of the room, as `append_*` with `Builder::append` |
+| `Writer`'s `write_*` | the `format_` function into a buffer on the stack, then one write: an indirect call |
+| `b.printf` | a scan of the format, copying literal runs into the builder while it scans; per conversion it reads itself, a `va_arg` and an append; at any other conversion, `vsnprintf` for the rest of the format, twice when the text does not fit the room ([below](#formatted-appends)) |
 | importing `std::fmt` | the table links into the executable unless link-time optimization drops it unused, as the release profile's default `lto = true` does; nothing runs at startup |
 
 At default flags in [How std compares](../performance.md#results), `format_int` takes 6.05 ns where `snprintf`'s
@@ -113,6 +120,96 @@ At default flags in [How std compares](../performance.md#results), `format_int` 
 
 `%.17g` is the shortest format with which C's `printf` can promise that the text reads back, and it often writes more
 digits than needed: `0.10000000000000001` for `0.1`.
+
+## Builders and writers
+
+`std::fmt` holds an inherent impl of [`string::Builder`](string.md#builder) and one of
+[`string::Writer`](string.md#writer), so their methods are called where `std::fmt` is imported (spec 3.5): `std::fmt`
+imports `std::string`, which cannot import it back. They take the `int64_t`, `uint64_t`, `double` or `float` that the
+`format_` functions take.
+
+| Method | Does | Result |
+| --- | --- | --- |
+| `b.append_int(v)`, `b.append_uint(v)` | appends `format_int`'s or `format_uint`'s text, as `Builder::append` does: nothing once a failure is kept, and a growth that fails keeps `OUT_OF_MEMORY` | |
+| `b.append_double(v)`, `b.append_float(v)` | appends `format_double`'s or `format_float`'s text, likewise | |
+| `b.printf(format, ...)` | appends the bytes `vsnprintf` writes for `format` and its arguments, unless a failure is kept ([below](#formatted-appends)) | |
+| `w.write_int(v)`, `w.write_uint(v)`, `w.write_double(v)`, `w.write_float(v)` | writes the `format_` function's text in one write: the writer's first failure, or success | discardable |
+
+```cove
+// report.cove
+import std::io;
+import std::fmt;
+import std::string { Builder, String };
+
+int main() {
+    Builder b = {};
+    b.append("total: ");
+    b.append_int(-42);
+    b.printf(" of %u, %s\n", 7u, "done");
+    String text, fmt::Error e = b.finish();
+
+    if (e.failed()) {
+        return 1;
+    }
+
+    io::write(text.data());
+    text.free();
+
+    return 0;
+}
+```
+
+It prints:
+
+```console
+total: -42 of 7, done
+```
+
+A number is formatted straight into the builder's room, through `spare` and `commit`, while the room holds
+`BUFFER_SIZE` bytes; nearer the end of the room, its exact text is appended, so that a fixed buffer
+(`Builder::over(buffer, size, &mem::failing)`) fills to its last byte. `Writer` has no `printf`: a formatted write
+through a writer would need a buffer of the text's size, whose failure would belong to no sink. Format into a
+`Builder` you own and write `b.as_str()`.
+
+### Formatted appends
+
+`b.printf(format, ...)` takes C's format, checked at every call by `[[gnu::format(printf, 2, 3)]]` as `File::printf`
+is ([std::io](io.md)), and appends the bytes `vsnprintf` writes for it. It writes these conversions itself, with no
+flag, width or precision but the `.*` of `%.*s`, and copies literal text into the builder while it scans for `%`:
+
+| Conversion | Argument | Written as |
+| --- | --- | --- |
+| `%d`, `%i`, `%ld`, `%li`, `%lld`, `%lli`, `%zd`, `%zi` | `int`, `long`, `long long`, `ptrdiff_t` | `append_int` |
+| `%u`, `%lu`, `%llu`, `%zu` | `unsigned`, `unsigned long`, `unsigned long long`, `size_t` | `append_uint` |
+| `%c` | `int`, as `unsigned char` | `append_byte` |
+| `%s` | `const char *`; null writes `(null)`, as glibc does | its bytes up to the null |
+| `%.*s` | `int` precision, then `const char *`: at most precision bytes, stopping at a null; a negative precision means none; null writes `(null)` when the precision is negative or at least 6, else nothing, as glibc does | those bytes |
+| `%%` | none | `%` |
+
+At any other conversion it hands the rest of the format, from that `%`, and the arguments not read yet to `vsnprintf`,
+which writes into the builder's room and is called a second time, after a growth, only when the text does not fit. A
+`va_list` passed on continues from the next argument (C23 7.16), so `vsnprintf` reads exactly the rest.
+
+| Format | Written by |
+| --- | --- |
+| `"%s:%d: %.*s\n"` | `printf` alone |
+| `"%5d|%s"` | `vsnprintf`, from `%5d` to the end |
+| `"%s=%x"` | `printf` for `%s`, then `vsnprintf` from `%x` |
+| `"%1$s"` | `vsnprintf` for all of it: no argument has been read |
+| `"%g"` | `vsnprintf`: a float's `%g` is not `format_double`'s text |
+
+- Each piece, a literal run or a conversion, is appended whole or not at all: on a fixed buffer, the piece that does not
+  fit keeps `OUT_OF_MEMORY` and the text before it stays. `vsnprintf`'s own failure, `EOVERFLOW` or `EILSEQ`, is kept
+  as `errno`'s `Error`, and a failure kept before the call means nothing is appended.
+- C leaves `%s` with a null pointer undefined; `printf` writes what glibc writes, and another C library may write
+  otherwise in the conversions `vsnprintf` takes.
+- The conversions `printf` reads itself do not read the locale; those `vsnprintf` writes read it as C's `printf` does.
+
+On a diagnostic line, `path:line:column: error: unknown name 'name'\n`, one `printf` takes 31.1 to 32.4 ns at default
+flags in [How std compares](../performance.md#results), against 69.51 for {fmt}'s `format_to`, 37.85 for Rust's
+`write!` and 62.48 for `snprintf`, each pair measured together, and the same line by eight appends 11.4 to 11.6 ns. A
+format parsed at compile time is faster than one read at run time, as Zig's
+`print` and {fmt}'s `FMT_COMPILE` are; Cove does not do that, and the direct appends are the faster path.
 
 ## How the conversion is checked
 

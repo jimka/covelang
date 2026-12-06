@@ -2,10 +2,10 @@
 
 `make bench-compare` measures the standard library against the C library, C++, Rust and Zig doing the same work: sorting
 100,000 ints, by `<` and by a comparator, map lookups and inserts, formatting and parsing numbers, hashing, CRC-32,
-UTF-8 validation and counting, and substring search. Each comparison sets one std function against one contender, timed
+UTF-8 validation and counting, substring search, and building strings. Each comparison sets one std function against one contender, timed
 by the same clock on the same inputs, and the table gives both times and their ratio. The figures below are one run of
-it, pasted whole, but for the `sort::sort_with` rows, which come from a later run on the same machine and setup, the
-same day, with that function added.
+it, pasted whole, but for the `sort::sort_with` rows, from a later run the same day, and the `Builder` rows, from a run
+the next day, each on the same machine and setup with its functions added.
 
 ## Results
 
@@ -16,7 +16,7 @@ same day, with that function added.
   (0ubuntu1~24.04.3), -std=c++20 -O2, libstdc++ 13. Rust: rustc 1.97.1 (LLVM 22.1.6), and rustc 1.89.0 (LLVM 20.1.7) for
   the Rust LLVM 20 columns; opt-level 3, fat LTO, one codegen unit. Zig: zig 0.17.1 (LLVM 22.1.8), ReleaseFast (LLVM's
   -O3 pipeline, no safety checks), its standard library compiled from source with the loops, std.heap.c_allocator.
-- Libraries: glibc 2.39, zlib 1.3, libdeflate 1.19, simdutf 9.5.1, Abseil 20220623, rapidhash.h at 1ae7842f; crates
+- Libraries: glibc 2.39, zlib 1.3, libdeflate 1.19, simdutf 9.5.1, Abseil 20220623, {fmt} 9.1.0, rapidhash.h at 1ae7842f; crates
   crc32fast 1.5.2, foldhash 0.2.0, itoa 1.0.18, memchr 2.8.3, zlib-rs 0.6.8, zmij 1.0.23.
 - default: no target flags, -mcpu=baseline for Zig. x86-64-v3: -march=x86-64-v3 -mpclmul (Cove, C++), -C
   target-cpu=x86-64-v3 -C target-feature=+pclmulqdq (Rust), -mcpu=x86_64_v3+pclmul (Zig).
@@ -28,6 +28,24 @@ default
 
 | Work | Contender | std | std -O3 | std clang 22 | Contender | Rust LLVM 20 | Ratio | Ratio -O3 | Ratio clang 22 | Ratio Rust LLVM 20 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Builder append, line | absl::StrAppend (C++) | 11.48 ±2.3% | 11.43 ±1.8% | 11.50 ±1.5% | 29.94 ±1.5% | – | 2.61 | 2.6 | 2.64 | – |
+| Builder append, line | std::string += (C++) | 11.44 ±3.7% | 11.74 ±2.7% | 11.51 ±2.1% | 19.49 ±2.1% | – | 1.7 | 1.7 | 1.74 | – |
+| Builder append, line | push_str with itoa (Rust) | 11.47 ±2.5% | 11.49 ±0.6% | 11.68 ±2.2% | 13.62 ±1.1% | 14.06 ±0.8% | 1.19 | 1.19 | 1.19 | 1.22 |
+| Builder append, line | reserved appendSlice (Zig) | 11.60 ±1.7% | 11.58 ±1.3% | 11.58 ±0.6% | 15.09 ±1.8% | – | 1.3 | 1.35 | 1.41 | – |
+| Builder printf, line | snprintf (C) | 31.19 ±1.8% | 30.52 ±1.8% | 31.64 ±1.6% | 62.48 ±1.7% | – | 2 | 2.06 | 1.99 | – |
+| Builder printf, line | fmt::format_to (C++) | 32.31 ±8.6% | 30.51 ±4.7% | 31.42 ±7.7% | 69.51 ±2.2% | – | 2.15 | 2.28 | 2.3 | – |
+| Builder printf, line | write! (Rust) | 32.37 ±0.6% | 29.98 ±5.0% | 31.41 ±2.2% | 37.85 ±0.9% | 38.25 ±2.3% | 1.17 | 1.3 | 1.25 | 1.22 |
+| Builder printf, line | ArrayList.print (Zig) | 31.11 ±1.9% | 30.17 ±2.0% | 31.13 ±1.9% | 16.95 ±0.7% | – | 0.545 | 0.577 | 0.534 | – |
+| Builder over char[256], line | fresh memory_buffer (C++) | 11.70 ±1.1% | 11.88 ±1.7% | 11.84 ±1.3% | 69.39 ±1.6% | – | 5.93 | 5.93 | 6.07 | – |
+| Builder over char[256], line | fresh String (Rust) | 11.84 ±1.5% | 11.76 ±1.7% | 11.77 ±0.8% | 76.85 ±1.2% | 79.23 ±1.4% | 6.49 | 6.42 | 6.38 | 6.74 |
+| Builder over char[256], line | ArrayList over [256]u8 (Zig) | 11.90 ±0.7% | 11.89 ±1.8% | 12.05 ±2.1% | 14.85 ±0.6% | – | 1.25 | 1.34 | 1.36 | – |
+| Builder append, 1000 lines | absl::StrAppend (C++) | 12595.43 ±2.1% | 12254.31 ±1.7% | 13274.02 ±1.8% | 53322.86 ±1.8% | – | 4.23 | 4.31 | 4.01 | – |
+| Builder append, 1000 lines | std::string += (C++) | 12845.53 ±1.7% | 12395.58 ±1.6% | 13318.74 ±2.7% | 30376.71 ±1.5% | – | 2.36 | 2.5 | 2.29 | – |
+| Builder append, 1000 lines | push_str with itoa (Rust) | 12840.83 ±1.5% | 12331.71 ±1.0% | 13453.80 ±1.3% | 13826.47 ±1.6% | 14630.64 ±2.0% | 1.08 | 1.17 | 1.04 | 1.11 |
+| Builder append, 1000 lines | reserved appendSlice (Zig) | 12701.13 ±1.0% | 12561.14 ±2.7% | 13495.43 ±2.0% | 15314.01 ±2.2% | – | 1.21 | 1.21 | 1.08 | – |
+| Builder printf, 1000 lines | fmt::format_to (C++) | 32976.12 ±1.4% | 34229.21 ±2.0% | 33440.22 ±2.2% | 86105.73 ±1.5% | – | 2.61 | 2.63 | 2.7 | – |
+| Builder printf, 1000 lines | write! (Rust) | 33416.11 ±1.8% | 34671.60 ±1.3% | 33991.59 ±1.4% | 40873.64 ±2.0% | 43136.74 ±1.5% | 1.22 | 1.22 | 1.22 | 1.27 |
+| Builder printf, 1000 lines | ArrayList.print (Zig) | 34170.01 ±1.7% | 34480.75 ±1.5% | 33949.19 ±1.4% | 28084.82 ±2.5% | – | 0.822 | 0.756 | 0.787 | – |
 | format_int | snprintf %lld (C) | 6.05 ±1.3% | 6.08 ±2.3% | 6.06 ±3.5% | 27.60 ±1.6% | – | 4.56 | 4.69 | 4.79 | – |
 | format_int | to_chars (C++) | 5.95 ±0.7% | 6.14 ±1.6% | 6.04 ±1.7% | 6.55 ±1.9% | – | 1.1 | 1.1 | 1.09 | – |
 | format_int | itoa (Rust) | 5.95 ±1.8% | 6.18 ±2.0% | 6.06 ±1.1% | 4.81 ±1.7% | 4.88 ±0.8% | 0.809 | 0.772 | 0.816 | 0.819 |
@@ -108,6 +126,24 @@ x86-64-v3
 
 | Work | Contender | std | std -O3 | std clang 22 | Contender | Rust LLVM 20 | Ratio | Ratio -O3 | Ratio clang 22 | Ratio Rust LLVM 20 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Builder append, line | absl::StrAppend (C++) | 11.60 ±1.5% | 11.46 ±0.4% | 11.32 ±3.2% | 29.89 ±1.1% | – | 2.58 | 2.59 | 2.63 | – |
+| Builder append, line | std::string += (C++) | 11.63 ±7.1% | 11.49 ±1.1% | 11.33 ±2.1% | 19.54 ±1.6% | – | 1.68 | 1.68 | 1.73 | – |
+| Builder append, line | push_str with itoa (Rust) | 11.58 ±1.1% | 11.52 ±1.5% | 11.35 ±1.1% | 14.04 ±1.9% | 14.12 ±1.2% | 1.21 | 1.23 | 1.2 | 1.21 |
+| Builder append, line | reserved appendSlice (Zig) | 11.82 ±2.2% | 11.81 ±2.0% | 11.31 ±0.6% | 15.59 ±1.9% | – | 1.32 | 1.38 | 1.32 | – |
+| Builder printf, line | snprintf (C) | 29.08 ±1.2% | 29.60 ±1.9% | 29.33 ±0.8% | 62.61 ±0.9% | – | 2.15 | 2.1 | 2.14 | – |
+| Builder printf, line | fmt::format_to (C++) | 28.78 ±2.5% | 29.52 ±0.8% | 28.67 ±0.7% | 68.14 ±1.8% | – | 2.37 | 2.33 | 2.46 | – |
+| Builder printf, line | write! (Rust) | 28.73 ±2.4% | 29.90 ±1.6% | 28.74 ±3.0% | 39.07 ±1.5% | 38.28 ±1.1% | 1.36 | 1.36 | 1.37 | 1.35 |
+| Builder printf, line | ArrayList.print (Zig) | 28.82 ±2.4% | 29.26 ±1.1% | 29.51 ±4.3% | 17.09 ±1.0% | – | 0.593 | 0.576 | 0.577 | – |
+| Builder over char[256], line | fresh memory_buffer (C++) | 12.02 ±1.3% | 11.93 ±0.7% | 11.74 ±1.8% | 68.16 ±1.6% | – | 5.67 | 5.74 | 5.97 | – |
+| Builder over char[256], line | fresh String (Rust) | 12.20 ±5.9% | 12.01 ±0.8% | 11.70 ±1.1% | 76.39 ±3.9% | 85.12 ±0.8% | 6.26 | 6.21 | 6.52 | 7.02 |
+| Builder over char[256], line | ArrayList over [256]u8 (Zig) | 12.17 ±2.1% | 12.16 ±0.7% | 11.78 ±1.4% | 15.40 ±1.5% | – | 1.27 | 1.32 | 1.27 | – |
+| Builder append, 1000 lines | absl::StrAppend (C++) | 12363.80 ±1.5% | 11996.63 ±1.8% | 12202.73 ±1.4% | 52403.37 ±2.1% | – | 4.24 | 4.54 | 4.36 | – |
+| Builder append, 1000 lines | std::string += (C++) | 12536.03 ±2.6% | 11925.94 ±1.9% | 12274.41 ±2.3% | 30465.79 ±1.4% | – | 2.43 | 2.54 | 2.48 | – |
+| Builder append, 1000 lines | push_str with itoa (Rust) | 12576.48 ±1.0% | 11928.20 ±1.1% | 12316.80 ±1.3% | 14017.79 ±2.0% | 14025.03 ±1.7% | 1.11 | 1.17 | 1.14 | 1.13 |
+| Builder append, 1000 lines | reserved appendSlice (Zig) | 12585.86 ±1.5% | 12041.94 ±2.0% | 12450.03 ±0.7% | 15370.61 ±1.9% | – | 1.22 | 1.25 | 1.23 | – |
+| Builder printf, 1000 lines | fmt::format_to (C++) | 33411.96 ±2.8% | 32087.73 ±1.2% | 32405.96 ±2.9% | 85306.65 ±2.5% | – | 2.55 | 2.73 | 2.68 | – |
+| Builder printf, 1000 lines | write! (Rust) | 33325.15 ±0.9% | 32493.95 ±0.8% | 31939.77 ±1.6% | 42225.65 ±1.0% | 43070.13 ±3.4% | 1.27 | 1.34 | 1.31 | 1.3 |
+| Builder printf, 1000 lines | ArrayList.print (Zig) | 33615.97 ±1.0% | 32634.15 ±1.4% | 31978.92 ±0.6% | 27417.73 ±1.2% | – | 0.816 | 0.829 | 0.849 | – |
 | format_int | snprintf %lld (C) | 6.10 ±1.4% | 6.08 ±1.4% | 5.88 ±1.8% | 27.72 ±0.9% | – | 4.54 | 4.54 | 4.63 | – |
 | format_int | to_chars (C++) | 6.00 ±1.7% | 6.04 ±1.4% | 5.88 ±1.7% | 6.52 ±2.1% | – | 1.09 | 1.07 | 1.09 | – |
 | format_int | itoa (Rust) | 6.04 ±2.5% | 5.94 ±1.8% | 5.87 ±0.7% | 4.93 ±1.5% | 5.20 ±0.8% | 0.817 | 0.83 | 0.829 | 0.852 |
@@ -192,15 +228,17 @@ x86-64-v3
 | zlib's `crc32` | zlib 1.3 | precompiled library | no: a table, with no PCLMULQDQ code in Ubuntu's `libz.so.1.3` |
 | `libdeflate_crc32` | libdeflate 1.19 | precompiled library | yes: PCLMULQDQ, or VPCLMULQDQ on 128-bit registers; Ubuntu's `libdeflate.so.0` has no wider code |
 | `rapidhash_withSeed` | `rapidhash.h` at commit `1ae7842f` | header compiled as C by cove's build, with the run's flags | no |
-| `std::sort`, `std::unordered_map`, `std::hash`, `std::string_view::find` | libstdc++ 13 | headers compiled with the run's flags | no |
+| `std::sort`, `std::unordered_map`, `std::hash`, `std::string_view::find`, `std::string` with `std::to_string` | libstdc++ 13 | headers compiled with the run's flags | no |
 | `std::to_chars` and `std::from_chars` | libstdc++ 13 | precompiled in `libstdc++.so` for floating point; headers for integers | no |
 | `absl::flat_hash_map` with `absl::Hash` | Abseil 20220623 | header template compiled with the run's flags, over Ubuntu's precompiled hash and table libraries | no |
+| `absl::StrAppend` | Abseil 20220623 | header compiled with the run's flags, over Ubuntu's precompiled `absl_strings` | no |
+| {fmt}'s `format_to` and `memory_buffer` | {fmt} 9.1.0 | header-only (`FMT_HEADER_ONLY`), compiled with the run's flags | no |
 | simdutf's validation and counting | simdutf 9.5.1 | precompiled static library (`make simdutf`) | yes: the widest of its kernels the processor runs |
-| `sort_unstable`, `HashMap`, `DefaultHasher`, `Display`, `Debug`, `str::parse`, `str::from_utf8`, `chars().count()`, `str::find` | the standard library of rustc 1.97.1, or of 1.89.0 in the `Rust LLVM 20` columns | the bitcode the toolchain ships, compiled again by fat LTO with the run's flags | no |
+| `sort_unstable`, `HashMap`, `DefaultHasher`, `Display`, `Debug`, `str::parse`, `str::from_utf8`, `chars().count()`, `str::find`, `String` with `push_str` and `write!` | the standard library of rustc 1.97.1, or of 1.89.0 in the `Rust LLVM 20` columns | the bitcode the toolchain ships, compiled again by fat LTO with the run's flags | no |
 | `itoa`, `zmij`, `foldhash`, `memchr::memmem` | crates of `Cargo.lock` | compiled with the run's flags | `memchr::memmem`: yes, SSE2 or AVX2 |
 | `crc32fast` | crc32fast 1.5.2 | compiled with the run's flags | yes: AVX-512 VPCLMULQDQ, PCLMULQDQ or a table |
 | `zlib_rs::crc32::crc32` | zlib-rs 0.6.8 | compiled with the run's flags, its default features | yes: PCLMULQDQ or a table |
-| `mem.sortUnstable`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
+| `mem.sortUnstable`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find`, `ArrayList(u8)` with `ensureUnusedCapacity`, `appendSliceBounded`, `fmt.printInt` and `print`, and over a buffer by `initBuffer` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
 
 The last column comes from each library as built here: its disassembly, and for a choice made at run time the source
 that makes it. crc32fast compiles its AVX-512 VPCLMULQDQ path on rustc 1.89 and later, and both flag sets' archives hold
@@ -364,7 +402,7 @@ $ make PROFILE=release bench-compare ZIG=/opt/zig/build/stage3/bin/zig > results
 It needs clang++ 20, cargo with the crates of `bench/compare/rust/Cargo.lock` in its cache (it runs `--offline
 --locked`), the rustup toolchain 1.89 (`rustup toolchain install 1.89`), clang 22 from apt.llvm.org (`llvm.sh 22`, with
 `llvm-22-dev`; `LLVM22_CONFIG` names another `llvm-config`), zlib and libdeflate (`zlib1g-dev`, `libdeflate-dev`),
-Abseil (`libabsl-dev`), simdutf 9.5 or later (`make simdutf`) and Zig 0.17.1, exactly (`ZIG` names its `zig`; another
+Abseil (`libabsl-dev`), {fmt} (`libfmt-dev`, used header-only), simdutf 9.5 or later (`make simdutf`) and Zig 0.17.1, exactly (`ZIG` names its `zig`; another
 release stops the run, since `zig/compare.zig` follows that release's standard library). It checks each before it builds
 anything and stops at the first one missing, with the fix. It builds a second cove, whose C compiler is clang 22, in
 `build/compare-clang22`, for this benchmark alone. Build steps and cove's output go to standard error, the Markdown

@@ -4,10 +4,12 @@
 
 `std::io` is files and the standard streams, as an API of its own over `stdio.h`. It passes on the listed names:
 `import std::io;` gives `stdio.h`'s `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t`, unqualified and as
-`io::name`, `std::error`'s `Error` as `io::Error`, with its methods, and `std::io`'s own names below as `io::name`:
-it imports `std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t }` and `std::error { Error }`, and passes the
-seven on with `export { FILE, stdin, stdout, stderr, EOF, size_t, Error };` (spec 2.2). The rest of `stdio.h` stays
-in `std::libc::io` and `std::libc`.
+`io::name`, `std::error`'s `Error` as `io::Error`, with its methods, `std::string`'s `Writer` as `io::Writer`, the
+type `FileWriter`'s `writer()` returns, and `std::io`'s own names below as `io::name`: it imports
+`std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t }`, `std::error { Error }` and
+`std::string { Writer, WriterFunctions }`, and passes eight on with
+`export { FILE, stdin, stdout, stderr, EOF, size_t, Error, Writer };` (spec 2.2). The rest of `stdio.h` stays in
+`std::libc::io` and `std::libc`.
 
 ```cove
 // notes.cove
@@ -36,6 +38,8 @@ int main() {
 | `io::Mode` | how `open_file` opens a file (below) |
 | `io::Origin` | where `seek` counts from: `io::FROM_START`, `io::FROM_CURRENT` or `io::FROM_END` |
 | `io::Error` | `std::error`'s `Error` ([std::error](error.md)), passed on: the last result of every function that can fail |
+| `io::FileWriter` | a stream behind the `Writer` interface, which keeps the first failure of its writes ([below](#filewriter)) |
+| `io::Writer` | [std::string](string.md#writer)'s `Writer`, passed on: the type `FileWriter`'s `writer()` returns |
 
 | Function | Calls | Returns | Result |
 | --- | --- | --- | --- |
@@ -168,4 +172,38 @@ int main(int argc, char **argv) {
 - `std::io` has no `import c` line. A header it needs comes through a `std::libc::<topic>` module, for the
   reason the topics import no other module ([std::libc](libc.md#topics)). It imports `std::error` for `Error`, so
   a program that imports `std::io` also holds `std::error`'s C file and, when the header cache misses, reads three
-  more libc topics (`std::libc::stdint`, `errno` and `string`).
+  more libc topics (`std::libc::stdint`, `errno` and `string`). It imports `std::string` for `Writer`, so such a
+  program also holds `std::string`'s C file.
+
+## FileWriter
+
+`io::FileWriter` puts a stream behind [`string::Writer`](string.md#writer), so code that writes to any `Writer` can
+write to a file. It keeps the first failure of its writes, which a stream cannot: stdio keeps only an error indicator,
+not `errno`'s value, and tries later writes again. `FileWriter::make(file)` makes one over a stream that must outlive
+it, `fw.writer()` hands out its `Writer`, and `fw.error()` gives the failure.
+
+| Method | Does | Cost | Result |
+| --- | --- | --- | --- |
+| `io::FileWriter::make(file)` | a writer of `file`, with no failure yet | inline; a 16-byte store | must use |
+| `fw.writer()` | this writer behind the `Writer` interface: each write is an `fwrite` of its bytes, unless a failure is kept, and returns the first failure | a call; returns two words; each write an indirect call and `fwrite` | must use |
+| `fw.error()` | the first failure, `errno`'s `Error` from the first write the stream took short, or success | inline; a read | must use |
+
+```cove
+// sum.cove
+import std::io;
+import std::fmt;
+
+int main() {
+    io::FileWriter fw = io::FileWriter::make(stdout);
+    io::Writer w = fw.writer();
+    w.write("sum: ");
+    w.write_int(40 + 2);
+    w.write_byte('\n');
+
+    return fw.error().failed() || stdout.flush().failed();
+}
+```
+
+It prints `sum: 42`. The writes are buffered by the stream as any `fwrite` is: `flush()` and `close()` stay the
+caller's, and report their own errors, as without a `FileWriter`. `write_int` comes from
+[std::fmt](fmt.md#builders-and-writers).
