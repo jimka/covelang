@@ -2,8 +2,9 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::hash::crc32 (docs/std/hash.md): zlib's CRC-32 values, chaining, the tables against the polynomial, and the
-// build's update, a target file's or the portable one, against the portable one.
+// std::hash::crc32 (docs/std/hash.md): zlib's CRC-32 values, chaining, the tables against the polynomial, the portable
+// update against a CRC computed bit by bit, and the build's update, a target file's or the portable one, and on x86-64
+// each fold the processor runs, against the portable one.
 import std::string { Str };
 import std::hash::crc32;
 import std::hash::crc32::portable;
@@ -40,11 +41,14 @@ static const unsigned char *fill_bytes() {
     test::equal<uint32_t>(crc32::update(0, nullptr, 0), 0);
 }
 
-[[test]] void lengths_reach_both_loops() {
+[[test]] void lengths_reach_every_loop() {
     struct Row { size_t size; uint32_t crc; }
     const Row rows[] = {
         { 1, 0xD202EF8D }, { 7, 0xAD5809F9 }, { 8, 0x88AA689F }, { 9, 0xBCE14302 }, { 15, 0xA06C675E },
-        { 16, 0xCECEE288 }, { 17, 0x2C183A19 }, { 64, 0x100ECE8C }, { 1000, 0x74E3FB41 },
+        { 16, 0xCECEE288 }, { 17, 0x2C183A19 }, { 23, 0x92382767 }, { 24, 0x8295A696 }, { 31, 0x4D786D77 },
+        { 32, 0x91267E8A }, { 47, 0x2F1C12CE }, { 48, 0x05202171 }, { 49, 0xD3DCBEAA }, { 63, 0xDBDEA683 },
+        { 64, 0x100ECE8C }, { 71, 0x58AEE371 }, { 72, 0x1DE0D4F7 }, { 127, 0xDEC481AA }, { 128, 0x24650D57 },
+        { 255, 0xD32F9BA0 }, { 256, 0x29058C73 }, { 1000, 0x74E3FB41 },
     };
     const unsigned char *b = fill_bytes();
 
@@ -76,14 +80,33 @@ static const unsigned char *fill_bytes() {
         }
     }
 
+    // BRAID[k][i] is the CRC step of the byte i followed by 23 - k zero bytes: 8 * (24 - k) steps of one bit each.
+    for (int k = 0; k < 8; k++) {
+        for (uint32_t i = 0; i < 256; i++) {
+            uint32_t c = i;
+
+            for (int bit = 0; bit < 8 * (24 - k); bit++) {
+                c = (c & 1) != 0 ? (c >> 1) ^ 0xEDB88320 : c >> 1;
+            }
+
+            if (c != portable::BRAID[k][i]) {
+                test::checkf(false, "BRAID[%d][%u]: %08X, not %08X", k, i, (unsigned)portable::BRAID[k][i],
+                             (unsigned)c);
+            }
+        }
+    }
+
     test::equal<uint32_t>(portable::TABLES[0][1], 0x77073096);
     test::equal<uint32_t>(portable::TABLES[1][1], 0x191B3141);
     test::equal<uint32_t>(portable::TABLES[7][255], 0x264B06E6);
+    test::equal<uint32_t>(portable::BRAID[0][1], 0x81256527);
+    test::equal<uint32_t>(portable::BRAID[7][255], 0x18BA364E);
 }
 
 enum : size_t {
-    LONG_SIZE = 1 << 20,    // 1 MiB: thousands of the folding's 64-byte steps
-    SHORT_MAX = 1000,       // every length below it: the folding's start at 64, its 16-byte blocks and every tail
+    LONG_SIZE = 1 << 20,    // 1 MiB: thousands of each fold's four-register steps
+    SHORT_MAX = 1000,       // every length below it: each fold's start and steps, from 16 to 256, and every tail
+    BITWISE_MAX = 300,      // every length below it, bit by bit: the braid's start at 48, its blocks and every tail
     OFFSETS = 8,            // each start in a word, so no implementation depends on aligned data
     SEED = 0x12345678,      // a state that is neither 0 nor all ones, so a wrong complement shows
 };
@@ -97,6 +120,40 @@ static void fill_random(unsigned char *out, size_t size) {
         state ^= state >> 17;
         state ^= state << 5;
         out[i] = (unsigned char)state;
+    }
+}
+
+/** The CRC-32 of `size` bytes at `p` continued from `crc`, one bit at a time, as the polynomial defines it. */
+static uint32_t crc_by_bits(uint32_t crc, const unsigned char *p, size_t size) {
+    crc = ~crc;
+
+    for (size_t i = 0; i < size; i++) {
+        crc ^= p[i];
+
+        for (int bit = 0; bit < 8; bit++) {
+            crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320 : crc >> 1;
+        }
+    }
+
+    return ~crc;
+}
+
+[[test]] void the_portable_one_is_a_bit_at_a_time_crc() {
+    static unsigned char data[BITWISE_MAX + OFFSETS];
+    fill_random(data, sizeof(data));
+
+    for (size_t offset = 0; offset < OFFSETS; offset++) {
+        for (size_t n = 0; n < BITWISE_MAX; n++) {
+            uint32_t ours = portable::update(SEED, data + offset, n);
+            uint32_t want = crc_by_bits(SEED, data + offset, n);
+
+            if (ours != want) {
+                test::checkf(false, "%zu bytes at %zu: %08X, bit by bit %08X", n, offset, (unsigned)ours,
+                             (unsigned)want);
+
+                return;
+            }
+        }
     }
 }
 
@@ -121,17 +178,45 @@ static void fill_random(unsigned char *out, size_t size) {
     test::equal<uint32_t>(crc32::update(SEED, data, sizeof(data)), portable::update(SEED, data, sizeof(data)));
     test::equal<uint32_t>(crc32::update(crc32::update(0, data, 100), data + 100, 900), crc32::update(0, data, 1000));
 
-#if defined(__PCLMUL__)
-    // crc32.x86_64.cove defines fold_blocks only in the #ifdef __PCLMUL__ branch that defines the update that folds, so
-    // this compiles only where update folds: a misspelt macro or a target file not picked fails the build. fold_blocks
-    // takes a multiple of 16 bytes, its block, from 64, its four lanes', so n runs over each such size below SHORT_MAX.
-    for (size_t n = 64; n < SHORT_MAX; n += 16) {
-        if (crc32::fold_blocks(SEED, data, n) != portable::update(SEED, data, n)) {
-            test::checkf(false, "fold_blocks of %zu bytes", n);
+#if defined(__x86_64__)
+    // crc32.x86_64.cove compiles every fold into every build, and update calls the one fold_kind names, which must be
+    // the widest this processor runs, as the test reads its features here. Each fold it runs must agree with the
+    // tables. A build whose flags enable VPCLMULQDQ and AVX-512 has FIXED_FOLD, only in that branch, so a misspelt
+    // macro fails the build. tests/run.sh says when the processor lacks the 512-bit fold's instructions.
+    crc32::Fold widest = !__builtin_cpu_supports("pclmul")       ? crc32::NO_FOLD
+                         : !__builtin_cpu_supports("vpclmulqdq") ? crc32::FOLD_128
+                         : __builtin_cpu_supports("avx512f")     ? crc32::FOLD_512
+                         : __builtin_cpu_supports("avx2")        ? crc32::FOLD_256
+                                                                 : crc32::FOLD_128;
+    test::equal<int>((int)crc32::fold_kind(), (int)widest);
 
-            return;
+#if defined(__VPCLMULQDQ__) && defined(__AVX512F__)
+    test::equal<int>((int)crc32::FIXED_FOLD, (int)crc32::FOLD_512);
+#endif
+#if defined(__PCLMUL__)
+    // Only a processor with PCLMULQDQ runs a build whose flags enable it, so a reading that finds none read nothing.
+    test::check(widest >= crc32::FOLD_128);
+#endif
+
+    for (size_t offset = 0; offset < OFFSETS; offset++) {
+        for (size_t n = 16; n < SHORT_MAX; n++) {
+            const unsigned char *at = data + offset;
+            uint32_t want = portable::update(SEED, at, n);
+
+            if ((widest >= crc32::FOLD_128 && crc32::fold_128(SEED, at, n) != want)
+                || (widest >= crc32::FOLD_256 && crc32::fold_256(SEED, at, n) != want)
+                || (widest >= crc32::FOLD_512 && crc32::fold_512(SEED, at, n) != want)) {
+                test::checkf(false, "a fold of %zu bytes at %zu", n, offset);
+
+                return;
+            }
         }
     }
+
+    uint32_t whole = portable::update(SEED, data, sizeof(data));
+    test::check(widest < crc32::FOLD_128 || crc32::fold_128(SEED, data, sizeof(data)) == whole);
+    test::check(widest < crc32::FOLD_256 || crc32::fold_256(SEED, data, sizeof(data)) == whole);
+    test::check(widest < crc32::FOLD_512 || crc32::fold_512(SEED, data, sizeof(data)) == whole);
 #elif defined(__ARM_FEATURE_CRC32)
     // crc32.aarch64.cove defines WORD only in the #ifdef branch whose update runs the CRC32 instructions.
     test::equal<size_t>(crc32::WORD, 8);

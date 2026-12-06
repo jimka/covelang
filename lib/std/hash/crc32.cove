@@ -6,6 +6,6 @@
 // library reference, docs/std/hash.md in the Cove repository. On a target without a file of its own, it is
 // std::hash::crc32::portable, passed on whole; crc32.x86_64.cove (carry-less multiply) and crc32.aarch64.cove (the
 // CRC32 instructions) stand in for this file with the same names and signatures, using those instructions when the
-// build's flags enable them.
+// build's flags enable them, or on x86-64 when the processor has them.
 import std::hash::crc32::portable;
 export std::hash::crc32::portable;
