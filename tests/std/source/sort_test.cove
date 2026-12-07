@@ -3,8 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::sort (docs/std/sort.md): sort, sort_with, search, search_with, heapsort, small_sort, its networks and quicksort
-// at its depth limit against qsort, on patterns, structs, Str and an order that is not total.
+// at its depth limit against qsort, on patterns, structs, Str and an order that is not total; sort_stable,
+// sort_stable_with and sort_stable_scratch against qsort by key and input index, and where their scratch comes from.
 import std::sort;
+import std::error { Error, OUT_OF_MEMORY, STD };
+import std::mem { Allocator };
 import std::string { Str };
 import std::list { List };
 import std::slice { Slice };
@@ -26,6 +29,7 @@ enum : size_t {
     POOL = 65536,           // the short benchmark's pool, 2^16 ints, so its chunks repeat only after 2,184 sorts
     CHUNK = 30,             // the short benchmark's length: below SMALL_SORT, so small_sort merges two halves
     GUARDS = 4,             // the guard elements on each side of a chaotic input
+    CHAOS_EVERY = 80,       // every chaotic length up to this one: past 2 * SMALL_SORT, where sort_stable leaves eager
     NONE = SIZE_MAX,        // no length: every length sorted as qsort does
 };
 
@@ -486,11 +490,17 @@ static int chaos_order([[maybe_unused]] const Chaos *a, [[maybe_unused]] const C
 }
 
 /**
- * Sorts `n` chaotic elements, by its impl and by a comparator, then quicksorts them with one level before heapsort, then heapsorts them, then, up to
- * `SMALL_MAX` elements, small-sorts them, between `GUARDS` guards on each side in `buffer`, and checks that the guards
- * are unchanged and each id is there once; `seen` holds a flag per id.
+ * Sorts `n` chaotic elements, by its impl and by a comparator, then stably, from the heap, by `quicksort_stable` with
+ * one level before eager `driftsort` and through a scratch of the fewest elements `sort_stable_scratch` takes, then
+ * quicksorts them with one level before heapsort, then heapsorts them, then, up to `SMALL_MAX` elements, small-sorts
+ * them, between `GUARDS` guards on each side in `buffer`, and checks that the guards are unchanged and each id is there
+ * once; `seen` holds a flag per id. `GUARDS` guards after each scratch, of `max(n, 48)` for `quicksort_stable` and of
+ * the fewest for `sort_stable_scratch`, must stay unchanged too.
  */
 static void check_chaos(Chaos *buffer, bool *seen, size_t n) {
+    static Chaos scratch[CHAOS_MAX + GUARDS];
+    size_t scratch_n = n - n / 2 > sort::STABLE_SCRATCH ? n - n / 2 : sort::STABLE_SCRATCH;
+    size_t whole_n = n > sort::STABLE_SCRATCH ? n : sort::STABLE_SCRATCH;    // quicksort_stable partitions all n
     Chaos *data = buffer + GUARDS;
 
     for (size_t i = 0; i < n + 2 * GUARDS; i++) {
@@ -504,6 +514,20 @@ static void check_chaos(Chaos *buffer, bool *seen, size_t n) {
 
     sort::sort<Chaos>(data, n);
     sort::sort_with<Chaos>(data, n, chaos_order);
+    test::succeeded(sort::sort_stable<Chaos>(data, n, nullptr));
+
+    for (size_t i = 0; i < GUARDS; i++) {
+        scratch[whole_n + i].id = -1;
+    }
+
+    sort::quicksort_stable<Chaos>(data, n, scratch, whole_n, 1, nullptr, chaos_order);
+
+    for (size_t i = 0; i < GUARDS; i++) {
+        test::checkf(scratch[whole_n + i].id == -1, "quicksort_stable's scratch guard %zu of length %zu", i, n);
+        scratch[scratch_n + i].id = -1;
+    }
+
+    sort::sort_stable_scratch<Chaos>(data, n, scratch, scratch_n, chaos_order);
     sort::quicksort<Chaos>(data, n, nullptr, 1, sort::less<Chaos>);
     sort::heapsort<Chaos>(data, n, sort::less<Chaos>);
 
@@ -513,6 +537,7 @@ static void check_chaos(Chaos *buffer, bool *seen, size_t n) {
 
     for (size_t i = 0; i < GUARDS; i++) {
         test::checkf(buffer[i].id == -1 && data[n + i].id == -1, "guard %zu of length %zu", i, n);
+        test::checkf(scratch[scratch_n + i].id == -1, "scratch guard %zu of length %zu", i, n);
     }
 
     for (size_t i = 0; i < n; i++) {
@@ -534,8 +559,9 @@ static void check_chaos(Chaos *buffer, bool *seen, size_t n) {
         check_chaos(buffer, seen, n);
     }
 
-    // Every length small_sort takes, so that 18 to 32 reach merge_halves with ends that do not meet.
-    for (size_t n = 0; n <= SMALL_MAX; n++) {
+    // Every length small_sort takes, so that 18 to 32 reach merge_halves with ends that do not meet, and every one
+    // sort_stable sorts in eager mode and just past it.
+    for (size_t n = 0; n <= CHAOS_EVERY; n++) {
         check_chaos(buffer, seen, n);
     }
 }
@@ -601,6 +627,333 @@ static bool search_gives(const int *data, size_t n, int key, size_t at, bool fou
     v.free();
 }
 
+/** The pairs a stable sort sorts, and the order `qsort` gives them by key and id, the oracle. */
+static Pair stable_input[LARGE];
+
+/** `stable_input`, sorted by the function under test. */
+static Pair stable_output[LARGE];
+
+/** `stable_input`, sorted by `qsort` by key, then id. */
+static Pair stable_expected[LARGE];
+
+/** A scratch for `sort_stable_scratch`, as long as the longest input. */
+static Pair stable_scratch[LARGE];
+
+/** The `qsort` order of two pairs by key, then id: the stable order by key of pairs whose id is their index. */
+static int by_key_then_id(const void *a, const void *b) {
+    const Pair *x = a;
+    const Pair *y = b;
+
+    return x.key != y.key ? (x.key > y.key) - (x.key < y.key) : (x.id > y.id) - (x.id < y.id);
+}
+
+/** The `qsort` order of two pairs by key descending, then id ascending: the stable order by `by_key_descending`. */
+static int by_key_descending_then_id(const void *a, const void *b) {
+    const Pair *x = a;
+    const Pair *y = b;
+
+    return x.key != y.key ? (x.key < y.key) - (x.key > y.key) : (x.id > y.id) - (x.id < y.id);
+}
+
+/** The order of two pairs by key, descending, for `sort_stable_with`. */
+static int by_key_descending(const Pair *a, const Pair *b) {
+    return (a->key < b->key) - (a->key > b->key);
+}
+
+/**
+ * Fills the first `n` of `stable_input` with keys by `pattern` and their indices as ids, copies them to
+ * `stable_output` and `stable_expected`, and `qsort`s `stable_expected` by `order`.
+ */
+static void prepare_pairs(size_t n, Pattern pattern, int (*order)(const void *, const void *)) {
+    for (size_t i = 0; i < n; i++) {
+        stable_input[i] = (Pair){ value_of(pattern, i, n), (int)i };
+    }
+
+    memcpy(stable_output, stable_input, n * sizeof(Pair));
+    memcpy(stable_expected, stable_input, n * sizeof(Pair));
+    qsort(stable_expected, n, sizeof(Pair), order);
+}
+
+/** Whether the first `n` of `stable_output` are those of `stable_expected`. */
+static bool pairs_are_expected(size_t n) { return memcmp(stable_output, stable_expected, n * sizeof(Pair)) == 0; }
+
+/**
+ * Whether each stable sort gives `qsort`'s order by key and id on `n` pairs keyed by `pattern`: `sort_stable`,
+ * `sort_stable_with` by `by_key_descending`, and `sort_stable_scratch` with the fewest scratch elements it takes and
+ * with `n`.
+ */
+static bool sorts_stably(size_t n, Pattern pattern) {
+    size_t fewest = n - n / 2 > sort::STABLE_SCRATCH ? n - n / 2 : sort::STABLE_SCRATCH;
+    bool stable = true;
+
+    prepare_pairs(n, pattern, by_key_then_id);
+    stable = stable && !sort::sort_stable<Pair>(stable_output, n, nullptr).failed() && pairs_are_expected(n);
+
+    memcpy(stable_output, stable_input, n * sizeof(Pair));
+    sort::sort_stable_scratch<Pair>(stable_output, n, stable_scratch, fewest, by_key);
+    stable = stable && pairs_are_expected(n);
+
+    memcpy(stable_output, stable_input, n * sizeof(Pair));
+    sort::sort_stable_scratch<Pair>(stable_output, n, stable_scratch, n > fewest ? n : fewest, by_key);
+    stable = stable && pairs_are_expected(n);
+
+    prepare_pairs(n, pattern, by_key_descending_then_id);
+    Error e = sort::sort_stable_with<Pair>(stable_output, n, nullptr, by_key_descending);
+
+    return stable && !e.failed() && pairs_are_expected(n);
+}
+
+/**
+ * Whether `quicksort_stable` with at most `limit` levels, a scratch of `MEDIUM`, gives `qsort`'s order by key and id on
+ * `MEDIUM` pairs keyed by `pattern`.
+ */
+static bool quicksort_stable_with_limit_sorts_stably(size_t limit, Pattern pattern) {
+    prepare_pairs(MEDIUM, pattern, by_key_then_id);
+    sort::quicksort_stable<Pair>(stable_output, MEDIUM, stable_scratch, MEDIUM, limit, nullptr, by_key);
+
+    return pairs_are_expected(MEDIUM);
+}
+
+[[test]] void quicksort_stable_turns_to_eager_driftsort_at_its_limit() {
+    for (size_t limit = 0; limit <= 2; limit++) {
+        test::checkf(quicksort_stable_with_limit_sorts_stably(limit, RANDOM), "limit %zu, random", limit);
+        test::checkf(quicksort_stable_with_limit_sorts_stably(limit, BELOW_3), "limit %zu, below 3", limit);
+    }
+}
+
+[[test]] void stable_sorts_keep_equal_elements_in_order() {
+    for (Pattern pattern = RANDOM; pattern <= ORGAN_PIPE; pattern++) {
+        size_t first = NONE;
+
+        for (size_t n = 0; first == NONE && n <= SHORT_MAX; n++) {
+            first = sorts_stably(n, pattern) ? NONE : n;
+        }
+
+        test::checkf(first == NONE, "pattern %d, length %zu", pattern, first);
+        test::checkf(sorts_stably(LARGE, pattern), "pattern %d, length %zu", pattern, LARGE);
+    }
+}
+
+/** The calls `counting` has had. */
+static size_t comparisons = 0;
+
+/** `<` on `int`s, counting its calls in `comparisons`. */
+static int counting(const int *a, const int *b) {
+    comparisons++;
+
+    return (*a > *b) - (*a < *b);
+}
+
+/**
+ * Whether `sort_stable_with` sorts `n` ascending `int`s, or strictly descending ones when `descending`, in `n - 1`
+ * comparisons.
+ */
+static bool one_run_costs_n_minus_1(size_t n, bool descending) {
+    for (size_t i = 0; i < n; i++) {
+        output[i] = descending ? (int)(n - i) : (int)i;
+    }
+
+    comparisons = 0;
+    Error e = sort::sort_stable_with<int>(output, n, nullptr, counting);
+    bool sorted = true;
+
+    for (size_t i = 0; i < n; i++) {
+        sorted = sorted && output[i] == (descending ? (int)(i + 1) : (int)i);
+    }
+
+    return !e.failed() && sorted && comparisons == n - 1;
+}
+
+[[test]] void a_stable_sort_of_one_run_costs_n_minus_1_comparisons() {
+    size_t lengths[] = { 8, 64, 65, 1000, LARGE };
+
+    for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
+        test::checkf(one_run_costs_n_minus_1(lengths[i], false), "ascending, length %zu", lengths[i]);
+        test::checkf(one_run_costs_n_minus_1(lengths[i], true), "descending, length %zu", lengths[i]);
+    }
+}
+
+/** The calls an allocator over mem::heap has had, the last size and alignment asked for, and whether it fails. */
+struct Counter {
+    size_t allocates;     // calls of allocate, failed ones too
+    size_t frees;         // calls of free
+    size_t size;          // the size the last allocate asked for
+    size_t align;         // the alignment the last allocate asked for
+    size_t freed_size;    // the size the last free gave back
+    size_t freed_align;   // the alignment the last free gave back
+    bool failing;         // allocate returns null
+}
+
+/** mem::heap's block, counted, or null while failing. */
+static void *counted_allocate(void *context, size_t size, size_t align) {
+    Counter *counter = context;
+    counter.allocates++;
+    counter.size = size;
+    counter.align = align;
+
+    if (counter.failing) {
+        return nullptr;
+    }
+
+    void *block, _ = mem::heap.allocate(size, align);
+
+    return block;
+}
+
+/** No block: sort_stable never resizes. */
+static void *counted_resize([[maybe_unused]] void *context, [[maybe_unused]] void *p, [[maybe_unused]] size_t old_size,
+                            [[maybe_unused]] size_t new_size, [[maybe_unused]] size_t align) {
+    test::check(false);
+
+    return nullptr;
+}
+
+/** mem::heap's free of p, counted. */
+static void counted_free(void *context, void *p, size_t size, size_t align) {
+    Counter *counter = context;
+    counter.frees++;
+    counter.freed_size = size;
+    counter.freed_align = align;
+    mem::heap.free(p, size, align);
+}
+
+static const mem::AllocatorFunctions counted_functions = { counted_allocate, counted_resize, counted_free };
+
+/**
+ * Sorts `n` random `int`s by `sort_stable` from an allocator counted in `counter`, failing when `failing`, and returns
+ * its result; `output` holds the elements.
+ */
+static Error sort_ints_counted(Counter *counter, size_t n, bool failing) {
+    prepare(n, RANDOM);
+    *counter = (Counter){ .failing = failing };
+    Allocator counted = { counter, &counted_functions };
+
+    return sort::sort_stable<int>(output, n, &counted);
+}
+
+[[test]] void a_stable_sort_takes_its_scratch_from_the_stack_then_the_allocator() {
+    Counter counter = {};
+
+    test::succeeded(sort_ints_counted(&counter, 7, true));
+    test::check(output_is_expected(7));
+    test::equal<size_t>(counter.allocates, 0);
+
+    test::succeeded(sort_ints_counted(&counter, 1024, true));    // 1,024: the most 4-byte elements the stack holds
+    test::check(output_is_expected(1024));
+    test::equal<size_t>(counter.allocates, 0);
+
+    test::succeeded(sort_ints_counted(&counter, 1025, false));
+    test::check(output_is_expected(1025));
+    test::equal<size_t>(counter.allocates, 1);
+    test::equal<size_t>(counter.size, 4100);
+    test::equal<size_t>(counter.align, 4);
+    test::equal<size_t>(counter.frees, 1);
+    test::equal<size_t>(counter.freed_size, 4100);
+    test::equal<size_t>(counter.freed_align, 4);
+
+    Error e = sort_ints_counted(&counter, 3000, true);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(counter.allocates, 1);
+    test::equal<size_t>(counter.size, 12000);
+    test::equal<size_t>(counter.frees, 0);
+    test::equal<int>(memcmp(output, input, 3000 * sizeof(int)), 0);    // unchanged
+
+    prepare(3000, RANDOM);
+    test::succeeded(sort::sort_stable<int>(output, 3000, nullptr));    // mem::heap
+    test::check(output_is_expected(3000));
+}
+
+/** The id of a wide record, kept in the first bytes of its padding. */
+static int wide_id(const Record<Wide> *record) {
+    int id;
+    memcpy(&id, record.pad.bytes, sizeof(id));
+
+    return id;
+}
+
+/**
+ * Whether `sort_stable` from `alloc` orders `n` wide records keyed in 0..99 by key, then input index, each whole.
+ */
+static bool wide_records_sort_stably(size_t n, const Allocator *alloc) {
+    static Record<Wide> records[RECORDS];
+
+    for (size_t i = 0; i < n; i++) {
+        int id = (int)i;
+        records[i] = (Record<Wide>){};
+        records[i].key = value_of(BELOW_100, i, n);
+        records[i].tail = records[i].key;
+        memcpy(records[i].pad.bytes, &id, sizeof(id));
+    }
+
+    if (sort::sort_stable<Record<Wide>>(records, n, alloc).failed()) {
+        return false;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        bool whole = records[i].tail == records[i].key;
+        bool ordered = i == 0 || records[i - 1].key < records[i].key
+                       || (records[i - 1].key == records[i].key && wide_id(&records[i - 1]) < wide_id(&records[i]));
+
+        if (!whole || !ordered) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+[[test]] void wide_records_sort_stably_from_insertion_or_the_allocator() {
+    Counter counter = { .failing = true };
+    Allocator failing = { &counter, &counted_functions };
+    test::check(wide_records_sort_stably(20, &failing));    // 20: the most a sort inserts that the stack cannot hold
+    test::equal<size_t>(counter.allocates, 0);
+
+    counter = (Counter){};
+    Allocator counted = { &counter, &counted_functions };
+    test::check(wide_records_sort_stably(21, &counted));
+    test::equal<size_t>(counter.allocates, 1);
+    test::equal<size_t>(counter.size, sort::STABLE_SCRATCH * sizeof(Record<Wide>));
+    test::equal<size_t>(counter.frees, 1);
+
+    size_t lengths[] = { 2, 7, 8, 20, 21, 64, RECORDS };
+
+    for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
+        test::checkf(wide_records_sort_stably(lengths[i], nullptr), "length %zu", lengths[i]);
+    }
+}
+
+/** A comparator that fails the test it is called in, for pairs. */
+static int never_called_pairs([[maybe_unused]] const Pair *a, [[maybe_unused]] const Pair *b) {
+    test::check(false);
+
+    return 0;
+}
+
+[[test]] void a_stable_sort_of_no_element_or_one_succeeds_uncompared() {
+    Pair one[1] = { { 7, 0 } };
+
+    test::succeeded(sort::sort_stable<int>(nullptr, 0, nullptr));
+    test::succeeded(sort::sort_stable_with<Pair>(nullptr, 0, nullptr, never_called_pairs));
+    test::succeeded(sort::sort_stable_with<Pair>(one, 1, nullptr, never_called_pairs));
+    sort::sort_stable_scratch<Pair>(nullptr, 0, nullptr, 0, never_called_pairs);
+    sort::sort_stable_scratch<Pair>(one, 1, nullptr, 0, never_called_pairs);
+    test::equal<int>(one[0].key, 7);
+}
+
+[[test]] void a_slice_sorts_stably() {
+    prepare_pairs(PAIRS, BELOW_100, by_key_then_id);
+    Slice<Pair> pairs = { stable_output, PAIRS };
+    test::succeeded(pairs.sort_stable(nullptr));
+    test::check(pairs_are_expected(PAIRS));
+
+    prepare_pairs(PAIRS, BELOW_100, by_key_descending_then_id);
+    test::succeeded(pairs.sort_stable_with(nullptr, by_key_descending));
+    test::check(pairs_are_expected(PAIRS));
+
+    Slice<int> none = {};
+    test::succeeded(none.sort_stable(nullptr));
+}
+
 [[bench]] void sorts_100000_ints() {
     prepare(LARGE, RANDOM);
     bench::Bench b = bench::compare("sort::sort<int>", "qsort");
@@ -632,6 +985,26 @@ static bool search_gives(const int *data, size_t n, int key, size_t at, bool fou
                 sort::sort_with<int>(output, LARGE, descending);
             } else {
                 qsort(output, LARGE, sizeof(int), by_value_descending);
+            }
+
+            bench::keep(output);
+        }
+    }
+}
+
+[[bench]] void sorts_100000_ints_stably() {
+    prepare(LARGE, RANDOM);
+    bench::Bench b = bench::compare("sort::sort_stable<int>", "qsort");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t i = 0; i < n; i++) {
+            memcpy(output, input, sizeof(output));
+
+            if (b.variant() == 0) {
+                Error e = sort::sort_stable<int>(output, LARGE, nullptr);
+                bench::keep(&e);
+            } else {
+                qsort(output, LARGE, sizeof(int), by_value);
             }
 
             bench::keep(output);
