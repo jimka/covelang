@@ -58,7 +58,7 @@ In tier 1 as well:
 - **Strings**: `ops::Ord` for `String`, so `sort<String>` works; `rfind` and finding any of a set of bytes; a `String` copied from a `Str`; `to_str()` for C strings (decided 2026-11-29). Done: `rfind`, `rfind_byte`, `find_any`, `String::from`, `String`'s order and `to_str()` (`plans/implemented/std-string-additions.md`).
 - **The arena**: `make_n<T>(n)`, copying a `Str` into it, and a check in release builds that an allocation cannot pass the guard page. Done: `make_n`, `copy_str`, and the reservation's end checked in every build (`plans/implemented/std-arena-additions.md`).
 - **Storage with stable addresses**: a segmented list, as Zig's `SegmentedList`, whose elements never move, for objects other structures point to and for containers in an arena; `List` stays the default.
-- **Const methods**: `List::at`, `List::data` and `Pool::at` are const but return `T *`; settled before callers depend on it.
+- **Const methods**: `List::at`, `List::data` and `Pool::at` are const but return `T *`; settled before callers depend on it. Done (`plans/implemented/std-const-element-access.md`): the plain accessors are const and read-only, their `_mut` twins writable, across `List`, `SmallList`, `Pool`, `Map`, `String` and `arena::Builder`.
 - **One iteration convention** across `List`, `Map`, `Set` and `Pool`, and `std::text` brought under the rule that a module passes on the types its API returns.
 - **Text speed**: ASCII UTF-8 validation at default flags (an SSE2 path in the x86-64 target file) and `Str::find` against `memchr::memmem`. Done: SSE2 ASCII blocks and Keiser–Lemire kernels chosen at run time on x86-64, and `Str::find` by memchr's rarest pair in the leaf `std::string::search` (`plans/implemented/std-text-speed.md`).
 
