@@ -415,7 +415,7 @@ int run(int argc, char **argv, const Case *cases, size_t count) {
         }
 
         if (argc > 3 && strcmp(argv[2], "--results") == 0) {
-            results = fopen(argv[3], "a");
+            results = fopen(argv[3], "ae");    // close-on-exec, as every descriptor std opens
 
             if (results == nullptr) {
                 fprintf(stderr, "cannot write '%s'\n", argv[3]);

@@ -4,14 +4,15 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# std::io's files by path (docs/std/io.md): each of open_file's modes as fopen's, then rename and remove, each
-# reporting an io::Error.
+# std::io's files by path (docs/std/io.md): each of open_file's modes as fopen's, then std::fs's rename and remove,
+# each reporting an Error.
 cat >source/main.cove <<'COVE'
 import std::io;
+import std::fs;
 import std::string { Str };
 
 /** Print the lines of the file at path, or "missing" when it cannot be opened for reading in mode. */
-void show_in(const char *path, io::Mode mode) {
+void show_in(Str path, io::Mode mode) {
     io::File *file, io::Error e = io::open_file(path, mode);
 
     if (e.failed()) {
@@ -36,17 +37,17 @@ void show_in(const char *path, io::Mode mode) {
 }
 
 /** Print the lines of the file at path, or "missing" when it cannot be opened for reading. */
-void show(const char *path) { show_in(path, io::READ); }
+void show(Str path) { show_in(path, io::READ); }
 
 /** Write text to the file at path, opened in mode. */
-void put(const char *path, io::Mode mode, Str text) {
+void put(Str path, io::Mode mode, Str text) {
     io::File *file, _ = io::open_file(path, mode);
     file.write(text);
     (void)file.close();
 }
 
 /** Write text at the start of the file at path, opened in an update mode, then print its lines from the start. */
-void update(const char *path, io::Mode mode, Str text) {
+void update(Str path, io::Mode mode, Str text) {
     io::File *file, _ = io::open_file(path, mode);
     (void)file.seek(0, io::FROM_START);
     file.write(text);
@@ -84,11 +85,11 @@ int main() {
     update("notes.txt", io::APPEND_UPDATE_BINARY, "ab\n");
     update("notes.txt", io::WRITE_UPDATE_BINARY, "wb\n");
     show_in("missing.txt", io::READ_UPDATE_BINARY);         // r+ does not create the file
-    io::printf("%d\n", io::rename("notes.txt", "moved.txt").failed());
+    io::printf("%d\n", fs::rename("notes.txt", "moved.txt").failed());
     show("notes.txt");
     show("moved.txt");
-    io::printf("%d\n", io::remove("moved.txt").failed());
-    io::printf("%d\n", io::remove("moved.txt").failed());
+    io::printf("%d\n", fs::remove("moved.txt").failed());
+    io::printf("%d\n", fs::remove("moved.txt").failed());
 
     return 0;
 }

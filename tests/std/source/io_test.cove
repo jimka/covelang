@@ -6,11 +6,17 @@
 // Error, set from errno only when the C call failed. End of file is not an error, except for read_exact. What only
 // standard output shows stays in tests/run/std_io.
 import std::io;
+import std::fs;
 import std::error;
 import std::libc::errno;
+import std::libc::io as cio;
+import std::libc::string as cstring;
+import std::posix::io as posix_io;
+import std::posix::unistd;
 import std::string { Str, String, Writer };
 import std::fmt;
 import std::test;
+import c "fcntl.h";
 
 /** A temporary file holding "first\nsecond", 12 bytes, rewound to its start; the test stops if it cannot be made. */
 static io::File *first_and_second() {
@@ -27,6 +33,86 @@ static io::File *first_and_second() {
     io::File *missing, io::Error e = io::open_file("/nonexistent-cove-test/notes.txt", io::READ);
     test::check(missing == nullptr);
     test::check(e.is(ENOENT, error::ERRNO));
+}
+
+/** 'a' bytes for paths up to past Linux's limit, which `long_path` fills and views. */
+static char long_bytes[5000];
+
+/** A view of the first `len` bytes of `long_bytes`, every one of them 'a'; `len` is at most 5,000. */
+static Str long_path(size_t len) {
+    memset(long_bytes, 'a', sizeof long_bytes);
+
+    return (Str){ long_bytes, len };
+}
+
+/** Checks that `path` reaches C through `buffer` whole: a C string of `path.len` bytes, the path's, and success. */
+static void reaches_c(Str path, io::PathBuffer *buffer) {
+    const char *c_path, io::Error e = io::to_c_path(path, buffer);
+    test::succeeded(e);
+    test::require(c_path != nullptr);
+    test::equal<size_t>(strlen(c_path), path.len);
+    test::equal_text((Str){ c_path, path.len }, path);
+}
+
+/** Checks that `path` does not reach C: a null C string and the `Error` of `code` in `domain`. */
+static void refused(Str path, int32_t code, uint32_t domain) {
+    io::PathBuffer buffer;
+    const char *c_path, io::Error e = io::to_c_path(path, &buffer);
+    test::check(c_path == nullptr);
+    test::check(e.is(code, domain));
+}
+
+[[test]] void paths_reach_c_with_a_terminator() {
+    io::PathBuffer buffer;
+    reaches_c("lib/std/io.cove", &buffer);
+    reaches_c((Str){ "notes.txt.bak", 9 }, &buffer);
+    reaches_c((Str){}, &buffer);
+    reaches_c(long_path(io::PATH_BUFFER_SIZE - 1), &buffer);
+    refused(long_path(io::PATH_BUFFER_SIZE), ENAMETOOLONG, error::ERRNO);
+    refused(long_path(5000), ENAMETOOLONG, error::ERRNO);
+    refused("a\0b", error::INVALID_PATH, error::STD);
+
+    // The length is tested before the bytes, so a path too long that holds a null byte is too long.
+    Str too_long = long_path(5000);
+    long_bytes[10] = '\0';
+    refused(too_long, ENAMETOOLONG, error::ERRNO);
+
+    // The terminator is written every time, after a longer path too.
+    reaches_c("abcdef", &buffer);
+    reaches_c("ab", &buffer);
+}
+
+/** Whether the descriptor under `file` is closed when the process runs another program. */
+static bool closes_on_exec(io::File *file) {
+    return (fcntl(posix_io::fileno(file), F_GETFD) & FD_CLOEXEC) != 0;
+}
+
+[[test]] void open_file_takes_a_str() {
+    // Only the view's bytes are the path: "/dev/null", not "/dev/nullX".
+    io::File *null_file, io::Error opened = io::open_file((Str){ "/dev/nullX", 9 }, io::READ);
+    test::succeeded(opened);
+    int c, io::Error read = null_file.read_byte();
+    test::equal<int>(c, EOF);
+    test::check(!read.failed());
+    test::check(closes_on_exec(null_file));
+    test::check(!null_file.close().failed());
+
+    io::File *cut, io::Error null_byte = io::open_file("/dev/\0null", io::READ);
+    test::check(cut == nullptr);
+    test::check(null_byte.is(error::INVALID_PATH, error::STD));
+
+    io::File *long_file, io::Error too_long = io::open_file(long_path(io::PATH_BUFFER_SIZE), io::READ);
+    test::check(long_file == nullptr);
+    test::check(too_long.is(ENAMETOOLONG, error::ERRNO));
+
+    // A file of this process's own under /tmp, opened in the last mode, then removed.
+    char name[64];
+    int len = snprintf(name, sizeof name, "/tmp/cove-io-test-%d", (int)getpid());
+    io::File *temp, io::Error created = io::open_file((Str){ name, (size_t)len }, io::WRITE_UPDATE_BINARY);
+    test::succeeded(created);
+    test::check(closes_on_exec(temp));
+    test::check(!temp.close().failed());
+    test::succeeded(fs::remove((Str){ name, (size_t)len }));
 }
 
 [[test]] void a_temp_file_reads_back_lines_and_bytes() {
@@ -141,11 +227,6 @@ static io::File *first_and_second() {
     test::check(c == EOF);
     test::check(!e.failed());
     test::check(!in.close().failed());
-}
-
-[[test]] void files_by_path() {
-    test::check(io::remove("/nonexistent-cove-test/notes.txt").is(ENOENT, error::ERRNO));
-    test::check(io::rename("/nonexistent-cove-test/a", "/nonexistent-cove-test/b").is(ENOENT, error::ERRNO));
 }
 
 /** The bytes of `file` from its start, at most `size` of them, read into `buffer`. */

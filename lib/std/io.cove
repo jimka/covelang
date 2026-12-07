@@ -4,15 +4,17 @@
 
 // std::io: files and the standard streams over stdio.h, as an API of its own that passes on only the stdio.h names it
 // lists, and FileWriter, a stream behind string::Writer; see the standard library reference, docs/std/io.md in the
-// Cove repository. Text is a Str (std::string), written with its length; formats and file names stay C strings. Every
-// function that can fail returns its values, then an Error (std::error), read from errno only when the C call failed.
-// Its functions are `inline`, all but the variadic printfs and FileWriter's flush, flush_and_write and writer, so their
-// calls can be inlined (spec 7.5). Here, `io::name` reaches a stdio.h name a declaration of std::io hides.
+// Cove repository. Text is a Str (std::string), written with its length; formats stay C strings. Paths are Str too,
+// passed to C through to_c_path, which copies one with a null byte into a PathBuffer. Every function that can fail
+// returns its values, then an Error (std::error), read from errno only when the C call failed. Its functions are
+// `inline`, all but the printfs, open_file and FileWriter's flush, flush_and_write and writer, so their calls can be
+// inlined (spec 7.5).
 import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t };
 import std::libc::assert;
 import std::libc::limits { INT_MAX };
-import std::libc::string as cstring;    // strlen and memcpy; `as`, since std::string binds `string`
+import std::libc::string as cstring;    // strlen, memchr and memcpy; `as`, since std::string binds `string`
 import std::error { Error };
+import std::libc::errno { ENAMETOOLONG };
 import std::string { Str, Writer, WriterFunctions };
 // Importers get these six stdio.h names, io::Error, the type of every function's last result, with its methods,
 // io::Writer, the type FileWriter's writer() returns, and io::Str, the type of text, which read_line returns.
@@ -21,7 +23,10 @@ export { FILE, stdin, stdout, stderr, EOF, size_t, Error, Writer, Str };
 /** A stream: the same type as FILE, under std::io's own name. */
 typedef FILE File;
 
-/** How open_file opens a file: one enumerator per fopen mode (C23 7.23.5.3), named with C's "update" for `+`. */
+/**
+ * How open_file opens a file: one enumerator per fopen mode (C23 7.23.5.3), named with C's "update" for `+`. Each mode
+ * also opens the file close-on-exec, with fopen's `e` (POSIX.1-2024), so a program the process starts does not get it.
+ */
 enum Mode {
     READ,                    // "r": read from the start; fails if the file does not exist
     WRITE,                   // "w": create or truncate, then write
@@ -39,6 +44,39 @@ enum Mode {
 
 /** Where seek counts its offset from, with the values of C's SEEK_SET, SEEK_CUR and SEEK_END. */
 enum Origin { FROM_START = SEEK_SET, FROM_CURRENT = SEEK_CUR, FROM_END = SEEK_END }
+
+enum : size_t {
+    PATH_BUFFER_SIZE = 4096,    // bytes in a PathBuffer: the longest path Linux takes, 4,095 bytes, and a null byte
+};
+
+/** Room for a path and the null byte a C call needs after it, on the caller's stack; see `to_c_path`. */
+struct PathBuffer {
+    char _bytes[PATH_BUFFER_SIZE];    // the path's bytes, then a null byte
+}
+
+/**
+ * Copies `path` and a null byte into `buffer`, for a C call that takes a path: the C string, valid while `buffer` is,
+ * and success. A path of `PATH_BUFFER_SIZE` bytes or more gives null and `ENAMETOOLONG` in `error::ERRNO`, as Linux
+ * reports it, tested before the bytes; one that holds a null byte, which would reach C cut short and name another
+ * file, gives null and `error::INVALID_PATH` in `error::STD`. An empty path gives `""`, which the call then refuses.
+ */
+inline (const char *, Error) to_c_path(Str path, PathBuffer *buffer) {
+    if (path.len >= PATH_BUFFER_SIZE) {
+        return nullptr, (Error){ ENAMETOOLONG, error::ERRNO };
+    }
+
+    if (path.len != 0) {    // an empty Str's data may be null, which memchr and memcpy do not take (C23 7.1.4)
+        if (memchr(path.data, '\0', path.len) != nullptr) {
+            return nullptr, (Error){ error::INVALID_PATH, error::STD };
+        }
+
+        memcpy(buffer._bytes, path.data, path.len);
+    }
+
+    buffer._bytes[path.len] = '\0';
+
+    return buffer._bytes, (Error){};
+}
 
 /**
  * A stream behind a buffer of the caller's and the Writer interface, which keeps the first failure of its writes:
@@ -175,46 +213,44 @@ static Error file_write(void *context, const char *data, size_t len) {
 static const WriterFunctions file_functions = { file_write };
 
 /**
- * Opens the file at `path` in `mode`, as `fopen` does: the stream, or null and errno's `Error`. A constant mode costs
- * nothing: once the call is inlined, the C compiler folds the table read to `fopen`'s mode string.
+ * Opens the file at `path` in `mode`, close-on-exec, as `fopen` does: the stream, or null and `to_c_path`'s failure
+ * or errno's `Error`. It is not `inline`, so the path's buffer is in its frame, not in each caller's.
  */
-inline (File *, Error) open_file(const char *path, Mode mode) {
+(File *, Error) open_file(Str path, Mode mode) {
     static const char *const modes[] = {
-        [READ] = "r",
-        [WRITE] = "w",
-        [APPEND] = "a",
-        [READ_UPDATE] = "r+",
-        [WRITE_UPDATE] = "w+",
-        [APPEND_UPDATE] = "a+",
-        [READ_BINARY] = "rb",
-        [WRITE_BINARY] = "wb",
-        [APPEND_BINARY] = "ab",
-        [READ_UPDATE_BINARY] = "r+b",
-        [WRITE_UPDATE_BINARY] = "w+b",
-        [APPEND_UPDATE_BINARY] = "a+b",
+        [READ] = "re",
+        [WRITE] = "we",
+        [APPEND] = "ae",
+        [READ_UPDATE] = "r+e",
+        [WRITE_UPDATE] = "w+e",
+        [APPEND_UPDATE] = "a+e",
+        [READ_BINARY] = "rbe",
+        [WRITE_BINARY] = "wbe",
+        [APPEND_BINARY] = "abe",
+        [READ_UPDATE_BINARY] = "r+be",
+        [WRITE_UPDATE_BINARY] = "w+be",
+        [APPEND_UPDATE_BINARY] = "a+be",
     };
+    PathBuffer name;
+    const char *c_name, Error e = to_c_path(path, &name);
 
-    File *file = fopen(path, modes[mode]);
+    if (e.failed()) {
+        return nullptr, e;
+    }
+
+    File *file = fopen(c_name, modes[mode]);
 
     return file, file == nullptr ? error::from_errno() : (Error){};
 }
 
 /**
  * Opens a new temporary file in `"w+b"`, removed when it is closed, as `tmpfile` does: the stream, or null and errno's
- * `Error`.
+ * `Error`. Unlike `open_file`'s, its descriptor is not close-on-exec, as `tmpfile` takes no flag for it.
  */
 inline (File *, Error) temp_file() {
     File *file = tmpfile();
 
     return file, file == nullptr ? error::from_errno() : (Error){};
-}
-
-/** Removes the file at `path`, as `remove` does: errno's `Error` when it fails. */
-inline Error remove(const char *path) { return io::remove(path) != 0 ? error::from_errno() : (Error){}; }
-
-/** Renames the file at `old_path` to `new_path`, as `rename` does: errno's `Error` when it fails. */
-inline Error rename(const char *old_path, const char *new_path) {
-    return io::rename(old_path, new_path) != 0 ? error::from_errno() : (Error){};
 }
 
 /**

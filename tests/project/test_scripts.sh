@@ -113,6 +113,7 @@ cmp one.out two.out
 cat >waiter <<'END'
 #!/usr/bin/env -S cove run
 import std::io;
+import std::string;
 
 int main(int argc, char **argv) {
     if (argc > 1) {
@@ -122,7 +123,7 @@ int main(int argc, char **argv) {
             return 1;
         }
 
-        io::File *hold, io::Error e = io::open_file(argv[1], io::READ);
+        io::File *hold, io::Error e = io::open_file(argv[1].to_str(), io::READ);
 
         if (e.failed() || hold.close().failed()) {
             return 1;

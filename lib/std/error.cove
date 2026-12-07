@@ -36,6 +36,7 @@ enum : int32_t {
     INVALID_NUMBER = 6,      // a text that is not a number
     OUT_OF_RANGE = 7,        // a number the type cannot hold
     INVALID_RADIX = 8,       // a number base (radix) outside the ones the function reads
+    INVALID_PATH = 9,        // a path the system cannot take: it holds a null byte
 };
 
 /**
@@ -62,6 +63,7 @@ const char *message(Error e) {
         [INVALID_NUMBER] = "invalid number",
         [OUT_OF_RANGE] = "out of range",
         [INVALID_RADIX] = "invalid radix",
+        [INVALID_PATH] = "null byte in path",
     };
     // The longest text the format below can give, so that snprintf never truncates.
     static thread_local char generic[sizeof("error -2147483648 in domain 4294967295")];
