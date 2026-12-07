@@ -1,0 +1,5 @@
+main.cove:10:5: warning: 'size_t' is not visible here: '__stddef_size_t.h' declares it, which 'unistd.h' includes but does not make visible (spec 2.4)
+pick.cove:6:21: warning: 'shared_value' is not visible here: 'shared.h' declares it, which 'own.h' includes but does not make visible (spec 2.4)
+user.cove:8:5: warning: 'ptrdiff_t' is not visible here; module 'lower' imports "stddef.h" but does not export it: write 'import c "stddef.h";' here, or 'export c "stddef.h";' in module 'lower' (spec 2.2)
+user.cove:10:21: warning: 'need_b_value' is not visible here: 'need_b.h' declares it, which 'lower.h' includes but does not make visible (spec 2.4)
+pick.cove:3:1: warning: 'lower' is imported but never used (warn_unused_imports)

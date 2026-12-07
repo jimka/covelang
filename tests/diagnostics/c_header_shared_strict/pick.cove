@@ -1,0 +1,6 @@
+// Imports lower and own.h, which both reach shared.h: shared_value warns naming own.h, and the import of lower, which
+// removing would not drop from this module's C, is unused (spec 2.4, warn_unused_imports).
+import lower;
+import c "own.h";
+
+int pick() { return shared_value() + own_value(); }

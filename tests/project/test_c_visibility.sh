@@ -81,7 +81,7 @@ printf 'import wrap;\nimport c "wrap.h";\nint main() { return part_value(); }\n'
 "$COVE" emit 2>warnings.txt
 grep -qxF "source/main.cove:3:21: warning: 'part_value' is not visible here: 'wrap_part.h' declares it, which 'wrap.h' includes but does not make visible (spec 2.4)" warnings.txt
 # Whether writing `import c` helps is judged by this module's reading of the header: here strict visibility gives sx to
-# a's x.h line through the header's own name, though a, a library module, reads it as d.h's (spec 2.4).
+# a's x.h line through the header's own name, not to d.h's, which reaches it first (spec 2.4).
 mkdir -p path/sub
 printf 'int sx(void);\n' >path/sub/x.h
 printf '#include "sub/x.h"\n' >path/d.h

@@ -1,0 +1,3 @@
+main.cove:10:5: warning: 'off_t' is not visible here; module 'lower' imports "stdio.h" but does not export it: write 'import c "stdio.h";' here, or 'export c "stdio.h";' in module 'lower' (spec 2.2)
+main.cove:11:5: warning: 'ptrdiff_t' is not visible here; module 'lower' imports "stddef.h" but does not export it: write 'import c "stddef.h";' here, or 'export c "stddef.h";' in module 'lower' (spec 2.2)
+main.cove:15:92: warning: 'need_b_value' is not visible here; module 'lower' imports "lower.h" but does not export it: write 'import c "lower.h";' here, or 'export c "lower.h";' in module 'lower' (spec 2.2)

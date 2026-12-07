@@ -1,0 +1,5 @@
+// Imports rec.h, which re-enters itself through rec_back.h: its private files, included after that, are visible, the
+// one its #include opens and the one a guard skips alike (spec 2.4).
+import c "rec.h";
+
+int cycle() { return rec_value() + z_value() + zz_value(); }

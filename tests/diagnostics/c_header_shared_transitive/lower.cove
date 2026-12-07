@@ -1,0 +1,7 @@
+// Brings shared.h, need.h's parts, stdio.h's off_t and the whole of stddef.h first into the C file of every module that
+// imports it, and passes none of them on.
+import c "lower.h";
+import c "stdio.h";
+import c "stddef.h";
+
+int lower_twice() { return 2 * lower_value(); }

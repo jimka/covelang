@@ -1,0 +1,13 @@
+// With strict visibility, a name of a public file that one of this module's headers includes warns naming that header,
+// not the header of a module below that included the file first (spec 2.4).
+import lower;
+import pick;
+import user;
+import cycle;
+import c "unistd.h";
+
+int main() {
+    size_t n = 0;  // stddef.h's, which unistd.h and lower's stdio.h include
+
+    return (int)n + lower::lower_twice() + pick::pick() + user::use() + cycle::cycle();
+}

@@ -1,0 +1,11 @@
+// Imports lower and own.h, and uses only names that own.h's entries of need.h and unistd.h's of stddef.h do not
+// include: each warns, with module lower or its header lower.h, which removing would drop, so lower is used (spec 2.4).
+import lower;
+import c "own.h";
+import c "unistd.h";
+
+int use() {
+    ptrdiff_t d = 0;
+
+    return (int)d + need_b_value();
+}

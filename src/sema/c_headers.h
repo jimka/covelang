@@ -171,8 +171,8 @@ enum ExtraEntry : uint8_t {
  */
 struct Context {
     std::vector<CDeclarations> names;           // one per header line, then the ExtraEntry ones
-    std::vector<CDeclarations> hidden;          // one per header line: what the files it brought first declare, which
-                                                // no line makes visible (strict visibility only)
+    std::vector<CDeclarations> hidden;          // one per header line: what the files it reaches declare that it does
+                                                // not make visible (strict visibility only)
     std::vector<std::vector<uint32_t>> relies;  // per header line: the earlier lines of other modules whose files it
                                                 // relies on (read_reliance)
     std::set<std::string> files;                // every file its parse read, as libclang names it
@@ -194,13 +194,14 @@ struct CHeaderLine;
 /** Where a module's C file declares a name or a tag (find_in_c_file). */
 struct CFileDeclaration {
     const CDeclarations *entry = nullptr;  // null when its C file does not declare it
-    const CHeaderLine *line = nullptr;     // the header line that brought the declaring file; null for the command line
+    const CHeaderLine *line = nullptr;     // a header line whose header reaches the declaring file, the module's own
+                                           // first; null for the command line
     bool hidden = false;                   // that line brings the file but does not make it visible to the module
 };
 
 /**
- * `key`, a name or a tag as `struct tm`, in `module`'s C file: each header line's names, then each line's hidden names,
- * then the `-D` flags' macros (spec 2.4).
+ * `key`, a name or a tag as `struct tm`, in `module`'s C file: the module's own header lines first, then the others,
+ * each group's names before its hidden names, then the `-D` flags' macros (spec 2.4).
  */
 CFileDeclaration find_in_c_file(const Module &module, const std::string &key);
 
