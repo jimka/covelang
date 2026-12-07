@@ -1,0 +1,14 @@
+import std::sort;
+import std::ops;
+
+struct Slice<T> { T *data; size_t len; }
+impl<T: ops::Ord> Slice<T> { void sort() { sort::sort<T>(self.data, self.len); } }
+
+int main(void) {
+    int a[3] = { 3, 1, 2 };
+    Slice<const int> ro = { a, 3 };
+    ro.sort();
+    Slice<int> rw = { a, 3 };
+    rw.sort();
+    return 0;
+}

@@ -1,0 +1,36 @@
+import geo;
+
+void show_twice<T: geo::Show>(T x) { x.show(); }
+void swap_two<T: geo::Show>(T a, T b) { a.swap_with(&b); }
+struct Box<T> { T v; }
+impl<T> Box<T> { void set(T x) { self.v = x; } }
+impl Box<const int> { void set(const int x) { (void)x; } }
+void fill<T>(Box<T> *b, T x) { b.set(x); }
+void copy_box<T>(Box<T> *a, const Box<T> *b) { *a = *b; }
+T first<T>(const T *p) { return *p; }
+void peek<T>(T *p) { const void *q = p; (void)q; }
+void never_used<T>(T x) { Box<const long> c = { 1 }; fill<const long>(&c, 2); (void)x; }
+struct C { const int k; }
+
+int main(void) {
+    const geo::Point p = { 1, 2 };
+    show_twice<const geo::Point>(p);
+    swap_two<volatile geo::Point>(p, p);
+    Box<const int> b = { 1 };
+    fill<const int>(&b, 2);
+    Box<C> d = {};
+    Box<C> e = {};
+    copy_box<C>(&d, &e);
+    const int n = 3;
+    (void)first<const int>(&n);
+    peek<const int>(&n);
+    geo::Pair<const int> f = { 1 };
+    geo::Pair<const int> g = { 2 };
+    (void)(f + g);
+    show_twice<geo::Pair<const int>>(f);
+    drop<const int>(&n);
+    return 0;
+}
+
+void take(void *p) { (void)p; }
+void drop<T>(T *p) { take(p); }

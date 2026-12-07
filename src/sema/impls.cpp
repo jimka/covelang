@@ -183,6 +183,18 @@ const Symbol *hiding_function(const ImplTable &table, const Symbol &type, const 
     return impl != nullptr && impl->functions.contains(function.name) ? impl->functions.at(function.name) : nullptr;
 }
 
+CopiedFunction copied_function(const ImplTable &table, TypeTable &types, const Symbol &generic,
+                               std::vector<const SemType *> args) {
+    const std::vector<TypeParam> *head = generic.impl_type_params();
+    auto own = args.begin() + static_cast<std::ptrdiff_t>(head != nullptr ? head->size() : 0);
+    const Symbol *type = head != nullptr ? impl_type_symbol(table, types.tag_type(types.instance_tag(
+                                               *generic.impl->type, {args.begin(), own})))
+                                         : nullptr;
+    const Symbol *hider = type != nullptr ? hiding_function(table, *type, generic) : nullptr;
+
+    return hider != nullptr ? CopiedFunction{hider, {own, args.end()}} : CopiedFunction{&generic, std::move(args)};
+}
+
 const ImplInfo *find_trait_impl(const ImplTable &table, const Symbol &type, const Symbol &trait) {
     for (const ImplInfo *impl : trait_impls_of(table, &type)) {
         if (impl->trait == &trait) {

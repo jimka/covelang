@@ -250,6 +250,16 @@ std::string describe_type(const SemType *type);
 /** `text` without its leading `struct `, `union ` or `enum `. */
 std::string without_keyword(const std::string &text);
 
+/**
+ * The most levels of pointers, function types and instances a type argument may nest. A generic that calls itself
+ * with a growing argument (`grow<T *>` inside `grow<T>`) would print copies for ever; this ends it after 32 copies.
+ * It is far beyond a type written by hand (`char ****` is 5 levels, `List<List<Pair<int, int>>>` is 3).
+ */
+constexpr size_t MAX_TYPE_ARGUMENT_DEPTH = 32;
+
+/** How deeply `type` nests pointers, function types and instances. */
+size_t type_nesting(const SemType *type);
+
 /** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */
 std::vector<const SemType *> type_parts(const SemType *type);
 

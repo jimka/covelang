@@ -1,0 +1,21 @@
+import std::ops;
+
+struct Point { int x; int y; }
+trait Show { void show(); void swap_with(Self *other) const; }
+impl Show for Point {
+    void show() { self.x++; }
+    void swap_with(Point *other) const { (void)other; }
+}
+struct Pair<T> { T a; }
+impl<T> Show for Pair<T> {
+    void show() { self.a = self.a; }
+    void swap_with(Self *other) const { (void)other; }
+}
+impl<T> ops::Add for Pair<T> {
+    Self add(const Self *other) const {
+        Self sum = *self;
+        sum.a = other.a;
+
+        return sum;
+    }
+}

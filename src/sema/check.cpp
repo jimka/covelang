@@ -565,6 +565,7 @@ bool check_types(Program &program, const EnumTypeAnswers &underlying_type) {
     }
 
     checker.check_inline_calls();
+    checker.check_copy_needs();
     checker.check_c_names();
     close_written_names(program);
 

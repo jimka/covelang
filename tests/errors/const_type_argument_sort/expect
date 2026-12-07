@@ -1,0 +1,1 @@
+'Slice<const int>::sort' cannot be copied: it assigns to a 'const int', which is const (spec 8.4)
