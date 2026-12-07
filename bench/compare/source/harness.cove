@@ -11,6 +11,7 @@ import std::string { Str };
 import std::text::utf8;
 import std::types;
 import std::libc::string as cstring;
+import std::libc::io as cio;
 
 enum : size_t {
     INT_COUNT = 100000,     // sort's ints, as tests/std's LARGE: far above every threshold of sort::sort
@@ -92,6 +93,16 @@ static int lines[NUMBER_COUNT];
 /** The builder works' column numbers, from 1 to 120. */
 static int columns[NUMBER_COUNT];
 
+/** The decimal text of each of lines and of columns, null-terminated for fputs, and its length. */
+static char line_texts[NUMBER_COUNT][LINE_TEXT_STRIDE];
+static size_t line_text_lengths[NUMBER_COUNT];
+static char column_texts[NUMBER_COUNT][LINE_TEXT_STRIDE];
+static size_t column_text_lengths[NUMBER_COUNT];
+
+/** The io works' line of item k, `path:line:column: error: unknown name 'key'` with no newline, null-terminated. */
+static char diagnostics[NUMBER_COUNT][DIAGNOSTIC_STRIDE];
+static size_t diagnostic_lengths[NUMBER_COUNT];
+
 /** The hashed bytes. */
 static unsigned char bytes[BYTE_COUNT];
 
@@ -154,6 +165,17 @@ static void make_numbers() {
         memcpy(&doubles[i], &bits, sizeof(bits));
         integer_lengths[i] = fmt::format_int(integer_texts[i], integers[i]);
         double_lengths[i] = fmt::format_double(double_texts[i], doubles[i]);
+    }
+}
+
+/** Fills the io works' texts from inputs' path, lines, columns and keys, once prepare has filled those. */
+static void make_diagnostics() {
+    for (size_t k = 0; k < NUMBER_COUNT; k++) {
+        line_text_lengths[k] = (size_t)snprintf(line_texts[k], LINE_TEXT_STRIDE, "%d", lines[k]);
+        column_text_lengths[k] = (size_t)snprintf(column_texts[k], LINE_TEXT_STRIDE, "%d", columns[k]);
+        diagnostic_lengths[k] = (size_t)snprintf(diagnostics[k], DIAGNOSTIC_STRIDE,
+                                                 "%.*s:%d:%d: error: unknown name '%.*s'", (int)inputs.path_len,
+                                                 inputs.path, lines[k], columns[k], (int)key_lengths[k], key_data[k]);
     }
 }
 
@@ -231,8 +253,14 @@ void prepare() {
         .double_texts = double_texts[0], .double_lengths = double_lengths, .text_stride = fmt::BUFFER_SIZE,
         .keys = key_data, .key_lengths = key_lengths, .key_count = KEY_COUNT,
         .numbers = numbers, .path = "source/module/file.cove", .path_len = strlen("source/module/file.cove"),
-        .lines = lines, .columns = columns, .bytes = bytes,
+        .lines = lines, .columns = columns,
+        .line_texts = line_texts[0], .line_text_lengths = line_text_lengths,
+        .column_texts = column_texts[0], .column_text_lengths = column_text_lengths,
+        .diagnostics = diagnostics[0], .diagnostic_lengths = diagnostic_lengths, .sink = "/dev/null",
+        .bytes = bytes,
     };
+
+    make_diagnostics();
 }
 
 /**

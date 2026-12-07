@@ -38,6 +38,13 @@ const Inputs = extern struct {
     path_len: usize,
     lines: [*c]const i32,
     columns: [*c]const i32,
+    line_texts: [*c]const u8,
+    line_text_lengths: [*c]const usize,
+    column_texts: [*c]const u8,
+    column_text_lengths: [*c]const usize,
+    diagnostics: [*c]const u8,
+    diagnostic_lengths: [*c]const usize,
+    sink: [*c]const u8,
     bytes: [*c]const u8,
     byte_count: usize,
     text: [*c]const u8,
@@ -620,6 +627,84 @@ export fn zig_list_extend(in: *Inputs, n: usize) void {
     }
 
     in.result = checksum(0, list.items);
+}
+
+/// The io works' buffer: 64 KiB, io_test.cove's WRITE_BUFFER, as large on every side.
+const WRITE_BUFFER: usize = 65536;
+
+/// Where item k's number texts start, and its diagnostic line: foreign.h's LINE_TEXT_STRIDE and DIAGNOSTIC_STRIDE.
+const LINE_TEXT_STRIDE: usize = 8;
+const DIAGNOSTIC_STRIDE: usize = 96;
+
+/// Item k's text at `texts` + k * stride, of length lengths[k].
+fn textOf(texts: [*c]const u8, lengths: [*c]const usize, stride: usize, k: usize) []const u8 {
+    return texts[k * stride ..][0..lengths[k]];
+}
+
+/// The buffer of the io loops' File.Writer, which they share, one at a time.
+var write_buffer: [WRITE_BUFFER]u8 = undefined;
+
+/// How a loop writes item k's line to a writer.
+const WriteLine = fn (*std.Io.Writer, *const Inputs, usize) std.Io.Writer.Error!void;
+
+/// Each line of item i % number_count for i below n, by `write` to a streaming File.Writer over write_buffer on the
+/// file at in.sink, created or truncated, then a flush and a close; the bytes written. The `Io` is Zig's single
+/// threaded one, as a program without an event loop of its own would take.
+fn writeLoop(in: *Inputs, n: usize, comptime write: WriteLine) void {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    const file = std.Io.Dir.cwd().createFile(io, std.mem.span(in.sink), .{}) catch @panic("the sink opens");
+    defer file.close(io);
+    var writer = file.writerStreaming(io, &write_buffer);
+    var written: u64 = 0;
+
+    for (0..n) |i| {
+        const k = i % in.number_count;
+        write(&writer.interface, in, k) catch @panic("the sink takes every byte");
+        written += in.diagnostic_lengths[k] + 1;
+    }
+
+    writer.interface.flush() catch @panic("the sink takes every byte");
+    in.result = written;
+}
+
+/// The eight pieces of item k's line, by writeAll and writeByte, as std_pieces_writer.
+fn writePieces(w: *std.Io.Writer, in: *const Inputs, k: usize) std.Io.Writer.Error!void {
+    try w.writeAll(in.path[0..in.path_len]);
+    try w.writeByte(':');
+    try w.writeAll(textOf(in.line_texts, in.line_text_lengths, LINE_TEXT_STRIDE, k));
+    try w.writeByte(':');
+    try w.writeAll(textOf(in.column_texts, in.column_text_lengths, LINE_TEXT_STRIDE, k));
+    try w.writeAll(": error: unknown name '");
+    try w.writeAll(keyOf(in, k));
+    try w.writeAll("'\n");
+}
+
+/// Item k's line by writeAll, then its newline by writeByte, as std_lines_writer.
+fn writeLine(w: *std.Io.Writer, in: *const Inputs, k: usize) std.Io.Writer.Error!void {
+    try w.writeAll(textOf(in.diagnostics, in.diagnostic_lengths, DIAGNOSTIC_STRIDE, k));
+    try w.writeByte('\n');
+}
+
+/// Item k's line by print, whose format is parsed at compile time, as std_format_writer.
+fn printLine(w: *std.Io.Writer, in: *const Inputs, k: usize) std.Io.Writer.Error!void {
+    try w.print("{s}:{d}:{d}: error: unknown name '{s}'\n", .{
+        in.path[0..in.path_len], in.lines[k], in.columns[k], keyOf(in, k),
+    });
+}
+
+/// File.Writer's writeAll and writeByte of each line's eight pieces, as std_pieces_writer.
+export fn zig_pieces_writer(in: *Inputs, n: usize) void {
+    writeLoop(in, n, writePieces);
+}
+
+/// File.Writer's writeAll of each line and writeByte of its newline, as std_lines_writer.
+export fn zig_lines_writer(in: *Inputs, n: usize) void {
+    writeLoop(in, n, writeLine);
+}
+
+/// File.Writer's print of each line, as std_format_writer.
+export fn zig_format_writer(in: *Inputs, n: usize) void {
+    writeLoop(in, n, printLine);
 }
 
 /// The size of Inputs, which must be foreign.h's.
