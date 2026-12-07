@@ -5,10 +5,10 @@
 // std::hash::crc32 on x86-64: zlib's CRC-32, folded with carry-less multiplies 128, 256 or 512 bits wide (PCLMULQDQ,
 // VPCLMULQDQ with AVX2, VPCLMULQDQ with AVX-512F), the widest this processor runs, else std::hash::crc32::portable's
 // tables; see docs/std/hash.md and the Instruction sets section of docs/build.md in the Cove repository. Every build
-// compiles all three folds, each for the instructions it names, and update asks the processor which to run, unless the
-// build's flags enable VPCLMULQDQ and AVX-512, when the widest is a constant. The folding follows Intel's "Fast CRC
-// Computation for Generic Polynomials Using PCLMULQDQ Instruction" (2009) and crc32fast 1.5.2's, the Rust crate, whose
-// Barrett reduction finishes it.
+// compiles all three folds, each for the instructions it names. The fold is a constant when the build's flags enable
+// VPCLMULQDQ and AVX-512 or define COVE_STD_NO_RUNTIME_SIMD, which leaves the fold the flags enable, if any; otherwise
+// update asks the processor which to run. The folding follows Intel's "Fast CRC Computation for Generic Polynomials
+// Using PCLMULQDQ Instruction" (2009) and crc32fast 1.5.2's, the Rust crate, whose Barrett reduction finishes it.
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::hash::crc32::portable;
@@ -47,20 +47,31 @@ enum Fold {
 };
 
 #if defined(__VPCLMULQDQ__) && defined(__AVX512F__)
-/** The fold the build's flags choose; this branch's own, which the test names so that a misspelt macro fails it. */
-static constexpr Fold FIXED_FOLD = FOLD_512;
+/**
+ * The widest fold the build's flags enable: VPCLMULQDQ with AVX-512F, the widest this file has, which no
+ * -march=x86-64-vN level enables, so a processor without them cannot run this build.
+ */
+static constexpr Fold FLAGS_FOLD = FOLD_512;
+#elif defined(__VPCLMULQDQ__) && defined(__AVX2__)
+/** The widest fold the build's flags enable: VPCLMULQDQ with AVX2, without AVX-512F. */
+static constexpr Fold FLAGS_FOLD = FOLD_256;
+#elif defined(__PCLMUL__)
+/** The widest fold the build's flags enable: PCLMULQDQ (-mpclmul), without VPCLMULQDQ. */
+static constexpr Fold FLAGS_FOLD = FOLD_128;
+#else
+/** The widest fold the build's flags enable: none, as they do not enable PCLMULQDQ. */
+static constexpr Fold FLAGS_FOLD = NO_FOLD;
+#endif
 
 /**
- * The widest fold this processor runs: `FIXED_FOLD`, as the build's flags enable VPCLMULQDQ and AVX-512, which no
- * -march=x86-64-vN level does, so a processor without them cannot run this build.
- */
-static inline Fold fold_kind() { return FIXED_FOLD; }
-#else
-/**
- * The widest fold this processor runs, read from the processor's features, which the runtime library reads once at
- * startup, so each call costs a few loads and tests.
+ * The fold update runs: `FLAGS_FOLD` when the flags enable the 512-bit fold, the widest, or the build defines
+ * COVE_STD_NO_RUNTIME_SIMD; else the widest this processor runs, read from the features the runtime library reads once
+ * at startup, so each call costs a few loads and tests. A processor that runs the build has at least the flags' fold.
  */
 static inline Fold fold_kind() {
+#if (defined(__VPCLMULQDQ__) && defined(__AVX512F__)) || defined(COVE_STD_NO_RUNTIME_SIMD)
+    return FLAGS_FOLD;
+#else
     if (__builtin_cpu_supports("vpclmulqdq") && __builtin_cpu_supports("avx512f")) {
         return FOLD_512;
     }
@@ -70,8 +81,8 @@ static inline Fold fold_kind() {
     }
 
     return __builtin_cpu_supports("pclmul") ? FOLD_128 : NO_FOLD;
-}
 #endif
+}
 
 /** The 16 bytes at `p`, which need no alignment. */
 [[gnu::target("pclmul,sse4.1")]] static inline __m128i load16(const unsigned char *p) {
