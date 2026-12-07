@@ -105,6 +105,20 @@ pub unsafe extern "C" fn rust_sort_by(inp: *mut Inputs, n: usize) {
     }
 }
 
+/// sort, driftsort, of a copy of in.ints, n times; the last copy stays sorted in in.sorted.
+#[no_mangle]
+pub unsafe extern "C" fn rust_stable_sort(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+
+    for _ in 0..n {
+        let ints = slice::from_raw_parts(inp.ints, inp.int_count);
+        let sorted = slice::from_raw_parts_mut(inp.sorted, inp.int_count);
+        sorted.copy_from_slice(ints);
+        sorted.sort();
+        keep(sorted.as_ptr());
+    }
+}
+
 /// list_test.cove's checksum of items from start: the running value times 31 plus each int as u32, in order.
 fn checksum(start: u64, items: &[i32]) -> u64 {
     items.iter().fold(start, |h, &x| h.wrapping_mul(31).wrapping_add(x as u32 as u64))
