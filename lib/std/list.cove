@@ -4,7 +4,7 @@
 
 // std::list: List<T>, a growable array, and SmallList<T, C>, which keeps up to sizeof(C) elements inline before it
 // moves them to an allocator's block; see the standard library reference, docs/std/list.md in the Cove repository.
-// Both grow through grow(), which takes and returns values; push and reserve are `inline`, a hint (spec 8.5).
+// Both grow through grow(), which takes and returns values; push, extend and reserve are `inline`, a hint (spec 8.5).
 import std::libc::stddef { size_t };
 import std::error { Error };
 import std::mem { Allocator };
@@ -109,10 +109,24 @@ impl<T> List<T> {
         return (Error){};
     }
 
-    /** Appends x, doubling the capacity, at least to MIN_CAPACITY, when full; an Error and no change on failure. */
+    /**
+     * Makes room for n elements in all as push does: when n exceeds the capacity, grows to the largest of n, twice the
+     * capacity and MIN_CAPACITY; an Error and no change on failure.
+     */
+    Error grow_for(size_t n) {
+        if (n <= self._cap) {
+            return (Error){};
+        }
+
+        size_t want = n > 2 * self._cap ? n : 2 * self._cap;
+
+        return self.reserve(want > MIN_CAPACITY ? want : MIN_CAPACITY);
+    }
+
+    /** Appends x, growing as grow_for does when full; an Error and no change on failure. */
     inline Error push(T x) {
         if (self._len == self._cap) {
-            Error e = self.reserve(2 * self._len > MIN_CAPACITY ? 2 * self._len : MIN_CAPACITY);
+            Error e = self.grow_for(self._len + 1);
 
             if (e.failed()) {
                 return e;
@@ -120,6 +134,55 @@ impl<T> List<T> {
         }
 
         self._data[self._len++] = x;
+
+        return (Error){};
+    }
+
+    /**
+     * Appends the elements of `items`, growing as grow_for does when they do not fit; an Error and no change on
+     * failure. `items` may be this list's own elements in use.
+     */
+    inline Error extend(Slice<const T> items) {
+        if (items.len > self._cap - self._len) {
+            // Where items starts in the block, a byte offset below len * sizeof(T) when it is the list's own.
+            size_t own = (uintptr_t)items.data - (uintptr_t)self._data;
+            Error e = self.grow_for(self._len + items.len);
+
+            if (e.failed()) {
+                return e;
+            }
+
+            if (own < self._len * sizeof(T)) {
+                items.data = self._data + own / sizeof(T);
+            }
+        }
+
+        if (items.len != 0) {    // an empty slice's data may be null, which memcpy does not take
+            memcpy(self._data + self._len, items.data, items.len * sizeof(T));
+            self._len += items.len;
+        }
+
+        return (Error){};
+    }
+
+    /**
+     * Inserts x before element i, moving the elements from i on up by one, growing as grow_for does when full; an Error
+     * and no change on failure. Only debug builds check that `i <= len()`.
+     */
+    Error insert(size_t i, T x) {
+        assert(i <= self._len);    // debug builds only
+
+        if (self._len == self._cap) {
+            Error e = self.grow_for(self._len + 1);
+
+            if (e.failed()) {
+                return e;
+            }
+        }
+
+        memmove(self._data + i + 1, self._data + i, (self._len - i) * sizeof(T));
+        self._data[i] = x;
+        self._len++;
 
         return (Error){};
     }
@@ -135,6 +198,66 @@ impl<T> List<T> {
         self._len--;
 
         return self._data[self._len], true;
+    }
+
+    /**
+     * Removes element i and returns it, moving the elements after it down by one. Only debug builds check that
+     * `i < len()`.
+     */
+    [[discardable]] T remove(size_t i) {
+        assert(i < self._len);    // debug builds only
+
+        T x = self._data[i];
+        self._len--;
+        memmove(self._data + i, self._data + i + 1, (self._len - i) * sizeof(T));
+
+        return x;
+    }
+
+    /**
+     * Removes element i and returns it, moving the last element into its place. Only debug builds check that
+     * `i < len()`.
+     */
+    [[discardable]] T swap_remove(size_t i) {
+        assert(i < self._len);    // debug builds only
+
+        T x = self._data[i];
+        self._len--;
+        self._data[i] = self._data[self._len];
+
+        return x;
+    }
+
+    /** The address of the last element, or null when empty; valid until the list grows or is freed. */
+    T *last() const { return self._len != 0 ? &self._data[self._len - 1] : nullptr; }
+
+    /** Shortens the list to n elements, keeping its capacity; nothing changes when n is len() or more. */
+    void truncate(size_t n) {
+        if (n < self._len) {
+            self._len = n;
+        }
+    }
+
+    /**
+     * Sets the length to n: shortens the list as truncate does, or appends copies of value, growing as grow_for does;
+     * an Error and no change on failure.
+     */
+    Error resize(size_t n, T value) {
+        if (n > self._len) {
+            Error e = self.grow_for(n);
+
+            if (e.failed()) {
+                return e;
+            }
+
+            for (size_t i = self._len; i < n; i++) {
+                self._data[i] = value;
+            }
+        }
+
+        self._len = n;
+
+        return (Error){};
     }
 
     /** Empties the list, keeping its capacity. */
@@ -214,11 +337,26 @@ impl<T, C> SmallList<T, C> {
         return (Error){};
     }
 
-    /** Appends x, doubling the capacity, at least to MIN_CAPACITY, when full; an Error and no change on failure. */
+    /**
+     * Makes room for n elements in all as push does: when n exceeds the capacity, grows to the largest of n, twice the
+     * capacity and MIN_CAPACITY; an Error and no change on failure, also for more than UINT32_MAX elements.
+     */
+    Error grow_for(size_t n) {
+        size_t cap = self.capacity();
+
+        if (n <= cap) {
+            return (Error){};
+        }
+
+        size_t want = n > 2 * cap ? n : 2 * cap;
+
+        return self.reserve(want > MIN_CAPACITY ? want : MIN_CAPACITY);
+    }
+
+    /** Appends x, growing as grow_for does when full; an Error and no change on failure. */
     inline Error push(T x) {
         if (self._len == self.capacity()) {
-            size_t doubled = 2 * (size_t)self._len;    // in size_t, so it cannot wrap at uint32_t
-            Error e = self.reserve(doubled > MIN_CAPACITY ? doubled : MIN_CAPACITY);
+            Error e = self.grow_for((size_t)self._len + 1);
 
             if (e.failed()) {
                 return e;
@@ -226,6 +364,56 @@ impl<T, C> SmallList<T, C> {
         }
 
         self.data()[self._len++] = x;
+
+        return (Error){};
+    }
+
+    /**
+     * Appends the elements of `items`, growing as grow_for does when they do not fit; an Error and no change on
+     * failure. `items` may be this list's own elements in use.
+     */
+    inline Error extend(Slice<const T> items) {
+        if (items.len > self.capacity() - self._len) {
+            // Where items starts in the elements, a byte offset below len * sizeof(T) when it is the list's own.
+            size_t own = (uintptr_t)items.data - (uintptr_t)self.data();
+            Error e = self.grow_for(self._len + items.len);
+
+            if (e.failed()) {
+                return e;
+            }
+
+            if (own < self._len * sizeof(T)) {
+                items.data = self._heap + own / sizeof(T);
+            }
+        }
+
+        if (items.len != 0) {    // an empty slice's data may be null, which memcpy does not take
+            memcpy(self.data() + self._len, items.data, items.len * sizeof(T));
+            self._len += (uint32_t)items.len;
+        }
+
+        return (Error){};
+    }
+
+    /**
+     * Inserts x before element i, moving the elements from i on up by one, growing as grow_for does when full; an Error
+     * and no change on failure. Only debug builds check that `i <= len()`.
+     */
+    Error insert(size_t i, T x) {
+        assert(i <= self._len);    // debug builds only
+
+        if (self._len == self.capacity()) {
+            Error e = self.grow_for((size_t)self._len + 1);
+
+            if (e.failed()) {
+                return e;
+            }
+        }
+
+        T *p = self.data();
+        memmove(p + i + 1, p + i, (self._len - i) * sizeof(T));
+        p[i] = x;
+        self._len++;
 
         return (Error){};
     }
@@ -241,6 +429,70 @@ impl<T, C> SmallList<T, C> {
         self._len--;
 
         return self.data()[self._len], true;
+    }
+
+    /**
+     * Removes element i and returns it, moving the elements after it down by one. Only debug builds check that
+     * `i < len()`.
+     */
+    [[discardable]] T remove(size_t i) {
+        assert(i < self._len);    // debug builds only
+
+        T *p = self.data();
+        T x = p[i];
+        self._len--;
+        memmove(p + i, p + i + 1, (self._len - i) * sizeof(T));
+
+        return x;
+    }
+
+    /**
+     * Removes element i and returns it, moving the last element into its place. Only debug builds check that
+     * `i < len()`.
+     */
+    [[discardable]] T swap_remove(size_t i) {
+        assert(i < self._len);    // debug builds only
+
+        T *p = self.data();
+        T x = p[i];
+        self._len--;
+        p[i] = p[self._len];
+
+        return x;
+    }
+
+    /** The address of the last element, or null when empty; valid as data() is. */
+    T *last() { return self._len != 0 ? &self.data()[self._len - 1] : nullptr; }
+
+    /** Shortens the list to n elements, keeping its capacity; nothing changes when n is len() or more. */
+    void truncate(size_t n) {
+        if (n < self._len) {
+            self._len = (uint32_t)n;
+        }
+    }
+
+    /**
+     * Sets the length to n: shortens the list as truncate does, or appends copies of value, growing as grow_for does;
+     * an Error and no change on failure.
+     */
+    Error resize(size_t n, T value) {
+        if (n > self._len) {
+            Error e = self.grow_for(n);
+
+            if (e.failed()) {
+                return e;
+            }
+
+            T *p = self.data();
+
+            for (size_t i = self._len; i < n; i++) {
+                p[i] = value;
+            }
+        }
+
+        self._len = (uint32_t)n;
+
+        return (Error){};
     }
 
     /** Empties the list, keeping its capacity. */
