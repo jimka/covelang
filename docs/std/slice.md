@@ -6,7 +6,7 @@
 which the C ABIs Cove targets pass and return in two registers. It does not own its elements. `Slice<const T>` is its
 read-only form, a type of its own whose `data` is a `const T *`, which `s.as_const()` gives at no cost. A slice is
 written as a brace list, `Slice<int> s = { a, n };`, or taken from a [`List`](list.md), a `SmallList` or an arena's
-[`Builder`](mem.md) with `as_slice()`, and [std::sort](sort.md) sorts and searches one with `s.sort()`,
+[`Builder`](mem.md) with `as_slice()`, read-only, or `as_slice_mut()`, and [std::sort](sort.md) sorts and searches one with `s.sort()`,
 `s.search(key)`, `s.sort_stable(alloc)` and `s.sort_stable_with(alloc, compare)`. `import std::slice;` gives `slice::Slice`, and passes on `size_t`.
 
 ```cove
@@ -38,11 +38,11 @@ int main() {
         }
     }
 
-    Slice<int> mine = scores.as_slice();
+    Slice<int> mine = scores.as_slice_mut();
     mine.sort();
     size_t at, bool found = mine.search(8);
 
-    io::printf("array %ld, list %ld, middle four %ld\n", total(all.as_const()), total(mine.as_const()),
+    io::printf("array %ld, list %ld, middle four %ld\n", total(all.as_const()), total(scores.as_slice()),
                total(mine.slice(1, 5).as_const()));
     io::printf("8 at %zu, %s\n", at, found ? "found" : "not found");
     scores.free();
@@ -87,11 +87,13 @@ which the C compiler inlines.
   since C23 leaves `null + 0` undefined.
 - `import std::sort;` adds `s.sort()`, `s.search(key)` and `s.sort_stable(alloc)` to every `Slice<T>` whose `T` has
   `ops::Ord`, and `s.sort_stable_with(alloc, compare)` to every `Slice<T>`, with the type argument taken from the
-  slice: `v.as_slice().sort()`. A `Slice` of another type keeps its other methods; `.sort()` on it is Cove's bound
+  slice: `v.as_slice_mut().sort()`. A `Slice` of another type keeps its other methods; `.sort()` on it is Cove's bound
   error. Sorting a `Slice<const T>` writes through `const T *`, which the C compiler reports
   inside `std::sort`'s copy.
 - `List<T>::as_slice()`, `SmallList<T, C>::as_slice()` and `Builder<T>::as_slice()` give the elements in use as a
-  `Slice<T>`, with the constness of each one's `data()`, and `std::list` and `std::mem::arena` pass `Slice` on.
+  `Slice<const T>`, and their `as_slice_mut()` as a `Slice<T>`, as their `data()` and `data_mut()` give the elements
+  ([the rules](README.md#rules-for-every-module)). So a function that only reads takes `v.as_slice()` with no
+  `as_const()`, which stays for slices of arrays, and `std::list` and `std::mem::arena` pass `Slice` on.
 - `Str` stays std's view of bytes, and functions that take untyped bytes (`hash::rapidhash`, `crc32::update`,
   `std::io`'s reads and writes) keep `const void *` and a size; a `Slice` is for a typed array.
 - `std::slice` has no `import c` line and adds no C file of its own: it declares only a generic.
