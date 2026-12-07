@@ -26,6 +26,10 @@ int main() {
     io::temp_file();
     io::remove("none");
     io::rename("none", "other");
+    io::FileWriter fw = io::FileWriter::make(file, nullptr, 0);
+    fw.write("text");
+    fw.write_byte('c');
+    fw.flush();
 
     return 0;
 }

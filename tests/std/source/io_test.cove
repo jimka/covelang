@@ -157,6 +157,14 @@ static Str contents(io::File *file, char *buffer, size_t size) {
     return (Str){ buffer, got };
 }
 
+/** The bytes that have reached `file`, its position after writes from its start. */
+static long reached(io::File *file) {
+    long position, io::Error told = file.tell();
+    test::succeeded(told);
+
+    return position;
+}
+
 [[test]] void writes_take_a_str_and_write_its_bytes() {
     io::File *file, io::Error opened = io::temp_file();
     test::succeeded(opened);
@@ -236,10 +244,77 @@ static Str contents(io::File *file, char *buffer, size_t size) {
     test::succeeded(file.close());
 }
 
+[[test]] void a_file_writer_buffers_until_it_flushes() {
+    io::File *file, io::Error opened = io::temp_file();
+    test::succeeded(opened);
+    char buffer[16];
+    io::FileWriter fw = io::FileWriter::make(file, buffer, sizeof buffer);
+    test::succeeded(fw.write("abc"));
+    test::equal<long>(reached(file), 0);
+    test::succeeded(fw.flush());
+    test::equal<long>(reached(file), 3);
+
+    char got[16];
+    test::equal_text(contents(file, got, sizeof got), "abc");
+    test::succeeded(file.close());
+}
+
+[[test]] void a_file_writer_writes_a_text_longer_than_its_buffer_at_once() {
+    io::File *file, io::Error opened = io::temp_file();
+    test::succeeded(opened);
+    char buffer[16];
+    io::FileWriter fw = io::FileWriter::make(file, buffer, sizeof buffer);
+    test::succeeded(fw.write("abc"));
+
+    // The waiting bytes, then the 18, before any flush; the buffer is left empty, so flushing writes nothing more.
+    test::succeeded(fw.write("0123456789ABCDEFGH"));
+    test::equal<long>(reached(file), 21);
+    test::succeeded(fw.flush());
+    test::equal<long>(reached(file), 21);
+
+    char got[32];
+    test::equal_text(contents(file, got, sizeof got), "abc0123456789ABCDEFGH");
+    test::succeeded(file.close());
+}
+
+[[test]] void a_file_writer_drains_its_buffer_when_a_byte_does_not_fit() {
+    io::File *file, io::Error opened = io::temp_file();
+    test::succeeded(opened);
+    char buffer[16];
+    io::FileWriter fw = io::FileWriter::make(file, buffer, sizeof buffer);
+
+    for (int i = 0; i < 16; i++) {
+        test::succeeded(fw.write_byte((char)('a' + i)));
+    }
+
+    test::equal<long>(reached(file), 0);
+    test::succeeded(fw.write_byte('q'));
+    test::equal<long>(reached(file), 16);
+    test::succeeded(fw.flush());
+
+    char got[32];
+    test::equal_text(contents(file, got, sizeof got), "abcdefghijklmnopq");
+    test::succeeded(file.close());
+}
+
+[[test]] void an_unbuffered_file_writer_writes_at_once() {
+    io::File *file, io::Error opened = io::temp_file();
+    test::succeeded(opened);
+    io::FileWriter fw = io::FileWriter::make(file, nullptr, 0);
+    test::succeeded(fw.write("abc"));
+    test::equal<long>(reached(file), 3);
+    test::succeeded(fw.write(""));
+    test::succeeded(fw.write_byte('d'));
+    test::equal<long>(reached(file), 4);
+    test::succeeded(fw.flush());
+    test::succeeded(file.close());
+}
+
 [[test]] void a_file_writer_writes_through_its_writer() {
     io::File *file, io::Error opened = io::temp_file();
     test::succeeded(opened);
-    io::FileWriter fw = io::FileWriter::make(file);
+    char buffer[16];
+    io::FileWriter fw = io::FileWriter::make(file, buffer, sizeof buffer);
     Writer w = fw.writer();
     test::succeeded(w.write("abc"));
     test::succeeded(w.write_byte('\n'));
@@ -247,21 +322,58 @@ static Str contents(io::File *file, char *buffer, size_t size) {
     test::succeeded(w.write(""));
     test::succeeded(fw.error());
 
-    file.rewind();
-    char buffer[16];
-    size_t got, io::Error read = file.read_bytes(buffer, sizeof buffer);
-    test::succeeded(read);
-    test::equal_text((Str){ buffer, got }, "abc\n42");
+    // Into the buffer, as the methods write.
+    test::equal<long>(reached(file), 0);
+    test::succeeded(fw.flush());
+
+    char got[16];
+    test::equal_text(contents(file, got, sizeof got), "abc\n42");
     test::check(!file.close().failed());
+}
+
+[[test]] void a_file_writer_reports_a_failure_when_it_flushes() {
+    io::File *in, io::Error opened = io::open_file("/dev/null", io::READ);
+    test::succeeded(opened);
+    char buffer[16];
+    io::FileWriter fw = io::FileWriter::make(in, buffer, sizeof buffer);
+
+    // The bytes wait in the buffer, so the stream has not failed yet; flush writes them, and fails with errno's EBADF.
+    test::succeeded(fw.write("abc"));
+    test::succeeded(fw.error());
+    test::check(fw.flush().is(EBADF, error::ERRNO));
+    test::check(fw.error().is(EBADF, error::ERRNO));
+
+    // Every later write, an empty one too, writes nothing and returns the same Error.
+    errno = 0;
+    test::check(fw.write("d").is(EBADF, error::ERRNO));
+    test::check(fw.write("").is(EBADF, error::ERRNO));
+    test::check(fw.write_byte('e').is(EBADF, error::ERRNO));
+    test::check(fw.flush().is(EBADF, error::ERRNO));
+    test::check(fw.error().is(EBADF, error::ERRNO));
+    test::check(!in.close().failed());
+}
+
+[[test]] void a_file_writer_reports_a_failure_at_the_write_that_drains_its_buffer() {
+    io::File *in, io::Error opened = io::open_file("/dev/null", io::READ);
+    test::succeeded(opened);
+    char buffer[16];
+    io::FileWriter fw = io::FileWriter::make(in, buffer, sizeof buffer);
+
+    // 3 bytes wait; 18 more do not fit, so the write drains the 3 first, and that fails with errno's EBADF.
+    test::succeeded(fw.write("abc"));
+    test::check(fw.write("0123456789abcdefgh").is(EBADF, error::ERRNO));
+    test::check(fw.error().is(EBADF, error::ERRNO));
+    test::check(!in.close().failed());
 }
 
 [[test]] void a_file_writer_keeps_its_first_failure() {
     io::File *in, io::Error opened = io::open_file("/dev/null", io::READ);
     test::succeeded(opened);
-    io::FileWriter fw = io::FileWriter::make(in);
+    io::FileWriter fw = io::FileWriter::make(in, nullptr, 0);
     Writer w = fw.writer();
 
-    // The first write fails with errno's EBADF; the second tries nothing and returns the same Error.
+    // Unbuffered, the first write fails at once with errno's EBADF; the second tries nothing and returns the same
+    // Error.
     io::Error first = w.write("x");
     test::check(first.is(EBADF, error::ERRNO));
     errno = 0;

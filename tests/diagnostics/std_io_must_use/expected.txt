@@ -10,3 +10,4 @@ main.cove:25:5: warning: result of 'io::open_file()' is unused; cast it to (void
 main.cove:26:5: warning: result of 'io::temp_file()' is unused; cast it to (void) to discard it (spec 6)
 main.cove:27:5: warning: result of 'io::remove()' is unused; cast it to (void) to discard it (spec 6)
 main.cove:28:5: warning: result of 'io::rename()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:32:8: warning: result of 'flush()' is unused; cast it to (void) to discard it (spec 6)

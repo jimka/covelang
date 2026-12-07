@@ -6,12 +6,12 @@
 // lists, and FileWriter, a stream behind string::Writer; see the standard library reference, docs/std/io.md in the
 // Cove repository. Text is a Str (std::string), written with its length; formats and file names stay C strings. Every
 // function that can fail returns its values, then an Error (std::error), read from errno only when the C call failed.
-// Its functions are `inline`, all but the variadic printfs, so their calls can be inlined (spec 7.5). Here, `io::name`
-// reaches a stdio.h name a declaration of std::io hides.
+// Its functions are `inline`, all but the variadic printfs and FileWriter's flush, flush_and_write and writer, so their
+// calls can be inlined (spec 7.5). Here, `io::name` reaches a stdio.h name a declaration of std::io hides.
 import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t };
 import std::libc::assert;
 import std::libc::limits { INT_MAX };
-import std::libc::string as cstring;    // strlen; `as`, since std::string binds `string`
+import std::libc::string as cstring;    // strlen and memcpy; `as`, since std::string binds `string`
 import std::error { Error };
 import std::string { Str, Writer, WriterFunctions };
 // Importers get these six stdio.h names, io::Error, the type of every function's last result, with its methods,
@@ -41,38 +41,134 @@ enum Mode {
 enum Origin { FROM_START = SEEK_SET, FROM_CURRENT = SEEK_CUR, FROM_END = SEEK_END }
 
 /**
- * A stream behind the Writer interface, which keeps the first failure of its writes: stdio keeps only an indicator, not
- * errno's value, and tries later writes again. The stream's own flush and close still report their errors.
+ * A stream behind a buffer of the caller's and the Writer interface, which keeps the first failure of its writes:
+ * stdio keeps only an indicator, not errno's value, and tries later writes again. A write is copied into the buffer
+ * when it fits, and the stream is written only when the buffer must drain. Nothing flushes by itself: call `flush()`
+ * before closing the stream, before writing to it by other means, and before its bytes must be seen.
  */
 struct FileWriter {
-    File *_file;     // where the bytes go
-    Error _error;    // the first failure, or success
+    char *_buffer;    // the caller's array, null when its size is 0
+    size_t _len;      // bytes waiting in _buffer
+    size_t _cap;      // the array's size; 0 once a write has failed, so every later write takes the slow path
+    File *_file;      // where the bytes go
+    Error _error;     // the first failure, or success
 }
 
 impl FileWriter {
-    /** A writer of `file`, which must outlive it, with no failure yet. */
-    static inline Self make(File *file) { return (Self){ file, (Error){} }; }
+    /**
+     * A writer of `file` behind the `size` bytes at `buffer`, both of which must outlive it, with no failure yet. A
+     * size of 0, with a null buffer, writes each text to the stream at once. Bytes still in the buffer are lost unless
+     * `flush()` writes them.
+     */
+    static inline Self make(File *file, char *buffer, size_t size) {
+        assert(buffer != nullptr || size == 0);
 
-    /** This writer behind the Writer interface: each write goes to the stream, and returns the first failure. */
+        return (Self){ buffer, 0, size, file, (Error){} };
+    }
+
+    /**
+     * Writes `text`: into the buffer when it fits, else through `flush_and_write`. Returns the first failure, or
+     * success; a failure of the stream shows at the write that drains the buffer, or at `flush()`. `text` must not
+     * view this writer's own buffer.
+     */
+    [[discardable]] inline Error write(Str text) {
+        size_t len = self._len;    // read once and stored after the copy, which may alias the fields
+
+        // One compare: an empty text wraps to SIZE_MAX and takes the slow path, so memcpy never gets a null pointer,
+        // and a failed writer has _cap 0, so it always takes the slow path.
+        if (__builtin_expect(text.len - 1 < self._cap - len, 1)) {
+            memcpy(self._buffer + len, text.data, text.len);
+            self._len = len + text.len;
+
+            return (Error){};
+        }
+
+        return self.flush_and_write(text);
+    }
+
+    /** Writes the byte `c`, as `write` does: into the buffer when it has room. */
+    [[discardable]] inline Error write_byte(char c) {
+        size_t len = self._len;
+
+        if (__builtin_expect(len < self._cap, 1)) {
+            self._buffer[len] = c;
+            self._len = len + 1;
+
+            return (Error){};
+        }
+
+        return self.flush_and_write((Str){ &c, 1 });
+    }
+
+    /**
+     * The slow path of `write` and `write_byte`, so call those instead: the kept failure, or success for an empty
+     * text; else the waiting bytes are written to the stream, then `text` is copied into the emptied buffer, or written
+     * with `fwrite` when it is as long as the buffer or longer. It is exported only so that the inline methods can
+     * call it (spec 7.5).
+     */
+    [[gnu::noinline]] Error flush_and_write(Str text) {
+        if (self._error.failed() || text.len == 0) {
+            return self._error;
+        }
+
+        if (drain(self).failed()) {
+            return self._error;
+        }
+
+        if (text.len >= self._cap) {
+            return fwrite(text.data, 1, text.len, self._file) < text.len ? fail(self) : (Error){};
+        }
+
+        memcpy(self._buffer, text.data, text.len);
+        self._len = text.len;
+
+        return (Error){};
+    }
+
+    /**
+     * Writes the waiting bytes to the stream, then flushes it as `fflush` does: the first failure, kept, or success.
+     * The stream's own `close` still reports its errors.
+     */
+    Error flush() {
+        if (self._error.failed() || drain(self).failed()) {
+            return self._error;
+        }
+
+        return fflush(self._file) == EOF ? fail(self) : (Error){};
+    }
+
+    /** This writer behind the Writer interface: each write goes into the buffer, as `write` does. */
     Writer writer() { return (Writer){ self, &file_functions }; }
 
-    /** The first failure of a write, errno's `Error` when the stream took fewer bytes than given, or success. */
+    /** The first failure of a write or flush, errno's `Error` from the C call that failed, or success. */
     inline Error error() const { return self._error; }
 }
 
+/** Writes the bytes waiting in `w`'s buffer to its stream and empties the buffer: the failure, kept, or success. */
+static Error drain(FileWriter *w) {
+    size_t len = w._len;
+    w._len = 0;
+
+    return len != 0 && fwrite(w._buffer, 1, len, w._file) < len ? fail(w) : (Error){};
+}
+
 /**
- * A file writer's Writer function: writes the bytes to the FileWriter at context's stream, unless a failure is kept,
- * and returns its first failure.
+ * Keeps errno's `Error` as `w`'s failure and returns it. Called right after the C call that failed, so that errno is
+ * that call's. It leaves `w` no room, so every later write takes the slow path, which returns the failure.
  */
+static Error fail(FileWriter *w) {
+    w._error = error::from_errno();
+    w._cap = 0;
+    w._len = 0;
+
+    return w._error;
+}
+
+/** A file writer's Writer function: writes the bytes to the FileWriter at context, as its `write` does. */
 static Error file_write(void *context, const char *data, size_t len) {
     FileWriter *w = context;
 
-    // len 0 writes nothing, and data may be null then.
-    if (!w._error.failed() && len != 0 && fwrite(data, 1, len, w._file) < len) {
-        w._error = error::from_errno();
-    }
-
-    return w._error;
+    return w.write((Str){ data, len });
 }
 
 /** A file writer's Writer table, which `writer()` points to. */
