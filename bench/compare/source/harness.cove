@@ -98,6 +98,9 @@ static unsigned char bytes[BYTE_COUNT];
 /** Random code points from U+0020 to U+007E, one byte each. */
 char ascii[TEXT_SIZE];
 
+/** ascii with é (0xC3 0xA9) at offset 1,000 of every 1,024 bytes: ASCII runs between rare non-ASCII bytes. */
+char mixed[TEXT_SIZE];
+
 /** Random code points from U+0400 to U+04FF, two bytes each. */
 char cyrillic[TEXT_SIZE];
 
@@ -207,6 +210,13 @@ void prepare() {
     fill_code_points(ascii, 0x20, 0x7E);
     fill_code_points(cyrillic, 0x400, 0x4FF);
     fill_words();
+    memcpy(mixed, ascii, sizeof(mixed));
+
+    // 1,024: a run of 1 KiB, sixteen 64-byte blocks, between two é; 1,000 puts each é inside a block.
+    for (size_t i = 1000; i < TEXT_SIZE; i += 1024) {
+        mixed[i] = (char)0xC3;
+        mixed[i + 1] = (char)0xA9;
+    }
 
     // After every earlier input, so that those stay as they were.
     for (size_t i = 0; i < NUMBER_COUNT; i++) {

@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // utf8::validate and utf8::count on 64 KiB against simdutf, Rust's str::from_utf8 and chars().count() and Zig's
-// unicode.utf8ValidateSlice and unicode.utf8CountCodepoints; Str::find in 64 KiB of words against memmem, C++'s
-// string_view::find, Rust's memchr::memmem and str::find and Zig's mem.find (docs/performance.md).
+// unicode.utf8ValidateSlice and unicode.utf8CountCodepoints, validate on ASCII, Cyrillic and ASCII with an é every
+// 1 KiB; Str::find of three needles in 64 KiB of words against memmem, C++'s string_view::find, Rust's memchr::memmem
+// and str::find and Zig's mem.find (docs/performance.md).
 import harness;
 import foreign;
 import std::string { Str, NOT_FOUND };
@@ -122,6 +123,11 @@ static void compare_find(const char *label, const char *needle) {
     compare_validate("validate 64 KiB ASCII", harness::ascii);
 }
 
+[[bench]] void validates_64_kib_of_ascii_with_accents() {
+    harness::prepare();
+    compare_validate("validate 64 KiB ASCII, é every 1 KiB", harness::mixed);
+}
+
 [[bench]] void validates_64_kib_of_cyrillic() {
     harness::prepare();
     compare_validate("validate 64 KiB Cyrillic", harness::cyrillic);
@@ -136,7 +142,8 @@ static void compare_find(const char *label, const char *needle) {
     harness::measure("count 64 KiB Cyrillic", std_count, "unicode.utf8CountCodepoints (Zig)", zig_count);
 }
 
-// Neither needle occurs, so each search reads all 64 KiB: `t` starts many words, and no word has a `z`.
+// No needle occurs, so each search reads all 64 KiB: `t` starts many words, no word has a `z`, and "tehn", whose
+// rarest bytes `h` and `n` are frequent in words, never does.
 [[bench]] void finds_the_zebra() {
     harness::prepare();
     compare_find("find \"the zebra\" 64 KiB", "the zebra");
@@ -147,6 +154,11 @@ static void compare_find(const char *label, const char *needle) {
     compare_find("find \"zebra\" 64 KiB", "zebra");
 }
 
+[[bench]] void finds_tehn() {
+    harness::prepare();
+    compare_find("find \"tehn\" 64 KiB", "tehn");
+}
+
 [[test]] void validates_alike() {
     harness::prepare();
     Inputs *in = &harness::inputs;
@@ -154,8 +166,8 @@ static void compare_find(const char *label, const char *needle) {
     memcpy(broken, harness::cyrillic, sizeof(broken));
     broken[1000] = (char)0xFF;    // a byte that UTF-8 never holds, inside the text's 16th 64-byte block
     struct Case { const char *label; const char *text; uint64_t expected; }
-    const Case cases[] = { { "ASCII", harness::ascii, 1 }, { "Cyrillic", harness::cyrillic, 1 },
-                           { "broken Cyrillic", broken, 0 } };
+    const Case cases[] = { { "ASCII", harness::ascii, 1 }, { "ASCII with accents", harness::mixed, 1 },
+                           { "Cyrillic", harness::cyrillic, 1 }, { "broken Cyrillic", broken, 0 } };
     const char *names[] = { "utf8::validate", "simdutf", "str::from_utf8", "unicode.utf8ValidateSlice" };
     Loop loops[] = { std_validate, simdutf_validate, rust_validate, zig_validate };
     in.text_len = harness::TEXT_SIZE;
@@ -187,9 +199,9 @@ static void compare_find(const char *label, const char *needle) {
 [[test]] void finds_alike() {
     harness::prepare();
     Inputs *in = &harness::inputs;
-    // The benchmarks' two needles, which words lacks, then the 9 bytes of words at offset 30000.
-    const char *needles[] = { "the zebra", "zebra", harness::words + 30000 };
-    const size_t lengths[] = { 9, 5, 9 };
+    // The benchmarks' three needles, which words lacks, then the 9 bytes of words at offset 30000.
+    const char *needles[] = { "the zebra", "zebra", "tehn", harness::words + 30000 };
+    const size_t lengths[] = { 9, 5, 4, 9 };
     const char *names[] = { "Str::find", "memmem", "string_view::find", "memchr::memmem", "str::find", "mem.find" };
     Loop loops[] = { std_find, c_memmem, cxx_find, rust_find_memmem, rust_find_str, zig_find };
     in.text = harness::words;
@@ -200,7 +212,7 @@ static void compare_find(const char *label, const char *needle) {
         in.needle_len = lengths[c];
         harness::run(std_find, 1);
         uint64_t ours = in.result;
-        test::checkf(c < 2 ? ours == UINT64_MAX : ours <= 30000, "Str::find of %.*s: %llu", (int)lengths[c],
+        test::checkf(c < 3 ? ours == UINT64_MAX : ours <= 30000, "Str::find of %.*s: %llu", (int)lengths[c],
                      needles[c], (unsigned long long)ours);
 
         for (size_t k = 1; k < sizeof(loops) / sizeof(loops[0]); k++) {
