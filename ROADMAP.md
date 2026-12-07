@@ -55,7 +55,7 @@ Before the port, since changing them afterwards would break the port's code:
 
 In tier 1 as well:
 
-- **Strings**: `ops::Ord` for `String`, so `sort<String>` works; `rfind` and finding any of a set of bytes; a `String` copied from a `Str`; `to_str()` for C strings (decided 2026-11-29, not yet written).
+- **Strings**: `ops::Ord` for `String`, so `sort<String>` works; `rfind` and finding any of a set of bytes; a `String` copied from a `Str`; `to_str()` for C strings (decided 2026-11-29). Done: `rfind`, `rfind_byte`, `find_any`, `String::from`, `String`'s order and `to_str()` (`plans/implemented/std-string-additions.md`).
 - **The arena**: `make_n<T>(n)`, copying a `Str` into it, and a check in release builds that an allocation cannot pass the guard page. Done: `make_n`, `copy_str`, and the reservation's end checked in every build (`plans/implemented/std-arena-additions.md`).
 - **Storage with stable addresses**: a segmented list, as Zig's `SegmentedList`, whose elements never move, for objects other structures point to and for containers in an arena; `List` stays the default.
 - **Const methods**: `List::at`, `List::data` and `Pool::at` are const but return `T *`; settled before callers depend on it.
@@ -80,7 +80,7 @@ Decided on 2026-11-21; `plans/implemented/std-strings.md` has the details.
 - **Allocators and errors** (decided 2026-11-22). `String` stays 32 bytes on 64-bit targets and keeps a `const Allocator *`, null meaning `mem::heap`, so a zero-initialized `String` still works; its inline capacity is 22 bytes. Growing methods return `std::error`'s `Error`, `OUT_OF_MEMORY` on failure, which the caller must use.
 - **The heap default stays** (decided 2026-11-23). Against an arena in whole jobs (`research/string-performance.md`, section 8), the default costs nothing while strings fit inline and for keys allocated once, and 1.2 to 2.1 times where fresh strings past 22 bytes are made per item; `docs/std/string.md` names the fixes, and an arena stays a choice per string, through `String::make`.
 - **A failed allocation returns an error the caller must check**: no abort, no hidden policy.
-- **`AsStr` and `ToStr` wait for a generic that needs them** (decided 2026-11-29). Std names a conversion by its cost: `as_` reads what the value already holds, in O(1), and `to_` does work that grows with the input. `Str`, `String` and `Utf8` have `as_str()`. A C string has no stored length, so a view of one needs `strlen`: `char *` and `const char *` get `to_str()`, never `as_str()` (not written yet; `string::view(p)` stays for now). The traits follow the methods, and two are needed because the bound tells the generic's reader what the conversion costs:
+- **`AsStr` and `ToStr` wait for a generic that needs them** (decided 2026-11-29). Std names a conversion by its cost: `as_` reads what the value already holds, in O(1), and `to_` does work that grows with the input. `Str`, `String` and `Utf8` have `as_str()`. A C string has no stored length, so a view of one needs `strlen`: `char *` and `const char *` get `to_str()`, never `as_str()` (written; `string::view(p)` stays). The traits follow the methods, and two are needed because the bound tells the generic's reader what the conversion costs:
     - `AsStr` (`as_str()`) is for the string types only, so a generic bounded by it is guaranteed a cheap view;
     - `ToStr` (`to_str()`) is for the string types and C strings, so a bound that accepts a `char *` says that the conversion may scan.
 
