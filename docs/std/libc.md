@@ -45,6 +45,4 @@ import the topic under another: `import std::libc::io as cio;`.
   `cold-header-reads`'s measurements, 2026-11-19, libclang 18, WSL2 on 10 cores). A topic
   has no C file, so it adds no compile. `cove run` keeps the cache across runs. A few topics are lighter
   than `std::libc`; for most of libc, import `std::libc`.
-- A topic imports no other module. A header that a module below already included gives its names to that
-  module, so a topic importing another would stop exporting them (`std::libc::io` importing
-  `std::libc::stddef` would lose `size_t` and `NULL`).
+- A topic imports no other module, and `std::libc` imports no topic.
