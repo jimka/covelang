@@ -145,10 +145,11 @@ turn; the growth step is out of line.
     }
     ```
 
-- **String keys**: key by `Str` when the bytes live elsewhere, in the source text or an arena of interned names, as a
-  compiler's symbol tables do; it costs nothing more than the view. A `Map<String, V>` owns its keys, and is looked up
-  with a `String`: there is no lookup by `Str`, since a generic body cannot compare a `String` with a `Str`. Free its
-  keys through `next` before `free()`, and on `remove` free the key it returns.
+- **String keys**: key by `Str` when the bytes live elsewhere, in the source text or an arena of interned names, copied
+  there with `arena.copy_str(s)`, as a compiler's symbol tables do; it costs nothing more than the view. A
+  `Map<String, V>` owns its keys, and is looked up with a `String`: there is no lookup by `Str`, since a generic body
+  cannot compare a `String` with a `Str`. Free its keys through `next` before `free()`, and on `remove` free the key it
+  returns.
 - **Untrusted keys**: maps have no seed, so keys chosen to collide make every lookup slow. For keys from untrusted
   input, use a key type whose `Hash` calls `hash::siphash13` with a secret key, as [std::hash](hash.md) shows.
 - Pointers from `get`, `insert` and `next` are valid until an insert that allocates, which happens only when `len()`

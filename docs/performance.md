@@ -2,10 +2,11 @@
 
 `make bench-compare` measures the standard library against the C library, C++, Rust and Zig doing the same work: sorting
 100,000 ints, by `<` and by a comparator, map lookups and inserts, formatting and parsing numbers, hashing, CRC-32,
-UTF-8 validation and counting, substring search, and building strings. Each comparison sets one std function against one contender, timed
-by the same clock on the same inputs, and the table gives both times and their ratio. The figures below are one run of
-it, pasted whole, but for the `sort::sort_with` rows, from a later run the same day, and the `Builder` rows, from a run
-the next day, each on the same machine and setup with its functions added.
+UTF-8 validation and counting, substring search, building strings, and arena allocation and string copies. Each
+comparison sets one std function against one contender, timed by the same clock on the same inputs, and the table gives
+both times and their ratio. The figures below are one run of it, pasted whole, but for the `sort::sort_with` rows, from
+a later run the same day, and the `Builder` and `Arena` rows, from two runs the next day, each on the same machine and
+setup with its functions added.
 
 ## Results
 
@@ -17,7 +18,7 @@ the next day, each on the same machine and setup with its functions added.
   the Rust LLVM 20 columns; opt-level 3, fat LTO, one codegen unit. Zig: zig 0.17.1 (LLVM 22.1.8), ReleaseFast (LLVM's
   -O3 pipeline, no safety checks), its standard library compiled from source with the loops, std.heap.c_allocator.
 - Libraries: glibc 2.39, zlib 1.3, libdeflate 1.19, simdutf 9.5.1, Abseil 20220623, {fmt} 9.1.0, rapidhash.h at 1ae7842f; crates
-  crc32fast 1.5.2, foldhash 0.2.0, itoa 1.0.18, memchr 2.8.3, zlib-rs 0.6.8, zmij 1.0.23.
+  bumpalo 3.20.4 (in the `Arena` rows' run), crc32fast 1.5.2, foldhash 0.2.0, itoa 1.0.18, memchr 2.8.3, zlib-rs 0.6.8, zmij 1.0.23.
 - default: no target flags, -mcpu=baseline for Zig. x86-64-v3: -march=x86-64-v3 -mpclmul (Cove, C++), -C
   target-cpu=x86-64-v3 -C target-feature=+pclmulqdq (Rust), -mcpu=x86_64_v3+pclmul (Zig).
 - Each figure: ns per operation, std::bench's median of 21 samples ± half the interquartile range. std is measured anew
@@ -28,6 +29,16 @@ default
 
 | Work | Contender | std | std -O3 | std clang 22 | Contender | Rust LLVM 20 | Ratio | Ratio -O3 | Ratio clang 22 | Ratio Rust LLVM 20 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Arena make, 16-byte node | bump allocator (C) | 0.63 ±1.7% | 0.64 ±2.6% | 0.64 ±1.1% | 0.85 ±1.3% | – | 1.34 | 1.35 | 1.33 | – |
+| Arena make, 16-byte node | pmr::monotonic_buffer_resource (C++) | 0.64 ±3.7% | 0.63 ±2.6% | 0.63 ±2.2% | 2.32 ±0.9% | – | 3.65 | 3.7 | 3.67 | – |
+| Arena make, 16-byte node | bumpalo Bump::alloc (Rust) | 0.63 ±1.1% | 0.63 ±1.0% | 0.63 ±0.6% | 0.64 ±1.6% | 0.64 ±1.5% | 1.02 | 1 | 1.01 | 0.978 |
+| Arena make, 16-byte node | FixedBufferAllocator (Zig) | 0.63 ±1.9% | 0.64 ±9.2% | 0.63 ±1.0% | 1.37 ±0.3% | – | 2.16 | 2.14 | 2.24 | – |
+| Arena make, 16-byte node | ArenaAllocator (Zig) | 0.63 ±1.7% | 0.63 ±1.8% | 0.63 ±1.3% | 4.05 ±1.2% | – | 6.4 | 6.41 | 6.86 | – |
+| Arena copy_str, identifier | bump allocator and memcpy (C) | 2.81 ±2.6% | 2.76 ±0.8% | 3.01 ±1.0% | 3.04 ±2.5% | – | 1.08 | 1.09 | 0.867 | – |
+| Arena copy_str, identifier | monotonic_buffer_resource, memcpy (C++) | 2.81 ±2.5% | 2.76 ±0.6% | 3.01 ±1.6% | 4.82 ±1.0% | – | 1.71 | 1.68 | 1.56 | – |
+| Arena copy_str, identifier | bumpalo alloc_str (Rust) | 2.81 ±1.3% | 2.78 ±1.0% | 3.07 ±2.8% | 2.81 ±1.7% | 2.79 ±2.1% | 1 | 0.936 | 0.867 | 1.01 |
+| Arena copy_str, identifier | FixedBufferAllocator dupe (Zig) | 2.78 ±1.8% | 2.78 ±2.7% | 2.98 ±2.5% | 4.21 ±1.8% | – | 1.51 | 1.42 | 1.28 | – |
+| Arena copy_str, identifier | ArenaAllocator dupe (Zig) | 2.81 ±2.8% | 2.79 ±1.1% | 3.02 ±2.7% | 6.30 ±1.5% | – | 2.24 | 2.07 | 1.93 | – |
 | Builder append, line | absl::StrAppend (C++) | 11.48 ±2.3% | 11.43 ±1.8% | 11.50 ±1.5% | 29.94 ±1.5% | – | 2.61 | 2.6 | 2.64 | – |
 | Builder append, line | std::string += (C++) | 11.44 ±3.7% | 11.74 ±2.7% | 11.51 ±2.1% | 19.49 ±2.1% | – | 1.7 | 1.7 | 1.74 | – |
 | Builder append, line | push_str with itoa (Rust) | 11.47 ±2.5% | 11.49 ±0.6% | 11.68 ±2.2% | 13.62 ±1.1% | 14.06 ±0.8% | 1.19 | 1.19 | 1.19 | 1.22 |
@@ -126,6 +137,16 @@ x86-64-v3
 
 | Work | Contender | std | std -O3 | std clang 22 | Contender | Rust LLVM 20 | Ratio | Ratio -O3 | Ratio clang 22 | Ratio Rust LLVM 20 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Arena make, 16-byte node | bump allocator (C) | 0.63 ±2.7% | 0.64 ±2.7% | 0.62 ±0.7% | 0.83 ±0.5% | – | 1.31 | 1.32 | 1.36 | – |
+| Arena make, 16-byte node | pmr::monotonic_buffer_resource (C++) | 0.63 ±1.6% | 0.63 ±1.4% | 0.64 ±1.6% | 2.32 ±1.3% | – | 3.66 | 3.63 | 3.59 | – |
+| Arena make, 16-byte node | bumpalo Bump::alloc (Rust) | 0.64 ±1.2% | 0.63 ±1.0% | 0.63 ±1.2% | 0.64 ±1.0% | 0.63 ±0.8% | 1.01 | 1.01 | 1.01 | 0.937 |
+| Arena make, 16-byte node | FixedBufferAllocator (Zig) | 0.63 ±0.7% | 0.63 ±0.6% | 0.63 ±0.8% | 1.34 ±1.1% | – | 2.14 | 2.13 | 2.2 | – |
+| Arena make, 16-byte node | ArenaAllocator (Zig) | 0.64 ±1.3% | 0.64 ±2.2% | 0.63 ±1.4% | 4.10 ±0.9% | – | 6.4 | 6.35 | 6.42 | – |
+| Arena copy_str, identifier | bump allocator and memcpy (C) | 3.00 ±0.7% | 3.00 ±1.9% | 2.78 ±0.8% | 2.61 ±0.8% | – | 0.872 | 1 | 1.09 | – |
+| Arena copy_str, identifier | monotonic_buffer_resource, memcpy (C++) | 2.97 ±0.7% | 3.01 ±1.8% | 2.77 ±1.0% | 4.66 ±1.0% | – | 1.57 | 1.49 | 1.75 | – |
+| Arena copy_str, identifier | bumpalo alloc_str (Rust) | 3.00 ±1.8% | 3.00 ±1.0% | 2.77 ±2.2% | 2.45 ±1.0% | 2.44 ±1.7% | 0.815 | 0.859 | 0.936 | 0.873 |
+| Arena copy_str, identifier | FixedBufferAllocator dupe (Zig) | 3.01 ±2.5% | 2.97 ±1.8% | 2.77 ±0.5% | 3.59 ±2.3% | – | 1.19 | 1.3 | 1.45 | – |
+| Arena copy_str, identifier | ArenaAllocator dupe (Zig) | 2.99 ±2.1% | 2.98 ±1.6% | 2.79 ±1.8% | 5.55 ±1.4% | – | 1.85 | 1.83 | 2.2 | – |
 | Builder append, line | absl::StrAppend (C++) | 11.60 ±1.5% | 11.46 ±0.4% | 11.32 ±3.2% | 29.89 ±1.1% | – | 2.58 | 2.59 | 2.63 | – |
 | Builder append, line | std::string += (C++) | 11.63 ±7.1% | 11.49 ±1.1% | 11.33 ±2.1% | 19.54 ±1.6% | – | 1.68 | 1.68 | 1.73 | – |
 | Builder append, line | push_str with itoa (Rust) | 11.58 ±1.1% | 11.52 ±1.5% | 11.35 ±1.1% | 14.04 ±1.9% | 14.12 ±1.2% | 1.21 | 1.23 | 1.2 | 1.21 |
@@ -228,17 +249,18 @@ x86-64-v3
 | zlib's `crc32` | zlib 1.3 | precompiled library | no: a table, with no PCLMULQDQ code in Ubuntu's `libz.so.1.3` |
 | `libdeflate_crc32` | libdeflate 1.19 | precompiled library | yes: PCLMULQDQ, or VPCLMULQDQ on 128-bit registers; Ubuntu's `libdeflate.so.0` has no wider code |
 | `rapidhash_withSeed` | `rapidhash.h` at commit `1ae7842f` | header compiled as C by cove's build, with the run's flags | no |
-| `std::sort`, `std::unordered_map`, `std::hash`, `std::string_view::find`, `std::string` with `std::to_string` | libstdc++ 13 | headers compiled with the run's flags | no |
+| a bump allocator, an offset and a capacity over one `malloc` of 1 MiB | `bench/compare/source/bump.h` | header compiled as C by cove's build, with the run's flags | no |
+| `std::sort`, `std::unordered_map`, `std::hash`, `std::string_view::find`, `std::string` with `std::to_string`, `std::pmr::monotonic_buffer_resource` over a 1 MiB buffer | libstdc++ 13 | headers compiled with the run's flags; `monotonic_buffer_resource`'s `release` precompiled in `libstdc++.so` | no |
 | `std::to_chars` and `std::from_chars` | libstdc++ 13 | precompiled in `libstdc++.so` for floating point; headers for integers | no |
 | `absl::flat_hash_map` with `absl::Hash` | Abseil 20220623 | header template compiled with the run's flags, over Ubuntu's precompiled hash and table libraries | no |
 | `absl::StrAppend` | Abseil 20220623 | header compiled with the run's flags, over Ubuntu's precompiled `absl_strings` | no |
 | {fmt}'s `format_to` and `memory_buffer` | {fmt} 9.1.0 | header-only (`FMT_HEADER_ONLY`), compiled with the run's flags | no |
 | simdutf's validation and counting | simdutf 9.5.1 | precompiled static library (`make simdutf`) | yes: the widest of its kernels the processor runs |
 | `sort_unstable`, `HashMap`, `DefaultHasher`, `Display`, `Debug`, `str::parse`, `str::from_utf8`, `chars().count()`, `str::find`, `String` with `push_str` and `write!` | the standard library of rustc 1.97.1, or of 1.89.0 in the `Rust LLVM 20` columns | the bitcode the toolchain ships, compiled again by fat LTO with the run's flags | no |
-| `itoa`, `zmij`, `foldhash`, `memchr::memmem` | crates of `Cargo.lock` | compiled with the run's flags | `memchr::memmem`: yes, SSE2 or AVX2 |
+| `itoa`, `zmij`, `foldhash`, `memchr::memmem`, bumpalo's `Bump` with `alloc` and `alloc_str` | crates of `Cargo.lock` | compiled with the run's flags | `memchr::memmem`: yes, SSE2 or AVX2 |
 | `crc32fast` | crc32fast 1.5.2 | compiled with the run's flags | yes: AVX-512 VPCLMULQDQ, PCLMULQDQ or a table |
 | `zlib_rs::crc32::crc32` | zlib-rs 0.6.8 | compiled with the run's flags, its default features | yes: PCLMULQDQ or a table |
-| `mem.sortUnstable`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find`, `ArrayList(u8)` with `ensureUnusedCapacity`, `appendSliceBounded`, `fmt.printInt` and `print`, and over a buffer by `initBuffer` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
+| `mem.sortUnstable`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find`, `ArrayList(u8)` with `ensureUnusedCapacity`, `appendSliceBounded`, `fmt.printInt` and `print`, and over a buffer by `initBuffer`, `heap.FixedBufferAllocator` over 1 MiB and `heap.ArenaAllocator` over the page allocator, with `create` and `dupe` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
 
 The last column comes from each library as built here: its disassembly, and for a choice made at run time the source
 that makes it. crc32fast compiles its AVX-512 VPCLMULQDQ path on rustc 1.89 and later, and both flag sets' archives hold
@@ -255,6 +277,13 @@ the loop's `catch unreachable` lets ReleaseFast drop that decoding, so like the 
 
 The reference `rapidhash.h` declares its functions always inlined, so its loop holds the whole hash with no call. std's
 `hash::rapidhash` is `inline` up to 16 bytes, a hint, and calls `rapidhash_long` above.
+
+Every arena contender reuses one region of 1 MiB, freed where std's loop resets: the C bump allocator over one `malloc`,
+`monotonic_buffer_resource` over a static buffer with no upstream memory, bumpalo's `Bump` made once per thread with
+that capacity, Zig's `FixedBufferAllocator` over a static buffer, and its `ArenaAllocator` over the page allocator,
+which keeps one chunk after its first reset with `retain_capacity`. Zig's two are called through `std.mem.Allocator`,
+its allocator interface, as Zig code calls them; Zig 0.17.1's `ArenaAllocator` is thread-safe and pays an atomic add and
+a compare-and-swap per allocation.
 
 ## How it measures
 

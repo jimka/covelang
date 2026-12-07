@@ -189,6 +189,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explai
 | `isdigit((unsigned char)c)` | `ascii::is_digit(c)`, `import std::text::ascii;` | [The standard library](rationale.md#the-standard-library) |
 | `-1` and `errno`, or a result through a pointer and an error code | `int n, Error e = f(…);` and `e.failed()`, `import std::error;` | [The standard library](rationale.md#the-standard-library) |
 | Many `malloc`ed nodes freed together, or an obstack | `Node *n = arena.make<Node>();` and `arena.reset(mark)`, `import std::mem::arena;` | [The standard library](rationale.md#the-standard-library) |
+| `strdup` into an obstack, or `obstack_copy` | `Str copy = arena.copy_str(s);`, `import std::mem::arena;` | [The standard library](rationale.md#the-standard-library) |
 | `int *items; size_t n, cap;` grown with `realloc` | `List<int>` with `push`, `import std::list;` | [The standard library](rationale.md#the-standard-library) |
 | `void f(const int *a, size_t n)` | `void f(Slice<const int> a)`, called as `f(v.as_slice().as_const())`, `import std::slice;` | [The standard library](rationale.md#the-standard-library) |
 | `struct node *next;` into an array of nodes, or `uint32_t next;` indexes with a hand-written free list | `Handle<Node> next;` into a `Pool<Node>`, `import std::pool;` | [The standard library](rationale.md#the-standard-library) |

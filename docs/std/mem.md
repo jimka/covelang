@@ -6,8 +6,8 @@
 caller to allocate, `mem::heap`, the allocator over `malloc`, and `mem::failing`, the allocator with no memory. `std::mem::arena` holds `Arena`, a bump allocator
 over one large reservation, and `Builder<T>`, a vector built at the arena's top. `std::mem` has a module of its own
 and this one submodule (spec 2.6). Both pass on `size_t` and [std::error](error.md)'s `Error`, as `mem::Error` and
-`arena::Error`, so `e.failed()` needs no other import, and the arena passes on `Allocator` and `Slice` too. The arena
-is POSIX only for now.
+`arena::Error`, so `e.failed()` needs no other import, and the arena passes on `Allocator`, `Slice` and `Str` too. The
+arena is POSIX only for now.
 
 ```cove
 // tree.cove
@@ -73,9 +73,10 @@ depth 8: 511 nodes
 
 An arena reserves its memory with one `mmap` call, hands it out by moving one pointer, the top, forward, and frees
 everything after a saved top by moving the pointer back. The kernel gives it real memory only for the pages that are
-touched. A 1 MiB `PROT_NONE` guard follows the reservation, and it catches only an overrun that touches it: one that
-skips the guard can silently write other memory. For checked allocation use [`a.allocator()`](#stdmem), and only it: its
-check assumes that no unchecked allocation has overrun the arena before.
+touched. Every allocating method compares the request with the room left, in every build, and a request that does not
+fit prints one line, such as `arena: an allocation of size 16, aligned to 8, does not fit in the 8 bytes left`, then
+aborts. A 1 MiB `PROT_NONE` guard follows the reservation and catches a write past the end of the topmost allocation.
+To get `OUT_OF_MEMORY` instead of the abort, allocate through [`a.allocator()`](#stdmem).
 
 | Name | What it is |
 | --- | --- |
@@ -83,7 +84,7 @@ check assumes that no unchecked allocation has overrun the arena before.
 | `Builder<T>` | a vector of `T` built at an arena's top; its fields are private |
 | `ALIGNMENT` | 8: every allocation starts and ends on a multiple of 8 |
 | `GUARD_SIZE` | 1 MiB: the guard's size, and the step reservations round up to |
-| `size_t`, `Error` | `stddef.h`'s and `std::error`'s own, passed on |
+| `size_t`, `Error`, `Str` | `stddef.h`'s, `std::error`'s and [std::string](string.md)'s own, passed on; `Str` is the type `copy_str` takes and returns |
 | `Allocator` | `std::mem`'s own, the type `allocator()` returns, passed on: a file that imports only the arena calls its methods |
 | `Slice` | [std::slice](slice.md)'s own, the type `as_slice()` returns, passed on |
 
@@ -91,15 +92,18 @@ check assumes that no unchecked allocation has overrun the arena before.
 | --- | --- | --- | --- |
 | `Arena::reserve(bytes)` | an arena of `bytes` rounded up to 1 MiB, plus the guard; `ENOMEM` above `PTRDIFF_MAX - 2 * GUARD_SIZE`, else `mmap`'s or `mprotect`'s `errno` | a call; `mmap` and `mprotect`; no memory until pages are touched | must use |
 | `a.release()` | unmaps, zeroes the arena; a second call does nothing | a call; `munmap` | |
-| `a.alloc(size)` | the top; moves it by `size` rounded up to 8 | inline; an add, a mask, a store | must use |
-| `a.alloc_aligned(size, align)` | `alloc` after aligning the top to `align`, a power of two, when above 8 | inline; as `alloc`, plus a negate, a mask and an add when `align > 8`; a constant `align` decides at compile time | must use |
+| `a.alloc(size)` | the top; moves it by `size` rounded up to 8 | inline; a subtract, a compare and a branch, an add, a mask, a store | must use |
+| `a.alloc_aligned(size, align)` | `alloc` after aligning the top to `align`, a power of two, when above 8 | inline; as `alloc`, plus, when `align > 8`, a negate, a mask, a subtract, two compares and branches and an add; a constant `align` decides at compile time | must use |
 | `a.make<T>()` | room for one `T`: `alloc_aligned(sizeof(T), alignof(T))` | a copy per type in each module; as `alloc` for `alignof(T) <= 8` | must use |
-| `a.grow_top(p, size)` | the top becomes `p` plus `size` rounded up to 8; `p` must be the latest allocation since the last `reset` | inline; an add, a mask, a store | |
+| `a.make_n<T>(n)` | room for `n` `T`, uninitialized and aligned for `T`; `n` of 0 returns the top, which the next allocation also returns | a copy per type in each module; as `alloc_aligned`, plus a compare with a constant | must use |
+| `a.copy_str(s)` | a copy of `s`'s bytes, not null-terminated, as a `Str`; an empty `s` gives an empty `Str` at the top | inline; as `alloc`, and `memcpy` | must use |
+| `a.grow_top(p, size)` | the top becomes `p` plus `size` rounded up to 8; `p` must be the latest allocation since the last `reset` | inline; as `alloc` | |
 | `a.mark()` | the top, for `reset` | inline; a load | must use |
 | `a.reset(m)` | sets the top back to `m`, freeing everything allocated after the mark | inline; a store | |
 | `a.allocator()` | the arena behind the `Allocator` interface ([below](#stdmem)) | a call; returns two words | must use |
-| `Builder<T>::start(&a)` | an empty builder at the top | a copy; as `alloc_aligned(0, alignof(T))` | must use |
-| `b.push(x)` | appends `x` | a copy; a store and an increment | |
+| `a.overrun(count, size, align)` | internal: prints the request and the room left, then aborts; what the allocating methods call when a request does not fit | a call | |
+| `Builder<T>::start(&a)` | an empty builder at the top | a copy; as `alloc_aligned(0, alignof(T))`, plus a subtract and a division by `sizeof(T)`, a constant | must use |
+| `b.push(x)` | appends `x` | a copy; a compare, a store and an increment | |
 | `b.finish()` | commits the elements: the arena's top moves past them | a copy; as `grow_top` | |
 | `b.data()`, `b.len()` | the elements; how many were pushed | a copy; a load | must use |
 | `b.as_slice()` | the elements pushed as a [`Slice<T>`](slice.md), valid as `data()` is | a copy; two loads | must use |
@@ -108,13 +112,13 @@ check assumes that no unchecked allocation has overrun the arena before.
 
 | `bytes` | Usable bytes | Mapped |
 | --- | --- | --- |
-| `0` | none: any allocation of more than 0 bytes overruns | 1 MiB, the guard |
+| `0` | none: any allocation of more than 0 bytes aborts | 1 MiB, the guard |
 | `1` | 1 MiB | 2 MiB |
 | `1 << 30` (1 GiB) | 1 GiB | 1 GiB + 1 MiB |
 | `(1 << 20) + 1` | 2 MiB | 3 MiB |
 | `SIZE_MAX` | none: `ENOMEM` in the `ERRNO` domain, without calling `mmap` | none |
 
-A release build checks nothing on the fast path. A debug build checks misuse with `assert`, which `NDEBUG` removes: a
+Every build checks the reservation's end; a debug build also checks misuse with `assert`, which `NDEBUG` removes: a
 project's release build defines it by default (`asserts`, [building programs](../build.md#coveproject)), and a single
 file only with `--cflag -DNDEBUG`. `NDEBUG` also removes one field, so an `Arena` is three words instead of four, and
 C code that includes the generated headers must agree on it: compile that code with `-DNDEBUG` when the Cove build
@@ -122,10 +126,11 @@ has no asserts.
 
 | Misuse | Debug build | Release build |
 | --- | --- | --- |
-| an allocation past the reservation | `assert` in `alloc` | not checked: an access that touches the guard faults; one that skips it can silently write other memory |
+| an allocation past the reservation | prints the request and the room left, then aborts | prints the request and the room left, then aborts |
+| `reset(m)` with a mark of another arena, past this one's end | `assert` in the next allocation | not checked: the next allocation's room is read as huge, and it writes past the reservation |
 | `grow_top(p, …)` where `p` is not the latest allocation | `assert` in `grow_top` | the next allocation's bytes are overwritten once the grown area is written |
 | `push` after another allocation from the same arena, or after a `finish` that committed elements | `assert` in `push` | the other allocation is overwritten |
-| `push` past the reservation | `assert` in `push` | not checked: the same |
+| `push` past the reservation | prints the request and the room left, then aborts | prints the request and the room left, then aborts |
 
 - An `Arena` has one owner: pass an `Arena *`. A copy of the struct is a second top over the same memory.
 - Pointers into the arena are invalid after a `reset` to an earlier mark, or `release`, and nothing checks it. A
@@ -167,7 +172,7 @@ Methods of `Allocator`, all `const`:
 Up to `alignof(max_align_t)` this costs one compare more than `malloc` alone; above it, every growth of a container
 copies, since `realloc` keeps only `malloc`'s alignment.
 
-`a.allocator()` checks capacity, so a full arena reports `OUT_OF_MEMORY` instead of overrunning; its `free` takes back
+`a.allocator()` checks capacity, so a full arena reports `OUT_OF_MEMORY` instead of aborting; its `free` takes back
 the topmost block and leaves any other until `reset`, and `resize` grows or shrinks the topmost block in place:
 
 | Through `arena.allocator()`, each row on a fresh 1 MiB arena | Result |
