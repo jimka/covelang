@@ -52,7 +52,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Line endings](line-endings.md): LF only; a file containing a carriage return is rejected.
 - [Inlining](inlining.md): `inline` is a hint (a copy in the header), `[[inline]]` forces at the call site; Cove emits copies and the C compiler inlines; `[[inline]]` before a parameter is an error naming `inline`.
 - [Named variadic parameters](named-variadic-parameters.md): `...args` is a `va_list` Cove starts and ends, with a variant `<C name>__va__`; `g(x, ...e)` forwards one.
-- [Generics](generics.md): monomorphization, explicit type arguments, bodies checked once, a static copy per module, instances in the files that spell them; an `inline` function-pointer parameter gives each function passed its own copy; inference, integer parameters, specialisation and defaults deferred.
+- [Generics](generics.md): monomorphization, explicit type arguments, bodies checked once, a static copy per module, instances in the files that spell them; an `inline` function-pointer parameter gives each function passed its own copy; a qualified type argument a copy cannot take is an error at the use; inference, integer parameters, specialisation and defaults deferred.
 - [Generic C names](generic-c-names.md): `[[export("c_name")]]` prefixes copies and instances; a nested instance ends in `_end`.
 - [Generic impls](generic-impls.md): `impl<T> S<T>`, impls on one instance that win with the same signature, type parameters on impl functions.
 - [128-bit integers](128-bit-integers.md): built-in keywords `int128_t` and `uint128_t`, C's `__int128` accepted.
