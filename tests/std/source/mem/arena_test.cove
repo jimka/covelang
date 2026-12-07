@@ -8,6 +8,7 @@ import std::libc::string as cstring;
 import std::error { Error, ERRNO, STD, OUT_OF_MEMORY };
 import std::mem { Allocator };
 import std::mem::arena { Arena, Builder, GUARD_SIZE };
+import std::string { Str };
 import std::types;
 import std::test;
 import arena_only;
@@ -78,6 +79,114 @@ static Arena fresh() {
     (void)a.alloc(8);
     test::expect_abort("(char *)p == self._last");
     a.grow_top(first, 16);
+}
+
+[[test]] void make_n_takes_room_for_n_values() {
+    Arena a = fresh();
+    char *base = a.mark();
+
+    char *three = (char *)a.make_n<int>(3);
+    char *none = (char *)a.make_n<int>(0);
+    char *next = a.alloc(1);
+    test::equal<ptrdiff_t>(three - base, 0);
+    // Three 4-byte ints take 12 bytes, rounded up to the arena's 8-byte steps; n of 0 takes no room.
+    test::equal<ptrdiff_t>(none - base, 16);
+    test::equal<ptrdiff_t>(next - base, 16);
+
+    char *wide = (char *)a.make_n<Wide>(2);
+    test::equal<ptrdiff_t>(wide - base, 32);
+    test::equal<ptrdiff_t>(a.mark() - base, 96);
+    a.release();
+}
+
+[[test]] void copy_str_keeps_the_bytes() {
+    Arena a = fresh();
+    char *before = a.mark();
+    char local[] = "hello";
+
+    Str copy = a.copy_str((Str){ local, 5 });
+    local[0] = 'j';
+    test::equal<size_t>(copy.len, 5);
+    test::check(copy.data != local);
+    test::check(copy.equals("hello"));
+    // 5 bytes, rounded up to the arena's 8-byte steps.
+    test::equal<ptrdiff_t>(a.mark() - before, 8);
+    a.release();
+}
+
+[[test]] void copy_str_of_an_empty_view_takes_no_room() {
+    Arena a = fresh();
+    char *top = a.mark();
+
+    Str empty = a.copy_str((Str){});
+    test::equal<size_t>(empty.len, 0);
+    test::check(empty.data == top);
+    test::check(a.mark() == top);
+    a.release();
+}
+
+[[test]] void the_last_bytes_fit_exactly() {
+    Arena a = fresh();
+    test::check(a.alloc(GUARD_SIZE - 8) != nullptr);
+    test::check(a.alloc(8) != nullptr);
+    test::check(a.mark() == a._end);
+    a.release();
+}
+
+[[test]] void an_allocation_past_the_end_aborts() {
+    Arena a = fresh();
+    (void)a.alloc(GUARD_SIZE - 8);
+    test::expect_abort("arena: an allocation of size 16, aligned to 8, does not fit in the 8 bytes left");
+    (void)a.alloc(16);
+}
+
+[[test]] void an_alignment_past_the_end_aborts() {
+    Arena a = fresh();
+    (void)a.alloc(GUARD_SIZE - 8);
+    test::expect_abort("arena: an allocation of size 32, aligned to 32, does not fit in the 8 bytes left");
+    (void)a.make<Wide>();
+}
+
+[[test]] void a_zeroed_arena_aborts() {
+    Arena z = {};
+    test::expect_abort("arena: an allocation of size 1, aligned to 8, does not fit in the 0 bytes left");
+    (void)z.alloc(1);
+}
+
+[[test]] void make_n_past_ptrdiff_max_aborts() {
+    Arena a = fresh();
+    test::expect_abort("arena: an allocation of 4611686018427387904 elements of size 4, aligned to 4, "
+                       "does not fit in the 1048576 bytes left");
+    (void)a.make_n<int>((size_t)1 << 62);
+}
+
+[[test]] void a_builder_past_the_end_aborts() {
+    Arena a = fresh();
+    Builder<uint64_t> b = Builder<uint64_t>::start(&a);
+
+    for (uint64_t i = 0; i < GUARD_SIZE / 8; i++) {
+        b.push(i);
+    }
+
+    test::equal<size_t>(b.len(), GUARD_SIZE / 8);
+    test::expect_abort("arena: an allocation of 131073 elements of size 8, aligned to 8, "
+                       "does not fit in the 1048576 bytes left");
+    b.push(0);
+}
+
+[[test]] void a_top_past_the_end_is_caught() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    Arena a = fresh();
+    Arena b = fresh();
+    // The arena whose reservation lies lower, reset to a mark of the other: its top is then past its own end.
+    Arena *low = (uintptr_t)a.mark() < (uintptr_t)b.mark() ? &a : &b;    // as integers: the two are different objects
+    Arena *high = low == &a ? &b : &a;
+    low.reset(high.mark());
+    test::expect_abort("p <= self._end");
+    (void)low.alloc(1);
 }
 
 [[test]] void builder_commits_its_items() {

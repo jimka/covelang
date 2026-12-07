@@ -466,6 +466,101 @@ export fn zig_print_lines(in: *Inputs, n: usize) void {
     }
 }
 
+/// The arena works' capacity: 1 MiB, std's arena's GUARD_SIZE, as large as std's and the C contender's.
+const ARENA_SIZE: usize = 1 << 20;
+
+/// The nodes of a chain, freed by one reset, as arena_test.cove's CHAIN.
+const CHAIN: usize = 1024;
+
+/// arena_test.cove's 16-byte list node.
+const Node = extern struct {
+    next: ?*const Node,
+    value: u64,
+};
+
+/// The memory of the FixedBufferAllocator, so that no loop pays for allocating it.
+var fixed_buffer: [ARENA_SIZE]u8 align(16) = undefined;
+
+/// The FixedBufferAllocator every arena loop reuses.
+var fixed = std.heap.FixedBufferAllocator.init(&fixed_buffer);
+
+/// The ArenaAllocator every arena loop reuses, over the page allocator; reset with retain_capacity, it keeps one chunk
+/// as large as the most it held, so after the first pass no loop asks the page allocator for memory.
+var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+
+/// Frees everything fixed allocated.
+fn resetFixed() void {
+    fixed.reset();
+}
+
+/// Frees everything arena allocated, keeping its memory.
+fn resetArena() void {
+    _ = arena.reset(.retain_capacity);
+}
+
+/// Allocator.create of n linked nodes from `allocator`, freed by `reset` every CHAIN nodes, as std_nodes.
+fn nodes(in: *Inputs, n: usize, allocator: std.mem.Allocator, comptime reset: fn () void) void {
+    var prev: ?*const Node = null;
+    var sum: u64 = 0;
+
+    for (0..n) |i| {
+        const node = allocator.create(Node) catch @panic("out of memory");
+        node.* = .{ .next = prev, .value = i };
+        keep(node);
+        prev = node;
+
+        if (i % CHAIN == CHAIN - 1) {
+            sum += prev.?.next.?.value;
+            prev = null;
+            reset();
+        }
+    }
+
+    reset();
+    in.result = sum;
+}
+
+/// Allocator.dupe of each identifier into `allocator`, freed by `reset` after each pass, as std_copy.
+fn copies(in: *Inputs, n: usize, allocator: std.mem.Allocator, comptime reset: fn () void) void {
+    var sum: u64 = 0;
+    var k: usize = 0;
+
+    for (0..n) |_| {
+        const copy = allocator.dupe(u8, keyOf(in, k)) catch @panic("out of memory");
+        sum += copy[0];
+        keep(copy.ptr);
+        k += 1;
+
+        if (k == in.key_count) {
+            k = 0;
+            reset();
+        }
+    }
+
+    reset();
+    in.result = sum;
+}
+
+/// FixedBufferAllocator's create of n linked nodes, as std_nodes.
+export fn zig_arena_nodes_fixed(in: *Inputs, n: usize) void {
+    nodes(in, n, fixed.allocator(), resetFixed);
+}
+
+/// ArenaAllocator's create of n linked nodes, as std_nodes.
+export fn zig_arena_nodes(in: *Inputs, n: usize) void {
+    nodes(in, n, arena.allocator(), resetArena);
+}
+
+/// FixedBufferAllocator's dupe of each identifier, as std_copy.
+export fn zig_arena_copy_fixed(in: *Inputs, n: usize) void {
+    copies(in, n, fixed.allocator(), resetFixed);
+}
+
+/// ArenaAllocator's dupe of each identifier, as std_copy.
+export fn zig_arena_copy(in: *Inputs, n: usize) void {
+    copies(in, n, arena.allocator(), resetArena);
+}
+
 /// The size of Inputs, which must be foreign.h's.
 export fn zig_inputs_size() usize {
     return @sizeOf(Inputs);

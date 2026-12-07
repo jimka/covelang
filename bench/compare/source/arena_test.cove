@@ -1,0 +1,196 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::mem::arena's make<T> and copy_str, allocating linked 16-byte nodes and copying identifiers, against a plain
+// bump allocator in C, C++'s std::pmr::monotonic_buffer_resource, Rust's bumpalo and Zig's FixedBufferAllocator and
+// ArenaAllocator (docs/performance.md).
+import harness;
+import foreign;
+import std::mem::arena { Arena, GUARD_SIZE, Error, Str };
+import std::error;
+import std::bench;
+import std::test;
+import std::types;
+import std::libc::io as cio;
+import std::libc::stdlib;
+import std::libc::string as cstring;
+import c "bump.h";
+
+enum : size_t {
+    CHAIN = 1024,    // the nodes of a chain, freed by one reset: 16 KiB, a list a compiler pass builds and drops
+};
+
+/** A list node of 16 bytes, as a compiler's syntax tree has many of; Rust's and Zig's repeat it. */
+struct Node {
+    struct Node *next;
+    uint64_t value;
+}
+
+/** std's arena, of GUARD_SIZE bytes, reserved once by prepare. */
+static Arena arena;
+
+/** The C contender's bump allocator over one malloc of GUARD_SIZE bytes, made once by prepare. */
+static Bump bump;
+
+/** The harness's inputs, then the arena and the bump allocator, once per process; ends it if either cannot be had. */
+static void prepare() {
+    harness::prepare();
+
+    if (bump.base != nullptr) {
+        return;
+    }
+
+    Error e;
+    arena, e = Arena::reserve(GUARD_SIZE);
+    bump = (Bump){ malloc(GUARD_SIZE), 0, GUARD_SIZE };
+
+    if (e.failed() || bump.base == nullptr) {
+        fprintf(stderr, "arena_test: cannot reserve the arenas: %s\n", e.failed() ? error::message(e) : "malloc");
+        abort();
+    }
+}
+
+/**
+ * n nodes from std's arena, each linked to the one before and holding its index; every CHAIN nodes, the
+ * second-to-last node's value joins the sum and a reset frees the chain. The sum is the answer.
+ */
+static void std_nodes(Inputs *in, size_t n) {
+    char *start = arena.mark();
+    Node *prev = nullptr;
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        Node *node = arena.make<Node>();
+        node.next = prev;
+        node.value = i;
+        prev = node;
+        bench::keep(node);
+
+        if (i % CHAIN == CHAIN - 1) {
+            sum += prev.next.value;
+            prev = nullptr;
+            arena.reset(start);
+        }
+    }
+
+    arena.reset(start);
+    in.result = sum;
+}
+
+/** The same nodes from the bump allocator, as std_nodes. */
+static void c_nodes(Inputs *in, size_t n) {
+    Node *prev = nullptr;
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        Node *node = bump_alloc(&bump, sizeof(Node), alignof(Node));
+        node.next = prev;
+        node.value = i;
+        prev = node;
+        bench::keep(node);
+
+        if (i % CHAIN == CHAIN - 1) {
+            sum += prev.next.value;
+            prev = nullptr;
+            bump.used = 0;
+        }
+    }
+
+    bump.used = 0;
+    in.result = sum;
+}
+
+/**
+ * n copies into std's arena of the first key_count identifiers in turn, a reset after each pass; the sum of each
+ * copy's first byte is the answer. The index wraps rather than i % key_count, so no loop pays a division.
+ */
+static void std_copy(Inputs *in, size_t n) {
+    char *start = arena.mark();
+    uint64_t sum = 0;
+    size_t k = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        Str copy = arena.copy_str((Str){ in.keys[k], in.key_lengths[k] });
+        sum += (unsigned char)copy.data[0];
+        bench::keep(copy.data);
+        k++;
+
+        if (k == in.key_count) {
+            k = 0;
+            arena.reset(start);
+        }
+    }
+
+    arena.reset(start);
+    in.result = sum;
+}
+
+/** The same copies by the bump allocator and memcpy, as std_copy. */
+static void c_copy(Inputs *in, size_t n) {
+    uint64_t sum = 0;
+    size_t k = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        size_t len = in.key_lengths[k];
+        char *copy = bump_alloc(&bump, len, 1);
+        memcpy(copy, in.keys[k], len);
+        sum += (unsigned char)copy[0];
+        bench::keep(copy);
+        k++;
+
+        if (k == in.key_count) {
+            k = 0;
+            bump.used = 0;
+        }
+    }
+
+    bump.used = 0;
+    in.result = sum;
+}
+
+[[bench]] void allocates_nodes() {
+    prepare();
+    harness::measure("Arena make, 16-byte node", std_nodes, "bump allocator (C)", c_nodes);
+    harness::measure("Arena make, 16-byte node", std_nodes, "pmr::monotonic_buffer_resource (C++)", cxx_arena_nodes);
+    harness::measure("Arena make, 16-byte node", std_nodes, "bumpalo Bump::alloc (Rust)", rust_arena_nodes);
+    harness::measure("Arena make, 16-byte node", std_nodes, "FixedBufferAllocator (Zig)", zig_arena_nodes_fixed);
+    harness::measure("Arena make, 16-byte node", std_nodes, "ArenaAllocator (Zig)", zig_arena_nodes);
+}
+
+[[bench]] void copies_identifiers() {
+    prepare();
+    harness::measure("Arena copy_str, identifier", std_copy, "bump allocator and memcpy (C)", c_copy);
+    harness::measure("Arena copy_str, identifier", std_copy, "monotonic_buffer_resource, memcpy (C++)",
+                     cxx_arena_copy);
+    harness::measure("Arena copy_str, identifier", std_copy, "bumpalo alloc_str (Rust)", rust_arena_copy);
+    harness::measure("Arena copy_str, identifier", std_copy, "FixedBufferAllocator dupe (Zig)", zig_arena_copy_fixed);
+    harness::measure("Arena copy_str, identifier", std_copy, "ArenaAllocator dupe (Zig)", zig_arena_copy);
+}
+
+/** The cases of the same-answer test: below one chain, one chain, several chains and two passes over the keys. */
+static const size_t COUNTS[] = { 1, 1024, 5000, 20001 };
+
+/** Checks that each of the `count` loops, named by `names`, gives the answer the first of them gives. */
+static void check_alike(const char *const *names, const Loop *loops, size_t count) {
+    for (size_t c = 0; c < sizeof(COUNTS) / sizeof(COUNTS[0]); c++) {
+        harness::run(loops[0], COUNTS[c]);
+        uint64_t ours = harness::inputs.result;
+
+        for (size_t k = 1; k < count; k++) {
+            harness::run(loops[k], COUNTS[c]);
+            test::checkf(harness::inputs.result == ours, "%s, n %zu: %llu, std %llu", names[k], COUNTS[c],
+                         (unsigned long long)harness::inputs.result, (unsigned long long)ours);
+        }
+    }
+}
+
+[[test]] void allocates_alike() {
+    prepare();
+    const char *names[] = { "std", "bump", "pmr", "bumpalo", "FixedBufferAllocator", "ArenaAllocator" };
+    Loop nodes[] = { std_nodes, c_nodes, cxx_arena_nodes, rust_arena_nodes, zig_arena_nodes_fixed, zig_arena_nodes };
+    Loop copies[] = { std_copy, c_copy, cxx_arena_copy, rust_arena_copy, zig_arena_copy_fixed, zig_arena_copy };
+
+    check_alike(names, nodes, sizeof(nodes) / sizeof(nodes[0]));
+    check_alike(names, copies, sizeof(copies) / sizeof(copies[0]));
+}
