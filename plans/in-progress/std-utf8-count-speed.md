@@ -291,6 +291,17 @@ The variants tried, on 64 KiB of Cyrillic and on 4 KiB:
 | AVX2, 4 × 32 bytes a step (chosen) | 445–448 | 25.4 |
 | AVX2, 8 × 32 bytes a step | 444–446 | 24.9 |
 
+## Implementation Notes
+
+- **`count` chooses by `?:`, as `find_pair` does.** The plan's `## Internal Structure` writes `count` with an `if`; std-text-speed's audit made `find_pair` choose its kernel by one `?:`, and std-string-additions' `rfind_pair` and `find_any` follow it, so `count` is `return s.len >= 32 && kernel_kind() == KERNEL_AVX2 ? count_avx2(s) : portable::count(s);`.
+- **`utf8.cove` also drops its `std::libc::string` import**, whose only use, `memcpy`, moved with the loop into `scan/portable.cove`. Step 2 named only the vector import.
+- **`scan.cove` is not in the plan's file table, but its comment changes**: it said the target files stand in for it "with the same valid_prefix", and they now have the same `count` too. Only comments change there.
+- **The test checks each implementation through one helper, `count_agrees`**, after `validate_agrees`' shape in the same file, so a failure names the implementation (`utf8`, `portable` or `avx2`) and the length. `scan::count_avx2` runs from 32 bytes, its least text, wherever `__builtin_cpu_supports("avx2")` says yes. Mutations checked by hand on 2026-12-07: 64 steps of 128 bytes between flushes fail at 8,193 bytes of ASCII, a mask read one byte early at 33 bytes, and `LAST_BYTES` read one byte early at 9 bytes.
+- **The `## Verification` grep for "16 bytes a step in portable vectors" in `docs/std/text.md` still finds two lines**: `count`'s new cell says "otherwise 16 bytes a step in portable vectors, then 8-byte words", as `## Documentation Impact` gives it, and `ascii::equals_ignore_case`'s cell, which this plan does not touch. The cell the grep was meant to catch, "one pass, 16 bytes a step in portable vectors", is gone.
+- **AArch64 and RISC-V 64.** `cove build --cflag --target=aarch64-linux-gnu` and `--target=riscv64-linux-gnu` of a file that counts "приве́т, world" and a 46-code-point text built, and both printed 14 and 46 under QEMU, as on x86-64.
+- **The comparison.** `make PROFILE=release bench-compare` (2026-12-07, commit ecbb7c8b with only documents uncommitted, Ryzen 9 7900, WSL2, Zig column included); only the six `count 64 KiB Cyrillic` rows went into `docs/performance.md`, as the user decided, with the paragraph comparing Rust LLVM 20 with the 1.97.1 archive moved to this run's `chars().count()` figures, since the rows it quoted were replaced. std took 456 to 477 ns in every column of both flag sets, against simdutf's 473 to 487 (ratios 1.01 to 1.06), `chars().count()`'s 1,819 to 1,965 (3.84 to 4.2 times) and Zig's `utf8CountCodepoints`' 25,311 to 34,466 (55 to 74 times). The Manual row of `## Expected Behaviour` holds: at or faster than simdutf at default flags and with `x86-64-v3`, and about 4 times as fast as `chars().count()`. The std, std -O3 and std clang 22 columns agree within 3%. The short-text figures of `## Addendum: Measurements` were not measured again: `bench/compare` has no short-text count row.
+- **Size.** By std-text-speed's formula, `lib/std` gains 57 lines of code against the budget of 70 plus `TAIL_MASK`'s rows: `utf8.cove` −23, `scan/portable.cove` +37, `scan.x86_64.cove` +43, 3 of them `TAIL_MASK`'s rows, and `scan.aarch64.cove` 0.
+
 ---
 
 ## Notes
