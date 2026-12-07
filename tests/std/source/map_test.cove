@@ -218,7 +218,7 @@ static uint64_t next() {
     test::equal<int>(again.value, 0);
 
     for (int i = 0; i < 100000; i++) {
-        int *v = m.get(i);
+        const int *v = m.get(i);
         test::require(i % 2 == 0 ? v == nullptr : v != nullptr && *v == 2 * i);
     }
 
@@ -273,7 +273,7 @@ static uint64_t next() {
     test::equal<size_t>(m.capacity(), 28);
 
     for (int n = 0; n < 20; n++) {
-        int *v = m.get((Collide){ n });
+        const int *v = m.get((Collide){ n });
         test::require(v != nullptr && *v == n);
     }
 
@@ -432,7 +432,7 @@ static size_t group_of(const Map<Homed, int> *m, int n) {
             held -= model[key] != 0;
             model[key] = 0;
         } else {
-            int *v = m.get(key);
+            const int *v = m.get(key);
             test::require(model[key] == 0 ? v == nullptr : v != nullptr && *v == model[key]);
         }
 
@@ -676,13 +676,26 @@ static String string_of(Str text) {
     m.free();
 }
 
+[[test]] void get_mut_writes_and_finds_nothing_absent() {
+    Map<int, int> m = {};
+    test::succeeded(m.put(1, 10));
+
+    *m.get_mut(1) = 11;
+    test::equal<int>(*m.get(1), 11);
+    test::check(m.get_mut(1) == m.get(1));
+    test::check(m.get_mut(2) == nullptr);
+    test::equal<size_t>(m.len(), 1);
+    m.free();
+}
+
 [[test]] void a_const_map_reads() {
     Map<int, int> m = {};
     test::succeeded(m.put(1, 10));
     const Map<int, int> *c = &m;
     test::equal<size_t>(c.len(), 1);
     test::equal<size_t>(c.capacity(), CAP1);
-    test::equal<int>(*c.get(1), 10);
+    const int *ten = c.get(1);
+    test::equal<int>(*ten, 10);
 
     size_t at = 0;
     Entry<int, int> *e = c.next(&at);

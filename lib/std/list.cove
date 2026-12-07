@@ -78,14 +78,27 @@ impl<T> List<T> {
     /** The elements the list holds before it must grow. */
     size_t capacity() const { return self._cap; }
 
-    /** The elements, null before the first growth; valid until the list grows or is freed. */
-    T *data() const { return self._data; }
+    /** The elements, read-only, null before the first growth; valid until the list grows or is freed. */
+    const T *data() const { return self._data; }
 
-    /** The elements in use as a `Slice`, valid until the list grows or is freed. */
-    Slice<T> as_slice() const { return (Slice<T>){ self._data, self._len }; }
+    /** The elements, writable; valid as `data()` is. */
+    T *data_mut() { return self._data; }
 
-    /** The address of element `i`; only debug builds check that `i < len()`. */
-    T *at(size_t i) const {
+    /** The elements in use as a read-only `Slice`, valid as `data()` is. */
+    Slice<const T> as_slice() const { return (Slice<const T>){ self._data, self._len }; }
+
+    /** The elements in use as a writable `Slice`, valid as `data()` is. */
+    Slice<T> as_slice_mut() { return (Slice<T>){ self._data, self._len }; }
+
+    /** The address of element `i`, read-only; only debug builds check that `i < len()`. */
+    const T *at(size_t i) const {
+        assert(i < self._len);    // debug builds only
+
+        return &self._data[i];
+    }
+
+    /** The address of element `i`, writable; only debug builds check that `i < len()`. */
+    T *at_mut(size_t i) {
         assert(i < self._len);    // debug builds only
 
         return &self._data[i];
@@ -228,8 +241,11 @@ impl<T> List<T> {
         return x;
     }
 
-    /** The address of the last element, or null when empty; valid until the list grows or is freed. */
-    T *last() const { return self._len != 0 ? &self._data[self._len - 1] : nullptr; }
+    /** The address of the last element, read-only, or null when empty; valid as `data()` is. */
+    const T *last() const { return self._len != 0 ? &self._data[self._len - 1] : nullptr; }
+
+    /** The address of the last element, writable, or null when empty; valid as `data()` is. */
+    T *last_mut() { return self._len != 0 ? &self._data[self._len - 1] : nullptr; }
 
     /** Shortens the list to n elements, keeping its capacity; nothing changes when n is len() or more. */
     void truncate(size_t n) {
@@ -299,17 +315,33 @@ impl<T, C> SmallList<T, C> {
     /** The elements the list holds before it must grow: sizeof(C) while inline. */
     size_t capacity() const { return self._cap != 0 ? self._cap : sizeof(C); }
 
-    /** The elements, inline or in the block; valid until the list grows, is freed or, while inline, is moved. */
-    T *data() { return self._cap != 0 ? self._heap : self._small; }
+    /**
+     * The elements, read-only, inline or in the block; valid until the list grows, is freed or, while inline, is
+     * moved.
+     */
+    const T *data() const { return self._cap != 0 ? self._heap : self._small; }
 
-    /** The elements in use as a `Slice`, valid until the list grows, is freed or, while inline, is moved. */
-    Slice<T> as_slice() { return (Slice<T>){ self.data(), self._len }; }
+    /** The elements, writable; valid as `data()` is. */
+    T *data_mut() { return self._cap != 0 ? self._heap : self._small; }
 
-    /** The address of element `i`; only debug builds check that `i < len()`. */
-    T *at(size_t i) {
+    /** The elements in use as a read-only `Slice`, valid as `data()` is. */
+    Slice<const T> as_slice() const { return (Slice<const T>){ self.data(), self._len }; }
+
+    /** The elements in use as a writable `Slice`, valid as `data()` is. */
+    Slice<T> as_slice_mut() { return (Slice<T>){ self.data_mut(), self._len }; }
+
+    /** The address of element `i`, read-only; only debug builds check that `i < len()`. */
+    const T *at(size_t i) const {
         assert(i < self._len);    // debug builds only
 
         return &self.data()[i];
+    }
+
+    /** The address of element `i`, writable; only debug builds check that `i < len()`. */
+    T *at_mut(size_t i) {
+        assert(i < self._len);    // debug builds only
+
+        return &self.data_mut()[i];
     }
 
     /**
@@ -325,7 +357,7 @@ impl<T, C> SmallList<T, C> {
             return (Error){ error::OUT_OF_MEMORY, error::STD };
         }
 
-        void *data, Error e = grow(self._alloc, self.data(), self._len, self._cap, n, sizeof(T), alignof(T));
+        void *data, Error e = grow(self._alloc, self.data_mut(), self._len, self._cap, n, sizeof(T), alignof(T));
 
         if (e.failed()) {
             return e;
@@ -363,7 +395,7 @@ impl<T, C> SmallList<T, C> {
             }
         }
 
-        self.data()[self._len++] = x;
+        self.data_mut()[self._len++] = x;
 
         return (Error){};
     }
@@ -375,7 +407,7 @@ impl<T, C> SmallList<T, C> {
     inline Error extend(Slice<const T> items) {
         if (items.len > self.capacity() - self._len) {
             // Where items starts in the elements, a byte offset below len * sizeof(T) when it is the list's own.
-            size_t own = (uintptr_t)items.data - (uintptr_t)self.data();
+            size_t own = (uintptr_t)items.data - (uintptr_t)self.data_mut();
             Error e = self.grow_for(self._len + items.len);
 
             if (e.failed()) {
@@ -388,7 +420,7 @@ impl<T, C> SmallList<T, C> {
         }
 
         if (items.len != 0) {    // an empty slice's data may be null, which memcpy does not take
-            memcpy(self.data() + self._len, items.data, items.len * sizeof(T));
+            memcpy(self.data_mut() + self._len, items.data, items.len * sizeof(T));
             self._len += (uint32_t)items.len;
         }
 
@@ -410,7 +442,7 @@ impl<T, C> SmallList<T, C> {
             }
         }
 
-        T *p = self.data();
+        T *p = self.data_mut();
         memmove(p + i + 1, p + i, (self._len - i) * sizeof(T));
         p[i] = x;
         self._len++;
@@ -428,7 +460,7 @@ impl<T, C> SmallList<T, C> {
 
         self._len--;
 
-        return self.data()[self._len], true;
+        return self.data_mut()[self._len], true;
     }
 
     /**
@@ -438,7 +470,7 @@ impl<T, C> SmallList<T, C> {
     [[discardable]] T remove(size_t i) {
         assert(i < self._len);    // debug builds only
 
-        T *p = self.data();
+        T *p = self.data_mut();
         T x = p[i];
         self._len--;
         memmove(p + i, p + i + 1, (self._len - i) * sizeof(T));
@@ -453,7 +485,7 @@ impl<T, C> SmallList<T, C> {
     [[discardable]] T swap_remove(size_t i) {
         assert(i < self._len);    // debug builds only
 
-        T *p = self.data();
+        T *p = self.data_mut();
         T x = p[i];
         self._len--;
         p[i] = p[self._len];
@@ -461,8 +493,11 @@ impl<T, C> SmallList<T, C> {
         return x;
     }
 
-    /** The address of the last element, or null when empty; valid as data() is. */
-    T *last() { return self._len != 0 ? &self.data()[self._len - 1] : nullptr; }
+    /** The address of the last element, read-only, or null when empty; valid as `data()` is. */
+    const T *last() const { return self._len != 0 ? &self.data()[self._len - 1] : nullptr; }
+
+    /** The address of the last element, writable, or null when empty; valid as `data()` is. */
+    T *last_mut() { return self._len != 0 ? &self.data_mut()[self._len - 1] : nullptr; }
 
     /** Shortens the list to n elements, keeping its capacity; nothing changes when n is len() or more. */
     void truncate(size_t n) {
@@ -483,7 +518,7 @@ impl<T, C> SmallList<T, C> {
                 return e;
             }
 
-            T *p = self.data();
+            T *p = self.data_mut();
 
             for (size_t i = self._len; i < n; i++) {
                 p[i] = value;

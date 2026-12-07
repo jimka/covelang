@@ -105,7 +105,7 @@ static bool counts_from_ten(const int *items, size_t n) {
 }
 
 /** Whether the elements of `s` are the n ints at `want`, in order. */
-static bool holds(Slice<int> s, const int *want, size_t n) {
+static bool holds(Slice<const int> s, const int *want, size_t n) {
     if (s.len != n) {
         return false;
     }
@@ -211,11 +211,91 @@ static bool points_into(const void *p, const void *object, size_t size) {
     v.free();
 }
 
+[[test]] void at_mut_checks_its_index() {
+    List<int> v = {};
+    test::succeeded(v.reserve(8));
+
+    if (test::debug_checks()) {
+        test::expect_abort("at_mut: assertion failed: i < self._len");
+    }
+
+    (void)v.at_mut(v.len());
+    v.free();
+}
+
+// The plain accessors are const and read-only, their _mut twins writable (docs/std/README.md).
+[[test]] void a_const_list_reads_and_a_list_writes() {
+    List<int> v = {};
+    test::succeeded(v.push(3));
+    test::succeeded(v.push(1));
+    test::succeeded(v.push(2));
+    const List<int> *c = &v;
+
+    test::equal<int>(*c.at(1), 1);
+    test::equal<int>(c.data()[2], 2);
+    test::equal<int>(*c.last(), 2);
+
+    Slice<const int> ro = c.as_slice();
+    test::check(ro.data == v.data());
+    test::equal<size_t>(ro.len, 3);
+
+    *v.at_mut(1) = 7;
+    test::equal<int>(*c.at(1), 7);
+
+    v.data_mut()[0] = 9;
+    *v.last_mut() = 4;
+    int edited[] = { 9, 7, 4 };
+    test::check(holds(c.as_slice(), edited, 3));
+
+    Slice<int> rw = v.as_slice_mut();
+    *rw.at(2) = 5;
+    test::equal<size_t>(rw.len, 3);
+    test::equal<int>(*c.at(2), 5);
+
+    List<int> e = {};
+    test::check(e.data() == nullptr);
+    test::check(e.data_mut() == nullptr);
+    test::equal<size_t>(e.as_slice().len, 0);
+    test::check(e.last_mut() == nullptr);
+    v.free();
+}
+
+[[test]] void a_const_small_list_reads_inline_and_on_the_heap() {
+    SmallList<int, Cap4> s = {};
+    const SmallList<int, Cap4> *c = &s;
+
+    for (int i = 1; i <= 3; i++) {
+        test::succeeded(s.push(i));
+    }
+
+    test::equal<int>(*c.at(2), 3);
+    test::check(points_into(c.data(), &s, sizeof(s)));
+    test::check(c.data() == s.data_mut());
+    test::equal<size_t>(c.as_slice().len, 3);
+    test::equal<int>(*c.last(), 3);
+
+    *s.at_mut(0) = 10;
+    *s.last_mut() = 12;
+    s.data_mut()[1] = 11;
+    test::check(counts_from_ten(c.data(), 3));
+
+    test::succeeded(s.push(13));
+    test::succeeded(s.push(14));
+    test::check(!points_into(c.data(), &s, sizeof(s)));
+    test::equal<int>(*c.at(4), 14);
+
+    Slice<int> rw = s.as_slice_mut();
+    *rw.at(4) = 15;
+    test::equal<size_t>(rw.len, 5);
+    test::equal<int>(*c.last(), 15);
+    s.free();
+}
+
 [[test]] void a_list_of_structs() {
     List<Point> points = {};
     test::succeeded(points.push((Point){ 1, 2 }));
 
-    points.at(0).y = 5;
+    points.at_mut(0).y = 5;
     test::equal<int>(points.data()[0].x, 1);
     test::equal<int>(points.data()[0].y, 5);
 
@@ -668,12 +748,12 @@ static List<int> zero_to_three() {
     test::check(e.data() == nullptr);
 
     List<int> v = zero_to_three();
-    test::succeeded(v.extend(v.as_slice().as_const()));
+    test::succeeded(v.extend(v.as_slice()));
     const int doubled[] = { 0, 1, 2, 3, 0, 1, 2, 3 };
     test::check(holds(v.as_slice(), doubled, 8));
     test::equal<size_t>(v.capacity(), 8);
 
-    test::succeeded(v.extend(v.as_slice().slice(6, 8).as_const()));
+    test::succeeded(v.extend(v.as_slice().slice(6, 8)));
     const int ten[] = { 0, 1, 2, 3, 0, 1, 2, 3, 2, 3 };
     test::check(holds(v.as_slice(), ten, 10));
     test::equal<size_t>(v.capacity(), 16);    // grow_for(10): twice 8
@@ -688,11 +768,11 @@ static List<int> zero_to_three() {
     const int four[] = { 0, 1, 2, 3 };
     test::succeeded(m.extend((Slice<const int>){ four, 4 }));
     uintptr_t before = (uintptr_t)m.data();    // an integer, since the block it names is freed by the growth
-    test::succeeded(m.extend(m.as_slice().as_const()));
+    test::succeeded(m.extend(m.as_slice()));
     test::check((uintptr_t)m.data() != before);
     test::check(holds(m.as_slice(), doubled, 8));
     before = (uintptr_t)m.data();
-    test::succeeded(m.extend(m.as_slice().slice(6, 8).as_const()));
+    test::succeeded(m.extend(m.as_slice().slice(6, 8)));
     test::check((uintptr_t)m.data() != before);
     test::check(holds(m.as_slice(), ten, 10));
     m.free();
@@ -760,7 +840,7 @@ static List<int> zero_to_three() {
     test::check(points_into(s.data(), &s, sizeof(s)));
     test::equal<size_t>(s.capacity(), 4);
 
-    test::succeeded(s.extend(s.as_slice().as_const()));    // its own inline elements, found again on the heap
+    test::succeeded(s.extend(s.as_slice()));    // its own inline elements, found again on the heap
     const int doubled[] = { 0, 1, 2, 3, 0, 1, 2, 3 };
     test::check(holds(s.as_slice(), doubled, 8));
     test::check(!points_into(s.data(), &s, sizeof(s)));

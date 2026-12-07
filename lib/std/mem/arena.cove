@@ -263,11 +263,17 @@ impl<T> Builder<T> {
         return (Builder<T>){ data, 0, (size_t)(arena._end - (char *)data) / sizeof(T), arena };
     }
 
-    /** The elements, valid until a reset to a mark from before start, or release. */
-    T *data() const { return self._data; }
+    /** The elements, read-only, valid until a reset to a mark from before start, or release. */
+    const T *data() const { return self._data; }
 
-    /** The elements pushed as a `Slice`, valid as `data()` is. */
-    Slice<T> as_slice() const { return (Slice<T>){ self._data, self._len }; }
+    /** The elements, writable; valid as `data()` is. */
+    T *data_mut() { return self._data; }
+
+    /** The elements pushed as a read-only `Slice`, valid as `data()` is. */
+    Slice<const T> as_slice() const { return (Slice<const T>){ self._data, self._len }; }
+
+    /** The elements pushed as a writable `Slice`, valid as `data()` is. */
+    Slice<T> as_slice_mut() { return (Slice<T>){ self._data, self._len }; }
 
     /** The number of elements pushed. */
     size_t len() const { return self._len; }

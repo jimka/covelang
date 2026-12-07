@@ -61,10 +61,13 @@ impl<T> Pool<T> {
     size_t len() const { return self._len; }
 
     /**
-     * The address of h's item, valid until an add grows the slots or the pool is freed. Only debug builds check that h
-     * names a slot; a stale handle gives whatever lives there now.
+     * The address of h's item, read-only, valid until an add grows the slots or the pool is freed. Only debug builds
+     * check that h names a slot; a stale handle gives whatever lives there now.
      */
-    T *at(Handle<T> h) const { return &self._slots.at((size_t)h._id - 1)._item; }
+    const T *at(Handle<T> h) const { return &self._slots.at((size_t)h._id - 1)._item; }
+
+    /** The address of h's item, writable; valid and checked as for `at`. */
+    T *at_mut(Handle<T> h) { return &self._slots.at_mut((size_t)h._id - 1)._item; }
 
     /**
      * Puts x in the slot removed last, else in a new one, and returns its handle; the null handle, an Error and no
@@ -76,7 +79,7 @@ impl<T> Pool<T> {
         // id - 1 in size_t: the null id 0 becomes SIZE_MAX, so one compare skips both an empty free list and an id
         // that a write through a stale handle left out of range.
         if ((size_t)id - 1 < self._slots.len()) {
-            Slot<T> *slot = self._slots.data() + (id - 1);
+            Slot<T> *slot = self._slots.data_mut() + (id - 1);
             self._free = slot._next;    // before x overwrites the link
             slot._item = x;
         } else {
@@ -100,7 +103,7 @@ impl<T> Pool<T> {
 
     /** Puts h's slot first on the free list, so h and its copies are stale; only debug builds check h's range. */
     void remove(Handle<T> h) {
-        self._slots.at((size_t)h._id - 1)._next = self._free;
+        self._slots.at_mut((size_t)h._id - 1)._next = self._free;
         self._free = h._id;
         self._len--;
     }

@@ -47,11 +47,11 @@ import std::test;
         test::succeeded(small.push(i));
     }
 
-    Slice<int> from_list = v.as_slice();
+    Slice<const int> from_list = v.as_slice();
     test::check(from_list.data == v.data());
     test::equal<size_t>(from_list.len, 3);
 
-    Slice<int> from_small = small.as_slice();
+    Slice<const int> from_small = small.as_slice();
     test::check(from_small.data == small.data());
     test::equal<size_t>(from_small.len, 3);
 
@@ -61,7 +61,7 @@ import std::test;
     b.push(1);
     b.push(2);
 
-    Slice<int> from_builder = b.as_slice();
+    Slice<const int> from_builder = b.as_slice();
     test::check(from_builder.data == b.data());
     test::equal<size_t>(from_builder.len, 2);
     b.finish();
