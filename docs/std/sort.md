@@ -154,7 +154,7 @@ compiler inlines where it sees its body:
   checked only in debug builds; up to `n` is faster. It never allocates, so a caller that sorts often can keep one buffer, or take
   one from an `Arena`.
 - The order is `<`: a `const char *` or any other object pointer sorts by address, not by the text it points to.
-  Sort `Str` views (`string::view(p)`) to order C strings by their bytes.
+  Sort `Str` views (`p.to_str()`) to order C strings by their bytes; `String`s sort with `sort::sort<String>`.
 - A comparator is negative, 0 or positive as its first argument orders before, with or after its second, as `qsort`'s
   and `ops::Ord`'s `compare` are; `sort_with` reads only whether it is negative, `search_with` also whether it is 0.
   Write `(a > b) - (a < b)`, not `a - b`, which overflows for ints far apart.

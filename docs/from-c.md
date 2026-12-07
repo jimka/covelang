@@ -188,6 +188,10 @@ Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explai
 | `char *buf` grown with `malloc`, `realloc` and `strcat` | `String` with `append`, or `string::Builder`, whose appends keep the first failure for one check at the end, `import std::string;` | [The standard library](rationale.md#the-standard-library) |
 | `snprintf` into a buffer grown by hand, or `open_memstream` and `fprintf` | `b.printf(format, …)` on a `string::Builder`, checked once with `b.error()`, with `import std::fmt;` | [The standard library](rationale.md#the-standard-library) |
 | `strncmp(s, p, strlen(p)) == 0` | `s.starts_with(p)` on a `Str` | [The standard library](rationale.md#the-standard-library) |
+| `strrchr(s, c)` or `memrchr(s, c, n)` | `s.rfind_byte(c)` on a `Str` | [The standard library](rationale.md#the-standard-library) |
+| `strpbrk(s, set)` or `strcspn(s, set)` | `s.find_any(set)` on a `Str` | [The standard library](rationale.md#the-standard-library) |
+| `strdup(s)` | `String t, Error e = String::from(s.to_str(), nullptr);` | [The standard library](rationale.md#the-standard-library) |
+| `strlen(p)` to view a C string | `p.to_str()` | [The standard library](rationale.md#the-standard-library) |
 | A C file run with `tcc -run`, or a shell script that compiles and runs one | `#!/usr/bin/env -S cove run` as its first line, and `chmod +x` | [Scripts](rationale.md#scripts) |
 | `isdigit((unsigned char)c)` | `ascii::is_digit(c)`, `import std::text::ascii;` | [The standard library](rationale.md#the-standard-library) |
 | `-1` and `errno`, or a result through a pointer and an error code | `int n, Error e = f(…);` and `e.failed()`, `import std::error;` | [The standard library](rationale.md#the-standard-library) |

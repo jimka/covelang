@@ -9,7 +9,8 @@ struct, so a short `String` allocates nothing. A longer one takes a block from a
 [`Builder`](#builder) builds text by appending: it keeps its first failure, so its appends return nothing and the
 failure is read once at the end. [`Writer`](#writer) is the interface bytes are written through, which a builder,
 [`io::FileWriter`](io.md#buffered-writes-filewriter) and a type of your own share. [std::io](io.md)'s writes take a
-`Str`, and its `read_line` returns one.
+`Str`, and its `read_line` returns one. A C string becomes a view with `p.to_str()`, on any `char *` or
+`const char *`, such as `argv[1].to_str()`.
 `import std::string;` gives these names as `string::name`. It passes on `size_t`, unqualified and as `string::size_t`,
 and `std::error`'s `Error`, as `string::Error`, through `import std::error { Error };` and the export list
 `export { size_t, Error };` (spec 2.2).
@@ -57,12 +58,13 @@ int main() {
 | `size_t` | `stddef.h`'s own, passed on |
 | `Error` | `std::error`'s `Error`, passed on: the result of every growth |
 
-Every function and method of `Str` and `String` but `find`, `reserve` and `append_growing` is written `inline`, a hint (spec 7.5): what to
-inline is the C compiler's choice. The costs are the work of each one's body.
+Every function and method of `Str` and `String` but `find`, `rfind`, `reserve` and `append_growing` is written `inline`,
+a hint (spec 7.5): what to inline is the C compiler's choice. The costs are the work of each one's body.
 
 | Function | Does | Cost |
 | --- | --- | --- |
 | `view(text)` | the view of the C string `text`, `(Str){ text, strlen(text) }`, for C strings; a literal converts by itself | `strlen`, folded to a constant for a literal at `-O1` and above |
+| `p.to_str()` | on a `char *` or `const char *` that is not null: the same view as `view(p)`, written as a method | `strlen` |
 
 Methods of `Str`:
 
@@ -74,7 +76,10 @@ Methods of `Str`:
 | `slice(start, end)` | bytes `start` to `end`; needs `start <= end <= len`, unchecked | an add and a subtract |
 | `starts_with(p)`, `ends_with(p)` | prefix or suffix test | a compare, then `memcmp` when `p` is not empty |
 | `find_byte(c)` | index of the first `c`, or `NOT_FOUND` | a test of the length, then `memchr` |
+| `rfind_byte(c)` | index of the last `c`, or `NOT_FOUND` | a test of the length, then the C library's `memrchr` |
 | `find(needle)` | index of the first match, or `NOT_FOUND`; an empty needle is found at 0 | `memchr` for the first byte, then for the rarest byte of a rarest pair, by memchr's ranks, while its candidates are far apart; then 64 starts a step on the pair, in AVX2 when the processor has it, else portable vectors, on x86-64 a test of its features, which the runtime library reads once at startup, per pair search unless the flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`, which make it the kernel the flags enable; a word compare at each candidate; worst case `len * needle.len` |
+| `rfind(needle)` | index of the last match, or `NOT_FOUND`; an empty needle is found at `len` | `find`'s, from the end: `memrchr` for the last byte, then for the rarest byte of the rarest pair while its candidates are far apart, counted from the end; then 64 starts a step on the pair from the end, chosen as `find`'s is; worst case `len * needle.len` |
+| `find_any(bytes)` | index of the first byte equal to any byte of `bytes`, or `NOT_FOUND`; an empty `bytes` finds nothing, one byte is `find_byte` | on x86-64, below 32 bytes of text and up to 16 bytes of set, SSE4.2's `pcmpestri` (texts of 16 to 31 bytes only from 4 bytes of set); otherwise up to 3 bytes compared one by one and more by nibble tables built per call, 16 to 128 bytes a step, with AVX2; each chosen by the flags, or asked of the processor where they leave it open, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`; else portable vectors for up to 3 bytes and a byte loop over a bitmap |
 | `contains(needle)` | `find(needle) != NOT_FOUND` | `find` |
 | `cut(sep)` | before, after, found: `Str key, Str value, bool found = line.cut("=");` | `find` |
 
@@ -84,17 +89,21 @@ rarest in typical text, ported from the Rust crate `memchr`, until candidates co
 average, when the pair search takes the rest, 64 starts a step. On x86-64 that search runs in AVX2 when the processor
 has it, asked per call unless the flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`
 ([Instruction sets](../build.md#instruction-sets)); elsewhere, and below AVX2, it is `std::string::search::portable`'s
-16-byte vectors, which any target may import itself.
+16-byte vectors, which any target may import itself. `rfind` is the same search from the end, through the leaf's
+`rfind_pair`, and `find_any` is the leaf's `find_any`.
 
 `<`, `<=`, `>` and `>=` on two `Str` values order them as `compare` does, through `impl ops::Ord for Str`
 ([std::ops](ops.md)), so `sort::sort<Str>` sorts views ([std::sort](sort.md)); `==` and `!=` compare bytes as `equals`
-does, through `impl ops::Eq` for `Str` and for `String`, so both can key a [map](map.md).
+does, through `impl ops::Eq` for `Str` and for `String`, so both can key a [map](map.md). `<` orders two `String`s too,
+through `impl ops::Ord for String`, so `sort::sort<String>` sorts them as their views sort.
 
 Methods of `String`:
 
 | Method | Does | Cost | Result |
 | --- | --- | --- | --- |
 | `String::make(alloc)` | an empty `String` that allocates from `alloc`; null means `mem::heap` | a copy; a 32-byte store | must use |
+| `String::from(text, alloc)` | a `String` holding a copy of `text`, and an `Error`: inline up to 22 bytes, else from `alloc`, exactly `text.len + 1` bytes; on `OUT_OF_MEMORY` an empty `String` that holds no block | a compare, then `memcpy` and the terminator; past 22 bytes `reserve` first | must use |
+| `a.compare(&b)` | negative, 0 or positive as `a` orders before, with or after `b` by bytes, a prefix first, as `Str`'s `compare`; what `<` calls | each string's pointer and length picked by masks, not a branch, then 8 bytes a step as byte-swapped words | must use |
 | `len()`, `capacity()` | bytes in use; bytes held before it must grow | a test of bit 0 of `_alloc` and a read | must use |
 | `data()` | the bytes, null-terminated | a test of bit 0 of `_alloc`, and a read once on the heap | must use |
 | `as_str()` | a view of the bytes in use | as `data()` and `len()` | must use |
@@ -143,7 +152,8 @@ Methods of `String`:
   that succeeds `s.append(s.as_str())` cannot grow.
 - `std::string` and `std::libc::string` both bind `string`, so a file that needs both writes
   `import std::libc::string as cstring;`.
-- The methods' names are taken on `Str` and `String` in every program that contains `std::string` (spec 3.2).
+- The methods' names are taken on `Str` and `String` in every program that contains `std::string` (spec 3.2), and
+  `to_str` on `char *` and `const char *`.
 - A literal converts to `Str` where one is wanted ([spec 7.7](../spec.md#77-string-literals-as-str)), with every
   byte, `\0` included, and no `strlen`. `view` is for C strings. `Str s = { "abc" };` is a brace list of `Str`'s
   fields, with length 0; write `Str s = "abc";`.
@@ -171,9 +181,20 @@ Methods of `String`:
   string that grows once takes the same memory, and strings built from pieces take 4 to 9% less. The rounding is a
   constant, not a question to the allocator, so with another allocator it only adds up to 15 bytes. `reserve(n)` stays
   exact.
-- `std::string` has no `import c` line: its headers come through `std::libc::<topic>` modules, as for
-  [std::io](io.md). It imports `std::error`, whose `Error` it passes on, `std::mem` and `std::list`, whose `grow`
-  `reserve` calls.
+- `std::string` has no `import c` line of its own: its headers come through `std::libc::<topic>` modules, as for
+  [std::io](io.md). It imports `std::error`, whose `Error` it passes on, `std::mem`, `std::list`, whose `grow`
+  `reserve` calls, and its leaf `std::string::search`. On x86-64 that leaf imports `nmmintrin.h`, for `find_any`'s
+  `pshufb` and `pcmpestri`, which vector types cannot write; libclang reads it for every program that imports
+  `std::string`, so a first `cove check` of a file importing only `std::string` takes 0.59 s with the release `cove`
+  instead of 0.31, and 2.9 s instead of 2.0 with the debug one; once the header cache holds it, the check takes the
+  same time as before, 0.05 s (measured 2026-12-07, Ryzen 9 7900). `immintrin.h`, nine times the size, made it 2.7 to
+  4.8 s.
+- `String`'s `compare` reads the first 8 bytes of each string even when it is shorter, so every `String` has at
+  least 8 bytes of storage behind it: 23 inline, and every block a `String` holds has more than `INLINE_CAPACITY`
+  bytes, which is why `Builder::finish()` copies the text of a smaller block inline. Picking the layout by masks
+  rather than by `as_str()`'s branch, which a sort of mixed lengths mispredicts half the time, and comparing words
+  rather than calling `memcmp`, made `sort::sort<String>` of 100,000 random strings take 5.25 ms instead of 9.3 to
+  10.0, in plan `std-string-additions`'s measurements (2026-12-06, Ryzen 9 7900).
 
 ## Builder
 
@@ -202,7 +223,7 @@ Methods of `Builder`:
 | `grow(n)` | the growth path of `append`, `append_byte` and `spare`, public only because they are `inline` (spec 7.5); call those instead | a call; `reserve` of the largest of the needed length, twice the capacity and 48, rounded up as `String`'s growth is | must use |
 | `clear()` | empties the builder, keeping its block or buffer, and clears the failure | inline; two stores | |
 | `free()` | gives back a block the builder owns, never a caller's buffer, and leaves it empty with the same allocator and no failure | inline; a test, the allocator's `free` of an owned block, and a 40-byte store | |
-| `finish()` | the text as a `String`, and the failure; the builder is left empty with the same allocator | a call; a block the builder owns becomes the `String`'s, with no copy; a text in a caller's buffer is copied, inline up to 22 bytes | must use |
+| `finish()` | the text as a `String`, and the failure; the builder is left empty with the same allocator | a call; a block the builder owns of more than 22 bytes becomes the `String`'s, with no copy; a text in a caller's buffer, or in a smaller block, which `reserve` can give, is copied by `String::from`, inline up to 22 bytes | must use |
 | `writer()` | this builder behind the `Writer` interface | a call; returns two words | must use |
 
 Each append that does not fit grows the block, as `String::append` grows: to the largest of the needed length, twice
@@ -306,8 +327,12 @@ clang 18 and glibc 2.39.
 - **Reserve.** When the length is known beforehand, one `reserve(n)` allocates exactly `n + 1` bytes, and the
   appends after it do not grow.
 - **A scratch string, copied exactly.** To keep each string you build, build it in one reused scratch `String`,
-  then copy it with `reserve(scratch.len())` and one `append`: for a million kept strings built from pieces, 20%
+  then copy it with `String::from(scratch.as_str(), alloc)`: for a million kept strings built from pieces, 20%
   less memory and 1.15 to 1.2 times as fast as building each one in place.
+- **Sorting strings.** `sort::sort<String>` of 100,000 strings took 5.25 ms on random ones of 1 to 32 bytes, against
+  5.96 for Rust's `sort_unstable` on a `Vec<String>`, and 7.38 against 6.66 on identifiers of 9 to 29 bytes that share
+  prefixes; `sort::sort<Str>` of views into the strings' bytes took 4.96 to 5.60, level with Rust's `Vec<&str>` (5.41
+  and 5.28), in plan `std-string-additions`'s measurements (2026-12-06, Ryzen 9 7900).
 - **An arena.** `String::make(&from_arena)`, with the `Allocator` of a [std::mem](mem.md) arena that is reset after each
   unit of work: an allocation moves a pointer and `free()` gives back only the latest block. No string may be used after
   the reset.
@@ -326,11 +351,9 @@ The scratch copy:
 ```cove
     scratch.clear();
     // … scratch.append(piece) for each piece, each result checked …
-    String kept = {};
+    String kept, Error e = String::from(scratch.as_str(), nullptr);
 
-    if (kept.reserve(scratch.len()).failed() || kept.append(scratch.as_str()).failed()) {
-        kept.free();
-
-        return false;
+    if (e.failed()) {
+        return false;    // kept holds no block
     }
 ```

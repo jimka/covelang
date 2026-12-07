@@ -2,17 +2,19 @@
 
 `make bench-compare` measures the standard library against the C library, C++, Rust and Zig doing the same work: sorting
 100,000 ints, by `<`, by a comparator and stably, map lookups and inserts, formatting and parsing numbers, hashing,
-CRC-32, UTF-8 validation and counting, substring search, building strings, arena allocation and string copies, list
-insert, remove and extend, and writing lines to a file. Each comparison sets one std function against one contender,
-timed by the same clock on the same inputs, and the table gives both times and their ratio. The figures below are one
-run of it, pasted whole, but for the `sort::sort_with` rows, from a later run the same day, the `Builder` and `Arena`
-rows, from two runs the next day, and the rows of ASCII with an é every 1 KiB and of "tehn", from a run on 2026-12-07 at
-commit 61e15857, after plan `std-text-speed` changed `utf8::validate` and `Str::find`, the `list` rows, from a run on
-2026-12-07 at commit a7bd8928, after plan `std-list-operations` added them, the `sort::sort_stable` rows, from a run on
-2026-12-07 at commit 77d56624, after plan `std-stable-sort` added them, and the `FileWriter`, `File::write_line` and
-`Builder printf, FileWriter write` rows, from a run on 2026-12-07 at commit 13a2fcd8, after plan `std-io-str` added
-them, each on the same machine and setup with its functions added. The other validation and search rows predate plan
-`std-text-speed`, so they show std as it was before it.
+CRC-32, UTF-8 validation and counting, substring search forwards and backwards, finding any of a set of bytes, building
+strings, arena allocation and string copies, list insert, remove and extend, and writing lines to a file. Each
+comparison sets one std function against one contender, timed by the same clock on the same inputs, and the table gives
+both times and their ratio. The figures below are one run of it, pasted whole, but for the `sort::sort_with` rows, from
+a later run the same day, the `Builder` and `Arena` rows, from two runs the next day, and the rows of ASCII with an é
+every 1 KiB and of "tehn", from a run on 2026-12-07 at commit 61e15857, after plan `std-text-speed` changed
+`utf8::validate` and `Str::find`, the `list` rows, from a run on 2026-12-07 at commit a7bd8928, after plan
+`std-list-operations` added them, the `sort::sort_stable` rows, from a run on 2026-12-07 at commit 77d56624, after plan
+`std-stable-sort` added them, the `FileWriter`, `File::write_line` and `Builder printf, FileWriter write` rows, from a
+run on 2026-12-07 at commit 13a2fcd8, after plan `std-io-str` added them, and the `rfind` and `find any` rows, from a
+run on 2026-12-07 at commit a8ab224d, after plan `std-string-additions` added them, each on the same machine and setup
+with its functions added. The other validation and search rows predate plan `std-text-speed`, so they show std as it was
+before it.
 
 ## Results
 
@@ -169,6 +171,18 @@ default
 | find "tehn" 64 KiB | memchr::memmem (Rust) | 582.92 ±1.5% | 594.77 ±0.6% | 592.29 ±2.0% | 815.27 ±2.1% | 1059.33 ±1.3% | 1.4 | 1.32 | 1.35 | 1.83 |
 | find "tehn" 64 KiB | str::find (Rust) | 579.99 ±1.0% | 589.48 ±1.3% | 582.14 ±0.5% | 15756.26 ±1.4% | 15477.95 ±1.6% | 27.2 | 27.5 | 26.6 | 27 |
 | find "tehn" 64 KiB | mem.find (Zig) | 578.73 ±0.8% | 569.79 ±1.1% | 590.14 ±1.4% | 18557.29 ±1.2% | – | 32.1 | 32.2 | 31.8 | – |
+| rfind "tehn" 64 KiB | string_view::rfind (C++) | 723.22 ±1.0% | 717.48 ±1.2% | 728.64 ±0.3% | 119131.87 ±1.7% | – | 165 | 169 | 163 | – |
+| rfind "tehn" 64 KiB | memchr::memmem::rfind (Rust) | 729.42 ±1.8% | 725.68 ±3.2% | 730.24 ±1.7% | 31014.02 ±1.0% | 27096.08 ±4.2% | 42.5 | 34.9 | 35.7 | 36 |
+| rfind "tehn" 64 KiB | str::rfind (Rust) | 726.59 ±0.5% | 724.08 ±0.7% | 733.35 ±0.8% | 21958.17 ±2.4% | 21860.72 ±4.3% | 30.2 | 25.4 | 31 | 29.6 |
+| rfind "tehn" 64 KiB | mem.findLast (Zig) | 727.92 ±1.5% | 726.32 ±0.5% | 733.33 ±0.5% | 120610.94 ±1.7% | – | 166 | 167 | 148 | – |
+| find any of "xyz" 64 KiB | strcspn (C) | 697.57 ±1.7% | 700.68 ±2.7% | 691.23 ±0.5% | 2530.59 ±2.3% | – | 3.63 | 3.57 | 3.61 | – |
+| find any of "xyz" 64 KiB | string_view::find_first_of (C++) | 695.73 ±0.6% | 711.44 ±9.9% | 697.34 ±7.7% | 121194.86 ±1.9% | – | 174 | 189 | 170 | – |
+| find any of "xyz" 64 KiB | memchr::memchr3 (Rust) | 705.60 ±2.1% | 709.92 ±3.1% | 701.05 ±2.6% | 641.34 ±1.8% | 650.56 ±1.1% | 0.909 | 0.915 | 0.907 | 0.913 |
+| find any of "xyz" 64 KiB | mem.findAny (Zig) | 691.61 ±0.8% | 706.95 ±0.6% | 695.04 ±0.8% | 52775.35 ±0.6% | – | 76.3 | 75.2 | 68 | – |
+| find any of 8 bytes 64 KiB | strcspn (C) | 1336.28 ±4.1% | 1347.23 ±7.1% | 1329.24 ±5.1% | 2554.78 ±2.8% | – | 1.91 | 1.92 | 1.95 | – |
+| find any of 8 bytes 64 KiB | string_view::find_first_of (C++) | 1401.89 ±5.5% | 1464.69 ±2.4% | 1320.11 ±5.0% | 121749.84 ±1.7% | – | 86.8 | 92.3 | 91.7 | – |
+| find any of 8 bytes 64 KiB | position over a table (Rust) | 1357.10 ±5.7% | 1398.98 ±4.2% | 1454.62 ±1.4% | 13915.46 ±2.7% | 27407.59 ±1.9% | 10.3 | 19.5 | 9.63 | 19.4 |
+| find any of 8 bytes 64 KiB | mem.findAny (Zig) | 1305.97 ±4.6% | 1422.50 ±4.6% | 1461.61 ±5.4% | 119219.62 ±1.1% | – | 91.3 | 82.3 | 84.7 | – |
 
 x86-64-v3
 
@@ -308,36 +322,49 @@ x86-64-v3
 | find "tehn" 64 KiB | memchr::memmem (Rust) | 586.62 ±1.3% | 581.82 ±1.0% | 574.46 ±1.5% | 791.42 ±1.6% | 833.40 ±1.2% | 1.35 | 1.29 | 1.34 | 1.4 |
 | find "tehn" 64 KiB | str::find (Rust) | 572.79 ±0.5% | 576.89 ±1.3% | 561.50 ±0.8% | 15362.18 ±1.5% | 15338.39 ±2.5% | 26.8 | 27.6 | 28.1 | 26.8 |
 | find "tehn" 64 KiB | mem.find (Zig) | 584.07 ±1.4% | 577.87 ±1.0% | 547.92 ±1.5% | 112916.74 ±0.5% | – | 193 | 194 | 200 | – |
+| rfind "tehn" 64 KiB | string_view::rfind (C++) | 823.41 ±1.7% | 804.04 ±1.4% | 805.01 ±1.7% | 122722.08 ±1.5% | – | 149 | 147 | 147 | – |
+| rfind "tehn" 64 KiB | memchr::memmem::rfind (Rust) | 827.26 ±0.7% | 841.85 ±5.5% | 807.40 ±3.1% | 26039.26 ±2.9% | 25368.97 ±3.0% | 31.5 | 31 | 31.8 | 31.4 |
+| rfind "tehn" 64 KiB | str::rfind (Rust) | 835.09 ±2.0% | 807.41 ±2.3% | 807.07 ±0.9% | 22417.60 ±3.9% | 24892.98 ±1.4% | 26.8 | 28.2 | 27.5 | 30.6 |
+| rfind "tehn" 64 KiB | mem.findLast (Zig) | 803.84 ±1.4% | 806.83 ±0.6% | 806.93 ±0.6% | 108298.92 ±1.4% | – | 135 | 134 | 134 | – |
+| find any of "xyz" 64 KiB | strcspn (C) | 690.95 ±0.9% | 693.31 ±4.3% | 753.18 ±1.1% | 2567.14 ±3.4% | – | 3.72 | 3.58 | 3.33 | – |
+| find any of "xyz" 64 KiB | string_view::find_first_of (C++) | 701.90 ±1.8% | 698.36 ±2.8% | 751.14 ±1.0% | 119424.52 ±2.2% | – | 170 | 173 | 159 | – |
+| find any of "xyz" 64 KiB | memchr::memchr3 (Rust) | 700.84 ±2.3% | 701.61 ±0.8% | 849.70 ±12.3% | 648.88 ±3.1% | 653.95 ±2.6% | 0.926 | 0.92 | 0.804 | 0.933 |
+| find any of "xyz" 64 KiB | mem.findAny (Zig) | 694.83 ±1.1% | 704.50 ±3.2% | 753.12 ±1.7% | 47310.40 ±1.5% | – | 68.1 | 74.2 | 62.8 | – |
+| find any of 8 bytes 64 KiB | strcspn (C) | 1395.47 ±6.0% | 1347.44 ±2.4% | 1502.69 ±3.4% | 2617.05 ±2.4% | – | 1.88 | 1.91 | 1.74 | – |
+| find any of 8 bytes 64 KiB | string_view::find_first_of (C++) | 1333.03 ±4.8% | 1448.87 ±4.5% | 1454.33 ±3.5% | 118979.61 ±1.7% | – | 89.3 | 84.3 | 82.8 | – |
+| find any of 8 bytes 64 KiB | position over a table (Rust) | 1429.10 ±2.0% | 1421.90 ±4.6% | 1485.90 ±3.4% | 27276.66 ±1.2% | 15607.31 ±2.5% | 19.1 | 19.2 | 18.1 | 11.6 |
+| find any of 8 bytes 64 KiB | mem.findAny (Zig) | 1420.72 ±3.9% | 1407.21 ±3.6% | 1434.61 ±2.3% | 116793.09 ±3.8% | – | 82.2 | 86.7 | 79.5 | – |
 
 ## Contenders
 
 | Contender | Version | Where its code comes from | Chooses instructions at run time |
 | --- | --- | --- | --- |
 | glibc's `qsort`, `snprintf`, `strtoll`, `strtod` and `memmem` | glibc 2.39 | precompiled library | no: one implementation each, none an IFUNC |
+| glibc's `strcspn` | glibc 2.39 | precompiled library | yes: an IFUNC, here its SSE4.2 version, `pcmpistri` over 16 bytes a step |
 | glibc's `fwrite`, `fputs`, `fputc` and `fprintf` over a stream with a 64 KiB `setvbuf` buffer | glibc 2.39 | precompiled library | their copies into the buffer call `memcpy`, which glibc picks at run time, as it does for std's `FileWriter` |
 | zlib's `crc32` | zlib 1.3 | precompiled library | no: a table, with no PCLMULQDQ code in Ubuntu's `libz.so.1.3` |
 | `libdeflate_crc32` | libdeflate 1.19 | precompiled library | yes: PCLMULQDQ, or VPCLMULQDQ on 128-bit registers; Ubuntu's `libdeflate.so.0` has no wider code |
 | `rapidhash_withSeed` | `rapidhash.h` at commit `1ae7842f` | header compiled as C by cove's build, with the run's flags | no |
 | a bump allocator, an offset and a capacity over one `malloc` of 1 MiB | `bench/compare/source/bump.h` | header compiled as C by cove's build, with the run's flags | no |
-| `std::sort`, `std::stable_sort`, `std::unordered_map`, `std::hash`, `std::string_view::find`, `std::string` with `std::to_string`, `std::pmr::monotonic_buffer_resource` over a 1 MiB buffer, `std::vector` with `insert` and `erase` | libstdc++ 13 | headers compiled with the run's flags; `monotonic_buffer_resource`'s `release` precompiled in `libstdc++.so` | no |
+| `std::sort`, `std::stable_sort`, `std::unordered_map`, `std::hash`, `std::string_view::find`, `rfind` and `find_first_of`, `std::string` with `std::to_string`, `std::pmr::monotonic_buffer_resource` over a 1 MiB buffer, `std::vector` with `insert` and `erase` | libstdc++ 13 | headers compiled with the run's flags; `monotonic_buffer_resource`'s `release` precompiled in `libstdc++.so` | no |
 | `std::ofstream` with `<<`, over a 64 KiB buffer given by `pubsetbuf` | libstdc++ 13 | precompiled in `libstdc++.so` (`basic_filebuf<char>`, `__ostream_insert`) | its copies call glibc's `memcpy` |
 | `std::to_chars` and `std::from_chars` | libstdc++ 13 | precompiled in `libstdc++.so` for floating point; headers for integers | no |
 | `absl::flat_hash_map` with `absl::Hash` | Abseil 20220623 | header template compiled with the run's flags, over Ubuntu's precompiled hash and table libraries | no |
 | `absl::StrAppend` | Abseil 20220623 | header compiled with the run's flags, over Ubuntu's precompiled `absl_strings` | no |
 | {fmt}'s `format_to` and `memory_buffer`, and `fmt::print` to a `FILE *` with a 64 KiB `setvbuf` buffer, standing in for C++23's `std::print`, which libstdc++ 13 lacks | {fmt} 9.1.0 | header-only (`FMT_HEADER_ONLY`), compiled with the run's flags | no |
 | simdutf's validation and counting | simdutf 9.5.1 | precompiled static library (`make simdutf`) | yes: the widest of its kernels the processor runs |
-| `sort_unstable`, `sort`, `HashMap`, `DefaultHasher`, `Display`, `Debug`, `str::parse`, `str::from_utf8`, `chars().count()`, `str::find`, `String` with `push_str` and `write!`, `Vec` with `insert`, `remove` and `extend_from_slice`, `BufWriter::with_capacity(65536, …)` over a `File` with `write_all` and `write!` | the standard library of rustc 1.97.1, or of 1.89.0 in the `Rust LLVM 20` columns | the bitcode the toolchain ships, compiled again by fat LTO with the run's flags | no |
-| `itoa`, `zmij`, `foldhash`, `memchr::memmem`, bumpalo's `Bump` with `alloc` and `alloc_str` | crates of `Cargo.lock` | compiled with the run's flags | `memchr::memmem`: yes, SSE2 or AVX2 |
+| `sort_unstable`, `sort`, `HashMap`, `DefaultHasher`, `Display`, `Debug`, `str::parse`, `str::from_utf8`, `chars().count()`, `str::find`, `str::rfind`, `iter().position` over a `[bool; 256]` table, `String` with `push_str` and `write!`, `Vec` with `insert`, `remove` and `extend_from_slice`, `BufWriter::with_capacity(65536, …)` over a `File` with `write_all` and `write!` | the standard library of rustc 1.97.1, or of 1.89.0 in the `Rust LLVM 20` columns | the bitcode the toolchain ships, compiled again by fat LTO with the run's flags | no |
+| `itoa`, `zmij`, `foldhash`, `memchr::memmem`, `memchr::memmem::rfind`, `memchr::memchr3`, bumpalo's `Bump` with `alloc` and `alloc_str` | crates of `Cargo.lock` | compiled with the run's flags | `memchr::memmem` and `memchr::memchr3`: yes, SSE2 or AVX2; `memmem::rfind`: no, its reverse finder runs Rabin–Karp or Two-Way |
 | `crc32fast` | crc32fast 1.5.2 | compiled with the run's flags | yes: AVX-512 VPCLMULQDQ, PCLMULQDQ or a table |
 | `zlib_rs::crc32::crc32` | zlib-rs 0.6.8 | compiled with the run's flags, its default features | yes: PCLMULQDQ or a table |
-| `mem.sortUnstable`, `mem.sort`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find`, `ArrayList(u8)` with `ensureUnusedCapacity`, `appendSliceBounded`, `fmt.printInt` and `print`, and over a buffer by `initBuffer`, `heap.FixedBufferAllocator` over 1 MiB and `heap.ArenaAllocator` over the page allocator, with `create` and `dupe`, `ArrayList(i32)` with `insert`, `orderedRemove` and `appendSlice`, `Io.File.Writer` over a 64 KiB buffer, streaming, with `writeAll`, `writeByte` and `print`, on `Io.Threaded`'s single-threaded `Io` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
+| `mem.sortUnstable`, `mem.sort`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find`, `mem.findLast`, `mem.findAny`, `ArrayList(u8)` with `ensureUnusedCapacity`, `appendSliceBounded`, `fmt.printInt` and `print`, and over a buffer by `initBuffer`, `heap.FixedBufferAllocator` over 1 MiB and `heap.ArenaAllocator` over the page allocator, with `create` and `dupe`, `ArrayList(i32)` with `insert`, `orderedRemove` and `appendSlice`, `Io.File.Writer` over a 64 KiB buffer, streaming, with `writeAll`, `writeByte` and `print`, on `Io.Threaded`'s single-threaded `Io` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
 
 The last column comes from each library as built here: its disassembly, and for a choice made at run time the source
 that makes it. crc32fast compiles its AVX-512 VPCLMULQDQ path on rustc 1.89 and later, and both flag sets' archives hold
 it; this Ryzen 9 7900 has the features, so `crc32fast` runs it in both sets. zlib-rs compiles its VPCLMULQDQ path only
 when AVX-512 is enabled at compile time, which neither set does, so it runs PCLMULQDQ. std's `crc32::update` chooses at
 run time too, the widest carry-less-multiply fold the processor runs, here the 512-bit one in both sets, and since plan
-`std-text-speed` so do `utf8::validate`'s kernel and `Str::find`'s pair search, here AVX2 in both sets; the validation
+`std-text-speed` so do `utf8::validate`'s kernel and `Str::find`'s pair search, here AVX2 in both sets, and since plan `std-string-additions` `Str::rfind`'s pair search and `Str::find_any`'s kernels, AVX2 here, and `pcmpestri` for texts below 32 bytes, which no row measures; the validation
 and search rows that predate that plan show portable code at default flags. Its other code is chosen at compile time;
 the `x86-64-v3` table is where both sides may use the same instructions. Rust's `str::from_utf8` is scalar code, a word at a time, in the `x86-64-v3`
 archive too: its disassembly there holds no vector register. Zig's `utf8CountCodepoints` skips ASCII a word at a time,
