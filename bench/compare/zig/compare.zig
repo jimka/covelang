@@ -46,6 +46,8 @@ const Inputs = extern struct {
     needle_len: usize,
     key_base: usize,
     map: ?*anyopaque,
+    list_len: usize,
+    chunk_len: usize,
     result: u64,
     out: [OUT_SIZE]u8,
     out_len: usize,
@@ -559,6 +561,55 @@ export fn zig_arena_copy_fixed(in: *Inputs, n: usize) void {
 /// ArenaAllocator's dupe of each identifier, as std_copy.
 export fn zig_arena_copy(in: *Inputs, n: usize) void {
     copies(in, n, arena.allocator(), resetArena);
+}
+
+/// list_test.cove's checksum of items from start: the running value times 31 plus each int as u32, in order.
+fn checksum(start: u64, items: []const i32) u64 {
+    var h = start;
+
+    for (items) |x| {
+        h = h *% 31 +% @as(u32, @bitCast(x));
+    }
+
+    return h;
+}
+
+/// ArrayList(i32).insert of i at the middle of a list of the first list_len of in.ints, then orderedRemove there, n
+/// times; the checksum of the list, started from the sum of the removed ints, each as u32.
+export fn zig_list_insert_remove(in: *Inputs, n: usize) void {
+    var list: std.ArrayList(i32) = .empty;
+    defer list.deinit(c_allocator);
+    list.appendSlice(c_allocator, in.ints[0..in.list_len]) catch @panic("out of memory");
+    var sum: u64 = 0;
+
+    for (0..n) |i| {
+        const k = list.items.len / 2;
+        list.insert(c_allocator, k, @intCast(i)) catch @panic("out of memory");
+        keep(list.items.ptr);
+        sum += @as(u32, @bitCast(list.orderedRemove(k)));
+        keep(list.items.ptr);
+    }
+
+    in.result = checksum(sum, list.items);
+}
+
+/// One ArrayList(i32) kept across iterations: each iteration clears it, keeping its capacity, and appends the first
+/// list_len of in.ints with appendSlice, chunk_len at a time; the checksum of the last list, from 0.
+export fn zig_list_extend(in: *Inputs, n: usize) void {
+    var list: std.ArrayList(i32) = .empty;
+    defer list.deinit(c_allocator);
+
+    for (0..n) |_| {
+        list.clearRetainingCapacity();
+        var at: usize = 0;
+
+        while (at < in.list_len) : (at += in.chunk_len) {
+            list.appendSlice(c_allocator, in.ints[at .. at + in.chunk_len]) catch @panic("out of memory");
+            keep(list.items.ptr);
+        }
+    }
+
+    in.result = checksum(0, list.items);
 }
 
 /// The size of Inputs, which must be foreign.h's.

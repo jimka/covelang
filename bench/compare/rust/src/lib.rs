@@ -59,6 +59,8 @@ pub struct Inputs {
     needle_len: usize,
     key_base: usize,
     map: *mut c_void,
+    list_len: usize,
+    chunk_len: usize,
     result: u64,
     out: [u8; OUT_SIZE],
     out_len: usize,
@@ -101,6 +103,51 @@ pub unsafe extern "C" fn rust_sort_by(inp: *mut Inputs, n: usize) {
         sorted.sort_unstable_by(|a, b| b.cmp(a));
         keep(sorted.as_ptr());
     }
+}
+
+/// list_test.cove's checksum of items from start: the running value times 31 plus each int as u32, in order.
+fn checksum(start: u64, items: &[i32]) -> u64 {
+    items.iter().fold(start, |h, &x| h.wrapping_mul(31).wrapping_add(x as u32 as u64))
+}
+
+/// Vec::insert of i at the middle of a Vec of the first list_len of in.ints, then Vec::remove there, n times; the
+/// checksum of the Vec, started from the sum of the removed ints, each as u32.
+#[no_mangle]
+pub unsafe extern "C" fn rust_list_insert_remove(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut v: Vec<i32> = slice::from_raw_parts(inp.ints, inp.list_len).to_vec();
+    let mut sum: u64 = 0;
+
+    for i in 0..n {
+        let k = v.len() / 2;
+        v.insert(k, i as i32);
+        keep(v.as_ptr());
+        sum += v.remove(k) as u32 as u64;
+        keep(v.as_ptr());
+    }
+
+    inp.result = checksum(sum, &v);
+}
+
+/// One Vec kept across iterations: each iteration clears it and appends the first list_len of in.ints with
+/// Vec::extend_from_slice, chunk_len at a time; the checksum of the last Vec, from 0.
+#[no_mangle]
+pub unsafe extern "C" fn rust_list_extend(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut v: Vec<i32> = Vec::new();
+
+    for _ in 0..n {
+        v.clear();
+        let mut at = 0;
+
+        while at < inp.list_len {
+            v.extend_from_slice(slice::from_raw_parts(inp.ints.add(at), inp.chunk_len));
+            keep(v.as_ptr());
+            at += inp.chunk_len;
+        }
+    }
+
+    inp.result = checksum(0, &v);
 }
 
 /// The keys, all 2 * key_count of them, and a map of the first key_count, key i mapped to i.
