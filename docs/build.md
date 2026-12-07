@@ -812,19 +812,19 @@ in the release profile's `cflags` ([Instruction sets](#instruction-sets)).
 
 ## Instruction sets
 
-The standard library chooses its code at compile time, from the build's C flags, except `crc32::update` on x86-64, which
-asks the processor at run time. Its SIMD code is in small leaf modules: each passes on a `portable` submodule and has
-target files for x86-64 and AArch64 with the same names ([spec 2.7](spec.md#27-target-files)); in a target file, code
-that needs more than the architecture's baseline is under `#ifdef` on the macro its flag defines, and calls the portable
-code otherwise, except CRC-32's folds on x86-64, which every build compiles, each for the instructions it names, and
-which `crc32::update` runs only where the processor has them.
+The standard library uses the widest code the build's C flags enable, chosen at compile time, and on x86-64
+`utf8::validate`, `Str::find` and `crc32::update` ask the processor at run time for wider code where the flags leave the
+choice open. Its SIMD code is in small leaf modules: each passes on a `portable` submodule and has target files for
+x86-64 and AArch64 with the same names ([spec 2.7](spec.md#27-target-files)). In a target file, code that needs more
+than the architecture's baseline is under `#ifdef` on the macro its flag defines, and calls the portable code otherwise,
+except the kernels of those three on x86-64, which every build compiles, each for the instructions it names, and which
+run only where the processor has them.
 
 | Target and flags | What std uses |
 | --- | --- |
 | x86-64, any flags | SSE2 for the groups of [std::map](std/map.md) and [std::set](std/set.md), 16 slots each |
-| x86-64 without SSSE3 (the default, `-march=x86-64`) | an 8-byte test for ASCII in [`utf8::validate`](std/text.md) |
-| x86-64 with `-march=x86-64-v2` or later, or any flags that enable SSSE3 | Keiser–Lemire's validator in `utf8::validate`, 16 bytes a lookup, about 5.5 times as fast on 64 KiB of Cyrillic |
-| x86-64 with `-march=x86-64-v3` or later, or any flags that enable AVX2 | the same validator 32 bytes a lookup, about 9 times as fast |
+| x86-64, any flags | SSE2 for ASCII, and Keiser–Lemire's validator 32 or 16 bytes a lookup as the processor has AVX2 or SSSE3, in [`utf8::validate`](std/text.md), chosen at run time; about 10 times as fast as the decoder on 64 KiB of Cyrillic with AVX2, 6 times with SSSE3 (2026-12-06, Ryzen 9 7900); AVX2 for [`Str::find`](std/string.md)'s pair search when the processor has it, about 1.8 times as fast as its portable vectors on "tehn" in 64 KiB of words (plan `std-text-speed`'s measurements, 2026-12-06, Ryzen 9 7900) |
+| x86-64 with flags that enable AVX2 (`-march=x86-64-v3` and later) | both without asking |
 | x86-64, any flags | carry-less multiplication for [`crc32::update`](std/hash.md), 512, 256 or 128 bits wide as the processor has VPCLMULQDQ with AVX-512, VPCLMULQDQ with AVX2, or PCLMULQDQ, chosen at run time; 12 times as fast as the portable tables at 4 KiB in std's `checksums_4_kib` benchmark (2026-12-06, Ryzen 9 7900) |
 | x86-64 with flags that enable VPCLMULQDQ and AVX-512 (`-march=znver4`, `-march=sapphirerapids`, `-march=x86-64-v4 -mvpclmulqdq`) | the 512-bit fold without asking |
 | AArch64, any flags | Neon for the groups of std::map and std::set, 8 slots each, and for Keiser–Lemire's validator in `utf8::validate` |
@@ -832,7 +832,7 @@ which `crc32::update` runs only where the processor has them.
 | any other target | the portable code |
 
 No `-march=x86-64-vN` level enables VPCLMULQDQ, so only flags such as those in the last x86-64 row make CRC-32's
-choice a constant. Set the flags in a profile; its `cflags` replace the default, so keep `-O2`:
+choice a constant without the macro below. Set the flags in a profile; its `cflags` replace the default, so keep `-O2`:
 
 ```toml
 [profile.release]
@@ -841,11 +841,27 @@ cflags = ["-O2", "-march=x86-64-v3"]
 
 A program built with such flags runs those instructions wherever it runs, and dies with `SIGILL` on a processor without
 them, so give the flags of the oldest processor it must run on, or `-march=native` for the machine that builds it. The
-fold `crc32::update` runs is the widest the processor runs, unless the flags enable VPCLMULQDQ and AVX-512, which make
-it the 512-bit fold. A program may import `std::map::group::portable`, `std::hash::crc32::portable` or
-`std::text::utf8::scan::portable` itself to get the portable code on any target, as std's tests do to compare the two.
-`utf8::count`, `ascii::equals_ignore_case` and `Str::find` use portable 16-byte vectors, which compile to SSE2 and Neon
-with any flags.
+kernel `utf8::validate` runs is the widest the processor runs, unless the flags enable AVX2, the widest; so is
+`Str::find`'s; the fold `crc32::update` runs is the widest the processor runs, unless the flags enable VPCLMULQDQ and
+AVX-512, which make it the 512-bit fold. A program may import `std::map::group::portable`,
+`std::hash::crc32::portable`, `std::text::utf8::scan::portable` or `std::string::search::portable` itself to get the
+portable code on any target, as std's tests do to compare the two. `utf8::count`, `ascii::equals_ignore_case` and
+`Str::find` use portable 16-byte vectors, which compile to SSE2 and Neon with any flags; on x86-64, `Str::find`'s AVX2
+kernel takes the place of its vectors when the processor has AVX2.
+
+A build that defines `COVE_STD_NO_RUNTIME_SIMD` asks the processor nothing: `utf8::validate`, `Str::find` and
+`crc32::update` run the kernel the flags enable, with SSE2 or the portable code below it, so the program runs the same
+code on every processor, and std pulls in none of the runtime library's feature detection. At the default flags,
+which enable SSE2 only, that is no UTF-8 kernel, so `validate` decodes every block that is not all ASCII, about ten
+times as slowly on Cyrillic text, and `Str::find` runs its portable kernel. Define it with
+`--cflag -DCOVE_STD_NO_RUNTIME_SIMD`, or in `cflags` under `[build]` or a profile:
+
+```toml
+[build]
+cflags = ["-DCOVE_STD_NO_RUNTIME_SIMD"]
+```
+
+On AArch64 and RISC-V 64 it changes nothing, since std asks the processor nothing there.
 
 To test a project for another 64-bit architecture on this machine, put `--target=<triple>` in `[build]`'s `cflags` and
 `ldflags`, `ldflags` because the target must also reach the link:

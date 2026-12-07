@@ -5,8 +5,10 @@
 UTF-8 validation and counting, substring search, building strings, and arena allocation and string copies. Each
 comparison sets one std function against one contender, timed by the same clock on the same inputs, and the table gives
 both times and their ratio. The figures below are one run of it, pasted whole, but for the `sort::sort_with` rows, from
-a later run the same day, and the `Builder` and `Arena` rows, from two runs the next day, each on the same machine and
-setup with its functions added.
+a later run the same day, the `Builder` and `Arena` rows, from two runs the next day, and the rows of ASCII with an é
+every 1 KiB and of "tehn", from a run on 2026-12-07 at commit 61e15857, after plan `std-text-speed` changed
+`utf8::validate` and `Str::find`, each on the same machine and setup with its functions added. The other validation and
+search rows predate that plan, so they show its std as it was.
 
 ## Results
 
@@ -116,6 +118,9 @@ default
 | validate 64 KiB ASCII | simdutf (C++) | 3395.18 ±0.6% | 1753.78 ±1.4% | 1742.97 ±2.4% | 610.83 ±1.4% | – | 0.18 | 0.352 | 0.349 | – |
 | validate 64 KiB ASCII | str::from_utf8 (Rust) | 3495.36 ±1.6% | 1744.32 ±2.7% | 1752.57 ±1.3% | 902.58 ±2.3% | 881.39 ±2.4% | 0.258 | 0.507 | 0.996 | 0.503 |
 | validate 64 KiB ASCII | unicode.utf8ValidateSlice (Zig) | 3488.03 ±1.6% | 1727.76 ±1.4% | 1753.71 ±3.0% | 1741.12 ±1.6% | – | 0.499 | 1 | 0.997 | – |
+| validate 64 KiB ASCII, é every 1 KiB | simdutf (C++) | 489.45 ±2.2% | 518.78 ±1.0% | 519.58 ±3.5% | 721.85 ±2.4% | – | 1.47 | 1.39 | 1.38 | – |
+| validate 64 KiB ASCII, é every 1 KiB | str::from_utf8 (Rust) | 488.34 ±1.1% | 514.84 ±1.8% | 508.05 ±1.7% | 1201.10 ±1.2% | 1235.36 ±3.9% | 2.46 | 2.33 | 2.35 | 2.53 |
+| validate 64 KiB ASCII, é every 1 KiB | unicode.utf8ValidateSlice (Zig) | 486.41 ±1.4% | 512.98 ±0.5% | 505.65 ±1.0% | 13216.65 ±2.4% | – | 27.2 | 25.2 | 25.3 | – |
 | validate 64 KiB Cyrillic | simdutf (C++) | 34875.44 ±2.6% | 42542.93 ±2.6% | 30985.93 ±2.4% | 3894.68 ±4.0% | – | 0.112 | 0.0931 | 0.13 | – |
 | validate 64 KiB Cyrillic | str::from_utf8 (Rust) | 34902.09 ±1.7% | 41386.73 ±2.5% | 29526.10 ±1.3% | 24314.98 ±1.5% | 24170.07 ±2.1% | 0.697 | 0.665 | 0.937 | 0.703 |
 | validate 64 KiB Cyrillic | unicode.utf8ValidateSlice (Zig) | 35673.41 ±2.6% | 41476.49 ±1.1% | 29560.18 ±0.8% | 90913.39 ±3.8% | – | 2.55 | 2.15 | 3.06 | – |
@@ -132,6 +137,11 @@ default
 | find "zebra" 64 KiB | memchr::memmem (Rust) | 441.25 ±1.7% | 440.91 ±1.4% | 441.84 ±0.7% | 905.18 ±1.3% | 1197.12 ±2.2% | 2.05 | 1.97 | 2.05 | 2.66 |
 | find "zebra" 64 KiB | str::find (Rust) | 441.46 ±2.6% | 435.92 ±1.4% | 427.50 ±1.9% | 7681.73 ±2.2% | 7152.01 ±0.5% | 17.4 | 21.1 | 16.2 | 16.6 |
 | find "zebra" 64 KiB | mem.find (Zig) | 432.99 ±1.7% | 438.47 ±2.3% | 427.39 ±1.1% | 34124.06 ±3.2% | – | 78.8 | 77.8 | 77.6 | – |
+| find "tehn" 64 KiB | memmem (C) | 576.90 ±0.9% | 592.95 ±1.6% | 583.36 ±0.7% | 8869.94 ±1.4% | – | 15.4 | 15.1 | 15.2 | – |
+| find "tehn" 64 KiB | string_view::find (C++) | 582.59 ±0.6% | 589.65 ±2.1% | 595.24 ±5.8% | 60230.77 ±0.6% | – | 103 | 98 | 102 | – |
+| find "tehn" 64 KiB | memchr::memmem (Rust) | 582.92 ±1.5% | 594.77 ±0.6% | 592.29 ±2.0% | 815.27 ±2.1% | 1059.33 ±1.3% | 1.4 | 1.32 | 1.35 | 1.83 |
+| find "tehn" 64 KiB | str::find (Rust) | 579.99 ±1.0% | 589.48 ±1.3% | 582.14 ±0.5% | 15756.26 ±1.4% | 15477.95 ±1.6% | 27.2 | 27.5 | 26.6 | 27 |
+| find "tehn" 64 KiB | mem.find (Zig) | 578.73 ±0.8% | 569.79 ±1.1% | 590.14 ±1.4% | 18557.29 ±1.2% | – | 32.1 | 32.2 | 31.8 | – |
 
 x86-64-v3
 
@@ -224,6 +234,9 @@ x86-64-v3
 | validate 64 KiB ASCII | simdutf (C++) | 736.56 ±1.7% | 753.43 ±0.9% | 735.03 ±0.7% | 618.26 ±2.1% | – | 0.839 | 0.814 | 0.83 | – |
 | validate 64 KiB ASCII | str::from_utf8 (Rust) | 745.66 ±1.3% | 754.64 ±1.2% | 746.09 ±1.3% | 884.97 ±2.1% | 893.50 ±1.6% | 1.19 | 1.17 | 2.31 | 1.19 |
 | validate 64 KiB ASCII | unicode.utf8ValidateSlice (Zig) | 746.42 ±1.8% | 758.44 ±0.9% | 751.37 ±1.3% | 879.70 ±2.0% | – | 1.18 | 1.15 | 1.17 | – |
+| validate 64 KiB ASCII, é every 1 KiB | simdutf (C++) | 524.88 ±1.5% | 522.40 ±1.2% | 519.08 ±3.5% | 720.74 ±1.1% | – | 1.37 | 1.39 | 1.38 | – |
+| validate 64 KiB ASCII, é every 1 KiB | str::from_utf8 (Rust) | 511.42 ±2.4% | 520.56 ±1.5% | 515.01 ±2.3% | 1831.20 ±3.4% | 1209.69 ±2.8% | 3.58 | 2.33 | 2.41 | 2.47 |
+| validate 64 KiB ASCII, é every 1 KiB | unicode.utf8ValidateSlice (Zig) | 500.37 ±1.6% | 524.83 ±2.2% | 515.69 ±1.2% | 24699.66 ±1.9% | – | 49.4 | 25 | 25.2 | – |
 | validate 64 KiB Cyrillic | simdutf (C++) | 3486.43 ±7.0% | 3488.90 ±9.6% | 3442.51 ±2.4% | 4225.53 ±7.7% | – | 1.21 | 1.21 | 1.24 | – |
 | validate 64 KiB Cyrillic | str::from_utf8 (Rust) | 3269.26 ±2.9% | 3300.03 ±0.9% | 3225.86 ±1.3% | 29019.74 ±2.7% | 25024.71 ±2.0% | 8.88 | 7.59 | 8.78 | 7.56 |
 | validate 64 KiB Cyrillic | unicode.utf8ValidateSlice (Zig) | 3325.98 ±1.2% | 3315.79 ±1.0% | 3281.72 ±1.9% | 95295.78 ±1.7% | – | 28.7 | 28.5 | 28.9 | – |
@@ -240,6 +253,11 @@ x86-64-v3
 | find "zebra" 64 KiB | memchr::memmem (Rust) | 441.70 ±1.9% | 442.10 ±0.8% | 442.17 ±2.0% | 853.44 ±2.2% | 951.08 ±2.9% | 1.93 | 2.01 | 1.92 | 2.13 |
 | find "zebra" 64 KiB | str::find (Rust) | 432.26 ±1.3% | 432.11 ±1.2% | 431.53 ±1.2% | 7083.42 ±2.3% | 7281.41 ±1.2% | 16.4 | 20.4 | 17.5 | 16.7 |
 | find "zebra" 64 KiB | mem.find (Zig) | 430.00 ±1.3% | 433.35 ±1.5% | 435.21 ±0.8% | 39725.11 ±2.0% | – | 92.4 | 91.2 | 91.6 | – |
+| find "tehn" 64 KiB | memmem (C) | 581.42 ±1.0% | 579.50 ±0.6% | 565.12 ±1.2% | 8832.98 ±1.1% | – | 15.2 | 15.2 | 15.8 | – |
+| find "tehn" 64 KiB | string_view::find (C++) | 585.17 ±1.0% | 580.50 ±1.0% | 572.95 ±2.4% | 60776.58 ±1.2% | – | 104 | 109 | 112 | – |
+| find "tehn" 64 KiB | memchr::memmem (Rust) | 586.62 ±1.3% | 581.82 ±1.0% | 574.46 ±1.5% | 791.42 ±1.6% | 833.40 ±1.2% | 1.35 | 1.29 | 1.34 | 1.4 |
+| find "tehn" 64 KiB | str::find (Rust) | 572.79 ±0.5% | 576.89 ±1.3% | 561.50 ±0.8% | 15362.18 ±1.5% | 15338.39 ±2.5% | 26.8 | 27.6 | 28.1 | 26.8 |
+| find "tehn" 64 KiB | mem.find (Zig) | 584.07 ±1.4% | 577.87 ±1.0% | 547.92 ±1.5% | 112916.74 ±0.5% | – | 193 | 194 | 200 | – |
 
 ## Contenders
 
@@ -266,10 +284,10 @@ The last column comes from each library as built here: its disassembly, and for 
 that makes it. crc32fast compiles its AVX-512 VPCLMULQDQ path on rustc 1.89 and later, and both flag sets' archives hold
 it; this Ryzen 9 7900 has the features, so `crc32fast` runs it in both sets. zlib-rs compiles its VPCLMULQDQ path only
 when AVX-512 is enabled at compile time, which neither set does, so it runs PCLMULQDQ. std's `crc32::update` chooses at
-run time too, the widest carry-less-multiply fold the processor runs, here the 512-bit one in both sets. Its other code
-is chosen at compile time, so at default flags its UTF-8 validation is portable code (SSSE3 and AVX2 need flags that
-default x86-64 lacks), against contenders that choose wider instructions as they run; the `x86-64-v3` table is where
-both sides may use the same instructions. Rust's `str::from_utf8` is scalar code, a word at a time, in the `x86-64-v3`
+run time too, the widest carry-less-multiply fold the processor runs, here the 512-bit one in both sets, and since plan
+`std-text-speed` so do `utf8::validate`'s kernel and `Str::find`'s pair search, here AVX2 in both sets; the validation
+and search rows that predate that plan show portable code at default flags. Its other code is chosen at compile time;
+the `x86-64-v3` table is where both sides may use the same instructions. Rust's `str::from_utf8` is scalar code, a word at a time, in the `x86-64-v3`
 archive too: its disassembly there holds no vector register. Zig's `utf8CountCodepoints` skips ASCII a word at a time,
 then steps one sequence at a time by its lead byte; its source also decodes each sequence, only to report an error, and
 the loop's `catch unreachable` lets ReleaseFast drop that decoding, so like the other counts the row checks nothing.
@@ -313,8 +331,9 @@ a compare-and-swap per allocation.
   `-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq` to Rust and `-mcpu=x86_64_v3+pclmul` to Zig, on a processor
   that has every feature they enable; Zig gets `-mcpu=baseline` in `default`, since it compiles for the processor it
   runs on without one.
-  std chooses its code at compile time, CRC-32 on x86-64 apart ([Instruction sets](build.md#instruction-sets)), so its
-  other default figures are of its portable or SSE2 code, while several contenders choose at run time (above).
+  std chooses its code at compile time where the flags decide, and on x86-64 CRC-32, UTF-8 validation and
+  `Str::find` ask the processor where they cannot ([Instruction sets](build.md#instruction-sets)), so its other default
+  figures are of its portable or SSE2 code, while several contenders choose at run time (above).
 - **Each language at its release settings.** Cove: the release profile, `-O2` with LTO and no asserts. C++: clang++ 20
   at `-O2`. Rust: cargo's release profile at `opt-level = 3`, with fat LTO, one codegen unit and `panic = "abort"`.
   Zig: `zig build-lib -OReleaseFast`, LLVM's `-O3` pipeline with every safety check off, its standard library compiled
@@ -365,12 +384,16 @@ std on clang 22 against clang 20, the `std` and `std clang 22` columns:
 - Apart from that pair and the UTF-8 validation below, `-O3` agrees with `-O2` within 5% on every row in both sets but
   one: `format_double` beside `zmij` at default flags, 17.87 ns at `-O3` against 16.72, 7% more, a row that agrees
   within 1% with `x86-64-v3`.
-- UTF-8 validation at default flags, std's portable code, shows code layout rather than a compiler. On the ASCII text
-  the `-O2` run took 3,395.18 ns beside simdutf, while the `-O3` run took 1,753.78, the clang 22 run 1,742.97 and the
-  `Rust LLVM 20` run about 1,752 (881.39 ÷ 0.503): the same code, a different build. On the Cyrillic text the `-O2` run
-  took 34,875.44 ns, the `-O3` run 42,542.93, the clang 22 run 30,985.93 and the `Rust LLVM 20` run about 34,380
-  (24,170.07 ÷ 0.703). With the `x86-64-v3` flags, where the SSSE3 and AVX2 code runs, they agree within 3% on both
-  texts.
+- UTF-8 validation at default flags, in the ASCII and Cyrillic rows, which ran std's portable code then, shows code
+  layout rather than a compiler. On the ASCII text the `-O2` run took 3,395.18 ns beside simdutf, while the `-O3` run
+  took 1,753.78, the clang 22 run 1,742.97 and the `Rust LLVM 20` run about 1,752 (881.39 ÷ 0.503): the same code, a
+  different build. On the Cyrillic text the `-O2` run took 34,875.44 ns, the `-O3` run 42,542.93, the clang 22 run
+  30,985.93 and the `Rust LLVM 20` run about 34,380 (24,170.07 ÷ 0.703). With the `x86-64-v3` flags, where the SSSE3
+  and AVX2 code runs, they agree within 3% on both texts. Since plan `std-text-speed`, std reads ASCII 64 bytes a step
+  and runs a kernel at any flags: in its run of 2026-12-07, the `-O2`, `-O3` and clang 22 columns took 504.58, 504.52
+  and 498.38 ns on the ASCII text beside simdutf at default flags, and 489.45, 518.78 and 519.58 on the text with an é
+  every 1 KiB, 6% apart. `str::from_utf8` keeps a swing of its own: in that run's `x86-64-v3` table the rustc 1.97.1
+  archive took 1,584.77 ns on ASCII beside std's `-O2` figure and about 806 to 816 beside the other two.
 
 Rust on LLVM 20 against LLVM 22, the `Contender` and `Rust LLVM 20` columns. A row isolates the compiler only where its
 library source is the same in both releases. The crates are the same source on both toolchains, from `Cargo.lock`; the

@@ -73,9 +73,17 @@ Methods of `Str`:
 | `slice(start, end)` | bytes `start` to `end`; needs `start <= end <= len`, unchecked | an add and a subtract |
 | `starts_with(p)`, `ends_with(p)` | prefix or suffix test | a compare, then `memcmp` when `p` is not empty |
 | `find_byte(c)` | index of the first `c`, or `NOT_FOUND` | a test of the length, then `memchr` |
-| `find(needle)` | index of the first match, or `NOT_FOUND`; an empty needle is found at 0 | `memchr` for the first byte while its candidates are far apart, then 16 starts a step on first and last bytes in portable vectors; `memcmp` at each candidate; worst case `len * needle.len` |
+| `find(needle)` | index of the first match, or `NOT_FOUND`; an empty needle is found at 0 | `memchr` for the first byte, then for the rarest byte of a rarest pair, by memchr's ranks, while its candidates are far apart; then 64 starts a step on the pair, in AVX2 when the processor has it, else portable vectors, on x86-64 a test of its features, which the runtime library reads once at startup, per pair search unless the flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`, which make it the kernel the flags enable; a word compare at each candidate; worst case `len * needle.len` |
 | `contains(needle)` | `find(needle) != NOT_FOUND` | `find` |
 | `cut(sep)` | before, after, found: `Str key, Str value, bool found = line.cut("=");` | `find` |
+
+`find` searches through the leaf `std::string::search`, which takes a pointer and a length. Its first candidate tests the
+needle's first and last bytes; after that, `memchr` skips on the rarer byte of the pair memchr's rank table rates
+rarest in typical text, ported from the Rust crate `memchr`, until candidates come closer than 512 bytes apart on
+average, when the pair search takes the rest, 64 starts a step. On x86-64 that search runs in AVX2 when the processor
+has it, asked per call unless the flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`
+([Instruction sets](../build.md#instruction-sets)); elsewhere, and below AVX2, it is `std::string::search::portable`'s
+16-byte vectors, which any target may import itself.
 
 `<`, `<=`, `>` and `>=` on two `Str` values order them as `compare` does, through `impl ops::Ord for Str`
 ([std::ops](ops.md)), so `sort::sort<Str>` sorts views ([std::sort](sort.md)); `==` and `!=` compare bytes as `equals`

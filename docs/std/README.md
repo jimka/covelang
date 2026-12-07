@@ -67,10 +67,12 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   std function that takes one accepts it ([std::string](string.md)).
 - A method that only reads its receiver is const (spec 3.1), so it works on a `const` value; one that passes `self` to
   a C function taking a pointer to non-const, as `std::io`'s do, is not.
-- SIMD code is chosen at compile time from the build's flags, except CRC-32's folds on x86-64, which `crc32::update`
-  chooses at run time unless the flags enable VPCLMULQDQ and AVX-512; it is in leaf modules such as
-  `std::map::group` that pass on a `portable` submodule and have target files of the same names; import the
-  `portable` submodule to get the portable code on any target ([Instruction sets](../build.md#instruction-sets)).
+- SIMD code is chosen at compile time wherever the build's flags decide, and at run time otherwise: on x86-64,
+  `utf8::validate`, `Str::find` and `crc32::update` compile their wider kernels into every build and ask the processor
+  for one wider than the flags enable, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`. The code is in leaf
+  modules such as `std::map::group` that pass on a `portable` submodule and have target files of the same names;
+  import the `portable` submodule to get the portable code on any target, and see
+  [Instruction sets](../build.md#instruction-sets) for the flags and the macro.
 - Every module is one more header context to read when the header cache misses, and a module with nothing to
   compile adds no C file.
 - Doc comments: every declaration has one, module-level declarations, impl functions, trait functions, fields and
