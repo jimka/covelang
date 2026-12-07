@@ -322,6 +322,32 @@ export fn zig_find(in: *Inputs, n: usize) void {
     in.result = at orelse std.math.maxInt(u64);
 }
 
+/// mem.findLast, as zig_find.
+export fn zig_rfind(in: *Inputs, n: usize) void {
+    var at: ?usize = null;
+
+    for (0..n) |_| {
+        keep(in.text);
+        at = std.mem.findLast(u8, in.text[0..in.text_len], in.needle[0..in.needle_len]);
+        keep(&at);
+    }
+
+    in.result = at orelse std.math.maxInt(u64);
+}
+
+/// mem.findAny of in.needle's bytes, as zig_find.
+export fn zig_find_any(in: *Inputs, n: usize) void {
+    var at: ?usize = null;
+
+    for (0..n) |_| {
+        keep(in.text);
+        at = std.mem.findAny(u8, in.text[0..in.text_len], in.needle[0..in.needle_len]);
+        keep(&at);
+    }
+
+    in.result = at orelse std.math.maxInt(u64);
+}
+
 /// The lines of a generated file in the builder works, as builder_test.cove's FILE_LINES.
 const FILE_LINES: usize = 1000;
 

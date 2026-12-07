@@ -5,7 +5,9 @@
 // utf8::validate and utf8::count on 64 KiB against simdutf, Rust's str::from_utf8 and chars().count() and Zig's
 // unicode.utf8ValidateSlice and unicode.utf8CountCodepoints, validate on ASCII, Cyrillic and ASCII with an é every
 // 1 KiB; Str::find of three needles in 64 KiB of words against memmem, C++'s string_view::find, Rust's memchr::memmem
-// and str::find and Zig's mem.find (docs/performance.md).
+// and str::find and Zig's mem.find; Str::rfind against C++'s string_view::rfind, Rust's memchr::memmem::rfind and
+// str::rfind and Zig's mem.findLast; Str::find_any of 3 and 8 bytes against strcspn, C++'s string_view::find_first_of,
+// Rust's memchr::memchr3 or a position over a table, and Zig's mem.findAny (docs/performance.md).
 import harness;
 import foreign;
 import std::string { Str, NOT_FOUND };
@@ -96,6 +98,45 @@ static void c_memmem(Inputs *in, size_t n) {
     in.result = at == nullptr ? UINT64_MAX : (uint64_t)((const char *)at - in.text);
 }
 
+/** Str::rfind of in.needle in in.text, n times; the last index, or UINT64_MAX for none. */
+static void std_rfind(Inputs *in, size_t n) {
+    size_t at = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.text);
+        at = ((Str){ in.text, in.text_len }).rfind((Str){ in.needle, in.needle_len });
+        bench::keep(&at);
+    }
+
+    in.result = at == NOT_FOUND ? UINT64_MAX : at;
+}
+
+/** Str::find_any of the bytes of in.needle in in.text, n times; the last index, or UINT64_MAX for none. */
+static void std_find_any(Inputs *in, size_t n) {
+    size_t at = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.text);
+        at = ((Str){ in.text, in.text_len }).find_any((Str){ in.needle, in.needle_len });
+        bench::keep(&at);
+    }
+
+    in.result = at == NOT_FOUND ? UINT64_MAX : at;
+}
+
+/** strcspn, as std_find_any: the text and the set are terminated, words by its last byte. */
+static void c_strcspn(Inputs *in, size_t n) {
+    size_t at = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.text);
+        at = strcspn(in.text, in.needle);
+        bench::keep(&at);
+    }
+
+    in.result = at == in.text_len ? UINT64_MAX : at;
+}
+
 /** Compares std_validate on text, printed as label, with each of its contenders. */
 static void compare_validate(const char *label, const char *text) {
     harness::inputs.text = text;
@@ -116,6 +157,30 @@ static void compare_find(const char *label, const char *needle) {
     harness::measure(label, std_find, "memchr::memmem (Rust)", rust_find_memmem);
     harness::measure(label, std_find, "str::find (Rust)", rust_find_str);
     harness::measure(label, std_find, "mem.find (Zig)", zig_find);
+}
+
+/** Compares std_rfind of needle in words, printed as label, with each of its contenders. */
+static void compare_rfind(const char *label, const char *needle) {
+    harness::inputs.text = harness::words;
+    harness::inputs.text_len = harness::TEXT_SIZE;
+    harness::inputs.needle = needle;
+    harness::inputs.needle_len = strlen(needle);
+    harness::measure(label, std_rfind, "string_view::rfind (C++)", cxx_rfind);
+    harness::measure(label, std_rfind, "memchr::memmem::rfind (Rust)", rust_rfind_memmem);
+    harness::measure(label, std_rfind, "str::rfind (Rust)", rust_rfind_str);
+    harness::measure(label, std_rfind, "mem.findLast (Zig)", zig_rfind);
+}
+
+/** Compares std_find_any of set's bytes in words, printed as label, with each of its contenders, Rust's being rust. */
+static void compare_find_any(const char *label, const char *set, const char *rust_name, Loop rust) {
+    harness::inputs.text = harness::words;
+    harness::inputs.text_len = harness::TEXT_SIZE;
+    harness::inputs.needle = set;
+    harness::inputs.needle_len = strlen(set);
+    harness::measure(label, std_find_any, "strcspn (C)", c_strcspn);
+    harness::measure(label, std_find_any, "string_view::find_first_of (C++)", cxx_find_any);
+    harness::measure(label, std_find_any, rust_name, rust);
+    harness::measure(label, std_find_any, "mem.findAny (Zig)", zig_find_any);
 }
 
 [[bench]] void validates_64_kib_of_ascii() {
@@ -157,6 +222,22 @@ static void compare_find(const char *label, const char *needle) {
 [[bench]] void finds_tehn() {
     harness::prepare();
     compare_find("find \"tehn\" 64 KiB", "tehn");
+}
+
+// "tehn" never occurs in words, so rfind reads all 64 KiB from the end; nor does any byte of either set.
+[[bench]] void rfinds_tehn() {
+    harness::prepare();
+    compare_rfind("rfind \"tehn\" 64 KiB", "tehn");
+}
+
+[[bench]] void finds_any_of_3_bytes() {
+    harness::prepare();
+    compare_find_any("find any of \"xyz\" 64 KiB", "xyz", "memchr::memchr3 (Rust)", rust_find_any_memchr3);
+}
+
+[[bench]] void finds_any_of_8_bytes() {
+    harness::prepare();
+    compare_find_any("find any of 8 bytes 64 KiB", "xyzqjkvw", "position over a table (Rust)", rust_find_any_table);
 }
 
 [[test]] void validates_alike() {
@@ -219,6 +300,71 @@ static void compare_find(const char *label, const char *needle) {
             harness::run(loops[k], 1);
             test::checkf(in.result == ours, "%s of %.*s: %llu, std %llu", names[k], (int)lengths[c], needles[c],
                          (unsigned long long)in.result, (unsigned long long)ours);
+        }
+    }
+}
+
+[[test]] void rfinds_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    // "tehn", which words lacks, "the zebra", which it lacks too, then the 9 bytes of words at offset 30000.
+    const char *needles[] = { "tehn", "the zebra", harness::words + 30000 };
+    const size_t lengths[] = { 4, 9, 9 };
+    const char *names[] = { "Str::rfind", "string_view::rfind", "memchr::memmem::rfind", "str::rfind", "mem.findLast" };
+    Loop loops[] = { std_rfind, cxx_rfind, rust_rfind_memmem, rust_rfind_str, zig_rfind };
+    in.text = harness::words;
+    in.text_len = harness::TEXT_SIZE;
+
+    for (size_t c = 0; c < sizeof(needles) / sizeof(needles[0]); c++) {
+        in.needle = needles[c];
+        in.needle_len = lengths[c];
+        harness::run(std_rfind, 1);
+        uint64_t ours = in.result;
+        test::checkf(c < 2 ? ours == UINT64_MAX : ours >= 30000 && ours != UINT64_MAX, "Str::rfind of %.*s: %llu",
+                     (int)lengths[c], needles[c], (unsigned long long)ours);
+
+        for (size_t k = 1; k < sizeof(loops) / sizeof(loops[0]); k++) {
+            harness::run(loops[k], 1);
+            test::checkf(in.result == ours, "%s of %.*s: %llu, std %llu", names[k], (int)lengths[c], needles[c],
+                         (unsigned long long)in.result, (unsigned long long)ours);
+        }
+    }
+}
+
+[[test]] void finds_any_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    // The benchmarks' two sets, which words lacks, then " ", found where the first word ends.
+    const char *sets[] = { "xyz", "xyzqjkvw", " " };
+    const char *names[] = { "Str::find_any", "strcspn", "string_view::find_first_of", "mem.findAny" };
+    Loop loops[] = { std_find_any, c_strcspn, cxx_find_any, zig_find_any };
+    in.text = harness::words;
+    in.text_len = harness::TEXT_SIZE;
+    const char *space = memchr(harness::words, ' ', harness::TEXT_SIZE);
+
+    for (size_t c = 0; c < sizeof(sets) / sizeof(sets[0]); c++) {
+        in.needle = sets[c];
+        in.needle_len = strlen(sets[c]);
+        harness::run(std_find_any, 1);
+        uint64_t ours = in.result;
+        uint64_t want = c < 2 ? UINT64_MAX : (uint64_t)(space - harness::words);
+        test::checkf(ours == want, "Str::find_any of %s: %llu", sets[c], (unsigned long long)ours);
+
+        for (size_t k = 1; k < sizeof(loops) / sizeof(loops[0]); k++) {
+            harness::run(loops[k], 1);
+            test::checkf(in.result == ours, "%s of %s: %llu, std %llu", names[k], sets[c],
+                         (unsigned long long)in.result, (unsigned long long)ours);
+        }
+
+        // Rust's two: the table takes any set, memchr3 three bytes.
+        harness::run(rust_find_any_table, 1);
+        test::checkf(in.result == ours, "position over a table of %s: %llu, std %llu", sets[c],
+                     (unsigned long long)in.result, (unsigned long long)ours);
+
+        if (c == 0) {
+            harness::run(rust_find_any_memchr3, 1);
+            test::checkf(in.result == ours, "memchr3 of %s: %llu, std %llu", sets[c], (unsigned long long)in.result,
+                         (unsigned long long)ours);
         }
     }
 }

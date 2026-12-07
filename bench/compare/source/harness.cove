@@ -115,8 +115,11 @@ char mixed[TEXT_SIZE];
 /** Random code points from U+0400 to U+04FF, two bytes each. */
 char cyrillic[TEXT_SIZE];
 
-/** Words in which `t` and the space are frequent and no `z` occurs, so neither find needle is in it. */
-char words[TEXT_SIZE];
+/**
+ * Words in which `t` and the space are frequent and no `z` occurs, so neither find needle is in it: TEXT_SIZE bytes,
+ * then a zero byte that terminates them for strcspn.
+ */
+char words[TEXT_SIZE + 1];
 
 /** What every loop reads, once prepare has run. */
 Inputs inputs;

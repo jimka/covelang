@@ -497,6 +497,80 @@ pub unsafe extern "C" fn rust_find_str(inp: *mut Inputs, n: usize) {
     inp.result = at.map_or(u64::MAX, |i| i as u64);
 }
 
+/// memchr::memmem::rfind, as rust_find_memmem.
+#[no_mangle]
+pub unsafe extern "C" fn rust_rfind_memmem(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut at = None;
+
+    for _ in 0..n {
+        keep(inp.text);
+        let text = slice::from_raw_parts(inp.text, inp.text_len);
+        let needle = slice::from_raw_parts(inp.needle, inp.needle_len);
+        at = memchr::memmem::rfind(text, needle);
+        keep(&at);
+    }
+
+    inp.result = at.map_or(u64::MAX, |i| i as u64);
+}
+
+/// str::rfind, as rust_find_str; both texts are ASCII.
+#[no_mangle]
+pub unsafe extern "C" fn rust_rfind_str(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut at = None;
+
+    for _ in 0..n {
+        keep(inp.text);
+        let text = str::from_utf8_unchecked(slice::from_raw_parts(inp.text, inp.text_len));
+        let needle = str::from_utf8_unchecked(slice::from_raw_parts(inp.needle, inp.needle_len));
+        at = text.rfind(needle);
+        keep(&at);
+    }
+
+    inp.result = at.map_or(u64::MAX, |i| i as u64);
+}
+
+/// memchr::memchr3 of in.needle's three bytes in in.text, n times; the last index, or u64::MAX for none.
+#[no_mangle]
+pub unsafe extern "C" fn rust_find_any_memchr3(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut at = None;
+
+    for _ in 0..n {
+        keep(inp.text);
+        let text = slice::from_raw_parts(inp.text, inp.text_len);
+        let set = slice::from_raw_parts(inp.needle, inp.needle_len);
+        at = memchr::memchr3(set[0], set[1], set[2], text);
+        keep(&at);
+    }
+
+    inp.result = at.map_or(u64::MAX, |i| i as u64);
+}
+
+/// iter().position over a [bool; 256] table of in.needle's bytes, built per search, as rust_find_any_memchr3.
+#[no_mangle]
+pub unsafe extern "C" fn rust_find_any_table(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut at = None;
+
+    for _ in 0..n {
+        keep(inp.text);
+        let text = slice::from_raw_parts(inp.text, inp.text_len);
+        let set = slice::from_raw_parts(inp.needle, inp.needle_len);
+        let mut table = [false; 256];
+
+        for &b in set {
+            table[b as usize] = true;
+        }
+
+        at = text.iter().position(|&b| table[b as usize]);
+        keep(&at);
+    }
+
+    inp.result = at.map_or(u64::MAX, |i| i as u64);
+}
+
 /// The 64-bit FNV-1a hash of `bytes`, a builder loop's answer, as builder_test.cove's.
 fn fnv1a(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
