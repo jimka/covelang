@@ -1048,13 +1048,17 @@ int apply__both(int x) {
 }
 ```
 
-**Cost.** None at run time beyond the copies themselves: each list of type arguments is one more function or struct in the C, as if written by hand, and a function's copy is compiled once in each module that uses it. A new instance struct is defined in the files that spell it, so only the modules that use it compile again. The address of a copy can differ between modules. A function passed to an `inline` parameter adds a copy of the generic, and of each generic the copy passes it on to, in each module that passes it; a variable passed there calls the shared copy, through the pointer.
+A type argument keeps its qualifiers, so a `Slice<const int>` is the read-only view std's containers give, and a body that writes to a `T` cannot take one. The body is checked once, and that check also records what the body needs of its arguments: a modifiable `T` where it assigns to one, the qualifiers a pointer type keeps where it converts a `T *` to it, an unqualified `T` where it calls a bound's method that is not const. A `const` argument given to a body that writes is then reported at the use, with the path of copies to the line that writes ([spec 8.4](spec.md#84-checking-generic-bodies)), instead of by the C compiler inside the generic's file.
+
+**Cost.** None at run time beyond the copies themselves: each list of type arguments is one more function or struct in the C, as if written by hand, and a function's copy is compiled once in each module that uses it. A new instance struct is defined in the files that spell it, so only the modules that use it compile again. The address of a copy can differ between modules. A function passed to an `inline` parameter adds a copy of the generic, and of each generic the copy passes it on to, in each module that passes it; a variable passed there calls the shared copy, through the pointer. The check of what bodies need adds nothing at run time; after every body is checked, each use whose arguments are concrete is walked once through the copies it makes.
 
 **Not chosen.**
 
 - Type erasure, one `void *` version for all types: it costs an indirection per element and a call per operation, which a caller pays whether it needs them or not.
 - One copy for the whole program: it needs link-time optimization to inline, and every new use would compile the module that defines the generic.
 - Checking each copy, as C++ does: errors would appear at uses, and a body would mean whatever its arguments allow. Bounds keep the body checked once, as in Rust.
+- A written bound for writable arguments: every generic that writes would have to spell it, std's `swap`, `List::push` and the sort's helpers among them, for what the body already shows.
+- Reporting the C compiler's errors in a copy with the use's line attached: the message would still be C's, about the generated code, and `cove check` and the editor, which run no C compiler, would see nothing.
 - Operator traits built into the language, visible with no import: they would need declarations without source and a rule for a user trait of the same name, where a module in `std` is ordinary Cove that costs nothing to a program that does not import it.
 - Type inference of type arguments: deferred; since every use writes its arguments now, inference can be added later without changing what existing code means.
 - Making a function of an impl on one instance that is named like a generic impl's an error: an instance could then never get its own version, which is the reason for an impl on one instance.
