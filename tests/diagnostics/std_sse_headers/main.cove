@@ -1,0 +1,11 @@
+// std::string::search and std::text::utf8::scan read SSE headers that share sub-headers, nmmintrin.h and immintrin.h;
+// a program importing both modules gets no warning from std about names those sub-headers declare.
+import std::string { Str };
+import std::text::utf8;
+
+int main() {
+    Str text = "héllo";
+    utf8::Utf8 _, bool valid = utf8::validate(text);
+
+    return valid && text.find_any("lo") == 3 ? 0 : 1;
+}

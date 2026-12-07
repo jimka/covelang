@@ -4,8 +4,8 @@
 
 // std::string: Str, a view of bytes, String, an owning null-terminated byte string with short contents kept inline,
 // Builder, text built by appending that keeps its first failure, and Writer, the interface of anything bytes are
-// written to; see the standard library reference, docs/std/string.md in the Cove repository. Strings are bytes,
-// conventionally UTF-8. Its thin functions are `inline` (spec 7.5).
+// written to, and to_str(), a C string's view; see the standard library reference, docs/std/string.md in the Cove
+// repository. Strings are bytes, conventionally UTF-8. Its thin functions are `inline` (spec 7.5).
 import std::libc::stddef { size_t };
 import std::libc::assert;
 import std::error { Error };
@@ -52,8 +52,8 @@ static_assert(sizeof(String) == 4 * sizeof(size_t) && offsetof(String, _tag) == 
 static_assert(alignof(Allocator) > 1, "bit 0 of String's _alloc must be free");
 
 /**
- * A view of the C string text, measured with strlen. For a literal, write the literal itself where a `Str` is wanted
- * (spec 7.7): it keeps every byte, `\0` included, and calls no `strlen`.
+ * A view of the C string text, measured with strlen: `text.to_str()` written as a function. For a literal, write the
+ * literal itself where a `Str` is wanted (spec 7.7): it keeps every byte, `\0` included, and calls no `strlen`.
  */
 inline Str view(const char *text) { return (Str){ text, strlen(text) }; }
 
@@ -101,6 +101,13 @@ impl Str {
     /** The index of the first byte equal to c, or NOT_FOUND. */
     inline size_t find_byte(char c) const {
         const char *at = self.len == 0 ? nullptr : memchr(self.data, c, self.len);
+
+        return at == nullptr ? NOT_FOUND : (size_t)(at - self.data);
+    }
+
+    /** The index of the last byte equal to c, or NOT_FOUND. */
+    inline size_t rfind_byte(char c) const {
+        const char *at = self.len == 0 ? nullptr : search::memrchr(self.data, c, self.len);
 
         return at == nullptr ? NOT_FOUND : (size_t)(at - self.data);
     }
@@ -164,6 +171,74 @@ impl Str {
         return NOT_FOUND;
     }
 
+    /**
+     * The index of the last match of needle, or NOT_FOUND; an empty needle is found at len. find run backwards:
+     * memrchr finds the needle's last byte, its first compared, then the rarest byte of the rarest pair while its
+     * candidates are far apart, counted from the end; then search::rfind_pair tests the pair 64 starts a step.
+     */
+    size_t rfind(Str needle) const {
+        if (needle.len < 2) {
+            return needle.len == 0 ? self.len : self.rfind_byte(needle.data[0]);
+        }
+
+        if (needle.len > self.len) {
+            return NOT_FOUND;
+        }
+
+        // The first candidate tests the last and first bytes, as find's tests the first and last.
+        size_t i1 = needle.len - 1;
+        size_t i2 = 0;
+        bool ranked = false;
+        size_t misses = 0;                      // candidates rejected since the ranking
+        size_t last = self.len - needle.len;    // the last start that leaves room for the whole needle
+
+        // Starts below end are left to search.
+        for (size_t end = last + 1; end > 0;) {
+            const char *at = search::memrchr(self.data + i1, needle.data[i1], end);
+
+            if (at == nullptr) {
+                return NOT_FOUND;
+            }
+
+            size_t i = (size_t)(at - self.data) - i1;
+
+            if (self.data[i + i2] == needle.data[i2] && memcmp(self.data + i, needle.data, needle.len) == 0) {
+                return i;
+            }
+
+            if (!ranked) {
+                i1, i2 = search::rare_pair(needle.data, needle.len);
+                ranked = true;
+            } else {
+                misses++;
+
+                // find's 512, counted from the end: the starts below i are those whose needle ends before byte
+                // i + needle.len - 1.
+                if (last - i < misses * 512) {
+                    size_t found = search::rfind_pair(self.data, i + needle.len - 1, needle.data, needle.len, i1, i2);
+
+                    return found == SIZE_MAX ? NOT_FOUND : found;
+                }
+            }
+
+            end = i;
+        }
+
+        return NOT_FOUND;
+    }
+
+    /**
+     * The index of the first byte equal to any byte of bytes, or NOT_FOUND; an empty bytes finds nothing, and
+     * duplicates change nothing. One byte is find_byte; more go to std::string::search's find_any.
+     */
+    inline size_t find_any(Str bytes) const {
+        if (bytes.len < 2) {
+            return bytes.len == 0 ? NOT_FOUND : self.find_byte(bytes.data[0]);
+        }
+
+        return self.len == 0 ? NOT_FOUND : search::find_any(self.data, self.len, bytes.data, bytes.len);
+    }
+
     /** Whether needle occurs in the view. */
     inline bool contains(Str needle) const { return self.find(needle) != NOT_FOUND; }
 
@@ -195,6 +270,22 @@ impl ops::Eq for Str {
 impl String {
     /** An empty string that allocates from alloc, null meaning mem::heap; alloc must outlive it. */
     static inline Self make(const Allocator *alloc) { return (Self){ ._alloc = (uintptr_t)alloc }; }
+
+    /**
+     * A string holding a copy of text, allocating from alloc, null meaning mem::heap, only past INLINE_CAPACITY bytes,
+     * and then exactly; OUT_OF_MEMORY with an empty string that holds no block when the allocation fails.
+     */
+    static inline (Self, Error) from(Str text, const Allocator *alloc) {
+        Self s = Self::make(alloc);
+        Error e = text.len <= INLINE_CAPACITY ? (Error){} : s.reserve(text.len);
+
+        if (text.len != 0 && !e.failed()) {
+            memcpy(s.data(), text.data, text.len);
+            s.set_len(text.len);
+        }
+
+        return s, e;
+    }
 
     // The heap test is hinted as unlikely: as a select, clang 18 read _ptr, _len or _cap over inline bytes just stored.
     /** The bytes in use, not counting the terminator. */
@@ -235,7 +326,8 @@ impl String {
             return e;
         }
 
-        // Stored after grow has copied the inline bytes, which _ptr, _len and _cap overwrite.
+        // Stored after grow has copied the inline bytes, which _ptr, _len and _cap overwrite. The block holds more than
+        // INLINE_CAPACITY bytes, as every block a String holds must, since compare reads 8 bytes of any string.
         self._ptr = block;
         self._len = len;
         self._cap = capacity;
@@ -368,6 +460,60 @@ impl String {
 impl ops::Eq for String {
     /** Whether `*other` holds the same bytes. */
     inline bool equals(const Self *other) const { return self.as_str().equals(other.as_str()); }
+}
+
+impl ops::Ord for String {
+    /**
+     * Negative, 0 or positive as this string orders before, with or after `*other` by bytes, as Str does. Each
+     * string's layout is chosen with masks, not a branch, which a sort of mixed lengths would mispredict, and the bytes
+     * are compared 8 at a time. The first word reads 8 bytes even of a shorter string, which needs 8 bytes of storage
+     * behind every string: an inline one has 23, and every block a String holds more than INLINE_CAPACITY.
+     */
+    inline int compare(const Self *other) const {
+        uintptr_t ha = -(self._alloc & 1);    // all ones in the heap layout, else 0
+        uintptr_t hb = -(other._alloc & 1);
+        // The other layout's fields are read through the union too (C23 6.5.2.3), and masked away.
+        const char *pa = (const char *)(((uintptr_t)self._ptr & ha) | ((uintptr_t)self._small & ~ha));
+        const char *pb = (const char *)(((uintptr_t)other._ptr & hb) | ((uintptr_t)other._small & ~hb));
+        size_t la = (self._len & ha) | ((size_t)self._tag & ~ha);
+        size_t lb = (other._len & hb) | ((size_t)other._tag & ~hb);
+        size_t n = la < lb ? la : lb;
+        // 8: the bytes of a uint64_t, byte-swapped so that the first byte, on these little-endian targets, is the most
+        // significant, and one unsigned comparison orders a word.
+        uint64_t xa;
+        uint64_t xb;
+        memcpy(&xa, pa, sizeof(xa));
+        memcpy(&xb, pb, sizeof(xb));
+        uint64_t keep = n >= 8 ? UINT64_MAX : ((uint64_t)1 << (8 * n)) - 1;    // the first word's bytes below n
+        xa = __builtin_bswap64(xa & keep);
+        xb = __builtin_bswap64(xb & keep);
+
+        if (xa != xb) {
+            return xa < xb ? -1 : 1;
+        }
+
+        for (size_t i = 8; i < n; i += 8) {
+            size_t at = i + 8 <= n ? i : n - 8;    // the last word overlaps bytes already found equal
+            memcpy(&xa, pa + at, sizeof(xa));
+            memcpy(&xb, pb + at, sizeof(xb));
+
+            if (xa != xb) {
+                return __builtin_bswap64(xa) < __builtin_bswap64(xb) ? -1 : 1;
+            }
+        }
+
+        return la == lb ? 0 : la < lb ? -1 : 1;
+    }
+}
+
+impl char * {
+    /** A view of this C string, which must not be null, measured with strlen; as string::view. */
+    inline Str to_str() const { return (Str){ *self, strlen(*self) }; }
+}
+
+impl const char * {
+    /** A view of this C string, which must not be null, measured with strlen; as string::view. */
+    inline Str to_str() const { return (Str){ *self, strlen(*self) }; }
 }
 
 /** A writer's function, in C's convention for the bytes. */
@@ -601,9 +747,9 @@ impl Builder {
 
     /**
      * The text as a String, and the builder's failure; the builder is left empty with the same allocator. The String
-     * takes a block the builder owns, with no copy; a text in a caller's buffer is copied, inline when it fits.
-     * After a failure, the block is freed and the String is empty; copying a buffer's text can fail with OUT_OF_MEMORY
-     * too.
+     * takes a block the builder owns of more than INLINE_CAPACITY bytes, with no copy; a text in a caller's buffer is
+     * copied, inline when it fits, and a smaller block's text inline. After a failure, the block is freed and the
+     * String is empty; copying a buffer's text can fail with OUT_OF_MEMORY too.
      */
     (String, Error) finish() {
         uintptr_t alloc = self._alloc & ~(uintptr_t)1;
@@ -616,23 +762,20 @@ impl Builder {
             return s, e;
         }
 
-        if ((self._alloc & 1) != 0) {
+        // A String holds no block of INLINE_CAPACITY bytes or fewer, which reserve can give a builder, since
+        // String's compare reads 8 bytes of any string.
+        if ((self._alloc & 1) != 0 && self._cap > INLINE_CAPACITY) {
             // Both types free _cap + 1 bytes with alignment 1 and mark the allocator's block with bit 0.
             self._ptr[self._len] = '\0';
             s._alloc = self._alloc;
             s._ptr = self._ptr;
             s._len = self._len;
             s._cap = self._cap;
+            *self = (Builder){ ._alloc = alloc };
         } else {
-            e = s.reserve(self._len);
-
-            if (!e.failed() && self._len != 0) {
-                memcpy(s.data(), self._ptr, self._len);
-                s.set_len(self._len);
-            }
+            s, e = String::from(self.as_str(), (const Allocator *)alloc);
+            self.free();
         }
-
-        *self = (Builder){ ._alloc = alloc };
 
         return s, e;
     }
