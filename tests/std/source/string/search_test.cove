@@ -1,0 +1,149 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::string::search (docs/std/string.md): rare_pair's choice by memchr's ranks, and the build's find_pair, a target
+// file's or the portable one, the portable one and on x86-64 the AVX2 kernel when the processor runs it, against a
+// naive search; and the kernel x86-64 chooses.
+import std::string::search;
+import std::string::search::portable;
+import std::types;
+import std::test;
+import std::libc::string as cstring;
+
+enum : size_t {
+    CASES = 200000,         // random cases: enough that each kernel's steps, tails and candidates meet many matches
+    HAYSTACK_MAX = 300,     // the longest haystack: several of a kernel's 64-start steps, with a tail
+    NEEDLE_MAX = 20,        // the longest needle
+    POOL = 4096,            // the random bytes haystacks and needles are cut from
+};
+
+/** The xorshift64 generator's state; any value but 0. */
+static uint64_t state = 88172645463325252u;
+
+/** A random number below `n`, which is not 0, by Marsaglia's xorshift64 (shifts 13, 7 and 17: a full period). */
+static size_t below(size_t n) {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+
+    return (size_t)(state % n);
+}
+
+/** The first start of the k bytes at needle in the len bytes at text, trying every start in turn, or SIZE_MAX. */
+static size_t find_naively(const char *text, size_t len, const char *needle, size_t k) {
+    for (size_t i = 0; i + k <= len; i++) {
+        if (memcmp(text + i, needle, k) == 0) {
+            return i;
+        }
+    }
+
+    return SIZE_MAX;
+}
+
+[[test]] void rare_pair_takes_the_two_rarest_bytes() {
+    struct Row { const char *needle; size_t i1; size_t i2; }
+    const Row rows[] = {
+        { "the zebra", 4, 6 },    // z ranks lowest, then b
+        { "zebra", 0, 2 },        // z, then b
+        { "tehn", 2, 3 },         // h, then n
+        { "aab", 2, 0 },          // b; the first a was i1 before b replaced it
+        { "aa", 0, 1 },           // equal ranks keep the first two positions
+    };
+
+    for (size_t r = 0; r < sizeof(rows) / sizeof(rows[0]); r++) {
+        size_t i1, size_t i2 = portable::rare_pair(rows[r].needle, strlen(rows[r].needle));
+        test::checkf(i1 == rows[r].i1 && i2 == rows[r].i2, "%s: (%zu, %zu)", rows[r].needle, i1, i2);
+        size_t j1, size_t j2 = search::rare_pair(rows[r].needle, strlen(rows[r].needle));
+        test::checkf(j1 == i1 && j2 == i2, "search::rare_pair of %s: (%zu, %zu)", rows[r].needle, j1, j2);
+    }
+}
+
+#if defined(__x86_64__)
+/** Whether this processor runs search.x86_64.cove's AVX2 kernel. */
+static bool has_avx2() { return __builtin_cpu_supports("avx2"); }
+#endif
+
+/**
+ * Whether every find_pair of the build agrees with the naive search on the k bytes at needle in the len bytes at
+ * text, with the pair (i1, i2); a failed check naming the case c if not.
+ */
+static bool pairs_agree(size_t c, const char *text, size_t len, const char *needle, size_t k, size_t i1, size_t i2) {
+    size_t want = find_naively(text, len, needle, k);
+    size_t ours = search::find_pair(text, len, needle, k, i1, i2);
+    size_t portable_ours = portable::find_pair(text, len, needle, k, i1, i2);
+    size_t avx2 = want;
+#if defined(__x86_64__)
+    if (has_avx2()) {
+        avx2 = search::find_pair_avx2(text, len, needle, k, i1, i2);
+    }
+#endif
+
+    if (ours != want || portable_ours != want || avx2 != want) {
+        test::checkf(false, "case %zu: %zu bytes, needle of %zu, pair (%zu, %zu): naive %zu, find_pair %zu, "
+                     "portable %zu, avx2 %zu", c, len, k, i1, i2, want, ours, portable_ours, avx2);
+
+        return false;
+    }
+
+    return true;
+}
+
+[[test]] void find_pair_agrees_with_a_naive_search() {
+    // An alphabet of three bytes, one twice as frequent, so that pairs match often and whole needles sometimes.
+    static const char alphabet[] = "aab ";
+    static char pool[POOL];
+
+    for (size_t i = 0; i < sizeof(pool); i++) {
+        pool[i] = alphabet[below(4)];    // 4: the alphabet's bytes, without its terminator
+    }
+
+    for (size_t c = 0; c < CASES; c++) {
+        size_t len = below(HAYSTACK_MAX + 1);
+        const char *text = pool + below(POOL - HAYSTACK_MAX);
+        size_t k = 2 + below(NEEDLE_MAX - 1);
+        // By c: a needle cut from the haystack, found when it fits, or from anywhere in the pool.
+        const char *needle = c % 2 == 0 && len >= k ? text + below(len - k + 1) : pool + below(POOL - NEEDLE_MAX);
+        size_t i1, size_t i2 = portable::rare_pair(needle, k);
+
+        if (c % 3 == 0) {    // an arbitrary distinct pair in place of the rarest
+            i1 = below(k);
+            i2 = below(k - 1);
+            i2 += i2 >= i1 ? 1 : 0;
+        }
+
+        if (!pairs_agree(c, text, len, needle, k, i1, i2)) {
+            return;
+        }
+    }
+
+    // A match before the needle's own pair in the text, a haystack shorter than the needle, an empty one, and a match
+    // in the tail after one 64-start step.
+    char as[102];
+    memset(as, 'a', sizeof(as));
+    as[101] = 'b';
+    const bool fixed = pairs_agree(CASES, "abcabd", 6, "abd", 3, 2, 0) && pairs_agree(CASES, "ab", 1, "ab", 2, 1, 0) &&
+                       pairs_agree(CASES, "ab", 0, "ab", 2, 0, 1) && pairs_agree(CASES, as, sizeof(as), "ab", 2, 1, 0);
+    test::check(fixed);
+    test::equal<size_t>(search::find_pair("abcabd", 6, "abd", 3, 2, 0), 3);
+    test::equal<size_t>(search::find_pair(as, sizeof(as), "ab", 2, 1, 0), 100);
+    test::check(search::find_pair("ab", 1, "ab", 2, 1, 0) == SIZE_MAX);
+    test::check(search::find_pair("ab", 0, "ab", 2, 0, 1) == SIZE_MAX);
+#if defined(__x86_64__)
+    // search.x86_64.cove's FLAGS_KERNEL is AVX2 when the flags enable it, by the test's own reading of the macro, so a
+    // misspelt macro fails here. kernel_kind() is that constant when it is AVX2 or when COVE_STD_NO_RUNTIME_SIMD is
+    // defined, and otherwise AVX2 exactly when the processor has it.
+#if defined(__AVX2__)
+    search::Kernel flags = search::KERNEL_AVX2;
+#else
+    search::Kernel flags = search::NO_KERNEL;
+#endif
+#if defined(__AVX2__) || defined(COVE_STD_NO_RUNTIME_SIMD)
+    search::Kernel want = flags;
+#else
+    search::Kernel want = has_avx2() ? search::KERNEL_AVX2 : search::NO_KERNEL;
+#endif
+    test::equal<int>((int)search::FLAGS_KERNEL, (int)flags);
+    test::equal<int>((int)search::kernel_kind(), (int)want);
+#endif
+}

@@ -1,0 +1,118 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::string::search on x86-64: the substring search behind Str::find, with std::string::search::portable's
+// rare_pair, and find_pair in AVX2, 64 starts a step, else the portable one's 16-byte vectors; see docs/std/string.md
+// and the Instruction sets section of docs/build.md in the Cove repository. Every build compiles the AVX2 kernel for
+// its instructions. It is a constant choice when the build's flags enable AVX2 (-march=x86-64-v3 or later) or define
+// COVE_STD_NO_RUNTIME_SIMD, which leaves the portable kernel below AVX2; otherwise each call asks the processor.
+import std::libc::stddef { size_t };
+import std::libc::stdint;
+import std::libc::string as cstring;
+import std::string::search::portable;
+import std::types::vector { Vec32u8, Vec32i8, Vec4u64 };
+// Importers get size_t, the type of every length and index here, and the portable rare_pair.
+export { size_t, portable::rare_pair };
+
+/** The kernels find_pair chooses from, narrowest first; this file's own, not part of the leaf's API. */
+enum Kernel {
+    NO_KERNEL,      // no AVX2: std::string::search::portable's find_pair, in 16-byte vectors
+    KERNEL_AVX2,    // AVX2: find_pair_avx2
+};
+
+#if defined(__AVX2__)
+/** The widest kernel the build's flags enable: AVX2 (-march=x86-64-v3 or later), the widest this file has. */
+static constexpr Kernel FLAGS_KERNEL = KERNEL_AVX2;
+#else
+/** The widest kernel the build's flags enable: the portable one, as they do not enable AVX2. */
+static constexpr Kernel FLAGS_KERNEL = NO_KERNEL;
+#endif
+
+/**
+ * The kernel find_pair runs: `FLAGS_KERNEL` when the flags enable AVX2 or the build defines COVE_STD_NO_RUNTIME_SIMD;
+ * else AVX2 when this processor runs it, read from the features the runtime library reads once at startup, so each
+ * call costs a few loads and tests.
+ */
+static inline Kernel kernel_kind() {
+#if defined(__AVX2__) || defined(COVE_STD_NO_RUNTIME_SIMD)
+    return FLAGS_KERNEL;
+#else
+    return __builtin_cpu_supports("avx2") ? KERNEL_AVX2 : NO_KERNEL;
+#endif
+}
+
+/**
+ * One bit per lane of the two 32-lane masks `low` and `high`, `low`'s lanes in bits 0 to 31: each lane kept as its own
+ * bit, then each 8-byte group's bytes summed by a multiply, as portable's lane_bits does for 16 lanes; needs AVX2.
+ */
+[[gnu::target("avx2")]] static inline uint64_t lane_bits64(Vec32i8 low, Vec32i8 high) {
+    const Vec32u8 weights = { 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128,
+                              1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128 };
+    Vec4u64 l = (Vec4u64)((Vec32u8)low & weights);
+    Vec4u64 h = (Vec4u64)((Vec32u8)high & weights);
+    uint64_t bits = 0;
+
+    // Multiplying by 0x0101010101010101 adds the 8 bytes into the top one; the bits are distinct, so nothing carries.
+    for (size_t j = 0; j < 4; j++) {
+        bits |= (l[j] * 0x0101010101010101) >> 56 << (8 * j) | (h[j] * 0x0101010101010101) >> 56 << (8 * j + 32);
+    }
+
+    return bits;
+}
+
+/**
+ * find_pair with AVX2, 64 starts a step as two 32-byte halves, then the portable one's last starts; needs AVX2. It is
+ * written in vector types, which the target attribute compiles to AVX2, rather than with immintrin.h's intrinsics, so
+ * that std::string, which every program reading text imports, reads no intrinsics header.
+ */
+[[gnu::target("avx2")]] static size_t find_pair_avx2(const char *text, size_t len, const char *needle, size_t k,
+                                                     size_t i1, size_t i2) {
+    uint8_t b1 = (uint8_t)needle[i1];
+    uint8_t b2 = (uint8_t)needle[i2];
+    size_t i = 0;
+
+    // 64: two 32-byte halves a step, so that the rare branch costs one test of both; len - (k - 1 + 64) is the last
+    // i whose 64 starts all fit.
+    if (len >= k - 1 + 64) {
+        for (; i <= len - (k - 1 + 64); i += 64) {
+            Vec32u8 a0;
+            Vec32u8 c0;
+            Vec32u8 a1;
+            Vec32u8 c1;
+            memcpy(&a0, text + i + i1, sizeof(a0));
+            memcpy(&c0, text + i + i2, sizeof(c0));
+            memcpy(&a1, text + i + 32 + i1, sizeof(a1));
+            memcpy(&c1, text + i + 32 + i2, sizeof(c1));
+            // Lane equality (spec 7.11), which the C compiler turns into byte compares.
+            Vec32i8 e0 = (a0 <= b1) & (a0 >= b1) & (c0 <= b2) & (c0 >= b2);
+            Vec32i8 e1 = (a1 <= b1) & (a1 >= b1) & (c1 <= b2) & (c1 >= b2);
+
+            if (__builtin_expect((e0 | e1) != 0, 0)) {
+                // Inlined, so that the vectors the loop keeps stay in registers.
+                [[inline]] uint64_t mask = lane_bits64(e0, e1);
+
+                for (; mask != 0; mask &= mask - 1) {
+                    size_t at = i + (size_t)__builtin_ctzll(mask);
+
+                    if (portable::same_bytes(text + at, needle, k)) {
+                        return at;
+                    }
+                }
+            }
+        }
+    }
+
+    size_t at = portable::find_pair(text + i, len - i, needle, k, i1, i2);
+
+    return at == SIZE_MAX ? SIZE_MAX : i + at;
+}
+
+/**
+ * The first start in the len bytes at text where the k bytes at needle occur, or SIZE_MAX, by the kernel
+ * `kernel_kind` names. Needs k >= 2 and i1 != i2, both below k; len may be less than k.
+ */
+size_t find_pair(const char *text, size_t len, const char *needle, size_t k, size_t i1, size_t i2) {
+    return kernel_kind() == KERNEL_AVX2 ? find_pair_avx2(text, len, needle, k, i1, i2)
+                                        : portable::find_pair(text, len, needle, k, i1, i2);
+}
