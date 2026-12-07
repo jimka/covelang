@@ -182,6 +182,9 @@ Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explai
 | `#if defined(__x86_64__)` around SSE2 code, `#else` a portable version | `group.x86_64.cove` beside `group.cove` | [Target files](rationale.md#target-files) |
 | `fprintf(stdout, "%d\n", n)` | `stdout.printf("%d\n", n)` with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
 | `fopen(path, "r")` and a `NULL` test | `io::File *f, io::Error e = io::open_file(path, io::READ);` and `e.failed()`, with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
+| `fputs(s, f)`, or `fwrite(s, 1, n, f)` | `f.write(s)` with a `Str`; a C string as `f.write(string::view(p))` | [The standard library](rationale.md#the-standard-library) |
+| `fgets(buf, n, f)`, then `strlen(buf)` | `Str line, io::Error e = f.read_line(buf, sizeof buf);`, empty at end of file | [The standard library](rationale.md#the-standard-library) |
+| `setvbuf` and many small `fwrite`s | `io::FileWriter w = io::FileWriter::make(f, buf, sizeof buf);`, `w.write(s)` per piece, then `w.flush()` once | [The standard library](rationale.md#the-standard-library) |
 | `char *buf` grown with `malloc`, `realloc` and `strcat` | `String` with `append`, or `string::Builder`, whose appends keep the first failure for one check at the end, `import std::string;` | [The standard library](rationale.md#the-standard-library) |
 | `snprintf` into a buffer grown by hand, or `open_memstream` and `fprintf` | `b.printf(format, …)` on a `string::Builder`, checked once with `b.error()`, with `import std::fmt;` | [The standard library](rationale.md#the-standard-library) |
 | `strncmp(s, p, strlen(p)) == 0` | `s.starts_with(p)` on a `Str` | [The standard library](rationale.md#the-standard-library) |

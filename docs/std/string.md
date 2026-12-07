@@ -8,7 +8,8 @@ struct, so a short `String` allocates nothing. A longer one takes a block from a
 `mem::heap`, unless `String::make` names another. A growth that fails returns an `Error` of [std::error](error.md).
 [`Builder`](#builder) builds text by appending: it keeps its first failure, so its appends return nothing and the
 failure is read once at the end. [`Writer`](#writer) is the interface bytes are written through, which a builder,
-[`io::FileWriter`](io.md#filewriter) and a type of your own share.
+[`io::FileWriter`](io.md#buffered-writes-filewriter) and a type of your own share. [std::io](io.md)'s writes take a
+`Str`, and its `read_line` returns one.
 `import std::string;` gives these names as `string::name`. It passes on `size_t`, unqualified and as `string::size_t`,
 and `std::error`'s `Error`, as `string::Error`, through `import std::error { Error };` and the export list
 `export { size_t, Error };` (spec 2.2).
@@ -251,7 +252,7 @@ A `Writer` is anything bytes are written to: a context, the writer's own state, 
 The contract: a write writes all its bytes or fails. Once one has failed, the writer keeps that `Error`, and each
 later write writes nothing and returns it, so code that only holds a `Writer` may test any result to stop early, or
 none. The code that owns the sink reads the failure once, from the sink: `b.error()` for a builder,
-[`fw.error()`](io.md#filewriter) for a file writer.
+[`fw.flush()`](io.md#buffered-writes-filewriter) for a file writer, which writes the bytes still waiting first.
 
 | Method | Does | Cost | Result |
 | --- | --- | --- | --- |
@@ -265,7 +266,7 @@ write `b.as_str()`.
 | Sink | Writer from | Failure read from |
 | --- | --- | --- |
 | a `Builder` | `b.writer()`: each write appends | `b.error()` or `b.finish()` |
-| a stream | [`io::FileWriter::make(file)`](io.md#filewriter), then `fw.writer()`: each write is an `fwrite` | `fw.error()` |
+| a stream | [`io::FileWriter::make(file, buffer, size)`](io.md#buffered-writes-filewriter), then `fw.writer()`: each write goes into the buffer, flushed by `fw.flush()` | `fw.flush()` |
 | a type of your own | its own function and table | where it keeps it |
 
 A test that checks what code writes passes `b.writer()` and compares `b.as_str()`; a writer over

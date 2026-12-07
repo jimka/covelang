@@ -2,13 +2,14 @@
 
 [The standard library](README.md)
 
-`std::io` is files and the standard streams, as an API of its own over `stdio.h`. It passes on the listed names:
-`import std::io;` gives `stdio.h`'s `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t`, unqualified and as
-`io::name`, `std::error`'s `Error` as `io::Error`, with its methods, `std::string`'s `Writer` as `io::Writer`, the
-type `FileWriter`'s `writer()` returns, and `std::io`'s own names below as `io::name`: it imports
-`std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t }`, `std::error { Error }` and
-`std::string { Writer, WriterFunctions }`, and passes eight on with
-`export { FILE, stdin, stdout, stderr, EOF, size_t, Error, Writer };` (spec 2.2). The rest of `stdio.h` stays in
+`std::io` is files and the standard streams, as an API of its own over `stdio.h`. Its text is a
+[`Str`](string.md), written with `fwrite` and its length; formats and file names stay C strings. It passes on the
+listed names: `import std::io;` gives `stdio.h`'s `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t`,
+unqualified and as `io::name`, `std::error`'s `Error` as `io::Error`, with its methods, `std::string`'s `Writer` as
+`io::Writer`, the type `FileWriter`'s `writer()` returns, its `Str` as `io::Str`, the type `read_line` returns, and
+`std::io`'s own names below as `io::name`: it imports `std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t }`,
+`std::error { Error }` and `std::string { Str, Writer, WriterFunctions }`, and passes nine on with
+`export { FILE, stdin, stdout, stderr, EOF, size_t, Error, Writer, Str };` (spec 2.2). The rest of `stdio.h` stays in
 `std::libc::io` and `std::libc`.
 
 ```cove
@@ -38,8 +39,9 @@ int main() {
 | `io::Mode` | how `open_file` opens a file (below) |
 | `io::Origin` | where `seek` counts from: `io::FROM_START`, `io::FROM_CURRENT` or `io::FROM_END` |
 | `io::Error` | `std::error`'s `Error` ([std::error](error.md)), passed on: the last result of every function that can fail |
-| `io::FileWriter` | a stream behind the `Writer` interface, which keeps the first failure of its writes ([below](#filewriter)) |
+| `io::FileWriter` | a stream behind a buffer of the caller's and the `Writer` interface, which keeps the first failure of its writes ([below](#buffered-writes-filewriter)) |
 | `io::Writer` | [std::string](string.md#writer)'s `Writer`, passed on: the type `FileWriter`'s `writer()` returns |
+| `io::Str` | [std::string](string.md)'s `Str`, passed on: the text the writes take and `read_line` returns |
 
 | Function | Calls | Returns | Result |
 | --- | --- | --- | --- |
@@ -48,8 +50,8 @@ int main() {
 | `remove(path)` | `remove` | an `Error` | must use |
 | `rename(old_path, new_path)` | `rename` | an `Error` | must use |
 | `printf(format, ...)` | `vprintf` | an `Error` | discardable |
-| `write(text)` | `fputs(text, stdout)` | an `Error` | discardable |
-| `write_line(text)` | `puts` | an `Error` | discardable |
+| `write(text)` | `stdout.write(text)`: `fwrite` of the `Str`'s bytes | an `Error` | discardable |
+| `write_line(text)` | `stdout.write_line(text)`: `fwrite`, then `fputc('\n')` | an `Error` | discardable |
 
 | Mode | `fopen` | Mode | `fopen` |
 | --- | --- | --- | --- |
@@ -65,12 +67,12 @@ Methods of `io::File`:
 | Method | Calls | Returns | Result |
 | --- | --- | --- | --- |
 | `printf(format, ...)` | `vfprintf` | an `Error` | discardable |
-| `write(text)` | `fputs` | an `Error` | discardable |
-| `write_line(text)` | `fputs`, then `fputc('\n')` | an `Error` | discardable |
-| `putc(c)` | `fputc` | an `Error` | discardable |
+| `write(text)` | `fwrite(text.data, 1, text.len, file)`, nothing for an empty text | an `Error` unless every byte is written | discardable |
+| `write_line(text)` | `fwrite`, then `fputc('\n')` | an `Error` | discardable |
+| `write_byte(c)` | `fputc` | an `Error` | discardable |
 | `write_bytes(data, size)` | `fwrite(data, 1, size, file)` | an `Error` unless all `size` bytes are written | discardable |
-| `getc()` | `fgetc`, and `ferror` after `EOF` | the next character, or `EOF` at end of file or on an error, and an `Error` for the error | must use |
-| `read_line(buffer, size)` | `fgets`, and `ferror` after `NULL` | `buffer`, or `NULL` at end of file or on an error, and an `Error` for the error | must use |
+| `read_byte()` | `fgetc`, and `ferror` after `EOF` | the next byte, or `EOF` at end of file or on an error, and an `Error` for the error | must use |
+| `read_line(buffer, size)` | `fgets`, then `strlen`, or `ferror` after `NULL` | the line as a `Str` into `buffer`, empty at end of file or on an error, and an `Error` for the error | must use |
 | `read_bytes(buffer, size)` | `fread(buffer, 1, size, file)`, and `ferror` after a short count | the bytes read, fewer at end of file or on an error, and an `Error` for the error | must use |
 | `read_exact(buffer, size)` | `fread(buffer, 1, size, file)`, and `ferror` after a short count | an `Error`: `error::END_OF_FILE` in `error::STD` if the file ends first | must use |
 | `seek(offset, origin)` | `fseek`, with `SEEK_SET`, `SEEK_CUR` or `SEEK_END` | an `Error` | must use |
@@ -98,7 +100,7 @@ import std::error;
     long lines = 0;
 
     while (true) {
-        int c, io::Error read = file.getc();    // end of file is EOF, not an error
+        int c, io::Error read = file.read_byte();    // end of file is EOF, not an error
 
         if (read.failed()) {
             (void)file.close();
@@ -129,15 +131,57 @@ int main(int argc, char **argv) {
 }
 ```
 
+Text is a `Str`. A string literal converts to one where a `Str` is expected (spec 7.7), so `io::write_line("done")`
+writes 4 bytes with `fwrite` and the newline with `fputc`; a `String` is written as `file.write(name.as_str())`, its
+length known. A C string does not convert by itself: write `io::write_line(string::view(argv[i]))`, with
+`import std::string;`, whose `strlen` is the one `fputs` paid inside. A `char *` passed where a `Str` is expected is
+reported by the C compiler at the call's line, as `passing 'char *' to parameter of incompatible type`. A `Str`
+holds its length, so `io::write("a\0b")` writes all 3 bytes.
+
+`read_line(buffer, size)` reads a line, as `fgets` does, into `buffer`, an array of `size` bytes, and returns it as a
+`Str` that views `buffer`: at most `size - 1` bytes, up to and including a newline. A line read is never empty, so an
+empty `Str` is the end of the file, or an error, which the `Error` tells apart. A line longer than the buffer comes
+in pieces, the last ending in the newline:
+
+| File holds | `buffer` | Results of successive calls |
+| --- | --- | --- |
+| `"first\nsecond"` | 16 bytes | `"first\n"`; `"second"`; `""` and success |
+| `"0123456789\n"` | 8 bytes | `"0123456"`; `"789\n"`; `""` |
+| `"a\0b\n"` | 16 bytes | `"a"`: the `Str` ends at the null byte; `""` |
+
+`fgets` does not say how many bytes it read, so a null byte inside a line ends the `Str`; data that may hold one is
+read with `read_bytes`. `size` must be at least 2, which debug builds assert, since `fgets` reads nothing with a
+smaller one and that would look like the end. `fgets` takes an `int`, so with a buffer larger than `INT_MAX` a call
+reads at most `INT_MAX - 1` bytes.
+
+```cove
+// echo_lines.cove
+import std::io;
+
+int main() {
+    char line[256];
+
+    while (true) {
+        io::Str got, io::Error e = stdin.read_line(line, sizeof line);
+
+        if (got.len == 0) {
+            return e.failed();
+        }
+
+        io::write(got);
+    }
+}
+```
+
 - Errors follow [std::error](error.md): every function that can fail returns its values, then an `io::Error`,
   `(Error){}` on success and on failure `errno`'s code in `error::ERRNO`, read only after the C call failed. A value
   beside a failed `Error` is what the C call returned (`NULL`, `EOF`, -1 or a short count). `import std::error;`
   gives `error::message(e)` and the codes, and `import std::libc::errno;` gives `ENOENT` and the others for
   `e.is(ENOENT, error::ERRNO)`. A destructuring with `_`, `io::File *f, _ = …;`, drops the `Error` with no warning
   (spec 6.4).
-- End of file is not an error: `getc`, `read_line` and `read_bytes` give `EOF`, `NULL` or a short count with a
-  success `Error`. They call `ferror` only after the C call reported end of file or an error, so a normal read costs
-  its C call and one compare. `read_exact` is the one read for which an early end of file is an error,
+- End of file is not an error: `read_byte`, `read_line` and `read_bytes` give `EOF`, an empty `Str` or a short count
+  with a success `Error`. They call `ferror` only after the C call reported end of file or an error, so a normal read
+  costs its C call and one compare. `read_exact` is the one read for which an early end of file is an error,
   `error::END_OF_FILE` in `error::STD`; the bytes read so far are in `buffer`, but their number is not returned.
 - A stream's error indicator stays set until `clear_error()` or `rewind()`, so once a read or write on a stream has
   failed, end of file on it is reported as an error, with whatever `errno` then holds. Call `clear_error()` after
@@ -146,17 +190,24 @@ int main(int argc, char **argv) {
   does, the code is `error::UNKNOWN` in `error::STD` ([std::error](error.md)).
 - Every function but the two `printf`s is `inline` (spec 7.5), so a call costs its C call and one test of its result,
   plus `ferror` only after an end of file or a failure and a read of `errno` only after a failure, and `[[inline]]`
-  forces it. A caller that tests `e.failed()` right after a call gets the code it would write in C: at `-O1` and above,
-  gcc 13 and clang 18 compile `io::open_file(path, io::READ)` followed by that test to `fopen(path, "r")` and a null
-  test. A `Mode` that is not one of the enumerators is undefined behaviour, as a bad mode string is for `fopen`. The
-  `printf`s are variadic, so they stay ordinary functions and `[[inline]]` rejects them. Each module that includes
-  `std::io`'s header compiles 20 small `static inline` functions and `std::error`'s three, and at `-O0` emits a copy of
-  each one it calls.
+  forces it. `write` and `write_line` add a test of the text's length, which the C compiler drops for a literal, since
+  `fwrite` does not take the null pointer an empty `Str` may hold (C23 7.1.4); `read_line` adds a `strlen` for the
+  `Str`'s length. `write_line` is two calls, `fwrite` and `fputc`, so a line written by two threads at once may
+  interleave between them, where `puts` wrote it in one. A caller that tests `e.failed()` right after a call gets the
+  code it would write in C: at `-O1` and above, gcc 13 and clang 18 compile `io::open_file(path, io::READ)` followed by
+  that test to `fopen(path, "r")` and a null test. A `Mode` that is not one of the enumerators is undefined behaviour,
+  as a bad mode string is for `fopen`. The `printf`s are variadic, so they stay ordinary functions and `[[inline]]`
+  rejects them, as are `FileWriter`'s `flush`, `flush_and_write` and `writer`. Each module that includes `std::io`'s
+  header compiles 24 small `static inline` functions and `std::error`'s three, and at `-O0` emits a copy of each one it
+  calls.
 - `stdout.printf("%d\n", n)` lowers to `std__io__File__printf(stdout, "%d\n", n)`. The writes are `[[discardable]]`,
   so `io::printf(…);` drops its `Error` without a warning; keep it, `io::Error e = file.write(s);`, or check the
   `Error` of `flush()` or `close()`, where buffered output is written.
 - The `printf`s return only an `Error`. `std::libc::io`'s `printf` and `fprintf` give the number of characters
-  written, and its `feof` and `ferror` read the stream's indicators.
+  written, and its `feof` and `ferror` read the stream's indicators. A `Str` goes into a format as `%.*s` with
+  `(int)s.len, s.data ?? ""`. Formatting many lines is faster through
+  [`Builder::printf`](fmt.md#builders-and-writers) and a `FileWriter`'s `write(b.as_str())`, which in
+  [How std compares](../performance.md#results) takes less than half of `fprintf`'s time a line.
 - `std::io` passes on no other `stdio.h` name: `io::fopen` is an error, and a bare `printf`, which the module's C
   holds through `std::io`, works with a warning that names `std::libc::io` to import. Write `nullptr` for `NULL`.
 - The methods work on any `FILE *` in a module that imports `std::io` directly or through a module that passes it
@@ -172,21 +223,70 @@ int main(int argc, char **argv) {
 - `std::io` has no `import c` line. A header it needs comes through a `std::libc::<topic>` module, for the
   reason the topics import no other module ([std::libc](libc.md#topics)). It imports `std::error` for `Error`, so
   a program that imports `std::io` also holds `std::error`'s C file and, when the header cache misses, reads three
-  more libc topics (`std::libc::stdint`, `errno` and `string`). It imports `std::string` for `Writer`, so such a
-  program also holds `std::string`'s C file.
+  more libc topics (`std::libc::stdint`, `errno` and `string`). It imports `std::string` for `Str` and `Writer`, so
+  such a program also holds `std::string`'s C file.
 
-## FileWriter
+## Buffered writes: FileWriter
 
-`io::FileWriter` puts a stream behind [`string::Writer`](string.md#writer), so code that writes to any `Writer` can
-write to a file. It keeps the first failure of its writes, which a stream cannot: stdio keeps only an error indicator,
-not `errno`'s value, and tries later writes again. `FileWriter::make(file)` makes one over a stream that must outlive
-it, `fw.writer()` hands out its `Writer`, and `fw.error()` gives the failure.
+`io::FileWriter` is a stream behind a buffer of the caller's: a write is copied into the buffer when it fits, one
+compare and a `memcpy`, and the stream is written only when the buffer must drain, so many small writes cost what
+one `fwrite` of their bytes costs. It also puts the stream behind [`string::Writer`](string.md#writer), so code that
+writes to any `Writer` can write to a file, and keeps the first failure of its writes, which a stream cannot: stdio
+keeps only an error indicator, not `errno`'s value, and tries later writes again.
 
 | Method | Does | Cost | Result |
 | --- | --- | --- | --- |
-| `io::FileWriter::make(file)` | a writer of `file`, with no failure yet | inline; a 16-byte store | must use |
-| `fw.writer()` | this writer behind the `Writer` interface: each write is an `fwrite` of its bytes, unless a failure is kept, and returns the first failure | a call; returns two words; each write an indirect call and `fwrite` | must use |
-| `fw.error()` | the first failure, `errno`'s `Error` from the first write the stream took short, or success | inline; a read | must use |
+| `io::FileWriter::make(file, buffer, size)` | a writer of `file` behind the `size` bytes at `buffer`, both of which must outlive it, with no failure yet; `make(file, nullptr, 0)` writes each text at once | inline; a 40-byte store | must use |
+| `w.write(text)` | copies `text` into the buffer when it fits; else writes the waiting bytes, then copies `text` into the emptied buffer, or writes it to the stream when it is as long as the buffer or longer | inline; a compare and a `memcpy`, else a call of `flush_and_write` | discardable |
+| `w.write_byte(c)` | the byte `c`, as `write` | inline; a compare and a store | discardable |
+| `w.flush()` | writes the waiting bytes, then `fflush` | a call: `fwrite` and `fflush` | must use |
+| `w.writer()` | this writer behind the `Writer` interface: each write goes into the buffer, as `write` does | a call; returns two words; each write an indirect call | must use |
+| `w.error()` | the first failure, `errno`'s `Error` from the C call that failed, or success | inline; a read | must use |
+| `w.flush_and_write(text)` | the slow path of `write` and `write_byte`, exported for their inline copies; call those instead | a call | must use |
+
+| Calls on `io::FileWriter w = io::FileWriter::make(file, buffer, 16);` | In `buffer` | Written to `file` |
+| --- | --- | --- |
+| `w.write("abc")` | `abc` | nothing |
+| then `w.write("0123456789ABCDEFGH")`, 18 bytes | nothing | `abc`, then the 18 bytes, each by one `fwrite` |
+| then `w.write_byte('\n')` | `\n` | nothing more |
+| then `w.flush()` | nothing | `\n`, then `fflush` |
+
+Nothing flushes by itself: call `flush()` before closing the stream, before writing to it by other means, and before
+its bytes must be seen. Bytes left in the buffer are lost, and bytes written to the stream directly while others wait
+in the buffer come before them. A `FileWriter` over `stdout`, line-buffered on a terminal, shows nothing until it
+flushes.
+
+```cove
+// report.cove
+import std::io;
+
+int main() {
+    char buffer[4096];
+    io::FileWriter out = io::FileWriter::make(stdout, buffer, sizeof(buffer));
+
+    for (int i = 0; i < 3; i++) {
+        out.write("line ");
+        out.write_byte((char)('0' + i));
+        out.write_byte('\n');
+    }
+
+    return out.flush().failed();
+}
+```
+
+It prints `line 0`, `line 1` and `line 2`. A failure is kept: once a write of the stream has failed, the writer keeps
+its `Error`, and every later write, or `flush()`, writes nothing and returns it. A write that only fills the buffer
+succeeds, so a failure of the stream shows at the write that drains the buffer, or at `flush()`, as with any buffered
+stream; the bytes in the buffer then are dropped. The stream's own `close` still reports its errors.
+
+| Calls on a writer over a stream opened with `io::READ`, buffer of 16 | Result | `w.error()` |
+| --- | --- | --- |
+| `w.write("abc")` | success: the bytes wait in the buffer | success |
+| then `w.flush()` | errno's `Error` (`EBADF` on glibc) | the same |
+| then `w.write("d")` | the same `Error`; nothing written | the same |
+| with buffer size 0, `w.write("abc")` | errno's `Error` at once | the same |
+
+Through its `Writer`, numbers are written as text with `std::fmt`'s methods:
 
 ```cove
 // sum.cove
@@ -194,16 +294,17 @@ import std::io;
 import std::fmt;
 
 int main() {
-    io::FileWriter fw = io::FileWriter::make(stdout);
+    char buffer[256];
+    io::FileWriter fw = io::FileWriter::make(stdout, buffer, sizeof(buffer));
     io::Writer w = fw.writer();
     w.write("sum: ");
     w.write_int(40 + 2);
     w.write_byte('\n');
 
-    return fw.error().failed() || stdout.flush().failed();
+    return fw.flush().failed();
 }
 ```
 
-It prints `sum: 42`. The writes are buffered by the stream as any `fwrite` is: `flush()` and `close()` stay the
-caller's, and report their own errors, as without a `FileWriter`. `write_int` comes from
-[std::fmt](fmt.md#builders-and-writers).
+It prints `sum: 42`. `write_int` comes from [std::fmt](fmt.md#builders-and-writers). In
+[How std compares](../performance.md#results), a diagnostic line written as eight pieces through a `FileWriter` over
+64 KiB takes a quarter of the time of an `fwrite` per piece, and about as long as Rust's `BufWriter`.
