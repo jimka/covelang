@@ -1,0 +1,32 @@
+# Paths and files
+
+Paths are `Str`, copied with a null byte into a 4 KiB `io::PathBuffer` for C; `ENAMETOOLONG` at 4,096 bytes, `INVALID_PATH` for a null byte; `File` stays C's stream, `io::Fd` for descriptors in tier 2; every descriptor close-on-exec; `std::fs` holds operations by path, no aliases.
+
+## Decisions
+
+Tier 2's path and file conventions get a plan of their own before the compiler port (user decision, 2026-12-06, ROADMAP.md), `plans/implemented/std-path-conventions.md`, whose questions the user answered with its recommendations (2026-12-06): paths are passed as `Str` only, copied into a buffer on the stack, with no `const char *` form and no path type, and std's zero-cost rule names that copy (`docs/std/README.md`, Rules for every module); `io::File` stays C's `FILE`, and descriptors get their own type, `io::Fd`, in tier 2; `io::remove` and `io::rename` move to `std::fs` now, with no aliases in `std::io`; every descriptor std opens is close-on-exec, starting with the `e` of `open_file`'s modes. Earlier decisions this rests on: a `Str` is never assumed null-terminated and a `char *` never converts to one by itself ([Strings](strings.md)); every std module returns its values, then an `Error` ([Errors](errors.md)); 64-bit targets, Linux first.
+
+## Plan choices
+
+Plan choices of `plans/implemented/std-path-conventions.md` (2026-12-06), not the user's and open to change: `io::to_c_path(path, &buffer)` copies a `Str` and a null byte into an `io::PathBuffer` of `io::PATH_BUFFER_SIZE` (4,096) bytes, Linux's own limit, so no fallback allocates; it tests the length first, `ENAMETOOLONG` in `error::ERRNO` at 4,096 bytes or more, then the bytes, `error::INVALID_PATH` (9) in `error::STD` for a null byte, rather than `EINVAL`, whose text names no cause; an empty `Str`, whose data may be null, becomes `""` without a `memchr` or `memcpy`; `to_c_path` is `inline`, and a function that takes a path is not, so the 4 KiB buffer is in its frame rather than in each caller's; `to_c_path` and `PathBuffer` live in `std::io`, the lowest module every module that calls the system imports; `io::File` stays `typedef FILE File`; `open_file` takes a `Str` and adds `e` to each of its twelve mode strings; `remove` and `rename` are `fs::remove(Str)` and `fs::rename(Str, Str)` in `lib/std/fs.cove`, which call C's through `import std::libc::io as stdio;`, and `std::io` keeps no alias. The layering: `std::io` holds streams, later descriptors, `PathBuffer` and `to_c_path` (imports `std::string`, `std::error`); `std::fs` operations on the file system by path (imports `std::io`); `std::path` operations on a path's text with no system call (imports `std::string`); `std::os` processes, the environment and pipes (imports `std::io`).
+
+## Rules for tier 2's plans
+
+Tier 2's plans follow these rules; a plan that departs from one says so.
+
+1. **Paths in.** A function that takes a path takes a `Str` and calls C through `io::to_c_path` and an `io::PathBuffer` in its own frame. It is not `inline`. A function with two paths has two buffers.
+2. **Paths out.** A path std gives back is a `String` the caller owns, from the allocator passed in (null meaning `mem::heap`), or a `Str` view whose lifetime the doc comment states, such as a directory entry's name until the walk's next step. A path is bytes. std never requires a path to be UTF-8 and never checks that it is. A `Utf8` is passed as `u.as_str()`, and code that wants text from a path checks it with `utf8::validate`.
+3. **No path type.** `std::path` works on `Str`: splitting returns views into its argument, and joining appends to a `String` or a `Builder` the caller passes. It makes no system call.
+4. **Descriptors.** `io::Fd` is a struct holding the descriptor plus one, so a zero-initialized `Fd`, `{}`, is no descriptor rather than standard input, as `Handle<T>`'s `_id` is its index plus one (`lib/std/pool.cove`). `fd.raw()` gives C's descriptor, -1 for none, and `io::Fd::from_raw(int)` makes one.
+5. **Who closes.** The code that opened a descriptor, or received one as a result, owns it and closes it once with `close()`, which returns a must-use `Error`; the descriptor is closed either way, as on Linux. A function that takes an `Fd` borrows it. The one that takes ownership says so in its name: `fd.into_file(mode)` (`fdopen`) returns a `File *`, which then owns the descriptor. `file.fd()` (`fileno`) returns a borrowed `Fd` and an `Error`.
+6. **Close-on-exec.** Every descriptor std opens is close-on-exec (`O_CLOEXEC`, `pipe2`, `SOCK_CLOEXEC`, the `e` mode of `fopen`). `std::os`'s spawn passes a child only the descriptors it is given.
+7. **Same name, same meaning.** An `Fd` method that does what a `File` method does has its name, signature and result rules: end of file is not an error, `read_exact` reports `END_OF_FILE`, writes are discardable. A method whose meaning differs gets another name: one `read` system call, which may return fewer bytes than asked before the end, is `read_some`. Loops over short reads and writes retry `EINTR`, and `write`/`write_bytes` write every byte or fail.
+8. **Whole files.** `fs::read_file(Str path, const Allocator *alloc)` returns `(String, Error)`: one `open`, one `fstat` for the size, reads until a read returns 0, one `close`. A failure frees the block and returns an empty `String`. `fs::write_file(Str path, Str bytes)` returns an `Error`.
+9. **Buffered I/O.** `FileWriter` over a `File *` is std's one buffered writer. A descriptor that needs buffered writes becomes a stream through `fd.into_file(mode)`. A plan that needs more measures it first.
+10. **Placement.** Operations on the file system by path (metadata, directories, links, permissions, opening a descriptor by path, `remove`, `rename`) live in `std::fs`, and streams and descriptors' reads and writes in `std::io`. Each operation has one name in one module, with no alias.
+
+On macOS `PATH_BUFFER_SIZE` would be 1,024 (`MAXPATHLEN`), chosen by operating system, which target files, chosen by architecture, cannot do today; on Windows `to_c_path` would convert UTF-8 to UTF-16 into 32,767 `uint16_t`, `io::Fd` would hold a `HANDLE` and `fopen`'s close-on-exec mode is `N`. The `Str` API and the rules stay.
+
+## Known gaps
+
+- `io::temp_file`'s descriptor is not close-on-exec: glibc's `tmpfile` opens it without `O_CLOEXEC` and gives no way to ask, and setting it would add an `fcntl` call; `std::os`'s spawn plan handles it by rule 6.
