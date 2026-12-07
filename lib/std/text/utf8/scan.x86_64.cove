@@ -2,11 +2,14 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::text::utf8::scan on x86-64: how much of a text is known valid UTF-8, by Keiser–Lemire's validator over whole
-// 64-byte blocks when the build's flags enable SSSE3 (-march=x86-64-v2 or later, 16 bytes a lookup) or AVX2
-// (-march=x86-64-v3 or later, 32), then std::text::utf8::scan::portable's ASCII words; see docs/std/text.md and the
-// Instruction sets section of docs/build.md in the Cove repository. The validator and its tables are simdutf's, under
-// the notice in scan/portable.cove.
+// std::text::utf8::scan on x86-64: how much of a text is known valid UTF-8. Whole 64-byte blocks of ASCII are tested
+// with SSE2, which every x86-64 processor has; from the first block that is not all ASCII, Keiser–Lemire's validator
+// runs with SSSE3 (16 bytes a lookup) or AVX2 (32), then std::text::utf8::scan::portable's ASCII words take the bytes
+// after the last whole block. Every build compiles both kernels, each for the instructions it names. The kernel is a
+// constant when the build's flags enable AVX2 (-march=x86-64-v3 or later) or define COVE_STD_NO_RUNTIME_SIMD, which
+// leaves the kernel the flags enable, if any; otherwise each call asks the processor for the widest it runs. See
+// docs/std/text.md and the Instruction sets section of docs/build.md in the Cove repository. The validator and its
+// tables are simdutf's, under the notice in scan/portable.cove.
 import std::libc::stddef { size_t };
 import std::string { Str };
 import std::text::utf8::scan::portable;
@@ -14,9 +17,46 @@ import c "immintrin.h" { __m128i, __m256i };
 // Importers get size_t and Str, the types of valid_prefix.
 export { size_t, Str };
 
+/**
+ * The Keiser–Lemire kernels this file compiles, narrowest first, so a wider one compares greater; this file's own, not
+ * part of the leaf's API.
+ */
+enum Kernel {
+    NO_KERNEL,       // neither SSSE3 nor AVX2: valid_prefix's SSE2 ASCII blocks, then utf8::validate's decoder
+    KERNEL_SSSE3,    // SSSE3: blocks_ssse3, 16 bytes a lookup
+    KERNEL_AVX2,     // AVX2: blocks_avx2, 32 bytes a lookup
+};
+
 #if defined(__AVX2__)
+/** The widest kernel the build's flags enable: AVX2 (-march=x86-64-v3 or later), the widest this file has. */
+static constexpr Kernel FLAGS_KERNEL = KERNEL_AVX2;
+#elif defined(__SSSE3__)
+/** The widest kernel the build's flags enable: SSSE3 (-march=x86-64-v2), without AVX2. */
+static constexpr Kernel FLAGS_KERNEL = KERNEL_SSSE3;
+#else
+/** The widest kernel the build's flags enable: none, as they enable neither SSSE3 nor AVX2. */
+static constexpr Kernel FLAGS_KERNEL = NO_KERNEL;
+#endif
+
+/**
+ * The kernel blocks runs: `FLAGS_KERNEL` when the flags enable AVX2, the widest, or the build defines
+ * COVE_STD_NO_RUNTIME_SIMD; else the widest this processor runs, read from the features the runtime library reads once
+ * at startup, so each call costs a few loads and tests. A processor that runs the build has at least the flags' kernel.
+ */
+static inline Kernel kernel_kind() {
+#if defined(__AVX2__) || defined(COVE_STD_NO_RUNTIME_SIMD)
+    return FLAGS_KERNEL;
+#else
+    if (__builtin_cpu_supports("avx2")) {
+        return KERNEL_AVX2;
+    }
+
+    return __builtin_cpu_supports("ssse3") ? KERNEL_SSSE3 : NO_KERNEL;
+#endif
+}
+
 /** One of the validator's 16-byte tables in both 16-byte lanes, as AVX2's byte shuffle looks up within each lane. */
-static inline __m256i table(const void *t) {
+[[gnu::target("avx2")]] static inline __m256i table(const void *t) {
     return _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *)t));
 }
 
@@ -25,7 +65,7 @@ static inline __m256i table(const void *t) {
  * for it and its predecessor, xored with 0x80 where it is the second or third byte after a 3- or 4-byte lead and so
  * must continue a sequence. All 0 when every sequence that ends in `input` is valid so far.
  */
-static inline __m256i check(__m256i input, __m256i prev) {
+[[gnu::target("avx2")]] static inline __m256i check32(__m256i input, __m256i prev) {
     __m256i nibble = _mm256_set1_epi8(0x0F);
     // AVX2 aligns within each 16-byte lane, so the bytes before input's high lane come from its low lane: `before`
     // is prev's high lane, then input's low lane.
@@ -44,12 +84,12 @@ static inline __m256i check(__m256i input, __m256i prev) {
 
     return _mm256_xor_si256(must, special);
 }
-#elif defined(__SSSE3__)
-/** One of the validator's 16-byte tables, or any 16 bytes at `p`, which need no alignment. */
-static inline __m128i load(const void *p) { return _mm_loadu_si128((const __m128i *)p); }
 
-/** The error bits of the 16 bytes `input`, which follow the 16 bytes `prev`, as the AVX2 `check` gives them for 32. */
-static inline __m128i check(__m128i input, __m128i prev) {
+/** One of the validator's 16-byte tables, or any 16 bytes at `p`, which need no alignment. */
+[[gnu::target("ssse3")]] static inline __m128i load(const void *p) { return _mm_loadu_si128((const __m128i *)p); }
+
+/** The error bits of the 16 bytes `input`, which follow the 16 bytes `prev`, as `check32` gives them for 32. */
+[[gnu::target("ssse3")]] static inline __m128i check16(__m128i input, __m128i prev) {
     __m128i nibble = _mm_set1_epi8(0x0F);
     __m128i prev1 = _mm_alignr_epi8(input, prev, 15);    // 15: each byte's predecessor
     __m128i high1 = _mm_and_si128(_mm_srli_epi16(prev1, 4), nibble);
@@ -65,22 +105,19 @@ static inline __m128i check(__m128i input, __m128i prev) {
 
     return _mm_xor_si128(must, special);
 }
-#endif
 
-#if defined(__SSSE3__)
 /**
- * The length of the prefix of `s` that Keiser–Lemire finds valid in whole 64-byte blocks, moved back to a character
- * boundary: up to the first block with an error, else up to the last whole block. Needs `s.len >= 64`; internal to
- * valid_prefix, exported only for its inline copy.
+ * blocks with AVX2: the length of the prefix of `s` that Keiser–Lemire finds valid in whole 64-byte blocks, moved back
+ * to a character boundary: up to the first block with an error, else up to the last whole block. Needs `s.len >= 64`
+ * and a processor with AVX2.
  */
-size_t blocks(Str s) {
+[[gnu::target("avx2")]] static size_t blocks_avx2(Str s) {
     const char *p = s.data;
     size_t i = 0;
     bool checked = false;    // whether the block before was not all ASCII, so may end inside a sequence
 
-    // 64: a block, two 32-byte or four 16-byte registers tested at once. prev, the register before, is kept so that a
-    // sequence across a register's edge is checked with the register of its last byte.
-#if defined(__AVX2__)
+    // 64: a block, two 32-byte registers tested at once. prev, the register before, is kept so that a sequence across
+    // a register's edge is checked with the register of its last byte.
     __m256i prev = _mm256_setzero_si256();
 
     for (; s.len - i >= 64; i += 64) {
@@ -93,8 +130,21 @@ size_t blocks(Str s) {
             }
 
             checked = false;
+
+            // The rest of an ASCII run, 64 bytes a step, without the error checks. prev stays a register of the run's
+            // first block: the check reads its predecessor only for lead bytes, and every ASCII byte answers alike.
+            while (s.len - i >= 128) {
+                __m256i c = _mm256_loadu_si256((const __m256i *)(const void *)(p + i + 64));
+                __m256i d = _mm256_loadu_si256((const __m256i *)(const void *)(p + i + 96));
+
+                if (_mm256_movemask_epi8(_mm256_or_si256(c, d)) != 0) {
+                    break;
+                }
+
+                i += 64;
+            }
         } else {
-            __m256i error = _mm256_or_si256(check(a, prev), check(b, a));
+            __m256i error = _mm256_or_si256(check32(a, prev), check32(b, a));
 
             if (_mm256_testz_si256(error, error) == 0) {
                 break;
@@ -105,7 +155,17 @@ size_t blocks(Str s) {
 
         prev = b;
     }
-#else
+
+    return portable::boundary(s, i);
+}
+
+/** blocks_avx2 with SSSE3, four 16-byte registers a block; needs a processor with SSSE3. */
+[[gnu::target("ssse3")]] static size_t blocks_ssse3(Str s) {
+    const char *p = s.data;
+    size_t i = 0;
+    bool checked = false;    // whether the block before was not all ASCII, so may end inside a sequence
+
+    // 64: a block, four 16-byte registers tested at once, prev kept as in blocks_avx2.
     __m128i prev = _mm_setzero_si128();
 
     for (; s.len - i >= 64; i += 64) {
@@ -120,9 +180,21 @@ size_t blocks(Str s) {
             }
 
             checked = false;
+
+            // The rest of an ASCII run, as blocks_avx2 skips it.
+            while (s.len - i >= 128) {
+                __m128i e = _mm_or_si128(_mm_or_si128(load(p + i + 64), load(p + i + 80)),
+                                         _mm_or_si128(load(p + i + 96), load(p + i + 112)));
+
+                if (_mm_movemask_epi8(e) != 0) {
+                    break;
+                }
+
+                i += 64;
+            }
         } else {
             __m128i error =
-                _mm_or_si128(_mm_or_si128(check(a, prev), check(b, a)), _mm_or_si128(check(c, b), check(d, c)));
+                _mm_or_si128(_mm_or_si128(check16(a, prev), check16(b, a)), _mm_or_si128(check16(c, b), check16(d, c)));
 
             if (_mm_movemask_epi8(_mm_cmpeq_epi8(error, _mm_setzero_si128())) != 0xFFFF) {    // 0xFFFF: every byte 0
                 break;
@@ -133,26 +205,45 @@ size_t blocks(Str s) {
 
         prev = d;
     }
-#endif
 
     return portable::boundary(s, i);
 }
-#endif
 
 /**
- * The length of a prefix of `s` that is valid UTF-8 and ends at a character boundary: with SSSE3 or AVX2, the whole
- * 64-byte blocks up to the first error, then the 8-byte words of ASCII after them, else the words alone. It may stop
- * early anywhere, at 0 too; `utf8::validate` decodes from there.
+ * The prefix of `s` that the kernel `kernel_kind` names finds valid in whole 64-byte blocks, at a character boundary,
+ * or 0 without a kernel. Needs `s.len >= 64`; internal to valid_prefix, exported only for its inline copy.
+ */
+size_t blocks(Str s) {
+    switch (kernel_kind()) {
+    case KERNEL_AVX2: return blocks_avx2(s);
+    case KERNEL_SSSE3: return blocks_ssse3(s);
+    case NO_KERNEL: break;
+    }
+
+    return 0;
+}
+
+/**
+ * The length of a prefix of `s` that is valid UTF-8 and ends at a character boundary: the whole 64-byte blocks of
+ * ASCII, then from the first block that is not, the kernel's blocks up to the first error, then the 8-byte words of
+ * ASCII after them. It may stop early anywhere, at 0 too; `utf8::validate` decodes from there.
  */
 inline size_t valid_prefix(Str s) {
     size_t i = 0;
 
-#if defined(__SSSE3__)
-    // 64: blocks reads whole blocks, and a shorter text costs only this comparison.
-    if (s.len >= 64) {
-        i = blocks(s);
+    // 64: a block, four SSE2 registers ORed and tested at once. A kernel started at a block after ASCII blocks, with
+    // its prev zero, gives the answer it gives started at 0.
+    for (; s.len - i >= 64; i += 64) {
+        __m128i a = _mm_loadu_si128((const __m128i *)(const void *)(s.data + i));
+        __m128i b = _mm_loadu_si128((const __m128i *)(const void *)(s.data + i + 16));
+        __m128i c = _mm_loadu_si128((const __m128i *)(const void *)(s.data + i + 32));
+        __m128i d = _mm_loadu_si128((const __m128i *)(const void *)(s.data + i + 48));
+
+        if (_mm_movemask_epi8(_mm_or_si128(_mm_or_si128(a, b), _mm_or_si128(c, d))) != 0) {
+            i += blocks(s.slice(i, s.len));
+            break;
+        }
     }
-#endif
 
     return i + portable::valid_prefix(s.slice(i, s.len));
 }

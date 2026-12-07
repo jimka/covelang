@@ -23,7 +23,7 @@
 // COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 // OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-// std::text::utf8::scan::portable: how much of a text is known valid UTF-8, here its leading 8-byte words of ASCII;
+// std::text::utf8::scan::portable: how much of a text is known valid UTF-8, here its 8-byte words of ASCII;
 // see docs/std/text.md in the Cove repository. std::text::utf8::scan passes it on where no target file replaces it;
 // the target files have the same valid_prefix, and use boundary and the Keiser–Lemire tables from here.
 import std::libc::stddef { size_t };
@@ -111,20 +111,46 @@ inline size_t boundary(Str s, size_t i) {
 
 /**
  * The length of a prefix of `s` that is valid UTF-8 and ends at a character boundary: here its leading 8-byte words
- * that are all ASCII. It may stop early anywhere, at 0 too; `utf8::validate` decodes from there.
+ * that are all ASCII, 32 bytes a step, then the last 8 bytes of `s`, which may overlap words already tested, so an
+ * ASCII text of 8 bytes or more is valid whole. It may stop early anywhere, at 0 too, as it does below 8 bytes;
+ * `utf8::validate` decodes from there.
  */
 inline size_t valid_prefix(Str s) {
-    size_t n = 0;
-
     // 8: the bytes of a uint64_t. The mask holds bit 7 of each byte, which only a byte outside ASCII sets.
-    for (; s.len - n >= 8; n += 8) {
-        uint64_t word;
-        memcpy(&word, s.data + n, sizeof(word));
+    uint64_t word;
 
-        if ((word & 0x8080808080808080) != 0) {
+    if (s.len < 8) {
+        return 0;
+    }
+
+    memcpy(&word, s.data, sizeof(word));
+
+    if ((word & 0x8080808080808080) != 0) {
+        return 0;
+    }
+
+    size_t n = 8;
+
+    // 32: four words ORed and tested at once, enough work per step that the loop runs at the speed of its loads
+    // wherever the linker places it.
+    for (; s.len - n >= 32; n += 32) {
+        uint64_t w[4];
+        memcpy(w, s.data + n, sizeof(w));
+
+        if (((w[0] | w[1] | w[2] | w[3]) & 0x8080808080808080) != 0) {
             break;
         }
     }
 
-    return n;
+    for (; s.len - n >= 8; n += 8) {
+        memcpy(&word, s.data + n, sizeof(word));
+
+        if ((word & 0x8080808080808080) != 0) {
+            return n;
+        }
+    }
+
+    memcpy(&word, s.data + s.len - 8, sizeof(word));
+
+    return (word & 0x8080808080808080) == 0 ? s.len : n;
 }
