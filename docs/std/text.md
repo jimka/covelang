@@ -51,7 +51,7 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
 | --- | --- | --- |
 | `decode(s)` | the first code point of `s` and its length in bytes: `uint32_t c, size_t n = utf8::decode(s);` | inline; reads at most 4 bytes |
 | `validate(s)` | the longest valid prefix of `s` as a `Utf8`, and whether it is all of `s` | one pass over `s`, no allocation: 64-byte blocks, on x86-64 SSE2 for ASCII and Keiser–Lemire with SSSE3 or AVX2, the widest the processor runs, a test of its features, which the runtime library reads once at startup, per call of the kernel, unless the flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`, which make it the widest the flags enable; on AArch64 Neon; elsewhere 8-byte words, 32 bytes a step, for ASCII; and the decoder for the rest |
-| `count(text)` | the code points of `text` | one pass, 16 bytes a step in portable vectors |
+| `count(text)` | the code points of `text` | one pass: on x86-64 from 32 bytes, 128 bytes a step in AVX2 where the flags enable it, or, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`, where the processor has it, at a test of its features, which the runtime library reads once at startup, per call ([Instruction sets](../build.md#instruction-sets)); otherwise 16 bytes a step in portable vectors, then 8-byte words |
 | `encode(c, out)` | writes `c` to `out` as 1 to 4 bytes and returns how many | inline; at most 4 stores |
 
 - Only functions that check their input or produce valid UTF-8 make a `Utf8`: today `validate`, and
@@ -80,7 +80,9 @@ block. Either way, the decoder sees only the bytes past the last whole block, or
 error to the error, except on x86-64 without a kernel, on a processor without SSSE3 or in a build that defines
 `COVE_STD_NO_RUNTIME_SIMD` with flags below SSSE3, where it decodes every block that is not all ASCII. Elsewhere the
 leaf tests ASCII in 8-byte words, 32 bytes a step, and the last 8 bytes overlapping the words before, so an ASCII text
-of 8 bytes or more is known valid whole. `std::text::utf8::scan::portable` is the portable code on any target.
+of 8 bytes or more is known valid whole. `count` is the leaf's too: on x86-64, from 32 bytes, an AVX2 loop where the
+validator's kernel is AVX2, chosen in the same way; elsewhere, and below 32 bytes, portable vectors, then 8-byte
+words, the last overlapping the words before. `std::text::utf8::scan::portable` is the portable code on any target.
 
 ## std::text::simdutf
 
