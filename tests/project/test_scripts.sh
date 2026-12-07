@@ -15,11 +15,12 @@ printf '#!/usr/bin/env -S cove run\nint twice(int n) { return 2 * n; }\n' >tools
 cat >tools/my-tool <<'END'
 #!/usr/bin/env -S cove run
 import std::io;
+import std::string;
 import helper;
 
 int main(int argc, char **argv) {
     for (int i = 0; i < argc; i++) {
-        io::write_line(argv[i]);
+        io::write_line(string::view(argv[i]));
     }
 
     io::printf("%d\n", helper::twice(argc));

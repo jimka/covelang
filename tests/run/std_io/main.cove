@@ -1,7 +1,8 @@
 // std::io's API (docs/std/io.md) as only standard output shows it: its own names as io::name and the six stdio.h names
 // it passes on (FILE, stdin, stdout, stderr, EOF, size_t) unqualified and as io::name. Its files and their errors are
-// tested in tests/std/source/io_test.cove.
+// tested in tests/std/source/io_test.cove. Text is a Str, of a literal, a variable or a String.
 import std::io;
+import std::string { Str, String };
 
 int main() {
     // The standard output, through the shortcuts and the stream's methods: discardable writes, whose Error a plain
@@ -12,11 +13,19 @@ int main() {
     stdout.printf("%s %d\n", "method", 2);
     stdout.write("method ");
     io::stdout.write_line("line");
-    stdout.putc('c');
-    stdout.putc('\n');
+    stdout.write_byte('c');
+    stdout.write_byte('\n');
     stdout.write_bytes("bytes\n", 6);
     io::Error written = stdout.write_line("kept");
     io::printf("%d %d %d\n", written.failed(), io::stdin != nullptr, stderr != nullptr);
+
+    Str s = "a Str";
+    io::write_line(s);
+    String name = {};
+    (void)name.append("a String");
+    stdout.write(name.as_str());
+    stdout.write_byte('\n');
+    name.free();
 
     io::printf("%d\n", stdout.flush().failed());
 

@@ -8,7 +8,7 @@
 import std::io;
 import std::error;
 import std::libc::errno;
-import std::string { Str, Writer };
+import std::string { Str, String, Writer };
 import std::fmt;
 import std::test;
 
@@ -32,9 +32,9 @@ static io::File *first_and_second() {
 [[test]] void a_temp_file_reads_back_lines_and_bytes() {
     io::File *file = first_and_second();
     char buffer[16];
-    char *line, io::Error first = file.read_line(buffer, (int)sizeof buffer);
-    int c, io::Error got = file.getc();
-    test::equal_c_text(line, "first\n");
+    Str line, io::Error first = file.read_line(buffer, sizeof buffer);
+    int c, io::Error got = file.read_byte();
+    test::equal_text(line, "first\n");
     test::equal<int>(c, 's');
     test::check(!first.failed());
     test::check(!got.failed());
@@ -61,9 +61,9 @@ static io::File *first_and_second() {
     test::succeeded(file.seek(0, io::FROM_START));
     test::succeeded(file.write_bytes("FIRST", 5));
     test::succeeded(file.seek(-5, io::FROM_CURRENT));
-    char *line, io::Error e = file.read_line(buffer, (int)sizeof buffer);
+    Str line, io::Error e = file.read_line(buffer, sizeof buffer);
     test::check(!e.failed());
-    test::equal_c_text(line, "FIRST\n");
+    test::equal_text(line, "FIRST\n");
 
     // read_exact: all the bytes asked for, or END_OF_FILE when the file ends first.
     e = file.read_exact(buffer, 3);
@@ -80,13 +80,13 @@ static io::File *first_and_second() {
     char buffer[16];
     test::succeeded(file.read_exact(buffer, 12));
 
-    // C's EOF, null line or short count, with a success Error.
-    int c, io::Error e = file.getc();
+    // C's EOF, an empty line or a short count, with a success Error.
+    int c, io::Error e = file.read_byte();
     test::check(c == EOF);
     test::check(!e.failed());
-    char *line;
-    line, e = file.read_line(buffer, (int)sizeof buffer);
-    test::check(line == nullptr);
+    Str line;
+    line, e = file.read_line(buffer, sizeof buffer);
+    test::check(line.len == 0);
     test::check(!e.failed());
     size_t count;
     count, e = file.read_bytes(buffer, sizeof buffer);
@@ -100,13 +100,13 @@ static io::File *first_and_second() {
     test::succeeded(opened);
     char buffer[16];
 
-    // With C's EOF or null line too.
-    int c, io::Error e = out.getc();
+    // With C's EOF or an empty line too.
+    int c, io::Error e = out.read_byte();
     test::check(c == EOF);
     test::check(e.is(EBADF, error::ERRNO));
-    char *line;
-    line, e = out.read_line(buffer, (int)sizeof buffer);
-    test::check(line == nullptr);
+    Str line;
+    line, e = out.read_line(buffer, sizeof buffer);
+    test::check(line.len == 0);
     test::check(e.is(EBADF, error::ERRNO));
     size_t count;
     count, e = out.read_bytes(buffer, 4);
@@ -124,17 +124,20 @@ static io::File *first_and_second() {
     // Through each write.
     test::check(in.write_line("x").is(EBADF, error::ERRNO));
     test::check(in.write("x").is(EBADF, error::ERRNO));
-    test::check(in.putc('x').is(EBADF, error::ERRNO));
+    test::check(in.write_byte('x').is(EBADF, error::ERRNO));
     test::check(in.write_bytes("x", 1).is(EBADF, error::ERRNO));
     test::check(in.printf("%d", 1).is(EBADF, error::ERRNO));
 
+    // An empty text writes nothing, so it cannot fail.
+    test::succeeded(in.write(""));
+
     // The error indicator it sets stays until clear_error or rewind, so until then end of file is reported as an
     // error, with whatever errno holds.
-    int c, io::Error e = in.getc();
+    int c, io::Error e = in.read_byte();
     test::check(c == EOF);
     test::check(e.failed());
     in.clear_error();
-    c, e = in.getc();
+    c, e = in.read_byte();
     test::check(c == EOF);
     test::check(!e.failed());
     test::check(!in.close().failed());
@@ -143,6 +146,94 @@ static io::File *first_and_second() {
 [[test]] void files_by_path() {
     test::check(io::remove("/nonexistent-cove-test/notes.txt").is(ENOENT, error::ERRNO));
     test::check(io::rename("/nonexistent-cove-test/a", "/nonexistent-cove-test/b").is(ENOENT, error::ERRNO));
+}
+
+/** The bytes of `file` from its start, at most `size` of them, read into `buffer`. */
+static Str contents(io::File *file, char *buffer, size_t size) {
+    file.rewind();
+    size_t got, io::Error read = file.read_bytes(buffer, size);
+    test::succeeded(read);
+
+    return (Str){ buffer, got };
+}
+
+[[test]] void writes_take_a_str_and_write_its_bytes() {
+    io::File *file, io::Error opened = io::temp_file();
+    test::succeeded(opened);
+    test::succeeded(file.write("abc"));
+    test::succeeded(file.write_line("de"));
+    test::succeeded(file.write((Str){}));    // an empty Str whose data is null
+    test::succeeded(file.write(""));
+
+    // A null byte inside a Str is written like any other.
+    test::succeeded(file.write("a\0b"));
+
+    char buffer[16];
+    test::equal_text(contents(file, buffer, sizeof buffer), (Str){ "abcde\na\0b", 9 });
+    test::succeeded(file.close());
+}
+
+[[test]] void a_string_writes_its_bytes() {
+    io::File *file, io::Error opened = io::temp_file();
+    test::succeeded(opened);
+    String s = {};
+    test::succeeded(s.append("0123456789012345678901234567890123456789"));    // 40 bytes: on the heap
+    test::succeeded(file.write(s.as_str()));
+
+    char buffer[64];
+    test::equal_text(contents(file, buffer, sizeof buffer), s.as_str());
+    s.free();
+    test::succeeded(file.close());
+}
+
+[[test]] void read_line_gives_each_line_as_a_str() {
+    io::File *file = first_and_second();
+    char buffer[16];
+    Str line, io::Error e = file.read_line(buffer, sizeof buffer);
+    test::equal_text(line, "first\n");
+    test::succeeded(e);
+    line, e = file.read_line(buffer, sizeof buffer);
+    test::equal_text(line, "second");
+    test::succeeded(e);
+    line, e = file.read_line(buffer, sizeof buffer);
+    test::equal<size_t>(line.len, 0);
+    test::succeeded(e);
+    test::succeeded(file.close());
+}
+
+[[test]] void read_line_ends_its_str_at_a_null_byte() {
+    io::File *file, io::Error opened = io::temp_file();
+    test::succeeded(opened);
+    test::succeeded(file.write((Str){ "a\0b\n", 4 }));
+    file.rewind();
+
+    // fgets reads all 4 bytes, but the Str's length comes from strlen; the next call is at the end.
+    char buffer[16];
+    Str line, io::Error e = file.read_line(buffer, sizeof buffer);
+    test::equal_text(line, "a");
+    test::succeeded(e);
+    line, e = file.read_line(buffer, sizeof buffer);
+    test::equal<size_t>(line.len, 0);
+    test::succeeded(e);
+    test::succeeded(file.close());
+}
+
+[[test]] void read_line_splits_a_line_longer_than_its_buffer() {
+    io::File *file, io::Error opened = io::temp_file();
+    test::succeeded(opened);
+    test::succeeded(file.write_line("0123456789"));
+    file.rewind();
+
+    // 8 bytes: 7 of the line and the null byte.
+    char buffer[8];
+    Str line, io::Error e = file.read_line(buffer, sizeof buffer);
+    test::equal_text(line, "0123456");
+    line, e = file.read_line(buffer, sizeof buffer);
+    test::equal_text(line, "789\n");
+    line, e = file.read_line(buffer, sizeof buffer);
+    test::equal<size_t>(line.len, 0);
+    test::succeeded(e);
+    test::succeeded(file.close());
 }
 
 [[test]] void a_file_writer_writes_through_its_writer() {
