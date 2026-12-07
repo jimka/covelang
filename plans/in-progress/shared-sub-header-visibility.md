@@ -66,7 +66,7 @@ The unused-imports change is correct: removing `import lower` does not drop `sha
 
 ### Names starting with `__` keep the line that first brought their file
 
-A reserved name such as `__off_t` or `__m128i` is still filed under the first line only (`_lines_of`), in both modes, as today. No module sees an unlisted `__` name, and `drop_unlisted` looks a listed one up in every line's names merged ([src/sema/c_headers.cpp:2214](src/sema/c_headers.cpp#L2214)), so copying these names to more lines would change no answer.[^reserved-first]
+A reserved name such as `__off_t` or `__m128i` is still filed under the first line only (`_lines_of`), in both modes, as today. No module sees an unlisted `__` name, and `drop_unlisted` looks a listed one up in every line's names merged ([src/sema/c_headers.cpp:2214](src/sema/c_headers.cpp#L2214)), so copying these names to more lines would change no visibility answer; it would change `warn_unused_imports`' answer, which this plan leaves as a recorded gap (Implementation Notes).[^reserved-first]
 
 ### The header cache keeps its format and needs no version change
 
@@ -374,8 +374,62 @@ Cold checks are the same within noise: the walk over every line's reach costs ab
 
 [^unused-exact]: `ImportUses::c_name_use` ([src/sema/unused_imports.cpp:222](src/sema/unused_imports.cpp#L222)) marks the imports reaching the module that owns the line `find_in_c_file` returns (`CHeaderLine::module`), and nothing when that module is the module itself, as it is for pick's `own.h` line. Before, `pick`'s `import lower` was kept by `shared_value`, which pick's own `own.h` brings too. The prototype reported `lower` unused, as `c_header_shared_strict` pins.
 
-[^reserved-first]: The prototype kept `__` names on the first line and passed every test, including `c_header_name_list`, whose `lw_sub.h` is a sub-header two headers share. Copying them would add the largest share of glibc's declarations to every line for no answer that changes.
+[^reserved-first]: The prototype kept `__` names on the first line and passed every test, including `c_header_name_list`, whose `lw_sub.h` is a sub-header two headers share. Copying them would add the largest share of glibc's declarations to every line. It would change one answer: `warn_unused_imports` keeps the import of a module below for an unlisted `__` name that the module's own header also reaches (corrected after the audit; recorded in `.agents/ssot/unused-imports.md`).
 
 [^off-t]: The prototype, run on `lower` importing `stdio.h` and `main` importing `unistd.h` with `-D_POSIX_C_SOURCE=200809L`, stopped warning for `size_t` in transitive mode and named `unistd.h` in strict mode, but still warned for `off_t` and `ssize_t` in both, naming module `lower`. glibc's headers: `stdio.h:62`, `unistd.h:241`, `sys/types.h:83`, `fcntl.h:54` each hold `#ifndef __off_t_defined` / `typedef __off_t off_t;`.
 
 [^timing]: Measured with release builds of the prototype and of `bb2092d0`, user plus system CPU time; see Addendum: Measurements.
+
+---
+
+## Implementation Notes
+
+- **Size.** Against `da0d0006`, by Verification item 1: 126 added and 71 removed code lines in `src/`, 189 added lines in all; net growth is 55 code lines. The user raised the code budget to about 100 added lines on 2026-12-07, when they chose the per-entry include graph after the audit's first round (below). Before that fix the branch stood at 54 added and 29 removed code lines, 83 added lines in all, against 50, 25 and 90. That overrun had three causes. Re-indenting `find_in_c_file`'s loops counts four lines on each side. The plan's comment changes on code lines count two. The dead `HeaderReader::_strict` member removed two. The fix rewrote the walks of `attribute_files` and `read_reliance`, which the count adds as new lines and removes as old ones, and that accounts for most of the 26 lines above 100; the round 2 fix added nine.
+- **`_strict` removed.** The plan did not mention it. After `entries_of` stopped reading it, the member and its assignment in `parse` had no reader, so they go; `parse` still takes `strict`.
+- **`find_in_c_file`'s condition.** The plan says to skip a line unless its ownership matches the group. The code tests `has(key)` first and calls `own_import` only for a line that holds the name, so the lookup scans the imports once per match, not once per line.
+- **`.agents/ssot/simd-in-std.md`.** Its plan choice for `std::string::search` pointed to the C headers known gaps "for what the shared sub-headers do". The plan did not list this file, but that gap is gone, so the link now points to the C headers plan choices.
+- **The gap line** follows the user's decision of 2026-12-07 (Question 1, option (a)). It is worded to stand alone, so plan `guarded-declaration-visibility` can delete it without touching anything else.
+- **Before the change**, both new tests failed as Expected Behaviour predicts. `c_header_shared_transitive` also warned for `size_t` and `shared_value`, naming module `lower`. `c_header_shared_strict` named `stdio.h` and `lower.h` and did not report `lower` unused. With the `nmmintrin.h` import removed, the old compiler gave `std_sse_headers` 47 warnings; the new one gives none. All 119 diagnostics tests and the seven project tests of step 7 pass unchanged. `cove check --tests` in `tests/std` prints no warning. The hand cases of Expected Behaviour give no warning in transitive mode and the `immintrin.h` warning in strict mode.
+- **Timing** (Verification item 4), release builds of `da0d0006` and the branch, each with its own `lib/`, user plus system CPU time, under the shared lock, 2026-12-07. Measured again after the audit's fixes, with base and branch alternating run by run. Each pair was checked before and after for any other worktree's `tests/run.sh`; none ran during these runs.
+
+    | Program | Build | Cold median, s | Warm median, s | Header cache, bytes |
+    |---|---|---|---|---|
+    | `std_sse_headers`'s `main.cove`, 9 runs alternating | base | 5.03 | 0.12 | 9,168,692 |
+    | | branch | 4.96 | 0.11 | 9,888,005 |
+    | `tests/std`, `cove check --tests`, 3 runs | base | 15.26 | 0.51 | 33,582,187 |
+    | | branch | 14.90 | 0.52 | 36,374,961 |
+
+    Cold checks are the same within noise; the branch is 1.4% and 2.4% faster. The header cache of `tests/std` is 8.3% larger. Its warm check is one 10 ms tick slower, about 2%, against the 8% bound. The documents say 8% and about 2%.
+
+    The per-file version that round 1 reviewed measured 9.1% and 5.8% (0.52 to 0.55 s); its cold checks were also within 2%. The per-entry graph files fewer names on lines that do not reach their entries, which explains the smaller figures.
+
+- **Audit round 1, BLOCKING 1: per-entry include graph** (the user's choice (a), 2026-12-07). The include graph keyed directives by file, so a header the preprocessor enters once per `#include` gathered every entry's directives on one node. Clang's `stddef.h` and `stdarg.h` with `__need_` macros are such headers. Once every line walked every include, `stdio.h`'s line reached `ptrdiff_t`, `max_align_t`, `va_list` and the rest whenever a module below had entered `stddef.h` or `stdarg.h` in full. Transitive visibility went silent and strict visibility named the wrong header; base was right.
+    - *Invariant:* a line reaches a file exactly when one of the entries its walk reaches is an entry into that file. Each entry's directives are those the preprocessor read in that entry, and a directive a guard skipped names its file's first entry.
+    - *Readers:* `attribute_files`, both walks; `entries_of`, through `_reaching_lines_of` and `_visible_lines_of`; `read_reliance`, which now reads `_reaching_lines_of` and dropped its own walk.
+    - *Why the readers keep working:* they all see per-file `FileLines` as before, so `entries_of`, the cache and `find_in_c_file` are unchanged.
+    - *How `include_graph` matches:* `clang_getInclusions`' entries and the record's `#include` directives are both in processing order. A libclang 20 probe showed one directive per execution, a repeated `stddef.h:93` having distinct raw locations, and a `-include` flag's directive in the predefines buffer. A directive opens the next entry when its included file, its own file and its line match that entry's.
+    - *Tests first:* both new tests gained a guard-less `need.h`, which `lower.h` enters with every part and `own.h` with part A only, and `lower` imports `stddef.h`. They pin the warnings for `need_b_value` and `ptrdiff_t` naming `lower`, both of which the per-file graph lost. The reviewer's stddef.h and stdarg.h reproductions and its export leak now warn naming `lower` in both modes.
+- **Audit round 1, advisories.**
+    - The stale `macro_at` comment is fixed.
+    - The two pre-existing unused-import cases are recorded as gaps in `.agents/ssot/unused-imports.md`.
+        - The `__` carve-out keeps a module below's import for an unlisted `__` name. The footnote `[^reserved-first]`, which said no answer changes, is corrected, and the C headers plan choice now excepts `__` names.
+        - The reviewer's `import std::string; import c "immintrin.h";` keeps `std::string` with nothing used. With the per-entry walk in `read_reliance`, a shared sub-header alone no longer keeps an import (checked with `nmmintrin.h` against `immintrin.h`, `stddef.h` against `stdio.h`, and a guarded typedef header). A libclang probe traced the remaining case: `read_reliance` places each cursor by its file, not its entry. `stddef.h`'s entry that `string.h` opened expands `string.h`'s `__need_size_t`, and `immintrin.h`'s line reaches `stddef.h`, so it is judged to rely on `std::libc::string`'s line. The gap line records that cause and the structural fix: placing cursors in entries.
+    - The strict message that now names the module's own header in place of the `export c` hint is left as the plan's own-first rule gives it.
+- **Audit round 2, BLOCKING 1: a directive's entry in a header that re-enters itself.** `include_graph` gave each directive to the latest entry of its file. A guarded header that includes another header which includes it back gets a second, empty entry inside the first. Its later `#include` lines were then filed under that inner entry, which strict visibility reaches only through the other header. So `rec.h`'s private `_rec_z.h` warned as not visible.
+    - *Invariant:* a directive that lies in its file's first entry belongs to that entry. Its place equals the one `clang_getLocation` gives for its file, line and column, which libclang places in the first entry. Any other directive belongs to its file's latest entry.
+    - *Readers:* only the graph's owner edges, through `attribute_files`, whose walk and per-file collapse are unchanged.
+    - *Remaining case:* a directive in a later entry of a file entered more than once is given to the file's latest entry. So for a header without a guard that re-enters itself in a later entry (round 3's `r4/later` layout), strict visibility can give a false "not visible" warning naming the outer header. It is recorded with the per-file collapse of declarations in `.agents/ssot/c-headers.md`, known gaps, and was left by the 2026-12-03 stopping rule (round 3, below).
+    - *Tests first:* `c_header_shared_strict` gained `cycle.cove` with `rec.h`, `rec_back.h`, `_rec_z.h` (an include that opens an entry) and `_rec_zz.h` (one a guard skips, as `rec_back.h` included it first). Both warned before the fix and are silent after it.
+    - *Iterator:* the owner is read as an index before `first.try_emplace`, which may rehash the map.
+- **Audit round 2, advisories.**
+    - The fixture comment of `user.cove` now says the warnings name module `lower` or its header `lower.h`.
+    - The per-file collapse is recorded as a gap.
+    - The timing was measured again after the fixes (below).
+    - Not acted on:
+        - The debug `assert` after the merge loop, as `c_headers.cpp` uses no asserts.
+        - Merging the two `clang_getInclusions` walks.
+        - An unused-import case in the transitive fixture, which `user.cove` already covers in strict mode on the same data.
+- **Audit round 3 and the decision on it.**
+    - *Finding (BLOCKING):* a directive that opens an entry from a later entry of its file still goes to the latest entry. In `r4/later`, `a.h` enters the guard-less private `_x.h` twice; the second entry includes the public `y.h`, which includes `_x.h` back, and then `_z.h`. Strict mode warns that `_z.h`'s `z_value` is not visible, naming `a.h`; base and transitive mode are silent. The reviewer named a fix of about six lines, giving an opening directive's parent by depth, and showed that the earlier record wrongly called the case one libclang cannot tell.
+    - *Decision:* by the user's review-stopping rule of 2026-12-03, relayed by the coordinator, the fix was not applied and no round past the cap was run. A rare C layout is recorded as a one-line gap instead, and the gap line and the note above now state what Cove does.
+    - *Size at the end:* 126 added and 71 removed code lines, net +55, against the raised budget of about 100 added lines.
