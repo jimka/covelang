@@ -1,0 +1,6 @@
+// Reads lower.h before own.h, and passes on own.h, with what own.h declares alone.
+import c "lower.h";
+import c "own.h";
+export c "own.h";
+
+int exporter_value() { return lower_value() + own_value(); }

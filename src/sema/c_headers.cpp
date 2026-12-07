@@ -259,14 +259,19 @@ struct IncludeGraph {
     std::vector<CXFile> files;                  // each entry's file
     std::vector<std::vector<size_t>> includes;  // each entry's `#include` directives: the entry each opened, or for
                                                 // one a guard skipped, its file's first
+    std::vector<std::pair<CXCursor, size_t>> expansions;  // each macro expansion, in order, and the entry it lies in
 };
 
-/** An `#include` directive, or the entry into a file it opened: the file, and the file and line of the directive. */
+/**
+ * An `#include` directive, or the entry into a file it opened: the file, and the file and line of the directive; or a
+ * macro expansion, at its file and line.
+ */
 struct Inclusion {
     CXFile file = nullptr;
     CXFile from = nullptr;
     unsigned line = 0;
-    bool in_first = false;  // a directive's: it lies in the first entry of its file
+    bool in_first = false;  // a directive's or an expansion's: it lies in the first entry of its file
+    CXCursor expansion{};   // a macro expansion's cursor
 };
 
 /** Each file of a parse: the indexes of the header lines its declarations belong to. */
@@ -279,6 +284,13 @@ const std::vector<size_t> &lines_in(const FileLines &map, CXFile file) {
 
     return found != map.end() ? found->second : NONE;
 }
+
+/** What a header declares read alone, after the command line only (HeaderReader::read_alone). */
+struct AloneRead {
+    std::unordered_map<std::string, bool> keys;  // each name and tag its files declare: whether a private file does
+    std::vector<std::string> files;              // the files it read, as libclang names them
+    std::string error;                           // libclang's first error, when it does not compile alone
+};
 
 /** The characters `std::istream` skips between words in the "C" locale. */
 constexpr std::string_view WHITESPACE = " \n\t\r\f\v";
@@ -399,9 +411,11 @@ std::string tag_key(const MetTag &met) {
  * Reads each module's `import c` headers through libclang into CDeclarations and C tags, sharing identical files. A
  * declaration belongs to every header line whose header reaches its file, every `#include` counting, guarded ones too;
  * with strict visibility only through private files, and the other lines that reach it hold it as hidden. A name
- * starting with `__` belongs to the line whose `#include` first brought its file in. A tag is shared by every file, and
- * its members are read from the first file that defines it. Each context's parse also records every tag it meets with
- * the members and enum type it reads itself (ContextRecord), which its cache section holds.
+ * starting with `__` belongs to the line whose `#include` first brought its file in. A line whose files rely on another
+ * line's macro also gets what its header declares read alone (read_alone), which a conditional may have skipped. A
+ * tag is shared by every file, and its members are read from the first file that defines it. Each context's parse also
+ * records every tag it meets with the members and enum type it reads itself (ContextRecord), which its cache section
+ * holds.
  * Each file is parsed a second time with a probe per object-like macro a file defines, which types those that are
  * expressions (spec 2.4).
  */
@@ -497,8 +511,14 @@ private:
     IncludeGraph include_graph(CXTranslationUnit unit) const;
     template <typename Follows>
     void attribute_files(const IncludeGraph &graph, const std::vector<CHeaderLine> &lines, Follows follows,
-                         FileLines &out);
-    void read_reliance(CXTranslationUnit unit, const std::vector<CHeaderLine> &lines);
+                         FileLines &out, std::vector<std::vector<size_t>> *entry_lines = nullptr);
+    std::vector<size_t> read_reliance(CXTranslationUnit unit, const IncludeGraph &includes,
+                                      const std::vector<std::vector<size_t>> &entry_lines,
+                                      const std::vector<CHeaderLine> &lines);
+    CXTranslationUnit alone_unit(CXIndex index, const std::string &source, std::string &error);
+    const AloneRead &read_alone(const CHeaderLine &line);
+    void read_alone_keys(CXTranslationUnit unit, const CHeaderLine &line, AloneRead &out);
+    void give_alone_names(size_t line, const AloneRead &alone, bool strict);
     void record(CXCursor cursor, CXCursorKind kind, const std::string &name, CDeclarations &out,
                 const MacroProbes *probes = nullptr, const MacroShape *shape = nullptr);
     const SemType *convert(CXType type);
@@ -536,6 +556,7 @@ private:
     FileLines _lines_of;            // each file of the unit: the entry of the line whose `#include` first brought it
     FileLines _reaching_lines_of;   // each file: the lines whose header reaches it, every `#include` counting
     FileLines _visible_lines_of;    // each file: the lines that make it visible, transitive: _reaching_lines_of
+    std::unordered_map<std::string, AloneRead> _alone;  // read_alone's, by header
     std::vector<CXSourceLocation> _too_large;  // the enums the header parse warns of (report_header_errors)
     bool _assert_read = false;  // Program::c_assert_file is set (record)
     bool _fixed_enum = false;   // the enum whose constants are being read has a fixed underlying type (record)
@@ -1051,15 +1072,18 @@ bool is_must_use(CXCursor function) {
 void visit_inclusion(CXFile file, CXSourceLocation *stack, unsigned depth, CXClientData reader);
 
 /**
- * `clang_visitChildren`'s callback: add each `#include` directive to the Inclusion vector `directives`, in the order
- * the preprocessor read them, once each time it read one.
+ * `clang_visitChildren`'s callback: add each `#include` directive and macro expansion to the Inclusion vector
+ * `directives`, in the order the preprocessor read them, once each time it read one.
  */
 CXChildVisitResult visit_include_directive(CXCursor cursor, CXCursor /*parent*/, CXClientData directives) {
-    if (clang_getCursorKind(cursor) == CXCursor_InclusionDirective) {
-        Inclusion directive{clang_getIncludedFile(cursor)};
+    CXCursorKind kind = clang_getCursorKind(cursor);
+
+    if (kind == CXCursor_InclusionDirective || kind == CXCursor_MacroExpansion) {
+        Inclusion directive{kind == CXCursor_InclusionDirective ? clang_getIncludedFile(cursor) : nullptr};
+        directive.expansion = kind == CXCursor_MacroExpansion ? cursor : clang_getNullCursor();
         CXSourceLocation place = clang_getCursorLocation(cursor);
         unsigned column = 0;
-        clang_getFileLocation(place, &directive.from, &directive.line, &column, nullptr);
+        clang_getExpansionLocation(place, &directive.from, &directive.line, &column, nullptr);
         // libclang gives a file's line and column in the file's first entry, so the two are equal only there.
         CXTranslationUnit unit = clang_Cursor_getTranslationUnit(cursor);
         CXSourceLocation in_first = clang_getLocation(unit, directive.from, directive.line, column);
@@ -1432,10 +1456,11 @@ bool has_effects(CXCursor cursor, bool addressed = false) {
 }
 
 /**
- * The entries of `unit` (clang_getInclusions) and the `#include` directives each holds (visit_include_directive), both
- * in the order the preprocessor met them: a directive opens the next entry when it names that entry's file from its
- * place, and is otherwise one a guard skipped; it belongs to its file's first entry when it lies there, else to the
- * latest entry of its file, so a guarded header that re-enters itself while open keeps the #include lines after that.
+ * The entries of `unit` (clang_getInclusions) and the `#include` directives and macro expansions each holds
+ * (visit_include_directive), both in the order the preprocessor met them: a directive opens the next entry when it
+ * names that entry's file from its place, and is otherwise one a guard skipped; a directive or an expansion belongs to
+ * its file's first entry when it lies there, else to the latest entry of its file, so a guarded header that re-enters
+ * itself while open keeps the #include lines after that.
  * Each file is named as the unit's locations name it (_lines_of): an include directive names its file by the include's
  * spelling, a file `--unsaved` gives by the path read in its place (unsaved_c_files), one file, which the unit's
  * locations name as the latter.
@@ -1459,17 +1484,23 @@ IncludeGraph HeaderReader::include_graph(CXTranslationUnit unit) const {
         by_id.emplace(id_of(file), file);
     }
 
-    IncludeGraph graph{{_own_file}, {{}}};
+    IncludeGraph graph{{_own_file}, {{}}, {}};
     std::unordered_map<CXFile, size_t> latest{{_own_file, 0}};  // each file: its latest entry
     std::unordered_map<CXFile, size_t> first{{_own_file, 0}};    // each file: its first entry
     size_t next = 0;                                             // the next entry a directive opens
 
     for (const Inclusion &directive : directives) {
-        auto found = by_id.find(id_of(directive.file));
-        CXFile file = found != by_id.end() ? found->second : directive.file;
         const std::unordered_map<CXFile, size_t> &placed = directive.in_first ? first : latest;
         auto in = placed.find(directive.from);
         std::optional<size_t> owner = in != placed.end() ? std::optional{in->second} : std::nullopt;
+
+        if (clang_getCursorKind(directive.expansion) == CXCursor_MacroExpansion) {
+            graph.expansions.emplace_back(directive.expansion, owner.value_or(0));
+            continue;
+        }
+
+        auto found = by_id.find(id_of(directive.file));
+        CXFile file = found != by_id.end() ? found->second : directive.file;
         bool opens = next < entries.size() && entries[next].file == file && entries[next].from == directive.from &&
                      entries[next].line == directive.line;
         auto [known, is_new] = first.try_emplace(file, graph.files.size());
@@ -1494,14 +1525,17 @@ IncludeGraph HeaderReader::include_graph(CXTranslationUnit unit) const {
 }
 
 /**
- * Give each file of the parse, in `out`, the lines of `lines` whose header reaches it through the includes `follows`
- * accepts, `follows(file, header)`. Every `#include` counts, also one a guard skips, so the order of the lines does
- * not matter (spec 2.4).
+ * Give each file of the parse, in `out`, and each entry of `graph`, in `entry_lines` if given, the lines of `lines`
+ * whose header reaches it through the includes `follows` accepts, `follows(file, header)`. Every `#include` counts,
+ * also one a guard skips, so the order of the lines does not matter (spec 2.4).
  */
 template <typename Follows>
 void HeaderReader::attribute_files(const IncludeGraph &graph, const std::vector<CHeaderLine> &lines, Follows follows,
-                                   FileLines &out) {
+                                   FileLines &out, std::vector<std::vector<size_t>> *entry_lines) {
     const std::vector<size_t> &headers = graph.includes.front();  // the in-memory file's: one header per line, in order
+    std::vector<std::vector<size_t>> unused;
+    std::vector<std::vector<size_t>> &by_entry = entry_lines != nullptr ? *entry_lines : unused;
+    by_entry.assign(graph.files.size(), {});
 
     for (size_t line = 0; line < lines.size() && line < headers.size(); ++line) {
         std::vector<bool> walked(graph.files.size());
@@ -1516,6 +1550,7 @@ void HeaderReader::attribute_files(const IncludeGraph &graph, const std::vector<
             }
 
             walked[entry] = true;
+            by_entry[entry].push_back(line);
             std::vector<size_t> &reaching = out[graph.files[entry]];
 
             // Lines are walked in order, so a file this line already reached has it last.
@@ -1565,20 +1600,53 @@ std::vector<CXFile> macro_files(CXCursor definition,
 }
 
 /**
+ * Whether the macro `expansion` lies on a conditional directive, `#if`, `#ifdef`, `#ifndef` or `#elif`, also on a line
+ * a backslash continues, the only place where a macro can make the preprocessor skip a declaration.
+ */
+bool on_conditional_line(CXTranslationUnit unit, CXCursor expansion) {
+    CXFile file = nullptr;
+    unsigned offset = 0;
+    clang_getExpansionLocation(clang_getCursorLocation(expansion), &file, nullptr, nullptr, &offset);
+    size_t size = 0;
+    const char *text = file != nullptr ? clang_getFileContents(unit, file, &size) : nullptr;
+    std::string_view before(text != nullptr ? text : "", text != nullptr ? std::min<size_t>(offset, size) : 0);
+    size_t start = before.rfind('\n');
+
+    while (start != std::string_view::npos && start > 0 && before[start - 1] == '\\') {
+        start = start > 1 ? before.rfind('\n', start - 2) : std::string_view::npos;
+    }
+
+    std::string_view line = before.substr(start == std::string_view::npos ? 0 : start + 1);
+    line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
+    bool directive = line.starts_with('#');
+    line.remove_prefix(std::min(line.find_first_not_of(" \t#"), line.size()));
+
+    return directive && (line.starts_with("if") || line.starts_with("elif"));
+}
+
+/**
  * Fill Context::relies for the header lines of `lines` whose module is in the source root: the other lines whose files
  * the files its headers reach rely on. A line's reach is every file its headers include, at any depth, every `#include`
  * counting, also one an include guard skips (_reaching_lines_of). A declaration a file of the reach references, or a
- * macro one expands, `#if` and `#ifdef` included, and each macro that macro reaches through CName::uses, whose file
- * lies outside the reach is relied on through the line that first brought its file (_lines_of), since removing that
- * line's import drops it from the C file.
+ * macro an entry of `includes` the line reaches expands (`entry_lines`), `#if` and `#ifdef` included, and each macro
+ * that macro reaches through CName::uses, whose file lies outside the reach is relied on through the line that first
+ * brought its file (_lines_of), since removing that line's import drops it from the C file.
+ *
+ * @returns every header line, of any module, whose reach so tests a macro of a file outside it in a conditional
+ * (on_conditional_line), which may have skipped what its header declares alone, as glibc's `unistd.h` skips `off_t` after `stdio.h` defined
+ * `__off_t_defined` (read_alone).
  */
-void HeaderReader::read_reliance(CXTranslationUnit unit, const std::vector<CHeaderLine> &lines) {
+std::vector<size_t> HeaderReader::read_reliance(CXTranslationUnit unit, const IncludeGraph &includes,
+                                                const std::vector<std::vector<size_t>> &entry_lines,
+                                                const std::vector<CHeaderLine> &lines) {
     auto judged = [&](size_t l) { return lines[l].module->in_source_root; };
     _out->relies.assign(lines.size(), {});
+    std::set<size_t> guarded;
 
     std::vector<CXCursor> tops;
     clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_child, &tops);
     std::unordered_map<std::string, std::vector<CXCursor>> definitions;  // each macro's, by name
+    std::map<std::pair<CXFile, unsigned>, std::vector<CXFile>> macro_files_at;  // by the definition's file and offset
 
     for (CXCursor top : tops) {
         if (clang_getCursorKind(top) == CXCursor_MacroDefinition) {
@@ -1586,38 +1654,53 @@ void HeaderReader::read_reliance(CXTranslationUnit unit, const std::vector<CHead
         }
     }
 
-    // A file `from` of the reach relies on `files`: each outside a judged line's reach marks the line that brought it.
-    auto rely = [&](CXFile from, const std::vector<CXFile> &files) {
-        for (size_t l : lines_in(_reaching_lines_of, from) | std::views::filter(judged)) {
+    // What the lines `reaching` reach relies on `files`: each outside a line's reach marks the line that brought it,
+    // for a judged line, and makes a line that relies so on a macro a conditional tests a guarded one.
+    auto rely = [&](const std::vector<size_t> &reaching, const std::vector<CXFile> &files, bool macro) {
+        for (size_t l : reaching) {
             for (CXFile file : files) {
                 auto brought = _lines_of.find(file);
                 size_t k = brought != _lines_of.end() ? brought->second.front() : lines.size();
+                bool outside = std::ranges::count(lines_in(_reaching_lines_of, file), l) == 0 && k < lines.size() &&
+                               k != l;
 
-                if (std::ranges::count(lines_in(_reaching_lines_of, file), l) == 0 && k < lines.size() && k != l &&
-                    std::ranges::count(_out->relies[l], k) == 0) {
+                if (outside && macro) {
+                    guarded.insert(l);
+                }
+
+                if (outside && judged(l) && std::ranges::count(_out->relies[l], k) == 0) {
                     _out->relies[l].push_back(static_cast<uint32_t>(k));
                 }
             }
         }
     };
 
+    // An expansion counts for the lines that reach its entry, as a header entered once per `#include`, as `stddef.h`,
+    // expands another line's `__need_` macros only in the entry that line's header opened.
+    for (const auto &[expansion, entry] : includes.expansions) {
+        CXCursor definition = clang_getCursorReferenced(expansion);
+        CXFile file = nullptr;
+        unsigned offset = 0;
+        clang_getFileLocation(clang_getCursorLocation(definition), &file, nullptr, nullptr, &offset);
+        auto [files, is_new] = macro_files_at.try_emplace({file, offset});
+        files->second = is_new ? macro_files(definition, definitions) : files->second;
+        rely(entry_lines[entry], files->second, on_conditional_line(unit, expansion));
+    }
+
     for (CXCursor top : tops) {
-        CXFile from = file_of(top);
+        const std::vector<size_t> &reaching = lines_in(_reaching_lines_of, file_of(top));
+        CXCursorKind kind = clang_getCursorKind(top);
 
-        if (std::ranges::none_of(lines_in(_reaching_lines_of, from), judged)) {
-            continue;
-        }
-
-        if (clang_getCursorKind(top) == CXCursor_MacroExpansion) {
-            rely(from, macro_files(clang_getCursorReferenced(top), definitions));
-        } else if (clang_getCursorKind(top) != CXCursor_MacroDefinition) {
-            visit_references(top, [&](CXCursor declaration) { rely(from, {file_of(declaration)}); });
+        if (kind != CXCursor_MacroExpansion && kind != CXCursor_MacroDefinition && std::ranges::any_of(reaching, judged)) {
+            visit_references(top, [&](CXCursor declaration) { rely(reaching, {file_of(declaration)}, false); });
         }
     }
 
     for (std::vector<uint32_t> &relied : _out->relies) {
         std::ranges::sort(relied);
     }
+
+    return {guarded.begin(), guarded.end()};
 }
 
 /** Every macro of the C file by its last definition (spec 2.4), and whether an earlier one has other text. */
@@ -2156,10 +2239,12 @@ namespace {
 /**
  * Report each located error of libclang where `#line` places it, and add each `-Wenum-too-large` warning's location to
  * `too_large` (tag_of). An error without a location concerns flags only the C compiler knows, so it is left to it.
+ * With `first`, none is reported, and the first goes there, as `<file's last path component>:<line>: <message>`.
  *
  * @returns true if there was no such error.
  */
-bool report_header_errors(CXTranslationUnit unit, std::vector<CXSourceLocation> *too_large = nullptr) {
+bool report_header_errors(CXTranslationUnit unit, std::vector<CXSourceLocation> *too_large = nullptr,
+                          std::string *first = nullptr) {
     bool ok = true;
     int errors_before = error_count();  // each error it reports stops the reading
 
@@ -2177,7 +2262,14 @@ bool report_header_errors(CXTranslationUnit unit, std::vector<CXSourceLocation> 
         bool hidden = !option.empty() && clang_Location_isInSystemHeader(location) != 0;
 
         if (clang_getDiagnosticSeverity(diagnostic) >= CXDiagnostic_Error && !path.empty() && !hidden) {
-            error(path, line, column, take(clang_getDiagnosticSpelling(diagnostic)));
+            std::string message = take(clang_getDiagnosticSpelling(diagnostic));
+
+            if (first == nullptr) {
+                error(path, line, column, message);
+            } else if (ok) {
+                *first = path.substr(path.rfind('/') + 1) + ":" + std::to_string(line) + ": " + message;
+            }
+
             ok = false;
         } else if (too_large != nullptr && option == "-Wenum-too-large") {
             too_large->push_back(location);
@@ -2322,6 +2414,39 @@ bool copy_c_name(const CDeclarations &from, CDeclarations &to, const std::string
 }
 
 /**
+ * Give header line `line` of the C file being read, as its names, what its header declares read alone, with `strict`
+ * visibility through private files only, that the C file declares through another line; or, when its header does not
+ * compile alone, libclang's error (Context::unreadable). Its hidden names stay those of the files it reaches, which the
+ * warning that it includes a name's file but does not make it visible names.
+ */
+void HeaderReader::give_alone_names(size_t line, const AloneRead &alone, bool strict) {
+    size_t headers = _out->hidden.size();
+    _out->unreadable.at(line) = alone.error;
+    _out->files.insert(alone.files.begin(), alone.files.end());
+
+    for (const auto &[key, through_private] : alone.keys) {
+        CDeclarations &into = _out->names.at(line);
+        const CDeclarations *from = nullptr;
+
+        // Most keys are the line's already, from the files it reaches.
+        for (size_t i = 0; i < 2 * headers && from == nullptr && !into.has(key) && (through_private || !strict); ++i) {
+            const CDeclarations &entry = i < headers ? _out->names[i] : _out->hidden[i - headers];
+            from = entry.has(key) ? &entry : nullptr;
+        }
+
+        if (from == nullptr) {
+            continue;
+        }
+
+        copy_c_name(*from, into, key);
+
+        if (auto tag = from->tags.find(key); tag != from->tags.end()) {
+            into.tags.insert(*tag);
+        }
+    }
+}
+
+/**
  * Pass on what `module`'s export lines name of its own C names (spec 2.2): keep in `c_exported` only names `c_own`
  * holds, which drops the unlisted `__` names of an exported line; add the `__` names an exported `import c` line
  * lists; and add each export list entry no import line gives, a C name of its own headers, to `c_exported` and
@@ -2349,16 +2474,16 @@ void export_own_names(Module &module) {
     }
 }
 
-/**
- * The import of `module` whose header is `line`'s, which makes the line the module's own also where a module below
- * imports the same header and owns the C file's line; null for none (spec 2.4).
- */
+} // namespace
+
 const Import *own_import(const Module &module, const CHeaderLine &line) {
     auto is_own = [&](const Import &import) { return import.header == line.import->header; };
     auto own = std::ranges::find_if(module.imports.imports, is_own);
 
     return own != module.imports.imports.end() ? &*own : nullptr;
 }
+
+namespace {
 
 /**
  * Fill `module.c_own` with what its own headers bring (spec 2.5), read after the headers of every module it imports,
@@ -2381,6 +2506,7 @@ bool HeaderReader::read_exports(Module &module) {
     if (is_new) {
         entry->second.names.resize(lines.size() + EXTRA_ENTRIES);
         entry->second.hidden.resize(lines.size());
+        entry->second.unreadable.resize(lines.size());
 
         // A C file whose cache section still holds is read from it, so a change reads again only what it reaches.
         if (!load_context(key, entry->second) && !parse(lines, key.starts_with("\n"), entry->second)) {
@@ -2490,6 +2616,140 @@ std::vector<CXUnsavedFile> HeaderReader::unsaved_c_files(const CXUnsavedFile &ma
 }
 
 /**
+ * Parse `source`, the C file of one header line, as read_alone reads it: with the build's flags, the preprocessing
+ * record and no function bodies, in `index`; null when it does not compile, with libclang's first error in `error`.
+ */
+CXTranslationUnit HeaderReader::alone_unit(CXIndex index, const std::string &source, std::string &error) {
+    CXUnsavedFile file{_path.c_str(), source.data(), source.size()};
+    std::vector<CXUnsavedFile> files = unsaved_c_files(file);
+    CXTranslationUnit unit = nullptr;
+    unsigned options = CXTranslationUnit_DetailedPreprocessingRecord | CXTranslationUnit_SkipFunctionBodies;
+    clang_parseTranslationUnit2(index, _path.c_str(), _args.data(), static_cast<int>(_args.size()), files.data(),
+                                static_cast<unsigned>(files.size()), options, &unit);
+    error = unit == nullptr ? UNPARSED_FLAGS : "";
+
+    if (unit != nullptr && !report_header_errors(unit, nullptr, &error)) {
+        clang_disposeTranslationUnit(unit);
+        unit = nullptr;
+    }
+
+    return unit;
+}
+
+/** The `#ifdef` lines that ask, after its files, whether each macro `unit`'s files define is still defined. */
+std::string defined_probes(CXTranslationUnit unit, CXFile own) {
+    std::set<std::string> names;
+
+    for (CXCursor macro : children_of(clang_getTranslationUnitCursor(unit), CXCursor_MacroDefinition)) {
+        std::string name = take(clang_getCursorSpelling(macro));
+        CXFile in = file_of(macro);
+
+        if (in != nullptr && in != own && !name.starts_with("__")) {
+            names.insert(name);
+        }
+    }
+
+    std::string lines;
+
+    for (const std::string &name : names) {
+        lines += "#ifdef " + name + "\n#endif\n";
+    }
+
+    return lines;
+}
+
+/** Each name and tag that `parent`'s children declare, at any depth of a tag, by its key, with its file, to `found`. */
+template <typename Found> void declared_keys(CXCursor parent, Found found) {
+    std::vector<CXCursor> children;
+    clang_visitChildren(parent, visit_child, &children);
+
+    for (CXCursor child : children) {
+        CXCursorKind kind = clang_getCursorKind(child);
+        bool tag = kind == CXCursor_StructDecl || kind == CXCursor_UnionDecl || kind == CXCursor_EnumDecl;
+
+        if (tag) {
+            declared_keys(child, found);
+        }
+
+        if (tag || kind == CXCursor_TypedefDecl || kind == CXCursor_FunctionDecl || kind == CXCursor_VarDecl ||
+            kind == CXCursor_EnumConstantDecl) {
+            found(reference_key(child), file_of(child));
+        }
+    }
+}
+
+/**
+ * What `line`'s header declares read alone, after the command line only, once a run per header (_alone): libclang's
+ * first error when it does not compile so, else each name and tag its files declare, with whether one it reaches
+ * through private files declares it, and each macro they leave defined. A first parse lists the macros its files
+ * define; a second with an `#ifdef` per macro after the header tells which are still defined, and where (spec 2.4).
+ */
+const AloneRead &HeaderReader::read_alone(const CHeaderLine &line) {
+    auto [found, is_new] = _alone.try_emplace(line.import->header);
+    AloneRead &out = found->second;
+
+    if (!is_new) {
+        return out;
+    }
+
+    CXIndex index = clang_createIndex(0, 0);
+    std::string source = context_source({line});
+    CXTranslationUnit unit = alone_unit(index, source, out.error);
+
+    if (unit != nullptr) {
+        source += defined_probes(unit, clang_getFile(unit, _path.c_str()));
+        clang_disposeTranslationUnit(unit);
+        unit = alone_unit(index, source, out.error);
+    }
+
+    if (unit != nullptr) {
+        read_alone_keys(unit, line, out);
+        clang_disposeTranslationUnit(unit);
+    }
+
+    clang_disposeIndex(index);
+
+    return out;
+}
+
+/**
+ * Fill `out` from `unit`, the parse of `line`'s header alone with read_alone's `#ifdef` lines after it: its keys and
+ * the files it read. It overwrites the unit state of the C file being read (_own_file, _headers, _lines_of), which
+ * nothing reads after read_reliance.
+ */
+void HeaderReader::read_alone_keys(CXTranslationUnit unit, const CHeaderLine &line, AloneRead &out) {
+    _own_file = clang_getFile(unit, _path.c_str());
+    _headers = 1;
+    _lines_of.clear();
+    clang_getInclusions(unit, visit_inclusion, this);
+    IncludeGraph includes = include_graph(unit);
+    FileLines visible;  // the files the header reaches through private files
+    attribute_files(includes, {line}, is_private, visible);
+    auto add = [&](const std::string &key, CXFile in) {
+        auto brought = _lines_of.find(in);
+
+        if (!key.empty() && !key.starts_with("__") && brought != _lines_of.end() && brought->second.front() == 0) {
+            bool &through_private = out.keys[key];
+            through_private = through_private || visible.contains(in);
+        }
+    };
+
+    declared_keys(clang_getTranslationUnitCursor(unit), add);
+
+    // An `#ifdef` of a defined macro references the definition in effect.
+    for (CXCursor probe : children_of(clang_getTranslationUnitCursor(unit), CXCursor_MacroExpansion)) {
+        if (file_of(probe) == _own_file) {
+            add(take(clang_getCursorSpelling(probe)), file_of(clang_getCursorReferenced(probe)));
+        }
+    }
+
+    for (const auto &[read, first] : _lines_of) {
+        note_contents(unit, read);
+        out.files.push_back(take(clang_getFileName(read)));
+    }
+}
+
+/**
  * Parse a module's C file, `lines`, each declaration into the entries of `out` its file belongs to, with strict
  * visibility if `strict`, and each macro as the headers leave it (read_macros); false after reporting libclang's
  * errors.
@@ -2536,8 +2796,10 @@ bool HeaderReader::parse(const std::vector<CHeaderLine> &lines, bool strict, Con
         }
 
         IncludeGraph includes = include_graph(unit);
+        std::vector<std::vector<size_t>> entry_lines;  // each entry of `includes`: the lines whose header reaches it
 
-        attribute_files(includes, lines, [](CXFile, const std::string &) { return true; }, _reaching_lines_of);
+        attribute_files(includes, lines, [](CXFile, const std::string &) { return true; }, _reaching_lines_of,
+                        &entry_lines);
 
         if (strict) {
             attribute_files(includes, lines, is_private, _visible_lines_of);
@@ -2547,7 +2809,10 @@ bool HeaderReader::parse(const std::vector<CHeaderLine> &lines, bool strict, Con
 
         clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_declaration, this);
         read_macros(index, unit, source);
-        read_reliance(unit, lines);
+
+        for (size_t line : read_reliance(unit, includes, entry_lines, lines)) {
+            give_alone_names(line, read_alone(lines[line]), strict);
+        }
 
         // Its section lists the files its parse read, and `<assert.h>`'s when it has a system header's assert.
         for (const std::string &read : out.files) {
@@ -2774,6 +3039,10 @@ void HeaderReader::read_entries(Words &in, Context &context, ContextRecord &reco
                 met.tag->fields_state = FieldsState::Built;
                 met.tag->fields = met.fields;
             }
+        } else if (word == "cunreadable") {
+            in.read(index);
+            in.skip();
+            context.unreadable.at(index) = in.line();
         } else if (word == "crelies") {
             uint32_t relied = 0;
             in.read(index, relied);
@@ -3037,6 +3306,12 @@ std::string HeaderReader::context_section(const Context &context, const ContextR
     for (size_t line = 0; line < context.relies.size(); ++line) {
         for (uint32_t relied : context.relies[line]) {
             body << "crelies " << line << ' ' << relied << '\n';
+        }
+    }
+
+    for (size_t line = 0; line < context.unreadable.size(); ++line) {
+        if (!context.unreadable[line].empty()) {
+            body << "cunreadable " << line << ' ' << context.unreadable[line] << '\n';
         }
     }
 

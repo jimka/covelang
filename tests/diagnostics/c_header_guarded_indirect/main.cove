@@ -1,0 +1,11 @@
+// indirect.h tests lower.h's COUNT_DEFINED and, read alone, declares count_t in count.h, which is not private, so in
+// strict visibility it does not make it visible: count_t warns as it would without the reading, naming module lower,
+// not as a name of lower.h that indirect.h includes (spec 2.4).
+import lower;
+import c "indirect.h";
+
+int main() {
+    count_t n = indirect_value();
+
+    return (int)n + lower::lower_twice();
+}

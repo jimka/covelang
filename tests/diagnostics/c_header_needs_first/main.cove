@@ -1,0 +1,13 @@
+// mylog.h and foo.h do not compile alone, but neither tests a macro of another header in a conditional: mylog.h's
+// stddef.h and stdarg.h expand lower's __need_ macros only in lower's entries, and foo.h only uses config.h's API, so
+// the names main cannot see get the usual warnings, not that Cove cannot tell (spec 2.4).
+import lower;
+import c "mylog.h";
+import c "config.h";
+import c "foo.h";
+
+int main() {
+    fputs("x", nullptr);
+
+    return EOF + foo() + lower::lower_twice();
+}

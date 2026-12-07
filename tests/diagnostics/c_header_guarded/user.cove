@@ -1,0 +1,4 @@
+// Sees count_t through exporter's export of own.h, though lower.h's declaration came first.
+import exporter;
+
+count_t user_count() { return exporter::exporter_value(); }

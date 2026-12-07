@@ -1,0 +1,5 @@
+// needy.h tests lower.h's COUNT_DEFINED but does not compile alone: whether it declares count_t alone, Cove cannot tell.
+import lower;
+import c "needy.h";
+
+count_t needy_count() { return needy_value(); }
