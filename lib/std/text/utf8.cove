@@ -6,9 +6,7 @@
 // docs/std/text.md in the Cove repository. Valid means Unicode's well-formed byte sequences (Unicode 15.0, Table 3-7).
 // Its thin functions are `inline` (spec 7.5).
 import std::libc::stdint { uint32_t };
-import std::libc::string as cstring;    // memcpy; `as`, since std::string binds `string`
 import std::string { Str };
-import std::types::vector { Vec16u8, Vec16i8, Vec2u64 };
 import std::text::utf8::scan;
 // Importers get uint32_t, the type of a code point.
 export { uint32_t };
@@ -101,40 +99,8 @@ inline (uint32_t, size_t) decode(Str s) {
 
 /**
  * The number of code points in text: the bytes that do not continue a sequence, which is right only for valid text.
- * 16 bytes a step, in portable vectors.
  */
-size_t count(Utf8 text) {
-    size_t points = 0;
-    size_t i = 0;
-
-    while (text.len - i >= 16) {
-        Vec16u8 sums = {};    // per lane, the code points of up to 255 steps
-        // 255 steps of 16 bytes: a lane gains at most 1 a step, so it cannot pass 255, the most a uint8_t holds.
-        size_t end = i + (text.len - i >= 255 * 16 ? 255 * 16 : (text.len - i) / 16 * 16);
-
-        // 2 steps an iteration: one ran at half speed in some code layouts (1.74 against 0.80 µs on 64 KiB), and 4
-        // slowed short texts.
-#pragma clang loop unroll_count(2)
-        for (; i < end; i += 16) {
-            Vec16i8 bytes;
-            memcpy(&bytes, text.data + i, sizeof(bytes));
-            sums -= (Vec16u8)(bytes > -65);    // -1 in each lane above 10111111 as int8_t: not 10xxxxxx, a code point
-        }
-
-        // The 16 lane sums: pairs of bytes into 16-bit sums, then a multiply adds the four of each 8-byte half into
-        // its top 16 bits, which hold up to 4 * 510.
-        Vec2u64 w = (Vec2u64)sums;
-        Vec2u64 pairs = (w & 0x00FF00FF00FF00FF) + ((w >> 8) & 0x00FF00FF00FF00FF);
-        points += (size_t)((pairs[0] * 0x0001000100010001) >> 48);
-        points += (size_t)((pairs[1] * 0x0001000100010001) >> 48);
-    }
-
-    for (; i < text.len; i++) {
-        points += (text.data[i] & 0xC0) != 0x80;    // 10xxxxxx continues a sequence
-    }
-
-    return points;
-}
+size_t count(Utf8 text) { return scan::count(text.bytes); }
 
 /** Writes c to out as 1 to 4 bytes and returns how many; out has room for 4. A surrogate or c above U+10FFFF writes U+FFFD. */
 inline size_t encode(uint32_t c, char *out) {

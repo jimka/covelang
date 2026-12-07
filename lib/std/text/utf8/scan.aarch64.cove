@@ -3,16 +3,17 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::text::utf8::scan on AArch64: how much of a text is known valid UTF-8, by Keiser–Lemire's validator in Neon,
-// which every AArch64 processor has, over whole 64-byte blocks, then std::text::utf8::scan::portable's ASCII words;
-// see docs/std/text.md and the Instruction sets section of docs/build.md in the Cove repository. The validator and its
-// tables are simdutf's, under the notice in scan/portable.cove.
+// which every AArch64 processor has, over whole 64-byte blocks, then std::text::utf8::scan::portable's ASCII words; it
+// counts code points with portable's count. See docs/std/text.md and the Instruction sets section of docs/build.md in
+// the Cove repository. The validator and its tables are simdutf's, under the notice in scan/portable.cove.
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::string { Str };
 import std::text::utf8::scan::portable;
 import c "arm_neon.h";
-// Importers get size_t and Str, the types of valid_prefix.
-export { size_t, Str };
+// Importers get size_t and Str, the types of valid_prefix and count, and portable's count, whose 16-byte vectors
+// compile to Neon.
+export { size_t, Str, portable::count };
 
 /**
  * The error bits of the 16 bytes `input`, which follow the 16 bytes `prev`: per byte, the bits the three tables share

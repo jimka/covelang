@@ -5,11 +5,12 @@
 // std::text::utf8::scan on x86-64: how much of a text is known valid UTF-8. Whole 64-byte blocks of ASCII are tested
 // with SSE2, which every x86-64 processor has; from the first block that is not all ASCII, Keiser–Lemire's validator
 // runs with SSSE3 (16 bytes a lookup) or AVX2 (32), then std::text::utf8::scan::portable's ASCII words take the bytes
-// after the last whole block. Every build compiles both kernels, each for the instructions it names. The kernel is a
-// constant when the build's flags enable AVX2 (-march=x86-64-v3 or later) or define COVE_STD_NO_RUNTIME_SIMD, which
-// leaves the kernel the flags enable, if any; otherwise each call asks the processor for the widest it runs. See
-// docs/std/text.md and the Instruction sets section of docs/build.md in the Cove repository. The validator and its
-// tables are simdutf's, under the notice in scan/portable.cove.
+// after the last whole block. It also counts code points, in AVX2 from 32 bytes where the AVX2 validator runs, and in
+// std::text::utf8::scan::portable's vectors and words otherwise. Every build compiles every kernel, each for the
+// instructions it names. The kernel is a constant when the build's flags enable AVX2 (-march=x86-64-v3 or later) or
+// define COVE_STD_NO_RUNTIME_SIMD, which leaves the kernel the flags enable, if any; otherwise each call asks the
+// processor for the widest it runs. See docs/std/text.md and the Instruction sets section of docs/build.md in the Cove
+// repository. The validator and its tables are simdutf's, under the notice in scan/portable.cove.
 import std::libc::stddef { size_t };
 import std::string { Str };
 import std::text::utf8::scan::portable;
@@ -17,17 +18,17 @@ import std::text::utf8::scan::portable;
 // then belong to that header line, for Cove, which has this module see them by importing it too.
 import c "nmmintrin.h";
 import c "immintrin.h" { __m128i, __m256i };
-// Importers get size_t and Str, the types of valid_prefix.
+// Importers get size_t and Str, the types of valid_prefix and count.
 export { size_t, Str };
 
 /**
- * The Keiser–Lemire kernels this file compiles, narrowest first, so a wider one compares greater; this file's own, not
- * part of the leaf's API.
+ * The kernels this file compiles, Keiser–Lemire's for blocks and AVX2's for count, narrowest first, so a wider one
+ * compares greater; this file's own, not part of the leaf's API.
  */
 enum Kernel {
-    NO_KERNEL,       // neither SSSE3 nor AVX2: valid_prefix's SSE2 ASCII blocks, then utf8::validate's decoder
-    KERNEL_SSSE3,    // SSSE3: blocks_ssse3, 16 bytes a lookup
-    KERNEL_AVX2,     // AVX2: blocks_avx2, 32 bytes a lookup
+    NO_KERNEL,       // neither SSSE3 nor AVX2: SSE2 ASCII blocks, then utf8::validate's decoder; portable count
+    KERNEL_SSSE3,    // SSSE3: blocks_ssse3, 16 bytes a lookup; portable count
+    KERNEL_AVX2,     // AVX2: blocks_avx2, 32 bytes a lookup; count_avx2
 };
 
 #if defined(__AVX2__)
@@ -42,7 +43,7 @@ static constexpr Kernel FLAGS_KERNEL = NO_KERNEL;
 #endif
 
 /**
- * The kernel blocks runs: `FLAGS_KERNEL` when the flags enable AVX2, the widest, or the build defines
+ * The kernel blocks and count run: `FLAGS_KERNEL` when the flags enable AVX2, the widest, or the build defines
  * COVE_STD_NO_RUNTIME_SIMD; else the widest this processor runs, read from the features the runtime library reads once
  * at startup, so each call costs a few loads and tests. A processor that runs the build has at least the flags' kernel.
  */
@@ -224,6 +225,76 @@ size_t blocks(Str s) {
     }
 
     return 0;
+}
+
+/** 32 zero bytes, then 32 bytes of 0xFF: read at offset r, the mask of a register's last r lanes. */
+static const char TAIL_MASK[64] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+};
+
+/** The sum of the 32 byte lanes of `sums`, by four 64-bit sums of eight lanes each. */
+[[gnu::target("avx2")]] static inline size_t lane_total(__m256i sums) {
+    __m256i t = _mm256_sad_epu8(sums, _mm256_setzero_si256());
+
+    return (size_t)(_mm256_extract_epi64(t, 0) + _mm256_extract_epi64(t, 1) + _mm256_extract_epi64(t, 2) +
+                    _mm256_extract_epi64(t, 3));
+}
+
+/**
+ * The code points of `s`, its bytes that are not 10xxxxxx, with AVX2: 128 bytes a step, then 32, then the register
+ * that ends at the text's end, masked to the lanes the steps left. Needs `s.len >= 32` and a processor with AVX2.
+ */
+[[gnu::target("avx2")]] static size_t count_avx2(Str s) {
+    const char *p = s.data;
+    size_t points = 0;
+    size_t i = 0;
+    __m256i lead = _mm256_set1_epi8(-65);    // -65, 0xBF: above it as int8_t, a byte is not 10xxxxxx
+    __m256i sums;                            // per lane, the code points of the steps since the last lane_total
+
+    while (s.len - i >= 128) {
+        sums = _mm256_setzero_si256();
+        // 63 steps of 128 bytes: a lane gains at most 4 a step, so it cannot pass 252, below 255, the most it holds.
+        size_t end = i + (s.len - i >= 63 * 128 ? 63 * 128 : (s.len - i) / 128 * 128);
+
+        // Four registers a step, each its own compare, so that none waits for another: two measured slower on 4 KiB,
+        // and eight no faster on 64 KiB.
+        for (; i < end; i += 128) {
+            __m256i a = _mm256_cmpgt_epi8(_mm256_loadu_si256((const __m256i *)(const void *)(p + i)), lead);
+            __m256i b = _mm256_cmpgt_epi8(_mm256_loadu_si256((const __m256i *)(const void *)(p + i + 32)), lead);
+            __m256i c = _mm256_cmpgt_epi8(_mm256_loadu_si256((const __m256i *)(const void *)(p + i + 64)), lead);
+            __m256i d = _mm256_cmpgt_epi8(_mm256_loadu_si256((const __m256i *)(const void *)(p + i + 96)), lead);
+            sums = _mm256_sub_epi8(sums, _mm256_add_epi8(_mm256_add_epi8(a, b), _mm256_add_epi8(c, d)));
+        }
+
+        points += lane_total(sums);
+    }
+
+    // Up to three steps of 32 bytes, each lane gaining at most 1, and the last register, at most 1 more.
+    sums = _mm256_setzero_si256();
+
+    for (; s.len - i >= 32; i += 32) {
+        __m256i a = _mm256_cmpgt_epi8(_mm256_loadu_si256((const __m256i *)(const void *)(p + i)), lead);
+        sums = _mm256_sub_epi8(sums, a);
+    }
+
+    if (i < s.len) {
+        __m256i last = _mm256_loadu_si256((const __m256i *)(const void *)(p + s.len - 32));
+        __m256i keep = _mm256_loadu_si256((const __m256i *)(const void *)(TAIL_MASK + (s.len - i)));
+        sums = _mm256_sub_epi8(sums, _mm256_and_si256(_mm256_cmpgt_epi8(last, lead), keep));
+    }
+
+    return points + lane_total(sums);
+}
+
+/**
+ * The code points of `s`, its bytes that are not 10xxxxxx, right only for valid UTF-8: from 32 bytes, the AVX2 kernel
+ * where `kernel_kind` names it, else portable's vectors and words, which SSSE3 would not speed up.
+ */
+size_t count(Str s) {
+    // 32: one register, the least count_avx2 takes; below it, its last register would start before the text.
+    return s.len >= 32 && kernel_kind() == KERNEL_AVX2 ? count_avx2(s) : portable::count(s);
 }
 
 /**
