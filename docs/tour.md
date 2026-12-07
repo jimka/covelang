@@ -398,7 +398,7 @@ The standard library's error type works this way, an `Error` of a code and a dom
 import std::io;
 
 /** The number of lines in the file at path, or -1 when it cannot be opened or read. */
-int count_lines(const char *path) {
+int count_lines(io::Str path) {
     io::File *file, io::Error e = io::open_file(path, io::READ);
 
     if (e.failed()) {
@@ -467,7 +467,7 @@ int main() {
 }
 ```
 
-Each function that can fail returns its values, then an `io::Error` ([std::error](std/error.md)'s `Error`), tested with `e.failed()`. End of file stays C's `EOF`, an empty line or a short count and is not an error. The writes may be called as statements, dropping their `Error`. Text is a `Str` (below), so a literal is written with its length known; a C string `p` is written as `io::write(string::view(p))`, and `file.read_line(buffer, sizeof buffer)` returns the line as an `io::Str`. Many small writes go faster through `io::FileWriter`, which copies them into a buffer of yours and writes the stream when it fills, or at `flush()`.
+Each function that can fail returns its values, then an `io::Error` ([std::error](std/error.md)'s `Error`), tested with `e.failed()`. End of file stays C's `EOF`, an empty line or a short count and is not an error. The writes may be called as statements, dropping their `Error`. Text is a `Str` (below), so a literal is written with its length known; a C string `p` is written as `io::write(string::view(p))`, and `file.read_line(buffer, sizeof buffer)` returns the line as an `io::Str`. A path is a `Str` too: `"notes.txt"` converts, and a C string is passed as `argv[1].to_str()`. `import std::fs;` removes and renames files, with `fs::remove(path)` and `fs::rename(old_path, new_path)`. Many small writes go faster through `io::FileWriter`, which copies them into a buffer of yours and writes the stream when it fills, or at `flush()`.
 
 - **Strings:** `import std::string;` gives `Str`, a view of bytes, and `String`, which owns them and is null-terminated; growth returns an `Error` of `std::error` when memory runs out, and `String::make(&alloc)` takes an allocator of `std::mem`. `std::text::utf8` and `std::text::ascii` work on `Str`. [The reference](std/string.md) has the details. A string literal becomes a `Str` wherever a `Str` is wanted, with its length counted at compile time: `Str key, Str value, bool found = line.cut("=");`. Elsewhere it stays a C string ([spec 7.7](spec.md#77-string-literals-as-str)); a C string becomes a view with `argv[1].to_str()`. Two `String`s order with `<`, by their bytes. To build text from many pieces, a `Builder` appends with nothing to check after each piece: it keeps its first failure, and you check `b.error()`, or the `Error` of `b.finish()`, which hands the text to a `String`, once at the end.
 

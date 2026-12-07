@@ -3,12 +3,12 @@
 [The standard library](README.md)
 
 `std::io` is files and the standard streams, as an API of its own over `stdio.h`. Its text is a
-[`Str`](string.md), written with `fwrite` and its length; formats and file names stay C strings. It passes on the
-listed names: `import std::io;` gives `stdio.h`'s `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t`,
-unqualified and as `io::name`, `std::error`'s `Error` as `io::Error`, with its methods, `std::string`'s `Writer` as
-`io::Writer`, the type `FileWriter`'s `writer()` returns, its `Str` as `io::Str`, the type `read_line` returns, and
-`std::io`'s own names below as `io::name`: it imports `std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t }`,
-`std::error { Error }` and `std::string { Str, Writer, WriterFunctions }`, and passes nine on with
+[`Str`](string.md), written with `fwrite` and its length, and so is a path ([Paths](#paths)); formats stay C strings.
+It passes on the listed names: `import std::io;` gives `stdio.h`'s `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and
+`size_t`, unqualified and as `io::name`, `std::error`'s `Error` as `io::Error`, with its methods, `std::string`'s
+`Writer` as `io::Writer`, the type `FileWriter`'s `writer()` returns, its `Str` as `io::Str`, the type `read_line`
+returns, and `std::io`'s own names below as `io::name`: it imports `std::libc::io { FILE, stdin, stdout, stderr, EOF,
+size_t }`, `std::error { Error }` and `std::string { Str, Writer, WriterFunctions }`, and passes nine on with
 `export { FILE, stdin, stdout, stderr, EOF, size_t, Error, Writer, Str };` (spec 2.2). The rest of `stdio.h` stays in
 `std::libc::io` and `std::libc`.
 
@@ -42,25 +42,32 @@ int main() {
 | `io::FileWriter` | a stream behind a buffer of the caller's and the `Writer` interface, which keeps the first failure of its writes ([below](#buffered-writes-filewriter)) |
 | `io::Writer` | [std::string](string.md#writer)'s `Writer`, passed on: the type `FileWriter`'s `writer()` returns |
 | `io::Str` | [std::string](string.md)'s `Str`, passed on: the text the writes take and `read_line` returns |
+| `io::PathBuffer` | room for a path and its null byte on the caller's stack, which `to_c_path` fills ([Paths](#paths)) |
+| `io::PATH_BUFFER_SIZE` | 4,096, the bytes in a `PathBuffer`: the longest path Linux takes, 4,095 bytes, and a null byte |
 
 | Function | Calls | Returns | Result |
 | --- | --- | --- | --- |
-| `open_file(path, mode)` | `fopen` | the stream and an `Error`; `NULL` on failure | must use |
+| `open_file(path, mode)` | `to_c_path` of the `Str` `path`, then `fopen`, close-on-exec | the stream and an `Error`; `NULL` on failure | must use |
 | `temp_file()` | `tmpfile` | the stream and an `Error`; `NULL` on failure | must use |
-| `remove(path)` | `remove` | an `Error` | must use |
-| `rename(old_path, new_path)` | `rename` | an `Error` | must use |
+| `to_c_path(path, buffer)` | `memchr` and `memcpy`: copies `path` and a null byte into `buffer` | the C string in `buffer` and an `Error`; `NULL` on failure | must use |
 | `printf(format, ...)` | `vprintf` | an `Error` | discardable |
 | `write(text)` | `stdout.write(text)`: `fwrite` of the `Str`'s bytes | an `Error` | discardable |
 | `write_line(text)` | `stdout.write_line(text)`: `fwrite`, then `fputc('\n')` | an `Error` | discardable |
 
+Removing and renaming files by path are [std::fs](fs.md)'s `fs::remove` and `fs::rename`.
+
 | Mode | `fopen` | Mode | `fopen` |
 | --- | --- | --- | --- |
-| `READ` | `"r"` | `READ_BINARY` | `"rb"` |
-| `WRITE` | `"w"` | `WRITE_BINARY` | `"wb"` |
-| `APPEND` | `"a"` | `APPEND_BINARY` | `"ab"` |
-| `READ_UPDATE` | `"r+"` | `READ_UPDATE_BINARY` | `"r+b"` |
-| `WRITE_UPDATE` | `"w+"` | `WRITE_UPDATE_BINARY` | `"w+b"` |
-| `APPEND_UPDATE` | `"a+"` | `APPEND_UPDATE_BINARY` | `"a+b"` |
+| `READ` | `"re"` | `READ_BINARY` | `"rbe"` |
+| `WRITE` | `"we"` | `WRITE_BINARY` | `"wbe"` |
+| `APPEND` | `"ae"` | `APPEND_BINARY` | `"abe"` |
+| `READ_UPDATE` | `"r+e"` | `READ_UPDATE_BINARY` | `"r+be"` |
+| `WRITE_UPDATE` | `"w+e"` | `WRITE_UPDATE_BINARY` | `"w+be"` |
+| `APPEND_UPDATE` | `"a+e"` | `APPEND_UPDATE_BINARY` | `"a+be"` |
+
+Every mode ends in `e`, POSIX.1-2024's close-on-exec, which glibc and musl take: the stream's descriptor is closed
+when the process runs another program, so a program it starts does not get the file. `temp_file()`'s stream is the
+exception, since `tmpfile` cannot be asked for it.
 
 Methods of `io::File`:
 
@@ -88,9 +95,10 @@ A multi-value call cannot be a condition (spec 6.4), so a read loop takes the re
 // lines.cove
 import std::io;
 import std::error;
+import std::string;
 
 /** The number of newline characters in the file at path. */
-(long, io::Error) count_lines(const char *path) {
+(long, io::Error) count_lines(io::Str path) {
     io::File *file, io::Error e = io::open_file(path, io::READ);
 
     if (e.failed()) {
@@ -117,7 +125,7 @@ import std::error;
 
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
-        long lines, io::Error e = count_lines(argv[i]);
+        long lines, io::Error e = count_lines(argv[i].to_str());
 
         if (e.failed()) {
             stderr.printf("%s: %s\n", argv[i], error::message(e));
@@ -188,18 +196,18 @@ int main() {
   handling an error to go on reading.
 - A failed call always gives a failed `Error`: when the C call left `errno` at 0, which POSIX does not allow but C23
   does, the code is `error::UNKNOWN` in `error::STD` ([std::error](error.md)).
-- Every function but the two `printf`s is `inline` (spec 7.5), so a call costs its C call and one test of its result,
-  plus `ferror` only after an end of file or a failure and a read of `errno` only after a failure, and `[[inline]]`
-  forces it. `write` and `write_line` add a test of the text's length, which the C compiler drops for a literal, since
-  `fwrite` does not take the null pointer an empty `Str` may hold (C23 7.1.4); `read_line` adds a `strlen` for the
-  `Str`'s length. `write_line` is two calls, `fwrite` and `fputc`, so a line written by two threads at once may
-  interleave between them, where `puts` wrote it in one. A caller that tests `e.failed()` right after a call gets the
-  code it would write in C: at `-O1` and above, gcc 13 and clang 18 compile `io::open_file(path, io::READ)` followed by
-  that test to `fopen(path, "r")` and a null test. A `Mode` that is not one of the enumerators is undefined behaviour,
-  as a bad mode string is for `fopen`. The `printf`s are variadic, so they stay ordinary functions and `[[inline]]`
-  rejects them, as are `FileWriter`'s `flush`, `flush_and_write` and `writer`. Each module that includes `std::io`'s
-  header compiles 24 small `static inline` functions and `std::error`'s three, and at `-O0` emits a copy of each one it
-  calls.
+- Every function but the `printf`s and `open_file` is `inline` (spec 7.5), so a call costs its C call and one test of
+  its result, plus `ferror` only after an end of file or a failure and a read of `errno` only after a failure, and
+  `[[inline]]` forces it. `write` and `write_line` add a test of the text's length, which the C compiler drops for a
+  literal, since `fwrite` does not take the null pointer an empty `Str` may hold (C23 7.1.4); `read_line` adds a
+  `strlen` for the `Str`'s length. `write_line` is two calls, `fwrite` and `fputc`, so a line written by two threads at
+  once may interleave between them, where `puts` wrote it in one. A caller that tests `e.failed()` right after a call
+  gets the code it would write in C: at `-O1` and above, clang 20 compiles `file.flush()` followed by that test to
+  `fflush(file)` and a compare with `EOF`. A `Mode` that is not one of the enumerators is undefined behaviour, as a bad
+  mode string is for `fopen`. The `printf`s are variadic, so they stay ordinary functions and `[[inline]]` rejects them,
+  as are `FileWriter`'s `flush`, `flush_and_write` and `writer`, and `open_file`, which keeps its path's buffer in its
+  own frame ([Paths](#paths)). Each module that includes `std::io`'s header compiles 22 small `static inline` functions
+  and `std::error`'s three, and at `-O0` emits a copy of each one it calls.
 - `stdout.printf("%d\n", n)` lowers to `std__io__File__printf(stdout, "%d\n", n)`. The writes are `[[discardable]]`,
   so `io::printf(…);` drops its `Error` without a warning; keep it, `io::Error e = file.write(s);`, or check the
   `Error` of `flush()` or `close()`, where buffered output is written.
@@ -225,6 +233,51 @@ int main() {
   a program that imports `std::io` also holds `std::error`'s C file and, when the header cache misses, reads three
   more libc topics (`std::libc::stdint`, `errno` and `string`). It imports `std::string` for `Str` and `Writer`, so
   such a program also holds `std::string`'s C file.
+
+## Paths
+
+A path is a `Str` of bytes, as the file system takes it: std never requires a path to be UTF-8 and never checks that
+it is. A literal converts, as in `io::open_file("notes.txt", io::READ)`; a `String` is passed as `name.as_str()`, and
+a C string such as `argv[1]` as `argv[1].to_str()`, whose `strlen` is the one `fopen`
+paid inside. A `char *` passed as a path is reported by the C compiler at the call's line, as
+`passing 'char *' to parameter of incompatible type`.
+
+C needs a null byte after a path, which a `Str` does not hold, so a function that takes a path copies it with
+`io::to_c_path` into an `io::PathBuffer`, 4,096 bytes on its own stack, and allocates nothing. Two paths fail before
+any C call, the length tested first:
+
+| Path | `Error` |
+| --- | --- |
+| `PATH_BUFFER_SIZE` (4,096) bytes or more | `ENAMETOOLONG` in `error::ERRNO`, which Linux itself gives such a path |
+| one that holds a null byte, such as `"a\0b"` | `error::INVALID_PATH` in `error::STD`: C would read only `"a"` and name another file |
+
+An empty path becomes `""`, which the system refuses with `ENOENT`. Only the view's bytes are copied, so
+`(io::Str){ "notes.txt.bak", 9 }` opens `notes.txt`.
+
+The copy is a `memchr` and a `memcpy` of the path's bytes: 5.6 to 6.4 ns on paths of 15 to 235 bytes, where the
+cheapest system call that takes a path, a `stat` of a missing file, took 1,068 ns, and `fopen` with `fclose` 3,121,
+in plan `std-path-conventions`'s measurements (2026-12-06, Ryzen 9 7900, WSL2). `open_file` is not `inline`, so the
+buffer is in its frame rather than in every caller's.
+
+Code that calls C with a path of its own does the same:
+
+```cove
+// exists.cove
+import std::io;
+import std::posix::unistd;
+
+/** Whether a file exists at `path`; false too for a path that to_c_path refuses. */
+bool exists(io::Str path) {
+    io::PathBuffer buffer;
+    const char *c_path, io::Error e = io::to_c_path(path, &buffer);
+
+    return !e.failed() && access(c_path, F_OK) == 0;
+}
+
+int main() {
+    return exists("/") ? 0 : 1;
+}
+```
 
 ## Buffered writes: FileWriter
 

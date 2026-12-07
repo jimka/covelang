@@ -12,6 +12,7 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   names for the common vector types.
 - [`std::io`](io.md), files and the standard streams, a readable API of its own over `stdio.h` that takes text as a
   `Str` and returns `std::error`'s `Error`, and `FileWriter`, many small writes through a buffer of the caller's.
+- [`std::fs`](fs.md), the file system by path: removing and renaming files.
 - [`std::ops`](ops.md), the operator traits `Eq`, `Ord`, `Add`, `Sub`, `Mul` and `Div` for bounds and structs.
 - [`std::string`](string.md), byte strings: the view `Str`, the owning, null-terminated `String`, `Builder`, text
   built by appending that keeps its first failure, and `Writer`, the interface bytes are written through.
@@ -45,7 +46,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
 ## Rules for every module
 
 - Zero cost: a wrapper is its C call and a test of the C result, which turns a failure into an `Error`; it checks,
-  locks or allocates nothing more, and you import only what you use.
+  locks or allocates nothing more, and you import only what you use. A wrapper that takes a path also copies it
+  (Paths, below), the one thing it does beyond its C call.
 - Names: a type (struct, union, enum, typedef or trait) is CamelCase, as `File` and `Mode` are; a function, method,
   variable, parameter or module is lowercase snake_case, as `open_file`, `write_line` and `std::libc::io` are; an
   enumerator or constant is uppercase, as `READ`, `FROM_START` and `NOT_FOUND` are. A C name
@@ -65,6 +67,9 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   API.
 - Empty views: a `Str` or `Utf8` of length 0 may have a null `data`, as a zero-initialized one (`{}`) has, and every
   std function that takes one accepts it ([std::string](string.md)).
+- Paths: a function that takes a path takes a `Str` and copies it with a null byte into an `io::PathBuffer` on its
+  own stack for the C call, failing with `ENAMETOOLONG` at 4,096 bytes or more and with `error::INVALID_PATH` for a
+  path that holds a null byte ([std::io](io.md#paths)).
 - A method that only reads its receiver is const (spec 3.1), so it works on a `const` value; one that passes `self` to
   a C function taking a pointer to non-const, as `std::io`'s do, is not.
 - A container's accessor that gives the address of its elements is const and returns a read-only pointer under the
