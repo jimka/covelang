@@ -26,6 +26,7 @@ enum : size_t {
     SPARSE_ODDS = 100,      // the sparse bit set holds each bit with odds 1 in SPARSE_ODDS
     ELEMENT_COUNT = 1000000,        // the segmented list works' elements: 4 MB of uint32_t, larger than the L2 cache
     ELEMENT_INDEX_COUNT = 65536,    // their random reads' indexes: a power of two, for a mask in every language
+    WIDE_COUNT = 1000000,           // the ordered maps' keys: a million, far past the caches, as large programs' tables
 };
 
 /** What run stores in inputs.result before a loop runs: no loop's answer on these inputs, so a silent loop fails. */
@@ -131,6 +132,9 @@ static uint32_t bit_indices[BIT_COUNT];
 
 /** The segmented list reads' indexes, each below ELEMENT_COUNT. */
 static uint32_t element_indexes[ELEMENT_INDEX_COUNT];
+
+/** The ordered maps' keys, splitmix64's, so distinct: the first WIDE_COUNT in the maps and the rest in none. */
+static uint64_t wide[2 * WIDE_COUNT];
 
 /** Random code points from U+0020 to U+007E, one byte each. */
 char ascii[TEXT_SIZE];
@@ -303,6 +307,11 @@ void prepare() {
         element_indexes[i] = (uint32_t)(next() % ELEMENT_COUNT);
     }
 
+    // From random_bits, which keeps no state, so every earlier input stays as it was.
+    for (size_t i = 0; i < 2 * WIDE_COUNT; i++) {
+        wide[i] = random_bits(i);
+    }
+
     inputs = (Inputs){
         .ints = ints, .sorted = sorted, .int_count = INT_COUNT, .records = records, .popped = popped,
         .integers = integers, .doubles = doubles, .number_count = NUMBER_COUNT,
@@ -317,6 +326,7 @@ void prepare() {
         .bytes = bytes, .indexes = indexes, .index_count = INDEX_COUNT,
         .bit_a = bit_a, .bit_b = bit_b, .bit_sparse = bit_sparse, .bit_indices = bit_indices, .bit_count = BIT_COUNT,
         .element_indexes = element_indexes, .element_index_count = ELEMENT_INDEX_COUNT, .element_count = ELEMENT_COUNT,
+        .wide = wide, .wide_count = WIDE_COUNT,
     };
 
     make_diagnostics();

@@ -16,6 +16,7 @@ extern "C" {
 enum {
     LINE_TEXT_STRIDE = 8,      // room for a line or column number's text, at most 5,000, and a null byte
     DIAGNOSTIC_STRIDE = 96,    // room for the longest diagnostic, 70 bytes with a 14-byte key, and a null byte
+    ORDERED_RANGE = 16,        // the entries an ordered map's range work reads from each key it starts at
 };
 
 /** A heap work's record of 32 bytes, ordered by key alone. */
@@ -73,6 +74,8 @@ typedef struct Inputs {
     const uint32_t *element_indexes;  // segmented list: element_index_count random indexes below element_count
     size_t element_index_count;       // a power of two
     size_t element_count;             // the elements of every segmented list work's sequence: 1,000,000
+    const uint64_t *wide;             // ordered maps: 2 * wide_count distinct random keys, the first wide_count in them
+    size_t wide_count;                // 1,000,000
     // The case fields, set by a benchmark before each comparison.
     size_t byte_count;                // 16 or 4096
     const char *text;                 // a 64 KiB text: ASCII, Cyrillic or words
@@ -80,7 +83,7 @@ typedef struct Inputs {
     const char *needle;
     size_t needle_len;
     size_t key_base;                  // 0 for hits, key_count for misses
-    void *map;                        // the contender's map, built before its comparison
+    void *map;                        // the contender's map, built before its comparison, hashed or ordered
     size_t list_len;                  // list: the ints of the list a loop builds
     size_t chunk_len;                 // list: the ints each extend appends
     size_t heap_size;                 // heap hold: the pairs held, 1000 or 100000
@@ -140,6 +143,16 @@ void cxx_segmented_push(Inputs *in, size_t n);
 void cxx_segmented_push_objects(Inputs *in, size_t n);
 void cxx_segmented_at(Inputs *in, size_t n);
 void cxx_segmented_iter(Inputs *in, size_t n);
+void cxx_ordered_put(Inputs *in, size_t n);
+void cxx_ordered_get(Inputs *in, size_t n);
+void cxx_ordered_walk(Inputs *in, size_t n);
+void cxx_ordered_range(Inputs *in, size_t n);
+void cxx_ordered_get_str(Inputs *in, size_t n);
+void cxx_absl_ordered_put(Inputs *in, size_t n);
+void cxx_absl_ordered_get(Inputs *in, size_t n);
+void cxx_absl_ordered_walk(Inputs *in, size_t n);
+void cxx_absl_ordered_range(Inputs *in, size_t n);
+void cxx_absl_ordered_get_str(Inputs *in, size_t n);
 void cxx_pieces_ofstream(Inputs *in, size_t n);
 void cxx_lines_ofstream(Inputs *in, size_t n);
 void cxx_format_fmt_print(Inputs *in, size_t n);
@@ -196,6 +209,11 @@ void rust_segmented_push(Inputs *in, size_t n);
 void rust_segmented_push_objects(Inputs *in, size_t n);
 void rust_segmented_at(Inputs *in, size_t n);
 void rust_segmented_iter(Inputs *in, size_t n);
+void rust_ordered_put(Inputs *in, size_t n);
+void rust_ordered_get(Inputs *in, size_t n);
+void rust_ordered_walk(Inputs *in, size_t n);
+void rust_ordered_range(Inputs *in, size_t n);
+void rust_ordered_get_str(Inputs *in, size_t n);
 void rust_pieces_bufwriter(Inputs *in, size_t n);
 void rust_lines_bufwriter(Inputs *in, size_t n);
 void rust_format_bufwriter(Inputs *in, size_t n);
@@ -242,6 +260,11 @@ void zig_bits_union(Inputs *in, size_t n);
 void zig_bits_count(Inputs *in, size_t n);
 void zig_bits_walk_sparse(Inputs *in, size_t n);
 void zig_bits_walk_dense(Inputs *in, size_t n);
+void zig_ordered_put(Inputs *in, size_t n);
+void zig_ordered_get(Inputs *in, size_t n);
+void zig_ordered_walk(Inputs *in, size_t n);
+void zig_ordered_range(Inputs *in, size_t n);
+void zig_ordered_get_str(Inputs *in, size_t n);
 void zig_pieces_writer(Inputs *in, size_t n);
 void zig_lines_writer(Inputs *in, size_t n);
 void zig_format_writer(Inputs *in, size_t n);
@@ -257,6 +280,25 @@ void rust_map_free_sip(void *map);
 void rust_map_free_fold(void *map);
 void *zig_map_new(const Inputs *in);
 void zig_map_free(void *map);
+
+// The ordered maps of the get, walk and range loops, built before a comparison and freed after it: of in's wide keys,
+// wide[k] mapped to k for every k below wide_count, and, for get_str, of in's identifiers, key i mapped to i.
+void *cxx_ordered_new(const Inputs *in);
+void cxx_ordered_free(void *map);
+void *cxx_ordered_str_new(const Inputs *in);
+void cxx_ordered_str_free(void *map);
+void *cxx_absl_ordered_new(const Inputs *in);
+void cxx_absl_ordered_free(void *map);
+void *cxx_absl_ordered_str_new(const Inputs *in);
+void cxx_absl_ordered_str_free(void *map);
+void *rust_ordered_new(const Inputs *in);
+void rust_ordered_free(void *map);
+void *rust_ordered_str_new(const Inputs *in);
+void rust_ordered_str_free(void *map);
+void *zig_ordered_new(const Inputs *in);
+void zig_ordered_free(void *map);
+void *zig_ordered_str_new(const Inputs *in);
+void zig_ordered_str_free(void *map);
 
 // The sequences of the segmented list's at and iter loops, element_count elements 0 and up, built before a
 // comparison and freed after it: libstdc++'s std::deque and Rust's Vec.
