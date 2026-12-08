@@ -4,21 +4,22 @@
 100,000 ints, by `<`, by a comparator and stably, map lookups, inserts and walks, formatting and parsing numbers,
 hashing, CRC-32, UTF-8 validation and counting, substring search forwards and backwards, finding any of a set of bytes,
 building strings, arena allocation and string copies, list insert, remove and extend, binary heaps, a double-ended
-queue, and writing lines to a file. Each comparison sets one std function against one contender, timed by the same clock
-on the same inputs, and the table gives both times and their ratio. The figures below are one run of it, pasted whole,
-but for the `sort::sort_with` rows, from a later run the same day, the `Builder` and `Arena` rows, from two runs the
-next day, and the rows of ASCII with an é every 1 KiB and of "tehn", from a run on 2026-12-07 at commit 61e15857, after
-plan `std-text-speed` changed `utf8::validate` and `Str::find`, the `list` rows, from a run on 2026-12-07 at commit
-a7bd8928, after plan `std-list-operations` added them, the `sort::sort_stable` rows, from a run on 2026-12-07 at commit
-77d56624, after plan `std-stable-sort` added them, the `FileWriter`, `File::write_line` and
+queue, bit-set operations, and writing lines to a file. Each comparison sets one std function against one contender,
+timed by the same clock on the same inputs, and the table gives both times and their ratio. The figures below are one
+run of it, pasted whole, but for the `sort::sort_with` rows, from a later run the same day, the `Builder` and `Arena`
+rows, from two runs the next day, and the rows of ASCII with an é every 1 KiB and of "tehn", from a run on 2026-12-07 at
+commit 61e15857, after plan `std-text-speed` changed `utf8::validate` and `Str::find`, the `list` rows, from a run on
+2026-12-07 at commit a7bd8928, after plan `std-list-operations` added them, the `sort::sort_stable` rows, from a run on
+2026-12-07 at commit 77d56624, after plan `std-stable-sort` added them, the `FileWriter`, `File::write_line` and
 `Builder printf, FileWriter write` rows, from a run on 2026-12-07 at commit 13a2fcd8, after plan `std-io-str` added
 them, and the `rfind` and `find any` rows, from a run on 2026-12-07 at commit a8ab224d, after plan
 `std-string-additions` added them, and the `count` rows, from a run on 2026-12-07 at commit ecbb7c8b, after plan
 `std-utf8-count-speed` changed `utf8::count`, and the `Map walk` rows, from a run on 2026-12-08 at commit cf0d8bdf,
 after plan `std-iteration-convention` added them, and the `Heap` rows, from a run on 2026-12-08 at commit 6ee5c6a1,
 after plan `std-binary-heap` added them, and the `deque` rows, from a run on 2026-12-08 at commit 8876e2e0, after plan
-`std-ring-buffer` added them, each on the same machine and setup with its functions added. The other validation and
-search rows predate plan `std-text-speed`, so they show std as it was before it.
+`std-ring-buffer` added them, and the `BitSet` rows, from a run on 2026-12-08 at commit 8be9aaa8, after plan
+`std-bit-set` added them, each on the same machine and setup with its functions added. The other validation and search
+rows predate plan `std-text-speed`, so they show std as it was before it.
 
 ## Results
 
@@ -130,6 +131,24 @@ default
 | deque reads in 100000 ints | std::deque (C++) | 0.43 ±2.2% | 0.46 ±1.5% | 0.46 ±1.8% | 0.87 ±3.3% | – | 2.03 | 1.98 | 1.9 | – |
 | deque reads in 100000 ints | VecDeque (Rust) | 0.45 ±2.8% | 0.45 ±2.4% | 0.46 ±1.6% | 0.64 ±5.1% | 0.65 ±1.8% | 1.42 | 1.43 | 1.39 | 1.48 |
 | deque reads in 100000 ints | Deque (Zig) | 0.43 ±1.9% | 0.46 ±3.1% | 0.46 ±1.5% | 0.49 ±2.9% | – | 1.13 | 1.08 | 1.09 | – |
+| BitSet insert 1M random | std::bitset (C++) | 526550.00 ±1.6% | 541348.00 ±1.5% | 543216.00 ±1.8% | 541957.62 ±1.5% | – | 1.03 | 0.99 | 0.997 | – |
+| BitSet insert 1M random | bit-set (Rust) | 522686.38 ±1.9% | 528734.28 ±1.6% | 522980.81 ±1.3% | 548145.31 ±1.3% | 559504.12 ±1.3% | 1.05 | 1.05 | 1.07 | 1.07 |
+| BitSet insert 1M random | DynamicBitSet (Zig) | 524502.34 ±2.0% | 521312.94 ±1.3% | 524203.53 ±1.8% | 587201.41 ±1.1% | – | 1.12 | 1.1 | 1.09 | – |
+| BitSet contains 1M random | std::bitset (C++) | 364167.12 ±1.0% | 371196.69 ±3.4% | 368699.06 ±4.2% | 362573.12 ±0.8% | – | 0.996 | 0.996 | 1 | – |
+| BitSet contains 1M random | bit-set (Rust) | 361998.00 ±1.4% | 364638.62 ±1.8% | 369448.81 ±2.1% | 552009.50 ±1.2% | 546709.06 ±2.0% | 1.52 | 1.52 | 1.52 | 1.5 |
+| BitSet contains 1M random | DynamicBitSet (Zig) | 365727.75 ±1.8% | 368683.41 ±1.9% | 364976.44 ±0.9% | 370228.62 ±1.8% | – | 1.01 | 0.986 | 1.02 | – |
+| BitSet union 1M bits | std::bitset (C++) | 2117.98 ±2.0% | 2108.77 ±1.6% | 2117.16 ±2.2% | 2580.20 ±1.7% | – | 1.22 | 1.22 | 1.22 | – |
+| BitSet union 1M bits | bit-set (Rust) | 2100.66 ±1.2% | 2125.75 ±2.3% | 2081.72 ±1.3% | 6921.00 ±4.6% | 13045.81 ±1.5% | 3.29 | 3.24 | 3.27 | 6.23 |
+| BitSet union 1M bits | DynamicBitSet (Zig) | 2079.39 ±0.8% | 2094.08 ±1.7% | 2137.20 ±2.6% | 3635.20 ±1.7% | – | 1.75 | 1.74 | 1.75 | – |
+| BitSet count 1M bits | std::bitset (C++) | 898.94 ±2.5% | 896.47 ±1.4% | 904.51 ±2.6% | 6328.28 ±2.3% | – | 7.04 | 6.83 | 6.73 | – |
+| BitSet count 1M bits | bit-set (Rust) | 894.70 ±2.2% | 894.57 ±1.8% | 933.83 ±3.2% | 6234.49 ±5.1% | 6258.79 ±3.0% | 6.97 | 6.86 | 6.99 | 6.83 |
+| BitSet count 1M bits | DynamicBitSet (Zig) | 884.03 ±2.1% | 874.16 ±0.7% | 909.05 ±2.7% | 16043.12 ±3.9% | – | 18.1 | 18.1 | 17.5 | – |
+| BitSet walk 1% of 1M | std::bitset (C++) | 12594.99 ±3.2% | 14336.23 ±4.0% | 12410.81 ±3.2% | 23512.32 ±1.9% | – | 1.87 | 1.68 | 1.92 | – |
+| BitSet walk 1% of 1M | bit-set (Rust) | 12250.19 ±0.9% | 14262.03 ±1.1% | 12759.06 ±2.9% | 12081.91 ±3.3% | 13710.63 ±3.2% | 0.986 | 0.836 | 0.923 | 0.973 |
+| BitSet walk 1% of 1M | DynamicBitSet (Zig) | 12317.25 ±4.2% | 14129.87 ±1.4% | 12792.97 ±3.3% | 14238.00 ±3.1% | – | 1.16 | 0.98 | 1.11 | – |
+| BitSet walk 50% of 1M | std::bitset (C++) | 306656.41 ±1.0% | 315071.67 ±1.4% | 340065.31 ±2.1% | 1185483.69 ±1.3% | – | 3.87 | 3.79 | 3.49 | – |
+| BitSet walk 50% of 1M | bit-set (Rust) | 312338.97 ±1.6% | 314527.14 ±1.3% | 338932.28 ±0.6% | 272030.91 ±2.0% | 285540.77 ±1.9% | 0.871 | 0.876 | 0.804 | 0.876 |
+| BitSet walk 50% of 1M | DynamicBitSet (Zig) | 309593.75 ±1.6% | 316996.16 ±2.8% | 343979.50 ±2.8% | 275056.70 ±1.5% | – | 0.888 | 0.891 | 0.798 | – |
 | FileWriter, 8 writes a line | BufWriter::write_all (Rust) | 11.40 ±1.5% | 11.74 ±3.5% | 12.30 ±3.6% | 11.26 ±1.8% | 11.58 ±1.9% | 0.987 | 0.952 | 0.989 | 0.964 |
 | FileWriter, 8 writes a line | std::ofstream << (C++) | 11.60 ±2.8% | 12.77 ±4.8% | 12.38 ±3.0% | 61.85 ±1.7% | – | 5.33 | 5.06 | 5.06 | – |
 | FileWriter, 8 writes a line | fwrite per piece (C) | 11.58 ±1.9% | 12.16 ±5.4% | 12.11 ±3.3% | 46.42 ±1.7% | – | 4.01 | 3.94 | 3.87 | – |
@@ -314,6 +333,24 @@ x86-64-v3
 | deque reads in 100000 ints | std::deque (C++) | 0.43 ±1.5% | 0.45 ±2.8% | 0.40 ±1.5% | 0.82 ±2.2% | – | 1.91 | 1.9 | 2.09 | – |
 | deque reads in 100000 ints | VecDeque (Rust) | 0.43 ±2.1% | 0.46 ±2.9% | 0.40 ±2.3% | 0.64 ±2.1% | 0.67 ±3.1% | 1.49 | 1.47 | 1.62 | 1.57 |
 | deque reads in 100000 ints | Deque (Zig) | 0.44 ±2.0% | 0.46 ±2.6% | 0.40 ±1.9% | 0.52 ±1.6% | – | 1.19 | 1.21 | 1.28 | – |
+| BitSet insert 1M random | std::bitset (C++) | 543568.00 ±1.5% | 527302.50 ±0.6% | 550818.00 ±2.8% | 534408.34 ±1.3% | – | 0.983 | 1 | 0.983 | – |
+| BitSet insert 1M random | bit-set (Rust) | 541339.75 ±0.6% | 532070.66 ±0.8% | 537482.78 ±0.9% | 559815.75 ±1.4% | 558311.38 ±1.3% | 1.03 | 1.04 | 1.04 | 1.04 |
+| BitSet insert 1M random | DynamicBitSet (Zig) | 542768.72 ±1.9% | 529080.34 ±1.7% | 536282.62 ±1.3% | 567503.88 ±1.7% | – | 1.05 | 1.07 | 1.05 | – |
+| BitSet contains 1M random | std::bitset (C++) | 399633.19 ±1.1% | 401972.97 ±1.0% | 368404.62 ±3.1% | 393919.38 ±2.2% | – | 0.986 | 1 | 1.06 | – |
+| BitSet contains 1M random | bit-set (Rust) | 398581.31 ±0.2% | 401772.78 ±1.9% | 368446.47 ±2.6% | 527539.91 ±1.0% | 516222.47 ±1.3% | 1.32 | 1.32 | 1.41 | 1.29 |
+| BitSet contains 1M random | DynamicBitSet (Zig) | 397363.38 ±1.4% | 402466.50 ±2.2% | 368157.41 ±2.2% | 378246.00 ±1.6% | – | 0.952 | 0.925 | 1 | – |
+| BitSet union 1M bits | std::bitset (C++) | 1712.65 ±1.0% | 1728.54 ±2.4% | 1692.49 ±2.4% | 1693.23 ±1.1% | – | 0.989 | 0.98 | 0.994 | – |
+| BitSet union 1M bits | bit-set (Rust) | 1705.79 ±1.8% | 1698.84 ±2.1% | 1715.43 ±1.8% | 6902.97 ±2.1% | 9805.17 ±1.1% | 4.05 | 3.95 | 4.04 | 5.81 |
+| BitSet union 1M bits | DynamicBitSet (Zig) | 1735.73 ±1.1% | 1694.43 ±2.8% | 1697.64 ±1.9% | 3778.39 ±1.0% | – | 2.18 | 2.24 | 2.2 | – |
+| BitSet count 1M bits | std::bitset (C++) | 880.25 ±2.5% | 906.92 ±2.3% | 944.63 ±3.5% | 1904.24 ±3.4% | – | 2.16 | 2.14 | 2.17 | – |
+| BitSet count 1M bits | bit-set (Rust) | 923.27 ±2.2% | 914.42 ±4.3% | 894.92 ±2.1% | 1917.50 ±4.8% | 1946.45 ±3.6% | 2.08 | 2.09 | 2.19 | 2.14 |
+| BitSet count 1M bits | DynamicBitSet (Zig) | 890.24 ±3.3% | 884.32 ±2.1% | 872.88 ±2.7% | 2515.62 ±3.1% | – | 2.83 | 2.84 | 2.84 | – |
+| BitSet walk 1% of 1M | std::bitset (C++) | 12817.95 ±4.8% | 12377.16 ±2.8% | 12422.18 ±2.9% | 23634.40 ±2.3% | – | 1.84 | 1.92 | 1.95 | – |
+| BitSet walk 1% of 1M | bit-set (Rust) | 12915.95 ±2.9% | 12252.42 ±2.2% | 12522.24 ±1.9% | 13526.59 ±5.2% | 13374.64 ±4.8% | 1.05 | 1.12 | 1.22 | 0.953 |
+| BitSet walk 1% of 1M | DynamicBitSet (Zig) | 12812.71 ±2.4% | 12347.71 ±3.2% | 13000.60 ±4.3% | 12393.17 ±2.3% | – | 0.967 | 0.986 | 0.991 | – |
+| BitSet walk 50% of 1M | std::bitset (C++) | 243019.53 ±1.4% | 284499.72 ±7.2% | 246265.31 ±1.9% | 1260760.19 ±1.7% | – | 5.19 | 4.47 | 5.08 | – |
+| BitSet walk 50% of 1M | bit-set (Rust) | 245388.34 ±2.5% | 279992.03 ±1.9% | 248689.89 ±2.6% | 192916.56 ±3.6% | 191453.25 ±2.9% | 0.786 | 0.689 | 0.891 | 0.806 |
+| BitSet walk 50% of 1M | DynamicBitSet (Zig) | 242929.75 ±1.8% | 281403.28 ±1.8% | 252509.92 ±1.9% | 211304.00 ±1.9% | – | 0.87 | 0.757 | 0.832 | – |
 | FileWriter, 8 writes a line | BufWriter::write_all (Rust) | 11.70 ±2.6% | 12.17 ±2.0% | 11.70 ±3.2% | 11.60 ±2.0% | 11.32 ±1.7% | 0.991 | 0.934 | 0.981 | 0.94 |
 | FileWriter, 8 writes a line | std::ofstream << (C++) | 11.75 ±3.6% | 11.71 ±2.0% | 11.73 ±2.0% | 62.81 ±2.1% | – | 5.34 | 5.4 | 5.29 | – |
 | FileWriter, 8 writes a line | fwrite per piece (C) | 12.03 ±2.8% | 11.95 ±1.3% | 11.90 ±1.3% | 47.34 ±2.0% | – | 3.93 | 3.94 | 3.92 | – |
@@ -418,6 +455,7 @@ x86-64-v3
 | a bump allocator, an offset and a capacity over one `malloc` of 1 MiB | `bench/compare/source/bump.h` | header compiled as C by cove's build, with the run's flags | no |
 | a ring buffer, the classic power-of-two ring with head and tail counters, grown by `realloc` | `bench/compare/source/c_ring.h` | header compiled as C by cove's build, with the run's flags | no |
 | `std::sort`, `std::stable_sort`, `std::unordered_map`, `std::hash`, `std::string_view::find`, `rfind` and `find_first_of`, `std::string` with `std::to_string`, `std::pmr::monotonic_buffer_resource` over a 1 MiB buffer, `std::vector` with `insert` and `erase`, `std::priority_queue` by `std::greater` or a `>` on the key over a reserved `std::vector`, `std::deque` | libstdc++ 13 | headers compiled with the run's flags; `monotonic_buffer_resource`'s `release` precompiled in `libstdc++.so` | no |
+| `std::bitset<N>` with `_Find_first` and `_Find_next` | libstdc++ 13 | header compiled with the run's flags | no |
 | `std::ofstream` with `<<`, over a 64 KiB buffer given by `pubsetbuf` | libstdc++ 13 | precompiled in `libstdc++.so` (`basic_filebuf<char>`, `__ostream_insert`) | its copies call glibc's `memcpy` |
 | `std::to_chars` and `std::from_chars` | libstdc++ 13 | precompiled in `libstdc++.so` for floating point; headers for integers | no |
 | `absl::flat_hash_map` with `absl::Hash` | Abseil 20220623 | header template compiled with the run's flags, over Ubuntu's precompiled hash and table libraries | no |
@@ -426,16 +464,20 @@ x86-64-v3
 | simdutf's validation and counting | simdutf 9.5.1 | precompiled static library (`make simdutf`) | yes: the widest of its kernels the processor runs |
 | `sort_unstable`, `sort`, `HashMap`, `DefaultHasher`, `Display`, `Debug`, `str::parse`, `str::from_utf8`, `chars().count()`, `str::find`, `str::rfind`, `iter().position` over a `[bool; 256]` table, `String` with `push_str` and `write!`, `Vec` with `insert`, `remove` and `extend_from_slice`, `BinaryHeap::with_capacity` of `Reverse` or of a reversed `Ord`, `VecDeque`, `BufWriter::with_capacity(65536, …)` over a `File` with `write_all` and `write!` | the standard library of rustc 1.97.1, or of 1.89.0 in the `Rust LLVM 20` columns | the bitcode the toolchain ships, compiled again by fat LTO with the run's flags | no |
 | `itoa`, `zmij`, `foldhash`, `memchr::memmem`, `memchr::memmem::rfind`, `memchr::memchr3`, bumpalo's `Bump` with `alloc` and `alloc_str` | crates of `Cargo.lock` | compiled with the run's flags | `memchr::memmem` and `memchr::memchr3`: yes, SSE2 or AVX2; `memmem::rfind`: no, its reverse finder runs Rabin–Karp or Two-Way |
+| `bit_set::BitSet<u64>` | bit-set 0.8.0, over bit-vec 0.8.0 | compiled with the run's flags | no |
 | `crc32fast` | crc32fast 1.5.2 | compiled with the run's flags | yes: AVX-512 VPCLMULQDQ, PCLMULQDQ or a table |
 | `zlib_rs::crc32::crc32` | zlib-rs 0.6.8 | compiled with the run's flags, its default features | yes: PCLMULQDQ or a table |
-| `mem.sortUnstable`, `mem.sort`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find`, `mem.findLast`, `mem.findAny`, `ArrayList(u8)` with `ensureUnusedCapacity`, `appendSliceBounded`, `fmt.printInt` and `print`, and over a buffer by `initBuffer`, `heap.FixedBufferAllocator` over 1 MiB and `heap.ArenaAllocator` over the page allocator, with `create` and `dupe`, `ArrayList(i32)` with `insert`, `orderedRemove` and `appendSlice`, `PriorityQueue` with `ensureTotalCapacityPrecise`, `push` and `pop`, `Deque` with `pushBack`, `pushFront`, `popFront` and `at`, `Io.File.Writer` over a 64 KiB buffer, streaming, with `writeAll`, `writeByte` and `print`, on `Io.Threaded`'s single-threaded `Io` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
+| `mem.sortUnstable`, `mem.sort`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find`, `mem.findLast`, `mem.findAny`, `ArrayList(u8)` with `ensureUnusedCapacity`, `appendSliceBounded`, `fmt.printInt` and `print`, and over a buffer by `initBuffer`, `heap.FixedBufferAllocator` over 1 MiB and `heap.ArenaAllocator` over the page allocator, with `create` and `dupe`, `ArrayList(i32)` with `insert`, `orderedRemove` and `appendSlice`, `PriorityQueue` with `ensureTotalCapacityPrecise`, `push` and `pop`, `Deque` with `pushBack`, `pushFront`, `popFront` and `at`, `bit_set.DynamicBitSet` with `set`, `isSet`, `setUnion`, `count` and `iterator`, `Io.File.Writer` over a 64 KiB buffer, streaming, with `writeAll`, `writeByte` and `print`, on `Io.Threaded`'s single-threaded `Io` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
+
+`boost::dynamic_bitset` is not installed and Rust's `fixedbitset` and `bitvec` are not in cargo's cache, so they are not
+measured.
 
 The last column comes from each library as built here: its disassembly, and for a choice made at run time the source
 that makes it. crc32fast compiles its AVX-512 VPCLMULQDQ path on rustc 1.89 and later, and both flag sets' archives hold
 it; this Ryzen 9 7900 has the features, so `crc32fast` runs it in both sets. zlib-rs compiles its VPCLMULQDQ path only
 when AVX-512 is enabled at compile time, which neither set does, so it runs PCLMULQDQ. std's `crc32::update` chooses at
 run time too, the widest carry-less-multiply fold the processor runs, here the 512-bit one in both sets, and since plan
-`std-text-speed` so do `utf8::validate`'s kernel and `Str::find`'s pair search, here AVX2 in both sets, and since plan `std-string-additions` `Str::rfind`'s pair search and `Str::find_any`'s kernels, AVX2 here, and `pcmpestri` for texts below 32 bytes, which no row measures, and since plan `std-utf8-count-speed` `utf8::count`'s kernel, AVX2 in both sets; the validation
+`std-text-speed` so do `utf8::validate`'s kernel and `Str::find`'s pair search, here AVX2 in both sets, and since plan `std-string-additions` `Str::rfind`'s pair search and `Str::find_any`'s kernels, AVX2 here, and `pcmpestri` for texts below 32 bytes, which no row measures, and since plan `std-utf8-count-speed` `utf8::count`'s kernel, AVX2 in both sets, and since plan `std-bit-set` `BitSet::count`'s kernel, `vpopcntq` in both sets; the validation
 and search rows that predate that plan show portable code at default flags. Its other code is chosen at compile time;
 the `x86-64-v3` table is where both sides may use the same instructions. Rust's `str::from_utf8` is scalar code, a word at a time, in the `x86-64-v3`
 archive too: its disassembly there holds no vector register. Zig's `utf8CountCodepoints` skips ASCII a word at a time,

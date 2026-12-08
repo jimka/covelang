@@ -83,6 +83,7 @@ nav:
       - std/sort.md
       - std/map.md
       - std/set.md
+      - std/bitset.md
       - std/fmt.md
       - std/test.md
       - std/bench.md
