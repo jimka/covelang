@@ -2,12 +2,12 @@
 
 [The standard library](README.md)
 
-`std::list` is containers. `List<T>` is a growable array, and `SmallList<T, C>` keeps up to `sizeof(C)` elements inside
-the struct before it moves them to a block. Both keep a `const Allocator *` from [std::mem](mem.md) and call it only
-to grow and, in `free()`, to give the block back; a zero-initialized one is empty and allocates from `mem::heap`.
-Growth returns an `Error` from [std::error](error.md) that the caller must use. `import std::list;` gives these names as
-`list::name`, and passes on `size_t`, `Error` and [std::slice](slice.md)'s `Slice`, so `list::Error` and `e.failed()`
-need no other import.
+`std::list` is containers. `List<T>` is a growable array, `SmallList<T, C>` keeps up to `sizeof(C)` elements inside the
+struct before it moves them to a block, and [`SegmentedList<T>`](#segmentedlist) never moves its elements. Each keeps a
+`const Allocator *` from [std::mem](mem.md) and calls it only to grow and, in `free()`, to give its blocks back; a
+zero-initialized one is empty and allocates from `mem::heap`. Growth returns an `Error` from [std::error](error.md) that
+the caller must use. `import std::list;` gives these names as `list::name`, and passes on `size_t`, `Error` and
+[std::slice](slice.md)'s `Slice`, so `list::Error` and `e.failed()` need no other import.
 
 ```cove
 // neighbours.cove
@@ -234,3 +234,155 @@ remove, swap_remove: 11 2 5 7
 removed 3 and 1, last 7
 truncate, resize: 11 2 0 0
 ```
+
+## SegmentedList
+
+`SegmentedList<T>` is a list whose elements never move. It keeps them in shelves, separately allocated blocks that
+double in size, as Zig's `SegmentedList` does, so growing adds a shelf and copies nothing, and the address `push`
+returns stays valid until that element is popped or the list is cleared or freed. Use it for objects that other
+structures point to, and for lists in an arena, where a `List` that is not the arena's latest allocation copies itself
+on each growth and leaves the old block behind. Use `List` for data that must be contiguous: it has `data()` and
+`as_slice()`, which a segmented list cannot give, and the fastest `at`.
+
+```cove
+// segmented.cove
+import std::io;
+import std::error { Error };
+import std::mem { Allocator };
+import std::mem::arena { Arena };
+import std::list { SegmentedList };
+
+/** A node of a tree, with the address of its parent, or null at the root. */
+struct Node {
+    int id;
+    const Node *parent;
+}
+
+int main() {
+    Arena arena, Error reserved = Arena::reserve((size_t)1 << 20);
+
+    if (reserved.failed()) {
+        io::printf("%s\n", error::message(reserved));
+
+        return 1;
+    }
+
+    Allocator from_arena = arena.allocator();
+    SegmentedList<Node> nodes = SegmentedList<Node>::make(&from_arena);
+    const Node *made[20] = {};
+
+    // Node i's parent is node (i - 1) / 2, pushed earlier: its address stays valid as the list grows.
+    for (int i = 0; i < 20; i++) {
+        Node *node, Error pushed = nodes.push((Node){ i, i == 0 ? nullptr : made[(i - 1) / 2] });
+
+        if (pushed.failed()) {
+            io::printf("%s\n", error::message(pushed));
+
+            return 1;
+        }
+
+        made[i] = node;
+    }
+
+    io::printf("%zu nodes, room for %zu\n", nodes.len(), nodes.capacity());
+    auto walk = nodes.iter();
+
+    for (const Node *n = walk.next(); n != nullptr; n = walk.next()) {
+        if (n.id >= 15) {
+            io::printf("%d:", n.id);
+
+            for (const Node *p = n; p != nullptr; p = p.parent) {
+                io::printf(" %d", p.id);
+            }
+
+            io::printf("\n");
+        }
+    }
+
+    arena.release();
+
+    return 0;
+}
+```
+
+It prints:
+
+```console
+20 nodes, room for 28
+15: 15 7 3 1 0
+16: 16 7 3 1 0
+17: 17 8 3 1 0
+18: 18 8 3 1 0
+19: 19 9 4 1 0
+```
+
+A `Node` is 16 bytes, so the first shelf holds 4, the next 8 and the third 16: 20 nodes take three shelves, room for
+28.
+
+| Name | What it is |
+| --- | --- |
+| `SegmentedList<T>` | a list in shelves that double: a cursor, its shelf's end, a length and the table of shelves, 56 bytes on 64-bit targets; its fields are private, and a zero-initialized `SegmentedList` is empty |
+| `SegmentedIter<E>` | a walk over a `SegmentedList`, shelf by shelf, from `iter()` (`E` is `const T`) or `iter_mut()` (`E` is `T`); its fields are private |
+| `FIRST_SHELF_BYTES` | 64: the first shelf's size in bytes, one cache line, rounded down to a power-of-two number of elements and at least one |
+
+Shelf `k` holds `2^(b + k)` elements, where `2^b` is the first shelf's count:
+
+| Element | `sizeof` | First shelf | Capacity after 1, 2, 3 shelves |
+| --- | --- | --- | --- |
+| `char` | 1 | 64 | 64, 192, 448 |
+| `int` | 4 | 16 | 16, 48, 112 |
+| `uint64_t` | 8 | 8 | 8, 24, 56 |
+| a 24-byte struct | 24 | 2 | 2, 6, 14 |
+| a struct of 64 bytes or more | 64, 100 | 1 | 1, 3, 7 |
+
+| Function | Does | Cost | Result |
+| --- | --- | --- | --- |
+| `first_shelf_bits(size)` | log2 of the first shelf's count of elements of `size` bytes | a constant for a constant `size` | must use |
+| `locate(shelves, i, size)` | the address of element `i` and its shelf's end | an add, a count of leading zeros, a load from the table, a subtract and a multiply | must use |
+| `add_shelf(data, len, cap, alloc, size, align)` | the shelf table with one more shelf, the next in size; on failure the table as it was and the `Error` | a call, never inlined; the allocator's `allocate`, and the table's `push` | must use |
+| `free_shelves(shelves, size, align)` | gives every shelf back, last first, then the table | a call, never inlined; the allocator's `free` per shelf | |
+
+The four functions are internal to `SegmentedList`, exported because its copies in your module call them, as `grow`
+is. `add_shelf` takes the table's fields and returns the new table, so a list's address never reaches it and the C
+compiler keeps a local list's fields in registers through a loop of pushes.
+
+| Method | Does | Cost | Result |
+| --- | --- | --- | --- |
+| `SegmentedList<T>::make(alloc)` | an empty list that allocates from `alloc` | a few stores | must use |
+| `s.len()` | the elements in use | a read of the length | must use |
+| `s.capacity()` | the elements its shelves hold before it must add one | a read of the table's length and a shift | must use |
+| `s.at(i)` | the address of element `i`, read-only (`const T *`); a debug `assert(i < len())` | `locate`: a count of leading zeros, a load of the shelf's address and the element's address; debug builds add a compare | must use |
+| `s.at_mut(i)` | the address of element `i`, writable (`T *`); the same debug `assert` | as `at(i)` | must use |
+| `s.push(x)` | appends `x` and returns its address and an `Error`: `Node *p, Error e = s.push(x);`; null and the `Error`, with no change, on failure | a compare, a store of `x` and two increments; at the end of a shelf, `locate`, and on a new shelf `add_shelf` | must use |
+| `s.pop()` | the last element and `true`, or a zero-initialized `T` and `false`; the next `push` writes the same slot | a test of the length, a decrement, `locate` and a read | must use |
+| `s.clear()` | length 0, shelves kept | three stores | |
+| `s.free()` | gives every shelf and the table back, leaves the list empty and reusable on the same allocator | `free_shelves`, then a few stores | |
+| `s.iter()` | a read-only walk over the elements, first to last; `next()` gives each one's address, then null | a few stores; each `next()` a compare and an increment, and a few stores per shelf | must use |
+| `s.iter_mut()` | the same, writable | as `iter()` | must use |
+
+- The address `push` returns, and those `at`, `at_mut` and a walk give, stay valid until that element is popped or the
+  list is cleared or freed: growing adds a shelf and moves nothing. Copying the struct does not move the elements
+  either, since none are inside it; a list still has one owner, since a copy shares its shelves and its cursor.
+- A walk is valid until the next `push`, `pop`, `clear` or `free`: a push that adds a shelf can move the table the walk
+  reads. The addresses it gave stay valid as their elements do.
+- A failed `push` returns null and `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the list as it was: when the
+  shelf is allocated but the table cannot grow, the shelf is given back. A shelf above `PTRDIFF_MAX` bytes fails
+  without allocating.
+- From an arena, nothing is copied but the table of shelves, a few dozen pointers at most: two lists pushed in turns
+  into one arena use their shelves' bytes, where two `List`s also leave every block they outgrew. `free()` gives a
+  block back to an arena only while it is the arena's latest allocation, as `List::free` does; resetting or releasing
+  the arena frees the rest.
+- The last shelf can be up to half unused, as a `List`'s block can; in an `Arena`, whose reservation is
+  `MAP_NORESERVE`, its untouched pages use no memory.
+- Elements of any alignment work: each shelf is allocated with `alignof(T)`.
+- In the run of 2026-12-08 ([How std compares](../performance.md)), pushing a million 32-byte structs was 1.9 times as
+  fast as into a `List`, which copies on growth, and 1.45 to 1.75 times as fast as into `std::deque`; a million
+  `uint32_t` pushed as fast as into a `List`, both at one of two levels per process ([the page's
+  limits](../performance.md#limits)); random reads by `at` took 2.1 to 2.6 times `List::at`'s time, and were 1.2 times
+  as fast as `std::deque`'s `operator[]` at default flags; and two lists pushed in turns into one arena were 1.07 to
+  1.38 times as fast as two `List`s.
+- `SegmentedList` has no target files: each of its operations touches one element, and the loop over the elements is
+  yours. The C compiler vectorizes a loop over `iter()`: summing a million `uint32_t` took the time a loop over a
+  `List` did in both flag sets of that run, and half to a tenth of `std::deque`'s. `at` built with `-march=x86-64-v3`,
+  which turns the count of leading zeros into `lzcnt`, gains nothing, and with clang 20 it was slower: 1.70 ns against
+  1.44 at default flags, in the rows against `std::deque`.
