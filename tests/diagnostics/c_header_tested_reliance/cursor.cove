@@ -1,0 +1,5 @@
+// cursor.h's struct cursor is complete only through lower.h, so the import of lower is used.
+import lower;
+import c "cursor.h";
+
+int cursor_at() { return cursor_get()->at; }

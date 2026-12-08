@@ -1,1 +1,1 @@
-main.cove:3:1: warning: 'lower' is imported but never used (warn_unused_imports)
+main.cove:4:1: warning: 'lower' is imported but never used (warn_unused_imports)

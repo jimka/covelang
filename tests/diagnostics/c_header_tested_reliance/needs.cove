@@ -1,0 +1,5 @@
+// needs.h declares extra_value only after lower.h's LOWER_EXTRA, so the import of lower is used.
+import lower;
+import c "needs.h";
+
+int needs_extra() { return extra_value() + needs_value(); }

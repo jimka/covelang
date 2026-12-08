@@ -221,7 +221,8 @@ cp -r "$(dirname "$0")/../diagnostics/macro_places" places
 cp -r "$(dirname "$0")/../diagnostics/macro_collisions" collisions
 cp -r "$(dirname "$0")/../diagnostics/unknown_reasons" reasons
 cp -r "$(dirname "$0")/../diagnostics/c_header_guarded" guarded
-for dir in places collisions reasons guarded; do
+cp -r "$(dirname "$0")/../diagnostics/c_header_tested_reliance" tested
+for dir in places collisions reasons guarded tested; do
     cold=$("$COVE" emit "$dir/main.cove" -d "$dir/c" $(cat "$dir/flags" 2>/dev/null) 2>&1 >/dev/null || true)
     test -s "$dir/c/cove-c-headers.cache"
     warm=$("$COVE" emit "$dir/main.cove" -d "$dir/c" $(cat "$dir/flags" 2>/dev/null) 2>&1 >/dev/null || true)

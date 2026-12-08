@@ -1,0 +1,9 @@
+// handle.h's handle_t is complete only through lower.h, so the import of lower is used.
+import lower;
+import c "handle.h";
+
+int handle_count() {
+    handle_t h = { 2 };
+
+    return handle_id(&h) + h.id;
+}

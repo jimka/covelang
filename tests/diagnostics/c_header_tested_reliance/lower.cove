@@ -1,0 +1,4 @@
+// Reads lower.h, whose macros the other headers test.
+import c "lower.h";
+
+int lower_twice() { return 2 * lower_value(); }

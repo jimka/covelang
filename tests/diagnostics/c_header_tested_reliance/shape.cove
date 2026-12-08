@@ -1,0 +1,9 @@
+// shape.h's struct shape is complete only through lower.h, so the import of lower is used.
+import lower;
+import c "shape.h";
+
+int shape_count() {
+    struct shape s = { 3 };
+
+    return shape_sides(&s) + s.sides;
+}
