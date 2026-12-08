@@ -86,7 +86,7 @@ import util::mathx as mx;               // short alias for a long path
 
 `as` inside the braces renames one name: `dist(a, b)` calls `geo::distance`, and a plain `distance` is not bound.
 
-`import geo { * };` makes every name geo exports usable unqualified, as if you had listed them all. Your own declarations and the names another import lists win over it without complaint; if `*` brings two different declarations of one name, from two imports or from two modules one of them passes on, using it unqualified is an error, so write `geo::name` there.
+`import geo { * };` makes every name geo exports usable unqualified, except those starting with `_`, which are internal by convention, as if you had listed them all. Your own declarations and the names another import lists win over it without complaint; if `*` brings two different declarations of one name, from two imports or from two modules one of them passes on, using it unqualified is an error, so write `geo::name` there.
 
 The rules worth remembering:
 
