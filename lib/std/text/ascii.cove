@@ -7,6 +7,8 @@
 import std::libc::string as cstring;    // memcpy; `as`, since std::string binds `string`
 import std::string { Str };
 import std::types::vector { Vec16i8 };
+// Importers get ascii::Str, the type trim returns, with its methods.
+export { Str };
 
 /** Whether c is '0' to '9'. */
 inline bool is_digit(char c) { return c >= '0' && c <= '9'; }

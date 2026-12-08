@@ -8,13 +8,15 @@
 // `import std::text::simdutf as utf8;` switches a program to it. Its functions are `inline` (spec 7.5), so a call is
 // the C call, which a function given an empty `Str` or `Utf8` skips, since simdutf's C API does not say that it takes
 // the null pointer such a view may hold; std::text::simdutf::raw has simdutf's C names.
+import std::libc::stddef { size_t };
 import std::libc::stdint { uint16_t, uint32_t };
 import std::string { Str };
 import std::error { Error };
 import std::text::utf8 { Utf8, REPLACEMENT, decode, encode };
 import std::text::simdutf::raw;
-// Importers get std::text::utf8's names, the code unit types and simdutf::Error, the type of every failure.
-export { Utf8, REPLACEMENT, decode, encode, uint16_t, uint32_t, Error };
+// Importers get std::text::utf8's names, Str and size_t among them, the code unit types and simdutf::Error, the type of
+// every failure.
+export { Utf8, REPLACEMENT, decode, encode, Str, size_t, uint16_t, uint32_t, Error };
 
 // The C API converts valid UTF-8 to UTF-16 only in a named byte order, and to_utf16 promises the target's.
 static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "std::text::simdutf's to_utf16 writes UTF-16LE");
