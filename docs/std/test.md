@@ -141,7 +141,7 @@ gets it back with `test::unmock(f)`. A test file also reaches every module's `st
 With this `source/net.cove`:
 
 ```cove
-import c "time.h";
+import std::libc::time;
 
 struct Conn {
     int fd;
@@ -167,7 +167,7 @@ and this `source/net_test.cove`:
 ```cove
 import net;
 import std::test;
-import c "time.h";
+import std::libc::time;
 
 static int hundred([[maybe_unused]] net::Conn *c, [[maybe_unused]] int n) { return 100; }
 static time_t at_200([[maybe_unused]] time_t *t) { return 200; }
