@@ -9,7 +9,7 @@ source "$(dirname "$0")/lib.sh"
 # an error under -Werror. cove test cannot see either: a test that only reads compiles with either return type. The
 # same holds for the read-only walks iter() gives, and iter_mut() on a const receiver is Cove's own error.
 cat >writes.cove <<'COVE'
-import std::list { List, SmallList, Cap8 };
+import std::list { List, SmallList, Cap8, SegmentedList };
 import std::pool { Pool, Handle };
 import std::map { Map };
 import std::set { Set };
@@ -63,13 +63,18 @@ void walks(const Map<int, int> *m, const Set<int> *s, const List<int> *v, const 
     *d.iter().next() = 1;
 }
 
+void segmented(const SegmentedList<int> *c) {
+    *c.at(0) = 1;
+    *c.iter().next() = 1;
+}
+
 int main() { return 0; }
 COVE
 
 # The file has more errors than clang's default limit of 20, after which it stops reporting.
 fails "error: read-only variable is not assignable" "$COVE" build --cflag -Werror --cflag -ferror-limit=0 writes.cove
 
-for line in 12 13 14 18 19 20 23 25 27 29 32 33 37 39 40 47 48 49 50 51 52; do
+for line in 12 13 14 18 19 20 23 25 27 29 32 33 37 39 40 47 48 49 50 51 52 56 57; do
     [[ $stderr == *"writes.cove:$line:"*": error: read-only variable is not assignable"* ]] ||
         { echo "no read-only error at writes.cove:$line" >&2; exit 1; }
 done

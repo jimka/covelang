@@ -1,0 +1,432 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::list's SegmentedList<T> (docs/std/list.md): its addresses that never move, its shelves by element size, its
+// walks, pop, clear and free, on the heap, from an arena and from a counting allocator that can be told to fail.
+import std::error { Error, OUT_OF_MEMORY, STD };
+import std::mem { Allocator };
+import std::mem::arena { Arena };
+import std::list { List, SegmentedList };
+import std::types;
+import std::test;
+
+enum : size_t {
+    KEPT = 1000,              // the pushes whose addresses the first test keeps: past the first six int shelves
+    MORE = 100000,            // the pushes after them: past fourteen shelves, so the table grows from 4 pointers
+    BOUNDARIES = 50,          // the lengths of the boundary test, 0 to 49: past the third int shelf, which ends at 112
+    ARENA_PUSHES = 100000,    // each arena list's pushes: a capacity of 131,056 ints, thirteen shelves
+    ARENA_SIZE = 16777216,    // 16 MiB of arena, room for both Lists' every block and the segmented lists'
+};
+
+/** A 24-byte element: two shelves hold 2 and 4. */
+struct Triple {
+    uint64_t a;
+    uint64_t b;
+    uint64_t c;
+}
+
+/** A 100-byte element: above FIRST_SHELF_BYTES, so the first shelf holds one. */
+struct Wide {
+    char bytes[100];
+}
+
+/** An element aligned to a cache line, which every shelf must keep. */
+struct Line {
+    alignas(64) char bytes[64];
+}
+
+/**
+ * The state of an allocator over mem::heap: the blocks it has out, their bytes allocated minus freed, and the
+ * allocations and resizes left before it fails, a negative count meaning no limit.
+ */
+struct Counter {
+    int blocks;
+    ptrdiff_t bytes;
+    int allowed;
+}
+
+/** Whether counter may give one more block, using up one of its allowed allocations. */
+static bool counted_grant(Counter *counter) {
+    if (counter.allowed == 0) {
+        return false;
+    }
+
+    if (counter.allowed > 0) {
+        counter.allowed--;
+    }
+
+    return true;
+}
+
+/** A block from mem::heap, counted, or null once no allocation is allowed. */
+static void *counted_allocate(void *context, size_t size, size_t align) {
+    Counter *counter = context;
+
+    if (!counted_grant(counter)) {
+        return nullptr;
+    }
+
+    void *block, _ = mem::heap.allocate(size, align);
+
+    if (block != nullptr) {
+        counter.blocks++;
+        counter.bytes += (ptrdiff_t)size;
+    }
+
+    return block;
+}
+
+/** mem::heap's resize of p, counted, or null once no allocation is allowed, so that the caller's growth fails. */
+static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size, size_t align) {
+    Counter *counter = context;
+
+    if (!counted_grant(counter)) {
+        return nullptr;
+    }
+
+    void *resized, _ = mem::heap.resize(p, old_size, new_size, align);
+
+    if (resized != nullptr) {
+        counter.bytes += (ptrdiff_t)new_size - (ptrdiff_t)old_size;
+    }
+
+    return resized;
+}
+
+/** mem::heap's free of p, counted with the size the caller gives back. */
+static void counted_free(void *context, void *p, size_t size, size_t align) {
+    Counter *counter = context;
+    counter.blocks--;
+    counter.bytes -= (ptrdiff_t)size;
+    mem::heap.free(p, size, align);
+}
+
+static const mem::AllocatorFunctions counted_functions = { counted_allocate, counted_resize, counted_free };
+
+/** A list of 0 to n - 1. */
+static SegmentedList<int> zero_to(size_t n) {
+    SegmentedList<int> s = {};
+
+    for (size_t i = 0; i < n; i++) {
+        int *p, Error e = s.push((int)i);
+        test::succeeded(e);
+        test::check(p != nullptr);
+    }
+
+    return s;
+}
+
+[[test]] void addresses_never_move() {
+    SegmentedList<int> s = {};
+    int *kept[KEPT];
+
+    for (size_t i = 0; i < KEPT; i++) {
+        int *p, Error e = s.push((int)i);
+        test::succeeded(e);
+        kept[i] = p;
+    }
+
+    for (size_t i = 0; i < MORE; i++) {
+        _, Error e = s.push(-1);
+        test::succeeded(e);
+    }
+
+    test::equal<size_t>(s.len(), KEPT + MORE);
+
+    for (size_t i = 0; i < KEPT; i++) {
+        test::check(kept[i] == s.at(i));
+        test::equal<int>(*kept[i], (int)i);
+    }
+
+    s.free();
+}
+
+[[test]] void capacity_follows_the_element_size() {
+    SegmentedList<char> c = {};
+    SegmentedList<int> i = {};
+    SegmentedList<uint64_t> u = {};
+    SegmentedList<Triple> t = {};
+    SegmentedList<Wide> w = {};
+    test::equal<size_t>(i.capacity(), 0);
+    _, Error ec = c.push('a');
+    _, Error ei = i.push(1);
+    _, Error eu = u.push(1);
+    _, Error et = t.push((Triple){});
+    _, Error ew = w.push((Wide){});
+    test::succeeded(ec);
+    test::succeeded(ei);
+    test::succeeded(eu);
+    test::succeeded(et);
+    test::succeeded(ew);
+    test::equal<size_t>(c.capacity(), 64);
+    test::equal<size_t>(i.capacity(), 16);
+    test::equal<size_t>(u.capacity(), 8);
+    test::equal<size_t>(t.capacity(), 2);
+    test::equal<size_t>(w.capacity(), 1);
+
+    _, Error ew2 = w.push((Wide){});
+    test::succeeded(ew2);
+    test::equal<size_t>(w.capacity(), 3);
+
+    for (size_t k = 0; k < 2; k++) {
+        _, Error e = w.push((Wide){});
+        test::succeeded(e);
+    }
+
+    test::equal<size_t>(w.capacity(), 7);
+    c.free();
+    i.free();
+    u.free();
+    t.free();
+    w.free();
+}
+
+[[test]] void an_int_list_doubles_its_shelves() {
+    SegmentedList<int> s = zero_to(16);
+    test::equal<size_t>(s.capacity(), 16);
+
+    _, Error e17 = s.push(16);
+    test::succeeded(e17);
+    test::equal<size_t>(s.capacity(), 48);
+
+    for (size_t i = 17; i < 49; i++) {
+        _, Error e = s.push((int)i);
+        test::succeeded(e);
+    }
+
+    test::equal<size_t>(s.capacity(), 112);
+    s.free();
+}
+
+[[test]] void every_length_reads_and_walks_in_order() {
+    for (size_t n = 0; n < BOUNDARIES; n++) {
+        SegmentedList<int> s = zero_to(n);
+        auto walk = s.iter();
+
+        for (size_t i = 0; i < n; i++) {
+            test::checkf(*s.at(i) == (int)i, "length %zu: at(%zu) is %d", n, i, *s.at(i));
+            test::checkf(walk.next() == s.at(i), "length %zu: the walk's element %zu is not at(%zu)", n, i, i);
+        }
+
+        test::checkf(walk.next() == nullptr, "length %zu: the walk gives more than len() elements", n);
+        s.free();
+    }
+}
+
+[[test]] void walks_read_and_write() {
+    SegmentedList<int> empty = {};
+    auto none = empty.iter();
+    test::check(none.next() == nullptr);
+
+    SegmentedList<int> s = zero_to(BOUNDARIES);
+    auto walk = s.iter_mut();
+
+    for (int *x = walk.next(); x != nullptr; x = walk.next()) {
+        *x *= 2;
+    }
+
+    for (size_t i = 0; i < BOUNDARIES; i++) {
+        test::equal<int>(*s.at(i), 2 * (int)i);
+    }
+
+    *s.at_mut(3) = -3;
+    test::equal<int>(*s.at(3), -3);
+    s.free();
+}
+
+[[test]] void pop_reuses_the_slot() {
+    SegmentedList<int> s = {};
+    int none, bool any = s.pop();
+    test::equal<int>(none, 0);
+    test::check(!any);
+
+    s = zero_to(17);
+    int last, bool got_last = s.pop();
+    test::equal<int>(last, 16);
+    test::check(got_last);
+    int next, bool got_next = s.pop();
+    test::equal<int>(next, 15);
+    test::check(got_next);
+
+    const int *slot = s.at(14) + 1;    // where element 15 was, in the first shelf
+    int *p, Error e = s.push(99);
+    test::succeeded(e);
+    test::check(p == slot);
+    test::equal<size_t>(s.len(), 16);
+    test::equal<int>(*s.at(15), 99);
+
+    const int *first = s.at(0);
+
+    while (s.len() != 0) {
+        _, bool popped = s.pop();
+        test::check(popped);
+    }
+
+    int *again, Error e2 = s.push(7);
+    test::succeeded(e2);
+    test::check(again == first);
+    s.free();
+}
+
+[[test]] void clear_keeps_the_shelves() {
+    SegmentedList<int> s = zero_to(100);
+    const int *first = s.at(0);
+    s.clear();
+    test::equal<size_t>(s.len(), 0);
+    test::equal<size_t>(s.capacity(), 112);
+
+    int *p, Error e = s.push(5);
+    test::succeeded(e);
+    test::check(p == first);
+    s.free();
+}
+
+[[test]] void free_gives_every_block_back() {
+    Counter counter = { .allowed = -1 };
+    Allocator counted = { &counter, &counted_functions };
+    SegmentedList<int> s = SegmentedList<int>::make(&counted);
+
+    for (size_t i = 0; i < KEPT; i++) {
+        _, Error e = s.push((int)i);
+        test::succeeded(e);
+    }
+
+    test::check(counter.blocks > 1);
+    s.free();
+    test::equal<int>(counter.blocks, 0);
+    test::equal<ptrdiff_t>(counter.bytes, 0);
+    test::equal<size_t>(s.len(), 0);
+    test::equal<size_t>(s.capacity(), 0);
+
+    s.free();
+    test::equal<int>(counter.blocks, 0);
+    test::equal<size_t>(s.capacity(), 0);
+
+    int *p, Error e = s.push(42);
+    test::succeeded(e);
+    test::check(p == s.at(0));
+    test::equal<int>(counter.blocks, 2);    // the first shelf and the table, on the same allocator
+    s.free();
+    test::equal<int>(counter.blocks, 0);
+}
+
+[[test]] void a_failed_push_leaves_the_list_unchanged() {
+    Counter counter = { .allowed = 0 };
+    Allocator counted = { &counter, &counted_functions };
+    SegmentedList<int> s = SegmentedList<int>::make(&counted);
+
+    int *p, Error e = s.push(1);
+    test::check(p == nullptr);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(s.len(), 0);
+    test::equal<size_t>(s.capacity(), 0);
+    test::equal<int>(counter.blocks, 0);
+
+    counter.allowed = 1;    // the shelf is given, the table's block is not
+    int *q, Error f = s.push(1);
+    test::check(q == nullptr);
+    test::check(f.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(s.len(), 0);
+    test::equal<size_t>(s.capacity(), 0);
+    test::equal<int>(counter.blocks, 0);
+    test::equal<ptrdiff_t>(counter.bytes, 0);
+
+    counter.allowed = -1;
+
+    for (size_t i = 0; i < 16; i++) {
+        _, Error g = s.push((int)i);
+        test::succeeded(g);
+    }
+
+    counter.allowed = 0;
+    int *r, Error h = s.push(16);
+    test::check(r == nullptr);
+    test::check(h.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(s.len(), 16);
+    test::equal<size_t>(s.capacity(), 16);
+    test::equal<int>(*s.at(15), 15);
+
+    counter.allowed = -1;
+    s.free();
+    test::equal<int>(counter.blocks, 0);
+}
+
+[[test]] void add_shelf_refuses_impossible_shelves() {
+    Counter counter = { .allowed = -1 };
+    Allocator counted = { &counter, &counted_functions };
+
+    // 4-byte elements start at 16 per shelf, 2^4, so shelf 61 would hold 2^65.
+    List<void *> a, Error e = list::add_shelf(nullptr, 61, 0, &counted, 4, 4);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(a.len(), 61);
+
+    // One element of 2^63 bytes is more than PTRDIFF_MAX.
+    List<void *> b, Error f = list::add_shelf(nullptr, 0, 0, &counted, (size_t)1 << 63, 1);
+    test::check(f.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(b.len(), 0);
+    test::equal<int>(counter.blocks, 0);
+}
+
+[[test]] void arena_lists_copy_nothing() {
+    Arena a, Error made = Arena::reserve(ARENA_SIZE);
+    test::succeeded(made);
+    Allocator from = a.allocator();
+    char *start = a.mark();
+    SegmentedList<int> s = SegmentedList<int>::make(&from);
+    SegmentedList<int> t = SegmentedList<int>::make(&from);
+    const int *first = nullptr;
+
+    for (size_t i = 0; i < ARENA_PUSHES; i++) {
+        int *p, Error e = s.push((int)i);
+        _, Error f = t.push((int)i);
+        test::succeeded(e);
+        test::succeeded(f);
+
+        if (i == 0) {
+            first = p;
+        }
+    }
+
+    test::check(s.at(0) == first);
+    test::equal<size_t>(s.capacity(), 131056);
+    size_t segmented = (size_t)(a.mark() - start);
+    size_t bound = 2 * 131056 * sizeof(int) + 1024;    // both lists' shelves; the two tables take under 1 KiB
+    test::checkf(segmented <= bound, "the segmented lists use %zu bytes, above %zu", segmented, bound);
+
+    char *lists_start = a.mark();
+    List<int> u = List<int>::make(&from);
+    List<int> v = List<int>::make(&from);
+
+    for (size_t i = 0; i < ARENA_PUSHES; i++) {
+        test::succeeded(u.push((int)i));
+        test::succeeded(v.push((int)i));
+    }
+
+    size_t moving = (size_t)(a.mark() - lists_start);
+    test::checkf(2 * moving > 3 * bound, "the Lists use %zu bytes, not above 1.5 times %zu", moving, bound);
+    a.release();
+}
+
+[[test]] void shelves_keep_the_alignment() {
+    SegmentedList<Line> s = {};
+
+    for (size_t i = 0; i < 100; i++) {
+        Line *p, Error e = s.push((Line){});
+        test::succeeded(e);
+        test::checkf((uintptr_t)p % 64 == 0, "element %zu is at %p", i, (void *)p);
+    }
+
+    s.free();
+}
+
+[[test]] void at_checks_its_index() {
+    SegmentedList<int> s = zero_to(1);
+
+    if (test::debug_checks()) {
+        test::expect_abort("i < self._len");
+    }
+
+    (void)s.at(1);    // in the release run, a slot of the first shelf, past the one element in use
+    s.free();
+}
