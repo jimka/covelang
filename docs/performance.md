@@ -1,10 +1,11 @@
 # How std compares
 
 `make bench-compare` measures the standard library against the C library, C++, Rust and Zig doing the same work: sorting
-100,000 ints, by `<`, by a comparator and stably, map lookups, inserts and walks, formatting and parsing numbers,
-hashing, CRC-32, UTF-8 validation and counting, substring search forwards and backwards, finding any of a set of bytes,
-building strings, arena allocation and string copies, list insert, remove and extend, binary heaps, a double-ended
-queue, bit-set operations, pushing to, indexing and walking a segmented list, and writing lines to a file. Each
+100,000 ints, by `<`, by a comparator and stably, hash and ordered map lookups, inserts and walks, ordered ranges,
+formatting and parsing numbers, hashing, CRC-32, UTF-8 validation and counting, substring search forwards and backwards,
+finding any of a set of bytes, building strings, arena allocation and string copies, list insert, remove and extend,
+binary heaps, a double-ended queue, bit-set operations, pushing to, indexing and walking a segmented list, and writing
+lines to a file. Each
 comparison sets one std function against one contender, timed by the same clock on the same inputs, and the table gives
 both times and their ratio. The figures below are one run of it, pasted whole, but for the `sort::sort_with` rows, from
 a later run the same day, the `Builder` and `Arena` rows, from two runs the next day, and the rows of ASCII with an é
@@ -19,8 +20,9 @@ run on 2026-12-08 at commit cf0d8bdf, after plan `std-iteration-convention` adde
 on 2026-12-08 at commit 6ee5c6a1, after plan `std-binary-heap` added them, and the `deque` rows, from a run on
 2026-12-08 at commit 8876e2e0, after plan `std-ring-buffer` added them, and the `BitSet` rows, from a run on 2026-12-08
 at commit 8be9aaa8, after plan `std-bit-set` added them, and the `SegmentedList` rows, from a run on 2026-12-08 at
-commit 850c0583, after plan `std-segmented-list` added them, each on the same machine and setup with its functions
-added. The other validation and search rows predate plan `std-text-speed`, so they show std as it was before it.
+commit 850c0583, after plan `std-segmented-list` added them, and the `OrderedMap` rows, from a run on 2026-12-08 at
+commit c24d8ee8, after plan `std-ordered-map` added them, each on the same machine and setup with its functions added.
+The other validation and search rows predate plan `std-text-speed`, so they show std as it was before it.
 
 ## Results
 
@@ -189,6 +191,30 @@ default
 | Map put 10000 u64 | HashMap SipHash (Rust) | 124029.95 ±2.8% | 122966.27 ±1.4% | 120701.38 ±1.0% | 247170.97 ±4.0% | 238647.36 ±3.7% | 1.99 | 1.91 | 1.95 | 2.01 |
 | Map put 10000 u64 | HashMap foldhash (Rust) | 121593.81 ±4.0% | 122825.35 ±3.1% | 120963.04 ±1.7% | 115134.12 ±2.4% | 107379.52 ±2.1% | 0.947 | 0.913 | 0.899 | 0.905 |
 | Map put 10000 u64 | AutoArrayHashMap (Zig) | 121337.27 ±3.4% | 121805.59 ±1.6% | 117756.21 ±1.1% | 87320.84 ±10.1% | – | 0.72 | 0.694 | 0.677 | – |
+| OrderedMap put 1M u64 | map (C++) | 205510431.00 ±3.1% | 219347433.00 ±3.0% | 213613519.00 ±2.8% | 623509290.00 ±3.9% | – | 3.03 | 3.01 | 3.02 | – |
+| OrderedMap put 1M u64 | btree_map (C++) | 98728053.00 ±4.8% | 103941692.00 ±3.2% | 99391201.00 ±2.7% | 123399135.00 ±3.7% | – | 1.25 | 1.3 | 1.31 | – |
+| OrderedMap put 1M u64 | BTreeMap (Rust) | 96342534.00 ±4.5% | 103384863.00 ±2.3% | 99529085.00 ±1.7% | 135462197.00 ±6.7% | 130349938.00 ±1.0% | 1.41 | 1.54 | 1.51 | 1.37 |
+| OrderedMap put 1M u64 | Treap (Zig) | 184199414.00 ±1.3% | 218029963.00 ±3.4% | 211563385.00 ±2.0% | 634356632.00 ±3.3% | – | 3.44 | 4.21 | 4.07 | – |
+| OrderedMap get 1M, hit | map (C++) | 149.47 ±9.5% | 156.46 ±3.0% | 154.86 ±3.2% | 309.50 ±7.1% | – | 2.07 | 1.82 | 2.01 | – |
+| OrderedMap get 1M, hit | btree_map (C++) | 153.71 ±3.1% | 151.08 ±5.2% | 155.88 ±4.9% | 184.67 ±2.0% | – | 1.2 | 1.15 | 1.31 | – |
+| OrderedMap get 1M, hit | BTreeMap (Rust) | 149.33 ±4.8% | 143.97 ±4.3% | 141.97 ±2.0% | 221.38 ±4.3% | 212.18 ±2.2% | 1.48 | 1.35 | 1.53 | 1.49 |
+| OrderedMap get 1M, hit | Treap (Zig) | 129.89 ±2.2% | 154.90 ±6.4% | 147.21 ±3.7% | 745.22 ±1.8% | – | 5.74 | 6.13 | 6.4 | – |
+| OrderedMap get 1M, miss | map (C++) | 147.91 ±6.3% | 162.47 ±3.7% | 167.46 ±5.0% | 349.40 ±3.2% | – | 2.36 | 2.25 | 2.15 | – |
+| OrderedMap get 1M, miss | btree_map (C++) | 175.53 ±2.5% | 163.25 ±2.6% | 175.21 ±2.9% | 191.93 ±3.2% | – | 1.09 | 0.987 | 1.19 | – |
+| OrderedMap get 1M, miss | BTreeMap (Rust) | 159.23 ±6.0% | 158.31 ±5.3% | 165.87 ±3.6% | 298.05 ±9.3% | 267.39 ±4.2% | 1.87 | 1.61 | 1.75 | 1.62 |
+| OrderedMap get 1M, miss | Treap (Zig) | 133.70 ±2.0% | 164.08 ±3.0% | 156.79 ±3.6% | 1042.88 ±4.1% | – | 7.8 | 7.08 | 8.11 | – |
+| OrderedMap walk 1M | map (C++) | 5007227.75 ±11.4% | 5090842.50 ±11.4% | 5011698.50 ±4.1% | 125445334.00 ±0.7% | – | 25.1 | 24.6 | 26.1 | – |
+| OrderedMap walk 1M | btree_map (C++) | 3507485.50 ±3.7% | 3567838.25 ±9.0% | 4033794.25 ±3.4% | 9551408.00 ±2.4% | – | 2.72 | 2.7 | 2.66 | – |
+| OrderedMap walk 1M | BTreeMap (Rust) | 3759706.25 ±5.0% | 3577612.25 ±5.0% | 3646061.25 ±5.3% | 15663610.00 ±3.4% | 16104308.00 ±1.7% | 4.17 | 4.33 | 4.45 | 4.46 |
+| OrderedMap walk 1M | Treap (Zig) | 3142634.12 ±4.0% | 3527734.75 ±5.6% | 3500543.00 ±2.3% | 115955492.00 ±0.6% | – | 36.9 | 32.4 | 33.9 | – |
+| OrderedMap range 16 | map (C++) | 211.51 ±7.9% | 230.71 ±7.5% | 220.20 ±3.7% | 2124.01 ±1.5% | – | 10 | 9.63 | 10.1 | – |
+| OrderedMap range 16 | btree_map (C++) | 243.45 ±2.9% | 238.64 ±2.8% | 243.08 ±3.0% | 316.97 ±1.7% | – | 1.3 | 1.35 | 1.33 | – |
+| OrderedMap range 16 | BTreeMap (Rust) | 239.61 ±3.0% | 238.37 ±6.2% | 231.12 ±13.8% | 509.21 ±4.2% | 520.08 ±6.4% | 2.13 | 2.14 | 2.29 | 2.16 |
+| OrderedMap range 16 | Treap (Zig) | 206.12 ±3.2% | 204.67 ±4.2% | 197.05 ±3.5% | 2450.76 ±2.5% | – | 11.9 | 12 | 12.3 | – |
+| OrderedMap get Str, hit | map (C++) | 98.45 ±2.8% | 101.68 ±1.6% | 96.33 ±1.5% | 124.21 ±1.3% | – | 1.26 | 1.25 | 1.27 | – |
+| OrderedMap get Str, hit | btree_map (C++) | 97.65 ±1.1% | 101.81 ±1.1% | 96.37 ±1.7% | 136.73 ±2.2% | – | 1.4 | 1.34 | 1.4 | – |
+| OrderedMap get Str, hit | BTreeMap (Rust) | 97.45 ±1.8% | 102.22 ±1.3% | 96.93 ±1.7% | 89.94 ±1.5% | 89.47 ±2.0% | 0.923 | 0.884 | 0.934 | 0.908 |
+| OrderedMap get Str, hit | Treap (Zig) | 97.47 ±2.4% | 101.50 ±1.1% | 97.66 ±3.8% | 100.59 ±1.9% | – | 1.03 | 1 | 1.03 | – |
 | SegmentedList push 1M u32 | std::deque (C++) | 1521352.62 ±3.8% | 1583841.62 ±2.9% | 1363553.12 ±3.0% | 2288567.62 ±1.8% | – | 1.5 | 1.5 | 1.7 | – |
 | SegmentedList push 1M u32 | Vec (Rust) | 410245.00 ±1.0% | 415668.25 ±2.5% | 204254.12 ±0.8% | 423835.41 ±3.8% | 416199.00 ±1.8% | 1.03 | 0.998 | 2.02 | 1.01 |
 | SegmentedList push 1M u32 | List (std) | 404215.00 ±1.0% | 417118.75 ±2.5% | 215330.14 ±3.0% | 403675.19 ±1.3% | – | 0.999 | 0.617 | 0.972 | – |
@@ -404,6 +430,30 @@ x86-64-v3
 | Map put 10000 u64 | HashMap SipHash (Rust) | 121150.13 ±3.0% | 120104.66 ±2.0% | 120139.24 ±1.6% | 270496.84 ±2.2% | 265215.31 ±2.5% | 2.23 | 2.2 | 2.22 | 2.2 |
 | Map put 10000 u64 | HashMap foldhash (Rust) | 120747.45 ±2.1% | 118543.95 ±1.6% | 119177.83 ±2.2% | 108772.78 ±2.5% | 108349.45 ±2.6% | 0.901 | 0.907 | 0.904 | 0.91 |
 | Map put 10000 u64 | AutoArrayHashMap (Zig) | 117479.23 ±0.4% | 118633.92 ±1.6% | 118399.65 ±0.4% | 84803.87 ±3.3% | – | 0.722 | 0.664 | 0.695 | – |
+| OrderedMap put 1M u64 | map (C++) | 198846699.00 ±3.1% | 221433121.00 ±3.0% | 218721689.00 ±3.0% | 532118911.00 ±7.2% | – | 2.68 | 3.08 | 3.05 | – |
+| OrderedMap put 1M u64 | btree_map (C++) | 100007492.00 ±1.0% | 103672037.00 ±2.5% | 102153990.00 ±3.2% | 129444541.00 ±0.9% | – | 1.29 | 1.28 | 1.28 | – |
+| OrderedMap put 1M u64 | BTreeMap (Rust) | 100203378.00 ±1.7% | 104534707.00 ±2.8% | 101535644.00 ±4.5% | 140604314.00 ±1.3% | 164154961.00 ±3.3% | 1.4 | 1.54 | 1.52 | 1.57 |
+| OrderedMap put 1M u64 | Treap (Zig) | 198954954.00 ±1.2% | 222258330.00 ±1.4% | 218138829.00 ±1.9% | 741877692.00 ±2.6% | – | 3.73 | 4.17 | 4.15 | – |
+| OrderedMap get 1M, hit | map (C++) | 146.96 ±5.3% | 158.41 ±6.4% | 160.79 ±5.5% | 313.08 ±9.0% | – | 2.13 | 2.01 | 1.95 | – |
+| OrderedMap get 1M, hit | btree_map (C++) | 152.66 ±1.9% | 156.93 ±6.0% | 157.31 ±2.1% | 178.12 ±2.5% | – | 1.17 | 1.27 | 1.2 | – |
+| OrderedMap get 1M, hit | BTreeMap (Rust) | 140.50 ±3.2% | 142.60 ±4.5% | 144.32 ±4.0% | 218.94 ±3.6% | 190.95 ±2.5% | 1.56 | 1.54 | 1.55 | 1.36 |
+| OrderedMap get 1M, hit | Treap (Zig) | 130.86 ±1.4% | 139.97 ±2.0% | 154.05 ±6.4% | 814.89 ±1.5% | – | 6.23 | 7.45 | 6.65 | – |
+| OrderedMap get 1M, miss | map (C++) | 159.64 ±5.3% | 157.98 ±6.5% | 165.37 ±4.4% | 350.58 ±2.8% | – | 2.2 | 2.18 | 2.03 | – |
+| OrderedMap get 1M, miss | btree_map (C++) | 167.33 ±3.3% | 164.12 ±3.7% | 163.60 ±3.1% | 178.25 ±2.4% | – | 1.07 | 1.07 | 1.12 | – |
+| OrderedMap get 1M, miss | BTreeMap (Rust) | 152.81 ±4.4% | 156.38 ±3.1% | 158.66 ±7.2% | 275.82 ±3.9% | 268.95 ±4.8% | 1.81 | 1.7 | 1.65 | 1.62 |
+| OrderedMap get 1M, miss | Treap (Zig) | 135.20 ±1.9% | 137.81 ±3.5% | 152.07 ±4.5% | 996.12 ±2.9% | – | 7.37 | 7.17 | 7.69 | – |
+| OrderedMap walk 1M | map (C++) | 5142620.00 ±9.1% | 5178163.75 ±8.8% | 4952357.25 ±10.8% | 129834437.00 ±0.8% | – | 25.2 | 25.6 | 26 | – |
+| OrderedMap walk 1M | btree_map (C++) | 3571940.00 ±4.7% | 3479611.75 ±3.1% | 3617073.00 ±6.0% | 7755194.00 ±2.8% | – | 2.17 | 2.82 | 2.59 | – |
+| OrderedMap walk 1M | BTreeMap (Rust) | 4504704.50 ±5.4% | 3672531.00 ±4.4% | 3601266.00 ±2.1% | 16674238.00 ±1.7% | 16612608.00 ±1.9% | 3.7 | 4.45 | 4.2 | 4.45 |
+| OrderedMap walk 1M | Treap (Zig) | 3643808.75 ±1.8% | 3664355.00 ±8.2% | 3663964.25 ±3.9% | 118527201.00 ±0.7% | – | 32.5 | 34.2 | 31.6 | – |
+| OrderedMap range 16 | map (C++) | 209.62 ±5.3% | 233.47 ±5.1% | 224.15 ±4.2% | 2194.31 ±2.4% | – | 10.5 | 9.75 | 9.89 | – |
+| OrderedMap range 16 | btree_map (C++) | 237.82 ±3.1% | 248.60 ±3.4% | 238.31 ±2.1% | 354.49 ±2.8% | – | 1.49 | 1.31 | 1.37 | – |
+| OrderedMap range 16 | BTreeMap (Rust) | 241.77 ±5.3% | 245.32 ±3.3% | 240.10 ±9.2% | 537.53 ±3.1% | 528.84 ±3.7% | 2.22 | 2.13 | 2.21 | 2.24 |
+| OrderedMap range 16 | Treap (Zig) | 207.47 ±6.1% | 223.53 ±3.2% | 222.60 ±3.0% | 2547.21 ±5.3% | – | 12.3 | 12.3 | 12.7 | – |
+| OrderedMap get Str, hit | map (C++) | 96.37 ±3.3% | 94.13 ±1.3% | 98.24 ±1.6% | 123.14 ±1.0% | – | 1.28 | 1.29 | 1.26 | – |
+| OrderedMap get Str, hit | btree_map (C++) | 97.93 ±4.7% | 94.99 ±3.2% | 98.61 ±1.9% | 133.59 ±1.7% | – | 1.36 | 1.41 | 1.38 | – |
+| OrderedMap get Str, hit | BTreeMap (Rust) | 95.31 ±1.1% | 94.82 ±1.2% | 100.25 ±5.4% | 86.16 ±1.5% | 89.91 ±1.5% | 0.904 | 0.91 | 0.902 | 0.944 |
+| OrderedMap get Str, hit | Treap (Zig) | 95.68 ±1.1% | 98.45 ±2.9% | 98.86 ±2.0% | 105.30 ±3.0% | – | 1.1 | 1.06 | 1.04 | – |
 | SegmentedList push 1M u32 | std::deque (C++) | 1369716.50 ±3.2% | 1340003.62 ±2.4% | 1302706.00 ±1.1% | 2388111.75 ±2.0% | – | 1.74 | 1.72 | 1.75 | – |
 | SegmentedList push 1M u32 | Vec (Rust) | 204957.88 ±1.1% | 205112.25 ±0.8% | 203794.50 ±1.9% | 417372.06 ±3.7% | 425925.47 ±2.2% | 2.04 | 2.02 | 1.99 | 1.99 |
 | SegmentedList push 1M u32 | List (std) | 206147.52 ±1.8% | 207264.78 ±2.1% | 204480.39 ±2.5% | 257168.91 ±3.7% | – | 1.25 | 2.01 | 1.99 | – |
@@ -481,20 +531,21 @@ x86-64-v3
 | `rapidhash_withSeed` | `rapidhash.h` at commit `1ae7842f` | header compiled as C by cove's build, with the run's flags | no |
 | a bump allocator, an offset and a capacity over one `malloc` of 1 MiB | `bench/compare/source/bump.h` | header compiled as C by cove's build, with the run's flags | no |
 | a ring buffer, the classic power-of-two ring with head and tail counters, grown by `realloc` | `bench/compare/source/c_ring.h` | header compiled as C by cove's build, with the run's flags | no |
-| `std::sort`, `std::stable_sort`, `std::unordered_map`, `std::hash`, `std::string_view::find`, `rfind` and `find_first_of`, `std::string` with `std::to_string`, `std::pmr::monotonic_buffer_resource` over a 1 MiB buffer, `std::vector` with `insert` and `erase`, `std::priority_queue` by `std::greater` or a `>` on the key over a reserved `std::vector`, `std::deque` | libstdc++ 13 | headers compiled with the run's flags; `monotonic_buffer_resource`'s `release` precompiled in `libstdc++.so` | no |
+| `std::sort`, `std::stable_sort`, `std::unordered_map`, `std::hash`, `std::string_view::find`, `rfind` and `find_first_of`, `std::string` with `std::to_string`, `std::pmr::monotonic_buffer_resource` over a 1 MiB buffer, `std::vector` with `insert` and `erase`, `std::priority_queue` by `std::greater` or a `>` on the key over a reserved `std::vector`, `std::deque`, `std::map` with `find` and `lower_bound` | libstdc++ 13 | headers compiled with the run's flags; `monotonic_buffer_resource`'s `release` precompiled in `libstdc++.so` | no |
 | `std::bitset<N>` with `_Find_first` and `_Find_next` | libstdc++ 13 | header compiled with the run's flags | no |
 | `std::ofstream` with `<<`, over a 64 KiB buffer given by `pubsetbuf` | libstdc++ 13 | precompiled in `libstdc++.so` (`basic_filebuf<char>`, `__ostream_insert`) | its copies call glibc's `memcpy` |
 | `std::to_chars` and `std::from_chars` | libstdc++ 13 | precompiled in `libstdc++.so` for floating point; headers for integers | no |
 | `absl::flat_hash_map` with `absl::Hash` | Abseil 20220623 | header template compiled with the run's flags, over Ubuntu's precompiled hash and table libraries | no |
+| `absl::btree_map` with `find` and `lower_bound` | Abseil 20220623 | header template compiled with the run's flags | no |
 | `absl::StrAppend` | Abseil 20220623 | header compiled with the run's flags, over Ubuntu's precompiled `absl_strings` | no |
 | {fmt}'s `format_to` and `memory_buffer`, and `fmt::print` to a `FILE *` with a 64 KiB `setvbuf` buffer, standing in for C++23's `std::print`, which libstdc++ 13 lacks | {fmt} 9.1.0 | header-only (`FMT_HEADER_ONLY`), compiled with the run's flags | no |
 | simdutf's validation and counting | simdutf 9.5.1 | precompiled static library (`make simdutf`) | yes: the widest of its kernels the processor runs |
-| `sort_unstable`, `sort`, `HashMap`, `DefaultHasher`, `Display`, `Debug`, `str::parse`, `str::from_utf8`, `chars().count()`, `str::find`, `str::rfind`, `iter().position` over a `[bool; 256]` table, `String` with `push_str` and `write!`, `Vec` with `insert`, `remove`, `extend_from_slice`, `push`, checked indexing and `iter()`, `BinaryHeap::with_capacity` of `Reverse` or of a reversed `Ord`, `VecDeque`, `BufWriter::with_capacity(65536, …)` over a `File` with `write_all` and `write!` | the standard library of rustc 1.97.1, or of 1.89.0 in the `Rust LLVM 20` columns | the bitcode the toolchain ships, compiled again by fat LTO with the run's flags | no |
+| `sort_unstable`, `sort`, `HashMap`, `DefaultHasher`, `Display`, `Debug`, `str::parse`, `str::from_utf8`, `chars().count()`, `str::find`, `str::rfind`, `iter().position` over a `[bool; 256]` table, `String` with `push_str` and `write!`, `Vec` with `insert`, `remove`, `extend_from_slice`, `push`, checked indexing and `iter()`, `BinaryHeap::with_capacity` of `Reverse` or of a reversed `Ord`, `VecDeque`, `BTreeMap` with `get` and `range`, `BufWriter::with_capacity(65536, …)` over a `File` with `write_all` and `write!` | the standard library of rustc 1.97.1, or of 1.89.0 in the `Rust LLVM 20` columns | the bitcode the toolchain ships, compiled again by fat LTO with the run's flags | no |
 | `itoa`, `zmij`, `foldhash`, `memchr::memmem`, `memchr::memmem::rfind`, `memchr::memchr3`, bumpalo's `Bump` with `alloc` and `alloc_str` | crates of `Cargo.lock` | compiled with the run's flags | `memchr::memmem` and `memchr::memchr3`: yes, SSE2 or AVX2; `memmem::rfind`: no, its reverse finder runs Rabin–Karp or Two-Way |
 | `bit_set::BitSet<u64>` | bit-set 0.8.0, over bit-vec 0.8.0 | compiled with the run's flags | no |
 | `crc32fast` | crc32fast 1.5.2 | compiled with the run's flags | yes: AVX-512 VPCLMULQDQ, PCLMULQDQ or a table |
 | `zlib_rs::crc32::crc32` | zlib-rs 0.6.8 | compiled with the run's flags, its default features | yes: PCLMULQDQ or a table |
-| `mem.sortUnstable`, `mem.sort`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find`, `mem.findLast`, `mem.findAny`, `ArrayList(u8)` with `ensureUnusedCapacity`, `appendSliceBounded`, `fmt.printInt` and `print`, and over a buffer by `initBuffer`, `heap.FixedBufferAllocator` over 1 MiB and `heap.ArenaAllocator` over the page allocator, with `create` and `dupe`, `ArrayList(i32)` with `insert`, `orderedRemove` and `appendSlice`, `PriorityQueue` with `ensureTotalCapacityPrecise`, `push` and `pop`, `Deque` with `pushBack`, `pushFront`, `popFront` and `at`, `bit_set.DynamicBitSet` with `set`, `isSet`, `setUnion`, `count` and `iterator`, `Io.File.Writer` over a 64 KiB buffer, streaming, with `writeAll`, `writeByte` and `print`, on `Io.Threaded`'s single-threaded `Io` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
+| `mem.sortUnstable`, `mem.sort`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find`, `mem.findLast`, `mem.findAny`, `ArrayList(u8)` with `ensureUnusedCapacity`, `appendSliceBounded`, `fmt.printInt` and `print`, and over a buffer by `initBuffer`, `heap.FixedBufferAllocator` over 1 MiB and `heap.ArenaAllocator` over the page allocator, with `create` and `dupe`, `ArrayList(i32)` with `insert`, `orderedRemove` and `appendSlice`, `PriorityQueue` with `ensureTotalCapacityPrecise`, `push` and `pop`, `Deque` with `pushBack`, `pushFront`, `popFront` and `at`, `bit_set.DynamicBitSet` with `set`, `isSet`, `setUnion`, `count` and `iterator`, `Treap` with `getEntryFor`, `inorderIterator` and `next`, its nodes allocated one by one, `Io.File.Writer` over a 64 KiB buffer, streaming, with `writeAll`, `writeByte` and `print`, on `Io.Threaded`'s single-threaded `Io` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
 
 `boost::dynamic_bitset` is not installed and Rust's `fixedbitset` and `bitvec` are not in cargo's cache, so they are not
 measured.
@@ -710,5 +761,15 @@ $ curl -o bench/compare/source/third_party/rapidhash.h https://raw.githubusercon
   elements land on, is not measured. In the `x86-64-v3` set, clang 20's `at` took 1.70 ns in the rows against
   `std::deque` where it took 1.44 at default flags, and `std::deque` 0.92 to 0.93 of that time; compiled by clang 22 it
   took 1.34 ns, 1.12 times as fast as `std::deque`. The loop is scalar in both sets.
+- `OrderedMap`'s put of 1M `uint64_t` keys took 184 to 222 ms in the pairs with `std::map` and Zig's `Treap` and 96 to
+  105 ms in the pairs with the two B-trees, whose loops free far fewer, larger blocks; the cause, perhaps the heap's state
+  after a million small frees, is not measured, and if it is that, the ratios against `std::map` and `Treap` there
+  understate std's lead. std's gets of 1M keys also read 130 to 135 ns in the `std` column of the default table's
+  pairs with `Treap`, against 148 to 176 in its other pairs, a level of the same kind.
+- `OrderedMap`'s get of an identifier took 1.06 to 1.13 times the time of Rust's `BTreeMap` (Ratio 0.884 to 0.944), a
+  miss of the parity the standard for new modules asks for. perf over that row's comparisons, every contender's
+  included, put 46% of the cycles in glibc's `memcmp` and 18% in std's loop. A likely cause, not measured apart: in
+  each node it visits, std's search compares with `<`, a `memcmp` call each, then tests the key it stops at with one
+  more `<`, where Rust's three-way `cmp` stops at an equal key.
 - The machine is WSL2 on Windows, whose timer and scheduling add noise; the spread shows how much.
 - The figures are of one machine and one commit, which the header names; a later commit may differ.
