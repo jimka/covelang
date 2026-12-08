@@ -249,7 +249,4 @@ module's statics stay its own.
   its `.cove` file defines does not compile.
   A test that mocks `std::test`'s own functions gets what it asked for. A parameter named like the C name that
   `[[export]]` gives a mocked function hides that function from its own hook, and the C compiler reports it.
-- The rest of what `std::test` exports (`Case`, `report`, `count_failure`, `print_failure`, `unequal`,
-  `unequal_values` and `run`, and the constants `SKIPPED_STATUS`, `USAGE_STATUS`, `SHOWN_MAX`, `QUOTED_MAX`,
-  `DETAILS_MAX`, `MESSAGE_MAX` and `RECORD_MAX`) is for the C that `cove test` generates and for `std::test`'s own
-  inline functions, not for tests.
+- `Case`, `report` and `run`, which `std::test` also exports, are for the C that `cove test` generates, not for tests.

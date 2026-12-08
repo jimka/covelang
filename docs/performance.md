@@ -564,7 +564,7 @@ the loop's `catch unreachable` lets ReleaseFast drop that decoding, so like the 
 `mem.find` builds a Boyer–Moore–Horspool table of 256 entries on each call.
 
 The reference `rapidhash.h` declares its functions always inlined, so its loop holds the whole hash with no call. std's
-`hash::rapidhash` is `inline` up to 16 bytes, a hint, and calls `rapidhash_long` above.
+`hash::rapidhash` is `inline` up to 16 bytes, a hint, and calls an out-of-line function above.
 
 Every arena contender reuses one region of 1 MiB, freed where std's loop resets: the C bump allocator over one `malloc`,
 `monotonic_buffer_resource` over a static buffer with no upstream memory, bumpalo's `Bump` made once per thread with

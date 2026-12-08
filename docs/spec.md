@@ -1334,8 +1334,8 @@ Reading, initializing (`T c = a;`), taking the address, passing and returning ne
 main.cove:10:8: error: 'Slice<const int>::sort' cannot be copied: it assigns to a 'const int', which is const (spec 8.4)
 main.cove:5:44: note: through 'std::sort::sort<const int>', used here
 <std>/std/sort.cove:…: note: through 'std::sort::sort_with<const int>', used here
-<std>/std/sort.cove:…: note: through 'std::sort::swap<const int>', used here
-<std>/std/sort.cove:…: note: 'std::sort::swap<const int>' assigns here
+<std>/std/sort.cove:…: note: through 'std::sort::_swap<const int>', used here
+<std>/std/sort.cove:…: note: 'std::sort::_swap<const int>' assigns here
 ```
 
 With `T first<T>(const T *p) { return *p; }`, `void peek<T>(T *p) { const void *q = p; (void)q; }`, `void copy_box<T>(Box<T> *a, const Box<T> *b) { *a = *b; }` and `struct C { const int k; }`:
@@ -1358,7 +1358,7 @@ A bound adds what its trait declares: its methods (8.7) and, for an operator tra
     | `sort::sort_with<int>(a, n, by_age)` | `std__sort__sort_with__int__fn__main__by_age` |
     | `sort::sort_with<int>(a, n, &by_name)` | `std__sort__sort_with__int__fn__main__by_name` |
     | `sort::sort_with<int>(a, n, pick)`, `pick` a variable | `std__sort__sort_with__int` |
-    | `quicksort<T>(data, n, nullptr, limit, compare)` in the copy for `by_age` | `std__sort__quicksort__int__fn__main__by_age` |
+    | `_quicksort<T>(data, n, nullptr, limit, compare)` in the copy for `by_age` | `std__sort___quicksort__int__fn__main__by_age` |
     | `sort_with<T>(data, n, less<T>)` in the copy of `sort<int>` | `std__sort__sort_with__int__fn__std__sort__less__int` |
 
 - **Several results:** a copy of a function with a return type list (6.2) returns a struct of its own, named after the copy: in module `box`, the copy of `(T, bool) first<T>(…)` for `int` returns `struct box__first__int__ret { int _0; bool _1; }`, and `pop` of `impl<T> Vec<T>` on a `Vec<int>` returns `struct box__Vec__pop__int__ret`. The struct is defined just before the copy's prototype, and both are skipped where `<copy name>__copy__` is already defined (see **Copies in headers**), so a translation unit defines the struct once.

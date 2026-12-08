@@ -97,7 +97,6 @@ allocating and returns it, so `d.make_contiguous().sort()` sorts a deque with [s
 | `Deque<T>` | a double-ended queue in a ring buffer: the block, the front's index, the length, the capacity and an allocator, 40 bytes on 64-bit targets; its fields are private, and a zero-initialized deque is empty |
 | `Iter<E>` | a walk over a deque's elements, from `iter()` or `iter_mut()`; its fields are private |
 | `MIN_CAPACITY` | 4, the first growth's capacity |
-| `grow`, `rotate_bytes` | internal: growth, and `make_contiguous`'s rotation, public only because the generic methods' copies call them (spec 8.1) |
 | `size_t`, `Error`, `Slice` | `stddef.h`'s, `std::error`'s and `std::slice`'s own, passed on |
 
 The methods are generic, so each module that uses a deque of a type holds `static` copies of them (spec 8.5). The
@@ -112,7 +111,7 @@ compiler's choice. The costs are the work of each method's body.
 | `d.at(i)` | the address of element `i`, counted from the front, read-only (`const T *`); a debug `assert` that `i < len()` | an add, a mask and an address computation; debug builds add a compare | must use |
 | `d.at_mut(i)` | the address of element `i`, writable (`T *`); the same debug `assert` | as `at(i)` | must use |
 | `d.reserve(n)` | room for `n` elements in all: the capacity becomes the smallest power of two from 4 that holds `n`; an `Error` and no change when it cannot grow | a compare; when it grows, as a push | must use |
-| `d.push_back(x)` | appends `x` at the back, doubling the capacity when full; an `Error` and no change when it cannot grow | a compare, a store and two field updates; when full, `grow`: the allocator's `resize`, then a copy of the shorter run if the elements wrap | must use |
+| `d.push_back(x)` | appends `x` at the back, doubling the capacity when full; an `Error` and no change when it cannot grow | a compare, a store and two field updates; when full, a call of the growth function: the allocator's `resize`, then a copy of the shorter run if the elements wrap | must use |
 | `d.push_front(x)` | puts `x` at the front, as `push_back` grows | as `push_back` | must use |
 | `d.pop_back()` | the back element and true, or a zero-initialized `T` and false when the deque is empty | a compare, a load and two field updates | must use |
 | `d.pop_front()` | the front element and true, or a zero-initialized `T` and false | as `pop_back` | must use |
@@ -142,7 +141,7 @@ compiler's choice. The costs are the work of each method's body.
 - `len()`, `capacity()`, `at(i)`, `runs()`, `as_slices()` and `iter()` may be called on a `const` value and give
   read-only elements; their `_mut` twins, on a deque that is not `const`, give writable ones
   ([the rules](README.md#rules-for-every-module)).
-- `std::deque` has no `import c` line; it has a C file of its own, for `grow` and `rotate_bytes`.
+- `std::deque` has no `import c` line; it has a C file of its own, for its growth and `make_contiguous`'s rotation.
 
 [How std compares](../performance.md) measures `Deque` against a C ring buffer, C++'s `std::deque`, Rust's `VecDeque`
 and Zig's `Deque`.

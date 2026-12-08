@@ -61,6 +61,12 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   variable, parameter or module is lowercase snake_case, as `open_file`, `write_line` and `std::libc::io` are; an
   enumerator or constant is uppercase, as `READ`, `FROM_START` and `NOT_FOUND` are. A C name
   keeps C's spelling (`FILE`, `size_t`), and a wrapper is named for what it does, not for the C call it makes.
+- Internal names: a name that programs are not meant to use is `static` where Cove allows it, and a constant is a
+  `static constexpr` object, which copies may use (spec 7.5). Otherwise it starts with `_`: a function, method or
+  variable that a copy of the module's `inline` or generic code, another std module or a target file uses, every
+  internal type, and the enumerators of an internal enum; a `_` type's fields and methods keep their names. A leaf
+  module's interface to the module that imports it keeps its names. Completion offers a `_` name only in its own file,
+  `import m { * };` does not bring it, and a reference page does not list it; it may change in any release.
 - C headers are private to their module (spec 2.2), so a std module that wraps one passes it on with `export c`, and
   only to direct importers: import the module in each module that uses its C names. `std` modules read their headers
   with C's transitive meaning, so one that exports a C header passes on every name it brings.

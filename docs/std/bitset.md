@@ -67,7 +67,6 @@ It prints:
 | `NOT_FOUND` | `SIZE_MAX`, what `find` and a walk give when no element is left |
 | `WORD_BITS` | 64, the bits of a word |
 | `SUBSET_BLOCK` | 16, the words `is_subset` tests at once |
-| `words_for` | internal: the words that hold `n` bits, public only because the inline methods' copies call it (spec 7.5) |
 | `size_t`, `Error` | `stddef.h`'s and `std::error`'s own, passed on |
 
 `insert`, `remove`, `flip`, `contains`, `iter()` and `it.next()` are written `inline`, a hint: what to inline is the
@@ -77,7 +76,7 @@ C compiler's choice. The costs are the work of each method's body.
 | --- | --- | --- | --- |
 | `BitSet::make(alloc)` | an empty set of size 0 that allocates from `alloc`, or from `mem::heap` when it is null | a few stores | must use |
 | `s.size()` | the integers the set can hold: 0 to `size() - 1` | a read of the size | must use |
-| `s.resize(n)` | makes the set hold the integers below `n`: those it adds start absent, and those from `n` up are removed; growing past the block allocates at least twice its words; an `Error` and no change when it cannot grow | a compare; when it grows past the block, `list::grow`; when it adds words, a `memset` of them; when it shrinks, a mask of the last word | must use |
+| `s.resize(n)` | makes the set hold the integers below `n`: those it adds start absent, and those from `n` up are removed; growing past the block allocates at least twice its words; an `Error` and no change when it cannot grow | a compare; when it grows past the block, a call of std::list's growth function; when it adds words, a `memset` of them; when it shrinks, a mask of the last word | must use |
 | `s.insert(i)` | adds `i`; a debug `assert` that `i < size()` | a load, a shift and a store | |
 | `s.remove(i)` | removes `i`; the same debug `assert` | a load, a shift and a store | |
 | `s.flip(i)` | adds `i` if it is absent, else removes it; the same debug `assert` | a load, a shift and a store | |

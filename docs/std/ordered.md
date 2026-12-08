@@ -77,9 +77,6 @@ first ada, last tove
 | `Iter<E>` | a walk in key order, a node and an index, 16 bytes; `E` is `const Entry<K, V>`, `Entry<K, V>`, `const K` or `K` |
 | `size_t`, `Error` | `stddef.h`'s and [std::error](error.md)'s, passed on |
 
-The module also exports `Head`, `Node<S>`, `Inner<S>`, `Tree`, `NODE_BYTES`, `MIN_SLOTS` and `MAX_HEIGHT`, the nodes
-and the tree the map and the set share, which the generic copies in a user's module use (spec 8.1); they are internal.
-
 In the costs, *n* is the entries and a *node search* compares the key with a node's keys from the left until the first
 that is not less, then once more for equality; a node of a `uint64_t` map holds up to 31 entries, of a `Str` map 20,
 and of larger entries fewer. A lookup does a node search in each node from the root to the key, O(log n) nodes. The

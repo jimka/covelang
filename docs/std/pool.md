@@ -95,7 +95,6 @@ Handle<Node> g, Error e = p.add(x);   // reuses h's slot: g == h is true, and p.
 | --- | --- |
 | `Handle<T>` | a typed link to an item in a `Pool<T>`, 4 bytes; its field is private, and a zero-initialized handle is the null handle |
 | `Pool<T>` | a slot pool: the slots, a free list, a count and an allocator, 40 bytes on 64-bit targets; its fields are private, and a zero-initialized pool is empty |
-| `Slot<T>` | internal: one slot, the item or, once removed, the link to the next free slot |
 | `size_t`, `uint32_t`, `Error` | `stddef.h`'s, `stdint.h`'s and `std::error`'s own, passed on |
 
 The methods of `Handle<T>` and `Pool<T>` are generic, so each module that uses them holds `static` copies (spec 8.5).
