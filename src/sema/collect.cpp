@@ -456,8 +456,8 @@ struct WildcardName {
 
 /**
  * Add to `names` what `import { * };` of `import.target` brings (spec 2.5): for each name declared in the module or a
- * module it re-exports, the non-static declarations `target::name` names, each with the import, or an empty entry when
- * there are none.
+ * module it re-exports, the non-static declarations whose name does not start with `_` that `target::name` names, each
+ * with the import, or an empty entry when there are none.
  */
 void add_wildcard_names(const Import &import, std::unordered_map<std::string, std::vector<WildcardName>> &names) {
     const Module &target = *import.target;
@@ -473,7 +473,7 @@ void add_wildcard_names(const Import &import, std::unordered_map<std::string, st
                     return c.sym == found && c.import == &import;
                 }) > 0;
 
-                if (!found->is_static && !seen) {
+                if (!found->is_static && !name.starts_with('_') && !seen) {
                     candidates.push_back({found, &import});
                 }
             }

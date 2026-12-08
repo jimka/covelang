@@ -13,6 +13,8 @@ int counter = 5;
 
 static int hidden = 7;
 
+int _internal = 6;    // a name starting with '_': '*' does not bring it, 'geo::_internal' reaches it
+
 trait Area {
     int area();
 }
