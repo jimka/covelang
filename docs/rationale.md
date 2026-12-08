@@ -477,19 +477,19 @@ What libclang reports is kept, so no later decision guesses from text. Each C na
 ```cove
 // geo.cove holds int twice(int x)
 import geo;
-import c "stdio.h";
-import c "limits.h";
+import std::io;
+import std::types;
 
 int main() {
-    printf("%d\n", twise(INT_MAX));     // 'twise' is not declared
-    return geo::twice(1, 2);            // 'geo::twice' takes 1 argument, but 2 were given
+    io::printf("%d\n", twise(INT_MAX));     // 'twise' is not declared
+    return geo::twice(1, 2);                // 'geo::twice' takes 1 argument, but 2 were given
 }
 ```
 ```c
 // generated C, abridged, as the C compiler saw it before
 int main(void) {
-    printf("%d\n", twise(INT_MAX));     // error: implicit declaration of function 'twise'
-    return geo__twice(1, 2);            // error: too many arguments to function 'geo__twice'
+    std__io__printf("%d\n", twise(INT_MAX)); // error: implicit declaration of function 'twise'
+    return geo__twice(1, 2);                  // error: too many arguments to function 'geo__twice'
 }
 ```
 
@@ -568,7 +568,7 @@ A function-like macro's call is checked as a function's is: its arguments are co
 
 ```cove
 // in module pair
-import c "stddef.h";
+import std::libc::stddef;
 
 struct Pair {
     int a;
@@ -698,7 +698,7 @@ A module can have a version per architecture: `group.x86_64.cove` replaces `grou
 ```cove
 // group.x86_64.cove, used instead of group.cove when the target is x86-64
 import c "emmintrin.h";
-import c "stdint.h";
+import std::types;
 
 int match(const uint8_t *ctrl, uint8_t h2) {
     __m128i group = _mm_loadu_si128((const __m128i *)ctrl);
@@ -773,23 +773,23 @@ int main(void) {
 
 ```cove
 // logger.cove
-import c "stdio.h";
+import std::io;
 
-int say(const char *fmt, ...args) {
-    return vprintf(fmt, args);
+io::Error say(const char *fmt, ...args) {
+    return io::printf(fmt, ...args);
 }
 
-int warn(const char *fmt, ...args) {
+io::Error warn(const char *fmt, ...args) {
     return say(fmt, ...args);
 }
 ```
 ```c
 // generated C, abridged
-int logger__say(const char *fmt, ...) { va_list args; va_start(args, fmt); int cove_r__ = logger__say__va__(fmt, args); va_end(args); return cove_r__; }
-int logger__say__va__(const char *fmt, [[maybe_unused]] va_list args) {
-    return vprintf(fmt, args);
+struct std__error__Error logger__say(const char *fmt, ...) { va_list args; va_start(args, fmt); struct std__error__Error cove_r__ = logger__say__va__(fmt, args); va_end(args); return cove_r__; }
+struct std__error__Error logger__say__va__(const char *fmt, [[maybe_unused]] va_list args) {
+    return std__io__printf__va__(fmt, args);
 }
-int logger__warn__va__(const char *fmt, [[maybe_unused]] va_list args) {
+struct std__error__Error logger__warn__va__(const char *fmt, [[maybe_unused]] va_list args) {
     return logger__say__va__(fmt, args);
 }
 ```
@@ -853,7 +853,7 @@ int main(void) {
 
 ```cove
 // mulhi.cove
-import c "stdint.h";
+import std::types;
 
 uint64_t multiply_high(uint64_t a, uint64_t b) {
     uint128_t product = (uint128_t)a * b;
@@ -954,7 +954,7 @@ A generic function or struct takes type parameters, `max<T>` or `struct Stack<T>
 
 ```cove
 // stack.cove
-import c "stddef.h";
+import std::types;
 
 struct Stack<T> { T items[4]; size_t count; }
 
@@ -1147,7 +1147,7 @@ A failed `assert` in Cove code prints the place, the function as Cove declares i
 
 ```cove
 // score.cove
-import c "assert.h";
+import std::libc::assert;
 
 int tens(int score) {
     assert(score >= 0);

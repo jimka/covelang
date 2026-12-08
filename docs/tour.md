@@ -10,10 +10,10 @@ Install `cove` as the [README](../README.md#install) describes. Then save this f
 
 ```cove
 // hello.cove
-import c "stdio.h";
+import std::io;
 
 int main() {
-    printf("Hello, Cove\n");
+    io::printf("Hello, Cove\n");
     return 0;
 }
 ```
@@ -29,9 +29,9 @@ A program with several files is easier to build as a project: `cove init hello` 
 
 Three things already differ from C:
 
-- **`import c` instead of `#include`.** It reads the header's declarations through Clang; `#include` is an error in a Cove file.
+- **`import` instead of `#include`.** `std::io` is a module of Cove's standard library, and its names are reached as `io::name`. C headers come in with `import c` ([section 7](#7-working-with-c)); `#include` is an error in a Cove file.
 - **`main()` takes `()`, not `(void)`.** In C23 an empty parameter list means no parameters, so the old idiom is unnecessary.
-- **`printf`'s ignored return value is fine.** Functions from C headers keep C rules. Cove's own functions are stricter, as section 6 shows.
+- **`io::printf`'s ignored result is fine.** It returns an `Error`, but is marked `[[discardable]]`, as a print usually goes unchecked. Cove's other functions are stricter, as section 6 shows.
 
 ## 2. Modules
 
@@ -48,8 +48,8 @@ Start with a vector type and a function in `geo`:
 
 ```cove
 // geo.cove
-import c "math.h";
-import c "stdio.h";
+import std::io;
+import std::libc::math;
 
 struct Vec2 { float x; float y; }
 
@@ -67,12 +67,12 @@ Use it from `main` with a qualified name:
 ```cove
 // main.cove
 import geo;
-import c "stdio.h";
+import std::io;
 
 int main() {
     geo::Vec2 a = { 0, 0 };
     geo::Vec2 b = { 3, 4 };
-    printf("%.1f\n", geo::distance(a, b));    // 5.0
+    io::printf("%.1f\n", geo::distance(a, b));    // 5.0
     return 0;
 }
 ```
@@ -297,7 +297,7 @@ impl Body {
         self.pos.x += self.vel.x * dt;
         self.pos.y += self.vel.y * dt;
     }
-    void describe() { printf("body at %.1f, %.1f\n", self.pos.x, self.pos.y); }
+    void describe() { io::printf("body at %.1f, %.1f\n", self.pos.x, self.pos.y); }
     void report()   { self.describe(); }
 }
 
@@ -323,7 +323,7 @@ A shape can define a method with the same name as a promoted one, and its own ve
 
 ```cove
 impl Circle {
-    void describe() { printf("circle r=%.1f\n", self.r); }
+    void describe() { io::printf("circle r=%.1f\n", self.r); }
 }
 
 c.describe();   // Circle__describe(&c)        "circle r=1.0"
@@ -352,7 +352,7 @@ int n = parse("42");     // fine
 (void)parse("42");       // fine: discarded on purpose
 ```
 
-This catches dropped error codes, the most common silent bug in C. Mark functions whose result is optional with `[[discardable]]`, as `Vec2::scale` did in section 3. Functions from C headers are exempt, so `printf` and `memcpy` stay quiet. Build with `-Werror` to make the warning an error.
+This catches dropped error codes, the most common silent bug in C. Mark functions whose result is optional with `[[discardable]]`, as `Vec2::scale` did in section 3. Functions from C headers are exempt, so `memcpy` stays quiet. Build with `-Werror` to make the warning an error.
 
 ### Returning several values
 
@@ -360,7 +360,7 @@ A function can return several values instead of filling in an out-parameter. Lis
 
 ```cove
 // digits.cove
-import c "stdio.h";
+import std::io;
 
 struct Error { int code; }
 
@@ -374,13 +374,13 @@ struct Error { int code; }
 
 int main() {
     int n, Error err = parse_digit('7');     // declares n and err
-    printf("%d %d\n", n, err.code);
+    io::printf("%d %d\n", n, err.code);
 
     n, err = parse_digit('x');               // assigns both
-    printf("%d %d\n", n, err.code);
+    io::printf("%d %d\n", n, err.code);
 
     _, Error last = parse_digit('3');        // _ skips a value
-    printf("%d\n", last.code);
+    io::printf("%d\n", last.code);
     return 0;
 }
 ```
@@ -540,7 +540,7 @@ A generic function or struct takes type parameters in angle brackets after its n
 
 ```cove
 // box.cove
-import c "stddef.h";
+import std::types;
 
 struct Stack<T> { T items[4]; size_t count; }
 
@@ -571,7 +571,7 @@ Cove makes one copy of `push` for each type it is used with, `box__push__int` he
 
 ```cove
 // stack.cove
-import c "stddef.h";
+import std::types;
 
 struct Stack<T> { T items[8]; size_t count; }
 
@@ -746,7 +746,7 @@ impl<T: ops::Eq> ops::Eq for Stack<T> {
 }
 
 impl show::Show for Stack<int> {
-    void show() { printf("<%zu ints>", self.count); }
+    void show() { io::printf("<%zu ints>", self.count); }
 }
 ```
 
@@ -759,7 +759,7 @@ With everything above in `geo.cove` and `util/mathx.cove`, here is the finished 
 ```cove
 import geo { Vec2, Circle, Rect };
 import util::mathx;                       // brings in Vec2::dot
-import c "stdio.h";
+import std::io;
 
 int main() {
     Circle c = { .pos = Vec2::new(0, 0), .vel = Vec2::new(1, 2), .r = 1 };
@@ -770,9 +770,9 @@ int main() {
         r.step(1.0f);
     }
 
-    printf("circle area %.2f\n", c.area());          // trait method
-    printf("rect area   %.2f\n", r.area());
-    printf("dot         %.1f\n", c.pos.dot(r.pos));   // extension method
+    io::printf("circle area %.2f\n", c.area());          // trait method
+    io::printf("rect area   %.2f\n", r.area());
+    io::printf("dot         %.1f\n", c.pos.dot(r.pos));   // extension method
     c.describe();                                    // Circle's own method
     return 0;
 }

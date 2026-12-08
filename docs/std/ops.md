@@ -8,8 +8,8 @@ ordinary code. The module has no code and no C file.
 
 ```cove
 // money.cove
+import std::io;
 import std::ops;
-import c "stdio.h";
 
 struct Money { long cents; }
 
@@ -32,7 +32,7 @@ int main() {
     Money food = { 30000 };
     Money total = rent + food;
 
-    printf("%ld %ld %d\n", total.cents, max<Money>(rent, food).cents, max<int>(3, 5));
+    io::printf("%ld %ld %d\n", total.cents, max<Money>(rent, food).cents, max<int>(3, 5));
 
     return food < rent ? 0 : 1;
 }
