@@ -85,6 +85,8 @@ $ cove run counter.cove
 
 ## Documentation
 
+The documents below are also a website with search, at [covelang.org](https://covelang.org/).
+
 | I want to | Read |
 | --- | --- |
 | Learn Cove | [A Tour of Cove](docs/tour.md) |
