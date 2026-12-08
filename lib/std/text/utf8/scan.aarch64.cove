@@ -37,9 +37,9 @@ static inline uint8x16_t check(uint8x16_t input, uint8x16_t prev) {
 /**
  * The length of the prefix of `s` that Keiser–Lemire finds valid in whole 64-byte blocks, moved back to a character
  * boundary: up to the first block with an error, else up to the last whole block. Needs `s.len >= 64`; internal to
- * valid_prefix, exported only for its inline copy.
+ * valid_prefix, named with '_' since valid_prefix's inline copy calls it.
  */
-size_t blocks(Str s) {
+size_t _blocks(Str s) {
     const uint8_t *p = (const uint8_t *)s.data;
     size_t i = 0;
     bool checked = false;    // whether the block before was not all ASCII, so may end inside a sequence
@@ -82,8 +82,8 @@ size_t blocks(Str s) {
  * decodes from there.
  */
 inline size_t valid_prefix(Str s) {
-    // 64: blocks reads whole blocks, and a shorter text costs only this comparison.
-    size_t i = s.len >= 64 ? blocks(s) : 0;
+    // 64: _blocks reads whole blocks, and a shorter text costs only this comparison.
+    size_t i = s.len >= 64 ? _blocks(s) : 0;
 
     return i + portable::valid_prefix(s.slice(i, s.len));
 }

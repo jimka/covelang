@@ -22,40 +22,40 @@ import c "immintrin.h" { __m128i, __m256i };
 export { size_t, Str };
 
 /**
- * The kernels this file compiles, Keiser–Lemire's for blocks and AVX2's for count, narrowest first, so a wider one
+ * The kernels this file compiles, Keiser–Lemire's for _blocks and AVX2's for count, narrowest first, so a wider one
  * compares greater; this file's own, not part of the leaf's API.
  */
-enum Kernel {
-    NO_KERNEL,       // neither SSSE3 nor AVX2: SSE2 ASCII blocks, then utf8::validate's decoder; portable count
-    KERNEL_SSSE3,    // SSSE3: blocks_ssse3, 16 bytes a lookup; portable count
-    KERNEL_AVX2,     // AVX2: blocks_avx2, 32 bytes a lookup; count_avx2
+enum _Kernel {
+    _NO_KERNEL,       // neither SSSE3 nor AVX2: SSE2 ASCII blocks, then utf8::validate's decoder; portable count
+    _KERNEL_SSSE3,    // SSSE3: blocks_ssse3, 16 bytes a lookup; portable count
+    _KERNEL_AVX2,     // AVX2: blocks_avx2, 32 bytes a lookup; count_avx2
 };
 
 #if defined(__AVX2__)
 /** The widest kernel the build's flags enable: AVX2 (-march=x86-64-v3 or later), the widest this file has. */
-static constexpr Kernel FLAGS_KERNEL = KERNEL_AVX2;
+static constexpr _Kernel FLAGS_KERNEL = _KERNEL_AVX2;
 #elif defined(__SSSE3__)
 /** The widest kernel the build's flags enable: SSSE3 (-march=x86-64-v2), without AVX2. */
-static constexpr Kernel FLAGS_KERNEL = KERNEL_SSSE3;
+static constexpr _Kernel FLAGS_KERNEL = _KERNEL_SSSE3;
 #else
 /** The widest kernel the build's flags enable: none, as they enable neither SSSE3 nor AVX2. */
-static constexpr Kernel FLAGS_KERNEL = NO_KERNEL;
+static constexpr _Kernel FLAGS_KERNEL = _NO_KERNEL;
 #endif
 
 /**
- * The kernel blocks and count run: `FLAGS_KERNEL` when the flags enable AVX2, the widest, or the build defines
+ * The kernel _blocks and count run: `FLAGS_KERNEL` when the flags enable AVX2, the widest, or the build defines
  * COVE_STD_NO_RUNTIME_SIMD; else the widest this processor runs, read from the features the runtime library reads once
  * at startup, so each call costs a few loads and tests. A processor that runs the build has at least the flags' kernel.
  */
-static inline Kernel kernel_kind() {
+static inline _Kernel kernel_kind() {
 #if defined(__AVX2__) || defined(COVE_STD_NO_RUNTIME_SIMD)
     return FLAGS_KERNEL;
 #else
     if (__builtin_cpu_supports("avx2")) {
-        return KERNEL_AVX2;
+        return _KERNEL_AVX2;
     }
 
-    return __builtin_cpu_supports("ssse3") ? KERNEL_SSSE3 : NO_KERNEL;
+    return __builtin_cpu_supports("ssse3") ? _KERNEL_SSSE3 : _NO_KERNEL;
 #endif
 }
 
@@ -111,7 +111,7 @@ static inline Kernel kernel_kind() {
 }
 
 /**
- * blocks with AVX2: the length of the prefix of `s` that Keiser–Lemire finds valid in whole 64-byte blocks, moved back
+ * _blocks with AVX2: the length of the prefix of `s` that Keiser–Lemire finds valid in whole 64-byte blocks, moved back
  * to a character boundary: up to the first block with an error, else up to the last whole block. Needs `s.len >= 64`
  * and a processor with AVX2.
  */
@@ -215,13 +215,14 @@ static inline Kernel kernel_kind() {
 
 /**
  * The prefix of `s` that the kernel `kernel_kind` names finds valid in whole 64-byte blocks, at a character boundary,
- * or 0 without a kernel. Needs `s.len >= 64`; internal to valid_prefix, exported only for its inline copy.
+ * or 0 without a kernel. Needs `s.len >= 64`; internal to valid_prefix, named with '_' since valid_prefix's inline
+ * copy calls it.
  */
-size_t blocks(Str s) {
+size_t _blocks(Str s) {
     switch (kernel_kind()) {
-    case KERNEL_AVX2: return blocks_avx2(s);
-    case KERNEL_SSSE3: return blocks_ssse3(s);
-    case NO_KERNEL: break;
+    case _KERNEL_AVX2: return blocks_avx2(s);
+    case _KERNEL_SSSE3: return blocks_ssse3(s);
+    case _NO_KERNEL: break;
     }
 
     return 0;
@@ -294,7 +295,7 @@ static const char TAIL_MASK[64] = {
  */
 size_t count(Str s) {
     // 32: one register, the least count_avx2 takes; below it, its last register would start before the text.
-    return s.len >= 32 && kernel_kind() == KERNEL_AVX2 ? count_avx2(s) : portable::count(s);
+    return s.len >= 32 && kernel_kind() == _KERNEL_AVX2 ? count_avx2(s) : portable::count(s);
 }
 
 /**
@@ -314,7 +315,7 @@ inline size_t valid_prefix(Str s) {
         __m128i d = _mm_loadu_si128((const __m128i *)(const void *)(s.data + i + 48));
 
         if (_mm_movemask_epi8(_mm_or_si128(_mm_or_si128(a, b), _mm_or_si128(c, d))) != 0) {
-            i += blocks(s.slice(i, s.len));
+            i += _blocks(s.slice(i, s.len));
             break;
         }
     }

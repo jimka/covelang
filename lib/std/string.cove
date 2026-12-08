@@ -321,16 +321,16 @@ impl String {
         size_t len = self.len();
         size_t held = (self._alloc & 1) != 0 ? self._cap + 1 : 0;
 
-        // Inline (held 0), grow copies the bytes and their terminator into a new block; on the heap, it resizes it.
-        char *block, Error e = list::grow((const Allocator *)(self._alloc & ~(uintptr_t)1), self.data_mut(), len + 1,
-                                          held, capacity + 1, sizeof(char), alignof(char));
+        // Inline (held 0), _grow copies the bytes and their terminator into a new block; on the heap, it resizes it.
+        char *block, Error e = list::_grow((const Allocator *)(self._alloc & ~(uintptr_t)1), self.data_mut(), len + 1,
+                                           held, capacity + 1, sizeof(char), alignof(char));
 
         if (e.failed()) {
             return e;
         }
 
-        // Stored after grow has copied the inline bytes, which _ptr, _len and _cap overwrite. The block holds more than
-        // INLINE_CAPACITY bytes, as every block a String holds must, since compare reads 8 bytes of any string.
+        // Stored after _grow has copied the inline bytes, which _ptr, _len and _cap overwrite. The block holds more
+        // than INLINE_CAPACITY bytes, as every block a String holds must, since compare reads 8 bytes of any string.
         self._ptr = block;
         self._len = len;
         self._cap = capacity;
@@ -352,7 +352,7 @@ impl String {
 
     /**
      * Appends text. OUT_OF_MEMORY, with the string unchanged, when it must grow and cannot; it grows as
-     * append_growing does. text may point into this string only within its bytes in use and when it needs no
+     * _append_growing does. text may point into this string only within its bytes in use and when it needs no
      * growth, which reserve can ensure.
      */
     inline Error append(Str text) {
@@ -360,7 +360,7 @@ impl String {
             return (Error){};
         }
 
-        // Its body is kept small, since inline is only a hint: growth is a call of append_growing.
+        // Its body is kept small, since inline is only a hint: growth is a call of _append_growing.
         bool heap = (self._alloc & 1) != 0;
         size_t len = __builtin_expect(heap, 0) ? self._len : self._tag;
 
@@ -371,7 +371,7 @@ impl String {
         size_t room = (__builtin_expect(heap, 0) ? self._cap : INLINE_CAPACITY) - len;
 
         if (text.len > room) {
-            return self.append_growing(text);
+            return self._append_growing(text);
         }
 
         char *p = __builtin_expect(heap, 0) ? self._ptr : self._small;
@@ -395,10 +395,10 @@ impl String {
      * Grows the string, then appends `text`: the growth path of `append`, which calls it only when it must grow, so
      * call `append` instead. `text` is never empty, since `append` returns before growing for an empty one. It grows to
      * the larger of the needed length and twice the capacity, rounded up. `OUT_OF_MEMORY`, with the string unchanged,
-     * when it cannot grow. `text` must not point into this string. It is exported only so that the inline `append` can
-     * call it (spec 7.5).
+     * when it cannot grow. `text` must not point into this string. Named with '_', since only `append`, inline in other
+     * modules, calls it.
      */
-    Error append_growing(Str text) {
+    Error _append_growing(Str text) {
         size_t len = self.len();
         size_t doubled = 2 * self.capacity();
         size_t want = len + text.len > doubled ? len + text.len : doubled;
@@ -614,7 +614,7 @@ impl Builder {
      * text may point into this builder only when it needs no growth, which reserve can ensure.
      */
     inline void append(Str text) {
-        // Its body is kept small, since inline is only a hint: growth and the kept failure are a call of grow.
+        // Its body is kept small, since inline is only a hint: growth and the kept failure are a call of _grow.
         if (__builtin_expect(text.len <= self._cap - self._len && self._error.code == 0, 1)) {
             if (text.len != 0) {    // an empty Str's data may be null, which memcpy does not take
                 memcpy(self._ptr + self._len, text.data, text.len);
@@ -625,7 +625,7 @@ impl Builder {
             return;
         }
 
-        char *at = self.grow(text.len);
+        char *at = self._grow(text.len);
 
         if (at != nullptr) {
             memcpy(at, text.data, text.len);
@@ -642,7 +642,7 @@ impl Builder {
             return;
         }
 
-        char *at = self.grow(1);
+        char *at = self._grow(1);
 
         if (at != nullptr) {
             *at = c;
@@ -665,10 +665,10 @@ impl Builder {
             return;
         }
 
-        // A held size of 0 makes grow allocate and copy the text: from no block, or from a caller's buffer.
+        // A held size of 0 makes _grow allocate and copy the text: from no block, or from a caller's buffer.
         size_t held = (self._alloc & 1) != 0 ? self._cap + 1 : 0;
-        char *block, Error e = list::grow((const Allocator *)(self._alloc & ~(uintptr_t)1), self._ptr, self._len, held,
-                                          capacity + 1, sizeof(char), alignof(char));
+        char *block, Error e = list::_grow((const Allocator *)(self._alloc & ~(uintptr_t)1), self._ptr, self._len, held,
+                                           capacity + 1, sizeof(char), alignof(char));
 
         if (e.failed()) {
             self._error = e;
@@ -692,7 +692,7 @@ impl Builder {
             return self._ptr + self._len;
         }
 
-        return self.grow(n);
+        return self._grow(n);
     }
 
     /** Adds to the text the n bytes written at spare's room; n is at most what spare was asked for. */
@@ -704,10 +704,10 @@ impl Builder {
     /**
      * Makes room for `n` more bytes: the growth path of append, append_byte and spare, so call those instead. Null when
      * a failure is kept, or when it cannot grow, keeping OUT_OF_MEMORY; else the end of the text. It grows to the
-     * largest of the needed length, twice the capacity and FIRST_CAPACITY, rounded up as String's growth is. It is
-     * exported only so that the inline methods can call it (spec 7.5).
+     * largest of the needed length, twice the capacity and FIRST_CAPACITY, rounded up as String's growth is. Named
+     * with '_', since only the inline methods, copied into other modules, call it.
      */
-    [[gnu::noinline]] char *grow(size_t n) {
+    [[gnu::noinline]] char *_grow(size_t n) {
         if (self._error.failed()) {
             return nullptr;
         }
@@ -722,7 +722,7 @@ impl Builder {
         want = want > 2 * self._cap ? want : 2 * self._cap;
         want = want > FIRST_CAPACITY ? want : FIRST_CAPACITY;
         // Rounded up so that the block, with its terminator, is one size_t short of a multiple of 16 bytes, as
-        // String::append_growing rounds: glibc's malloc keeps one size_t of each 16-byte multiple it hands out.
+        // String::_append_growing rounds: glibc's malloc keeps one size_t of each 16-byte multiple it hands out.
         self.reserve(((want + sizeof(size_t)) | 15) - sizeof(size_t));
 
         return self._error.failed() ? nullptr : self._ptr + self._len;

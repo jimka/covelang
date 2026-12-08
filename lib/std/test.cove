@@ -19,15 +19,19 @@ import std::libc::varargs;
 // Importers get the types the checks take: Error, size_t and Str, with their methods.
 export { Error, size_t, Str };
 
-enum {
-    SKIPPED_STATUS = 97,    // the status of a skip in a direct run; cove's runner reads the results file instead
-    USAGE_STATUS = 2,       // no test has the name given: getopt's status for misuse
-    SHOWN_MAX = 160,        // the bytes of a value a failure shows, its terminator included: two terminal lines
-    QUOTED_MAX = 128,       // the bytes of a text it quotes, which leaves room for the quotes and the length
-    DETAILS_MAX = 640,      // the bytes of a failure's details: got and expected with their labels, or checkf's text
-    MESSAGE_MAX = 256,      // the bytes of expect_abort's text: an assert's condition or a message, with room to spare
-    RECORD_MAX = MESSAGE_MAX + 96,    // a record: its word, the text, four numbers of up to 20 digits, spaces, newline
-};
+// The status of a skip in a direct run; cove's runner reads the results file instead.
+static constexpr int SKIPPED_STATUS = 97;
+static constexpr int USAGE_STATUS = 2;    // no test has the name given: getopt's status for misuse
+// The bytes of a value a failure shows, its terminator included: two terminal lines.
+static constexpr int SHOWN_MAX = 160;
+// The bytes of a text it quotes, which leaves room for the quotes and the length.
+static constexpr int QUOTED_MAX = 128;
+// The bytes of a failure's details: got and expected with their labels, or checkf's text.
+static constexpr int DETAILS_MAX = 640;
+// The bytes of expect_abort's text: an assert's condition or a message, with room to spare.
+static constexpr int MESSAGE_MAX = 256;
+// A record: its word, the text, four numbers of up to 20 digits, spaces, newline.
+static constexpr int RECORD_MAX = MESSAGE_MAX + 96;
 
 /** The result of a check. Cove adds the call's file, line and text to every call that returns one. */
 enum Outcome : int {
@@ -91,7 +95,7 @@ static void record(Str line) {
 }
 
 /** Counts a failed check, which waits to be printed, and records the first of this process; for the checks. */
-[[gnu::cold]] void count_failure() {
+[[gnu::cold]] void _count_failure() {
     unreported = true;
 
     // The first of the test: a forked child inherits the count, so it records only a failure its parent had not.
@@ -104,7 +108,7 @@ static void record(Str line) {
  * Prints the failed check that no report printed yet, with its place and details, then stops the test if `outcome`
  * is `FATAL`.
  */
-[[gnu::cold, gnu::noinline]] void print_failure(Outcome outcome, const char *file, int line, const char *text) {
+[[gnu::cold, gnu::noinline]] void _print_failure(Outcome outcome, const char *file, int line, const char *text) {
     fflush(stdout);
 
     if (unreported) {
@@ -135,7 +139,7 @@ static void record(Str line) {
  */
 [[discardable]] inline Outcome report(Outcome outcome, const char *file, int line, const char *text) {
     if (outcome != PASSED) {
-        print_failure(outcome, file, line, text);
+        _print_failure(outcome, file, line, text);
     }
 
     return outcome;
@@ -147,7 +151,7 @@ static void record(Str line) {
         return PASSED;
     }
 
-    count_failure();
+    _count_failure();
 
     return FAILED;
 }
@@ -158,7 +162,7 @@ static void record(Str line) {
         return PASSED;
     }
 
-    count_failure();
+    _count_failure();
 
     return FATAL;
 }
@@ -170,7 +174,7 @@ static void record(Str line) {
     }
 
     vsnprintf(details, sizeof(details), format, args);
-    count_failure();
+    _count_failure();
 
     return FAILED;
 }
@@ -182,7 +186,7 @@ static void record(Str line) {
     }
 
     stopped_by = e;
-    count_failure();
+    _count_failure();
 
     return FATAL;
 }
@@ -251,18 +255,18 @@ impl Show for void * { void show_value(char *out, size_t size) const { snprintf(
 impl Show for const void * { void show_value(char *out, size_t size) const { snprintf(out, size, "%p", *self); } }
 
 /** Keeps the two values of a failed equal, as text, for the report that follows, and counts the failure. */
-[[gnu::cold]] void unequal(const char *got, const char *expected) {
+[[gnu::cold]] void _unequal(const char *got, const char *expected) {
     snprintf(details, sizeof(details), "       got: %s\n  expected: %s", got, expected);
-    count_failure();
+    _count_failure();
 }
 
-/** unequal of two values. Out of line, so a check in a hot loop adds only its compare. */
-[[gnu::cold, gnu::noinline]] void unequal_values<T: Show>(T got, T expected) {
+/** _unequal of two values. Out of line, so a check in a hot loop adds only its compare. */
+[[gnu::cold, gnu::noinline]] void _unequal_values<T: Show>(T got, T expected) {
     char shown_got[SHOWN_MAX];
     char shown_expected[SHOWN_MAX];
     got.show_value(shown_got, sizeof(shown_got));
     expected.show_value(shown_expected, sizeof(shown_expected));
-    unequal(shown_got, shown_expected);
+    _unequal(shown_got, shown_expected);
 }
 
 /**
@@ -274,7 +278,7 @@ impl Show for const void * { void show_value(char *out, size_t size) const { snp
         return PASSED;
     }
 
-    unequal_values<T>(got, expected);
+    _unequal_values<T>(got, expected);
 
     return FAILED;
 }
@@ -298,7 +302,7 @@ static void quote(char *out, Str text) {
     char shown_expected[SHOWN_MAX];
     quote(shown_got, got);
     quote(shown_expected, expected);
-    unequal(shown_got, shown_expected);
+    _unequal(shown_got, shown_expected);
 
     return FAILED;
 }
@@ -313,7 +317,7 @@ static void quote(char *out, Str text) {
         return PASSED;
     }
 
-    unequal(got ?? "(null)", expected ?? "(null)");
+    _unequal(got ?? "(null)", expected ?? "(null)");
 
     return FAILED;
 }

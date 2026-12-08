@@ -38,18 +38,17 @@ export { size_t, Str };
 // The validator's error bits, with simdutf's names. Each table gives, for a nibble of a byte or of its predecessor,
 // the errors that nibble allows; a byte is in error where its three entries share a bit. Internal to the target files.
 
-enum : uint8_t {
-    TOO_SHORT = 1 << 0,         // a lead byte followed by a byte that does not continue it
-    TOO_LONG = 1 << 1,          // a continuation byte after an ASCII byte
-    OVERLONG_3 = 1 << 2,        // E0 followed by 80 to 9F
-    TOO_LARGE = 1 << 3,         // above U+10FFFF
-    SURROGATE = 1 << 4,         // ED followed by A0 to BF
-    OVERLONG_2 = 1 << 5,        // C0 or C1
-    TOO_LARGE_1000 = 1 << 6,    // F5 and above, or F4 followed by 90 and above
-    OVERLONG_4 = 1 << 6,        // F0 followed by 80 to 8F
-    TWO_CONTS = 1 << 7,         // a continuation byte after a continuation byte
-    CARRY = TOO_SHORT | TOO_LONG | TWO_CONTS,    // the errors the predecessor's high nibble decides alone
-};
+static constexpr uint8_t TOO_SHORT = 1 << 0;         // a lead byte followed by a byte that does not continue it
+static constexpr uint8_t TOO_LONG = 1 << 1;          // a continuation byte after an ASCII byte
+static constexpr uint8_t OVERLONG_3 = 1 << 2;        // E0 followed by 80 to 9F
+static constexpr uint8_t TOO_LARGE = 1 << 3;         // above U+10FFFF
+static constexpr uint8_t SURROGATE = 1 << 4;         // ED followed by A0 to BF
+static constexpr uint8_t OVERLONG_2 = 1 << 5;        // C0 or C1
+static constexpr uint8_t TOO_LARGE_1000 = 1 << 6;    // F5 and above, or F4 followed by 90 and above
+static constexpr uint8_t OVERLONG_4 = 1 << 6;        // F0 followed by 80 to 8F
+static constexpr uint8_t TWO_CONTS = 1 << 7;         // a continuation byte after a continuation byte
+// The errors the predecessor's high nibble decides alone.
+static constexpr uint8_t CARRY = TOO_SHORT | TOO_LONG | TWO_CONTS;
 
 /** Keiser–Lemire's table by the high nibble of a byte's predecessor; internal to the target files. */
 const uint8_t FIRST_HIGH[16] = {

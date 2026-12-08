@@ -5,7 +5,7 @@
 source "$(dirname "$0")/lib.sh"
 
 # make test cannot see these in the tests' results. std::string's thin methods are written inline, so their copies
-# in its header are static inline, while reserve and append_growing, the growth path, are ordinary functions; the heap
+# in its header are static inline, while reserve and _append_growing, the growth path, are ordinary functions; the heap
 # test of the six methods on the fast path carries __builtin_expect, append tests its local four times and append_byte
 # once, and append stores the terminator before memcpy (docs/std/string.md).
 cat >copies.cove <<'COVE'
@@ -25,7 +25,7 @@ for method in make len capacity data data_mut as_str set_len append append_byte 
     grep -q "^\[\[maybe_unused\]\] static inline .*[ *]std__string__String__${method}__inline__(" c/std__string.cove.h
 done
 
-for function in reserve append_growing; do
+for function in reserve _append_growing; do
     grep -q "^struct std__error__Error std__string__String__${function}(" c/std__string.c
     test "$(grep -c "std__string__String__${function}__inline__" c/std__string.cove.h)" -eq 0
 done

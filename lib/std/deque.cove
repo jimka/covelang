@@ -4,7 +4,7 @@
 
 // std::deque: Deque<T>, a double-ended queue in one ring buffer from an allocator, whose capacity is a power of two so
 // that an index wraps with a mask; see the standard library reference, docs/std/deque.md in the Cove repository.
-// It grows through grow(), which takes and returns values; the pushes and reserve are `inline`, a hint (spec 8.5).
+// It grows through _grow(), which takes and returns values; the pushes and reserve are `inline`, a hint (spec 8.5).
 import std::libc::stddef { size_t };
 import std::error { Error };
 import std::mem { Allocator };
@@ -27,8 +27,8 @@ enum : size_t {
  * meaning, then the shorter run of a ring that wraps moves past the old end. On failure, the allocator's `Error`, with
  * `data` unchanged.
  */
-[[gnu::noinline]] (void *, size_t, size_t, Error) grow(const Allocator *alloc, void *data, size_t head, size_t len,
-                                                       size_t cap, size_t need, size_t size, size_t align) {
+[[gnu::noinline]] (void *, size_t, size_t, Error) _grow(const Allocator *alloc, void *data, size_t head, size_t len,
+                                                        size_t cap, size_t need, size_t size, size_t align) {
     // It takes and returns values and is never inlined, so a Deque's address never reaches it.
     if (need > PTRDIFF_MAX / size) {
         return data, head, cap, (Error){ error::OUT_OF_MEMORY, error::STD };
@@ -81,7 +81,7 @@ enum : size_t {
  * Rotates the `total` bytes at `p` left by `left` bytes in place, by swapping blocks (Gries and Mills): each step swaps
  * the shorter part with the end of the other, which leaves it in its place. For make_contiguous.
  */
-void rotate_bytes(unsigned char *p, size_t left, size_t total) {
+void _rotate_bytes(unsigned char *p, size_t left, size_t total) {
     size_t a = left;            // the bytes of the part A that is to go last
     size_t b = total - left;    // the bytes of the part B that is to go first, right after p
 
@@ -171,8 +171,8 @@ impl<T> Deque<T> {
             return (Error){};
         }
 
-        void *data, size_t head, size_t cap, Error e = grow(self._alloc, self._data, self._head, self._len, self._cap,
-                                                            n, sizeof(T), alignof(T));
+        void *data, size_t head, size_t cap, Error e = _grow(self._alloc, self._data, self._head, self._len, self._cap,
+                                                             n, sizeof(T), alignof(T));
 
         if (e.failed()) {
             return e;
@@ -310,7 +310,7 @@ impl<T> Deque<T> {
             } else {
                 // FG.ABCDE becomes .FGABCDE, then .ABCDEFG: the back run moves next to the front run, and the two swap
                 memmove(d + spare, d, back * sizeof(T));
-                rotate_bytes((unsigned char *)(d + spare), back * sizeof(T), self._len * sizeof(T));
+                _rotate_bytes((unsigned char *)(d + spare), back * sizeof(T), self._len * sizeof(T));
                 self._head = spare;
             }
         }

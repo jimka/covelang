@@ -90,14 +90,14 @@ impl Arena {
         *self = (Arena){};
     }
 
-    /** The top, 8-aligned, after moving it by size rounded up to 8; aborts through overrun when size does not fit. */
+    /** The top, 8-aligned, after moving it by size rounded up to 8; aborts through _overrun when size does not fit. */
     inline void *alloc(size_t size) {
         char *p = self._top;
         assert(p <= self._end);    // a top past the end, from a reset to another arena's mark; debug builds only
 
         // _end - p is a multiple of 8, so a size that fits still fits once rounded up, and the add cannot overflow.
         if (size > (size_t)(self._end - p)) {
-            self.overrun(1, size, ALIGNMENT);
+            self._overrun(1, size, ALIGNMENT);
         }
 
         self._top = p + ((size + ALIGNMENT - 1) & ~(ALIGNMENT - 1));
@@ -110,15 +110,15 @@ impl Arena {
 
     /**
      * alloc(size) after moving the top to a multiple of align, a power of two, when align is above ALIGNMENT; aborts
-     * through overrun when the skip and size together do not fit.
+     * through _overrun when the skip and size together do not fit.
      */
     inline void *alloc_aligned(size_t size, size_t align) {
         if (align > ALIGNMENT) {
             size_t skip = -(uintptr_t)self._top & (align - 1);
             size_t room = (size_t)(self._end - self._top);
 
-            if (skip > room || size > room - skip) {    // before the top moves, so overrun reports the room as it was
-                self.overrun(1, size, align);
+            if (skip > room || size > room - skip) {    // before the top moves, so _overrun reports the room as it was
+                self._overrun(1, size, align);
             }
 
             self._top += skip;
@@ -131,12 +131,12 @@ impl Arena {
     T *make<T>() { return self.alloc_aligned(sizeof(T), alignof(T)); }
 
     /**
-     * Room for n uninitialized values of T, aligned for T; aborts through overrun when they do not fit, n * sizeof(T)
+     * Room for n uninitialized values of T, aligned for T; aborts through _overrun when they do not fit, n * sizeof(T)
      * past PTRDIFF_MAX included. For n of 0, the top, which the next allocation also returns.
      */
     T *make_n<T>(size_t n) {
         if (n > (size_t)PTRDIFF_MAX / sizeof(T)) {    // a constant per T; above it n * sizeof(T) could wrap
-            self.overrun(n, sizeof(T), alignof(T));
+            self._overrun(n, sizeof(T), alignof(T));
         }
 
         return self.alloc_aligned(n * sizeof(T), alignof(T));
@@ -158,10 +158,10 @@ impl Arena {
 
     /**
      * Internal: prints a request of count values of size bytes, aligned to align, and the room left, then aborts; what
-     * the allocating methods call when a request does not fit. Exported, since their inline and generic copies call
-     * it (spec 7.5).
+     * the allocating methods call when a request does not fit. Named with '_', since their inline and generic copies
+     * call it (spec 7.5).
      */
-    [[noreturn]] void overrun(size_t count, size_t size, size_t align) const {
+    [[noreturn]] void _overrun(size_t count, size_t size, size_t align) const {
         fflush(stdout);
 
         if (count == 1) {
@@ -279,14 +279,14 @@ impl<T> Builder<T> {
     size_t len() const { return self._len; }
 
     /**
-     * Appends x; aborts through the arena's overrun when x does not fit. Only debug builds check that nothing else was
+     * Appends x; aborts through the arena's _overrun when x does not fit. Only debug builds check that nothing else was
      * allocated since start.
      */
     void push(T x) {
         assert(self._arena._top == (char *)self._data);    // nothing else allocated since start; debug builds only
 
         if (self._len == self._cap) {
-            self._arena.overrun(self._len + 1, sizeof(T), alignof(T));
+            self._arena._overrun(self._len + 1, sizeof(T), alignof(T));
         }
 
         self._data[self._len++] = x;

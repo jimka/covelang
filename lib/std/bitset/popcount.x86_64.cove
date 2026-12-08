@@ -17,19 +17,18 @@ import c "immintrin.h" { __m512i };
 // Importers get size_t, popcount::uint64_t and Slice, the types of count's parameter and result.
 export { size_t, stdint::uint64_t, Slice };
 
-enum : size_t {
-    LANES = 4,              // words per vector: 32 bytes, one AVX2 register or two SSE2 ones
-    BLOCK = 16 * LANES,     // words Harley–Seal takes a step: 16 vectors, which the adders fold into one of weight 16
-};
+static constexpr size_t LANES = 4;    // words per vector: 32 bytes, one AVX2 register or two SSE2 ones
+// Words Harley–Seal takes a step: 16 vectors, which the adders fold into one of weight 16.
+static constexpr size_t BLOCK = 16 * LANES;
 
 /**
  * The kernels `count` chooses from, narrowest first, so a wider kernel compares greater; this file's own, not the
  * leaf's API.
  */
-enum Kernel {
-    KERNEL_SSE2,         // Harley–Seal in SSE2 pairs: every x86-64 processor
-    KERNEL_AVX2,         // Harley–Seal in AVX2 registers
-    KERNEL_VPOPCNTDQ,    // AVX-512's vpopcntq, eight words an instruction
+enum _Kernel {
+    _KERNEL_SSE2,         // Harley–Seal in SSE2 pairs: every x86-64 processor
+    _KERNEL_AVX2,         // Harley–Seal in AVX2 registers
+    _KERNEL_VPOPCNTDQ,    // AVX-512's vpopcntq, eight words an instruction
 };
 
 #if defined(__AVX512VPOPCNTDQ__) && defined(__AVX512F__)
@@ -37,13 +36,13 @@ enum Kernel {
  * The widest kernel the build's flags enable: AVX-512 VPOPCNTDQ (-mavx512vpopcntdq, -march=znver4), the widest this
  * file has, which no -march=x86-64-vN level enables, so a processor without it cannot run this build.
  */
-static constexpr Kernel FLAGS_KERNEL = KERNEL_VPOPCNTDQ;
+static constexpr _Kernel FLAGS_KERNEL = _KERNEL_VPOPCNTDQ;
 #elif defined(__AVX2__)
 /** The widest kernel the build's flags enable: AVX2 (-march=x86-64-v3 or later), without VPOPCNTDQ. */
-static constexpr Kernel FLAGS_KERNEL = KERNEL_AVX2;
+static constexpr _Kernel FLAGS_KERNEL = _KERNEL_AVX2;
 #else
 /** The widest kernel the build's flags enable: SSE2, every x86-64 processor's, as they do not enable AVX2. */
-static constexpr Kernel FLAGS_KERNEL = KERNEL_SSE2;
+static constexpr _Kernel FLAGS_KERNEL = _KERNEL_SSE2;
 #endif
 
 /**
@@ -51,15 +50,15 @@ static constexpr Kernel FLAGS_KERNEL = KERNEL_SSE2;
  * COVE_STD_NO_RUNTIME_SIMD; else the widest this processor runs, read from the features the runtime library reads once
  * at startup, so each call costs a few loads and tests. A processor that runs the build has at least the flags' kernel.
  */
-static inline Kernel kernel_kind() {
+static inline _Kernel kernel_kind() {
 #if (defined(__AVX512VPOPCNTDQ__) && defined(__AVX512F__)) || defined(COVE_STD_NO_RUNTIME_SIMD)
     return FLAGS_KERNEL;
 #else
     if (__builtin_cpu_supports("avx512vpopcntdq")) {
-        return KERNEL_VPOPCNTDQ;
+        return _KERNEL_VPOPCNTDQ;
     }
 
-    return __builtin_cpu_supports("avx2") ? KERNEL_AVX2 : FLAGS_KERNEL;
+    return __builtin_cpu_supports("avx2") ? _KERNEL_AVX2 : FLAGS_KERNEL;
 #endif
 }
 
@@ -164,11 +163,11 @@ static size_t count_sse2(const uint64_t *words, size_t n) { return harley_seal(w
 /** The set bits of `words`, whose data need only uint64_t's alignment, by `kernel_kind()`'s kernel. */
 size_t count(Slice<const uint64_t> words) {
     switch (kernel_kind()) {
-    case KERNEL_VPOPCNTDQ:
+    case _KERNEL_VPOPCNTDQ:
         return count_vpopcntdq(words.data, words.len);
-    case KERNEL_AVX2:
+    case _KERNEL_AVX2:
         return count_avx2(words.data, words.len);
-    case KERNEL_SSE2:
+    case _KERNEL_SSE2:
         return count_sse2(words.data, words.len);
     }
 

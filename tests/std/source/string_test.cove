@@ -963,7 +963,7 @@ static Arena fresh_arena() {
 
     // To twice the capacity of 40, rounded up to 87.
     test::succeeded(s.reserve(40));
-    test::succeeded(s.append_growing("x"));
+    test::succeeded(s._append_growing("x"));
     test::equal_c_text(s.data(), "x");
     test::equal<size_t>(s.len(), 1);
     test::equal<size_t>(s.capacity(), 87);

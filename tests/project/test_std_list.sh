@@ -5,7 +5,7 @@
 source "$(dirname "$0")/lib.sh"
 
 # std::list's push and reserve are written inline, so their copies carry the hint (spec 8.5): without it, gcc -O2 calls
-# them out of line and the list's address escapes into them. grow, the growth path, is never inlined. make test
+# them out of line and the list's address escapes into them. _grow, the growth path, is never inlined. make test
 # cannot see either in the tests' results.
 cat >copies.cove <<'COVE'
 import std::list { List, SmallList, Cap4 };
@@ -26,7 +26,7 @@ for function in List__push List__reserve SmallList__push SmallList__reserve; do
     grep -q "^\[\[maybe_unused\]\] static inline struct std__error__Error std__list__${function}__int" c/copies.c
 done
 
-grep -q '^\[\[gnu::noinline\]\] struct std__list__grow__ret std__list__grow(' c/std__list.c
+grep -q '^\[\[gnu::noinline\]\] struct std__list___grow__ret std__list___grow(' c/std__list.c
 
 # at(len()) is caught by an assert, which NDEBUG removes. The program imports only std::list, which passes on size_t.
 for case in 'List<int>:103' 'SmallList<int, Cap8>:349'; do

@@ -2,7 +2,7 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::ordered: OrderedMap<K, V> and OrderedSet<K>, kept in key order by one B-tree, Tree, which they share; see the
+// std::ordered: OrderedMap<K, V> and OrderedSet<K>, kept in key order by one B-tree, _Tree, which they share; see the
 // standard library reference, docs/std/ordered.md in the Cove repository. Keys need ops::Ord.
 import std::libc::stddef { size_t };
 import std::error { Error };
@@ -14,42 +14,44 @@ import std::libc::string;
 // Importers get size_t, and ordered::Error, the result of every insert, with its methods.
 export { size_t, Error };
 
-enum : size_t {
-    NODE_BYTES = 512,    // internal: a leaf's size, its header and slots; an inner node adds its edges
-    MIN_SLOTS = 3,       // internal: the fewest slots of a node, so both halves of a split hold a slot
-    MAX_HEIGHT = 64,     // internal: more levels than a tree of SIZE_MAX slots has, each inner node having 2 edges
-};
+// A leaf's size, its header and slots; an inner node adds its edges.
+static constexpr size_t NODE_BYTES = 512;
+// The fewest slots of a node, so both halves of a split hold a slot.
+static constexpr size_t MIN_SLOTS = 3;
+// More levels than a tree of SIZE_MAX slots has, each inner node having 2 edges.
+static constexpr size_t MAX_HEIGHT = 64;
 
-// Internal: the nodes and the tree that OrderedMap and OrderedSet share, exported because their copies use them
+// Internal: the nodes and the tree that OrderedMap and OrderedSet share, named with '_' since their copies use them
 // (spec 8.1).
 
 /** The start of every node, leaf or inner. Internal to ordered maps and sets. */
-struct Head {
-    Head *parent;    // the inner node above, null at the root
-    uint16_t len;    // the slots in use
-    uint16_t at;     // this node's edge in its parent
-    bool leaf;       // whether the node is a leaf, which has no edges
+struct _Head {
+    _Head *parent;    // the inner node above, null at the root
+    uint16_t len;     // the slots in use
+    uint16_t at;      // this node's edge in its parent
+    bool leaf;        // whether the node is a leaf, which has no edges
 }
 
-/** A leaf: its head and `Head::cap<S>()` slots. Internal to ordered maps and sets. */
-struct Node<S> {
-    Head head;    // first, so a Head * is a Node<S> *
+/** A leaf: its head and `_Head::cap<S>()` slots. Internal to ordered maps and sets. */
+struct _Node<S> {
+    _Head head;    // first, so a _Head * is a _Node<S> *
     /** The slots; the first `head.len` are in use, in key order. */
-    S slots[(NODE_BYTES - sizeof(Head)) / sizeof(S) < MIN_SLOTS ? MIN_SLOTS : (NODE_BYTES - sizeof(Head)) / sizeof(S)];
+    S slots[(NODE_BYTES - sizeof(_Head)) / sizeof(S) < MIN_SLOTS ? MIN_SLOTS
+            : (NODE_BYTES - sizeof(_Head)) / sizeof(S)];
 }
 
 /** An inner node: a leaf's fields and one more edge than slots. Internal to ordered maps and sets. */
-struct Inner<S> {
-    Node<S> node;    // first, so a Head * is an Inner<S> *
+struct _Inner<S> {
+    _Node<S> node;    // first, so a _Head * is an _Inner<S> *
     /** The edges, one more than the slots in use: `edges[i]` holds the keys before `slots[i]`. */
-    Head *edges[(NODE_BYTES - sizeof(Head)) / sizeof(S) < MIN_SLOTS ? MIN_SLOTS + 1
-                : (NODE_BYTES - sizeof(Head)) / sizeof(S) + 1];
+    _Head *edges[(NODE_BYTES - sizeof(_Head)) / sizeof(S) < MIN_SLOTS ? MIN_SLOTS + 1
+                : (NODE_BYTES - sizeof(_Head)) / sizeof(S) + 1];
 }
 
-impl Head {
-    /** The slots of a node of `S`, the length of `Node<S>::slots`. Internal to ordered maps and sets. */
+impl _Head {
+    /** The slots of a node of `S`, the length of `_Node<S>::slots`. Internal to ordered maps and sets. */
     static inline size_t cap<S>() {
-        size_t fit = (NODE_BYTES - sizeof(Head)) / sizeof(S);
+        size_t fit = (NODE_BYTES - sizeof(_Head)) / sizeof(S);
 
         return fit < MIN_SLOTS ? MIN_SLOTS : fit;
     }
@@ -58,14 +60,14 @@ impl Head {
     static inline size_t min_len<S>() { return (Self::cap<S>() - 1) / 2; }
 
     /** The node's slots. Internal to ordered maps and sets. */
-    inline S *slots<S>() { return ((Node<S> *)(void *)self).slots; }
+    inline S *slots<S>() { return ((_Node<S> *)(void *)self).slots; }
 
     /** An inner node's edges. Internal to ordered maps and sets. */
-    inline Head **edges<S>() { return ((Inner<S> *)(void *)self).edges; }
+    inline _Head **edges<S>() { return ((_Inner<S> *)(void *)self).edges; }
 
     /** Points the edges from `from` on back at this node, each with its index. Internal to ordered maps and sets. */
     inline void adopt<S>(size_t from) {
-        Head **e = self.edges<S>();
+        _Head **e = self.edges<S>();
 
         for (size_t k = from; k <= self.len; k++) {
             e[k].parent = self;
@@ -93,15 +95,15 @@ impl Head {
      * Puts `*item` at slot `i` of a node with room, and in an inner node `edge` after it. Internal to ordered maps and
      * sets.
      */
-    inline void put<S>(size_t i, const S *item, Head *edge) {
+    inline void put<S>(size_t i, const S *item, _Head *edge) {
         S *s = self.slots<S>();
         memmove(&s[i + 1], &s[i], (self.len - i) * sizeof(S));
         s[i] = *item;
         self.len++;
 
         if (!self.leaf) {
-            Head **e = self.edges<S>();
-            memmove(&e[i + 2], &e[i + 1], (self.len - 1 - i) * sizeof(Head *));
+            _Head **e = self.edges<S>();
+            memmove(&e[i + 2], &e[i + 1], (self.len - 1 - i) * sizeof(_Head *));
             e[i + 1] = edge;
             self.adopt<S>(i + 1);
         }
@@ -114,14 +116,14 @@ impl Head {
  * key, `remove` or `free`.
  */
 struct Iter<E> {
-    Head *_node;    // the node of the next slot; null at the end
-    size_t _at;     // the next slot's index, or the node's length, to go up first
+    _Head *_node;    // the node of the next slot; null at the end
+    size_t _at;      // the next slot's index, or the node's length, to go up first
 }
 
 impl<E> Iter<E> {
     /** The next slot's address, or null after the last. O(1) on average, a step up or down the tree at a node's end. */
     inline E *next() {
-        Head *h = self._node;
+        _Head *h = self._node;
         size_t i = self._at;
 
         if (h == nullptr) {
@@ -139,16 +141,16 @@ impl<E> Iter<E> {
             h = h.parent;
         }
 
-        // Addresses from offsets, as `E` is `const S` in a read-only walk and the node a Node<S>.
-        E *slot = (E *)(void *)((char *)h + offsetof(Node<E>, slots)) + i;
+        // Addresses from offsets, as `E` is `const S` in a read-only walk and the node a _Node<S>.
+        E *slot = (E *)(void *)((char *)h + offsetof(_Node<E>, slots)) + i;
 
         if (h.leaf) {
             i++;
         } else {    // the next is the first slot of the leftmost leaf under the edge after this slot
-            h = ((Head **)(void *)((char *)h + offsetof(Inner<E>, edges)))[i + 1];
+            h = ((_Head **)(void *)((char *)h + offsetof(_Inner<E>, edges)))[i + 1];
 
             while (!h.leaf) {
-                h = ((Head **)(void *)((char *)h + offsetof(Inner<E>, edges)))[0];
+                h = ((_Head **)(void *)((char *)h + offsetof(_Inner<E>, edges)))[0];
             }
 
             i = 0;
@@ -166,36 +168,36 @@ impl<E> Iter<E> {
  * The B-tree of an OrderedMap or an OrderedSet: nodes of slots of the caller's type `S`, its key first. Its functions
  * are generic over `S`, and those that compare keys over `K` too. Internal to ordered maps and sets.
  */
-struct Tree {
-    Head *root;               // null until the first insert
-    size_t len;               // the slots in use
-    const Allocator *alloc;   // where nodes come from; null for mem::heap
+struct _Tree {
+    _Head *root;               // null until the first insert
+    size_t len;                // the slots in use
+    const Allocator *alloc;    // where nodes come from; null for mem::heap
 }
 
-impl Tree {
+impl _Tree {
     /** A new empty leaf or inner node, or null and the `Error`. Internal to ordered maps and sets. */
-    (Head *, Error) make_node<S>(bool leaf) {
+    (_Head *, Error) make_node<S>(bool leaf) {
         void *block, Error e =
-            (self.alloc ?? &mem::heap).allocate(leaf ? sizeof(Node<S>) : sizeof(Inner<S>), alignof(Inner<S>));
+            (self.alloc ?? &mem::heap).allocate(leaf ? sizeof(_Node<S>) : sizeof(_Inner<S>), alignof(_Inner<S>));
 
         if (e.failed()) {
             return nullptr, e;
         }
 
-        Head *h = block;
-        *h = (Head){ .leaf = leaf };
+        _Head *h = block;
+        *h = (_Head){ .leaf = leaf };
 
         return h, e;
     }
 
     /** Gives node `h` back. Internal to ordered maps and sets. */
-    void drop<S>(Head *h) {
-        (self.alloc ?? &mem::heap).free(h, h.leaf ? sizeof(Node<S>) : sizeof(Inner<S>), alignof(Inner<S>));
+    void drop<S>(_Head *h) {
+        (self.alloc ?? &mem::heap).free(h, h.leaf ? sizeof(_Node<S>) : sizeof(_Inner<S>), alignof(_Inner<S>));
     }
 
     /** The slot of the key equal to `*key`, or null. Internal to ordered maps and sets. */
     inline S *find<S, K: ops::Ord>(const K *key) const {
-        Head *h = self.root;
+        _Head *h = self.root;
 
         while (h != nullptr) {
             size_t at, bool found = h.search<S, K>(key);
@@ -212,7 +214,7 @@ impl Tree {
 
     /** A walk from the first slot whose key is not less than `*key`. Internal to ordered maps and sets. */
     inline Iter<E> seek<S, E, K: ops::Ord>(const K *key) const {
-        Head *h = self.root;
+        _Head *h = self.root;
 
         while (h != nullptr) {
             size_t at, bool found = h.search<S, K>(key);
@@ -229,7 +231,7 @@ impl Tree {
 
     /** A walk from the first slot. Internal to ordered maps and sets. */
     inline Iter<E> iter<S, E>() const {
-        Head *h = self.root;
+        _Head *h = self.root;
 
         while (h != nullptr && !h.leaf) {
             h = h.edges<S>()[0];
@@ -240,7 +242,7 @@ impl Tree {
 
     /** The last slot, or null. Internal to ordered maps and sets. */
     inline S *last<S>() const {
-        Head *h = self.root;
+        _Head *h = self.root;
 
         while (h != nullptr && !h.leaf) {
             h = h.edges<S>()[h.len];
@@ -254,7 +256,7 @@ impl Tree {
      * failure, null, false and the `Error`, the tree unchanged. Internal to ordered maps and sets.
      */
     inline (S *, bool, Error) insert<S, K: ops::Ord>(const K *key) {
-        Head *h = self.root;
+        _Head *h = self.root;
         size_t i = 0;
 
         while (h != nullptr) {
@@ -273,7 +275,7 @@ impl Tree {
             h = h.edges<S>()[at];
         }
 
-        if (h == nullptr || h.len == Head::cap<S>()) {
+        if (h == nullptr || h.len == _Head::cap<S>()) {
             S *slot, Error e = self.grow<S, K>(h, i, key);
 
             return slot, false, e;
@@ -291,7 +293,7 @@ impl Tree {
      * Frees the nodes of `fresh`, insert's when one it needed could not be had, and returns `e`. Internal to ordered
      * maps and sets.
      */
-    Error undo<S>(Slice<Head *> fresh, Error e) {
+    Error undo<S>(Slice<_Head *> fresh, Error e) {
         for (size_t k = 0; k < fresh.len; k++) {
             self.drop<S>(fresh.data[k]);
         }
@@ -304,16 +306,16 @@ impl Tree {
      * that a failure leaves the tree unchanged, then each full node from `h` up is split, its middle slot going up.
      * Internal to ordered maps and sets.
      */
-    [[gnu::noinline]] (S *, Error) grow<S, K: ops::Ord>(Head *h, size_t i, const K *key) {
-        Head *fresh[MAX_HEIGHT + 1];
+    [[gnu::noinline]] (S *, Error) grow<S, K: ops::Ord>(_Head *h, size_t i, const K *key) {
+        _Head *fresh[MAX_HEIGHT + 1];
         size_t need = 0;
 
         // A node for each full node from h up, of its kind, and a new root above a full root.
-        for (Head *n = h;; n = n.parent) {
-            Head *made, Error e = self.make_node<S>(n == nullptr || n.leaf);
+        for (_Head *n = h;; n = n.parent) {
+            _Head *made, Error e = self.make_node<S>(n == nullptr || n.leaf);
 
             if (e.failed()) {
-                return nullptr, self.undo<S>((Slice<Head *>){ fresh, need }, e);
+                return nullptr, self.undo<S>((Slice<_Head *>){ fresh, need }, e);
             }
 
             fresh[need] = made;
@@ -324,10 +326,10 @@ impl Tree {
             }
 
             if (n.parent == nullptr) {
-                Head *top, Error e2 = self.make_node<S>(false);
+                _Head *top, Error e2 = self.make_node<S>(false);
 
                 if (e2.failed()) {
-                    return nullptr, self.undo<S>((Slice<Head *>){ fresh, need }, e2);
+                    return nullptr, self.undo<S>((Slice<_Head *>){ fresh, need }, e2);
                 }
 
                 fresh[need] = top;
@@ -336,7 +338,7 @@ impl Tree {
                 break;
             }
 
-            if (n.parent.len < Head::cap<S>()) {
+            if (n.parent.len < _Head::cap<S>()) {
                 break;
             }
         }
@@ -353,24 +355,24 @@ impl Tree {
         }
 
         S *slot = nullptr;    // where the key went, in the first split
-        Head *edge = nullptr;
-        size_t mid = Head::cap<S>() / 2;
+        _Head *edge = nullptr;
+        size_t mid = _Head::cap<S>() / 2;
 
         for (size_t k = 0;; k++) {
             // Split h: its middle slot goes up, the slots and edges after it to a new node on its right.
-            Head *right = fresh[k];
+            _Head *right = fresh[k];
             S *s = h.slots<S>();
             S median = s[mid];
-            right.len = (uint16_t)(Head::cap<S>() - mid - 1);
+            right.len = (uint16_t)(_Head::cap<S>() - mid - 1);
             memcpy(right.slots<S>(), &s[mid + 1], right.len * sizeof(S));
 
             if (!h.leaf) {
-                memcpy(right.edges<S>(), &h.edges<S>()[mid + 1], (right.len + 1) * sizeof(Head *));
+                memcpy(right.edges<S>(), &h.edges<S>()[mid + 1], (right.len + 1) * sizeof(_Head *));
                 right.adopt<S>(0);
             }
 
             h.len = (uint16_t)mid;
-            Head *into = i <= mid ? h : right;
+            _Head *into = i <= mid ? h : right;
             size_t j = i <= mid ? i : i - mid - 1;
             into.put<S>(j, &item, edge);
             slot = slot ?? &into.slots<S>()[j];
@@ -378,7 +380,7 @@ impl Tree {
             edge = right;
 
             if (h.parent == nullptr) {    // a new root over h and right
-                Head *top = fresh[k + 1];
+                _Head *top = fresh[k + 1];
                 top.slots<S>()[0] = item;
                 top.len = 1;
                 top.edges<S>()[0] = h;
@@ -392,7 +394,7 @@ impl Tree {
             i = h.at;
             h = h.parent;
 
-            if (h.len < Head::cap<S>()) {
+            if (h.len < _Head::cap<S>()) {
                 h.put<S>(i, &item, edge);
 
                 return slot, (Error){};
@@ -405,7 +407,7 @@ impl Tree {
      * Internal to ordered maps and sets.
      */
     (S, bool) remove<S, K: ops::Ord>(const K *key) {
-        Head *h = self.root;
+        _Head *h = self.root;
         size_t at = 0;
 
         for (;;) {
@@ -430,7 +432,7 @@ impl Tree {
 
         // An inner slot takes its predecessor, the last slot of the rightmost leaf under its left edge.
         if (!h.leaf) {
-            Head *leaf = h.edges<S>()[at];
+            _Head *leaf = h.edges<S>()[at];
 
             while (!leaf.leaf) {
                 leaf = leaf.edges<S>()[leaf.len];
@@ -446,7 +448,7 @@ impl Tree {
         h.len--;
         self.len--;
 
-        if (h.len < Head::min_len<S>() && h.parent != nullptr) {
+        if (h.len < _Head::min_len<S>() && h.parent != nullptr) {
             self.rebalance<S>(h);
         }
 
@@ -454,30 +456,30 @@ impl Tree {
     }
 
     /**
-     * Refills node `h`, below the root and short of `Head::min_len`, with a slot of a sibling through their parent, or
+     * Refills node `h`, below the root and short of `_Head::min_len`, with a slot of a sibling through their parent, or
      * merges it with a sibling and refills the parent in turn; a root left without slots gives way to its one edge.
      * Internal to ordered maps and sets.
      */
-    [[gnu::noinline]] void rebalance<S>(Head *h) {
-        size_t min = Head::min_len<S>();
+    [[gnu::noinline]] void rebalance<S>(_Head *h) {
+        size_t min = _Head::min_len<S>();
 
         while (h.parent != nullptr && h.len < min) {
-            Head *p = h.parent;
-            Head **pe = p.edges<S>();
+            _Head *p = h.parent;
+            _Head **pe = p.edges<S>();
             S *ps = p.slots<S>();
             size_t at = h.at;
             S *s = h.slots<S>();
 
             if (at > 0 && pe[at - 1].len > min) {    // the left sibling's last slot goes up, the separator down
-                Head *l = pe[at - 1];
+                _Head *l = pe[at - 1];
                 memmove(&s[1], &s[0], h.len * sizeof(S));
                 s[0] = ps[at - 1];
                 ps[at - 1] = l.slots<S>()[l.len - 1];
                 h.len++;
 
                 if (!h.leaf) {
-                    Head **e = h.edges<S>();
-                    memmove(&e[1], &e[0], h.len * sizeof(Head *));
+                    _Head **e = h.edges<S>();
+                    memmove(&e[1], &e[0], h.len * sizeof(_Head *));
                     e[0] = l.edges<S>()[l.len];
                     h.adopt<S>(0);
                 }
@@ -488,7 +490,7 @@ impl Tree {
             }
 
             if (at < p.len && pe[at + 1].len > min) {    // the right sibling's first slot goes up, the separator down
-                Head *r = pe[at + 1];
+                _Head *r = pe[at + 1];
                 S *rs = r.slots<S>();
                 s[h.len] = ps[at];
                 ps[at] = rs[0];
@@ -497,10 +499,10 @@ impl Tree {
                 memmove(&rs[0], &rs[1], r.len * sizeof(S));
 
                 if (!h.leaf) {
-                    Head **re = r.edges<S>();
+                    _Head **re = r.edges<S>();
                     h.edges<S>()[h.len] = re[0];
                     h.adopt<S>(h.len);
-                    memmove(&re[0], &re[1], (r.len + 1) * sizeof(Head *));
+                    memmove(&re[0], &re[1], (r.len + 1) * sizeof(_Head *));
                     r.adopt<S>(0);
                 }
 
@@ -509,8 +511,8 @@ impl Tree {
 
             // The left node of h and a sibling takes the separator and the right node's slots and edges.
             size_t k = at > 0 ? at - 1 : at;
-            Head *l = pe[k];
-            Head *r = pe[k + 1];
+            _Head *l = pe[k];
+            _Head *r = pe[k + 1];
             S *ls = l.slots<S>();
             size_t from = l.len + 1;
             ls[l.len] = ps[k];
@@ -518,12 +520,12 @@ impl Tree {
             l.len = (uint16_t)(from + r.len);
 
             if (!l.leaf) {
-                memcpy(&l.edges<S>()[from], r.edges<S>(), (r.len + 1) * sizeof(Head *));
+                memcpy(&l.edges<S>()[from], r.edges<S>(), (r.len + 1) * sizeof(_Head *));
                 l.adopt<S>(from);
             }
 
             memmove(&ps[k], &ps[k + 1], (p.len - k - 1) * sizeof(S));
-            memmove(&pe[k + 1], &pe[k + 2], (p.len - k - 1) * sizeof(Head *));
+            memmove(&pe[k + 1], &pe[k + 2], (p.len - k - 1) * sizeof(_Head *));
             p.len--;
             p.adopt<S>(k + 1);
             self.drop<S>(r);
@@ -538,7 +540,7 @@ impl Tree {
     }
 
     /** Gives back node `h` and every node under it. Internal to ordered maps and sets. */
-    void drop_all<S>(Head *h) {
+    void drop_all<S>(_Head *h) {
         if (!h.leaf) {
             for (size_t k = 0; k <= h.len; k++) {
                 self.drop_all<S>(h.edges<S>()[k]);
@@ -554,7 +556,7 @@ impl Tree {
             self.drop_all<S>(self.root);
         }
 
-        *self = (Tree){ .alloc = self.alloc };
+        *self = (_Tree){ .alloc = self.alloc };
     }
 }
 
@@ -573,7 +575,7 @@ struct Entry<K, V> {
  * compares neither less, equal nor greater, as a NaN, may not be found again.
  */
 struct OrderedMap<K: ops::Ord, V> {
-    Tree _tree;    // the nodes, each slot an Entry<K, V>, the count and the allocator
+    _Tree _tree;    // the nodes, each slot an Entry<K, V>, the count and the allocator
 }
 
 impl<K: ops::Ord, V> OrderedMap<K, V> {
@@ -675,7 +677,7 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
  * is empty and allocates from `mem::heap`; an OrderedSet has one owner, since a copy shares its nodes.
  */
 struct OrderedSet<K: ops::Ord> {
-    Tree _tree;    // the nodes, each slot a K, the count and the allocator
+    _Tree _tree;    // the nodes, each slot a K, the count and the allocator
 }
 
 impl<K: ops::Ord> OrderedSet<K> {

@@ -5,7 +5,7 @@
 // std::ordered (docs/std/ordered.md): OrderedMap<K, V> and OrderedSet<K> on the heap and from a counting allocator
 // that can fail, their order on ints, strings and a key type of the caller's, walks from a key, random models checked
 // node by node, alignment, and lookup and walk benchmarks against std::map's Map.
-import std::ordered { OrderedMap, OrderedSet, Entry, Head };
+import std::ordered { OrderedMap, OrderedSet, Entry, _Head };
 import std::map { Map };
 import std::ops;
 import std::error { Error, OUT_OF_MEMORY };
@@ -148,14 +148,14 @@ static uint64_t next() {
 
 /**
  * Checks node `h` and every node under it: its parent link and its place among its parent's edges, at most
- * `Head::cap<S>()` slots and, below the root, at least `Head::min_len<S>()`, and every leaf at the same depth. Returns
- * the depth of its leaves below it.
+ * `_Head::cap<S>()` slots and, below the root, at least `_Head::min_len<S>()`, and every leaf at the same depth.
+ * Returns the depth of its leaves below it.
  */
-static size_t check_node<S>(Head *h, Head *parent, size_t at) {
+static size_t check_node<S>(_Head *h, _Head *parent, size_t at) {
     test::check(h.parent == parent);
     test::check(parent == nullptr || h.at == at);
-    test::check(parent == nullptr || h.len >= Head::min_len<S>());
-    test::check(h.len <= Head::cap<S>());
+    test::check(parent == nullptr || h.len >= _Head::min_len<S>());
+    test::check(h.len <= _Head::cap<S>());
 
     if (h.leaf) {
         return 0;
@@ -173,7 +173,7 @@ static size_t check_node<S>(Head *h, Head *parent, size_t at) {
 }
 
 /** Checks the whole tree of slots of `S` under `root`, if there is one. */
-static void check_tree<S>(Head *root) {
+static void check_tree<S>(_Head *root) {
     if (root != nullptr) {
         (void)check_node<S>(root, nullptr, 0);
     }
@@ -483,12 +483,12 @@ static int model_from(int from) {
 }
 
 [[test]] void a_wide_key_fills_nodes_of_three() {
-    test::equal<size_t>(Head::cap<Wide>(), 3);
-    test::equal<size_t>(Head::min_len<Wide>(), 1);
-    test::equal<size_t>(Head::cap<Entry<uint64_t, uint64_t>>(), 31);
-    test::equal<size_t>(Head::cap<Entry<Str, uint64_t>>(), 20);
-    test::equal<size_t>(Head::cap<uint64_t>(), 62);
-    test::equal<size_t>(Head::cap<Entry<int, int>>(), 62);
+    test::equal<size_t>(_Head::cap<Wide>(), 3);
+    test::equal<size_t>(_Head::min_len<Wide>(), 1);
+    test::equal<size_t>(_Head::cap<Entry<uint64_t, uint64_t>>(), 31);
+    test::equal<size_t>(_Head::cap<Entry<Str, uint64_t>>(), 20);
+    test::equal<size_t>(_Head::cap<uint64_t>(), 62);
+    test::equal<size_t>(_Head::cap<Entry<int, int>>(), 62);
 }
 
 [[test]] void keeps_a_set_of_wide_keys_whole_through_a_random_model() {

@@ -357,12 +357,12 @@ static SegmentedList<int> zero_to(size_t n) {
     Allocator counted = { &counter, &counted_functions };
 
     // 4-byte elements start at 16 per shelf, 2^4, so shelf 61 would hold 2^65.
-    List<void *> a, Error e = list::add_shelf(nullptr, 61, 0, &counted, 4, 4);
+    List<void *> a, Error e = list::_add_shelf(nullptr, 61, 0, &counted, 4, 4);
     test::check(e.is(OUT_OF_MEMORY, STD));
     test::equal<size_t>(a.len(), 61);
 
     // One element of 2^63 bytes is more than PTRDIFF_MAX.
-    List<void *> b, Error f = list::add_shelf(nullptr, 0, 0, &counted, (size_t)1 << 63, 1);
+    List<void *> b, Error f = list::_add_shelf(nullptr, 0, 0, &counted, (size_t)1 << 63, 1);
     test::check(f.is(OUT_OF_MEMORY, STD));
     test::equal<size_t>(b.len(), 0);
     test::equal<int>(counter.blocks, 0);

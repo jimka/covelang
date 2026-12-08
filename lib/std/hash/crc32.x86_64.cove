@@ -23,27 +23,31 @@ export { size_t, stdint::uint32_t };
 // two blocks', fold_256's one register and fold_512's lane 1; three blocks', fold_512's lane 0; four blocks',
 // fold_128's four lanes and fold_512's one register; eight blocks', fold_256's four registers; sixteen blocks',
 // fold_512's four registers.
-enum : int64_t {
-    K128_LOW = 0x1751997d0, K128_HIGH = 0x0ccaa009e,      // x^160 and x^96 mod P: D of one 16-byte block
-    K256_LOW = 0x0f1da05aa, K256_HIGH = 0x15a546366,      // x^288 and x^224 mod P: D of two blocks
-    K384_LOW = 0x03db1ecdc, K384_HIGH = 0x174359406,      // x^416 and x^352 mod P: D of three blocks
-    K512_LOW = 0x154442bd4, K512_HIGH = 0x1c6e41596,      // x^544 and x^480 mod P: D of four blocks
-    K1024_LOW = 0x1e88ef372, K1024_HIGH = 0x14a7fe880,    // x^1056 and x^992 mod P: D of eight blocks
-    K2048_LOW = 0x11542778a, K2048_HIGH = 0x1322d1430,    // x^2080 and x^2016 mod P: D of sixteen blocks
-    K64 = 0x163cd6124,                                    // x^64 mod P, reflected and shifted: from 96 bits to 64
-    P_X = 0x1DB710641,                                    // P itself, reflected: Barrett's modulus
-    U_PRIME = 0x1F7011641,                                // floor(x^64 / P), reflected: Barrett's multiplier
-};
+static constexpr int64_t K128_LOW = 0x1751997d0;      // x^160 and x^96 mod P: D of one 16-byte block
+static constexpr int64_t K128_HIGH = 0x0ccaa009e;     // the other half of the pair above
+static constexpr int64_t K256_LOW = 0x0f1da05aa;      // x^288 and x^224 mod P: D of two blocks
+static constexpr int64_t K256_HIGH = 0x15a546366;     // the other half of the pair above
+static constexpr int64_t K384_LOW = 0x03db1ecdc;      // x^416 and x^352 mod P: D of three blocks
+static constexpr int64_t K384_HIGH = 0x174359406;     // the other half of the pair above
+static constexpr int64_t K512_LOW = 0x154442bd4;      // x^544 and x^480 mod P: D of four blocks
+static constexpr int64_t K512_HIGH = 0x1c6e41596;     // the other half of the pair above
+static constexpr int64_t K1024_LOW = 0x1e88ef372;     // x^1056 and x^992 mod P: D of eight blocks
+static constexpr int64_t K1024_HIGH = 0x14a7fe880;    // the other half of the pair above
+static constexpr int64_t K2048_LOW = 0x11542778a;     // x^2080 and x^2016 mod P: D of sixteen blocks
+static constexpr int64_t K2048_HIGH = 0x1322d1430;    // the other half of the pair above
+static constexpr int64_t K64 = 0x163cd6124;           // x^64 mod P, reflected and shifted: from 96 bits to 64
+static constexpr int64_t P_X = 0x1DB710641;           // P itself, reflected: Barrett's modulus
+static constexpr int64_t U_PRIME = 0x1F7011641;       // floor(x^64 / P), reflected: Barrett's multiplier
 
 /**
  * The ways update reads 16 bytes or more, narrowest first, so a wider fold compares greater; this file's own, not part
  * of the leaf's API.
  */
-enum Fold {
-    NO_FOLD,     // no PCLMULQDQ: std::hash::crc32::portable's tables
-    FOLD_128,    // PCLMULQDQ: fold_128
-    FOLD_256,    // VPCLMULQDQ and AVX2: fold_256
-    FOLD_512,    // VPCLMULQDQ and AVX-512F: fold_512
+enum _Fold {
+    _NO_FOLD,     // no PCLMULQDQ: std::hash::crc32::portable's tables
+    _FOLD_128,    // PCLMULQDQ: fold_128
+    _FOLD_256,    // VPCLMULQDQ and AVX2: fold_256
+    _FOLD_512,    // VPCLMULQDQ and AVX-512F: fold_512
 };
 
 #if defined(__VPCLMULQDQ__) && defined(__AVX512F__)
@@ -51,16 +55,16 @@ enum Fold {
  * The widest fold the build's flags enable: VPCLMULQDQ with AVX-512F, the widest this file has, which no
  * -march=x86-64-vN level enables, so a processor without them cannot run this build.
  */
-static constexpr Fold FLAGS_FOLD = FOLD_512;
+static constexpr _Fold FLAGS_FOLD = _FOLD_512;
 #elif defined(__VPCLMULQDQ__) && defined(__AVX2__)
 /** The widest fold the build's flags enable: VPCLMULQDQ with AVX2, without AVX-512F. */
-static constexpr Fold FLAGS_FOLD = FOLD_256;
+static constexpr _Fold FLAGS_FOLD = _FOLD_256;
 #elif defined(__PCLMUL__)
 /** The widest fold the build's flags enable: PCLMULQDQ (-mpclmul), without VPCLMULQDQ. */
-static constexpr Fold FLAGS_FOLD = FOLD_128;
+static constexpr _Fold FLAGS_FOLD = _FOLD_128;
 #else
 /** The widest fold the build's flags enable: none, as they do not enable PCLMULQDQ. */
-static constexpr Fold FLAGS_FOLD = NO_FOLD;
+static constexpr _Fold FLAGS_FOLD = _NO_FOLD;
 #endif
 
 /**
@@ -68,19 +72,19 @@ static constexpr Fold FLAGS_FOLD = NO_FOLD;
  * COVE_STD_NO_RUNTIME_SIMD; else the widest this processor runs, read from the features the runtime library reads once
  * at startup, so each call costs a few loads and tests. A processor that runs the build has at least the flags' fold.
  */
-static inline Fold fold_kind() {
+static inline _Fold fold_kind() {
 #if (defined(__VPCLMULQDQ__) && defined(__AVX512F__)) || defined(COVE_STD_NO_RUNTIME_SIMD)
     return FLAGS_FOLD;
 #else
     if (__builtin_cpu_supports("vpclmulqdq") && __builtin_cpu_supports("avx512f")) {
-        return FOLD_512;
+        return _FOLD_512;
     }
 
     if (__builtin_cpu_supports("vpclmulqdq") && __builtin_cpu_supports("avx2")) {
-        return FOLD_256;
+        return _FOLD_256;
     }
 
-    return __builtin_cpu_supports("pclmul") ? FOLD_128 : NO_FOLD;
+    return __builtin_cpu_supports("pclmul") ? _FOLD_128 : _NO_FOLD;
 #endif
 }
 
@@ -279,11 +283,11 @@ static inline Fold fold_kind() {
  */
 uint32_t update(uint32_t crc, const void *data, size_t size) {
     // 16: one block, the least a fold reads
-    switch (size >= 16 ? fold_kind() : NO_FOLD) {
-    case FOLD_512: return fold_512(crc, data, size);
-    case FOLD_256: return fold_256(crc, data, size);
-    case FOLD_128: return fold_128(crc, data, size);
-    case NO_FOLD: break;
+    switch (size >= 16 ? fold_kind() : _NO_FOLD) {
+    case _FOLD_512: return fold_512(crc, data, size);
+    case _FOLD_256: return fold_256(crc, data, size);
+    case _FOLD_128: return fold_128(crc, data, size);
+    case _NO_FOLD: break;
     }
 
     return portable::update(crc, data, size);

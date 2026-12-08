@@ -185,24 +185,24 @@ static uint32_t crc_by_bits(uint32_t crc, const unsigned char *p, size_t size) {
     // defined, and otherwise the widest this processor runs, as the test reads its features here. Each fold the
     // processor runs must agree with the tables. tests/run.sh says when the processor lacks the 512-bit fold's
     // instructions.
-    crc32::Fold widest = !__builtin_cpu_supports("pclmul")       ? crc32::NO_FOLD
-                         : !__builtin_cpu_supports("vpclmulqdq") ? crc32::FOLD_128
-                         : __builtin_cpu_supports("avx512f")     ? crc32::FOLD_512
-                         : __builtin_cpu_supports("avx2")        ? crc32::FOLD_256
-                                                                 : crc32::FOLD_128;
+    crc32::_Fold widest = !__builtin_cpu_supports("pclmul")       ? crc32::_NO_FOLD
+                          : !__builtin_cpu_supports("vpclmulqdq") ? crc32::_FOLD_128
+                          : __builtin_cpu_supports("avx512f")     ? crc32::_FOLD_512
+                          : __builtin_cpu_supports("avx2")        ? crc32::_FOLD_256
+                                                                  : crc32::_FOLD_128;
 #if defined(__VPCLMULQDQ__) && defined(__AVX512F__)
-    crc32::Fold flags = crc32::FOLD_512;
+    crc32::_Fold flags = crc32::_FOLD_512;
 #elif defined(__VPCLMULQDQ__) && defined(__AVX2__)
-    crc32::Fold flags = crc32::FOLD_256;
+    crc32::_Fold flags = crc32::_FOLD_256;
 #elif defined(__PCLMUL__)
-    crc32::Fold flags = crc32::FOLD_128;
+    crc32::_Fold flags = crc32::_FOLD_128;
 #else
-    crc32::Fold flags = crc32::NO_FOLD;
+    crc32::_Fold flags = crc32::_NO_FOLD;
 #endif
 #if (defined(__VPCLMULQDQ__) && defined(__AVX512F__)) || defined(COVE_STD_NO_RUNTIME_SIMD)
-    crc32::Fold want = flags;
+    crc32::_Fold want = flags;
 #else
-    crc32::Fold want = widest;
+    crc32::_Fold want = widest;
 #endif
     test::equal<int>((int)crc32::FLAGS_FOLD, (int)flags);
     test::equal<int>((int)crc32::fold_kind(), (int)want);
@@ -214,9 +214,9 @@ static uint32_t crc_by_bits(uint32_t crc, const unsigned char *p, size_t size) {
             const unsigned char *at = data + offset;
             uint32_t want = portable::update(SEED, at, n);
 
-            if ((widest >= crc32::FOLD_128 && crc32::fold_128(SEED, at, n) != want)
-                || (widest >= crc32::FOLD_256 && crc32::fold_256(SEED, at, n) != want)
-                || (widest >= crc32::FOLD_512 && crc32::fold_512(SEED, at, n) != want)) {
+            if ((widest >= crc32::_FOLD_128 && crc32::fold_128(SEED, at, n) != want)
+                || (widest >= crc32::_FOLD_256 && crc32::fold_256(SEED, at, n) != want)
+                || (widest >= crc32::_FOLD_512 && crc32::fold_512(SEED, at, n) != want)) {
                 test::checkf(false, "a fold of %zu bytes at %zu", n, offset);
 
                 return;
@@ -225,9 +225,9 @@ static uint32_t crc_by_bits(uint32_t crc, const unsigned char *p, size_t size) {
     }
 
     uint32_t whole = portable::update(SEED, data, sizeof(data));
-    test::check(widest < crc32::FOLD_128 || crc32::fold_128(SEED, data, sizeof(data)) == whole);
-    test::check(widest < crc32::FOLD_256 || crc32::fold_256(SEED, data, sizeof(data)) == whole);
-    test::check(widest < crc32::FOLD_512 || crc32::fold_512(SEED, data, sizeof(data)) == whole);
+    test::check(widest < crc32::_FOLD_128 || crc32::fold_128(SEED, data, sizeof(data)) == whole);
+    test::check(widest < crc32::_FOLD_256 || crc32::fold_256(SEED, data, sizeof(data)) == whole);
+    test::check(widest < crc32::_FOLD_512 || crc32::fold_512(SEED, data, sizeof(data)) == whole);
 #elif defined(__ARM_FEATURE_CRC32)
     // crc32.aarch64.cove defines WORD only in the #ifdef branch whose update runs the CRC32 instructions.
     test::equal<size_t>(crc32::WORD, 8);

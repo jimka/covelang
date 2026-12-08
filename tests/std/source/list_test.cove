@@ -625,18 +625,18 @@ struct Line {
     Allocator counted = { &counter, &counted_functions };
     int one = 10;
 
-    void *block, Error e = list::grow(&counted, &one, 1, 0, (size_t)PTRDIFF_MAX / sizeof(int) + 1, sizeof(int),
-                                      alignof(int));
+    void *block, Error e = list::_grow(&counted, &one, 1, 0, (size_t)PTRDIFF_MAX / sizeof(int) + 1, sizeof(int),
+                                       alignof(int));
     test::check(block == nullptr);
     test::check(e.is(OUT_OF_MEMORY, STD));
     test::equal<size_t>(counter.size, 0);
 
-    block, e = list::grow(&counted, &one, 1, 0, PTRDIFF_MAX, 1, 1);
+    block, e = list::_grow(&counted, &one, 1, 0, PTRDIFF_MAX, 1, 1);
     test::check(block == nullptr);
     test::check(e.is(OUT_OF_MEMORY, STD));
     test::equal<size_t>(counter.size, PTRDIFF_MAX);
 
-    block, e = list::grow(&counted, &one, 1, 1, 2, sizeof(int), alignof(int));
+    block, e = list::_grow(&counted, &one, 1, 1, 2, sizeof(int), alignof(int));
     test::check(block == nullptr);
     test::check(e.is(OUT_OF_MEMORY, STD));
     test::equal<int>(one, 10);
@@ -651,7 +651,7 @@ struct Line {
     Counter counter = {};
     Allocator counted = { &counter, &counted_functions };
     int source[] = { 10, 11 };
-    void *block, Error e = list::grow(&counted, source, 1, 0, 2, sizeof(int), alignof(int));
+    void *block, Error e = list::_grow(&counted, source, 1, 0, 2, sizeof(int), alignof(int));
     test::succeeded(e);
     // len elements copied, and the rest still zero.
     test::equal<int>(((int *)block)[0], 10);
