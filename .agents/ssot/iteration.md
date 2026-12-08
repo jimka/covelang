@@ -15,7 +15,7 @@ The containers planned after this one follow these rules:
 | Container | `iter()` | `iter_mut()` | Notes |
 | --- | --- | --- | --- |
 | binary heap | `Slice<const T>`, in heap order | none | changing an element would break the heap's order |
-| ring buffer | a walk over both runs, front to back | the same, writable | `as_slices()` gives the two runs as `(Slice<T>, Slice<T>)` |
+| `Deque<T>` (`std::deque`) | `deque::Iter<const T>`, a walk over both runs, front to back | `deque::Iter<T>` | `as_slices()` gives the two runs read-only, `as_slices_mut()` writable (plan std-ring-buffer) |
 | segmented list | a walk segment by segment | the same, writable | its addresses are stable, as its elements are |
 | ordered map, ordered set | a walk in key order, holding a node and an index | values writable, keys only to free them | as `Map`'s |
 | bit set | a walk whose `next()` gives the next set bit's index, or `SIZE_MAX` after the last | none | its elements have no address, so `SIZE_MAX` stands in for null, as `NOT_FOUND` does in `std::string` |
