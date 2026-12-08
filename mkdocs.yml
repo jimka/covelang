@@ -2,6 +2,8 @@
 # The pages are the Markdown GitHub shows: tools/mkdocs/hooks.py adds the README as the front page and shows each
 # Cove example of the rationale beside its generated C as tabs.
 site_name: Cove
+# The address `mkdocs gh-deploy` publishes to: GitHub Pages serves it at the domain docs/CNAME names.
+site_url: https://covelang.org/
 site_description: C23 with modules, methods, traits and generics, lowered to plain C with no runtime
 docs_dir: docs
 site_dir: build/site
