@@ -1,0 +1,188 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::bitset against C++'s std::bitset, Rust's bit-set and Zig's DynamicBitSet on 1,048,576 bits: random inserts and
+// tests, a union, a count and walks of a sparse and a dense set (docs/performance.md).
+import harness;
+import foreign;
+import std::bitset { BitSet, NOT_FOUND };
+import std::bench;
+import std::test;
+import std::types;
+
+/** std's sets, filled once from the inputs' words: two random halves, a sparse set, and the target of the writes. */
+static BitSet std_a;
+static BitSet std_b;
+static BitSet std_sparse;
+static BitSet std_target;
+
+/** Makes `*s` a set of in.bit_count bits holding the set bits of the words at `words`; false if it cannot grow. */
+static bool load(BitSet *s, const uint64_t *words, const Inputs *in) {
+    if (s.resize(in.bit_count).failed()) {
+        return false;
+    }
+
+    for (size_t i = 0; i < in.bit_count; i++) {
+        if ((words[i / 64] >> (i % 64) & 1) != 0) {    // 64: the bits of a word
+            s.insert(i);
+        }
+    }
+
+    return true;
+}
+
+/** Fills std's sets once, the target a copy of bit_a's; false if one cannot grow. */
+static bool std_sets(const Inputs *in) {
+    static bool loaded = false;
+
+    if (!loaded) {
+        loaded = load(&std_a, in.bit_a, in) && load(&std_b, in.bit_b, in) && load(&std_sparse, in.bit_sparse, in)
+                 && load(&std_target, in.bit_a, in);
+    }
+
+    return loaded;
+}
+
+/** n times, every one of in.bit_indices inserted into the target; the answer is the target's count. */
+static void std_insert(Inputs *in, size_t n) {
+    if (!std_sets(in)) {
+        return;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(&std_target);
+
+        for (size_t k = 0; k < in.bit_count; k++) {
+            std_target.insert(in.bit_indices[k]);
+        }
+    }
+
+    in.result = std_target.count();
+}
+
+/** n times, a test of every one of in.bit_indices in std_a; the answer is the last pass's hits. */
+static void std_contains(Inputs *in, size_t n) {
+    if (!std_sets(in)) {
+        return;
+    }
+
+    uint64_t hits = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(&std_a);
+        hits = 0;
+
+        for (size_t k = 0; k < in.bit_count; k++) {
+            hits += std_a.contains(in.bit_indices[k]);
+        }
+    }
+
+    in.result = hits;
+}
+
+/** n times, std_b's elements added to the target; the answer is the target's count. */
+static void std_union(Inputs *in, size_t n) {
+    if (!std_sets(in)) {
+        return;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(&std_target);
+        std_target.union_with(&std_b);
+    }
+
+    in.result = std_target.count();
+}
+
+/** n times, std_a's count, the answer. */
+static void std_count(Inputs *in, size_t n) {
+    if (!std_sets(in)) {
+        return;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(&std_a);
+        in.result = std_a.count();
+    }
+}
+
+/** n times, the sum of a walk's elements of `*s`, the answer. */
+static void std_walk(Inputs *in, size_t n, const BitSet *s) {
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(s);
+        uint64_t sum = 0;
+        auto it = s.iter();
+
+        for (size_t e = it.next(); e != NOT_FOUND; e = it.next()) {
+            sum += e;
+        }
+
+        in.result = sum;
+    }
+}
+
+/** std_walk of the sparse set. */
+static void std_walk_sparse(Inputs *in, size_t n) {
+    if (std_sets(in)) {
+        std_walk(in, n, &std_sparse);
+    }
+}
+
+/** std_walk of std_a, a random half. */
+static void std_walk_dense(Inputs *in, size_t n) {
+    if (std_sets(in)) {
+        std_walk(in, n, &std_a);
+    }
+}
+
+/** Compares std_loop on the row `label` with C++'s, Rust's and Zig's loops. */
+static void compare(const char *label, Loop std_loop, Loop cxx_loop, Loop rust_loop, Loop zig_loop) {
+    harness::measure(label, std_loop, "std::bitset (C++)", cxx_loop);
+    harness::measure(label, std_loop, "bit-set (Rust)", rust_loop);
+    harness::measure(label, std_loop, "DynamicBitSet (Zig)", zig_loop);
+}
+
+[[bench]] void bit_sets_1m() {
+    harness::prepare();
+    compare("BitSet insert 1M random", std_insert, cxx_bits_insert, rust_bits_insert, zig_bits_insert);
+    compare("BitSet contains 1M random", std_contains, cxx_bits_contains, rust_bits_contains, zig_bits_contains);
+    compare("BitSet union 1M bits", std_union, cxx_bits_union, rust_bits_union, zig_bits_union);
+    compare("BitSet count 1M bits", std_count, cxx_bits_count, rust_bits_count, zig_bits_count);
+    compare("BitSet walk 1% of 1M", std_walk_sparse, cxx_bits_walk_sparse, rust_bits_walk_sparse,
+            zig_bits_walk_sparse);
+    compare("BitSet walk 50% of 1M", std_walk_dense, cxx_bits_walk_dense, rust_bits_walk_dense, zig_bits_walk_dense);
+}
+
+/** One work of bit_sets_alike: its name and each side's loop, std's first. */
+struct Work {
+    const char *name;
+    Loop loops[4];
+}
+
+[[test]] void bit_sets_alike() {
+    harness::prepare();
+    const char *names[] = { "std", "std::bitset", "bit-set", "DynamicBitSet" };
+    // Every side's target starts as bit_a's set and takes the same inserts and unions, work by work, which give the
+    // same set after any number of passes, so the counts agree.
+    Work works[] = {
+        { "insert", { std_insert, cxx_bits_insert, rust_bits_insert, zig_bits_insert } },
+        { "contains", { std_contains, cxx_bits_contains, rust_bits_contains, zig_bits_contains } },
+        { "union", { std_union, cxx_bits_union, rust_bits_union, zig_bits_union } },
+        { "count", { std_count, cxx_bits_count, rust_bits_count, zig_bits_count } },
+        { "walk sparse", { std_walk_sparse, cxx_bits_walk_sparse, rust_bits_walk_sparse, zig_bits_walk_sparse } },
+        { "walk dense", { std_walk_dense, cxx_bits_walk_dense, rust_bits_walk_dense, zig_bits_walk_dense } },
+    };
+
+    for (size_t w = 0; w < sizeof(works) / sizeof(works[0]); w++) {
+        harness::run(works[w].loops[0], 2);
+        uint64_t ours = harness::inputs.result;
+        test::checkf(ours != harness::UNSET, "%s: std writes no answer", works[w].name);
+
+        for (size_t k = 1; k < sizeof(names) / sizeof(names[0]); k++) {
+            harness::run(works[w].loops[k], 2);
+            test::checkf(harness::inputs.result == ours, "%s, %s: %llu, std %llu", works[w].name, names[k],
+                         (unsigned long long)harness::inputs.result, (unsigned long long)ours);
+        }
+    }
+}

@@ -57,6 +57,11 @@ typedef struct Inputs {
     const unsigned char *bytes;       // hashes and crc32: 4 KiB of random bytes
     const uint32_t *indexes;          // deque: index_count random indexes below 100,000
     size_t index_count;               // a power of two
+    const uint64_t *bit_a;            // bit sets: bit_count bits in 64-bit words, each set with odds 1/2
+    const uint64_t *bit_b;            // the same, other bits
+    const uint64_t *bit_sparse;       // each bit set with odds 1/100
+    const uint32_t *bit_indices;      // bit_count random integers below bit_count
+    size_t bit_count;
     // The case fields, set by a benchmark before each comparison.
     size_t byte_count;                // 16 or 4096
     const char *text;                 // a 64 KiB text: ASCII, Cyrillic or words
@@ -113,6 +118,12 @@ void cxx_deque_steady(Inputs *in, size_t n);
 void cxx_deque_push_back(Inputs *in, size_t n);
 void cxx_deque_push_front(Inputs *in, size_t n);
 void cxx_deque_reads(Inputs *in, size_t n);
+void cxx_bits_insert(Inputs *in, size_t n);
+void cxx_bits_contains(Inputs *in, size_t n);
+void cxx_bits_union(Inputs *in, size_t n);
+void cxx_bits_count(Inputs *in, size_t n);
+void cxx_bits_walk_sparse(Inputs *in, size_t n);
+void cxx_bits_walk_dense(Inputs *in, size_t n);
 void cxx_pieces_ofstream(Inputs *in, size_t n);
 void cxx_lines_ofstream(Inputs *in, size_t n);
 void cxx_format_fmt_print(Inputs *in, size_t n);
@@ -159,6 +170,12 @@ void rust_deque_steady(Inputs *in, size_t n);
 void rust_deque_push_back(Inputs *in, size_t n);
 void rust_deque_push_front(Inputs *in, size_t n);
 void rust_deque_reads(Inputs *in, size_t n);
+void rust_bits_insert(Inputs *in, size_t n);
+void rust_bits_contains(Inputs *in, size_t n);
+void rust_bits_union(Inputs *in, size_t n);
+void rust_bits_count(Inputs *in, size_t n);
+void rust_bits_walk_sparse(Inputs *in, size_t n);
+void rust_bits_walk_dense(Inputs *in, size_t n);
 void rust_pieces_bufwriter(Inputs *in, size_t n);
 void rust_lines_bufwriter(Inputs *in, size_t n);
 void rust_format_bufwriter(Inputs *in, size_t n);
@@ -199,6 +216,12 @@ void zig_deque_steady(Inputs *in, size_t n);
 void zig_deque_push_back(Inputs *in, size_t n);
 void zig_deque_push_front(Inputs *in, size_t n);
 void zig_deque_reads(Inputs *in, size_t n);
+void zig_bits_insert(Inputs *in, size_t n);
+void zig_bits_contains(Inputs *in, size_t n);
+void zig_bits_union(Inputs *in, size_t n);
+void zig_bits_count(Inputs *in, size_t n);
+void zig_bits_walk_sparse(Inputs *in, size_t n);
+void zig_bits_walk_dense(Inputs *in, size_t n);
 void zig_pieces_writer(Inputs *in, size_t n);
 void zig_lines_writer(Inputs *in, size_t n);
 void zig_format_writer(Inputs *in, size_t n);
