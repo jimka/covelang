@@ -40,5 +40,8 @@ inline uint64_t match_empty(Group g) { return match(g, EMPTY); }
 /** A mask of the `EMPTY` and `DELETED` slots, the bytes with bit 7 set. */
 inline uint64_t match_free(Group g) { return (uint32_t)_mm_movemask_epi8(g._bytes); }
 
+/** A mask of the full slots, the bytes with bit 7 clear. */
+inline uint64_t match_full(Group g) { return match_free(g) ^ 0xFFFF; }    // 0xFFFF: a mark for each of the 16 slots
+
 /** The slot in the group of `mask`'s lowest mark; `mask` is not 0. `mask & (mask - 1)` drops that mark. */
 inline size_t lowest(uint64_t mask) { return (size_t)__builtin_ctzll(mask); }

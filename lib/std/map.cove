@@ -21,10 +21,50 @@ enum : size_t {
     TAG_SHIFT = 57,          // internal: a tag is the hash's top 7 bits, 64 - 7, as std::hash's contract mixes them
 };
 
-/** What a map stores: a key and its value. The key must not be changed while the entry is in the map. */
+/**
+ * What a map stores: a key and its value. The key must not be changed while the entry is in the map; `iter_mut` gives
+ * it writable, to free a key that owns memory.
+ */
 struct Entry<K, V> {
     K key;      // first, so a slot's key is at its start, as in a set's slots
     V value;    // the value
+}
+
+/**
+ * A walk over the full slots of a `Map` or a `Set` in slot order, from their `iter()` or `iter_mut()`; `E` is the
+ * slot's type, `const` in a read-only walk. It holds a copy of the table's pointers, so it is valid as long as the
+ * addresses `get` returns are.
+ */
+struct Iter<E> {
+    E *_slots;               // the table's slots
+    const uint8_t *_ctrl;    // the table's control bytes
+    size_t _cap;             // the table's slots: 0, or a power of two at least group::WIDTH
+    size_t _base;            // the first slot of the group being walked; one group before slot 0 at the start
+    uint64_t _full;          // the full slots of that group not yet returned, marked as group::match_full marks them
+}
+
+impl<E> Iter<E> {
+    /**
+     * The address of the next full slot, or null after the last. Removing the entry or key just returned does not
+     * disturb the walk; an insert, or removing another, may or may not be seen by it.
+     */
+    inline E *next() {
+        while (self._full == 0) {
+            self._base += group::WIDTH;    // the first time, from one group before slot 0 to slot 0
+
+            if (self._base >= self._cap) {
+                return nullptr;
+            }
+
+            self._full = group::match_full(group::load(self._ctrl + self._base));
+        }
+
+        E *slot = self._slots + self._base + group::lowest(self._full);
+        self._full &= self._full - 1;    // drops the lowest mark
+        __builtin_assume(slot != nullptr);    // a slot's address: the caller's test for null folds away
+
+        return slot;
+    }
 }
 
 // Internal: the table that Map and std::set's Set share, exported because their copies call it (spec 8.1).
@@ -43,6 +83,11 @@ struct Table {
 }
 
 impl Table {
+    /** A walk over the full slots, each an `E`, for `iter()` and `iter_mut()`. Internal to maps and sets. */
+    inline Iter<E> iter<E>() const {
+        return (Iter<E>){ (E *)(void *)self.slots, self.ctrl, self.cap, (size_t)0 - group::WIDTH, 0 };
+    }
+
     /** The entries the table holds before an insert can allocate. Internal to maps and sets. */
     inline size_t capacity() const { return self.len + self.growth_left; }
 
@@ -332,30 +377,21 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      */
     Error reserve(size_t n) { return self._table.reserve<K>(n, sizeof(Entry<K, V>), alignof(Entry<K, V>)); }
 
+    /** A read-only walk over the entries in slot order: `next()` gives each one's address, then null. */
+    inline Iter<const Entry<K, V>> iter() const { return self._table.iter<const Entry<K, V>>(); }
+
     /**
-     * The first entry in slot order at or after `*cursor`, moving `*cursor` past it, or null at the end. `*cursor`
-     * starts at 0; the entry is valid as for `get`; removing the entry just returned does not disturb the walk.
+     * A walk over the entries in slot order that may change them: their values, and their keys only to free them
+     * before `clear` or `free`, since a changed key breaks the map.
      */
-    Entry<K, V> *next(size_t *cursor) const {
-        size_t i = self._table.next(*cursor);
-
-        if (i >= self._table.cap) {    // past cap too, for a cursor from before a free
-            *cursor = i;
-
-            return nullptr;
-        }
-
-        *cursor = i + 1;
-
-        return (Entry<K, V> *)(void *)self._table.slots + i;
-    }
+    inline Iter<Entry<K, V>> iter_mut() { return self._table.iter<Entry<K, V>>(); }
 
     /** Removes every entry, keeping the capacity. */
     void clear() { self._table.clear(); }
 
     /**
      * Gives the block back and leaves the map empty and reusable; a second free does nothing. It frees only the block:
-     * free keys and values that own memory first, through `next`.
+     * free keys and values that own memory first, through `iter_mut`.
      */
     void free() { self._table.free(sizeof(Entry<K, V>), alignof(Entry<K, V>)); }
 }

@@ -77,6 +77,25 @@ template <class M> void get(Inputs *in, size_t n) {
     in->result = found == nullptr ? UINT64_MAX : *found;
 }
 
+/** n times, the sum of the values of in's map, a KeyMap, through a range-for; the last sum. */
+template <class M> void walk(Inputs *in, size_t n) {
+    auto *m = static_cast<const M *>(in->map);
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        keep(m);
+        sum = 0;
+
+        for (const auto &kv : m->map) {
+            sum += kv.second;
+        }
+
+        keep(&sum);
+    }
+
+    in->result = sum;
+}
+
 /** n times, a new Map of numbers[k] to k for every k below key_count, with no reserve, then its length. */
 template <class Map> void put(Inputs *in, size_t n) {
     size_t len = 0;
@@ -356,6 +375,12 @@ extern "C" void cxx_map_get(Inputs *in, size_t n) { get<CxxMap>(in, n); }
 
 /** get over a map of cxx_absl_map_new. */
 extern "C" void cxx_absl_map_get(Inputs *in, size_t n) { get<AbslMap>(in, n); }
+
+/** walk over a map of cxx_map_new. */
+extern "C" void cxx_map_walk(Inputs *in, size_t n) { walk<CxxMap>(in, n); }
+
+/** walk over a map of cxx_absl_map_new. */
+extern "C" void cxx_absl_map_walk(Inputs *in, size_t n) { walk<AbslMap>(in, n); }
 
 /** put into std::unordered_maps. */
 extern "C" void cxx_map_put(Inputs *in, size_t n) { put<std::unordered_map<uint64_t, uint64_t>>(in, n); }

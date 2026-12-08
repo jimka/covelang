@@ -147,6 +147,26 @@ export fn zig_map_get(in: *Inputs, n: usize) void {
     in.result = if (found) |value| value.* else std.math.maxInt(u64);
 }
 
+/// n times, the sum of the values of in's map, a ZigMap, through valueIterator; the last sum.
+export fn zig_map_walk(in: *Inputs, n: usize) void {
+    const m: *const ZigMap = @ptrCast(@alignCast(in.map));
+    var sum: u64 = 0;
+
+    for (0..n) |_| {
+        keep(m);
+        sum = 0;
+        var it = m.map.valueIterator();
+
+        while (it.next()) |value| {
+            sum += value.*;
+        }
+
+        keep(&sum);
+    }
+
+    in.result = sum;
+}
+
 /// n times, a new AutoArrayHashMapUnmanaged of numbers[k] to k for every k below key_count, with no reserve, then
 /// its count.
 export fn zig_map_put(in: *Inputs, n: usize) void {
