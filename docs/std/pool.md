@@ -148,7 +148,9 @@ A handle whose item was removed is stale. What it does after `p.remove(h)`:
   `free()` does nothing.
 - The allocator must outlive the pool. From an arena, the slots grow in place while they are the arena's latest
   allocation ([std::list](list.md) has the details).
-- The pool has no iteration: a slot does not record whether it is in use, so keep the handles in your structure.
+- The pool has no `iter()`, which std's containers walk by ([Rules](README.md#rules-for-every-module)). A slot does
+  not record whether it is in use, and recording it would cost every `add` and `remove`. Keep the handles in your
+  structure, in a `List<Handle<T>>` when you need to walk them.
 - `len()`, `at(h)`, `is_null()` and `index()` may be called on a `const` value; `at` returns a `const T *`, and
   `at_mut(h)`, on a pool that is not `const`, a `T *` ([the rules](README.md#rules-for-every-module)).
 - `std::pool` has no `import c` line and adds no C file of its own.

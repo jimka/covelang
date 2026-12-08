@@ -44,9 +44,9 @@ Error count_words(Map<Str, int> *counts, Str text) {
 /** Prints each word of counts with its count, the words sorted, since a map's order is its slots'. */
 Error print_sorted(const Map<Str, int> *counts) {
     List<Str> words = {};
-    size_t at = 0;
+    auto it = counts.iter();
 
-    for (Entry<Str, int> *e = counts.next(&at); e != nullptr; e = counts.next(&at)) {
+    for (const Entry<Str, int> *e = it.next(); e != nullptr; e = it.next()) {
         Error pushed = words.push(e.key);
 
         if (pushed.failed()) {
@@ -103,6 +103,7 @@ the 3
 | --- | --- |
 | `Map<K, V>` | a hash map from `K` to `V`, 48 bytes on 64-bit targets; its field is private, and a zero-initialized map is empty |
 | `Entry<K, V>` | what a map stores and hands out: `key` and `value`; the key must not be changed while the entry is in the map |
+| `Iter<E>` | a walk over a map's entries or a set's keys, from `iter()` or `iter_mut()`; its fields are private |
 | `Table`, `NOT_FOUND`, `TAG_SHIFT` | internal: the slot table that `Map` and [`Set`](set.md) share, and its constants, exported because their copies call it (spec 8.1) |
 | `size_t`, `Error` | `stddef.h`'s and `std::error`'s own, passed on |
 
@@ -125,7 +126,9 @@ turn; the growth step is out of line.
 | `m.remove(k)` | the stored entry and true, or a zero-initialized entry and false | `get`'s cost, then one probe and two stores | discardable |
 | `m.reserve(n)` | room for `n` entries in all | a compare; when it must grow, a rebuild | must use |
 | a rebuild (inside `insert` and `reserve`) | a new block with room for at least twice the entries and never fewer slots, every key hashed again and every slot copied, the old block freed | the allocator's `allocate` and `free`, a `memset` of one byte per slot, and per entry a hash, a probe and a copy of the slot | |
-| `m.next(&at)` | the next entry, or null at the end | a read of each control byte from `at` to the next full slot: a whole walk reads one byte per slot | must use |
+| `m.iter()` | a read-only walk over the entries in slot order | a copy of five words | must use |
+| `m.iter_mut()` | the same walk, the entries writable: values, and keys only to free them | as `iter()` | must use |
+| `it.next()` | the next entry's address, or null after the last | a mask test and a `ctz`; at each group of 16 slots on x86-64, 8 elsewhere, a load of its control bytes and a mask | must use |
 | `m.clear()` | no entries, capacity kept | a `memset` of one byte per slot | |
 | `m.free()` | gives the block back and leaves the map empty and reusable | the allocator's `free` when it holds a block, then a few stores | |
 
@@ -149,26 +152,27 @@ turn; the growth step is out of line.
 - **String keys**: key by `Str` when the bytes live elsewhere, in the source text or an arena of interned names, copied
   there with `arena.copy_str(s)`, as a compiler's symbol tables do; it costs nothing more than the view. A
   `Map<String, V>` owns its keys, and is looked up with a `String`: there is no lookup by `Str`, since a generic body
-  cannot compare a `String` with a `Str`. Free its keys through `next` before `free()`, and on `remove` free the key it
-  returns.
+  cannot compare a `String` with a `Str`. Free its keys through `iter_mut` before `free()`, and on `remove` free the key
+  it returns.
 - **Untrusted keys**: maps have no seed, so keys chosen to collide make every lookup slow. For keys from untrusted
   input, use a key type whose `Hash` calls `hash::siphash13` with a secret key, as [std::hash](hash.md) shows.
-- Pointers from `get`, `get_mut`, `insert` and `next` are valid until an insert that allocates, which happens only when `len()`
-  equals `capacity()`, or `reserve`, `clear` or `free`; `remove` moves no other entry. A failed growth returns
-  `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the map as it was.
+- Pointers from `get`, `get_mut`, `insert` and a walk, and a walk itself, are valid until an insert that allocates,
+  which happens only when `len()` equals `capacity()`, or `reserve`, `clear` or `free`; `remove` moves no other entry. A
+  failed growth returns `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the map as it was.
 - `insert` stores the key it is given, a copy of its bytes: when it was not there, a key that owns memory is then the
   map's. `put` keeps a key already stored and overwrites the value, so for keys or values that own memory use `insert`.
 - Iteration is in slot order: unspecified, the same for the same operations in the same build, and changed by growth.
-  Sort the keys where output must be stable, as the example does. Removing the entry just returned by `next` does not
-  disturb the walk; an insert that allocates does.
+  Sort the keys where output must be stable, as the example does. Removing the entry `next()` just returned does not
+  disturb the walk. An insert or another removal may or may not be seen by it: an entry removed while its group is
+  being walked may still be returned. An insert that allocates ends the walk's validity.
 - `capacity()` grows by doubling, and `reserve(n)` rounds the slots up to a power of two with room for `n`; a removal
   in a full group of slots leaves a mark that lookups pass, which gives no room back until an insert reuses it or a
   rebuild drops it, at the same size when the entries fit. The map never shrinks until `free()`.
 - A map has one owner: copying the struct copies the block pointer, so only one copy may change or free it. The
   allocator must outlive the map. Entries of any alignment work: the block is aligned for `Entry<K, V>`.
-- `len()`, `capacity()`, `get` and `next` may be called on a `const` map. `get` returns a `const V *`; `get_mut`, on a
-  map that is not `const`, a `V *` ([the rules](README.md#rules-for-every-module)). `next` still returns a writable
-  `Entry<K, V> *`: changing its key breaks the map.
+- `len()`, `capacity()`, `get` and `iter` may be called on a `const` map, and give read-only values and entries.
+  `get_mut` and `iter_mut` give writable ones on a map that is not `const`
+  ([the rules](README.md#rules-for-every-module)).
 - `std::map` has no `import c` line; its group imports `emmintrin.h` on x86-64 and `arm_neon.h` on AArch64. A program
   that imports it holds `std::hash`'s and `std::string`'s C files.
 
@@ -180,7 +184,8 @@ The table is one block: the slots, each an `Entry<K, V>`, then one control byte 
 first group. A lookup loads the group's control bytes at once, compares the keys of the slots whose byte equals the tag,
 and stops at the first group that holds an empty slot; otherwise it moves on by 1, 2, 3 and more groups, which visits
 every group. At most 7/8 of the slots are full or deleted, so every lookup ends. A removal marks its slot empty when its
-group already has an empty slot, since then no lookup ever went past it, and deleted otherwise.
+group already has an empty slot, since then no lookup ever went past it, and deleted otherwise. A walk loads each
+group's control bytes once and visits the full slots its mask marks, as Abseil's and hashbrown's iterators do.
 
 The group match is the leaf module `std::map::group`, chosen by the target at compile time
 ([Instruction sets](../build.md#instruction-sets)):
@@ -201,4 +206,5 @@ x86-64 and 8 elsewhere. `std::map` uses only these names, which every version ha
 | `group::Group`, `group::load(ctrl)` | `WIDTH` control bytes, and the group at `ctrl`, read the same way on any byte order |
 | `group::match(g, tag)` | a mask of the slots whose byte is `tag`; the portable group may also mark a full slot just after a match, whose key comparison then fails |
 | `group::match_empty(g)`, `group::match_free(g)` | a mask of the empty slots, and of the empty and deleted ones |
+| `group::match_full(g)` | a mask of the full slots, the bytes with bit 7 clear |
 | `group::lowest(mask)` | the slot of the mask's lowest mark; `mask &= mask - 1` drops it |
