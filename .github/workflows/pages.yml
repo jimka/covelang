@@ -1,0 +1,55 @@
+# Builds the documentation website with the MkDocs packages tools/mkdocs/requirements.txt pins, as `make docs` does,
+# and publishes it to GitHub Pages at https://covelang.org/, on every push to main that changes it and when run by
+# hand. The domain is set in the repository's Pages settings, with "GitHub Actions" as the source.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    # What the site is built from: mkdocs.yml's docs_dir, watch list and this file.
+    paths:
+      - README.md
+      - docs/**
+      - mkdocs.yml
+      - tools/mkdocs/**
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; a newer push waits rather than cancelling one already publishing.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The Python the pins were frozen with.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # Not `make docs`: the Makefile needs LLVM 20 to parse, which the website does not.
+      - run: |
+          python -m venv build/docs-venv
+          build/docs-venv/bin/pip install --quiet --requirement tools/mkdocs/requirements.txt
+          NO_MKDOCS_2_WARNING=1 build/docs-venv/bin/mkdocs build --strict
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
