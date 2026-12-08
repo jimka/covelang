@@ -1,0 +1,274 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::deque against a C ring buffer, C++'s std::deque, Rust's VecDeque and Zig's Deque: a queue at steady size,
+// 100,000 pushes at each end and random reads (docs/performance.md).
+import harness;
+import foreign;
+import c "c_ring.h";
+import std::deque { Deque };
+import std::bench;
+import std::test;
+import std::types;
+import std::libc::stdlib;
+
+enum : size_t {
+    STEADY_LEN = 1000,    // the queue's size: 4 KiB of ints, which stays in L1 cache, as a search's frontier often does
+};
+
+/** From in.deque_len - 1 elements, pops the front n times, pushing two at the back while under in.deque_len. */
+static void std_steady(Inputs *in, size_t n) {
+    Deque<int> d = {};
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i + 1 < in.deque_len; i++) {
+        if (d.push_back((int)i).failed()) {
+            return;
+        }
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        int x, _ = d.pop_front();
+        sum += (uint32_t)x;
+
+        if (d.len() < in.deque_len && (d.push_back(x + 1).failed() || d.push_back(x + 2).failed())) {
+            return;
+        }
+    }
+
+    in.result = sum;
+    d.free();
+}
+
+/** std_steady with the C ring. */
+static void c_ring_steady_loop(Inputs *in, size_t n) {
+    CRing r = {};
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i + 1 < in.deque_len; i++) {
+        if (!c_ring_push_back(&r, (int)i)) {
+            return;
+        }
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        int x = 0;
+        c_ring_pop_front(&r, &x);
+        sum += (uint32_t)x;
+
+        if (r.tail - r.head < in.deque_len && (!c_ring_push_back(&r, x + 1) || !c_ring_push_back(&r, x + 2))) {
+            return;
+        }
+    }
+
+    in.result = sum;
+    free(r.data);
+}
+
+/**
+ * n times, an empty deque given in.deque_len pushes at the back, of 0 and up, then freed; the answer is the last
+ * deque's length plus its element at index len / 8, as uint32_t.
+ */
+static void std_push_back(Inputs *in, size_t n) {
+    uint64_t answer = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        Deque<int> d = {};
+
+        for (size_t k = 0; k < in.deque_len; k++) {
+            if (d.push_back((int)k).failed()) {
+                return;
+            }
+        }
+
+        bench::keep(d.at(0));
+        answer = (uint32_t)((int)d.len() + *d.at(d.len() / 8));
+        d.free();
+    }
+
+    in.result = answer;
+}
+
+/** std_push_back with the C ring. */
+static void c_ring_push_back_loop(Inputs *in, size_t n) {
+    uint64_t answer = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        CRing r = {};
+
+        for (size_t k = 0; k < in.deque_len; k++) {
+            if (!c_ring_push_back(&r, (int)k)) {
+                return;
+            }
+        }
+
+        bench::keep(r.data);
+        size_t len = r.tail - r.head;
+        answer = (uint32_t)((int)len + *c_ring_at(&r, len / 8));
+        free(r.data);
+    }
+
+    in.result = answer;
+}
+
+/** std_push_back with pushes at the front. */
+static void std_push_front(Inputs *in, size_t n) {
+    uint64_t answer = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        Deque<int> d = {};
+
+        for (size_t k = 0; k < in.deque_len; k++) {
+            if (d.push_front((int)k).failed()) {
+                return;
+            }
+        }
+
+        bench::keep(d.at(0));
+        answer = (uint32_t)((int)d.len() + *d.at(d.len() / 8));
+        d.free();
+    }
+
+    in.result = answer;
+}
+
+/** std_push_front with the C ring. */
+static void c_ring_push_front_loop(Inputs *in, size_t n) {
+    uint64_t answer = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        CRing r = {};
+
+        for (size_t k = 0; k < in.deque_len; k++) {
+            if (!c_ring_push_front(&r, (int)k)) {
+                return;
+            }
+        }
+
+        bench::keep(r.data);
+        size_t len = r.tail - r.head;
+        answer = (uint32_t)((int)len + *c_ring_at(&r, len / 8));
+        free(r.data);
+    }
+
+    in.result = answer;
+}
+
+/**
+ * A deque of in.deque_len / 2 rounds of a push of i at the back and of -i at the front, so its front is mid-block,
+ * then n reads at in.indexes, wrapping at in.index_count; the answer is the sum of the elements read, each as uint32_t.
+ */
+static void std_reads(Inputs *in, size_t n) {
+    Deque<int> d = {};
+
+    for (size_t k = 0; k < in.deque_len / 2; k++) {
+        if (d.push_back((int)k).failed() || d.push_front(-(int)k).failed()) {
+            return;
+        }
+    }
+
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        sum += (uint32_t)*d.at(in.indexes[i & (in.index_count - 1)]);
+    }
+
+    in.result = sum;
+    d.free();
+}
+
+/** std_reads with the C ring. */
+static void c_ring_reads_loop(Inputs *in, size_t n) {
+    CRing r = {};
+
+    for (size_t k = 0; k < in.deque_len / 2; k++) {
+        if (!c_ring_push_back(&r, (int)k) || !c_ring_push_front(&r, -(int)k)) {
+            return;
+        }
+    }
+
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        sum += (uint32_t)*c_ring_at(&r, in.indexes[i & (in.index_count - 1)]);
+    }
+
+    in.result = sum;
+    free(r.data);
+}
+
+/** Compares std_loop on the row `label` with the C ring's, C++'s, Rust's and Zig's loops. */
+static void compare(const char *label, Loop std_loop, Loop c_loop, Loop cxx_loop, Loop rust_loop, Loop zig_loop) {
+    harness::measure(label, std_loop, "ring buffer (C)", c_loop);
+    harness::measure(label, std_loop, "std::deque (C++)", cxx_loop);
+    harness::measure(label, std_loop, "VecDeque (Rust)", rust_loop);
+    harness::measure(label, std_loop, "Deque (Zig)", zig_loop);
+}
+
+[[bench]] void deque_steady() {
+    harness::prepare();
+    harness::inputs.deque_len = STEADY_LEN;
+    compare("deque steady 1000 ints", std_steady, c_ring_steady_loop, cxx_deque_steady, rust_deque_steady,
+            zig_deque_steady);
+}
+
+[[bench]] void deque_push_back() {
+    harness::prepare();
+    harness::inputs.deque_len = harness::DEQUE_COUNT;
+    compare("deque push_back 100000 ints", std_push_back, c_ring_push_back_loop, cxx_deque_push_back,
+            rust_deque_push_back, zig_deque_push_back);
+}
+
+[[bench]] void deque_push_front() {
+    harness::prepare();
+    harness::inputs.deque_len = harness::DEQUE_COUNT;
+    compare("deque push_front 100000 ints", std_push_front, c_ring_push_front_loop, cxx_deque_push_front,
+            rust_deque_push_front, zig_deque_push_front);
+}
+
+[[bench]] void deque_reads() {
+    harness::prepare();
+    harness::inputs.deque_len = harness::DEQUE_COUNT;
+    compare("deque reads in 100000 ints", std_reads, c_ring_reads_loop, cxx_deque_reads, rust_deque_reads,
+            zig_deque_reads);
+}
+
+/** One work of deques_alike: its name, its deque_len, its n, and each side's loop, std's first. */
+struct Work {
+    const char *name;
+    size_t deque_len;
+    size_t n;
+    Loop loops[5];
+}
+
+[[test]] void deques_alike() {
+    harness::prepare();
+    const char *names[] = { "std", "ring buffer", "std::deque", "VecDeque", "Deque (Zig)" };
+    // n: 12,345 pops, past the 999 first elements, for the queue; 3 deques for the pushes; 9,999 reads, past the
+    // 4,096 indexes, so the reads wrap.
+    Work works[] = {
+        { "steady", STEADY_LEN, 12345,
+          { std_steady, c_ring_steady_loop, cxx_deque_steady, rust_deque_steady, zig_deque_steady } },
+        { "push_back", harness::DEQUE_COUNT, 3,
+          { std_push_back, c_ring_push_back_loop, cxx_deque_push_back, rust_deque_push_back, zig_deque_push_back } },
+        { "push_front", harness::DEQUE_COUNT, 3,
+          { std_push_front, c_ring_push_front_loop, cxx_deque_push_front, rust_deque_push_front,
+            zig_deque_push_front } },
+        { "reads", harness::DEQUE_COUNT, 9999,
+          { std_reads, c_ring_reads_loop, cxx_deque_reads, rust_deque_reads, zig_deque_reads } },
+    };
+
+    for (size_t w = 0; w < sizeof(works) / sizeof(works[0]); w++) {
+        harness::inputs.deque_len = works[w].deque_len;
+        harness::run(works[w].loops[0], works[w].n);
+        uint64_t ours = harness::inputs.result;
+        test::checkf(ours != harness::UNSET, "%s: std writes no answer", works[w].name);
+
+        for (size_t k = 1; k < sizeof(names) / sizeof(names[0]); k++) {
+            harness::run(works[w].loops[k], works[w].n);
+            test::checkf(harness::inputs.result == ours, "%s, %s: %llu, std %llu", works[w].name, names[k],
+                         (unsigned long long)harness::inputs.result, (unsigned long long)ours);
+        }
+    }
+}

@@ -55,6 +55,8 @@ typedef struct Inputs {
     const size_t *diagnostic_lengths;
     const char *sink;                 // io: the file every write loop opens, /dev/null when timed
     const unsigned char *bytes;       // hashes and crc32: 4 KiB of random bytes
+    const uint32_t *indexes;          // deque: index_count random indexes below 100,000
+    size_t index_count;               // a power of two
     // The case fields, set by a benchmark before each comparison.
     size_t byte_count;                // 16 or 4096
     const char *text;                 // a 64 KiB text: ASCII, Cyrillic or words
@@ -66,6 +68,7 @@ typedef struct Inputs {
     size_t list_len;                  // list: the ints of the list a loop builds
     size_t chunk_len;                 // list: the ints each extend appends
     size_t heap_size;                 // heap hold: the pairs held, 1000 or 100000
+    size_t deque_len;                 // deque: 1000 for the queue, 100000 for the pushes and the reads
     // The answer of each loop's last iteration.
     uint64_t result;
     char out[32];                     // fmt::BUFFER_SIZE: a formatting loop's last text
@@ -106,6 +109,10 @@ void cxx_list_extend(Inputs *in, size_t n);
 void cxx_heap_ints(Inputs *in, size_t n);
 void cxx_heap_records(Inputs *in, size_t n);
 void cxx_heap_hold(Inputs *in, size_t n);
+void cxx_deque_steady(Inputs *in, size_t n);
+void cxx_deque_push_back(Inputs *in, size_t n);
+void cxx_deque_push_front(Inputs *in, size_t n);
+void cxx_deque_reads(Inputs *in, size_t n);
 void cxx_pieces_ofstream(Inputs *in, size_t n);
 void cxx_lines_ofstream(Inputs *in, size_t n);
 void cxx_format_fmt_print(Inputs *in, size_t n);
@@ -148,6 +155,10 @@ void rust_list_extend(Inputs *in, size_t n);
 void rust_heap_ints(Inputs *in, size_t n);
 void rust_heap_records(Inputs *in, size_t n);
 void rust_heap_hold(Inputs *in, size_t n);
+void rust_deque_steady(Inputs *in, size_t n);
+void rust_deque_push_back(Inputs *in, size_t n);
+void rust_deque_push_front(Inputs *in, size_t n);
+void rust_deque_reads(Inputs *in, size_t n);
 void rust_pieces_bufwriter(Inputs *in, size_t n);
 void rust_lines_bufwriter(Inputs *in, size_t n);
 void rust_format_bufwriter(Inputs *in, size_t n);
@@ -184,6 +195,10 @@ void zig_list_extend(Inputs *in, size_t n);
 void zig_heap_ints(Inputs *in, size_t n);
 void zig_heap_records(Inputs *in, size_t n);
 void zig_heap_hold(Inputs *in, size_t n);
+void zig_deque_steady(Inputs *in, size_t n);
+void zig_deque_push_back(Inputs *in, size_t n);
+void zig_deque_push_front(Inputs *in, size_t n);
+void zig_deque_reads(Inputs *in, size_t n);
 void zig_pieces_writer(Inputs *in, size_t n);
 void zig_lines_writer(Inputs *in, size_t n);
 void zig_format_writer(Inputs *in, size_t n);

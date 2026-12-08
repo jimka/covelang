@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -318,6 +319,33 @@ std::string_view text_of(const char *texts, const size_t *lengths, size_t stride
     return {texts + k * stride, lengths[k]};
 }
 
+/**
+ * n times, a fresh std::deque<int> given in->deque_len pushes at one end by Push, of 0 and up; the last deque's length
+ * plus its element at index len / 8, as uint32_t.
+ */
+template <void (*Push)(std::deque<int> &, int)> void deque_pushes(Inputs *in, size_t n) {
+    uint64_t answer = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        std::deque<int> q;
+
+        for (size_t k = 0; k < in->deque_len; k++) {
+            Push(q, static_cast<int>(k));
+        }
+
+        keep(&q);
+        answer = static_cast<uint32_t>(static_cast<int>(q.size()) + q[q.size() / 8]);
+    }
+
+    in->result = answer;
+}
+
+/** Pushes x at the back of q. */
+void deque_push_back(std::deque<int> &q, int x) { q.push_back(x); }
+
+/** Pushes x at the front of q. */
+void deque_push_front(std::deque<int> &q, int x) { q.push_front(x); }
+
 } // namespace
 
 /** std::sort of a copy of in->ints, n times; the last copy stays sorted in in->sorted. */
@@ -453,6 +481,56 @@ extern "C" void cxx_heap_hold(Inputs *in, size_t n) {
         }
 
         keep(&sum);
+    }
+
+    in->result = sum;
+}
+
+/** From in->deque_len - 1 elements, pops the front n times, pushing two at the back while under in->deque_len. */
+extern "C" void cxx_deque_steady(Inputs *in, size_t n) {
+    std::deque<int> q;
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i + 1 < in->deque_len; i++) {
+        q.push_back(static_cast<int>(i));
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        int x = q.front();
+        q.pop_front();
+        sum += static_cast<uint32_t>(x);
+
+        if (q.size() < in->deque_len) {
+            q.push_back(x + 1);
+            q.push_back(x + 2);
+        }
+    }
+
+    in->result = sum;
+}
+
+/** deque_pushes at the back. */
+extern "C" void cxx_deque_push_back(Inputs *in, size_t n) { deque_pushes<deque_push_back>(in, n); }
+
+/** deque_pushes at the front. */
+extern "C" void cxx_deque_push_front(Inputs *in, size_t n) { deque_pushes<deque_push_front>(in, n); }
+
+/**
+ * A std::deque<int> of in->deque_len / 2 rounds of a push of i at the back and of -i at the front, then n reads at
+ * in->indexes; the sum of the elements read, each as uint32_t.
+ */
+extern "C" void cxx_deque_reads(Inputs *in, size_t n) {
+    std::deque<int> q;
+
+    for (size_t k = 0; k < in->deque_len / 2; k++) {
+        q.push_back(static_cast<int>(k));
+        q.push_front(-static_cast<int>(k));
+    }
+
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        sum += static_cast<uint32_t>(q[in->indexes[i & (in->index_count - 1)]]);
     }
 
     in->result = sum;
