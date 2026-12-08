@@ -16,6 +16,7 @@ import std::set { Set };
 import std::string { String };
 import std::mem::arena { Builder };
 import std::heap { Heap };
+import std::deque { Deque };
 import std::types;
 
 void list(const List<int> *c) {
@@ -43,29 +44,38 @@ void heap(const Heap<int> *c) {
     c.as_slice().data[0] = 1;
 }
 
+void deque(const Deque<int> *c) {
+    *c.at(0) = 1;
+    deque::Slice<const int> front, deque::Slice<const int> back = c.as_slices();
+    front.data[0] = 1;
+    back.data[0] = 1;
+}
+
 int *kept(const List<int> *c) { return c.at(0); }
 
 void walks(const Map<int, int> *m, const Set<int> *s, const List<int> *v, const SmallList<int, Cap8> *w,
-           const Heap<int> *h) {
+           const Heap<int> *h, const Deque<int> *d) {
     m.iter().next().value = 1;
     *s.iter().next() = 1;
     *v.iter().next() = 1;
     *w.iter().next() = 1;
     *h.iter().next() = 1;
+    *d.iter().next() = 1;
 }
 
 int main() { return 0; }
 COVE
 
-fails "error: read-only variable is not assignable" "$COVE" build --cflag -Werror writes.cove
+# The file has more errors than clang's default limit of 20, after which it stops reporting.
+fails "error: read-only variable is not assignable" "$COVE" build --cflag -Werror --cflag -ferror-limit=0 writes.cove
 
-for line in 11 12 13 17 18 19 22 24 26 28 31 32 39 40 41 42 43; do
+for line in 12 13 14 18 19 20 23 25 27 29 32 33 37 39 40 47 48 49 50 51 52; do
     [[ $stderr == *"writes.cove:$line:"*": error: read-only variable is not assignable"* ]] ||
         { echo "no read-only error at writes.cove:$line" >&2; exit 1; }
 done
 
-[[ $stderr == *"writes.cove:35:"*"returning 'const int *' from a function with result type 'int *' discards qualifiers"* ]] ||
-    { echo "no discards-qualifiers error at writes.cove:35" >&2; exit 1; }
+[[ $stderr == *"writes.cove:43:"*"returning 'const int *' from a function with result type 'int *' discards qualifiers"* ]] ||
+    { echo "no discards-qualifiers error at writes.cove:43" >&2; exit 1; }
 
 cat >walk_mut.cove <<'COVE'
 import std::map { Map };
