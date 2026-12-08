@@ -1,0 +1,129 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::bitset::popcount (docs/std/bitset.md): the count this build uses, a target file's or the portable one, against
+// the portable word loop on random and full words, and on x86-64 each kernel the processor runs against it, and the
+// kernel the flags and the processor choose.
+import std::bitset::popcount;
+import std::bitset::popcount::portable;
+import std::slice { Slice };
+import std::types;
+import std::test;
+
+enum : size_t {
+    WORDS = 1000,          // the words counted: many 64-word blocks, with a tail
+    STARTS = 4,            // the first word of each case, 0 to 3: every 8-byte offset of a 32-byte vector
+    EVERY_LENGTH = 200,    // every length below it, past three 64-word blocks; then every LENGTH_STEP-th
+    LENGTH_STEP = 97,      // a prime, so the longer lengths' tails differ
+};
+
+/** The xorshift64 generator's state; any value but 0. */
+static uint64_t state = 88172645463325252u;
+
+/** The next value of Marsaglia's xorshift64, whose shifts 13, 7 and 17 give it the full period. */
+static uint64_t next() {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+
+    return state;
+}
+
+/** The words the tests count. */
+static uint64_t words[WORDS];
+
+/** Fills words with random bits, a quarter of them set, as the AND of two random words. */
+static void fill_random() {
+    for (size_t k = 0; k < WORDS; k++) {
+        words[k] = next() & next();
+    }
+}
+
+/** The lengths a case counts from `start`: every one below EVERY_LENGTH, then every LENGTH_STEP-th to the end. */
+static size_t next_length(size_t n) { return n < EVERY_LENGTH ? n + 1 : n + LENGTH_STEP; }
+
+[[test]] void counts_match_the_portable_loop() {
+    fill_random();
+
+    for (size_t start = 0; start < STARTS; start++) {
+        for (size_t n = 0; start + n <= WORDS; n = next_length(n)) {
+            Slice<const uint64_t> at = { words + start, n };
+            size_t ours = popcount::count(at);
+            size_t want = portable::count(at);
+
+            if (ours != want) {
+                test::checkf(false, "%zu words from %zu: %zu, portable %zu", n, start, ours, want);
+
+                return;
+            }
+        }
+    }
+}
+
+[[test]] void counts_full_words() {
+    for (size_t k = 0; k < WORDS; k++) {
+        words[k] = UINT64_MAX;
+    }
+
+    Slice<const uint64_t> all = { words, WORDS };
+    test::equal<size_t>(popcount::count(all), 64 * WORDS);
+    test::equal<size_t>(portable::count(all), 64 * WORDS);
+    test::equal<size_t>(popcount::count((Slice<const uint64_t>){}), 0);
+}
+
+#if defined(__x86_64__)
+/** The widest kernel the build's flags enable, by the test's own reading of the macros popcount.x86_64.cove reads. */
+static popcount::Kernel flags_kernel() {
+#if defined(__AVX512VPOPCNTDQ__) && defined(__AVX512F__)
+    return popcount::KERNEL_VPOPCNTDQ;
+#elif defined(__AVX2__)
+    return popcount::KERNEL_AVX2;
+#else
+    return popcount::KERNEL_SSE2;
+#endif
+}
+#endif
+
+// The two tests below are declared on every target, so that each build runs as many tests as tests/run.sh expects;
+// elsewhere the leaf is the portable loop alone, which counts_full_words checks against known counts.
+[[test]] void each_kernel_matches_the_portable_loop() {
+#if defined(__x86_64__)
+    // popcount.x86_64.cove compiles every kernel into every build; each the processor runs must agree with the loop.
+    fill_random();
+    bool avx2 = __builtin_cpu_supports("avx2");
+    bool vpopcntdq = __builtin_cpu_supports("avx512vpopcntdq");
+
+    for (size_t start = 0; start < STARTS; start++) {
+        for (size_t n = 0; start + n <= WORDS; n = next_length(n)) {
+            const uint64_t *at = words + start;
+            size_t want = portable::count((Slice<const uint64_t>){ at, n });
+
+            if (popcount::count_sse2(at, n) != want || (avx2 && popcount::count_avx2(at, n) != want)
+                || (vpopcntdq && popcount::count_vpopcntdq(at, n) != want)) {
+                test::checkf(false, "a kernel on %zu words from %zu", n, start);
+
+                return;
+            }
+        }
+    }
+#endif
+}
+
+[[test]] void the_flags_and_the_processor_choose_the_kernel() {
+#if defined(__x86_64__)
+    // A misspelt macro in the target file fails the first check. kernel_kind() is the flags' kernel when it is the
+    // widest or COVE_STD_NO_RUNTIME_SIMD is defined, and otherwise the widest this processor runs, as the test reads
+    // its features here.
+    popcount::Kernel flags = flags_kernel();
+    test::equal<int>((int)popcount::FLAGS_KERNEL, (int)flags);
+#if (defined(__AVX512VPOPCNTDQ__) && defined(__AVX512F__)) || defined(COVE_STD_NO_RUNTIME_SIMD)
+    popcount::Kernel want = flags;
+#else
+    popcount::Kernel want = __builtin_cpu_supports("avx512vpopcntdq") ? popcount::KERNEL_VPOPCNTDQ
+                            : __builtin_cpu_supports("avx2")          ? popcount::KERNEL_AVX2
+                                                                      : flags;
+#endif
+    test::equal<int>((int)popcount::kernel_kind(), (int)want);
+#endif
+}
