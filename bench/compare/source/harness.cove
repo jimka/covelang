@@ -60,6 +60,12 @@ static int ints[INT_COUNT];
 /** Where each sort loop sorts its copy of ints. */
 static int sorted[INT_COUNT];
 
+/** The heap works' records: records[i] is keyed by ints[i], its payload made from i. */
+static HeapRecord records[INT_COUNT];
+
+/** Where each heap loop pops the records. */
+static HeapRecord popped[INT_COUNT];
+
 /** fmt's integers, of every length from 1 to 19 digits, every other one negative. */
 static int64_t integers[NUMBER_COUNT];
 
@@ -221,6 +227,10 @@ void prepare() {
         ints[i] = (int)(uint32_t)next();
     }
 
+    for (size_t i = 0; i < INT_COUNT; i++) {
+        records[i] = (HeapRecord){ ints[i], { i, 3 * i, 7 * i } };
+    }
+
     make_numbers();
     make_identifiers();
 
@@ -250,7 +260,7 @@ void prepare() {
     }
 
     inputs = (Inputs){
-        .ints = ints, .sorted = sorted, .int_count = INT_COUNT,
+        .ints = ints, .sorted = sorted, .int_count = INT_COUNT, .records = records, .popped = popped,
         .integers = integers, .doubles = doubles, .number_count = NUMBER_COUNT,
         .integer_texts = integer_texts[0], .integer_lengths = integer_lengths,
         .double_texts = double_texts[0], .double_lengths = double_lengths, .text_stride = fmt::BUFFER_SIZE,
@@ -268,13 +278,14 @@ void prepare() {
 
 /**
  * Runs loop with n on inputs for a same-answer test, after clearing every answer a loop writes: UNSET in result, zeros
- * in out, out_len and sorted, so a loop that writes no answer fails rather than pass with an earlier loop's.
+ * in out, out_len, sorted and popped, so a loop that writes no answer fails rather than pass with an earlier loop's.
  */
 void run(Loop loop, size_t n) {
     inputs.result = UNSET;
     inputs.out_len = 0;
     memset(inputs.out, 0, sizeof(inputs.out));
     memset(sorted, 0, sizeof(sorted));
+    memset(popped, 0, sizeof(popped));
     loop(&inputs, n);
 }
 

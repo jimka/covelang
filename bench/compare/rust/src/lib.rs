@@ -9,7 +9,8 @@
 //! the compiler cannot move a length test out of the loop on any side.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::cmp::{Ordering as CmpOrdering, Reverse};
+use std::collections::{BinaryHeap, HashMap};
 use std::ffi::{c_char, c_void, CStr};
 use std::fs::File;
 use std::fmt::Debug;
@@ -30,12 +31,22 @@ const OUT_SIZE: usize = 32;
 /// The lines of a generated file in the builder works, as builder_test.cove's FILE_LINES.
 const FILE_LINES: usize = 1000;
 
+/// foreign.h's HeapRecord: a heap work's record of 32 bytes, ordered by key alone, the least on top.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HeapRecord {
+    key: i64,
+    payload: [u64; 3],
+}
+
 /// What every loop reads: foreign.h's `Inputs`, field by field, in the same order and with the same types.
 #[repr(C)]
 pub struct Inputs {
     ints: *const i32,
     sorted: *mut i32,
     int_count: usize,
+    records: *const HeapRecord,
+    popped: *mut HeapRecord,
     integers: *const i64,
     doubles: *const f64,
     number_count: usize,
@@ -69,6 +80,7 @@ pub struct Inputs {
     map: *mut c_void,
     list_len: usize,
     chunk_len: usize,
+    heap_size: usize,
     result: u64,
     out: [u8; OUT_SIZE],
     out_len: usize,
@@ -170,6 +182,139 @@ pub unsafe extern "C" fn rust_list_extend(inp: *mut Inputs, n: usize) {
     }
 
     inp.result = checksum(0, &v);
+}
+
+impl PartialEq for HeapRecord {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+    }
+}
+
+impl Eq for HeapRecord {}
+
+impl PartialOrd for HeapRecord {
+    fn partial_cmp(&self, other: &Self) -> Option<CmpOrdering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// The order of keys reversed, so that BinaryHeap, which gives the greatest first, gives the least key first.
+impl Ord for HeapRecord {
+    fn cmp(&self, other: &Self) -> CmpOrdering {
+        other.key.cmp(&self.key)
+    }
+}
+
+/// heap_test.cove's Pair: a key and the value it carries, ordered by key alone, reversed as HeapRecord's.
+#[derive(Clone, Copy)]
+struct Pair {
+    key: u64,
+    #[allow(dead_code)] // carried with its key and never read, as std's and C++'s pairs carry it
+    value: u64,
+}
+
+impl PartialEq for Pair {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+    }
+}
+
+impl Eq for Pair {}
+
+impl PartialOrd for Pair {
+    fn partial_cmp(&self, other: &Self) -> Option<CmpOrdering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Pair {
+    fn cmp(&self, other: &Self) -> CmpOrdering {
+        other.key.cmp(&self.key)
+    }
+}
+
+/// The keys raised in the hold works, heap_test.cove's KEY_MASK: a key and each raise in 0..65535.
+const KEY_MASK: u64 = 0xFFFF;
+
+/// The pops and pushes per pair held, heap_test.cove's HOLD_POPS.
+const HOLD_POPS: usize = 10;
+
+/// n times, a BinaryHeap<Reverse<i32>> with capacity int_count, every one of in.ints pushed, then each popped into
+/// in.sorted; the middle popped int as u32.
+#[no_mangle]
+pub unsafe extern "C" fn rust_heap_ints(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+
+    for _ in 0..n {
+        let ints = slice::from_raw_parts(inp.ints, inp.int_count);
+        let sorted = slice::from_raw_parts_mut(inp.sorted, inp.int_count);
+        let mut h = BinaryHeap::with_capacity(ints.len());
+
+        for &x in ints {
+            h.push(Reverse(x));
+        }
+
+        for out in sorted.iter_mut() {
+            *out = h.pop().map_or(0, |Reverse(x)| x);
+        }
+
+        keep(sorted.as_ptr());
+    }
+
+    inp.result = *inp.sorted.add(inp.int_count / 2) as u32 as u64;
+}
+
+/// rust_heap_ints with HeapRecord's reversed order, in.records and in.popped; the middle popped key.
+#[no_mangle]
+pub unsafe extern "C" fn rust_heap_records(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+
+    for _ in 0..n {
+        let records = slice::from_raw_parts(inp.records, inp.int_count);
+        let popped = slice::from_raw_parts_mut(inp.popped, inp.int_count);
+        let mut h = BinaryHeap::with_capacity(records.len());
+
+        for &r in records {
+            h.push(r);
+        }
+
+        for out in popped.iter_mut() {
+            *out = h.pop().unwrap_or(HeapRecord { key: 0, payload: [0; 3] });
+        }
+
+        keep(popped.as_ptr());
+    }
+
+    inp.result = (*inp.popped.add(inp.int_count / 2)).key as u64;
+}
+
+/// n times, a BinaryHeap<Pair> with capacity heap_size + 1, the hold of heap_test.cove's std_heap_hold; the sum of
+/// the keys popped.
+#[no_mangle]
+pub unsafe extern "C" fn rust_heap_hold(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut sum: u64 = 0;
+
+    for _ in 0..n {
+        let ints = slice::from_raw_parts(inp.ints, inp.int_count);
+        let mut h = BinaryHeap::with_capacity(inp.heap_size + 1);
+        sum = 0;
+
+        for (k, &x) in ints[..inp.heap_size].iter().enumerate() {
+            h.push(Pair { key: x as u32 as u64 & KEY_MASK, value: k as u64 });
+        }
+
+        for k in 0..HOLD_POPS * inp.heap_size {
+            let Some(mut p) = h.pop() else { break };
+            sum += p.key;
+            p.key += ints[k % ints.len()] as u32 as u64 & KEY_MASK;
+            h.push(p);
+        }
+
+        keep(&sum);
+    }
+
+    inp.result = sum;
 }
 
 /// The keys, all 2 * key_count of them, and a map of the first key_count, key i mapped to i.

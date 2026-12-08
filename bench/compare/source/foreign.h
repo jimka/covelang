@@ -18,11 +18,19 @@ enum {
     DIAGNOSTIC_STRIDE = 96,    // room for the longest diagnostic, 70 bytes with a 14-byte key, and a null byte
 };
 
+/** A heap work's record of 32 bytes, ordered by key alone. */
+typedef struct HeapRecord {
+    int64_t key;
+    uint64_t payload[3];
+} HeapRecord;
+
 /** What every loop reads, filled once by harness::prepare, then the case fields and the answer of the last iteration. */
 typedef struct Inputs {
     const int *ints;                  // sort: int_count random ints
     int *sorted;                      // sort: where each loop sorts its copy
     size_t int_count;
+    const HeapRecord *records;        // heap: int_count records, records[i].key = ints[i]
+    HeapRecord *popped;               // heap: where each record loop pops its records
     const int64_t *integers;          // fmt: number_count integers of every length from 1 to 19 digits
     const double *doubles;            // fmt: number_count finite random doubles
     size_t number_count;
@@ -57,6 +65,7 @@ typedef struct Inputs {
     void *map;                        // the contender's map, built before its comparison
     size_t list_len;                  // list: the ints of the list a loop builds
     size_t chunk_len;                 // list: the ints each extend appends
+    size_t heap_size;                 // heap hold: the pairs held, 1000 or 100000
     // The answer of each loop's last iteration.
     uint64_t result;
     char out[32];                     // fmt::BUFFER_SIZE: a formatting loop's last text
@@ -94,6 +103,9 @@ void cxx_arena_nodes(Inputs *in, size_t n);
 void cxx_arena_copy(Inputs *in, size_t n);
 void cxx_list_insert_remove(Inputs *in, size_t n);
 void cxx_list_extend(Inputs *in, size_t n);
+void cxx_heap_ints(Inputs *in, size_t n);
+void cxx_heap_records(Inputs *in, size_t n);
+void cxx_heap_hold(Inputs *in, size_t n);
 void cxx_pieces_ofstream(Inputs *in, size_t n);
 void cxx_lines_ofstream(Inputs *in, size_t n);
 void cxx_format_fmt_print(Inputs *in, size_t n);
@@ -133,6 +145,9 @@ void rust_arena_nodes(Inputs *in, size_t n);
 void rust_arena_copy(Inputs *in, size_t n);
 void rust_list_insert_remove(Inputs *in, size_t n);
 void rust_list_extend(Inputs *in, size_t n);
+void rust_heap_ints(Inputs *in, size_t n);
+void rust_heap_records(Inputs *in, size_t n);
+void rust_heap_hold(Inputs *in, size_t n);
 void rust_pieces_bufwriter(Inputs *in, size_t n);
 void rust_lines_bufwriter(Inputs *in, size_t n);
 void rust_format_bufwriter(Inputs *in, size_t n);
@@ -166,6 +181,9 @@ void zig_arena_copy_fixed(Inputs *in, size_t n);
 void zig_arena_copy(Inputs *in, size_t n);
 void zig_list_insert_remove(Inputs *in, size_t n);
 void zig_list_extend(Inputs *in, size_t n);
+void zig_heap_ints(Inputs *in, size_t n);
+void zig_heap_records(Inputs *in, size_t n);
+void zig_heap_hold(Inputs *in, size_t n);
 void zig_pieces_writer(Inputs *in, size_t n);
 void zig_lines_writer(Inputs *in, size_t n);
 void zig_format_writer(Inputs *in, size_t n);

@@ -17,11 +17,19 @@ const c_allocator = std.heap.c_allocator;
 /// The room for a formatting loop's last text: fmt::BUFFER_SIZE, as foreign.h's `out`.
 const OUT_SIZE: usize = 32;
 
+/// foreign.h's HeapRecord: a heap work's record of 32 bytes, ordered by key alone.
+const HeapRecord = extern struct {
+    key: i64,
+    payload: [3]u64,
+};
+
 /// What every loop reads: foreign.h's `Inputs`, field by field, in the same order and with the same types.
 const Inputs = extern struct {
     ints: [*c]const i32,
     sorted: [*c]i32,
     int_count: usize,
+    records: [*c]const HeapRecord,
+    popped: [*c]HeapRecord,
     integers: [*c]const i64,
     doubles: [*c]const f64,
     number_count: usize,
@@ -55,6 +63,7 @@ const Inputs = extern struct {
     map: ?*anyopaque,
     list_len: usize,
     chunk_len: usize,
+    heap_size: usize,
     result: u64,
     out: [OUT_SIZE]u8,
     out_len: usize,
@@ -673,6 +682,103 @@ export fn zig_list_extend(in: *Inputs, n: usize) void {
     }
 
     in.result = checksum(0, list.items);
+}
+
+/// heap_test.cove's Pair: a key and the value it carries, ordered by key alone.
+const Pair = struct {
+    key: u64,
+    value: u64,
+};
+
+/// The keys raised in the hold works, heap_test.cove's KEY_MASK: a key and each raise in 0..65535.
+const KEY_MASK: u64 = 0xFFFF;
+
+/// The pops and pushes per pair held, heap_test.cove's HOLD_POPS.
+const HOLD_POPS: usize = 10;
+
+/// The order of two ints for PriorityQueue: .lt when `a` pops first, so the least int pops first.
+fn intOrder(_: void, a: i32, b: i32) std.math.Order {
+    return std.math.order(a, b);
+}
+
+/// The order of two values with a `key` for PriorityQueue, by key alone, the least key popping first.
+fn keyOrder(comptime T: type) fn (void, T, T) std.math.Order {
+    return struct {
+        fn order(_: void, a: T, b: T) std.math.Order {
+            return std.math.order(a.key, b.key);
+        }
+    }.order;
+}
+
+/// n times, a PriorityQueue(i32) with capacity int_count, every one of in.ints pushed, then each popped into
+/// in.sorted; the middle popped int as u32.
+export fn zig_heap_ints(in: *Inputs, n: usize) void {
+    for (0..n) |_| {
+        var q: std.PriorityQueue(i32, void, intOrder) = .empty;
+        defer q.deinit(c_allocator);
+        q.ensureTotalCapacityPrecise(c_allocator, in.int_count) catch @panic("out of memory");
+
+        for (in.ints[0..in.int_count]) |x| {
+            q.push(c_allocator, x) catch @panic("out of memory");
+        }
+
+        for (in.sorted[0..in.int_count]) |*out| {
+            out.* = q.pop() orelse 0;
+        }
+
+        keep(in.sorted);
+    }
+
+    in.result = @as(u32, @bitCast(in.sorted[in.int_count / 2]));
+}
+
+/// zig_heap_ints with HeapRecord by key, in.records and in.popped; the middle popped key.
+export fn zig_heap_records(in: *Inputs, n: usize) void {
+    for (0..n) |_| {
+        var q: std.PriorityQueue(HeapRecord, void, keyOrder(HeapRecord)) = .empty;
+        defer q.deinit(c_allocator);
+        q.ensureTotalCapacityPrecise(c_allocator, in.int_count) catch @panic("out of memory");
+
+        for (in.records[0..in.int_count]) |r| {
+            q.push(c_allocator, r) catch @panic("out of memory");
+        }
+
+        for (in.popped[0..in.int_count]) |*out| {
+            out.* = q.pop() orelse .{ .key = 0, .payload = .{ 0, 0, 0 } };
+        }
+
+        keep(in.popped);
+    }
+
+    in.result = @bitCast(in.popped[in.int_count / 2].key);
+}
+
+/// n times, a PriorityQueue(Pair) with capacity heap_size + 1, the hold of heap_test.cove's std_heap_hold; the sum
+/// of the keys popped.
+export fn zig_heap_hold(in: *Inputs, n: usize) void {
+    var sum: u64 = 0;
+
+    for (0..n) |_| {
+        var q: std.PriorityQueue(Pair, void, keyOrder(Pair)) = .empty;
+        defer q.deinit(c_allocator);
+        q.ensureTotalCapacityPrecise(c_allocator, in.heap_size + 1) catch @panic("out of memory");
+        sum = 0;
+
+        for (in.ints[0..in.heap_size], 0..) |x, k| {
+            q.push(c_allocator, .{ .key = @as(u32, @bitCast(x)) & KEY_MASK, .value = k }) catch @panic("out of memory");
+        }
+
+        for (0..HOLD_POPS * in.heap_size) |k| {
+            var p = q.pop() orelse break;
+            sum += p.key;
+            p.key += @as(u32, @bitCast(in.ints[k % in.int_count])) & KEY_MASK;
+            q.push(c_allocator, p) catch @panic("out of memory");
+        }
+
+        keep(&sum);
+    }
+
+    in.result = sum;
 }
 
 /// The io works' buffer: 64 KiB, io_test.cove's WRITE_BUFFER, as large on every side.
