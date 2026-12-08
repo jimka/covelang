@@ -40,6 +40,16 @@ pub struct HeapRecord {
     payload: [u64; 3],
 }
 
+/// foreign.h's Object: a segmented list work's element of 32 bytes, element i holding i in every field.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Object {
+    a: u64,
+    b: u64,
+    c: u64,
+    d: u64,
+}
+
 /// What every loop reads: foreign.h's `Inputs`, field by field, in the same order and with the same types.
 #[repr(C)]
 pub struct Inputs {
@@ -79,6 +89,9 @@ pub struct Inputs {
     bit_sparse: *const u64,
     bit_indices: *const u32,
     bit_count: usize,
+    element_indexes: *const u32,
+    element_index_count: usize,
+    element_count: usize,
     byte_count: usize,
     text: *const u8,
     text_len: usize,
@@ -90,6 +103,7 @@ pub struct Inputs {
     chunk_len: usize,
     heap_size: usize,
     deque_len: usize,
+    sequence: *mut c_void,
     result: u64,
     out: [u8; OUT_SIZE],
     out_len: usize,
@@ -535,6 +549,86 @@ pub unsafe extern "C" fn rust_bits_walk_sparse(inp: *mut Inputs, n: usize) {
 pub unsafe extern "C" fn rust_bits_walk_dense(inp: *mut Inputs, n: usize) {
     let inp = &mut *inp;
     inp.result = with_bits(inp, |bits| bits_walk(n, &bits.a));
+}
+
+/// n times, a fresh Vec<T> given in.element_count pushes of `element(k)`, then dropped; the last Vec's middle element,
+/// read by `answer`.
+unsafe fn segmented_pushes<T>(inp: *mut Inputs, n: usize, element: impl Fn(usize) -> T, answer: impl Fn(&T) -> u64) {
+    let inp = &mut *inp;
+    let mut last = 0;
+
+    for _ in 0..n {
+        let mut v = Vec::new();
+
+        for k in 0..inp.element_count {
+            v.push(element(k));
+        }
+
+        keep(v.as_ptr());
+        last = answer(&v[inp.element_count / 2]);
+    }
+
+    inp.result = last;
+}
+
+/// segmented_pushes of u32.
+#[no_mangle]
+pub unsafe extern "C" fn rust_segmented_push(inp: *mut Inputs, n: usize) {
+    segmented_pushes(inp, n, |k| k as u32, |x| *x as u64);
+}
+
+/// segmented_pushes of Objects; the answer is the middle element's d.
+#[no_mangle]
+pub unsafe extern "C" fn rust_segmented_push_objects(inp: *mut Inputs, n: usize) {
+    let object = |k: usize| Object { a: k as u64, b: k as u64, c: k as u64, d: k as u64 };
+    segmented_pushes(inp, n, object, |x| x.d);
+}
+
+/// A boxed Vec<u32> of in.element_count elements 0 and up.
+#[no_mangle]
+pub unsafe extern "C" fn rust_segmented_new(inp: *const Inputs) -> *mut c_void {
+    let v: Vec<u32> = (0..(*inp).element_count as u32).collect();
+
+    Box::into_raw(Box::new(v)) as *mut c_void
+}
+
+/// Frees a Vec of rust_segmented_new.
+#[no_mangle]
+pub unsafe extern "C" fn rust_segmented_free(sequence: *mut c_void) { drop(Box::from_raw(sequence as *mut Vec<u32>)); }
+
+/// n reads of in.sequence, a Vec<u32>, by checked indexing at in.element_indexes, wrapping; the sum of the reads.
+#[no_mangle]
+pub unsafe extern "C" fn rust_segmented_at(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let v = &*(inp.sequence as *const Vec<u32>);
+    let mut sum: u64 = 0;
+
+    for i in 0..n {
+        sum += v[*inp.element_indexes.add(i & (inp.element_index_count - 1)) as usize] as u64;
+    }
+
+    inp.result = sum;
+}
+
+/// n times, the sum of in.sequence's elements through iter(); the last sum.
+#[no_mangle]
+pub unsafe extern "C" fn rust_segmented_iter(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let v = &*(inp.sequence as *const Vec<u32>);
+    let mut sum: u64 = 0;
+
+    for _ in 0..n {
+        keep(v);
+        sum = 0;
+
+        for x in v.iter() {
+            sum += *x as u64;
+        }
+
+        keep(&sum);
+    }
+
+    inp.result = sum;
 }
 
 /// The keys, all 2 * key_count of them, and a map of the first key_count, key i mapped to i.
