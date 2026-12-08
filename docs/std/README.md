@@ -30,7 +30,7 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
 - [`std::pool`](pool.md), 32-bit typed handles and `Pool<T>`, a slot pool with a free list, for linked structures
   with 4-byte links.
 - [`std::heap`](heap.md), priority queues: `Heap<T>`, a 4-ary heap that gives the least element by `ops::Ord` first,
-  and the same steps over a `Slice`.
+  and the same steps over a `Slice`, by `ops::Ord` or by a comparator.
 - [`std::deque`](deque.md), a double-ended queue: `Deque<T>`, one ring buffer with a power-of-two capacity, pushed
   and popped at both ends.
 - [`std::hash`](hash.md), hashing: the `Hash` trait that map keys implement, rapidhash for bytes, SipHash-1-3 for
