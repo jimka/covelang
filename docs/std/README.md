@@ -83,8 +83,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   by hand. `List` and `SmallList` give their `Slice`, and a `Slice` is its own walk. `Heap` gives its `Slice<const T>`
   in heap order and has no `iter_mut()`, since a write could break its order. `Deque` gives a walk over its two runs,
   front to back. `OrderedMap` and `OrderedSet` walk in key order, and their `iter_from(k)` starts at the first key not
-  less than `k`. A `BitSet`'s elements are integers with no address, so its walk's `next()` gives each one, then
-  `bitset::NOT_FOUND`, and it has no `iter_mut()`. `Pool` has none.
+  less than `k`. A `BitSet`'s elements are integers with no address, so its walk's `next(&i)` writes each one to `i` and
+  returns true, then false: `size_t i; while (it.next(&i))`, and it has no `iter_mut()`. `Pool` has none.
 - Typed arrays: a function that takes or gives an array of `T` uses [`Slice<T>`](slice.md), or `Slice<const T>`
   when it only reads; bytes stay `const void *` and a size, and text stays `Str`. `std::sort`'s functions also keep a
   pointer and a length, for C arrays, and so do the simdutf binding's UTF-16 and UTF-32 functions, after simdutf's C
