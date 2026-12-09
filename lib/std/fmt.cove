@@ -840,7 +840,7 @@ impl Writer {
 // Numbers from text. Each parser reads a whole Str, so anything after the number is an error, and returns the value,
 // then an Error: success, error::INVALID_NUMBER for a text that is not a number, or error::OUT_OF_RANGE for a number
 // the type cannot hold; the integer parsers give error::INVALID_RADIX for a base outside 2 to 36. The integers are
-// Cove's own code.
+// Cove's own code, but for base 10's eight-digit step, fast_float's `is_eight_digits` and `parse_eight_digits` below.
 
 /** `c`'s value as a digit of a base up to 36, the letters in either case, or `UINT32_MAX`, above any base, for none. */
 static inline uint32_t digit_value(char c) {
@@ -853,11 +853,37 @@ static inline uint32_t digit_value(char c) {
 /**
  * The number all of `text` spells in digits of `base`, if it is at most `limit`. INVALID_RADIX for a base outside 2 to
  * 36, before the text is read. INVALID_NUMBER for an empty text or a character that is no digit, and it wins over
- * OUT_OF_RANGE for a number above `limit`; the value is 0 on failure.
+ * OUT_OF_RANGE for a number above `limit`; the value is 0 on failure. Base 10 with 1 to 19 digits, which cannot pass
+ * `UINT64_MAX`, reads eight digits a step and compares with `limit` once, at the end.
  */
 static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
     if (base < 2 || base > 36) {    // 36: ten digits and 26 letters, as digit_value reads them
         return 0, (Error){ error::INVALID_RADIX, error::STD };
+    }
+
+    if (base == 10 && text.len > 0 && text.len <= 19) {    // 19 decimal digits cannot pass UINT64_MAX
+        uint64_t value = 0;
+        size_t i = 0;
+
+        for (; text.len - i >= 8 && is_eight_digits(read_eight(text.data + i)); i += 8) {    // 8: read_eight's bytes
+            value = value * 100000000 + parse_eight_digits(read_eight(text.data + i));    // 10^8: eight digits
+        }
+
+        for (; i < text.len; i++) {
+            uint32_t digit = (uint32_t)(unsigned char)text.data[i] - '0';
+
+            if (digit >= 10) {
+                return 0, (Error){ error::INVALID_NUMBER, error::STD };
+            }
+
+            value = value * 10 + digit;
+        }
+
+        if (value > limit) {
+            return 0, (Error){ error::OUT_OF_RANGE, error::STD };
+        }
+
+        return value, (Error){};
     }
 
     uint32_t digits = (uint32_t)base;
