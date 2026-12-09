@@ -19,7 +19,7 @@ export { size_t, Error };
 
 enum : size_t {
     WORD_BITS = 64,          // bits per word: the words are uint64_t, the widest integer every target loads at once
-    NOT_FOUND = SIZE_MAX,    // find's and a walk's result when no element is left: no set has that many bits
+    NOT_FOUND = SIZE_MAX,    // find's result when no element is at or above its start: no set has that many bits
     SUBSET_BLOCK = 16,       // words is_subset tests at once, in vectors: fewer measured slower, as a word at a time
 };
 
@@ -27,7 +27,8 @@ enum : size_t {
 inline size_t _words_for(size_t n) { return n / WORD_BITS + (n % WORD_BITS != 0); }
 
 /**
- * A walk over a `BitSet`'s elements in increasing order, from its `iter()`: `next()` gives each one, then `NOT_FOUND`.
+ * A walk over a `BitSet`'s elements in increasing order, from its `iter()`: `next(&i)` writes each one to `i` and
+ * returns true, then returns false.
  * It holds a copy of the set's word pointer, so it is valid until the set is resized or freed.
  */
 struct Iter {
@@ -38,13 +39,13 @@ struct Iter {
 }
 
 impl Iter {
-    /** The next element, or `NOT_FOUND` after the last. */
-    inline size_t next() {
+    /** Writes the next element to `*out` and returns true, or returns false after the last, leaving `*out` alone. */
+    inline bool next(size_t *out) {
         while (self._bits == 0) {
             self._base += WORD_BITS;    // the first time, from one word before bit 0 to bit 0
 
             if (self._base >= self._end) {
-                return NOT_FOUND;
+                return false;
             }
 
             self._bits = self._words[self._base / WORD_BITS];
@@ -53,10 +54,9 @@ impl Iter {
         // The word's next state before the element: clang 20's walk loop then measured 10 to 16% faster.
         uint64_t bits = self._bits;
         self._bits = bits & (bits - 1);    // drops the lowest element
-        size_t i = self._base + (size_t)__builtin_ctzll(bits);
-        __builtin_assume(i != NOT_FOUND);    // an element: the caller's test for NOT_FOUND folds away
+        *out = self._base + (size_t)__builtin_ctzll(bits);
 
-        return i;
+        return true;
     }
 }
 
@@ -164,7 +164,10 @@ impl BitSet {
         return k * WORD_BITS + (size_t)__builtin_ctzll(bits);
     }
 
-    /** A walk over the elements in increasing order: `next()` gives each one, then `NOT_FOUND`. */
+    /**
+     * A walk over the elements in increasing order: `next(&i)` writes each one to `i` and returns true, then returns
+     * false.
+     */
     inline Iter iter() const {
         // _base starts one word before bit 0, so the first next() steps to word 0.
         return (Iter){ self._words, _words_for(self._size) * WORD_BITS, (size_t)0 - WORD_BITS, 0 };

@@ -83,8 +83,9 @@ static uint64_t next() {
 static size_t walk_into(const BitSet *s, size_t *out, size_t max) {
     auto it = s.iter();
     size_t n = 0;
+    size_t i;
 
-    for (size_t i = it.next(); i != NOT_FOUND; i = it.next()) {
+    while (it.next(&i)) {
         if (n < max) {
             out[n] = i;
         }
@@ -146,7 +147,8 @@ static BitSet small_set() {
     test::equal<size_t>(s.size(), 0);
     test::equal<size_t>(s.count(), 0);
     test::equal<size_t>(s.find(0), NOT_FOUND);
-    test::equal<size_t>(s.iter().next(), NOT_FOUND);
+    size_t got = 0;
+    test::check(!s.iter().next(&got));
     test::check(s.is_subset(&s));
     s.free();
     test::equal<int>(counter.allocations, 0);
@@ -185,13 +187,16 @@ static BitSet small_set() {
     test::check(walks_as(&s, want, 4));
 
     auto it = s.iter();
+    size_t got = 0;
 
     for (size_t k = 0; k < 4; k++) {
-        test::equal<size_t>(it.next(), want[k]);
+        test::check(it.next(&got));
+        test::equal<size_t>(got, want[k]);
     }
 
-    test::equal<size_t>(it.next(), NOT_FOUND);
-    test::equal<size_t>(it.next(), NOT_FOUND);    // a walk at its end stays there
+    test::check(!it.next(&got));
+    test::check(!it.next(&got));    // a walk at its end stays there
+    test::equal<size_t>(got, 129);    // false leaves *out alone
     s.free();
 }
 
@@ -209,7 +214,8 @@ static BitSet small_set() {
     test::equal<size_t>(s.count(), 2);
     test::succeeded(s.resize(0));
     test::equal<size_t>(s.count(), 0);
-    test::equal<size_t>(s.iter().next(), NOT_FOUND);
+    size_t got = 0;
+    test::check(!s.iter().next(&got));
     test::succeeded(s.resize(SMALL));
     test::equal<size_t>(s.count(), 0);
     s.free();
@@ -239,8 +245,9 @@ static BitSet small_set() {
         test::equal<size_t>(s.count(), size);
         auto it = s.iter();
         size_t walked = 0;
+        size_t i;
 
-        for (size_t i = it.next(); i != NOT_FOUND; i = it.next()) {
+        while (it.next(&i)) {
             test::equal<size_t>(i, walked);
             walked++;
         }
@@ -429,13 +436,15 @@ static size_t walked[RANDOM];
 /** The read-only methods, through a const receiver: they compile, and give the set's answers. */
 static size_t read_only(const BitSet *c) {
     auto it = c.iter();
+    size_t first = SIZE_MAX;
+    bool walked = it.next(&first);    // a statement of its own: C leaves unsequenced a read of first beside the call
 
-    return (size_t)c.contains(0) + c.count() + it.next() + c.find(1) + c.size() + (size_t)c.is_subset(c);
+    return (size_t)c.contains(0) + c.count() + (size_t)walked + first + c.find(1) + c.size() + (size_t)c.is_subset(c);
 }
 
 [[test]] void the_read_only_methods_take_a_const_set() {
     BitSet s = small_set();
-    test::equal<size_t>(read_only(&s), 1 + 4 + 0 + 7 + SMALL + 1);
+    test::equal<size_t>(read_only(&s), 1 + 4 + 1 + 0 + 7 + SMALL + 1);
     s.free();
 }
 
@@ -487,8 +496,9 @@ static void time_walks(const char *name, const BitSet *s) {
             bench::keep(s);
             size_t sum = 0;
             auto it = s.iter();
+            size_t i;
 
-            for (size_t i = it.next(); i != NOT_FOUND; i = it.next()) {
+            while (it.next(&i)) {
                 sum += i;
             }
 

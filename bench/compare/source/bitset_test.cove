@@ -6,7 +6,7 @@
 // tests, a union, a count and walks of a sparse and a dense set (docs/performance.md).
 import harness;
 import foreign;
-import std::bitset { BitSet, NOT_FOUND };
+import std::bitset { BitSet };
 import std::bench;
 import std::test;
 import std::types;
@@ -113,8 +113,9 @@ static void std_walk(Inputs *in, size_t n, const BitSet *s) {
         bench::keep(s);
         uint64_t sum = 0;
         auto it = s.iter();
+        size_t e;
 
-        for (size_t e = it.next(); e != NOT_FOUND; e = it.next()) {
+        while (it.next(&e)) {
             sum += e;
         }
 
