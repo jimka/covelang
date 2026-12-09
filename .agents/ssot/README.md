@@ -63,7 +63,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [128-bit integers](128-bit-integers.md): built-in keywords `int128_t` and `uint128_t`, C's `__int128` accepted.
 - [Vector types](vector-types.md): `float<4>`, and `[[gnu::vector_size(n)]]` on a typedef; 3 lanes stored as 4; `==` and `!=` give `bool`; `xyzw` swizzles; impls but no `std::ops`; `[[vector(n)]]` is an error.
 - [Bounds and operator traits](bounds-and-operator-traits.md): bodies checked once against bounds; six operator traits in `std::ops`; built-in types satisfy them as C does; a struct operator calls the impl, operands by address.
-- [Const methods](const-methods.md): `const` after the parameter list; a method that is not const on a `const` receiver is an error; an impl has the trait's constness exactly.
+- [Const methods](const-methods.md): `const` after the parameter list; a method that is not const on a `const` receiver is an error; an impl has the trait's constness exactly; the error's hint names a `_mut` method's const twin, or says to declare the method const only in the source root.
 - [Impls on built-in and pointer types](impls-on-built-in-and-pointer-types.md): allowed; an impl on a pointer level wins over auto-deref; static functions only as `Self::f()`; no `std::ops` impls.
 - [Asserts](asserts.md): a profile key `asserts`, off in release (`NDEBUG`), removing the user's `assert`s too; a failed assert prints its Cove condition and function, through `cove-assert.c`.
 - [Debug information](debug-information.md): on by default, DWARF 4, no columns, compressed with zlib; off by `--no-debug-info` or `debug_info = false`.
