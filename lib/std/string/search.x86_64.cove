@@ -310,12 +310,25 @@ struct _ByteSet {
 
     size_t i = 0;
 
-    for (; len - i >= 128; i += 128) {
-        Vec32i8 any = set_lanes(&s, text + i) | set_lanes(&s, text + i + 32) | set_lanes(&s, text + i + 64) |
-                      set_lanes(&s, text + i + 96);
+    // The 128-byte loop twice, once per kind of set, so that a step takes one branch, not set_lanes' test of s.few too;
+    // lane_bits32 tests the four masks' OR by movemask alone, where `any != 0` shifts each lane first.
+    if (s.few) {
+        for (; len - i >= 128; i += 128) {
+            Vec32i8 any = set_lanes(&s, text + i) | set_lanes(&s, text + i + 32) | set_lanes(&s, text + i + 64) |
+                          set_lanes(&s, text + i + 96);
 
-        if (__builtin_expect(any != 0, 0)) {
-            break;
+            if (__builtin_expect(lane_bits32(any) != 0, 0)) {
+                break;
+            }
+        }
+    } else {
+        for (; len - i >= 128; i += 128) {
+            Vec32i8 any = set_lanes(&s, text + i) | set_lanes(&s, text + i + 32) | set_lanes(&s, text + i + 64) |
+                          set_lanes(&s, text + i + 96);
+
+            if (__builtin_expect(lane_bits32(any) != 0, 0)) {
+                break;
+            }
         }
     }
 
