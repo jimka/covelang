@@ -10,7 +10,7 @@ In a destructuring declaration, an element `T _`, such as `bool _` in `Job job, 
 
 This plan makes `T _` a **typed discard**: it discards its value as `_` does and declares no name, while its value is still converted to `T` as a named element's would be, so a wrong type is reported. It touches name resolution (`src/sema/resolve.cpp`), the backend (`src/backend/c_statements.cpp`), one helper in the AST (`src/parse/ast.h`, `ast.cpp`), the spec's sections 6.3 and 7.4, the multiple-return-values area file and ARCHITECTURE.md. The parser and type checker are unchanged.
 
-The plan is written against `5f60820b`, the tip of the unmerged stack (branch `feature/bench-compare-refresh`), whose code differs from `main`'s; every line number below is at that commit. The reading of `T _` is the plan's proposal, not the user's decision: the spec does not decide it.[^spec-undecided] **Budget: 15 lines of source code, 30 with comments and blank lines; tests and documents separate.**
+The plan is written against `5f60820b`, the tip of the unmerged stack (branch `feature/bench-compare-refresh`), whose code differs from `main`'s; every line number below is at that commit. The reading of `T _` as a typed discard is the user's decision (2026-12-09, "Typed discard"), asked because the spec did not decide it.[^spec-undecided] **Budget: 15 lines of source code, 30 with comments and blank lines; tests and documents separate.**
 
 ---
 
@@ -92,7 +92,7 @@ bool is_typed_discard(const DeclGroup &element);
 
     - Summary line (line 3) and the index line in `.agents/ssot/README.md` (line 18): `destructuring elements are a type and name or `_`` becomes `destructuring elements are a type and name, `_`, or a typed discard `T _``.
     - Decisions paragraph (line 7): `A destructuring element is a type and a name, or `_`, nothing more;` becomes `A destructuring element is a type and a name, `_`, or a typed discard `T _`, nothing more;`, and add the sentence `Typed discards build under `-Werror` (user decision, 2026-12-09: fix now).`
-    - Add a `## Plan choices` section before `## Known gaps`: `Plan choices, not the user's and open to change (plan `typed-discard-destructuring`): `T _` is a typed discard, converted as `T name` would be and declaring nothing, rather than a variable named `_`; it lowers to a `[[maybe_unused]]` variable `cove_r<line>_<col>_<i>__`.` If the user's answer to this plan's question settles the reading, move its first clause into the Decisions paragraph with the answer's date instead.
+    - Add a `## Plan choices` section before `## Known gaps`: `Plan choices, not the user's and open to change (plan `typed-discard-destructuring`): `T _` is a typed discard, converted as `T name` would be and declaring nothing, rather than a variable named `_`; it lowers to a `[[maybe_unused]]` variable `cove_r<line>_<col>_<i>__`.` The user settled the reading (2026-12-09, "Typed discard"), so its first clause goes into the Decisions paragraph instead, with that date, and only the lowering stays a plan choice.
 
 8. **ARCHITECTURE.md:**
 
