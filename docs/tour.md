@@ -385,7 +385,7 @@ int main() {
 }
 ```
 
-This prints `7 0`, `0 1` and `0`. Each element of the declaration is a type and a name, like a declaration of its own. Under the hood each such function returns a small struct, so there is no allocation. A call that returns several values must be taken apart like this, returned with `return parse_digit(c);` from a function with the same types, or called as a statement, where ignoring it warns as usual.
+This prints `7 0`, `0 1` and `0`. Each element of the declaration is a type and a name, like a declaration of its own. A `_` may keep its type, as in `int d, Error _ = parse_digit('5');`: the value is still converted to `Error`, then dropped, and no name is declared. Under the hood each such function returns a small struct, so there is no allocation. A call that returns several values must be taken apart like this, returned with `return parse_digit(c);` from a function with the same types, or called as a statement, where ignoring it warns as usual.
 
 The standard library's error type works this way, an `Error` of a code and a domain: `int port, Error e = parse_port(text);`, then `e.failed()`. [std::error](std/error.md) has the details.
 
