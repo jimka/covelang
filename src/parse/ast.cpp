@@ -160,6 +160,10 @@ bool is_discard(const Expr *expr) {
     return expr->kind == ExprKind::Name && !expr->name.is_qualified() && expr->name.spelling() == "_";
 }
 
+bool is_typed_discard(const DeclGroup &element) {
+    return element.decls.front()->name.name == "_";
+}
+
 std::string literal_text(const Expr &literal) {
     std::string text = literal.text;
 

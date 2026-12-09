@@ -35,3 +35,9 @@ test ! -e build/debug/app
 # Diagnostics name files relative to the project directory, wherever cove starts.
 printf 'int a__b;\n' >>source/net/greet.cove
 (cd source/net && fails "source/net/greet.cove:10:5: error: identifier 'a__b'" "$COVE")
+
+# A typed discard's value is converted to its type, as a named element's is (spec 6.3), so a wrong type is the C
+# compiler's error at the element's line.
+printf 'struct Job {\n    int id;\n}\n\n(int, bool) halve(int v) { return v / 2, v %% 2 == 0; }\n\nint main() {\n    int n, Job _ = halve(4);\n\n    return n;\n}\n' >discard.cove
+fails "discard.cove:8:" "$COVE" build discard.cove -o discard
+[[ $stderr == *"initializing 'struct discard__Job' with an expression of incompatible type 'bool'"* ]]

@@ -908,6 +908,9 @@ std::vector<Expr *> comma_operands(Expr *expr);
 /** True for the unqualified name `_` as a destructuring target, which discards its value (spec 6.3). */
 bool is_discard(const Expr *expr);
 
+/** True for an element `T _` of a destructuring declaration, a typed discard, which declares no name (spec 6.3). */
+bool is_typed_discard(const DeclGroup &element);
+
 /** The C text of a string literal: its token, or its pieces joined by single spaces, a name as written (spec 2.4). */
 std::string literal_text(const Expr &literal);
 

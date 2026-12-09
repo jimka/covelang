@@ -63,6 +63,15 @@ std::string destructuring_temporary(const Stmt *stmt) {
     return "cove_r" + std::to_string(stmt->loc.line) + "_" + std::to_string(stmt->loc.col) + "__";
 }
 
+/**
+ * The variable of typed discard `i` of a destructuring, `cove_r<line>_<col>_<i>__`, which the C compiler checks and
+ * drops (spec 7.4). Like every generated name it ends in two underscores after a digit.
+ */
+std::string discard_variable(const Stmt *stmt, size_t i) {
+    return "cove_r" + std::to_string(stmt->loc.line) + "_" + std::to_string(stmt->loc.col) + "_" + std::to_string(i) +
+           "__";
+}
+
 /** `return (struct f__ret){ cove_r__._0, … };`: the results temporary's values in `function`'s struct (spec 7.4). */
 std::string returned_results(const Decl &function) {
     std::string fields;
@@ -103,7 +112,10 @@ std::pair<std::string, std::string> results_return_parts(const Stmt *stmt) {
     return {out, "return (" + results_struct_type(*stmt->results_function) + "){ " + fields + " };"};
 }
 
-/** `auto t = f(); int n = t._0; …` for a destructuring declaration, unbraced so its names stay in scope (spec 7.4). */
+/**
+ * `auto t = f(); int n = t._0; …` for a destructuring declaration, unbraced so its names stay in scope, a typed discard
+ * as a `[[maybe_unused]]` variable of a generated name (spec 7.4).
+ */
 std::string destructuring_declaration_text(const Stmt *stmt) {
     std::string temporary = destructuring_temporary(stmt);
     std::string out = "auto " + temporary + " = " + expr_text(stmt->expr) + ";";
@@ -114,7 +126,10 @@ std::string destructuring_declaration_text(const Stmt *stmt) {
         }
 
         const Decl *decl = stmt->elements[i]->decls.front();
-        out += " " + type_text(decl->type, decl_name(*decl)) + " = " + temporary + "._" + std::to_string(i) + ";";
+        bool discards = is_typed_discard(*stmt->elements[i]);
+        std::string name = discards ? discard_variable(stmt, i) : decl_name(*decl);
+        out += std::string(discards ? " [[maybe_unused]] " : " ") + type_text(decl->type, name) + " = " + temporary +
+               "._" + std::to_string(i) + ";";
     }
 
     return out;
