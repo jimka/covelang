@@ -1,10 +1,12 @@
 # Iteration
 
-`iter()` and `iter_mut()` return a walk whose `next()` gives addresses, then null; maps and sets walk a group at a time; lists give their `Slice`, which is its own walk; no `Pool` iteration; the rules for new containers.
+`iter()` and `iter_mut()` return a walk whose `next()` gives addresses, then null; maps and sets walk a group at a time; lists give their `Slice`, which is its own walk; a walk of elements with no address, a bit set's, returns a bool and writes the element; no `Pool` iteration; the rules for new containers.
 
 ## Decisions
 
 Iteration (user decisions, 2026-12-06): one iteration convention gets a plan in tier 1, before the containers planned after it, which follow it (ROADMAP.md, Completing tier 1); `Pool` gets no walk; a `for` statement over a walk comes later (NOTES.md, item 11); the plan works with the language as it is, and a language addition is a separate proposal.
+
+Index walks (user decision, 2026-12-09): `BitSet`'s walk is `size_t i; while (it.next(&i))`, its `next` writing the element and returning a bool, since a walk giving the element or `NOT_FOUND` measured slower ([Bit sets](bit-sets.md)); the other containers keep their walks, an address, then null.
 
 ## Plan choices
 
@@ -12,7 +14,7 @@ Plan choices of `plans/implemented/std-iteration-convention.md`, not the user's 
 
 `SegmentedIter`'s `next()` assumes each loaded shelf non-null rather than the returned address, which let the caller's loop vectorize (plan std-segmented-list, 2026-12-06): the assumption on the address reached only each shelf's first element after clang's loop rotation, and a null test stayed in the loop.
 
-The containers planned after this one follow these rules:
+The containers planned after this one follow these rules. A walk whose elements have addresses returns the address, then null; one whose elements have none has `bool next(T *out)`, which returns false after the last, leaving `*out` alone:
 
 | Container | `iter()` | `iter_mut()` | Notes |
 | --- | --- | --- | --- |
@@ -20,7 +22,7 @@ The containers planned after this one follow these rules:
 | `Deque<T>` (`std::deque`) | `deque::Iter<const T>`, a walk over both runs, front to back | `deque::Iter<T>` | `as_slices()` gives the two runs read-only, `as_slices_mut()` writable (plan std-ring-buffer) |
 | segmented list | a walk segment by segment | the same, writable | valid until the next `push`, `pop`, `clear` or `free`; the addresses it gives stay valid as their elements do; built: `list::SegmentedIter`, shelf by shelf (plan std-segmented-list) |
 | ordered map, ordered set | a walk in key order, holding a node and an index | values writable, keys only to free them | as `Map`'s; built: `ordered::Iter`, which climbs through the nodes' parent links, and `iter_from(key)` and `iter_from_mut(key)` start a walk at the first key not less than `key`, which is how a range is read (plan std-ordered-map) |
-| bit set | a walk whose `next()` gives the next set bit's index, or `SIZE_MAX` after the last | none | its elements have no address, so `SIZE_MAX` stands in for null, as `NOT_FOUND` does in `std::string`; built: `bitset::Iter`, in `map::Iter`'s shape (plan std-bit-set) |
+| bit set | a walk whose `next(&i)` writes the next set bit's index to `i` and returns true, then false | none | its elements have no address; built: `bitset::Iter`, in `map::Iter`'s shape (plan std-bit-set), `bool next(size_t *out)` since plan std-bitset-walk-speed |
 
 ## Known gaps
 
