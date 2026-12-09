@@ -41,6 +41,18 @@ static void check_int(int64_t value, const char *expected) {
     test::equal<size_t>(len, strlen(expected));
 }
 
+/** Checks that format_uint writes `value` as snprintf's `%llu` does, and format_int `-value` as `%lld`. */
+static void check_like_printf(uint64_t value) {
+    char expected[fmt::BUFFER_SIZE];
+    snprintf(expected, sizeof(expected), "%llu", (unsigned long long)value);
+    check_uint(value, expected);
+
+    if (value <= INT64_MAX) {
+        snprintf(expected, sizeof(expected), "%lld", -(long long)value);
+        check_int(-(int64_t)value, expected);
+    }
+}
+
 [[test]] void formats_integers_at_every_length() {
     check_uint(0, "0");
     check_uint(10, "10");
@@ -55,17 +67,18 @@ static void check_int(int64_t value, const char *expected) {
         uint64_t values[3] = { power - 1, power, power + 1 };
 
         for (int i = 0; i < 3; i++) {
-            char expected[fmt::BUFFER_SIZE];
-            snprintf(expected, sizeof(expected), "%llu", (unsigned long long)values[i]);
-            check_uint(values[i], expected);
-
-            if (values[i] <= INT64_MAX) {
-                snprintf(expected, sizeof(expected), "%lld", -(long long)values[i]);
-                check_int(-(int64_t)values[i], expected);
-            }
+            check_like_printf(values[i]);
         }
 
         power *= k < 19 ? 10 : 1;
+    }
+}
+
+// Each group of four digits from 0000 to 9999, as the last group, and in three places of a 13-digit number.
+[[test]] void formats_every_group_of_four_digits() {
+    for (uint64_t q = 0; q < 10000; q++) {    // 10^4: the values of one group
+        check_like_printf(10000 + q);
+        check_like_printf(1000000000000 + q * 100000000 + q * 10000 + q);    // 1, then q three times
     }
 }
 
